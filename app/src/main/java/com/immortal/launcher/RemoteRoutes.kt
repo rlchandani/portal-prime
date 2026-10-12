@@ -56,7 +56,7 @@ class RemoteRoutes internal constructor(
   private val music by lazy { RemoteMusicRoutes(context) }
 
   // One provider-owned read cache. Static requests never reopen assets after the first read.
-  private val remoteAssets = mutableMapOf<String, ByteArray>()
+  private val remoteAssets = mutableMapOf<String, RemoteStaticAsset>()
 
   fun handle(req: FleetHttpServer.Request): FleetHttpServer.Response = try {
       // Grandma mode: arming auto-answer needs a person at the screen, not the phone remote.
@@ -69,7 +69,7 @@ class RemoteRoutes internal constructor(
         // is gated by the PIN shown on the Portal's screen.
         "/remote/ui" -> requireMethod("GET", req) { html(RemoteHtml.PAGE) }
         "/remote/assets/control-center.css", "/remote/assets/control-center.js",
-        "/remote/assets/core.mjs" -> requireMethod("GET", req) { staticAsset(req.path) }
+        "/remote/assets/core.mjs" -> requireMethod("GET", req) { staticAsset(req) }
         // PWA install surface: the manifest + app icon let the remote be added to the phone's
         // home screen as a standalone app, whose storage isn't evicted like a browser tab's —
         // the durable home for the synced roster. Public (no secrets), like the page itself.
@@ -675,15 +675,17 @@ class RemoteRoutes internal constructor(
       block: () -> FleetHttpServer.Response,
   ): FleetHttpServer.Response = if (req.method == method) block() else json(405, err("method_not_allowed"))
 
-  private fun staticAsset(path: String): FleetHttpServer.Response {
-    val asset = staticAssetName(path) ?: return json(404, err("not_found"))
-    val bytes = synchronized(remoteAssets) {
-      remoteAssets[asset] ?: runCatching { context.assets.open("remote/$asset").use { it.readBytes() } }
-          .getOrNull()?.also { remoteAssets[asset] = it }
+  private fun staticAsset(req: FleetHttpServer.Request): FleetHttpServer.Response {
+    val asset = staticAssetName(req.path) ?: return json(404, err("not_found"))
+    val cached = synchronized(remoteAssets) {
+      remoteAssets[asset] ?: runCatching {
+        context.assets.open("remote/$asset").use { RemoteStaticAsset(it.readBytes()) }
+      }.getOrNull()?.also { remoteAssets[asset] = it }
     } ?: return json(404, err("not_found"))
+    val reply = cached.reply(req.header("accept-encoding"), req.header("if-none-match"))
     val type = if (asset.endsWith(".css")) "text/css; charset=utf-8" else "text/javascript; charset=utf-8"
-    return FleetHttpServer.Response.stream(200, type, bytes.size.toLong(),
-        headers = mapOf("Cache-Control" to "no-cache", "X-Content-Type-Options" to "nosniff")) { it.write(bytes) }
+    return FleetHttpServer.Response.stream(reply.status, type, reply.contentLength,
+        headers = reply.headers) { reply.writeTo(it) }
   }
 
   private fun html(page: String): FleetHttpServer.Response {

@@ -372,11 +372,13 @@ class FleetHttpServer(
     private fun reason(code: Int): String =
         when (code) {
           200 -> "OK"
+          304 -> "Not Modified"
           400 -> "Bad Request"
           401 -> "Unauthorized"
           403 -> "Forbidden"
           404 -> "Not Found"
           405 -> "Method Not Allowed"
+          406 -> "Not Acceptable"
           408 -> "Request Timeout"
           409 -> "Conflict"
           413 -> "Payload Too Large"
