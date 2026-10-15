@@ -54,7 +54,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.immortal.launcher.ui.theme.LocalApprovedPalette
-import java.util.Locale
 import kotlinx.coroutines.delay
 
 /** One saved text note and one memo, with a draft retained by the host's SaveableStateHolder. */
@@ -640,9 +639,9 @@ private class ToolsStoryNarrator(private val context: Context) {
                             initializationFailed("Narration is unavailable. Check this Portal's speech engine.")
                         } else {
                             runCatching {
-                                val language = current.setLanguage(Locale.getDefault())
-                                if (language < TextToSpeech.LANG_AVAILABLE) {
-                                    initializationFailed("A voice for this Portal's language is unavailable.")
+                                val languageError = configureStoryNarrationLanguage(current::setLanguage)
+                                if (languageError != null) {
+                                    initializationFailed(languageError)
                                 } else if (current.setSpeechRate(0.85f) == TextToSpeech.ERROR ||
                                     current.setOnUtteranceProgressListener(progressListener) == TextToSpeech.ERROR) {
                                     initializationFailed("Narration couldn't be prepared. Try again.")

@@ -8,6 +8,8 @@
 package com.immortal.launcher
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -48,7 +50,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.immortal.launcher.ui.theme.PortalPrimeTheme
-import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Bedtime story tile — public-domain children's stories ([Stories]) shown in big, calm
@@ -99,18 +101,32 @@ internal fun BedtimeContent(onExit: () -> Unit) {
   val owner = LocalLifecycleOwner.current
   var selected by remember { mutableStateOf<Stories.Story?>(null) }
   var speaking by remember { mutableStateOf(false) }
+  var narrationReady by remember { mutableStateOf(false) }
+  var narrationMessage by remember { mutableStateOf<String?>("Preparing narration…") }
+  val active = remember { AtomicBoolean(true) }
+  val main = remember { Handler(Looper.getMainLooper()) }
 
   val tts = remember {
     var engine: TextToSpeech? = null
     engine = TextToSpeech(context.applicationContext) { status ->
-      if (status == TextToSpeech.SUCCESS) {
-        runCatching { engine?.language = Locale.getDefault() }
+      main.post {
+        if (active.get()) {
+          val current = engine
+          narrationMessage = if (status == TextToSpeech.SUCCESS && current != null)
+              configureStoryNarrationLanguage(current::setLanguage)
+            else "Narration is unavailable. You can still read the story."
+          narrationReady = narrationMessage == null
+        }
       }
     }
     engine
   }
   DisposableEffect(tts) {
-    onDispose { runCatching { tts?.stop(); tts?.shutdown() } }
+    onDispose {
+      active.set(false)
+      main.removeCallbacksAndMessages(null)
+      runCatching { tts?.stop(); tts?.shutdown() }
+    }
   }
   DisposableEffect(owner, tts) {
     val observer = LifecycleEventObserver { _, event ->
@@ -127,13 +143,16 @@ internal fun BedtimeContent(onExit: () -> Unit) {
   }
 
   fun readAloud(story: Stories.Story) {
-    runCatching {
-      tts?.stop()
+    if (!narrationReady) return
+    val result = runCatching {
+      val current = tts ?: return@runCatching TextToSpeech.ERROR
+      current.stop()
       val text = story.title + ". " + story.paragraphs.joinToString(" ")
-      tts?.setSpeechRate(0.85f)
-      tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "story")
-      speaking = true
-    }
+      if (current.setSpeechRate(0.85f) == TextToSpeech.ERROR) TextToSpeech.ERROR
+      else current.speak(text, TextToSpeech.QUEUE_FLUSH, null, "story")
+    }.getOrDefault(TextToSpeech.ERROR)
+    speaking = result == TextToSpeech.SUCCESS
+    narrationMessage = if (speaking) null else "Narration couldn't start. You can still read the story."
   }
 
   val story = selected
@@ -163,11 +182,12 @@ internal fun BedtimeContent(onExit: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
       Text("${story.emoji}  ${story.title}", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+      narrationMessage?.let { Text(it, color = Color(0xFFEDEDED), fontSize = 18.sp, lineHeight = 26.sp) }
       story.paragraphs.forEach { p ->
         Text(p, color = Color(0xFFEDEDED), fontSize = 23.sp, lineHeight = 34.sp)
       }
       Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-        StoryButton(if (speaking) "Stop" else "Read aloud", Color(0xFF512DA8), Modifier.fillMaxWidth()) {
+        StoryButton(if (speaking) "Stop" else "Read aloud", Color(0xFF512DA8), Modifier.fillMaxWidth(), enabled = narrationReady) {
           if (speaking) { runCatching { tts?.stop() }; speaking = false } else readAloud(story)
         }
       }
@@ -176,9 +196,9 @@ internal fun BedtimeContent(onExit: () -> Unit) {
 }
 
 @Composable
-private fun StoryButton(label: String, color: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun StoryButton(label: String, color: Color, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
   Surface(color = color, shape = RoundedCornerShape(14.dp),
-      modifier = modifier.tvFocusableRow { onClick() }) {
+      modifier = modifier.tvFocusableRow(enabled = enabled) { onClick() }) {
     Text(label, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
         textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 16.dp).fillMaxWidth())
   }
