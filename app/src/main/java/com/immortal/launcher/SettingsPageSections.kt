@@ -172,9 +172,10 @@ internal object SettingsPageSections {
             section("Multi-room audio", block(B.MULTIROOM), advanced = true),
         ),
         P.JARVIS to listOf(
-            section("Voice", rows("jarvis", "wakeOnScreens"),
+            section("Voice", rows("jarvis", "wakeOnScreens", "teachJarvisVoice"),
                 footer = "Hearthpane listens on this Portal only while one of its screens is in front. " +
-                    "Nothing is recorded or sent until Jarvis opens."),
+                    "Nothing is recorded or sent until Jarvis opens. Teaching Jarvis your voice records short " +
+                    "clips of your own “Jarvis”, kept on this Portal and never uploaded."),
             section("Memory", rows("jarvis", "learnFromConversations", "closerReading", "whatJarvisKnows"),
                 footer = "Learned from what's said to Jarvis, kept sealed on this Portal. Guests and children are " +
                     "never learned. Off until you turn it on."),

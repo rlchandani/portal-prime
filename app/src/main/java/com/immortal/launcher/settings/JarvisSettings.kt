@@ -8,12 +8,16 @@ package com.immortal.launcher.settings
 
 import com.immortal.launcher.jarvis.wake.HearthpaneWake
 import com.immortal.launcher.jarvis.wake.JarvisWakeConfig
+import com.immortal.launcher.jarvis.wake.capture.WakeCaptureActivity
 import com.immortal.launcher.memory.JarvisKnowsActivity
 
 /** Registry domain for Settings › Jarvis ([JarvisWakeConfig]); renders on-device and on the phone remote. */
 internal object JarvisSettings {
   /** The nav row to "What Jarvis knows"; it stores nothing itself. */
   const val KNOWS_KEY = "whatJarvisKnows"
+
+  /** The nav row to "Teach Jarvis your voice" (wake capture); owner-gated inside the screen. Stores nothing itself. */
+  const val TEACH_VOICE_KEY = "teachJarvisVoice"
 
   val domain: SettingsDomain<JarvisWakeConfig.Settings> =
       SettingsDomain(
@@ -56,6 +60,14 @@ internal object JarvisSettings {
                       value = { _, s -> if (s.learnFromConversations) "" else "Off" },
                       activity = JarvisKnowsActivity::class.java,
                       help = "See, keep or forget what Jarvis learned.",
+                      scope = SettingScope.HOUSEHOLD),
+                  NavSpec(
+                      TEACH_VOICE_KEY,
+                      "Teach Jarvis your voice",
+                      value = { _, _ -> "" },
+                      activity = WakeCaptureActivity::class.java,
+                      help = "Record a few short takes of your own “Jarvis” and “Hey Jarvis” so Jarvis learns to " +
+                          "hear you across the room. Owner only; clips stay on this Portal and are never uploaded.",
                       scope = SettingScope.HOUSEHOLD),
               ),
           defaults = { JarvisWakeConfig.Settings() },
