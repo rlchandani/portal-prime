@@ -4,7 +4,8 @@
    Source: https://github.com/esphome/micro-wake-word-models (models/v2, commit 9a72109)
    Copyright 2024-2026 Open Home Foundation. Licensed under the Apache License, Version 2.0,
    which covers the trained model weights. Training code: https://github.com/kahrendt/microWakeWord
-   (Apache-2.0). Published settings used as-is: probability cutoff 0.97, sliding window 5.
+   (Apache-2.0). Published settings are probability cutoff 0.97, sliding window 5; Hearthpane uses 0.5 over 3
+   (retuned on Family for recall, see WakeScore).
    SHA-256 21a7976add39ee24ec96c63d96b7aaa18e24d1d9824b963e451da8feb4b78b77
    "Jarvis" is used only to name what the model detects; no affiliation is claimed.
 

@@ -16,7 +16,7 @@ import android.util.Log
 
 /**
  * Listening sessions on the microphone. Each [start] runs one capture thread that reads 30 ms of 16 kHz PCM at a
- * time, gains it ([WakeGain]), runs it through a [MicroFrontend] and the [WakeWordModel], and forgets it. The mic is released the moment a
+ * time, gains it adaptively ([WakeAgc]), runs it through a [MicroFrontend] and the [WakeWordModel], and forgets it. The mic is released the moment a
  * session ends: [stop] (main thread, never blocking it) unblocks the read. A wake ends detection at once and is reported; the recorder
  * then bridges (reads and discards) until Jarvis's own recording is live, so Jarvis starts on a warm input.
  *
@@ -70,19 +70,32 @@ internal class WakeMic(
       val pcm = ByteArray(READ_BYTES)
       val features = IntArray(MicroFilterbank.CHANNELS)
       var score = WakeScore()
+      var agc = WakeAgc()
       var level: WakeLevel? = WakeLevel()
+      var maxQ8 = 0
+      var bestScore = 0f
+      var tracedAt = SystemClock.uptimeMillis()
       rec.startRecording()
       if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) return Outcome.Ended("mic busy")
       try {
         while (live) {
+          val now = SystemClock.uptimeMillis()
+          if (now - tracedAt >= TRACE_MS) {
+            // Numbers only, about once a second and only when the model stirred: lets a log show near misses.
+            if (maxQ8 > TRACE_MIN_Q8) Log.i(TAG, "near wake: max q8 $maxQ8, best score ${"%.2f".format(bestScore)}, " +
+                "gain ${"%.1f".format(agc.gain)}")
+            maxQ8 = 0; bestScore = 0f; tracedAt = now
+          }
           val n = rec.read(pcm, 0, READ_BYTES)
           if (n < 0) return Outcome.Ended("read error $n")
           level = level?.add(pcm, n)?.let { if (it.complete) { Log.i(TAG, it.describe()); null } else it }
-          WakeGain.apply(pcm, n)
           for (offset in 0..n - CHUNK_BYTES step CHUNK_BYTES) {
+            agc = agc.apply(pcm, offset, CHUNK_BYTES)
             if (!frontend.process(pcm, offset, features)) continue
             val q8 = model.push(features) ?: continue
             score = score.next(q8)
+            if (q8 > maxQ8) maxQ8 = q8
+            if (score.mean > bestScore) bestScore = score.mean
             if (score.triggered) {
               events.onWake(SystemClock.uptimeMillis(), score.mean)
               bridge(rec, pcm)
@@ -173,5 +186,7 @@ internal class WakeMic(
     const val BUFFER_BYTES = 8 * READ_BYTES // 240 ms of slack so a busy moment never drops audio
     const val JOIN_MS = 1_000L
     const val BRIDGE_MS = 1_500L
+    const val TRACE_MS = 1_000L
+    const val TRACE_MIN_Q8 = 25
   }
 }
