@@ -69,7 +69,7 @@ internal class WakeMic(
       val frontend = MicroFrontend()
       val pcm = ByteArray(READ_BYTES)
       val features = IntArray(MicroFilterbank.CHANNELS)
-      var score = WakeScore()
+      var score = model.scoreTemplate
       var agc = WakeAgc()
       var level: WakeLevel? = WakeLevel()
       var maxQ8 = 0

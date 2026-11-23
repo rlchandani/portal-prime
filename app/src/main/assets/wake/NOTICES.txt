@@ -27,6 +27,13 @@
 
 Apache License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0
 
+Personal wake model (optional, loaded at runtime only): a Portal may be staged with a personal
+"hey jarvis" model trained locally for the owner's own voice with microWakeWord (Apache-2.0). Its
+training data includes CC BY-NC-4.0 and CC BY 4.0 sets together with the owner's own recordings,
+so that model is for personal use only: it is never bundled in this app, committed, synced to
+phones or shipped over OTA. When such a model and its manifest are present in the app's private
+wake/ directory it is loaded in place of the bundled one; otherwise the bundled model above is used.
+
 Everything runs on this Portal. The microphone is open only while a Hearthpane screen is in
 front and nothing else needs it. Audio is processed 10 ms at a time and immediately
 discarded: it is never stored, logged or sent anywhere by the detector.
