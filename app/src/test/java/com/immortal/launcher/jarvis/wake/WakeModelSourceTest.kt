@@ -69,4 +69,29 @@ class WakeModelSourceTest {
     val source = WakeModelSource.choose(manifestJson(sha256 = sha.uppercase()), modelSha256 = sha, buildGainStage = agc)
     assertTrue(source is WakeModelSource.Custom)
   }
+
+  // --- pick(): choosing among the staged personal models for the selected wake word ---
+
+  /** A validated [WakeModelSource.Custom] whose manifest names [word], for the pick() fallback-chain tests. */
+  private fun custom(word: String): WakeModelSource.Custom =
+      WakeModelSource.choose(manifestJson().replaceFirst("hey jarvis", word), modelSha256 = sha, buildGainStage = agc)
+          .let { it as WakeModelSource.Custom }
+
+  @Test fun pickWithNothingStagedUsesTheBundledModelQuietly() {
+    assertEquals(WakeModelSource.Bundled(null), WakeModelSource.pick(WakeWord.JARVIS, emptyList()))
+  }
+
+  @Test fun pickTakesTheStagedModelMatchingTheSelectedWord() {
+    val staged = listOf(custom("hey jarvis"), custom("jarvis"))
+    val source = WakeModelSource.pick(WakeWord.JARVIS, staged)
+    assertTrue(source is WakeModelSource.Custom)
+    assertEquals("jarvis", (source as WakeModelSource.Custom).manifest.wakeWord)
+  }
+
+  @Test fun pickFallsBackToTheOtherStagedModelWhenTheSelectedWordIsNotStaged() {
+    // Owner selected "Jarvis" but has only staged the "Hey Jarvis" personal model: use it rather than regress.
+    val source = WakeModelSource.pick(WakeWord.JARVIS, listOf(custom("hey jarvis")))
+    assertTrue(source is WakeModelSource.Custom)
+    assertEquals("hey jarvis", (source as WakeModelSource.Custom).manifest.wakeWord)
+  }
 }

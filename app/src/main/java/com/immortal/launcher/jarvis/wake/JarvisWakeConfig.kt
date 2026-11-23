@@ -19,6 +19,7 @@ internal object JarvisWakeConfig {
   private const val KEY_LEARN = "learn_from_conversations"
   private const val KEY_CLOSER = "closer_reading"
   private const val KEY_ARBITRATE = "arbitrate_across_portals"
+  private const val KEY_WAKE_WORD = "wake_word"
 
   /**
    * [learnFromConversations]: Jarvis personalization (docs/plans/jarvis-personalization.md), off until the owner
@@ -29,12 +30,17 @@ internal object JarvisWakeConfig {
    * [arbitrateAcrossPortals]: when several Portals in earshot hear "Jarvis" at once, only the one
    * that heard it clearest answers and the rest stay quiet (Echo Spatial Perception). On by
    * default; turn it off to let every Portal open Jarvis independently.
+   *
+   * [wakeWord]: which word wakes Jarvis ([WakeWord.setting]: "hey_jarvis" / "jarvis"). Defaults to the longer
+   * "hey_jarvis" — the bundled model is trained for it and it misfires least out of the box. The detector loads the
+   * personal model staged for the chosen word ([WakeWordModel.load]).
    */
   data class Settings(
       val wakeOnScreens: Boolean = true,
       val learnFromConversations: Boolean = false,
       val closerReading: Boolean = true,
       val arbitrateAcrossPortals: Boolean = true,
+      val wakeWord: String = WakeWord.DEFAULT.setting,
   )
 
   private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -42,10 +48,15 @@ internal object JarvisWakeConfig {
   fun load(c: Context): Settings = prefs(c).let { p ->
     Settings(wakeOnScreens = p.getBoolean(KEY_ON_SCREENS, true), learnFromConversations = p.getBoolean(KEY_LEARN, false),
         closerReading = p.getBoolean(KEY_CLOSER, true),
-        arbitrateAcrossPortals = p.getBoolean(KEY_ARBITRATE, true))
+        arbitrateAcrossPortals = p.getBoolean(KEY_ARBITRATE, true),
+        wakeWord = p.getString(KEY_WAKE_WORD, WakeWord.DEFAULT.setting) ?: WakeWord.DEFAULT.setting)
   }
 
   fun setWakeOnScreens(c: Context, on: Boolean) = prefs(c).edit().putBoolean(KEY_ON_SCREENS, on).apply()
+
+  /** Store the chosen wake word; an unknown value is normalised to the [WakeWord.DEFAULT] so the detector never stalls. */
+  fun setWakeWord(c: Context, value: String) =
+      prefs(c).edit().putString(KEY_WAKE_WORD, WakeWord.fromSetting(value).setting).apply()
 
   fun setArbitrateAcrossPortals(c: Context, on: Boolean) = prefs(c).edit().putBoolean(KEY_ARBITRATE, on).apply()
 

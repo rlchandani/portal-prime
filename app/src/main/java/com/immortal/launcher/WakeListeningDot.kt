@@ -20,16 +20,19 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.immortal.launcher.jarvis.wake.HearthpaneWake
+import com.immortal.launcher.jarvis.wake.WakeWord
 
-/** The ember "listening for Hey Jarvis" dot: Hearthpane's mark at dot size ([HearthpaneMark] tokens). */
+/** The ember "listening for Jarvis" dot: Hearthpane's mark at dot size ([HearthpaneMark] tokens). */
 internal object WakeListeningDotStyle {
   const val SIZE_DP = 10
   const val INSET_DP = 14
-  const val DESCRIPTION = "Listening for “Hey Jarvis”"
+  /** Accessibility label, naming the household's chosen wake word so it matches what is spoken. */
+  fun description(label: String) = "Listening for “$label”"
   /** Night clock: the dot sits under the same veil as the clock's own ember mark. */
   const val NIGHT_ALPHA = .58f
   /** Burn-in drift radius: the dot never brands one spot on an always-on frame ([AntiBurnIn]). */
@@ -42,8 +45,9 @@ internal object WakeListeningDotStyle {
 internal fun WakeListeningDot(modifier: Modifier = Modifier) {
   val listening by HearthpaneWake.listening.collectAsState()
   if (!listening) return
+  val label = WakeWord.current(LocalContext.current).label
   HearthpaneGlyph(WakeListeningDotStyle.SIZE_DP.dp,
-      modifier.semantics { contentDescription = WakeListeningDotStyle.DESCRIPTION })
+      modifier.semantics { contentDescription = WakeListeningDotStyle.description(label) })
 }
 
 /**
@@ -57,7 +61,7 @@ internal class WakeListeningDotView(context: Context) : View(context) {
   private val glyphPx = WakeListeningDotStyle.SIZE_DP * density
 
   init {
-    contentDescription = WakeListeningDotStyle.DESCRIPTION
+    contentDescription = WakeListeningDotStyle.description(WakeWord.current(context).label)
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     visibility = GONE
   }

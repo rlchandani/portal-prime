@@ -45,5 +45,16 @@ internal sealed interface WakeModelSource {
       }
       return Custom(manifest)
     }
+
+    /**
+     * Pick which staged personal model to use for the [selected] wake word, from the models that already passed
+     * [choose] ([staged], the valid [Custom]s on disk; invalid ones are logged and dropped by the caller). Prefer
+     * the one whose manifest names [selected]; if the owner staged only the *other* word's personal model, use that
+     * rather than regress to bundled; when none is staged, [Bundled] with no reason (the quiet common case).
+     */
+    fun pick(selected: WakeWord, staged: List<Custom>): WakeModelSource =
+        staged.firstOrNull { WakeWord.fromManifestWord(it.manifest.wakeWord) == selected }
+            ?: staged.firstOrNull()
+            ?: Bundled(null)
   }
 }

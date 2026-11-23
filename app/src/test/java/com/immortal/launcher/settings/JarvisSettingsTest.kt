@@ -42,6 +42,15 @@ class JarvisSettingsTest {
     assertEquals("Hey Jarvis on Hearthpane screens", spec.title)
   }
 
+  @Test fun wakeWordIsATwoOptionEnumDefaultingToHeyJarvis() {
+    assertEquals("hey_jarvis", JarvisWakeConfig.Settings().wakeWord)
+    @Suppress("UNCHECKED_CAST")
+    val enum = JarvisSettings.domain.specs.first { it.key == "wakeWord" } as EnumSpec<JarvisWakeConfig.Settings>
+    assertEquals("Wake word", enum.title)
+    assertEquals(listOf("hey_jarvis" to "Hey Jarvis", "jarvis" to "Jarvis"), enum.options)
+    assertEquals("hey_jarvis", enum.get(requireNotNull(JarvisSettings.domain.defaults)()))
+  }
+
   @Test fun settingsCoverEveryPersistedField() {
     val fields = JarvisWakeConfig.Settings::class.java.declaredFields.map { it.name }.filterNot { it.contains('$') }.toSet()
     assertEquals(fields,

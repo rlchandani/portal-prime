@@ -80,10 +80,12 @@ internal class WakeWordModel private constructor(
     private const val SCALE_TOLERANCE = 1e-4
 
     /**
-     * The active model, or null (logged) when TFLite can't run here at all. Prefers the owner's side-loaded personal
-     * model when one is staged and every check passes; otherwise the bundled `hey_jarvis` asset. Never throws.
+     * The active model for the [selected] wake word, or null (logged) when TFLite can't run here at all. Prefers the
+     * owner's side-loaded personal model whose manifest matches [selected] when one is staged and every check passes,
+     * then the other staged personal model, otherwise the bundled `hey_jarvis` asset. Never throws.
      */
-    fun load(context: Context): WakeWordModel? = loadCustom(context) ?: loadBundled(context)
+    fun load(context: Context, selected: WakeWord): WakeWordModel? =
+        loadCustom(context, selected) ?: loadBundled(context)
 
     /** The bundled `hey_jarvis` asset with this build's default [WakeScore]. Null when the TFLite runtime is absent. */
     private fun loadBundled(context: Context): WakeWordModel? = try {
@@ -95,21 +97,20 @@ internal class WakeWordModel private constructor(
     }
 
     /**
-     * The owner's personal model, or null to fall back to the bundled one: null when none is staged (the quiet common
-     * case), or — logged once — when the manifest is invalid, the gain stage or sha-256 disagrees, or the mapped
-     * tensor does not match the manifest it was validated against. Never throws.
+     * The owner's personal model for [selected], or null to fall back to the bundled one: null when none is staged
+     * (the quiet common case), or — logged once each — when a staged manifest is invalid, its gain stage or sha-256
+     * disagrees, or its mapped tensor does not match the manifest it was validated against. Reads every staged word
+     * (the chosen one first), validates each through [WakeModelSource.choose], and lets [WakeModelSource.pick] decide
+     * which to load for [selected]. Never throws.
      */
-    private fun loadCustom(context: Context): WakeWordModel? = try {
-      val files = WakeModelStore.locate(context) ?: return null
-      when (val source = WakeModelSource.choose(
-          WakeModelStore.readManifest(files), WakeModelStore.modelSha256(files), BUILD_GAIN_STAGE)) {
-        is WakeModelSource.Bundled -> {
-          source.reason?.let { Log.w(TAG, "$it; using bundled wake model") }
-          null
-        }
+    private fun loadCustom(context: Context, selected: WakeWord): WakeWordModel? = try {
+      val staged = stagedModels(context, selected)
+      when (val source = WakeModelSource.pick(selected, staged.map { it.source })) {
+        is WakeModelSource.Bundled -> null
         is WakeModelSource.Custom -> {
+          val files = staged.first { it.source == source }.files
           val model = build(mapFile(files.model), source.manifest.score(), source.manifest)
-          Log.i(TAG, "loaded personal wake model '${source.manifest.wakeWord}' " +
+          Log.i(TAG, "loaded personal wake model '${source.manifest.wakeWord}' for selected '${selected.setting}' " +
               "(cutoff ${source.manifest.cutoff}, window ${source.manifest.window})")
           model
         }
@@ -117,6 +118,29 @@ internal class WakeWordModel private constructor(
     } catch (e: Throwable) {
       Log.w(TAG, "personal wake model rejected (${e.message ?: e.javaClass.simpleName}); using bundled wake model")
       null
+    }
+
+    /** A staged stem's validated [source] paired with the [files] it came from. */
+    private data class StagedModel(val files: WakeModelStore.Files, val source: WakeModelSource.Custom)
+
+    /**
+     * Every staged personal model, the [selected] word's file first so [WakeModelSource.pick] prefers it, then the
+     * other word, then the legacy `custom.*` alias. Each is validated through [WakeModelSource.choose]; a rejected
+     * stem is logged and dropped so only [WakeModelSource.Custom]s reach [WakeModelSource.pick].
+     */
+    private fun stagedModels(context: Context, selected: WakeWord): List<StagedModel> {
+      // Probe the selected word first so pick() prefers it, then the other words, then the legacy alias last.
+      val stems = (listOf(selected.stem) + WakeWord.entries.map { it.stem } + WakeModelStore.LEGACY_STEM).distinct()
+      return WakeModelStore.locateAll(context, stems).mapNotNull { files ->
+        when (val source = WakeModelSource.choose(
+            WakeModelStore.readManifest(files), WakeModelStore.modelSha256(files), BUILD_GAIN_STAGE)) {
+          is WakeModelSource.Bundled -> {
+            source.reason?.let { Log.w(TAG, "$it (${files.model.name}); not using it") }
+            null
+          }
+          is WakeModelSource.Custom -> StagedModel(files, source)
+        }
+      }
     }
 
     /**

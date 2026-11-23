@@ -11,9 +11,12 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
- * Finds the owner's side-loaded personal wake model on the device, if one is staged. The model and its manifest are a
- * matched pair of files, `custom.tflite` + `custom.json`, in a private `wake/` directory. The personal model is never
- * bundled, committed or synced — it is pushed onto the owner's own Portals by hand (see wake/NOTICES.txt and the
+ * Finds the owner's side-loaded personal wake model(s) on the device, if any are staged. A model and its manifest are
+ * a matched pair of files named for the wake word — `wake/hey_jarvis.{tflite,json}` and `wake/jarvis.{tflite,json}` —
+ * so the owner can stage one per word and the loader picks the one that matches the setting ([WakeWord.stem]). The
+ * legacy single-model name `custom.{tflite,json}` is still honoured as an un-named alias so a Portal staged before the
+ * two-word split keeps working; its manifest's `wake_word` identifies which word it is. The personal models are never
+ * bundled, committed or synced — they are pushed onto the owner's own Portals by hand (see wake/NOTICES.txt and the
  * training task's docs/private-wake-model-loading.md).
  *
  * Two locations are checked, internal first:
@@ -26,15 +29,27 @@ import java.security.MessageDigest
  */
 internal object WakeModelStore {
   const val DIR = "wake"
-  const val MODEL_FILE = "custom.tflite"
-  const val MANIFEST_FILE = "custom.json"
+
+  /** The pre-split single-model name, kept as an un-named alias so an older staged Portal does not regress. */
+  const val LEGACY_STEM = "custom"
 
   /** A matched model + manifest pair that both exist on disk. */
   internal data class Files(val model: File, val manifest: File)
 
-  /** The first location that holds both files, or null when no personal model is staged. */
-  fun locate(context: Context): Files? = candidateDirs(context)
-      .map { Files(File(it, MODEL_FILE), File(it, MANIFEST_FILE)) }
+  /**
+   * Every staged personal model, in [stems] order (the chosen word first, then the other, then the [LEGACY_STEM]
+   * alias). Each stem's pair is taken from the first location that holds both of its files; a stem with no complete
+   * pair is skipped. Deduplicated by model path so an alias that resolves to the same file is not loaded twice.
+   */
+  fun locateAll(context: Context, stems: List<String>): List<Files> {
+    val dirs = candidateDirs(context)
+    val seen = HashSet<String>()
+    return stems.mapNotNull { stem -> locate(dirs, stem) }
+        .filter { seen.add(it.model.absolutePath) }
+  }
+
+  private fun locate(dirs: List<File>, stem: String): Files? = dirs
+      .map { Files(File(it, "$stem.tflite"), File(it, "$stem.json")) }
       .firstOrNull { it.model.isFile && it.manifest.isFile }
 
   private fun candidateDirs(context: Context): List<File> = buildList {

@@ -8,6 +8,7 @@ package com.immortal.launcher.settings
 
 import com.immortal.launcher.jarvis.wake.HearthpaneWake
 import com.immortal.launcher.jarvis.wake.JarvisWakeConfig
+import com.immortal.launcher.jarvis.wake.WakeWord
 import com.immortal.launcher.jarvis.wake.capture.WakeCaptureActivity
 import com.immortal.launcher.memory.JarvisKnowsActivity
 
@@ -34,6 +35,17 @@ internal object JarvisSettings {
                       help = "Say “Hey Jarvis” while Home, Control Center, Music or Settings is on screen. " +
                           "Listening happens on this Portal and nothing is recorded. It stops during calls, " +
                           "while the camera is in use, on the photo frame and in quiet hours.",
+                      scope = SettingScope.HOUSEHOLD),
+                  EnumSpec(
+                      "wakeWord",
+                      "Wake word",
+                      get = { it.wakeWord },
+                      set = JarvisWakeConfig::setWakeWord,
+                      options = WakeWord.entries.map { it.setting to it.label },
+                      coerce = { raw -> WakeWord.entries.firstOrNull { it.setting == raw }?.setting },
+                      help = "The word that wakes Jarvis. “Hey Jarvis” is the most reliable and works out of the " +
+                          "box; choose “Jarvis” once you have taught Jarvis your voice for it.",
+                      visible = { _, s -> s.wakeOnScreens },
                       scope = SettingScope.HOUSEHOLD),
                   BoolSpec(
                       "arbitrateAcrossPortals",

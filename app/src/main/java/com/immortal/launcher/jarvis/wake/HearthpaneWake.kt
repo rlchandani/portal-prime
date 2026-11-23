@@ -62,6 +62,8 @@ internal object HearthpaneWake {
   private var handoff = WakeHandoff()
   private var model: WakeWordModel? = null
   private var modelState = ModelState.UNLOADED
+  // The wake word the currently loaded [model] was loaded for, so a setting change can reload the matching model.
+  private var loadedWakeWord: WakeWord? = null
   private var mic: WakeMic? = null
   private var lastDecision: WakePolicy.Decision? = null
   private var jarvisWakeChecked = false
@@ -138,9 +140,27 @@ internal object HearthpaneWake {
     main.post {
       if (::app.isInitialized) {
         jarvisWakeChecked = false // turned back on: check Jarvis's background wake again
+        reloadModelIfWakeWordChanged()
         evaluate()
       }
     }
+  }
+
+  /**
+   * The wake word is loaded once per process; a setting change leaves the old word's model running. When the chosen
+   * word no longer matches the loaded one, drop the model (and the mic that wraps it) so the next capture session
+   * loads the newly-selected one. Main thread.
+   */
+  private fun reloadModelIfWakeWordChanged() {
+    val loaded = loadedWakeWord ?: return // nothing loaded yet: loadModel() will read the current word
+    if (WakeWord.current(app) == loaded) return
+    Log.i(TAG, "wake word changed to '${WakeWord.current(app).setting}'; reloading its model")
+    mic?.stop()
+    mic = null
+    model?.close()
+    model = null
+    loadedWakeWord = null
+    modelState = ModelState.UNLOADED
   }
 
   private fun facts(now: Long): WakePolicy.Facts {
@@ -218,10 +238,12 @@ internal object HearthpaneWake {
   private fun loadModel() {
     if (modelState == ModelState.LOADING) return
     modelState = ModelState.LOADING
+    val word = WakeWord.current(app)
     loader.execute {
-      val loaded = WakeWordModel.load(app)
+      val loaded = WakeWordModel.load(app, word)
       main.post {
         model = loaded
+        loadedWakeWord = word
         modelState = if (loaded != null) ModelState.READY else ModelState.FAILED
         evaluate()
       }
@@ -256,7 +278,7 @@ internal object HearthpaneWake {
     arbitrating = false
     val host = resumed?.get()
     if (host == null || host.isFinishing) {
-      Log.i(TAG, "heard Hey Jarvis but no Hearthpane screen is in front any more")
+      Log.i(TAG, "heard ${(loadedWakeWord ?: WakeWord.DEFAULT).label} but no Hearthpane screen is in front any more")
       mic?.stop()
       return
     }
