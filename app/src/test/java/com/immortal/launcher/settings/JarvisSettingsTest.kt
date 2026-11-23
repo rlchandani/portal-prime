@@ -31,6 +31,11 @@ class JarvisSettingsTest {
     assertEquals(com.immortal.launcher.memory.JarvisKnowsActivity::class.java, nav.activity)
   }
 
+  @Test fun teachJarvisYourVoiceIsANavRowToTheCaptureScreen() {
+    val nav = JarvisSettings.domain.specs.first { it.key == JarvisSettings.TEACH_VOICE_KEY } as NavSpec<*>
+    assertEquals(com.immortal.launcher.jarvis.wake.capture.WakeCaptureActivity::class.java, nav.activity)
+  }
+
   @Test fun wakeOnScreensDefaultsOn() {
     assertTrue(JarvisWakeConfig.Settings().wakeOnScreens)
     assertTrue(spec.get(requireNotNull(JarvisSettings.domain.defaults)()))
@@ -39,7 +44,8 @@ class JarvisSettingsTest {
 
   @Test fun settingsCoverEveryPersistedField() {
     val fields = JarvisWakeConfig.Settings::class.java.declaredFields.map { it.name }.filterNot { it.contains('$') }.toSet()
-    assertEquals(fields, JarvisSettings.domain.specs.map { it.key }.toSet() - JarvisSettings.KNOWS_KEY)
+    assertEquals(fields,
+        JarvisSettings.domain.specs.map { it.key }.toSet() - JarvisSettings.KNOWS_KEY - JarvisSettings.TEACH_VOICE_KEY)
   }
 
   @Test fun registered() {

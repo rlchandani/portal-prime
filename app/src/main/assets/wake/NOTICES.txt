@@ -37,3 +37,10 @@ wake/ directory it is loaded in place of the bundled one; otherwise the bundled 
 Everything runs on this Portal. The microphone is open only while a Hearthpane screen is in
 front and nothing else needs it. Audio is processed 10 ms at a time and immediately
 discarded: it is never stored, logged or sent anywhere by the detector.
+
+The one exception is "Teach Jarvis your voice" (Settings, Jarvis), an owner-only screen that
+asks consent each time it is opened. While it is open it records short clips of your own voice
+to train a personal wake model. Those clips are the only audio ever stored. They stay in this
+app's private storage on this Portal, are never uploaded, synced to phones or shipped over OTA,
+auto-delete after 30 days, and can be erased at any time with its "Delete all recordings"
+button. The owner copies them off by hand over a USB cable. Nothing is logged beyond counts.
