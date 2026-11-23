@@ -16,7 +16,7 @@ class WakePolicyTest {
   private val listening = WakePolicy.Facts(
       enabled = true, micPermission = true, jarvisInstalled = true, modelReady = true, screenInteractive = true,
       dreaming = false, hostResumed = true, callActive = false, systemCall = false, micMuted = false,
-      cameraInUse = false, micClaimed = false, quietHours = false, handingOff = false)
+      cameraInUse = false, micClaimed = false, handingOff = false)
 
   private fun pausedFor(facts: WakePolicy.Facts) = (WakePolicy.decide(facts) as Decision.Pause).reason
 
@@ -42,9 +42,13 @@ class WakePolicyTest {
     assertEquals(Reason.DREAMING, pausedFor(listening.copy(dreaming = true, hostResumed = true)))
   }
 
-  @Test fun theFrameStillHonoursTheOffSwitchAndQuietHours() {
+  @Test fun theFrameStillHonoursTheOffSwitch() {
     assertEquals(Reason.DISABLED, pausedFor(listening.copy(enabled = false)))
-    assertEquals(Reason.QUIET_HOURS, pausedFor(listening.copy(quietHours = true)))
+  }
+
+  /** Wake listens around the clock: quiet hours silence Jarvis's voice, not its ears. */
+  @Test fun quietHoursDoNotPauseWake() {
+    assertEquals(Decision.Listen, WakePolicy.decide(listening))
   }
 
   @Test fun aMutedMicOrPrivacySwitchPauses() {
@@ -57,8 +61,8 @@ class WakePolicyTest {
     assertEquals(Reason.CALL, pausedFor(listening.copy(callActive = true, micMuted = true)))
   }
 
-  @Test fun aMuteOutranksTheCameraAndQuietHours() {
-    assertEquals(Reason.MIC_MUTED, pausedFor(listening.copy(micMuted = true, cameraInUse = true, quietHours = true)))
+  @Test fun aMuteOutranksTheCamera() {
+    assertEquals(Reason.MIC_MUTED, pausedFor(listening.copy(micMuted = true, cameraInUse = true)))
   }
 
   @Test fun anotherAppOrJarvissCardInFrontPauses() {
@@ -66,15 +70,14 @@ class WakePolicyTest {
     assertEquals(Reason.HANDING_OFF, pausedFor(listening.copy(handingOff = true)))
   }
 
-  @Test fun callsTheCameraOtherRecordingsAndQuietHoursPause() {
+  @Test fun callsTheCameraAndOtherRecordingsPause() {
     assertEquals(Reason.CALL, pausedFor(listening.copy(callActive = true)))
     assertEquals(Reason.CAMERA, pausedFor(listening.copy(cameraInUse = true)))
     assertEquals(Reason.MIC_BUSY, pausedFor(listening.copy(micClaimed = true)))
-    assertEquals(Reason.QUIET_HOURS, pausedFor(listening.copy(quietHours = true)))
   }
 
   @Test fun theOffSwitchIsTheReasonShownEvenWhenOtherThingsAlsoPause() {
-    assertEquals(Reason.DISABLED, pausedFor(listening.copy(enabled = false, callActive = true, quietHours = true)))
+    assertEquals(Reason.DISABLED, pausedFor(listening.copy(enabled = false, callActive = true)))
     assertEquals(Reason.SCREEN_OFF, pausedFor(listening.copy(screenInteractive = false, hostResumed = false)))
     assertEquals(Reason.CALL, pausedFor(listening.copy(callActive = true, cameraInUse = true, micClaimed = true)))
   }

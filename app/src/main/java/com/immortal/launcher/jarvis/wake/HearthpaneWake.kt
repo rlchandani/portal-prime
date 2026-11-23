@@ -17,9 +17,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
-import com.immortal.launcher.BriefingPolicy
 import com.immortal.launcher.Calling
-import com.immortal.launcher.ChimeConfig
 import com.immortal.launcher.JarvisHandoff
 import com.immortal.launcher.RemoteCompanionJarvis
 import kotlinx.coroutines.CoroutineScope
@@ -32,7 +30,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
-import java.util.TimeZone
 import java.util.concurrent.Executors
 
 /**
@@ -124,7 +121,6 @@ internal object HearthpaneWake {
         micMuted = audio.micMuted,
         cameraInUse = signals.cameraInUse,
         micClaimed = MicClaims.active,
-        quietHours = ChimeConfig.isQuietNow(app, BriefingPolicy.minuteOfDay(System.currentTimeMillis(), TimeZone.getDefault())),
         handingOff = handoff.active(now),
     )
   }

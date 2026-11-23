@@ -43,7 +43,6 @@ internal object WakePolicy {
        * need no fact: one in front pauses this screen, and one behind it is silenced while Hearthpane is on top.
        */
       val micClaimed: Boolean,
-      val quietHours: Boolean,
       /** A wake was just handed to Jarvis; the mic is Jarvis's until this screen pauses and resumes again. */
       val handingOff: Boolean,
   )
@@ -60,7 +59,6 @@ internal object WakePolicy {
     MIC_MUTED("the microphone is muted"),
     CAMERA("the camera is in use"),
     MIC_BUSY("another Hearthpane feature is using the mic"),
-    QUIET_HOURS("quiet hours"),
     HANDING_OFF("Jarvis is opening"),
   }
 
@@ -83,7 +81,8 @@ internal object WakePolicy {
       f.micMuted -> Reason.MIC_MUTED
       f.cameraInUse -> Reason.CAMERA
       f.micClaimed -> Reason.MIC_BUSY
-      f.quietHours -> Reason.QUIET_HOURS
+      // Wake listens 24/7 — quiet hours silence Jarvis's voice, never its ears. Only an off switch,
+      // a mute, a call, the camera, or another mic owner stops it.
       else -> null
     }
     return reason?.let { Decision.Pause(it) } ?: Decision.Listen
