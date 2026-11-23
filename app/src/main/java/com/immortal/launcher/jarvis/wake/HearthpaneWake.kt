@@ -18,8 +18,12 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import com.immortal.launcher.Calling
+import com.immortal.launcher.FleetConfig
+import com.immortal.launcher.HouseholdBus
 import com.immortal.launcher.JarvisHandoff
 import com.immortal.launcher.RemoteCompanionJarvis
+import com.immortal.launcher.RemoteCompanionStore
+import com.immortal.launcher.RemoteDiscovery
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -64,8 +68,36 @@ internal object HearthpaneWake {
   private var retryMs = RETRY_MS
   private var startPending = false
   private val listeningState = MutableStateFlow(false)
+  // True while a wake is waiting out the distributed-arbitration window: keeps the "heard you"
+  // indicator lit for instant feedback even though the mic has paused to hand off (D-ESP).
+  private var arbitrating = false
   private val startRunnable = Runnable { startPending = false; startNow() }
   private val minuteTick = Runnable { evaluate() }
+
+  /**
+   * Echo-Spatial-Perception across Portals: on a wake, claim it to the household and open Jarvis
+   * only if this Portal heard it clearest. Thin glue over the pure [WakeArbiter]; built lazily so
+   * [app] and friends are initialised. Delay runs on [main]; peer claims hop to [main] too.
+   */
+  private val arbitration: WakeArbitration by lazy {
+    WakeArbitration(
+        enabled = { JarvisWakeConfig.load(app).arbitrateAcrossPortals },
+        peersKnown = { runCatching { RemoteDiscovery.peersJson().length() > 0 }.getOrDefault(false) },
+        selfId = { RemoteCompanionStore.cachedId(app).orEmpty() },
+        selfRoom = { FleetConfig.name(app) },
+        now = { SystemClock.uptimeMillis() },
+        broadcast = { body -> HouseholdBus.send(app, WakeClaimCodec.TYPE, body) },
+        delay = WakeArbitration.Delay { delayMs, block ->
+          val runnable = Runnable(block)
+          main.postDelayed(runnable, delayMs)
+          val cancel: () -> Unit = { main.removeCallbacks(runnable) }
+          cancel
+        },
+        onOpen = ::openJarvisFromWake,
+        onYield = ::yieldToClearer,
+        onWaiting = { arbitrating = true; publishListening() },
+    )
+  }
 
   private enum class ModelState { UNLOADED, LOADING, READY, FAILED }
 
@@ -75,6 +107,12 @@ internal object HearthpaneWake {
     signals.register()
     jarvisRecording = JarvisRecording(app, main)
     MicClaims.onChange = { main.post { evaluate() } }
+    // A peer Portal's signed wake claim (bus verifies the household seal, freshness and self before us).
+    HouseholdBus.register(WakeClaimCodec.TYPE) { _, message ->
+      val fromId = message.from
+      val body = message.body
+      main.post { arbitration.onPeerClaim(fromId, body) }
+    }
     application.registerActivityLifecycleCallbacks(Lifecycle)
     com.immortal.launcher.jarvis.JarvisPrivacy.install(application)
     CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
@@ -150,7 +188,7 @@ internal object HearthpaneWake {
   }
 
   private fun publishListening() {
-    listeningState.value = WakeIndicator.shown(lastDecision, mic?.active == true)
+    listeningState.value = arbitrating || WakeIndicator.shown(lastDecision, mic?.active == true)
   }
 
   private fun scheduleStart(delayMs: Long) {
@@ -208,19 +246,34 @@ internal object HearthpaneWake {
     retryMs = RETRY_MS
     handoff = handoff.woke(SystemClock.uptimeMillis())
     evaluate()
+    // Let the household arbitrate (Echo Spatial Perception). When alone or the feature is off this
+    // calls [openJarvisFromWake] synchronously, so the single-Portal path keeps its old latency.
+    arbitration.onLocalWake(score, heardAtMs)
+  }
+
+  /** This Portal heard it clearest (or is alone): open Jarvis's card, as the direct handoff did. */
+  private fun openJarvisFromWake(heardAtMs: Long) {
+    arbitrating = false
     val host = resumed?.get()
     if (host == null || host.isFinishing) {
       Log.i(TAG, "heard Hey Jarvis but no Hearthpane screen is in front any more")
       mic?.stop()
       return
     }
-    Log.i(TAG, "heard Hey Jarvis (score ${"%.2f".format(score)}); opening Jarvis " +
-        "${SystemClock.uptimeMillis() - heardAtMs} ms later")
+    Log.i(TAG, "opening Jarvis ${SystemClock.uptimeMillis() - heardAtMs} ms after the wake")
     jarvisRecording.watch { mic?.stop() }
     if (!JarvisHandoff.launchFromWake(host, heardAtMs)) {
       Log.w(TAG, "Jarvis could not be opened from a wake")
       mic?.stop()
     }
+  }
+
+  /** A clearer Portal won: suppress this wake, drop the indicator and resume listening. No person data. */
+  private fun yieldToClearer(room: String) {
+    arbitrating = false
+    Log.i(TAG, "yielded to a clearer Portal" + if (room.isNotBlank()) " ($room)" else "")
+    handoff = WakeHandoff() // we are not handing off after all; let the mic resume for next time.
+    evaluate()
   }
 
   private fun handleEnded(reason: String) {

@@ -36,6 +36,16 @@ internal object JarvisSettings {
                           "while the camera is in use, on the photo frame and in quiet hours.",
                       scope = SettingScope.HOUSEHOLD),
                   BoolSpec(
+                      "arbitrateAcrossPortals",
+                      "Only the nearest Portal answers",
+                      get = { it.arbitrateAcrossPortals },
+                      set = JarvisWakeConfig::setArbitrateAcrossPortals,
+                      help = "When more than one Portal hears “Hey Jarvis” at once, only the one that " +
+                          "heard it clearest — the closest — opens Jarvis and answers. The others stay " +
+                          "quiet. Off: every Portal that hears it answers on its own.",
+                      visible = { _, s -> s.wakeOnScreens },
+                      scope = SettingScope.HOUSEHOLD),
+                  BoolSpec(
                       "learnFromConversations",
                       "Jarvis learns from conversations",
                       get = { it.learnFromConversations },
