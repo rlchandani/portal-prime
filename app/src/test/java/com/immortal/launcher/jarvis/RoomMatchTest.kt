@@ -34,4 +34,23 @@ class RoomMatchTest {
     for (w in listOf(null, "", "all", "everyone", "every room", "to everyone", "the whole house")) assertTrue("$w", RoomMatch.meansAll(w))
     assertFalse(RoomMatch.meansAll("kitchen"))
   }
+
+  @Test fun trailingDeviceWordsAreIgnored() {
+    assertEquals("Kitchen", RoomMatch.find("the kitchen lights", rooms))
+    assertEquals("Kitchen", RoomMatch.find("kitchen fan", rooms))
+    assertEquals("Office", RoomMatch.find("office lamp", rooms))
+  }
+
+  @Test fun bathroomSynonymsFoldToTheSameRoom() {
+    val baths = listOf("Guest Bath", "Kitchen")
+    assertEquals("Guest Bath", RoomMatch.find("the guest bathroom lights", baths))
+    assertEquals("Guest Bath", RoomMatch.find("guest washroom", baths))
+  }
+
+  @Test fun aNameWhoseEveryWordWasSaidMatchesWhenUnambiguous() {
+    val nook = listOf("Nook", "Kitchen")
+    assertEquals("Nook", RoomMatch.find("reading nook", nook))
+    // Still ambiguous prefixes match nothing.
+    assertNull(RoomMatch.find("of", rooms))
+  }
 }
