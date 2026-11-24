@@ -107,4 +107,48 @@ class NogapBufferTest {
     first[0] = 99
     assertArrayEquals(bytes(3, 4), buf.pcm())
   }
+
+  // ---- speech prefix (the VAD handoff decision) ------------------------------------------------------------------
+
+  private val frameBytes = NogapVad.FRAME_BYTES
+
+  private fun speechFrame(amp: Int = 8_000): ByteArray = ByteArray(frameBytes) { i ->
+    val s = i / 2
+    val v = if ((s / 8) % 2 == 0) amp else -amp
+    if (i % 2 == 0) (v and 0xFF).toByte() else (v shr 8).toByte()
+  }
+
+  private fun silenceFrame() = ByteArray(frameBytes)
+
+  @Test fun speechPrefixIsEmptyBeforeTrigger() {
+    val buf = NogapBuffer()
+    assertArrayEquals(ByteArray(0), buf.speechPrefix())
+  }
+
+  @Test fun commandStartIsThePreRollLength() {
+    val buf = NogapBuffer()
+    buf.feedPreroll(speechFrame(), frameBytes)
+    buf.trigger()
+    assertEquals(frameBytes, buf.commandStart())
+  }
+
+  @Test fun speechPrefixIsEmptyWhenOnlySilenceFollowsTheWakeWord() {
+    val buf = NogapBuffer()
+    buf.feedPreroll(speechFrame(), frameBytes) // the wake word
+    buf.trigger()
+    repeat(8) { buf.feedCommand(silenceFrame(), frameBytes) } // ~160 ms of room noise, no command
+    assertArrayEquals(ByteArray(0), buf.speechPrefix())
+  }
+
+  @Test fun speechPrefixForwardsTheCommandWhenSpeechFollows() {
+    val buf = NogapBuffer()
+    buf.feedPreroll(speechFrame(), frameBytes) // the wake word
+    buf.trigger()
+    repeat(5) { buf.feedCommand(speechFrame(), frameBytes) } // the command
+    repeat(12) { buf.feedCommand(silenceFrame(), frameBytes) } // trailing silence, beyond the trail pad, to be trimmed
+
+    val prefix = buf.speechPrefix()
+    assertTrue(prefix.isNotEmpty())
+    assertTrue("trailing silence must be trimmed", prefix.size < buf.pcm().size)
+  }
 }
