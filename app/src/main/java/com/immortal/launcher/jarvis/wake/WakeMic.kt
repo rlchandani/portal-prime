@@ -215,7 +215,18 @@ internal class WakeMic(
         buffer?.feedCommand(pcm, n)
         pcm.fill(0)
       }
-      if (buffer != null) nogap?.write(buffer.pcm())
+      if (buffer != null) {
+        // Only forward audio that actually holds a command. A bare "Hey Jarvis" leaves ~880 ms of silence/room noise
+        // on the bridge; forwarding it makes Gemini transcribe noise into a nonsense word and answer it. When the
+        // command region is silent we send nothing (the handoff file stays deleted), so Jarvis just opens and listens.
+        val prefix = buffer.speechPrefix()
+        if (prefix.isEmpty()) {
+          Log.i(TAG, "nogap: prefix silent, skipping")
+        } else {
+          Log.i(TAG, "nogap: prefix has speech, forwarding ${NogapPlan.msForBytes(prefix.size)}ms")
+          nogap?.write(prefix)
+        }
+      }
     }
 
     private fun report(outcome: Outcome) {

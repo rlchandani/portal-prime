@@ -38,6 +38,12 @@ internal object NogapPlan {
     return (bytes - (bytes and 1)).toInt() // drop a stray odd byte: keep samples whole
   }
 
+  /** The whole-ms duration [bytes] of this PCM format occupies (for logging). Inverse of [bytesForMs]. */
+  fun msForBytes(bytes: Int): Long {
+    val bytesPerMs = SAMPLE_RATE.toLong() * (BITS_PER_SAMPLE / 8) * CHANNELS / 1000
+    return if (bytesPerMs <= 0) 0 else bytes / bytesPerMs
+  }
+
   /** The pre-roll ring's capacity in bytes. */
   fun prerollCapacityBytes(): Int = bytesForMs(PREROLL_MS)
 

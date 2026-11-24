@@ -28,6 +28,9 @@ internal class NogapBuffer(
   private val recorded = ByteArray(capBytes.coerceAtLeast(0))
   private var recordedLen = 0
   private var recording = false
+  // Where the command audio begins in [recorded]: the length of the pre-roll (wake-word) snapshot taken at [trigger].
+  // Everything from here on is what the person said after the wake word — the region [speechPrefix] examines.
+  private var commandStart = 0
 
   /** Buffer the most recent raw pre-AGC audio while still listening. No-op once [trigger] has started recording. */
   fun feedPreroll(src: ByteArray, length: Int) {
@@ -43,6 +46,7 @@ internal class NogapBuffer(
     val take = minOf(snapshot.size, recorded.size)
     System.arraycopy(snapshot, snapshot.size - take, recorded, 0, take)
     recordedLen = take
+    commandStart = take
   }
 
   /** Append the first [length] bytes of command audio (whole samples), stopping at the cap. Only while recording. */
@@ -62,4 +66,20 @@ internal class NogapBuffer(
 
   /** The whole handoff buffer — pre-roll then command — as a fresh array. Empty until [trigger]. */
   fun pcm(): ByteArray = recorded.copyOf(recordedLen)
+
+  /** Where the command audio begins in the buffer (= the pre-roll length); exposed for tests. */
+  fun commandStart(): Int = commandStart
+
+  /**
+   * The speech to forward to Jarvis: the command audio only, with its leading/trailing silence trimmed
+   * ([NogapVad.commandWindow]). Empty when the command region holds no speech — a bare wake word with only silence or
+   * room noise after it, which must NOT be forwarded (Gemini would transcribe the noise and answer it). Empty until
+   * [trigger].
+   */
+  fun speechPrefix(): ByteArray {
+    if (!recording) return ByteArray(0)
+    val window = NogapVad.commandWindow(recorded, recordedLen, commandStart)
+    if (window.isEmpty) return ByteArray(0)
+    return recorded.copyOfRange(window.start, window.end)
+  }
 }
