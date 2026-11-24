@@ -127,6 +127,16 @@ internal object JarvisHandoff {
         else -> intent.putExtra(key, value.toString())
       }
     }
+    // Zero-gap handoff: on a wake, hand Jarvis the captured pre-roll + command PCM as a content Uri with a per-launch
+    // read grant (extras are not auto-granted, so the Uri also rides in ClipData). The file is written by the capture
+    // thread at the end of the warm-mic bridge; Jarvis reads it with a bounded retry. See docs/agents/nogap-handoff.md.
+    if (wake) {
+      NogapHandoff.uri(context)?.let { uri ->
+        intent.putExtra(NogapHandoff.EXTRA_WAKE_PCM, uri.toString())
+        intent.clipData = android.content.ClipData.newRawUri("wake-pcm", uri)
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      }
+    }
     return intent
   }
 

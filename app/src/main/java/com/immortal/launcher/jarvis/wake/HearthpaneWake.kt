@@ -21,6 +21,7 @@ import com.immortal.launcher.Calling
 import com.immortal.launcher.FleetConfig
 import com.immortal.launcher.HouseholdBus
 import com.immortal.launcher.JarvisHandoff
+import com.immortal.launcher.NogapHandoff
 import com.immortal.launcher.RemoteCompanionJarvis
 import com.immortal.launcher.RemoteCompanionStore
 import com.immortal.launcher.RemoteDiscovery
@@ -53,6 +54,8 @@ internal object HearthpaneWake {
   private const val RETRY_MS = 2_000L
   private const val MAX_RETRY_MS = 60_000L
   private const val MINUTE_MS = 60_000L
+  // Give Jarvis well past its bounded read window to consume the handoff buffer, then delete it (privacy).
+  private const val NOGAP_CLEANUP_MS = 12_000L
 
   private val main = Handler(Looper.getMainLooper())
   private val loader = Executors.newSingleThreadExecutor { Thread(it, "hearthpane-wake-load").apply { isDaemon = true } }
@@ -264,7 +267,9 @@ internal object HearthpaneWake {
     loadedMonitorMode = monitorOn
     val monitor = if (monitorOn) WakeMonitor.open(app) else null
     if (monitorOn) Log.i(TAG, "WAKE MONITOR: dry-run mode ON — handoffs suppressed; snippets to ${WakeMonitor.path(app)}")
-    return WakeMic(loaded, MicEvents, monitor, WakeWord.current(app).label)
+    // Zero-gap handoff: capture the pre-roll + command for Jarvis, except in monitor mode (which never hands off).
+    val nogap = if (monitorOn) null else WakeMic.Nogap { pcm -> NogapHandoff.write(app, pcm) }
+    return WakeMic(loaded, MicEvents, monitor, WakeWord.current(app).label, nogap)
   }
 
   private fun loadModel() {
@@ -315,10 +320,15 @@ internal object HearthpaneWake {
       return
     }
     Log.i(TAG, "opening Jarvis ${SystemClock.uptimeMillis() - heardAtMs} ms after the wake")
+    // Clear any previous wake's handoff buffer so Jarvis never reads a stale command while this one is still being
+    // captured on the bridge; the capture thread writes the fresh one at the end of the bridge (NogapHandoff).
+    NogapHandoff.delete(app)
     jarvisRecording.watch { mic?.stop() }
     if (!JarvisHandoff.launchFromWake(host, heardAtMs)) {
       Log.w(TAG, "Jarvis could not be opened from a wake")
       mic?.stop()
+    } else {
+      main.postDelayed({ NogapHandoff.delete(app) }, NOGAP_CLEANUP_MS)
     }
   }
 

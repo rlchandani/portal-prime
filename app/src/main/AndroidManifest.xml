@@ -858,6 +858,19 @@
             <meta-data android:name="com.portal.assistant.tools.summary" android:value="@string/jarvis_tools_summary" />
         </provider>
 
+        <!-- Zero-gap wake handoff: shares only files/nogap/ (the captured command PCM) with Jarvis's float card,
+             through a per-launch FLAG_GRANT_READ_URI_PERMISSION grant. Not exported; no raw path crosses.
+             See docs/agents/nogap-handoff.md. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.wake-handoff"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/wake_handoff_paths" />
+        </provider>
+
         <!-- Cold start: none of androidx Startup's initializers belong in bindApplication here.
              EmojiCompat can't load a font on a Portal (no font provider, no GMS) and nothing reads
              ProcessLifecycleOwner, yet together they cost ~130 ms of storage waits on a cold boot.

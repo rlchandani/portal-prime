@@ -34,7 +34,17 @@ internal class WakeMic(
     private val events: Events,
     private val monitor: WakeMonitor? = null,
     private val wakeWordLabel: String = "",
+    private val nogap: Nogap? = null,
 ) {
+  /**
+   * The zero-gap handoff sink (null off, or in monitor mode which suppresses handoffs). When present, the capture
+   * loop keeps a [NogapBuffer] of the pre-roll and the warm-mic bridge audio it would otherwise discard, and hands
+   * the whole buffer to [write] at the end of the bridge so Jarvis can play it into Gemini ahead of its live mic.
+   */
+  fun interface Nogap {
+    fun write(pcm: ByteArray)
+  }
+
   interface Events {
     /**
      * Capture thread: "Hey Jarvis" was heard at [uptimeMs] with smoothed [score]. Detection has ended; the recorder
@@ -80,6 +90,8 @@ internal class WakeMic(
       val features = IntArray(MicroFilterbank.CHANNELS)
       var score = model.scoreTemplate
       var agc = WakeAgc()
+      // Zero-gap handoff: buffer the pre-roll and the bridge audio (null off / in monitor mode). Fed raw pre-AGC.
+      val nogapBuffer = if (nogap != null) NogapBuffer() else null
       var level: WakeLevel? = WakeLevel()
       var maxQ8 = 0
       var bestScore = 0f
@@ -112,6 +124,7 @@ internal class WakeMic(
           if (n < 0) return Outcome.Ended("read error $n")
           // Buffer the raw pre-AGC audio and level it for the tick, before the in-place gain below.
           if (monitor != null) { monitor.ring.append(pcm, n); tickLevel = tickLevel.add(pcm, n) }
+          nogapBuffer?.feedPreroll(pcm, n)
           level = level?.add(pcm, n)?.let { if (it.complete) { Log.i(TAG, it.describe()); null } else it }
           for (offset in 0..n - CHUNK_BYTES step CHUNK_BYTES) {
             agc = agc.apply(pcm, offset, CHUNK_BYTES)
@@ -134,8 +147,9 @@ internal class WakeMic(
               prevMean = score.mean
               // Never hand off in monitor mode: keep listening so the whole conversation is measured.
             } else if (score.triggered) {
+              nogapBuffer?.trigger()
               events.onWake(SystemClock.uptimeMillis(), score.mean)
-              bridge(rec, pcm)
+              bridge(rec, pcm, nogapBuffer)
               return Outcome.Reported
             }
           }
@@ -147,14 +161,24 @@ internal class WakeMic(
     }
 
     /**
-     * The warm-mic bridge after a wake: keep the input running, reading and discarding everything (nothing reaches
-     * the frontend, nothing is kept), until [stop] — Jarvis's own recording went live — or [BRIDGE_MS]. Jarvis's card
-     * is the top app by then, so Android gives *it* the audio; its recorder attaches to a running input instead of
-     * waking the audio HAL from standby (~250 ms on Family), which is most of wake-to-listening.
+     * The warm-mic bridge after a wake: keep the input running until [stop] — Jarvis's own recording went live — or
+     * [BRIDGE_MS]. Jarvis's card is the top app by then, so Android gives *it* the audio; its recorder attaches to a
+     * running input instead of waking the audio HAL from standby (~250 ms on Family), which is most of
+     * wake-to-listening.
+     *
+     * For the zero-gap handoff ([nogap] present) this audio — the command spoken right after the wake word, which
+     * used to be read and discarded — is buffered into [buffer] (capped) and written out for Jarvis at the end. With
+     * no sink it is still read and discarded, exactly as before.
      */
-    private fun bridge(rec: AudioRecord, pcm: ByteArray) {
+    private fun bridge(rec: AudioRecord, pcm: ByteArray, buffer: NogapBuffer?) {
       val end = SystemClock.uptimeMillis() + BRIDGE_MS
-      while (live && SystemClock.uptimeMillis() < end && rec.read(pcm, 0, READ_BYTES) >= 0) pcm.fill(0)
+      while (live && SystemClock.uptimeMillis() < end && buffer?.full() != true) {
+        val n = rec.read(pcm, 0, READ_BYTES)
+        if (n < 0) break
+        buffer?.feedCommand(pcm, n)
+        pcm.fill(0)
+      }
+      if (buffer != null) nogap?.write(buffer.pcm())
     }
 
     private fun report(outcome: Outcome) {
