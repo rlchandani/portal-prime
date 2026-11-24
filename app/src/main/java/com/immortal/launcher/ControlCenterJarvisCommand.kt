@@ -56,8 +56,8 @@ internal object CcHomeCommand {
     val explicit = what(text)
     val candidates = s.entities.values.filter { it.id !in s.registry?.tesla?.all.orEmpty() && it.domain in CONTROLLABLE }
     val device = bestDevice(text, candidates, explicit, verb)
-    val rooms = rooms(s, text)
-    val roomLen = rooms.maxOfOrNull { it.matched.length } ?: 0
+    val roomsFound = rooms(s, text)
+    val roomLen = (roomsFound as? Rooms.Named)?.matches?.maxOfOrNull { it.matched.length } ?: 0
     if (device != null && device.second.length > roomLen) {
       val e = device.first
       val what = explicit ?: kindOf(e) ?: return CcHomeIntent.Unclear("I can't control ${e.name} by voice.")
@@ -68,13 +68,14 @@ internal object CcHomeCommand {
     val floor = floor(s, text)
     val whole = WHOLE.containsMatchIn(text)
     val scope: Scope = when {
-      rooms.isNotEmpty() -> Scope(rooms.map { it.id }.distinct(), placeOf(rooms.map { it.name }), null)
+      roomsFound is Rooms.Ambiguous -> return CcHomeIntent.Unclear(whichRoom(roomsFound.names))
+      roomsFound is Rooms.Named -> Scope(roomsFound.matches.map { it.id }.distinct(), placeOf(roomsFound.matches.map { it.name }), null)
       floor != null -> Scope(roomsOn(s, floor.first), floor.second.lowercase(), floor.first)
       // "Close the garage" needs no room, but only when the words named the kind: an unknown name
       // ("unlock the boat") must never fall through to every lock in the house.
       whole || what in HOUSE_WIDE && (explicit != null || verb == CcHomeVerb.ARM || verb == CcHomeVerb.DISARM) ->
         Scope(null, "the house", null)
-      else -> return CcHomeIntent.Unclear("Which room? I know ${knownRooms(s)}.")
+      else -> return CcHomeIntent.Unclear("Which room? I know ${knownRooms(s, text)}.")
     }
     val inScope = candidates.filter { e -> fits(e, what) && (scope.roomIds == null || roomOf(s, e.id) in scope.roomIds) }
     if (inScope.isEmpty()) return CcHomeIntent.Unclear("I don't see any ${what.noun} in ${scope.place}.")
@@ -83,7 +84,18 @@ internal object CcHomeCommand {
 
   private class Scope(val roomIds: List<String>?, val place: String, val floorId: String?)
 
-  private class RoomMatch(val id: String, val name: String, val matched: String)
+  /** One Home Assistant area the household's words pointed at, with its synonym-folded tokens. */
+  private class RoomMatch(val id: String, val name: String, val tokens: List<String>) {
+    /** How much of a room name was matched, for the room-vs-named-device tiebreak. */
+    val matched: String = tokens.joinToString(" ")
+  }
+
+  /** What the words named among the Portal's rooms: one or more rooms, two the same ("which bathroom?"), or none. */
+  private sealed interface Rooms {
+    data class Named(val matches: List<RoomMatch>) : Rooms
+    data class Ambiguous(val names: List<String>) : Rooms
+    object None : Rooms
+  }
 
   private fun act(s: CcUiState, text: String, verb: CcHomeVerb, what: CcHomeWhat, targets: List<CcEntity>, place: String?, device: String?,
                   value: Double?, roomIds: List<String>, floorId: String?): CcHomeIntent {
@@ -240,17 +252,36 @@ internal object CcHomeCommand {
         e to name
       }.maxByOrNull { it.second.length }
 
-  private fun rooms(s: CcUiState, text: String): List<RoomMatch> {
+  /**
+   * The Home Assistant areas the words named, matched forgivingly ([HomeRoomMatch]): every token of
+   * an area's name must appear in the request, so "the guest bathroom" reaches an area called "Guest
+   * Bath" and order doesn't matter. A more specific area (more tokens) wins over one whose tokens it
+   * fully contains ("master bathroom" beats a bare "bathroom"). When two equally specific areas are
+   * left — the household said "bathroom" and there are two — it is [Rooms.Ambiguous] so we ask which.
+   */
+  private fun rooms(s: CcUiState, text: String): Rooms {
     val named = LinkedHashMap<String, String>()
     s.plan?.floors?.forEach { f -> f.rooms.forEach { r -> named.putIfAbsent(r.id, r.name) } }
     s.registry?.areas?.forEach { a -> named.putIfAbsent(a.id, a.name) }
-    return named.mapNotNull { (id, name) ->
-      aliases(name).filter { contains(text, it) }.maxByOrNull { it.length }?.let { RoomMatch(id, name, it) }
-    }.let { all ->
-      // "living room" also contains "room": keep only matches no longer match covers.
-      all.filter { m -> all.none { o -> o !== m && o.matched.length > m.matched.length && o.matched.contains(m.matched) } }
+    val request = HomeRoomMatch.requestTokens(text)
+    val hits = named.mapNotNull { (id, name) ->
+      val tokens = HomeRoomMatch.tokens(name)
+      if (HomeRoomMatch.matches(tokens, request)) RoomMatch(id, name, tokens) else null
+    }
+    val specific = hits.filter { m -> hits.none { o -> o !== m && o.tokens.size > m.tokens.size && o.tokens.containsAll(m.tokens) } }
+    val tied = specific.groupBy { it.tokens.toSet() }.values.firstOrNull { it.size > 1 }
+    return when {
+      specific.isEmpty() -> Rooms.None
+      tied != null -> Rooms.Ambiguous(tied.map { it.name })
+      else -> Rooms.Named(specific)
     }
   }
+
+  /** "There's more than one: Guest Bath and Master Bath. Which one?" — kept short for the spoken reply. */
+  private fun whichRoom(names: List<String>): String = "There's more than one: ${andList(names)}. Which one?"
+
+  private fun andList(names: List<String>): String =
+      if (names.size <= 1) names.joinToString("") else names.dropLast(1).joinToString(", ") + " and " + names.last()
 
   /** A room's spoken names: "Mia's room" → "mias room", "mias"; "Living room" → "living room", "living". */
   fun aliases(name: String): List<String> {
@@ -278,11 +309,19 @@ internal object CcHomeCommand {
   private fun floorOfRooms(s: CcUiState, rooms: List<String>): String? =
       rooms.firstNotNullOfOrNull { id -> s.plan?.floors?.firstOrNull { f -> f.rooms.any { it.id == id } }?.id }
 
-  private fun knownRooms(s: CcUiState): String {
+  /**
+   * The rooms Jarvis can name back when it can't place what was said, so the reply documents itself
+   * ("Which room? I know Kitchen, Guest Bath, …"). Any room sharing a word with the request is listed
+   * first (the closest guesses), then the rest, capped for a short spoken reply.
+   */
+  private fun knownRooms(s: CcUiState, text: String): String {
     val names = s.plan?.floors?.flatMap { f -> f.rooms.filter { !it.outdoor }.map { it.name } }.orEmpty().ifEmpty {
       s.registry?.areas?.map { it.name }.orEmpty()
     }
-    return if (names.isEmpty()) "no rooms yet" else names.take(KNOWN_ROOMS).joinToString(", ")
+    if (names.isEmpty()) return "no rooms yet"
+    val request = HomeRoomMatch.requestTokens(text)
+    val closest = names.filter { HomeRoomMatch.tokens(it).any { t -> t in request } }
+    return (closest + names).distinct().take(KNOWN_ROOMS).joinToString(", ")
   }
 
   private fun placeOf(names: List<String>): String {
