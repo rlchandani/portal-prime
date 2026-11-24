@@ -14,6 +14,7 @@ import android.media.audiofx.AutomaticGainControl
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
+import com.immortal.launcher.jarvis.wake.monitor.MonitorRing
 import com.immortal.launcher.jarvis.wake.monitor.WakeMonitor
 import com.immortal.launcher.jarvis.wake.monitor.WakeMonitorPlan
 
@@ -36,6 +37,7 @@ internal class WakeMic(
     private val monitor: WakeMonitor? = null,
     private val wakeWordLabel: String = "",
     private val nogap: Nogap? = null,
+    private val verifier: WakeVerifier? = null,
 ) {
   /**
    * The zero-gap handoff sink (null off, or in monitor mode which suppresses handoffs). When present, the capture
@@ -103,6 +105,10 @@ internal class WakeMic(
       var gatePrevTriggered = false
       // Zero-gap handoff: buffer the pre-roll and the bridge audio (null off / in monitor mode). Fed raw pre-AGC.
       val nogapBuffer = if (nogap != null) NogapBuffer() else null
+      // Stage-2 verifier window: the most recent ~1.5 s of raw pre-AGC PCM, snapshot at a fire to confirm the owner
+      // said the wake word (null when no personal verifier is staged — then the detector is stage-1 only). Runs in
+      // monitor mode too (pass/fail logged, never fired) so the owner can measure it.
+      val verifierRing = if (verifier != null) MonitorRing(VerifierFeatures.WIN * BYTES_PER_SAMPLE) else null
       var level: WakeLevel? = WakeLevel()
       var maxQ8 = 0
       var bestScore = 0f
@@ -137,6 +143,7 @@ internal class WakeMic(
           if (monitor != null) { monitor.ring.append(pcm, n); tickLevel = tickLevel.add(pcm, n) }
           preAgcWindow = preAgcWindow.add(pcm, n)
           nogapBuffer?.feedPreroll(pcm, n)
+          verifierRing?.append(pcm, n)
           level = level?.add(pcm, n)?.let { if (it.complete) { Log.i(TAG, it.describe()); null } else it }
           for (offset in 0..n - CHUNK_BYTES step CHUNK_BYTES) {
             agc = agc.apply(pcm, offset, CHUNK_BYTES)
@@ -163,6 +170,13 @@ internal class WakeMic(
                   is WakeFireGate.Decision.Reject ->
                       Log.i(TAG, "WAKE MONITOR: gate would reject (${gate.reason}), handoff suppressed")
                 }
+                // Measure the stage-2 verifier in the dry run too: score the trigger window and log pass/fail (the
+                // handoff stays suppressed). Lets the owner see whether stage 2 separates real wakes from false fires.
+                if (verifier != null && verifierRing != null) {
+                  val vScore = verifier.score(verifierWindow(verifierRing))
+                  Log.i(TAG, "WAKE MONITOR verifier: ${if (vScore >= verifier.threshold) "pass" else "fail"} " +
+                      "(score ${"%.3f".format(vScore)}, threshold ${"%.3f".format(verifier.threshold)})")
+                }
               }
               wasTriggered = score.triggered
               prevMean = score.mean
@@ -173,14 +187,26 @@ internal class WakeMic(
               if (!gatePrevTriggered) {
                 when (val gate = WakeFireGate.decide(preAgcWindow.dbfs, agc.gain, score.mean)) {
                   WakeFireGate.Decision.Fire -> {
-                    Log.i(TAG, "WAKE gate: allowed (gain ${"%.1f".format(agc.gain)}, " +
-                        "rms ${preAgcWindow.dbfs?.let { "%.1f".format(it) } ?: "silent"} dBFS, " +
-                        "score ${"%.2f".format(score.mean)})")
-                    // Passed the gate: snapshot the pre-roll and hand the zero-gap buffer off to Jarvis.
-                    nogapBuffer?.trigger()
-                    events.onWake(SystemClock.uptimeMillis(), score.mean)
-                    bridge(rec, pcm, nogapBuffer)
-                    return Outcome.Reported
+                    // Stage-2 confirmation: a personal verifier (if staged) must agree the owner said the wake word,
+                    // else the fire is dropped and we keep listening. No verifier staged -> confirmed as before.
+                    val vScore = if (verifier != null && verifierRing != null)
+                      verifier.score(verifierWindow(verifierRing)) else null
+                    when (val verdict = WakeVerifyGate.decide(vScore, verifier?.threshold ?: 1.0)) {
+                      WakeVerifyGate.Decision.Confirm -> {
+                        Log.i(TAG, "WAKE gate: allowed (gain ${"%.1f".format(agc.gain)}, " +
+                            "rms ${preAgcWindow.dbfs?.let { "%.1f".format(it) } ?: "silent"} dBFS, " +
+                            "score ${"%.2f".format(score.mean)}, " +
+                            "verifier ${vScore?.let { "%.3f".format(it) } ?: "off"})")
+                        // Passed both stages: snapshot the pre-roll and hand the zero-gap buffer off to Jarvis.
+                        nogapBuffer?.trigger()
+                        events.onWake(SystemClock.uptimeMillis(), score.mean)
+                        bridge(rec, pcm, nogapBuffer)
+                        return Outcome.Reported
+                      }
+                      is WakeVerifyGate.Decision.Reject -> Log.i(TAG, "WAKE verifier: rejected " +
+                          "(score ${"%.3f".format(verdict.score)} < threshold ${"%.3f".format(verdict.threshold)}), " +
+                          "kept listening")
+                    }
                   }
                   is WakeFireGate.Decision.Reject -> Log.i(TAG, "WAKE gate: rejected (${gate.reason})")
                 }
@@ -307,7 +333,27 @@ internal class WakeMic(
     null
   }
 
+  /**
+   * The verifier's input window: the most recent ~1.5 s of raw pre-AGC PCM from [ring], as 16 kHz float samples in
+   * [-1, 1], left-padded with silence when the ring has not filled yet (e.g. a fire within the first 1.5 s). The ring
+   * is capped at exactly [VerifierFeatures.WIN] samples, so this is "the 1.5 s ending at the trigger."
+   */
+  private fun verifierWindow(ring: MonitorRing): FloatArray {
+    val pcm = ring.snapshot()
+    val samples = pcm.size / BYTES_PER_SAMPLE
+    val out = FloatArray(VerifierFeatures.WIN)
+    val base = VerifierFeatures.WIN - samples // left-pad with silence if under-filled
+    for (i in 0 until samples) {
+      val lo = pcm[2 * i].toInt() and 0xFF
+      val hi = pcm[2 * i + 1].toInt() // sign-extended high byte
+      out[base + i] = ((hi shl 8) or lo) / 32768f
+    }
+    return out
+  }
+
   private companion object {
+    /** 16-bit mono PCM. */
+    const val BYTES_PER_SAMPLE = 2
     /** One daemon thread for recorder stops, off the main thread (see [stop]). */
     val stopper: java.util.concurrent.Executor = java.util.concurrent.Executors.newSingleThreadExecutor { task ->
       Thread(task, "hearthpane-wake-stop").apply { isDaemon = true }

@@ -269,7 +269,12 @@ internal object HearthpaneWake {
     if (monitorOn) Log.i(TAG, "WAKE MONITOR: dry-run mode ON — handoffs suppressed; snippets to ${WakeMonitor.path(app)}")
     // Zero-gap handoff: capture the pre-roll + command for Jarvis, except in monitor mode (which never hands off).
     val nogap = if (monitorOn) null else WakeMic.Nogap { pcm -> NogapHandoff.write(app, pcm) }
-    return WakeMic(loaded, MicEvents, monitor, WakeWord.current(app).label, nogap)
+    // Stage-2 verifier: the owner's side-loaded personal confirmer, if one is staged (else stage-1 only — no
+    // regression). It runs in monitor mode too so its effect can be measured before trusting it to drop fires.
+    val verifier = WakeVerifierStore.load(app)
+    Log.i(TAG, if (verifier != null) "wake verifier: staged (threshold ${"%.3f".format(verifier.threshold)})"
+        else "wake verifier: none staged, stage-1 only")
+    return WakeMic(loaded, MicEvents, monitor, WakeWord.current(app).label, nogap, verifier)
   }
 
   private fun loadModel() {

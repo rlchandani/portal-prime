@@ -25,6 +25,15 @@
 
 3. Runtime: TensorFlow Lite 2.16.1 (org.tensorflow:tensorflow-lite), Apache License 2.0.
 
+4. Stage-2 wake verifier (optional, loaded at runtime only): an on-device logistic-regression confirmer
+   (FloatFft / VerifierMel / VerifierFeatures / WakeVerifier) that runs after the model fires, to separate
+   the owner's real "Hey Jarvis" from conversation that false-fired stage 1. Its feature pipeline reproduces
+   librosa's melspectrogram / MFCC / spectral features (librosa is ISC-licensed; no librosa code is included —
+   this is an independent re-implementation). Its float FFT (FloatFft) is an original Kotlin implementation of
+   the textbook radix-2 Cooley-Tukey and Bluestein chirp-z algorithms (both long in the public domain); it does
+   NOT reuse KISS FFT. The trained verifier numbers live in an owner-specific wake/verifier.json that, like the
+   personal wake model, is never bundled, committed, synced to phones or shipped over OTA.
+
 Apache License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0
 
 Personal wake model (optional, loaded at runtime only): a Portal may be staged with a personal
