@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider map for the zero-gap wake handoff: only files/nogap/ is shared, and only via a
+     per-launch read grant to Jarvis's float card. See docs/agents/nogap-handoff.md. -->
+<paths>
+    <external-files-path name="nogap" path="nogap/" />
+</paths>
