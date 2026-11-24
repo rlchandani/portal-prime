@@ -49,6 +49,9 @@ internal class FleetActionApi(private val actions: FleetActions) {
       // Jarvis personalization test switch (operator only): {"forceOn":bool, "forgetAll":true}; answers counts only.
       "jarvis_memory_debug" -> json(200, JSONObject().put("ok", true).put("action", "jarvis_memory_debug")
           .put("result", actions.jarvisMemoryDebug(body)))
+      // Wake false-positive measurement, dry-run (operator only): {"enabled":bool}; answers counts + path only.
+      "wake_monitor_mode" -> json(200, JSONObject().put("ok", true).put("action", "wake_monitor_mode")
+          .put("result", actions.wakeMonitorMode(body)))
       "open_screen" -> openScreen(body)
       // Rotation test hook (operator only): {"request":"portrait"|"landscape"|"reverse_landscape"|"auto"|"forget"}.
       "orientation" -> {

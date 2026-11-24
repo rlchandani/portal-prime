@@ -13,6 +13,8 @@ import android.media.MediaRecorder
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
+import com.immortal.launcher.jarvis.wake.monitor.WakeMonitor
+import com.immortal.launcher.jarvis.wake.monitor.WakeMonitorPlan
 
 /**
  * Listening sessions on the microphone. Each [start] runs one capture thread that reads 30 ms of 16 kHz PCM at a
@@ -21,10 +23,17 @@ import android.util.Log
  * then bridges (reads and discards) until Jarvis's own recording is live, so Jarvis starts on a warm input.
  *
  * Audio never leaves this class: nothing is kept past the frontend's 30 ms window, logged or stored.
+ *
+ * When a [monitor] is supplied the mic runs in dry-run measurement mode: detection is unchanged (same AGC, model and
+ * scoring), but a wake NEVER hands off — it is logged and suppressed — and the detector logs the full score envelope
+ * once a second and saves short raw pre-AGC snippets around each low-probe crossing (see [WakeMonitorPlan]). With no
+ * monitor the behaviour is exactly today's.
  */
 internal class WakeMic(
     private val model: WakeWordModel,
     private val events: Events,
+    private val monitor: WakeMonitor? = null,
+    private val wakeWordLabel: String = "",
 ) {
   interface Events {
     /**
@@ -75,19 +84,34 @@ internal class WakeMic(
       var maxQ8 = 0
       var bestScore = 0f
       var tracedAt = SystemClock.uptimeMillis()
+      // Monitor mode only: the full-envelope tick level (reset each second) and the rising-edge state so a snippet and
+      // a "would-fire"/"suppressed" line are each logged once per crossing, not every 30 ms while the score lingers.
+      var tickLevel = WakeLevel()
+      var prevMean = 0f
+      var wasTriggered = false
+      monitor?.onSessionStart(System.currentTimeMillis())
       rec.startRecording()
       if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) return Outcome.Ended("mic busy")
       try {
         while (live) {
           val now = SystemClock.uptimeMillis()
           if (now - tracedAt >= TRACE_MS) {
-            // Numbers only, about once a second and only when the model stirred: lets a log show near misses.
-            if (maxQ8 > TRACE_MIN_Q8) Log.i(TAG, "near wake: max q8 $maxQ8, best score ${"%.2f".format(bestScore)}, " +
-                "gain ${"%.1f".format(agc.gain)}")
+            if (monitor != null) {
+              // Every second, even when low, so the trial captures the whole score envelope. Numbers only.
+              Log.i(TAG, "WAKE MONITOR tick: maxScore=${"%.2f".format(bestScore)} gain=${"%.1f".format(agc.gain)} " +
+                  "rms=${tickLevel.dbfs?.let { "%.1f".format(it) } ?: "silent"} dBFS")
+              tickLevel = WakeLevel()
+            } else if (maxQ8 > TRACE_MIN_Q8) {
+              // Numbers only, about once a second and only when the model stirred: lets a log show near misses.
+              Log.i(TAG, "near wake: max q8 $maxQ8, best score ${"%.2f".format(bestScore)}, " +
+                  "gain ${"%.1f".format(agc.gain)}")
+            }
             maxQ8 = 0; bestScore = 0f; tracedAt = now
           }
           val n = rec.read(pcm, 0, READ_BYTES)
           if (n < 0) return Outcome.Ended("read error $n")
+          // Buffer the raw pre-AGC audio and level it for the tick, before the in-place gain below.
+          if (monitor != null) { monitor.ring.append(pcm, n); tickLevel = tickLevel.add(pcm, n) }
           level = level?.add(pcm, n)?.let { if (it.complete) { Log.i(TAG, it.describe()); null } else it }
           for (offset in 0..n - CHUNK_BYTES step CHUNK_BYTES) {
             agc = agc.apply(pcm, offset, CHUNK_BYTES)
@@ -96,7 +120,20 @@ internal class WakeMic(
             score = score.next(q8)
             if (q8 > maxQ8) maxQ8 = q8
             if (score.mean > bestScore) bestScore = score.mean
-            if (score.triggered) {
+            if (monitor != null) {
+              if (WakeMonitorPlan.isRisingEdge(prevMean, score.mean)) {
+                val wall = System.currentTimeMillis()
+                Log.i(TAG, "WAKE MONITOR would-fire: score=${"%.2f".format(score.mean)} " +
+                    "gain=${"%.1f".format(agc.gain)} t=$wall")
+                monitor.saveSnippet(score.mean, agc.gain, wall, wakeWordLabel)
+              }
+              if (score.triggered && !wasTriggered) {
+                Log.i(TAG, "WAKE MONITOR: suppressed handoff (score ${"%.2f".format(score.mean)})")
+              }
+              wasTriggered = score.triggered
+              prevMean = score.mean
+              // Never hand off in monitor mode: keep listening so the whole conversation is measured.
+            } else if (score.triggered) {
               events.onWake(SystemClock.uptimeMillis(), score.mean)
               bridge(rec, pcm)
               return Outcome.Reported

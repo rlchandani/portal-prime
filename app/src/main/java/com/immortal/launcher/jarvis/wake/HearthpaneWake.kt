@@ -24,6 +24,8 @@ import com.immortal.launcher.JarvisHandoff
 import com.immortal.launcher.RemoteCompanionJarvis
 import com.immortal.launcher.RemoteCompanionStore
 import com.immortal.launcher.RemoteDiscovery
+import com.immortal.launcher.jarvis.wake.monitor.WakeMonitor
+import com.immortal.launcher.jarvis.wake.monitor.WakeMonitorDebug
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -64,6 +66,8 @@ internal object HearthpaneWake {
   private var modelState = ModelState.UNLOADED
   // The wake word the currently loaded [model] was loaded for, so a setting change can reload the matching model.
   private var loadedWakeWord: WakeWord? = null
+  // The monitor-mode the current [mic] was built for, so toggling the dry-run switch rebuilds the mic in the new mode.
+  private var loadedMonitorMode: Boolean? = null
   private var mic: WakeMic? = null
   private var lastDecision: WakePolicy.Decision? = null
   private var jarvisWakeChecked = false
@@ -141,6 +145,7 @@ internal object HearthpaneWake {
       if (::app.isInitialized) {
         jarvisWakeChecked = false // turned back on: check Jarvis's background wake again
         reloadModelIfWakeWordChanged()
+        reloadMicIfMonitorModeChanged()
         evaluate()
       }
     }
@@ -161,6 +166,20 @@ internal object HearthpaneWake {
     model = null
     loadedWakeWord = null
     modelState = ModelState.UNLOADED
+  }
+
+  /**
+   * The dry-run measurement switch was flipped (operator Fleet action). The loaded model is fine; only the mic needs
+   * rebuilding so it starts (or stops) suppressing handoffs and writing snippets. Drop the mic so the next capture
+   * session builds one in the new mode. Main thread.
+   */
+  private fun reloadMicIfMonitorModeChanged() {
+    val loaded = loadedMonitorMode ?: return // no mic built yet: startNow() reads the current mode
+    if (WakeMonitorDebug.isOn(app) == loaded) return
+    Log.i(TAG, "wake monitor mode changed to ${WakeMonitorDebug.isOn(app)}; rebuilding the mic")
+    mic?.stop()
+    mic = null
+    loadedMonitorMode = null
   }
 
   private fun facts(now: Long): WakePolicy.Facts {
@@ -230,9 +249,22 @@ internal object HearthpaneWake {
     }
     val loaded = model
     if (loaded == null) return loadModel()
-    val current = mic ?: WakeMic(loaded, MicEvents).also { mic = it }
+    val current = mic ?: buildMic(loaded).also { mic = it }
     current.start()
     publishListening()
+  }
+
+  /**
+   * Build the capture mic for the loaded model. In the dry-run measurement mode ([JarvisWakeConfig.wakeMonitorMode])
+   * the mic gets a [WakeMonitor] so it suppresses handoffs and records the score envelope and near-miss snippets; off,
+   * it is exactly today's mic. The chosen wake word's label rides along for the snippet sidecars.
+   */
+  private fun buildMic(loaded: WakeWordModel): WakeMic {
+    val monitorOn = WakeMonitorDebug.isOn(app)
+    loadedMonitorMode = monitorOn
+    val monitor = if (monitorOn) WakeMonitor.open(app) else null
+    if (monitorOn) Log.i(TAG, "WAKE MONITOR: dry-run mode ON — handoffs suppressed; snippets to ${WakeMonitor.path(app)}")
+    return WakeMic(loaded, MicEvents, monitor, WakeWord.current(app).label)
   }
 
   private fun loadModel() {
