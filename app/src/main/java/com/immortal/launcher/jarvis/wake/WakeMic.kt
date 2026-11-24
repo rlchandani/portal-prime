@@ -10,6 +10,7 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AutomaticGainControl
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
@@ -60,6 +61,10 @@ internal class WakeMic(
       if (previous?.isAlive == true) return report(Outcome.Ended("previous capture still closing"))
       val rec = open() ?: return report(Outcome.Ended("mic unavailable"))
       record = rec
+      // Best-effort: also switch OFF any platform (hardware) AGC effect on this session, so the board isn't quietly
+      // compressing quiet ambient up before our own [WakeAgc] and [WakeFireGate] ever see it. May be a no-op on this
+      // board (logged); the gate never depends on it — the gain cap + energy floor are the real levers (see class doc).
+      val hardwareAgc = disableHardwareAgc(rec.audioSessionId)
       val outcome = try {
         if (live) listen(rec) else Outcome.Ended("stopped")
       } catch (e: RuntimeException) {
@@ -67,6 +72,7 @@ internal class WakeMic(
         Outcome.Ended("capture error")
       } finally {
         record = null
+        runCatching { hardwareAgc?.release() }
         runCatching { rec.stop() }
         rec.release()
       }
@@ -80,6 +86,11 @@ internal class WakeMic(
       val features = IntArray(MicroFilterbank.CHANNELS)
       var score = model.scoreTemplate
       var agc = WakeAgc()
+      // Pre-AGC input energy over the detection window, for the orthogonal false-fire gate ([WakeFireGate]). Sized to
+      // the model's score window and fed the raw read below, before the in-place gain.
+      var preAgcWindow = WakeWindowLevel(maxFrames = score.window)
+      // Rising-edge latch so the gate decides (and logs) once per trigger burst, not every 30 ms it stays triggered.
+      var gatePrevTriggered = false
       var level: WakeLevel? = WakeLevel()
       var maxQ8 = 0
       var bestScore = 0f
@@ -112,6 +123,7 @@ internal class WakeMic(
           if (n < 0) return Outcome.Ended("read error $n")
           // Buffer the raw pre-AGC audio and level it for the tick, before the in-place gain below.
           if (monitor != null) { monitor.ring.append(pcm, n); tickLevel = tickLevel.add(pcm, n) }
+          preAgcWindow = preAgcWindow.add(pcm, n)
           level = level?.add(pcm, n)?.let { if (it.complete) { Log.i(TAG, it.describe()); null } else it }
           for (offset in 0..n - CHUNK_BYTES step CHUNK_BYTES) {
             agc = agc.apply(pcm, offset, CHUNK_BYTES)
@@ -134,9 +146,24 @@ internal class WakeMic(
               prevMean = score.mean
               // Never hand off in monitor mode: keep listening so the whole conversation is measured.
             } else if (score.triggered) {
-              events.onWake(SystemClock.uptimeMillis(), score.mean)
-              bridge(rec, pcm)
-              return Outcome.Reported
+              // Orthogonal false-fire gate: a model trigger only hands off when the UNAMPLIFIED input was loud/close,
+              // not quiet ambient the AGC amplified up. Decided once per trigger burst (rising edge). Numbers only.
+              if (!gatePrevTriggered) {
+                when (val gate = WakeFireGate.decide(preAgcWindow.dbfs, agc.gain, score.mean)) {
+                  WakeFireGate.Decision.Fire -> {
+                    Log.i(TAG, "WAKE gate: allowed (gain ${"%.1f".format(agc.gain)}, " +
+                        "rms ${preAgcWindow.dbfs?.let { "%.1f".format(it) } ?: "silent"} dBFS, " +
+                        "score ${"%.2f".format(score.mean)})")
+                    events.onWake(SystemClock.uptimeMillis(), score.mean)
+                    bridge(rec, pcm)
+                    return Outcome.Reported
+                  }
+                  is WakeFireGate.Decision.Reject -> Log.i(TAG, "WAKE gate: rejected (${gate.reason})")
+                }
+              }
+              gatePrevTriggered = true
+            } else {
+              gatePrevTriggered = false
             }
           }
         }
@@ -210,6 +237,29 @@ internal class WakeMic(
     if (rec.state == AudioRecord.STATE_INITIALIZED) return rec
     rec.release()
     return null
+  }
+
+  /**
+   * Switch OFF the platform's own AGC effect on [sessionId], if the board exposes an attachable one, and log whether
+   * it attached. Android does not guarantee that VOICE_RECOGNITION disables hardware AGC, so we ask explicitly; many
+   * boards (likely this Portal's) have no attachable effect, in which case this is a logged no-op. The caller releases
+   * the returned control at session end. Never throws into the capture thread; numbers/flags only, never audio.
+   */
+  private fun disableHardwareAgc(sessionId: Int): AutomaticGainControl? = runCatching {
+    if (!AutomaticGainControl.isAvailable()) {
+      Log.i(TAG, "hardware AGC: not available on this board; relying on gain cap + energy gate")
+      return null
+    }
+    val control = AutomaticGainControl.create(sessionId) ?: run {
+      Log.i(TAG, "hardware AGC: could not attach; relying on gain cap + energy gate")
+      return null
+    }
+    control.setEnabled(false)
+    Log.i(TAG, "hardware AGC: attached, requested disable (enabled=${control.enabled})")
+    control
+  }.getOrElse {
+    Log.i(TAG, "hardware AGC: attach failed (${it.javaClass.simpleName}); relying on gain cap + energy gate")
+    null
   }
 
   private companion object {
