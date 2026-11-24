@@ -19,7 +19,7 @@ import kotlin.math.roundToInt
  * Each 10 ms block measures its own peak. When that peak at the current gain would pass [TARGET_PEAK], the gain falls
  * by at most [ATTACK_STEP] per block (-1 dB). It then holds for [HOLD_BLOCKS] (2 s, so "Hey" and "Jarvis" are heard
  * at one level) from the last block that lowered it, and rises by [RELEASE_STEP] per block (+3 dB/s) back to
- * [MAX_GAIN]. Far, soft speech keeps the full ×32 that the far-field mic needs.
+ * [MAX_GAIN] (now capped at ×16, see that constant). Far, soft speech keeps the full ceiling the far-field mic needs.
  *
  * The change is gradual on purpose. The frontend's noise estimate follows the signal slowly, so a gain that jumps
  * 20 dB within one block probably leaves that estimate above the speech (likely, not proven). At the 0.85 cutoff on
@@ -47,7 +47,21 @@ internal data class WakeAgc(val gain: Float = MAX_GAIN, val holdBlocks: Int = 0)
     const val BLOCK_SAMPLES = 160
     /** About -6 dBFS. */
     const val TARGET_PEAK = 16_000
-    const val MAX_GAIN = 32f
+    /**
+     * The ceiling the adaptive pre-gain may reach, capped well below the original ×32. Family's live logs showed the
+     * wake model false-fires on quiet ambient conversation that the old ×32 ceiling amplified wildly: the false fires
+     * clustered at gain ≈7–32 on near-silent input. Capping the ceiling means the model simply never sees ambient
+     * amplified that hard — an orthogonal, upstream complement to [WakeFireGate], which rejects any fire that still
+     * squeaks through at high gain.
+     *
+     * ×16 keeps +24 dB of far-field lift (only 6 dB below the old ×32, so most of the measured far-field recall is
+     * retained) while halving the worst-case amplification of a resting room (≈-56 dBFS → ≈-32 dBFS into the model,
+     * instead of ≈-26). It stays far above [WakeFireGate.MAX_FIRE_GAIN] (5×), so the cap never masks or conflicts with
+     * the gate — the gate remains the primary, data-tuned defence and this is pure headroom reduction. On-device
+     * tuning may lower it further (toward 8–12×) once the gate is confirmed not to cost real wakes; the owner's real
+     * wakes sit at ≈1.0–1.4× and are unaffected by any cap in this range.
+     */
+    const val MAX_GAIN = 16f
     const val MIN_GAIN = 1f
     /** -1 dB per 10 ms. */
     const val ATTACK_STEP = 0.89f

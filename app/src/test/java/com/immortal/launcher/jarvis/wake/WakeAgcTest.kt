@@ -12,7 +12,8 @@ import org.junit.Test
 import kotlin.math.abs
 
 /**
- * The adaptive pre-gain. Far, soft speech is raised ×32. A shout brings the gain down by 1 dB per 10 ms until it fits.
+ * The adaptive pre-gain. Far, soft speech is raised up to the ×16 ceiling. A shout brings the gain down by 1 dB per
+ * 10 ms until it fits.
  * The gain holds through the pause between words and recovers at 3 dB/s.
  *
  * Measured on Family (2026-11-22, VOICE_RECOGNITION, 68 synthetic "Hey Jarvis" attempts at three loudness levels from
@@ -42,7 +43,7 @@ class WakeAgcTest {
     val pcm = block(20)
     val next = WakeAgc().apply(pcm, 0, pcm.size)
     assertEquals(WakeAgc.MAX_GAIN, next.gain, 0.001f)
-    assertEquals(640, peakOf(pcm))
+    assertEquals(20 * WakeAgc.MAX_GAIN.toInt(), peakOf(pcm))
   }
 
   @Test fun aShoutLowersTheGainByOneDecibelPerBlock() {
@@ -78,6 +79,18 @@ class WakeAgcTest {
     val pcm = block(20) + block(20)
     WakeAgc().apply(pcm, 0, blockBytes)
     assertEquals(20, abs((pcm[pcm.size - 1].toInt() shl 8) or (pcm[pcm.size - 2].toInt() and 0xFF)))
+  }
+
+  @Test fun theCeilingIsCappedWellBelowThirtyTwo() {
+    // The false-fire defence: the pre-gain must never reach the old ×32 that amplified quiet ambient into the model.
+    assertTrue("MAX_GAIN ${WakeAgc.MAX_GAIN}", WakeAgc.MAX_GAIN <= 16f)
+  }
+
+  @Test fun gainNeverExceedsTheCeilingEvenOnEndlessSilence() {
+    // Far/soft and silent input both pull toward the ceiling; it must clamp there, never past it.
+    val held = WakeAgc().feed(0, 5_000)
+    assertEquals(WakeAgc.MAX_GAIN, held.gain, 0.001f)
+    assertTrue(held.gain <= WakeAgc.MAX_GAIN)
   }
 
   @Test fun silenceKeepsFullGain() {
