@@ -326,14 +326,16 @@ internal object HearthpaneWake {
     }
     Log.i(TAG, "opening Jarvis ${SystemClock.uptimeMillis() - heardAtMs} ms after the wake")
     // Clear any previous wake's handoff buffer so Jarvis never reads a stale command while this one is still being
-    // captured on the bridge; the capture thread writes the fresh one at the end of the bridge (NogapHandoff).
-    NogapHandoff.delete(app)
+    // captured on the bridge; the capture thread writes the fresh one at the end of the bridge (NogapHandoff). The
+    // delete runs off this launch-critical thread on NogapHandoff's serial IO worker — it is only stale cleanup, so it
+    // need not block the launch — and that single worker also guarantees it finishes before the fresh write it queues.
+    NogapHandoff.deleteAsync(app)
     jarvisRecording.watch { mic?.stop() }
     if (!JarvisHandoff.launchFromWake(host, heardAtMs)) {
       Log.w(TAG, "Jarvis could not be opened from a wake")
       mic?.stop()
     } else {
-      main.postDelayed({ NogapHandoff.delete(app) }, NOGAP_CLEANUP_MS)
+      main.postDelayed({ NogapHandoff.deleteAsync(app) }, NOGAP_CLEANUP_MS)
     }
   }
 

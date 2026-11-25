@@ -6,12 +6,15 @@
  */
 package com.immortal.launcher
 
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.SystemClock
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.immortal.launcher.jarvis.HearthpaneScreens
 import com.immortal.launcher.jarvis.JarvisFloatLaunch
 import androidx.lifecycle.Lifecycle
@@ -44,6 +47,12 @@ internal object JarvisHandoff {
   private const val TAG = "JarvisHandoff"
   // UI-thread only. Rapid taps on the same launching Activity share its pending handoff; a stuck one expires.
   private val pendingHosts = JarvisPendingTaps<LifecycleOwner>()
+  // Whether Jarvis's float activity is installed, resolved once (a PackageManager binder IPC) instead of per wake,
+  // and invalidated on any install/update/removal of the Jarvis package so the route stays correct.
+  private val routeCache = JarvisRouteCache(
+      subscribe = ::subscribeToJarvisPackageChanges,
+      resolveInstalled = ::resolveFloatInstalled,
+  )
 
   private fun host(context: Context): LifecycleOwner? = generateSequence(context) { current ->
     (current as? ContextWrapper)?.baseContext?.takeUnless { it === current }
@@ -100,8 +109,35 @@ internal object JarvisHandoff {
     else -> "unknown"
   }
 
-  private fun floatInstalled(context: Context): Boolean = runCatching {
+  private fun floatInstalled(context: Context): Boolean = routeCache.floatInstalled(context)
+
+  /** The one real lookup: is Jarvis's float activity present? Guarded, so a missing package is simply "not installed". */
+  private fun resolveFloatInstalled(context: Context): Boolean = runCatching {
     context.packageManager.getActivityInfo(ComponentName(PACKAGE, JarvisFloatLaunch.FLOAT_ACTIVITY), 0)
+    true
+  }.getOrDefault(false)
+
+  /**
+   * Invalidate the cached route whenever the Jarvis package is installed, updated or removed, so an install/update is
+   * picked up and a stale "not installed" is never served. Package broadcasts are protected system events, so the
+   * receiver is not exported. Returns whether registration succeeded.
+   */
+  private fun subscribeToJarvisPackageChanges(app: Context, onPackageChanged: () -> Unit): Boolean = runCatching {
+    val filter = IntentFilter().apply {
+      addAction(Intent.ACTION_PACKAGE_ADDED)
+      addAction(Intent.ACTION_PACKAGE_REPLACED)
+      addAction(Intent.ACTION_PACKAGE_REMOVED)
+      addDataScheme("package")
+    }
+    val receiver = object : BroadcastReceiver() {
+      override fun onReceive(context: Context, intent: Intent) {
+        if (intent.data?.schemeSpecificPart == PACKAGE) {
+          onPackageChanged()
+          Log.i(TAG, "Jarvis package changed; float route cache invalidated")
+        }
+      }
+    }
+    ContextCompat.registerReceiver(app, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     true
   }.getOrDefault(false)
 

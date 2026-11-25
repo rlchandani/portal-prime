@@ -11,6 +11,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.core.content.FileProvider
 import java.io.File
+import java.util.concurrent.Executors
 
 /**
  * The thin Android home for the *zero-gap* wake handoff file. All the buffer logic lives in the JVM-tested
@@ -29,9 +30,20 @@ internal object NogapHandoff {
   private const val DIR = "nogap"
   private const val FILE = "handoff.pcm"
   private const val AUTHORITY_SUFFIX = ".wake-handoff"
+  private const val IO_THREAD = "nogap-handoff-io"
 
   /** Jarvis's float intent extra: the content Uri string of the captured pre-roll + command PCM (raw 16 kHz mono). */
   const val EXTRA_WAKE_PCM = "com.portal.assistant.float.extra.WAKE_PCM"
+
+  /**
+   * A single serial worker for every mutation of the one handoff file. Keeping the stale-file delete off the main
+   * (launch-critical) thread AND the per-wake write off the capture (audio) thread both run here, and because it is
+   * one FIFO thread the two can never race: the pre-launch delete is queued (at [deleteAsync] from the open path)
+   * strictly before the fresh buffer is queued (at [write] from the end of the bridge), so the delete always finishes
+   * first and never wipes the buffer we are about to hand off; the post-handoff cleanup delete, queued later still,
+   * always runs after that write. Daemon so it never holds up process exit.
+   */
+  private val io = Executors.newSingleThreadExecutor { Thread(it, IO_THREAD).apply { isDaemon = true } }
 
   private fun dir(context: Context): File? =
       runCatching { File(context.getExternalFilesDir(null), DIR) }.getOrNull()
@@ -46,18 +58,30 @@ internal object NogapHandoff {
     }.getOrNull()
   }
 
-  /** Capture thread: overwrite the single-slot file with [pcm]. Guarded; returns whether it was written. */
-  fun write(context: Context, pcm: ByteArray): Boolean = runCatching {
-    if (pcm.isEmpty()) return false
-    val d = dir(context) ?: return false
-    if (!d.exists()) d.mkdirs()
-    File(d, FILE).writeBytes(pcm)
-    Log.i(TAG, "nogap: wrote ${pcm.size}-byte handoff buffer")
-    true
-  }.onFailure { Log.w(TAG, "nogap: could not write the handoff buffer") }.getOrDefault(false)
+  /**
+   * Capture thread: queue an overwrite of the single-slot file with [pcm] onto the serial [io] worker, so the audio
+   * thread never blocks on storage and the write stays ordered behind any already-queued stale-file delete.
+   */
+  fun write(context: Context, pcm: ByteArray) {
+    if (pcm.isEmpty()) return
+    io.execute { writeNow(context, pcm) }
+  }
 
-  /** Delete the single-slot file (best effort): called before a fresh wake and a few seconds after the handoff. */
-  fun delete(context: Context) {
-    runCatching { file(context)?.delete() }
+  private fun writeNow(context: Context, pcm: ByteArray) {
+    runCatching {
+      val d = dir(context) ?: return
+      if (!d.exists()) d.mkdirs()
+      File(d, FILE).writeBytes(pcm)
+      Log.i(TAG, "nogap: wrote ${pcm.size}-byte handoff buffer")
+    }.onFailure { Log.w(TAG, "nogap: could not write the handoff buffer") }
+  }
+
+  /**
+   * Queue a best-effort delete of the single-slot file onto the serial [io] worker: called before a fresh wake (off
+   * the launch-critical main thread) and a few seconds after the handoff. Ordering behind any later [write] is
+   * guaranteed by the single FIFO worker, so this never deletes a buffer still to be handed off.
+   */
+  fun deleteAsync(context: Context) {
+    io.execute { runCatching { file(context)?.delete() } }
   }
 }
