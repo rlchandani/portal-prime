@@ -8,12 +8,17 @@ package com.immortal.launcher.settings
 
 import com.immortal.launcher.jarvis.wake.HearthpaneWake
 import com.immortal.launcher.jarvis.wake.JarvisWakeConfig
+import com.immortal.launcher.jarvis.wake.WakeWord
+import com.immortal.launcher.jarvis.wake.capture.WakeCaptureActivity
 import com.immortal.launcher.memory.JarvisKnowsActivity
 
 /** Registry domain for Settings › Jarvis ([JarvisWakeConfig]); renders on-device and on the phone remote. */
 internal object JarvisSettings {
   /** The nav row to "What Jarvis knows"; it stores nothing itself. */
   const val KNOWS_KEY = "whatJarvisKnows"
+
+  /** The nav row to "Teach Jarvis your voice" (wake capture); owner-gated inside the screen. Stores nothing itself. */
+  const val TEACH_VOICE_KEY = "teachJarvisVoice"
 
   val domain: SettingsDomain<JarvisWakeConfig.Settings> =
       SettingsDomain(
@@ -30,6 +35,27 @@ internal object JarvisSettings {
                       help = "Say “Hey Jarvis” while Home, Control Center, Music or Settings is on screen. " +
                           "Listening happens on this Portal and nothing is recorded. It stops during calls, " +
                           "while the camera is in use, on the photo frame and in quiet hours.",
+                      scope = SettingScope.HOUSEHOLD),
+                  EnumSpec(
+                      "wakeWord",
+                      "Wake word",
+                      get = { it.wakeWord },
+                      set = JarvisWakeConfig::setWakeWord,
+                      options = WakeWord.entries.map { it.setting to it.label },
+                      coerce = { raw -> WakeWord.entries.firstOrNull { it.setting == raw }?.setting },
+                      help = "The word that wakes Jarvis. “Hey Jarvis” is the most reliable and works out of the " +
+                          "box; choose “Jarvis” once you have taught Jarvis your voice for it.",
+                      visible = { _, s -> s.wakeOnScreens },
+                      scope = SettingScope.HOUSEHOLD),
+                  BoolSpec(
+                      "arbitrateAcrossPortals",
+                      "Only the nearest Portal answers",
+                      get = { it.arbitrateAcrossPortals },
+                      set = JarvisWakeConfig::setArbitrateAcrossPortals,
+                      help = "When more than one Portal hears “Hey Jarvis” at once, only the one that " +
+                          "heard it clearest — the closest — opens Jarvis and answers. The others stay " +
+                          "quiet. Off: every Portal that hears it answers on its own.",
+                      visible = { _, s -> s.wakeOnScreens },
                       scope = SettingScope.HOUSEHOLD),
                   BoolSpec(
                       "learnFromConversations",
@@ -56,6 +82,14 @@ internal object JarvisSettings {
                       value = { _, s -> if (s.learnFromConversations) "" else "Off" },
                       activity = JarvisKnowsActivity::class.java,
                       help = "See, keep or forget what Jarvis learned.",
+                      scope = SettingScope.HOUSEHOLD),
+                  NavSpec(
+                      TEACH_VOICE_KEY,
+                      "Teach Jarvis your voice",
+                      value = { _, _ -> "" },
+                      activity = WakeCaptureActivity::class.java,
+                      help = "Record a few short takes of your own “Jarvis” and “Hey Jarvis” so Jarvis learns to " +
+                          "hear you across the room. Owner only; clips stay on this Portal and are never uploaded.",
                       scope = SettingScope.HOUSEHOLD),
               ),
           defaults = { JarvisWakeConfig.Settings() },

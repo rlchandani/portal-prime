@@ -31,15 +31,30 @@ class JarvisSettingsTest {
     assertEquals(com.immortal.launcher.memory.JarvisKnowsActivity::class.java, nav.activity)
   }
 
+  @Test fun teachJarvisYourVoiceIsANavRowToTheCaptureScreen() {
+    val nav = JarvisSettings.domain.specs.first { it.key == JarvisSettings.TEACH_VOICE_KEY } as NavSpec<*>
+    assertEquals(com.immortal.launcher.jarvis.wake.capture.WakeCaptureActivity::class.java, nav.activity)
+  }
+
   @Test fun wakeOnScreensDefaultsOn() {
     assertTrue(JarvisWakeConfig.Settings().wakeOnScreens)
     assertTrue(spec.get(requireNotNull(JarvisSettings.domain.defaults)()))
     assertEquals("Hey Jarvis on Hearthpane screens", spec.title)
   }
 
+  @Test fun wakeWordIsATwoOptionEnumDefaultingToHeyJarvis() {
+    assertEquals("hey_jarvis", JarvisWakeConfig.Settings().wakeWord)
+    @Suppress("UNCHECKED_CAST")
+    val enum = JarvisSettings.domain.specs.first { it.key == "wakeWord" } as EnumSpec<JarvisWakeConfig.Settings>
+    assertEquals("Wake word", enum.title)
+    assertEquals(listOf("hey_jarvis" to "Hey Jarvis", "jarvis" to "Jarvis"), enum.options)
+    assertEquals("hey_jarvis", enum.get(requireNotNull(JarvisSettings.domain.defaults)()))
+  }
+
   @Test fun settingsCoverEveryPersistedField() {
     val fields = JarvisWakeConfig.Settings::class.java.declaredFields.map { it.name }.filterNot { it.contains('$') }.toSet()
-    assertEquals(fields, JarvisSettings.domain.specs.map { it.key }.toSet() - JarvisSettings.KNOWS_KEY)
+    assertEquals(fields,
+        JarvisSettings.domain.specs.map { it.key }.toSet() - JarvisSettings.KNOWS_KEY - JarvisSettings.TEACH_VOICE_KEY)
   }
 
   @Test fun registered() {

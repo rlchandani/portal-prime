@@ -17,11 +17,16 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
-import com.immortal.launcher.BriefingPolicy
 import com.immortal.launcher.Calling
-import com.immortal.launcher.ChimeConfig
+import com.immortal.launcher.FleetConfig
+import com.immortal.launcher.HouseholdBus
 import com.immortal.launcher.JarvisHandoff
+import com.immortal.launcher.NogapHandoff
 import com.immortal.launcher.RemoteCompanionJarvis
+import com.immortal.launcher.RemoteCompanionStore
+import com.immortal.launcher.RemoteDiscovery
+import com.immortal.launcher.jarvis.wake.monitor.WakeMonitor
+import com.immortal.launcher.jarvis.wake.monitor.WakeMonitorDebug
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,7 +37,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
-import java.util.TimeZone
 import java.util.concurrent.Executors
 
 /**
@@ -50,6 +54,8 @@ internal object HearthpaneWake {
   private const val RETRY_MS = 2_000L
   private const val MAX_RETRY_MS = 60_000L
   private const val MINUTE_MS = 60_000L
+  // Give Jarvis well past its bounded read window to consume the handoff buffer, then delete it (privacy).
+  private const val NOGAP_CLEANUP_MS = 12_000L
 
   private val main = Handler(Looper.getMainLooper())
   private val loader = Executors.newSingleThreadExecutor { Thread(it, "hearthpane-wake-load").apply { isDaemon = true } }
@@ -61,14 +67,46 @@ internal object HearthpaneWake {
   private var handoff = WakeHandoff()
   private var model: WakeWordModel? = null
   private var modelState = ModelState.UNLOADED
+  // The wake word the currently loaded [model] was loaded for, so a setting change can reload the matching model.
+  private var loadedWakeWord: WakeWord? = null
+  // The monitor-mode the current [mic] was built for, so toggling the dry-run switch rebuilds the mic in the new mode.
+  private var loadedMonitorMode: Boolean? = null
   private var mic: WakeMic? = null
   private var lastDecision: WakePolicy.Decision? = null
   private var jarvisWakeChecked = false
   private var retryMs = RETRY_MS
   private var startPending = false
   private val listeningState = MutableStateFlow(false)
+  // True while a wake is waiting out the distributed-arbitration window: keeps the "heard you"
+  // indicator lit for instant feedback even though the mic has paused to hand off (D-ESP).
+  private var arbitrating = false
   private val startRunnable = Runnable { startPending = false; startNow() }
   private val minuteTick = Runnable { evaluate() }
+
+  /**
+   * Echo-Spatial-Perception across Portals: on a wake, claim it to the household and open Jarvis
+   * only if this Portal heard it clearest. Thin glue over the pure [WakeArbiter]; built lazily so
+   * [app] and friends are initialised. Delay runs on [main]; peer claims hop to [main] too.
+   */
+  private val arbitration: WakeArbitration by lazy {
+    WakeArbitration(
+        enabled = { JarvisWakeConfig.load(app).arbitrateAcrossPortals },
+        peersKnown = { runCatching { RemoteDiscovery.peersJson().length() > 0 }.getOrDefault(false) },
+        selfId = { RemoteCompanionStore.cachedId(app).orEmpty() },
+        selfRoom = { FleetConfig.name(app) },
+        now = { SystemClock.uptimeMillis() },
+        broadcast = { body -> HouseholdBus.send(app, WakeClaimCodec.TYPE, body) },
+        delay = WakeArbitration.Delay { delayMs, block ->
+          val runnable = Runnable(block)
+          main.postDelayed(runnable, delayMs)
+          val cancel: () -> Unit = { main.removeCallbacks(runnable) }
+          cancel
+        },
+        onOpen = ::openJarvisFromWake,
+        onYield = ::yieldToClearer,
+        onWaiting = { arbitrating = true; publishListening() },
+    )
+  }
 
   private enum class ModelState { UNLOADED, LOADING, READY, FAILED }
 
@@ -78,6 +116,12 @@ internal object HearthpaneWake {
     signals.register()
     jarvisRecording = JarvisRecording(app, main)
     MicClaims.onChange = { main.post { evaluate() } }
+    // A peer Portal's signed wake claim (bus verifies the household seal, freshness and self before us).
+    HouseholdBus.register(WakeClaimCodec.TYPE) { _, message ->
+      val fromId = message.from
+      val body = message.body
+      main.post { arbitration.onPeerClaim(fromId, body) }
+    }
     application.registerActivityLifecycleCallbacks(Lifecycle)
     com.immortal.launcher.jarvis.JarvisPrivacy.install(application)
     CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
@@ -103,9 +147,42 @@ internal object HearthpaneWake {
     main.post {
       if (::app.isInitialized) {
         jarvisWakeChecked = false // turned back on: check Jarvis's background wake again
+        reloadModelIfWakeWordChanged()
+        reloadMicIfMonitorModeChanged()
         evaluate()
       }
     }
+  }
+
+  /**
+   * The wake word is loaded once per process; a setting change leaves the old word's model running. When the chosen
+   * word no longer matches the loaded one, drop the model (and the mic that wraps it) so the next capture session
+   * loads the newly-selected one. Main thread.
+   */
+  private fun reloadModelIfWakeWordChanged() {
+    val loaded = loadedWakeWord ?: return // nothing loaded yet: loadModel() will read the current word
+    if (WakeWord.current(app) == loaded) return
+    Log.i(TAG, "wake word changed to '${WakeWord.current(app).setting}'; reloading its model")
+    mic?.stop()
+    mic = null
+    model?.close()
+    model = null
+    loadedWakeWord = null
+    modelState = ModelState.UNLOADED
+  }
+
+  /**
+   * The dry-run measurement switch was flipped (operator Fleet action). The loaded model is fine; only the mic needs
+   * rebuilding so it starts (or stops) suppressing handoffs and writing snippets. Drop the mic so the next capture
+   * session builds one in the new mode. Main thread.
+   */
+  private fun reloadMicIfMonitorModeChanged() {
+    val loaded = loadedMonitorMode ?: return // no mic built yet: startNow() reads the current mode
+    if (WakeMonitorDebug.isOn(app) == loaded) return
+    Log.i(TAG, "wake monitor mode changed to ${WakeMonitorDebug.isOn(app)}; rebuilding the mic")
+    mic?.stop()
+    mic = null
+    loadedMonitorMode = null
   }
 
   private fun facts(now: Long): WakePolicy.Facts {
@@ -124,7 +201,6 @@ internal object HearthpaneWake {
         micMuted = audio.micMuted,
         cameraInUse = signals.cameraInUse,
         micClaimed = MicClaims.active,
-        quietHours = ChimeConfig.isQuietNow(app, BriefingPolicy.minuteOfDay(System.currentTimeMillis(), TimeZone.getDefault())),
         handingOff = handoff.active(now),
     )
   }
@@ -154,7 +230,7 @@ internal object HearthpaneWake {
   }
 
   private fun publishListening() {
-    listeningState.value = WakeIndicator.shown(lastDecision, mic?.active == true)
+    listeningState.value = arbitrating || WakeIndicator.shown(lastDecision, mic?.active == true)
   }
 
   private fun scheduleStart(delayMs: Long) {
@@ -176,18 +252,40 @@ internal object HearthpaneWake {
     }
     val loaded = model
     if (loaded == null) return loadModel()
-    val current = mic ?: WakeMic(loaded, MicEvents).also { mic = it }
+    val current = mic ?: buildMic(loaded).also { mic = it }
     current.start()
     publishListening()
+  }
+
+  /**
+   * Build the capture mic for the loaded model. In the dry-run measurement mode ([JarvisWakeConfig.wakeMonitorMode])
+   * the mic gets a [WakeMonitor] so it suppresses handoffs and records the score envelope and near-miss snippets; off,
+   * it is exactly today's mic. The chosen wake word's label rides along for the snippet sidecars.
+   */
+  private fun buildMic(loaded: WakeWordModel): WakeMic {
+    val monitorOn = WakeMonitorDebug.isOn(app)
+    loadedMonitorMode = monitorOn
+    val monitor = if (monitorOn) WakeMonitor.open(app) else null
+    if (monitorOn) Log.i(TAG, "WAKE MONITOR: dry-run mode ON — handoffs suppressed; snippets to ${WakeMonitor.path(app)}")
+    // Zero-gap handoff: capture the pre-roll + command for Jarvis, except in monitor mode (which never hands off).
+    val nogap = if (monitorOn) null else WakeMic.Nogap { pcm -> NogapHandoff.write(app, pcm) }
+    // Stage-2 verifier: the owner's side-loaded personal confirmer, if one is staged (else stage-1 only — no
+    // regression). It runs in monitor mode too so its effect can be measured before trusting it to drop fires.
+    val verifier = WakeVerifierStore.load(app)
+    Log.i(TAG, if (verifier != null) "wake verifier: staged (threshold ${"%.3f".format(verifier.threshold)})"
+        else "wake verifier: none staged, stage-1 only")
+    return WakeMic(loaded, MicEvents, monitor, WakeWord.current(app).label, nogap, verifier)
   }
 
   private fun loadModel() {
     if (modelState == ModelState.LOADING) return
     modelState = ModelState.LOADING
+    val word = WakeWord.current(app)
     loader.execute {
-      val loaded = WakeWordModel.load(app)
+      val loaded = WakeWordModel.load(app, word)
       main.post {
         model = loaded
+        loadedWakeWord = word
         modelState = if (loaded != null) ModelState.READY else ModelState.FAILED
         evaluate()
       }
@@ -212,19 +310,41 @@ internal object HearthpaneWake {
     retryMs = RETRY_MS
     handoff = handoff.woke(SystemClock.uptimeMillis())
     evaluate()
+    // Let the household arbitrate (Echo Spatial Perception). When alone or the feature is off this
+    // calls [openJarvisFromWake] synchronously, so the single-Portal path keeps its old latency.
+    arbitration.onLocalWake(score, heardAtMs)
+  }
+
+  /** This Portal heard it clearest (or is alone): open Jarvis's card, as the direct handoff did. */
+  private fun openJarvisFromWake(heardAtMs: Long) {
+    arbitrating = false
     val host = resumed?.get()
     if (host == null || host.isFinishing) {
-      Log.i(TAG, "heard Hey Jarvis but no Hearthpane screen is in front any more")
+      Log.i(TAG, "heard ${(loadedWakeWord ?: WakeWord.DEFAULT).label} but no Hearthpane screen is in front any more")
       mic?.stop()
       return
     }
-    Log.i(TAG, "heard Hey Jarvis (score ${"%.2f".format(score)}); opening Jarvis " +
-        "${SystemClock.uptimeMillis() - heardAtMs} ms later")
+    Log.i(TAG, "opening Jarvis ${SystemClock.uptimeMillis() - heardAtMs} ms after the wake")
+    // Clear any previous wake's handoff buffer so Jarvis never reads a stale command while this one is still being
+    // captured on the bridge; the capture thread writes the fresh one at the end of the bridge (NogapHandoff). The
+    // delete runs off this launch-critical thread on NogapHandoff's serial IO worker — it is only stale cleanup, so it
+    // need not block the launch — and that single worker also guarantees it finishes before the fresh write it queues.
+    NogapHandoff.deleteAsync(app)
     jarvisRecording.watch { mic?.stop() }
     if (!JarvisHandoff.launchFromWake(host, heardAtMs)) {
       Log.w(TAG, "Jarvis could not be opened from a wake")
       mic?.stop()
+    } else {
+      main.postDelayed({ NogapHandoff.deleteAsync(app) }, NOGAP_CLEANUP_MS)
     }
+  }
+
+  /** A clearer Portal won: suppress this wake, drop the indicator and resume listening. No person data. */
+  private fun yieldToClearer(room: String) {
+    arbitrating = false
+    Log.i(TAG, "yielded to a clearer Portal" + if (room.isNotBlank()) " ($room)" else "")
+    handoff = WakeHandoff() // we are not handing off after all; let the mic resume for next time.
+    evaluate()
   }
 
   private fun handleEnded(reason: String) {

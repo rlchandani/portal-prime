@@ -143,6 +143,8 @@ internal interface FleetActions {
   fun whosThereDebug(body: JSONObject): JSONObject
   /** Jarvis personalization's operator switch ([com.immortal.launcher.memory.MemoryDebug]). */
   fun jarvisMemoryDebug(body: JSONObject): JSONObject = JSONObject()
+  /** Wake false-positive measurement (dry-run) switch ([com.immortal.launcher.jarvis.wake.monitor.WakeMonitorDebug]). */
+  fun wakeMonitorMode(body: JSONObject): JSONObject = JSONObject()
   fun isSettingsPage(page: String): Boolean
   /** Open one of [FleetActionApi.SCREENS], optionally on a Settings [page]. */
   fun openScreen(screen: String, page: String?): Boolean

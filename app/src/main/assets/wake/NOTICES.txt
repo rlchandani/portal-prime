@@ -4,7 +4,8 @@
    Source: https://github.com/esphome/micro-wake-word-models (models/v2, commit 9a72109)
    Copyright 2024-2026 Open Home Foundation. Licensed under the Apache License, Version 2.0,
    which covers the trained model weights. Training code: https://github.com/kahrendt/microWakeWord
-   (Apache-2.0). Published settings used as-is: probability cutoff 0.97, sliding window 5.
+   (Apache-2.0). Published settings are probability cutoff 0.97, sliding window 5; Hearthpane uses 0.5 over 3
+   (retuned on Family for recall, see WakeScore).
    SHA-256 21a7976add39ee24ec96c63d96b7aaa18e24d1d9824b963e451da8feb4b78b77
    "Jarvis" is used only to name what the model detects; no affiliation is claimed.
 
@@ -24,8 +25,31 @@
 
 3. Runtime: TensorFlow Lite 2.16.1 (org.tensorflow:tensorflow-lite), Apache License 2.0.
 
+4. Stage-2 wake verifier (optional, loaded at runtime only): an on-device logistic-regression confirmer
+   (FloatFft / VerifierMel / VerifierFeatures / WakeVerifier) that runs after the model fires, to separate
+   the owner's real "Hey Jarvis" from conversation that false-fired stage 1. Its feature pipeline reproduces
+   librosa's melspectrogram / MFCC / spectral features (librosa is ISC-licensed; no librosa code is included —
+   this is an independent re-implementation). Its float FFT (FloatFft) is an original Kotlin implementation of
+   the textbook radix-2 Cooley-Tukey and Bluestein chirp-z algorithms (both long in the public domain); it does
+   NOT reuse KISS FFT. The trained verifier numbers live in an owner-specific wake/verifier.json that, like the
+   personal wake model, is never bundled, committed, synced to phones or shipped over OTA.
+
 Apache License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0
+
+Personal wake model (optional, loaded at runtime only): a Portal may be staged with a personal
+"hey jarvis" model trained locally for the owner's own voice with microWakeWord (Apache-2.0). Its
+training data includes CC BY-NC-4.0 and CC BY 4.0 sets together with the owner's own recordings,
+so that model is for personal use only: it is never bundled in this app, committed, synced to
+phones or shipped over OTA. When such a model and its manifest are present in the app's private
+wake/ directory it is loaded in place of the bundled one; otherwise the bundled model above is used.
 
 Everything runs on this Portal. The microphone is open only while a Hearthpane screen is in
 front and nothing else needs it. Audio is processed 10 ms at a time and immediately
 discarded: it is never stored, logged or sent anywhere by the detector.
+
+The one exception is "Teach Jarvis your voice" (Settings, Jarvis), an owner-only screen that
+asks consent each time it is opened. While it is open it records short clips of your own voice
+to train a personal wake model. Those clips are the only audio ever stored. They stay in this
+app's private storage on this Portal, are never uploaded, synced to phones or shipped over OTA,
+auto-delete after 30 days, and can be erased at any time with its "Delete all recordings"
+button. The owner copies them off by hand over a USB cable. Nothing is logged beyond counts.

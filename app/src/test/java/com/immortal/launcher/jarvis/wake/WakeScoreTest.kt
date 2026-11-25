@@ -11,30 +11,41 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** microWakeWord's rule: the mean of the last five probabilities must clear 0.97. */
+/** microWakeWord's rule: the mean of the last three probabilities must clear 0.5 (retuned on Family for recall). */
 class WakeScoreTest {
   private fun scoreOf(vararg q8: Int) = q8.fold(WakeScore()) { s, q -> s.next(q) }
 
   @Test fun nothingTriggersBeforeTheWindowIsFull() {
-    val four = scoreOf(255, 255, 255, 255)
-    assertEquals(0f, four.mean)
-    assertFalse(four.triggered)
-    assertTrue(four.next(255).triggered)
+    val two = scoreOf(255, 255)
+    assertEquals(0f, two.mean)
+    assertFalse(two.triggered)
+    assertTrue(two.next(255).triggered)
   }
 
   @Test fun theMeanMustClearTheCutoff() {
-    // 0.97 × 256 = 248.3: five frames of 248 stay below it, 249 clears it.
-    assertFalse(scoreOf(248, 248, 248, 248, 248).triggered)
-    assertTrue(scoreOf(249, 249, 249, 249, 249).triggered)
+    // 0.5 × 256 = 128: three frames of 128 stay at it, 129 clears it.
+    assertFalse(scoreOf(128, 128, 128).triggered)
+    assertTrue(scoreOf(129, 129, 129).triggered)
   }
 
   @Test fun oneConfidentFrameAmongDoubtfulOnesIsNotAWake() {
-    assertFalse(scoreOf(30, 30, 255, 30, 30).triggered)
+    assertFalse(scoreOf(30, 255, 30).triggered)
   }
 
-  @Test fun onlyTheNewestFiveCount() {
-    val s = scoreOf(0, 0, 0, 255, 255, 255, 255, 255)
-    assertEquals(listOf(255, 255, 255, 255, 255), s.recent)
+  @Test fun aNearMissUnderThePublishedCutoffNowWakes() {
+    // Far below the published 0.97 over five, but a wake now.
+    assertTrue(scoreOf(150, 160, 155).triggered)
+  }
+
+  @Test fun theLoudestOrdinarySpeechHeardOnFamilyStaysFarBelow() {
+    // The loudest ordinary speech heard on Family: a 3-window mean of 0.05 (13 of 256).
+    assertFalse(scoreOf(13, 13, 13).triggered)
+    assertFalse(scoreOf(0, 255, 120).triggered)
+  }
+
+  @Test fun onlyTheNewestThreeCount() {
+    val s = scoreOf(0, 0, 0, 255, 255, 255)
+    assertEquals(listOf(255, 255, 255), s.recent)
     assertTrue(s.triggered)
   }
 

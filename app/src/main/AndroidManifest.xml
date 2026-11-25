@@ -209,6 +209,8 @@
         <!-- Clock-face picker subpage (the FaceCatalog faces). -->
         <activity android:name=".memory.JarvisKnowsActivity" android:exported="false"
             android:theme="@style/Theme.SampleApp.Navigation" />
+        <activity android:name=".jarvis.wake.capture.WakeCaptureActivity" android:exported="false"
+            android:theme="@style/Theme.SampleApp.Navigation" />
         <activity
             android:name=".FacePickerActivity"
             android:exported="false"
@@ -854,6 +856,19 @@
             tools:ignore="ExportedContentProvider">
             <meta-data android:name="com.portal.assistant.tools" android:value="@string/jarvis_tools" />
             <meta-data android:name="com.portal.assistant.tools.summary" android:value="@string/jarvis_tools_summary" />
+        </provider>
+
+        <!-- Zero-gap wake handoff: shares only files/nogap/ (the captured command PCM) with Jarvis's float card,
+             through a per-launch FLAG_GRANT_READ_URI_PERMISSION grant. Not exported; no raw path crosses.
+             See docs/agents/nogap-handoff.md. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.wake-handoff"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/wake_handoff_paths" />
         </provider>
 
         <!-- Cold start: none of androidx Startup's initializers belong in bindApplication here.

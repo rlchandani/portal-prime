@@ -1,0 +1,52 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+package com.immortal.launcher.jarvis.wake
+
+/**
+ * The pure plan behind the *zero-gap* wake handoff: the format of the raw PCM Hearthpane captures from just before the
+ * wake-word trigger through the command that follows, the pre-roll window, and the hard cap on how much is buffered. No
+ * I/O and no Android types, so every rule is JVM-tested ([NogapPlanTest]).
+ *
+ * On a wake Hearthpane keeps capturing the warm mic (the audio [WakeMic.bridge] used to discard) and hands it to Jarvis,
+ * which feeds it into the Gemini Live stream ahead of its own live mic so "Jarvis <request>" reaches the model as one
+ * unbroken utterance. The format is fixed to the detector's own input and to Jarvis's `PcmCaptureFormat`: raw 16 kHz
+ * mono 16-bit little-endian PCM, no header.
+ */
+internal object NogapPlan {
+  const val SAMPLE_RATE = 16_000
+  const val CHANNELS = 1
+  const val BITS_PER_SAMPLE = 16
+
+  /**
+   * How much audio *before* the trigger is kept, so the wake-word tail and the command's first phoneme are not clipped
+   * by the detector's own decision latency. An on-device tuning knob (see docs/agents/nogap-handoff.md).
+   */
+  const val PREROLL_MS = 300L
+
+  /** The hard cap on the whole handoff buffer (pre-roll + command). Bounds memory and the file if Jarvis never starts. */
+  const val CAP_MS = 4_000L
+
+  /** The bytes [ms] of 16 kHz mono 16-bit PCM occupies, always an even, sample-aligned count. */
+  fun bytesForMs(ms: Long): Int {
+    val clamped = ms.coerceAtLeast(0)
+    val samples = SAMPLE_RATE.toLong() * clamped / 1000
+    val bytes = samples * (BITS_PER_SAMPLE / 8) * CHANNELS
+    return (bytes - (bytes and 1)).toInt() // drop a stray odd byte: keep samples whole
+  }
+
+  /** The whole-ms duration [bytes] of this PCM format occupies (for logging). Inverse of [bytesForMs]. */
+  fun msForBytes(bytes: Int): Long {
+    val bytesPerMs = SAMPLE_RATE.toLong() * (BITS_PER_SAMPLE / 8) * CHANNELS / 1000
+    return if (bytesPerMs <= 0) 0 else bytes / bytesPerMs
+  }
+
+  /** The pre-roll ring's capacity in bytes. */
+  fun prerollCapacityBytes(): Int = bytesForMs(PREROLL_MS)
+
+  /** The hard cap in bytes on the whole handoff buffer. */
+  fun capBytes(): Int = bytesForMs(CAP_MS)
+}
