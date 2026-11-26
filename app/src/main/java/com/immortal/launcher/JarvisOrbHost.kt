@@ -10,51 +10,50 @@ import android.app.Activity
 import android.app.Application
 import android.os.Bundle
 import android.util.Log
-import android.view.Gravity
-import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.platform.ComposeView
-import com.immortal.launcher.ui.theme.PortalPrimeTheme
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.immortal.launcher.jarvis.wake.HearthpaneWake
+import kotlinx.coroutines.launch
 
 /**
- * Shows the tap-to-talk [JarvisTriggerOrb] on every launcher surface, from one place instead of being copied into
- * each screen. It adds a small [ComposeView] into the Activity's content frame — the same seam [FrameListeningDot]
- * uses for the photo frame's ember dot — sized to just the orb's touch box and pinned bottom-end, so the rest of the
- * screen keeps receiving touches untouched.
+ * Shows the tap-to-talk [JarvisOrbView] on every launcher surface, from one place instead of being copied into each
+ * screen. It adds the orb View into the Activity's content frame — the exact seam [FrameListeningDot] uses for the
+ * photo frame's ember dot (a plain Canvas View, which draws and is hit-tested reliably; a ComposeView there is
+ * occluded by Home's own content). Sized to just the orb's box and pinned bottom-end, so the rest of the screen keeps
+ * receiving touches untouched.
  *
- * It rides on top of the launcher's own surfaces (Home) and the screensaver ([PhotoFramePreviewActivity]), which are
- * exactly where [com.immortal.launcher.jarvis.wake.HearthpaneWake] listens, so the orb extends that mechanism rather
- * than competing with it. Over the screensaver it is dimmed, staying visible and tappable without first waking the
- * frame.
+ * It rides on Home and the screensaver ([PhotoFramePreviewActivity]) — exactly where
+ * [com.immortal.launcher.jarvis.wake.HearthpaneWake] listens — so the orb extends that mechanism, breathing a ring
+ * while the wake word is being heard. Over the screensaver it is dimmed, staying visible and tappable without first
+ * waking the frame.
  */
 internal object JarvisOrbHost : Application.ActivityLifecycleCallbacks {
   private const val TAG = "JarvisOrbHost"
 
   fun install(application: Application) = application.registerActivityLifecycleCallbacks(this)
 
-  /** Added once per Activity instance, after its own setContentView has run (so the ViewTree owners are in place). */
+  /** Added once per Activity instance, after its own setContentView has run. */
   override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
     if (activity !is ComponentActivity || !wantsOrb(activity)) return
     val dimmed = activity is PhotoFramePreviewActivity
     runCatching {
-      val view = ComposeView(activity).apply {
-        setContent { PortalPrimeTheme { JarvisTriggerOrb(dimmed = dimmed) } }
+      val view = JarvisOrbView(activity, dimmed)
+      activity.addContentView(view, JarvisOrbView.layoutParams(activity))
+      view.bringToFront()
+      Log.i(JarvisOrbView.TAG, "orb attached to ${activity.javaClass.simpleName} (dimmed=$dimmed)")
+      activity.lifecycleScope.launch {
+        activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
+          HearthpaneWake.listening.collect { view.setListening(it) }
+        }
       }
-      activity.addContentView(view, layoutParams(activity))
     }.onFailure { Log.w(TAG, "could not attach the Jarvis orb to ${activity.javaClass.simpleName}", it) }
   }
 
   /** The launcher's own surfaces: Home and the screensaver. Settings and transient dialogs do not carry the orb. */
   private fun wantsOrb(activity: Activity): Boolean =
       activity is HomeActivity || activity is PhotoFramePreviewActivity
-
-  private fun layoutParams(activity: Activity): FrameLayout.LayoutParams {
-    val density = activity.resources.displayMetrics.density
-    val box = (JarvisOrbStyle.Box.value * density).toInt()
-    val inset = (JarvisOrbStyle.INSET_DP * density).toInt()
-    return FrameLayout.LayoutParams(box, box, Gravity.BOTTOM or Gravity.END)
-        .apply { setMargins(0, 0, inset, inset) }
-  }
 
   override fun onActivityStarted(activity: Activity) = Unit
   override fun onActivityResumed(activity: Activity) = Unit
