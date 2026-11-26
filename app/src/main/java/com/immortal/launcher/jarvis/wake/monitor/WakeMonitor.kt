@@ -24,7 +24,7 @@ import java.io.File
  * is guarded so a bad write can never crash the capture thread.
  */
 internal class WakeMonitor private constructor(private val dir: File) {
-  /** The last ~[WakeMonitorPlan.SNIPPET_MS] of raw pre-AGC PCM, fed from the capture loop before any gain. */
+  /** The last ~[WakeMonitorPlan.SNIPPET_MS] of PCM, fed from the capture loop AS the model sees it (post-AGC gain). */
   val ring = MonitorRing(WakeMonitorPlan.ringCapacityBytes())
 
   /** Start a fresh session: drop any buffered audio and delete snippets past the retention window. */

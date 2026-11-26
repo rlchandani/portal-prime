@@ -20,11 +20,13 @@ import com.immortal.launcher.BuildConfig
  */
 internal object OpenWakeWordWakeConfig {
   /**
-   * openWakeWord's published default classifier threshold, range [0, 1]: a smoothed score at or above
-   * it is a detection. Higher = fewer false fires but more misses; lower = the reverse. 0.5 is the
-   * library default and a safe starting point to tune on-device via the [monitor] dry-run harness.
+   * The classifier threshold, range [0, 1]: a smoothed score at or above it is a detection. Higher =
+   * fewer false fires but more misses; lower = the reverse. Tuned DOWN from openWakeWord's 0.5 library
+   * default because real normal-volume, Indian-accented, far-field speech scores lower than the
+   * uniform-level synthetic clips openWakeWord was trained on (measured ~0.13–0.52 at normal volume vs
+   * 0.76–0.96 when shouting). The main session will fine-tune this from on-device [monitor] dry-run data.
    */
-  const val DEFAULT_THRESHOLD = 0.5f
+  const val DEFAULT_THRESHOLD = 0.4f
 
   /** The detection threshold [OpenWakeWordWake] fires at. Clamped to a sane open interval by the engine. */
   fun threshold(): Float = DEFAULT_THRESHOLD

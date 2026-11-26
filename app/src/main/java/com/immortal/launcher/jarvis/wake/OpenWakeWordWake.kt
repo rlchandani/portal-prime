@@ -29,7 +29,8 @@ import java.nio.FloatBuffer
  * [OpenWakeWordWakeConfig] flag. No key, no network, no phone-home.
  *
  * Pipeline (ONNX Runtime, three bundled models under `assets/wake/openwakeword/`, CC BY-NC-SA 4.0 —
- * see that dir's NOTICE.md): 16 kHz mono PCM → stage-1 **melspectrogram** → a rolling 76-frame mel
+ * see that dir's NOTICE.md): 16 kHz mono PCM → an Alexa-style **AGC** amplitude-leveling stage (see
+ * loop()) → stage-1 **melspectrogram** → a rolling 76-frame mel
  * window → stage-2 Google **speech_embedding** (96-d) → a rolling 16-embedding window → stage-3
  * **hey_jarvis_v0.1** classifier → a per-step score thresholded at [threshold]. Ported from the
  * proven `github.com/msnilsen/openwakeword-android` reference (Apache-2.0 code); constants and tensor
@@ -136,6 +137,7 @@ internal class OpenWakeWordWake private constructor(
 
     val frame = ShortArray(FRAME_SAMPLES)
     val frameBytes = if (monitor != null) ByteArray(FRAME_SAMPLES * BYTES_PER_SAMPLE) else null
+    var appliedGain = UNITY_GAIN // smoothed AGC gain carried across frames (see AGC note below)
     var prevScore = 0f
     var tickMax = 0f
     var tracedAt = SystemClock.uptimeMillis()
@@ -147,10 +149,26 @@ internal class OpenWakeWordWake private constructor(
         if (read < 0) return report("read error $read")
         if (read != FRAME_SAMPLES) continue
 
-        if (monitor != null && frameBytes != null) monitor.ring.append(toLittleEndian(frame, frameBytes), frameBytes.size)
+        // --- AGC / input leveling (the real recall fix) -----------------------------------------
+        // openWakeWord was trained on uniform-level synthetic clips, so quiet far-field speech reaches
+        // stage 1 too softly and scores low. Like an Alexa-style capture front-end we level the raw PCM
+        // amplitude BEFORE the melspectrogram: lift frames that carry speech toward a target RMS, leave
+        // near-silent frames alone (so room hum is NOT amplified into false wakes), smooth the gain so it
+        // does not pump, and hard-limit to the 16-bit range so no clipping distortion reaches the model.
+        // Only the amplitude of the stage-1 input changes; the mel/embedding/classifier stages and all
+        // window sizes are untouched. Constants below are sane starting values and are tunable on-device.
+        val rms = frameRms(frame)
+        val targetGain = if (rms >= NOISE_FLOOR_RMS) minOf(MAX_GAIN, TARGET_RMS / rms) else UNITY_GAIN
+        appliedGain = GAIN_SMOOTHING * appliedGain + (1f - GAIN_SMOOTHING) * targetGain
+        val gained = FloatArray(FRAME_SAMPLES) {
+          (frame[it].toFloat() * appliedGain).coerceIn(SAMPLE_FLOOR, SAMPLE_CEIL)
+        }
 
-        for (s in frame) {
-          rawBuffer[rawWritePos] = s.toFloat()
+        // The dry-run monitor must see exactly what the model sees, so it records the GAINED PCM.
+        if (monitor != null && frameBytes != null) monitor.ring.append(toLittleEndian(gained, frameBytes), frameBytes.size)
+
+        for (v in gained) {
+          rawBuffer[rawWritePos] = v
           rawWritePos = (rawWritePos + 1) % rawBuffer.size
         }
         rawTotalWritten += FRAME_SAMPLES
@@ -182,8 +200,8 @@ internal class OpenWakeWordWake private constructor(
           }
           if (WakeMonitorPlan.isRisingEdge(prevScore, score)) {
             val wall = System.currentTimeMillis()
-            Log.i(TAG, "WAKE MONITOR would-fire (openWakeWord): score=${"%.2f".format(score)} t=$wall")
-            monitor.saveSnippet(score, UNITY_GAIN, wall, wakeWordLabel)
+            Log.i(TAG, "WAKE MONITOR would-fire (openWakeWord): score=${"%.2f".format(score)} gain=${"%.2f".format(appliedGain)} t=$wall")
+            monitor.saveSnippet(score, appliedGain, wall, wakeWordLabel)
           }
           prevScore = score
           // Never fire in monitor mode: keep listening so the whole conversation is measured.
@@ -315,10 +333,23 @@ internal class OpenWakeWordWake private constructor(
     return out
   }
 
-  /** Pack a 16-bit mono [frame] into little-endian [dest] bytes for the monitor ring (raw, pre-nothing PCM). */
-  private fun toLittleEndian(frame: ShortArray, dest: ByteArray): ByteArray {
+  /** RMS amplitude of a 16-bit mono [frame] in raw PCM units [0, 32768), used to drive the AGC gain. */
+  private fun frameRms(frame: ShortArray): Float {
+    var sumSq = 0.0
+    for (s in frame) {
+      val v = s.toDouble()
+      sumSq += v * v
+    }
+    return Math.sqrt(sumSq / frame.size).toFloat()
+  }
+
+  /**
+   * Pack already-gained 16-bit-range mono [frame] samples into little-endian [dest] bytes for the
+   * monitor ring. Values are pre-clamped to [SAMPLE_FLOOR, SAMPLE_CEIL]; rounded to the nearest int here.
+   */
+  private fun toLittleEndian(frame: FloatArray, dest: ByteArray): ByteArray {
     for (i in frame.indices) {
-      val v = frame[i].toInt()
+      val v = Math.round(frame[i]).coerceIn(SAMPLE_FLOOR.toInt(), SAMPLE_CEIL.toInt())
       dest[2 * i] = (v and 0xFF).toByte()
       dest[2 * i + 1] = ((v shr 8) and 0xFF).toByte()
     }
@@ -345,7 +376,17 @@ internal class OpenWakeWordWake private constructor(
     private const val JOIN_MS = 1_000L
     private const val TRACE_MS = 1_000L
     private const val DEBOUNCE_MS = 2_000L // minimum gap between fires, so one "hey jarvis" opens Jarvis once
-    private const val UNITY_GAIN = 1.0f // openWakeWord applies no AGC; the monitor sidecar records unity gain
+    private const val UNITY_GAIN = 1.0f // the AGC resting gain: applied to silence/near-silent frames (no boost)
+
+    // AGC / input-leveling constants (stage-1 amplitude only; see the AGC note in loop()). All tunable.
+    // Working domain is raw 16-bit PCM magnitudes (samples arrive as Short.toFloat(), full scale 32768),
+    // matching how computeMel() consumes the raw float PCM — NOT the normalized [-1, 1] range.
+    private const val SAMPLE_CEIL = 32_767f // +full-scale hard limit (Short.MAX_VALUE) — prevents clipping distortion
+    private const val SAMPLE_FLOOR = -32_768f // -full-scale hard limit (Short.MIN_VALUE)
+    private const val TARGET_RMS = 3_000f // ~ -20.8 dBFS: a comfortable speech level to lift quiet far-field speech to
+    private const val NOISE_FLOOR_RMS = 150f // ~ -46.8 dBFS: below this a frame is treated as silence/hum and NOT boosted
+    private const val MAX_GAIN = 8f // +18 dB cap: enough to rescue quiet far-field speech without runaway boost of borderline frames
+    private const val GAIN_SMOOTHING = 0.85f // per-frame (80 ms) exponential smoothing (~0.5 s time constant) so gain does not pump
 
     private const val ASSET_DIR = "wake/openwakeword"
     private const val MEL_ASSET = "$ASSET_DIR/melspectrogram.onnx"
