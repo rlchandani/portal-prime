@@ -14,10 +14,9 @@ import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.util.Log
-import android.view.Gravity
 import android.view.View
 import android.view.animation.DecelerateInterpolator
-import android.widget.FrameLayout
+// Gravity/positioning now lives in JarvisOrbHost's WindowManager params.
 import androidx.compose.ui.graphics.toArgb
 
 /**
@@ -135,14 +134,5 @@ internal class JarvisOrbView(context: Context, private val dimmed: Boolean) : Vi
     private const val PULSE_IN_MS = 120L
     private const val PULSE_OUT_MS = 260L
     private const val RING_MS = 1300L
-
-    /** The content-frame layout params: the orb's box, pinned in the true bottom-end corner. */
-    fun layoutParams(context: Context): FrameLayout.LayoutParams {
-      val density = context.resources.displayMetrics.density
-      val box = (BOX_DP * density).toInt()
-      val inset = (INSET_DP * density).toInt()
-      return FrameLayout.LayoutParams(box, box, Gravity.BOTTOM or Gravity.END)
-          .apply { setMargins(0, 0, inset, inset) }
-    }
   }
 }
