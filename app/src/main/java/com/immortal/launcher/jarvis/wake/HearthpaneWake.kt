@@ -285,7 +285,10 @@ internal object HearthpaneWake {
       loadedMonitorMode = monitorOn
       val monitor = if (monitorOn) WakeMonitor.open(app) else null
       if (monitorOn) Log.i(TAG, "WAKE MONITOR: dry-run mode ON (openWakeWord) — handoffs suppressed; snippets to ${WakeMonitor.path(app)}")
-      OpenWakeWordWake.create(app, OpenWakeWordWakeConfig.threshold(), monitor, WakeWord.current(app).label, OwwEvents)
+      // Zero-gap handoff: wire the same warm-mic sink as the bundled mic ([buildMic]) so the command spoken in one
+      // breath after the wake word reaches Jarvis; null in monitor mode, which must never hand off.
+      val nogap = if (monitorOn) null else WakeMic.Nogap { pcm -> NogapHandoff.write(app, pcm) }
+      OpenWakeWordWake.create(app, OpenWakeWordWakeConfig.threshold(), monitor, WakeWord.current(app).label, nogap, OwwEvents)
           ?.also { oww = it }
     } ?: return false
     engine.start()
@@ -366,9 +369,10 @@ internal object HearthpaneWake {
     // delete runs off this launch-critical thread on NogapHandoff's serial IO worker — it is only stale cleanup, so it
     // need not block the launch — and that single worker also guarantees it finishes before the fresh write it queues.
     NogapHandoff.deleteAsync(app)
-    jarvisRecording.watch { mic?.stop() }
-    // openWakeWord has no warm-mic bridge (ONNX exposes no raw-PCM handoff), so release its mic at once for Jarvis.
-    oww?.stop()
+    // Both engines run a warm-mic bridge after a fire (keeping the mic hot so Jarvis attaches to a running HAL) and
+    // self-stop the moment Jarvis's card is really recording — at which point the bridge writes its zero-gap handoff.
+    // Whichever engine is live is the one running; the other is null.
+    jarvisRecording.watch { mic?.stop(); oww?.stop() }
     if (!JarvisHandoff.launchFromWake(host, heardAtMs)) {
       Log.w(TAG, "Jarvis could not be opened from a wake")
       stopDetector()

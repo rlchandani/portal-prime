@@ -30,6 +30,14 @@ internal object NogapPlan {
   /** The hard cap on the whole handoff buffer (pre-roll + command). Bounds memory and the file if Jarvis never starts. */
   const val CAP_MS = 4_000L
 
+  /**
+   * The warm-mic bridge window: how long a wake engine keeps the mic running after a fire, reading the command the
+   * person is still speaking, before giving up and letting Jarvis's own mic take over. Both wake engines
+   * ([WakeMic], [OpenWakeWordWake]) share this so the bridge duration never drifts between them. The bridge ends
+   * earlier the moment Jarvis's card is really recording (see [com.immortal.launcher.jarvis.wake.JarvisRecording]).
+   */
+  const val BRIDGE_MS = 1_500L
+
   /** The bytes [ms] of 16 kHz mono 16-bit PCM occupies, always an even, sample-aligned count. */
   fun bytesForMs(ms: Long): Int {
     val clamped = ms.coerceAtLeast(0)

@@ -225,7 +225,7 @@ internal class WakeMic(
 
     /**
      * The warm-mic bridge after a wake: keep the input running until [stop] — Jarvis's own recording went live — or
-     * [BRIDGE_MS]. Jarvis's card is the top app by then, so Android gives *it* the audio; its recorder attaches to a
+     * [NogapPlan.BRIDGE_MS]. Jarvis's card is the top app by then, so Android gives *it* the audio; its recorder attaches to a
      * running input instead of waking the audio HAL from standby (~250 ms on Family), which is most of
      * wake-to-listening.
      *
@@ -234,7 +234,7 @@ internal class WakeMic(
      * no sink it is still read and discarded, exactly as before.
      */
     private fun bridge(rec: AudioRecord, pcm: ByteArray, buffer: NogapBuffer?) {
-      val end = SystemClock.uptimeMillis() + BRIDGE_MS
+      val end = SystemClock.uptimeMillis() + NogapPlan.BRIDGE_MS
       while (live && SystemClock.uptimeMillis() < end && buffer?.full() != true) {
         val n = rec.read(pcm, 0, READ_BYTES)
         if (n < 0) break
@@ -363,7 +363,6 @@ internal class WakeMic(
     const val READ_BYTES = 3 * CHUNK_BYTES // 30 ms: one model step per read, ~33 wakeups a second
     const val BUFFER_BYTES = 8 * READ_BYTES // 240 ms of slack so a busy moment never drops audio
     const val JOIN_MS = 1_000L
-    const val BRIDGE_MS = 1_500L
     const val TRACE_MS = 1_000L
     const val TRACE_MIN_Q8 = 25
   }

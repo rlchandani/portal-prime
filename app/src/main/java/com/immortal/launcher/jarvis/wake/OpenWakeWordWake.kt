@@ -38,9 +38,17 @@ import java.nio.FloatBuffer
  *
  * Mic ownership: this owns its own [AudioRecord] (VOICE_RECOGNITION, 16 kHz mono) on one capture
  * thread, exactly as [WakeMic] does — so it is the sole wake mic while active and [HearthpaneWake]
- * runs it XOR [WakeMic], never both. ONNX does not expose a warm-mic bridge, so (like Porcupine)
- * there is no zero-gap command replay: on a fire Jarvis opens and listens live. Audio never leaves
- * this class; nothing is logged or stored except the monitor snippets below.
+ * runs it XOR [WakeMic], never both.
+ *
+ * Warm-mic bridge / zero-gap handoff: on a fire this keeps the mic running for up to
+ * [NogapPlan.BRIDGE_MS], reading the command the person is still speaking into a [NogapBuffer]
+ * (pre-roll snapshot + command), then hands the trimmed speech prefix to [nogap] so Jarvis can play
+ * "Hey Jarvis <command>" into Gemini ahead of its own live mic — mirroring [WakeMic]'s bridge so the
+ * command spoken in one breath after the wake word is not lost. CRITICAL: the buffer is fed the RAW
+ * pre-AGC PCM (the [frame] bytes before the AGC gain below is applied), never the gained audio —
+ * forwarding gained audio would double-AGC against Jarvis's own capture front-end. With no [nogap]
+ * sink (or in monitor mode) the bridge still keeps the mic warm for latency but replays nothing.
+ * Audio never leaves this class; nothing is logged or stored except the monitor snippets below.
  *
  * When a [monitor] is supplied the engine runs in dry-run measurement mode: the pipeline is
  * unchanged but a detection NEVER fires — instead the per-second score envelope is logged and a short
@@ -52,6 +60,7 @@ internal class OpenWakeWordWake private constructor(
     private val threshold: Float,
     private val monitor: WakeMonitor?,
     private val wakeWordLabel: String,
+    private val nogap: WakeMic.Nogap?,
     private val listener: Listener,
 ) {
   /** The wake signal, shaped like [WakeMic.Events] so [HearthpaneWake] can consume either engine. */
@@ -137,6 +146,10 @@ internal class OpenWakeWordWake private constructor(
 
     val frame = ShortArray(FRAME_SAMPLES)
     val frameBytes = if (monitor != null) ByteArray(FRAME_SAMPLES * BYTES_PER_SAMPLE) else null
+    // Zero-gap handoff: buffer the RAW pre-AGC pre-roll (and, after a fire, the warm-mic command) for Jarvis. Null off
+    // or in monitor mode (which never hands off). Its own reused byte scratch so the audio thread never allocates.
+    val nogapBuffer = if (nogap != null) NogapBuffer() else null
+    val nogapRawBytes = if (nogap != null) ByteArray(FRAME_SAMPLES * BYTES_PER_SAMPLE) else null
     var appliedGain = UNITY_GAIN // smoothed AGC gain carried across frames (see AGC note below)
     var prevScore = 0f
     var tickMax = 0f
@@ -148,6 +161,12 @@ internal class OpenWakeWordWake private constructor(
         val read = record.read(frame, 0, FRAME_SAMPLES)
         if (read < 0) return report("read error $read")
         if (read != FRAME_SAMPLES) continue
+
+        // Buffer the RAW pre-AGC pre-roll for the zero-gap handoff, BEFORE the in-place gain below. Feeding gained
+        // audio here would double-AGC against Jarvis's own front-end, so the untouched [frame] bytes are used.
+        if (nogapBuffer != null && nogapRawBytes != null) {
+          nogapBuffer.feedPreroll(rawToLittleEndian(frame, read, nogapRawBytes), read * BYTES_PER_SAMPLE)
+        }
 
         // --- AGC / input leveling (the real recall fix) -----------------------------------------
         // openWakeWord was trained on uniform-level synthetic clips, so quiet far-field speech reaches
@@ -208,8 +227,12 @@ internal class OpenWakeWordWake private constructor(
         } else if (score >= threshold && now - lastFireUptimeMs > DEBOUNCE_MS) {
           lastFireUptimeMs = now
           Log.i(TAG, "openWakeWord fire: score=${"%.2f".format(score)}")
+          // Snapshot the pre-roll as the start of the utterance, report the wake, then keep the mic warm and capture
+          // the command the person is still speaking (the warm-mic bridge). The session ends when the bridge does.
+          nogapBuffer?.trigger()
           listener.onWake(now, score)
-          // Keep listening; [HearthpaneWake] stops us when it opens Jarvis. Debounce blocks a rapid re-fire.
+          bridge(record, frame, nogapBuffer, nogapRawBytes)
+          return report("stopped")
         }
       }
       report("stopped")
@@ -217,6 +240,45 @@ internal class OpenWakeWordWake private constructor(
       frame.fill(0)
       frameBytes?.fill(0)
     }
+  }
+
+  /**
+   * The warm-mic bridge after a wake, mirroring [WakeMic]'s: keep reading the mic until [stop] ([HearthpaneWake]
+   * releases us the moment Jarvis's card is really recording) or [NogapPlan.BRIDGE_MS], so Jarvis attaches to a
+   * running input HAL instead of cold-starting it. With a [buffer] the command audio is captured (RAW pre-AGC, via
+   * [scratch]) and the trimmed speech prefix handed to [nogap]; a bare wake word with only silence after it forwards
+   * nothing, so Gemini never transcribes room noise into a nonsense request. With no sink the audio is read and
+   * discarded, exactly keeping the mic warm.
+   */
+  private fun bridge(record: AudioRecord, frame: ShortArray, buffer: NogapBuffer?, scratch: ByteArray?) {
+    val end = SystemClock.uptimeMillis() + NogapPlan.BRIDGE_MS
+    while (running && SystemClock.uptimeMillis() < end && buffer?.full() != true) {
+      val n = record.read(frame, 0, FRAME_SAMPLES)
+      if (n < 0) break
+      if (buffer != null && scratch != null && n > 0) {
+        buffer.feedCommand(rawToLittleEndian(frame, n, scratch), n * BYTES_PER_SAMPLE)
+      }
+      frame.fill(0)
+    }
+    if (buffer != null) {
+      val prefix = buffer.speechPrefix()
+      if (prefix.isEmpty()) {
+        Log.i(TAG, "nogap: prefix silent, skipping (openWakeWord)")
+      } else {
+        Log.i(TAG, "nogap: prefix has speech, forwarding ${NogapPlan.msForBytes(prefix.size)}ms (openWakeWord)")
+        nogap?.write(prefix)
+      }
+    }
+  }
+
+  /** Pack the first [samples] RAW 16-bit mono [frame] samples into little-endian [dest] bytes. No AGC, no copy. */
+  private fun rawToLittleEndian(frame: ShortArray, samples: Int, dest: ByteArray): ByteArray {
+    for (i in 0 until samples) {
+      val v = frame[i].toInt()
+      dest[2 * i] = (v and 0xFF).toByte()
+      dest[2 * i + 1] = ((v shr 8) and 0xFF).toByte()
+    }
+    return dest
   }
 
   /** Report the capture outcome once. [HearthpaneWake] ignores "stopped" (a clean stop) and retries any other reason. */
@@ -406,6 +468,7 @@ internal class OpenWakeWordWake private constructor(
         threshold: Float,
         monitor: WakeMonitor?,
         wakeWordLabel: String,
+        nogap: WakeMic.Nogap?,
         listener: Listener,
     ): OpenWakeWordWake? {
       val app = context.applicationContext
@@ -417,7 +480,7 @@ internal class OpenWakeWordWake private constructor(
         Log.w(TAG, "openWakeWord assets missing under $ASSET_DIR/; using bundled detector")
         return null
       }
-      return OpenWakeWordWake(app, threshold.coerceIn(0.01f, 0.99f), monitor, wakeWordLabel, listener)
+      return OpenWakeWordWake(app, threshold.coerceIn(0.01f, 0.99f), monitor, wakeWordLabel, nogap, listener)
     }
   }
 }
