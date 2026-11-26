@@ -53,8 +53,8 @@ android {
     applicationId = "com.immortal.launcher"
     minSdk = 24
     targetSdk = 36
-    versionCode = 330
-    versionName = "1.336"
+    versionCode = 331
+    versionName = "1.338"
     // AGP rewrites the test manifest's instrumentation name from this setting.
     // The opt-in runner uses framework APIs against optimized targets; app builds are unchanged.
     testInstrumentationRunner =
@@ -86,6 +86,15 @@ android {
     // Official YouTube music sign-in (see localJavaString above); "" = not configured.
     buildConfigField("String", "YT_OAUTH_CLIENT_ID", localJavaString("yt.oauth.clientId"))
     buildConfigField("String", "YT_OAUTH_CLIENT_SECRET", localJavaString("yt.oauth.clientSecret"))
+
+    // Production-grade "Hey Jarvis" wake engine (Picovoice Porcupine). AccessKey is injected from the
+    // git-ignored local.properties key picovoice.accessKey (same path as the YouTube secret above);
+    // never committed, and an absent key compiles to "" which keeps the engine inert (PorcupineWakeConfig).
+    buildConfigField("String", "PICOVOICE_ACCESS_KEY", localJavaString("picovoice.accessKey"))
+    // Master switch for the Porcupine engine. Defaults OFF: even with a key present the bundled
+    // microWakeWord detector stays in charge until -PportalPicovoiceWake=true flips this on.
+    buildConfigField("boolean", "PICOVOICE_WAKE_ENABLED",
+        (providers.gradleProperty("portalPicovoiceWake").orNull == "true").toString())
 
     // Fixed-control functional probes stay dormant in production variants.
     buildConfigField("boolean", "PORTAL_HOME_UI_DIAGNOSTICS", "false")
@@ -284,6 +293,13 @@ dependencies {
   // both bundled TFLite models under Apache-2.0 (assets/whos_there/NOTICES.txt). Plain TFLite
   // runtime (Apache-2.0, no Play services): 3.4 MB arm64 vs 17.6 MB for ONNX Runtime.
   implementation("org.tensorflow:tensorflow-lite:2.16.1")
+
+  // Production-grade "Hey Jarvis" wake engine (Picovoice Porcupine, built-in JARVIS keyword) —
+  // replaces the custom microWakeWord tflite detector once an AccessKey is provided; inert without
+  // one (PorcupineWake / PorcupineWakeConfig; see scratch-tmp/porcupine-integration-plan.md).
+  // Apache-2.0 binding. Native .so ships arm64-v8a + armeabi-v7a among others; the project
+  // abiFilters already restrict the APK to those two Portal ABIs, so x86 libs are dropped.
+  implementation("ai.picovoice:porcupine-android:3.0.3")
 
   // Unit tests (pure JVM — no device/emulator). org.json provides a real
   // implementation so JSON-parsing logic can be tested off-device (the android.jar
