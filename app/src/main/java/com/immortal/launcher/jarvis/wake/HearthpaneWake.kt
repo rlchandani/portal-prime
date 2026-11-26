@@ -72,6 +72,9 @@ internal object HearthpaneWake {
   // The monitor-mode the current [mic] was built for, so toggling the dry-run switch rebuilds the mic in the new mode.
   private var loadedMonitorMode: Boolean? = null
   private var mic: WakeMic? = null
+  // The opt-in openWakeWord engine ([OpenWakeWordWakeConfig], default OFF). When enabled it replaces [mic] as the sole
+  // wake mic; when off it stays null and every path below behaves exactly as before. Either engine, never both.
+  private var oww: OpenWakeWordWake? = null
   private var lastDecision: WakePolicy.Decision? = null
   private var jarvisWakeChecked = false
   private var retryMs = RETRY_MS
@@ -179,9 +182,11 @@ internal object HearthpaneWake {
   private fun reloadMicIfMonitorModeChanged() {
     val loaded = loadedMonitorMode ?: return // no mic built yet: startNow() reads the current mode
     if (WakeMonitorDebug.isOn(app) == loaded) return
-    Log.i(TAG, "wake monitor mode changed to ${WakeMonitorDebug.isOn(app)}; rebuilding the mic")
+    Log.i(TAG, "wake monitor mode changed to ${WakeMonitorDebug.isOn(app)}; rebuilding the detector")
     mic?.stop()
     mic = null
+    oww?.delete()
+    oww = null
     loadedMonitorMode = null
   }
 
@@ -220,17 +225,26 @@ internal object HearthpaneWake {
         // The warm-mic bridge ends itself when Jarvis records ([JarvisRecording]) or after 1.5 s.
         main.postDelayed(minuteTick, WakeHandoff.EXPIRY_MS)
       } else {
-        mic?.stop()
+        stopDetector()
       }
       publishListening()
       return
     }
-    if (mic?.active != true) scheduleStart(START_DELAY_MS)
+    if (!detectorActive()) scheduleStart(START_DELAY_MS)
     publishListening()
   }
 
   private fun publishListening() {
-    listeningState.value = arbitrating || WakeIndicator.shown(lastDecision, mic?.active == true)
+    listeningState.value = arbitrating || WakeIndicator.shown(lastDecision, detectorActive())
+  }
+
+  /** True while either wake engine is capturing. [oww] is null unless the openWakeWord flag is on. */
+  private fun detectorActive(): Boolean = mic?.active == true || oww?.active == true
+
+  /** Stop whichever wake engine is live. Null-safe, so it is a no-op for the engine that isn't running. */
+  private fun stopDetector() {
+    mic?.stop()
+    oww?.stop()
   }
 
   private fun scheduleStart(delayMs: Long) {
@@ -250,11 +264,33 @@ internal object HearthpaneWake {
       jarvisWakeChecked = true
       loader.execute(::turnOffJarvisBackgroundWake)
     }
+    // Engine-selection seam: the opt-in openWakeWord engine when its flag is on and its models load, else the bundled
+    // microWakeWord detector exactly as before (the fallback). A single branch; nothing below changes when the flag is off.
+    if (OpenWakeWordWakeConfig.isEnabled() && startOpenWakeWord()) return
     val loaded = model
     if (loaded == null) return loadModel()
     val current = mic ?: buildMic(loaded).also { mic = it }
     current.start()
     publishListening()
+  }
+
+  /**
+   * Start the openWakeWord engine, building it lazily. Returns false when its models are not bundled so [startNow] falls
+   * back to the microWakeWord detector. In the dry-run measurement mode the engine gets a [WakeMonitor] exactly like the
+   * bundled mic, so near-misses are logged/snippetted and no wake opens Jarvis.
+   */
+  private fun startOpenWakeWord(): Boolean {
+    val engine = oww ?: run {
+      val monitorOn = WakeMonitorDebug.isOn(app)
+      loadedMonitorMode = monitorOn
+      val monitor = if (monitorOn) WakeMonitor.open(app) else null
+      if (monitorOn) Log.i(TAG, "WAKE MONITOR: dry-run mode ON (openWakeWord) — handoffs suppressed; snippets to ${WakeMonitor.path(app)}")
+      OpenWakeWordWake.create(app, OpenWakeWordWakeConfig.threshold(), monitor, WakeWord.current(app).label, OwwEvents)
+          ?.also { oww = it }
+    } ?: return false
+    engine.start()
+    publishListening()
+    return true
   }
 
   /**
@@ -321,7 +357,7 @@ internal object HearthpaneWake {
     val host = resumed?.get()
     if (host == null || host.isFinishing) {
       Log.i(TAG, "heard ${(loadedWakeWord ?: WakeWord.DEFAULT).label} but no Hearthpane screen is in front any more")
-      mic?.stop()
+      stopDetector()
       return
     }
     Log.i(TAG, "opening Jarvis ${SystemClock.uptimeMillis() - heardAtMs} ms after the wake")
@@ -331,9 +367,11 @@ internal object HearthpaneWake {
     // need not block the launch — and that single worker also guarantees it finishes before the fresh write it queues.
     NogapHandoff.deleteAsync(app)
     jarvisRecording.watch { mic?.stop() }
+    // openWakeWord has no warm-mic bridge (ONNX exposes no raw-PCM handoff), so release its mic at once for Jarvis.
+    oww?.stop()
     if (!JarvisHandoff.launchFromWake(host, heardAtMs)) {
       Log.w(TAG, "Jarvis could not be opened from a wake")
-      mic?.stop()
+      stopDetector()
     } else {
       main.postDelayed({ NogapHandoff.deleteAsync(app) }, NOGAP_CLEANUP_MS)
     }
@@ -357,6 +395,17 @@ internal object HearthpaneWake {
   }
 
   private object MicEvents : WakeMic.Events {
+    override fun onWake(uptimeMs: Long, score: Float) {
+      main.post { handleWake(uptimeMs, score) }
+    }
+
+    override fun onEnded(reason: String) {
+      main.post { handleEnded(reason) }
+    }
+  }
+
+  /** The openWakeWord engine's detections, routed into the identical wake path as the bundled detector. */
+  private object OwwEvents : OpenWakeWordWake.Listener {
     override fun onWake(uptimeMs: Long, score: Float) {
       main.post { handleWake(uptimeMs, score) }
     }

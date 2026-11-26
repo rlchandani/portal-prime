@@ -1,0 +1,382 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+package com.immortal.launcher.jarvis.wake
+
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
+import android.annotation.SuppressLint
+import android.content.Context
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.Process
+import android.os.SystemClock
+import android.util.Log
+import com.immortal.launcher.jarvis.wake.monitor.WakeMonitor
+import com.immortal.launcher.jarvis.wake.monitor.WakeMonitorPlan
+import java.nio.FloatBuffer
+
+/**
+ * The production-grade, FREE, fully-offline **openWakeWord** "hey jarvis" wake engine: a drop-in
+ * alternative to the data-starved custom microWakeWord [WakeMic]. It emits the SAME wake signal
+ * ([Listener.onWake] with an uptime timestamp and a score in [0, 1]) so it plugs into
+ * [HearthpaneWake]'s existing Jarvis-open path unchanged, behind the default-OFF
+ * [OpenWakeWordWakeConfig] flag. No key, no network, no phone-home.
+ *
+ * Pipeline (ONNX Runtime, three bundled models under `assets/wake/openwakeword/`, CC BY-NC-SA 4.0 —
+ * see that dir's NOTICE.md): 16 kHz mono PCM → stage-1 **melspectrogram** → a rolling 76-frame mel
+ * window → stage-2 Google **speech_embedding** (96-d) → a rolling 16-embedding window → stage-3
+ * **hey_jarvis_v0.1** classifier → a per-step score thresholded at [threshold]. Ported from the
+ * proven `github.com/msnilsen/openwakeword-android` reference (Apache-2.0 code); constants and tensor
+ * shapes match openWakeWord's own streaming inference.
+ *
+ * Mic ownership: this owns its own [AudioRecord] (VOICE_RECOGNITION, 16 kHz mono) on one capture
+ * thread, exactly as [WakeMic] does — so it is the sole wake mic while active and [HearthpaneWake]
+ * runs it XOR [WakeMic], never both. ONNX does not expose a warm-mic bridge, so (like Porcupine)
+ * there is no zero-gap command replay: on a fire Jarvis opens and listens live. Audio never leaves
+ * this class; nothing is logged or stored except the monitor snippets below.
+ *
+ * When a [monitor] is supplied the engine runs in dry-run measurement mode: the pipeline is
+ * unchanged but a detection NEVER fires — instead the per-second score envelope is logged and a short
+ * raw PCM snippet is saved on each low-probe crossing ([WakeMonitorPlan]), so recall / false-fire can
+ * be measured on-device without ever opening Jarvis.
+ */
+internal class OpenWakeWordWake private constructor(
+    private val context: Context,
+    private val threshold: Float,
+    private val monitor: WakeMonitor?,
+    private val wakeWordLabel: String,
+    private val listener: Listener,
+) {
+  /** The wake signal, shaped like [WakeMic.Events] so [HearthpaneWake] can consume either engine. */
+  interface Listener {
+    /** A wake was heard at [uptimeMs] ([SystemClock.uptimeMillis]) with [score] in [0, 1]. */
+    fun onWake(uptimeMs: Long, score: Float)
+
+    /** The engine stopped unexpectedly ([reason] is for the log, no audio). */
+    fun onEnded(reason: String)
+  }
+
+  // ONNX sessions are built lazily on the capture thread (first start) and kept across start/stop,
+  // since start/stop serialise (stop joins the thread). They are freed only in [delete].
+  @Volatile private var ortEnv: OrtEnvironment? = null
+  @Volatile private var melSession: OrtSession? = null
+  @Volatile private var embedSession: OrtSession? = null
+  @Volatile private var wakeSession: OrtSession? = null
+  private var wakeInputName: String = DEFAULT_WAKE_INPUT
+
+  @Volatile private var running = false
+  private var thread: Thread? = null
+  private var lastFireUptimeMs = 0L
+
+  /** Main thread: true while the capture thread is listening (or about to). */
+  val active: Boolean get() = running
+
+  /** Main thread. Starts listening unless a session is already live. Idempotent. */
+  fun start() {
+    if (running) return
+    running = true
+    thread = Thread(::run, "hearthpane-oww").apply { isDaemon = true; start() }
+  }
+
+  /** Main thread. Stops at once: the blocked read returns and the capture thread releases the mic. Idempotent. */
+  fun stop() {
+    if (!running) return
+    running = false
+    thread?.let { runCatching { it.join(JOIN_MS) } }
+    thread = null
+  }
+
+  /** Stop and free the native ONNX sessions. The instance is unusable afterwards. */
+  fun delete() {
+    stop()
+    closeSessions()
+  }
+
+  // ------------------------------------------------------------------ capture thread
+
+  private fun run() {
+    Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+    try {
+      if (!ensureModels()) return report("models unavailable")
+      val record = openRecord() ?: return report("mic unavailable")
+      try {
+        loop(record)
+      } finally {
+        runCatching { record.stop() }
+        record.release()
+      }
+    } catch (e: Throwable) {
+      // UnsatisfiedLinkError (no native lib) is an Error, not an Exception: still just "unavailable".
+      Log.w(TAG, "openWakeWord capture failed: ${e.javaClass.simpleName}")
+      report("capture error")
+    }
+  }
+
+  private fun loop(record: AudioRecord) {
+    record.startRecording()
+    if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) return report("mic busy")
+
+    // Streaming state, all local to this capture session (reset on every start).
+    val rawBuffer = FloatArray(SAMPLE_RATE * RAW_BUFFER_SECONDS)
+    var rawWritePos = 0
+    var rawTotalWritten = 0L
+    val melBuffer = ArrayList<FloatArray>(MEL_BUFFER_MAX).apply {
+      repeat(MEL_WINDOW_FRAMES) { add(FloatArray(MEL_BINS) { 1f }) }
+    }
+    val featureBuffer = ArrayList<FloatArray>(FEATURE_BUFFER_MAX).apply {
+      repeat(FEATURE_WINDOW) { add(FloatArray(EMBEDDING_DIM)) }
+    }
+    var predictionCount = 0
+
+    val frame = ShortArray(FRAME_SAMPLES)
+    val frameBytes = if (monitor != null) ByteArray(FRAME_SAMPLES * BYTES_PER_SAMPLE) else null
+    var prevScore = 0f
+    var tickMax = 0f
+    var tracedAt = SystemClock.uptimeMillis()
+    monitor?.onSessionStart(System.currentTimeMillis())
+
+    try {
+      while (running) {
+        val read = record.read(frame, 0, FRAME_SAMPLES)
+        if (read < 0) return report("read error $read")
+        if (read != FRAME_SAMPLES) continue
+
+        if (monitor != null && frameBytes != null) monitor.ring.append(toLittleEndian(frame, frameBytes), frameBytes.size)
+
+        for (s in frame) {
+          rawBuffer[rawWritePos] = s.toFloat()
+          rawWritePos = (rawWritePos + 1) % rawBuffer.size
+        }
+        rawTotalWritten += FRAME_SAMPLES
+        if (rawTotalWritten < FRAME_SAMPLES + MEL_CONTEXT_SAMPLES) continue
+
+        val audioSlice = lastSamples(rawBuffer, rawWritePos, rawTotalWritten, FRAME_SAMPLES + MEL_CONTEXT_SAMPLES)
+        val melFrames = computeMel(audioSlice) ?: continue
+        melBuffer.addAll(melFrames)
+        while (melBuffer.size > MEL_BUFFER_MAX) melBuffer.removeAt(0)
+        if (melBuffer.size < MEL_WINDOW_FRAMES) continue
+
+        val embedding = computeEmbedding(melBuffer.subList(melBuffer.size - MEL_WINDOW_FRAMES, melBuffer.size))
+            ?: continue
+        featureBuffer.add(embedding)
+        while (featureBuffer.size > FEATURE_BUFFER_MAX) featureBuffer.removeAt(0)
+        if (featureBuffer.size < FEATURE_WINDOW) continue
+
+        // The first few predictions run on a half-filled embedding window and are unreliable (openWakeWord skips them).
+        if (++predictionCount <= SKIP_INITIAL_PREDICTIONS) continue
+
+        val score = classify(featureBuffer.subList(featureBuffer.size - FEATURE_WINDOW, featureBuffer.size))
+        if (score > tickMax) tickMax = score
+
+        val now = SystemClock.uptimeMillis()
+        if (monitor != null) {
+          if (now - tracedAt >= TRACE_MS) {
+            Log.i(TAG, "WAKE MONITOR tick (openWakeWord): maxScore=${"%.2f".format(tickMax)}")
+            tickMax = 0f; tracedAt = now
+          }
+          if (WakeMonitorPlan.isRisingEdge(prevScore, score)) {
+            val wall = System.currentTimeMillis()
+            Log.i(TAG, "WAKE MONITOR would-fire (openWakeWord): score=${"%.2f".format(score)} t=$wall")
+            monitor.saveSnippet(score, UNITY_GAIN, wall, wakeWordLabel)
+          }
+          prevScore = score
+          // Never fire in monitor mode: keep listening so the whole conversation is measured.
+        } else if (score >= threshold && now - lastFireUptimeMs > DEBOUNCE_MS) {
+          lastFireUptimeMs = now
+          Log.i(TAG, "openWakeWord fire: score=${"%.2f".format(score)}")
+          listener.onWake(now, score)
+          // Keep listening; [HearthpaneWake] stops us when it opens Jarvis. Debounce blocks a rapid re-fire.
+        }
+      }
+      report("stopped")
+    } finally {
+      frame.fill(0)
+      frameBytes?.fill(0)
+    }
+  }
+
+  /** Report the capture outcome once. [HearthpaneWake] ignores "stopped" (a clean stop) and retries any other reason. */
+  private fun report(reason: String) {
+    running = false
+    listener.onEnded(reason)
+  }
+
+  // ------------------------------------------------------------------ models
+
+  private fun ensureModels(): Boolean {
+    if (wakeSession != null) return true
+    return try {
+      val env = OrtEnvironment.getEnvironment()
+      val opts = OrtSession.SessionOptions().apply { setIntraOpNumThreads(1); setInterOpNumThreads(1) }
+      melSession = env.createSession(loadAsset(MEL_ASSET), opts)
+      embedSession = env.createSession(loadAsset(EMBED_ASSET), opts)
+      val wake = env.createSession(loadAsset(WAKE_ASSET), opts)
+      wakeInputName = wake.inputNames.firstOrNull() ?: DEFAULT_WAKE_INPUT
+      wakeSession = wake
+      ortEnv = env
+      Log.i(TAG, "openWakeWord models loaded (threshold ${"%.2f".format(threshold)}, wake input '$wakeInputName')")
+      true
+    } catch (e: Throwable) {
+      Log.w(TAG, "could not load openWakeWord models: ${e.message ?: e.javaClass.simpleName}")
+      closeSessions()
+      false
+    }
+  }
+
+  private fun closeSessions() {
+    runCatching { wakeSession?.close() }
+    runCatching { embedSession?.close() }
+    runCatching { melSession?.close() }
+    runCatching { ortEnv?.close() }
+    wakeSession = null; embedSession = null; melSession = null; ortEnv = null
+  }
+
+  private fun loadAsset(name: String): ByteArray = context.assets.open(name).use { it.readBytes() }
+
+  // ------------------------------------------------------------------ ONNX inference
+
+  /** Stage 1: raw 16-bit PCM (as float magnitudes, NOT normalised) → mel frames, with openWakeWord's `/10 + 2` scaling. */
+  private fun computeMel(audio: FloatArray): List<FloatArray>? {
+    val env = ortEnv ?: return null
+    val session = melSession ?: return null
+    return OnnxTensor.createTensor(env, FloatBuffer.wrap(audio), longArrayOf(1, audio.size.toLong())).use { input ->
+      session.run(mapOf(MEL_INPUT to input)).use { result ->
+        val output = result[0] as OnnxTensor
+        val shape = output.info.shape // [1, 1, T, 32]
+        val flat = output.floatBuffer
+        val frames = shape[2].toInt()
+        val bins = shape[3].toInt()
+        ArrayList<FloatArray>(frames).apply {
+          for (f in 0 until frames) add(FloatArray(bins) { b -> flat.get(f * bins + b) / 10f + 2f })
+        }
+      }
+    }
+  }
+
+  /** Stage 2: a 76-frame mel window → one 96-d speech embedding. */
+  private fun computeEmbedding(window: List<FloatArray>): FloatArray? {
+    val env = ortEnv ?: return null
+    val session = embedSession ?: return null
+    val flat = FloatArray(MEL_WINDOW_FRAMES * MEL_BINS)
+    for (i in 0 until MEL_WINDOW_FRAMES) System.arraycopy(window[i], 0, flat, i * MEL_BINS, MEL_BINS)
+    return OnnxTensor.createTensor(env, FloatBuffer.wrap(flat),
+        longArrayOf(1, MEL_WINDOW_FRAMES.toLong(), MEL_BINS.toLong(), 1)).use { input ->
+      session.run(mapOf(EMBED_INPUT to input)).use { result ->
+        val buf = (result[0] as OnnxTensor).floatBuffer
+        FloatArray(EMBEDDING_DIM) { buf.get(it) }
+      }
+    }
+  }
+
+  /** Stage 3: a 16-embedding window → the "hey jarvis" score in [0, 1]. */
+  private fun classify(window: List<FloatArray>): Float {
+    val env = ortEnv ?: return 0f
+    val session = wakeSession ?: return 0f
+    val flat = FloatArray(FEATURE_WINDOW * EMBEDDING_DIM)
+    for (i in 0 until FEATURE_WINDOW) System.arraycopy(window[i], 0, flat, i * EMBEDDING_DIM, EMBEDDING_DIM)
+    return OnnxTensor.createTensor(env, FloatBuffer.wrap(flat),
+        longArrayOf(1, FEATURE_WINDOW.toLong(), EMBEDDING_DIM.toLong())).use { input ->
+      session.run(mapOf(wakeInputName to input)).use { result ->
+        (result[0] as OnnxTensor).floatBuffer.get(0)
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ audio
+
+  @SuppressLint("MissingPermission") // WakePolicy only starts an engine with RECORD_AUDIO granted.
+  private fun openRecord(): AudioRecord? {
+    val min = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+    if (min == AudioRecord.ERROR || min == AudioRecord.ERROR_BAD_VALUE) return null
+    val rec = runCatching {
+      AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
+          AudioFormat.ENCODING_PCM_16BIT, maxOf(min, FRAME_SAMPLES * BYTES_PER_SAMPLE * 4))
+    }.getOrNull() ?: return null
+    if (rec.state == AudioRecord.STATE_INITIALIZED) return rec
+    rec.release()
+    return null
+  }
+
+  /** The most recent [n] samples from the raw ring, oldest-first, left-padded with silence when under-filled. */
+  private fun lastSamples(ring: FloatArray, writePos: Int, totalWritten: Long, n: Int): FloatArray {
+    val out = FloatArray(n)
+    val available = minOf(n.toLong(), ring.size.toLong(), totalWritten).toInt()
+    var readPos = (writePos - available + ring.size) % ring.size
+    for (i in 0 until available) {
+      out[n - available + i] = ring[readPos]
+      readPos = (readPos + 1) % ring.size
+    }
+    return out
+  }
+
+  /** Pack a 16-bit mono [frame] into little-endian [dest] bytes for the monitor ring (raw, pre-nothing PCM). */
+  private fun toLittleEndian(frame: ShortArray, dest: ByteArray): ByteArray {
+    for (i in frame.indices) {
+      val v = frame[i].toInt()
+      dest[2 * i] = (v and 0xFF).toByte()
+      dest[2 * i + 1] = ((v shr 8) and 0xFF).toByte()
+    }
+    return dest
+  }
+
+  companion object {
+    private const val TAG = "HearthpaneWake"
+
+    // Pipeline constants — match openWakeWord's streaming inference (see class doc / msnilsen reference).
+    private const val SAMPLE_RATE = 16_000
+    private const val FRAME_SAMPLES = 1_280 // 80 ms per read / one prediction step
+    private const val MEL_CONTEXT_SAMPLES = 480 // 160 * 3 mel-window overlap carried between reads
+    private const val MEL_BINS = 32
+    private const val MEL_WINDOW_FRAMES = 76 // mel frames the embedding model consumes at once
+    private const val EMBEDDING_DIM = 96
+    private const val FEATURE_WINDOW = 16 // embeddings the classifier consumes at once
+    private const val MEL_BUFFER_MAX = 970
+    private const val FEATURE_BUFFER_MAX = 120
+    private const val SKIP_INITIAL_PREDICTIONS = 5
+    private const val RAW_BUFFER_SECONDS = 10
+    private const val BYTES_PER_SAMPLE = 2
+
+    private const val JOIN_MS = 1_000L
+    private const val TRACE_MS = 1_000L
+    private const val DEBOUNCE_MS = 2_000L // minimum gap between fires, so one "hey jarvis" opens Jarvis once
+    private const val UNITY_GAIN = 1.0f // openWakeWord applies no AGC; the monitor sidecar records unity gain
+
+    private const val ASSET_DIR = "wake/openwakeword"
+    private const val MEL_ASSET = "$ASSET_DIR/melspectrogram.onnx"
+    private const val EMBED_ASSET = "$ASSET_DIR/embedding_model.onnx"
+    private const val WAKE_ASSET = "$ASSET_DIR/hey_jarvis_v0.1.onnx"
+    private const val MEL_INPUT = "input"
+    private const val EMBED_INPUT = "input_1"
+    private const val DEFAULT_WAKE_INPUT = "onnx::Flatten_0"
+
+    /**
+     * Build the engine, or null when the bundled models are not present so the caller keeps the bundled detector
+     * ([WakeMic]) — the cheap fallback gate. Session init itself is deferred to the capture thread on first [start].
+     * [threshold] is clamped to a sane open interval. Never throws.
+     */
+    fun create(
+        context: Context,
+        threshold: Float,
+        monitor: WakeMonitor?,
+        wakeWordLabel: String,
+        listener: Listener,
+    ): OpenWakeWordWake? {
+      val app = context.applicationContext
+      val assetsPresent = runCatching {
+        for (a in listOf(MEL_ASSET, EMBED_ASSET, WAKE_ASSET)) app.assets.open(a).close()
+        true
+      }.getOrDefault(false)
+      if (!assetsPresent) {
+        Log.w(TAG, "openWakeWord assets missing under $ASSET_DIR/; using bundled detector")
+        return null
+      }
+      return OpenWakeWordWake(app, threshold.coerceIn(0.01f, 0.99f), monitor, wakeWordLabel, listener)
+    }
+  }
+}

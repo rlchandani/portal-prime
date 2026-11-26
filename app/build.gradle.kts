@@ -96,6 +96,12 @@ android {
     buildConfigField("boolean", "PICOVOICE_WAKE_ENABLED",
         (providers.gradleProperty("portalPicovoiceWake").orNull == "true").toString())
 
+    // Master switch for the FREE, fully-offline openWakeWord "hey jarvis" engine (OpenWakeWordWake).
+    // No key needed — three bundled ONNX models run on-device. Defaults OFF: the bundled microWakeWord
+    // detector stays in charge until -PportalOwwWake=true flips this on (OpenWakeWordWakeConfig).
+    buildConfigField("boolean", "OWW_WAKE_ENABLED",
+        (providers.gradleProperty("portalOwwWake").orNull == "true").toString())
+
     // Fixed-control functional probes stay dormant in production variants.
     buildConfigField("boolean", "PORTAL_HOME_UI_DIAGNOSTICS", "false")
     buildConfigField("boolean", "PORTAL_SETTINGS_UI_DIAGNOSTICS", "false")
@@ -300,6 +306,15 @@ dependencies {
   // Apache-2.0 binding. Native .so ships arm64-v8a + armeabi-v7a among others; the project
   // abiFilters already restrict the APK to those two Portal ABIs, so x86 libs are dropped.
   implementation("ai.picovoice:porcupine-android:3.0.3")
+
+  // FREE, fully-offline "Hey Jarvis" wake engine: openWakeWord's pre-trained 3-stage ONNX pipeline
+  // (OpenWakeWordWake / OpenWakeWordWakeConfig; see scratch-tmp/oww-integration-plan.md). ONNX Runtime
+  // is the runtime every proven openWakeWord Android port uses and the only one whose melspectrogram
+  // model is self-contained (the tflite variant needs TF-Select/Flex STFT ops this app's plain TFLite
+  // runtime lacks). Apache-2.0 runtime; the CC BY-NC-SA 4.0 model weights are bundled under
+  // assets/wake/openwakeword/ (see that dir's NOTICE.md). arm64-v8a/armeabi-v7a .so only (abiFilters).
+  // Inert unless -PportalOwwWake=true; no key, no network.
+  implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 
   // Unit tests (pure JVM — no device/emulator). org.json provides a real
   // implementation so JSON-parsing logic can be tested off-device (the android.jar
