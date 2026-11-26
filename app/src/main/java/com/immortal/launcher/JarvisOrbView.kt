@@ -14,6 +14,7 @@ import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.util.Log
+import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 // Gravity/positioning now lives in JarvisOrbHost's WindowManager params.
@@ -106,6 +107,19 @@ internal class JarvisOrbView(context: Context, private val dimmed: Boolean) : Vi
     super.onDetachedFromWindow()
   }
 
+  /**
+   * Only the pill (plus a small tap margin) is the orb; touches in the large transparent box around it pass through
+   * to the content behind, so the enlarged box never steals taps from the launcher. Returning false on the initial
+   * DOWN outside the hit circle hands the whole gesture to the view below.
+   */
+  override fun onTouchEvent(event: MotionEvent): Boolean {
+    val dx = event.x - width / 2f
+    val dy = event.y - height / 2f
+    val hitR = backdropR + TAP_PADDING_DP * density
+    if (dx * dx + dy * dy > hitR * hitR) return false
+    return super.onTouchEvent(event)
+  }
+
   override fun performClick(): Boolean {
     super.performClick()
     Log.i(TAG, "orb tapped; launching Jarvis")
@@ -119,16 +133,22 @@ internal class JarvisOrbView(context: Context, private val dimmed: Boolean) : Vi
   companion object {
     const val TAG = "JarvisOrb"
     const val CONTENT_DESCRIPTION = "Talk to Jarvis"
-    /** The visible ember dot — a touch bigger than the top listening dot so it reads as an action, not a status. */
-    private const val DOT_DP = 16
-    /** The frosted-glass pill around the dot. */
-    private const val BACKDROP_DP = 44
-    /** The box the orb is centred in; leaves room for the glow to fade out and the pulse to scale into. */
-    const val BOX_DP = 72
-    /** Inset of that box from the true bottom-end corner — below Home's own status glyph, which sits higher up the edge. */
-    const val INSET_DP = 20
+    /** The visible ember dot. */
+    private const val DOT_DP = 22
+    /** The frosted-glass pill around the dot — the visible, tappable orb. Enlarged for an easy tap target. */
+    private const val BACKDROP_DP = 60
+    /**
+     * The box the orb is centred in. Much larger than the pill so the listening ring can radiate well beyond the
+     * orb and the glow can fade out — but only the pill area is tappable (see [onTouchEvent]), so this big box never
+     * blocks taps on the content behind it.
+     */
+    const val BOX_DP = 128
+    /** Inset of the box from the bottom-start corner. */
+    const val INSET_DP = 24
+    /** Touches beyond the pill radius by this much still count as the orb; past it they pass through to content. */
+    private const val TAP_PADDING_DP = 10
     private const val EDGE_DP = 1
-    private const val RING_STROKE_DP = 2
+    private const val RING_STROKE_DP = 3
     private const val DREAM_ALPHA = .5f
     private const val PULSE_SCALE = 1.16f
     private const val PULSE_IN_MS = 120L

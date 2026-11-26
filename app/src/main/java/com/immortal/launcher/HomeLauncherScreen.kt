@@ -579,8 +579,8 @@ internal fun LauncherScreen(
           ReminderAlertBanner(Modifier.align(Alignment.BottomCenter).then(toastSides))
           MusicV3PausedNote(Modifier.align(Alignment.BottomCenter).then(toastSides).padding(bottom = 24.dp))
           WhosThereHiChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
-          // "Hey Jarvis" is listening: a small ember in the top-start margin, outside every measured row.
-          WakeListeningDot(Modifier.align(Alignment.TopStart).padding(start = 7.dp, top = 7.dp))
+          // The "Hey Jarvis" listening indicator now lives in the bottom-start tap-to-talk orb
+          // ([JarvisOrbView]): still at rest, breathing a ring while the mic is listening. No separate top dot.
           if (whoSheet) WhosThereNotYouSheet(onSettings = { context.openApprovedHomeSettings(SettingsPageIds.PEOPLE) },
               onDismiss = { whoSheet = false })
           }
