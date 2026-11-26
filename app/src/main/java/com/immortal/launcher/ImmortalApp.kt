@@ -87,6 +87,9 @@ class ImmortalApp : Application() {
     // while one of our screens is resumed and nothing else needs the mic or camera. Idle until then.
     // Its activity counter must see Home's own start.
     com.immortal.launcher.jarvis.wake.HearthpaneWake.install(this)
+    // The always-available tap-to-talk Jarvis orb, over Home and the screensaver — a manual wake for when the wake
+    // word is missed. One shared overlay instead of per-screen copies (see [JarvisOrbHost]).
+    JarvisOrbHost.install(this)
     val receiver =
         object : BroadcastReceiver() {
           override fun onReceive(c: Context, intent: Intent) {
