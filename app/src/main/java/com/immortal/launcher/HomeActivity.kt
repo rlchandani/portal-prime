@@ -52,6 +52,9 @@ class HomeActivity : ComponentActivity() {
     }
   private var appsSearchOpenRequest by mutableStateOf(0)
   private var musicOpenRequest by mutableStateOf(0)
+  // Bumped to open Control Center as an in-window layer (BuildConfig.PORTAL_INWINDOW_SURFACES on); otherwise
+  // Control Center stays a separate Activity. Mirrors musicOpenRequest.
+  private var controlCenterOpenRequest by mutableStateOf(0)
   private var pendingResumeIntent: Intent? = null
   private var cancelWebViewStartup: (() -> Unit)? = null
   private var cancelMusicPrewarm: (() -> Unit)? = null
@@ -93,6 +96,7 @@ class HomeActivity : ComponentActivity() {
             widgetLibraryRequest = widgetLibraryRequest,
             appsSearchOpenRequest = appsSearchOpenRequest,
             musicOpenRequest = musicOpenRequest,
+            controlCenterOpenRequest = controlCenterOpenRequest,
             onOpenMusic = {
               musicOpenRequest++
               com.immortal.launcher.memory.MemoryUsage.screen(this, com.immortal.launcher.jarvis.HearthpaneScreens.MUSIC)
@@ -128,7 +132,10 @@ class HomeActivity : ComponentActivity() {
                   HomeDashboardActivity.openDashboard(this@HomeActivity)
                 } else if (cn.packageName == packageName &&
                     cn.className == ControlCenterActivity::class.java.name) {
-                  startActivity(ControlCenterActivity.intent(this@HomeActivity))
+                  // Flag on: host Control Center as an in-window layer over hidden Home (instant return).
+                  // Flag off: unchanged — a separate Activity.
+                  if (BuildConfig.PORTAL_INWINDOW_SURFACES) controlCenterOpenRequest++
+                  else startActivity(ControlCenterActivity.intent(this@HomeActivity))
                 } else if (cn.packageName == packageName &&
                     cn.className == HaDashboardActivity::class.java.name) {
                   startActivity(Intent(this@HomeActivity, HaDashboardActivity::class.java))
@@ -174,11 +181,22 @@ class HomeActivity : ComponentActivity() {
   /** Floating Jarvis: Home (or the Music screen over it) is what `screen_context` describes; never its photos. */
   private fun trackForJarvis() {
     fun musicShown() = YouTubeMusicEngine.shownIn == MusicPlayerHostKind.MUSIC_SCREEN
+    // The Control Center in-window layer (flag on) is what `screen_context` describes while it is up.
+    fun controlCenterShown() = HomeOverlayState.controlCenterShown
     HearthpaneScreens.track(this, HearthpaneScreens.Entry(
-        id = { if (musicShown()) HearthpaneScreens.MUSIC else HearthpaneScreens.HOME },
+        id = {
+          when {
+            controlCenterShown() -> HearthpaneScreens.CONTROL_CENTER
+            musicShown() -> HearthpaneScreens.MUSIC
+            else -> HearthpaneScreens.HOME
+          }
+        },
         context = {
-          if (musicShown()) ScreenContext.music(YouTubeMusicEngine.state.value, FleetConfig.name(this))
-          else ScreenContext.home(approvedCurrentTab().id, YouTubeMusicEngine.state.value)
+          when {
+            controlCenterShown() -> ScreenContext.controlCenter(ControlCenter.state(this).value)
+            musicShown() -> ScreenContext.music(YouTubeMusicEngine.state.value, FleetConfig.name(this))
+            else -> ScreenContext.home(approvedCurrentTab().id, YouTubeMusicEngine.state.value)
+          }
         },
     ))
   }

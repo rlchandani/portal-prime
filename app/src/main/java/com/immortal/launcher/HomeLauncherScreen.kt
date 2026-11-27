@@ -86,6 +86,7 @@ internal fun LauncherScreen(
     widgetLibraryRequest: Int,
     appsSearchOpenRequest: Int,
     musicOpenRequest: Int,
+    controlCenterOpenRequest: Int,
     onOpenMusic: () -> Unit,
     /** Read only where needed (header, tab host, dock), so a switch does not recompose this whole screen. */
     selectedTab: () -> ApprovedLauncherTab,
@@ -166,9 +167,50 @@ internal fun LauncherScreen(
   }
   // Set by Home's Now playing chip: the player resumes the paused song once it is on screen.
   var musicResume by remember { mutableStateOf(false) }
+  // Control Center in-window layer state (read in layer blocks only, like the Music cover). `ccShown` is the
+  // layer being composed; `ccHomeRevealed` is the closing alpha-flip frame (Home back to 1 while CC still
+  // composed, then CC removed next frame). `ccClosing` guards against re-entrant closes.
+  val ccShown = remember { mutableStateOf(false) }
+  val ccHomeRevealed = remember { mutableStateOf(false) }
+  var ccClosing by remember { mutableStateOf(false) }
+  val ccCloseScope = rememberCoroutineScope()
+  val closeControlCenter: () -> Unit = {
+    if (ccShown.value && !ccClosing) {
+      ccClosing = true
+      ccCloseScope.launch {
+        try {
+          for (step in HomeOverlayCover.closePlan()) withFrameNanos {
+            when (step) {
+              OverlayCloseStep.SHOW_HOME -> ccHomeRevealed.value = true
+              OverlayCloseStep.REMOVE_OVERLAY -> { ccShown.value = false; ccHomeRevealed.value = false }
+              OverlayCloseStep.UNCOVER_HOME, OverlayCloseStep.SETTLE -> Unit
+            }
+          }
+        } finally {
+          ccClosing = false
+        }
+      }
+    }
+  }
   LaunchedEffect(musicOpenRequest) {
     if (musicOpenRequest > 0) {
       musicLayout = MusicPlayerLayout.FULL
+      editMode = false
+      showLibrary = false
+      // Opening Music replaces any Control Center layer (newest full-cover wins).
+      ccShown.value = false
+      ccHomeRevealed.value = false
+    }
+  }
+  // Control Center as an in-window layer (flag PORTAL_INWINDOW_SURFACES; see ControlCenterOverlay). Mirrors
+  // the Music cover: CC composes over a zero-alpha, hidden-but-alive Home, so Back returns to Home as an
+  // alpha flip, not a surface teardown + re-render. Read in layer blocks only.
+  LaunchedEffect(controlCenterOpenRequest) {
+    if (controlCenterOpenRequest > 0) {
+      ccHomeRevealed.value = false
+      ccClosing = false
+      ccShown.value = true
+      musicLayout = null
       editMode = false
       showLibrary = false
     }
@@ -369,17 +411,24 @@ internal fun LauncherScreen(
     // frame (open, countdown, spinner) composites one layer instead of three (Portal Mini GPU).
     // A zero-alpha layer is skipped by the renderer yet keeps its recorded display list, so hiding and
     // showing Home is a layer property: it recomposes nothing and re-records nothing.
-    val homeHiddenUnderMusic = remember {
-      Modifier.graphicsLayer { alpha = HomeMusicCover.homeAlpha(musicLayoutState.value, homeShownOverMusic.value) }
+    // One alpha for all of Home's layers, driven by whether ANY full-cover overlay is on top: Music (its
+    // own choreography is unchanged — the hidden/shown decision still comes from HomeMusicCover) or the
+    // Control Center in-window layer. Hiding/showing Home is a layer property: it recomposes and re-records
+    // nothing (HomeOverlayCover).
+    val homeHidden = remember {
+      Modifier.graphicsLayer {
+        val musicHidesHome = HomeMusicCover.homeAlpha(musicLayoutState.value, homeShownOverMusic.value) == 0f
+        alpha = HomeOverlayCover.homeAlpha(musicHidesHome, ccShown.value, ccHomeRevealed.value)
+      }
     }
     Box(Modifier.fillMaxSize()) {
       // A single cached display list for the static/minute-updated wallpaper.
-      Box(Modifier.matchParentSize().then(homeHiddenUnderMusic)) { ApprovedHomeBackground() }
+      Box(Modifier.matchParentSize().then(homeHidden)) { ApprovedHomeBackground() }
       // Who's there?: the recognised person's warm tint, over the wallpaper and under the chrome.
       // Only the coarse "whose Home" snapshot is read here, so indicator/camera states never recompose Home.
       val whosThereHome by WhosThere.homeView.collectAsState()
-      if (whosThereHome.personal) WhosThereTint(Modifier.matchParentSize().then(homeHiddenUnderMusic))
-      Column(Modifier.fillMaxSize().then(homeHiddenUnderMusic)) {
+      if (whosThereHome.personal) WhosThereTint(Modifier.matchParentSize().then(homeHidden))
+      Column(Modifier.fillMaxSize().then(homeHidden)) {
         // Launcher chrome trimmed 108 → 92dp; the 68dp header buttons keep a 12dp margin (Home v2 space).
         val hey by produceState<String?>(null, installedApps) { value = withContext(Dispatchers.IO) { heyPackage(context) } }
         // Without Millennium the header mic opens Jarvis's floating card (through JarvisHandoff), when installed.
@@ -642,6 +691,14 @@ internal fun LauncherScreen(
         // Music v3 (official YouTube route): its own header; leaving it hands the player to Home's card.
         MusicV3Screen(roomName = room, resumeOnOpen = musicResume,
             onClose = { closeMusic { musicResume = false } }, modifier = Modifier.fillMaxSize())
+      }
+      // Control Center in-window layer: the same screen the Activity shows, composed over hidden Home. Its own
+      // alpha drops for the single closing frame that reveals Home (HomeOverlayCover.closePlan). CcApp owns its
+      // Back handling; root Back reaching it closes the layer, returning to Home with no teardown.
+      if (ccShown.value) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = HomeOverlayCover.overlayAlpha(ccHomeRevealed.value) }) {
+          ControlCenterOverlay(onClose = closeControlCenter)
+        }
       }
       addFlow.draft?.let { draft ->
         val fitting = remember(homeWidgets, draft.tapped) { HomeSlots.fittingShapes(homeWidgets, draft.tapped) }
