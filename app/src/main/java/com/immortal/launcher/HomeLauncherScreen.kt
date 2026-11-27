@@ -202,14 +202,60 @@ internal fun LauncherScreen(
       }
     }
   }
+  // Screensaver on-demand preview as an in-window layer (flag on; daytime path only — overnight sleep and the
+  // night clock stay on the Activity, see startScreensaver below). Same alpha-flip return as CC; the host work
+  // (keep-screen-on, brightness, screen/power, sleep session, tap-to-exit) lives in ScreensaverOverlay.
+  val ssShown = remember { mutableStateOf(false) }
+  val ssHomeRevealed = remember { mutableStateOf(false) }
+  var ssClosing by remember { mutableStateOf(false) }
+  val openScreensaverLayer: () -> Unit = {
+    ssHomeRevealed.value = false
+    ssClosing = false
+    ssShown.value = true
+    musicLayout = null
+    editMode = false
+    showLibrary = false
+    // One full cover at a time: showing the screensaver removes any CC layer.
+    ccShown.value = false
+    ccHomeRevealed.value = false
+  }
+  val ssCloseScope = rememberCoroutineScope()
+  val closeScreensaver: () -> Unit = {
+    if (ssShown.value && !ssClosing) {
+      ssClosing = true
+      ssCloseScope.launch {
+        try {
+          for (step in HomeOverlayCover.closePlan()) withFrameNanos {
+            when (step) {
+              OverlayCloseStep.SHOW_HOME -> ssHomeRevealed.value = true
+              OverlayCloseStep.REMOVE_OVERLAY -> { ssShown.value = false; ssHomeRevealed.value = false }
+              OverlayCloseStep.UNCOVER_HOME, OverlayCloseStep.SETTLE -> Unit
+            }
+          }
+        } finally {
+          ssClosing = false
+        }
+      }
+    }
+  }
+  // The Screensaver tile/header button: in-window overlay when the flag is on AND the frame would be the plain
+  // daytime photo preview; overnight sleep and the night clock keep the Activity (its window-sleep / dimming).
+  val startScreensaver: () -> Unit = {
+    val cfg = ScreensaverConfig.load(context)
+    val daytime = OvernightFrame.of(SleepScheduler.isOvernightNow(context),
+        cfg.overnightNightClock, cfg.nightClockTone) == OvernightFrame.DAY
+    if (BuildConfig.PORTAL_INWINDOW_SURFACES && daytime) openScreensaverLayer() else onStartScreensaver()
+  }
   LaunchedEffect(musicOpenRequest) {
     if (musicOpenRequest > 0) {
       musicLayout = MusicPlayerLayout.FULL
       editMode = false
       showLibrary = false
-      // Opening Music replaces any Control Center layer (newest full-cover wins).
+      // Opening Music replaces any Control Center / screensaver layer (newest full-cover wins).
       ccShown.value = false
       ccHomeRevealed.value = false
+      ssShown.value = false
+      ssHomeRevealed.value = false
     }
   }
   // Control Center as an in-window layer (flag PORTAL_INWINDOW_SURFACES; see ControlCenterOverlay). Mirrors
@@ -424,7 +470,9 @@ internal fun LauncherScreen(
     val homeHidden = remember {
       Modifier.graphicsLayer {
         val musicHidesHome = HomeMusicCover.homeAlpha(musicLayoutState.value, homeShownOverMusic.value) == 0f
-        alpha = HomeOverlayCover.homeAlpha(musicHidesHome, ccShown.value, ccHomeRevealed.value)
+        val covered = HomeOverlayCover.covers(ccShown.value, ccHomeRevealed.value) ||
+            HomeOverlayCover.covers(ssShown.value, ssHomeRevealed.value)
+        alpha = if (musicHidesHome || covered) 0f else 1f
       }
     }
     Box(Modifier.fillMaxSize()) {
@@ -464,7 +512,7 @@ internal fun LauncherScreen(
               horizontalArrangement = Arrangement.spacedBy(HomeHeaderBudget.COMPACT_GAP.dp)) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(HomeHeaderBudget.COMPACT_GAP.dp)) {
-              ApprovedHeaderButton("screensaver", "Start screensaver", size = b, onClick = onStartScreensaver)
+              ApprovedHeaderButton("screensaver", "Start screensaver", size = b, onClick = startScreensaver)
               if (header.musicChip) MusicV3HomeChip { musicResume = true; onOpenMusic() }
             }
             if (header.wifi) ApprovedHomeIcon("wifi", Modifier.size(22.dp))
@@ -513,7 +561,7 @@ internal fun LauncherScreen(
                       overflow = TextOverflow.Ellipsis)
                 }
               }
-              ApprovedHeaderButton("screensaver", "Start screensaver", onClick = onStartScreensaver)
+              ApprovedHeaderButton("screensaver", "Start screensaver", onClick = startScreensaver)
               if (header.musicChip) MusicV3HomeChip { musicResume = true; onOpenMusic() }
             }
             ApprovedHomeIcon("wifi", Modifier.size(22.dp))
@@ -706,6 +754,13 @@ internal fun LauncherScreen(
       if (ccShown.value) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = HomeOverlayCover.overlayAlpha(ccHomeRevealed.value) }) {
           ControlCenterOverlay(onClose = closeControlCenter)
+        }
+      }
+      // Screensaver on-demand preview layer: the same PhotoFrameController the Activity hosts, over hidden Home.
+      // Its own alpha drops for the closing reveal frame (HomeOverlayCover.closePlan). Tap / Back exits to Home.
+      if (ssShown.value) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = HomeOverlayCover.overlayAlpha(ssHomeRevealed.value) }) {
+          ScreensaverOverlay(onClose = closeScreensaver)
         }
       }
       addFlow.draft?.let { draft ->

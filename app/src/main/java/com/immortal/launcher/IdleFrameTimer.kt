@@ -98,7 +98,7 @@ internal class IdleFrameTimer(private val home: Activity) {
         homeFocused = home.hasWindowFocus() && !home.isFinishing,
         homeKeepsScreenOn = homeKeepsScreenOn(),
         screenOwnedElsewhere = RoutineScreenState.ownsScreen() || InstallAutoConfirm.isArmed() ||
-            YtVideoScreenState.ownsScreen(),
+            YtVideoScreenState.ownsScreen() || ScreensaverOverlayState.shown,
     )
   }
 

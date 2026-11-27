@@ -18,29 +18,18 @@ package com.immortal.launcher
  * alongside [HomeOverlayKind.CONTROL_CENTER]. New kinds add a close plan and an open/close path of their own.
  * Pure.
  */
-internal enum class HomeOverlayKind { MUSIC, CONTROL_CENTER }
+internal enum class HomeOverlayKind { MUSIC, CONTROL_CENTER, SCREENSAVER }
 
 /** One frame's step of leaving a non-Music overlay (see [HomeOverlayCover.closePlan]). */
 internal enum class OverlayCloseStep { UNCOVER_HOME, SETTLE, SHOW_HOME, REMOVE_OVERLAY }
 
 internal object HomeOverlayCover {
     /**
-     * The single alpha for Home's layers. Hidden (0) while Music hides it ([musicHidesHome], computed by
-     * [HomeMusicCover.homeAlpha] so Music's behaviour is unchanged) OR while a full-cover overlay such as
-     * Control Center is shown and Home has not yet been revealed for the closing alpha-flip frame.
+     * Whether one overlay covers Home: it is shown and Home has not yet been revealed for its closing
+     * alpha-flip frame. The single Home alpha (Music's own [HomeMusicCover.homeAlpha] OR any of these) is
+     * composed at the call site, so each new overlay kind just adds one `covers(...)` term.
      */
-    fun homeAlpha(musicHidesHome: Boolean, overlayShown: Boolean, homeRevealed: Boolean): Float =
-        if (musicHidesHome || (overlayShown && !homeRevealed)) 0f else 1f
-
-    /**
-     * The overlay that is the active full cover, newest wins (Control Center opened over a playing Music card
-     * covers it). Read for diagnostics and Jarvis screen context; null when Home itself is in front.
-     */
-    fun active(controlCenterShown: Boolean, musicFull: Boolean): HomeOverlayKind? = when {
-        controlCenterShown -> HomeOverlayKind.CONTROL_CENTER
-        musicFull -> HomeOverlayKind.MUSIC
-        else -> null
-    }
+    fun covers(shown: Boolean, homeRevealed: Boolean): Boolean = shown && !homeRevealed
 
     /**
      * Leaving a non-Music overlay, one step per frame. Home stays composed and warm beneath it, so this is the
@@ -65,4 +54,15 @@ internal object HomeOverlayCover {
 internal object HomeOverlayState {
     @Volatile
     var controlCenterShown: Boolean = false
+}
+
+/**
+ * Process-level flag: the in-window screensaver preview overlay is on screen. [IdleFrameTimer] reads it (as
+ * another "the screen is owned elsewhere" source) so Home's idle timer does not launch a competing frame
+ * Activity on top of the overlay. Set only on the flag-ON path; false otherwise, so idle behaviour is
+ * unchanged when [BuildConfig.PORTAL_INWINDOW_SURFACES] is off.
+ */
+internal object ScreensaverOverlayState {
+    @Volatile
+    var shown: Boolean = false
 }
