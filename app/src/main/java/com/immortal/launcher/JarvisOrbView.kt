@@ -151,8 +151,13 @@ internal class JarvisOrbView(context: Context, private val dimmed: Boolean) : Vi
      * so the big box never blocks taps on the content behind it.
      */
     const val BOX_DP = 170
-    /** Inset of the box's corner from the screen's bottom-end corner. */
-    const val INSET_DP = 16
+    /**
+     * Inset of the box's corner from the screen's bottom-end corner. 0 = flush: the orb's pill sits in the true
+     * physical corner and its glow/ring radiate inward, with the outward side running off the real screen edge (not
+     * clipped at a visible margin inside the screen). The content frame is full-screen, so there is no system margin
+     * to fight.
+     */
+    const val INSET_DP = 0
     /** Touches beyond the pill radius by this much still count as the orb; past it they pass through to content. */
     private const val TAP_PADDING_DP = 10
     private const val EDGE_DP = 1
