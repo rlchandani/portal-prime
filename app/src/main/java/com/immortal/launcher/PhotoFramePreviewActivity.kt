@@ -221,7 +221,20 @@ class PhotoFramePreviewActivity : ComponentActivity() {
   }
 
   override fun onPause() {
-    if (this::frame.isInitialized) frame.retainVideoPosition()
+    if (this::frame.isInitialized) {
+      frame.retainVideoPosition()
+      // Only when the frame is actually exiting (tap/dismiss -> finish()), pause the engine BEFORE
+      // the surface is yielded to Home. Otherwise the WebView slideshow keeps compositing through
+      // the handoff (WebViewFunctor::drawGl ~35 ms), stalling the main thread ~100 ms waiting on the
+      // departing frame. Mirrors PhotoDreamService.pauseFrameIfReady() ("freeze the last photo until
+      // window removal"): setHostActive(false) pauses window.immortalSlideshow + WebView.onPause()
+      // and holds the last photo, so there is no black flash. Gated strictly on isFinishing so a
+      // transient pause (Jarvis orb overlay, a permission dialog) keeps rendering.
+      if (isFinishing) {
+        Log.i(TAG, "onPause while finishing: pausing frame before surface handoff")
+        frame.setHostActive(false)
+      }
+    }
     super.onPause()
   }
 
@@ -279,6 +292,9 @@ class PhotoFramePreviewActivity : ComponentActivity() {
     nightWatch.removeCallbacks(nightWatchTick)
     nightBrightness?.close()
     nightBrightness = null
+    // Heavy teardown (WebView.destroy(), executor shutdown, bitmap release) stays here in onDestroy,
+    // i.e. OFF the wake->Home handoff critical path — Home has already resumed by now. The engine was
+    // already paused in onPause (while finishing), so nothing costly runs during the handoff itself.
     if (this::frame.isInitialized) frame.stop()
     super.onDestroy()
   }
