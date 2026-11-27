@@ -22,14 +22,21 @@ object StocksConfig {
 
   private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+  // Reuse the pure decode for unchanged stored JSON so a Home resume re-reads the preference without
+  // re-parsing it on the main thread (same pattern as HomeWidgetStore/UserLayout).
+  private val snapshot = ParsedLayoutSnapshot<List<String>>(emptyList(), ::decode)
+
   fun load(context: Context): List<String> {
     val raw = prefs(context).getString(KEY, null) ?: return emptyList()
-    return runCatching {
-          val arr = JSONArray(raw)
-          (0 until arr.length()).map { arr.getString(it).trim().uppercase() }.filter { it.isNotBlank() }
-        }
-        .getOrDefault(emptyList())
+    return snapshot.read(raw)
   }
+
+  private fun decode(raw: String): List<String> =
+      runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { arr.getString(it).trim().uppercase() }.filter { it.isNotBlank() }
+          }
+          .getOrDefault(emptyList())
 
   private fun save(context: Context, tickers: List<String>) {
     val arr = JSONArray()

@@ -27,30 +27,37 @@ object NewsConfig {
 
   private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+  // Reuse the pure decode for unchanged stored JSON so a Home resume re-reads the preference without
+  // re-parsing it on the main thread (same pattern as HomeWidgetStore/UserLayout).
+  private val snapshot = ParsedLayoutSnapshot<List<Feed>>(emptyList(), ::decode)
+
   @Synchronized
   fun load(context: Context): List<Feed> {
     val raw = prefs(context).getString(KEY, null) ?: return emptyList()
-    return runCatching {
-          val arr = JSONArray(raw)
-          val rows = (0 until arr.length()).map { arr.getJSONObject(it) }
-              .filter { it.optString("url", "").isNotBlank() }
-          val storedIds = rows.map(::storedId)
-          // Reserve later rows too: a replacement must not steal another feed's ID.
-          val reserved = storedIds.filterNotNull().toHashSet()
-          val used = HashSet<Long>()
-          var replacement = 0L
-          rows.mapIndexed { index, o ->
-            val original = storedIds[index]
-            val id = if (original != null && original !in used) original else {
-              while (replacement in reserved || replacement in used) replacement = nextId(replacement)
-              replacement
-            }
-            used.add(id)
-            Feed(id, o.optString("name", "").trim(), o.optString("url", "").trim())
-          }
-        }
-        .getOrDefault(emptyList())
+    return snapshot.read(raw)
   }
+
+  private fun decode(raw: String): List<Feed> =
+      runCatching {
+            val arr = JSONArray(raw)
+            val rows = (0 until arr.length()).map { arr.getJSONObject(it) }
+                .filter { it.optString("url", "").isNotBlank() }
+            val storedIds = rows.map(::storedId)
+            // Reserve later rows too: a replacement must not steal another feed's ID.
+            val reserved = storedIds.filterNotNull().toHashSet()
+            val used = HashSet<Long>()
+            var replacement = 0L
+            rows.mapIndexed { index, o ->
+              val original = storedIds[index]
+              val id = if (original != null && original !in used) original else {
+                while (replacement in reserved || replacement in used) replacement = nextId(replacement)
+                replacement
+              }
+              used.add(id)
+              Feed(id, o.optString("name", "").trim(), o.optString("url", "").trim())
+            }
+          }
+          .getOrDefault(emptyList())
 
   private fun storedId(o: JSONObject): Long? {
     val id = o.optLong("id", Long.MIN_VALUE)

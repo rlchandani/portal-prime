@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.immortal.launcher.ui.components.OnResume
+import com.immortal.launcher.ui.components.OnResumeAfterFirstComposition
 import com.immortal.launcher.ui.components.launchSafely
 import com.immortal.launcher.ui.theme.LocalAdvancedSettings
 import kotlinx.coroutines.Dispatchers
@@ -228,7 +229,10 @@ internal fun LauncherScreen(
     assignments = UserLayout.load(context)
     order = UserLayout.loadOrder(context)
   } }
-  OnResume {
+  // First composition already read these in the `remember` inits above (and the tab snapshotFlow
+  // seeds them on its first emission); only later resumes need the catch-up re-read for edits made
+  // in another process while we were stopped.
+  OnResumeAfterFirstComposition {
     assignments = UserLayout.load(context)
     order = UserLayout.loadOrder(context)
   }
@@ -247,7 +251,9 @@ internal fun LauncherScreen(
     HomeWidgetStore.dropHomeAssistantWidgetOnce(context)
     mutableStateOf(HomeWidgetStore.load(context))
   }
-  OnResume { homeWidgets = HomeWidgetStore.load(context) }
+  // The remember init and the DisposableEffect below both read widgets at first composition; the
+  // in-process observe() can't see another process's edits, so later resumes still re-read.
+  OnResumeAfterFirstComposition { homeWidgets = HomeWidgetStore.load(context) }
   DisposableEffect(context) {
     val stop = HomeWidgetStore.observe(context) { homeWidgets = HomeWidgetStore.load(context) }
     // Read after subscribing so a restore between composition and this effect is visible.

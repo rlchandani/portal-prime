@@ -251,10 +251,15 @@ class HomeActivity : ComponentActivity() {
     // allow the photo frame to resume its normal screensaver behaviour. A Jarvis tap still being
     // prepared here owns the bridge (clearing it would silently drop the tap); its own retire clears.
     if (!JarvisHandoff.isPreparing(this)) DreamPolicy.clearBridge(this)
-    SettingsGuard.reaffirmScreensaver(this)
-    // The user is back on the launcher: end the idle session and, inside the overnight window,
-    // arm the touch-renewed "you have the device" session. SleepScheduler owns that policy.
-    SleepScheduler.onReturnedToLauncher(this)
+    // Screensaver self-heal and the overnight-session bookkeeping are off the user's return path but
+    // do synchronous settings-provider IPC / prefs work; defer them past the first frame (same
+    // decorView.post idiom as the music/WebView prewarm below) so resume composition isn't blocked.
+    window.decorView.post {
+      SettingsGuard.reaffirmScreensaver(this)
+      // The user is back on the launcher: end the idle session and, inside the overnight window,
+      // arm the touch-renewed "you have the device" session. SleepScheduler owns that policy.
+      SleepScheduler.onReturnedToLauncher(this)
+    }
     idleFrame.resumed()
     ApprovedHomeNavigation.resumed(this)
     // Music's first open no longer pays Chromium's start-up: it happens here, once, at idle.

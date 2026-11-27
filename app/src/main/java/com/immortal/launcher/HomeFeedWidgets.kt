@@ -50,6 +50,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlin.math.abs
 import com.immortal.launcher.ui.components.OnResume
+import com.immortal.launcher.ui.components.OnResumeAfterFirstComposition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -70,7 +71,8 @@ internal fun ImmortalCryptoWidget(modifier: Modifier = Modifier, maxRows: Int = 
   }
   val context = androidx.compose.ui.platform.LocalContext.current
   var coins by remember { mutableStateOf(CryptoConfig.load(context)) }
-  OnResume { coins = CryptoConfig.load(context) }
+  // First read happens in the remember init above; only re-read on later resumes (an edit on return).
+  OnResumeAfterFirstComposition { coins = CryptoConfig.load(context) }
   val quotes by
       produceHomeState<List<CryptoFeed.Quote>?>(initialValue = null, coins) {
         while (true) {
@@ -204,12 +206,8 @@ internal fun ImmortalNewsWidget(modifier: Modifier = Modifier, maxRows: Int = 5)
   }
   val context = androidx.compose.ui.platform.LocalContext.current
   var feeds by remember { mutableStateOf(NewsConfig.load(context)) }
-  val lifecycleOwner = LocalLifecycleOwner.current
-  DisposableEffect(lifecycleOwner) {
-    val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) feeds = NewsConfig.load(context) }
-    lifecycleOwner.lifecycle.addObserver(obs)
-    onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
-  }
+  // First read happens in the remember init above; only re-read on later resumes (an edit on return).
+  OnResumeAfterFirstComposition { feeds = NewsConfig.load(context) }
   val headlines by
       produceHomeState<List<NewsFeed.Headline>?>(initialValue = null, feeds) {
         while (true) {
@@ -282,7 +280,8 @@ internal fun ImmortalStocksWidget(modifier: Modifier = Modifier, maxRows: Int = 
   val context = androidx.compose.ui.platform.LocalContext.current
   var tickers by remember { mutableStateOf(StocksConfig.load(context)) }
   var configured by remember { mutableStateOf(AlpacaConfig.isConfigured(context)) }
-  OnResume {
+  // First read happens in the remember inits above; only re-read on later resumes (an edit on return).
+  OnResumeAfterFirstComposition {
         tickers = StocksConfig.load(context)
         configured = AlpacaConfig.isConfigured(context)
   }

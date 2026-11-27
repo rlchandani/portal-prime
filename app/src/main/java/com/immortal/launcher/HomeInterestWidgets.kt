@@ -43,6 +43,7 @@ import com.immortal.launcher.memory.InterestWidgets
 import com.immortal.launcher.memory.InterestWidgetsHome
 import com.immortal.launcher.memory.MemoryScope
 import com.immortal.launcher.ui.components.OnResume
+import com.immortal.launcher.ui.components.OnResumeAfterFirstComposition
 import com.immortal.launcher.ui.theme.LocalApprovedPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -204,7 +205,8 @@ internal fun LearnedStocksWidget(snap: InterestWidgetsHome.Snapshot, modifier: M
   val context = LocalContext.current
   var tickers by remember { mutableStateOf(StocksConfig.load(context)) }
   var configured by remember { mutableStateOf(AlpacaConfig.isConfigured(context)) }
-  OnResume { tickers = StocksConfig.load(context); configured = AlpacaConfig.isConfigured(context) }
+  // First read happens in the remember inits above; only re-read on later resumes.
+  OnResumeAfterFirstComposition { tickers = StocksConfig.load(context); configured = AlpacaConfig.isConfigured(context) }
   val hiding = rememberLearnedHiding(snap.scope)
   val rows = InterestWidgets.tickers(tickers, snap.picks.tickers.filterNot { it.surface in hiding.hidden })
   val own by produceHomeState<List<AlpacaClient.StockQuote>?>(initialValue = null, tickers, configured) {
@@ -246,7 +248,8 @@ internal fun LearnedStocksWidget(snap: InterestWidgetsHome.Snapshot, modifier: M
 internal fun LearnedCryptoWidget(snap: InterestWidgetsHome.Snapshot, modifier: Modifier, maxRows: Int) {
   val context = LocalContext.current
   var coins by remember { mutableStateOf(CryptoConfig.load(context)) }
-  OnResume { coins = CryptoConfig.load(context) }
+  // First read happens in the remember init above; only re-read on later resumes.
+  OnResumeAfterFirstComposition { coins = CryptoConfig.load(context) }
   val hiding = rememberLearnedHiding(snap.scope)
   val rows = InterestWidgets.coins(coins, snap.picks.coins.filterNot { it.surface in hiding.hidden })
   val own by produceHomeState<List<CryptoFeed.Quote>?>(initialValue = null, coins) {
@@ -295,7 +298,8 @@ internal fun LearnedCryptoWidget(snap: InterestWidgetsHome.Snapshot, modifier: M
 internal fun LearnedNewsWidget(snap: InterestWidgetsHome.Snapshot, modifier: Modifier, maxRows: Int) {
   val context = LocalContext.current
   var feeds by remember { mutableStateOf(NewsConfig.load(context)) }
-  OnResume { feeds = NewsConfig.load(context) }
+  // First read happens in the remember init above; only re-read on later resumes.
+  OnResumeAfterFirstComposition { feeds = NewsConfig.load(context) }
   val hiding = rememberLearnedHiding(snap.scope)
   val topics = snap.picks.topics.filterNot { it.surface in hiding.hidden }
   val own by produceHomeState<List<List<NewsFeed.Headline>>?>(initialValue = null, feeds) {

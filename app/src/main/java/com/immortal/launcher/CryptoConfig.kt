@@ -32,17 +32,24 @@ object CryptoConfig {
 
   private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+  // Reuse the pure decode for unchanged stored JSON so a Home resume re-reads the preference without
+  // re-parsing it on the main thread (same pattern as HomeWidgetStore/UserLayout).
+  private val snapshot = ParsedLayoutSnapshot<List<Coin>>(DEFAULTS, ::decode)
+
   fun load(context: Context): List<Coin> {
     val raw = prefs(context).getString(KEY, null) ?: return DEFAULTS
-    return runCatching {
-          val arr = JSONArray(raw)
-          (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
-            Coin(o.optString("id", "").trim().lowercase(), o.optString("symbol", "").trim().uppercase())
-          }.filter { it.id.isNotBlank() }
-        }
-        .getOrDefault(DEFAULTS)
+    return snapshot.read(raw)
   }
+
+  private fun decode(raw: String): List<Coin> =
+      runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+              val o = arr.getJSONObject(i)
+              Coin(o.optString("id", "").trim().lowercase(), o.optString("symbol", "").trim().uppercase())
+            }.filter { it.id.isNotBlank() }
+          }
+          .getOrDefault(DEFAULTS)
 
   private fun save(context: Context, coins: List<Coin>) {
     val arr = JSONArray()
