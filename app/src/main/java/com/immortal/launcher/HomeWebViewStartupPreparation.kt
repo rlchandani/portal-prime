@@ -52,7 +52,12 @@ internal object WebViewStartupPreparation {
         },
         // onResume's existing SettingsGuard has already loaded these prefs. This reads only
         // the cheap immutable snapshot at admission; native modes never touch AndroidX WebKit.
-        isRelevant = { webViewStartupRelevant(ScreensaverConfig.load(appContext)) })
+        // The native-engine A/B preview also renders engine modes natively, so skip the WebView
+        // warm-up when it is on — the native path never creates a WebView (see ScreensaverConfig).
+        isRelevant = {
+          val s = ScreensaverConfig.load(appContext)
+          webViewStartupRelevant(s) && !ScreensaverConfig.rendersEngineNatively(appContext, s.mode)
+        })
   }
 
   fun snapshot(): WebViewStartupState = processCoordinator?.snapshot() ?: WebViewStartupState()

@@ -70,6 +70,33 @@ class ScreensaverConfigTest {
   }
 
   @Test
+  fun nativePreviewMode_remapsEngineModesToSmartFrame_andLeavesNativeModesAlone() {
+    (legacyModes - "classic").forEach { engine ->
+      assertEquals("engine mode $engine should preview as Smart frame",
+          "smartFrame", ScreensaverConfig.nativePreviewMode(engine))
+    }
+    listOf("smartFrame", "portraitPair", "wholePhoto", "galleryPrint", "gallerySpread", "classic").forEach { native ->
+      assertEquals("native mode $native must be unchanged by the preview",
+          native, ScreensaverConfig.nativePreviewMode(native))
+    }
+  }
+
+  @Test
+  fun nativeEnginePreview_defaultsOff_andRoundTripsThroughTheFlag() {
+    val prefs = ScreensaverTestPrefs()
+    assertFalse("preview must be off by default", ScreensaverConfig.nativeEnginePreview(prefs.context))
+    assertFalse("engine mode must stay on the web engine by default",
+        ScreensaverConfig.rendersEngineNatively(prefs.context, "kenBurns"))
+
+    ScreensaverConfig.setNativeEnginePreview(prefs.context, true)
+    assertTrue(ScreensaverConfig.nativeEnginePreview(prefs.context))
+    assertTrue("an engine mode must render natively when the preview is on",
+        ScreensaverConfig.rendersEngineNatively(prefs.context, "kenBurns"))
+    assertFalse("a native mode is never remapped (already native)",
+        ScreensaverConfig.rendersEngineNatively(prefs.context, "smartFrame"))
+  }
+
+  @Test
   fun clampInterval_keepsWithinBounds() {
     assertEquals(5, ScreensaverConfig.clampInterval(1))
     assertEquals(5, ScreensaverConfig.clampInterval(-10))
