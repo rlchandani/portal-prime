@@ -67,12 +67,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import com.immortal.launcher.ui.components.OnResume
 import com.immortal.launcher.ui.components.OnResumeAfterFirstComposition
 import com.immortal.launcher.ui.components.launchSafely
 import com.immortal.launcher.ui.theme.LocalAdvancedSettings
@@ -103,20 +99,16 @@ internal fun LauncherScreen(
 ) {
   val context = androidx.compose.ui.platform.LocalContext.current
 
-  // Preferences refresh on resume; app/provider bitmaps only refresh on package broadcasts
-  // or an explicit refresh. Returning from Settings reuses the same list/icon identities.
-  var appsRefreshKey by remember { mutableStateOf(0) }
+  // The app/provider inventory refreshes from a REAL change signal, never a blanket resume bump:
+  // ApprovedHomeInventory.register installs a package-change receiver (ADDED/REMOVED/CHANGED/REPLACED,
+  // covering install/uninstall/enable/disable) that bumps `revision`, which re-runs the producer
+  // below. That is all the apps grid needs. (A previous unconditional `appsRefreshKey++` on every
+  // ON_RESUME was read as a key at the TOP of this composable, so it re-executed the ENTIRE screen —
+  // header/greeting/dock relayout — on every resume even when nothing changed. Removed.)
   val inventoryRevision by ApprovedHomeInventory.revision.collectAsState()
-  val lifecycleOwner = LocalLifecycleOwner.current
-  DisposableEffect(lifecycleOwner) {
+  DisposableEffect(context) {
     ApprovedHomeInventory.register(context)
-    val onResume = LifecycleEventObserver { _, event ->
-      if (event == Lifecycle.Event.ON_RESUME) appsRefreshKey++
-    }
-    lifecycleOwner.lifecycle.addObserver(onResume)
-    onDispose {
-      lifecycleOwner.lifecycle.removeObserver(onResume)
-    }
+    onDispose {}
   }
   val installedApps by produceState(initialValue = ApprovedHomeInventory.apps.peek().orEmpty(), inventoryRevision) {
     value = withContext(Dispatchers.IO) {
@@ -195,9 +187,15 @@ internal fun LauncherScreen(
   var pairPin by remember { mutableStateOf<String?>(null) }
   var appMenu by remember { mutableStateOf<AppEntry?>(null) }
   var search by remember { mutableStateOf("") }
-  val settings = remember(appsRefreshKey) { ImmortalSettings.load(context) }
-  val welcome = remember(appsRefreshKey) { WelcomeConfig.load(context) }
-  val room = remember(appsRefreshKey) { FleetConfig.name(context) }
+  // Prefs-backed chrome values. Each is held as scoped state (read only by the header/greeting/music
+  // chrome, not at the top of this composable), and re-read on resume below. mutableStateOf's default
+  // structural-equality policy makes an unchanged re-read a no-op write, so a resume where nothing
+  // changed recomposes nothing; a real edit (made in the Settings Activity / remotely) recomposes
+  // only its scoped readers. `use24` lives here too so one resume block refreshes all of them.
+  var settings by remember { mutableStateOf(ImmortalSettings.load(context)) }
+  var welcome by remember { mutableStateOf(WelcomeConfig.load(context)) }
+  var room by remember { mutableStateOf(FleetConfig.name(context)) }
+  var use24 by remember { mutableStateOf(ImmortalSettings.use24HourClock(context)) }
   var assignments by remember { mutableStateOf(UserLayout.load(context)) }
   var order by remember { mutableStateOf(UserLayout.loadOrder(context)) }
   fun saveAssignments(updated: Map<String, String>): Boolean {
@@ -230,11 +228,17 @@ internal fun LauncherScreen(
     order = UserLayout.loadOrder(context)
   } }
   // First composition already read these in the `remember` inits above (and the tab snapshotFlow
-  // seeds them on its first emission); only later resumes need the catch-up re-read for edits made
-  // in another process while we were stopped.
+  // seeds assignments/order on its first emission); only later resumes need the catch-up re-read for
+  // edits made in the Settings Activity / another process while we were stopped. Every write here is
+  // a structural-equality no-op when the value is unchanged, so a resume with no edits recomposes
+  // nothing of the heavy tree.
   OnResumeAfterFirstComposition {
     assignments = UserLayout.load(context)
     order = UserLayout.loadOrder(context)
+    settings = ImmortalSettings.load(context)
+    welcome = WelcomeConfig.load(context)
+    room = FleetConfig.name(context)
+    use24 = ImmortalSettings.use24HourClock(context)
   }
   val orderedApps = remember(installedApps, order) {
     UserLayout.applyOrder(installedApps, order) { it.component.flattenToString() }
@@ -325,9 +329,9 @@ internal fun LauncherScreen(
       }
     }
   }
-  val use24 = remember(appsRefreshKey) { ImmortalSettings.use24HourClock(context) }
   var connected by remember { mutableStateOf<Boolean?>(null) }
-  LaunchedEffect(appsRefreshKey) {
+  // Runs for the composition's lifetime (no resume restart needed); equal results are no-op writes.
+  LaunchedEffect(Unit) {
     while (true) {
       connected = HomeConnectivity.isConnected(context)
       delay(HomeConnectivity.RECHECK_MS)
