@@ -100,9 +100,10 @@ internal fun ApprovedAppsScreen(
     openSearchRequest: Int = 0,
     onSelectTab: ((String) -> Unit)? = null,
     onOpenMusic: (() -> Unit)? = null,
+    onOpenControlCenter: (() -> Unit)? = null,
 ) {
   val content: @Composable () -> Unit = {
-    ApprovedAppsContent(onExit, modifier, embedded, initiallyRecent, initiallySearching, searchRequest, openSearchRequest, onSelectTab, onOpenMusic)
+    ApprovedAppsContent(onExit, modifier, embedded, initiallyRecent, initiallySearching, searchRequest, openSearchRequest, onSelectTab, onOpenMusic, onOpenControlCenter)
   }
   if (embedded) content() else PortalPrimeTheme(darkTheme = false) { content() }
 }
@@ -118,6 +119,7 @@ private fun ApprovedAppsContent(
     openSearchRequest: Int,
     onSelectTab: ((String) -> Unit)?,
     onOpenMusic: (() -> Unit)?,
+    onOpenControlCenter: (() -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val owner = (if (embedded) LocalApprovedLauncherHostOwner.current else null) ?: LocalLifecycleOwner.current
@@ -376,6 +378,8 @@ private fun ApprovedAppsContent(
                   entry.folder != null -> openFolder(entry.folder)
                   embedded && entry.builtin == "music" && onOpenMusic != null -> onOpenMusic()
                   embedded && entry.builtin == "tools" && onSelectTab != null -> onSelectTab("tools")
+                  embedded && entry.builtin == ApprovedAppsBuiltins.CONTROL && onOpenControlCenter != null ->
+                      onOpenControlCenter()
                   else -> launchApprovedBuiltin(context, entry.builtin!!)
                 }
               },

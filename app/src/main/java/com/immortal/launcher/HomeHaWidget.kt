@@ -64,7 +64,8 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
   val haRevision by HaConfig.revision.collectAsState()
   LaunchedEffect(haRevision) { target = haWidgetTarget(context) }
   val controlCenter = target == HomeRefinements.HaWidgetTarget.CONTROL_CENTER
-  val openControlCenter: () -> Unit = { ControlCenterActivity.open(context) }
+  // In-window layer when Home provides it (flag on); otherwise the separate Activity, unchanged.
+  val openControlCenter: () -> Unit = LocalOpenControlCenter.current ?: { ControlCenterActivity.open(context) }
   if (dashboardConfigured) {
     val openHome: () -> Unit = if (controlCenter) openControlCenter else { { HomeDashboardActivity.openDashboard(context) } }
     ImmortalWidgetShell(title = "Home Assistant", openPage = "ha", modifier = modifier,

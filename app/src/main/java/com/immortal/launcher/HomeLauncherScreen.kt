@@ -173,6 +173,16 @@ internal fun LauncherScreen(
   val ccShown = remember { mutableStateOf(false) }
   val ccHomeRevealed = remember { mutableStateOf(false) }
   var ccClosing by remember { mutableStateOf(false) }
+  // Shows Control Center as the in-window layer. The single open path for every in-Home CC entry point
+  // (Home-tab tile via controlCenterOpenRequest, header button, HA widget, Apps-tab tile) when the flag is on.
+  val openControlCenterLayer: () -> Unit = {
+    ccHomeRevealed.value = false
+    ccClosing = false
+    ccShown.value = true
+    musicLayout = null
+    editMode = false
+    showLibrary = false
+  }
   val ccCloseScope = rememberCoroutineScope()
   val closeControlCenter: () -> Unit = {
     if (ccShown.value && !ccClosing) {
@@ -206,14 +216,7 @@ internal fun LauncherScreen(
   // the Music cover: CC composes over a zero-alpha, hidden-but-alive Home, so Back returns to Home as an
   // alpha flip, not a surface teardown + re-render. Read in layer blocks only.
   LaunchedEffect(controlCenterOpenRequest) {
-    if (controlCenterOpenRequest > 0) {
-      ccHomeRevealed.value = false
-      ccClosing = false
-      ccShown.value = true
-      musicLayout = null
-      editMode = false
-      showLibrary = false
-    }
+    if (controlCenterOpenRequest > 0) openControlCenterLayer()
   }
   LaunchedEffect(widgetLibraryRequest) {
     if (widgetLibraryRequest > 0) showLibrary = true
@@ -406,6 +409,9 @@ internal fun LauncherScreen(
       com.immortal.launcher.ui.theme.LocalApprovedPalette provides
           if (com.immortal.launcher.ui.theme.LocalApprovedPalette.current.dark) ApprovedHomeTabPalette
           else com.immortal.launcher.ui.theme.ApprovedLightPalette,
+      // In-Home CC entry points (header button, HA widget) read this to open the in-window layer; null
+      // (flag off, or composed outside Home) makes them fall back to startActivity(ControlCenterActivity).
+      LocalOpenControlCenter provides (if (BuildConfig.PORTAL_INWINDOW_SURFACES) openControlCenterLayer else null),
       LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = FontFamily.Default)) {
     // Full-screen Music is opaque: Home stays composed beneath it but isn't drawn, so every Music
     // frame (open, countdown, spinner) composites one layer instead of three (Portal Mini GPU).
@@ -649,6 +655,8 @@ internal fun LauncherScreen(
               searchRequest = appsSearchRequest,
               openSearchRequest = appsSearchOpenRequest,
               onOpenMusic = onOpenMusic,
+              // Flag on: the Apps-tab "Home Control" tile opens the in-window layer; null keeps startActivity.
+              onOpenControlCenter = if (BuildConfig.PORTAL_INWINDOW_SURFACES) openControlCenterLayer else null,
               onSelectTab = { id -> ApprovedLauncherTab.fromId(id)?.let(onSelectTab) })
           ApprovedLauncherTab.TOOLS -> ApprovedToolsScreen(
               onExit = { onSelectTab(ApprovedLauncherTab.HOME) }, embedded = true,

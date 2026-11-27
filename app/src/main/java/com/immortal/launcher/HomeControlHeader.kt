@@ -94,11 +94,13 @@ private fun homeControlShown(context: Context): Boolean =
 @Composable
 internal fun HomeControlHeaderButton(size: androidx.compose.ui.unit.Dp = 68.dp) {
   val context = LocalContext.current
+  // In-window layer when Home provides it (flag on); otherwise the separate Activity, unchanged.
+  val openControlCenter = LocalOpenControlCenter.current ?: { ControlCenterActivity.open(context) }
   val dot by HomeControlDotStore.flow.collectAsState()
   Box(Modifier.size(size)) {
     Box(Modifier.size(size).clip(CircleShape).background(ApprovedHomePalette.Chrome).approvedOutline(CircleShape)
         .semantics { contentDescription = "Home Control" }
-        .tvFocusable(CircleShape, ringColor = ApprovedHomePalette.Accent) { ControlCenterActivity.open(context) },
+        .tvFocusable(CircleShape, ringColor = ApprovedHomePalette.Accent) { openControlCenter() },
         contentAlignment = Alignment.Center) {
       ApprovedHomeIcon("homeassistant", tint = ApprovedHomePalette.Text)
     }

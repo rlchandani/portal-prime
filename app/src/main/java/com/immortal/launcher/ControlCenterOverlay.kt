@@ -14,6 +14,7 @@ import android.os.PowerManager
 import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,6 +23,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 
 private const val TAG = "ImmortalCcOverlay"
+
+/**
+ * How an in-Home composable opens Control Center. Provided by [LauncherScreen] as the in-window overlay-open
+ * when [BuildConfig.PORTAL_INWINDOW_SURFACES] is on; null otherwise (flag off, or composed outside Home, e.g.
+ * the standalone app switcher), in which case readers fall back to `ControlCenterActivity.open(context)`.
+ */
+internal val LocalOpenControlCenter = compositionLocalOf<(() -> Unit)?> { null }
 
 /**
  * Control Center hosted as an in-window LAYER (flag [BuildConfig.PORTAL_INWINDOW_SURFACES]) instead of the

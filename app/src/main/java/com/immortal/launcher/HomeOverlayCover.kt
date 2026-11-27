@@ -46,10 +46,12 @@ internal object HomeOverlayCover {
      * Leaving a non-Music overlay, one step per frame. Home stays composed and warm beneath it, so this is the
      * tail of [HomeMusicCover.closePlan] without the home-reactivation steps: [OverlayCloseStep.SHOW_HOME]
      * swaps the two layers' alpha (no recomposition, no recording — the frame the household sees), then the
-     * overlay's composition is torn down, already invisible, in [OverlayCloseStep.REMOVE_OVERLAY].
+     * overlay's composition is torn down, already invisible, in [OverlayCloseStep.REMOVE_OVERLAY]. A
+     * [OverlayCloseStep.SETTLE] frame (which draws nothing) sits between them so the overlay's disposal
+     * (`onForgotten`/`applyChanges`) starts on a fresh vsync instead of piling onto the reveal frame.
      */
     fun closePlan(): List<OverlayCloseStep> =
-        listOf(OverlayCloseStep.SHOW_HOME, OverlayCloseStep.REMOVE_OVERLAY)
+        listOf(OverlayCloseStep.SHOW_HOME, OverlayCloseStep.SETTLE, OverlayCloseStep.REMOVE_OVERLAY)
 
     /** An overlay layer's own alpha: 0 for its last frame, once Home is shown, until it is removed. */
     fun overlayAlpha(homeRevealed: Boolean): Float = if (homeRevealed) 0f else 1f
