@@ -175,8 +175,10 @@ private fun BoxScope.FrameLayer(holder: CcFrameHolder) {
  */
 @Composable
 private fun BoxScope.CamStatus(holder: CcFrameHolder, size: CcCameraTileSize, modifier: Modifier, compact: () -> Boolean) {
-  val now by rememberCamNow()
-  val label = CcCamLiveness.label(holder.watch, now)
+  val now = rememberCamNow()
+  // The clock ticks every second, but the tag and stamp only change when the rendered label does
+  // (a minute/hour boundary). Derive the label so a tick that changes nothing recomposes nothing.
+  val label by remember(holder) { derivedStateOf { CcCamLiveness.label(holder.watch, now.value) } }
   val small = compact()
   // Small thumbnails keep the tag and skip the stamp, which would run into it.
   if (!small) label.stampMs?.let { FrameStamp(it) }

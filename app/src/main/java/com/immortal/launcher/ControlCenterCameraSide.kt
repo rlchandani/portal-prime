@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,14 +68,21 @@ internal fun CcCameraSideHead(camera: CcEntity, ctx: CcCameraLogic.Context, canC
 private fun CcCameraHowItArrives(camera: CcEntity, room: String?, canControl: Boolean, ui: CcUi, holder: CcFrameHolder) {
   val c = LocalCc.current
   val info by rememberCamInfo(camera.id)
-  val now by rememberCamNow()
+  val now = rememberCamNow()
+  // The clock ticks every second; derive the rendered strings so a tick recomposes only when the
+  // label or age text actually changes (a minute/hour boundary), not every second.
+  val label by remember(holder) { derivedStateOf { CcCamLiveness.label(holder.watch, now.value) } }
   val watch = holder.watch
-  val label = CcCamLiveness.label(watch, now)
   val line = CcCamLiveness.sourceLine(watch.source.takeIf { watch.hasFrame }, label.live, info.canStream, info.platform)
   Text(listOfNotNull(room, line).joinToString(" · "), color = c.sec, fontSize = 19.sp)
   if (label.live || info.canStream || !watch.hasFrame) return
-  val age = label.stampMs?.let { "Picture taken ${CcCamLiveness.ago(now - it)}${if (label.captureKnown) "" else " (when we first saw it change)"}." }
-      ?: "Picture unchanged for ${CcCamLiveness.duration(now - watch.imageSince)} — Home Assistant doesn't say when it was taken."
+  val age by remember(holder) {
+    derivedStateOf {
+      val l = CcCamLiveness.label(holder.watch, now.value)
+      l.stampMs?.let { "Picture taken ${CcCamLiveness.ago(now.value - it)}${if (l.captureKnown) "" else " (when we first saw it change)"}." }
+          ?: "Picture unchanged for ${CcCamLiveness.duration(now.value - holder.watch.imageSince)} — Home Assistant doesn't say when it was taken."
+    }
+  }
   Text(age, color = c.text, fontSize = 18.sp, lineHeight = 25.sp)
   Text(CcCamLiveness.whyNotLive(info.platform), color = c.faint, fontSize = 17.sp, lineHeight = 23.sp)
   var asked by remember(camera.id) { mutableStateOf<String?>(null) }
