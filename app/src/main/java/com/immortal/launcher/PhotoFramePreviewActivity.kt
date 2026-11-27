@@ -255,9 +255,20 @@ class PhotoFramePreviewActivity : ComponentActivity() {
     else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
   }
 
-  // Feed all touches to the controller's gesture detector (tap = exit,
-  // horizontal swipe = prev/next) at the window level for reliability.
+  // Feed all touches to the controller's gesture detector (tap = exit, horizontal swipe = prev/next) at the window
+  // level for reliability — EXCEPT a gesture that starts on the Jarvis orb, which must reach the orb (open Jarvis)
+  // rather than dismiss the frame. Latched on DOWN so the whole tap routes consistently to the view tree.
+  private var orbGesture = false
+
   override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+    if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+      orbGesture = JarvisOrbHost.orbFor(this)?.hitsScreen(ev.rawX, ev.rawY) == true
+    }
+    if (orbGesture) {
+      val handled = super.dispatchTouchEvent(ev)
+      if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) orbGesture = false
+      return handled
+    }
     if (frame.dispatchViewerControls(ev)) return true
     frame.onTouch(ev)
     return true

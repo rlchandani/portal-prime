@@ -42,6 +42,9 @@ internal object JarvisOrbHost : Application.ActivityLifecycleCallbacks {
 
   fun install(application: Application) = application.registerActivityLifecycleCallbacks(this)
 
+  /** The orb currently shown for [activity], if any — so a host (e.g. the screensaver) can route taps to it. */
+  fun orbFor(activity: Activity): JarvisOrbView? = shown[activity]
+
   override fun onActivityResumed(activity: Activity) {
     if (activity !is ComponentActivity || !wantsOrb(activity)) return
     // Already attached for this instance: keep it on top (Home may add content on later resumes) and stop.

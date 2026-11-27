@@ -129,6 +129,20 @@ internal class JarvisOrbView(context: Context, private val dimmed: Boolean) : Vi
     return super.onTouchEvent(event)
   }
 
+  /**
+   * Whether a screen-coordinate ([rawX]/[rawY] from a MotionEvent) lands on the orb's tappable pill. Lets a host that
+   * intercepts touches at the window level (the screensaver's tap-to-exit [dispatchTouchEvent]) route the orb's taps
+   * to it instead of dismissing.
+   */
+  fun hitsScreen(rawX: Float, rawY: Float): Boolean {
+    val loc = IntArray(2)
+    getLocationOnScreen(loc)
+    val dx = rawX - (loc[0] + cx)
+    val dy = rawY - (loc[1] + cy)
+    val hitR = backdropR + TAP_PADDING_DP * density
+    return dx * dx + dy * dy <= hitR * hitR
+  }
+
   override fun performClick(): Boolean {
     super.performClick()
     Log.i(TAG, "orb tapped; launching Jarvis")
