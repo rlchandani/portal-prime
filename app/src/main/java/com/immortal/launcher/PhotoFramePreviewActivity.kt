@@ -45,7 +45,6 @@ class PhotoFramePreviewActivity : ComponentActivity() {
   private var screenReceiver: BroadcastReceiver? = null
   private var hostStarted = false
   private var nightBrightness: NightWindowBrightness? = null
-  private var listeningDot: FrameListeningDot? = null
 
   // Read from the *latest* intent (onCreate or onNewIntent), never captured in a closure:
   // this activity is singleTask, so a relaunch while the frame is already up reuses the live
@@ -119,7 +118,6 @@ class PhotoFramePreviewActivity : ComponentActivity() {
     nightBrightness = NightWindowBrightness(this, window)
     frame.onNightClockChanged = { night ->
       nightBrightness?.setNight(night, ScreensaverConfig.load(this@PhotoFramePreviewActivity).nightClockBrightness)
-      listeningDot?.setNight(night)
     }
 
     if (nightClock) {
@@ -145,8 +143,8 @@ class PhotoFramePreviewActivity : ComponentActivity() {
     }
 
     setContentView(frame.view)
-    // "Hey Jarvis" listens on this frame (it is in front; the dream never is): show the ember dot while it does.
-    listeningDot = FrameListeningDot(this, night = nightClock)
+    // The "Hey Jarvis" listening indicator is the bottom-end tap-to-talk orb ([JarvisOrbView], shown here dimmed),
+    // which breathes a ring while listening — so the frame no longer draws a separate ember dot.
     ImmortalDreamNavigation.attached(this)
     frame.start()
     screenReceiver = object : BroadcastReceiver() {
