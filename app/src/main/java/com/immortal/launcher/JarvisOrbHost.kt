@@ -65,13 +65,13 @@ internal object JarvisOrbHost : Application.ActivityLifecycleCallbacks {
     shown.remove(activity)
   }
 
-  /** The orb's box in the bottom-start corner of the content frame. */
+  /** The orb's box in the bottom-end corner of the content frame. The orb is drawn into the corner of this box. */
   private fun orbLayoutParams(activity: Activity): FrameLayout.LayoutParams {
     val density = activity.resources.displayMetrics.density
     val box = (JarvisOrbView.BOX_DP * density).toInt()
     val inset = (JarvisOrbView.INSET_DP * density).toInt()
-    return FrameLayout.LayoutParams(box, box, Gravity.BOTTOM or Gravity.START)
-        .apply { setMargins(inset, 0, 0, inset) }
+    return FrameLayout.LayoutParams(box, box, Gravity.BOTTOM or Gravity.END)
+        .apply { setMargins(0, 0, inset, inset) }
   }
 
   /** The launcher's own surfaces: Home and the screensaver. Settings and transient dialogs do not carry the orb. */

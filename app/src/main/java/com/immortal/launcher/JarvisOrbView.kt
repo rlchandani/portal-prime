@@ -50,6 +50,10 @@ internal class JarvisOrbView(context: Context, private val dimmed: Boolean) : Vi
   private var ringPhase = 0f
   private var ringAnim: ValueAnimator? = null
 
+  /** The orb's center — the box's bottom-end corner, so the pill hugs the screen edge and waves radiate inward. */
+  private var cx = 0f
+  private var cy = 0f
+
   init {
     contentDescription = CONTENT_DESCRIPTION
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
@@ -59,18 +63,21 @@ internal class JarvisOrbView(context: Context, private val dimmed: Boolean) : Vi
   }
 
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-    val cx = w / 2f
-    val top = h / 2f - dotPx / 2f
+    // Anchor the orb to the box's bottom-end corner so it hugs the screen edge; a larger box only grows the waves.
+    cx = w - backdropR
+    cy = h - backdropR
+    // Pulse scales around the orb (drawn in the corner), not the box center.
+    pivotX = cx
+    pivotY = cy
+    val top = cy - dotPx / 2f
     dot.shader = LinearGradient(0f, top, 0f, top + dotPx,
         HearthpaneMark.EmberLight.toArgb(), HearthpaneMark.Ember.toArgb(), Shader.TileMode.CLAMP)
     val glowR = backdropR * HearthpaneMark.GLOW_REACH
     val glowColor = HearthpaneMark.EmberLight.copy(alpha = HearthpaneMark.GLOW_ALPHA).toArgb()
-    glow.shader = RadialGradient(cx, h / 2f, glowR, glowColor, 0, Shader.TileMode.CLAMP)
+    glow.shader = RadialGradient(cx, cy, glowR, glowColor, 0, Shader.TileMode.CLAMP)
   }
 
   override fun onDraw(canvas: Canvas) {
-    val cx = width / 2f
-    val cy = height / 2f
     val glowR = backdropR * HearthpaneMark.GLOW_REACH
     canvas.drawCircle(cx, cy, glowR, glow)
     if (ringPhase > 0f) {
@@ -113,8 +120,8 @@ internal class JarvisOrbView(context: Context, private val dimmed: Boolean) : Vi
    * DOWN outside the hit circle hands the whole gesture to the view below.
    */
   override fun onTouchEvent(event: MotionEvent): Boolean {
-    val dx = event.x - width / 2f
-    val dy = event.y - height / 2f
+    val dx = event.x - cx
+    val dy = event.y - cy
     val hitR = backdropR + TAP_PADDING_DP * density
     if (dx * dx + dy * dy > hitR * hitR) return false
     return super.onTouchEvent(event)
@@ -134,17 +141,18 @@ internal class JarvisOrbView(context: Context, private val dimmed: Boolean) : Vi
     const val TAG = "JarvisOrb"
     const val CONTENT_DESCRIPTION = "Talk to Jarvis"
     /** The visible ember dot. */
-    private const val DOT_DP = 22
-    /** The frosted-glass pill around the dot — the visible, tappable orb. Enlarged for an easy tap target. */
-    private const val BACKDROP_DP = 60
+    private const val DOT_DP = 28
+    /** The frosted-glass pill around the dot — the visible, tappable orb. Large for an easy tap target. */
+    private const val BACKDROP_DP = 76
     /**
-     * The box the orb is centred in. Much larger than the pill so the listening ring can radiate well beyond the
-     * orb and the glow can fade out — but only the pill area is tappable (see [onTouchEvent]), so this big box never
-     * blocks taps on the content behind it.
+     * The box the orb lives in. Much larger than the pill so the listening ring/glow can radiate up-and-inward from
+     * the corner; the orb itself is drawn into the box's bottom-end CORNER (not its center), so a bigger box makes the
+     * waves bigger without floating the orb away from the edge. Only the pill area is tappable (see [onTouchEvent]),
+     * so the big box never blocks taps on the content behind it.
      */
-    const val BOX_DP = 128
-    /** Inset of the box from the bottom-start corner. */
-    const val INSET_DP = 24
+    const val BOX_DP = 170
+    /** Inset of the box's corner from the screen's bottom-end corner. */
+    const val INSET_DP = 16
     /** Touches beyond the pill radius by this much still count as the orb; past it they pass through to content. */
     private const val TAP_PADDING_DP = 10
     private const val EDGE_DP = 1
