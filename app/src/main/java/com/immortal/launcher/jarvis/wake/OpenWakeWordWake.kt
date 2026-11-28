@@ -179,6 +179,11 @@ internal class OpenWakeWordWake private constructor(
         val rms = frameRms(frame)
         val targetGain = if (rms >= NOISE_FLOOR_RMS) minOf(MAX_GAIN, TARGET_RMS / rms) else UNITY_GAIN
         appliedGain = GAIN_SMOOTHING * appliedGain + (1f - GAIN_SMOOTHING) * targetGain
+        // AGC DISABLED: with the (now-correct) normalized mel input, amplifying the audio clips at ±1.0 and pushes it out
+        // of the classifier's trained distribution — measured: "Hey Jarvis" peak 0.14 (AGC off) vs 0.0002 (AGC on). Stock
+        // openWakeWord and the reference port apply no AGC. Gain still computed above but forced to unity, pending a
+        // per-model re-tune if far-field recall needs leveling later.
+        appliedGain = UNITY_GAIN
         val gained = FloatArray(FRAME_SAMPLES) {
           (frame[it].toFloat() * appliedGain).coerceIn(SAMPLE_FLOOR, SAMPLE_CEIL)
         }
@@ -325,7 +330,12 @@ internal class OpenWakeWordWake private constructor(
   private fun computeMel(audio: FloatArray): List<FloatArray>? {
     val env = ortEnv ?: return null
     val session = melSession ?: return null
-    return OnnxTensor.createTensor(env, FloatBuffer.wrap(audio), longArrayOf(1, audio.size.toLong())).use { input ->
+    // The melspectrogram ONNX model expects audio NORMALIZED to [-1, 1], not raw int16 magnitudes (±32768). Feeding the
+    // raw range made the mel + embeddings land far outside the classifier's trained distribution → a flat ~0 score for
+    // every utterance (measured: "Hey Jarvis" 0.0003 raw vs 0.14 normalized). Matches the working openWakeWord Android
+    // reference port (Re-MENTIA/openwakeword-android-kt), which divides the mic shorts by 32768.
+    val norm = FloatArray(audio.size) { audio[it] / 32768f }
+    return OnnxTensor.createTensor(env, FloatBuffer.wrap(norm), longArrayOf(1, norm.size.toLong())).use { input ->
       session.run(mapOf(MEL_INPUT to input)).use { result ->
         val output = result[0] as OnnxTensor
         val shape = output.info.shape // [1, 1, T, 32]
