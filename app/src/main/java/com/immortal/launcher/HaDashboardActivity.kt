@@ -81,7 +81,11 @@ private fun HaDashboardHost(onBack: () -> Unit, onSettings: () -> Unit) {
     onDispose { NowPlayingHub.removeListener(l) }
   }
   val use24h = remember(now / MINUTE_MS) { ImmortalSettings.use24HourClock(context) }
-  val view = haDashboardView(controller.state, controller.session, now, use24h)
+  // haDashboardView is a pure O(n) pass over the whole house; memoize on exactly its inputs so a nowPlaying media
+  // push (passed separately to the screen) no longer rebuilds the entire dashboard view on every recomposition.
+  val view = remember(controller.state, controller.session, now, use24h) {
+    haDashboardView(controller.state, controller.session, now, use24h)
+  }
   val actions = remember(controller) {
     HaDashboardActions(back = onBack, settings = onSettings, retry = controller::retry, select = controller::select,
         scene = { controller.run(HaDashboardSession.Action.Scene(it.id, it.name)) }, retryToast = controller::retryToast,

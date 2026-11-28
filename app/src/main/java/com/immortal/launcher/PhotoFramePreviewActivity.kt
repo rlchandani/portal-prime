@@ -202,6 +202,9 @@ class PhotoFramePreviewActivity : ComponentActivity() {
   override fun onResume() {
     super.onResume()
     reportNextFrame()
+    // Debug-only screensaver A/B probe: measure the engine in this real frame session (see ScreensaverPerfProbe).
+    if (!nightClock) ScreensaverPerfProbe.measure(window, this,
+        if (ScreensaverConfig.nativeEnginePreview(this)) "native" else "web")
   }
 
   /**
@@ -221,6 +224,7 @@ class PhotoFramePreviewActivity : ComponentActivity() {
   }
 
   override fun onPause() {
+    ScreensaverPerfProbe.stop() // flush the A/B probe with whatever this frame session measured (debug-only no-op otherwise)
     if (this::frame.isInitialized) {
       frame.retainVideoPosition()
       // Only when the frame is actually exiting (tap/dismiss -> finish()), pause the engine BEFORE

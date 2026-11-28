@@ -404,6 +404,11 @@ internal class SlideshowStage(
         fill.show(look.backdrop, floatArrayOf((width - w) / 2f, (height - h) / 2f, (width + w) / 2f,
             (height + h) / 2f), 0f, 0f)
       }
+      // Smart frame = one cover-cropped photo (not a gallery print, not shown whole on a backdrop). Only this case
+      // gets the web-parity Ken Burns: a deeper zoom + the same cubic-bezier easing web uses. Gallery/pair layouts
+      // keep their gentle 3% linear settle unchanged.
+      val kenBurns = gallery == null && p.photos.size == 1 && !wholeHole
+      val motionZoom = if (kenBurns) KEN_BURNS_ZOOM else 1.03
       val margin = if (p.photos.size == 2) (20 * resources.displayMetrics.density).toInt() else 0
       val tileWidth = (width - margin) / p.photos.size
       p.photos.forEachIndexed { index, photo ->
@@ -412,7 +417,8 @@ internal class SlideshowStage(
         val print = gallery?.getOrNull(index)
         val initial = print?.path ?: SlideshowGeometry.plan(
             photo.bitmap.width, photo.bitmap.height, tile.width(), tile.height(), photo.regions,
-            p.fill && !wholeHole, p.motion && photo.adjustment == null && !wholeHole, index % 2 == 1)
+            p.fill && !wholeHole, p.motion && photo.adjustment == null && !wholeHole, index % 2 == 1,
+            zoom = motionZoom)
         // Reserve a measured free area only if a protected face would intersect an overlay.
         // A photo on its blurred backdrop keeps its hole exact, so it is never shrunk.
         val overlaps = print == null && !wholeHole && photo.regions.any { region ->
@@ -446,7 +452,7 @@ internal class SlideshowStage(
         holder.addView(image, LayoutParams(photo.bitmap.width, photo.bitmap.height))
         val path = if (print != null || area == tile) initial else SlideshowGeometry.plan(
             photo.bitmap.width, photo.bitmap.height, area.width(), area.height(), photo.regions,
-            p.fill, p.motion, index % 2 == 1)
+            p.fill, p.motion, index % 2 == 1, zoom = motionZoom)
         val manual = if (print != null) null else photo.adjustment?.transform(
             photo.bitmap.width, photo.bitmap.height, area.width(), area.height())
         val start = manual ?: path.start
@@ -466,7 +472,8 @@ internal class SlideshowStage(
                 ObjectAnimator.ofFloat(image, View.TRANSLATION_X, start.x, end.x),
                 ObjectAnimator.ofFloat(image, View.TRANSLATION_Y, start.y, end.y))
             duration = p.dwell + DISSOLVE_MS
-            interpolator = LinearInterpolator()
+            // Smart frame eases like web's Ken Burns (same cubic-bezier = HearthEasing.DRIFT); gallery/pairs keep linear.
+            interpolator = if (kenBurns) HearthEasing.DRIFT else LinearInterpolator()
             start()
           })
         }
@@ -885,5 +892,7 @@ internal class SlideshowStage(
     const val DISSOLVE_MS = 900L
     /** The first wall fades up from the matte on entry: a soft reveal, not a hard black→photos cut. */
     const val ENTER_FADE_MS = 700L
+    /** Smart-frame Ken Burns zoom depth, to match the web engine (~web's 1.15). Face-safe-clamped in the planner. */
+    const val KEN_BURNS_ZOOM = 1.12
   }
 }

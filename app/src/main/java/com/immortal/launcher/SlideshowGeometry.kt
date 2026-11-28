@@ -35,11 +35,14 @@ object SlideshowGeometry {
   /**
    * Missing/invalid analysis, whole-photo selection and incompatible groups always contain.
    * Valid boxes get 20% side/bottom padding and 30% top headroom, clipped to the image.
-   * Fill is admitted only if the complete padded union fits. Motion adds at most 3% zoom.
+   * Fill is admitted only if the complete padded union fits. Motion adds at most [zoom] (default
+   * 1.03 = 3%); Smart frame passes a deeper Ken-Burns zoom. The end scale is still clamped to the
+   * face-safe maximum, so a deeper request never crops a protected face.
    */
   fun plan(
       imageWidth: Int, imageHeight: Int, viewportWidth: Int, viewportHeight: Int,
-      regions: List<Region>, fill: Boolean, motion: Boolean, reverse: Boolean = false
+      regions: List<Region>, fill: Boolean, motion: Boolean, reverse: Boolean = false,
+      zoom: Double = 1.03,
   ): Motion {
     if (imageWidth <= 0 || imageHeight <= 0 || viewportWidth <= 0 || viewportHeight <= 0) {
       val empty = Transform(0f, 0f, 0f)
@@ -89,7 +92,7 @@ object SlideshowGeometry {
       return Transform(scale, x, y)
     }
     val start = frame(cover) ?: return fallback
-    val endScale = if (motion) roundDown(min(cover.toDouble() * 1.03, safeMaximum)) else cover
+    val endScale = if (motion) roundDown(min(cover.toDouble() * zoom, safeMaximum)) else cover
     val end = if (endScale > cover) frame(endScale) ?: start else start
     return if (reverse) Motion(end, start, false) else Motion(start, end, false)
   }

@@ -57,6 +57,9 @@ internal object JarvisOrbHost : Application.ActivityLifecycleCallbacks {
       shown[activity] = view
       Log.i(JarvisOrbView.TAG, "orb attached to ${activity.javaClass.simpleName} (dimmed=$dimmed)")
       activity.lifecycleScope.launch {
+        // The orb breathes while the detector is listening ([listening] stays true across the always-on passive
+        // session) — the continuous "I'm listening" pulse. This is intentional, not a bug: do NOT narrow it to
+        // [engaged]; that silently removes the pulse (regression, 2026-11-27).
         activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
           HearthpaneWake.listening.collect { view.setListening(it) }
         }

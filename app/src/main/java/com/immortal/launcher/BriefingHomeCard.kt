@@ -42,7 +42,6 @@ import kotlinx.coroutines.withContext
 private val CardHeight = 88.dp
 private val CloseTarget = 64.dp
 private val CardMaxWidth = 420.dp
-private const val MS_PER_MINUTE = 60_000L
 
 /**
  * The "Good morning" card beside the Home greeting, 06:00–11:00 while the briefing is on and until
@@ -53,11 +52,11 @@ internal fun BriefingHomeCard(modifier: Modifier = Modifier) {
   val context = LocalContext.current
   var refresh by remember { mutableIntStateOf(0) }
   OnResume { refresh++ }
-  val visible by produceHomeState(false, refresh) {
-    while (true) {
-      value = withContext(Dispatchers.IO) { cardVisibleNow(context) }
-      homeRefreshDelay(MS_PER_MINUTE - System.currentTimeMillis() % MS_PER_MINUTE)
-    }
+  // Re-evaluate on the system minute tick, not a Compose delay loop: behind the screensaver Dream the delay froze and
+  // the card stayed visible past its 06:00–11:00 window (same freeze as the greeting). The tick fires frame-independently.
+  val minute by rememberWallClockMinute()
+  val visible by produceHomeState(false, refresh, minute) {
+    value = withContext(Dispatchers.IO) { cardVisibleNow(context) }
   }
   if (!visible) return
   // Who's there? recognised an adult: the card (and the briefing it opens) is theirs. Read through

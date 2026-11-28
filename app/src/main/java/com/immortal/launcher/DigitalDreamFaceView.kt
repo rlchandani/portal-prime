@@ -20,7 +20,6 @@ import android.graphics.Shader
 import android.view.View
 import androidx.core.graphics.PathParser
 import com.immortal.launcher.DigitalClockFaceSpec.Face
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -65,15 +64,22 @@ internal class DigitalDreamFaceView(context: Context, private val settings: Digi
   private var dial: Shader? = null
   private var dialKey = -1L
 
+  // Caches the time/date formatters and rebuilds them only when (use24, locale) changes, so the once-a-second tick on
+  // this always-on screensaver no longer allocates two SimpleDateFormats + a getBestDateTimePattern binder read every
+  // tick (see DigitalDreamClock). The Android-only best-date skeleton is injected so the rule stays unit-testable.
+  private val clock = DigitalDreamClock(
+      face = face,
+      showSeconds = settings.showSeconds,
+      showDate = settings.showDate && settings.layout != DigitalClockConfig.LAYOUT_MINIMAL,
+      bestDatePattern = { android.text.format.DateFormat.getBestDateTimePattern(it, "dMMMM") })
+
   /** Refresh the displayed time; called by the dream's minute (or second) tick. */
   fun update(now: Date = Date()) {
-    val use24 = ImmortalSettings.use24HourClock(context)
-    val locale = Locale.getDefault()
-    val text = SimpleDateFormat(timePattern(use24), locale).format(now)
-    val dateLine = if (settings.showDate && settings.layout != DigitalClockConfig.LAYOUT_MINIMAL) {
-      SimpleDateFormat("EEEE '·' " + android.text.format.DateFormat.getBestDateTimePattern(locale, "dMMMM"),
-          locale).format(now)
-    } else ""
+    // use24 is still read each tick so a mid-dream 12/24h change is honoured; the formatters only rebuild when it
+    // (or the locale) actually changes — the expensive part — so a steady-state tick does no allocation.
+    val rendered = clock.render(now, ImmortalSettings.use24HourClock(context), Locale.getDefault())
+    val text = rendered.time
+    val dateLine = rendered.date
     contentDescription = "$text $dateLine".trim()
     if (face == Face.ANALOG) {
       dateText = dateLine
@@ -91,12 +97,6 @@ internal class DigitalDreamFaceView(context: Context, private val settings: Digi
   fun stop() {
     flipAnimator?.cancel()
     sweepOn = false
-  }
-
-  private fun timePattern(use24: Boolean): String = when {
-    face == Face.FLIP || face == Face.LED -> if (use24) "HH:mm" else "hh:mm"
-    settings.showSeconds && face != Face.ANALOG -> if (use24) "H:mm:ss" else "h:mm:ss"
-    else -> if (use24) "H:mm" else "h:mm"
   }
 
   private fun startFlip() {

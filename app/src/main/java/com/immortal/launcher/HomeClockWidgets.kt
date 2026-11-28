@@ -65,7 +65,6 @@ internal fun ImmortalWorldClockWidget(modifier: Modifier = Modifier) {
       delay(60_000L - System.currentTimeMillis() % 60_000L)
     }
   }
-  val format = remember(use24) { SimpleDateFormat(if (use24) "HH:mm" else "h:mm a", Locale.getDefault()) }
   val selected = remember(zones) { zones.take(4) }
   ImmortalWidgetShell(title = "World clock", openPage = "world", modifier = modifier,
       scrollContent = false) {
@@ -87,9 +86,7 @@ internal fun ImmortalWorldClockWidget(modifier: Modifier = Modifier) {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         selected.take(visibleCount).forEach { zone ->
           val display = remember(zone, now, use24) {
-            format.timeZone = TimeZone.getTimeZone(zone)
-            val weekday = SimpleDateFormat("EEEE", Locale.getDefault()).apply { timeZone = format.timeZone }
-            format.format(now) to "${worldClockCity(zone)} · ${weekday.format(now)}"
+            worldClockLine(now, zone, use24, worldClockCity(zone), Locale.getDefault())
           }
           Column {
             Text(display.first, color = ApprovedHomePalette.Text, fontSize = 48.sp, lineHeight = 52.sp,
@@ -116,6 +113,19 @@ internal fun ImmortalWorldClockWidget(modifier: Modifier = Modifier) {
 /** Short city label from a tz id, e.g. "America/New_York" → "New York". */
 private fun worldClockCity(zoneId: String): String =
     zoneId.substringAfterLast('/').replace('_', ' ')
+
+/**
+ * The two lines of one world-clock row: the local time and "City · Weekday", each formatted with the zone's OWN
+ * formatters. Pure (no shared-formatter mutation, the latent smell it replaces), so it is unit-tested against
+ * reference [SimpleDateFormat]s. Built per visible zone only when the minute (or 12/24h) changes, so allocation is
+ * off the per-frame path.
+ */
+internal fun worldClockLine(now: Date, zone: String, use24: Boolean, city: String, locale: Locale): Pair<String, String> {
+  val tz = TimeZone.getTimeZone(zone)
+  val time = SimpleDateFormat(if (use24) "HH:mm" else "h:mm a", locale).apply { timeZone = tz }
+  val weekday = SimpleDateFormat("EEEE", locale).apply { timeZone = tz }
+  return time.format(now) to "$city · ${weekday.format(now)}"
+}
 
 
 /**

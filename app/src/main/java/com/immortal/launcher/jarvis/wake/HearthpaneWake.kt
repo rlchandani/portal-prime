@@ -83,6 +83,11 @@ internal object HearthpaneWake {
   // True while a wake is waiting out the distributed-arbitration window: keeps the "heard you"
   // indicator lit for instant feedback even though the mic has paused to hand off (D-ESP).
   private var arbitrating = false
+  // True only from when a wake word is actually heard until Jarvis opens (or a clearer Portal wins, or the
+  // detector pauses). Drives the orb's breathing ring, which must NOT animate during the 24/7 passive-listening
+  // session — [listening] stays true that whole time, so animating on it pegged a ~60fps redraw on an always-on
+  // panel for a cue that, being permanently on, told the user nothing.
+  private val engagedState = MutableStateFlow(false)
   private val startRunnable = Runnable { startPending = false; startNow() }
   private val minuteTick = Runnable { evaluate() }
 
@@ -144,6 +149,13 @@ internal object HearthpaneWake {
 
   /** True while the detector is really listening ([WakeIndicator]): drives the ember dot on Home and the frame. */
   val listening: StateFlow<Boolean> = listeningState.asStateFlow()
+
+  /**
+   * True only while actively engaging a heard wake (from the wake until Jarvis opens, a clearer Portal wins, or
+   * the detector pauses). This — not [listening] — drives the Jarvis orb's breathing ring, so the ring stays
+   * still through the always-on passive-listening session and breathes only when Jarvis has actually heard you.
+   */
+  val engaged: StateFlow<Boolean> = engagedState.asStateFlow()
 
   /** A setting changed (Settings › Jarvis, or the phone remote): decide again. Any thread. */
   fun refresh(@Suppress("UNUSED_PARAMETER") context: Context) {
@@ -221,7 +233,10 @@ internal object HearthpaneWake {
     if (resumed?.get() != null) main.postDelayed(minuteTick, MINUTE_MS - System.currentTimeMillis() % MINUTE_MS)
     if (decision is WakePolicy.Decision.Pause) {
       cancelStart()
-      if (decision.reason == WakePolicy.Reason.HANDING_OFF) {
+      val handingOff = decision.reason == WakePolicy.Reason.HANDING_OFF
+      // Keep the orb breathing through the post-wake warm-mic handoff; rest it for any other pause.
+      engagedState.value = OrbEngagement.afterPause(handingOff, engagedState.value)
+      if (handingOff) {
         // The warm-mic bridge ends itself when Jarvis records ([JarvisRecording]) or after 1.5 s.
         main.postDelayed(minuteTick, WakeHandoff.EXPIRY_MS)
       } else {
@@ -348,6 +363,7 @@ internal object HearthpaneWake {
   private fun handleWake(heardAtMs: Long, score: Float) {
     retryMs = RETRY_MS
     handoff = handoff.woke(SystemClock.uptimeMillis())
+    engagedState.value = OrbEngagement.afterWakeHeard() // start the orb's "heard you" breathing until it resolves.
     evaluate()
     // Let the household arbitrate (Echo Spatial Perception). When alone or the feature is off this
     // calls [openJarvisFromWake] synchronously, so the single-Portal path keeps its old latency.
@@ -357,6 +373,7 @@ internal object HearthpaneWake {
   /** This Portal heard it clearest (or is alone): open Jarvis's card, as the direct handoff did. */
   private fun openJarvisFromWake(heardAtMs: Long) {
     arbitrating = false
+    engagedState.value = OrbEngagement.afterResolved() // Jarvis's card takes over the feedback; the orb's ring rests.
     val host = resumed?.get()
     if (host == null || host.isFinishing) {
       Log.i(TAG, "heard ${(loadedWakeWord ?: WakeWord.DEFAULT).label} but no Hearthpane screen is in front any more")
@@ -384,6 +401,7 @@ internal object HearthpaneWake {
   /** A clearer Portal won: suppress this wake, drop the indicator and resume listening. No person data. */
   private fun yieldToClearer(room: String) {
     arbitrating = false
+    engagedState.value = OrbEngagement.afterResolved() // a clearer Portal won this wake: rest the orb's ring.
     Log.i(TAG, "yielded to a clearer Portal" + if (room.isNotBlank()) " ($room)" else "")
     handoff = WakeHandoff() // we are not handing off after all; let the mic resume for next time.
     evaluate()

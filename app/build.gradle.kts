@@ -83,11 +83,11 @@ android {
     buildConfigField("boolean", "PORTAL_NATIVE_HOME_TABS",
         (providers.gradleProperty("portalNativeHomeTabs").orNull == "true").toString())
 
-    // In-window surfaces: host owned full-screen screens (first: Control Center) as alpha layers over a
+    // In-window surfaces: host owned full-screen screens (Control Center) as alpha layers over a
     // hidden-but-alive Home, so returning to Home is an alpha flip, not a surface teardown + re-render.
-    // Defaults OFF: with it off every owned screen stays its own Activity (startActivity), unchanged.
+    // Defaults ON (Control Center return proven 45ms->1ms). Override with -PportalInwindowSurfaces=false to disable.
     buildConfigField("boolean", "PORTAL_INWINDOW_SURFACES",
-        (providers.gradleProperty("portalInwindowSurfaces").orNull == "true").toString())
+        ((providers.gradleProperty("portalInwindowSurfaces").orNull ?: "true") == "true").toString())
 
     // Official YouTube music sign-in (see localJavaString above); "" = not configured.
     buildConfigField("String", "YT_OAUTH_CLIENT_ID", localJavaString("yt.oauth.clientId"))

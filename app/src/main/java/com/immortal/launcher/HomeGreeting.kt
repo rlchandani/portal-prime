@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -27,10 +26,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import kotlinx.coroutines.delay
 
 // ─────────────────────────────────────────────────────────────────────────────
 // WiFi signal indicator
@@ -45,7 +42,18 @@ private sealed interface ForecastState {
   data class Ready(val forecast: Weather.Forecast) : ForecastState
 }
 
-/** Minute ticking is scoped to this chrome; the dashboard never reads this clock state. */
+/**
+ * The time-of-day greeting for [hour] (0..23), from the configurable [WelcomeConfig.Settings] strings.
+ * Pure, so the hour boundaries are unit-tested: morning 05–11, afternoon 12–16, evening 17–21, else night.
+ */
+internal fun greetingFor(hour: Int, welcome: WelcomeConfig.Settings): String = when (hour) {
+  in 5..11 -> welcome.greetingMorning
+  in 12..16 -> welcome.greetingAfternoon
+  in 17..21 -> welcome.greetingEvening
+  else -> welcome.greetingNight
+}
+
+/** The clock here is driven by [rememberWallClockMinute] (system time tick), frame-independent so it never freezes. */
 @Composable
 internal fun ApprovedHomeGreeting(
     welcome: WelcomeConfig.Settings,
@@ -53,12 +61,9 @@ internal fun ApprovedHomeGreeting(
     compact: Boolean = false,
     layout: LayoutClass = LayoutClass.LARGE,
 ) {
-  val now by produceState(initialValue = Date()) {
-    while (true) {
-      delay(60_000L - System.currentTimeMillis() % 60_000L)
-      value = Date()
-    }
-  }
+  // Frame-independent minute tick (system ACTION_TIME_TICK), NOT a Compose delay loop: the old produceState timer
+  // quiesced when the screensaver Dream occluded a still-RESUMED Home, freezing the greeting on its morning render.
+  val now by rememberWallClockMinute()
   val timeFmt = remember(use24) { SimpleDateFormat(if (use24) "H:mm" else "h:mm", Locale.getDefault()) }
   val dayFmt = remember { SimpleDateFormat("EEEE", Locale.getDefault()) }
   val dateFmt = remember { SimpleDateFormat("MMMM d", Locale.getDefault()) }
@@ -67,12 +72,7 @@ internal fun ApprovedHomeGreeting(
   dayFmt.timeZone = zone
   dateFmt.timeZone = zone
   val hour = java.util.Calendar.getInstance(zone).apply { time = now }.get(java.util.Calendar.HOUR_OF_DAY)
-  val greeting = when (hour) {
-    in 5..11 -> welcome.greetingMorning
-    in 12..16 -> welcome.greetingAfternoon
-    in 17..21 -> welcome.greetingEvening
-    else -> welcome.greetingNight
-  }
+  val greeting = greetingFor(hour, welcome)
   val greetingText = if (welcome.userName.isBlank()) greeting.trimEnd('.', '!') + "."
       else greeting.trimEnd('.', '!') + ", " + welcome.userName
   if (layout.compact) {

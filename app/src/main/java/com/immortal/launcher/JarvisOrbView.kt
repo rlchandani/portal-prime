@@ -13,6 +13,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
+import android.os.SystemClock
 import android.util.Log
 import android.view.MotionEvent
 import android.view.View
@@ -46,9 +47,11 @@ internal class JarvisOrbView(context: Context, private val dimmed: Boolean) : Vi
     style = Paint.Style.STROKE; strokeWidth = RING_STROKE_DP * density; color = HearthpaneMark.Ember.toArgb()
   }
 
-  /** 0 at rest; a ValueAnimator breathes it 0→1 only while listening, so an idle orb never animates. */
+  /** 0 at rest; a ValueAnimator breathes it 0→1 while listening — the continuous "I'm listening" pulse. */
   private var ringPhase = 0f
   private var ringAnim: ValueAnimator? = null
+  /** uptime of the last pulse redraw, so the whole-window re-render is throttled to ~[FRAME_MS] (see [setListening]). */
+  private var lastInvalidateMs = 0L
 
   /** The orb's center — the box's bottom-end corner, so the pill hugs the screen edge and waves radiate inward. */
   private var cx = 0f
@@ -99,7 +102,14 @@ internal class JarvisOrbView(context: Context, private val dimmed: Boolean) : Vi
         duration = RING_MS
         repeatCount = ValueAnimator.INFINITE
         interpolator = DecelerateInterpolator()
-        addUpdateListener { ringPhase = it.animatedValue as Float; invalidate() }
+        addUpdateListener {
+          ringPhase = it.animatedValue as Float
+          // Throttle redraws to ~FRAME_MS: each invalidate() re-renders the WHOLE Home window (the orb overlays it),
+          // which is the real cost. A slow pulse looks smooth at ~30fps, so capping the redraw rate ~halves the CPU
+          // while keeping the pulse. The animator still ticks at vsync; we just skip most invalidations.
+          val now = SystemClock.uptimeMillis()
+          if (now - lastInvalidateMs >= FRAME_MS) { lastInvalidateMs = now; invalidate() }
+        }
         start()
       }
     } else if (!listening) {
@@ -182,7 +192,10 @@ internal class JarvisOrbView(context: Context, private val dimmed: Boolean) : Vi
     private const val PULSE_SCALE = 1.16f
     private const val PULSE_IN_MS = 120L
     private const val PULSE_OUT_MS = 260L
-    private const val RING_MS = 1300L
+    /** Pulse period — slower = calmer breath (owner wants it slow). Was 1300; 3000 is a gentle ~3 s radiate. */
+    private const val RING_MS = 3000L
+    /** Min ms between pulse redraws (~30fps). The pulse re-renders the whole Home window, so this caps that cost. */
+    private const val FRAME_MS = 33L
     /** The listening ring's widest radius as a multiple of the pill radius (drives both the draw and the edge inset). */
     private const val RING_MAX_SCALE = 1.45f
   }

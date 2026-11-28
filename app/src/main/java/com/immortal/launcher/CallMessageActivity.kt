@@ -22,6 +22,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 /**
  * "Leave a message" (record → review → send) and message playback. Not exported. The camera and
@@ -39,14 +41,22 @@ class CallMessageActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     @Suppress("DEPRECATION") window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     applyToolsDisplayBars(this)
-    CallMessageStore.ensureLoaded(this)
     val msgId = intent.getStringExtra(EXTRA_MESSAGE)
     if (msgId != null) {
-      val m = CallMessageStore.messages.value.firstOrNull { it.id == msgId } ?: return finish()
-      CallMessageStore.markSeen(this, m.id)
-      setContent { ProvideHearthpaneTouchTargets { Box(Modifier.fillMaxSize().background(CallColors.VideoBg)) { CallMessagePlayScreen(m, onClose = ::finish) } } }
+      // Playback open: the message store's first-open load (index read + prune + file sweep) must not block the UI
+      // thread. Show the neutral video background, load off-main via the same helper every sibling screen uses, then
+      // compose the player. (The compose/record branch below keeps its synchronous load for now — moving it safely
+      // needs on-device confirmation of the camera/permission ordering; tracked as an install-window task.)
+      setContent { ProvideHearthpaneTouchTargets { Box(Modifier.fillMaxSize().background(CallColors.VideoBg)) {} } }
+      lifecycleScope.launch {
+        CallMessageStore.ensureLoadedOffMain(this@CallMessageActivity)
+        val m = CallMessageStore.messages.value.firstOrNull { it.id == msgId } ?: run { finish(); return@launch }
+        CallMessageStore.markSeen(this@CallMessageActivity, m.id)
+        setContent { ProvideHearthpaneTouchTargets { Box(Modifier.fillMaxSize().background(CallColors.VideoBg)) { CallMessagePlayScreen(m, onClose = ::finish) } } }
+      }
       return
     }
+    CallMessageStore.ensureLoaded(this)
     val peer = intent.getStringExtra(EXTRA_PEER)?.let(CallMessages::recipient)
     if (peer == null || !CallMessages.canSend(peer)) { Log.w(TAG, "no deliverable recipient"); finish(); return }
     val test = BuildConfig.PORTAL_CALL_LOOPBACK && intent.getBooleanExtra(EXTRA_TEST_FRAMES, false)
