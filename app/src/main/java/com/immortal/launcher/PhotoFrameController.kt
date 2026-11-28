@@ -428,17 +428,6 @@ class PhotoFrameController(
     // Guest mode swaps personal photos and the calendar for neutral ones (GuestPolicy); operator
     // performance runs may hold one mode at a fixed interval (the test-source pin).
     settings = PhotoFrameStartPlan.settings(prefs.household(), host(), prefs::testSourcePin)
-    // PROTOTYPE A/B (native-engine preview): when the override is on, render a WebView engine mode
-    // with the native SlideshowStage (Smart frame) instead — same photos, native crossfade +
-    // Ken-Burns, no WebView teardown at idle-wake. Remapping the mode here (before plan/source
-    // routing) sends the whole pipeline — plan(), startSource()'s usesEngine()/isNativeStage()
-    // branches, decode, native playback — down the existing native path. Default OFF: the WebView
-    // engine is the unchanged default. See [ScreensaverConfig.nativeEnginePreview].
-    if (ScreensaverConfig.rendersEngineNatively(context, settings.mode)) {
-      val webMode = settings.mode
-      settings = settings.copy(mode = ScreensaverConfig.nativePreviewMode(webMode))
-      Log.i(TAG, "native-engine preview on: $webMode rendered natively as ${settings.mode} (SlideshowStage)")
-    }
     val root = view as FrameLayout
     observeNightSettings()
     if (nightClockOnly) {

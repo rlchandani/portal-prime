@@ -51,12 +51,10 @@ internal object WebViewStartupPreparation {
           HomeDrawIdleOpportunity(decorView, action, rejected).register()
         },
         // onResume's existing SettingsGuard has already loaded these prefs. This reads only
-        // the cheap immutable snapshot at admission; native modes never touch AndroidX WebKit.
-        // The native-engine A/B preview also renders engine modes natively, so skip the WebView
-        // warm-up when it is on — the native path never creates a WebView (see ScreensaverConfig).
+        // the cheap immutable snapshot at admission; native-stage modes never touch AndroidX WebKit.
         isRelevant = {
           val s = ScreensaverConfig.load(appContext)
-          webViewStartupRelevant(s) && !ScreensaverConfig.rendersEngineNatively(appContext, s.mode)
+          webViewStartupRelevant(s)
         })
   }
 

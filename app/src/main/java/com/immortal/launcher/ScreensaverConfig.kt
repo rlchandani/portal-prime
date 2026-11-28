@@ -112,41 +112,6 @@ object ScreensaverConfig {
   /** Existing engine IDs keep their WebView; Classic and the preferred styles remain native. */
   fun usesEngine(mode: String): Boolean = mode != MODE_CLASSIC && !isNativeStage(mode)
 
-  // --- PROTOTYPE: native-engine A/B preview -------------------------------------------------
-  // Renders the WebView ("engine") slideshow modes with the native [SlideshowStage] (Smart frame)
-  // instead, so the owner can compare the current web engine (before) against a native renderer
-  // (after) side by side before deciding to cut over. The native path has no WebView, so an
-  // idle-wake → Home transition skips the ~100 ms WebView teardown that makes the web engine janky.
-  //
-  // Additive and OFF by default: the WebView engine stays the unchanged default, so "before" is
-  // exactly today. When on, only the renderer changes — the same photos, the same clock/night/
-  // tap-to-exit overlays (those are native and host-level), and the same source pipeline are used.
-  //
-  // Flip it on-device WITHOUT a rebuild, two ways (checked in this order):
-  //   1. adb, no app UI:  adb shell settings put global portal_screensaver_native 1   (0 / absent = web)
-  //   2. a SharedPreferences flag in [PREFS] (fleet / remote / test settable via [setNativeEnginePreview]).
-  // The change takes effect on the next screensaver start, exactly like the other display settings.
-  const val PREF_NATIVE_PREVIEW = "native_engine_preview"
-  const val GLOBAL_NATIVE_PREVIEW = "portal_screensaver_native"
-
-  /** True when the A/B override is on: WebView engine modes should render with the native stage. */
-  fun nativeEnginePreview(c: Context): Boolean {
-    val adb = runCatching {
-      android.provider.Settings.Global.getInt(c.contentResolver, GLOBAL_NATIVE_PREVIEW, -1)
-    }.getOrDefault(-1)
-    return if (adb >= 0) adb == 1 else prefs(c).getBoolean(PREF_NATIVE_PREVIEW, false)
-  }
-
-  fun setNativeEnginePreview(c: Context, on: Boolean) =
-      prefs(c).edit().putBoolean(PREF_NATIVE_PREVIEW, on).apply()
-
-  /** True when [mode] is a WebView engine mode that the A/B preview should instead render natively. */
-  fun rendersEngineNatively(c: Context, mode: String): Boolean =
-      usesEngine(mode) && nativeEnginePreview(c)
-
-  /** The native [SlideshowStage] style that stands in for a WebView engine [mode] under the preview. */
-  fun nativePreviewMode(mode: String): String = if (usesEngine(mode)) MODE_SMART else mode
-
   const val DEFAULT_INTERVAL = 30
   const val DEFAULT_ALBUM_REFRESH_MIN = 60
   // On-device media-cache storage limit, in GB (the "Storage limit" control's range). Capped at
