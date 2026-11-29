@@ -13,17 +13,18 @@ import org.junit.Test
 
 /** The prompt sequence, quota and retention rules behind *Teach Jarvis your voice*. */
 class WakeCapturePlanTest {
-  @Test fun theSequenceHasTheTargetTakeCountsInOrder() {
+  @Test fun theSequenceIsFourContinuousTakesHeyJarvisJarvisNearMissRoom() {
     val prompts = WakeCapturePlan.prompts()
     val jarvis = prompts.filter { it.kind == CaptureKind.WAKE && it.phrase == "Jarvis" }
     val heyJarvis = prompts.filter { it.kind == CaptureKind.WAKE && it.phrase == "Hey Jarvis" }
     val negatives = prompts.filter { it.kind == CaptureKind.NEGATIVE }
     val room = prompts.filter { it.kind == CaptureKind.ROOM }
-    assertEquals(WakeCapturePlan.JARVIS_TAKES, jarvis.size)
-    assertEquals(WakeCapturePlan.HEY_JARVIS_TAKES, heyJarvis.size)
-    assertTrue("a few near-miss negatives", negatives.size in 1..20)
+    assertEquals(1, heyJarvis.size)
+    assertEquals(1, jarvis.size)
+    assertEquals(1, negatives.size)
     assertEquals(1, room.size)
-    // Room sound is last so the owner finishes on the long passive capture.
+    // Hey Jarvis leads (the primary wake phrase); room sound is the last, passive take.
+    assertEquals("Hey Jarvis", prompts.first().phrase)
     assertEquals(CaptureKind.ROOM, prompts.last().kind)
   }
 
@@ -32,16 +33,12 @@ class WakeCapturePlanTest {
     assertEquals(ids.size, ids.toSet().size)
   }
 
-  @Test fun wakePromptsVaryDistanceAndManner() {
-    val coaching = WakeCapturePlan.prompts()
-        .filter { it.kind == CaptureKind.WAKE }.map { it.coaching }.toSet()
-    // More than one distinct coaching line means the cycling produced variety.
-    assertTrue(coaching.size > 3)
-  }
-
-  @Test fun theRoomTakeIsTheLongOneAndWakeTakesAreTheShortWindow() {
+  @Test fun wakeTakesAreTheLongContinuousWindow() {
     val prompts = WakeCapturePlan.prompts()
-    assertEquals(WakeCapturePlan.TAKE_CAPTURE_MS, prompts.first().captureMs)
+    // Each wake take is a long continuous capture (owner repeats and taps Done), not a 2 s window.
+    prompts.filter { it.kind == CaptureKind.WAKE }.forEach {
+      assertEquals(WakeCapturePlan.WAKE_CAPTURE_MS, it.captureMs)
+    }
     assertEquals(WakeCapturePlan.ROOM_CAPTURE_MS, prompts.last().captureMs)
   }
 
@@ -51,7 +48,7 @@ class WakeCapturePlanTest {
   }
 
   @Test fun quotaStopsBeforeCrossingTheCap() {
-    val clip = WakeCapturePlan.clipBytes(WakeCapturePlan.TAKE_CAPTURE_MS)
+    val clip = WakeCapturePlan.clipBytes(WakeCapturePlan.WAKE_CAPTURE_MS)
     assertTrue(WakeCapturePlan.hasRoomFor(currentBytes = 0, nextClipBytes = clip))
     assertTrue(WakeCapturePlan.hasRoomFor(WakeCapturePlan.QUOTA_BYTES - clip, clip))
     assertFalse(WakeCapturePlan.hasRoomFor(WakeCapturePlan.QUOTA_BYTES - clip + 1, clip))

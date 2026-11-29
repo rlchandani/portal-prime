@@ -68,7 +68,7 @@ internal fun WakeCaptureScreen(
         verticalArrangement = Arrangement.spacedBy(20.dp)) {
       when (ui.phase) {
         Phase.CONSENT -> ConsentBody(capturePath, controller::giveConsent, onClose)
-        Phase.READY, Phase.COUNTDOWN, Phase.RECORDING, Phase.REVIEW -> PromptBody(ui, controller)
+        Phase.READY, Phase.RECORDING -> PromptBody(ui, controller)
         Phase.QUOTA_FULL -> MessageBody("Storage is full",
             "The 200 MB limit for recordings is reached. Copy the clips off, then delete them to record more.")
         Phase.DONE -> MessageBody("All done — thank you",
@@ -84,9 +84,11 @@ internal fun WakeCaptureScreen(
 private fun ConsentBody(capturePath: String, onAgree: () -> Unit, onClose: () -> Unit) {
   val p = LocalApprovedPalette.current
   Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-    Text("Record a few short takes of your own voice so Jarvis can learn to hear you across the room.",
+    Text("Record a little of your own voice — just repeat “Hey Jarvis” and “Jarvis” a few times — so Jarvis can " +
+        "learn to hear you across the room. Four short recordings, at your own pace.",
         color = p.text, fontSize = 24.sp, lineHeight = 32.sp)
-    ConsentPoint("mic", "Recording happens only while this screen is open — you'll see a red dot and a countdown.")
+    ConsentPoint("mic", "Recording happens only while this screen is open — you'll see a red dot and a timer, and you " +
+        "tap Done when you've said it enough.")
     ConsentPoint("lock", "Clips stay on this Portal and are never uploaded, synced or sent anywhere.")
     ConsentPoint("link", "You copy them off with a USB cable and can delete them all with one button.")
     ConsentPoint("info", "The room-sound take records whatever the room hears, including other people — ask them first.")
@@ -119,11 +121,10 @@ private fun PromptBody(ui: CaptureUi, controller: WakeCaptureController) {
       .background(if (ui.phase == Phase.RECORDING) p.error.copy(alpha = 0.18f) else p.surface),
       contentAlignment = Alignment.Center) {
     when (ui.phase) {
-      Phase.COUNTDOWN -> Text("${ui.countdown}", color = p.text, fontSize = 64.sp, fontWeight = FontWeight.Bold)
       Phase.RECORDING -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(40.dp).clip(CircleShape).background(p.error)
             .semantics { contentDescription = "Recording" })
-        Text("Recording", color = p.error, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Text(elapsed(ui.elapsedSec), color = p.error, fontSize = 26.sp, fontWeight = FontWeight.Bold)
       }
       else -> ApprovedHomeIcon("mic", Modifier.size(56.dp), tint = p.secondary)
     }
@@ -134,13 +135,13 @@ private fun PromptBody(ui: CaptureUi, controller: WakeCaptureController) {
       ApprovedHomeTextButton("Skip", onClick = controller::skipCurrent)
       ApprovedHomePillButton("Record", onClick = controller::recordCurrent)
     }
-    Phase.REVIEW -> Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-      ApprovedHomeTextButton("Redo", onClick = controller::redoTake)
-      ApprovedHomePillButton("Keep", onClick = controller::keepTake)
-    }
-    else -> Text("…", color = p.secondary, fontSize = 22.sp) // counting down / recording: no action
+    Phase.RECORDING -> ApprovedHomePillButton("Done", onClick = controller::finishTake)
+    else -> Text("…", color = p.secondary, fontSize = 22.sp)
   }
 }
+
+/** Elapsed seconds as m:ss for the live recording readout. */
+private fun elapsed(sec: Int): String = "${sec / 60}:${"%02d".format(sec % 60)}"
 
 @Composable
 private fun DeleteAllRow(clipCount: Int, controller: WakeCaptureController) {

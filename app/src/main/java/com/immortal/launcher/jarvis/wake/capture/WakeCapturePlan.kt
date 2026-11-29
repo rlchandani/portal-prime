@@ -22,15 +22,15 @@ internal object WakeCapturePlan {
   const val CHANNELS = 1
   const val BITS_PER_SAMPLE = 16
 
-  /** Each wake / near-miss take records this long after the countdown; enough for "Hey Jarvis" with headroom. */
-  const val TAKE_CAPTURE_MS = 2_000L
+  /** Max length of a continuous wake take; the owner repeats the phrase, pausing between each, and taps Done when
+   * they've said it enough. Off-device the long clip is auto-split by silence into individual ~2 s utterances. */
+  const val WAKE_CAPTURE_MS = 60_000L
+
+  /** Max length of the continuous near-miss take (sound-alikes). */
+  const val NEAR_MISS_CAPTURE_MS = 30_000L
 
   /** The room-sound take is a short continuous capture of ordinary life, used as background + long negatives. */
-  const val ROOM_CAPTURE_MS = 60_000L
-
-  /** Target take counts. "Jarvis" is the owner's preferred word, so it gets the larger share. */
-  const val JARVIS_TAKES = 30
-  const val HEY_JARVIS_TAKES = 20
+  const val ROOM_CAPTURE_MS = 30_000L
 
   /** Hard cap on everything under the capture directory. Recording stops before a clip would cross it. */
   const val QUOTA_BYTES = 200L * 1024 * 1024
@@ -38,54 +38,44 @@ internal object WakeCapturePlan {
   /** Clips auto-delete once older than this, so forgotten recordings never linger on the Portal. */
   const val RETENTION_MS = 30L * 24 * 60 * 60 * 1000
 
-  /** Distance coaching cycled across the wake takes, so the model sees near and far-field voice. */
-  private val DISTANCES = listOf("standing close", "across the room", "from the next doorway")
-
-  /** Manner coaching cycled across the wake takes, so the model sees the owner's natural range. */
-  private val MANNERS = listOf("normally", "quietly", "tired", "quickly", "slowly", "facing away")
-
-  /** Near-miss words: hard negatives so the model learns what is *not* a wake (see plan §3.2 mode 2). */
-  private val NEAR_MISS = listOf(
-      "Travis", "Harvey", "service", "nervous", "jars", "Hey Siri", "Hey Alexa", "I told Jarvis to wait",
-  )
-
   /**
-   * The full ordered prompt sequence: the "Jarvis" takes, then the "Hey Jarvis" takes, then the near misses, and
-   * finally one room-sound capture. Deterministic, so a test and the UI see the same list.
+   * The continuous prompt sequence: two "keep saying it" wake takes (Hey Jarvis, then Jarvis), one sound-alike take,
+   * and one room-sound take. Four recordings instead of fifty taps — the owner repeats the phrase at their own pace
+   * and taps Done; the long clip is auto-split off-device. Deterministic, so a test and the UI see the same list.
    */
-  fun prompts(): List<WakeCapturePrompt> = buildList {
-    addAll(wakeTakes(phrase = "Jarvis", count = JARVIS_TAKES, prefix = "jarvis"))
-    addAll(wakeTakes(phrase = "Hey Jarvis", count = HEY_JARVIS_TAKES, prefix = "hey-jarvis"))
-    NEAR_MISS.forEachIndexed { i, word ->
-      add(WakeCapturePrompt(
-          id = "near-miss-%02d".format(i + 1),
+  fun prompts(): List<WakeCapturePrompt> = listOf(
+      WakeCapturePrompt(
+          id = "hey-jarvis",
+          kind = CaptureKind.WAKE,
+          phrase = "Hey Jarvis",
+          coaching = "Say it, pause a beat, say it again — keep going, in your normal across-the-room voice. " +
+              "Vary it a little (closer, further, quieter). Tap Done after about 15–20 times.",
+          captureMs = WAKE_CAPTURE_MS,
+      ),
+      WakeCapturePrompt(
+          id = "jarvis",
+          kind = CaptureKind.WAKE,
+          phrase = "Jarvis",
+          coaching = "Same again with just “Jarvis” — repeat it with a short pause between each. Tap Done after " +
+              "about 15–20 times.",
+          captureMs = WAKE_CAPTURE_MS,
+      ),
+      WakeCapturePrompt(
+          id = "near-miss",
           kind = CaptureKind.NEGATIVE,
-          phrase = word,
-          coaching = "a sound-alike, not a wake — say it normally",
-          captureMs = TAKE_CAPTURE_MS,
-      ))
-    }
-    add(WakeCapturePrompt(
-        id = "room-01",
-        kind = CaptureKind.ROOM,
-        phrase = "",
-        coaching = "let the room be itself — this records whatever is heard, so ask others first",
-        captureMs = ROOM_CAPTURE_MS,
-    ))
-  }
-
-  private fun wakeTakes(phrase: String, count: Int, prefix: String): List<WakeCapturePrompt> =
-      (0 until count).map { i ->
-        val distance = DISTANCES[i % DISTANCES.size]
-        val manner = MANNERS[(i / DISTANCES.size) % MANNERS.size]
-        WakeCapturePrompt(
-            id = "%s-%02d".format(prefix, i + 1),
-            kind = CaptureKind.WAKE,
-            phrase = phrase,
-            coaching = "$distance, $manner",
-            captureMs = TAKE_CAPTURE_MS,
-        )
-      }
+          phrase = "Travis, Harvey, service, nervous, Hey Siri",
+          coaching = "Say these sound-alikes a few times each so Jarvis learns what is NOT a wake. Tap Done when done.",
+          captureMs = NEAR_MISS_CAPTURE_MS,
+      ),
+      WakeCapturePrompt(
+          id = "room",
+          kind = CaptureKind.ROOM,
+          phrase = "",
+          coaching = "Let the room be itself — talk normally, leave the TV on, whatever is usual. This records " +
+              "whatever is heard, so ask others first. Tap Done when ready.",
+          captureMs = ROOM_CAPTURE_MS,
+      ),
+  )
 
   /** The bytes one clip of [captureMs] occupies as 16 kHz mono 16-bit PCM plus a 44-byte WAV header. */
   fun clipBytes(captureMs: Long): Long {

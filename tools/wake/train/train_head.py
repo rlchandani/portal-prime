@@ -88,6 +88,8 @@ def main():
     ap.add_argument("--dim", type=int, default=64)
     ap.add_argument("--epochs", type=int, default=120)
     ap.add_argument("--val-frac", type=float, default=0.2)
+    ap.add_argument("--pos-weight", type=float, default=1.0, dest="pos_weight")
+    ap.add_argument("--weight-decay", type=float, default=1e-3, dest="weight_decay")
     ap.add_argument("--pad-s", type=float, default=2.5)
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
@@ -110,9 +112,11 @@ def main():
     X = np.stack(Xp + Xn).astype(np.float32); y = np.array(yp + yn, dtype=np.float32)
     print(f"train windows: pos {len(Xp)}  neg {len(Xn)}")
 
-    net = Net(d=a.dim); opt = torch.optim.Adam(net.parameters(), 1e-3, weight_decay=1e-4)
-    # class balance: weight the positive class so the rarer class isn't ignored
-    pos_w = torch.tensor([max(1.0, len(Xn) / max(1, len(Xp)))])
+    net = Net(d=a.dim); opt = torch.optim.Adam(net.parameters(), 1e-3, weight_decay=a.weight_decay)
+    # Positive-class weight. 1.0 = balanced (treat a false positive as costly as a false negative). Weighting
+    # positives UP (e.g. the neg/pos ratio) wrecks precision — it pushes the model to call everything a wake.
+    # We WANT precision (no false triggers on TV/room), so default to 1.0 and let the larger negative set teach it.
+    pos_w = torch.tensor([a.pos_weight])
     lossf = nn.BCEWithLogitsLoss(pos_weight=pos_w)  # apply to pre-sigmoid logits
     Xt = torch.tensor(X); yt = torch.tensor(y)[:, None]
 

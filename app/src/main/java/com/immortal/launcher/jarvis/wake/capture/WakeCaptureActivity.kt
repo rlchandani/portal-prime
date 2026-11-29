@@ -84,8 +84,11 @@ private fun OwnerSession(context: Context, onClose: () -> Unit) {
   WakeCaptureScreen(ui, WakeCaptureStore.path(context), controller, onClose)
 }
 
-/** The owner gate, read from Who's There + guest/kids mode (mirrors [com.immortal.launcher.memory.JarvisMemory]). */
+/** The owner gate, read from Who's There + guest/kids mode (mirrors [com.immortal.launcher.memory.JarvisMemory]).
+ * A dedicated owner-recording build (-PportalWakeCaptureOpen=true) opens it without face recognition, for Portals
+ * where face enrolment isn't set up; production keeps the gate. */
 private fun ownerAccessNow(context: Context): WakeCaptureAccess.Verdict {
+  if (com.immortal.launcher.BuildConfig.WAKE_CAPTURE_OPEN) return WakeCaptureAccess.Verdict.Owner
   val ui = WhosThere.state.value
   fun role(id: String): MemoryAccess.Role = when (ui.person(id)?.role) {
     WhosThereRole.ADULT -> MemoryAccess.Role.ADULT

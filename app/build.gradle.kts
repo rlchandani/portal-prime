@@ -108,6 +108,12 @@ android {
     buildConfigField("boolean", "OWW_WAKE_ENABLED",
         (providers.gradleProperty("portalOwwWake").orNull == "true").toString())
 
+    // Opens "Teach Jarvis your voice" without the face-recognition owner gate, for recording training
+    // audio on a Portal where face enrolment isn't set up. Defaults OFF so production keeps the gate
+    // (WakeCaptureAccess). Flip on only for an owner's own recording build: -PportalWakeCaptureOpen=true.
+    buildConfigField("boolean", "WAKE_CAPTURE_OPEN",
+        (providers.gradleProperty("portalWakeCaptureOpen").orNull == "true").toString())
+
     // Fixed-control functional probes stay dormant in production variants.
     buildConfigField("boolean", "PORTAL_HOME_UI_DIAGNOSTICS", "false")
     buildConfigField("boolean", "PORTAL_SETTINGS_UI_DIAGNOSTICS", "false")

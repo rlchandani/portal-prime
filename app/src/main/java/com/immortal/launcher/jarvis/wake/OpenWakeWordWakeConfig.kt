@@ -21,12 +21,14 @@ import com.immortal.launcher.BuildConfig
 internal object OpenWakeWordWakeConfig {
   /**
    * The classifier threshold, range [0, 1]: a smoothed score at or above it is a detection. Higher =
-   * fewer false fires but more misses; lower = the reverse. Tuned DOWN from openWakeWord's 0.5 library
-   * default because real normal-volume, Indian-accented, far-field speech scores lower than the
-   * uniform-level synthetic clips openWakeWord was trained on (measured ~0.13–0.52 at normal volume vs
-   * 0.76–0.96 when shouting). The main session will fine-tune this from on-device [monitor] dry-run data.
+   * fewer false fires but more misses; lower = the reverse. Set for the PERSONALIZED "Hey Jarvis" head
+   * (trained on the owner's own voice, tools/wake/train): on held-out real "Hey Jarvis" takes that head
+   * scores 0.80–0.94 (median 0.90) while room/ambient stays ≤0.77 — vs the stock head's ~0.11 on the same
+   * voice. On-device dry-run confirmed the owner's real "Hey Jarvis" lands 0.90–0.95 while quiet room is
+   * 0.01–0.10 and in-between talk ≤0.41, so 0.85 catches every real wake with margin and rejects the rare
+   * 0.80–0.85 blip. Tunable from on-device [monitor] dry-run data if the household changes.
    */
-  const val DEFAULT_THRESHOLD = 0.4f
+  const val DEFAULT_THRESHOLD = 0.85f
 
   /** The detection threshold [OpenWakeWordWake] fires at. Clamped to a sane open interval by the engine. */
   fun threshold(): Float = DEFAULT_THRESHOLD

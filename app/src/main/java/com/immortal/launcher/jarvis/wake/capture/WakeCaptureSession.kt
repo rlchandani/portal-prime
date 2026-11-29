@@ -38,22 +38,32 @@ internal class WakeCaptureSession(private val events: Events) {
   private val main = Handler(Looper.getMainLooper())
 
   @Volatile private var live = false
+  @Volatile private var finishing = false
   @Volatile private var record: AudioRecord? = null
   private var thread: Thread? = null
 
   val active: Boolean get() = live
 
-  /** Main thread. Records [captureMs] of raw audio unless a capture is already running. */
+  /** Main thread. Records up to [captureMs] of raw audio unless a capture is already running. The capture can be
+   * ended early and KEPT with [finish] (continuous "keep saying it" takes), or discarded with [cancel]. */
   fun start(captureMs: Long) {
     if (live) return
+    finishing = false
     live = true
     val targetBytes = (WakeCapturePlan.SAMPLE_RATE.toLong() * captureMs / 1000 * 2).toInt()
     thread = Thread({ run(targetBytes) }, "wake-capture").apply { isDaemon = true; start() }
   }
 
+  /** Main thread. Ends the current capture early but DELIVERS what was collected via [Events.onCaptured] — the owner
+   * tapped "Done" on a continuous take. No-op if nothing is recording. */
+  fun finish() {
+    if (live) finishing = true
+  }
+
   /** Main thread. Stops the current capture at once; no [Events] callback follows a cancel. */
   fun cancel() {
     live = false
+    finishing = false
     record?.let { rec -> stopper.execute { runCatching { rec.stop() } } }
   }
 
@@ -86,7 +96,7 @@ internal class WakeCaptureSession(private val events: Events) {
       fail("mic busy")
       return null
     }
-    while (live && out.size() < targetBytes) {
+    while (live && !finishing && out.size() < targetBytes) {
       val n = rec.read(buffer, 0, READ_BYTES)
       if (n < 0) {
         fail("read error $n")
@@ -95,8 +105,8 @@ internal class WakeCaptureSession(private val events: Events) {
       val take = minOf(n, targetBytes - out.size())
       out.write(buffer, 0, take)
     }
-    if (!live) return null // cancelled
-    return out.toByteArray()
+    if (!live) return null // cancelled — discard
+    return out.toByteArray() // reached target or finished early (Done) — keep
   }
 
   private fun fail(reason: String) = post { events.onFailed(reason) }

@@ -13,14 +13,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Drives one *Teach Jarvis your voice* session: consent, then the guided prompts, each counted down, recorded raw by
- * [WakeCaptureSession], reviewed (keep or redo), and on keep written by [WakeCaptureStore]. It holds the immutable
- * [WakeCaptureState] and publishes a [CaptureUi] the screen observes. Main thread only (the session posts its results
- * back to it). A retention sweep runs on open and the quota is checked before every take, so the store's rules are
- * enforced here rather than trusted to the UI.
+ * Drives one *Teach Jarvis your voice* session: consent, then a few continuous prompts. On Record the
+ * [WakeCaptureSession] starts immediately (no countdown) and records raw while the owner repeats the phrase; a live
+ * elapsed timer ticks and the owner taps Done to end the take, which is written by [WakeCaptureStore]. The long clip
+ * is auto-split into individual utterances off-device. It holds the immutable [WakeCaptureState] and publishes a
+ * [CaptureUi] the screen observes. Main thread only (the session posts its results back to it). A retention sweep runs
+ * on open and the quota is checked before every take, so the store's rules are enforced here, not trusted to the UI.
  *
- * A take is only written to disk when the owner keeps it, so a redo leaves nothing behind. Nothing is uploaded and
- * nothing is logged beyond counts.
+ * Nothing is uploaded and nothing is logged beyond counts.
  */
 internal class WakeCaptureController(
     private val store: WakeCaptureStore,
@@ -30,8 +30,7 @@ internal class WakeCaptureController(
   private val main = Handler(Looper.getMainLooper())
   private val session = WakeCaptureSession(SessionEvents())
   private var state = WakeCaptureState(WakeCapturePlan.prompts())
-  private var pendingPcm: ByteArray? = null
-  private var countdownLeft = 0
+  private var elapsedSec = 0
 
   private val _ui = MutableStateFlow(uiFor(Phase.CONSENT))
   val ui: StateFlow<CaptureUi> = _ui.asStateFlow()
@@ -47,7 +46,7 @@ internal class WakeCaptureController(
     toReadyOrDone()
   }
 
-  /** Begin the current prompt: a short countdown, then recording. Stops at the quota. */
+  /** Begin the current prompt: recording starts at once (the owner repeats the phrase), capped at the quota. */
   fun recordCurrent() {
     val prompt = state.current ?: return
     if (!state.consentGiven) return
@@ -55,27 +54,15 @@ internal class WakeCaptureController(
       publish(Phase.QUOTA_FULL)
       return
     }
-    countdownLeft = COUNTDOWN_SECONDS
-    publish(Phase.COUNTDOWN)
-    main.postDelayed(tick, SECOND_MS)
+    elapsedSec = 0
+    publish(Phase.RECORDING)
+    main.postDelayed(elapsedTick, SECOND_MS)
+    session.start(prompt.captureMs)
   }
 
-  /** Keep the take under review: write it (WAV + sidecar) and move on. */
-  fun keepTake() {
-    val prompt = state.current ?: return
-    val pcm = pendingPcm ?: return
-    val now = clock()
-    val clip = "${prompt.id}-$now${WakeCaptureStore.WAV_EXT}"
-    val written = store.writeTake(facts.entryFor(prompt, clip, now, pcm), pcm)
-    pendingPcm = null
-    if (written != null) state = state.accept(written)
-    toReadyOrDone()
-  }
-
-  /** Discard the take under review and return to the same prompt. */
-  fun redoTake() {
-    pendingPcm = null
-    toReadyOrDone()
+  /** The owner tapped Done: end the continuous take and keep what was recorded (the session delivers it). */
+  fun finishTake() {
+    session.finish()
   }
 
   /** Skip the current prompt without recording. */
@@ -92,24 +79,28 @@ internal class WakeCaptureController(
     return removed
   }
 
-  /** Stop any in-flight countdown or capture (leaving the screen, or a redo). */
+  /** Stop any in-flight capture and its timer (leaving the screen, or a skip). */
   fun cancel() {
-    main.removeCallbacks(tick)
+    main.removeCallbacks(elapsedTick)
     session.cancel()
-    pendingPcm = null
   }
 
-  private val tick = object : Runnable {
+  /** Ticks the on-screen elapsed seconds while a continuous take records. */
+  private val elapsedTick = object : Runnable {
     override fun run() {
-      countdownLeft--
-      if (countdownLeft <= 0) beginCapture() else { publish(Phase.COUNTDOWN); main.postDelayed(this, SECOND_MS) }
+      elapsedSec++
+      publish(Phase.RECORDING)
+      main.postDelayed(this, SECOND_MS)
     }
   }
 
-  private fun beginCapture() {
+  private fun writeTake(pcm: ByteArray) {
     val prompt = state.current ?: return
-    publish(Phase.RECORDING)
-    session.start(prompt.captureMs)
+    val now = clock()
+    val clip = "${prompt.id}-$now${WakeCaptureStore.WAV_EXT}"
+    val written = store.writeTake(facts.entryFor(prompt, clip, now, pcm), pcm)
+    if (written != null) state = state.accept(written)
+    toReadyOrDone()
   }
 
   private fun toReadyOrDone() = publish(if (state.finished) Phase.DONE else Phase.READY)
@@ -123,31 +114,30 @@ internal class WakeCaptureController(
       prompt = state.current,
       completed = state.completed,
       total = state.total,
-      countdown = countdownLeft,
+      elapsedSec = elapsedSec,
       clipCount = store.clipCount(),
   )
 
   private inner class SessionEvents : WakeCaptureSession.Events {
     override fun onCaptured(pcm: ByteArray) {
-      pendingPcm = pcm
-      publish(Phase.REVIEW)
+      main.removeCallbacks(elapsedTick)
+      writeTake(pcm)
     }
 
     override fun onFailed(reason: String) {
-      pendingPcm = null
+      main.removeCallbacks(elapsedTick)
       // Stay on the same prompt so the owner can try the take again.
       publish(Phase.READY)
     }
   }
 
   private companion object {
-    const val COUNTDOWN_SECONDS = 3
     const val SECOND_MS = 1_000L
   }
 }
 
 /** Where a session is right now, for the screen to render. */
-internal enum class Phase { CONSENT, READY, COUNTDOWN, RECORDING, REVIEW, QUOTA_FULL, DONE }
+internal enum class Phase { CONSENT, READY, RECORDING, QUOTA_FULL, DONE }
 
 /** The immutable snapshot the screen renders from. */
 internal data class CaptureUi(
@@ -155,6 +145,6 @@ internal data class CaptureUi(
     val prompt: WakeCapturePrompt?,
     val completed: Int,
     val total: Int,
-    val countdown: Int,
+    val elapsedSec: Int,
     val clipCount: Int,
 )
