@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -126,7 +127,7 @@ internal fun CcFreshnessPill(text: String, live: Boolean, modifier: Modifier = M
         Box(Modifier.size(12.dp).clip(CircleShape).background(c.green))
       }
     } else CcIcon("clock", c.text, 24.dp)
-    Text(text, color = c.text, fontSize = 18.sp, maxLines = 1)
+    Text(text, color = c.text, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
   }
 }
 
@@ -139,7 +140,7 @@ internal fun CcStaleBar(text: String, modifier: Modifier = Modifier) {
   Row(modifier.clip(CcStyle.Pill).background(c.amberBg).padding(start = 26.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
       verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
     CcIcon("clock", c.amber, 26.dp)
-    Text(text, color = c.amber, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    Text(text, color = c.amber, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     CcButton("Retry", retry, height = 64)
   }
 }
@@ -161,7 +162,7 @@ private fun LegendDot(color: Color, label: String) {
 
 @Composable
 private fun LegendText(text: String) {
-  Text(text, color = LocalCc.current.sec, fontSize = 18.sp, maxLines = 1)
+  Text(text, color = LocalCc.current.sec, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 private val LENSES = listOf(Triple(CcLens.LIVE, "Live", "bulb"), Triple(CcLens.CLIMATE, "Climate", "therm"))

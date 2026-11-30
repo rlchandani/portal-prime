@@ -231,7 +231,7 @@ internal fun CcLivePill(phase: CcPhase) {
       Box(Modifier.size(22.dp).clip(CircleShape).background(color.copy(alpha = 0.22f)))
       Box(Modifier.size(12.dp).clip(CircleShape).background(color))
     }
-    Text(label, color = c.text, fontSize = 22.sp, maxLines = 1, softWrap = false)
+    Text(label, color = c.text, fontSize = 22.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
   }
 }
 

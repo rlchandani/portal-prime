@@ -172,7 +172,9 @@ internal fun ImmortalAlarmWidget(modifier: Modifier = Modifier) {
           if (is12) "%d:%02d".format(h12, cfg.minute) else "%02d:%02d".format(cfg.hour, cfg.minute),
           color = if (cfg.enabled) ApprovedHomePalette.Text else ApprovedHomePalette.Secondary,
           fontSize = 48.sp,
-          lineHeight = 100.sp,
+          // Was 100sp — a ~2x line box that dropped the bottom-aligned AM/PM off the baseline and
+          // opened a dead gap above the caption. Match the size+~4 convention used by the other times.
+          lineHeight = 52.sp,
           fontWeight = FontWeight.Normal,
           letterSpacing = (-1).sp,
       )
