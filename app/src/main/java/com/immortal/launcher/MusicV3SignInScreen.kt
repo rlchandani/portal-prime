@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -145,7 +146,11 @@ private fun Steps(view: MusicV3SignInView, codeSize: TextUnit = 76.sp, codeLine:
       val codeText = @Composable { size: TextUnit, line: TextUnit ->
         Text(text, color = ApprovedHomePalette.Text, fontSize = size, lineHeight = line, fontWeight = FontWeight.SemiBold,
             fontFamily = FontFamily.Monospace, letterSpacing = 6.sp, maxLines = 1, softWrap = false,
-            modifier = Modifier.alpha(if (code != null) 1f else 0.5f)
+            // overflow=Visible + fill/centre so the last character is never clipped (softWrap=false otherwise
+            // defaults to Clip, and the 6 sp trailing tracking overruns the column — the same bug fixed on the
+            // phone-pairing code). The compact branch still shrink-fits; this just guards both paths.
+            overflow = TextOverflow.Visible, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().alpha(if (code != null) 1f else 0.5f)
                 .semantics { contentDescription = "Code " + text.toList().joinToString(" ") })
       }
       if (!currentLayoutClass().compact) codeText(codeSize, codeLine)
