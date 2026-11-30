@@ -488,7 +488,9 @@ internal fun SelectableRow(title: String, subtitle: String, selected: Boolean, o
             }
         }
         if (selected) {
-            Text(text = "✓", color = IosBlue, fontSize = Sizes.rowTitle, fontWeight = FontWeight.Medium)
+            // Vector check, not a font "✓": glyph-font coverage is patchy on the Portal's Android 10
+            // (see IconBadge note), and the rest of Settings signals selection with vector icons/pills.
+            ApprovedIcon("check", Modifier.size(26.dp), tint = IosBlue)
         }
     }
 }

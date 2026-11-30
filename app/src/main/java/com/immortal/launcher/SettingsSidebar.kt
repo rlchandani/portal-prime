@@ -46,6 +46,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -154,7 +155,8 @@ private fun SettingsSidebarRow(
         Text(page.title, color = IosLabel, fontSize = if (compact) 24.sp else 27.sp, lineHeight = 32.sp, maxLines = 1,
             overflow = TextOverflow.Ellipsis, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             modifier = Modifier.weight(1f))
-        hint?.let { Text(it, color = IosSecondary, fontSize = 23.sp, maxLines = 1) }
+        hint?.let { Text(it, color = IosSecondary, fontSize = 23.sp, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp)) }
     }
 }
 
