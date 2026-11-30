@@ -145,6 +145,8 @@ internal interface FleetActions {
   fun jarvisMemoryDebug(body: JSONObject): JSONObject = JSONObject()
   /** Wake false-positive measurement (dry-run) switch ([com.immortal.launcher.jarvis.wake.monitor.WakeMonitorDebug]). */
   fun wakeMonitorMode(body: JSONObject): JSONObject = JSONObject()
+  /** Live openWakeWord detection-threshold override ([com.immortal.launcher.jarvis.wake.WakeThresholdTune]). */
+  fun wakeThreshold(body: JSONObject): JSONObject = JSONObject()
   fun isSettingsPage(page: String): Boolean
   /** Open one of [FleetActionApi.SCREENS], optionally on a Settings [page]. */
   fun openScreen(screen: String, page: String?): Boolean

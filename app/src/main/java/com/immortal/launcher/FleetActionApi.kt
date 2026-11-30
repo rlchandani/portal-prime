@@ -52,6 +52,9 @@ internal class FleetActionApi(private val actions: FleetActions) {
       // Wake false-positive measurement, dry-run (operator only): {"enabled":bool}; answers counts + path only.
       "wake_monitor_mode" -> json(200, JSONObject().put("ok", true).put("action", "wake_monitor_mode")
           .put("result", actions.wakeMonitorMode(body)))
+      // Live wake-threshold tuning (operator only): {"value":0.6} or {"clear":true}; answers override/default/effective.
+      "wake_threshold" -> json(200, JSONObject().put("ok", true).put("action", "wake_threshold")
+          .put("result", actions.wakeThreshold(body)))
       "open_screen" -> openScreen(body)
       // Rotation test hook (operator only): {"request":"portrait"|"landscape"|"reverse_landscape"|"auto"|"forget"}.
       "orientation" -> {

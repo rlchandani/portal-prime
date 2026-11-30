@@ -303,7 +303,7 @@ internal object HearthpaneWake {
       // Zero-gap handoff: wire the same warm-mic sink as the bundled mic ([buildMic]) so the command spoken in one
       // breath after the wake word reaches Jarvis; null in monitor mode, which must never hand off.
       val nogap = if (monitorOn) null else WakeMic.Nogap { pcm -> NogapHandoff.write(app, pcm) }
-      OpenWakeWordWake.create(app, OpenWakeWordWakeConfig.threshold(), monitor, WakeWord.current(app).label, nogap, OwwEvents)
+      OpenWakeWordWake.create(app, OpenWakeWordWakeConfig.threshold(app), monitor, WakeWord.current(app).label, nogap, OwwEvents)
           ?.also { oww = it }
     } ?: return false
     engine.start()

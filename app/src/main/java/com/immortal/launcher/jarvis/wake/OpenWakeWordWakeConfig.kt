@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher.jarvis.wake
 
+import android.content.Context
 import com.immortal.launcher.BuildConfig
 
 /**
@@ -25,13 +26,15 @@ internal object OpenWakeWordWakeConfig {
    * (trained on the owner's own voice, tools/wake/train): on held-out real "Hey Jarvis" takes that head
    * scores 0.80–0.94 (median 0.90) while room/ambient stays ≤0.77 — vs the stock head's ~0.11 on the same
    * voice. On-device dry-run confirmed the owner's real "Hey Jarvis" lands 0.90–0.95 while quiet room is
-   * 0.01–0.10 and in-between talk ≤0.41, so 0.85 catches every real wake with margin and rejects the rare
-   * 0.80–0.85 blip. Tunable from on-device [monitor] dry-run data if the household changes.
+   * 0.01–0.10. After retraining on the owner's real office speech (v2) live recall needed a lower bar,
+   * so the compiled default is 0.6 and the exact value is tuned LIVE per household via [WakeThresholdTune]
+   * (fleet `wake_threshold`) without a rebuild. Lower = hears you more easily but more false fires.
    */
-  const val DEFAULT_THRESHOLD = 0.85f
+  const val DEFAULT_THRESHOLD = 0.6f
 
-  /** The detection threshold [OpenWakeWordWake] fires at. Clamped to a sane open interval by the engine. */
-  fun threshold(): Float = DEFAULT_THRESHOLD
+  /** The detection threshold [OpenWakeWordWake] fires at — the live [WakeThresholdTune] override if set,
+   * else [DEFAULT_THRESHOLD]. Clamped to a sane open interval by the engine. */
+  fun threshold(context: Context): Float = WakeThresholdTune.override(context) ?: DEFAULT_THRESHOLD
 
   /**
    * True only when the openWakeWord engine is compiled in (`-PportalOwwWake=true`). Defaults OFF, so
