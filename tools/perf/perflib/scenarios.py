@@ -105,6 +105,32 @@ BASE = {
         ],
         "teardown": [],
     },
+    "cc_return": {
+        "summary": "Isolated Control Center -> Home RETURN frame (the in-window 45->1ms target); median over the inner loop",
+        "screenshots": False,
+        "start": HOME,
+        "setup": [("sleep", 1)],
+        "warmup": 1,
+        "inner": 4,
+        "steps": [
+            {"name": "open", "do": [("fleet", CC_OPEN)], "wait": 3, "expect": CC, "flags": CC_FLAGS},
+            {"name": "return", "do": [("key", "BACK")], "wait": 3, "expect": HOME, "flags": CC_FLAGS},
+        ],
+        "teardown": [("sleep", 2)],
+    },
+    "settings2home": {
+        "summary": "Isolated Settings -> Home RETURN frame; median over the inner loop",
+        "screenshots": False,
+        "start": HOME,
+        "setup": [("sleep", 1)],
+        "warmup": 1,
+        "inner": 4,
+        "steps": [
+            {"name": "open", "do": [("tap_label", "Settings")], "wait": 2.5, "expect": SETTINGS},
+            {"name": "return", "do": [("key", "BACK")], "wait": 3, "expect": HOME},
+        ],
+        "teardown": [],
+    },
     "screensaver-household": {
         "summary": "Real dream on household photos (Somnambulator), long window, photo_beat attribution",
         "screenshots": False,
