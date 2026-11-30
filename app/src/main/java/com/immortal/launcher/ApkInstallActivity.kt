@@ -32,10 +32,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,16 +75,41 @@ class ApkInstallActivity : ComponentActivity() {
       return
     }
 
-    // Copy the APK somewhere we control (the daemon needs a real file path, and
-    // we parse it for the app's name/icon).
+    // The APK copy + PackageManager parse + icon decode are disk/IPC I/O; running them in onCreate
+    // before setContent blocked the main thread (the heaviest single chunk on this screen's open).
+    // Show a "Preparing…" scrim immediately, then do that work off the main thread and recompose.
+    setContent {
+      PortalPrimeTheme(darkTheme = true) {
+        var info by remember { mutableStateOf<ApkInfo?>(null) }
+        LaunchedEffect(src) {
+          val loaded = withContext(Dispatchers.IO) { loadApk(src) }
+          if (loaded == null) finish() else info = loaded
+        }
+        val ready = info
+        if (ready == null) {
+          InstallPreparing(onCancel = { finish() })
+        } else {
+          InstallPrompt(
+              label = ready.label,
+              icon = ready.icon,
+              onCancel = { finish() },
+              onInstall = { setStatus -> doInstall(ready.apk, ready.pkg, setStatus) },
+          )
+        }
+      }
+    }
+  }
+
+  /** The APK name/icon/path for the prompt, parsed off the main thread. */
+  private data class ApkInfo(val apk: File, val label: String, val icon: ImageBitmap?, val pkg: String)
+
+  /** Blocking: copy the incoming APK to a path we own, then parse its label/icon. Call off the main
+   * thread. Records [incomingApk] right after the copy so [onDestroy] cleans it up even if parsing fails. */
+  private fun loadApk(src: Uri): ApkInfo? {
     // The sharing app's provider is read through an unstable client, so its update can't kill Home.
     val apk = UnstableProvider.withStream(contentResolver, src) { open -> IncomingApkSnapshot.copy(cacheDir, open) }
-    if (apk == null) {
-      finish()
-      return
-    }
+        ?: return null
     incomingApk = apk
-
     val info = packageManager.getPackageArchiveInfo(apk.absolutePath, 0)?.applicationInfo
     info?.sourceDir = apk.absolutePath
     info?.publicSourceDir = apk.absolutePath
@@ -90,17 +118,7 @@ class ApkInstallActivity : ComponentActivity() {
         runCatching { info?.loadIcon(packageManager)?.toBitmap(144, 144)?.asImageBitmap() }
             .getOrNull()
     val pkg = info?.packageName ?: "incoming"
-
-    setContent {
-      PortalPrimeTheme(darkTheme = true) {
-        InstallPrompt(
-            label = label,
-            icon = icon,
-            onCancel = { finish() },
-            onInstall = { setStatus -> doInstall(apk, pkg, setStatus) },
-        )
-      }
-    }
+    return ApkInfo(apk, label, icon, pkg)
   }
 
   override fun onDestroy() {
@@ -194,6 +212,16 @@ class ApkInstallActivity : ComponentActivity() {
 
   private companion object {
     const val APK_INSTALL_ACTION = "com.immortal.launcher.APK_INSTALL_STATUS"
+  }
+}
+
+@Composable
+private fun InstallPreparing(onCancel: () -> Unit) {
+  Box(
+      contentAlignment = Alignment.Center,
+      modifier = Modifier.fillMaxSize().background(Color(0xCC000000)).dismissScrim("Cancel") { onCancel() },
+  ) {
+    Text("Preparing…", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium)
   }
 }
 
