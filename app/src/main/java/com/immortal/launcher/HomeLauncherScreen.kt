@@ -902,7 +902,7 @@ internal fun LauncherScreen(
           }
           Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             ApprovedHomeTextButton("Cancel") { pendingSetting = null; searchApplyError = null }
-            ApprovedHomeTextButton("Turn on Advanced settings") {
+            ApprovedHomePrimaryButton("Turn on Advanced settings") {
               val applied = com.immortal.launcher.settings.SettingsDomains.immortal.apply(context,
                   JSONObject().put("advancedSettings", true))
               if ("advancedSettings" in applied) {

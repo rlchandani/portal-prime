@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -448,6 +449,26 @@ internal fun ApprovedHomePillButton(
   }
 }
 
+/** A filled primary action for Home dialogs (accent fill, onPrimary text) so the affirmative choice
+ * clearly outweighs a plain-text "Cancel". Home previously had no primary tier — a confirm and its
+ * Cancel were identical text buttons — unlike the Apps surface which already has a filled primary. */
+@Composable
+internal fun ApprovedHomePrimaryButton(
+    label: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+  val shape = RoundedCornerShape(26.dp)
+  Box(modifier.heightIn(min = 52.dp).clip(shape)
+      .background(if (enabled) ApprovedHomePalette.Accent else ApprovedHomePalette.Chrome)
+      .tvFocusable(shape, ringColor = ApprovedHomePalette.Accent, enabled = enabled, onClick = onClick)
+      .padding(horizontal = 24.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+    Text(label, color = if (enabled) MaterialTheme.colorScheme.onPrimary else ApprovedHomePalette.Secondary,
+        fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold)
+  }
+}
+
 /** Home-only empty/loading copy; shared legacy widgets retain their own presentation. */
 @Composable
 internal fun ApprovedHomeWidgetMessage(text: String) {
@@ -483,11 +504,15 @@ internal fun ApprovedHomeWidgetHeading(
       // The negative vertical margin in the approved CSS gives this action a 68dp minimum target.
       // Every card says "Settings"/"Open": the spoken name says whose ("Weather settings").
       val spoken = HomeRefinements.headerActionSpoken(action, title)
+      // A subtle chrome chip (not bare text) so the action reads as tappable at rest, not just when the
+      // TV focus ring lands on it — the "Settings" variant was the same muted gray as the title above it
+      // and vanished. Chip stays quiet (chrome fill, not accent) to keep the minimalist card calm.
       // After the click so the name sits on the button's node and replaces the bare word below it.
-      Box(Modifier.widthIn(min = 68.dp).height(32.dp)
-          .tvFocusable(RoundedCornerShape(9.dp), ringColor = ApprovedHomePalette.Accent, onClick = onOpen)
+      val chip = RoundedCornerShape(9.dp)
+      Box(Modifier.widthIn(min = 68.dp).height(32.dp).clip(chip).background(ApprovedHomePalette.Chrome)
+          .tvFocusable(chip, ringColor = ApprovedHomePalette.Accent, onClick = onOpen)
           .ccSpeak(spoken)
-          .padding(horizontal = 6.dp),
+          .padding(horizontal = 14.dp),
           contentAlignment = Alignment.Center) {
         Text(action.label, color = color, fontSize = 18.sp, lineHeight = 24.sp,
             fontWeight = FontWeight.Medium)
