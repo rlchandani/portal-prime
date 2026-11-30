@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -138,10 +137,7 @@ fun RemotePairCard(
     if (displayedUrl == null) {
       Column(Modifier.padding(35.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Text("Connect your Portal to Wi-Fi to use the remote.", color = IosSecondary, fontSize = 24.sp)
-        TextButton(onClick = { issued = enableRemoteAndMintPin(context) },
-            modifier = Modifier.heightIn(min = 68.dp)) {
-          Text("Check connection", color = IosBlue, fontSize = 22.sp)
-        }
+        TintedPill("Check connection") { issued = enableRemoteAndMintPin(context) }
       }
     } else {
       Row(
@@ -156,34 +152,24 @@ fun RemotePairCard(
             Text("Scan with your phone camera, or open the address below on the same Wi-Fi.",
                 color = IosSecondary, fontSize = 24.sp, lineHeight = 36.sp)
           }
-          Text(displayedUrl, color = IosBlue, fontSize = 24.sp, lineHeight = 36.sp)
+          // The address is informational, not tappable (no focus on a 10-foot UI) — keep it neutral +
+          // monospace so blue stays reserved strictly for controls (the one tappable colour).
+          Text(displayedUrl, color = IosSecondary, fontSize = 24.sp, lineHeight = 36.sp,
+              fontFamily = FontFamily.Monospace)
           if (livePin != null && cooldownSec == 0L) {
             Text("This code works once and expires after 5 minutes.",
                 color = IosSecondary, fontSize = 22.sp, lineHeight = 32.sp)
           }
-          // A compact tinted pill, not a bare text line, so it clearly reads as tappable (with the TV focus
-          // ring) and sits as a deliberate control rather than floating blue text.
-          val genShape = RoundedCornerShape(16.dp)
-          Surface(
-              color = if (cooldownSec == 0L) IosBlue.copy(alpha = 0.12f) else Color.Transparent,
-              shape = genShape,
-              modifier = Modifier.heightIn(min = 60.dp)
-                  .tvFocusable(genShape, focusScale = 1f, ringColor = IosBlue, enabled = cooldownSec == 0L) {
-                    if (cooldownSec == 0L) issued = enableRemoteAndMintPin(context)
-                  },
-          ) {
-            Text("Generate new code",
-                color = if (cooldownSec == 0L) IosBlue else IosSecondary,
-                fontSize = 22.sp, fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp))
+          TintedPill("Generate new code", enabled = cooldownSec == 0L) {
+            issued = enableRemoteAndMintPin(context)
           }
           if (!photoAccess) {
             Text("To import photos from your phone, allow file access on this Portal.",
                 color = IosSecondary, fontSize = 20.sp, lineHeight = 28.sp)
-            TextButton(onClick = {
+            TintedPill("Allow photo imports") {
               permission.launch(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE,
                   Manifest.permission.WRITE_EXTERNAL_STORAGE))
-            }) { Text("Allow photo imports", color = IosBlue, fontSize = 22.sp) }
+            }
           }
         }
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -209,11 +195,16 @@ fun RemotePairCard(
             // overran the half-width column's right edge. Fix: fill the column width and center, trim the
             // tracking, and set overflow=Visible so a glyph is never cut (the 50.dp row gap absorbs any
             // slight overrun on the narrow Mini without touching the QR).
-            Text(current, color = IosLabel, fontSize = 60.sp, lineHeight = 72.sp,
-                letterSpacing = 2.sp, fontWeight = FontWeight.Normal,
+            // Label the hero number (the manual path is "open URL -> enter this code"); the digits alone
+            // were unlabeled. Monospace + 3-3 grouping reads as a code from across the room.
+            Text("Or enter this code", color = IosSecondary, fontSize = 20.sp,
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 18.dp))
+            val grouped = if (current.length == 6) "${current.take(3)} ${current.drop(3)}" else current
+            Text(grouped, color = IosLabel, fontSize = 60.sp, lineHeight = 72.sp,
+                letterSpacing = 4.sp, fontWeight = FontWeight.Normal, fontFamily = FontFamily.Monospace,
                 maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(top = 18.dp))
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
           } else if (cooldownSec > 0L) {
             Text("Too many tries", color = IosLabel, fontSize = 32.sp, lineHeight = 42.sp,
                 fontWeight = FontWeight.Medium)
@@ -228,6 +219,23 @@ fun RemotePairCard(
         }
       }
     }
+  }
+}
+
+/** The one secondary-action control for the pairing card: a compact tinted pill (accent @12%, rounded,
+ * TV focus ring, disabled-aware). One tier for every secondary action so the card reads as a system, not
+ * a mix of bare-text and pill buttons. */
+@Composable
+private fun TintedPill(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+  val shape = RoundedCornerShape(16.dp)
+  Surface(
+      color = if (enabled) IosBlue.copy(alpha = 0.12f) else Color.Transparent,
+      shape = shape,
+      modifier = Modifier.heightIn(min = 68.dp)
+          .tvFocusable(shape, focusScale = 1f, ringColor = IosBlue, enabled = enabled) { if (enabled) onClick() },
+  ) {
+    Text(label, color = if (enabled) IosBlue else IosSecondary, fontSize = 22.sp,
+        fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp))
   }
 }
 
