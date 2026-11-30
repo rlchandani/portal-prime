@@ -101,8 +101,11 @@ internal fun ApprovedHomeCalendar(modifier: Modifier = Modifier) {
               Text(row.kicker,
                   color = ApprovedHomePalette.Secondary, fontSize = 18.sp, lineHeight = 24.sp)
               Spacer(Modifier.height(10.dp))
-              Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                Box(Modifier.width(4.dp).height(67.dp).clip(RoundedCornerShape(2.dp))
+              // Size the accent rail to the title, not a fixed 67dp: a 1-line event is ~32dp, so the old
+              // fixed bar dangled ~35dp below it. IntrinsicSize.Min + fillMaxHeight make the bar match the
+              // title's real height for both 1- and 2-line events.
+              Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                Box(Modifier.width(4.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp))
                     .background(ApprovedHomePalette.Accent))
                 Text(row.title, color = ApprovedHomePalette.Text, fontSize = 24.sp, lineHeight = 32.sp,
                     fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
