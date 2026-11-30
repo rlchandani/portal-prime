@@ -138,10 +138,9 @@ internal fun AlarmContent() {
       val next = remember(config, ClockChangeAlarms.revision) {
         AlarmConfig.nextTrigger(config)
       }
+      val fmt = remember { java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.util.Locale.getDefault()) }
       SettingsStatusLine(
-          if (next != null)
-              "Next: " + java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.util.Locale.getDefault())
-                  .format(java.util.Date(next))
+          if (next != null) "Next: " + fmt.format(java.util.Date(next))
           else "Alarm is off.")
     }
 }

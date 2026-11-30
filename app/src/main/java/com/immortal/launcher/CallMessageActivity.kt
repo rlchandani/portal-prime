@@ -45,8 +45,8 @@ class CallMessageActivity : ComponentActivity() {
     if (msgId != null) {
       // Playback open: the message store's first-open load (index read + prune + file sweep) must not block the UI
       // thread. Show the neutral video background, load off-main via the same helper every sibling screen uses, then
-      // compose the player. (The compose/record branch below keeps its synchronous load for now — moving it safely
-      // needs on-device confirmation of the camera/permission ordering; tracked as an install-window task.)
+      // compose the player. (The compose/record branch below also loads the store off-main, after composing — safe
+      // because the composer and peer resolution don't depend on it and the camera-permission flow stays synchronous.)
       setContent { ProvideHearthpaneTouchTargets { Box(Modifier.fillMaxSize().background(CallColors.VideoBg)) {} } }
       lifecycleScope.launch {
         CallMessageStore.ensureLoadedOffMain(this@CallMessageActivity)
@@ -56,18 +56,25 @@ class CallMessageActivity : ComponentActivity() {
       }
       return
     }
-    CallMessageStore.ensureLoaded(this)
+    // Peer resolution reads in-memory stores only (CallingStore/CallPhoneMailbox), so it needs no disk load first;
+    // the heavy message-store load is moved off-main below, after composing.
     val peer = intent.getStringExtra(EXTRA_PEER)?.let(CallMessages::recipient)
     if (peer == null || !CallMessages.canSend(peer)) { Log.w(TAG, "no deliverable recipient"); finish(); return }
     val test = BuildConfig.PORTAL_CALL_LOOPBACK && intent.getBooleanExtra(EXTRA_TEST_FRAMES, false)
     val auto = test && intent.getBooleanExtra(EXTRA_AUTO, false)
-    // No message is being composed yet, so anything in the sender's temp directory is a leftover.
+    // No message is being composed yet, so anything in the sender's temp directory is a leftover. Kept on the main
+    // thread deliberately: it's a listing of a normally-empty outDir, and it must provably precede any recorded take
+    // (the auto/loopback path records immediately) — a background sweep could delete an in-progress take.
     CallMessageStore.sweepOutgoing(this)
     if (!test) askForMedia()
     val callId = intent.getStringExtra(EXTRA_CALL)?.takeIf(CallWire::isCallId)
     val c = CallMessageComposer(this, peer, test, onFinish = ::finish, callId = callId)
     composer = c
     setContent { ProvideHearthpaneTouchTargets { Box(Modifier.fillMaxSize().background(CallColors.VideoBg)) { CallMessageComposeScreen(c, auto) } } }
+    // The heavy store load (index read + prune + message-dir sweep) isn't needed by the composer or peer resolution,
+    // and the save paths (keepSent/receive) call ensureLoaded themselves, so move it off the main thread AFTER
+    // composing. askForMedia() + composer construction stay synchronous and in order, so the permission flow is unchanged.
+    lifecycleScope.launch { CallMessageStore.ensureLoadedOffMain(this@CallMessageActivity) }
   }
 
   override fun onStart() {

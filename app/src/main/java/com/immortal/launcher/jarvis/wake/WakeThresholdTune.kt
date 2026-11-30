@@ -28,19 +28,21 @@ internal object WakeThresholdTune {
   private const val PREFS = "hearthpane_wake_tune"
   private const val KEY = "threshold"
 
+  /** A threshold is valid only inside the open interval (0,1) and finite. Returns the value or null.
+   * Pure — the single source of truth for both reading the stored override and accepting a new one, so a
+   * boundary/NaN value can never silently mis-tune the live detector. */
+  fun validThreshold(value: Float): Float? =
+      value.takeIf { !it.isNaN() && it > 0f && it < 1f }
+
   /** The override in (0,1), or null when unset (use the compiled default). */
-  fun override(context: Context): Float? {
-    val v = prefs(context).getFloat(KEY, -1f)
-    return if (v > 0f && v < 1f) v else null
-  }
+  fun override(context: Context): Float? = validThreshold(prefs(context).getFloat(KEY, -1f))
 
   fun apply(context: Context, body: JSONObject): JSONObject {
     if (body.optBoolean("clear")) {
       prefs(context).edit().remove(KEY).apply()
       HearthpaneWake.refresh(context)
     } else if (body.has("value")) {
-      val v = body.optDouble("value", -1.0).toFloat()
-      if (v > 0f && v < 1f) {
+      validThreshold(body.optDouble("value", -1.0).toFloat())?.let { v ->
         prefs(context).edit().putFloat(KEY, v).apply()
         HearthpaneWake.refresh(context)
       }

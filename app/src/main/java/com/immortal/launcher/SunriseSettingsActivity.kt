@@ -178,9 +178,8 @@ internal fun SunriseContent() {
       })
     }
     val next = remember(settings, ClockChangeAlarms.revision) { SunriseConfig.nextTrigger(settings) }
-    SettingsStatusLine(if (next != null)
-        "Next: " + java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.util.Locale.getDefault())
-            .format(java.util.Date(next)) else "Sunrise is off.")
+    val fmt = remember { java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.util.Locale.getDefault()) }
+    SettingsStatusLine(if (next != null) "Next: " + fmt.format(java.util.Date(next)) else "Sunrise is off.")
     SettingsCardGap()
     PrimaryPillButton("Preview (1-min ramp)", enabled = !applying) {
       context.startActivity(Intent(context, WakeLightActivity::class.java)
