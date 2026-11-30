@@ -1,6 +1,6 @@
 {
-  "versionCode": 331,
-  "versionName": "1.337",
+  "versionCode": 332,
+  "versionName": "1.339",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Smoother Home swipes and screensaver fades, clearer in-call quality, tidier Home Assistant and app icons, Music header alignment, and reliability fixes."
+  "notes": "Smoother, lighter Home: fixes the stale morning greeting, cuts idle battery drain, a faster app-install screen, and tidier app-grid icons."
 }
