@@ -43,6 +43,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -159,9 +161,21 @@ fun RemotePairCard(
             Text("This code works once and expires after 5 minutes.",
                 color = IosSecondary, fontSize = 22.sp, lineHeight = 32.sp)
           }
-          TextButton(onClick = { issued = enableRemoteAndMintPin(context) },
-              enabled = cooldownSec == 0L, modifier = Modifier.heightIn(min = 68.dp)) {
-            Text("Generate new code", color = if (cooldownSec == 0L) IosBlue else IosSecondary, fontSize = 22.sp)
+          // A compact tinted pill, not a bare text line, so it clearly reads as tappable (with the TV focus
+          // ring) and sits as a deliberate control rather than floating blue text.
+          val genShape = RoundedCornerShape(16.dp)
+          Surface(
+              color = if (cooldownSec == 0L) IosBlue.copy(alpha = 0.12f) else Color.Transparent,
+              shape = genShape,
+              modifier = Modifier.heightIn(min = 60.dp)
+                  .tvFocusable(genShape, focusScale = 1f, ringColor = IosBlue, enabled = cooldownSec == 0L) {
+                    if (cooldownSec == 0L) issued = enableRemoteAndMintPin(context)
+                  },
+          ) {
+            Text("Generate new code",
+                color = if (cooldownSec == 0L) IosBlue else IosSecondary,
+                fontSize = 22.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp))
           }
           if (!photoAccess) {
             Text("To import photos from your phone, allow file access on this Portal.",
@@ -190,13 +204,16 @@ fun RemotePairCard(
                 }
               }
             }
-            // Keep the 6-digit code on a single line: at 90.sp it overflowed the half-width code
-            // column and wrapped (e.g. "5199" / "62"). 64.sp with tighter tracking fits one line on
-            // both Portal+ and the narrower Mini dialog column; maxLines/softWrap guard any edge.
-            Text(current, color = IosLabel, fontSize = 64.sp, lineHeight = 76.sp,
-                letterSpacing = 4.sp, fontWeight = FontWeight.Normal,
-                maxLines = 1, softWrap = false,
-                modifier = Modifier.padding(top = 18.dp))
+            // The 6-digit code on one line. Earlier this clipped the LAST digit: softWrap=false defaults
+            // overflow to Clip, and letterSpacing adds trailing space AFTER the last glyph, so the text
+            // overran the half-width column's right edge. Fix: fill the column width and center, trim the
+            // tracking, and set overflow=Visible so a glyph is never cut (the 50.dp row gap absorbs any
+            // slight overrun on the narrow Mini without touching the QR).
+            Text(current, color = IosLabel, fontSize = 60.sp, lineHeight = 72.sp,
+                letterSpacing = 2.sp, fontWeight = FontWeight.Normal,
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 18.dp))
           } else if (cooldownSec > 0L) {
             Text("Too many tries", color = IosLabel, fontSize = 32.sp, lineHeight = 42.sp,
                 fontWeight = FontWeight.Medium)
