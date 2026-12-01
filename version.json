@@ -1,6 +1,6 @@
 {
-  "versionCode": 332,
-  "versionName": "1.339",
+  "versionCode": 333,
+  "versionName": "1.340",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Smoother, lighter Home: fixes the stale morning greeting, cuts idle battery drain, a faster app-install screen, and tidier app-grid icons."
+  "notes": "Clearer, more polished UI: phone-pairing and sign-in codes no longer clip a digit, tidier Home alarm and calendar layout, clearer tappable buttons, and a faster message-compose screen."
 }
