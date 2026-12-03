@@ -1,6 +1,6 @@
 {
-  "versionCode": 335,
-  "versionName": "1.342",
+  "versionCode": 336,
+  "versionName": "1.343",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Photo frame: share the photo album between your Portals (Settings › Photo Frame › Sharing), with optional shared deletions."
+  "notes": "Photo sharing between Portals: no duplicate copies right after an update."
 }
