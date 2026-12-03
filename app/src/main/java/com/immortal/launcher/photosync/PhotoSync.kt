@@ -130,6 +130,7 @@ internal object PhotoSync {
     val lib = lib(context) ?: return
     val self = RemoteCompanionStore.id(context)
     val host = HouseholdListSync.lanAddress() ?: return
+    lib.scan(System.currentTimeMillis(), deletesShared = deletesOn(context)) // send the album as it is now
     val nonce = PhotoSyncWire.newNonce(random)
     val plain = exchangeBody(context, lib, host)
     val body = JSONObject().put("sealed", PhotoSyncWire.SEAL.seal(key, nonce, com.immortal.launcher.HouseholdSeal.REQUEST, plain.toString())).toString()
@@ -150,6 +151,9 @@ internal object PhotoSync {
   fun onExchange(context: Context, from: String, theirs: JSONObject): JSONObject? {
     if (!enabled(context)) return null
     val lib = lib(context) ?: return null
+    // Until our first scan our index would read as empty: the peer would conclude we hold nothing.
+    // Decline (the peer retries on the next signal) and scan now.
+    if (!lib.scanned) { noteLocalChange(); return null }
     val host = theirs.optString("h").takeIf(HouseholdListPeerAuth::isPrivateLan)
     val port = theirs.optInt("p", -1).takeIf { it in 1..65535 }
     if (host != null && port != null) {
@@ -169,6 +173,9 @@ internal object PhotoSync {
   private fun act(context: Context, peer: Peer, theirsJson: JSONObject) {
     val lib = lib(context) ?: return
     val theirs = PhotoSyncIndex.decode(theirsJson.optJSONObject("index")) ?: throw IOException("bad index from ${peer.host}")
+    // Decide on the album as it is now (a cheap rescan: hashes are cached), never on a stale or
+    // not-yet-built index, or we would fetch photos we already hold.
+    lib.scan(System.currentTimeMillis(), deletesShared = deletesOn(context))
     if (peer.name.isNotBlank()) peers[peer.id] = peer
     val now = System.currentTimeMillis()
     val self = RemoteCompanionStore.id(context)

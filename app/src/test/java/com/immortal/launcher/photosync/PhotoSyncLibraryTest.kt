@@ -84,6 +84,35 @@ class PhotoSyncLibraryTest {
     assertFalse(reborn.scan(3_000, true))
   }
 
+  @Test fun anUnscannedLibraryIsNotReadyEvenWhenItsFolderHoldsPhotos() {
+    // Regression (2026-12-02): an exchange answered before the first scan advertised an empty album,
+    // and the peer's reply made this Portal fetch duplicates of photos it already held.
+    val album = tmp.newFolder("album")
+    photo(album, "a.jpg", "one")
+    val lib = library(album)
+    assertFalse(lib.scanned)
+    assertTrue(lib.index().entries.isEmpty())
+    lib.scan(1_000, false)
+    assertTrue(lib.scanned)
+    assertEquals(1, lib.index().entries.size)
+  }
+
+  @Test fun anIdenticalClashCopyMovesToTheTrashButADifferentOrOrphanedOneStays() {
+    val album = tmp.newFolder("album")
+    photo(album, "beach.jpg", "sea"); photo(album, "beach (2).jpg", "sea")      // exact duplicate: trashed
+    photo(album, "cat.jpg", "cat"); photo(album, "cat (2).jpg", "another cat")  // a different photo: kept
+    photo(album, "solo (3).jpg", "solo")                                         // no base file: kept
+    val lib = library(album)
+    lib.scan(1_000, deletesShared = true)
+    assertFalse(File(album, "beach (2).jpg").exists())
+    assertTrue(File(album, "beach.jpg").exists())
+    assertTrue(File(album, "cat (2).jpg").exists())
+    assertTrue(File(album, "solo (3).jpg").exists())
+    assertEquals(1, File(album, PhotoSyncLibrary.TRASH_DIR).listFiles()!!.size)
+    assertEquals(4, lib.index().entries.size)
+    assertTrue("removing a duplicate is not a deletion", lib.index().tombstones.isEmpty())
+  }
+
   @Test fun fileForServesOnlyAHeldUnchangedPhoto() {
     val album = tmp.newFolder("album")
     val a = photo(album, "a.jpg", "one")

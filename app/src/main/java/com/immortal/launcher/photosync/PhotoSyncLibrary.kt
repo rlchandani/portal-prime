@@ -34,6 +34,8 @@ internal class PhotoSyncLibrary(val folder: File, private val stateFile: File, p
   private var hashCache = LinkedHashMap<String, String>()     // "name|size|mtime" -> hash
   private var tombstones: List<Tombstone> = emptyList()
   private var loaded = false
+  /** False until this process has scanned [folder] once: until then [index] would understate what is here. */
+  @Volatile var scanned = false; private set
 
   @Synchronized fun index(): Index {
     load()
@@ -52,10 +54,16 @@ internal class PhotoSyncLibrary(val folder: File, private val stateFile: File, p
     val files = photoFiles()
     val nextCache = LinkedHashMap<String, String>()
     val present = LinkedHashMap<String, Known>()
-    for (file in files) {
+    val hashed = files.mapNotNull { file ->
       val cacheKey = "${file.name}|${file.length()}|${file.lastModified()}"
-      val hash = hashCache[cacheKey] ?: runCatching { file.inputStream().use(::sha256) }.getOrNull() ?: continue
+      val hash = hashCache[cacheKey] ?: runCatching { file.inputStream().use(::sha256) }.getOrNull() ?: return@mapNotNull null
       nextCache[cacheKey] = hash
+      file to hash
+    }
+    val clashCopies = clashCopiesOf(hashed)
+    if (clashCopies.isNotEmpty()) moveToTrash(clashCopies, nowMs)
+    for ((file, hash) in hashed) {
+      if (file in clashCopies) continue
       if (hash in present) continue // the same photo twice under two names counts once
       present[hash] = Known(hash, file.name, file.length(), known[hash]?.seen ?: nowMs)
       if (present.size >= PhotoSyncIndex.MAX_ENTRIES) break
@@ -70,6 +78,7 @@ internal class PhotoSyncLibrary(val folder: File, private val stateFile: File, p
     val merged = PhotoSyncIndex.mergeTombstones(Index(entries, tombstones + newTombs), emptyList(), nowMs)
     val changed = deleted.isNotEmpty() || present.keys != previousKeys || merged != tombstones
     tombstones = merged
+    scanned = true
     purgeTrash(nowMs)
     if (changed || nextCache != previousCache) save()
     return changed
@@ -123,6 +132,23 @@ internal class PhotoSyncLibrary(val folder: File, private val stateFile: File, p
   /** True when [name] is taken in the album by any file (the caller picks a free one). */
   @Synchronized fun nameTaken(name: String): Boolean = File(folder, name).exists()
 
+  /**
+   * Files named like a clash copy ("beach (2).jpg") holding exactly the bytes of their base file
+   * ("beach.jpg") in the album: a duplicate that adds nothing. They move to the trash (recoverable).
+   */
+  private fun clashCopiesOf(hashed: List<Pair<File, String>>): Set<File> {
+    val byName = hashed.associate { (f, h) -> f.name to h }
+    return hashed.filter { (f, h) ->
+      val m = CLASH_COPY.matchEntire(f.name) ?: return@filter false
+      byName[m.groupValues[1] + m.groupValues[3]] == h
+    }.mapTo(HashSet()) { it.first }
+  }
+
+  private fun moveToTrash(files: Collection<File>, nowMs: Long) {
+    val bin = File(folder, TRASH_DIR).apply { mkdirs() }
+    files.forEach { it.renameTo(File(bin, "$nowMs-${it.name}")) }
+  }
+
   // ---- Disk ------------------------------------------------------------------------------------
 
   private fun photoFiles(): List<File> =
@@ -169,6 +195,7 @@ internal class PhotoSyncLibrary(val folder: File, private val stateFile: File, p
 
   companion object {
     const val TRASH_DIR = ".photosync-trash"
+    private val CLASH_COPY = Regex("^(.*) \\((\\d{1,3})\\)(\\.[A-Za-z0-9]+)$")
     fun sha256(input: InputStream): String {
       val md = MessageDigest.getInstance("SHA-256")
       val buf = ByteArray(64 * 1024)
