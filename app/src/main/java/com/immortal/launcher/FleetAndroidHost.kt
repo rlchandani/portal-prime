@@ -217,6 +217,10 @@ internal class FleetAndroidHost(private val context: Context) :
       com.immortal.launcher.memory.MemoryDebug.apply(context, body)
   override fun wakeMonitorMode(body: JSONObject): JSONObject =
       com.immortal.launcher.jarvis.wake.monitor.WakeMonitorDebug.apply(context, body)
+  override fun photoSync(body: JSONObject): JSONObject {
+    if (body.optBoolean("now")) com.immortal.launcher.photosync.PhotoSync.noteLocalChange()
+    return com.immortal.launcher.photosync.PhotoSync.statusJson()
+  }
   override fun wakeThreshold(body: JSONObject): JSONObject =
       com.immortal.launcher.jarvis.wake.WakeThresholdTune.apply(context, body)
   override fun isSettingsPage(page: String) = SettingsTree.contains(page)

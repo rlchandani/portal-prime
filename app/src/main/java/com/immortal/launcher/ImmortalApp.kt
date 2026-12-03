@@ -146,6 +146,7 @@ class ImmortalApp : Application() {
       StartupStep("MusicSleepDriver") { MusicSleepDriver.install(this) },
       // Household settings sync: household-scoped settings stay the same on every Portal.
       StartupStep("SettingsSync") { SettingsSync.install(this) },
+      StartupStep("PhotoSync") { com.immortal.launcher.photosync.PhotoSync.start(this) },
       // Package events invalidate read metadata without scans or work on this main thread.
       StartupStep("InstalledPackageVersions") { InstalledPackageVersions.register(this) },
       // One memory sample every 15 minutes on its own background thread; flags a restart, never acts.

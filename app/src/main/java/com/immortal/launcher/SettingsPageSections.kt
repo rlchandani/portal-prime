@@ -49,6 +49,8 @@ internal object SettingsPageSections {
             section(null, rows(SCREENSAVER, "enabled")),
             section("Style", rows(SCREENSAVER, "mode", "photo_motion", "keep_people_in_frame", "fit")),
             section("Photos", rows(SCREENSAVER, "photoSource", "intervalSec", "shuffle", "includeVideo")),
+            section("Sharing", rows(SCREENSAVER, "photoSync", "photoSyncDeletes"),
+                footer = "Shared album: Pictures/Immortal. Photos travel only over your home Wi-Fi."),
             section("On top of photos", rows(SCREENSAVER, "clockFace", "showNowPlaying", "welcomeEnabled"),
                 link("Calendar on the photo frame", P.CALENDAR, "calendar widget events")),
             section("When you tap", rows(SCREENSAVER, "dismissTarget", "gestureWave")),

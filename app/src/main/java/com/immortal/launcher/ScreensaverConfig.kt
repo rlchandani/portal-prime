@@ -196,6 +196,10 @@ object ScreensaverConfig {
       val albumRefreshMin: Int = DEFAULT_ALBUM_REFRESH_MIN,
       val shuffle: Boolean = false,
       val includeVideo: Boolean = true,
+      /** Share the album (photosync.PhotoSync.ALBUM) with the household's other Portals. */
+      val photoSync: Boolean = false,
+      /** Also share deletions made in that album (otherwise only additions sync). */
+      val photoSyncDeletes: Boolean = false,
       // On-device media cache (Immich / WebDAV sources only): download each asset once and replay
       // it from local storage on every loop — transcoding videos to a screen-sized copy — instead
       // of re-fetching from the server. Off by default. [cacheBudgetGb] caps the disk it may use
@@ -354,6 +358,8 @@ object ScreensaverConfig {
             clampAlbumRefresh(p.getInt("album_refresh_min", DEFAULT_ALBUM_REFRESH_MIN)),
         shuffle = p.getBoolean("shuffle", false),
         includeVideo = p.getBoolean("include_video", true),
+        photoSync = p.getBoolean("photo_sync", false),
+        photoSyncDeletes = p.getBoolean("photo_sync_deletes", false),
         cacheEnabled = p.getBoolean("cache_enabled", false),
         cacheBudgetGb = p.getInt("cache_budget_gb", 4).coerceIn(CACHE_GB_MIN, CACHE_GB_MAX),
         calendarUrl = p.getString("calendar_url", null),
@@ -520,6 +526,16 @@ object ScreensaverConfig {
 
   fun setIncludeVideo(c: Context, on: Boolean) =
       prefs(c).edit().putBoolean("include_video", on).apply()
+
+  fun setPhotoSync(c: Context, on: Boolean) {
+    prefs(c).edit().putBoolean("photo_sync", on).apply()
+    com.immortal.launcher.photosync.PhotoSync.noteLocalChange()
+  }
+
+  fun setPhotoSyncDeletes(c: Context, on: Boolean) {
+    prefs(c).edit().putBoolean("photo_sync_deletes", on).apply()
+    com.immortal.launcher.photosync.PhotoSync.noteLocalChange()
+  }
 
   fun setCacheEnabled(c: Context, on: Boolean) =
       prefs(c).edit().putBoolean("cache_enabled", on).apply()

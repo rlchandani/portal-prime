@@ -128,6 +128,9 @@ class RemoteRoutes internal constructor(
         CallSignalAuth.PATH -> CallPeerRoute.handle(context, req)
         // Portal↔Portal video message delivery: household-signed header, sealed chunked body.
         CallMessageWire.PATH -> CallMessageRoute.handle(context, req)
+        // Portal↔Portal shared-album sync: household-signed header; sealed index, sealed chunked photo bytes.
+        com.immortal.launcher.photosync.PhotoSyncWire.EXCHANGE_PATH -> com.immortal.launcher.photosync.PhotoSyncRoutes.exchange(context, req)
+        com.immortal.launcher.photosync.PhotoSyncWire.FETCH_PATH -> com.immortal.launcher.photosync.PhotoSyncRoutes.fetch(context, req)
         // Phone ↔ Portal calls: a paired phone session *and* a household-signed header (CallPhoneRoute).
         in CallPhoneRoute.PATHS -> CallPhoneRoute.handle(context, req, bearer(req.header("authorization")))
         // Phone ↔ Portal video messages (phase 2b): the same session + household-signed checks.

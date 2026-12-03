@@ -336,6 +336,25 @@ object SettingsDomains {
                       set = ScreensaverConfig::setIncludeVideo,
                       visible = { _, s -> s.enabled },
                       scope = SettingScope.HOUSEHOLD),
+                  // Owner request 2026-12-02: photos added on one Portal reach the others without the phone.
+                  BoolSpec(
+                      "photoSync",
+                      "Share photos between Portals",
+                      get = { it.photoSync },
+                      set = ScreensaverConfig::setPhotoSync,
+                      help = "Photos added to Pictures/Immortal on one Portal, from the phone or any other way, " +
+                          "are copied to your other Portals on the home Wi-Fi. Nothing leaves your home network.",
+                      visible = { _, s -> s.enabled },
+                      scope = SettingScope.HOUSEHOLD),
+                  BoolSpec(
+                      "photoSyncDeletes",
+                      "Also share deletions",
+                      get = { it.photoSyncDeletes },
+                      set = ScreensaverConfig::setPhotoSyncDeletes,
+                      help = "When a photo is deleted on one Portal, it is removed from the others too. " +
+                          "Removed photos are kept in a hidden trash for 30 days.",
+                      visible = { _, s -> s.enabled && s.photoSync },
+                      scope = SettingScope.HOUSEHOLD),
                   // On-device cache: only meaningful for a network source that re-fetches the same
                   // assets every loop (Immich / WebDAV / SMB). Hidden for a local folder or the built-in
                   // feed, where there's nothing to save a round-trip on.
@@ -593,6 +612,8 @@ object SettingsDomains {
                   "intervalSec" to "Display",
                   "shuffle" to "Display",
                   "includeVideo" to "Display",
+                  "photoSync" to "Display",
+                  "photoSyncDeletes" to "Display",
                   "showNowPlaying" to "Display",
                   "antiBurnIn" to "Display",
                   "ambientDashboard" to "Display",

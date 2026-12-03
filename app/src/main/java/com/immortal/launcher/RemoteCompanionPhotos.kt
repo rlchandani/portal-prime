@@ -148,6 +148,7 @@ internal object RemoteCompanionPhotos {
     if (req.method == "DELETE") {
       if (!file.delete()) return@synchronized error(403, "delete_failed")
       clearCache()
+      com.immortal.launcher.photosync.PhotoSync.noteLocalChange()
       json(200, JSONObject().put("ok", true).put("path", path))
     } else {
       val mime = when (file.extension.lowercase(Locale.ROOT)) { "png" -> "image/png"; "webp" -> "image/webp"; "gif" -> "image/gif"; else -> "image/jpeg" }
@@ -173,9 +174,11 @@ internal object RemoteCompanionPhotos {
         write = req::streamBodyTo, verify = { image -> validImage(image, name) }, publishLock = lock,
         canPublish = { file.isDirectory && RemoteCompanionPhotoPolicy.resolve(storageRoot, path, true) == file })
     if (result != "stored") return error(if (result == "collision") 409 else 400, result)
+    com.immortal.launcher.photosync.PhotoSync.noteLocalChange()
     return json(200, JSONObject().put("ok", true).put("path", path.trimEnd('/') + "/" + name).put("bytes", req.contentLength))
   }
-  private fun validImage(file: File, name: String): Boolean {
+  /** Magic bytes match the extension and the bounds decode is sane; shared with photo sync. */
+  internal fun validImage(file: File, name: String): Boolean {
     val prefix = ByteArray(12)
     val count = file.inputStream().use { it.read(prefix) }
     if (count <= 0 || !RemoteCompanionPhotoPolicy.magicMatches(name, prefix.copyOf(count))) return false

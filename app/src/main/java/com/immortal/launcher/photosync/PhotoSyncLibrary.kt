@@ -1,0 +1,179 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+package com.immortal.launcher.photosync
+
+import com.immortal.launcher.RemoteCompanionPhotoPolicy
+import com.immortal.launcher.photosync.PhotoSyncIndex.Entry
+import com.immortal.launcher.photosync.PhotoSyncIndex.Index
+import com.immortal.launcher.photosync.PhotoSyncIndex.Tombstone
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.InputStream
+import java.security.MessageDigest
+
+/**
+ * One Portal's shared album on disk: the photo files in [folder] plus this Portal's sync memory in
+ * [stateFile] (first-seen times, a hash cache and the tombstones). No Android: unit-tested on temp
+ * folders. All methods are synchronized; the engine calls them from its one worker, and the peer
+ * routes read [index] from server threads.
+ *
+ * A photo the owner deletes (it was here at the last scan and is gone now, and sync did not trash
+ * it) becomes this Portal's tombstone, shared when "share deletions" was on at that moment.
+ * Photos removed by a synced deletion go to [TRASH_DIR] inside the album and are purged after
+ * [PhotoSyncIndex.TOMBSTONE_TTL_MS], never deleted outright.
+ */
+internal class PhotoSyncLibrary(val folder: File, private val stateFile: File, private val self: String) {
+  private data class Known(val hash: String, val name: String, val size: Long, val seen: Long)
+
+  private var known = LinkedHashMap<String, Known>()          // hash -> what was here at the last scan
+  private var hashCache = LinkedHashMap<String, String>()     // "name|size|mtime" -> hash
+  private var tombstones: List<Tombstone> = emptyList()
+  private var loaded = false
+
+  @Synchronized fun index(): Index {
+    load()
+    return Index(known.values.map { Entry(it.hash, it.name, it.size, it.seen) }, tombstones)
+  }
+
+  /**
+   * Re-reads [folder]. New files are hashed (once, then cached by name, size and mtime); files gone
+   * since the last scan become tombstones (shared when [deletesShared]). Returns true when the
+   * index changed.
+   */
+  @Synchronized fun scan(nowMs: Long, deletesShared: Boolean): Boolean {
+    load()
+    val previousKeys = known.keys.toSet()
+    val previousCache = LinkedHashMap(hashCache)
+    val files = photoFiles()
+    val nextCache = LinkedHashMap<String, String>()
+    val present = LinkedHashMap<String, Known>()
+    for (file in files) {
+      val cacheKey = "${file.name}|${file.length()}|${file.lastModified()}"
+      val hash = hashCache[cacheKey] ?: runCatching { file.inputStream().use(::sha256) }.getOrNull() ?: continue
+      nextCache[cacheKey] = hash
+      if (hash in present) continue // the same photo twice under two names counts once
+      present[hash] = Known(hash, file.name, file.length(), known[hash]?.seen ?: nowMs)
+      if (present.size >= PhotoSyncIndex.MAX_ENTRIES) break
+    }
+    val deleted = previousKeys.filter { it !in present }
+    val newTombs = deleted.map { Tombstone(it, nowMs, self, deletesShared) }
+    known = present
+    hashCache = nextCache
+    // Our own new tombstones join as "mine" (shared or not), so a Portal never forgets what it
+    // deleted; expired ones drop on every scan.
+    val entries = known.values.map { Entry(it.hash, it.name, it.size, it.seen) }
+    val merged = PhotoSyncIndex.mergeTombstones(Index(entries, tombstones + newTombs), emptyList(), nowMs)
+    val changed = deleted.isNotEmpty() || present.keys != previousKeys || merged != tombstones
+    tombstones = merged
+    purgeTrash(nowMs)
+    if (changed || nextCache != previousCache) save()
+    return changed
+  }
+
+  /** Keeps other Portals' shared deletions (so they travel on) after an exchange. */
+  @Synchronized fun mergeReceived(received: List<Tombstone>, nowMs: Long) {
+    load()
+    val merged = PhotoSyncIndex.mergeTombstones(index(), received, nowMs)
+    if (merged != tombstones) { tombstones = merged; save() }
+  }
+
+  /** True when a photo with [hash] is held here. */
+  @Synchronized fun holds(hash: String): Boolean { load(); return hash in known }
+
+  /** The file holding [hash], for serving it to a peer; null when it is not (or no longer) here. */
+  @Synchronized fun fileFor(hash: String): File? {
+    load()
+    val k = known[hash] ?: return null
+    return File(folder, k.name).takeIf { it.isFile && it.length() == k.size }
+  }
+
+  /** Records a photo sync just stored as [name], so the next scan does not hash it again. */
+  @Synchronized fun noteStored(hash: String, name: String, nowMs: Long) {
+    load()
+    val file = File(folder, name)
+    if (!file.isFile) return
+    known[hash] = Known(hash, name, file.length(), nowMs)
+    hashCache["$name|${file.length()}|${file.lastModified()}"] = hash
+    save()
+  }
+
+  /**
+   * Moves the local copies of [hashes] to the album's trash (a synced deletion). They leave the
+   * index without becoming this Portal's own tombstones; the received tombstones already cover them.
+   * Returns how many files moved.
+   */
+  @Synchronized fun trash(hashes: Collection<String>, nowMs: Long): Int {
+    load()
+    val bin = File(folder, TRASH_DIR).apply { mkdirs() }
+    var moved = 0
+    for (hash in hashes) {
+      val k = known[hash] ?: continue
+      val file = File(folder, k.name)
+      if (file.isFile && file.renameTo(File(bin, "$nowMs-${k.name}"))) { known.remove(hash); moved++ }
+    }
+    if (moved > 0) save()
+    return moved
+  }
+
+  /** True when [name] is taken in the album by any file (the caller picks a free one). */
+  @Synchronized fun nameTaken(name: String): Boolean = File(folder, name).exists()
+
+  // ---- Disk ------------------------------------------------------------------------------------
+
+  private fun photoFiles(): List<File> =
+      (folder.listFiles() ?: emptyArray()).filter {
+        it.isFile && !it.name.startsWith(".") && RemoteCompanionPhotoPolicy.validName(it.name) &&
+            it.length() in 1..RemoteCompanionPhotoPolicy.MAX_BYTES.toLong()
+      }.sortedBy { it.name }
+
+  private fun purgeTrash(nowMs: Long) {
+    val bin = File(folder, TRASH_DIR)
+    (bin.listFiles() ?: return).forEach { f ->
+      val at = f.name.substringBefore('-').toLongOrNull() ?: f.lastModified()
+      if (nowMs - at > PhotoSyncIndex.TOMBSTONE_TTL_MS) f.delete()
+    }
+  }
+
+  private fun load() {
+    if (loaded) return
+    loaded = true
+    val json = runCatching { JSONObject(stateFile.readText()) }.getOrNull() ?: return
+    json.optJSONArray("known")?.let { a ->
+      for (i in 0 until a.length()) a.optJSONArray(i)?.let { r ->
+        val hash = r.optString(0)
+        if (PhotoSyncIndex.validHash(hash)) known[hash] = Known(hash, r.optString(1), r.optLong(2), r.optLong(3))
+      }
+    }
+    json.optJSONObject("cache")?.let { c -> c.keys().forEach { k -> c.optString(k).takeIf(PhotoSyncIndex::validHash)?.let { hashCache[k] = it } } }
+    tombstones = PhotoSyncIndex.decode(JSONObject().put("e", JSONArray()).put("x", json.optJSONArray("tombs") ?: JSONArray()))
+        ?.tombstones.orEmpty()
+  }
+
+  private fun save() {
+    val json = JSONObject()
+        .put("known", JSONArray().apply { known.values.forEach { put(JSONArray().put(it.hash).put(it.name).put(it.size).put(it.seen)) } })
+        .put("cache", JSONObject().apply { hashCache.forEach { (k, v) -> put(k, v) } })
+        .put("tombs", PhotoSyncIndex.encode(Index(emptyList(), tombstones)).getJSONArray("x"))
+    val tmp = File(stateFile.parentFile, stateFile.name + ".tmp")
+    runCatching {
+      stateFile.parentFile?.mkdirs()
+      tmp.writeText(json.toString())
+      if (!tmp.renameTo(stateFile)) { stateFile.delete(); tmp.renameTo(stateFile) }
+    }
+  }
+
+  companion object {
+    const val TRASH_DIR = ".photosync-trash"
+    fun sha256(input: InputStream): String {
+      val md = MessageDigest.getInstance("SHA-256")
+      val buf = ByteArray(64 * 1024)
+      while (true) { val n = input.read(buf); if (n < 0) break; md.update(buf, 0, n) }
+      return md.digest().joinToString("") { "%02x".format(it) }
+    }
+  }
+}
