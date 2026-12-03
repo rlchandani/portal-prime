@@ -64,8 +64,25 @@ Toolkit/fleet settings route.
   cap, follow-me, briefing, doorbell, settings theme and advanced settings, weather unit,
   tile size, clock format.
 - **Photo source**: every Portal should use the same source. Device-local folders hold
-  different files on each Portal, so copy the photos or use a shared source (Immich, SMB,
-  WebDAV, an album URL).
+  different files on each Portal: turn on **Settings › Photo Frame › Sharing › Share photos
+  between Portals** to keep the shared album (`Pictures/Immortal`, where the phone uploads)
+  the same on every Portal, or use a shared source (Immich, SMB, WebDAV, an album URL).
+
+## Photo sharing between Portals (1.342+)
+- **What syncs**: the `Pictures/Immortal` folder. A photo added on any Portal (phone upload,
+  file copy) is copied to the others within about a minute. Photos are identified by their
+  SHA-256, so the same photo under two names is copied once; a name already used by a
+  different photo is saved as `name (2).jpg`.
+- **Deletions** (*Also share deletions*, off by default): when on, deleting a photo on one
+  Portal moves it to `Pictures/Immortal/.photosync-trash` on the others (kept 30 days). A
+  deletion made while the switch was off stays local, and a Portal never re-downloads a photo
+  it deleted. A photo added again after a deletion is kept.
+- **Security**: household key only (the same as settings sync), LAN only. The index travels
+  sealed (AES-GCM) and each photo is sealed in 64 KiB chunks under a key bound to its hash and
+  the request, then checked (size, SHA-256, image headers) before it is saved.
+- **Limits**: 20 MB per photo, 2 000 photos, one download at a time, 512 MB free space kept.
+- **Debug**: fleet action `photo_sync` (`{}` for status, `{"now": true}` to run now).
+- Design and rollout record: `docs/plans/portal-photo-sync.md`.
 
 ## Intentionally per-device
 
