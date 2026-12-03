@@ -1,6 +1,6 @@
 {
-  "versionCode": 333,
-  "versionName": "1.340",
+  "versionCode": 334,
+  "versionName": "1.341",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Clearer, more polished UI: phone-pairing and sign-in codes no longer clip a digit, tidier Home alarm and calendar layout, clearer tappable buttons, and a faster message-compose screen."
+  "notes": "Photo frame: Gallery print, Gallery spread and Framed Print stand full height; Gallery wall and Polaroid use the space above the clock; Diptych runs edge to edge."
 }
