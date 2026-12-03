@@ -58,8 +58,13 @@
   window.SS = window.SS || {};
   // Paper layouts use a bounded measured reservation search in CSS pixels. The bridge
   // publishes immutable window-pixel snapshots; never read Android views on its thread.
-  window.SS.photoLayoutArea = function (ctx) {
-    const W = Math.max(1, ctx.root.clientWidth || ctx.W), H = Math.max(1, ctx.root.clientHeight || ctx.H);
+  function layoutSize(ctx) {
+    return { W: Math.max(1, ctx.root.clientWidth || ctx.W), H: Math.max(1, ctx.root.clientHeight || ctx.H) };
+  }
+  // The native reservations (clock face, calendar) as CSS-px rects { x, y, right, bottom }, or
+  // null while the host has not published a valid snapshot yet.
+  window.SS.photoOccupied = function (ctx) {
+    const { W, H } = layoutSize(ctx);
     let occupied = null;
     try {
       const host = window.Android;
@@ -76,8 +81,12 @@
         }));
       }
     } catch (_) {}
-    // Standalone clock / unknown initial native geometry: reserve a modest lower strip.
-    let candidates = [{ x: 0, y: 0, w: W, h: occupied === null ? H - Math.min(H * .22, 180) : H }];
+    return occupied;
+  };
+  // Every maximal rectangle of [area] left once each [occupied] rect is cut out, largest first
+  // (at most 16 are kept per cut). An area no reservation touches is returned whole.
+  window.SS.freeRects = function (area, occupied) {
+    let candidates = [area];
     for (const r of occupied || []) {
       if (r.x >= r.right || r.y >= r.bottom) continue;
       candidates = candidates.flatMap(a => {
@@ -91,9 +100,39 @@
         ].filter(a => a.w > 0 && a.h > 0);
       }).sort((a, b) => b.w * b.h - a.w * a.h).slice(0, 16);
     }
-    const area = candidates[0] || { x: 0, y: 0, w: W, h: H };
-    const pad = Math.min(Math.min(W, H) * .028, area.w * .1, area.h * .1);
-    return { x: area.x + pad, y: area.y + pad, w: area.w - pad * 2, h: area.h - pad * 2 };
+    return candidates;
+  };
+  // The free regions a paper layout may use, largest first, each inset by the paper's pad. The
+  // first is [photoLayoutArea]; layouts that score their own fit (the gallery wall) try several.
+  window.SS.photoLayoutAreas = function (ctx, limit = 1) {
+    const { W, H } = layoutSize(ctx), occupied = window.SS.photoOccupied(ctx);
+    // Standalone clock / unknown initial native geometry: reserve a modest lower strip.
+    const base = { x: 0, y: 0, w: W, h: occupied === null ? H - Math.min(H * .22, 180) : H };
+    const regions = window.SS.freeRects(base, occupied).slice(0, Math.max(1, limit));
+    return (regions.length ? regions : [{ x: 0, y: 0, w: W, h: H }]).map(area => {
+      const pad = Math.min(Math.min(W, H) * .028, area.w * .1, area.h * .1);
+      return { x: area.x + pad, y: area.y + pad, w: area.w - pad * 2, h: area.h - pad * 2 };
+    });
+  };
+  window.SS.photoLayoutArea = function (ctx) { return window.SS.photoLayoutAreas(ctx, 1)[0]; };
+  // The whole screen, for layouts that flow around the reservations instead of retreating into
+  // the largest free rectangle, so the space above the clock carries photos too. Null until the
+  // host has measured its overlays (callers keep [photoLayoutArea] then). [occupied] is in the
+  // same screen coordinates as [area].
+  const SCREEN_PAD = 16;
+  window.SS.photoLayoutScreen = function (ctx) {
+    const { W, H } = layoutSize(ctx), occupied = window.SS.photoOccupied(ctx);
+    if (occupied === null) return null;
+    const pad = Math.min(SCREEN_PAD, W * .05, H * .05);
+    return { area: { x: pad, y: pad, w: W - pad * 2, h: H - pad * 2 }, occupied, W, H };
+  };
+  window.SS.touchesReserved = function (box, occupied) {
+    return (occupied || []).some(r => box.x < r.right && box.x + box.w > r.x &&
+      box.y < r.bottom && box.y + box.h > r.y);
+  };
+  // The largest part of [rect] that no reservation touches (the rect itself when none does).
+  window.SS.largestFree = function (rect, occupied) {
+    return window.SS.freeRects(rect, occupied)[0] || null;
   };
   window.SS.photoLayoutRows = function (photos, width, height, rawGap) {
     const selected = photos.slice(0, 6);
@@ -362,8 +401,9 @@
   };
   // Diptych frame (styles.css .ss-frame): 3vmin padding, 2vmin between cells, photos contained.
   window.SS.diptychDrawnEdges = function (aspects, W, H) {
+    // Mirrors styles.css .ss-frame: no outer padding, 2vmin between cells (owner review 2026-12-01).
     const vmin = Math.min(W, H) / 100, n = Math.max(1, aspects.length);
-    const cellW = (W - 6 * vmin - (n - 1) * 2 * vmin) / n, cellH = H - 6 * vmin;
+    const cellW = (W - (n - 1) * 2 * vmin) / n, cellH = H;
     return aspects.map(a => window.SS.containEdge(a, cellW, cellH));
   };
   // Cinema letterbox (mode-impls cinema layoutImage; styles.css .ss-scope 11% / 11%): a photo

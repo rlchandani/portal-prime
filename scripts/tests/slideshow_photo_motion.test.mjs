@@ -133,7 +133,8 @@ function galleryGoldenSnapshot(r) {
 // exact-fit trio grid. Their hashes were re-pinned; random draw counts are unchanged.
 const legacyOutput = [
   ['kenBurns', 30, '0f06d7c0d1ba46ee777f377bf7457db0b30d756f413855bb473d55aa4fe1fde2'],
-  ['diptych', 12, 'fa7c72dbfe5deacf62899a1ae17aa0c6eeaf21e1d95901012bc702c23247beef'],
+  // Diptych re-reviewed 2026-12-01: no outer frame padding (owner review), cells span the screen.
+  ['diptych', 12, '80326103e953700bacf3e34ae0de7a28b00197d2c4f07a5d8129232b52ae0b52'],
   ['framed', 6, '95a97824d4030098e30c1d421b25d87e7611aae3115062474e9b72d1c7190551'],
   ['push', 0, 'b8299e5ba2a9a119551141f429f059476021b72f2cad4fe5239db19ad6c0cb58'],
   ['memories', 0, '3e40dbd4634be50102dc0cc04c198f3f158cfb01263a2ffdaafba21d638a24e0'],

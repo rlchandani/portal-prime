@@ -840,12 +840,24 @@
       photo.style.backgroundImage = "none"; photo.style.animation = "none";
       photo.style.willChange = "auto";
     });
-    function printLimits() {
-      const area = SS.photoLayoutArea(ctx);
+    function limitsIn(area) {
       const decoration = Math.min(6, area.w * .08, area.h * .08);
       return { area, decoration, maxW: area.w - decoration * 2, maxH: area.h - decoration * 2 };
     }
-    function printSize(p, { maxW, maxH } = printLimits()) {
+    // Like Whole photo, the print stands the full height of the screen, centred, whenever that
+    // keeps it clear of the clock and calendar (owner review 2026-12-01); a print that would run
+    // into them (a wide landscape) keeps the largest free area.
+    function printLimits(p) {
+      const screen = !compactClass(ctx) && p ? SS.photoLayoutScreen(ctx) : null;
+      if (screen) {
+        const full = limitsIn({ x: 0, y: 0, w: screen.W, h: screen.H });
+        const { w, h } = printSize(p, full), d = full.decoration;
+        const box = { x: (screen.W - w) / 2 - d, y: (screen.H - h) / 2 - d, w: w + d * 2, h: h + d * 2 };
+        if (!SS.touchesReserved(box, screen.occupied)) return full;
+      }
+      return limitsIn(SS.photoLayoutArea(ctx));
+    }
+    function printSize(p, { maxW, maxH } = printLimits(p)) {
       const ar = aspect(p);
       let w = maxW, h = w / ar;
       if (h > maxH) { h = maxH; w = h * ar; }
@@ -853,7 +865,7 @@
     }
     // The print only lifts (translateY), so its drawn long edge is its laid-out size.
     function printEdge(p) { const { w, h } = printSize(p); return Math.max(w, h); }
-    function resizePrint(art, limits = printLimits()) {
+    function resizePrint(art, limits = printLimits(art.source)) {
       if (!art.source) return;
       const { area, decoration } = limits, { w, h } = printSize(art.source, limits);
       const width = w + "px", height = h + "px";
@@ -874,10 +886,7 @@
       resizePending = true;
       t.frame(() => {
         resizePending = false;
-        if (dissolve.active()) {
-          const limits = printLimits();
-          arts.forEach(art => resizePrint(art, limits));
-        }
+        if (dissolve.active()) arts.forEach(art => resizePrint(art));
       });
     }
     if (typeof window.addEventListener === "function") window.addEventListener("resize", onResize);
@@ -932,20 +941,36 @@
     // and never animate the cells' layout properties; the Portal+ keeps its measured layout.
     const compact = compactClass(ctx);
     if (compact) wall.classList.add("compact");
-    function geometry() {
+    // The Portal+ tries each large free region (beside the clock, and the full width above it) and
+    // keeps whichever gives the photos the most area (owner review 2026-12-01: use the space above
+    // the clock when it makes the pictures bigger).
+    // Each region is also tried at a few row heights: taller rows hold fewer, larger photos, and
+    // the wall keeps whichever fits the region fullest.
+    const REGIONS = 3, ROW_HEIGHTS = [.4, .46, .52];
+    function geometries() {
       const { W, H } = compactSize(ctx), plan = compact ? SS.galleryPlan(ctx.cls, W, H) : null;
-      if (plan) return { area: plan.area, pad: 0, gutter: plan.gutter, targetH: plan.target,
-        count: plan.count, maxRows: plan.maxRows };
-      const area = SS.photoLayoutArea(ctx);
-      return { area, pad: Math.min(16, area.w * .1, area.h * .1), gutter: 12,
-        targetH: Math.max(240, area.h * .4), count: 10, maxRows: 10 };
+      if (plan) return [{ area: plan.area, pad: 0, gutter: plan.gutter, targetH: plan.target,
+        count: plan.count, maxRows: plan.maxRows }];
+      return SS.photoLayoutAreas(ctx, REGIONS).flatMap(area => ROW_HEIGHTS.map(share => ({ area,
+        pad: Math.min(16, area.w * .1, area.h * .1), gutter: 12, targetH: Math.max(240, area.h * share),
+        count: 10, maxRows: 10 })));
     }
     function layout(preparedPhotos) {
-      const { area, pad, gutter, targetH, count, maxRows } = geometry(), W = area.w, H = area.h;
-      const pick = preparedPhotos || []; const seen = new Set(); let g = 0;
+      const options = geometries(), pick = preparedPhotos || []; const seen = new Set(); let g = 0;
       if (!preparedPhotos) {
+        const count = options[0].count;
         while (pick.length < count && g < deck.length * 2) { const p = deck[ctx.cursor.i++ % deck.length]; g++; if (!seen.has(p.seed)) { seen.add(p.seed); pick.push(p); } }
       }
+      let best = null;
+      options.forEach(geometry => {
+        const slots = layoutIn(geometry, pick);
+        const covered = slots.reduce((sum, s) => sum + s.width * s.height, 0);
+        if (!best || covered > best.covered) best = { slots, covered };
+      });
+      return best.slots;
+    }
+    function layoutIn({ area, pad, gutter, targetH, maxRows }, pick) {
+      const W = area.w, H = area.h;
       const res = window.justifiedLayout(pick, W - pad * 2, { targetRowHeight: targetH, gutter, maxRows });
       // Fit both dimensions. Filling height alone pushes complete outer photos
       // off-screen; quiet matte space is preferable to clipping the gallery.
@@ -1289,9 +1314,29 @@
   MODES.polaroid = { name: "Polaroid Scatter", run(ctx, deck) {
     const t = makeTimers(ctx), table = el("ss-table", ctx.root), MAX = SS.slots(deck, 6);
     let live = [], disposed = false, paused = false, fading = null;
-    let area = SS.photoLayoutArea(ctx), resizePending = false;
-    const now = () => typeof performance !== "undefined" ? performance.now() : Date.now();
     let COLS = Math.min(MAX, Math.ceil(Math.sqrt(MAX * ctx.W / ctx.H))), ROWS = Math.ceil(MAX / COLS);
+    // The Portal+ deals the grid across the whole screen, one band per row: a row the clock or
+    // calendar reaches keeps only its largest free part (beside the clock), split evenly, so the
+    // space above the clock holds prints and every print stays about the same size (owner review
+    // 2026-12-01). Only when every row keeps at least half its band; otherwise, on the Mini, and
+    // before the host has measured its overlays, the table keeps the largest free area.
+    const MIN_FREE_ROW = 0.5;
+    function rowBand(a, occupied, row) {
+      const band = { x: a.x, y: a.y + row * (a.h / ROWS), w: a.w, h: a.h / ROWS };
+      return SS.largestFree(band, occupied);
+    }
+    function tableArea() {
+      const screen = compactClass(ctx) ? null : SS.photoLayoutScreen(ctx);
+      if (screen) {
+        const a = screen.area, rowArea = a.w * a.h / ROWS;
+        const roomy = Array.from({ length: ROWS }, (_, row) => rowBand(a, screen.occupied, row))
+          .every(free => !!free && free.w * free.h >= rowArea * MIN_FREE_ROW);
+        if (roomy) return { ...a, occupied: screen.occupied };
+      }
+      return { ...SS.photoLayoutArea(ctx), occupied: [] };
+    }
+    let area = tableArea(), resizePending = false;
+    const now = () => typeof performance !== "undefined" ? performance.now() : Date.now();
     let freeCells = window.shuffled(Array.from({ length: COLS * ROWS }, (_, i) => i)).slice(0, MAX);
     // The 9-slice shadow bitmap (styles.css .ss-polaroid::before) equals the box-shadow only while
     // the shadow (the print less 16 px a side) holds both 96 px blur ramps: 2 * 96 + 2 * 16 = 224.
@@ -1313,7 +1358,11 @@
       print.image.style.backgroundImage = "none"; print.photo = null;
     }
     function layout(print, photo, cell, retained = false) {
-      const cellW = area.w / COLS, cellH = area.h / ROWS;
+      const row = Math.floor(cell % (COLS * ROWS) / COLS);
+      const band = rowBand(area, area.occupied, row) || { x: area.x, y: area.y + row * area.h / ROWS, w: area.w, h: area.h / ROWS };
+      const span = band.w / COLS;
+      const full = { x: band.x + (cell % COLS) * span, y: band.y, w: span, h: band.h };
+      const free = SS.largestFree(full, area.occupied) || full, cellW = free.w, cellH = free.h;
       const raw = aspect(photo), ratio = Number.isFinite(raw) && raw > 0 ? raw : 1;
       const pad = Math.max(8, Math.min(28, Math.min(cellW, cellH) * .045));
       const edge = Math.max(4, Math.min(22, Math.min(cellW, cellH) * .035)), chin = edge * 2.5;
@@ -1326,7 +1375,7 @@
         (cellH - pad * 2 - sin * edge * 2 - cos * (edge + chin)) / (sin * baseW + cos * baseH)));
       const pw = baseW * scale, ph = baseH * scale, W = pw + edge * 2, H = ph + edge + chin;
       const boundW = cos * W + sin * H, boundH = sin * W + cos * H;
-      const cx = area.x + (cell % COLS) * cellW, cy = area.y + Math.floor(cell / COLS) * cellH;
+      const cx = free.x, cy = free.y;
       if (!retained) { print.biasX = Number(Math.random()); print.biasY = Number(Math.random()); }
       const x = cx + pad + boundW / 2 + print.biasX * Math.max(0, cellW - pad * 2 - boundW);
       const y = cy + pad + boundH / 2 + print.biasY * Math.max(0, cellH - pad * 2 - boundH);
@@ -1343,7 +1392,7 @@
       t.frame(() => {
         resizePending = false;
         if (disposed) return;
-        area = SS.photoLayoutArea(ctx);
+        area = tableArea();
         if (compactClass(ctx)) regrid();
         pool.forEach(print => { if (print.photo) layout(print, print.photo, print.cell, true); });
       });

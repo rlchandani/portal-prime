@@ -115,11 +115,12 @@ test('Polaroid print box and the Diptych cells', () => {
   assert.equal(SS.polaroidDrawnEdge(1.5), 600);
   assert.equal(SS.polaroidDrawnEdge(1), 600);
   near(SS.polaroidDrawnEdge(2 / 3), 720);
-  const vmin = H / 100;
+  // The Diptych frame has no outer padding (owner review 2026-12-01): a portrait cell is the
+  // full screen height and a single photo may use the whole screen.
   const [a, b] = SS.diptychDrawnEdges([2 / 3, 2 / 3], W, H);
-  near(a, H - 6 * vmin); near(b, H - 6 * vmin);
+  near(a, H); near(b, H);
   const [land] = SS.diptychDrawnEdges([1.5], W, H);
-  near(land, Math.min(W - 6 * vmin, (H - 6 * vmin) * 1.5));
+  near(land, Math.min(W, H * 1.5));
 });
 
 test('Cinema: a contained photo at its drawn size in the 78 % scope; wide photos keep their copy', () => {

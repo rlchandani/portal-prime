@@ -235,8 +235,9 @@ test('Diptych receives portrait buckets before selection and prepares a distinct
   try {
     await f.flush();
     for (let i = 0; i < 3; i++) { f.active().forEach(image => image.complete()); await f.flush(); }
-    // Measured portraits are asked for at their contained size in a cell (1353.6 px tall).
-    const display = f.requests.filter(request => request.edge === 1354);
+    // Measured portraits are asked for at their contained size in a cell: the full 1440 px
+    // height, since the frame has no outer padding (owner review 2026-12-01).
+    const display = f.requests.filter(request => request.edge === 1440);
     assert.equal(display.length, 2);
     assert.notEqual(display[0].url, display[1].url);
     assert.equal(f.context.SS.counts(f.context.PHOTOS).portrait, 6);

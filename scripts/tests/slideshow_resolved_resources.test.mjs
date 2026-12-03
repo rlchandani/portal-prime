@@ -22,7 +22,8 @@ const affected = ['diptych', 'galleryWall', 'polaroid', 'mosaic', 'filmstrip'];
 // 1685 wide). Requests without a drawn size get the copy they got before (320 ->
 // 600, 1000 / 1100 -> 1200, 1400 -> 1800; SS.largeEdge).
 const expectedEdges = { kenBurns: [600, 1440], diptych: [1800], framed: [1168],
-  galleryWall: [331, 395, 496, 592, 602], push: [600, 1394], memories: [600, 1394], panorama: [2160],
+  // The wall keeps the row height that fills its region fullest (owner review 2026-12-01).
+  galleryWall: [358, 426, 520, 536, 638], push: [600, 1394], memories: [600, 1394], panorama: [2160],
   polaroid: [600, 720], mosaic: [1200], filmstrip: [1200, 1800], cinema: [1685], heroSidebar: [1200, 1800] };
 
 // Synthetic DOM, clock and image transport only. Execute the actual photo resolver,

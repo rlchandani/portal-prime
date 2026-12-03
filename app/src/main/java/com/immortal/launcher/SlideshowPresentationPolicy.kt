@@ -79,13 +79,21 @@ internal object SlideshowPresentationPolicy {
       val margin = minOf((short * .04).toInt(), (56 * safeDensity).toInt(), (short - 1) / 2)
       return Bounds(area.left + margin, area.top + margin, area.right - margin, area.bottom - margin)
     }
+    // A normal print has no outer matte, here or at full height (owner review 2026-12-01); only
+    // a manually framed print keeps its inset.
+    val reserve = adjustment == null
+    fun printArea(area: Bounds): Bounds = if (reserve) area else inset(area)
     fun usefulScale(area: Bounds): Double {
-      val print = inset(area)
+      val print = printArea(area)
       return minOf(print.width.toDouble() / imageWidth, print.height.toDouble() / imageHeight)
+    }
+    if (reserve && clearAtFullHeight(listOf(imageWidth to imageHeight), listOf(viewport), occupied)) {
+      return Plan(viewport, SlideshowGeometry.plan(imageWidth, imageHeight, viewport.width, viewport.height,
+          emptyList(), fill = false, motion = false))
     }
     val rank = compareByDescending<Bounds> { usefulScale(it) }
         .thenByDescending { it.width.toLong() * it.height }
-    val area = inset(freeArea(viewport, occupied, rank, adjustment == null))
+    val area = printArea(freeArea(viewport, occupied, rank, reserve))
     val manual = adjustment?.transform(imageWidth, imageHeight, area.width, area.height)
     val path = if (manual != null) SlideshowGeometry.Motion(manual, manual, adjustment.zoom == 1f)
     else SlideshowGeometry.plan(imageWidth, imageHeight, area.width, area.height,
@@ -106,18 +114,13 @@ internal object SlideshowPresentationPolicy {
     }
     val viewport = Bounds(0, 0, viewportWidth, viewportHeight)
     val short = minOf(viewportWidth, viewportHeight)
-    val matte = (short * .03).toInt()
     val gutter = (short * .02).toInt()
     fun tiles(area: Bounds): List<Bounds> {
-      val margin = minOf(matte, (area.width - sizes.size).coerceAtLeast(0) / 2,
-          (area.height - 1).coerceAtLeast(0) / 2)
-      val inner = Bounds(area.left + margin, area.top + margin,
-          area.right - margin, area.bottom - margin)
-      val gap = if (sizes.size == 2) minOf(gutter, (inner.width - 2).coerceAtLeast(0)) else 0
-      val tileWidth = (inner.width - gap) / sizes.size
+      val gap = if (sizes.size == 2) minOf(gutter, (area.width - 2).coerceAtLeast(0)) else 0
+      val tileWidth = (area.width - gap) / sizes.size
       return sizes.indices.map { index ->
-        val left = inner.left + index * (tileWidth + gap)
-        Bounds(left, inner.top, left + tileWidth, inner.bottom)
+        val left = area.left + index * (tileWidth + gap)
+        Bounds(left, area.top, left + tileWidth, area.bottom)
       }
     }
     val rank = compareByDescending<Bounds> { area ->
@@ -126,9 +129,40 @@ internal object SlideshowPresentationPolicy {
             tile.height.toDouble() / sizes[index].second)
       }.minOrNull() ?: 0.0
     }.thenByDescending { it.width.toLong() * it.height }
-    return tiles(freeArea(viewport, occupied, rank)).mapIndexed { index, area ->
+    // Like Whole photo, the spread has no outer matte (owner review 2026-12-01): it runs the full
+    // height whenever its photos then stay clear of every reservation, else it fills the largest
+    // free area edge to edge (a pair is too wide to pass the clock at full height).
+    val full = tiles(viewport)
+    val chosen = if (clearAtFullHeight(sizes, full, occupied)) full
+    else tiles(freeArea(viewport, occupied, rank))
+    return chosen.mapIndexed { index, area ->
       Plan(area, SlideshowGeometry.plan(sizes[index].first, sizes[index].second,
           area.width, area.height, emptyList(), fill = false, motion = false))
+    }
+  }
+
+  /**
+   * Whether each image, contained and centred in its [tiles] entry, leaves every reservation
+   * uncovered. A missing or excessive reservation list never qualifies, so those layouts keep
+   * the bounded search below.
+   */
+  internal fun clearAtFullHeight(
+      images: List<Pair<Int, Int>>, tiles: List<Bounds>, occupied: List<Bounds>,
+  ): Boolean {
+    if (images.size != tiles.size || occupied.size > MAX_OCCLUSIONS) return false
+    return images.indices.all { index ->
+      val (iw, ih) = images[index]
+      val tile = tiles[index]
+      if (iw <= 0 || ih <= 0 || tile.width <= 0 || tile.height <= 0) return@all false
+      val scale = minOf(tile.width.toDouble() / iw, tile.height.toDouble() / ih)
+      val w = iw * scale
+      val h = ih * scale
+      val left = tile.left + (tile.width - w) / 2
+      val top = tile.top + (tile.height - h) / 2
+      occupied.none { area ->
+        area.left < area.right && area.top < area.bottom &&
+            left < area.right && left + w > area.left && top < area.bottom && top + h > area.top
+      }
     }
   }
 
