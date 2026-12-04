@@ -167,10 +167,11 @@ internal fun ToolsAlarmContent() {
         val next = remember(alarm, paneActive, ClockChangeAlarms.revision) {
           if (paneActive) AlarmConfig.nextTrigger(alarm) else null
         }
-        ToolsText(
-            if (next == null) "Your alarm is turned off"
-            else "Next: " + SimpleDateFormat("EEE d MMM, HH:mm", Locale.getDefault()).format(Date(next)),
-            secondary = true)
+        // Formatted once per change of the next trigger, not on every recomposition.
+        val nextText = remember(next) {
+          next?.let { "Next: " + SimpleDateFormat("EEE d MMM, HH:mm", Locale.getDefault()).format(Date(it)) }
+        }
+        ToolsText(nextText ?: "Your alarm is turned off", secondary = true)
         EverydayActions {
           ToolsButton("Change time", primary = true, enabled = !operations.busy) {
             if (!draftStarted) {

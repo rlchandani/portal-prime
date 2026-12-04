@@ -83,16 +83,27 @@ internal fun ApprovedToolsHost(
         // and a local tool's workspace stays composed under the library, so either switch only flips
         // which layer draws and takes input. Camera, audio and network tools still leave on Back.
         var keptWorkspace by remember { mutableStateOf<ApprovedTool?>(null) }
-        val workspace = tool ?: keptWorkspace?.takeIf { ToolsPaneRetention.keepsWorkspace(it.id) }
-        SideEffect { keptWorkspace = workspace }
+        // Leaving a transient tool (camera, audio, network) used to drop the whole workspace and with it
+        // every retained local pane, so the next Alarm/Timers open composed from scratch again. The last
+        // local tool now stays as the hidden workspace instead; only the transient pane is disposed.
+        var lastLocal by remember { mutableStateOf<ApprovedTool?>(null) }
+        val workspace = tool ?: keptWorkspace?.takeIf { ToolsPaneRetention.keepsWorkspace(it.id) } ?: lastLocal
+        SideEffect {
+            keptWorkspace = workspace
+            if (workspace != null && ToolsPaneRetention.keepsWorkspace(workspace.id)) lastLocal = workspace
+        }
         // The first Reminders open of a session still composed its workspace inside the tap (145 ms on
         // Family). Like the launcher's hidden tabs, compose it ahead, hidden and inactive, at an idle
         // moment after the library; that first open then only flips which layer draws.
         LaunchedEffect(Unit) {
             delay(ToolsPaneRetention.PREBUILD_DELAY_MS)
-            awaitMainLooperIdle()
-            if (keptWorkspace == null && selected == null)
-                keptWorkspace = ApprovedToolsCatalog.resolve(ToolsPaneRetention.PREBUILT_WORKSPACE, advanced)
+            for (id in ToolsPaneRetention.PREBUILT_WORKSPACES) {
+                awaitMainLooperIdle()
+                // Stop the moment the user opens anything: their tool owns the workspace from then on.
+                if (selected != null) break
+                keptWorkspace = ApprovedToolsCatalog.resolve(id, advanced)
+                delay(ToolsPaneRetention.PREBUILD_GAP_MS)
+            }
         }
         val content: @Composable BoxScope.() -> Unit = {
             Box(modifier.fillMaxSize()) {

@@ -217,6 +217,34 @@ def _settings_page(page):
     }
 
 
+def _tool_cycle(arg):
+    """Open one Tools-tab tool from the library and close it, warm (owner request 2026-12-03).
+
+    [arg] is the tool's description line as shown on its library card (unique, e.g. "Wake up on
+    your schedule."), optionally prefixed "<category>/" to pick a category tab first for tools
+    below the fold. The tool is closed by tapping the Tools dock tab (BACK is refused on Home);
+    with a tool open the dock tab is the only "Tools" label on screen.
+    """
+    category, sep, desc = arg.rpartition("/")
+    if not desc.strip():
+        raise KeyError(f"bad tool description: {arg}")
+    pick = [("tap_label", category), ("sleep", 1.5)] if sep else []
+    unpick = [("tap_label", "Tools"), ("sleep", 1), ("tap_label", "All tools"), ("sleep", 1)] if sep else []
+    return {
+        "summary": f"Tools: open '{desc}', 2 s, close via the Tools tab",
+        "screenshots": False,
+        "start": HOME,
+        "setup": [("tap_label", "Tools"), ("sleep", 2.5)] + pick + [("expect", HOME)],
+        "warmup": 1,
+        "inner": 4,
+        "steps": [
+            {"name": "open", "do": [("tap_desc", desc)], "wait": 2.0, "expect": HOME},
+            {"name": "close", "do": [("tap_label", "Tools")], "wait": 2.0, "expect": HOME},
+        ],
+        "teardown": unpick + [("tap_label", "Home"), ("sleep", 2)],
+    }
+
+
 def _screensaver_pinned(mode):
     if not mode.isalnum():
         raise KeyError(f"bad screensaver mode: {mode}")
@@ -253,6 +281,7 @@ PARAMETRIC = {
     "screensaver-pinned": ("screensaver-pinned:<mode>", _screensaver_pinned),
     "mini-size": ("mini-size:<portrait|landscape>:<scenario>", lambda arg: _mini(*arg.split(":", 1))),
     "uiautomator-overflow": ("uiautomator-overflow:<screen,screen>", _audit),
+    "tool-cycle": ("tool-cycle:[<category>/]<tool description>", _tool_cycle),
 }
 
 

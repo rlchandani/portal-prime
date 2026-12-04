@@ -37,8 +37,11 @@ internal class EverydayLoad<T> {
         loading = true
         try {
             val snapshot = loader()
-            // A completed user save/start/remove takes precedence over an older refresh.
-            if (generation == startedGeneration) value = snapshot
+            // A completed user save/start/remove takes precedence over an older refresh. An unchanged
+            // snapshot (the usual reopen) is not republished, so the pane does not recompose for it.
+            if (generation == startedGeneration) {
+                if (snapshot != savedValue) value = snapshot else error = null
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

@@ -12,14 +12,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ToolsPaneRetentionTest {
-    @Test fun fifthLocalPaneEvictsLeastRecentlyUsedInsteadOfCurrentSelection() {
+    @Test fun allSixLocalPanesStayInMostRecentlyUsedOrder() {
         var panes = emptyList<String>()
-        listOf("alarm", "timers", "countdowns", "converter").forEach {
+        listOf("alarm", "timers", "reminders", "countdowns", "converter").forEach {
             panes = ToolsPaneRetention.afterSelection(panes, it)
         }
         panes = ToolsPaneRetention.afterSelection(panes, "alarm")
         panes = ToolsPaneRetention.afterSelection(panes, "lamp")
-        assertEquals(listOf("countdowns", "converter", "alarm", "lamp"), panes)
+        assertEquals(listOf("timers", "reminders", "countdowns", "converter", "alarm", "lamp"), panes)
+    }
+
+    @Test fun remindersSurvivesARailSwitchToAnotherLocalTool() {
+        // Regression (2026-12-03): Reminders was composed ahead but dropped by the first rail switch.
+        val panes = ToolsPaneRetention.afterSelection(listOf("reminders"), "alarm")
+        assertEquals(listOf("reminders", "alarm"), panes)
     }
 
     @Test fun audioAndNetworkPanesNeverSurviveAnotherSelection() {
@@ -55,8 +61,13 @@ class ToolsPaneRetentionTest {
         }
     }
 
-    @Test fun thePrebuiltWorkspaceIsOneThatStaysComposedAndExistsInTheCatalog() {
-        assertTrue(ToolsPaneRetention.keepsWorkspace(ToolsPaneRetention.PREBUILT_WORKSPACE))
-        assertTrue(ApprovedToolsCatalog.resolve(ToolsPaneRetention.PREBUILT_WORKSPACE, advanced = false) != null)
+    @Test fun everyPrebuiltWorkspaceStaysComposedExistsAndFitsTheCache() {
+        ToolsPaneRetention.PREBUILT_WORKSPACES.forEach {
+            assertTrue(it, ToolsPaneRetention.keepsWorkspace(it))
+            assertTrue(it, ApprovedToolsCatalog.resolve(it, advanced = false) != null)
+        }
+        var panes = emptyList<String>()
+        ToolsPaneRetention.PREBUILT_WORKSPACES.forEach { panes = ToolsPaneRetention.afterSelection(panes, it) }
+        assertEquals("all prebuilt panes stay retained", ToolsPaneRetention.PREBUILT_WORKSPACES, panes)
     }
 }

@@ -62,8 +62,10 @@ internal fun ToolsNotesContent() {
     val context = LocalContext.current
     val pageActive = LocalApprovedLauncherPageActive.current
     val audio = remember(context) { AudioNote(context.applicationContext) }
-    var text by rememberSaveable { mutableStateOf(NotesConfig.loadText(context)) }
-    var savedText by remember { mutableStateOf(NotesConfig.loadText(context)) }
+    // One read of the saved note for both states (it was read twice inside the composition).
+    val stored = remember(context) { NotesConfig.loadText(context) }
+    var text by rememberSaveable { mutableStateOf(stored) }
+    var savedText by remember { mutableStateOf(stored) }
     var savedNotice by rememberSaveable { mutableStateOf(false) }
     var hasMemo by remember { mutableStateOf(false) }
     var memoLoading by remember { mutableStateOf(true) }
@@ -353,7 +355,9 @@ internal fun ToolsIntercomContent() {
     var micGranted by remember { mutableStateOf(toolsMicrophoneGranted(context)) }
     var permissionRequest by remember { mutableStateOf<Long?>(null) }
     var runningRequest by remember { mutableStateOf<Long?>(null) }
-    var myIp by remember { mutableStateOf(toolsLocalIp(context)) }
+    // The Wi-Fi address is a binder call: read it off the main thread when the pane becomes active
+    // (it was read during composition and again right after).
+    var myIp by remember { mutableStateOf("") }
 
     fun stop() {
         runningRequest = null
@@ -366,7 +370,7 @@ internal fun ToolsIntercomContent() {
     LaunchedEffect(pageActive, permissionRequest) {
         if (pageActive) {
             micGranted = toolsMicrophoneGranted(context)
-            myIp = toolsLocalIp(context)
+            myIp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { toolsLocalIp(context) }
         }
     }
     fun householdOrExplain(onMissing: (String) -> Unit): IntercomCredentials? =
