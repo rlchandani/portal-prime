@@ -21,11 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,8 +68,10 @@ internal fun SportsHomeWidget(modifier: Modifier = Modifier) {
     }
   }
   // Re-check staleness between reads: a live score is never shown once its read is a minute old.
-  var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-  LaunchedEffect(read) { while (true) { now = System.currentTimeMillis(); delay(STALE_CHECK_MS) } }
+  // Only while Home is in front; it catches up as soon as Home is shown again.
+  val now by produceHomeState(System.currentTimeMillis(), read) {
+    while (true) { value = System.currentTimeMillis(); delay(STALE_CHECK_MS) }
+  }
   // Display › Time format, followed live (it was read once and kept until restart).
   val use24 = rememberUse24HourClock()
   ImmortalWidgetShell(title = "Sports", openPage = "sports", modifier = modifier, scrollContent = false,

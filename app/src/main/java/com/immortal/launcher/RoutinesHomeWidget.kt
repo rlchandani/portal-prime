@@ -32,7 +32,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * Home's "Routines" widget (1×1): each routine's next run or today's result. Tapping opens the
@@ -43,10 +45,18 @@ internal fun RoutinesHomeWidget(modifier: Modifier = Modifier) {
   val context = LocalContext.current
   remember(context) { RoutineEngine.init(context) }
   val revision = RoutineEngine.revision
-  var now by remember { mutableLongStateOf(RoutineEngine.repo.clock.nowLocalMs()) }
-  // The status copy only changes per minute; recompose once a minute while Home shows it.
-  LaunchedEffect(Unit) { while (true) { delay(60_000 - now % 60_000); now = RoutineEngine.repo.clock.nowLocalMs() } }
-  val read = remember(revision, now) { RoutinesHomeRead.read(RoutineEngine.repo) }
+  // The status copy only changes per minute; tick once a minute, and only while Home is in front.
+  val now by produceHomeState(RoutineEngine.repo.clock.nowLocalMs()) {
+    while (true) {
+      value = RoutineEngine.repo.clock.nowLocalMs()
+      delay(60_000 - value % 60_000)
+    }
+  }
+  // The first frame reads synchronously so it is never blank; later reads (an edit, the minute) go to IO.
+  val firstRead = remember { RoutinesHomeRead.read(RoutineEngine.repo) }
+  val read by produceState(firstRead, revision, now) {
+    value = withContext(Dispatchers.IO) { RoutinesHomeRead.read(RoutineEngine.repo) }
+  }
   val runs = read.runs
   var sheet by remember { mutableStateOf(false) }
   val onOpen = { if (RoutineSchedule.active(runs) != null) RoutineEngine.reopen() else sheet = true }

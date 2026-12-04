@@ -19,7 +19,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -53,9 +52,9 @@ internal fun ChoresHomeWidget(modifier: Modifier = Modifier) {
   val scope = rememberCoroutineScope()
   LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { ChoreStore.ensureLoaded(context.applicationContext) } } }
   val state by ChoreStore.state.collectAsState()
-  // The day only changes at midnight (and the week on Monday): re-check once a minute.
-  val day by produceState(ChoreStore.today()) {
-    while (true) { delay(MINUTE_MS - ChoreStore.clock() % MINUTE_MS); value = ChoreStore.today() }
+  // The day only changes at midnight (and the week on Monday): re-check once a minute while Home shows it.
+  val day by produceHomeState(ChoreStore.today()) {
+    while (true) { value = ChoreStore.today(); delay(MINUTE_MS - ChoreStore.clock() % MINUTE_MS) }
   }
   val board = remember(state, day) { ChoreBoard.today(state, day) }
   var showWeek by remember { mutableStateOf(false) }

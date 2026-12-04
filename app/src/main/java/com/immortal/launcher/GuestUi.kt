@@ -87,8 +87,10 @@ internal fun guestUntilLabel(state: GuestModeState, zone: ZoneId = ZoneId.system
 /** What a personal widget shows while guests are here: the time, the date, and why. */
 @Composable
 internal fun GuestNeutralCard(modifier: Modifier = Modifier) {
-  var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-  LaunchedEffect(Unit) { while (true) { delay(60_000L - now % 60_000L); now = System.currentTimeMillis() } }
+  // Minute clock, paused while Home is hidden (catches up when it shows again).
+  val now by produceHomeState(System.currentTimeMillis()) {
+    while (true) { value = System.currentTimeMillis(); delay(60_000L - value % 60_000L) }
+  }
   val time = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
   Column(modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)).background(ApprovedHomePalette.Card)
       .padding(24.dp).semantics { contentDescription = "Hidden while guests are here" },
