@@ -15,9 +15,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.*
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -30,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -135,7 +131,7 @@ internal fun ApprovedToolsHost(
                         ToolsLibrary(grid, advanced, edge = edge) { selected = it.id }
                     }
                 }
-                if (workspace != null) ToolsLayer(visible = tool != null, rise = true) {
+                if (workspace != null) ToolsLayer(visible = tool != null) {
                     ToolWorkspace(workspace, advanced, embedded, layoutClass, holder, onBack = { selected = null }) { selected = it.id }
                 }
             }
@@ -186,36 +182,19 @@ private fun ToolWorkspace(
  * launcher's retained tabs do.
  */
 @Composable
-private fun ToolsLayer(visible: Boolean, rise: Boolean = false, content: @Composable () -> Unit) {
+private fun ToolsLayer(visible: Boolean, content: @Composable () -> Unit) {
     val active = visible && LocalApprovedLauncherPageActive.current
-    // Owner-approved 2026-12-04: a short fade (and, for the workspace, a 12 dp rise) instead of a cut.
-    // The value is read only inside graphicsLayer, so the transition changes layer properties and
-    // never recomposes; input, focus and lifecycle still switch at once, as before.
-    // Only the incoming layer moves: the outgoing one is hidden on the same frame, so the
-    // transition draws one full-screen layer per frame instead of two (benchmarked 2026-12-04).
-    val shownAnim = remember { Animatable(if (visible) 1f else 0f) }
-    LaunchedEffect(visible) {
-        if (visible) shownAnim.animateTo(1f, tween(TOOLS_LAYER_MS, easing = FastOutSlowInEasing))
-        else shownAnim.snapTo(0f)
-    }
+    // An instant flip, on the frame that recomposes the layers. The owner-approved 180 ms fade + rise
+    // was implemented and benchmarked on Family Area (2026-12-04, Converter cycle and every tool, both
+    // orders): every motion variant measured added visible hitches on this GPU (close: frames over 60 ms
+    // 0.06 -> 0.25-1.46 per close; ~+10% CPU), while this flip with the new UI matched the previous build.
+    // Motion is held back pending the owner's call; see scratch-tmp/portal-backlog.md G4.
     val input = remember { LauncherPageInputGate() }
     val focus = LocalFocusManager.current
     LaunchedEffect(visible) { if (!visible) focus.clearFocus(force = true) }
     Box(Modifier.fillMaxSize()
         .zIndex(if (visible) 1f else 0f)
-        .graphicsLayer {
-            // `visible` is read here directly, so the outgoing layer hides on the very frame that
-            // recomposes it, as before the motion (bisected 2026-12-04: hiding it one frame later,
-            // from the LaunchedEffect above, cost +8 ms traversal and ~+10 ms worst frame per open).
-            val shown = if (visible) shownAnim.value else 0f
-            alpha = shown
-            if (rise) translationY = (1f - shown) * TOOLS_LAYER_RISE.toPx()
-            // Benchmarked 2026-12-04 on Family (Converter cycle, both orders): the default strategy
-            // renders a fading full-screen layer offscreen (+10-20 MB graphics memory, kept pooled);
-            // switching strategy mid-transition rebuilt the layer (a >60 ms frame on 1 in 2 closes).
-            // A constant ModulateAlpha is the cheapest fade measured; alpha 0 still skips the layer.
-            compositingStrategy = CompositingStrategy.ModulateAlpha
-        }
+        .graphicsLayer { alpha = if (visible) 1f else 0f }
         .focusProperties { canFocus = active }
         .pointerInput(input) {
             try {
@@ -238,8 +217,6 @@ private val COMPACT_PORTRAIT_EDGE = 24.dp
 /** Rail rows sized so every tool (15 with Speed test) fits the workspace height without clipping. */
 private val RAIL_ROW = 54.dp
 private val RAIL_GAP = 4.dp
-private const val TOOLS_LAYER_MS = 180
-private val TOOLS_LAYER_RISE = 12.dp
 /** The Home dock's height plus a gap: the embedded library's bottom padding. */
 private val TOOLS_DOCK_CLEARANCE = 120.dp
 
