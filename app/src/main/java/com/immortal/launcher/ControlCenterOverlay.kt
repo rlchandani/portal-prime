@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import com.immortal.launcher.ui.theme.ProvideHearthpaneTouchTargets
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.Lifecycle
@@ -120,5 +121,9 @@ internal fun ControlCenterOverlay(onClose: () -> Unit) {
       screen = if (dreaming) ScreenState.DREAMING else ScreenState.INTERACTIVE)
 
   // The exact same screen the Activity shows; CcApp owns its own theme and Back handling (root Back → onExit).
-  CcApp(motion = motion, initialScreen = CcScreen.MAP, requested = null, onExit = onClose, firstDraw = null)
+  // The same 64 dp touch-target floor as ControlCenterActivity: the layer (the default path) lacked it, so
+  // header pills, Undo and room buttons fell to 57–60 dp (found 2026-12-04).
+  ProvideHearthpaneTouchTargets {
+    CcApp(motion = motion, initialScreen = CcScreen.MAP, requested = null, onExit = onClose, firstDraw = null)
+  }
 }
