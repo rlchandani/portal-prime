@@ -130,6 +130,7 @@ class ImmortalApp : Application() {
       StartupStep("DinnerCall") { DinnerCallFeature.install(this) },
       // Hearthpane Calling: Portal↔Portal video calls and drop-ins over the signed household bus.
       StartupStep("Calling") { Calling.install(this) },
+      StartupStep("IntercomAsk") { IntercomAsk.presenter = IntercomAskUi; IntercomAsk.install(this) },
       // Retired cross-home calling: deletes its leftover vault, roster and Keystore keys once.
       StartupStep("RetiredHomeLinkCleanup") { RetiredHomeLinkCleanup.install(this) },
       StartupStep("SharedTimers") { SharedTimersFeature.install(this) },

@@ -483,6 +483,17 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|smallestScreenSize"
             android:theme="@style/Theme.SampleApp" />
         <activity
+            android:name=".IntercomAskActivity"
+            android:exported="false"
+            android:label="Intercom"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.immortal.launcher.intercomask"
+            android:theme="@style/Theme.SampleApp.Translucent"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|smallestScreenSize" />
+        <activity
             android:name=".CallActivity"
             android:exported="false"
             android:label="Call"

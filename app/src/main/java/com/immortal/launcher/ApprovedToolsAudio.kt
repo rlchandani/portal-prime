@@ -378,6 +378,14 @@ internal fun ToolsIntercomContent() {
     val handler = remember { Handler(Looper.getMainLooper()) }
     var host by rememberSaveable { mutableStateOf("") }
     var typingAddress by rememberSaveable { mutableStateOf(false) }
+    val ask by IntercomAsk.asking.collectAsState()
+    var askNow by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(ask, pageActive) {
+        // The countdown and the listening time tick only while there is something to count.
+        while (pageActive && IntercomAskBook.sid(ask) != null) { askNow = System.currentTimeMillis(); delay(250) }
+    }
+    // Like the rest of this tool, leaving it ends what it started: a request or a listening session.
+    LaunchedEffect(pageActive) { if (!pageActive && IntercomAskBook.sid(IntercomAsk.asking.value) != null) IntercomAsk.cancel(context) }
     var listeningTo by remember { mutableStateOf<String?>(null) }
     val peers by CallingStore.peers.collectAsState()
     var nowMs by remember { mutableStateOf(Calling.now()) }
@@ -553,12 +561,28 @@ internal fun ToolsIntercomContent() {
             ToolsPanel("Listen to another Portal", Modifier.weight(1f), fill = true) {
                 ToolsText("Your household's Portals on this Wi-Fi.", secondary = true)
                 if (rooms.isEmpty()) ToolsText("No other Portals heard yet. They appear here once they're on.", secondary = true)
+                // Owner-approved 2026-12-04: Listen asks the room first (IntercomAsk); the row shows the request.
+                val asked = IntercomAskBook.peer(ask)?.id
                 rooms.forEach { room ->
-                    val active = listenBusy && listeningTo == room.id
-                    IntercomRoomRow(room, active, enabled = room.canListen && (!listenBusy || active)) {
-                        if (active) { policy.invalidate(); stop() }
-                        else room.address?.let { beginListening(it, room.id, room.name) }
+                    if (asked == room.id && ask != IntercomAskBook.Status.Idle) {
+                        IntercomAskRow(ask, room, askNow,
+                            onCancel = { IntercomAsk.cancel(context) },
+                            onAskAgain = { room.address?.let { IntercomAsk.ask(context, IntercomAskBook.Peer(room.id, room.name, it)) } })
+                    } else {
+                        IntercomRoomRow(room, active = false,
+                            enabled = room.canListen && !listenBusy && IntercomAskBook.sid(ask) == null) {
+                            room.address?.let { IntercomAsk.ask(context, IntercomAskBook.Peer(room.id, room.name, it)) }
+                        }
                     }
+                }
+                IntercomAskBook.peer(ask)?.let { peer ->
+                    IntercomAskNote(when (ask) {
+                        is IntercomAskBook.Status.Asking ->
+                            "${peer.name} sees who's asking and chooses. If no one answers in a minute, the request is cancelled."
+                        is IntercomAskBook.Status.Listening ->
+                            "${peer.name} shows \"${selfName.ifBlank { "This Portal" }} is listening\" the whole time and can stop it there."
+                        else -> null
+                    })
                 }
                 if (typingAddress) {
                     ToolsField("Other Portal's address", host, { host = it }, modifier = Modifier.fillMaxWidth())

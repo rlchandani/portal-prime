@@ -33,6 +33,7 @@ class BarWatchService : AccessibilityService() {
     RemoteCursor.attach(this) // host the remote touchpad's on-TV pointer overlay
     NotificationOverlay.attach(this) // host MQTT-notify toasts (see MqttPublisher.handleNotify)
     DinnerCardOverlay.attach(this) // host Call everyone cards (see DinnerCall)
+    IntercomOnAirOverlay.attach(this) // host the "… is listening to this room" banner (see IntercomAsk)
     FollowMeCardOverlay.attach(this) // host "Music follows you" cards (see MusicFollowMe)
     TimerDoneOverlay.attach(this) // host "Timer done" cards (see SharedTimerPresenter)
     DoorbellCardOverlay.attach(this) // host doorbell camera cards (see DoorbellPresenter)
@@ -63,6 +64,7 @@ class BarWatchService : AccessibilityService() {
     RemoteCursor.detach()
     NotificationOverlay.detach()
     DinnerCardOverlay.detach(this) // Call everyone card held; back on the next bind (see OverlayHold)
+    IntercomOnAirOverlay.detach(this) // redrawn from IntercomAsk.onAir on the next bind
     FollowMeCardOverlay.detach(this) // Music-follows-you surface held; back on the next bind
     TimerDoneOverlay.detach()
     DoorbellCardOverlay.detach(this) // held; back on the next bind (see OverlayHold)

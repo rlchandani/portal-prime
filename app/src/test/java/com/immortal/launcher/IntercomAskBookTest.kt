@@ -1,0 +1,57 @@
+package com.immortal.launcher
+
+import com.immortal.launcher.IntercomAskBook.Status
+import com.immortal.launcher.IntercomAskWire.Answer.Kind
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The asking Portal's side: one request at a time, a minute to answer, every outcome shown. */
+class IntercomAskBookTest {
+  private val t0 = 1_800_000_000_000L
+  private val living = IntercomAskBook.Peer("living-id", "Living Area", "192.168.4.71")
+
+  @Test fun askingCountsDownAndCancelsItselfAfterAMinute() {
+    val asking = IntercomAskBook.start(living, sid = "a1b2c3d4e5f60718", nowMs = t0)
+    assertTrue(asking is Status.Asking)
+    assertEquals(60, IntercomAskBook.secondsLeft(asking, t0))
+    assertEquals(52, IntercomAskBook.secondsLeft(asking, t0 + 8_000))
+    assertEquals(asking, IntercomAskBook.tick(asking, t0 + 59_999))
+    assertEquals(Status.NoAnswer(living), IntercomAskBook.tick(asking, t0 + 60_000))
+  }
+
+  @Test fun theOtherRoomsAnswerDecidesTheOutcome() {
+    val asking = IntercomAskBook.start(living, "a1b2c3d4e5f60718", t0)
+    val sid = "a1b2c3d4e5f60718"
+    assertTrue((IntercomAskBook.onAnswer(asking, sid, Kind.SEEN, t0 + 1_000) as Status.Asking).seen)
+    assertEquals(Status.Connecting(living, sid), IntercomAskBook.onAnswer(asking, sid, Kind.ALLOW, t0 + 5_000))
+    assertEquals(Status.Declined(living), IntercomAskBook.onAnswer(asking, sid, Kind.DECLINE, t0 + 5_000))
+    assertEquals(Status.Busy(living), IntercomAskBook.onAnswer(asking, sid, Kind.BUSY, t0 + 5_000))
+    assertEquals(Status.NoMic(living), IntercomAskBook.onAnswer(asking, sid, Kind.NO_MIC, t0 + 5_000))
+  }
+
+  @Test fun aStaleOrForeignAnswerChangesNothing() {
+    val asking = IntercomAskBook.start(living, "a1b2c3d4e5f60718", t0)
+    assertEquals(asking, IntercomAskBook.onAnswer(asking, "ffffffffffffffff", Kind.ALLOW, t0 + 1_000))
+    // An Allow that arrives after the minute is too late: the request already cancelled itself.
+    assertEquals(Status.NoAnswer(living), IntercomAskBook.onAnswer(asking, "a1b2c3d4e5f60718", Kind.ALLOW, t0 + 61_000))
+    assertEquals(Status.Idle, IntercomAskBook.onAnswer(Status.Idle, "a1b2c3d4e5f60718", Kind.ALLOW, t0))
+  }
+
+  @Test fun theRequestIdTheOtherSideMustEchoIsKept() {
+    val asking = IntercomAskBook.start(living, "a1b2c3d4e5f60718", t0)
+    assertEquals("a1b2c3d4e5f60718", IntercomAskBook.sid(asking))
+    assertNull(IntercomAskBook.sid(Status.Declined(living)))
+  }
+
+  @Test fun theRowLinesMatchTheApprovedMock() {
+    val asking = IntercomAskBook.start(living, "a1b2c3d4e5f60718", t0)
+    assertEquals("Asking Living Area…", IntercomAskBook.title(asking))
+    assertEquals("Waiting for someone to allow", IntercomAskBook.detail(asking, t0))
+    assertEquals("No answer · request cancelled after 1 minute", IntercomAskBook.detail(Status.NoAnswer(living), t0))
+    assertEquals("Living Area declined", IntercomAskBook.detail(Status.Declined(living), t0))
+    assertEquals("Someone is already listening there", IntercomAskBook.detail(Status.Busy(living), t0))
+    assertEquals("Listening · 3:12", IntercomAskBook.detail(Status.Listening(living, "a1b2c3d4e5f60718", t0), t0 + 192_000))
+  }
+}
