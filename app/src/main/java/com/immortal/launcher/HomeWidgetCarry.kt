@@ -148,4 +148,4 @@ internal fun BoxScope.HomeWidgetCarryOverlay(
   }
 }
 
-private const val UNDO_MS = 6_000L
+private const val UNDO_MS = 8_000L
