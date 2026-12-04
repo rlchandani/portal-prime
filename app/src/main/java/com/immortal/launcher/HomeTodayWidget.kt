@@ -120,10 +120,9 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
     }.getOrNull()
     alarmLine = runCatching {
       // The soonest of every alarm: the main one and the ones Jarvis added.
-      MoreAlarms.all(context).mapNotNull { a -> AlarmConfig.nextTrigger(a.config)?.let { a.config to it } }
-          .minByOrNull { it.second }?.let { (cfg, next) ->
+      HomeAlarmSummary.soonest(MoreAlarms.all(context), System.currentTimeMillis())?.let { (cfg, next) ->
             val fmt = SimpleDateFormat(if (use24) "EEE HH:mm" else "EEE h:mm a", Locale.getDefault())
-            cfg.label.ifBlank { "Alarm" } to fmt.format(java.util.Date(next))
+            HomeAlarmSummary.label(cfg) to fmt.format(java.util.Date(next))
           }
     }.getOrNull()
   }
