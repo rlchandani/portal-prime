@@ -30,6 +30,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Context
+import android.util.Log
+import android.widget.Toast
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -63,13 +67,29 @@ internal fun ChoresHomeWidget(modifier: Modifier = Modifier) {
     Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
       board.forEach { row ->
         KidToday(row) { item ->
-          scope.launch(Dispatchers.IO) { runCatching { ChoresFeature.toggle(context.applicationContext, row.kid.id, item) } }
+          scope.launch { tapChore(context, row.kid.id, item) }
         }
       }
     }
   }
   if (showWeek) ChoresWeekDialog(state, day) { showWeek = false }
 }
+
+/** Ticks (or un-ticks) [item] off the main thread; a tap that didn't save says so. */
+private suspend fun tapChore(context: Context, kid: String, item: ChoreBoard.Item) {
+  val outcome = try {
+    Result.success(withContext(Dispatchers.IO) { ChoresFeature.toggle(context.applicationContext, kid, item) })
+  } catch (e: CancellationException) {
+    throw e
+  } catch (e: Exception) {
+    Log.w(CHORES_WIDGET_TAG, "chore tap failed", e)
+    Result.failure(e)
+  }
+  (outcome.getOrNull() as? ChoreResult.Refused)?.let { Log.i(CHORES_WIDGET_TAG, "chore tap refused: ${it.code}") }
+  ChoreTapFeedback.message(outcome)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+}
+
+private const val CHORES_WIDGET_TAG = "ChoresHomeWidget"
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
