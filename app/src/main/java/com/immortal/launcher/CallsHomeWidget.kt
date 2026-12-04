@@ -7,7 +7,8 @@
 package com.immortal.launcher
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.unit.lerp
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -100,9 +101,14 @@ internal fun CallsHomeWidget(modifier: Modifier = Modifier, refreshPresence: Boo
             // Columns share the card's width by how many are shown (2 rooms get wide columns and whole
             // names), capped so a lone face does not stretch.
             val shown = slots.faces + if (slots.overflow > 0) 1 else 0
-            val metrics = CallsHomeLayout.faceMetrics(scale, maxWidth.value, maxHeight.value, shown, hasLine)
-            // With nothing new to act on, the faces take the smart line's space (design A1).
-            val avatar by animateDpAsState(metrics.avatar.dp, tween(LINE_MS), label = "avatar")
+            val withLine = CallsHomeLayout.faceMetrics(scale, maxWidth.value, maxHeight.value, shown, true)
+            val alone = CallsHomeLayout.faceMetrics(scale, maxWidth.value, maxHeight.value, shown, false)
+            val metrics = if (hasLine) withLine else alone
+            // With nothing new to act on, the faces take the smart line's space (design A1). Only that change
+            // animates: a resize (Customize shrinks every card) snaps. Animating to the size-derived target ran a
+            // 260 ms relayout on every resize — +9 frames, +17% CPU entering Customize (benchmarked 2026-12-04).
+            val lineShare by animateFloatAsState(if (hasLine) 1f else 0f, tween(LINE_MS), label = "line")
+            val avatar = lerp(alone.avatar.dp, withLine.avatar.dp, lineShare)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
               sorted.take(slots.faces).forEach { peer ->
                 Face(peer, CallPolicy.presence(peer, now), missedBy[peer.id] ?: 0, avatar, metrics)

@@ -153,6 +153,7 @@ internal fun ApprovedWidgetArea(
     val carryContext = androidx.compose.ui.platform.LocalContext.current
     val carryBandPx = with(density) { HomeCarryRules.EDGE_BAND_DP.dp.toPx() }
     SideEffect {
+      carry.offered = carryOffered
       // Customize ended (Done, overlay, tab change) mid-carry: drop nothing, the widget stays put.
       if (!carryOffered && carry.carried != null) { carry.carried = null; carry.dwell.reset() }
       carry.canTurn = { dir -> (currentPage.value.index + dir) in 0..lastIndex.value }
@@ -238,7 +239,7 @@ internal fun ApprovedWidgetArea(
         })) {
       val widthPx = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.toPx() }
       SideEffect { if (viewportWidthPx != widthPx) viewportWidthPx = widthPx }
-      CompositionLocalProvider(LocalHomeWidgetCarry provides if (carryOffered) carry else null) {
+      CompositionLocalProvider(LocalHomeWidgetCarry provides carry) {
       for (index in HomePagerWindow.composed(page.index, settled, prepared.lastIndex)) key(index) {
         val displayed = prepared[index]
         val selected = index == page.index

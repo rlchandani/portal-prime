@@ -66,6 +66,8 @@ internal class HomeWidgetCarry {
 
   data class Undo(val before: List<HomeWidgetStore.HomeWidget>, val after: List<HomeWidgetStore.HomeWidget>, val text: String)
 
+  /** Customize on Portal+ with nothing placing: the only time a drag may be carried. Read by the grids. */
+  var offered by mutableStateOf(false)
   var carried by mutableStateOf<Carried?>(null)
   /** The finger in the widget area's coordinates while carrying. */
   var pointer by mutableStateOf(Offset.Zero)
@@ -87,7 +89,11 @@ internal class HomeWidgetCarry {
   }
 }
 
-/** Provided by the widget area on Portal+ Customize; null where carrying isn't offered. */
+/**
+ * Provided once by the touch widget area, the same object for its lifetime; [HomeWidgetCarry.offered] says
+ * when carrying applies. Never flip this local's value: a static local's change recomposes every page and
+ * widget below it, which is what Customize ↔ Done measured (+18 ms worst frame, 2026-12-04).
+ */
 internal val LocalHomeWidgetCarry = staticCompositionLocalOf<HomeWidgetCarry?> { null }
 
 /** The carried card, where it fits on the page under it, and the Undo pill after a move. */

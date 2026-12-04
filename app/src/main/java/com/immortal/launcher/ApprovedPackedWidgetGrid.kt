@@ -101,7 +101,7 @@ internal fun ApprovedPackedWidgetGrid(
           reservedLeftHalfRows)
     }
     // Portal+ Customize: a drag held at the screen edge is carried to the next page (HomeWidgetCarry).
-    val carry = LocalHomeWidgetCarry.current?.takeIf { compactGeometry == null }
+    val carry = LocalHomeWidgetCarry.current?.takeIf { compactGeometry == null && editMode && it.offered }
     val ghostLayer = rememberGraphicsLayer()
     val carryBand = with(LocalDensity.current) { HomeCarryRules.EDGE_BAND_DP.dp.toPx() }
     val foldOffset = compactGeometry?.foldOffset ?: 0
