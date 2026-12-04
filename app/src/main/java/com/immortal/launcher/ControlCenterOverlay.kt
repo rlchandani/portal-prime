@@ -20,6 +20,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.Lifecycle
 import androidx.core.content.ContextCompat
 
 private const val TAG = "ImmortalCcOverlay"
@@ -51,16 +54,37 @@ internal val LocalOpenControlCenter = compositionLocalOf<(() -> Unit)?> { null }
 internal fun ControlCenterOverlay(onClose: () -> Unit) {
   val context = LocalContext.current
 
-  DisposableEffect(context) {
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(context, lifecycleOwner) {
     HomeOverlayState.controlCenterShown = true
     CcGpuTrim.instance.started()
-    // Visible first, then reload: the reload's publish is a visible one, so the plan models are built on the
-    // engine thread rather than the main thread (same order and reasoning as ControlCenterActivity.onStart).
-    ControlCenter.setVisible(context, true)
-    ControlCenter.reloadSettings(context)
-    Log.i(TAG, "Control Center shown as in-window layer")
+    // Visible only while Home is started, as ControlCenterActivity's onStart/onStop: the layer outlives
+    // screen-off and the photo frame, and staying "visible" kept the full live subscription running all night
+    // and suppressed alert banners ("on screen") while the screensaver showed (found 2026-12-04).
+    var shown = false
+    val observer = LifecycleEventObserver { _, event ->
+      when (event) {
+        Lifecycle.Event.ON_START -> if (!shown) {
+          shown = true
+          // Visible first, then reload: the reload's publish is a visible one, so the plan models are built on
+          // the engine thread rather than the main thread (same order as ControlCenterActivity.onStart).
+          ControlCenter.setVisible(context, true)
+          ControlCenter.reloadSettings(context)
+          Log.i(TAG, "Control Center layer visible")
+        }
+        Lifecycle.Event.ON_STOP -> if (shown) {
+          shown = false
+          ControlCenter.setVisible(context, false)
+          Log.i(TAG, "Control Center layer hidden (Home stopped)")
+        }
+        else -> Unit
+      }
+    }
+    // addObserver replays ON_START at once when Home is already started.
+    lifecycleOwner.lifecycle.addObserver(observer)
     onDispose {
-      ControlCenter.setVisible(context, false)
+      lifecycleOwner.lifecycle.removeObserver(observer)
+      if (shown) ControlCenter.setVisible(context, false)
       HomeOverlayState.controlCenterShown = false
       CcGpuTrim.instance.stopped()
       Log.i(TAG, "Control Center layer removed; renderer trim scheduled")

@@ -94,6 +94,9 @@ private fun ModalFrame(ui: CcUi, open: Boolean, pop: CcPresence, fade: CcPresenc
         .blockScrimTaps()
         .verticalScroll(rememberScrollState())
         .padding(start = 46.dp, end = 46.dp, top = 44.dp, bottom = 40.dp), content = content)
+    // Closing (fading out after Confirm or Cancel): the card is still drawn but must not act again — a second
+    // tap on Run / Arm / Open garage in the 200–300 ms fade sent the call twice (found 2026-12-04).
+    if (!open) Box(Modifier.fillMaxSize().blockScrimTaps())
   }
 }
 
