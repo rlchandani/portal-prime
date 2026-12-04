@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -107,7 +108,10 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
   // so the dashboard rows self-hide rather than showing dead chrome.
   var countdown by remember { mutableStateOf<Pair<String, String>?>(null) }
   var alarmLine by remember { mutableStateOf<Pair<String, String>?>(null) }
-  var todoOpen by remember { mutableStateOf(0) }
+  // The household list the widget ticks; collected so a tick here or on another Portal updates the count.
+  LaunchedEffect(Unit) { withContext(Dispatchers.IO) { HouseholdListStore.ensureLoaded(context) } }
+  val householdList by HouseholdListStore.state.collectAsState()
+  val todoRow = remember(householdList) { HomeTodayLines.toDoRow(HomeTodayLines.openToDos(householdList)) }
   val refreshTodayLines = {
     countdown = runCatching {
       CountdownConfig.loadSorted(context)
@@ -122,7 +126,6 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
             cfg.label.ifBlank { "Alarm" } to fmt.format(java.util.Date(next))
           }
     }.getOrNull()
-    todoOpen = runCatching { TodoStore.load(context).count { !it.done } }.getOrDefault(0)
   }
   LaunchedEffect(Unit) { refreshTodayLines() }
   OnResume { refreshTodayLines() }
@@ -153,8 +156,8 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
     alarmLine?.let { (label, whenStr) ->
       Spacer(Modifier.height(14.dp)); TodayRow("⏰", label, whenStr)
     }
-    if (todoOpen > 0) {
-      Spacer(Modifier.height(14.dp)); TodayRow("✓", if (todoOpen == 1) "1 to-do" else "$todoOpen to-dos", "open")
+    todoRow?.let { text ->
+      Spacer(Modifier.height(14.dp)); TodayRow("✓", text, "open")
     }
     countdown?.let { (label, phrase) ->
       Spacer(Modifier.height(14.dp)); TodayRow("⏳", label, phrase)
