@@ -133,6 +133,7 @@ internal fun ImmortalWidgetShell(
     "todo" -> "notes"
     "news" -> "globe"
     "sports" -> "interest_ball"
+    "calls" -> "phone"
     else -> "tools"
   }
   Column(modifier = modifier.padding(30.dp)) {
