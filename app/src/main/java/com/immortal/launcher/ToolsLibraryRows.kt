@@ -38,4 +38,15 @@ internal object ToolsLibraryRows {
         flush()
         return out
     }
+
+    /**
+     * A group's cards as grid cells plus a stretched last row (owner-approved mock: Everyday's last
+     * three span the width). Two or more leftover cards share the row by weight; a lone leftover
+     * stays a grid cell, so a single search hit never becomes a full-width bar.
+     */
+    fun <T> stretchLastRow(members: List<T>, columns: Int): Pair<List<T>, List<T>> {
+        val leftover = if (columns > 1) members.size % columns else 0
+        if (leftover < 2) return members to emptyList()
+        return members.dropLast(leftover) to members.takeLast(leftover)
+    }
 }

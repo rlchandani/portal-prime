@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -25,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
 private const val START_ERROR = "Couldn’t start the timer. Try again."
@@ -65,17 +67,18 @@ internal fun ToolsTimersContent() {
       ToolsText("Tap a duration to start. It shows in every room.", secondary = true)
       Spacer(Modifier.height(24.dp))
       EverydayTimerPresets.chunked(3).forEachIndexed { index, row ->
-        if (index > 0) Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (index > 0) Spacer(Modifier.height(16.dp))
+        // In fill mode the three rows share the panel's height, so the presets are big tiles.
+        Row(toolsFillWeight().fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
           row.forEach { preset ->
-            ToolsButton(everydayPresetLabel(preset), enabled = !operations.busy,
-                modifier = Modifier.weight(1f).heightIn(min = 72.dp)) {
+            ToolsButton(everydayPresetLabel(preset), enabled = !operations.busy, labelSize = 30.sp,
+                modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 72.dp)) {
               startTimer(everydayPresetLabel(preset), preset * 60_000L)
             }
           }
         }
       }
-      Spacer(toolsFillWeight())
+      Spacer(Modifier.height(24.dp))
       EverydayActions {
         ToolsButton("Custom timer", primary = true, enabled = !operations.busy) {
           operations.error = null

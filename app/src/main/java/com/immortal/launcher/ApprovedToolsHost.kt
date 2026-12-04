@@ -156,7 +156,7 @@ private fun ToolWorkspace(
     }
     // Embedded under the Home dock, the workspace stops above it so full-height panels never sit beneath it.
     Row(Modifier.fillMaxSize().padding(horizontal = if (embedded) LauncherEdge else 56.dp)
-        .padding(top = 36.dp, bottom = if (embedded) TOOLS_DOCK_CLEARANCE else 36.dp)) {
+        .padding(top = 36.dp, bottom = if (embedded) TOOLS_WORKSPACE_DOCK_CLEARANCE else 36.dp)) {
         ToolsRail(tool, advanced, onSelect = onSelect)
         Column(Modifier.weight(1f).fillMaxHeight()) {
             // Owner-approved 2026-12-04: a visible way back to the library beside the title.
@@ -227,6 +227,10 @@ private const val TOOLS_LAYER_MS = 180
 private val TOOLS_LAYER_RISE = 12.dp
 /** The Home dock's height plus a gap: the embedded library's bottom padding. */
 private val TOOLS_DOCK_CLEARANCE = 120.dp
+
+/** Fixed workspace panels end ~60 dp above the dock, as in the approved mocks (measured on device:
+ *  120 dp left a 144 dp gap and clipped the ISS footer). The scrolling library keeps 120. */
+private val TOOLS_WORKSPACE_DOCK_CLEARANCE = 40.dp
 private val COMPACT_LANDSCAPE_EDGE = 48.dp
 private val COMPACT_RAIL_W = 260.dp
 
@@ -474,8 +478,17 @@ private fun ToolsLibrary(grid: LazyGridState, advanced: Boolean, edge: Dp, onOpe
                         item(key = "group-${block.section}", span = { GridItemSpan(maxLineSpan) }) {
                             ToolsSectionHeading(block.section)
                         }
-                        items(block.members, key = { it.id }) { tool ->
+                        val (cells, stretched) = ToolsLibraryRows.stretchLastRow(block.members, columns)
+                        items(cells, key = { it.id }) { tool ->
                             ToolsLibraryEntry(tool, summaries[tool.id] ?: toolsDefaultSummary(tool.id)) { onOpen(tool) }
+                        }
+                        if (stretched.isNotEmpty()) item(key = "rest-${block.section}", span = { GridItemSpan(maxLineSpan) }) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                stretched.forEach { tool ->
+                                    ToolsLibraryEntry(tool, summaries[tool.id] ?: toolsDefaultSummary(tool.id),
+                                        Modifier.weight(1f)) { onOpen(tool) }
+                                }
+                            }
                         }
                     }
                     is ToolsLibraryRows.Block.Shared -> item(key = "shared-" + block.groups.joinToString("-") { it.first },
@@ -499,6 +512,9 @@ private fun ToolsLibrary(grid: LazyGridState, advanced: Boolean, edge: Dp, onOpe
         }
     }
 }
+
+/** The approved library card height: five rows fill the page above the dock. */
+private val TOOLS_CARD_MIN_HEIGHT = 124.dp
 
 /** "‹ All tools": back to the library, a quiet chip like the Home widget actions. */
 @Composable
@@ -529,7 +545,7 @@ private fun ToolsLibraryEntry(tool: ApprovedTool, summary: String, modifier: Mod
         // Owner-approved 2026-12-04: two lines — the title and the tool's live state (the static
         // tagline is gone from the card; "Find a tool" still matches it).
         val tint = toolsTint(tool)
-        Row(Modifier.heightIn(min = 104.dp).tvFocusable(RoundedCornerShape(24.dp), focusScale = 1f,
+        Row(Modifier.heightIn(min = TOOLS_CARD_MIN_HEIGHT).tvFocusable(RoundedCornerShape(24.dp), focusScale = 1f,
             ringColor = p.accent, onClick = onOpen)
             .padding(horizontal = 24.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {

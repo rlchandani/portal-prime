@@ -150,6 +150,7 @@ internal fun ToolsButton(
     destructive: Boolean = false, modifier: Modifier = Modifier,
     /** A small coloured dot before the label (the red record dot of Leave a note). */
     leadingDot: Color? = null,
+    labelSize: androidx.compose.ui.unit.TextUnit = 24.sp,
     onClick: () -> Unit,
 ) {
     val p = LocalApprovedPalette.current
@@ -171,7 +172,7 @@ internal fun ToolsButton(
                 destructive -> p.error
                 primary -> if (p.dark) Color(0xFF182C39) else Color.White
                 else -> p.text
-            }, fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.Medium)
+            }, fontSize = labelSize, lineHeight = labelSize * 1.33f, fontWeight = FontWeight.Medium)
         }
     }
 }

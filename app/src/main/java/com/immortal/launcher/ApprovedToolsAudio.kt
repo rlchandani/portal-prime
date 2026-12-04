@@ -361,6 +361,8 @@ internal fun ToolsNotesContent() {
 
 internal enum class IntercomMode { IDLE, STARTING_BROADCAST, BROADCAST, CONNECTING, LISTENING }
 
+private const val INTERCOM_LISTEN_IDLE = "Same-network connection"
+
 /** The record dot: the universal "recording" red. */
 private val NOTES_RECORD_RED = Color(0xFFE5484D)
 
@@ -378,12 +380,12 @@ internal fun ToolsIntercomContent() {
     var typingAddress by rememberSaveable { mutableStateOf(false) }
     var listeningTo by remember { mutableStateOf<String?>(null) }
     val peers by CallingStore.peers.collectAsState()
-    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    var nowMs by remember { mutableStateOf(Calling.now()) }
     val rooms = remember(peers, nowMs) { ToolsIntercomRooms.rooms(peers, nowMs) }
     val selfName = remember { runCatching { Calling.selfName(context) }.getOrDefault("") }
     var mode by remember { mutableStateOf(IntercomMode.IDLE) }
     var broadcastStatus by remember { mutableStateOf("Microphone idle") }
-    var listenStatus by remember { mutableStateOf("Same-network connection") }
+    var listenStatus by remember { mutableStateOf(INTERCOM_LISTEN_IDLE) }
     var micGranted by remember { mutableStateOf(toolsMicrophoneGranted(context)) }
     var permissionRequest by remember { mutableStateOf<Long?>(null) }
     var runningRequest by remember { mutableStateOf<Long?>(null) }
@@ -397,7 +399,7 @@ internal fun ToolsIntercomContent() {
         lan.stop()
         mode = IntercomMode.IDLE
         broadcastStatus = "Microphone idle"
-        listenStatus = "Same-network connection"
+        listenStatus = INTERCOM_LISTEN_IDLE
     }
     val policy = rememberToolsAudioSessionPolicy { stop() }
     LaunchedEffect(pageActive, permissionRequest) {
@@ -407,8 +409,11 @@ internal fun ToolsIntercomContent() {
         }
     }
     // Presence ages out without a new hello; re-evaluate it while the pane is in front.
+    // Like the Calls screens: ask the house for fresh hellos on arrival (rate-limited by Calling),
+    // so a room that is on never shows Offline just because its last hello aged past 90 s.
     LaunchedEffect(pageActive) {
-        while (pageActive) { nowMs = System.currentTimeMillis(); delay(ROOM_PRESENCE_TICK_MS) }
+        if (pageActive) Calling.refreshPresence(context)
+        while (pageActive) { nowMs = Calling.now(); delay(ROOM_PRESENCE_TICK_MS) }
     }
     fun householdOrExplain(onMissing: (String) -> Unit): IntercomCredentials? =
         IntercomCredentials.load(context).also { if (it == null) onMissing(IntercomCredentials.SETUP_MESSAGE) }
@@ -564,7 +569,8 @@ internal fun ToolsIntercomContent() {
                     }
                 }
                 Spacer(toolsFillWeight())
-                ToolsStatus(listenStatus, active = listening)
+                // The idle line says nothing the heading doesn't; show status once something happens.
+                if (listenStatus != INTERCOM_LISTEN_IDLE) ToolsStatus(listenStatus, active = listening)
                 ToolsText(when {
                     myIp.isEmpty() -> "This Portal's address is unavailable. Check its Wi-Fi connection."
                     selfName.isNotBlank() -> "This Portal: $selfName · $myIp"

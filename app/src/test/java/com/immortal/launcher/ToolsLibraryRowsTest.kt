@@ -27,6 +27,14 @@ class ToolsLibraryRowsTest {
         ToolsLibraryRows.pack(listOf(g("Everyday", 7), g("Home", 4), g("Discover", 2)), 4).map(::label))
   }
 
+  @Test fun aLastRowOfTwoOrMoreStretchesButALoneCardStaysACell() {
+    assertEquals(listOf(1, 2, 3, 4) to listOf(5, 6, 7), ToolsLibraryRows.stretchLastRow((1..7).toList(), 4))
+    assertEquals((1..5).toList() to emptyList<Int>(), ToolsLibraryRows.stretchLastRow((1..5).toList(), 4))
+    assertEquals((1..4).toList() to emptyList<Int>(), ToolsLibraryRows.stretchLastRow((1..4).toList(), 4))
+    assertEquals(emptyList<Int>() to listOf(1, 2), ToolsLibraryRows.stretchLastRow(listOf(1, 2), 4))
+    assertEquals((1..3).toList() to emptyList<Int>(), ToolsLibraryRows.stretchLastRow((1..3).toList(), 1))
+  }
+
   private fun label(b: Block<String>): String = when (b) {
     is Block.Group -> "Group:${b.section}"
     is Block.Shared -> "Shared:" + b.groups.joinToString("+") { it.first }
