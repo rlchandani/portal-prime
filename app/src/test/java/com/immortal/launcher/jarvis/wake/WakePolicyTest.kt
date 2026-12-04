@@ -31,6 +31,11 @@ class WakePolicyTest {
     assertEquals(Reason.NO_MODEL, pausedFor(listening.copy(modelReady = false)))
   }
 
+  @Test fun aMuteOnThisPortalPausesTheWakeWordButTheSwitchStillWins() {
+    assertEquals(Reason.MUTED, pausedFor(listening.copy(muted = true)))
+    assertEquals(Reason.DISABLED, pausedFor(listening.copy(muted = true, enabled = false)))
+  }
+
   @Test fun screenOffAndTheDreamPause() {
     assertEquals(Reason.SCREEN_OFF, pausedFor(listening.copy(screenInteractive = false)))
     assertEquals(Reason.DREAMING, pausedFor(listening.copy(dreaming = true)))

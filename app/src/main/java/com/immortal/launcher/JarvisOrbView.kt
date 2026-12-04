@@ -63,6 +63,24 @@ internal class JarvisOrbView(context: Context, private val dimmed: Boolean) : Vi
     isClickable = true
     isFocusable = true
     if (dimmed) alpha = DREAM_ALPHA
+    // Long-press: "Mute Hey Jarvis on this Portal" (owner request 2026-12-04). A tap still talks to Jarvis.
+    isLongClickable = true
+    setOnLongClickListener { JarvisMuteActivity.open(context); true }
+  }
+
+  private var muted = false
+  private val mutedMark = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+    style = android.graphics.Paint.Style.STROKE
+    strokeCap = android.graphics.Paint.Cap.ROUND
+    color = android.graphics.Color.argb(230, 255, 255, 255)
+  }
+
+  /** Hey Jarvis is muted on this Portal ([com.immortal.launcher.jarvis.wake.WakeMute]): grey dot with a slash. */
+  fun setMuted(value: Boolean) {
+    if (muted == value) return
+    muted = value
+    contentDescription = if (value) "Hey Jarvis is muted on this Portal. Talk to Jarvis" else CONTENT_DESCRIPTION
+    invalidate()
   }
 
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -92,7 +110,17 @@ internal class JarvisOrbView(context: Context, private val dimmed: Boolean) : Vi
     }
     canvas.drawCircle(cx, cy, backdropR, glassFill)
     canvas.drawCircle(cx, cy, backdropR - edgePx / 2f, glassEdge)
+    if (!muted) {
+      canvas.drawCircle(cx, cy, dotPx / 2f, dot)
+      return
+    }
+    val savedColor = dot.color
+    dot.color = android.graphics.Color.argb(255, 120, 122, 128)
     canvas.drawCircle(cx, cy, dotPx / 2f, dot)
+    dot.color = savedColor
+    val r = backdropR * 0.46f
+    mutedMark.strokeWidth = 3f * density
+    canvas.drawLine(cx - r, cy - r, cx + r, cy + r, mutedMark)
   }
 
   /** The detector started or stopped listening ([HearthpaneWake.listening]); breathe the ring only while it is. */

@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,10 +64,37 @@ internal fun jarvisInstalled(context: android.content.Context): Boolean =
 /** The header mic when Millennium isn't installed: Jarvis's floating card, same chrome as the Millennium mic. */
 @Composable
 internal fun JarvisHeaderButton(size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+  val context = androidx.compose.ui.platform.LocalContext.current
+  val muted = rememberWakeMuted()
+  val ink = ApprovedHomePalette.Text
+  // Long-press: "Mute Hey Jarvis on this Portal" (owner request 2026-12-04); a tap still talks to Jarvis.
   Box(Modifier.size(size).clip(CircleShape).background(ApprovedHomePalette.Chrome).approvedOutline(CircleShape)
-      .semantics { contentDescription = "Ask Jarvis" }
-      .tvFocusable(CircleShape, onClick = onClick),
-      contentAlignment = Alignment.Center) { MicGlyph(ApprovedHomePalette.Text) }
+      .semantics { contentDescription = if (muted) "Ask Jarvis. Hey Jarvis is muted on this Portal" else "Ask Jarvis" }
+      .tvFocusable(CircleShape, onLongClick = { JarvisMuteActivity.open(context) }, onClick = onClick),
+      contentAlignment = Alignment.Center) {
+    MicGlyph(if (muted) ApprovedHomePalette.Text.copy(alpha = .55f) else ApprovedHomePalette.Text)
+    if (muted) androidx.compose.foundation.Canvas(Modifier.size(size * .5f)) {
+      drawLine(ink, androidx.compose.ui.geometry.Offset(0f, 0f),
+          androidx.compose.ui.geometry.Offset(this.size.width, this.size.height), strokeWidth = 3.dp.toPx(),
+          cap = androidx.compose.ui.graphics.StrokeCap.Round)
+    }
+  }
+}
+
+/** True while "Hey Jarvis" is muted on this Portal; flips back by itself when a timed mute ends. */
+@Composable
+internal fun rememberWakeMuted(): Boolean {
+  val context = androidx.compose.ui.platform.LocalContext.current
+  androidx.compose.runtime.remember { com.immortal.launcher.jarvis.wake.WakeMute.current(context) }
+  val until by com.immortal.launcher.jarvis.wake.WakeMute.mutedUntil.collectAsState()
+  var muted by androidx.compose.runtime.remember(until) {
+    androidx.compose.runtime.mutableStateOf(com.immortal.launcher.jarvis.wake.WakeMute.isMuted(until, System.currentTimeMillis()))
+  }
+  androidx.compose.runtime.LaunchedEffect(until) {
+    val left = until - System.currentTimeMillis()
+    if (until != Long.MAX_VALUE && left > 0) { kotlinx.coroutines.delay(left); muted = false }
+  }
+  return muted
 }
 
 internal fun triggerJarvis(context: android.content.Context) {

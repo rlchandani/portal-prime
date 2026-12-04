@@ -483,6 +483,15 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|smallestScreenSize"
             android:theme="@style/Theme.SampleApp" />
         <activity
+            android:name=".JarvisMuteActivity"
+            android:exported="false"
+            android:label="Hey Jarvis"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.immortal.launcher.jarvismute"
+            android:theme="@style/Theme.SampleApp.Translucent"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|smallestScreenSize" />
+        <activity
             android:name=".IntercomAskActivity"
             android:exported="false"
             android:label="Intercom"

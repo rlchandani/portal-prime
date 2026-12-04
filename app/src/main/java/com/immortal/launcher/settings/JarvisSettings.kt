@@ -32,9 +32,11 @@ internal object JarvisSettings {
                       "Hey Jarvis on Hearthpane screens",
                       get = { it.wakeOnScreens },
                       set = JarvisWakeConfig::setWakeOnScreens,
-                      help = "Say “Hey Jarvis” while Home, Control Center, Music or Settings is on screen. " +
-                          "Listening happens on this Portal and nothing is recorded. It stops during calls, " +
-                          "while the camera is in use, on the photo frame and in quiet hours.",
+                      // Corrected 2026-12-04: wake listens on the photo frame and through quiet hours
+                      // (WakePolicy); the old text said it stopped there.
+                      help = "Say “Hey Jarvis” while a Hearthpane screen is in front, including the photo frame. " +
+                          "Listening happens on this Portal and nothing is recorded. It stops during calls and " +
+                          "while the camera is in use. To pause it on one Portal, press and hold the Jarvis mic.",
                       scope = SettingScope.HOUSEHOLD),
                   EnumSpec(
                       "wakeWord",

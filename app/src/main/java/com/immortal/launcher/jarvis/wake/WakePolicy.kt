@@ -45,10 +45,13 @@ internal object WakePolicy {
       val micClaimed: Boolean,
       /** A wake was just handed to Jarvis; the mic is Jarvis's until this screen pauses and resumes again. */
       val handingOff: Boolean,
+      /** "Mute Hey Jarvis on this Portal" ([WakeMute]) is on and hasn't run out. */
+      val muted: Boolean = false,
   )
 
   enum class Reason(val log: String) {
     DISABLED("turned off in Settings"),
+    MUTED("muted on this Portal"),
     NO_PERMISSION("no microphone permission"),
     NO_JARVIS("Jarvis isn't installed"),
     NO_MODEL("wake model unavailable"),
@@ -70,6 +73,7 @@ internal object WakePolicy {
   fun decide(f: Facts): Decision {
     val reason = when {
       !f.enabled -> Reason.DISABLED
+      f.muted -> Reason.MUTED
       !f.micPermission -> Reason.NO_PERMISSION
       !f.jarvisInstalled -> Reason.NO_JARVIS
       !f.modelReady -> Reason.NO_MODEL

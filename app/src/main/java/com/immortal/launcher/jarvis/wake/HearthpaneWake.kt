@@ -219,6 +219,7 @@ internal object HearthpaneWake {
         cameraInUse = signals.cameraInUse,
         micClaimed = MicClaims.active,
         handingOff = handoff.active(now),
+        muted = WakeMute.isMuted(app, System.currentTimeMillis()),
     )
   }
 

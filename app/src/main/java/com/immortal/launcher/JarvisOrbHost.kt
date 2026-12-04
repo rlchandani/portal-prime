@@ -17,6 +17,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.immortal.launcher.jarvis.wake.HearthpaneWake
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -62,6 +63,17 @@ internal object JarvisOrbHost : Application.ActivityLifecycleCallbacks {
         // [engaged]; that silently removes the pulse (regression, 2026-11-27).
         activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
           HearthpaneWake.listening.collect { view.setListening(it) }
+        }
+      }
+      activity.lifecycleScope.launch {
+        activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
+          com.immortal.launcher.jarvis.wake.WakeMute.current(activity)
+          com.immortal.launcher.jarvis.wake.WakeMute.mutedUntil.collectLatest { until ->
+            val now = System.currentTimeMillis()
+            view.setMuted(com.immortal.launcher.jarvis.wake.WakeMute.isMuted(until, now))
+            // A timed mute ends by itself: un-mark the orb at that moment (Long.MAX_VALUE never ends).
+            if (until != Long.MAX_VALUE && until > now) { kotlinx.coroutines.delay(until - now); view.setMuted(false) }
+          }
         }
       }
     }.onFailure { Log.w(TAG, "could not attach the Jarvis orb to ${activity.javaClass.simpleName}", it) }
