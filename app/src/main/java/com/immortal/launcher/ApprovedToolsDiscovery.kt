@@ -30,11 +30,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 
 /** Revisit is a memory lookup; explicit refresh still uses each source's native cache policy. */
+/** Written on the main thread, read by the library summaries on IO: volatile for visibility. */
 internal object ToolsDiscoveryCache {
-    var passes: List<IssPasses.Pass>? = null
-    var passesAt = 0L
-    var aurora: Aurora.Status? = null
-    var auroraAt = 0L
+    @Volatile var passes: List<IssPasses.Pass>? = null
+    @Volatile var passesAt = 0L
+    @Volatile var aurora: Aurora.Status? = null
+    @Volatile var auroraAt = 0L
 }
 
 @Composable
