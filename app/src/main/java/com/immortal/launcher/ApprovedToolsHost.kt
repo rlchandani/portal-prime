@@ -15,7 +15,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.*
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.shape.CircleShape
@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -190,16 +191,30 @@ private fun ToolsLayer(visible: Boolean, rise: Boolean = false, content: @Compos
     // Owner-approved 2026-12-04: a short fade (and, for the workspace, a 12 dp rise) instead of a cut.
     // The value is read only inside graphicsLayer, so the transition changes layer properties and
     // never recomposes; input, focus and lifecycle still switch at once, as before.
-    val shown by animateFloatAsState(if (visible) 1f else 0f,
-        tween(TOOLS_LAYER_MS, easing = FastOutSlowInEasing), label = "toolsLayer")
+    // Only the incoming layer moves: the outgoing one is hidden on the same frame, so the
+    // transition draws one full-screen layer per frame instead of two (benchmarked 2026-12-04).
+    val shownAnim = remember { Animatable(if (visible) 1f else 0f) }
+    LaunchedEffect(visible) {
+        if (visible) shownAnim.animateTo(1f, tween(TOOLS_LAYER_MS, easing = FastOutSlowInEasing))
+        else shownAnim.snapTo(0f)
+    }
     val input = remember { LauncherPageInputGate() }
     val focus = LocalFocusManager.current
     LaunchedEffect(visible) { if (!visible) focus.clearFocus(force = true) }
     Box(Modifier.fillMaxSize()
         .zIndex(if (visible) 1f else 0f)
         .graphicsLayer {
+            // `visible` is read here directly, so the outgoing layer hides on the very frame that
+            // recomposes it, as before the motion (bisected 2026-12-04: hiding it one frame later,
+            // from the LaunchedEffect above, cost +8 ms traversal and ~+10 ms worst frame per open).
+            val shown = if (visible) shownAnim.value else 0f
             alpha = shown
             if (rise) translationY = (1f - shown) * TOOLS_LAYER_RISE.toPx()
+            // Benchmarked 2026-12-04 on Family (Converter cycle, both orders): the default strategy
+            // renders a fading full-screen layer offscreen (+10-20 MB graphics memory, kept pooled);
+            // switching strategy mid-transition rebuilt the layer (a >60 ms frame on 1 in 2 closes).
+            // A constant ModulateAlpha is the cheapest fade measured; alpha 0 still skips the layer.
+            compositingStrategy = CompositingStrategy.ModulateAlpha
         }
         .focusProperties { canFocus = active }
         .pointerInput(input) {
