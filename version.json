@@ -1,6 +1,6 @@
 {
-  "versionCode": 338,
-  "versionName": "1.345",
+  "versionCode": 339,
+  "versionName": "1.346",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "New Tools tab: live cards, household Intercom, best ISS pass, full-height tools; Calls widget; photo sharing status; faster Tools."
+  "notes": "Intercom asks the other room before listening; mute Hey Jarvis on one Portal; Home widget fixes."
 }
