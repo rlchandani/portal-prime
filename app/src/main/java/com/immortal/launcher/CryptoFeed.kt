@@ -44,16 +44,17 @@ object CryptoFeed {
       val spark: List<Double> = emptyList(),
   )
 
-  /**
-   * Fetch quotes for [coins], preserving their order. Blocking — call from a background dispatcher.
-   * Failed requests or malformed responses serve cached (possibly stale) prices when available.
-   * A valid empty markets array replaces old prices. Coins the API doesn't return are dropped.
-   */
   /** The markets request for [ids] (comma-separated CoinGecko ids). */
   internal fun url(ids: String): String = "$BASE?vs_currency=usd&ids=$ids&sparkline=true&price_change_percentage=24h"
 
-  fun fetch(context: Context, coins: List<CryptoConfig.Coin>): List<Quote> {
-    if (coins.isEmpty()) return emptyList()
+  /**
+   * Fetch quotes for [coins], preserving their order. Blocking — call from a background dispatcher.
+   * Failed requests or malformed responses serve cached (possibly stale) prices when available; with
+   * nothing cached the result is [CryptoLoad.Failed]. A valid empty markets array replaces old prices.
+   * Coins the API doesn't return are dropped.
+   */
+  internal fun load(context: Context, coins: List<CryptoConfig.Coin>): CryptoLoad {
+    if (coins.isEmpty()) return CryptoLoad.Loaded(emptyList())
     val ids = coins.joinToString(",") { it.id }
     val url = url(ids)
     val body =
@@ -61,9 +62,11 @@ object CryptoFeed {
           // Admit the response before publication so an error page cannot replace usable prices.
           Http.getString(url)?.takeIf { decode(it, coins) != null }
         }
-            ?: return emptyList()
-    return parse(body, coins)
+    return CryptoLoad.from(body, coins)
   }
+
+  /** [load]'s quotes; a failure reads as no quotes. */
+  fun fetch(context: Context, coins: List<CryptoConfig.Coin>): List<Quote> = load(context, coins).quotes
 
   /** Parse the markets array into [Quote]s ordered like [coins], skipping coins the API omitted. */
   internal fun parse(body: String, coins: List<CryptoConfig.Coin>): List<Quote> =

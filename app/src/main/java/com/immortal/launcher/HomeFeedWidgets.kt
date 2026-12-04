@@ -73,20 +73,20 @@ internal fun ImmortalCryptoWidget(modifier: Modifier = Modifier, maxRows: Int = 
   var coins by remember { mutableStateOf(CryptoConfig.load(context)) }
   // First read happens in the remember init above; only re-read on later resumes (an edit on return).
   OnResumeAfterFirstComposition { coins = CryptoConfig.load(context) }
-  val quotes by
-      produceHomeState<List<CryptoFeed.Quote>?>(initialValue = null, coins) {
+  val load by
+      produceHomeState<CryptoLoad>(initialValue = CryptoLoad.Loading, coins) {
         while (true) {
-          value = withContext(Dispatchers.IO) { CryptoFeed.fetch(context, coins) }
-          homeRefreshDelay(if (value.isNullOrEmpty()) 60_000L else 30L * 60 * 1000)
+          value = withContext(Dispatchers.IO) { CryptoFeed.load(context, coins) }
+          homeRefreshDelay(CryptoWidgetStatus.nextRefreshMs(value))
         }
       }
   val open: () -> Unit = { context.openApprovedHomeSettings("crypto") }
   ImmortalWidgetShell(title = "Crypto", openPage = "crypto", modifier = modifier.tvFocusableRow { open() },
       scrollContent = false) {
-    val rows = quotes
+    val rows = load.quotes
+    val message = CryptoWidgetStatus.message(coins.size, load)
     when {
-      rows == null -> ApprovedHomeWidgetMessage("Loading…")
-      rows.isEmpty() -> ApprovedHomeWidgetMessage("Add coins to track")
+      message != null -> ApprovedHomeWidgetMessage(message)
       // Fit whole rows to the card (it shrinks when a shared note shows on Home) and say how
       // many coins are hidden, instead of clipping the last row mid-line.
       else -> BoxWithConstraints(Modifier.fillMaxSize()) {
