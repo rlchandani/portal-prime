@@ -323,7 +323,7 @@ private fun ApprovedWidgetGrid(
 }
 
 /** Short, non-blocking explanation when Customize refuses a move or resize that would overlap. */
-private fun android.content.Context.showHomeLayoutRefusal(message: String) {
+internal fun android.content.Context.showHomeLayoutRefusal(message: String) {
   android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
 }
 

@@ -16,6 +16,8 @@ internal class ApprovedWidgetDragState {
       val translationY: Float,
       val pointerY: Float,
       val targetKey: String?,
+      /** The finger in viewport coordinates (x): an edge dwell carries the card to the next page. */
+      val pointerX: Float = 0f,
   )
   private data class Session(
       val owner: Any,
@@ -53,7 +55,7 @@ internal class ApprovedWidgetDragState {
       centerX >= it.left && centerX <= it.left + it.width &&
           centerY >= it.top && centerY <= it.top + it.height
     }?.key
-    return Snapshot(active.source.key, x, y, active.pointer.y, target)
+    return Snapshot(active.source.key, x, y, active.pointer.y, target, active.pointer.x)
   }
 
   fun finish(owner: Any, scroll: Float, targets: List<Bounds>): String? {

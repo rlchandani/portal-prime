@@ -7,6 +7,10 @@
 
 package com.immortal.launcher
 
+import androidx.compose.runtime.CompositionLocalProvider
+
+import androidx.compose.ui.layout.onGloballyPositioned
+
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
@@ -140,6 +144,40 @@ internal fun ApprovedWidgetArea(
     var settled by remember { mutableIntStateOf(page.index) }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val flingVelocityPx = with(density) { HomePagerGesture.FLING_VELOCITY_DP.dp.toPx() }
+    // Customize on Portal+: carry a widget to another page at the screen edge (HomeWidgetCarry).
+    val carryOffered = editMode && !currentLayoutClass().compact && !placing
+    val carry = remember { HomeWidgetCarry() }
+    val latestWidgets = rememberUpdatedState(widgets)
+    val latestChanged = rememberUpdatedState(onChanged)
+    val lastIndex = rememberUpdatedState(prepared.lastIndex)
+    val carryContext = androidx.compose.ui.platform.LocalContext.current
+    val carryBandPx = with(density) { HomeCarryRules.EDGE_BAND_DP.dp.toPx() }
+    SideEffect {
+      // Customize ended (Done, overlay, tab change) mid-carry: drop nothing, the widget stays put.
+      if (!carryOffered && carry.carried != null) { carry.carried = null; carry.dwell.reset() }
+      carry.canTurn = { dir -> (currentPage.value.index + dir) in 0..lastIndex.value }
+      carry.turnPage = { dir ->
+        val target = currentPage.value.index + dir
+        if (target in 0..lastIndex.value) { pageChanged.value(target); true } else false
+      }
+    }
+    fun dropCarried(held: HomeWidgetCarry.Carried) {
+      carry.carried = null
+      carry.dwell.reset()
+      val g = held.geometry
+      val pageIndex = currentPage.value.index
+      val now = latestWidgets.value
+      val slot = HomeCarryRules.dropSlot(carry.pointer.x - held.grab.x - g.gridLeft, carry.pointer.y - held.grab.y - g.gridTop,
+          g.columnStep, g.rowStep, held.columns, held.halfRows, pageIndex, HomeSlots.freeSpotsForEditing(now, held.key))
+      val moved = slot?.let { HomeSlots.moveForEditing(now, held.key, it) }
+      if (slot == null || moved == null) {
+        carryContext.showHomeLayoutRefusal("No room for ${held.label} on page ${pageIndex + 1}. It stayed where it was.")
+        return
+      }
+      if (moved == now) return
+      latestChanged.value(now, moved)
+      carry.undo = HomeWidgetCarry.Undo(now, moved, "${held.label} moved to page ${slot.page + 1}")
+    }
     // Settle to the target once the finger lifts (or a button/Move jumps pages). While a drag is in
     // progress it owns `scroll`, so this stays out of the way until the drag ends.
     LaunchedEffect(page.index, page.count, dragging) {
@@ -154,6 +192,24 @@ internal fun ApprovedWidgetArea(
       settled = page.index
     }
     BoxWithConstraints(modifier.clipToBounds().semantics { contentDescription = "Home widgets" }
+        .onGloballyPositioned { carry.area = it }
+        // While a widget is carried, this owns the finger: it tracks it, turns pages at the edges and
+        // drops on release. Initial pass + consume, so the page swipe below never sees the gesture.
+        .then(if (!carryOffered) Modifier else Modifier.pointerInput(Unit) {
+          awaitPointerEventScope {
+            while (true) {
+              val event = awaitPointerEvent(PointerEventPass.Initial)
+              val held = carry.carried ?: continue
+              val change = event.changes.firstOrNull() ?: continue
+              carry.pointer = change.position
+              event.changes.forEach { it.consume() }
+              if (event.changes.none { it.pressed }) { dropCarried(held); continue }
+              val dir = carry.dwell.feed(change.position.x, size.width.toFloat(), carryBandPx, change.uptimeMillis,
+                  carry.canTurn(-1), carry.canTurn(1))
+              if (dir != 0) carry.turnPage(dir)
+            }
+          }
+        })
         .then(if (!homeActive || page.count < 2 || placing) Modifier else Modifier.pointerInput(page.count) {
           val tracker = VelocityTracker()
           var startScroll = 0f
@@ -182,6 +238,7 @@ internal fun ApprovedWidgetArea(
         })) {
       val widthPx = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.toPx() }
       SideEffect { if (viewportWidthPx != widthPx) viewportWidthPx = widthPx }
+      CompositionLocalProvider(LocalHomeWidgetCarry provides if (carryOffered) carry else null) {
       for (index in HomePagerWindow.composed(page.index, settled, prepared.lastIndex)) key(index) {
         val displayed = prepared[index]
         val selected = index == page.index
@@ -203,6 +260,10 @@ internal fun ApprovedWidgetArea(
                 onEnterEdit, onRemove, editMode && selected)
           }
         }
+      }
+      }
+      if (carryOffered || carry.undo != null) HomeWidgetCarryOverlay(carry, widgets, page.index, settled == page.index) { undo ->
+        latestChanged.value(undo.after, undo.before)
       }
     }
   } else {

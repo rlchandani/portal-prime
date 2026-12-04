@@ -29,6 +29,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -97,6 +100,10 @@ internal fun ApprovedPackedWidgetGrid(
       CompactWidgetGrid.geometry(layoutClass, editMode, placements, maxWidth.value, maxHeight.value, gap.value,
           reservedLeftHalfRows)
     }
+    // Portal+ Customize: a drag held at the screen edge is carried to the next page (HomeWidgetCarry).
+    val carry = LocalHomeWidgetCarry.current?.takeIf { compactGeometry == null }
+    val ghostLayer = rememberGraphicsLayer()
+    val carryBand = with(LocalDensity.current) { HomeCarryRules.EDGE_BAND_DP.dp.toPx() }
     val foldOffset = compactGeometry?.foldOffset ?: 0
     val folded = compactGeometry?.folded == true
     val column = if (compactGeometry == null) ((maxWidth - gap * 3) / 4).coerceAtLeast(1.dp) else compactGeometry.columnDp.dp
@@ -141,6 +148,29 @@ internal fun ApprovedPackedWidgetGrid(
       val row = (halfRow / 2f).roundToInt().coerceIn(0, ((4 - placement.rows) / 2).coerceAtLeast(0))
       return column to row
     }
+    /** The edge dwell fired: snapshot the card, hand it to the widget area, stop this page's drag. */
+    suspend fun handOver(carry: HomeWidgetCarry, snap: ApprovedWidgetDragState.Snapshot, nowMs: Long, owner: Any): Boolean {
+      val area = carry.area?.takeIf { it.isAttached } ?: return false
+      val viewport = viewportCoordinates?.takeIf { it.isAttached } ?: return false
+      val inArea = area.localPositionOf(viewport, Offset(snap.pointerX, snap.pointerY))
+      val direction = carry.dwell.feed(inArea.x, area.size.width.toFloat(), carryBand, nowMs,
+          carry.canTurn(-1), carry.canTurn(1))
+      if (direction == 0) return false
+      val index = widgets.indexOfFirst { it.key == snap.key }.takeIf { it >= 0 } ?: return false
+      val placement = placements.firstOrNull { it.index == index } ?: return false
+      val source = bounds.firstOrNull { it.key == snap.key } ?: return false
+      val ghost = runCatching { ghostLayer.toImageBitmap() }
+          .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
+      val grab = Offset(snap.pointerX - (source.left + snap.translationX),
+          snap.pointerY - (source.top + snap.translationY - scroll.value))
+      val origin = area.localPositionOf(viewport, Offset(0f, -scroll.value.toFloat()))
+      val carried = HomeWidgetCarry.Carried(snap.key, customWidgetLabel(widgets[index].kind), placement.columns,
+          placement.rows, ghost, grab, HomeWidgetCarry.Geometry(origin.x, origin.y, columnStep, rowStep, gapPx),
+          fromPage = -1)
+      if (!carry.begin(carried, inArea, direction)) return false
+      cancelDrag(owner)
+      return true
+    }
     // Invalidation is synchronous with composition disposal, including retained inactive pages.
     DisposableEffect(editMode, pageActive, widgets, bounds, viewportHeightPx) {
       resetDrag()
@@ -164,6 +194,7 @@ internal fun ApprovedPackedWidgetGrid(
             previousFrame = frame
             if (delta != 0f) scrollBy(delta)
             publishPreview()
+            if (carry != null && handOver(carry, current, frame / 1_000_000L, owner)) break
           }
         }
       } finally {
@@ -266,7 +297,12 @@ internal fun ApprovedPackedWidgetGrid(
                       translationX = preview?.takeIf { it.key == widget.key }?.translationX ?: 0f
                       translationY = preview?.takeIf { it.key == widget.key }?.translationY ?: 0f
                       alpha = if (preview?.key == widget.key) .88f else 1f
-                    },
+                    }
+                    // Only the card being dragged records itself, for the carried snapshot.
+                    .then(if (carry != null && dragging) Modifier.drawWithContent {
+                      ghostLayer.record { this@drawWithContent.drawContent() }
+                      drawLayer(ghostLayer)
+                    } else Modifier),
                     cellSpan, drag, grip) }
                 if (cardDensity == null || widget.isAppWidget) cardContent()
                 else CompositionLocalProvider(LocalDensity provides cardDensity) { ProvideHearthpaneTouchTargets(cardContent) }
