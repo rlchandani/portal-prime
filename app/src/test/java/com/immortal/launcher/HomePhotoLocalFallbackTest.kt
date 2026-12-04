@@ -88,8 +88,30 @@ class HomePhotoLocalFallbackTest {
     }
   }
 
+  // Home UX #3: the hour picks which photo the step starts at; a broken one falls through to the next.
+  @Test fun theHourChoosesThePhotoAndABrokenOneFallsThroughToTheNext() {
+    withPhotos(listOf("01_good.png" to "good", "02_bad.jpg" to "bad", "03_late.png" to "good"), hour = 1) { actual, good, attempts, _ ->
+      assertSame(good, actual)
+      assertEquals(listOf("bad:bounds", "good:bounds", "good:full"), attempts)
+    }
+  }
+
+  @Test fun thePickSaysWhereItSitsAndFallsBackToTheFilesDate() {
+    var pick: HomePhotoPick? = null
+    withPhotos(listOf("01_good.png" to "good", "02_good.png" to "good"), hour = 3, onPick = { pick = it }) { _, _, _, folder ->
+      val chosen = File(folder, "02_good.png")
+      assertEquals(1, pick?.index)
+      assertEquals(2, pick?.size)
+      // The generated files carry no EXIF date, so the caption uses the file's modified date.
+      assertEquals(chosen.lastModified(), pick?.takenMs)
+      assertEquals(folder.name, pick?.sourceName)
+    }
+  }
+
   private fun withPhotos(
       files: List<Pair<String, String>>,
+      hour: Long = 0L,
+      onPick: (HomePhotoPick?) -> Unit = {},
       check: (Bitmap?, Bitmap, List<String>, File) -> Unit,
   ) {
     val folder = temporary.newFolder()
@@ -129,8 +151,10 @@ class HomePhotoLocalFallbackTest {
               }
               val loader = Class.forName("com.immortal.launcher.ApprovedHomePhotoKt")
                   .getDeclaredMethod("loadApprovedHomePhoto", Context::class.java,
-                      ScreensaverConfig.Settings::class.java).apply { isAccessible = true }
-              val actual = loader.invoke(null, context, settings) as Bitmap?
+                      ScreensaverConfig.Settings::class.java, java.lang.Long.TYPE).apply { isAccessible = true }
+              val pick = loader.invoke(null, context, settings, hour) as HomePhotoPick?
+              onPick(pick)
+              val actual = pick?.bitmap
               check(actual, good, attempts.toList(), folder)
             }
           }

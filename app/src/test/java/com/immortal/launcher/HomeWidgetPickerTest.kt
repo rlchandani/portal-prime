@@ -71,6 +71,24 @@ class HomeWidgetPickerTest {
     assertFalse(HomeWidgetStore.KIND_WEATHER in HomeWidgetPicker.livePreviewKinds)
   }
 
+  // Home UX #4 (mock h4-after): every everyday widget previews real content.
+  @Test fun cachedPreviews_coverTheFetchingEverydayKinds_andNeverOverlapLivePreviews() {
+    assertEquals(setOf(HomeWidgetStore.KIND_WEATHER, HomeWidgetStore.KIND_CALENDAR, HomeWidgetStore.KIND_HA,
+        HomeWidgetStore.KIND_CALLS), HomeWidgetPicker.cachedPreviewKinds)
+    assertTrue(HomeWidgetPicker.cachedPreviewKinds.intersect(HomeWidgetPicker.livePreviewKinds).isEmpty())
+    // Only Wi-Fi (its QR would decrypt the password) keeps a static preview among the everyday widgets.
+    assertEquals(listOf(HomeWidgetStore.KIND_WIFI), HomeWidgetPicker.everyday.filterNot {
+      it in HomeWidgetPicker.livePreviewKinds || it in HomeWidgetPicker.cachedPreviewKinds })
+  }
+
+  @Test fun moreTile_namesWhatItHolds() {
+    assertEquals(listOf("Routines", "Chores"), HomeWidgetPicker.moreNames(
+        listOf(HomeWidgetStore.KIND_ROUTINES, HomeWidgetStore.KIND_CHORES), providerCount = 0))
+    assertEquals(listOf("News", "Android app widgets"), HomeWidgetPicker.moreNames(
+        listOf(HomeWidgetStore.KIND_NEWS), providerCount = 3))
+    assertEquals(emptyList<String>(), HomeWidgetPicker.moreNames(emptyList(), providerCount = 0))
+  }
+
   @Test fun sports_isOfferedOnlyWithPersonalizationOn() {
     assertEquals(HomeWidgetPicker.more(true, true), HomeWidgetPicker.more(true, true, sports = false))
     assertFalse(HomeWidgetStore.KIND_SPORTS in HomeWidgetPicker.more(advanced = true, photoMemoryAllowed = true))

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -39,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -59,9 +61,10 @@ import kotlinx.coroutines.delay
  * "+N more" tile once there are more rooms than fit, and one smart line at the bottom only when there
  * is something to act on (an unseen video message → Play, else an unseen missed call → Call back).
  * With nothing new the line is gone and the faces grow into its space. Recents live behind "Open".
+ * [refreshPresence] false (the "Add a widget" preview) asks the house for no fresh hellos.
  */
 @Composable
-internal fun CallsHomeWidget(modifier: Modifier = Modifier) {
+internal fun CallsHomeWidget(modifier: Modifier = Modifier, refreshPresence: Boolean = true) {
   val context = LocalContext.current
   val peers by CallingStore.peers.collectAsState()
   val history by CallingStore.history.collectAsState()
@@ -70,7 +73,8 @@ internal fun CallsHomeWidget(modifier: Modifier = Modifier) {
   val pageActive = LocalApprovedLauncherPageActive.current
   var now by remember { mutableLongStateOf(Calling.now()) }
   LaunchedEffect(pageActive) {
-    if (pageActive) Calling.refreshPresence(context)
+    // A picker preview ([refreshPresence] false) shows the presence Home already knows.
+    if (pageActive && refreshPresence) Calling.refreshPresence(context)
     while (pageActive) { now = Calling.now(); delay(PRESENCE_TICK_MS) }
   }
   val use24 = rememberUse24HourClock()
@@ -82,72 +86,100 @@ internal fun CallsHomeWidget(modifier: Modifier = Modifier) {
   val sorted = remember(peers) { CallPeers.forHome(peers, Int.MAX_VALUE) }
   val online = CallsHomeLayout.onlineCount(sorted.map { CallPolicy.presence(it, now) })
   val hasLine = message != null || missed != null
-  ImmortalWidgetShell(title = CallsHomeLayout.title(online, sorted.size), openPage = "calls", modifier = modifier,
-      onOpen = { CallsActivity.open(context, recent = hasLine) }, scrollContent = false) {
-    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-      when {
-        HouseholdKey.get(context) == null -> ApprovedHomeWidgetMessage("Pair this Portal in Portal Toolkit to call other rooms")
-        sorted.isEmpty() -> ApprovedHomeWidgetMessage("Other Portals in this home appear here")
-        else -> {
-          val slots = CallsHomeLayout.slots(sorted.size, MAX_FACES)
-          // Columns share the card's width by how many are shown (2 rooms get wide columns and whole
-          // names), capped so a lone face does not stretch.
-          val shown = slots.faces + if (slots.overflow > 0) 1 else 0
-          val column = minOf(maxWidth / shown.coerceAtLeast(1), MAX_COLUMN)
-          // With nothing new to act on, the faces take the smart line's space (design A1).
-          val avatar by animateDpAsState(if (hasLine) AVATAR_WITH_LINE else AVATAR_ALONE, tween(LINE_MS), label = "avatar")
-          Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
-            sorted.take(slots.faces).forEach { peer ->
-              Face(peer, CallPolicy.presence(peer, now), missedBy[peer.id] ?: 0, avatar, column, large = !hasLine)
+  // The faces, their type and spacing scale with the card (Home UX #2, HomeWidgetScale).
+  BoxWithConstraints(modifier) {
+    val scale = HomeWidgetScale.of(maxWidth.value, maxHeight.value)
+    ImmortalWidgetShell(title = CallsHomeLayout.title(online, sorted.size), openPage = "calls", modifier = Modifier.fillMaxSize(),
+        onOpen = { CallsActivity.open(context, recent = hasLine) }, scrollContent = false) {
+      BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        when {
+          HouseholdKey.get(context) == null -> ApprovedHomeWidgetMessage("Pair this Portal in Portal Toolkit to call other rooms")
+          sorted.isEmpty() -> ApprovedHomeWidgetMessage("Other Portals in this home appear here")
+          else -> {
+            val slots = CallsHomeLayout.slots(sorted.size, MAX_FACES)
+            // Columns share the card's width by how many are shown (2 rooms get wide columns and whole
+            // names), capped so a lone face does not stretch.
+            val shown = slots.faces + if (slots.overflow > 0) 1 else 0
+            val metrics = CallsHomeLayout.faceMetrics(scale, maxWidth.value, maxHeight.value, shown, hasLine)
+            // With nothing new to act on, the faces take the smart line's space (design A1).
+            val avatar by animateDpAsState(metrics.avatar.dp, tween(LINE_MS), label = "avatar")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
+              sorted.take(slots.faces).forEach { peer ->
+                Face(peer, CallPolicy.presence(peer, now), missedBy[peer.id] ?: 0, avatar, metrics)
+              }
+              if (slots.overflow > 0) MoreTile(sorted.drop(slots.faces), slots.overflow, avatar, metrics)
             }
-            if (slots.overflow > 0) MoreTile(sorted.drop(slots.faces), slots.overflow, avatar, column, large = !hasLine)
+          }
+        }
+      }
+      AnimatedVisibility(visible = hasLine, enter = expandVertically(tween(LINE_MS)) + fadeIn(tween(LINE_MS)),
+          exit = shrinkVertically(tween(LINE_MS)) + fadeOut(tween(LINE_MS))) {
+        when {
+          message != null -> SmartLine(icon = "play", iconTint = ApprovedHomePalette.Text, name = message.fromName,
+              detail = "New message · ${CallsHomeLayout.shortTime(message.atMs, use24)}", action = "Play", scale = scale) {
+            CallingStore.markSeen(context); CallMessages.play(context, message.id)
+          }
+          missed != null -> SmartLine(icon = "phone", iconTint = MISSED_RED, name = missed.peerName,
+              detail = CallsHomeLayout.shortTime(missed.atMs, use24), action = "Call back", scale = scale) {
+            CallingStore.markSeen(context); Calling.dial(context, missed.peerId, CallKind.CALL, video = true)
           }
         }
       }
     }
-    AnimatedVisibility(visible = hasLine, enter = expandVertically(tween(LINE_MS)) + fadeIn(tween(LINE_MS)),
-        exit = shrinkVertically(tween(LINE_MS)) + fadeOut(tween(LINE_MS))) {
-      when {
-        message != null -> SmartLine(icon = "play", iconTint = ApprovedHomePalette.Text, name = message.fromName,
-            detail = "New message · ${CallsHomeLayout.shortTime(message.atMs, use24)}", action = "Play") {
-          CallingStore.markSeen(context); CallMessages.play(context, message.id)
-        }
-        missed != null -> SmartLine(icon = "phone", iconTint = MISSED_RED, name = missed.peerName,
-            detail = CallsHomeLayout.shortTime(missed.atMs, use24), action = "Call back") {
-          CallingStore.markSeen(context); Calling.dial(context, missed.peerId, CallKind.CALL, video = true)
-        }
-      }
-    }
   }
 }
 
 @Composable
-private fun Face(peer: CallPeer, presence: CallPresence, missed: Int, avatar: Dp, width: Dp, large: Boolean) {
+private fun Face(peer: CallPeer, presence: CallPresence, missed: Int, avatar: Dp, metrics: CallsHomeLayout.FaceMetrics) {
   val context = LocalContext.current
-  Column(Modifier.width(width).callClick("Call ${peer.name}", true) { Calling.dial(context, peer.id, CallKind.CALL, video = true) }
-      .padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+  val offline = presence == CallPresence.OFFLINE
+  Column(Modifier.width(metrics.column.dp).callClick("Call ${peer.name}", true) { Calling.dial(context, peer.id, CallKind.CALL, video = true) }
+      .padding(vertical = metrics.pad.dp), horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(metrics.gap.dp)) {
     Box {
-      CallRoomAvatar(peer.name, avatar, presence, ring = Color(0xFF1F2227))
-      if (missed > 0) MissedBadge(missed, Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-6).dp))
+      // An offline room's tile is quieter than the ones you can reach now.
+      Box(if (offline) Modifier.alpha(OFFLINE_ALPHA) else Modifier) {
+        CallRoomAvatar(peer.name, avatar, presence, ring = ApprovedHomePalette.Card, radiusPercent = FACE_RADIUS_PCT,
+            initialsShare = FACE_INITIALS_SHARE, dotShare = FACE_DOT_SHARE)
+      }
+      if (missed > 0) MissedBadge(missed, metrics.badge.dp, Modifier.align(Alignment.TopEnd)
+          .offset(x = (metrics.badge * BADGE_OVERHANG).dp, y = (-metrics.badge * BADGE_OVERHANG).dp))
     }
-    Text(peer.name, color = ApprovedHomePalette.Text, fontSize = if (large) 26.sp else 24.sp, fontWeight = FontWeight.SemiBold,
-        maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-    Text(if (missed > 0) "Missed" else presence.label, color = if (missed > 0) MISSED_RED else ApprovedHomePalette.Secondary,
-        fontSize = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+    FaceLabels(peer.name, if (missed > 0) "Missed" else presence.label, statusColor(presence, missed), metrics)
   }
+}
+
+@Composable
+private fun FaceLabels(name: String, status: String, statusColor: Color, metrics: CallsHomeLayout.FaceMetrics) {
+  Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Text(name, color = ApprovedHomePalette.Text, fontSize = metrics.name.sp, lineHeight = (metrics.name * CallsHomeLayout.LINE).sp,
+        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+    Text(status, color = statusColor, fontSize = metrics.status.sp, lineHeight = (metrics.status * CallsHomeLayout.LINE).sp,
+        maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+  }
+}
+
+/** Missed in red, a reachable room in its presence green, anything else quiet. */
+@Composable
+private fun statusColor(presence: CallPresence, missed: Int): Color = when {
+  missed > 0 -> MISSED_RED
+  presence == CallPresence.AVAILABLE -> CallColors.presence(presence)
+  else -> ApprovedHomePalette.Secondary
 }
 
 /** The fourth slot once there are more rooms than fit: their initials in a 2 x 2 cluster, "+N more". */
 @Composable
-private fun MoreTile(rest: List<CallPeer>, more: Int, avatar: Dp, width: Dp, large: Boolean) {
+private fun MoreTile(rest: List<CallPeer>, more: Int, avatar: Dp, metrics: CallsHomeLayout.FaceMetrics) {
   val context = LocalContext.current
-  Column(Modifier.width(width).callClick("See all $more more rooms", true) { CallsActivity.open(context) }
-      .padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Box(Modifier.size(avatar).background(Color(0xFF34373D), RoundedCornerShape(percent = 28)).padding(avatar * 0.12f)) {
-      val mini = (avatar - avatar * 0.24f - 6.dp) / 2
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+  Column(Modifier.width(metrics.column.dp).callClick("See all $more more rooms", true) { CallsActivity.open(context) }
+      .padding(vertical = metrics.pad.dp), horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(metrics.gap.dp)) {
+    val inner = avatar * 0.06f
+    Box(Modifier.size(avatar).background(Color(0xFF34373D), RoundedCornerShape(percent = FACE_RADIUS_PCT)).padding(avatar * 0.12f)) {
+      val mini = (avatar - avatar * 0.24f - inner) / 2
+      Column(verticalArrangement = Arrangement.spacedBy(inner)) {
         rest.take(4).chunked(2).forEachIndexed { row, pair ->
-          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          Row(horizontalArrangement = Arrangement.spacedBy(inner)) {
             pair.forEachIndexed { col, p ->
               val extra = more - 3
               if (row == 1 && col == 1 && extra > 0) PlusMini("+$extra", mini) else CallRoomAvatar(p.name, mini)
@@ -156,8 +188,7 @@ private fun MoreTile(rest: List<CallPeer>, more: Int, avatar: Dp, width: Dp, lar
         }
       }
     }
-    Text("$more more", color = ApprovedHomePalette.Text, fontSize = if (large) 26.sp else 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-    Text("See all", color = ApprovedHomePalette.Secondary, fontSize = 19.sp, maxLines = 1)
+    FaceLabels("$more more", "See all", ApprovedHomePalette.Secondary, metrics)
   }
 }
 
@@ -169,24 +200,25 @@ private fun PlusMini(text: String, size: Dp) {
 }
 
 @Composable
-private fun MissedBadge(count: Int, modifier: Modifier) {
-  Box(modifier.widthIn(min = 30.dp).height(30.dp).background(Color(0xFF1F2227), CircleShape).padding(3.dp)
-      .background(MISSED_RED, CircleShape).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
-    Text(if (count > 9) "9+" else "$count", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+private fun MissedBadge(count: Int, size: Dp, modifier: Modifier) {
+  Box(modifier.widthIn(min = size).height(size).background(ApprovedHomePalette.Card, CircleShape).padding(size * 0.1f)
+      .background(MISSED_RED, CircleShape).padding(horizontal = size * 0.2f), contentAlignment = Alignment.Center) {
+    Text(if (count > 9) "9+" else "$count", color = Color.White, fontSize = (size.value * 0.5f).sp, fontWeight = FontWeight.Bold)
   }
 }
 
 /** The one line at the bottom of the card: who, when, and the single thing to do about it. */
 @Composable
-private fun SmartLine(icon: String, iconTint: Color, name: String, detail: String, action: String, onAction: () -> Unit) {
+private fun SmartLine(icon: String, iconTint: Color, name: String, detail: String, action: String, scale: Float, onAction: () -> Unit) {
   Column {
-    Spacer(Modifier.height(10.dp))
-    Row(Modifier.fillMaxWidth().background(Color(0x33000000), RoundedCornerShape(24.dp)).padding(start = 20.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      CallIcon(icon, iconTint, 24.dp)
-      Text(name, color = ApprovedHomePalette.Text, fontSize = 23.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+    Spacer(Modifier.height((10 * scale).dp))
+    Row(Modifier.fillMaxWidth().background(Color(0x33000000), RoundedCornerShape((24 * scale).dp))
+        .padding(start = (20 * scale).dp, end = (10 * scale).dp, top = (8 * scale).dp, bottom = (8 * scale).dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy((12 * scale).dp)) {
+      CallIcon(icon, iconTint, (24 * scale).dp)
+      Text(name, color = ApprovedHomePalette.Text, fontSize = (23 * scale).sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
           overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-      Text("· $detail", color = ApprovedHomePalette.Secondary, fontSize = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+      Text("· $detail", color = ApprovedHomePalette.Secondary, fontSize = (21 * scale).sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
           modifier = Modifier.weight(1f))
       CallPill(action, onAction, icon = if (action == "Play") "play" else "phone", style = CallButtonStyle.OK, size = CallButtonSize.SM)
     }
@@ -213,11 +245,51 @@ internal object CallsHomeLayout {
   /** Unseen missed calls per room id. */
   fun unseenMissedByPeer(history: List<CallHistoryEntry>): Map<String, Int> =
       history.filter { it.missed && !it.seen }.groupingBy { it.peerId }.eachCount()
+
+  /** One face's sizes in dp (sp for the type) at a [HomeWidgetScale]. */
+  data class FaceMetrics(val avatar: Float, val name: Float, val status: Float, val gap: Float, val pad: Float,
+      val column: Float, val badge: Float)
+
+  /** Line height as a share of the font size, so [faceMetrics] knows how tall the labels are. */
+  const val LINE = 1.25f
+  const val AVATAR_ALONE_DP = 136f
+  const val AVATAR_WITH_LINE_DP = 112f
+  const val NAME_SP = 30f
+  const val STATUS_SP = 22f
+  const val MAX_COLUMN_DP = 190f
+  private const val GAP_DP = 8f
+  private const val PAD_DP = 6f
+  private const val BADGE_DP = 30f
+  private const val MIN_AVATAR_DP = 40f
+  /** A tile leaves a fifth of its column as air between neighbours. */
+  private const val AVATAR_COLUMN_SHARE = 0.8f
+  /** Type follows a squeezed face down, but never below 70% of the slot's size. */
+  private const val MIN_TYPE_SHARE = 0.7f
+
+  /**
+   * The approved 1x1 sizes (136 dp tiles, 30 sp names, 22 sp status) times [scale], then fitted
+   * to the [contentWidth] x [contentHeight] the faces have: [columns] across, with room under each
+   * tile for its two labels. The smart line's presence ([hasLine]) gives the tiles less height.
+   */
+  fun faceMetrics(scale: Float, contentWidth: Float, contentHeight: Float, columns: Int, hasLine: Boolean): FaceMetrics {
+    val base = (if (hasLine) AVATAR_WITH_LINE_DP else AVATAR_ALONE_DP) * scale
+    val column = minOf(contentWidth / columns.coerceAtLeast(1), MAX_COLUMN_DP * scale)
+    val gap = GAP_DP * scale
+    val pad = PAD_DP * scale
+    val labels = (NAME_SP + STATUS_SP) * LINE * scale + gap + pad * 2
+    val avatar = minOf(base, column * AVATAR_COLUMN_SHARE, contentHeight - labels).coerceAtLeast(MIN_AVATAR_DP)
+    val type = scale * (avatar / base).coerceIn(MIN_TYPE_SHARE, 1f)
+    return FaceMetrics(avatar, NAME_SP * type, STATUS_SP * type, gap, pad, column, BADGE_DP * type)
+  }
 }
 
-private val MAX_COLUMN = 190.dp
-private val AVATAR_WITH_LINE = 84.dp
-private val AVATAR_ALONE = 92.dp
+/** Mock h2-after: a 136 dp tile with a ~34 dp corner, 48 sp initials and a ~24 dp presence dot. */
+private const val FACE_RADIUS_PCT = 25
+private const val FACE_INITIALS_SHARE = 48f / 136f
+private const val FACE_DOT_SHARE = 24f / 136f
+private const val OFFLINE_ALPHA = 0.72f
+/** How far the missed badge sits past the tile's corner, as a share of its size. */
+private const val BADGE_OVERHANG = 0.2f
 private val MISSED_RED = Color(0xFFE5484D)
 private const val MAX_FACES = 4
 private const val LINE_MS = 260

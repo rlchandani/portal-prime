@@ -197,18 +197,29 @@ internal fun CallGlassChip(text: String, icon: String? = null) {
   }
 }
 
-/** A room avatar: gradient tile (radius 28%) with initials, optional presence dot. */
+/**
+ * A room avatar: gradient tile (radius 28% unless [radiusPercent] says otherwise) with initials,
+ * optional presence dot. [initialsShare] and [dotShare] size the initials and dot against [size].
+ */
 @Composable
-internal fun CallRoomAvatar(name: String, size: Dp, presence: CallPresence? = null, ring: Color = Color(0xFF2B2B2B)) {
+internal fun CallRoomAvatar(
+    name: String,
+    size: Dp,
+    presence: CallPresence? = null,
+    ring: Color = Color(0xFF2B2B2B),
+    radiusPercent: Int = AVATAR_RADIUS_PCT,
+    initialsShare: Float = INITIALS_SHARE,
+    dotShare: Float = DOT_SHARE,
+) {
   val (a1, a2) = remember(name) { CallColors.avatar(name) }
-  val shape = RoundedCornerShape(percent = AVATAR_RADIUS_PCT)
+  val shape = RoundedCornerShape(percent = radiusPercent)
   Box(Modifier.size(size)) {
     Box(Modifier.size(size).background(Brush.radialGradient(listOf(a1, a2), center = Offset.Unspecified), shape)
         .semantics { contentDescription = name }, contentAlignment = Alignment.Center) {
-      Text(CallingCopy.initials(name), color = Color.White, fontSize = (size.value * INITIALS_SHARE).sp, fontWeight = FontWeight.Bold)
+      Text(CallingCopy.initials(name), color = Color.White, fontSize = (size.value * initialsShare).sp, fontWeight = FontWeight.Bold)
     }
     presence?.let { p ->
-      val dot = size * DOT_SHARE
+      val dot = size * dotShare
       Box(Modifier.align(Alignment.BottomEnd).size(dot).background(ring, CircleShape).padding(dot * DOT_RING)
           .background(CallColors.presence(p), CircleShape))
     }

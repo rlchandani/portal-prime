@@ -42,6 +42,19 @@ internal object HomeWidgetPicker {
       HomeWidgetStore.KIND_TIMERS, HomeWidgetStore.KIND_TODO, HomeWidgetStore.KIND_ALARM,
       HomeWidgetStore.KIND_WORLD_CLOCK, HomeWidgetStore.KIND_QUICK_CONTROLS)
 
+  /**
+   * Kinds whose real widget would fetch or poll, previewed instead by their own layout over what
+   * Home already knows (HomeCachedWidgetPreview: the real widget's last reading, saved settings,
+   * in-memory presence). They never start a request of their own.
+   */
+  val cachedPreviewKinds: Set<String> = setOf(
+      HomeWidgetStore.KIND_WEATHER, HomeWidgetStore.KIND_CALENDAR, HomeWidgetStore.KIND_HA,
+      HomeWidgetStore.KIND_CALLS)
+
+  /** The More tile's list of what it holds: the extra kinds, then app widgets when there are any. */
+  fun moreNames(more: List<String>, providerCount: Int): List<String> =
+      more.map(::label) + listOfNotNull("Android app widgets".takeIf { providerCount > 0 })
+
   /** The shape a new widget of [kind] starts with: its natural size when it fits, else the first that does. */
   fun initialShape(kind: String, fitting: List<Pair<Int, Int>>): Pair<Int, Int>? {
     val natural = if (kind == HomeWidgetStore.KIND_PHOTO_MEMORY) 2 to 4 else 1 to 2

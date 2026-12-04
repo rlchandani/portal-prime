@@ -195,8 +195,9 @@ private fun HomeAppWidgetPlaceholder(label: String, image: ImageBitmap?) {
 }
 
 /**
- * Static representative preview for kinds whose real widget would fetch or poll just to be seen:
- * the real heading over a quiet skeleton of the card's layout. No sample data is invented.
+ * Static representative preview for the remaining kinds whose real widget would fetch, poll or
+ * decrypt just to be seen (news, markets, Wi-Fi): the real heading over a quiet skeleton of the
+ * card's layout. No sample data is invented.
  */
 @Composable
 internal fun HomeStaticWidgetPreview(kind: String, modifier: Modifier = Modifier) {
@@ -213,21 +214,11 @@ internal fun HomeStaticWidgetPreview(kind: String, modifier: Modifier = Modifier
     ApprovedHomeWidgetHeading(HomeWidgetPicker.label(kind), HomeWidgetPicker.icon(kind), action = null) { }
     Spacer(Modifier.height(18.dp))
     when (kind) {
-      HomeWidgetStore.KIND_WEATHER -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) { line(.55f, 76.dp, 0.dp); line(.7f); line(.45f) }
-        ApprovedHomeIcon("weather", Modifier.size(72.dp),
-            if (com.immortal.launcher.ui.theme.LocalApprovedPalette.current.dark) Color(0xFFF4DB93) else Color(0xFF99610F))
-      }
-      HomeWidgetStore.KIND_CALENDAR, HomeWidgetStore.KIND_NEWS -> repeat(3) {
+      HomeWidgetStore.KIND_NEWS -> repeat(3) {
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
           Box(Modifier.weight(.35f)) { line(1f, 18.dp, 0.dp) }
           Box(Modifier.weight(.65f)) { line(1f, 18.dp, 0.dp) }
         }
-      }
-      HomeWidgetStore.KIND_HA -> {
-        line(.75f, 26.dp, 0.dp); line(.9f)
-        Box(Modifier.padding(top = 22.dp).width(190.dp).height(52.dp).clip(RoundedCornerShape(26.dp))
-            .background(ApprovedHomePalette.Chrome))
       }
       HomeWidgetStore.KIND_CRYPTO, HomeWidgetStore.KIND_STOCKS, HomeWidgetStore.KIND_OPTIONS -> repeat(3) {
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -342,7 +333,7 @@ private fun ColumnScope.HomePickerGrid(
       }
     }
     item(key = "more", contentType = "more") {
-      HomeMoreTile(if (showMore) "Fewer" else "More", if (showMore) null else "$extra more", tileHeight, onToggleMore)
+      HomeMoreTile(showMore, HomeWidgetPicker.moreNames(more, providers?.size ?: 0), extra, tileHeight, onToggleMore)
     }
     if (showMore) {
       items(more, key = { it }, contentType = { "kind" }) { kind ->
@@ -383,24 +374,27 @@ private fun HomePickerTile(label: String, height: Dp, onClick: () -> Unit, conte
   }
 }
 
+/**
+ * The More entry, drawn like the widgets around it (heading, then what it holds) so its label shows
+ * even when the grid cuts the tile off: "More widgets · 9 more" with their names, or "Fewer widgets".
+ */
 @Composable
-private fun HomeMoreTile(title: String, subtitle: String?, height: Dp, onClick: () -> Unit) {
-  val line = ApprovedHomePalette.Secondary.copy(alpha = .5f)
-  Box(Modifier.fillMaxWidth().height(height).semantics { contentDescription = subtitle?.let { "$title, $it" } ?: title }
-      .tvFocusable(CardShape, focusScale = 1f, ringColor = ApprovedHomePalette.Accent, onClick = onClick),
-      contentAlignment = Alignment.Center) {
-    Canvas(Modifier.matchParentSize()) {
-      val stroke = 2.dp.toPx()
-      drawRoundRect(line, topLeft = Offset(stroke / 2, stroke / 2), size = Size(size.width - stroke, size.height - stroke),
-          cornerRadius = CornerRadius(24.dp.toPx()),
-          style = Stroke(stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 8.dp.toPx()))))
-    }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-      Text(title, color = ApprovedHomePalette.Text, fontSize = 34.sp, lineHeight = 42.sp, fontWeight = FontWeight.Medium,
+private fun HomeMoreTile(showing: Boolean, names: List<String>, extra: Int, height: Dp, onClick: () -> Unit) {
+  val title = if (showing) "Fewer widgets" else "More widgets"
+  val summary = if (showing) "Hide the extra widgets" else "$extra more"
+  ApprovedHomeSurface(Modifier.fillMaxWidth().height(height)) {
+    Column(Modifier.fillMaxSize().padding(30.dp).clearAndSetSemantics { }) {
+      ApprovedHomeWidgetHeading(title, if (showing) "close" else "plus", action = null) { onClick() }
+      Spacer(Modifier.height(18.dp))
+      Text(summary, color = ApprovedHomePalette.Text, fontSize = 34.sp, lineHeight = 42.sp, fontWeight = FontWeight.Medium,
           maxLines = 1, overflow = TextOverflow.Ellipsis)
-      subtitle?.let { Text(it, color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp, maxLines = 1,
-          overflow = TextOverflow.Ellipsis) }
+      if (!showing && names.isNotEmpty()) {
+        Text(names.joinToString(", "), color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp,
+            maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
+      }
     }
+    Box(Modifier.matchParentSize().semantics { contentDescription = "$title, $summary"; role = Role.Button }
+        .tvFocusable(CardShape, focusScale = 1f, ringColor = ApprovedHomePalette.Accent, onClick = onClick))
   }
 }
 

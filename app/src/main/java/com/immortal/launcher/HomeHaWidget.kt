@@ -70,12 +70,7 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
     val openHome: () -> Unit = if (controlCenter) openControlCenter else { { HomeDashboardActivity.openDashboard(context) } }
     ImmortalWidgetShell(title = "Home Assistant", openPage = "ha", modifier = modifier,
         onOpen = openHome, duplicatesBodyAction = true) {
-      Text("Your home dashboard", color = ApprovedHomePalette.Text, fontSize = 26.sp,
-          lineHeight = 34.sp, fontWeight = FontWeight.Medium)
-      Text("Open your rooms, devices and scenes.", color = ApprovedHomePalette.Secondary,
-          fontSize = 22.sp, lineHeight = 30.sp, modifier = Modifier.padding(top = 14.dp))
-      Spacer(Modifier.height(22.dp))
-      ApprovedHomePillButton(if (controlCenter) "Open Home Control" else "Open dashboard", onClick = openHome)
+      HaDashboardBody(if (controlCenter) "Open Home Control" else "Open dashboard", openHome)
     }
     return
   }
@@ -106,10 +101,7 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
   ImmortalWidgetShell(title = "Home Assistant", openPage = "ha", onOpen = if (controlCenter) openControlCenter else null,
       modifier = modifier.tvFocusableRow { if (controlCenter) openControlCenter() else open() }) {
     when {
-      !configured -> {
-        Text("Connect your home", color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 34.sp)
-        ApprovedHomeTextButton("Set up Home Assistant", onClick = open)
-      }
+      !configured -> HaConnectPrompt(open)
       entities.isEmpty() -> ApprovedHomeWidgetMessage("Add entities to control")
       else -> {
         val byId = remember(states) { (states ?: emptyList()).associateBy { it.entityId } }
@@ -160,8 +152,30 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
   }
 }
 
+/** A dashboard is set up: the card is one way into it. */
+@Composable
+internal fun HaDashboardBody(action: String, onOpen: () -> Unit) {
+  Text("Your home dashboard", color = ApprovedHomePalette.Text, fontSize = 26.sp,
+      lineHeight = 34.sp, fontWeight = FontWeight.Medium)
+  Text("Open your rooms, devices and scenes.", color = ApprovedHomePalette.Secondary,
+      fontSize = 22.sp, lineHeight = 30.sp, modifier = Modifier.padding(top = 14.dp))
+  Spacer(Modifier.height(22.dp))
+  ApprovedHomePillButton(action, onClick = onOpen)
+}
+
+/** Not connected yet (mock h4-after): what the card will show, and the one action that connects it. */
+@Composable
+internal fun HaConnectPrompt(onConnect: () -> Unit) {
+  Text("Your home, at a glance", color = ApprovedHomePalette.Text, fontSize = 26.sp,
+      lineHeight = 34.sp, fontWeight = FontWeight.Medium)
+  Text("Lights, locks and scenes from Home Assistant.", color = ApprovedHomePalette.Secondary,
+      fontSize = 22.sp, lineHeight = 30.sp, modifier = Modifier.padding(top = 14.dp))
+  Spacer(Modifier.height(22.dp))
+  ApprovedHomePillButton("Connect", onClick = onConnect)
+}
+
 /** [HomeRefinements.haWidgetTarget] from the saved Home Assistant, Portal-mode and dashboard settings. */
-private fun haWidgetTarget(context: Context): HomeRefinements.HaWidgetTarget =
+internal fun haWidgetTarget(context: Context): HomeRefinements.HaWidgetTarget =
     HomeRefinements.haWidgetTarget(HaConfig.isConfigured(context), ControlCenterConfig.load(context).bannersOnly,
         HomeDashboardConfig.configured(context))
 
