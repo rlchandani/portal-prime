@@ -74,7 +74,8 @@ internal fun SportsHomeWidget(modifier: Modifier = Modifier) {
   // Re-check staleness between reads: a live score is never shown once its read is a minute old.
   var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
   LaunchedEffect(read) { while (true) { now = System.currentTimeMillis(); delay(STALE_CHECK_MS) } }
-  val use24 = remember { ImmortalSettings.use24HourClock(context) }
+  // Display › Time format, followed live (it was read once and kept until restart).
+  val use24 = rememberUse24HourClock()
   ImmortalWidgetShell(title = "Sports", openPage = "sports", modifier = modifier, scrollContent = false,
       onOpen = { triggerJarvis(context) }) {
     val r = read
