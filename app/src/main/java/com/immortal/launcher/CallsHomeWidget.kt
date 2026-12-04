@@ -61,9 +61,10 @@ import kotlinx.coroutines.delay
  * "+N more" tile once there are more rooms than fit, and one smart line at the bottom only when there
  * is something to act on (an unseen video message → Play, else an unseen missed call → Call back).
  * With nothing new the line is gone and the faces grow into its space. Recents live behind "Open".
+ * [refreshPresence] false (the "Add a widget" preview) asks the house for no fresh hellos.
  */
 @Composable
-internal fun CallsHomeWidget(modifier: Modifier = Modifier) {
+internal fun CallsHomeWidget(modifier: Modifier = Modifier, refreshPresence: Boolean = true) {
   val context = LocalContext.current
   val peers by CallingStore.peers.collectAsState()
   val history by CallingStore.history.collectAsState()
@@ -72,7 +73,8 @@ internal fun CallsHomeWidget(modifier: Modifier = Modifier) {
   val pageActive = LocalApprovedLauncherPageActive.current
   var now by remember { mutableLongStateOf(Calling.now()) }
   LaunchedEffect(pageActive) {
-    if (pageActive) Calling.refreshPresence(context)
+    // A picker preview ([refreshPresence] false) shows the presence Home already knows.
+    if (pageActive && refreshPresence) Calling.refreshPresence(context)
     while (pageActive) { now = Calling.now(); delay(PRESENCE_TICK_MS) }
   }
   val use24 = rememberUse24HourClock()

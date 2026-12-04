@@ -44,28 +44,14 @@ internal fun ApprovedHomeWeather(modifier: Modifier = Modifier) {
       homeRefreshDelay(if (value == null) 60_000L else 30L * 60 * 1000)
     }
   }
+  // The picker's Weather preview shows this card's last reading instead of fetching its own.
+  LaunchedEffect(current, forecast) { HomeWidgetSnapshots.publishWeather(current, forecast?.days?.firstOrNull()) }
   val hourLabels = remember(forecast, use24Hour) { forecast?.hourLabels(use24Hour).orEmpty() }
   Column(modifier.padding(30.dp)) {
     ApprovedHomeWidgetHeading("Weather", "weather") { context.openApprovedHomeSettings("weather") }
     Spacer(Modifier.height(22.dp))
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(current?.let { "${it.temp}°" } ?: "—", color = ApprovedHomePalette.Text,
-            fontSize = 94.sp, lineHeight = 100.sp, fontWeight = FontWeight.Normal,
-            letterSpacing = (-2).sp, modifier = Modifier.weight(1f))
-        if (current == null || current!!.code in 0..3) {
-          ApprovedHomeIcon("weather", Modifier.size(72.dp),
-              if (com.immortal.launcher.ui.theme.LocalApprovedPalette.current.dark)
-                androidx.compose.ui.graphics.Color(0xFFF4DB93) else androidx.compose.ui.graphics.Color(0xFF99610F))
-        } else Text(Weather.emoji(current!!.code), fontSize = 60.sp)
-      }
-      Text(current?.city?.ifBlank { "Weather" } ?: "Weather unavailable",
-          color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 34.sp,
-          modifier = Modifier.padding(top = 18.dp))
-      forecast?.days?.firstOrNull()?.let {
-        Text("H: ${it.hi}° · L: ${it.lo}°", color = ApprovedHomePalette.Secondary,
-            fontSize = 22.sp, lineHeight = 30.sp, modifier = Modifier.padding(top = 8.dp))
-      }
+      ApprovedWeatherNow(current, forecast?.days?.firstOrNull(), missingCity = "Weather unavailable")
       if (mode != ImmortalSettings.WIDGET_OFF) {
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -86,5 +72,27 @@ internal fun ApprovedHomeWeather(modifier: Modifier = Modifier) {
         }
       }
     }
+  }
+}
+
+/** The card's headline: temperature and sky, the place, and today's high and low. */
+@Composable
+internal fun ApprovedWeatherNow(current: Weather.Current?, today: Weather.DayForecast?, missingCity: String) {
+  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Text(current?.let { "${it.temp}°" } ?: "—", color = ApprovedHomePalette.Text,
+        fontSize = 94.sp, lineHeight = 100.sp, fontWeight = FontWeight.Normal,
+        letterSpacing = (-2).sp, modifier = Modifier.weight(1f))
+    if (current == null || current.code in 0..3) {
+      ApprovedHomeIcon("weather", Modifier.size(72.dp),
+          if (com.immortal.launcher.ui.theme.LocalApprovedPalette.current.dark)
+            androidx.compose.ui.graphics.Color(0xFFF4DB93) else androidx.compose.ui.graphics.Color(0xFF99610F))
+    } else Text(Weather.emoji(current.code), fontSize = 60.sp)
+  }
+  Text(current?.city?.ifBlank { "Weather" } ?: missingCity,
+      color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 34.sp,
+      modifier = Modifier.padding(top = 18.dp))
+  today?.let {
+    Text("H: ${it.hi}° · L: ${it.lo}°", color = ApprovedHomePalette.Secondary,
+        fontSize = 22.sp, lineHeight = 30.sp, modifier = Modifier.padding(top = 8.dp))
   }
 }

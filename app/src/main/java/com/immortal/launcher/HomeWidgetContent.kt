@@ -49,8 +49,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.drop
 
 /**
- * Picker and draft previews: the real widget for local-data kinds (cheap, no network), a static
- * representative preview for kinds that would fetch or poll just to be seen.
+ * Picker and draft previews: the real widget for local-data kinds (cheap, no network), the real
+ * layout over already-known data for kinds that would fetch or poll ([HomeCachedWidgetPreview]),
+ * and a static representative preview for the rest.
  */
 internal val HomeWidgetPreviewRenderer: HomeWidgetPreviewContent = { kind, span, modifier ->
   if (kind in HomeWidgetPicker.livePreviewKinds) {
@@ -59,7 +60,8 @@ internal val HomeWidgetPreviewRenderer: HomeWidgetPreviewContent = { kind, span,
           explicitSize = true)
     }
     ImmortalWidgetContent(widget, modifier)
-  } else HomeStaticWidgetPreview(kind, modifier)
+  } else if (kind in HomeWidgetPicker.cachedPreviewKinds) HomeCachedWidgetPreview(kind, modifier)
+  else HomeStaticWidgetPreview(kind, modifier)
 }
 
 @Composable

@@ -74,6 +74,10 @@ internal fun ApprovedHomeCalendar(modifier: Modifier = Modifier) {
   val current = if (state.url == url) state else HomeCalendarState(url, refreshing = !url.isNullOrBlank())
   val rows = current.rows
   val busy = current.refreshing || requestPending
+  // The picker's Calendar preview shows this card's last good read instead of fetching its own.
+  LaunchedEffect(current) {
+    if (!current.refreshing) HomeWidgetSnapshots.publishCalendar(current.url.orEmpty(), current.rows, current.unavailable)
+  }
   Column(modifier.padding(30.dp)) {
     ApprovedHomeWidgetHeading("Calendar", "calendar") { context.openApprovedHomeSettings("calendar") }
     Spacer(Modifier.height(22.dp))
@@ -87,31 +91,12 @@ internal fun ApprovedHomeCalendar(modifier: Modifier = Modifier) {
       }
       when {
         url.isNullOrBlank() -> item(key = "setup", contentType = "empty") {
-          Column(verticalArrangement = Arrangement.spacedBy(23.dp)) {
-          Text("Add your calendar", color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 34.sp)
-          Text("See your upcoming events here.", color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp)
-          ApprovedHomePillButton("Add calendar") { context.openApprovedHomeSettings("calendar-url") }
-          }
+          ApprovedCalendarSetup { context.openApprovedHomeSettings("calendar-url") }
         }
         rows.isEmpty() && !current.unavailable -> item(key = "empty", contentType = "empty") {
           Text(if (current.refreshing) "Loading calendar…" else "No upcoming events", color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp)
         }
-        rows.isNotEmpty() -> items(rows, key = { it.key }, contentType = { "event" }) { row ->
-            Column {
-              Text(row.kicker,
-                  color = ApprovedHomePalette.Secondary, fontSize = 18.sp, lineHeight = 24.sp)
-              Spacer(Modifier.height(10.dp))
-              // Size the accent rail to the title, not a fixed 67dp: a 1-line event is ~32dp, so the old
-              // fixed bar dangled ~35dp below it. IntrinsicSize.Min + fillMaxHeight make the bar match the
-              // title's real height for both 1- and 2-line events.
-              Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                Box(Modifier.width(4.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp))
-                    .background(ApprovedHomePalette.Accent))
-                Text(row.title, color = ApprovedHomePalette.Text, fontSize = 24.sp, lineHeight = 32.sp,
-                    fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-              }
-            }
-        }
+        rows.isNotEmpty() -> items(rows, key = { it.key }, contentType = { "event" }) { row -> ApprovedCalendarRow(row) }
       }
       if (!url.isNullOrBlank()) {
         item(key = "refresh", contentType = "action") {
@@ -126,6 +111,35 @@ internal fun ApprovedHomeCalendar(modifier: Modifier = Modifier) {
           }
         }
       }
+    }
+  }
+}
+
+/** The calendar's empty state: what the card is for, and the one action that sets it up. */
+@Composable
+internal fun ApprovedCalendarSetup(onAdd: () -> Unit) {
+  Column(verticalArrangement = Arrangement.spacedBy(23.dp)) {
+    Text("Add your calendar", color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 34.sp)
+    Text("See your upcoming events here.", color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp)
+    ApprovedHomePillButton("Add calendar", onClick = onAdd)
+  }
+}
+
+/** One upcoming event: its when-line over the title beside the accent rail. */
+@Composable
+internal fun ApprovedCalendarRow(row: HomePresentationCalendar.Row) {
+  Column {
+    Text(row.kicker,
+        color = ApprovedHomePalette.Secondary, fontSize = 18.sp, lineHeight = 24.sp)
+    Spacer(Modifier.height(10.dp))
+    // Size the accent rail to the title, not a fixed 67dp: a 1-line event is ~32dp, so the old
+    // fixed bar dangled ~35dp below it. IntrinsicSize.Min + fillMaxHeight make the bar match the
+    // title's real height for both 1- and 2-line events.
+    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+      Box(Modifier.width(4.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp))
+          .background(ApprovedHomePalette.Accent))
+      Text(row.title, color = ApprovedHomePalette.Text, fontSize = 24.sp, lineHeight = 32.sp,
+          fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
   }
 }
