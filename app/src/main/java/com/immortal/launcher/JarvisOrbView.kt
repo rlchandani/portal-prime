@@ -114,10 +114,11 @@ internal class JarvisOrbView(context: Context, private val dimmed: Boolean) : Vi
       canvas.drawCircle(cx, cy, dotPx / 2f, dot)
       return
     }
-    val savedColor = dot.color
-    dot.color = android.graphics.Color.argb(255, 120, 122, 128)
+    // The dot's paint carries a gradient shader, so dim it by alpha rather than colour.
+    val savedAlpha = dot.alpha
+    dot.alpha = MUTED_DOT_ALPHA
     canvas.drawCircle(cx, cy, dotPx / 2f, dot)
-    dot.color = savedColor
+    dot.alpha = savedAlpha
     val r = backdropR * 0.46f
     mutedMark.strokeWidth = 3f * density
     canvas.drawLine(cx - r, cy - r, cx + r, cy + r, mutedMark)
@@ -193,6 +194,8 @@ internal class JarvisOrbView(context: Context, private val dimmed: Boolean) : Vi
 
   companion object {
     const val TAG = "JarvisOrb"
+    /** The dot while Hey Jarvis is muted on this Portal: clearly off, still findable. */
+    private const val MUTED_DOT_ALPHA = 80
     const val CONTENT_DESCRIPTION = "Talk to Jarvis"
     /** The visible ember dot. */
     private const val DOT_DP = 28
