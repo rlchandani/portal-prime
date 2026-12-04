@@ -28,6 +28,10 @@ object HouseholdListConfig {
     Settings(showWho = it.getBoolean("showWho", true), widgetShowsDone = it.getBoolean("widgetShowsDone", false))
   }
 
+  /** Calls [changed] after a display option changes (this Portal's Settings or a synced edit); returns the unsubscribe. */
+  fun observe(c: Context, changed: () -> Unit): () -> Unit =
+      observeSettingsPreferenceChanges(prefs(c), setOf("showWho", "widgetShowsDone"), changed)
+
   fun setShowWho(c: Context, v: Boolean) { prefs(c).edit().putBoolean("showWho", v).apply() }
   fun setWidgetShowsDone(c: Context, v: Boolean) { prefs(c).edit().putBoolean("widgetShowsDone", v).apply() }
 }
