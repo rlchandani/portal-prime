@@ -41,11 +41,11 @@ internal object HomePresentationCalendar {
     }
     val weekday = SimpleDateFormat("EEEE", locale).apply { this.timeZone = timeZone }
     val duplicates = HashMap<String, Int>()
-    // Keep active earlier-date occurrences, with exclusive DTEND; filter before sorting
-    // so a long feed does not allocate/sort groups for unrelated days.
+    // Only what is still to come or in progress (exclusive DTEND), so today's finished events
+    // drop off instead of sitting above the upcoming ones. Filter before sorting so a long feed
+    // does not allocate/sort groups for unrelated days.
     return events.asSequence()
-        .filter { it.startMillis < starts[3] &&
-            (it.startMillis >= starts[0] || it.endMillis > nowMillis) }
+        .filter { it.startMillis < starts[3] && isUpcoming(it, nowMillis) }
         .sortedBy { it.startMillis }
         .map { event ->
           val label = when {
@@ -68,4 +68,8 @@ internal object HomePresentationCalendar {
           Row("$identity:$ordinal", event.title, "$label · $eventTime")
         }.toList()
   }
+
+  /** Not yet over: ends after now, or (a zero-length event) has not started yet. */
+  internal fun isUpcoming(event: CalendarFeed.Event, nowMillis: Long): Boolean =
+      event.endMillis > nowMillis || event.startMillis >= nowMillis
 }
