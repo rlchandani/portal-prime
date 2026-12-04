@@ -138,7 +138,7 @@ internal data class CcHeaderSlice(
       val w = s.weather
       return CcHeaderSlice(s.people, s.alarm,
           w?.attrs?.get("temperature")?.toString()?.toDoubleOrNull()?.let { Math.round(it) },
-          w?.state?.replace('-', ' ')?.replace('_', ' ')?.takeIf { it.isNotBlank() }, isNight(s.now), s.connection.phase, s.debug)
+          CcWeatherText.label(w?.state), isNight(s.now), s.connection.phase, s.debug)
     }
   }
 }

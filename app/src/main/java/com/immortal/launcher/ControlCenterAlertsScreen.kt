@@ -55,11 +55,11 @@ internal fun CcAlertsScreen(s: CcUiState, ui: CcUi) {
   // Only the Alerts slice reaches the body: an HA update that changes no card (or a switch back
   // to this screen with a newer snapshot) compares equal and the body and its cards skip.
   val st = s.settings
-  CcAlertsBody(s.alertCards, st.warningAfterMin, st.bannersWarnings, st.bannersInfo, ui)
+  CcAlertsBody(s.alertCards, st.warningAfterMin, st.bannersWarnings, st.bannersInfo, ui, live = s.connection.canControl)
 }
 
 @Composable
-private fun CcAlertsBody(cards: CcAlertCards, warnAfterMin: Int, warnings: Boolean, info: Boolean, ui: CcUi) {
+private fun CcAlertsBody(cards: CcAlertCards, warnAfterMin: Int, warnings: Boolean, info: Boolean, ui: CcUi, live: Boolean) {
   LaunchedEffect(cards.active) { CcAlertHistory.observe(cards.active, System.currentTimeMillis()) }
   val resolved by CcAlertHistory.resolved.collectAsState()
   var filter by rememberSaveable { mutableStateOf(CcAlertFilter.ACTIVE) }
@@ -77,7 +77,7 @@ private fun CcAlertsBody(cards: CcAlertCards, warnAfterMin: Int, warnings: Boole
     LazyColumn(Modifier.fillMaxSize().padding(start = 30.dp, end = 30.dp, top = 4.dp), contentPadding = PaddingValues(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
       item(key = "seg") { Row { CcSeg(segs, filter, onFilter) } }
-      if (items.isEmpty()) item(key = "clear") { AllClear(filter) }
+      if (items.isEmpty()) item(key = "clear") { AllClear(filter, live) }
       items(items, key = { "${it.alert.id}:${it.active}" }) { AlertCard(it, onOp) }
       item(key = "banners") {
         BannersCard(warnAfterMin, warnings, info, set, Modifier.fillMaxWidth().padding(top = 10.dp))
@@ -89,7 +89,7 @@ private fun CcAlertsBody(cards: CcAlertCards, warnAfterMin: Int, warnings: Boole
   Row(Modifier.fillMaxSize().padding(start = 30.dp, end = 30.dp, top = 4.dp, bottom = 28.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
     LazyColumn(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
       item(key = "seg") { Row { CcSeg(segs, filter, onFilter) } }
-      if (items.isEmpty()) item(key = "clear") { AllClear(filter) }
+      if (items.isEmpty()) item(key = "clear") { AllClear(filter, live) }
       items(items, key = { "${it.alert.id}:${it.active}" }) { AlertCard(it, onOp) }
     }
     val set = remember(ui) { { key: String, v: Boolean -> com.immortal.launcher.settings.ControlCenterSettings.set(ui.context, key, v); Unit } }
@@ -110,15 +110,23 @@ private fun runOp(ui: CcUi, item: CcAlertItem) {
 }
 
 @Composable
-private fun AllClear(filter: CcAlertFilter) {
+private fun AllClear(filter: CcAlertFilter, live: Boolean) {
   val c = LocalCc.current
+  // "All clear" is a claim about the house: only make it once Home Assistant is live. While connecting (or
+  // showing last-known state) there is no evidence yet, so say so instead of a green check (found 2026-12-04).
+  val resolved = filter == CcAlertFilter.RESOLVED
+  val unsure = !resolved && !live
   Row(Modifier.fillMaxWidth().ccCard(RoundedCornerShape(30.dp)).padding(40.dp), verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally)) {
-    CcIcon("check", c.green, 34.dp)
+    if (!unsure) CcIcon("check", c.green, 34.dp)
     Column {
-      Text(if (filter == CcAlertFilter.RESOLVED) "Nothing resolved yet" else "All clear", color = c.text, fontSize = 30.sp, fontFamily = CcStyle.Serif)
-      Text(if (filter == CcAlertFilter.RESOLVED) "Alerts you dismiss or that clear up this session appear here."
-      else "Nothing needs you right now.", color = c.sec, fontSize = 22.sp)
+      Text(when { resolved -> "Nothing resolved yet"; unsure -> "Checking your home…"; else -> "All clear" },
+          color = c.text, fontSize = 30.sp, fontFamily = CcStyle.Serif)
+      Text(when {
+        resolved -> "Alerts you dismiss or that clear up this session appear here."
+        unsure -> "Alerts appear here once Home Assistant is connected."
+        else -> "Nothing needs you right now."
+      }, color = c.sec, fontSize = 22.sp)
     }
   }
 }
