@@ -52,6 +52,9 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -122,7 +125,15 @@ private val EverydayDanger: Color
 private val EverydayDangerSurface: Color
   @Composable get() = if (LocalApprovedPalette.current.dark) Color(0xFF46383F) else Color(0xFFFBECEE)
 private val EverydayIcons = listOf("📅", "🎂", "🎉", "✈️", "❤️", "🎄", "🏖️", "🎓", "💍", "🍼", "⭐", "🏠")
-internal val EverydayTimerPresets = listOf(1, 3, 5, 10, 15, 30)
+// Nine presets fill the 3 x 3 grid of the full-height panel (owner-approved 2026-12-04).
+internal val EverydayTimerPresets = listOf(1, 3, 5, 10, 15, 30, 45, 60, 120)
+
+/** "5 min", "1 hour", "2 hours". */
+internal fun everydayPresetLabel(minutes: Int): String = when {
+  minutes < 60 || minutes % 60 != 0 -> "$minutes min"
+  minutes == 60 -> "1 hour"
+  else -> "${minutes / 60} hours"
+}
 private val EverydayStorageMutex = Mutex()
 private val LocalEverydayCollectionHeight = staticCompositionLocalOf { 576.dp }
 
@@ -156,14 +167,16 @@ internal fun ToolsAlarmContent() {
     }
   }
 
-  ToolsTwoPane(left = {
-    EverydayPanel("Your next alarm") {
+  // Owner-approved 2026-12-04 (tools-review/ux item 2): one full-height panel with a much larger time
+  // and Repeat inside it, the other alarms filling the right-hand column.
+  ToolsTwoPane(fill = true, left = {
+    EverydayPanel("Your next alarm", toolsFillWeight(), fill = true) {
       EverydayLoadStatus(load)
       if (alarm != null) {
         EverydayValue(
             String.format(Locale.ROOT, "%02d:%02d", alarm.hour, alarm.minute),
-            size = 120, centered = true,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp))
+            size = 168, centered = true,
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp))
         val next = remember(alarm, paneActive, ClockChangeAlarms.revision) {
           if (paneActive) AlarmConfig.nextTrigger(alarm) else null
         }
@@ -171,7 +184,14 @@ internal fun ToolsAlarmContent() {
         val nextText = remember(next) {
           next?.let { "Next: " + SimpleDateFormat("EEE d MMM, HH:mm", Locale.getDefault()).format(Date(it)) }
         }
-        ToolsText(nextText ?: "Your alarm is turned off", secondary = true)
+        ToolsText(nextText ?: "Your alarm is turned off", secondary = true,
+            modifier = Modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally))
+        Spacer(toolsFillWeight())
+        ToolsText("Repeat", secondary = true)
+        Spacer(Modifier.height(12.dp))
+        EverydayDayChips(alarm.days, enabled = !operations.busy) { day ->
+          changeAlarm({ ToolsAlarmEdits.toggleDay(it, day) })
+        }
         EverydayActions {
           ToolsButton("Change time", primary = true, enabled = !operations.busy) {
             if (!draftStarted) {
@@ -185,27 +205,16 @@ internal fun ToolsAlarmContent() {
           ToolsButton(if (alarm.enabled) "Turn off" else "Turn on", enabled = !operations.busy) {
             changeAlarm({ ToolsAlarmEdits.setEnabled(it, !alarm.enabled) })
           }
+          ToolsButton("Preview ringing", enabled = !operations.busy) {
+            context.startActivity(
+                Intent(context, AlarmRingActivity::class.java).putExtra("tools_preview", true))
+          }
         }
-        Spacer(Modifier.height(20.dp))
-        ToolsStatus(if (alarm.enabled) "Alarm enabled" else "Alarm off", active = alarm.enabled)
         EverydayError(operations.error)
       }
     }
   }, right = {
-    EverydayPanel("Repeat") {
-      ToolsText("Choose days, or leave all off for a one-time alarm.", secondary = true)
-      Spacer(Modifier.height(24.dp))
-      EverydayDayChips(alarm?.days.orEmpty(), enabled = alarm != null && !operations.busy) { day ->
-        changeAlarm({ ToolsAlarmEdits.toggleDay(it, day) })
-      }
-      EverydayActions {
-        ToolsButton("Preview ringing screen", enabled = alarm != null && !operations.busy) {
-          context.startActivity(
-              Intent(context, AlarmRingActivity::class.java).putExtra("tools_preview", true))
-        }
-      }
-    }
-    ToolsOtherAlarmsPanel()
+    ToolsOtherAlarmsPanel(toolsFillWeight(), fill = true)
   })
 
   if (editing && alarm != null) {
@@ -591,6 +600,8 @@ internal fun EverydayNumberField(
 @Composable
 internal fun EverydayCollectionPanes(
     left: @Composable ColumnScope.() -> Unit, right: @Composable ColumnScope.() -> Unit,
+    /** Full-height panels ([ToolsTwoPane] fill mode); the list keeps its captured height limit. */
+    fill: Boolean = false,
 ) {
   val configuration = LocalConfiguration.current
   BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -598,7 +609,7 @@ internal fun EverydayCollectionPanes(
     val available = if (constraints.hasBoundedHeight) (maxHeight - panelOverhead).coerceAtLeast(68.dp)
       else (configuration.screenHeightDp * 0.45f).coerceAtLeast(240f).dp
     CompositionLocalProvider(LocalEverydayCollectionHeight provides available) {
-      ToolsTwoPane(left, right)
+      ToolsTwoPane(fill = fill, left = left, right = right)
     }
   }
 }
@@ -613,8 +624,23 @@ internal fun EverydayCollection(content: LazyListScope.() -> Unit) {
 
 /** The shared primitives own their framing; this inner column owns the mock's body spacing. */
 @Composable
-internal fun EverydayPanel(title: String, content: @Composable ColumnScope.() -> Unit) {
-  ToolsPanel(title) { Column(Modifier.fillMaxWidth(), content = content) }
+internal fun EverydayPanel(
+    title: String, modifier: Modifier = Modifier,
+    /** Span the height its parent gives (a weighted panel in [ToolsTwoPane] fill mode). */
+    fill: Boolean = false,
+    /** With [fill]: scroll the content inside the panel when it is taller (a list that may grow). */
+    scroll: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+  ToolsPanel(title, modifier, fill = fill) {
+    val fills = fill && LocalToolsPaneFills.current
+    val inner = when {
+      fills && scroll -> Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+      fills -> Modifier.fillMaxWidth().weight(1f)
+      else -> Modifier.fillMaxWidth()
+    }
+    Column(inner, content = content)
+  }
 }
 
 @Composable

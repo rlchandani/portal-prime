@@ -38,10 +38,11 @@ class ToolsCategoryLayoutTest {
     assertEquals(1, ToolsCategoryLayout.libraryColumns(LayoutClass.COMPACT_PORTRAIT, miniUpright))
   }
 
-  @Test fun wideWindowsKeepTheirTwoOrThreeColumns() {
+  @Test fun wideWindowsHaveTwoThreeOrFourColumns() {
     assertEquals(2, ToolsCategoryLayout.libraryColumns(LayoutClass.COMPACT_LANDSCAPE, 1100.0))
     assertEquals(3, ToolsCategoryLayout.libraryColumns(LayoutClass.COMPACT_LANDSCAPE, 1232.0))
-    assertEquals(3, ToolsCategoryLayout.libraryColumns(LayoutClass.LARGE, 1728.0))
+    // The Portal+ library is about 1728 dp wide: four columns, so 14 tools fit on one screen.
+    assertEquals(4, ToolsCategoryLayout.libraryColumns(LayoutClass.LARGE, 1728.0))
   }
 
   @Test fun theEstimateCoversTheLongestCategory() {

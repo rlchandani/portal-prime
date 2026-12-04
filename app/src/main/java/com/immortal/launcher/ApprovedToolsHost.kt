@@ -15,6 +15,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
@@ -36,6 +40,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.border
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -129,8 +134,8 @@ internal fun ApprovedToolsHost(
                         ToolsLibrary(grid, advanced, edge = edge) { selected = it.id }
                     }
                 }
-                if (workspace != null) ToolsLayer(visible = tool != null) {
-                    ToolWorkspace(workspace, advanced, embedded, layoutClass, holder) { selected = it.id }
+                if (workspace != null) ToolsLayer(visible = tool != null, rise = true) {
+                    ToolWorkspace(workspace, advanced, embedded, layoutClass, holder, onBack = { selected = null }) { selected = it.id }
                 }
             }
         }
@@ -143,21 +148,27 @@ internal fun ApprovedToolsHost(
 @Composable
 private fun ToolWorkspace(
     tool: ApprovedTool, advanced: Boolean, embedded: Boolean, layoutClass: LayoutClass, holder: SaveableStateHolder,
-    onSelect: (ApprovedTool) -> Unit,
+    onBack: () -> Unit, onSelect: (ApprovedTool) -> Unit,
 ) {
     if (layoutClass.compact) {
         CompactToolWorkspace(tool, advanced, embedded, layoutClass.compactPortrait, holder, onSelect)
         return
     }
-    Row(Modifier.fillMaxSize().padding(horizontal = if (embedded) LauncherEdge else 56.dp, vertical = 36.dp)) {
+    // Embedded under the Home dock, the workspace stops above it so full-height panels never sit beneath it.
+    Row(Modifier.fillMaxSize().padding(horizontal = if (embedded) LauncherEdge else 56.dp)
+        .padding(top = 36.dp, bottom = if (embedded) TOOLS_DOCK_CLEARANCE else 36.dp)) {
         ToolsRail(tool, advanced, onSelect = onSelect)
         Column(Modifier.weight(1f).fillMaxHeight()) {
-            Column(Modifier.fillMaxWidth().heightIn(min = 152.dp)
-                .padding(horizontal = 40.dp, vertical = 28.dp)) {
-                Text(tool.title, color = IosLabel, fontSize = 44.sp, lineHeight = 55.sp,
-                    fontWeight = FontWeight.Medium, letterSpacing = (-.6).sp)
-                Text(tool.description, color = IosSecondary, fontSize = 22.sp,
-                    lineHeight = 32.sp, modifier = Modifier.padding(top = 8.dp))
+            // Owner-approved 2026-12-04: a visible way back to the library beside the title.
+            Row(Modifier.fillMaxWidth().heightIn(min = 140.dp).padding(horizontal = 40.dp, vertical = 24.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                ToolsBackChip(onBack)
+                Column(Modifier.weight(1f)) {
+                    Text(tool.title, color = IosLabel, fontSize = 44.sp, lineHeight = 55.sp,
+                        fontWeight = FontWeight.Medium, letterSpacing = (-.6).sp)
+                    Text(tool.description, color = IosSecondary, fontSize = 22.sp,
+                        lineHeight = 32.sp, modifier = Modifier.padding(top = 6.dp))
+                }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(IosDivider))
             Box(Modifier.weight(1f).fillMaxWidth()
@@ -174,14 +185,22 @@ private fun ToolWorkspace(
  * launcher's retained tabs do.
  */
 @Composable
-private fun ToolsLayer(visible: Boolean, content: @Composable () -> Unit) {
+private fun ToolsLayer(visible: Boolean, rise: Boolean = false, content: @Composable () -> Unit) {
     val active = visible && LocalApprovedLauncherPageActive.current
+    // Owner-approved 2026-12-04: a short fade (and, for the workspace, a 12 dp rise) instead of a cut.
+    // The value is read only inside graphicsLayer, so the transition changes layer properties and
+    // never recomposes; input, focus and lifecycle still switch at once, as before.
+    val shown by animateFloatAsState(if (visible) 1f else 0f,
+        tween(TOOLS_LAYER_MS, easing = FastOutSlowInEasing), label = "toolsLayer")
     val input = remember { LauncherPageInputGate() }
     val focus = LocalFocusManager.current
     LaunchedEffect(visible) { if (!visible) focus.clearFocus(force = true) }
     Box(Modifier.fillMaxSize()
         .zIndex(if (visible) 1f else 0f)
-        .graphicsLayer { alpha = if (visible) 1f else 0f }
+        .graphicsLayer {
+            alpha = shown
+            if (rise) translationY = (1f - shown) * TOOLS_LAYER_RISE.toPx()
+        }
         .focusProperties { canFocus = active }
         .pointerInput(input) {
             try {
@@ -201,6 +220,13 @@ private fun ToolsLayer(visible: Boolean, content: @Composable () -> Unit) {
 }
 
 private val COMPACT_PORTRAIT_EDGE = 24.dp
+/** Rail rows sized so every tool (15 with Speed test) fits the workspace height without clipping. */
+private val RAIL_ROW = 54.dp
+private val RAIL_GAP = 4.dp
+private const val TOOLS_LAYER_MS = 180
+private val TOOLS_LAYER_RISE = 12.dp
+/** The Home dock's height plus a gap: the embedded library's bottom padding. */
+private val TOOLS_DOCK_CLEARANCE = 120.dp
 private val COMPACT_LANDSCAPE_EDGE = 48.dp
 private val COMPACT_RAIL_W = 260.dp
 
@@ -341,18 +367,18 @@ private fun ToolsRail(
     Row(Modifier.width(width).fillMaxHeight()) {
         Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 16.dp)
             .padding(top = 28.dp, bottom = 32.dp)) {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(RAIL_GAP)) {
                 items(tools, key = { it.id }) { tool ->
                     val selected = selectedTool.id == tool.id
-                    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(14.dp))
+                    Row(Modifier.fillMaxWidth().heightIn(min = RAIL_ROW).clip(RoundedCornerShape(14.dp))
                         .background(if (selected) p.surface2 else Color.Transparent)
                         .semantics { this.selected = selected; role = Role.Tab }
                         .tvFocusable(RoundedCornerShape(14.dp), focusScale = 1f,
                             ringColor = p.accent) { onSelect(tool) }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        ToolsGlyph(tool.glyph, toolsTint(tool), Modifier.size(32.dp))
+                        ToolsGlyph(tool.glyph, toolsTint(tool), Modifier.size(30.dp))
                         if (singleLine) {
                             Text(tool.title, color = if (selected) p.accent else p.secondary,
                                 fontSize = 22.sp, lineHeight = 30.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -395,7 +421,9 @@ private fun ToolsLibrary(grid: LazyGridState, advanced: Boolean, edge: Dp, onOpe
         val columns = ToolsCategoryLayout.libraryColumns(layoutClass, maxWidth.value.toDouble())
         LazyVerticalGrid(GridCells.Fixed(columns), state = grid, modifier = Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            // Clears the Home dock, so the last row is never hidden under it (owner-approved 2026-12-04).
+            contentPadding = PaddingValues(bottom = if (edge == LauncherEdge) TOOLS_DOCK_CLEARANCE else 24.dp)) {
             if (layoutClass.compactPortrait) item(key = "heading", span = { GridItemSpan(maxLineSpan) }) {
                 // Compact portrait: the search goes full width under the title.
                 Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
@@ -436,16 +464,35 @@ private fun ToolsLibrary(grid: LazyGridState, advanced: Boolean, edge: Dp, onOpe
                     ToolsButton("Show all tools") { query = ""; group = "All tools" }
                 }
             }
-            ApprovedToolsCatalog.groups.forEach { section ->
-                val members = entries.filter { it.group == section }
-                if (members.isNotEmpty()) {
-                    item(key = "group-$section", span = { GridItemSpan(maxLineSpan) }) {
-                        Text(section, color = p.text, fontSize = 26.sp, lineHeight = 34.sp,
-                            fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp))
+            val sections = ApprovedToolsCatalog.groups.map { section -> section to entries.filter { it.group == section } }
+                .filter { it.second.isNotEmpty() }
+            // Small neighbouring groups share one row, each under its own heading (owner-approved
+            // 2026-12-04: Discover and Advanced side by side), so no row is left half empty.
+            ToolsLibraryRows.pack(sections, columns).forEach { block ->
+                when (block) {
+                    is ToolsLibraryRows.Block.Group -> {
+                        item(key = "group-${block.section}", span = { GridItemSpan(maxLineSpan) }) {
+                            ToolsSectionHeading(block.section)
+                        }
+                        items(block.members, key = { it.id }) { tool ->
+                            ToolsLibraryEntry(tool, summaries[tool.id] ?: toolsDefaultSummary(tool.id)) { onOpen(tool) }
+                        }
                     }
-                    items(members, key = { it.id }) { tool ->
-                        ToolsLibraryEntry(tool, summaries[tool.id] ?: toolsDefaultSummary(tool.id),
-                            compact = layoutClass.compact) { onOpen(tool) }
+                    is ToolsLibraryRows.Block.Shared -> item(key = "shared-" + block.groups.joinToString("-") { it.first },
+                        span = { GridItemSpan(maxLineSpan) }) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            block.groups.forEach { (section, members) ->
+                                Column(Modifier.weight(members.size.toFloat()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                    ToolsSectionHeading(section)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                        members.forEach { tool ->
+                                            ToolsLibraryEntry(tool, summaries[tool.id] ?: toolsDefaultSummary(tool.id),
+                                                Modifier.weight(1f)) { onOpen(tool) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -453,30 +500,52 @@ private fun ToolsLibrary(grid: LazyGridState, advanced: Boolean, edge: Dp, onOpe
     }
 }
 
+/** "‹ All tools": back to the library, a quiet chip like the Home widget actions. */
 @Composable
-private fun ToolsLibraryEntry(tool: ApprovedTool, summary: String, compact: Boolean = false, onOpen: () -> Unit) {
+private fun ToolsBackChip(onBack: () -> Unit) {
+    val p = LocalApprovedPalette.current
+    val shape = RoundedCornerShape(14.dp)
+    Row(Modifier.heightIn(min = 56.dp).clip(shape).background(p.surface2)
+        .semantics { contentDescription = "Back to all tools"; role = Role.Button }
+        .tvFocusable(shape, focusScale = 1f, ringColor = p.accent, onClick = onBack)
+        .padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("‹", color = p.text, fontSize = 30.sp, lineHeight = 30.sp)
+        Text("All tools", color = p.text, fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun ToolsSectionHeading(section: String) {
+    Text(section, color = LocalApprovedPalette.current.text, fontSize = 26.sp, lineHeight = 34.sp,
+        fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp))
+}
+
+@Composable
+private fun ToolsLibraryEntry(tool: ApprovedTool, summary: String, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     val p = LocalApprovedPalette.current
     Surface(color = p.surface, shape = RoundedCornerShape(24.dp),
-        border = BorderStroke(1.dp, p.divider), modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.heightIn(min = 124.dp).tvFocusable(RoundedCornerShape(24.dp), focusScale = 1f,
+        border = BorderStroke(1.dp, p.divider), modifier = modifier.fillMaxWidth()) {
+        // Owner-approved 2026-12-04: two lines — the title and the tool's live state (the static
+        // tagline is gone from the card; "Find a tool" still matches it).
+        val tint = toolsTint(tool)
+        Row(Modifier.heightIn(min = 104.dp).tvFocusable(RoundedCornerShape(24.dp), focusScale = 1f,
             ringColor = p.accent, onClick = onOpen)
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-            Box(Modifier.size(64.dp).clip(RoundedCornerShape(18.dp))
-                .background(toolsTint(tool).copy(alpha = .12f)), contentAlignment = Alignment.Center) {
-                ToolsGlyph(tool.glyph, toolsTint(tool), Modifier.size(36.dp))
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Box(Modifier.size(60.dp).clip(RoundedCornerShape(18.dp))
+                .background(tint.copy(alpha = .12f)), contentAlignment = Alignment.Center) {
+                ToolsGlyph(tool.glyph, tint, Modifier.size(34.dp))
             }
             Column(Modifier.weight(1f)) {
-                if (compact) {
-                    Text(tool.title, color = p.text, fontSize = 26.sp, lineHeight = 35.sp, fontWeight = FontWeight.Medium,
+                Text(tool.title, color = p.text, fontSize = 26.sp, lineHeight = 35.sp, fontWeight = FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ToolsSummaryText.tone(summary)?.let { Box(Modifier.size(9.dp).background(it, CircleShape)) }
+                    Text(summary, color = p.secondary, fontSize = 20.sp, lineHeight = 27.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                } else {
-                    Text(tool.title, color = p.text, fontSize = 26.sp, lineHeight = 35.sp, fontWeight = FontWeight.Medium)
                 }
-                Text(tool.description, color = p.secondary, fontSize = 20.sp, lineHeight = 27.sp,
-                    modifier = Modifier.padding(top = 2.dp))
-                Text(summary, color = p.secondary, fontSize = 18.sp, lineHeight = 24.sp,
-                    modifier = Modifier.padding(top = 2.dp))
             }
             Text("›", color = p.secondary, fontSize = 28.sp)
         }

@@ -59,20 +59,23 @@ internal fun ToolsTimersContent() {
     }
   }
 
-  EverydayCollectionPanes(left = {
-    EverydayPanel("Start a timer") {
+  // Owner-approved 2026-12-04: both panels run the full height; the presets fill a 3 x 3 grid.
+  EverydayCollectionPanes(fill = true, left = {
+    EverydayPanel("Start a timer", toolsFillWeight(), fill = true) {
       ToolsText("Tap a duration to start. It shows in every room.", secondary = true)
       Spacer(Modifier.height(24.dp))
       EverydayTimerPresets.chunked(3).forEachIndexed { index, row ->
         if (index > 0) Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
           row.forEach { preset ->
-            ToolsButton("$preset min", enabled = !operations.busy, modifier = Modifier.weight(1f)) {
-              startTimer("$preset min", preset * 60_000L)
+            ToolsButton(everydayPresetLabel(preset), enabled = !operations.busy,
+                modifier = Modifier.weight(1f).heightIn(min = 72.dp)) {
+              startTimer(everydayPresetLabel(preset), preset * 60_000L)
             }
           }
         }
       }
+      Spacer(toolsFillWeight())
       EverydayActions {
         ToolsButton("Custom timer", primary = true, enabled = !operations.busy) {
           operations.error = null
@@ -82,7 +85,7 @@ internal fun ToolsTimersContent() {
       EverydayError(operations.error.takeUnless { custom || cancelId != null })
     }
   }, right = {
-    EverydayPanel("Running timers") {
+    EverydayPanel("Running timers", toolsFillWeight(), fill = true) {
       if (view.timers.isEmpty()) EverydayEmpty("timer", "A moment to yourself", "Timers from every room appear here.")
       else EverydayCollection {
         items(count = view.timers.size, key = { view.timers[it].id }) { index ->

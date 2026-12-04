@@ -10,6 +10,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.immortal.launcher.ui.theme.LocalApprovedPalette
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -21,7 +30,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 
 /** Revisit is a memory lookup; explicit refresh still uses each source's native cache policy. */
-private object ToolsDiscoveryCache {
+internal object ToolsDiscoveryCache {
     var passes: List<IssPasses.Pass>? = null
     var passesAt = 0L
     var aurora: Aurora.Status? = null
@@ -58,7 +67,7 @@ internal fun ToolsIssContent() {
         var usable = false
         ToolsDiscoveryDiagnostics.started("iss")
         try {
-            val result = ToolsWork.load { IssPasses.predictStatus(context) }
+            val result = ToolsWork.load { IssPasses.predictStatus(context, max = ISS_LIST_PASSES) }
             foregroundAt = System.currentTimeMillis()
             val predicted = result.passes.filter { it.endMillis > foregroundAt }
             passes = passes?.filter { it.endMillis > foregroundAt }
@@ -80,6 +89,32 @@ internal fun ToolsIssContent() {
         } finally { ToolsDiscoveryDiagnostics.finished("iss", usable); loading = false }
     }
     ToolsIssPanel(passes, foregroundAt, loading, message) { revision++ }
+}
+
+/** Room for a day and a half of passes; the scan span is fixed, so this costs no extra orbit work. */
+private const val ISS_LIST_PASSES = 12
+
+/** A visible pass reads bright with a chip; the best is outlined; passes you can't see recede. */
+@Composable
+private fun IssPassRow(pass: IssPasses.Pass, best: Boolean) {
+    val p = LocalApprovedPalette.current
+    val shape = RoundedCornerShape(18.dp)
+    Row(Modifier.fillMaxWidth().clip(shape)
+        .then(if (best) Modifier.background(p.surface2).border(1.dp, p.divider, shape) else Modifier)
+        .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(IssPasses.timeLabel(pass.startMillis), color = if (pass.visible) p.text else p.secondary,
+                fontSize = 25.sp, lineHeight = 33.sp, fontWeight = if (pass.visible) FontWeight.Medium else FontWeight.Normal)
+            Text("${pass.startDir} → ${pass.endDir} · peak ${pass.maxElevationDeg}°", color = p.secondary,
+                fontSize = 21.sp, lineHeight = 28.sp)
+        }
+        if (pass.visible) Row(Modifier.clip(RoundedCornerShape(50)).background(p.surface).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(9.dp).clip(CircleShape).background(p.green))
+            Text(if (best) "Best · visible" else "Visible", color = p.text, fontSize = 20.sp, lineHeight = 26.sp)
+        } else Text("Not visible", color = p.secondary.copy(alpha = .7f), fontSize = 20.sp, lineHeight = 26.sp)
+    }
 }
 
 @Composable
@@ -111,32 +146,33 @@ internal fun ToolsIssPanel(
         if (!passes.isNullOrEmpty())
             "These predictions have ended. Refresh passes for the next viewing times."
         else "No upcoming passes."
-    val next = upcoming.firstOrNull { it.visible } ?: upcoming.firstOrNull()
-    ToolsTwoPane(left = {
-        ToolsPanel(if (next?.visible == true) "Next visible pass" else "Next pass") {
+    val best = IssBestPass.best(upcoming, presentedAt)
+    val next = IssBestPass.lead(upcoming, presentedAt)
+    ToolsTwoPane(fill = true, left = {
+        ToolsPanel(if (best != null) "Best tonight" else "Next pass") {
             if (next == null) ToolsText(emptyMessage, true)
             else {
-                Text(IssPasses.timeLabel(next.startMillis), color = IosLabel, fontSize = 52.sp,
-                    lineHeight = 64.sp, fontWeight = FontWeight.Medium)
-                ToolsText("Rises ${next.startDir} · peak ${next.maxElevationDeg}° to ${next.peakDir} · sets ${next.endDir}", true)
-                ToolsStatus(if (next.visible) "Should be visible to the naked eye" else "Above the horizon; may not be visible", next.visible)
+                Text(IssPasses.timeLabel(next.startMillis), color = IosLabel, fontSize = 72.sp,
+                    lineHeight = 84.sp, fontWeight = FontWeight.Medium)
+                ToolsText("Rises ${next.startDir} · peak ${next.maxElevationDeg}° · sets ${next.endDir}")
+                ToolsStatus(if (next.visible) "Visible after dark · about ${IssBestPass.minutesOverhead(next)} min overhead"
+                    else "Above the horizon; not visible to the eye", next.visible)
             }
             ToolsButton(if (loading) "Finding passes…" else "Refresh passes", enabled = !loading) { onRefresh() }
             if (next != null && message != null) ToolsText(message!!, true)
         }
-        ToolsPanel("Before you head outside") {
+        ToolsPanel("Before you head outside", toolsFillWeight(), fill = true) {
             ToolsText("Times are local. Look toward the listed direction with a clear horizon, away from bright lights.", true)
+            ToolsText("Only passes after dark are visible: the station shines in sunlight against a dark sky.", true)
+            Spacer(toolsFillWeight())
             ToolsText("Orbit prediction uses the latest available ISS data and the location used by Weather.", true)
         }
     }, right = {
-        ToolsPanel("Upcoming passes") {
+        ToolsPanel("Upcoming passes", toolsFillWeight(), fill = true) {
             if (upcoming.isEmpty()) ToolsText(emptyMessage, true)
-            upcoming.forEach { pass ->
-                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ToolsText(IssPasses.timeLabel(pass.startMillis))
-                    ToolsText("${pass.startDir} → ${pass.endDir} · peak ${pass.maxElevationDeg}°", true)
-                    if (pass.visible) ToolsStatus("Visible", true)
-                }
+            val list = if (LocalToolsPaneFills.current) toolsFillWeight().verticalScroll(rememberScrollState()) else Modifier
+            Column(list.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                upcoming.forEach { pass -> IssPassRow(pass, best = pass == best) }
             }
         }
     })

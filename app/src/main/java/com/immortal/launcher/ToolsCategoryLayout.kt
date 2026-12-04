@@ -39,10 +39,14 @@ internal object ToolsCategoryLayout {
   /** Below this content width (dp) the library has two card columns instead of three. */
   const val THREE_COLUMN_MIN_DP = 1200.0
 
-  /** Card columns for a library [widthDp] wide: one upright, else two or three by width. */
+  /** From this content width (dp) the library has four card columns (the Portal+, owner-approved 2026-12-04). */
+  const val FOUR_COLUMN_MIN_DP = 1600.0
+
+  /** Card columns for a library [widthDp] wide: one upright, else two, three or four by width. */
   fun libraryColumns(cls: LayoutClass, widthDp: Double): Int = when {
     cls.compactPortrait -> 1
     widthDp < THREE_COLUMN_MIN_DP -> 2
-    else -> 3
+    widthDp < FOUR_COLUMN_MIN_DP -> 3
+    else -> 4
   }
 }

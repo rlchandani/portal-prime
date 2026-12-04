@@ -22,6 +22,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -55,6 +60,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.immortal.launcher.ui.theme.LocalApprovedPalette
 import kotlinx.coroutines.delay
+import androidx.compose.runtime.collectAsState
 
 /** One saved text note and one memo, with a draft retained by the host's SaveableStateHolder. */
 @Composable
@@ -210,12 +216,15 @@ internal fun ToolsNotesContent() {
     }
 
     ToolsTwoPane(
+        fill = true,
         left = {
-            ToolsPanel("Your message") {
+            ToolsPanel("Your message", toolsFillWeight(), fill = true) {
                 ToolsField("Note", text, {
                     text = it
                     savedNotice = false
-                }, modifier = Modifier.fillMaxWidth().heightIn(min = 280.dp), multiline = true)
+                }, modifier = toolsFillWeight().fillMaxWidth().heightIn(min = 280.dp), multiline = true,
+                    placeholder = "Write something for whoever comes next…",
+                    fillHeight = LocalToolsPaneFills.current)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     ToolsButton("Save note", primary = true, modifier = Modifier.weight(1f)) {
                         NotesConfig.saveText(context, text)
@@ -237,28 +246,35 @@ internal fun ToolsNotesContent() {
             }
         },
         right = {
-            ToolsPanel("Voice memo") {
-                Surface(
-                    color = Color(0xFFF2EEE3),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 360.dp),
+            ToolsPanel("Voice memo", toolsFillWeight(), fill = true) {
+                val p = LocalApprovedPalette.current
+                val memoTitle = when {
+                    memoDeleting -> "Deleting voice memo…"
+                    recorderStopping -> "Saving your voice memo…"
+                    recorderStarting -> "Starting recording…"
+                    recording -> "Recording your memo…"
+                    playbackPreparing -> "Preparing your voice memo…"
+                    playing -> "Playing your voice memo"
+                    memoLoading -> "Checking your voice memo…"
+                    hasMemo -> "A voice memo is waiting"
+                    else -> "No memo yet"
+                }
+                Column(
+                    toolsFillWeight().fillMaxWidth().heightIn(min = 320.dp)
+                        .clip(RoundedCornerShape(20.dp)).background(p.surface2).padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
                 ) {
-                    Column(Modifier.padding(32.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                        Text(
-                            when {
-                                memoDeleting -> "Deleting voice memo…"
-                                recorderStopping -> "Saving your voice memo…"
-                                recorderStarting -> "Starting recording…"
-                                recording -> "Recording your memo…"
-                                playbackPreparing -> "Preparing your voice memo…"
-                                playing -> "Playing your voice memo."
-                                memoLoading -> "Checking your voice memo…"
-                                hasMemo -> "A voice memo is waiting."
-                                else -> "Some things are easier to say."
-                            },
-                            color = Color(0xFF182C39), fontSize = 26.sp, lineHeight = 43.sp,
-                        )
+                    Box(Modifier.size(108.dp).clip(CircleShape)
+                        .background(if (recording) NOTES_RECORD_RED.copy(alpha = .22f) else p.surface),
+                        contentAlignment = Alignment.Center) {
+                        ApprovedIcon("mic", Modifier.size(48.dp), if (recording) NOTES_RECORD_RED else p.accent)
                     }
+                    Text(memoTitle, color = p.text, fontSize = 28.sp, lineHeight = 36.sp,
+                        fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+                    if (!hasMemo && !recording && !recorderStarting && !recorderStopping)
+                        Text("Some things are easier to say.", color = p.secondary, fontSize = 22.sp,
+                            lineHeight = 30.sp, textAlign = TextAlign.Center)
                 }
                 message?.let { ToolsStatus(it, active = recording || playing) }
                 ToolsButton(
@@ -273,6 +289,10 @@ internal fun ToolsNotesContent() {
                         else -> "Record a memo"
                     },
                     primary = true,
+                    leadingDot = NOTES_RECORD_RED.takeIf {
+                        micGranted && permissionRequest == null && !recording && !recorderStarting &&
+                            !recorderStopping && !memoLoading && !memoDeleting
+                    },
                     enabled = permissionRequest == null && !recorderStopping &&
                         !memoDeleting && (!memoLoading || recording || recorderStarting),
                     modifier = Modifier.fillMaxWidth(),
@@ -341,6 +361,12 @@ internal fun ToolsNotesContent() {
 
 internal enum class IntercomMode { IDLE, STARTING_BROADCAST, BROADCAST, CONNECTING, LISTENING }
 
+/** The record dot: the universal "recording" red. */
+private val NOTES_RECORD_RED = Color(0xFFE5484D)
+
+/** Presence ages out after 90 s without a hello; re-check it this often while Intercom is open. */
+private const val ROOM_PRESENCE_TICK_MS = 15_000L
+
 /** Continuous one-way LAN audio; LanAudio owns all sockets/mics through LanAudioSessions. */
 @Composable
 internal fun ToolsIntercomContent() {
@@ -349,6 +375,12 @@ internal fun ToolsIntercomContent() {
     val lan = remember { LanAudio() }
     val handler = remember { Handler(Looper.getMainLooper()) }
     var host by rememberSaveable { mutableStateOf("") }
+    var typingAddress by rememberSaveable { mutableStateOf(false) }
+    var listeningTo by remember { mutableStateOf<String?>(null) }
+    val peers by CallingStore.peers.collectAsState()
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    val rooms = remember(peers, nowMs) { ToolsIntercomRooms.rooms(peers, nowMs) }
+    val selfName = remember { runCatching { Calling.selfName(context) }.getOrDefault("") }
     var mode by remember { mutableStateOf(IntercomMode.IDLE) }
     var broadcastStatus by remember { mutableStateOf("Microphone idle") }
     var listenStatus by remember { mutableStateOf("Same-network connection") }
@@ -361,6 +393,7 @@ internal fun ToolsIntercomContent() {
 
     fun stop() {
         runningRequest = null
+        listeningTo = null
         lan.stop()
         mode = IntercomMode.IDLE
         broadcastStatus = "Microphone idle"
@@ -372,6 +405,10 @@ internal fun ToolsIntercomContent() {
             micGranted = toolsMicrophoneGranted(context)
             myIp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { toolsLocalIp(context) }
         }
+    }
+    // Presence ages out without a new hello; re-evaluate it while the pane is in front.
+    LaunchedEffect(pageActive) {
+        while (pageActive) { nowMs = System.currentTimeMillis(); delay(ROOM_PRESENCE_TICK_MS) }
     }
     fun householdOrExplain(onMissing: (String) -> Unit): IntercomCredentials? =
         IntercomCredentials.load(context).also { if (it == null) onMissing(IntercomCredentials.SETUP_MESSAGE) }
@@ -421,8 +458,7 @@ internal fun ToolsIntercomContent() {
             permission.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
-    fun beginListening() {
-        val address = host.trim()
+    fun beginListening(address: String = host.trim(), roomId: String? = null, label: String = address) {
         if (address.isEmpty() || address.any(Char::isWhitespace) || '/' in address) {
             listenStatus = "Enter the other Portal's IP address or hostname."
             return
@@ -431,18 +467,20 @@ internal fun ToolsIntercomContent() {
         val request = policy.begin() ?: return
         stop()
         runningRequest = request
+        listeningTo = roomId
         mode = IntercomMode.CONNECTING
-        listenStatus = "Connecting to $address…"
+        listenStatus = "Connecting to $label…"
         lan.startListening(address, credentials) { connected ->
             handler.post {
                 if (policy.accepts(request)) {
                     if (connected && lan.isActive) {
                         mode = IntercomMode.LISTENING
-                        listenStatus = "Connected to $address"
+                        listenStatus = "Listening to $label"
                     } else {
                         mode = IntercomMode.IDLE
                         runningRequest = null
-                        listenStatus = "Couldn't connect to $address. Check its broadcast and Wi-Fi."
+                        listeningTo = null
+                        listenStatus = "Couldn't connect to $label. Start broadcasting there first."
                     }
                 }
             }
@@ -473,10 +511,11 @@ internal fun ToolsIntercomContent() {
     val listening = mode == IntercomMode.LISTENING
     val listenBusy = listening || mode == IntercomMode.CONNECTING
     ToolsTwoPane(
+        fill = true,
         left = {
-            ToolsPanel("Broadcast this room") {
+            ToolsPanel("Broadcast this room", toolsFillWeight(), fill = true) {
                 Column(
-                    Modifier.fillMaxWidth().heightIn(min = 320.dp)
+                    toolsFillWeight().fillMaxWidth().heightIn(min = 320.dp)
                         .padding(horizontal = 32.dp, vertical = 40.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
@@ -484,7 +523,7 @@ internal fun ToolsIntercomContent() {
                     ApprovedIcon("megaphone", Modifier.size(64.dp),
                         LocalApprovedPalette.current.accent)
                     ToolsText(if (broadcasting) "Broadcasting" else "Let the house hear you")
-                    Text("Send this Portal's microphone to another Portal on your local network.",
+                    Text("Send this Portal's microphone to every Portal that's listening.",
                         color = LocalApprovedPalette.current.secondary,
                         fontSize = 22.sp, lineHeight = 33.sp, textAlign = TextAlign.Center)
                 }
@@ -503,28 +542,35 @@ internal fun ToolsIntercomContent() {
                     } else requestBroadcast()
                 }
                 ToolsStatus(broadcastStatus, active = broadcasting)
-                ToolsText("Keep this tool open while the other Portal listens.", secondary = true)
             }
         },
         right = {
-            ToolsPanel("Listen to another Portal") {
-                ToolsField("Other Portal's address", host, { host = it },
-                    modifier = Modifier.fillMaxWidth())
-                ToolsButton(
-                    if (listenBusy) "Stop listening" else "Listen",
-                    primary = true, modifier = Modifier.fillMaxWidth(),
-                ) {
-                    if (listenBusy) {
-                        policy.invalidate()
-                        stop()
-                    } else beginListening()
+            ToolsPanel("Listen to another Portal", Modifier.weight(1f), fill = true) {
+                ToolsText("Your household's Portals on this Wi-Fi.", secondary = true)
+                if (rooms.isEmpty()) ToolsText("No other Portals heard yet. They appear here once they're on.", secondary = true)
+                rooms.forEach { room ->
+                    val active = listenBusy && listeningTo == room.id
+                    IntercomRoomRow(room, active, enabled = room.canListen && (!listenBusy || active)) {
+                        if (active) { policy.invalidate(); stop() }
+                        else room.address?.let { beginListening(it, room.id, room.name) }
+                    }
                 }
-                ToolsText(if (myIp.isNotEmpty()) "This Portal's address: $myIp"
-                    else "This Portal's address is unavailable. Check its Wi-Fi connection.",
-                    secondary = true)
+                if (typingAddress) {
+                    ToolsField("Other Portal's address", host, { host = it }, modifier = Modifier.fillMaxWidth())
+                    val typedActive = listenBusy && listeningTo == null
+                    ToolsButton(if (typedActive) "Stop listening" else "Listen", primary = true,
+                        enabled = !listenBusy || typedActive, modifier = Modifier.fillMaxWidth()) {
+                        if (typedActive) { policy.invalidate(); stop() } else beginListening()
+                    }
+                }
+                Spacer(toolsFillWeight())
                 ToolsStatus(listenStatus, active = listening)
-                ToolsText("Start broadcasting on the other Portal first. Leaving this tool stops audio.",
-                    secondary = true)
+                ToolsText(when {
+                    myIp.isEmpty() -> "This Portal's address is unavailable. Check its Wi-Fi connection."
+                    selfName.isNotBlank() -> "This Portal: $selfName · $myIp"
+                    else -> "This Portal's address: $myIp"
+                }, secondary = true)
+                if (!typingAddress) ToolsLinkText("Enter an address instead") { typingAddress = true }
             }
         },
     )

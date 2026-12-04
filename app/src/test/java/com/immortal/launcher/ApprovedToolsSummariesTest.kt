@@ -26,14 +26,19 @@ import org.mockito.Mockito.verify
 /** Real Config readers and JSON parsers run; only Android preference storage is replaced. */
 class ApprovedToolsSummariesTest {
   private var previousLocale = Locale.getDefault()
+  private var previousZone = java.util.TimeZone.getDefault()
 
-  @Before fun useStableLocale() {
+  @Before fun useStableLocaleAndZone() {
     previousLocale = Locale.getDefault()
+    previousZone = java.util.TimeZone.getDefault()
     Locale.setDefault(Locale.US)
+    // Countdown days are calendar days, so NOW must be 1 Jan 1970 wherever the suite runs.
+    java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
   }
 
-  @After fun restoreLocale() {
+  @After fun restoreLocaleAndZone() {
     Locale.setDefault(previousLocale)
+    java.util.TimeZone.setDefault(previousZone)
   }
 
   @Test fun missingPreferencesReturnAllFiveEmptySummaries() {
@@ -41,9 +46,9 @@ class ApprovedToolsSummariesTest {
         mapOf(
             "alarm" to "Off",
             "timers" to "Ready when you are",
-            "countdowns" to "0 saved",
-            "camera" to "0 saved",
-            "notes" to "Leave a message",
+            "countdowns" to "Add a date",
+            "camera" to "No cameras yet",
+            "notes" to "Nothing waiting",
         ),
         load(Fixture()),
     )
@@ -63,16 +68,16 @@ class ApprovedToolsSummariesTest {
         }, POPULATED_SUMMARIES + ("alarm" to "Off")),
         HealthyCase("two future timers", {
           `when`(it.timers.getString("timers", null)).thenReturn(TWO_RUNNING_TIMERS)
-        }, POPULATED_SUMMARIES + ("timers" to "2 timers running")),
+        }, POPULATED_SUMMARIES + ("timers" to ToolsSummaryText.timers(2, 1001L, NOW))),
         HealthyCase("past and exactly due timers", {
           `when`(it.timers.getString("timers", null)).thenReturn(NO_RUNNING_TIMERS)
         }, POPULATED_SUMMARIES + ("timers" to "Ready when you are")),
         HealthyCase("whitespace note", {
           `when`(it.notes.getString("text_note", "")).thenReturn(" \t\n ")
-        }, POPULATED_SUMMARIES + ("notes" to "Leave a message")),
+        }, POPULATED_SUMMARIES + ("notes" to "Nothing waiting")),
         HealthyCase("null note", {
           `when`(it.notes.getString("text_note", "")).thenReturn(null)
-        }, POPULATED_SUMMARIES + ("notes" to "Leave a message")),
+        }, POPULATED_SUMMARIES + ("notes" to "Nothing waiting")),
     )
     cases.forEach { case ->
       val fixture = Fixture(populated = true)
@@ -133,11 +138,11 @@ class ApprovedToolsSummariesTest {
 
     val countdowns = Fixture(populated = true)
     `when`(countdowns.countdowns.getString("events", null)).thenReturn("not-json")
-    assertEquals(POPULATED_SUMMARIES + ("countdowns" to "0 saved"), load(countdowns))
+    assertEquals(POPULATED_SUMMARIES + ("countdowns" to "Add a date"), load(countdowns))
 
     val cameras = Fixture(populated = true)
     `when`(cameras.cameras.getString("cameras", null)).thenReturn("not-json")
-    assertEquals(POPULATED_SUMMARIES + ("camera" to "0 saved"), load(cameras))
+    assertEquals(POPULATED_SUMMARIES + ("camera" to "No cameras yet"), load(cameras))
   }
 
   @Test fun multipleReadFailuresPreserveEverySuccessfulFeature() {
@@ -150,9 +155,9 @@ class ApprovedToolsSummariesTest {
     assertEquals(
         mapOf(
             "alarm" to "07:05 · Once",
-            "timers" to "1 timer running",
+            "timers" to ToolsSummaryText.timers(1, 1001L, NOW),
             "countdowns" to "Unavailable",
-            "camera" to "1 saved",
+            "camera" to "1 camera",
             "notes" to "Unavailable",
         ),
         load(fixture),
@@ -202,7 +207,9 @@ class ApprovedToolsSummariesTest {
 
   private fun load(fixture: Fixture): Map<String, String> =
       try {
-        ApprovedToolsSummaries.load(fixture.context, nowMillis = 1_000L)
+        // This suite owns the five preference-backed summaries; the live ones (call roster,
+        // caches, reminders) are worded and tested in ToolsSummaryTextTest.
+        ApprovedToolsSummaries.load(fixture.context, nowMillis = NOW).filterKeys { it in PREFERENCE_BACKED }
       } finally {
         fixture.verifyNoPreferenceEdits()
       }
@@ -246,11 +253,15 @@ class ApprovedToolsSummariesTest {
   }
 
   private companion object {
-    val POPULATED_SUMMARIES = mapOf(
+    const val NOW = 1_000L
+    val PREFERENCE_BACKED = setOf("alarm", "timers", "countdowns", "camera", "notes")
+    // NOW is 1 Jan 1970: the yearly Birthday on 2 Jan is next; the 2026 trip is further away.
+    // A getter: the time label must be formatted after @Before pins the zone.
+    val POPULATED_SUMMARIES get() = mapOf(
         "alarm" to "07:05 · Once",
-        "timers" to "1 timer running",
-        "countdowns" to "2 saved",
-        "camera" to "1 saved",
+        "timers" to ToolsSummaryText.timers(1, 1001L, NOW),
+        "countdowns" to "Birthday tomorrow",
+        "camera" to "1 camera",
         "notes" to "A note is waiting",
     )
     const val ONE_RUNNING_TIMER = """[

@@ -9,6 +9,8 @@ package com.immortal.launcher
 import androidx.compose.foundation.BorderStroke
 import com.immortal.launcher.ui.theme.ProvideHearthpaneTouchTargets
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,12 +65,16 @@ internal fun ToolsGlyph(name: String, tint: Color, modifier: Modifier = Modifier
 @Composable
 internal fun ToolsPanel(
     title: String, modifier: Modifier = Modifier,
+    /** True for a panel given a height by its parent (a weighted panel in [ToolsTwoPane] fill mode):
+     *  its column then spans that height, so content can sit at the bottom with a weighted spacer. */
+    fill: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = LocalApprovedPalette.current
+    val fills = fill && LocalToolsPaneFills.current
     Surface(color = p.surface, shape = RoundedCornerShape(24.dp),
         border = BorderStroke(1.dp, p.divider), modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.padding(32.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        Column((if (fills) Modifier.fillMaxSize() else Modifier).padding(32.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Text(title, color = p.text, fontSize = 30.sp, lineHeight = 39.sp,
                 fontWeight = FontWeight.Medium)
             content()
@@ -76,16 +82,48 @@ internal fun ToolsPanel(
     }
 }
 
+/** True only inside [ToolsTwoPane]'s bounded fill layout, the one place a vertical weight is safe. */
+internal val LocalToolsPaneFills = staticCompositionLocalOf { false }
+
+/**
+ * `weight(1f)` in fill mode and nothing otherwise: in the scrolling fallback the column is
+ * vertically unbounded, where a weight would measure a panel or spacer at zero height.
+ */
+@Composable
+@ReadOnlyComposable
+internal fun ColumnScope.toolsFillWeight(): Modifier =
+    if (LocalToolsPaneFills.current) Modifier.weight(1f) else Modifier
+
 /** One bounded scroll owner, with a vertical fallback for enlarged text/narrow displays. */
 @Composable
 internal fun ToolsTwoPane(
+    left: @Composable ColumnScope.() -> Unit,
+    right: @Composable ColumnScope.() -> Unit,
+) = ToolsTwoPane(fill = false, left = left, right = right)
+
+/**
+ * Owner-approved 2026-12-04: panels use the full height instead of leaving the lower half empty.
+ * With [fill] and room for it, the two columns span the pane without scrolling, so a caller's last
+ * panel in each column can take `Modifier.weight(1f)` and `fill = true`. Enlarged text or a short
+ * window keeps the scrolling layout.
+ */
+@Composable
+internal fun ToolsTwoPane(
+    fill: Boolean,
     left: @Composable ColumnScope.() -> Unit,
     right: @Composable ColumnScope.() -> Unit,
 ) {
     val scale = LocalConfiguration.current.fontScale
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val scroll = rememberScrollState()
-        if (maxWidth < (900 * scale).dp) {
+        if (fill && maxWidth >= (900 * scale).dp && maxHeight >= TOOLS_FILL_MIN_HEIGHT && scale <= TOOLS_FILL_MAX_FONT_SCALE) {
+            CompositionLocalProvider(LocalToolsPaneFills provides true) {
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                    Column(Modifier.weight(1.3f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(24.dp), content = left)
+                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(24.dp), content = right)
+                }
+            }
+        } else if (maxWidth < (900 * scale).dp) {
             Column(Modifier.fillMaxSize().verticalScroll(scroll),
                 verticalArrangement = Arrangement.spacedBy(24.dp)) { left(); right() }
         } else {
@@ -109,24 +147,32 @@ internal fun ToolsText(text: String, secondary: Boolean = false, modifier: Modif
 @Composable
 internal fun ToolsButton(
     label: String, primary: Boolean = false, enabled: Boolean = true,
-    destructive: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit,
+    destructive: Boolean = false, modifier: Modifier = Modifier,
+    /** A small coloured dot before the label (the red record dot of Leave a note). */
+    leadingDot: Color? = null,
+    onClick: () -> Unit,
 ) {
     val p = LocalApprovedPalette.current
     val shape = RoundedCornerShape(16.dp)
+    // Owner-approved 2026-12-04: an unavailable action stays readable as an outline, not a faded fill.
     Box(modifier.heightIn(min = 68.dp).clip(shape)
-        .background(if (primary && enabled) p.accent else p.surface2)
+        .background(if (primary && enabled) p.accent else if (enabled) p.surface2 else Color.Transparent)
+        .then(if (enabled) Modifier else Modifier.border(1.dp, p.divider, shape))
         .tvFocusable(shape, focusScale = 1f,
             ringColor = if (primary && enabled) {
                 if (p.dark) Color(0xFF182C39) else Color.White
             } else p.accent,
             enabled = enabled, onClick = onClick)
         .padding(horizontal = 24.dp, vertical = 16.dp), contentAlignment = Alignment.Center) {
-        Text(label, color = when {
-            !enabled -> p.secondary.copy(alpha = .5f)
-            destructive -> p.error
-            primary -> if (p.dark) Color(0xFF182C39) else Color.White
-            else -> p.text
-        }, fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.Medium)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (leadingDot != null && enabled) Box(Modifier.size(14.dp).clip(CircleShape).background(leadingDot))
+            Text(label, color = when {
+                !enabled -> p.secondary.copy(alpha = .75f)
+                destructive -> p.error
+                primary -> if (p.dark) Color(0xFF182C39) else Color.White
+                else -> p.text
+            }, fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.Medium)
+        }
     }
 }
 
@@ -135,19 +181,31 @@ internal fun ToolsField(
     label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier,
     numeric: Boolean = false, multiline: Boolean = false, integer: Boolean = false,
     enabled: Boolean = true,
+    placeholder: String? = null,
+    /** Multiline only: grow the box into the height [modifier] gives (bounded fill mode only). */
+    fillHeight: Boolean = false,
 ) {
     val p = LocalApprovedPalette.current
+    val grow = fillHeight && multiline
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ToolsText(label, secondary = true)
         Surface(color = p.background, shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, p.divider)) {
+            border = BorderStroke(1.dp, p.divider), modifier = if (grow) Modifier.weight(1f) else Modifier) {
             BasicTextField(value, onChange, singleLine = !multiline, enabled = enabled,
+                decorationBox = { inner ->
+                    Box {
+                        if (value.isEmpty() && placeholder != null)
+                            Text(placeholder, color = p.secondary.copy(alpha = .7f), fontSize = 26.sp, lineHeight = 36.sp)
+                        inner()
+                    }
+                },
                 textStyle = TextStyle(color = p.text, fontSize = 26.sp, lineHeight = 36.sp),
                 cursorBrush = SolidColor(p.accent),
                 keyboardOptions = KeyboardOptions(keyboardType =
                     if (integer) KeyboardType.Number else if (numeric) KeyboardType.Decimal else KeyboardType.Text),
                 modifier = Modifier.fillMaxWidth()
-                    .heightIn(min = if (multiline) 200.dp else 68.dp, max = if (multiline) 360.dp else 120.dp)
+                    .then(if (grow) Modifier.fillMaxHeight().heightIn(min = 200.dp)
+                        else Modifier.heightIn(min = if (multiline) 200.dp else 68.dp, max = if (multiline) 360.dp else 120.dp))
                     .semantics { contentDescription = label }
                     .padding(horizontal = 20.dp, vertical = 16.dp))
         }
@@ -256,4 +314,20 @@ internal fun ToolsConfirm(
         ToolsButton("Cancel", onClick = onDismiss)
         ToolsButton(confirmLabel, destructive = true, onClick = onConfirm)
     }) { ToolsText(message, secondary = true) }
+}
+
+/** The least pane height for [ToolsTwoPane] fill mode (the Portal+ workspace is ~860 dp); below it, scroll. */
+internal val TOOLS_FILL_MIN_HEIGHT = 640.dp
+/** Above this font scale the fill layout could clip text, so [ToolsTwoPane] scrolls instead. */
+internal const val TOOLS_FILL_MAX_FONT_SCALE = 1.15f
+
+/** A quiet underlined text action (owner-approved Intercom "Enter an address instead"). */
+@Composable
+internal fun ToolsLinkText(text: String, onClick: () -> Unit) {
+    val p = LocalApprovedPalette.current
+    val shape = RoundedCornerShape(8.dp)
+    Text(text, color = p.text, fontSize = 22.sp, lineHeight = 32.sp,
+        textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
+        modifier = Modifier.clip(shape).tvFocusable(shape, focusScale = 1f, ringColor = p.accent, onClick = onClick)
+            .padding(vertical = 6.dp))
 }

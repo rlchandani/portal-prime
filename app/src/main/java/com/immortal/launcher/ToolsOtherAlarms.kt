@@ -60,7 +60,7 @@ internal fun otherAlarmSubtitle(c: AlarmConfig.Config): String {
  * Repeat in a narrow pane, so it fits the Portal+ and the Mini either way up. Saved edits re-arm only these alarms.
  */
 @Composable
-internal fun ToolsOtherAlarmsPanel() {
+internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean = false) {
   val context = LocalContext.current.applicationContext
   val operations = rememberEverydayOperations()
   var revision by remember { mutableStateOf(0) }
@@ -85,7 +85,7 @@ internal fun ToolsOtherAlarmsPanel() {
     }
   }
 
-  EverydayPanel("Other alarms") {
+  EverydayPanel("Other alarms", modifier, fill = fill, scroll = fill) {
     val list = alarms.orEmpty()
     if (list.isEmpty()) {
       ToolsText("Add one here, or ask Jarvis, e.g. “also wake me at 9 on Saturdays”.", secondary = true)
