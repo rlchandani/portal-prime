@@ -90,6 +90,15 @@ class HomePhotoSmbFallbackTest {
         }
     }
 
+    // Home UX #3: the hour's photo is opened first; earlier ones are reached only by falling through.
+    @Test fun theHourOpensItsOwnPhotoFirst() {
+        withPhotos(listOf("bad", "good", "decode-throws"), hour = 4) { actual, good, attempts, opened ->
+            assertSame(good, actual)
+            assertEquals(listOf("good:bounds", "good:full"), attempts)
+            assertEquals(listOf("good", "good", "good"), opened)
+        }
+    }
+
     @Test fun imageBeyondTheExistingSixtyFileCapIsNotOpened() {
         withPhotos(List(60) { "bad" } + "good") { actual, _, attempts, opened ->
             assertNull(actual)
@@ -101,6 +110,7 @@ class HomePhotoSmbFallbackTest {
     private fun withPhotos(
         markers: List<String>,
         connected: Boolean = true,
+        hour: Long = 0L,
         check: (Bitmap?, Bitmap, List<String>, List<String>) -> Unit,
     ) {
         val settings = ScreensaverConfig.Settings(source = ScreensaverConfig.SOURCE_SMB,
@@ -162,8 +172,8 @@ class HomePhotoSmbFallbackTest {
                                 }
                                 val loader = Class.forName("com.immortal.launcher.ApprovedHomePhotoKt")
                                     .getDeclaredMethod("loadApprovedHomePhoto", Context::class.java,
-                                        ScreensaverConfig.Settings::class.java).apply { isAccessible = true }
-                                val actual = loader.invoke(null, context, settings) as Bitmap?
+                                        ScreensaverConfig.Settings::class.java, java.lang.Long.TYPE).apply { isAccessible = true }
+                                val actual = (loader.invoke(null, context, settings, hour) as HomePhotoPick?)?.bitmap
                                 assertEquals(1, sources.constructed().size)
                                 val source = sources.constructed().single()
                                 Mockito.verify(source).close()
