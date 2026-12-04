@@ -42,6 +42,12 @@ class ToolsSummaryTextTest {
     assertEquals("See when it flies over", ToolsSummaryText.iss(emptyList()))
   }
 
+  @Test fun speedShowsTheLastCompletedTestOrNotRunYet() {
+    assertEquals("Not run yet", ToolsSummaryText.speed(null))
+    assertEquals("Last: 212 down · 18 up Mbps", ToolsSummaryText.speed(ToolsSpeedCache.Last(212.4, 17.6)))
+    assertEquals("Last: 4.2 down · 0.8 up Mbps", ToolsSummaryText.speed(ToolsSpeedCache.Last(4.24, 0.81)))
+  }
+
   @Test fun aDotOnlyWhereAGlanceMatters() {
     assertTrue(ToolsSummaryText.tone("2 overdue") != null)
     assertTrue(ToolsSummaryText.tone("1 running · next ends 8:15 PM") != null)

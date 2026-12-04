@@ -9,6 +9,7 @@ package com.immortal.launcher
 import android.content.Context
 import java.util.Calendar
 import java.util.Locale
+import kotlin.math.roundToLong
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -56,7 +57,7 @@ internal object ApprovedToolsSummaries {
                 ToolsSummaryText.iss(ToolsDiscoveryCache.passes.orEmpty().filter { it.endMillis > nowMillis })
             },
             "aurora" to summary { ToolsSummaryText.aurora(ToolsDiscoveryCache.aurora) },
-            "speed" to summary { "Test your connection" },
+            "speed" to summary { ToolsSummaryText.speed(ToolsSpeedCache.last) },
         )
 
     /** A failed feature never discards its neighbours or turns into an editable empty default. */
@@ -66,6 +67,18 @@ internal object ApprovedToolsSummaries {
         throw cancelled
     } catch (_: Exception) {
         "Unavailable"
+    }
+}
+
+/** The last completed speed test of this process, for the library card (nothing is persisted). */
+internal object ToolsSpeedCache {
+    data class Last(val downMbps: Double, val upMbps: Double)
+
+    @Volatile var last: Last? = null
+        private set
+
+    fun record(downMbps: Double, upMbps: Double) {
+        if (downMbps.isFinite() && upMbps.isFinite() && downMbps > 0 && upMbps > 0) last = Last(downMbps, upMbps)
     }
 }
 
@@ -116,6 +129,12 @@ internal object ToolsSummaryText {
         summary.contains("running") || summary == "Guests are here" -> androidx.compose.ui.graphics.Color(0xFF34C77B)
         else -> null
     }
+
+    fun speed(last: ToolsSpeedCache.Last?): String =
+        if (last == null) "Not run yet" else "Last: ${mbps(last.downMbps)} down · ${mbps(last.upMbps)} up Mbps"
+
+    private fun mbps(value: Double): String =
+        if (value < 10) String.format(Locale.US, "%.1f", value) else value.roundToLong().toString()
 
     fun aurora(status: Aurora.Status?): String =
         status?.headline?.substringBefore(" —")?.substringBefore(" - ")?.trim()?.takeIf { it.isNotEmpty() }?.let { "$it tonight" }

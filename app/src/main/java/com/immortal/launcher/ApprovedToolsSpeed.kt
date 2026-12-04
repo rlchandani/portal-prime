@@ -75,6 +75,7 @@ internal fun ToolsSpeedContent() {
                 if (request != generation) return@launch
                 incompleteMask = SpeedTestPresentation.effectiveMissingMask(missing, next.speedValues())
                 completed = incompleteMask == 0
+                if (completed) ToolsSpeedCache.record(next.downMbps, next.upMbps)
                 if (!completed) error = SpeedTestPresentation.failureText(incompleteMask)
             } catch (cancelled: CancellationException) {
                 if (request == generation) {
