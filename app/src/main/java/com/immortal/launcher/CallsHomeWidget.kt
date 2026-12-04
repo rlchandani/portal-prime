@@ -78,7 +78,10 @@ internal fun CallsHomeWidget(modifier: Modifier = Modifier) {
         sorted.isEmpty() -> ApprovedHomeWidgetMessage("Other Portals in this home appear here")
         else -> {
           val slots = CallsHomeLayout.slots(sorted.size, MAX_FACES)
-          val column = maxWidth / MAX_FACES
+          // Columns share the card's width by how many are shown (2 rooms get wide columns and whole
+          // names), capped so a lone face does not stretch.
+          val shown = slots.faces + if (slots.overflow > 0) 1 else 0
+          val column = minOf(maxWidth / shown.coerceAtLeast(1), MAX_COLUMN)
           // With nothing new to act on, the faces take the smart line's space (design A1).
           val avatar by animateDpAsState(if (hasLine) AVATAR_WITH_LINE else AVATAR_ALONE, tween(LINE_MS), label = "avatar")
           Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
@@ -197,6 +200,7 @@ internal object CallsHomeLayout {
       history.filter { it.missed && !it.seen }.groupingBy { it.peerId }.eachCount()
 }
 
+private val MAX_COLUMN = 190.dp
 private val AVATAR_WITH_LINE = 84.dp
 private val AVATAR_ALONE = 92.dp
 private val MISSED_RED = Color(0xFFE5484D)
