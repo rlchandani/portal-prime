@@ -420,14 +420,7 @@ internal fun LauncherScreen(
       }
     }
   }
-  var connected by remember { mutableStateOf<Boolean?>(null) }
-  // Runs for the composition's lifetime (no resume restart needed); equal results are no-op writes.
-  LaunchedEffect(Unit) {
-    while (true) {
-      connected = HomeConnectivity.isConnected(context)
-      delay(HomeConnectivity.RECHECK_MS)
-    }
-  }
+  val connected by rememberHomeConnected()
   // Always enabled: the launcher root consumes Back (Android 10 would finish it and show Meta's home).
   // Overlays composed below (widget picker, dialogs) register later and still close first.
   BackHandler(enabled = true) {

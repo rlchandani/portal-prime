@@ -252,10 +252,10 @@ internal fun LearnedCryptoWidget(snap: InterestWidgetsHome.Snapshot, modifier: M
   OnResumeAfterFirstComposition { coins = CryptoConfig.load(context) }
   val hiding = rememberLearnedHiding(snap.scope)
   val rows = InterestWidgets.coins(coins, snap.picks.coins.filterNot { it.surface in hiding.hidden })
-  val own by produceHomeState<List<CryptoFeed.Quote>?>(initialValue = null, coins) {
+  val own by produceHomeState<CryptoLoad>(initialValue = CryptoLoad.Loading, coins) {
     while (true) {
-      value = withContext(Dispatchers.IO) { CryptoFeed.fetch(context, coins) }
-      homeRefreshDelay(if (value.isNullOrEmpty()) 60_000L else 30L * 60 * 1000)
+      value = withContext(Dispatchers.IO) { CryptoFeed.load(context, coins) }
+      homeRefreshDelay(CryptoWidgetStatus.nextRefreshMs(value))
     }
   }
   val learnedCoins = rows.filter { it.learned != null }.map { it.value }
@@ -269,7 +269,7 @@ internal fun LearnedCryptoWidget(snap: InterestWidgetsHome.Snapshot, modifier: M
   ImmortalWidgetShell(title = "Crypto", openPage = "crypto", modifier = modifier.tvFocusableRow { open() },
       scrollContent = false, provenance = InterestWidgets.provenance(InterestWidgets.Kind.CRYPTO, snap.household)) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-      val mine = own.orEmpty()
+      val mine = own.quotes
       val theirs = rows.mapNotNull { r -> r.learned?.let { item -> learnedQuotes?.firstOrNull { it.id == r.value.id }?.let { item to it } } }
       val total = mine.size + theirs.size + if (hiding.last != null) 1 else 0
       val visible = homeRowsVisibleCount(total, maxHeight.value, CRYPTO_ROW_DP, CRYPTO_GAP_DP, CRYPTO_FOOTER_DP, maxRows)
@@ -287,7 +287,7 @@ internal fun LearnedCryptoWidget(snap: InterestWidgetsHome.Snapshot, modifier: M
         val hidden = minOf(total, maxRows) - visible
         if (hidden > 0) Text("$hidden more ${if (hidden == 1) "coin" else "coins"}", color = ApprovedHomePalette.Secondary,
             fontSize = 18.sp, lineHeight = 24.sp, maxLines = 1)
-        if (total == 0) ApprovedHomeWidgetMessage(if (own == null) "Loading…" else "Add coins to track")
+        if (total == 0) CryptoWidgetStatus.message(coins.size, own)?.let { ApprovedHomeWidgetMessage(it) }
       }
     }
   }

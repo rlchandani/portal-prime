@@ -28,9 +28,9 @@ internal fun Context.startApprovedInternalActivity(intent: Intent) {
 }
 
 /** Open an ordinary Settings main-pane page within the caller's task. */
-internal fun Context.openApprovedHomeSettings(page: String) {
+internal fun Context.openApprovedHomeSettings(page: String, control: String? = null) {
   runCatching {
-    startApprovedInternalActivity(approvedSettingsIntent(this, page))
+    startApprovedInternalActivity(approvedSettingsIntent(this, page, control))
   }
 }
 

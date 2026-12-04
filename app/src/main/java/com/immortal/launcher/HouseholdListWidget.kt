@@ -38,7 +38,14 @@ internal fun HouseholdListWidget(modifier: Modifier = Modifier, small: Boolean =
   val context = LocalContext.current
   val view = rememberHouseholdListView()
   val toast = remember { HouseholdListToast() }
-  val display = remember(view.list) { HouseholdListConfig.load(context) }
+  // Followed live so "Show ticked items on the widget" applies as soon as it is switched.
+  var display by remember { mutableStateOf(HouseholdListConfig.load(context)) }
+  DisposableEffect(context) {
+    val stop = HouseholdListConfig.observe(context) { display = HouseholdListConfig.load(context) }
+    // Read after subscribing so a change between composition and this effect is not missed.
+    display = HouseholdListConfig.load(context)
+    onDispose { stop() }
+  }
   val open = { HouseholdListActivity.open(context) }
   val palette = LocalApprovedPalette.current
   val rows = if (small) 2 else 4

@@ -48,7 +48,15 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import android.content.Context
+import android.util.Log
+import android.widget.Toast
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun ImmortalWorldClockWidget(modifier: Modifier = Modifier) {
@@ -128,30 +136,47 @@ internal fun worldClockLine(now: Date, zone: String, use24: Boolean, city: Strin
 }
 
 
+/** Saves the main alarm's switch and re-arms alarms on IO; a failed save says so and shows what is saved. */
+private suspend fun toggleMainAlarm(context: Context, on: Boolean): AlarmConfig.Config =
+    try {
+      withContext(Dispatchers.IO) { ToolsAlarmEdits.setEnabled(context.applicationContext, on) }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.w("ImmortalAlarmWidget", "couldn't save the alarm switch", e)
+      Toast.makeText(context, "Couldn’t save the alarm. Try again.", Toast.LENGTH_SHORT).show()
+      withContext(Dispatchers.IO) { AlarmConfig.load(context) }
+    }
+
 /**
- * Home widget for the wake-up alarm ([AlarmConfig]). Shows the next fire time + label when armed,
- * or "No alarm" when off; a chip toggles it on/off, and tapping the body opens the alarm editor.
- * Re-reads config on resume so edits in the editor reflect here.
+ * Home widget for the alarms. Shows the soonest armed alarm (the main one or one Jarvis added, the same
+ * pick as Today) with its label and time left, or "No alarm set"; the switch turns the main alarm
+ * ([AlarmConfig]) on/off, and tapping the body opens the alarm editor. Follows edits while visible.
  */
 @Composable
 internal fun ImmortalAlarmWidget(modifier: Modifier = Modifier) {
   val context = androidx.compose.ui.platform.LocalContext.current
   var cfg by remember { mutableStateOf(AlarmConfig.load(context)) }
+  var more by remember { mutableStateOf(MoreAlarms.load(context)) }
   var use24 by remember { mutableStateOf(ImmortalSettings.use24HourClock(context)) }
   OnResume {
     cfg = AlarmConfig.load(context)
+    more = MoreAlarms.load(context)
     use24 = ImmortalSettings.use24HourClock(context)
   }
   val active = LocalApprovedLauncherPageActive.current
   DisposableEffect(context, active) {
-    val stop = if (active) AlarmConfig.observeSnapshot(context) {
+    val stopMain = if (active) AlarmConfig.observeSnapshot(context) { cfg = AlarmConfig.load(context) } else null
+    val stopMore = if (active) MoreAlarms.observe(context) { more = MoreAlarms.load(context) } else null
+    if (active) {
       cfg = AlarmConfig.load(context)
-    } else null
-    if (active) cfg = AlarmConfig.load(context)
-    onDispose { stop?.invoke() }
+      more = MoreAlarms.load(context)
+    }
+    onDispose { stopMain?.invoke(); stopMore?.invoke() }
   }
-  val minuteTick by produceHomeState(initialValue = 0L, cfg.enabled) {
-    if (!cfg.enabled) return@produceHomeState
+  val anyArmed = cfg.enabled || more.any { it.config.enabled }
+  val minuteTick by produceHomeState(initialValue = 0L, anyArmed) {
+    if (!anyArmed) return@produceHomeState
     while (true) {
       val now = System.currentTimeMillis()
       value = now
@@ -159,18 +184,21 @@ internal fun ImmortalAlarmWidget(modifier: Modifier = Modifier) {
     }
   }
   // The tick invalidates the caption; use current wall time on edits and visibility changes too.
-  val remainingMinutes = remember(cfg, minuteTick, active) {
-    homeAlarmRemainingMinutes(cfg, System.currentTimeMillis())
+  val shown = remember(cfg, more, minuteTick, active) {
+    HomeAlarmSummary.shown(listOf(MoreAlarms.Alarm(MoreAlarms.MAIN_ID, cfg)) + more, System.currentTimeMillis())
   }
+  val armed = shown.remainingMinutes != null
+  val scope = rememberCoroutineScope()
   val open: () -> Unit = { context.openApprovedHomeSettings("alarm") }
   // Preserve the editable alarm time and inline enabled control within the approved card.
   ImmortalWidgetShell(title = "Alarm", openPage = "alarm", modifier = modifier.tvFocusableRow { open() }) {
     val is12 = !use24
-    val h12 = if (cfg.hour % 12 == 0) 12 else cfg.hour % 12
+    val time = shown.config
+    val h12 = if (time.hour % 12 == 0) 12 else time.hour % 12
     Row(verticalAlignment = Alignment.Bottom) {
       Text(
-          if (is12) "%d:%02d".format(h12, cfg.minute) else "%02d:%02d".format(cfg.hour, cfg.minute),
-          color = if (cfg.enabled) ApprovedHomePalette.Text else ApprovedHomePalette.Secondary,
+          if (is12) "%d:%02d".format(h12, time.minute) else "%02d:%02d".format(time.hour, time.minute),
+          color = if (armed) ApprovedHomePalette.Text else ApprovedHomePalette.Secondary,
           fontSize = 48.sp,
           // Was 100sp — a ~2x line box that dropped the bottom-aligned AM/PM off the baseline and
           // opened a dead gap above the caption. Match the size+~4 convention used by the other times.
@@ -180,7 +208,7 @@ internal fun ImmortalAlarmWidget(modifier: Modifier = Modifier) {
       )
       if (is12) {
         Text(
-            if (cfg.hour < 12) " AM" else " PM",
+            if (time.hour < 12) " AM" else " PM",
             color = ApprovedHomePalette.Secondary,
             fontSize = 22.sp,
             lineHeight = 30.sp,
@@ -190,13 +218,7 @@ internal fun ImmortalAlarmWidget(modifier: Modifier = Modifier) {
       }
     }
     Text(
-        when {
-          cfg.enabled && remainingMinutes != null -> {
-            val lead = cfg.label.ifBlank { "Weekdays" }
-            "$lead · in ${remainingMinutes / 60} hr ${remainingMinutes % 60} min"
-          }
-          else -> "No alarm set"
-        },
+        HomeAlarmSummary.caption(shown),
         color = ApprovedHomePalette.Secondary,
         fontSize = 22.sp,
         lineHeight = 30.sp,
@@ -212,9 +234,10 @@ internal fun ImmortalAlarmWidget(modifier: Modifier = Modifier) {
             .background(if (cfg.enabled) ApprovedHomePalette.Accent else ApprovedHomePalette.Chrome)
             .semantics { contentDescription = "Alarm" }
             .toggleable(value = cfg.enabled, role = Role.Switch) {
-              AlarmConfig.setEnabled(context, !cfg.enabled)
-              AlarmScheduler.reschedule(context)
-              cfg = AlarmConfig.load(context)
+              val on = !cfg.enabled
+              cfg = cfg.copy(enabled = on)
+              // Saving re-arms every alarm through AlarmManager: off the main thread, as Tools does.
+              scope.launch { cfg = toggleMainAlarm(context, on) }
             },
     ) {
       Box(

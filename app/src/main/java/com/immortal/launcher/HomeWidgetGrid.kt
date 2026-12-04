@@ -144,13 +144,9 @@ private fun ApprovedWidgetCell(
                     Toast.makeText(context, "Widget settings couldn’t be opened.", Toast.LENGTH_SHORT).show()
                   }
                 }
-                else -> context.openApprovedHomeSettings(when (widget.kind) {
-                  HomeWidgetStore.KIND_WORLD_CLOCK -> "world"
-                  HomeWidgetStore.KIND_TODAY -> "calendar"
-                  HomeWidgetStore.KIND_PHOTO_MEMORY -> "sources"
-                  HomeWidgetStore.KIND_QUICK_CONTROLS -> "quickbar"
-                  else -> widget.kind
-                })
+                else -> HomeWidgetSettingsPage.of(widget.kind).let { target ->
+                  context.openApprovedHomeSettings(target.page, target.control)
+                }
               }
             }
           val widgetName = remember(widget.key, widget.appWidgetId) { widgetSpokenName(widget, manager, context) }

@@ -32,7 +32,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * Home's "Routines" widget (1×1): each routine's next run or today's result. Tapping opens the
@@ -43,25 +45,36 @@ internal fun RoutinesHomeWidget(modifier: Modifier = Modifier) {
   val context = LocalContext.current
   remember(context) { RoutineEngine.init(context) }
   val revision = RoutineEngine.revision
-  var now by remember { mutableLongStateOf(RoutineEngine.repo.clock.nowLocalMs()) }
-  // The status copy only changes per minute; recompose once a minute while Home shows it.
-  LaunchedEffect(Unit) { while (true) { delay(60_000 - now % 60_000); now = RoutineEngine.repo.clock.nowLocalMs() } }
-  val doc = remember(revision, now) { RoutineEngine.repo.doc() }
-  val runs = remember(revision, now) { RoutineEngine.repo.runs() }
+  // The status copy only changes per minute; tick once a minute, and only while Home is in front.
+  val now by produceHomeState(RoutineEngine.repo.clock.nowLocalMs()) {
+    while (true) {
+      value = RoutineEngine.repo.clock.nowLocalMs()
+      delay(60_000 - value % 60_000)
+    }
+  }
+  // The first frame reads synchronously so it is never blank; later reads (an edit, the minute) go to IO.
+  val firstRead = remember { RoutinesHomeRead.read(RoutineEngine.repo) }
+  val read by produceState(firstRead, revision, now) {
+    value = withContext(Dispatchers.IO) { RoutinesHomeRead.read(RoutineEngine.repo) }
+  }
+  val runs = read.runs
   var sheet by remember { mutableStateOf(false) }
   val onOpen = { if (RoutineSchedule.active(runs) != null) RoutineEngine.reopen() else sheet = true }
   Column(modifier.padding(30.dp).clickable(role = Role.Button) { onOpen() }) {
     ApprovedHomeWidgetHeading("Routines", "tools", HomeRefinements.HeaderAction.OPEN) { onOpen() }
     Spacer(Modifier.height(22.dp))
-    val list = doc.routines.sortedBy { it.start }
-    if (list.isEmpty()) {
-      Text("No routines yet", color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 34.sp)
-      ApprovedHomeWidgetMessage("Make one in Portal Toolkit on your phone")
+    val list = read.routines.sortedBy { it.start }
+    val empty = RoutinesHomeRead.emptyCopy(read)
+    if (empty != null) {
+      Text(empty.first, color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 34.sp)
+      ApprovedHomeWidgetMessage(empty.second)
     } else Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
       list.take(3).forEach { r -> WidgetRow(r, RoutineSchedule.widgetStatus(r, runs, now)) }
     }
   }
-  if (sheet) RoutinesSheet(doc, runs, now) { sheet = false }
+  if (sheet) RoutinesSheet(read.doc ?: RoutineDoc(0, emptyList(), emptyList()), runs, now, unreadable = read.doc == null) {
+    sheet = false
+  }
 }
 
 @Composable
@@ -81,7 +94,8 @@ private fun WidgetRow(r: Routine, status: RoutineSchedule.Status) {
 
 /** The Routines sheet: every routine with its status and Start now (edits live in Toolkit). */
 @Composable
-internal fun RoutinesSheet(doc: RoutineDoc, runs: Map<String, RoutineRun>, now: Long, onClose: () -> Unit) {
+internal fun RoutinesSheet(doc: RoutineDoc, runs: Map<String, RoutineRun>, now: Long, unreadable: Boolean = false,
+    onClose: () -> Unit) {
   val busy = RoutineSchedule.active(runs) != null
   Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) { ProvideHearthpaneTouchTargets {
     Column(Modifier.widthIn(max = 1400.dp).fillMaxWidth(0.8f).clip(RoundedCornerShape(40.dp))
@@ -93,7 +107,10 @@ internal fun RoutinesSheet(doc: RoutineDoc, runs: Map<String, RoutineRun>, now: 
         SheetButton("Close", solid = false, enabled = true, onClose)
       }
       Spacer(Modifier.height(28.dp))
-      if (doc.routines.isEmpty()) {
+      if (unreadable) {
+        Text("Couldn't read the routines on this Portal", color = RoutineColors.Text, fontSize = 34.sp)
+        Text("Nothing was deleted.", color = RoutineColors.Muted, fontSize = 22.sp)
+      } else if (doc.routines.isEmpty()) {
         Text("No routines on this Portal", color = RoutineColors.Text, fontSize = 34.sp)
         Text("Open Portal Toolkit on your phone, then Home › Routines › New routine.", color = RoutineColors.Muted, fontSize = 22.sp)
       }

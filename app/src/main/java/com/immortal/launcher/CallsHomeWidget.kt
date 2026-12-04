@@ -34,7 +34,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -45,8 +47,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.text.DateFormat
+import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import kotlinx.coroutines.delay
 
 /**
  * Home "Calls" widget, design A3 (owner pick 2026-12-02; mock scratch-tmp/call-widget-mocks/option-a3*):
@@ -60,8 +65,15 @@ internal fun CallsHomeWidget(modifier: Modifier = Modifier) {
   val context = LocalContext.current
   val peers by CallingStore.peers.collectAsState()
   val history by CallingStore.history.collectAsState()
-  LaunchedEffect(Unit) { Calling.refreshPresence(context) }
-  val now = rememberCallClock(PRESENCE_TICK_MS)
+  // Presence ages out without a new hello. Like Tools › Intercom: ask the house for fresh hellos each
+  // time Home comes to the front (rate-limited by Calling), and re-evaluate presence only while it is.
+  val pageActive = LocalApprovedLauncherPageActive.current
+  var now by remember { mutableLongStateOf(Calling.now()) }
+  LaunchedEffect(pageActive) {
+    if (pageActive) Calling.refreshPresence(context)
+    while (pageActive) { now = Calling.now(); delay(PRESENCE_TICK_MS) }
+  }
+  val use24 = rememberUse24HourClock()
   LaunchedEffect(Unit) { CallMessageStore.ensureLoadedOffMain(context) }
   val messages by CallMessageStore.messages.collectAsState()
   val missed = remember(history) { CallHistory.latestUnseenMissed(history) }
@@ -97,11 +109,11 @@ internal fun CallsHomeWidget(modifier: Modifier = Modifier) {
         exit = shrinkVertically(tween(LINE_MS)) + fadeOut(tween(LINE_MS))) {
       when {
         message != null -> SmartLine(icon = "play", iconTint = ApprovedHomePalette.Text, name = message.fromName,
-            detail = "New message · ${shortTime(message.atMs)}", action = "Play") {
+            detail = "New message · ${CallsHomeLayout.shortTime(message.atMs, use24)}", action = "Play") {
           CallingStore.markSeen(context); CallMessages.play(context, message.id)
         }
         missed != null -> SmartLine(icon = "phone", iconTint = MISSED_RED, name = missed.peerName,
-            detail = shortTime(missed.atMs), action = "Call back") {
+            detail = CallsHomeLayout.shortTime(missed.atMs, use24), action = "Call back") {
           CallingStore.markSeen(context); Calling.dial(context, missed.peerId, CallKind.CALL, video = true)
         }
       }
@@ -181,8 +193,6 @@ private fun SmartLine(icon: String, iconTint: Color, name: String, detail: Strin
   }
 }
 
-private fun shortTime(atMs: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(atMs))
-
 /** The widget's pure rules, unit-tested (CallsHomeLayoutTest). */
 internal object CallsHomeLayout {
   data class Slots(val faces: Int, val overflow: Int)
@@ -194,6 +204,11 @@ internal object CallsHomeLayout {
 
   /** "Calls", or "Calls · 3 online" once there is anyone to be online. */
   fun title(online: Int, rooms: Int): String = if (rooms == 0) "Calls" else "Calls · $online online"
+
+  /** A call or message time in Display › Time format ("14:05" / "2:05 PM"). */
+  fun shortTime(atMs: Long, use24: Boolean, timeZone: TimeZone = TimeZone.getDefault(),
+      locale: Locale = Locale.getDefault()): String =
+      SimpleDateFormat(if (use24) "HH:mm" else "h:mm a", locale).apply { this.timeZone = timeZone }.format(Date(atMs))
 
   /** Unseen missed calls per room id. */
   fun unseenMissedByPeer(history: List<CallHistoryEntry>): Map<String, Int> =

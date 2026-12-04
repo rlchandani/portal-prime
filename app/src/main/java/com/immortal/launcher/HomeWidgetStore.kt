@@ -91,7 +91,13 @@ object HomeWidgetStore {
   // disappears on update. New installs seed them too; users can now delete them.
   private const val KEY_DASH_MIGRATED = "dashboard_cards_migrated"
 
-  fun migrateDashboardCards(context: Context) = synchronized(RemoteCompanionStore.mutationLock) {
+  fun migrateDashboardCards(context: Context) {
+    // Called from Home's first composition: once migrated this is a flag read, never a wait on the lock.
+    if (context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DASH_MIGRATED, false)) return
+    migrateDashboardCardsLocked(context)
+  }
+
+  private fun migrateDashboardCardsLocked(context: Context) = synchronized(RemoteCompanionStore.mutationLock) {
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     if (prefs.getBoolean(KEY_DASH_MIGRATED, false)) return@synchronized
     val current = load(context)
@@ -110,7 +116,13 @@ object HomeWidgetStore {
   // picker, and a household that adds it back keeps it (the flag is set on every install).
   private const val KEY_HA_DROPPED = "ha_widget_dropped"
 
-  fun dropHomeAssistantWidgetOnce(context: Context) = synchronized(RemoteCompanionStore.mutationLock) {
+  fun dropHomeAssistantWidgetOnce(context: Context) {
+    // As above: after the one-time drop, Home's first composition never waits on the lock.
+    if (context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_HA_DROPPED, false)) return
+    dropHomeAssistantWidgetLocked(context)
+  }
+
+  private fun dropHomeAssistantWidgetLocked(context: Context) = synchronized(RemoteCompanionStore.mutationLock) {
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     if (prefs.getBoolean(KEY_HA_DROPPED, false)) return@synchronized
     val current = load(context)

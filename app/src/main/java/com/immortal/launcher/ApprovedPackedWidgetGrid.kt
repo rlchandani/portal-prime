@@ -172,24 +172,25 @@ internal fun ApprovedPackedWidgetGrid(
     }
     val rowCount = maxOf(4, shown.maxOfOrNull { it.row + it.rows } ?: 0)
     val height = row * rowCount + gap * (rowCount - 1)
-    val dropTarget = preview?.let { snap -> targetSlot(snap)?.let { Triple(snap.key, it.first, it.second) } }
+    // The drag preview changes every frame; the drop target only when the card crosses into another
+    // cell. Deriving it keeps the per-frame preview out of composition (the ghost moves in its
+    // graphicsLayer), and the fit check (HomeSlots.moveForEditing) runs once per new target.
+    val latestTargetSlot = rememberUpdatedState<(ApprovedWidgetDragState.Snapshot) -> Pair<Int, Int>?> { targetSlot(it) }
+    val dropTarget = remember {
+      derivedStateOf {
+        preview?.let { snap -> latestTargetSlot.value(snap)?.let { ApprovedDropTarget(snap.key, it.first, it.second) } }
+      }
+    }
+    val dropValidity = remember(widgets, canDrop) { ApprovedDropValidity() }
     Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
-      dropTarget?.let { (key, column, slotRow) ->
-        val index = widgets.indexOfFirst { it.key == key }
-        val placement = placements.firstOrNull { it.index == index }
-        if (placement != null) {
-          val fits = latestCanDrop.value(key, column, slotRow)
-          val outline = if (fits) ApprovedHomePalette.Accent else androidx.compose.ui.graphics.Color(0xFFE5484D)
-          val width = placement.columns * columnStep - gapPx
-          val logicalLeft = column * columnStep
-          val left = if (rtl) widthPx - logicalLeft - width else logicalLeft
-          androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(height)) {
-            drawRoundRect(outline, topLeft = androidx.compose.ui.geometry.Offset(left, slotRow * 2 * rowStep),
-                size = androidx.compose.ui.geometry.Size(width, placement.rows * rowStep - gapPx),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(20.dp.toPx()),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
-          }
-        }
+      DropTargetOutline(dropTarget, height) { target ->
+        val index = widgets.indexOfFirst { it.key == target.key }
+        val placement = placements.firstOrNull { it.index == index } ?: return@DropTargetOutline null
+        val fits = dropValidity.fits(target) { key, column, row -> latestCanDrop.value(key, column, row) }
+        val width = placement.columns * columnStep - gapPx
+        val logicalLeft = target.column * columnStep
+        DropOutline(fits, left = if (rtl) widthPx - logicalLeft - width else logicalLeft,
+            top = target.row * 2 * rowStep, width = width, height = placement.rows * rowStep - gapPx)
       }
       Layout(
           // A grid to accessibility services: rows of half-height slots across the drawn columns.
@@ -295,6 +296,26 @@ internal fun ApprovedPackedWidgetGrid(
         Box(Modifier.fillMaxWidth().height(height)) { decor(geometry) }
       }
     }
+  }
+}
+
+/** Where the outline of the dragged card's drop slot goes, and whether the card fits there. */
+private data class DropOutline(val fits: Boolean, val left: Float, val top: Float, val width: Float, val height: Float)
+
+/** Reads the drop target in its own scope, so only this outline recomposes when the target changes. */
+@Composable
+private fun DropTargetOutline(
+    target: State<ApprovedDropTarget?>,
+    height: Dp,
+    outlineOf: (ApprovedDropTarget) -> DropOutline?,
+) {
+  val outline = target.value?.let(outlineOf) ?: return
+  val color = if (outline.fits) ApprovedHomePalette.Accent else androidx.compose.ui.graphics.Color(0xFFE5484D)
+  androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(height)) {
+    drawRoundRect(color, topLeft = androidx.compose.ui.geometry.Offset(outline.left, outline.top),
+        size = androidx.compose.ui.geometry.Size(outline.width, outline.height),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(20.dp.toPx()),
+        style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
   }
 }
 

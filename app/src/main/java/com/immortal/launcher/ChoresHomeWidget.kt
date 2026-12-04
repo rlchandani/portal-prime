@@ -19,7 +19,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -30,6 +29,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Context
+import android.util.Log
+import android.widget.Toast
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -49,9 +52,9 @@ internal fun ChoresHomeWidget(modifier: Modifier = Modifier) {
   val scope = rememberCoroutineScope()
   LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { ChoreStore.ensureLoaded(context.applicationContext) } } }
   val state by ChoreStore.state.collectAsState()
-  // The day only changes at midnight (and the week on Monday): re-check once a minute.
-  val day by produceState(ChoreStore.today()) {
-    while (true) { delay(MINUTE_MS - ChoreStore.clock() % MINUTE_MS); value = ChoreStore.today() }
+  // The day only changes at midnight (and the week on Monday): re-check once a minute while Home shows it.
+  val day by produceHomeState(ChoreStore.today()) {
+    while (true) { value = ChoreStore.today(); delay(MINUTE_MS - ChoreStore.clock() % MINUTE_MS) }
   }
   val board = remember(state, day) { ChoreBoard.today(state, day) }
   var showWeek by remember { mutableStateOf(false) }
@@ -63,13 +66,29 @@ internal fun ChoresHomeWidget(modifier: Modifier = Modifier) {
     Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
       board.forEach { row ->
         KidToday(row) { item ->
-          scope.launch(Dispatchers.IO) { runCatching { ChoresFeature.toggle(context.applicationContext, row.kid.id, item) } }
+          scope.launch { tapChore(context, row.kid.id, item) }
         }
       }
     }
   }
   if (showWeek) ChoresWeekDialog(state, day) { showWeek = false }
 }
+
+/** Ticks (or un-ticks) [item] off the main thread; a tap that didn't save says so. */
+private suspend fun tapChore(context: Context, kid: String, item: ChoreBoard.Item) {
+  val outcome = try {
+    Result.success(withContext(Dispatchers.IO) { ChoresFeature.toggle(context.applicationContext, kid, item) })
+  } catch (e: CancellationException) {
+    throw e
+  } catch (e: Exception) {
+    Log.w(CHORES_WIDGET_TAG, "chore tap failed", e)
+    Result.failure(e)
+  }
+  (outcome.getOrNull() as? ChoreResult.Refused)?.let { Log.i(CHORES_WIDGET_TAG, "chore tap refused: ${it.code}") }
+  ChoreTapFeedback.message(outcome)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+}
+
+private const val CHORES_WIDGET_TAG = "ChoresHomeWidget"
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

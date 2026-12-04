@@ -8,9 +8,41 @@ package com.immortal.launcher
 
 import android.content.Context
 import android.net.ConnectivityManager
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+
+/**
+ * Connected / Offline / null (not checked yet), polled every [HomeConnectivity.RECHECK_MS] only while
+ * the launcher is started (it used to poll forever, even stopped) and re-checked at once on return.
+ * The header shows it on every tab. Equal results are no-op writes.
+ */
+@Composable
+internal fun rememberHomeConnected(): State<Boolean?> {
+  val context = LocalContext.current
+  val owner = LocalLifecycleOwner.current
+  val connected: MutableState<Boolean?> = remember { mutableStateOf(null) }
+  LaunchedEffect(owner) {
+    owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+      while (true) {
+        connected.value = HomeConnectivity.isConnected(context)
+        delay(HomeConnectivity.RECHECK_MS)
+      }
+    }
+  }
+  return connected
+}
 
 /**
  * Home's header "Connected" check. `activeNetwork` is a binder call into system_server (1-6 ms on

@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -107,25 +108,18 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
   // so the dashboard rows self-hide rather than showing dead chrome.
   var countdown by remember { mutableStateOf<Pair<String, String>?>(null) }
   var alarmLine by remember { mutableStateOf<Pair<String, String>?>(null) }
-  var todoOpen by remember { mutableStateOf(0) }
-  val refreshTodayLines = {
-    countdown = runCatching {
-      CountdownConfig.loadSorted(context)
-          .firstOrNull { it.daysUntil() >= 0 }
-          ?.let { "${it.emoji} ${it.label}" to it.phrase() }
-    }.getOrNull()
-    alarmLine = runCatching {
-      // The soonest of every alarm: the main one and the ones Jarvis added.
-      MoreAlarms.all(context).mapNotNull { a -> AlarmConfig.nextTrigger(a.config)?.let { a.config to it } }
-          .minByOrNull { it.second }?.let { (cfg, next) ->
-            val fmt = SimpleDateFormat(if (use24) "EEE HH:mm" else "EEE h:mm a", Locale.getDefault())
-            cfg.label.ifBlank { "Alarm" } to fmt.format(java.util.Date(next))
-          }
-    }.getOrNull()
-    todoOpen = runCatching { TodoStore.load(context).count { !it.done } }.getOrDefault(0)
+  // The household list the widget ticks; collected so a tick here or on another Portal updates the count.
+  LaunchedEffect(Unit) { withContext(Dispatchers.IO) { HouseholdListStore.ensureLoaded(context) } }
+  val householdList by HouseholdListStore.state.collectAsState()
+  val todoRow = remember(householdList) { HomeTodayLines.toDoRow(HomeTodayLines.openToDos(householdList)) }
+  // Countdowns and alarms are prefs JSON: read them on IO (both rows start hidden, so the first frame is unchanged).
+  var resumes by remember { mutableStateOf(0) }
+  OnResume { resumes++ }
+  LaunchedEffect(resumes, use24) {
+    val (nextCountdown, nextAlarm) = withContext(Dispatchers.IO) { readTodayLines(context, use24) }
+    countdown = nextCountdown
+    alarmLine = nextAlarm
   }
-  LaunchedEffect(Unit) { refreshTodayLines() }
-  OnResume { refreshTodayLines() }
 
   val today = forecast?.days?.firstOrNull()
   val moonName by produceHomeState(initialValue = moonPhase(System.currentTimeMillis()).second) {
@@ -153,8 +147,8 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
     alarmLine?.let { (label, whenStr) ->
       Spacer(Modifier.height(14.dp)); TodayRow("⏰", label, whenStr)
     }
-    if (todoOpen > 0) {
-      Spacer(Modifier.height(14.dp)); TodayRow("✓", if (todoOpen == 1) "1 to-do" else "$todoOpen to-dos", "open")
+    todoRow?.let { text ->
+      Spacer(Modifier.height(14.dp)); TodayRow("✓", text, "open")
     }
     countdown?.let { (label, phrase) ->
       Spacer(Modifier.height(14.dp)); TodayRow("⏳", label, phrase)
@@ -162,6 +156,32 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
   }
 
 }
+
+/**
+ * The Today rows read from prefs JSON: the nearest upcoming countdown and the soonest alarm of every
+ * alarm (the main one and the ones Jarvis added). Blocking; call on IO. An unreadable source hides its
+ * row and is logged.
+ */
+private fun readTodayLines(context: android.content.Context, use24: Boolean): Pair<Pair<String, String>?, Pair<String, String>?> {
+  val countdown = try {
+    CountdownConfig.loadSorted(context).firstOrNull { it.daysUntil() >= 0 }?.let { "${it.emoji} ${it.label}" to it.phrase() }
+  } catch (e: Exception) {
+    android.util.Log.w(TODAY_TAG, "countdowns unreadable", e)
+    null
+  }
+  val alarm = try {
+    HomeAlarmSummary.soonest(MoreAlarms.all(context), System.currentTimeMillis())?.let { (cfg, next) ->
+      val fmt = SimpleDateFormat(if (use24) "EEE HH:mm" else "EEE h:mm a", Locale.getDefault())
+      HomeAlarmSummary.label(cfg) to fmt.format(java.util.Date(next))
+    }
+  } catch (e: Exception) {
+    android.util.Log.w(TODAY_TAG, "alarms unreadable", e)
+    null
+  }
+  return countdown to alarm
+}
+
+private const val TODAY_TAG = "TodayWidget"
 
 /** Today's facts as a two-column grid of small label over value (approved Home v2, change 3). */
 @Composable
