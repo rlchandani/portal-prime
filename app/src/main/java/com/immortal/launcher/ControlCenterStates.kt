@@ -132,6 +132,15 @@ private fun CcChecklist(lines: List<CcStateCheck>) {
 
 @Composable
 private fun CcSpinner(color: Color, size: Dp) {
+  // Reduced motion (or Control Center not in front): a still arc, no endless animation (found 2026-12-04).
+  if (!LocalCcMotion.current) {
+    Canvas(Modifier.size(size).padding(3.dp)) {
+      val stroke = SPIN_STROKE.dp.toPx()
+      drawCircle(color.copy(alpha = SPIN_TRACK), style = Stroke(stroke))
+      drawArc(color, -90f, SPIN_SWEEP, useCenter = false, style = Stroke(stroke, cap = StrokeCap.Round))
+    }
+    return
+  }
   val turn = rememberInfiniteTransition(label = "spin")
   val angle by turn.animateFloat(0f, FULL_TURN, infiniteRepeatable(tween(SPIN_MS, easing = LinearEasing)), label = "angle")
   Canvas(Modifier.size(size).padding(3.dp).graphicsLayer { rotationZ = angle }) {
