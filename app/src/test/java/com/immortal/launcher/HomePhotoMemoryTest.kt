@@ -10,6 +10,7 @@ import java.util.Locale
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Home UX #3 (mock h3-after): a new photo each hour, captioned with when it was taken. */
@@ -104,5 +105,12 @@ class HomePhotoMemoryTest {
     assertEquals("Trip", HomePhotoMemory.sourceName(url, albumTitle = "Trip"))
     assertEquals("Shared album", HomePhotoMemory.sourceName(url, albumTitle = null))
     assertEquals("Hearthpane photos", HomePhotoMemory.sourceName(ScreensaverConfig.Settings()))
+  }
+
+  @Test fun theWholeStorageIsNamedForThePortalNotItsZeroFolder() {
+    assertTrue(HomePhotoMemory.isStorageRoot("/storage/emulated/0"))
+    assertTrue(HomePhotoMemory.isStorageRoot("/sdcard/"))
+    assertTrue(!HomePhotoMemory.isStorageRoot("/storage/emulated/0/Pictures/Immortal"))
+    assertTrue(!HomePhotoMemory.isStorageRoot(null))
   }
 }

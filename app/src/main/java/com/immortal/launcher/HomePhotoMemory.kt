@@ -82,9 +82,17 @@ internal object HomePhotoMemory {
     settings.usesUrl -> albumTitle.orBlank() ?: "Shared album"
     settings.usesSmb -> lastSegment(settings.smbPath) ?: settings.smbShare.orBlank() ?: "Network share"
     settings.usesDav -> lastSegment(settings.davUrl?.substringAfter("://")?.substringAfter('/', "")) ?: "WebDAV"
-    settings.usesFolder -> lastSegment(settings.folderPath) ?: "Local folder"
+    settings.usesFolder -> if (isStorageRoot(settings.folderPath)) ON_THIS_PORTAL
+        else lastSegment(settings.folderPath) ?: "Local folder"
     else -> "Hearthpane photos"
   }
+
+  private const val ON_THIS_PORTAL = "Photos on this Portal"
+  private val STORAGE_ROOT = Regex("^/(storage/emulated/\\d+|sdcard|storage/self/primary|mnt/sdcard)$")
+
+  /** The whole shared storage ("/storage/emulated/0", "/sdcard"): its last segment ("0") isn't a name. */
+  fun isStorageRoot(path: String?): Boolean =
+      path?.trim()?.trimEnd('/')?.let { STORAGE_ROOT.matches(it) } == true
 
   private fun lastSegment(path: String?): String? =
       path?.trim()?.trimEnd('/', '\\')?.substringAfterLast('/')?.substringAfterLast('\\')?.let { segment ->
