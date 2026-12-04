@@ -57,6 +57,8 @@ internal object PhotoSync {
       val enabled: Boolean = false, val deletes: Boolean = false, val photos: Int = 0,
       val peers: List<Peer> = emptyList(), val received: Int = 0, val trashed: Int = 0,
       val lastSyncAt: Long = 0, val lastError: String? = null, val pending: Int = 0,
+      /** When this Portal last looked at its album and told the others (every [TICK_MS]). */
+      val lastCheckAt: Long = 0,
   )
 
   private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "hearthpane-photosync").apply { isDaemon = true } }
@@ -67,7 +69,9 @@ internal object PhotoSync {
   private val inFlight = ConcurrentHashMap.newKeySet<String>()
   @Volatile private var app: Context? = null
   @Volatile private var library: PhotoSyncLibrary? = null
-  @Volatile var status = Status(); private set
+  private val statusFlow = kotlinx.coroutines.flow.MutableStateFlow(Status())
+  /** Live status for Settings › Photo Frame › Sharing and the fleet debug action. */
+  val status: kotlinx.coroutines.flow.StateFlow<Status> = statusFlow
 
   private val tick = object : Runnable {
     override fun run() { worker.execute { runCatching { cycle() }.onFailure { fail("cycle", it) } }; main.postDelayed(this, TICK_MS) }
@@ -96,12 +100,12 @@ internal object PhotoSync {
   private fun cycle() {
     val c = app ?: return
     val on = enabled(c)
-    if (!on) { status = Status(); return }
+    if (!on) { statusFlow.value = Status(); return }
     val lib = lib(c) ?: return
     File(ALBUM).mkdirs()
     lib.scan(System.currentTimeMillis(), deletesShared = deletesOn(c))
     val index = lib.index()
-    publish { it.copy(enabled = true, deletes = deletesOn(c), photos = index.entries.size) }
+    publish { it.copy(enabled = true, deletes = deletesOn(c), photos = index.entries.size, lastCheckAt = System.currentTimeMillis()) }
     val host = HouseholdListSync.lanAddress() ?: return
     HouseholdBus.send(c, PhotoSyncWire.SIGNAL_TYPE, PhotoSyncWire.signalBody(
         PhotoSyncWire.Signal(PhotoSyncIndex.digest(index), host, FleetConfig.port(c), index.entries.size)))
@@ -114,7 +118,11 @@ internal object PhotoSync {
     peers[message.from] = peer
     worker.execute {
       val lib = lib(context) ?: return@execute
-      if (PhotoSyncIndex.digest(lib.index()) == signal.digest) { publish { it.copy(lastSyncAt = System.currentTimeMillis()) }; return@execute }
+      if (PhotoSyncIndex.digest(lib.index()) == signal.digest) {
+        // Same album as that Portal: in sync now, so an older problem is no longer current.
+        publish { it.copy(lastSyncAt = System.currentTimeMillis(), lastError = null) }
+        return@execute
+      }
       val last = lastExchange[peer.id] ?: 0L
       if (System.currentTimeMillis() - last < EXCHANGE_MIN_GAP_MS) return@execute
       lastExchange[peer.id] = System.currentTimeMillis()
@@ -269,7 +277,7 @@ internal object PhotoSync {
   private fun publish(change: (Status) -> Status) {
     synchronized(this) {
       val now = System.currentTimeMillis()
-      status = change(status).copy(peers = peers.values.filter { now - it.seenAt < PEER_FRESH_MS }.sortedBy { it.name })
+      statusFlow.value = change(statusFlow.value).copy(peers = peers.values.filter { now - it.seenAt < PEER_FRESH_MS }.sortedBy { it.name })
     }
   }
 
@@ -281,10 +289,10 @@ internal object PhotoSync {
   private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
 
   /** A plain status snapshot for Settings and the fleet debug action. */
-  fun statusJson(): JSONObject = status.let { s ->
+  fun statusJson(): JSONObject = status.value.let { s ->
     JSONObject().put("enabled", s.enabled).put("deletes", s.deletes).put("photos", s.photos)
         .put("received", s.received).put("trashed", s.trashed).put("pending", s.pending)
-        .put("lastSyncAt", s.lastSyncAt).put("lastError", s.lastError ?: JSONObject.NULL)
+        .put("lastSyncAt", s.lastSyncAt).put("lastCheckAt", s.lastCheckAt).put("lastError", s.lastError ?: JSONObject.NULL)
         .put("peers", org.json.JSONArray().apply { s.peers.forEach { put(JSONObject().put("name", it.name).put("host", it.host)) } })
   }
 }

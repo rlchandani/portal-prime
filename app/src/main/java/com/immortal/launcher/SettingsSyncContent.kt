@@ -104,7 +104,7 @@ private fun AdoptCard(from: String, conflicts: Boolean) {
 }
 
 @Composable
-private fun SyncInfoRow(title: String, value: String) {
+internal fun SyncInfoRow(title: String, value: String) {
   Row(
       Modifier.fillMaxWidth().defaultMinSize(minHeight = Sizes.rowMinHeight)
           .semantics(mergeDescendants = true) { contentDescription = "$title, $value" }

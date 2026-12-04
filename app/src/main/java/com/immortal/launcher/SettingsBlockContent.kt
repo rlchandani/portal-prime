@@ -40,6 +40,7 @@ internal fun SettingsBlockContent(block: SettingsBlock) {
                 context.startActivity(Intent(context, PhotoFramePreviewActivity::class.java))
             }
             SettingsBlock.SLIDESHOW_PREVIEW -> SlideshowLivePreview()
+            SettingsBlock.PHOTO_SYNC -> PhotoSyncStatusBlock()
             SettingsBlock.WALLPAPER_PREVIEW -> WallpaperHomePreview()
             SettingsBlock.CLOCK_PREVIEW -> ClockFaceLivePreview()
             SettingsBlock.GREETING_PREVIEW -> GreetingLivePreview()

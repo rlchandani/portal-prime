@@ -47,6 +47,7 @@ internal enum class SettingsBlock(
         rows = listOf(row("sleep.countdown", "Start countdown", "sleep timer"))),
     SCREENSAVER_PREVIEW(rows = listOf(row("frame.preview", "Preview full screen", "preview screensaver"))),
     SLIDESHOW_PREVIEW(rows = listOf(row("frame.livePreview", "Live preview", "slideshow transition crossfade motion"))),
+    PHOTO_SYNC(rows = listOf(row("frame.photoSyncStatus", "Sharing status", "photo sync shared album last checked portals"))),
     WALLPAPER_PREVIEW(rows = listOf(row("wallpaper.preview", "Preview on Home", "mini home wallpaper preview"))),
     CLOCK_PREVIEW(rows = listOf(row("faces.livePreview", "Live clock preview", "clock face preview"))),
     GREETING_PREVIEW(rows = listOf(row("welcome.preview", "Greeting preview", "overlay preview"))),
