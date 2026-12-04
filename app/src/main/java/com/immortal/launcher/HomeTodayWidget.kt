@@ -112,22 +112,14 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
   LaunchedEffect(Unit) { withContext(Dispatchers.IO) { HouseholdListStore.ensureLoaded(context) } }
   val householdList by HouseholdListStore.state.collectAsState()
   val todoRow = remember(householdList) { HomeTodayLines.toDoRow(HomeTodayLines.openToDos(householdList)) }
-  val refreshTodayLines = {
-    countdown = runCatching {
-      CountdownConfig.loadSorted(context)
-          .firstOrNull { it.daysUntil() >= 0 }
-          ?.let { "${it.emoji} ${it.label}" to it.phrase() }
-    }.getOrNull()
-    alarmLine = runCatching {
-      // The soonest of every alarm: the main one and the ones Jarvis added.
-      HomeAlarmSummary.soonest(MoreAlarms.all(context), System.currentTimeMillis())?.let { (cfg, next) ->
-            val fmt = SimpleDateFormat(if (use24) "EEE HH:mm" else "EEE h:mm a", Locale.getDefault())
-            HomeAlarmSummary.label(cfg) to fmt.format(java.util.Date(next))
-          }
-    }.getOrNull()
+  // Countdowns and alarms are prefs JSON: read them on IO (both rows start hidden, so the first frame is unchanged).
+  var resumes by remember { mutableStateOf(0) }
+  OnResume { resumes++ }
+  LaunchedEffect(resumes, use24) {
+    val (nextCountdown, nextAlarm) = withContext(Dispatchers.IO) { readTodayLines(context, use24) }
+    countdown = nextCountdown
+    alarmLine = nextAlarm
   }
-  LaunchedEffect(Unit) { refreshTodayLines() }
-  OnResume { refreshTodayLines() }
 
   val today = forecast?.days?.firstOrNull()
   val moonName by produceHomeState(initialValue = moonPhase(System.currentTimeMillis()).second) {
@@ -164,6 +156,32 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
   }
 
 }
+
+/**
+ * The Today rows read from prefs JSON: the nearest upcoming countdown and the soonest alarm of every
+ * alarm (the main one and the ones Jarvis added). Blocking; call on IO. An unreadable source hides its
+ * row and is logged.
+ */
+private fun readTodayLines(context: android.content.Context, use24: Boolean): Pair<Pair<String, String>?, Pair<String, String>?> {
+  val countdown = try {
+    CountdownConfig.loadSorted(context).firstOrNull { it.daysUntil() >= 0 }?.let { "${it.emoji} ${it.label}" to it.phrase() }
+  } catch (e: Exception) {
+    android.util.Log.w(TODAY_TAG, "countdowns unreadable", e)
+    null
+  }
+  val alarm = try {
+    HomeAlarmSummary.soonest(MoreAlarms.all(context), System.currentTimeMillis())?.let { (cfg, next) ->
+      val fmt = SimpleDateFormat(if (use24) "EEE HH:mm" else "EEE h:mm a", Locale.getDefault())
+      HomeAlarmSummary.label(cfg) to fmt.format(java.util.Date(next))
+    }
+  } catch (e: Exception) {
+    android.util.Log.w(TODAY_TAG, "alarms unreadable", e)
+    null
+  }
+  return countdown to alarm
+}
+
+private const val TODAY_TAG = "TodayWidget"
 
 /** Today's facts as a two-column grid of small label over value (approved Home v2, change 3). */
 @Composable

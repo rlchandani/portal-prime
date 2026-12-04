@@ -48,7 +48,15 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import android.content.Context
+import android.util.Log
+import android.widget.Toast
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun ImmortalWorldClockWidget(modifier: Modifier = Modifier) {
@@ -128,6 +136,18 @@ internal fun worldClockLine(now: Date, zone: String, use24: Boolean, city: Strin
 }
 
 
+/** Saves the main alarm's switch and re-arms alarms on IO; a failed save says so and shows what is saved. */
+private suspend fun toggleMainAlarm(context: Context, on: Boolean): AlarmConfig.Config =
+    try {
+      withContext(Dispatchers.IO) { ToolsAlarmEdits.setEnabled(context.applicationContext, on) }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.w("ImmortalAlarmWidget", "couldn't save the alarm switch", e)
+      Toast.makeText(context, "Couldn’t save the alarm. Try again.", Toast.LENGTH_SHORT).show()
+      withContext(Dispatchers.IO) { AlarmConfig.load(context) }
+    }
+
 /**
  * Home widget for the alarms. Shows the soonest armed alarm (the main one or one Jarvis added, the same
  * pick as Today) with its label and time left, or "No alarm set"; the switch turns the main alarm
@@ -168,6 +188,7 @@ internal fun ImmortalAlarmWidget(modifier: Modifier = Modifier) {
     HomeAlarmSummary.shown(listOf(MoreAlarms.Alarm(MoreAlarms.MAIN_ID, cfg)) + more, System.currentTimeMillis())
   }
   val armed = shown.remainingMinutes != null
+  val scope = rememberCoroutineScope()
   val open: () -> Unit = { context.openApprovedHomeSettings("alarm") }
   // Preserve the editable alarm time and inline enabled control within the approved card.
   ImmortalWidgetShell(title = "Alarm", openPage = "alarm", modifier = modifier.tvFocusableRow { open() }) {
@@ -213,9 +234,10 @@ internal fun ImmortalAlarmWidget(modifier: Modifier = Modifier) {
             .background(if (cfg.enabled) ApprovedHomePalette.Accent else ApprovedHomePalette.Chrome)
             .semantics { contentDescription = "Alarm" }
             .toggleable(value = cfg.enabled, role = Role.Switch) {
-              AlarmConfig.setEnabled(context, !cfg.enabled)
-              AlarmScheduler.reschedule(context)
-              cfg = AlarmConfig.load(context)
+              val on = !cfg.enabled
+              cfg = cfg.copy(enabled = on)
+              // Saving re-arms every alarm through AlarmManager: off the main thread, as Tools does.
+              scope.launch { cfg = toggleMainAlarm(context, on) }
             },
     ) {
       Box(
