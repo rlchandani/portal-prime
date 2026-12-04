@@ -8,6 +8,13 @@
 package com.immortal.launcher
 
 import android.provider.Settings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -129,32 +136,38 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
     }
   }
   val sunPair = sun?.formatted(use24)
-  ImmortalWidgetShell(title = "Today", openPage = "calendar", modifier = modifier) {
-    // Calendar setup is offered by the Calendar widget and this card's Settings action; Today only
-    // shows calendar content once one is configured (approved Home v2, change 1).
-    if (HomeRefinements.todayShowsCalendar(calendarUrl)) {
-      TodayCalendarSection(currentCalendar.copy(refreshing = calendarBusy), onRetry = {
-        if (calendarRefresh.request(currentCalendar.copy(refreshing = calendarBusy), calendarUrl)) {
-          nextCalendarRefresh[0] = 0L
-        }
-      }, onAdd = { context.openApprovedHomeSettings("calendar-url") })
-      Spacer(Modifier.height(20.dp))
-    }
-    TodayFactsGrid(remember(current, sunPair, today, moonName) {
-      HomeRefinements.todayFacts(temp = current?.temp, feelsLike = current?.feelsLike, sun = sunPair,
-          high = today?.hi, low = today?.lo, moon = moonName)
-    })
-    alarmLine?.let { (label, whenStr) ->
-      Spacer(Modifier.height(14.dp)); TodayRow("⏰", label, whenStr)
-    }
-    todoRow?.let { text ->
-      Spacer(Modifier.height(14.dp)); TodayRow("✓", text, "open")
-    }
-    countdown?.let { (label, phrase) ->
-      Spacer(Modifier.height(14.dp)); TodayRow("⏳", label, phrase)
+  val facts = remember(current, sunPair, today, moonName) {
+    HomeRefinements.todayFacts(temp = current?.temp, feelsLike = current?.feelsLike, sun = sunPair,
+        high = today?.hi, low = today?.lo, moon = moonName)
+  }
+  // Type, rows and spacing scale with the card (Home UX #2, HomeWidgetScale).
+  BoxWithConstraints(modifier) {
+    val scale = HomeWidgetScale.of(maxWidth.value, maxHeight.value)
+    val metrics = HomeTodayLayout.metrics(scale)
+    ImmortalWidgetShell(title = "Today", openPage = "calendar", modifier = Modifier.fillMaxSize()) {
+      // Calendar setup is offered by the Calendar widget and this card's Settings action; Today only
+      // shows calendar content once one is configured (approved Home v2, change 1).
+      if (HomeRefinements.todayShowsCalendar(calendarUrl)) {
+        TodayCalendarSection(currentCalendar.copy(refreshing = calendarBusy), onRetry = {
+          if (calendarRefresh.request(currentCalendar.copy(refreshing = calendarBusy), calendarUrl)) {
+            nextCalendarRefresh[0] = 0L
+          }
+        }, onAdd = { context.openApprovedHomeSettings("calendar-url") })
+        Spacer(Modifier.height(20.dp))
+      }
+      TodayFactsGrid(facts, metrics, scale)
+      alarmLine?.let { (label, whenStr) ->
+        Spacer(Modifier.height(metrics.lineGapDp.dp)); TodayRow("⏰", label, whenStr, metrics)
+      }
+      todoRow?.let { text ->
+        Spacer(Modifier.height(metrics.lineGapDp.dp))
+        TodayToDoRow(text, metrics) { HouseholdListActivity.open(context) }
+      }
+      countdown?.let { (label, phrase) ->
+        Spacer(Modifier.height(metrics.lineGapDp.dp)); TodayRow("⏳", label, phrase, metrics)
+      }
     }
   }
-
 }
 
 /**
@@ -185,47 +198,72 @@ private const val TODAY_TAG = "TodayWidget"
 
 /** Today's facts as a two-column grid of small label over value (approved Home v2, change 3). */
 @Composable
-private fun TodayFactsGrid(facts: List<HomeRefinements.TodayFact>) {
-  Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-    facts.chunked(2).forEach { row ->
-      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        row.forEach { fact ->
-          Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
-            Text(fact.label, color = ApprovedHomePalette.Secondary, fontSize = 18.sp, lineHeight = 24.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // Two lines so long values ("Waning crescent", localized times) wrap instead of clipping.
-            Text(fact.value, color = ApprovedHomePalette.Text, fontSize = 24.sp, lineHeight = 30.sp,
-                fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+private fun TodayFactsGrid(facts: List<HomeRefinements.TodayFact>, metrics: HomeTodayLayout.Metrics, scale: Float) {
+  BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val column = (maxWidth.value - metrics.columnGapDp) / 2
+    Column(verticalArrangement = Arrangement.spacedBy(metrics.rowGapDp.dp)) {
+      facts.chunked(2).forEach { row ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(metrics.columnGapDp.dp)) {
+          row.forEach { fact ->
+            val valueSp = HomeTodayLayout.valueSp(fact.value, scale, column)
+            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+              Text(fact.label, color = ApprovedHomePalette.Secondary, fontSize = metrics.labelSp.sp,
+                  lineHeight = (metrics.labelSp * HomeTodayLayout.LINE).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+              // Two lines so long values ("Waning crescent", localized times) wrap instead of clipping.
+              Text(fact.value, color = ApprovedHomePalette.Text, fontSize = valueSp.sp,
+                  lineHeight = (valueSp * HomeTodayLayout.LINE).sp, fontWeight = FontWeight.SemiBold,
+                  maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
           }
+          if (row.size == 1) Spacer(Modifier.weight(1f))
         }
-        if (row.size == 1) Spacer(Modifier.weight(1f))
       }
     }
   }
 }
 
+/** The open to-dos as one full-width tappable row: "✓ 1 to-do … Open list ›" opens the household list. */
 @Composable
-private fun TodayRow(glyph: String, text: String, trailing: String?) {
+private fun TodayToDoRow(text: String, metrics: HomeTodayLayout.Metrics, onOpen: () -> Unit) {
+  val shape = RoundedCornerShape(metrics.todoRadiusDp.dp)
+  Row(Modifier.fillMaxWidth().height(metrics.todoHeightDp.dp).clip(shape).background(ApprovedHomePalette.Chrome)
+      .semantics(mergeDescendants = true) { contentDescription = "$text, open the household list" }
+      .tvFocusable(shape, focusScale = 1f, ringColor = ApprovedHomePalette.Accent, onClick = onOpen)
+      .padding(horizontal = (metrics.todoHeightDp * 0.34f).dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy((metrics.todoHeightDp * 0.17f).dp)) {
+    Text("✓", color = ApprovedHomePalette.Text, fontSize = metrics.todoTextSp.sp, fontWeight = FontWeight.SemiBold)
+    Text(text, color = ApprovedHomePalette.Text, fontSize = metrics.todoTextSp.sp,
+        lineHeight = (metrics.todoTextSp * HomeTodayLayout.LINE).sp, fontWeight = FontWeight.Medium,
+        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    Text("Open list ›", color = ApprovedHomePalette.Secondary, fontSize = metrics.todoTrailingSp.sp, maxLines = 1)
+  }
+}
+
+@Composable
+private fun TodayRow(glyph: String, text: String, trailing: String?, metrics: HomeTodayLayout.Metrics) {
+  val lineHeight = (metrics.rowTextSp * HomeTodayLayout.LINE).sp
   Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
+      horizontalArrangement = Arrangement.spacedBy((metrics.rowTextSp * 0.5f).dp),
   ) {
-    Text(glyph, color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 35.sp,
-        modifier = Modifier.width(30.dp), textAlign = TextAlign.Center)
+    Text(glyph, color = ApprovedHomePalette.Text, fontSize = metrics.rowTextSp.sp, lineHeight = lineHeight,
+        modifier = Modifier.width((metrics.rowTextSp * 1.25f).dp), textAlign = TextAlign.Center)
     Text(
         text,
         color = ApprovedHomePalette.Text,
-        fontSize = 26.sp,
-        lineHeight = 35.sp,
+        fontSize = metrics.rowTextSp.sp,
+        lineHeight = lineHeight,
         fontWeight = FontWeight.Medium,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f),
     )
     if (trailing != null) {
-      Text(trailing, color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp,
-          maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
+      Text(trailing, color = ApprovedHomePalette.Secondary, fontSize = metrics.todoTrailingSp.sp,
+          lineHeight = (metrics.todoTrailingSp * HomeTodayLayout.LINE).sp,
+          maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = (160 * metrics.rowTextSp / 24f).dp))
     }
   }
 }
