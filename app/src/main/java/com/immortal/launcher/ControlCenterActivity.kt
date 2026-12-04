@@ -12,6 +12,7 @@ import com.immortal.launcher.jarvis.ScreenContext
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import android.content.IntentFilter
 import android.os.Bundle
 import android.os.PowerManager
@@ -124,8 +125,11 @@ class ControlCenterActivity : ComponentActivity() {
 
     fun intent(context: Context): Intent = Intent(context, ControlCenterActivity::class.java)
 
-    fun open(context: Context) {
-      runCatching { context.startActivity(intent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    internal fun open(context: Context, screen: CcScreen? = null) {
+      runCatching {
+        context.startActivity(intent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .apply { screen?.let { putExtra(EXTRA_SCREEN, it.name) } })
+      }.onFailure { Log.w("ImmortalCc", "Control Center could not open", it) }
     }
   }
 }

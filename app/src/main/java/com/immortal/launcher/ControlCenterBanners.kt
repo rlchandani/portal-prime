@@ -256,7 +256,8 @@ internal object ControlCenterBanners {
     row.addView(glyph(ctx, alert, 88, if (alert.severity == CcSeverity.WARNING) WARN_ACCENT else Color.WHITE),
         LinearLayout.LayoutParams(px(ctx, 88), px(ctx, 88)).apply { rightMargin = px(ctx, 24) })
     row.addView(texts(ctx, alert, 30f, 22f, preview), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-    if (!preview) row.addView(button(ctx, "View", false) { close(preview); ControlCenterActivity.open(ctx) },
+    // View goes to the alert, not the Map (found 2026-12-04: "Washer is done → View" opened the plan).
+    if (!preview) row.addView(button(ctx, "View", false) { close(preview); ControlCenterActivity.open(ctx, CcScreen.ALERTS) },
         LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(ctx, 80)).apply { rightMargin = px(ctx, 14) })
     row.addView(button(ctx, if (preview) CcBannerPreview.CLOSE_LABEL else "Dismiss", true) { close(preview) },
         LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(ctx, 80)))
@@ -276,7 +277,7 @@ internal object ControlCenterBanners {
     root.addView(TextView(ctx).apply { text = alert.body; setTextColor(DinnerCardOverlay.SECONDARY); textSize = 30f; gravity = Gravity.CENTER
       setPadding(0, px(ctx, 16), 0, px(ctx, 44)) })
     val actions = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-    if (!preview) actions.addView(button(ctx, "Open Control Center", false) { close(preview); ControlCenterActivity.open(ctx) },
+    if (!preview) actions.addView(button(ctx, "Open Control Center", false) { close(preview); ControlCenterActivity.open(ctx, CcScreen.ALERTS) },
         LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(ctx, 104)).apply { rightMargin = px(ctx, 24) })
     actions.addView(button(ctx, if (preview) CcBannerPreview.CLOSE_LABEL else "I'm on it", true) { close(preview) },
         LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(ctx, 104)))
