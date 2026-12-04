@@ -19,6 +19,9 @@ internal object ToolsPaneRetention {
      * inactive (lifecycle CREATED) until opened, so its first open only flips which layer draws.
      */
     val PREBUILT_WORKSPACES = listOf("reminders", "alarm", "timers", "countdowns", "converter", "lamp")
+    /** After a transient tool closes, how long its hidden workspace waits (past idle) before it is swapped
+     *  back to the last local tool: off the close frame, and well before anyone could reopen a tool. */
+    const val TRANSIENT_RELEASE_MS = 250L
     /** Gap between two prebuilt panes, so no idle frame composes more than one. */
     const val PREBUILD_GAP_MS = 400L
     /** After the Tools tab itself was composed ahead, so the two never share an idle frame. */

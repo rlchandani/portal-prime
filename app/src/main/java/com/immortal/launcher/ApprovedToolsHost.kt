@@ -87,10 +87,21 @@ internal fun ApprovedToolsHost(
         // every retained local pane, so the next Alarm/Timers open composed from scratch again. The last
         // local tool now stays as the hidden workspace instead; only the transient pane is disposed.
         var lastLocal by remember { mutableStateOf<ApprovedTool?>(null) }
-        val workspace = tool ?: keptWorkspace?.takeIf { ToolsPaneRetention.keepsWorkspace(it.id) } ?: lastLocal
+        // On close the transient tool's (now hidden) workspace stays as it is for the close frame; it is
+        // swapped back to the last local tool at the next idle moment, so that recomposition never lands
+        // in the close (measured: closing Cameras/ISS/Aurora got ~15 ms worse when it did).
+        val workspace = tool ?: keptWorkspace
         SideEffect {
             keptWorkspace = workspace
             if (workspace != null && ToolsPaneRetention.keepsWorkspace(workspace.id)) lastLocal = workspace
+        }
+        LaunchedEffect(tool) {
+            val hidden = keptWorkspace
+            if (tool == null && hidden != null && !ToolsPaneRetention.keepsWorkspace(hidden.id)) {
+                awaitMainLooperIdle()
+                delay(ToolsPaneRetention.TRANSIENT_RELEASE_MS)
+                if (selected == null) keptWorkspace = lastLocal
+            }
         }
         // The first Reminders open of a session still composed its workspace inside the tap (145 ms on
         // Family). Like the launcher's hidden tabs, compose it ahead, hidden and inactive, at an idle

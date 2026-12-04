@@ -170,12 +170,16 @@ class Session:
                 self._actions(step["pre"])
                 turned = self.d.runner.now()
                 self.d.runner.sleep(step.get("pre_wait", 0))
+            # Read before the reset so nothing runs between the reset and the action.
+            cpu0 = self._cpu_ticks() if measured else None
             self.d.gfx_reset()
             self._trace_start(tag)
             if step.get("pre"):
                 extra["do_after_s"] = round(self.d.runner.now() - turned, 2)
             self._actions(step["do"])
             self.d.runner.sleep(step["wait"])
+            # Before the framestats dump: that dump runs inside the app process and would count as its CPU.
+            cpu1 = self._cpu_ticks() if measured else None
             text = self.d.framestats()
             self._trace_stop(tag)
             if measured:
@@ -184,12 +188,26 @@ class Session:
                 extra["flags"] = list(flags)
                 if step.get("frame_ms"):
                     extra["frame_ms"] = [round(f.total_ms, 1) for f in frames]
-                self._sample(label, rep, step["name"], n, framestats.summarize(frames),
+                summary = framestats.summarize(frames)
+                if cpu0 is not None and cpu1 is not None and cpu1[0] == cpu0[0]:
+                    # App process CPU (user + system) over the step's window, in ms (USER_HZ = 100).
+                    summary["cpu_ms"] = (cpu1[1] - cpu0[1]) * 10
+                self._sample(label, rep, step["name"], n, summary,
                              framestats.parse_hwui(text), self._save(tag + ".framestats.txt", text),
                              extra=extra)
         self._expect(step.get("expect"), step["name"])
         if measured:
             self._actions(step.get("after", []), once_key=f"{label}-{step['name']}")
+
+    def _cpu_ticks(self):
+        """(pid, utime + stime ticks) of the app process, or None. Works on release builds, where
+        simpleperf may not attach; a pid change across the window (a restart) voids the sample."""
+        try:
+            pid = self.d.pid()
+            fields = self.d.shell(f"cat /proc/{pid}/stat").rsplit(")", 1)[1].split()
+            return pid, int(fields[11]) + int(fields[12])
+        except Exception:
+            return None
 
     def _poll_step(self, step, label, rep, n, tag):
         measured = n is not None

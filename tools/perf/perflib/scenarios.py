@@ -54,7 +54,51 @@ def _tab_after_turn(turn, delay, label):
             "do": [("tap_label", label)], "wait": 2.5, "expect": HOME, "frame_ms": True}
 
 
+# Every Tools-tab tool, opened from the library and closed through the Tools dock tab, one pass
+# per inner rep (owner request 2026-12-03). No warmup: the first pass after an install measures each
+# tool's first open of the process, the second its warm reopen. Below-the-fold tools are reached
+# through their category tab; Speed test is hidden without Advanced settings and is not cycled.
+TOOLS_ALL = [
+    ("alarm", None, "Wake up on your schedule."),
+    ("timers", None, "A few minutes, or a few hours."),
+    ("reminders", None, "For the household, or just for one of you."),
+    ("countdowns", None, "Keep a date worth looking forward to."),
+    ("converter", None, "Measurements and currencies."),
+    ("lamp", None, "A little light for your room."),
+    ("notes", None, "A message for whoever comes next."),
+    ("camera", None, "Your saved home camera views."),
+    ("intercom", None, "Broadcast or listen across the house."),
+    ("guests", None, "Wi-Fi card and house basics for visitors."),
+    ("stories", "Home & downtime", "Something gentle before sleep."),
+    ("iss", "Discover", None),
+    ("aurora", "Discover", None),
+]
+
+
+def _tools_all():
+    steps = []
+    for tool, category, desc in TOOLS_ALL:
+        if category:
+            steps.append({"name": f"pick_{tool}", "do": [("tap_label", category)], "wait": 1.5, "expect": HOME})
+        target = ("tap_desc", desc) if desc else ("tap_label", {"iss": "ISS passes", "aurora": "Aurora outlook"}[tool])
+        steps.append({"name": f"open_{tool}", "do": [target], "wait": 2.0, "expect": HOME})
+        steps.append({"name": f"close_{tool}", "do": [("tap_label", "Tools")], "wait": 2.0, "expect": HOME})
+        if category:
+            steps.append({"name": f"unpick_{tool}", "do": [("tap_label", "All tools")], "wait": 1.5, "expect": HOME})
+    return {
+        "summary": "Tools: open + close every tool (13), first-open pass then warm pass",
+        "screenshots": False,
+        "start": HOME,
+        "setup": [("tap_label", "Tools"), ("sleep", 6), ("expect", HOME)],
+        "warmup": 0,
+        "inner": 2,
+        "steps": steps,
+        "teardown": [("tap_label", "All tools"), ("sleep", 1), ("tap_label", "Home"), ("sleep", 2)],
+    }
+
+
 BASE = {
+    "tools-all": _tools_all(),
     "home-tabs": {
         "summary": "Home tab bar switches Home -> Apps -> Tools -> Home (taps located from uiautomator dump)",
         "screenshots": False,

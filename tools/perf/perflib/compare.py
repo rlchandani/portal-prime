@@ -6,12 +6,12 @@ Noise rule: B "wins" a metric only when B's median beats A's median by more than
 
 import statistics
 
-METRICS = ("over32", "worst", "sum_over32", "p90", "janky_pct", "over60")
+METRICS = ("over32", "worst", "sum_over32", "p90", "janky_pct", "over60", "cpu_ms")
 
 
 def _values(samples, build, step, metric):
     return [s["summary"][metric] for s in samples if s["build"] == build and s["step"] == step
-            and s["summary"].get("frames", 0) > 0]
+            and s["summary"].get("frames", 0) > 0 and s["summary"].get(metric) is not None]
 
 
 def verdict(a_values, b_values):
