@@ -1,6 +1,6 @@
 {
-  "versionCode": 336,
-  "versionName": "1.343",
+  "versionCode": 337,
+  "versionName": "1.344",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Photo sharing between Portals: no duplicate copies right after an update."
+  "notes": "Home: the Calls card shows four rooms, a +N more tile, and a one-tap Call back line for missed calls."
 }
