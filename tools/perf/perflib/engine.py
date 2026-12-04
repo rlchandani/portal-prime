@@ -363,6 +363,10 @@ class Session:
         w, h = self._screen_size()
         self.d.swipe(w * 0.79, h / 2, w * 0.23, h / 2, 180)
 
+    def _a_swipe_right(self, _):
+        w, h = self._screen_size()
+        self.d.swipe(w * 0.23, h / 2, w * 0.79, h / 2, 180)
+
     def _screen_size(self):
         if self._screen is None:
             out = self.d.shell("wm size")

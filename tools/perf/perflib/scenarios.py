@@ -20,7 +20,7 @@ An entry:
   audit          screens for the uiautomator overflow audit (replaces steps)
   ota            True = run by perflib/ota.py (builds: previous + latest official), not the step engine
 
-Actions are (verb, arg) tuples, run by engine.ACTIONS: tap_label, tap_desc, fleet, key, swipe_left,
+Actions are (verb, arg) tuples, run by engine.ACTIONS: tap_label, tap_desc, fleet, key, swipe_left, swipe_right,
 sleep, home, dream, test_source, orientation, mini, screenshot.
 """
 
@@ -106,6 +106,21 @@ BASE = {
         "warmup": 1,
         "inner": 4,
         "steps": [_tab("Apps", "to-apps"), _tab("Tools", "to-tools"), _tab("Home", "to-home")],
+        "teardown": [],
+    },
+    "home-pages": {
+        "summary": "Home widget pages: swipe to page 2 and back, then Customize -> Done (page render, widgets, edit mode)",
+        "screenshots": False,
+        "start": HOME,
+        "setup": [("tap_label", "Home"), ("sleep", 2), ("expect", HOME)],
+        "warmup": 1,
+        "inner": 3,
+        "steps": [
+            {"name": "to-page2", "do": [("swipe_left", None)], "wait": 2.0, "expect": HOME},
+            {"name": "to-page1", "do": [("swipe_right", None)], "wait": 2.0, "expect": HOME},
+            {"name": "customize", "do": [("tap_label", "Customize")], "wait": 2.0, "expect": HOME},
+            {"name": "done", "do": [("tap_label", "Done")], "wait": 2.0, "expect": HOME},
+        ],
         "teardown": [],
     },
     "cc-open": {
