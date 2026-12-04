@@ -684,6 +684,13 @@ object SettingsDomains {
                       coerce = oneOf(ImmortalSettings.UNIT_AUTO, ImmortalSettings.UNIT_F, ImmortalSettings.UNIT_C),
                       help = "Auto follows your Portal's language & region setting.",
                       scope = SettingScope.HOUSEHOLD),
+                  BoolSpec(
+                      "toolsMotion",
+                      "Animate Tools",
+                      get = { it.toolsMotion },
+                      set = ImmortalSettings::setToolsMotion,
+                      help = "Fade tools in and out. Smoother to look at, but can stutter on this Portal.",
+                      scope = SettingScope.HOUSEHOLD),
                   EnumSpec(
                       "tileSize",
                       "App tile size",

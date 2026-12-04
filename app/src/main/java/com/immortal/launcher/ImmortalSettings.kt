@@ -78,6 +78,9 @@ object ImmortalSettings {
       // Canonical raw MA player_id, never a display name; blank leaves player selection unset.
       val maPlayerId: String = "",
       val stayInStartupApp: Boolean = false,
+      // Fade + lift when a tool opens or closes (owner-approved motion). Off by default: on the
+      // Portal it measured ~1 stuttering frame per close (2026-12-04), so it is the owner's choice.
+      val toolsMotion: Boolean = false,
   )
 
   private fun prefs(c: Context) = processPrefs(c, PREFS)
@@ -102,6 +105,7 @@ object ImmortalSettings {
         maApiToken = p.getString("ma_api_token", "") ?: "",
         maPlayerId = p.getString("ma_player_id", "") ?: "",
         stayInStartupApp = p.getBoolean("stay_in_startup_app", false),
+        toolsMotion = p.getBoolean(TOOLS_MOTION_KEY, false),
     )
   }
 
@@ -110,6 +114,23 @@ object ImmortalSettings {
 
   fun setSettingsTheme(c: Context, theme: String) =
       prefs(c).edit().putString("settings_theme", theme).apply()
+
+  private const val TOOLS_MOTION_KEY = "tools_motion"
+
+  fun setToolsMotion(c: Context, enabled: Boolean) =
+      prefs(c).edit().putBoolean(TOOLS_MOTION_KEY, enabled).apply()
+
+  fun toolsMotion(c: Context): Boolean = prefs(c).getBoolean(TOOLS_MOTION_KEY, false)
+
+  /** Calls [changed] when Animate Tools flips here or from the household; returns the unsubscribe. */
+  fun observeToolsMotion(c: Context, changed: (Boolean) -> Unit): () -> Unit {
+    val p = prefs(c)
+    val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+      if (key == TOOLS_MOTION_KEY) changed(p.getBoolean(TOOLS_MOTION_KEY, false))
+    }
+    p.registerOnSharedPreferenceChangeListener(listener)
+    return { p.unregisterOnSharedPreferenceChangeListener(listener) }
+  }
 
   fun setStayInStartupApp(c: Context, enabled: Boolean) =
       prefs(c).edit().putBoolean("stay_in_startup_app", enabled).apply()

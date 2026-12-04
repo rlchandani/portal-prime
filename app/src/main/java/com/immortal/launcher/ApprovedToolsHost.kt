@@ -28,6 +28,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -118,9 +122,16 @@ internal fun ApprovedToolsHost(
                 delay(ToolsPaneRetention.PREBUILD_GAP_MS)
             }
         }
+        // Settings › Layout › Animate Tools; observed, so the page never recomposes to re-read it.
+        val motionContext = LocalContext.current.applicationContext
+        var motion by remember { mutableStateOf(ImmortalSettings.toolsMotion(motionContext)) }
+        DisposableEffect(motionContext) {
+            val stop = ImmortalSettings.observeToolsMotion(motionContext) { motion = it }
+            onDispose { stop() }
+        }
         val content: @Composable BoxScope.() -> Unit = {
             Box(modifier.fillMaxSize()) {
-                ToolsLayer(visible = tool == null) {
+                ToolsLayer(visible = tool == null, motion = motion) {
                     holder.SaveableStateProvider("library") {
                         val edge = when {
                             embedded -> LauncherEdge
@@ -131,7 +142,7 @@ internal fun ApprovedToolsHost(
                         ToolsLibrary(grid, advanced, edge = edge) { selected = it.id }
                     }
                 }
-                if (workspace != null) ToolsLayer(visible = tool != null) {
+                if (workspace != null) ToolsLayer(visible = tool != null, motion = motion, rise = true) {
                     ToolWorkspace(workspace, advanced, embedded, layoutClass, holder, onBack = { selected = null }) { selected = it.id }
                 }
             }
@@ -182,19 +193,20 @@ private fun ToolWorkspace(
  * launcher's retained tabs do.
  */
 @Composable
-private fun ToolsLayer(visible: Boolean, content: @Composable () -> Unit) {
+private fun ToolsLayer(visible: Boolean, motion: Boolean, rise: Boolean = false, content: @Composable () -> Unit) {
     val active = visible && LocalApprovedLauncherPageActive.current
-    // An instant flip, on the frame that recomposes the layers. The owner-approved 180 ms fade + rise
-    // was implemented and benchmarked on Family Area (2026-12-04, Converter cycle and every tool, both
-    // orders): every motion variant measured added visible hitches on this GPU (close: frames over 60 ms
-    // 0.06 -> 0.25-1.46 per close; ~+10% CPU), while this flip with the new UI matched the previous build.
-    // Motion is held back pending the owner's call; see scratch-tmp/portal-backlog.md G4.
+    // Default: an instant flip, on the frame that recomposes the layers. With Settings › Layout ›
+    // Animate Tools on, the owner-approved fade + rise (toolsMotionLayer). Benchmarked on Family Area
+    // (2026-12-04, every tool, both orders): the motion adds about one >60 ms frame per close and ~+10%
+    // CPU in the transition, while the flip with the new UI matches the previous build.
+    val alphaLayer = if (motion) toolsMotionLayer(visible, rise)
+        else Modifier.graphicsLayer { alpha = if (visible) 1f else 0f }
     val input = remember { LauncherPageInputGate() }
     val focus = LocalFocusManager.current
     LaunchedEffect(visible) { if (!visible) focus.clearFocus(force = true) }
     Box(Modifier.fillMaxSize()
         .zIndex(if (visible) 1f else 0f)
-        .graphicsLayer { alpha = if (visible) 1f else 0f }
+        .then(alphaLayer)
         .focusProperties { canFocus = active }
         .pointerInput(input) {
             try {
@@ -504,6 +516,30 @@ private fun ToolsLibrary(grid: LazyGridState, advanced: Boolean, edge: Dp, onOpe
         }
     }
 }
+
+/**
+ * The owner-approved 180 ms fade (and, with [rise], a 12 dp lift) for a shown layer. The cheapest
+ * variant measured: the outgoing layer hides on the frame that recomposes it (reading `visible` here,
+ * not from the effect), and a constant ModulateAlpha needs no offscreen buffer and never rebuilds the
+ * layer mid-fade; a hidden layer (alpha 0) is still skipped.
+ */
+@Composable
+private fun toolsMotionLayer(visible: Boolean, rise: Boolean): Modifier {
+    val shownAnim = remember { Animatable(if (visible) 1f else 0f) }
+    LaunchedEffect(visible) {
+        if (visible) shownAnim.animateTo(1f, tween(TOOLS_LAYER_MS, easing = FastOutSlowInEasing))
+        else shownAnim.snapTo(0f)
+    }
+    return Modifier.graphicsLayer {
+        val shown = if (visible) shownAnim.value else 0f
+        alpha = shown
+        if (rise) translationY = (1f - shown) * TOOLS_LAYER_RISE.toPx()
+        compositingStrategy = CompositingStrategy.ModulateAlpha
+    }
+}
+
+private const val TOOLS_LAYER_MS = 180
+private val TOOLS_LAYER_RISE = 12.dp
 
 /** The approved library card height: five rows fill the page above the dock. */
 private val TOOLS_CARD_MIN_HEIGHT = 124.dp
