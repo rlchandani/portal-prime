@@ -56,6 +56,9 @@ class PhotoFramePreviewActivity : ComponentActivity() {
   private var nightClock = false
   /** The overnight mode this instance was built for; a relaunch compares against it ([OvernightRelaunch]). */
   private var overnightMode = OvernightFrame.DAY
+  /** Settings this frame was built from ([ScreensaverSettingsChanges.needsRebuild] compares against them). */
+  private var builtFrom: ScreensaverConfig.Settings? = null
+  private var settingsReceiver: BroadcastReceiver? = null
   private val nightWatch = Handler(Looper.getMainLooper())
   // While showing the night clock, bow out the moment the window ends (within a minute), restoring
   // normal brightness and handing back to the launcher.
@@ -81,6 +84,7 @@ class PhotoFramePreviewActivity : ComponentActivity() {
     // Overnight behaviour: dark mode → don't show photos, just blank. Night-clock mode → fall
     // through and render the dimmed flip clock instead.
     val config = ScreensaverConfig.load(this)
+    builtFrom = config
     val overnight = OvernightFrame.of(SleepScheduler.isOvernightNow(this), config.overnightNightClock,
         config.nightClockTone)
     nightClock = overnight.nightClock
@@ -161,6 +165,11 @@ class PhotoFramePreviewActivity : ComponentActivity() {
           addAction(Intent.ACTION_SCREEN_ON)
           addAction(Intent.ACTION_SCREEN_OFF)
         }, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+    settingsReceiver = object : BroadcastReceiver() {
+      override fun onReceive(context: Context, intent: Intent) { onScreensaverSettingsChanged() }
+    }
+    androidx.core.content.ContextCompat.registerReceiver(this, settingsReceiver,
+        IntentFilter(ScreensaverSettingsChanges.ACTION), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
 
     if (nightClock) {
       // The clock stays up all window (no idle screen-off); just watch for the window to end.
@@ -274,6 +283,16 @@ class PhotoFramePreviewActivity : ComponentActivity() {
     frame.setHostActive(visible)
   }
 
+  private fun onScreensaverSettingsChanged() {
+    if (isFinishing) return
+    if (!nightClock) applyKeepScreenOn()
+    val fresh = ScreensaverConfig.load(this)
+    val built = builtFrom ?: return
+    if (!ScreensaverSettingsChanges.needsRebuild(built, fresh)) return
+    Log.i(TAG, "screensaver settings changed while showing -> rebuilding the frame")
+    recreate()
+  }
+
   private fun applyKeepScreenOn() {
     val cfg = ScreensaverConfig.load(this)
     val keep =
@@ -310,6 +329,7 @@ class PhotoFramePreviewActivity : ComponentActivity() {
     ImmortalDreamNavigation.detached(this)
     powerReceiver?.let { runCatching { unregisterReceiver(it) } }
     screenReceiver?.let { runCatching { unregisterReceiver(it) } }
+    settingsReceiver?.let { runCatching { unregisterReceiver(it) } }
     nightWatch.removeCallbacks(nightWatchTick)
     nightBrightness?.close()
     nightBrightness = null
