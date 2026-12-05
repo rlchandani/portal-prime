@@ -1,6 +1,6 @@
 {
-  "versionCode": 353,
-  "versionName": "1.360",
+  "versionCode": 354,
+  "versionName": "1.361",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Jarvis: changing the wake sensitivity takes effect right away, and the stronger wake engine starts at a calmer, measured setting."
+  "notes": "Jarvis: saying Hey Jarvis while a Jarvis answer is closing now starts a new question instead of being ignored. Wake tries that come close are counted to tune sensitivity."
 }
