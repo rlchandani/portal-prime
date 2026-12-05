@@ -1,6 +1,6 @@
 {
-  "versionCode": 344,
-  "versionName": "1.351",
+  "versionCode": 345,
+  "versionName": "1.352",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Calls: Back closes the Add/Move sheets instead of hanging up, drop-in countdowns start when the banner shows, audible privacy chimes, Grandma missed calls clear, error screens close after a minute, refused taps say why."
+  "notes": "Music: cached shelves survive going offline, search can't stick, multi-room notices a dead Snapcast server, follow-me and Bring it back fixes, guests don't see household history. Control Center plan loads faster. Wake engine fix for release builds."
 }
