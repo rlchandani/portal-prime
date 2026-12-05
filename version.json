@@ -1,6 +1,6 @@
 {
-  "versionCode": 354,
-  "versionName": "1.361",
+  "versionCode": 355,
+  "versionName": "1.362",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Jarvis: saying Hey Jarvis while a Jarvis answer is closing now starts a new question instead of being ignored. Wake tries that come close are counted to tune sensitivity."
+  "notes": "Jarvis: an optional second check confirms it's really your voice saying Hey Jarvis before it opens, cutting false wakes from TV and conversation."
 }
