@@ -998,7 +998,7 @@ class RoomFleetTest(unittest.TestCase):
         self.assertNotIn("secret", output)
         self.assertIn("Family Area", output)
         self.assertGreater(observed["time"], 0)
-        self.assertLessEqual(observed["time"], 90)
+        self.assertLessEqual(observed["time"], fleet.REPLACEMENT_VERIFY_S)
 
     def test_deploy_recovers_incomplete_headers_only_after_exact_replacement_proof(self):
         before = ("/data/app/com.immortal.launcher.debug-old/base.apk", 100)
@@ -1035,7 +1035,7 @@ class RoomFleetTest(unittest.TestCase):
                 self.assertEqual(result, 1)
                 self.assertIn("deploy failed", output)
                 self.assertEqual(observed["commands"], ["Family Area"])
-                self.assertLessEqual(observed["time"], 90)
+                self.assertLessEqual(observed["time"], fleet.REPLACEMENT_VERIFY_S)
                 if current is None or current == previous:
                     self.assertFalse(observed["reads"])
 
@@ -1085,7 +1085,7 @@ class RoomFleetTest(unittest.TestCase):
         result, output, observed = self.deploy_fixture(before, before)
         self.assertEqual(result, 1)
         self.assertIn("failed", output)
-        self.assertLessEqual(observed["time"], 90)
+        self.assertLessEqual(observed["time"], fleet.REPLACEMENT_VERIFY_S)
         self.assertFalse(observed["reads"], "unchanged APK must not be accepted by hash alone")
 
     def test_deploy_rejects_mismatched_or_oversized_installed_apk(self):
@@ -1153,7 +1153,7 @@ class RoomFleetTest(unittest.TestCase):
         result, output, observed = self.deploy_fixture(before, after, info_losses=1000)
         self.assertEqual(result, 1)
         self.assertIn("timed out", output)
-        self.assertLessEqual(observed["time"], 90)
+        self.assertLessEqual(observed["time"], fleet.REPLACEMENT_VERIFY_S)
 
     def test_deploy_rejects_hash_stream_exceeding_30_second_deadline(self):
         before = ("/data/app/com.immortal.launcher.debug-old/base.apk", 100)
