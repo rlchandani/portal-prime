@@ -9,6 +9,7 @@ package com.immortal.launcher
 
 import android.provider.Settings
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -144,6 +145,7 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
   BoxWithConstraints(modifier) {
     val scale = HomeWidgetScale.of(maxWidth.value, maxHeight.value)
     val metrics = HomeTodayLayout.metrics(scale)
+    val contentWidthDp = maxWidth.value - 2 * SHELL_PAD_DP
     ImmortalWidgetShell(title = "Today", openPage = "calendar", modifier = Modifier.fillMaxSize()) {
       // Calendar setup is offered by the Calendar widget and this card's Settings action; Today only
       // shows calendar content once one is configured (approved Home v2, change 1).
@@ -155,7 +157,9 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
         }, onAdd = { context.openApprovedHomeSettings("calendar-url") })
         Spacer(Modifier.height(20.dp))
       }
-      TodayFactsGrid(facts, metrics, scale)
+      // The shell pads by SHELL_PAD on each side; the grid derives its columns from that instead of measuring
+      // again (a nested BoxWithConstraints re-subcomposed on every resize — the Customize Done frame).
+      TodayFactsGrid(facts, metrics, scale, contentWidthDp)
       alarmLine?.let { (label, whenStr) ->
         Spacer(Modifier.height(metrics.lineGapDp.dp)); TodayRow("⏰", label, whenStr, metrics)
       }
@@ -195,12 +199,15 @@ private fun readTodayLines(context: android.content.Context, use24: Boolean): Pa
 }
 
 private const val TODAY_TAG = "TodayWidget"
+/** ImmortalWidgetShell's content padding on each side (HomeWidgetContent). */
+private const val SHELL_PAD_DP = 30f
 
 /** Today's facts as a two-column grid of small label over value (approved Home v2, change 3). */
 @Composable
-private fun TodayFactsGrid(facts: List<HomeRefinements.TodayFact>, metrics: HomeTodayLayout.Metrics, scale: Float) {
-  BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val column = (maxWidth.value - metrics.columnGapDp) / 2
+private fun TodayFactsGrid(facts: List<HomeRefinements.TodayFact>, metrics: HomeTodayLayout.Metrics, scale: Float,
+    contentWidthDp: Float) {
+  Box(Modifier.fillMaxWidth()) {
+    val column = (contentWidthDp - metrics.columnGapDp) / 2
     Column(verticalArrangement = Arrangement.spacedBy(metrics.rowGapDp.dp)) {
       facts.chunked(2).forEach { row ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(metrics.columnGapDp.dp)) {
