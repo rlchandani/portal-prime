@@ -95,7 +95,9 @@ class MultiRoomService : Service() {
                 { connected ->
                   artworkLifecycle.post(generation) {
                     MultiRoomStatus.text =
-                        if (connected) "Connected to $host" else "Connecting to $host…"
+                        // False only follows a failed or dropped link (the first try shows "Connecting…" above),
+                        // so a wrong address no longer reads "Connecting…" forever (found 2026-12-05).
+                        if (connected) "Connected to $host" else "Can’t reach $host · retrying"
                   }
                 }) { s -> onSnapState(s, generation) }
             .also { it.start() }
