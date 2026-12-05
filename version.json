@@ -1,6 +1,6 @@
 {
-  "versionCode": 346,
-  "versionName": "1.353",
+  "versionCode": 347,
+  "versionName": "1.354",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Screensaver: a page crash no longer restarts the Portal, night clock starts even if photos are already showing, settings changes apply without reopening, Back exits properly, failed web pages retry. Multi-room says when it can't reach the server."
+  "notes": "Apps: app installs are protected from other apps, big APKs install without freezing the screen, Uninstall only shows for apps that can be removed, Store downloads no longer fill storage, failed installs clean up."
 }
