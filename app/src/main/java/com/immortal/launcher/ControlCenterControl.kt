@@ -91,7 +91,7 @@ internal fun CcSwitchControl(ui: CcUi, e: CcEntity, gate: CcGate) {
       CcIcon("power", if (on) c.bg else c.text, 96.dp)
     }
     Text(if (on) "On" else "Off", color = c.text, fontSize = 30.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 22.dp))
-    if (e.lastChanged > 0) CcCtlNote("Since ${ccTime(e.lastChanged)}", Modifier.padding(top = 8.dp))
+    if (e.lastChanged > 0) CcCtlNote("Since ${CcSince.label(e.lastChanged, System.currentTimeMillis(), ::ccTime)}", Modifier.padding(top = 8.dp))
   }
 }
 
@@ -103,7 +103,7 @@ internal fun CcValveControl(ui: CcUi, e: CcEntity, gate: CcGate) {
   Column(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
     BigState("valve", if (open) c.greenBg else c.redBg, if (open) c.green else c.red)
     Text(if (open) "Water is on" else "Water shut off", color = c.text, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
-    if (e.lastChanged > 0) CcCtlNote("Since ${ccTime(e.lastChanged)}", Modifier.padding(top = 6.dp))
+    if (e.lastChanged > 0) CcCtlNote("Since ${CcSince.label(e.lastChanged, System.currentTimeMillis(), ::ccTime)}", Modifier.padding(top = 6.dp))
     Box(Modifier.padding(top = 24.dp)) {
       if (open) CcButton("Shut off water…", { ui.act(e, CcCalls.valveClose(e)) }, style = CcButtonStyle.DANGER, enabled = gate.enabled)
       else CcButton("Turn water back on", { ui.act(e, CcCalls.valveOpen(e)) }, enabled = gate.enabled)

@@ -239,7 +239,7 @@ internal class CcEngine(
   private fun presentNewAlerts() {
     val active = ui.alerts()
     val seen = seenAlerts
-    seenAlerts = active.map { it.id }.toSet() + (seen ?: emptySet())
+    seenAlerts = CcSince.seen(seen, active.map { it.id })
     host.presentAlerts(CcBackgroundPolicy.plan(active, seen), ui.settings, appVisible = visible > 0, dryRun = dryRun)
   }
 
