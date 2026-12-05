@@ -52,6 +52,8 @@ internal object HearthpaneWake {
   private const val TAG = "HearthpaneWake"
   /** [WakeLog] engine label for an openWakeWord try that came close but didn't fire. */
   const val NEAR_MISS = "oww-near"
+  /** How long after a wake under Jarvis's card the fresh turn may still open (the card closes in ~0.5 s). */
+  private const val REOPEN_WINDOW_MS = 2_500L
   private const val START_DELAY_MS = 300L
   private const val RETRY_MS = 2_000L
   private const val MAX_RETRY_MS = 60_000L
@@ -65,6 +67,11 @@ internal object HearthpaneWake {
   private lateinit var signals: WakeSignals
   private lateinit var jarvisRecording: JarvisRecording
   private var resumed: WeakReference<Activity>? = null
+  /**
+   * A wake heard under Jarvis's closing card, waiting for the card to go: Jarvis treats a second card intent as "close",
+   * so the fresh turn opens when the screen behind resumes ([REOPEN_WINDOW_MS]). Uptime of that wake, or 0.
+   */
+  private var reopenAfterCardMs = 0L
   /** The started (visible) Hearthpane screen, paused or not: what a wake under Jarvis's card opens Jarvis from. */
   private var visible: WeakReference<Activity>? = null
   @Volatile private var callActive = false
@@ -431,7 +438,10 @@ internal object HearthpaneWake {
   private fun openJarvisFromWake(heardAtMs: Long) {
     arbitrating = false
     engagedState.value = OrbEngagement.afterResolved() // Jarvis's card takes over the feedback; the orb's ring rests.
-    // Under Jarvis's card the screen is paused but still showing: open Jarvis from it (a fresh turn on the card).
+    // Under Jarvis's card the screen is paused but still showing: Jarvis takes a card intent there as "close", so send
+    // it (the card goes at once) and open the fresh turn when the screen resumes (Lifecycle.onActivityResumed).
+    val underCard = resumed?.get() == null
+    if (underCard) reopenAfterCardMs = heardAtMs
     val host = resumed?.get() ?: visible?.get()
     if (host == null || host.isFinishing) {
       Log.i(TAG, "heard ${(loadedWakeWord ?: WakeWord.DEFAULT).label} but no Hearthpane screen is in front any more")
@@ -504,6 +514,12 @@ internal object HearthpaneWake {
       com.immortal.launcher.jarvis.JarvisKeepWarm.onScreenResumed(activity)
       resumed = WeakReference(activity)
       handoff = handoff.hostResumed()
+      val pending = reopenAfterCardMs
+      reopenAfterCardMs = 0L
+      if (pending != 0L && SystemClock.uptimeMillis() - pending <= REOPEN_WINDOW_MS) {
+        Log.i(TAG, "Jarvis's card closed for the wake; opening a fresh turn")
+        JarvisHandoff.launchFromWake(activity, SystemClock.uptimeMillis())
+      }
       evaluate()
     }
 
