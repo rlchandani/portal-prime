@@ -379,3 +379,20 @@ test('browser reorder resets saved Home slots to auto-arrange; other edits keep 
   const resized = core.resizeWidget(layout, 'widget-tile:custom:weather:a', 1, 2);
   assert.deepEqual([resized.widgets[1].page, resized.widgets[1].column, resized.widgets[1].row], [1, 3, 1]);
 });
+
+test('a roster entry another Portal reports is merged only when it is on the home network', () => {
+  const merged = core.mergeRoster(
+    [{ base: 'http://192.168.1.2:8723', token: 'mine', name: 'Family Area' }],
+    [
+      { base: 'http://evil.example:8723', token: 'x', name: 'Kitchen' },
+      { base: 'http://8.8.8.8:8723', token: 'y', name: 'Office' },
+      { base: 'http://192.168.1.3:8723', token: 'b', name: 'Living Area' },
+      { base: 'http://living.tail1234.ts.net:8723', token: 'c', name: 'Tailnet' },
+    ],
+  );
+  assert.deepEqual(merged.map((r) => r.base), [
+    'http://192.168.1.2:8723',
+    'http://192.168.1.3:8723',
+    'http://living.tail1234.ts.net:8723',
+  ]);
+});

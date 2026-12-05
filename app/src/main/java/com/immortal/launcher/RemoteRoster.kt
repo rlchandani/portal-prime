@@ -49,6 +49,25 @@ object RemoteRoster {
   // --- pure helper (unit-tested) ----------------------------------------------
 
   /**
+   * A roster address must be a Portal on the home network: http(s) to a private IPv4 literal or a `.local` name.
+   * Found 2026-12-05: any session could plant `{base:"http://evil.example"}`, and the phone page then posted every
+   * saved Portal token there. No DNS lookups here (a name is only accepted as `.local`).
+   */
+  internal fun isHouseholdBase(base: String): Boolean {
+    val uri = runCatching { java.net.URI(base) }.getOrNull() ?: return false
+    if (uri.scheme != "http" && uri.scheme != "https") return false
+    if (uri.rawUserInfo != null) return false
+    val host = uri.host?.lowercase() ?: return false
+    // .local (mDNS) and Tailscale names: a tailnet name only resolves inside that tailnet.
+    if (host.endsWith(".local") || host.endsWith(".ts.net")) return true
+    val parts = host.split('.')
+    if (parts.size != 4) return false
+    val o = parts.map { it.toIntOrNull()?.takeIf { n -> n in 0..255 && it == n.toString() } ?: return false }
+    return o[0] == 10 || (o[0] == 172 && o[1] in 16..31) || (o[0] == 192 && o[1] == 168) || (o[0] == 169 && o[1] == 254) ||
+        (o[0] == 100 && o[1] in 64..127) // CGNAT range: Tailscale addresses
+  }
+
+  /**
    * Parse [raw] into a clean roster array: keep only objects with a non-blank `base` **and** `token`,
    * dedupe by `base` (first wins), default/clamp `name`, clamp field lengths, and cap the count.
    * Anything that isn't a JSON array — or any junk entry — is dropped rather than stored.
@@ -63,6 +82,7 @@ object RemoteRoster {
       val base = o.optString("base").trim().take(MAX_FIELD)
       val token = o.optString("token").trim().take(MAX_FIELD)
       if (base.isEmpty() || token.isEmpty()) continue
+      if (!isHouseholdBase(base)) continue
       if (!seen.add(base)) continue
       val name = o.optString("name").trim().ifEmpty { "Portal" }.take(48)
       out.put(JSONObject().put("name", name).put("base", base).put("token", token))

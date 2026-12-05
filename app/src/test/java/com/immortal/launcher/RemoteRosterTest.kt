@@ -9,6 +9,8 @@ package com.immortal.launcher
 
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The pure roster sanitiser behind the server-synced backup (no Context / prefs needed). */
@@ -39,19 +41,19 @@ class RemoteRosterTest {
   fun dropsEntriesMissingBaseOrToken() {
     val raw =
         "[" +
-            entry("A", "http://a:1", "tok") + "," +
+            entry("A", "http://192.168.1.11:8723", "tok") + "," +
             entry("B", null, "tok") + "," + // no base
-            entry("C", "http://c:1", null) + // no token
+            entry("C", "http://192.168.1.13:8723", null) + // no token
             "]"
     val out = RemoteRoster.sanitize(raw)
     assertEquals(1, out.length())
-    assertEquals("http://a:1", out.getJSONObject(0).getString("base"))
+    assertEquals("http://192.168.1.11:8723", out.getJSONObject(0).getString("base"))
   }
 
   @Test
   fun dedupesByBaseFirstWins() {
     val raw =
-        "[" + entry("First", "http://x:1", "tokA") + "," + entry("Second", "http://x:1", "tokB") + "]"
+        "[" + entry("First", "http://192.168.1.24:8723", "tokA") + "," + entry("Second", "http://192.168.1.24:8723", "tokB") + "]"
     val out = RemoteRoster.sanitize(raw)
     assertEquals(1, out.length())
     assertEquals("tokA", out.getJSONObject(0).getString("token"))
@@ -59,7 +61,7 @@ class RemoteRosterTest {
 
   @Test
   fun defaultsBlankName() {
-    val raw = "[${entry("", "http://x:1", "tok")}]"
+    val raw = "[${entry("", "http://192.168.1.24:8723", "tok")}]"
     assertEquals("Portal", RemoteRoster.sanitize(raw).getJSONObject(0).getString("name"))
   }
 
@@ -75,8 +77,24 @@ class RemoteRosterTest {
   fun capsEntryCount() {
     val many = JSONArray()
     for (i in 0 until RemoteRoster.MAX_ENTRIES + 25) {
-      many.put(org.json.JSONObject().put("name", "P$i").put("base", "http://h$i:1").put("token", "t$i"))
+      many.put(org.json.JSONObject().put("name", "P$i").put("base", "http://192.168.2.$i:8723").put("token", "t$i"))
     }
     assertEquals(RemoteRoster.MAX_ENTRIES, RemoteRoster.sanitize(many.toString()).length())
+  }
+
+  @Test
+  fun keepsOnlyPortalsOnTheHomeNetwork() {
+    assertTrue(RemoteRoster.isHouseholdBase("http://192.168.1.20:8723"))
+    assertTrue(RemoteRoster.isHouseholdBase("http://10.0.0.5:8723"))
+    assertTrue(RemoteRoster.isHouseholdBase("http://172.20.1.9:8723"))
+    assertTrue(RemoteRoster.isHouseholdBase("http://family-area.local:8723"))
+    assertTrue(RemoteRoster.isHouseholdBase("http://100.101.7.3:8723"))
+    assertTrue(RemoteRoster.isHouseholdBase("http://family.tail1234.ts.net:8723"))
+    assertFalse(RemoteRoster.isHouseholdBase("http://evil.example:8723"))
+    assertFalse(RemoteRoster.isHouseholdBase("http://8.8.8.8:8723"))
+    assertFalse(RemoteRoster.isHouseholdBase("http://172.32.0.1:8723"))
+    assertFalse(RemoteRoster.isHouseholdBase("http://user@192.168.1.20:8723"))
+    assertFalse(RemoteRoster.isHouseholdBase("file:///sdcard/x"))
+    assertFalse(RemoteRoster.isHouseholdBase("http://192.168.1.020:8723"))
   }
 }

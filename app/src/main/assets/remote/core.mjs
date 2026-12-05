@@ -57,8 +57,30 @@ export function sanitizeRoster(input) {
   }
   return result;
 }
+/**
+ * A Portal on the home network (or tailnet): private IPv4, CGNAT/Tailscale, `.local` or `.ts.net`. Mirrors
+ * RemoteRoster.isHouseholdBase on the Portal. Found 2026-12-05: a planted `{base: "http://evil.example"}` from any
+ * session was merged here, and syncRoster then posted every saved token to it.
+ */
+export function isHouseholdBase(base) {
+  let url;
+  try {
+    url = new URL(base);
+  } catch {
+    return false;
+  }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return false;
+  const host = url.hostname.toLowerCase();
+  if (host.endsWith('.local') || host.endsWith('.ts.net')) return true;
+  const parts = host.split('.');
+  if (parts.length !== 4 || !parts.every((p) => /^(0|[1-9]\d{0,2})$/.test(p) && Number(p) <= 255)) return false;
+  const [a, b] = parts.map(Number);
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) ||
+    (a === 100 && b >= 64 && b <= 127);
+}
+/** Rooms this phone paired itself stay; rooms another Portal tells us about must be on the home network. */
 export const mergeRoster = (local, server) =>
-  sanitizeRoster([...sanitizeRoster(local), ...sanitizeRoster(server)]);
+  sanitizeRoster([...sanitizeRoster(local), ...sanitizeRoster(server).filter((r) => isHouseholdBase(r.base))]);
 export function activeBase(roster, legacyIndex, preferred) {
   if (roster.some((r) => r.base === preferred)) return preferred;
   return (roster[Number.parseInt(legacyIndex, 10)] || roster[0])?.base || null;
@@ -198,7 +220,8 @@ export function createClient({
 } = {}) {
   return async (room, path, options = {}) => {
     if (!room?.base) throw new ApiError('connect_required');
-    if (!/^\/remote\/[a-zA-Z0-9/?=&%_.+-]+$/.test(path)) throw new ApiError('invalid_route');
+    // encodeURIComponent leaves !'()*~ as they are: "IMG (1).jpg" and "Mom's" were refused before any request (2026-12-05).
+    if (!/^\/remote\/[a-zA-Z0-9/?=&%_.+!'()*~-]+$/.test(path)) throw new ApiError('invalid_route');
     const controller = new AbortController();
     let timedOut = false;
     const abort = () => controller.abort();

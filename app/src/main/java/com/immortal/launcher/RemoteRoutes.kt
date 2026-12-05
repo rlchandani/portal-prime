@@ -60,7 +60,8 @@ class RemoteRoutes internal constructor(
 
   fun handle(req: FleetHttpServer.Request): FleetHttpServer.Response = try {
       // Grandma mode: arming auto-answer needs a person at the screen, not the phone remote.
-      if (req.path in CallInPerson.INPUT_PATHS) CallInPerson.noteRemoteInput(System.currentTimeMillis())
+      // Only a paired remote counts: unauthenticated hits kept pushing the in-person window back (2026-12-05).
+      if (req.path in CallInPerson.INPUT_PATHS && authorized(req)) CallInPerson.noteRemoteInput(System.currentTimeMillis())
       when (req.path) {
         "/remote/companion", "/remote/layout", "/remote/snapshot", "/remote/catalog",
         "/remote/operation", "/remote/operations", "/remote/jarvis", "/remote/scenes",
@@ -149,6 +150,7 @@ class RemoteRoutes internal constructor(
    * many wrong codes give 429 `pair_rate_limited` with `retryAfterSec` (and `Retry-After`).
    */
   private fun pair(req: FleetHttpServer.Request): FleetHttpServer.Response {
+    if (!RemotePairGate.allowed(req.header("content-type"), req.header("origin"))) return json(403, err("pair_refused"))
     val body = parseJson(req.bodyText()) ?: return json(400, err("bad_json"))
     val label = body.optString("label").takeIf { body.opt("label") is String }
     return when (val result = RemotePairing.redeem(context, body.optString("pin"), req.remoteAddress, label)) {
