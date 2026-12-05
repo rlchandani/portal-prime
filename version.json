@@ -1,6 +1,6 @@
 {
-  "versionCode": 349,
-  "versionName": "1.356",
+  "versionCode": 350,
+  "versionName": "1.357",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Phone remote security: room lists only accept Portals on your home network, websites can no longer guess the pairing code, and photos with brackets or apostrophes in their names work in the phone page."
+  "notes": "Settings: changes from your phone show on an open page, a setting that can't change says so, the 'turn on first' note stays until you close it, Jarvis and search land on the right page, and TalkBack reads choices and steppers."
 }
