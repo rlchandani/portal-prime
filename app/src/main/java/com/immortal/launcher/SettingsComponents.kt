@@ -94,12 +94,10 @@ internal val IosSegmentInactive: Color @Composable get() = LocalApprovedPalette.
 internal object Sizes {
     val titlePage = 40.sp
     val pageSubtitle = 23.sp
-    val sectionLabel = 22.sp
     val rowTitle = 28.sp
     val rowSub = 20.sp
     val rowValue = 23.sp
     val actionButton = 24.sp
-    val segmentLabel = 23.sp
     val chevron = 24.sp
     val iconBadge = 42.dp
     val iconGlyph = 26.sp
@@ -166,7 +164,7 @@ internal fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit
 // Divider
 // ---------------------------------------------------------------------------
 
-/** A hairline iOS-style divider between rows, inset to 58dp from the left (after the icon). */
+/** A hairline iOS-style divider between rows, inset 28 dp from the left. */
 @Composable
 internal fun Divider() {
     Box(modifier = Modifier.fillMaxWidth().height(1.dp)) {
