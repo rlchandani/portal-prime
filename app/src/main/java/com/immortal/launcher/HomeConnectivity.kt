@@ -58,6 +58,19 @@ internal object HomeConnectivity {
       probe: (Context) -> Boolean = ::hasActiveNetwork,
   ): Boolean = withContext(io) { runCatching { probe(context) }.getOrDefault(false) }
 
-  private fun hasActiveNetwork(context: Context): Boolean =
-      (context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).activeNetwork != null
+  private fun hasActiveNetwork(context: Context): Boolean {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    val network = cm.activeNetwork ?: return false
+    val caps = cm.getNetworkCapabilities(network) ?: return false
+    return reachesInternet(network = true,
+        internet = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET),
+        validated = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+  }
+
+  /**
+   * Connected means the internet answers, not just that Wi-Fi is up (found 2026-12-05: with the router up and the
+   * ISP down Home said Connected and the offline banner never showed). VALIDATED is Android's own internet check;
+   * the household Portals report it (Family Wi-Fi: INTERNET&…&VALIDATED). Pure.
+   */
+  fun reachesInternet(network: Boolean, internet: Boolean, validated: Boolean): Boolean = network && internet && validated
 }

@@ -87,14 +87,23 @@ object ScreenControl {
     }.onFailure { Log.w(TAG, "remote navigation activity signal failed", it) }
   }
 
-  /** Blank the screen now, if we hold the device-admin force-lock policy. */
-  fun sleep(context: Context) {
+  /** Blank the screen now, if we hold the device-admin force-lock policy. True when the screen went off. */
+  fun sleep(context: Context): Boolean {
     if (!isAdminActive(context)) {
       Log.w(TAG, "sleep requested but device admin not active — no-op")
-      return
+      return false
     }
-    runCatching { dpm(context).lockNow() }
+    return runCatching { dpm(context).lockNow() }
         .onSuccess { Log.i(TAG, "lockNow(): screen off") }
         .onFailure { Log.w(TAG, "lockNow() failed", it) }
+        .isSuccess
+  }
+
+  /** [sleep] from a button: a refusal says why instead of a dead tap (found 2026-12-05). */
+  fun sleepFromTap(context: Context) {
+    if (sleep(context)) return
+    android.widget.Toast.makeText(context,
+        if (isAdminActive(context)) "The screen couldn’t be turned off" else "Sleep screen needs setup: open Settings › Device",
+        android.widget.Toast.LENGTH_LONG).show()
   }
 }

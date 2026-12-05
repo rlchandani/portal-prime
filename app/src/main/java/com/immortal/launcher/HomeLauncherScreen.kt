@@ -7,6 +7,9 @@
 
 package com.immortal.launcher
 
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import android.app.Activity
 import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.CollectionInfo
@@ -294,6 +297,8 @@ internal fun LauncherScreen(
   var pairPin by remember { mutableStateOf<String?>(null) }
   var appMenu by remember { mutableStateOf<AppEntry?>(null) }
   var search by remember { mutableStateOf("") }
+  // A closed search starts empty next time; it reopened showing the last query's filtered results (2026-12-05).
+  LaunchedEffect(showSearch) { if (!showSearch) search = "" }
   // Prefs-backed chrome values. Each is held as scoped state (read only by the header/greeting/music
   // chrome, not at the top of this composable), and re-read on resume below. mutableStateOf's default
   // structural-equality policy makes an unchanged re-read a no-op write, so a resume where nothing
@@ -302,6 +307,11 @@ internal fun LauncherScreen(
   var settings by remember { mutableStateOf(ImmortalSettings.load(context)) }
   var welcome by remember { mutableStateOf(WelcomeConfig.load(context)) }
   var room by remember { mutableStateOf(FleetConfig.name(context)) }
+  // A wall Portal sits on Home for days: a rename from the phone or fleet shows now, not on the next resume.
+  DisposableEffect(Unit) {
+    val stop = FleetConfig.observeName(context) { room = FleetConfig.name(context) }
+    onDispose { stop() }
+  }
   var use24 by remember { mutableStateOf(ImmortalSettings.use24HourClock(context)) }
   var assignments by remember { mutableStateOf(UserLayout.load(context)) }
   var order by remember { mutableStateOf(UserLayout.loadOrder(context)) }
@@ -524,7 +534,7 @@ internal fun LauncherScreen(
               ApprovedHeaderButton("screensaver", "Start screensaver", size = b, onClick = startScreensaver)
               if (header.musicChip) MusicV3HomeChip { musicResume = true; onOpenMusic() }
             }
-            if (header.wifi) ApprovedHomeIcon("wifi", Modifier.size(22.dp))
+            if (header.wifi) HomeNetworkGlyph(connected)
             if (showCustomize)
               ApprovedHeaderButton(if (editMode) "check" else "edit", if (editMode) "Done" else "Customize",
                   lit = editMode, size = b) { editMode = !editMode }
@@ -573,7 +583,7 @@ internal fun LauncherScreen(
               ApprovedHeaderButton("screensaver", "Start screensaver", onClick = startScreensaver)
               if (header.musicChip) MusicV3HomeChip { musicResume = true; onOpenMusic() }
             }
-            ApprovedHomeIcon("wifi", Modifier.size(22.dp))
+            HomeNetworkGlyph(connected)
             if (header.connectedLabel)
               Text(when (connected) { true -> "Connected"; false -> "Offline"; else -> "Connecting" }, color = ApprovedHomePalette.Secondary, fontSize = 20.sp)
             if (showCustomize)
@@ -864,12 +874,14 @@ internal fun LauncherScreen(
         PairDoneButton { showPair = false }
       }
       if (showSleep) ApprovedHomeDialog("Sleep screen", { showSleep = false }) {
-        Text(if (ScreenControl.isAdminActive(context)) "Turn off the display. Tap the screen to wake it."
+        // One DevicePolicyManager binder read per opening (it was four: two in composition, two on the tap).
+        val admin = remember { ScreenControl.isAdminActive(context) }
+        Text(if (admin) "Turn off the display. Tap the screen to wake it."
             else "Screen-off permission needs setup. Open device settings for help.",
             color = ApprovedHomePalette.Secondary, fontSize = 23.sp)
-        ApprovedHomeTextButton(if (ScreenControl.isAdminActive(context)) "Sleep now" else "Device settings") {
+        ApprovedHomeTextButton(if (admin) "Sleep now" else "Device settings") {
           showSleep = false
-          if (ScreenControl.isAdminActive(context)) ScreenControl.sleep(context)
+          if (admin) ScreenControl.sleepFromTap(context)
           else context.launchSafely(DeviceHealthActivity::class.java)
         }
       }
@@ -881,7 +893,8 @@ internal fun LauncherScreen(
         results.take(6).forEach { app ->
           ApprovedHomeTextButton(app.label, Modifier.fillMaxWidth()) { showSearch = false; onLaunch(app.component) }
         }
-        if (results.size > 6) ApprovedHomeTextButton("All apps") {
+        // The Apps tab opens unfiltered, so say so (it read like "all matching apps").
+        if (results.size > 6) ApprovedHomeTextButton("Browse all apps") {
           showSearch = false
           onSelectTab(ApprovedLauncherTab.APPS)
         }
@@ -894,7 +907,7 @@ internal fun LauncherScreen(
               Modifier.fillMaxWidth()) {
             showSearch = false
             if (result.advanced && !advanced) pendingSetting = result
-            else runCatching { context.startActivity(approvedSettingsIntent(context, result.page, result.id.ifBlank { null })) }
+            else openSettingResult(context, result.page, result.id)
           }
         }
         if (search.isBlank()) ApprovedHomeTextButton("All settings") {
@@ -916,7 +929,7 @@ internal fun LauncherScreen(
                   JSONObject().put("advancedSettings", true))
               if ("advancedSettings" in applied) {
                 pendingSetting = null; searchApplyError = null
-                runCatching { context.startActivity(approvedSettingsIntent(context, result.page, result.id.ifBlank { null })) }
+                openSettingResult(context, result.page, result.id)
               } else searchApplyError = "Advanced settings could not be changed. Try again."
             }
           }
@@ -944,3 +957,32 @@ internal fun LauncherScreen(
 /** A restart scope of its own: state read inside [content] recomposes [content] only, not its caller. */
 @Composable
 internal fun HomeRecomposeScope(content: @Composable () -> Unit) = content()
+
+/**
+ * The header's network glyph, which is often the only status left when the header is short of room (the
+ * "Connected" text goes first): it used to look connected while offline (found 2026-12-05). Offline dims it and
+ * strikes it through, and it says its state to TalkBack.
+ */
+@Composable
+private fun HomeNetworkGlyph(connected: Boolean?) {
+  val offline = connected == false
+  val slash = ApprovedHomePalette.Secondary
+  ApprovedHomeIcon("wifi", Modifier.size(22.dp)
+      .semantics { contentDescription = when (connected) { true -> "Connected"; false -> "Offline"; else -> "Connecting" } }
+      .then(if (!offline) Modifier else Modifier.graphicsLayer { alpha = OFFLINE_GLYPH_ALPHA }.drawWithContent {
+        drawContent()
+        drawLine(slash, Offset(size.width * .1f, size.height * .9f), Offset(size.width * .9f, size.height * .1f),
+            strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+      }))
+}
+
+private const val OFFLINE_GLYPH_ALPHA = 0.55f
+
+/** A Settings search result; a launch that fails says so instead of closing the sheet on nothing (2026-12-05). */
+private fun openSettingResult(context: android.content.Context, page: String, id: String) {
+  runCatching { context.startActivity(approvedSettingsIntent(context, page, id.ifBlank { null })) }.onFailure {
+    android.util.Log.w("HearthpaneHome", "settings result failed to open: ${it.javaClass.simpleName}")
+    android.widget.Toast.makeText(context, "That setting couldn’t be opened", android.widget.Toast.LENGTH_SHORT).show()
+  }
+}
+

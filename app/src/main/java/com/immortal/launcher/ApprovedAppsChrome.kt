@@ -11,8 +11,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.selectableGroup
 import android.content.Intent
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -68,17 +66,9 @@ internal fun ApprovedAppsShell(
 @Composable
 internal fun ApprovedAppsHeader(onSearch: () -> Unit) {
   val context = LocalContext.current
-  val resume = rememberApprovedResume()
-  val connected = remember(resume) {
-    runCatching {
-      val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-      cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-    }.getOrNull() ?: runCatching {
-      @Suppress("DEPRECATION")
-      val info = (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager).connectionInfo
-      info.supplicantState == android.net.wifi.SupplicantState.COMPLETED && info.ipAddress != 0
-    }.getOrDefault(false)
-  }
+  // Home's check (off the main thread, refreshed while started, internet validated): this was read once per resume
+  // during composition, on the main thread, and never refreshed while the screen was open (found 2026-12-05).
+  val connected = rememberHomeConnected().value == true
   val layoutClass = currentLayoutClass()
   if (layoutClass.compact) {
     CompactAppsHeader(connected, showWordmark = layoutClass.compactLandscape, onSearch = onSearch)
@@ -99,7 +89,7 @@ internal fun ApprovedAppsHeader(onSearch: () -> Unit) {
       Text(if (connected) "Connected" else "Offline", color = IosSecondary, fontSize = 20.sp, modifier = Modifier.padding(start = 10.dp, end = 30.dp))
       Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         ApprovedAppsRoundAction("remote", "Connect your phone") { context.startActivity(Intent(context, RemotePairActivity::class.java)) }
-        ApprovedAppsRoundAction("sleep", "Sleep screen") { ScreenControl.sleep(context) }
+        ApprovedAppsRoundAction("sleep", "Sleep screen") { ScreenControl.sleepFromTap(context) }
         ApprovedThemeButton()
         ApprovedAppsRoundAction("search", "Search apps", onClick = onSearch)
         ApprovedAppsRoundAction("gear", "Settings") { context.startActivity(Intent(context, ImmortalSettingsActivity::class.java)) }
@@ -129,7 +119,7 @@ private fun CompactAppsHeader(connected: Boolean, showWordmark: Boolean, onSearc
       ApprovedAppsGlyph("wifi", IosSecondary, 22.dp)
       HomeHeaderOverflowButton(size = b, status = if (connected) "Connected" else "Offline",
           onRemote = { context.startActivity(Intent(context, RemotePairActivity::class.java)) },
-          onSleep = { ScreenControl.sleep(context) })
+          onSleep = { ScreenControl.sleepFromTap(context) })
       ApprovedAppsRoundAction("search", "Search apps", b, onSearch)
       ApprovedAppsRoundAction("gear", "Settings", b) { context.startActivity(Intent(context, ImmortalSettingsActivity::class.java)) }
     }

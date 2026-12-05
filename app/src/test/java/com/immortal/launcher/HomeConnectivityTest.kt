@@ -10,6 +10,7 @@ import android.content.Context
 import java.util.concurrent.Executors
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -40,5 +41,11 @@ class HomeConnectivityTest {
       assertFalse(runBlocking { HomeConnectivity.isConnected(context, io) { false } })
       assertFalse(runBlocking { HomeConnectivity.isConnected(context, io) { throw SecurityException("no permission") } })
     } finally { pool.shutdownNow() }
+  }
+
+  @Test fun wifiUpWithoutAWorkingInternetReadsOffline() {
+    assertEquals(false, HomeConnectivity.reachesInternet(network = true, internet = true, validated = false))
+    assertEquals(false, HomeConnectivity.reachesInternet(network = false, internet = false, validated = false))
+    assertEquals(true, HomeConnectivity.reachesInternet(network = true, internet = true, validated = true))
   }
 }
