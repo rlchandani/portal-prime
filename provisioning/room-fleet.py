@@ -351,6 +351,11 @@ def forward(cli, registry, rooms, args):
     return result.returncode if result.returncode >= 0 else 1
 
 
+# The replaced app restarts its fleet agent, then its 88 MB APK is re-read and hashed over Wi-Fi: 90 s ran out on
+# busy Portals although the install had succeeded ("replacement verification timed out", 2026-12).
+REPLACEMENT_VERIFY_S = 180
+
+
 def remaining(deadline, cap):
     seconds = min(cap, deadline - time.monotonic())
     if seconds <= 0:
@@ -560,7 +565,7 @@ def _deploy_snapshot(cli, registry, rooms, apk, package, digest, size, after_ins
             if result.returncode not in (0, 1) or not (installed or (before and lost)):
                 raise FleetError("native install failed or returned no valid installed result")
             if before:
-                deadline = time.monotonic() + 90
+                deadline = time.monotonic() + REPLACEMENT_VERIFY_S
                 while True:
                     try:
                         verify_info(room, room.data["ip"], room.data["agentPort"], remaining(deadline, 5))
