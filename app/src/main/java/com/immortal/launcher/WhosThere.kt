@@ -191,7 +191,7 @@ internal object WhosThere {
     val c = app ?: return
     val shown = (view as? WhosThereView.Personal)?.personId
     WhosThereStore.record(c, AuditKind.NOT_YOU)
-    view = if (personId == null) WhosThereView.Shared else WhosThereView.Personal(personId, othersNear = true)
+    view = if (personId == null) WhosThereView.Shared else WhosThereView.Personal(personId, othersNear = true, picked = true)
     if (shown != null && shown != personId) notYouHold = shown to System.currentTimeMillis() + WhosThereViewPolicy.NOT_YOU_HOLD_MS
     revealUntilMs = 0L
     publish()

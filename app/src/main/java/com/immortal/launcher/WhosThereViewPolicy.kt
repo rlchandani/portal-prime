@@ -17,8 +17,12 @@ internal sealed interface WhosThereView {
   /**
    * One person's Home. [othersNear] blurs their private items; [confirm] is the medium-confidence
    * "Is this you?" state (non-private cards show, private stays blurred until they tap Yes).
+   * [picked] = chosen by tapping a name in "Not you?", not by a face match: their Home shows, but private items
+   * stay hidden and can't be revealed until the camera actually recognises them (a tap is not a face match —
+   * found 2026-12-04: anyone could pick an adult and tap Show).
    */
-  data class Personal(val personId: String, val othersNear: Boolean, val confirm: Boolean = false) : WhosThereView
+  data class Personal(val personId: String, val othersNear: Boolean, val confirm: Boolean = false,
+      val picked: Boolean = false) : WhosThereView
 
   /** Two or more recognised people: things they may all see, private for nobody. */
   data class Family(val personIds: List<String>) : WhosThereView
@@ -54,7 +58,7 @@ internal object WhosThereViewPolicy {
     val ownerStillHere = current.personId in outcome.recognised
     return when {
       fresh is WhosThereView.Family && ownerStillHere -> fresh
-      ownerStillHere -> current.copy(othersNear = outcome.faceCount > 1, confirm = false)
+      ownerStillHere -> current.copy(othersNear = outcome.faceCount > 1, confirm = false, picked = false)
       // Several faces and none clearly the owner (turned away, poor light): keep their Home but
       // private. A single unknown face means the owner left, so the shared Home returns.
       fresh == WhosThereView.Shared && outcome.faceCount >= 2 && !current.confirm -> current.copy(othersNear = true)
@@ -87,7 +91,7 @@ internal object WhosTherePrivacy {
     val view = c.view
     if (view !is WhosThereView.Personal) return true // shared and family views never show private items
     if (c.owner == null || c.owner.role.parentManaged) return true // kids have no private items
-    if (view.confirm) return true
+    if (view.confirm || view.picked) return true
     if (c.revealUntilMs > c.nowMs) return false // the owner tapped Show
     // A call owns the camera, so we can't see who walked in: stay private.
     if (c.inCall) return true
@@ -97,6 +101,7 @@ internal object WhosTherePrivacy {
   /** Only the Home's owner (alone or with others near) may reveal; never in Family view. */
   fun canReveal(c: Context): Boolean {
     val view = c.view
-    return view is WhosThereView.Personal && !view.confirm && c.owner != null && !c.owner.role.parentManaged
+    return view is WhosThereView.Personal && !view.confirm && !view.picked && c.owner != null &&
+        !c.owner.role.parentManaged
   }
 }

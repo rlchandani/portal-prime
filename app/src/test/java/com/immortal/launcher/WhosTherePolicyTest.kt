@@ -233,4 +233,15 @@ class WhosTherePolicyTest {
     assertEquals("12:05", WhosThereIndicatorPolicy.clock(5, use24 = false))
     assertEquals("0:05", WhosThereIndicatorPolicy.clock(1445, use24 = true))
   }
+
+  @Test fun aHomePickedInNotYouNeverRevealsPrivateItemsUntilTheFaceMatches() {
+    val picked = WhosThereView.Personal("mayaaaaa", othersNear = true, picked = true)
+    // Even with "hide when others are near" off and Show tapped, a tap is not a face match.
+    assertTrue(WhosTherePrivacy.hidePrivate(priv(picked, setting = false)))
+    assertFalse(WhosTherePrivacy.canReveal(priv(picked)))
+    // The camera then recognises Maya alone: her Home is verified and behaves normally again.
+    val matched = WhosThereViewPolicy.update(picked, out(listOf("mayaaaaa")), listOf(maya, arjun), 0L)
+    assertEquals(WhosThereView.Personal("mayaaaaa", othersNear = false), matched)
+    assertFalse(WhosTherePrivacy.hidePrivate(priv(matched)))
+  }
 }
