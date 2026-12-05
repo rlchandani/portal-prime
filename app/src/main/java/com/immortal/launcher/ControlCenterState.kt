@@ -41,7 +41,8 @@ internal data class CcUiState(
     val debug: String? = null,
     /**
      * Each floor's plan model, built by the engine off the main thread ([CcPlanModelCache]) while
-     * someone looks. Derived from the fields [equals] compares, so it isn't compared itself.
+     * someone looks. Compared by instance ([samePlanModels]): the cache reuses a floor's model while nothing it
+     * shows changed, but the models arriving when Control Center becomes visible must still publish.
      */
     val planModels: Map<String, CcPlanModel> = emptyMap(),
     /** Presence and recognitions from the household ([RoomSignals]); fused into [occupancy] by the engine. */
@@ -60,8 +61,16 @@ internal data class CcUiState(
     return entitiesVersion == other.entitiesVersion && minute == other.minute && connection == other.connection &&
         registry === other.registry && plan == other.plan && planSource == other.planSource && settings == other.settings &&
         toast == other.toast && chargeWeek == other.chargeWeek && appliancesDone == other.appliancesDone && dismissed == other.dismissed &&
-        sceneRun == other.sceneRun && debug == other.debug && occupancy == other.occupancy
+        sceneRun == other.sceneRun && debug == other.debug && occupancy == other.occupancy && samePlanModels(other)
   }
+
+  /**
+   * Found 2026-12-04: when Control Center became visible the models went from none to built while every other field
+   * stayed equal, the StateFlow dropped that snapshot, and the overview built its plan inside a frame instead.
+   */
+  private fun samePlanModels(other: CcUiState): Boolean =
+      planModels === other.planModels || (planModels.size == other.planModels.size &&
+          planModels.all { (id, model) -> other.planModels[id] === model })
 
   override fun hashCode(): Int = (entitiesVersion * HASH_PRIME + minute).hashCode()
 
