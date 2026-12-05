@@ -7,6 +7,8 @@
 
 package com.immortal.launcher
 
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import com.immortal.launcher.ui.theme.LocalApprovedPalette
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -471,6 +473,8 @@ internal fun SelectableRow(title: String, subtitle: String, selected: Boolean, o
             .fillMaxWidth()
             .defaultMinSize(minHeight = Sizes.rowMinHeight)
             .tvFocusableRow(focusFill = IosFocusTint) { onClick() }
+            // TalkBack announced every option alike: say which one is chosen (found 2026-12-05).
+            .semantics { this.selected = selected; stateDescription = if (selected) "Selected" else "Not selected" }
             .padding(horizontal = 28.dp, vertical = 22.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -570,7 +574,9 @@ private fun StepperButton(glyph: String, rowFocused: Boolean, enabled: Boolean, 
                 if (palette.dark) Modifier else Modifier.border(ApprovedOutlineWidth, palette.outline, StepperButtonShape)
             })
             .focusProperties { canFocus = false }
-            .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier.semantics { disabled() }),
+            .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier.semantics { disabled() })
+            // Read as "Decrease"/"Increase", not the "−"/"+" glyphs.
+            .semantics(mergeDescendants = true) { contentDescription = if (glyph == "+") "Increase" else "Decrease" },
         contentAlignment = Alignment.Center,
     ) {
         Text(

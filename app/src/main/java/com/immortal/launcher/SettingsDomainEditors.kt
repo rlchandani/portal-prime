@@ -9,6 +9,7 @@ package com.immortal.launcher
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,9 +77,15 @@ private fun rememberPlainDomainState(domain: SettingsDomain<Any>): SettingsDomai
         val stop = observeDomain(application, domain.id) { snapshot = domain.load(application) }
         onDispose { stop?.invoke() }
     }
+    LaunchedEffect(domain) {
+        com.immortal.launcher.settings.SettingsDomain.changes.collect { id -> if (id == domain.id) snapshot = domain.load(application) }
+    }
     return SettingsDomainState(domain, snapshot, editsEnabled = true) { key, value ->
-        domain.apply(application, JSONObject().put(key, value))
+        val applied = domain.apply(application, JSONObject().put(key, value))
         snapshot = domain.load(application)
+        // A refused value (validation) flipped the row back with no word (found 2026-12-05).
+        if (key !in applied) android.widget.Toast.makeText(application, "That setting couldn’t be changed",
+            android.widget.Toast.LENGTH_SHORT).show()
     }
 }
 

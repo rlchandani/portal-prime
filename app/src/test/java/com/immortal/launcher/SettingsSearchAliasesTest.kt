@@ -59,4 +59,8 @@ class SettingsSearchAliasesTest {
         assertTrue(!index.single { it.control == "home_dashboard.url" }.advanced)
         assertTrue(!index.single { it.control == "display.brightness" }.advanced)
     }
+
+    @Test fun anAliasIntoAnAdvancedSectionIsAdvanced() {
+        assertTrue(index.single { it.alias && it.title == "Almanac" }.advanced)
+    }
 }

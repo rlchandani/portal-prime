@@ -115,7 +115,10 @@ class SettingsDomain<S>(
       synchronized(this) {
         val applied = LinkedHashSet<String>()
         specs.forEach { if (it.applyFrom(c, body)) applied.add(it.key) }
-        if (applied.isNotEmpty()) valuesApplied?.invoke(c, id, applied)
+        if (applied.isNotEmpty()) {
+          valuesApplied?.invoke(c, id, applied)
+          changes.tryEmit(id)
+        }
         applied
       }
 
@@ -127,6 +130,14 @@ class SettingsDomain<S>(
      */
     @Volatile
     internal var valuesApplied: ((Context, String, Set<String>) -> Unit)? = null
+
+    /**
+     * The id of every domain a write just landed in, from any writer. Open Settings pages collect it so a phone,
+     * fleet or sync write shows at once; only "immortal" was observed and the rest waited for a resume (2026-12-05).
+     * Never suspends the writer (buffered, oldest dropped).
+     */
+    internal val changes = kotlinx.coroutines.flow.MutableSharedFlow<String>(
+        extraBufferCapacity = 32, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
   }
 }
 

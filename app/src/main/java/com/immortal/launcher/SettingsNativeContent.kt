@@ -108,9 +108,11 @@ internal fun ApprovedManagedSettingsPage() {
   com.immortal.launcher.settings.SettingsRegistry.domains.forEach { raw ->
     @Suppress("UNCHECKED_CAST")
     val domain = raw as com.immortal.launcher.settings.SettingsDomain<Any>
-    val snapshot = domain.load(context)
     val controls = domain.specs.filter { "${domain.id}.${it.key}" in ApprovedManagedControls }
     if (controls.isNotEmpty()) {
+      // Load only domains with managed controls: it loaded all 23 domains from disk on every recomposition, then
+      // dropped 19 (found 2026-12-05). Still read each composition so an edit here shows at once.
+      val snapshot = domain.load(context)
       SectionLabel(domain.title, leading = leading)
       leading = false
       Card {

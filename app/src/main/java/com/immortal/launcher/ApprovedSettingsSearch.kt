@@ -126,10 +126,15 @@ internal fun approvedSettingsSearchIndex(): List<ApprovedSettingsSearchResult> =
                 page.keywords, pageAdvanced)
             SettingsPageSections.of(page.id).forEach { entries += sectionResults(page.id, it, pageAdvanced) }
         }
+        val indexed = entries.associateBy { it.page to it.control }
         SettingsSearchAliases.forEach { alias ->
             val target = SettingsTree.page(alias.page)?.title.orEmpty()
+            // An alias is as Advanced as the row it points at (its section too), not just its page: "Almanac" pointed
+            // into an Advanced section, skipped the prompt and landed on nothing (found 2026-12-05).
+            val advanced = SettingsTree.needsAdvanced(alias.page) || indexed[alias.page to alias.control]?.advanced == true ||
+                alias.control?.let(::settingsControlIsAdvanced) == true
             entries += ApprovedSettingsSearchResult(alias.oldName, alias.page, alias.control,
-                "Was ${alias.oldPlace} → $target", alias.oldPlace, SettingsTree.needsAdvanced(alias.page), alias = true)
+                "Was ${alias.oldPlace} → $target", alias.oldPlace, advanced, alias = true)
         }
         entries
     }

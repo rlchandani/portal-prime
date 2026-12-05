@@ -372,7 +372,8 @@ class ImmortalSettingsActivity : ComponentActivity() {
               ?.removePrefix(ScreenContext.SETTINGS_TARGET) ?: return@collect
           val page = SettingsJarvisContext.pageOf(control) ?: return@collect
           jarvisPulse = control
-          show(if (stack.current == page) stack.copy(control = control) else stack.open(page, control))
+          // Replaced, like sidebar and search (it pushed: Back then returned to the page Jarvis left; 2026-12-05).
+          show(if (stack.current == page) stack.copy(control = control) else SettingsBackStack.of(page, control))
           delay(JarvisHighlight.SHOW_MS)
           if (jarvisPulse == control) jarvisPulse = null
           JarvisHighlight.done(request)
@@ -411,7 +412,9 @@ private fun SettingsHostScreen(
   BackHandler(enabled = stack.canGoBack) { show(stack.back()) }
   // Single pane: Back at a page's root returns to the page list before leaving Settings.
   BackHandler(enabled = !stack.canGoBack && !pane.showList && settingsSinglePane()) { pane.onShowList() }
-  var prerequisite by remember(stack.current, stack.control, LocalSettingsReopenGeneration.current) {
+  // Keyed by page, not control: the highlight clears the control after 2.6 s, which re-keyed this to null and
+  // closed the "Turn on … to change this setting" dialog while it was being read (found 2026-12-05).
+  var prerequisite by remember(stack.current, LocalSettingsReopenGeneration.current) {
     mutableStateOf<String?>(null)
   }
   LaunchedEffect(stack.current, stack.control) {

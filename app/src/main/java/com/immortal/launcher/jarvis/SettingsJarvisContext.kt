@@ -50,5 +50,12 @@ internal object SettingsJarvisContext {
   }
 
   /** The page holding [control], for a highlight on a row of another page. */
-  fun pageOf(control: String): String? = approvedSettingsSearchIndex().firstOrNull { it.control == control }?.page
+  // Built once (static: pages, sections, aliases); each highlight rebuilt it on the main thread (2026-12-05).
+  private val controlPages: Map<String, String> by lazy {
+    val out = HashMap<String, String>()
+    approvedSettingsSearchIndex().forEach { r -> r.control?.let { out.putIfAbsent(it, r.page) } } // first wins, as before
+    out
+  }
+
+  fun pageOf(control: String): String? = controlPages[control]
 }
