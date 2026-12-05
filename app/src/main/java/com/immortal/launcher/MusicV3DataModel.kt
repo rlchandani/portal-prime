@@ -64,12 +64,18 @@ internal data class MusicV3SearchState(
   val showsSuggestions: Boolean get() = !fieldEmpty && query.trim() != submitted
   val hint: String? get() = if (outcome == MusicV3SearchOutcome.Offline) null else MusicV3Rules.searchHint(remaining)
 
+  /** The Search tab closed mid-search (its request was cancelled): drop the spinner, keep what was typed. */
+  fun abandoned(): MusicV3SearchState =
+      if (outcome is MusicV3SearchOutcome.Searching) copy(outcome = MusicV3SearchOutcome.Idle) else this
+
   fun searching(q: String): MusicV3SearchState =
       copy(query = q, submitted = q.trim(), outcome = MusicV3SearchOutcome.Searching(q.trim()))
 
   /** Applies one search answer. Resting keeps the shown results (saved results stay usable). */
   fun answered(q: String, result: YtResult<YtSearchPage>, remainingNow: Int): MusicV3SearchState {
     val query = q.trim()
+    // An older search answering after a newer one was submitted must not show under the newer query.
+    if (submitted != null && query != submitted) return this
     return when (result) {
       is YtResult.Ok -> copy(
           recent = MusicV3Rules.withRecent(recent, query),

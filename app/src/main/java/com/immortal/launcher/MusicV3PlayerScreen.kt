@@ -130,7 +130,9 @@ internal fun MusicV3PlayerLayout(host: MusicV3StageHost) {
                 follow, quiet, minute, onOpenPlaylist = { pl ->
                   nav = MusicV3LibraryNav(playlist = pl)
                   sheet = MusicSheetMachine.open(sheet, MusicSheetTab.LIBRARY)
-                }, onOpenLibrary = { sheet = MusicSheetMachine.open(sheet, MusicSheetTab.LIBRARY) })
+                }, onOpenLibrary = { sheet = MusicSheetMachine.open(sheet, MusicSheetTab.LIBRARY) },
+                // Guests (found 2026-12-05): the Recent tab hid history but the idle stage still showed it.
+                showHistory = !guests)
             MusicV3IdleResumeCard(layout, idle, Modifier.rect(layout.resumeCard))
             MusicV3IdleColumn(idle, Modifier.rect(layout.column))
           } else {
@@ -141,7 +143,7 @@ internal fun MusicV3PlayerLayout(host: MusicV3StageHost) {
           }
         }
         StripLayer(layout, motion, closedActive, settle, onClose = { sheet = MusicSheetMachine.close(sheet) }) {
-          MusicV3Strip(now, MusicV3StripInputs(moveControls, follow, sheet.searchFocused, onResume = latestResume(actions)),
+          MusicV3Strip(now, MusicV3StripInputs(moveControls, follow, sheet.searchFocused, onResume = latestResume(actions).takeIf { !guests }),
               Modifier.jarvisPulse(jarvisTarget == ScreenContext.MUSIC_QUEUE))
         }
         MusicV3Sheet(layout, motion, sheet, MusicV3SheetInputs(now.idle, now.next, peekActive, tabsActive,

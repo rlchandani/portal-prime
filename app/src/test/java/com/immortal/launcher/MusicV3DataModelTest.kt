@@ -93,4 +93,20 @@ class MusicV3DataModelTest {
     assertTrue(searched.copy(query = "adele b").showsSuggestions)
     assertFalse(searched.copy(query = "   ").showsSuggestions)
   }
+
+  @Test fun anOlderAnswerAfterANewerSubmitIsIgnored() {
+    val s = MusicV3SearchState().searching("abba").searching("queen")
+    assertEquals(s, s.answered("abba", YtResult.Ok(YtSearchPage(listOf(track), 8, fromCache = false)), 8))
+  }
+
+  @Test fun leavingTheTabMidSearchDropsTheSpinnerButKeepsTheQuery() {
+    val s = MusicV3SearchState().searching("queen").abandoned()
+    assertEquals(MusicV3SearchOutcome.Idle, s.outcome)
+    assertEquals("queen", s.query)
+  }
+
+  @Test fun abandonedLeavesShownResultsAlone() {
+    val shown = MusicV3SearchState().searching("abba").answered("abba", YtResult.Ok(YtSearchPage(listOf(track), 8, fromCache = false)), 8)
+    assertEquals(shown, shown.abandoned())
+  }
 }

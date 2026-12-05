@@ -47,8 +47,17 @@ internal data class MusicV3LibraryNav(
 /** Collects a stale-while-refresh library flow once per [key] (account + list). */
 @Composable
 internal fun <T> rememberLibraryLoad(key: Any, flow: () -> Flow<YtResult<YtLoaded<T>>>): MusicV3Load<T> {
-  val result by produceState<YtResult<YtLoaded<T>>?>(null, key) { flow().collect { value = it } }
+  val result by produceState<YtResult<YtLoaded<T>>?>(null, key) { flow().collect { value = MusicV3LoadMerge.next(value, it) } }
   return MusicV3Load.from(result)
+}
+
+/** Stale-while-refresh, as [com.immortal.launcher.youtube.YtLibraryCache] promises: a failed refresh never hides a shown list. */
+internal object MusicV3LoadMerge {
+  fun <T> next(shown: YtResult<YtLoaded<T>>?, incoming: YtResult<YtLoaded<T>>): YtResult<YtLoaded<T>> =
+      // Offline or out of quota after the cache answered: keep the cached list and stop its refresh ring
+      // (found 2026-12-05: the shelf flashed the list, then said "This Portal is offline").
+      // A revoked sign-in still goes through: the sign-in flow must show.
+      if (incoming !is YtResult.Ok && incoming != YtResult.NeedsSignIn && shown is YtResult.Ok) YtResult.Ok(shown.value.copy(isRefreshing = false)) else incoming
 }
 
 /** Library tab: Playlists, Liked songs and Artists shelves (the mock), or one opened from them. */

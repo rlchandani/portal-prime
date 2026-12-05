@@ -81,14 +81,28 @@ class SnapcastControlClient(
 
   private fun connectAndRead() {
     Log.i(TAG, "connecting control to $host:$port")
-    val s = Socket(host, port).also { socket = it }
+    // Timeouts (found 2026-12-05): with none, a server that lost power or changed IP left readLine() blocked
+    // forever, the card kept saying Connected and the last track stayed "playing"; a wrong IP never failed.
+    val s = Socket().also { socket = it }
     s.use {
+      // Inside use: a connect that fails or times out still closes the socket it created.
+      s.connect(java.net.InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
+      s.soTimeout = READ_TIMEOUT_MS
       val out = s.getOutputStream()
       val reader = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
       requestStatus(out)
       onConnected(true) // socket up, status requested — the UI can show "Connected"
+      var unanswered = 0
       while (running) {
-        val line = reader.readLine() ?: break
+        val line = try {
+          reader.readLine()
+        } catch (_: java.net.SocketTimeoutException) {
+          // Quiet is normal (nothing changed); ask something cheap and give up if the server never answers.
+          if (++unanswered > MAX_UNANSWERED_PROBES) throw java.io.IOException("server stopped answering")
+          send(out, JSONObject().put("id", PROBE_ID).put("jsonrpc", "2.0").put("method", "Server.GetRPCVersion"))
+          continue
+        } ?: break
+        unanswered = 0
         if (line.isBlank()) continue
         runCatching { handle(JSONObject(line)) }.onFailure { Log.w(TAG, "bad message", it) }
       }
@@ -208,5 +222,11 @@ class SnapcastControlClient(
 
   private companion object {
     const val TAG = "ImmortalNowPlaying"
+    const val CONNECT_TIMEOUT_MS = 5_000
+    /** Silence before a keepalive probe; Snapcast answers within milliseconds on the home network. */
+    const val READ_TIMEOUT_MS = 30_000
+    /** Probes in a row with no answer before the link counts as dead (~60 s). */
+    const val MAX_UNANSWERED_PROBES = 1
+    const val PROBE_ID = 99
   }
 }

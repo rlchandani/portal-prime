@@ -53,6 +53,8 @@ internal object MusicHandoff {
   private val noticeFlow = MutableStateFlow<Notice?>(null)
   @Volatile private var installed = false
   private var receiving: Job? = null
+  /** The offer [receiving] is waiting on (id to sender), so a newer offer can still answer it. */
+  private var receivingOffer: Pair<String, String>? = null
 
   /** A one-off message for the music screen's toast; [seq] grows so each shows once. */
   data class Notice(val text: String, val seq: Int)
@@ -179,6 +181,11 @@ internal object MusicHandoff {
       Log.i(TAG, "declined a move from ${offer.fromName}: $decline")
       return ack(context, offer.id, from, decline)
     }
+    // Mid-move ourselves: adopting now would send our target this sender's music (found 2026-12-05).
+    if (!recall && moveFlow.value is MusicMoveState.Offering) {
+      Log.i(TAG, "declined a move from ${offer.fromName}: this Portal is moving its own music")
+      return ack(context, offer.id, from, MusicHandoffStatus.FAILED)
+    }
     io.execute {
       val queue = runCatching { MusicHandoffNet.fetch(context, offer) }
           .onFailure { Log.i(TAG, "queue fetch failed: ${it.javaClass.simpleName}") }.getOrNull()
@@ -189,7 +196,10 @@ internal object MusicHandoff {
 
   /** Main thread: adopt the queue, bring the music screen up, and report once the player plays. */
   private fun present(context: Context, offer: MusicHandoffWire.Offer, from: String, queue: MusicHandoffQueue) {
+    // A newer offer replaces the one still starting: answer that sender instead of leaving it waiting 45 s.
+    receivingOffer?.takeIf { receiving?.isActive == true }?.let { (id, sender) -> ack(context, id, sender, MusicHandoffStatus.FAILED) }
     receiving?.cancel()
+    val recall = MusicMoveMachine.isRecallOffer(moveFlow.value, from, offer.id)
     val before = YouTubeMusicEngine.state.value
     val previous = before.queue.current?.track?.videoId
     YouTubeMusicEngine.adopt(queue.toQueue(), queue.positionMs)
@@ -197,6 +207,7 @@ internal object MusicHandoff {
     // adopt just started ("Bring it back" stuck). Only open it when it isn't showing; otherwise wake.
     if (before.foreground) ScreenControl.wake(context) else openMusicScreen(context)
     val started = SystemClock.elapsedRealtime()
+    receivingOffer = offer.id to from
     receiving = scope.launch {
       val status = withTimeoutOrNull(MusicTargetPolicy.START_MS) {
         YouTubeMusicEngine.state.mapNotNull {
@@ -204,7 +215,10 @@ internal object MusicHandoff {
         }.first()
       } ?: MusicHandoffStatus.FAILED
       ack(context, offer.id, from, status)
+      receivingOffer = null
       if (status == MusicHandoffStatus.PLAYING) notify("Playing here from ${offer.fromName}")
+      else if (recall) transition { MusicMoveMachine.recallArrived(it, offer.id) }
+      if (status == MusicHandoffStatus.NEEDS_TAP) notify("Tap Play to start the music")
     }
   }
 

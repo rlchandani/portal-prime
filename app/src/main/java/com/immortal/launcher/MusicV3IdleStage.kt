@@ -45,6 +45,8 @@ internal data class MusicV3IdleInputs(
     val now: Long,
     val onOpenPlaylist: (YtPlaylist) -> Unit,
     val onOpenLibrary: () -> Unit,
+    /** False in guest mode: household history (Resume, Recently played) is hidden like the Recent tab. */
+    val showHistory: Boolean = true,
 )
 
 /** Nothing loaded: a big Resume card where the artwork goes (follow-me takes it over), then shelves. */
@@ -54,7 +56,7 @@ internal fun MusicV3IdleResumeCard(layout: MusicStageLayout, inputs: MusicV3Idle
   val dims = LocalMusicStageDims.current
   val spec = layout.spec
   val plays by MusicHistoryFeature.plays.collectAsState()
-  val last = remember(plays) { MusicHistory.listing(plays).firstOrNull() }
+  val last = remember(plays, inputs.showHistory) { MusicHistory.listing(plays).firstOrNull()?.takeIf { inputs.showHistory } }
   val shape = RoundedCornerShape(if (spec.compact) 28.dp else 40.dp)
   Column(modifier.clip(shape).background(ink.fill).border(1.dp, ink.line, shape)
       .padding(if (spec.compact) 24.dp else 44.dp), verticalArrangement = Arrangement.Center) {
@@ -101,7 +103,9 @@ internal fun MusicV3IdleColumn(inputs: MusicV3IdleInputs, modifier: Modifier = M
   val ink = LocalMusicStageInk.current
   val dims = LocalMusicStageDims.current
   val plays by MusicHistoryFeature.plays.collectAsState()
-  val recent = remember(plays) { MusicHistory.listing(plays).take(IDLE_RECENT_TILES) }
+  val recent = remember(plays, inputs.showHistory) {
+    if (inputs.showHistory) MusicHistory.listing(plays).take(IDLE_RECENT_TILES) else emptyList()
+  }
   Column(modifier, verticalArrangement = Arrangement.Center) {
     Text(MusicV3StageCopy.NOTHING_PLAYING, color = ink.ink, fontSize = dims.bigTitle.sp, fontWeight = FontWeight.ExtraBold)
     Text(MusicV3StageCopy.NOTHING_PLAYING_SUB, color = ink.muted, fontSize = dims.small.sp, modifier = Modifier.padding(top = 8.dp))

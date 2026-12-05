@@ -137,6 +137,7 @@ internal object MusicFollowMe {
         quiet = DinnerQuiet.isQuiet(ChimeConfig.load(c), System.currentTimeMillis(), TimeZone.getDefault()),
         routine = RoutineScreenState.ownsScreen(),
         inCall = RoutineScheduler.busy(c),
+        handedTo = (move as? MusicMoveState.Handed)?.targetId,
     )
   }
 

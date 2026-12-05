@@ -40,6 +40,15 @@ class FollowMePolicyTest {
     assertEquals(FollowMeDecision.Follow(family), decide(FollowMeMode.AUTO))
   }
 
+  @Test fun musicHandedElsewhereIsNotOfferedFromAThirdRoom() {
+    assertEquals(none(FollowMePolicy.MOVING), decide(self = here.copy(handedTo = "kitchen")))
+    assertEquals(none(FollowMePolicy.MOVING), decide(FollowMeMode.AUTO, self = here.copy(handedTo = "kitchen")))
+  }
+
+  @Test fun musicHandedToTheSourceRoomCanStillFollowBack() {
+    assertEquals(FollowMeDecision.Ask(family), decide(self = here.copy(handedTo = "family")))
+  }
+
   @Test fun offDoesNothing() {
     assertEquals(none(FollowMePolicy.OFF), decide(FollowMeMode.OFF))
   }

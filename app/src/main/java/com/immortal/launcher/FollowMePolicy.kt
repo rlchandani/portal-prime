@@ -54,6 +54,11 @@ internal data class FollowMeHere(
     val quiet: Boolean,
     val routine: Boolean,
     val inCall: Boolean,
+    /**
+     * This Portal's music was handed to that room: only that room's music can be followed (a recall); the
+     * move machine refuses any other, so offering it showed a Continue that did nothing (found 2026-12-05).
+     */
+    val handedTo: String? = null,
 )
 
 internal sealed interface FollowMeDecision {
@@ -128,6 +133,7 @@ internal object FollowMePolicy {
       else -> sources.single()
     }
     if (others.any { it.id != source.id && arrivedAlongside(it, arrived, nowMs) }) return FollowMeDecision.None(OTHERS_PRESENT)
+    if (here.handedTo != null && here.handedTo != source.id) return FollowMeDecision.None(MOVING)
     val last = cooldowns[pairKey(here.id, source.id)]
     if (last != null && nowMs - last < COOLDOWN_MS) return FollowMeDecision.None(COOLDOWN)
     return if (mode == FollowMeMode.AUTO) FollowMeDecision.Follow(source) else FollowMeDecision.Ask(source)

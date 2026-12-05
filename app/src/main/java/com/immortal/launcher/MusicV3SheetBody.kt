@@ -73,6 +73,9 @@ private fun SearchTab(inputs: MusicV3BodyInputs) {
     }
     search = search.copy(remaining = left, recent = recent.take(MusicV3Rules.MAX_RECENT_SEARCHES).map { it.query })
   }
+  // The search runs in this tab's scope; leaving the tab cancels it, so a spinner left behind would never end.
+  val searchState = inputs.search
+  androidx.compose.runtime.DisposableEffect(Unit) { onDispose { searchState.value = searchState.value.abandoned() } }
   val suggestions = rememberSuggestions(search)
   MusicV3SearchPane(search, suggestions, onQuery = { search = search.copy(query = it) }, actions = inputs.actions,
       onFocus = inputs.onSearchFocus, autoFocus = inputs.searchAutoFocus, onSubmit = { q ->

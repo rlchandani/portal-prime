@@ -94,6 +94,13 @@ internal object MusicMoveMachine {
   fun isRecallOffer(s: MusicMoveState, from: String, offerId: String): Boolean =
       s is MusicMoveState.Recalling && s.targetId == from && s.id == offerId
 
+  /**
+   * Our "Bring it back" offer [offerId] arrived and its queue is here, whether or not the player could start
+   * (autoplay can want a tap). Without this the banner said "Bringing it back…" for 45 s, then "didn't answer".
+   */
+  fun recallArrived(s: MusicMoveState, offerId: String): MusicMoveStep =
+      MusicMoveStep(if (s is MusicMoveState.Recalling && s.id == offerId) MusicMoveState.Idle else s)
+
   /** Music started playing on this Portal again: whatever was handed away is back. */
   fun playingHere(s: MusicMoveState): MusicMoveState =
       if (s is MusicMoveState.Handed || s is MusicMoveState.Recalling) MusicMoveState.Idle else s

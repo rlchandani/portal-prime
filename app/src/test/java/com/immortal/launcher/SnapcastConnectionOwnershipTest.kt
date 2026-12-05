@@ -227,6 +227,13 @@ class SnapcastConnectionOwnershipTest {
                 input
               }
               "close" -> { closes++; null }
+              "connect" -> {
+                val address = call.arguments[0] as java.net.InetSocketAddress
+                assertEquals("127.0.0.1:1705", "${address.hostString}:${address.port}")
+                assertTrue("connect must be bounded", (call.arguments[1] as Int) > 0)
+                null
+              }
+              "setSoTimeout" -> { assertTrue("reads must be bounded", (call.arguments[0] as Int) > 0); null }
               "toString" -> "Owned inert Snapcast socket"
               else -> {
                 unsupported += call.method.name
@@ -234,7 +241,7 @@ class SnapcastConnectionOwnershipTest {
               }
             }
           }) { _, constructor ->
-        assertEquals(listOf("127.0.0.1", 1705), constructor.arguments())
+        assertEquals("Socket() then connect(address, timeout)", emptyList<Any>(), constructor.arguments())
       }.use {
         try {
           block { closes }

@@ -37,6 +37,14 @@ class MusicMoveFollowTest {
     assertEquals(handedElsewhere, m.follow(handedElsewhere, "a1b2c3d4", "family", "Family Area", t0).state)
   }
 
+  @Test fun aRecallThatArrivedEndsEvenWhenItNeedsATap() {
+    val recalling = MusicMoveState.Recalling("a1b2c3d4", "kitchen", "Kitchen", t0)
+    assertEquals(MusicMoveState.Idle, m.recallArrived(recalling, "a1b2c3d4").state)
+    assertEquals(recalling, m.recallArrived(recalling, "ffff0000").state)
+    val handed = MusicMoveState.Handed("kitchen", "Kitchen")
+    assertEquals(handed, m.recallArrived(handed, "a1b2c3d4").state)
+  }
+
   @Test fun followTimeoutReturnsToIdleNotHanded() {
     val step = m.tick(following, t0 + MusicMoveMachine.ANSWER_MS)
     assertEquals(MusicMoveState.Idle, step.state)

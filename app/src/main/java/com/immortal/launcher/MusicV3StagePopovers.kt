@@ -21,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,10 +96,19 @@ internal fun ColumnBottomCard(layout: MusicStageLayout, content: @Composable Box
   }
 }
 
+/**
+ * Account switches and sign-outs outlive the accounts panel (found 2026-12-05): in the panel's own scope, Close or
+ * Back cancelled a sign-out after the music had stopped but before the token and cache were deleted, and the
+ * switch's "Now using …" toast was cancelled by its own dismiss.
+ */
+private object MusicAccountWork {
+  val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
+}
+
 /** Accounts wiring: switching keeps the music; signing out the account in use stops it. */
 @Composable
 private fun AccountsMenu(layout: MusicStageLayout, inputs: MusicV3PopoverInputs) {
-  val scope = rememberCoroutineScope()
+  val scope = MusicAccountWork.scope
   var confirming by remember { mutableStateOf<YtAccount?>(null) }
   BackHandler(enabled = confirming != null) { confirming = null }
   val actions = MusicV3AccountActions(
