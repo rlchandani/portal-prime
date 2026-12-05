@@ -123,6 +123,21 @@ BASE = {
         ],
         "teardown": [],
     },
+    "cc-layer": {
+        "summary": "Control Center the way the household opens it: Home header 'Home Control' (in-window layer), "
+                   "an idle look at the Map (continuous plan animation shows as frames), then Back to Home",
+        "screenshots": False,
+        "start": HOME,
+        "setup": [("tap_label", "Home"), ("sleep", 2), ("expect", HOME)],
+        "warmup": 1,
+        "inner": 3,
+        "steps": [
+            {"name": "open", "do": [("tap_desc", "Home Control")], "wait": 3.0, "expect": HOME},
+            {"name": "map-idle", "do": [("sleep", 0.1)], "wait": 3.0, "expect": HOME},
+            {"name": "back", "do": [("key", "BACK")], "wait": 2.5, "expect": HOME},
+        ],
+        "teardown": [],
+    },
     "cc-open": {
         "summary": "Control Center open (fleet open_control_center, Map) and BACK to Home",
         "screenshots": False,
