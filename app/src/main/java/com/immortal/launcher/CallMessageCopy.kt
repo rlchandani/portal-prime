@@ -21,7 +21,7 @@ internal object CallMessageCopy {
     ComposePhase.RECORDING -> "Recording · camera and mic on"
     ComposePhase.REVIEW -> "Only you have seen this"
     ComposePhase.SENDING -> if (phone) "Sealing it for their phone…" else "Sending over your home Wi-Fi…"
-    ComposePhase.SENT -> if (phone) "Sent · their phone collects it on the home Wi-Fi" else "Sent · it’s gone from this Portal"
+    ComposePhase.SENT -> if (phone) "Sent · their phone collects it on the home Wi-Fi" else "Sent · a copy stays in Recent for 30 days" // a sealed copy is kept (keepSent); it said "gone"
     ComposePhase.FAILED -> if (phone && failure == CallMessageRefusal.FULL.code) "Too many messages are waiting for that phone already"
     else failure(failure)
   }

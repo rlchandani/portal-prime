@@ -19,7 +19,7 @@ class CallMessageCopyCoverageTest {
     assertEquals("Recording · camera and mic on", CallMessageCopy.sub(ComposePhase.RECORDING, null))
     assertEquals("Only you have seen this", CallMessageCopy.sub(ComposePhase.REVIEW, null))
     assertEquals("Sending over your home Wi-Fi…", CallMessageCopy.sub(ComposePhase.SENDING, null))
-    assertEquals("Sent · it’s gone from this Portal", CallMessageCopy.sub(ComposePhase.SENT, null))
+    assertEquals("Sent · a copy stays in Recent for 30 days", CallMessageCopy.sub(ComposePhase.SENT, null))
     assertEquals("That Portal has too many messages waiting", CallMessageCopy.sub(ComposePhase.FAILED, "full"))
   }
 
