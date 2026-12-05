@@ -192,6 +192,11 @@ internal object CallTimings {
   const val OFFLINE_AFTER_MS = 90_000L
   /** The ended screen closes itself after this (mock: back to Photos in 5 s). */
   const val ENDED_AUTO_CLOSE_MS = 5_000L
+  /**
+   * A "couldn't" screen (busy, unreachable, not allowed) waits longer so it can be read, but not forever:
+   * the call window keeps the display on, so an unattended error kept the Portal lit all night.
+   */
+  const val ENDED_ERROR_CLOSE_MS = 60_000L
   /** Grandma mode: auto-answer connects after this countdown (chime, Not now, Answer now). */
   const val AUTO_ANSWER_MS = 10_000L
   /** Move to phone / Portal: once the new device is connected, the old one leaves after at most this. */

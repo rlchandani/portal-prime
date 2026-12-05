@@ -47,7 +47,7 @@ internal fun CallEndedScreen(ended: EndedCall, motion: Boolean, onCallBack: (Cal
   val time = remember(ended.endedMs) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(ended.endedMs)) }
   val copy = CallingCopy.ended(ended, time, ended.quietEndMin?.let { CallingCopy.minuteLabel(it, use24) })
   val normal = ended.reason in AUTO_CLOSE
-  if (normal) LaunchedEffect(ended.id) { delay(CallTimings.ENDED_AUTO_CLOSE_MS); onDone() }
+  LaunchedEffect(ended.id) { delay(if (normal) CallTimings.ENDED_AUTO_CLOSE_MS else CallTimings.ENDED_ERROR_CLOSE_MS); onDone() }
   val layout = currentLayoutClass()
   Box(Modifier.fillMaxSize()) {
     CallRingBackground(ended.peer.name, motion = false)
@@ -64,6 +64,8 @@ internal fun CallEndedScreen(ended: EndedCall, motion: Boolean, onCallBack: (Cal
           copy.retry -> CallPill(if (ended.connectedMs != null || ended.direction == CallDirection.INCOMING) "Call back" else "Try again",
               { onCallBack(CallKind.CALL) }, icon = "phone", style = CallButtonStyle.OK, size = CallButtonSize.LG)
         }
+        if (ended.reason == CallEndReason.NO_PERMISSION) CallPill(ALLOW_LABEL, { openAppPermissions(context) },
+            icon = "lock", style = CallButtonStyle.OK, size = CallButtonSize.LG)
         if (canLeaveMessage(ended)) CallPill(CallMessageCopy.LEAVE, { leaveMessage(context, ended, onDone) }, icon = "msg",
             style = CallButtonStyle.GLASS, size = CallButtonSize.LG)
         CallPill(if (copy.retry || ended.reason == CallEndReason.DROP_INS_OFF) "Close" else "Done", onDone,
@@ -91,8 +93,10 @@ private fun androidx.compose.foundation.layout.BoxScope.EndedCompact(ended: Ende
         copy.retry -> CallPill(if (ended.connectedMs != null || ended.direction == CallDirection.INCOMING) "Call back" else "Try again",
             { onCallBack(CallKind.CALL) }, icon = "phone", style = CallButtonStyle.OK)
       }
+      val context = LocalContext.current
+      if (ended.reason == CallEndReason.NO_PERMISSION) CallPill(ALLOW_LABEL, { openAppPermissions(context) }, icon = "lock",
+          style = CallButtonStyle.OK)
       if (canLeaveMessage(ended)) {
-        val context = LocalContext.current
         CallPill(if (layout.compactPortrait) "Message" else CallMessageCopy.LEAVE, { leaveMessage(context, ended, onDone) }, icon = "msg",
             style = CallButtonStyle.GLASS)
       }
@@ -151,6 +155,18 @@ internal fun CallVolumePopover(modifier: Modifier = Modifier) {
 private fun VolumeStep(label: String, modifier: Modifier, onClick: () -> Unit) {
   Box(modifier.height(76.dp).background(CallColors.Glass, RoundedCornerShape(24.dp)).callClick(label, true, onClick),
       contentAlignment = Alignment.Center) { Text(label, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.SemiBold) }
+}
+
+/** "Allow" on Camera or microphone not allowed: a denied-for-good permission can't be asked for again in-app. */
+private const val ALLOW_LABEL = "Open permissions"
+
+private fun openAppPermissions(context: android.content.Context) {
+  val intent = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+      android.net.Uri.fromParts("package", context.packageName, null)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+  runCatching { context.startActivity(intent) }.onFailure {
+    android.widget.Toast.makeText(context, "Allow the camera and microphone for Hearthpane in Android Settings",
+        android.widget.Toast.LENGTH_LONG).show()
+  }
 }
 
 private val AUTO_CLOSE = setOf(CallEndReason.HUNG_UP, CallEndReason.LEFT, CallEndReason.CANCELLED, CallEndReason.DECLINED,

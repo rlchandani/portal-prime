@@ -79,7 +79,7 @@ internal fun CallMessagesTab() {
 private fun open(context: android.content.Context, item: InboxItem) {
   when (item) {
     is InboxItem.Message -> CallMessages.play(context, item.m.id)
-    is InboxItem.Missed -> Calling.dial(context, item.fromId, CallKind.CALL, video = true)
+    is InboxItem.Missed -> Calling.dialFromTap(context, item.fromId, CallKind.CALL, video = true)
   }
 }
 
@@ -159,7 +159,7 @@ private fun Detail(item: InboxItem, modifier: Modifier) {
           if (confirm) CallMessageStore.delete(context, item.m.id) else confirm = true
         }, icon = "trash", style = if (confirm) CallButtonStyle.BAD else CallButtonStyle.DEFAULT, size = CallButtonSize.SM, surface = callsSurface())
       }
-      CallPill("Call back", { Calling.dial(context, item.fromId, CallKind.CALL, video = true) }, icon = "video", style = CallButtonStyle.OK,
+      CallPill("Call back", { Calling.dialFromTap(context, item.fromId, CallKind.CALL, video = true) }, icon = "video", style = CallButtonStyle.OK,
           size = CallButtonSize.SM, surface = callsSurface())
     }
   }

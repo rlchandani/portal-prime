@@ -210,17 +210,17 @@ private fun RoomActions(peer: CallPeer, actions: List<CallRoomAction>, drop: Dro
   val size = if (compact) CallButtonSize.SM else CallButtonSize.MD
   actions.forEach { action ->
     when (action) {
-      CallRoomAction.VIDEO -> CallPill("Video call", { Calling.dial(context, peer.id, CallKind.CALL, video = true) },
+      CallRoomAction.VIDEO -> CallPill("Video call", { Calling.dialFromTap(context, peer.id, CallKind.CALL, video = true) },
           Modifier.jarvisPulse(LocalJarvisPulse.current == ScreenContext.CALL_VIDEO_TARGET + peer.id, 48.dp), icon = "video",
           style = CallButtonStyle.OK, surface = surface, size = size, spoken = CallRoomActions.spoken("Video call", peer.name))
       CallRoomAction.DROP_IN -> CallRoomActions.dropInLabel(drop).let { label ->
-        CallPill(label, { Calling.dial(context, peer.id, CallKind.DROP_IN, video = true) }, icon = "door", surface = surface,
+        CallPill(label, { Calling.dialFromTap(context, peer.id, CallKind.DROP_IN, video = true) }, icon = "door", surface = surface,
             size = size, spoken = CallRoomActions.spoken(label, peer.name))
       }
       CallRoomAction.AUDIO -> if (compact) CallRoundButton("phone", "Audio call",
-          { Calling.dial(context, peer.id, CallKind.CALL, video = false) }, surface = surface, size = 72.dp,
+          { Calling.dialFromTap(context, peer.id, CallKind.CALL, video = false) }, surface = surface, size = 72.dp,
           spoken = CallRoomActions.spoken("Audio call", peer.name))
-      else CallRoundButton("phone", "Audio call", { Calling.dial(context, peer.id, CallKind.CALL, video = false) }, surface = surface,
+      else CallRoundButton("phone", "Audio call", { Calling.dialFromTap(context, peer.id, CallKind.CALL, video = false) }, surface = surface,
           spoken = CallRoomActions.spoken("Audio call", peer.name))
     }
   }
@@ -343,7 +343,7 @@ private fun RecentRow(item: RecentItem, compact: Boolean) {
       CallPill("Play", { CallMessages.play(context, m.id) }, icon = "play", style = CallButtonStyle.PRIMARY,
           size = CallButtonSize.SM, surface = callsSurface())
     }
-    CallPill("Call back", { Calling.dial(context, item.peerId, CallKind.CALL, video = true) }, icon = "phone",
+    CallPill("Call back", { Calling.dialFromTap(context, item.peerId, CallKind.CALL, video = true) }, icon = "phone",
         style = CallButtonStyle.OK, size = CallButtonSize.SM, surface = callsSurface())
   }
 }

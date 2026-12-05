@@ -81,6 +81,13 @@ internal object Calling {
     return true
   }
 
+  /** [dial] from a button: a refused tap says why instead of doing nothing (found 2026-12-04). */
+  fun dialFromTap(context: Context, peerId: String, kind: CallKind, video: Boolean) {
+    if (dial(context, peerId, kind, video)) return
+    android.widget.Toast.makeText(context, CallingCopy.dialRefused(busy = state.value.call != null, ready = ready(context)),
+        android.widget.Toast.LENGTH_LONG).show()
+  }
+
   fun accept(audioOnly: Boolean) = dispatch(CallEvent.Accept(audioOnly, now()))
   fun decline() = dispatch(CallEvent.Decline(now()))
   fun hangUp() = dispatch(CallEvent.HangUp(now()))

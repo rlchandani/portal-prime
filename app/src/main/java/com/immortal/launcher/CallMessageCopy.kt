@@ -37,6 +37,10 @@ internal object CallMessageCopy {
 
   fun sent(name: String) = "Message sent to $name · end-to-end encrypted"
 
+  /** The send ended after its screen closed (Home, screen off): the only word the sender gets. */
+  fun afterClose(name: String, failure: String?): String =
+      if (failure == null) "Message sent to $name" else "Your message to $name wasn’t sent. Record it again from Calls."
+
   /** A send that didn't land, in plain words (route error codes and sender reasons). */
   fun failure(code: String?): String = when (CallMessageRefusal.fromCode(code)) {
     CallMessageRefusal.MESSAGES_OFF -> "They’ve turned video messages off on that Portal"

@@ -131,10 +131,8 @@ private fun CallsApp(start: CallsTab, onBack: () -> Unit) {
   LaunchedEffect(Unit) { CallMessageStore.ensureLoadedOffMain(context) }
   val messages by CallMessageStore.messages.collectAsState()
   // While the app is open, ask the rooms who's around every 30 s (presence goes stale after 90 s).
-  LaunchedEffect(Unit) {
-    CallingStore.importDinnerRoster(context)
-    while (true) { Calling.refreshPresence(context); delay(PRESENCE_POLL_MS) }
-  }
+  LaunchedEffect(Unit) { CallingStore.importDinnerRoster(context) }
+  RefreshCallPresenceWhileStarted()
   LaunchedEffect(tab) { if (tab == CallsTab.RECENT) CallingStore.markSeen(context) }
   // Jarvis pointing at a room or its Video call button (`hearthpane.highlight`): show the rooms.
   val jarvisTarget = rememberJarvisTarget(HearthpaneScreens.CALLS)
@@ -290,4 +288,3 @@ internal fun CallsNotice(icon: String, title: String, body: String, action: (@Co
   }
 }
 
-private const val PRESENCE_POLL_MS = 30_000L

@@ -127,7 +127,7 @@ internal fun CallsHomeWidget(modifier: Modifier = Modifier, refreshPresence: Boo
           }
           missed != null -> SmartLine(icon = "phone", iconTint = MISSED_RED, name = missed.peerName,
               detail = CallsHomeLayout.shortTime(missed.atMs, use24), action = "Call back", scale = scale) {
-            CallingStore.markSeen(context); Calling.dial(context, missed.peerId, CallKind.CALL, video = true)
+            CallingStore.markSeen(context); Calling.dialFromTap(context, missed.peerId, CallKind.CALL, video = true)
           }
         }
       }
@@ -139,7 +139,7 @@ internal fun CallsHomeWidget(modifier: Modifier = Modifier, refreshPresence: Boo
 private fun Face(peer: CallPeer, presence: CallPresence, missed: Int, avatar: Dp, metrics: CallsHomeLayout.FaceMetrics) {
   val context = LocalContext.current
   val offline = presence == CallPresence.OFFLINE
-  Column(Modifier.width(metrics.column.dp).callClick("Call ${peer.name}", true) { Calling.dial(context, peer.id, CallKind.CALL, video = true) }
+  Column(Modifier.width(metrics.column.dp).callClick("Call ${peer.name}", true) { Calling.dialFromTap(context, peer.id, CallKind.CALL, video = true) }
       .padding(vertical = metrics.pad.dp), horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(metrics.gap.dp)) {
     Box {

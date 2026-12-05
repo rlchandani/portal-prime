@@ -96,10 +96,8 @@ internal fun CallsGrandmaHome() {
   val messages by CallMessageStore.messages.collectAsState()
   var inbox by remember { mutableStateOf(false) }
   val now = rememberCallClock(CLOCK_STEP_MS)
-  LaunchedEffect(Unit) {
-    CallingStore.importDinnerRoster(context)
-    while (true) { Calling.refreshPresence(context); delay(PRESENCE_POLL_MS) }
-  }
+  LaunchedEffect(Unit) { CallingStore.importDinnerRoster(context) }
+  RefreshCallPresenceWhileStarted()
   if (inbox) { GrandmaMessages(sizes) { inbox = false }; return }
   val faces = remember(peers, phones, now / FACE_REFRESH_MS) { GrandmaFaces.pick(peers, phones, now) }
   val unseen = remember(messages, history) { GrandmaInbox.unseen(messages, history) }
@@ -166,7 +164,7 @@ private fun GrandmaFaceCard(face: GrandmaFace, avatar: androidx.compose.ui.unit.
   val shape = RoundedCornerShape(sizes.radius)
   val compact = currentLayoutClass().compact
   Column(modifier.background(p.surface, shape).border(2.dp, p.outline, shape)
-      .callClick("Call ${face.name}", true) { Calling.dial(context, face.id, CallKind.CALL, video = true) }.padding(20.dp),
+      .callClick("Call ${face.name}", true) { Calling.dialFromTap(context, face.id, CallKind.CALL, video = true) }.padding(20.dp),
       horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically)) {
     CallRoomAvatar(face.name, avatar, face.presence, ring = p.surface)
     Text(face.name, color = p.text, fontSize = if (compact) 40.sp else 50.sp, fontWeight = FontWeight.Bold, maxLines = 1,
@@ -184,6 +182,10 @@ private fun GrandmaFaceCard(face: GrandmaFace, avatar: androidx.compose.ui.unit.
 private fun GrandmaMessages(sizes: GrandmaSizes, onBack: () -> Unit) {
   val p = LocalApprovedPalette.current
   androidx.activity.compose.BackHandler(onBack = onBack)
+  // Opening the list is seeing its missed calls; nothing else in Grandma mode clears them, so the
+  // button kept counting them forever (found 2026-12-04). Messages clear one by one as they play.
+  val context = androidx.compose.ui.platform.LocalContext.current
+  androidx.compose.runtime.LaunchedEffect(Unit) { CallingStore.markSeen(context) }
   Column(Modifier.fillMaxSize().background(p.background)) {
     Box(Modifier.padding(sizes.edge)) {
       GrandmaButton("Back", "back", p.surface, p.text, sizes, onBack, Modifier.width(360.dp), edge = p.outline)
@@ -193,7 +195,6 @@ private fun GrandmaMessages(sizes: GrandmaSizes, onBack: () -> Unit) {
 }
 
 private const val CLOCK_STEP_MS = 1_000L
-private const val PRESENCE_POLL_MS = 30_000L
 private const val FACE_REFRESH_MS = 5_000L
 /** "Hold the clock for 5 seconds to get back here" (mock gmSetup). */
 private const val SETTINGS_HOLD_MS = 5_000L

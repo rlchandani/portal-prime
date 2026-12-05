@@ -10,6 +10,13 @@ import java.util.TimeZone
 
 /** Every Calling sentence, from the approved mock's copy, as pure functions (JVM-tested). */
 internal object CallingCopy {
+  /** Why a Call / Drop in tap didn't start anything. */
+  fun dialRefused(busy: Boolean, ready: Boolean): String = when {
+    busy -> "You’re already in a call"
+    !ready -> "Calls aren’t ready on this Portal yet. Pair it with Portal Toolkit first."
+    else -> "That room isn’t available right now"
+  }
+
   const val E2E = "E2E"
   const val SELF_LABEL = "You · Auto-framed"
   const val SELF_LABEL_SHORT = "You"

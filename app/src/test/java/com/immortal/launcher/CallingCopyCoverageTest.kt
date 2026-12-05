@@ -165,4 +165,10 @@ class CallingCopyCoverageTest {
     assertEquals("GR", CallingCopy.initials("Guest  room"))
     assertEquals("?", CallingCopy.initials(""))
   }
+
+  @Test fun dialRefusedSaysWhyATapDidNothing() {
+    assertEquals("You’re already in a call", CallingCopy.dialRefused(busy = true, ready = true))
+    assertEquals("Calls aren’t ready on this Portal yet. Pair it with Portal Toolkit first.", CallingCopy.dialRefused(busy = false, ready = false))
+    assertEquals("That room isn’t available right now", CallingCopy.dialRefused(busy = false, ready = true))
+  }
 }

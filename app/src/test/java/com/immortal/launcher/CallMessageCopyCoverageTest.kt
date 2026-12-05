@@ -23,6 +23,11 @@ class CallMessageCopyCoverageTest {
     assertEquals("That Portal has too many messages waiting", CallMessageCopy.sub(ComposePhase.FAILED, "full"))
   }
 
+  @Test fun afterCloseSaysWhetherTheMessageLanded() {
+    assertEquals("Message sent to Kitchen", CallMessageCopy.afterClose("Kitchen", null))
+    assertEquals("Your message to Kitchen wasn’t sent. Record it again from Calls.", CallMessageCopy.afterClose("Kitchen", "http_500"))
+  }
+
   @Test fun subUsesPhoneWordingWhenTheRecipientIsAPhone() {
     assertEquals("Up to 2 minutes · they’ll get it in Portal Toolkit", CallMessageCopy.sub(ComposePhase.READY, null, phone = true))
     assertEquals("Sealing it for their phone…", CallMessageCopy.sub(ComposePhase.SENDING, null, phone = true))

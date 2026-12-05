@@ -85,7 +85,7 @@ internal fun CallMessagePlayScreen(m: CallMessage, onClose: () -> Unit) {
     val controls = playControls(m, playing, position, confirmDelete,
         onPlay = { player?.let { if (it.isPlaying) it.pause() else { if (it.playbackState == Player.STATE_ENDED) it.seekTo(0); it.play() } } },
         onReply = { onClose(); CallMessages.compose(context, CallContact(m.fromId, m.fromName)) },
-        onCall = { onClose(); Calling.dial(context, m.fromId, CallKind.CALL, video = true) },
+        onCall = { onClose(); Calling.dialFromTap(context, m.fromId, CallKind.CALL, video = true) },
         onDelete = { if (confirmDelete) { CallMessageStore.delete(context, m.id); onClose() } else confirmDelete = true })
     val bar = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(edge)
         .background(CallColors.Controls, RoundedCornerShape(48.dp)).padding(horizontal = 32.dp, vertical = 24.dp)

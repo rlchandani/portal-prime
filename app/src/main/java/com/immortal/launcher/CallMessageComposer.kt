@@ -81,7 +81,12 @@ internal class CallMessageComposer(context: Context, val peer: CallPeer, testFra
       // A phone has no server: its message waits here, sealed, until Portal Toolkit collects it.
       val failure = if (CallPhoneId.isPhone(peer.id)) CallPhoneOutbox.put(app, take, peer, duration, audioOnly, callId)
       else CallMessageSender.send(app, take, peer, duration, audioOnly, callId)
-      main.post { dispatch(if (failure == null) ComposeEvent.SendOk else ComposeEvent.SendFailed(failure)) }
+      main.post {
+        // Closed mid-upload: the take is gone, so a failure would otherwise vanish without a word (found 2026-12-04).
+        if (released) android.widget.Toast.makeText(app, CallMessageCopy.afterClose(peer.name, failure),
+            android.widget.Toast.LENGTH_LONG).show()
+        else dispatch(if (failure == null) ComposeEvent.SendOk else ComposeEvent.SendFailed(failure))
+      }
     }
   }
 

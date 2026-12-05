@@ -45,6 +45,8 @@ internal fun BoxScope.CallAddPersonSheet(call: ActiveCall, layout: LayoutClass, 
   val phones by CallPhoneMailbox.phones.collectAsState()
   val now = rememberCallClock(SHEET_CLOCK_MS)
   val rows = CallAddPeople.rows(call, peers, Calling.selfId(context), now, phones)
+  // A long call outlives the 90 s presence window; without asking, every room read offline here.
+  RefreshCallPresenceWhileStarted()
   Box(Modifier.fillMaxSize().background(CallColors.Scrim).callClick("Close", true, onClose))
   val inset = if (layout.compact) 24.dp else 36.dp
   val sheet = if (layout.compactPortrait) Modifier.fillMaxWidth() else Modifier.width(if (layout.compact) 640.dp else 820.dp)
@@ -62,7 +64,10 @@ internal fun BoxScope.CallAddPersonSheet(call: ActiveCall, layout: LayoutClass, 
       if (call.full) FullCard()
       if (rows.isEmpty()) Text("No other Portals or phones yet. Portals appear once they’re on the same Wi-Fi; phones once Portal Toolkit is open.",
           color = Color.White.copy(alpha = 0.75f), fontSize = 24.sp)
-      rows.forEach { row -> PersonRow(row, now) { if (Calling.addPerson(context, row.peer.id)) onClose() } }
+      rows.forEach { row -> PersonRow(row, now) {
+        if (Calling.addPerson(context, row.peer.id)) onClose()
+        else android.widget.Toast.makeText(context, "Couldn’t add ${row.peer.name} right now", android.widget.Toast.LENGTH_SHORT).show()
+      } }
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       CallIcon("lock", Color.White.copy(alpha = 0.8f), 26.dp)
