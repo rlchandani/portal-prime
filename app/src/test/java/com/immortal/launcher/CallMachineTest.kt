@@ -181,7 +181,9 @@ class CallMachineTest {
   }
 
   @Test fun chimeDropInChimesThenJoinsAfterThreeSeconds() {
-    val step = incoming(IncomingDecision.Countdown, CallKind.DROP_IN)
+    val rung = incoming(IncomingDecision.Countdown, CallKind.DROP_IN)
+    // The countdown runs from when the call screen is on screen (here: at once, as on an awake Portal).
+    val step = rung.copy(state = reduce(rung.state, CallEvent.Shown(t0)).state)
     assertEquals(CallPhase.COUNTDOWN, step.state.call!!.phase)
     assertTrue(CallEffect.DropInChime in step.effects)
     assertFalse(step.effects.any { it is CallEffect.StartMedia })
@@ -199,7 +201,8 @@ class CallMachineTest {
   }
 
   @Test fun dropInsAreCappedAtFifteenMinutesUnlessKeptGoing() {
-    val connecting = reduce(incoming(IncomingDecision.Countdown, CallKind.DROP_IN).state, CallEvent.Tick(t0 + 3_000)).state
+    val shown = reduce(incoming(IncomingDecision.Countdown, CallKind.DROP_IN).state, CallEvent.Shown(t0)).state
+    val connecting = reduce(shown, CallEvent.Tick(t0 + 3_000)).state
     val live = reduce(connecting, CallEvent.MediaUp(id, t0 + 4_000)).state
     val cap = live.call!!.capAtMs!!
     assertEquals(t0 + 4_000 + CallTimings.DROP_IN_CAP_MS, cap)
@@ -212,7 +215,8 @@ class CallMachineTest {
   }
 
   @Test fun remoteKeepGoingTakesTheLaterCap() {
-    val live = reduce(reduce(incoming(IncomingDecision.Countdown, CallKind.DROP_IN).state, CallEvent.Tick(t0 + 3_000)).state,
+    val shown = reduce(incoming(IncomingDecision.Countdown, CallKind.DROP_IN).state, CallEvent.Shown(t0)).state
+    val live = reduce(reduce(shown, CallEvent.Tick(t0 + 3_000)).state,
         CallEvent.MediaUp(id, t0 + 4_000)).state
     val later = live.call!!.capAtMs!! + 60_000
     assertEquals(later, reduce(live, CallEvent.RemoteKeepGoing(id, kitchen.deviceId, later)).state.call!!.capAtMs)
@@ -320,5 +324,16 @@ class CallMachineTest {
     val live = reduce(reduce(ringingOut().state, CallEvent.RemoteAccepted(id, kitchen.deviceId, t0)).state, CallEvent.MediaUp(id, t0 + 1_000)).state
     val ended = reduce(live, CallEvent.HangUp(t0 + 61_000)).state.ended!!
     assertEquals(60_000L, ended.durationMs)
+  }
+
+  @Test fun aDropInNeverJoinsBeforeItsBannerHasBeenOnScreenThreeSeconds() {
+    val rung = incoming(IncomingDecision.Countdown, CallKind.DROP_IN).state
+    // Screen dark or the call screen slow to start: still counting down well after the ring.
+    assertEquals(CallPhase.COUNTDOWN, reduce(rung, CallEvent.Tick(t0 + 10_000)).state.call!!.phase)
+    val shown = reduce(rung, CallEvent.Shown(t0 + 10_000)).state
+    assertEquals(CallPhase.COUNTDOWN, reduce(shown, CallEvent.Tick(t0 + 12_999)).state.call!!.phase)
+    assertEquals(CallPhase.CONNECTING, reduce(shown, CallEvent.Tick(t0 + 13_000)).state.call!!.phase)
+    // Never shown at all: it ends as missed after the normal ring time, never live.
+    assertNull(reduce(rung, CallEvent.Tick(t0 + CallTimings.RING_MS)).state.call)
   }
 }

@@ -295,7 +295,9 @@ private fun CompactDropInBanner(call: ActiveCall, ask: Boolean, motion: Boolean,
 @Composable
 private fun DropInCountdownLine(call: ActiveCall, ask: Boolean) {
   val now = if (ask) call.phaseSinceMs else rememberCallClock()
-  val left = ((CallTimings.DROP_IN_COUNTDOWN_MS - (now - call.phaseSinceMs)) / MS_PER_S + 1).coerceIn(0, COUNTDOWN_S).toInt()
+  // Counts from when the banner was first on screen (CallMachine joins on the same clock); full until then.
+  val from = if (ask) call.phaseSinceMs else call.shownAtMs ?: now
+  val left = ((CallTimings.DROP_IN_COUNTDOWN_MS - (now - from)) / MS_PER_S + 1).coerceIn(0, COUNTDOWN_S).toInt()
   Text(CallingCopy.dropInBannerSub(ask, left), color = Color.White.copy(alpha = 0.78f), fontSize = 27.sp)
 }
 

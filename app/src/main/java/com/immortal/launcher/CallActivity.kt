@@ -38,7 +38,7 @@ class CallActivity : ComponentActivity() {
   private var resumed = false
   private val screen = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-      if (intent.action == Intent.ACTION_SCREEN_OFF) endIfActive("screen off") else updateMotion()
+      if (intent.action == Intent.ACTION_SCREEN_OFF) endIfActive("screen off") else { updateMotion(); reportShown() }
     }
   }
 
@@ -72,6 +72,13 @@ class CallActivity : ComponentActivity() {
     resumed = true
     applyToolsDisplayBars(this)
     updateMotion()
+    reportShown()
+  }
+
+  /** Tells the call machine the screen is really in view, so a drop-in's countdown starts now (not at the ring). */
+  private fun reportShown() {
+    if (resumed && getSystemService(android.os.PowerManager::class.java)?.isInteractive != false)
+      Calling.dispatch(CallEvent.Shown(Calling.now()))
   }
 
   override fun onPause() {

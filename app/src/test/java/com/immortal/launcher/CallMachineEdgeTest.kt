@@ -264,7 +264,7 @@ class CallMachineEdgeTest {
   }
 
   @Test fun anIncomingCountdownWaitsItsFullThreeSeconds() {
-    val s = ring(IncomingDecision.Countdown, kind = CallKind.DROP_IN).state
+    val s = reduce(ring(IncomingDecision.Countdown, kind = CallKind.DROP_IN).state, CallEvent.Shown(t0)).state
     assertUnchanged(s, CallEvent.Tick(t0 + CallTimings.DROP_IN_COUNTDOWN_MS - 1))
     assertEquals(CallPhase.CONNECTING, reduce(s, CallEvent.Tick(t0 + CallTimings.DROP_IN_COUNTDOWN_MS)).state.call!!.phase)
   }

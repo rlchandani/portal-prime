@@ -56,6 +56,8 @@ internal data class ActiveCall(
     /** The phone this call moved here from: only it may ask for the call back ("Move it back here"). */
     val cameFrom: String? = null,
     val cameFromName: String? = null,
+    /** When the call screen was first actually on screen (resumed, screen on); a drop-in counts down from here. */
+    val shownAtMs: Long? = null,
     /** When it moved here: a pull is honoured only for [CallTimings.PULL_WINDOW_MS] after that. */
     val cameFromMs: Long? = null,
 ) {
@@ -139,6 +141,8 @@ internal sealed interface CallEvent {
   data class RemoteKeepGoing(val id: String, val from: String, val capAtMs: Long) : CallEvent
   data object ToggleMic : CallEvent
   data object ToggleCamera : CallEvent
+  /** The call screen is on screen (resumed with the display on). */
+  data class Shown(val now: Long) : CallEvent
   data class CameraProblem(val issue: CameraIssue) : CallEvent
   data class RemoteMedia(val id: String, val from: String, val cameraOn: Boolean, val micOn: Boolean,
                          val autoAnswered: Boolean = false) : CallEvent
@@ -235,6 +239,8 @@ internal object CallMachine {
     else CallStep(state)
     is CallEvent.ToggleMic -> toggleMic(state, call)
     is CallEvent.ToggleCamera -> toggleCamera(state, call)
+    is CallEvent.Shown -> if (call.shownAtMs == null) CallStep(state.copy(call = call.copy(shownAtMs = event.now)))
+    else CallStep(state)
     is CallEvent.CameraProblem -> call.copy(cameraOn = false, cameraIssue = event.issue).let { next ->
       CallStep(state.copy(call = next), listOf(CallEffect.SetCamera(false), media(next)) + CallGroupMachine.mediaEffects(next))
     }
@@ -385,7 +391,11 @@ internal object CallMachine {
         else -> CallStep(state)
       }
       CallPhase.COUNTDOWN -> when {
-        !outgoing && inPhase >= CallTimings.DROP_IN_COUNTDOWN_MS -> accept(state, call, audioOnly = false, now)
+        // The 3 s "Not now" window runs while the banner is actually on screen: counted from the ring, a dark or
+        // slow-starting screen joined before anyone could see it (found 2026-12-04).
+        !outgoing && call.shownAtMs != null && now - call.shownAtMs >= CallTimings.DROP_IN_COUNTDOWN_MS ->
+          accept(state, call, audioOnly = false, now)
+        !outgoing && call.shownAtMs == null && inPhase >= CallTimings.RING_MS -> end(state, call, CallEndReason.MISSED, now)
         outgoing && inPhase >= CallTimings.DROP_IN_COUNTDOWN_MS + CallTimings.CONNECT_MS ->
           end(state, call, CallEndReason.FAILED, now, CallEffect.SendEnd(call.id, call.peer.deviceId, CallEndReason.FAILED))
         else -> CallStep(state)
