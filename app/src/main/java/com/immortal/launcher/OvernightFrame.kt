@@ -26,3 +26,20 @@ internal enum class OvernightFrame(val nightClock: Boolean, val clockOnly: Boole
     }
   }
 }
+
+/** What a live frame does when it's relaunched (singleTask → onNewIntent) and the overnight mode may have changed. */
+internal enum class OvernightRelaunch {
+  KEEP, RECREATE, SLEEP;
+
+  companion object {
+    /**
+     * Found 2026-12-05: the mode was decided only in onCreate, so a day frame already up when the overnight
+     * window began (SleepScheduler's night-clock launch) kept full-brightness photos all night.
+     */
+    fun of(showing: OvernightFrame, now: OvernightFrame): OvernightRelaunch = when {
+      now == OvernightFrame.SLEEP -> SLEEP
+      now != showing -> RECREATE
+      else -> KEEP
+    }
+  }
+}

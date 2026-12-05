@@ -758,6 +758,18 @@ class PhotoFrameController(
       override fun onPageFinished(v: android.webkit.WebView, url: String) {
         if (!stopped && webView === v && !hostActive) v.onPause()
       }
+
+      override fun onRenderProcessGone(v: android.webkit.WebView, detail: android.webkit.RenderProcessGoneDetail?) =
+          rendererGone(v)
+
+      // The kiosk server down at start left Chromium's "Webpage not available" as the frame for good (found
+      // 2026-12-05): try the page again every minute until it loads.
+      override fun onReceivedError(v: android.webkit.WebView, request: android.webkit.WebResourceRequest,
+          error: android.webkit.WebResourceError) {
+        if (!request.isForMainFrame || stopped || webView !== v) return
+        Log.w(TAG, "web page failed to load (${error.errorCode}); retrying in ${WEB_PAGE_RETRY_MS / 1000} s")
+        ui.postDelayed({ if (!stopped && webView === v) v.reload() }, WEB_PAGE_RETRY_MS)
+      }
     } // Keep navigation inside this retained document.
 
     (view as FrameLayout).addView(wv, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -885,6 +897,9 @@ class PhotoFrameController(
                         applyEnginePlayback(v)
                       }
                     }
+
+                    override fun onRenderProcessGone(
+                        v: android.webkit.WebView, detail: android.webkit.RenderProcessGoneDetail?) = rendererGone(v)
 
                     override fun shouldInterceptRequest(
                         v: android.webkit.WebView,
@@ -1185,6 +1200,20 @@ class PhotoFrameController(
     engineAlbumPlan = null
     retireWebView()
     engineActive = false
+  }
+
+  /**
+   * A screensaver WebView's renderer died (OOM on a long night). Unhandled, Android kills the whole launcher
+   * process, Home and Jarvis with it (found 2026-12-05). Retire the dead view and carry on with native photos.
+   * Always true: the view is ours to clean up.
+   */
+  @androidx.annotation.MainThread
+  private fun rendererGone(v: android.webkit.WebView): Boolean {
+    Log.w(TAG, "screensaver renderer gone; continuing with native photos")
+    if (stopped || webView !== v) { runCatching { (v.parent as? android.view.ViewGroup)?.removeView(v); v.destroy() }; return true }
+    if (engineActive) retireLegacyEngine() else retireWebView()
+    ui.post { startWeb() }
+    return true
   }
 
   @androidx.annotation.MainThread
@@ -3018,6 +3047,8 @@ class PhotoFrameController(
   private fun dp(v: Int): Int = views.dp(v)
 
   internal companion object {
+    /** A web-page source that failed to load is tried again after this. */
+    const val WEB_PAGE_RETRY_MS = 60_000L
     /**
      * The view size (w × h) that makes a [videoW]×[videoH] clip cover a [screenW]×[screenH]
      * screen with its aspect preserved — the geometry behind [applyVideoFit]'s fill mode. Null

@@ -54,6 +54,8 @@ class PhotoFramePreviewActivity : ComponentActivity() {
 
   // Overnight "night clock" mode: this activity is the dimmed bedside flip clock for the window.
   private var nightClock = false
+  /** The overnight mode this instance was built for; a relaunch compares against it ([OvernightRelaunch]). */
+  private var overnightMode = OvernightFrame.DAY
   private val nightWatch = Handler(Looper.getMainLooper())
   // While showing the night clock, bow out the moment the window ends (within a minute), restoring
   // normal brightness and handing back to the launcher.
@@ -82,6 +84,7 @@ class PhotoFramePreviewActivity : ComponentActivity() {
     val overnight = OvernightFrame.of(SleepScheduler.isOvernightNow(this), config.overnightNightClock,
         config.nightClockTone)
     nightClock = overnight.nightClock
+    overnightMode = overnight
     if (overnight == OvernightFrame.SLEEP) {
       ScreenControl.sleep(this)
       finish()
@@ -112,6 +115,9 @@ class PhotoFramePreviewActivity : ComponentActivity() {
       // frame leaves PresenceHub stuck on DREAMING (finishing an Activity fires no dream-stop),
       // so MQTT screen/state reported "dreaming" forever after the ~2-min handoff (issue #103).
       PresenceHub.onInteraction(this)
+      // Daytime exits that don't land on Home (a chosen app, Settings behind a preview) must end the idle
+      // session too: only Home's onResume cancelled it, so the screen went dark mid-use (found 2026-12-05).
+      if (!nightClock) SleepScheduler.onReturnedToApp(this)
       if (launchDismissOnExit) ScreensaverDismiss.launchChosenApp(this)
       finish()
     }
@@ -186,9 +192,24 @@ class PhotoFramePreviewActivity : ComponentActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
+    val config = ScreensaverConfig.load(this)
+    val now = OvernightFrame.of(SleepScheduler.isOvernightNow(this), config.overnightNightClock, config.nightClockTone)
+    when (OvernightRelaunch.of(overnightMode, now)) {
+      OvernightRelaunch.SLEEP -> { Log.i(TAG, "onNewIntent: overnight is dark now -> sleep"); ScreenControl.sleep(this); finish(); return }
+      OvernightRelaunch.RECREATE -> { Log.i(TAG, "onNewIntent: overnight $overnightMode -> $now, rebuilding"); recreate(); return }
+      OvernightRelaunch.KEEP -> Unit
+    }
     launchDismissOnExit = intent.getBooleanExtra(EXTRA_LAUNCH_DISMISS_APP, false) && !nightClock
     frame.updatePreviewInteraction(!launchDismissOnExit && !nightClock)
     Log.i(TAG, "onNewIntent (reused instance): launchDismiss=$launchDismissOnExit")
+  }
+
+  // Back used to finish() directly, skipping onExit: PresenceHub stayed on "dreaming" (issue #103's symptom)
+  // and "open when dismissed" was ignored (found 2026-12-05). The in-window overlay already routes Back there.
+  @Suppress("OVERRIDE_DEPRECATION")
+  override fun onBackPressed() {
+    val exit = if (::frame.isInitialized) frame.onExit else null
+    if (exit != null) exit() else @Suppress("DEPRECATION") super.onBackPressed()
   }
 
   override fun onStart() {

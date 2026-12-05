@@ -65,6 +65,7 @@ internal fun ScreensaverOverlay(onClose: () -> Unit) {
   // AndroidView factory reuses the same instance.
   val frameView = remember { frame.view }
   val nightBrightness = remember { NightWindowBrightness(activity, window) }
+  val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
 
   BackHandler { onClose() }
 
@@ -90,7 +91,9 @@ internal fun ScreensaverOverlay(onClose: () -> Unit) {
 
     fun updateHostVisibility() {
       val power = activity.getSystemService(Context.POWER_SERVICE) as PowerManager
-      val visible = power.isInteractive
+      // Home stopped (the frame Activity or a dream on top) pauses this frame too; it kept decoding and
+      // playing underneath, a second slideshow behind the first (found 2026-12-05).
+      val visible = power.isInteractive && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
       nightBrightness.setActive(visible)
       frame.setHostActive(visible)
     }
@@ -98,6 +101,10 @@ internal fun ScreensaverOverlay(onClose: () -> Unit) {
     applyKeepScreenOn()
     frame.start()
     updateHostVisibility()
+    val lifecycleObserver = androidx.lifecycle.LifecycleEventObserver { _, event ->
+      if (event == androidx.lifecycle.Lifecycle.Event.ON_START || event == androidx.lifecycle.Lifecycle.Event.ON_STOP) updateHostVisibility()
+    }
+    lifecycle.addObserver(lifecycleObserver)
 
     val screenReceiver = object : BroadcastReceiver() {
       override fun onReceive(c: Context, i: Intent) { updateHostVisibility() }
@@ -121,6 +128,7 @@ internal fun ScreensaverOverlay(onClose: () -> Unit) {
 
     Log.i(TAG, "screensaver preview shown as in-window layer")
     onDispose {
+      lifecycle.removeObserver(lifecycleObserver)
       runCatching { activity.unregisterReceiver(screenReceiver) }
       powerReceiver?.let { runCatching { activity.unregisterReceiver(it) } }
       window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
