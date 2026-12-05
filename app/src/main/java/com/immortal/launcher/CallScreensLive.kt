@@ -49,6 +49,9 @@ internal fun CallLiveScreen(call: ActiveCall, media: CallMedia?, motion: Boolean
   var volumeOpen by remember { mutableStateOf(false) }
   var addOpen by remember(call.id) { mutableStateOf(false) }
   var moveOpen by remember(call.id) { mutableStateOf(false) }
+  // Back closes an open sheet; without this the screen-wide handler hung up the whole call (found 2026-12-04).
+  // Composed after CallApp's handler, so it takes precedence while a sheet is open.
+  androidx.activity.compose.BackHandler(enabled = addOpen || moveOpen) { addOpen = false; moveOpen = false }
   var busyDismissed by remember(call.id) { mutableStateOf(false) }
   val dropIn = call.kind == CallKind.DROP_IN
   CallToggleToasts(call, toast)
