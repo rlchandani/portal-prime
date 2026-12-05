@@ -41,7 +41,7 @@ internal object CcAlertRelay {
       ControlCenterBanners.offer(app, alert, settings, appVisible, dryRun)
     }
     if (plan.openFresh.isNotEmpty()) presentOpen(app, plan.openActive, settings, appVisible, dryRun, now)
-    plan.info.forEach { ControlCenterBanners.offer(app, it, settings, appVisible, dryRun) }
+    CcBackgroundPolicy.consolidateInfo(plan.info)?.let { ControlCenterBanners.offer(app, it, settings, appVisible, dryRun) }
   }
 
   private fun presentOpen(app: Context, open: List<CcAlert>, settings: ControlCenterConfig.Settings, appVisible: Boolean, dryRun: Boolean, now: Long) {

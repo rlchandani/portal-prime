@@ -177,4 +177,17 @@ class ControlCenterBackgroundAlertsTest {
     assertNull(CcFakeState.parse(JSONObject("""{"domain":"lock","slug":"x","state":"on","deviceClass":"moisture"}""")))
     assertNull(CcFakeState.parse(JSONObject("""{"slug":"x","state":"on","deviceClass":"door","changedMinAgo":-1}""")))
   }
+
+  private fun info(id: String, title: String, since: Long) =
+      CcAlert(id, CcSeverity.INFO, CcKind.APPLIANCE, "sensor.$id", title, "Finished", since, CcAlertAction.REMIND)
+
+  @Test fun infoAlertsArrivingTogetherShareOneBanner() {
+    assertEquals(null, CcBackgroundPolicy.consolidateInfo(emptyList()))
+    val washer = info("washer", "Washer is done", 1L)
+    assertEquals(washer, CcBackgroundPolicy.consolidateInfo(listOf(washer)))
+    val both = CcBackgroundPolicy.consolidateInfo(listOf(info("dryer", "Dryer is done", 2L), washer))!!
+    assertEquals("Washer and Dryer are done", both.title)
+    val three = CcBackgroundPolicy.consolidateInfo(listOf(washer, info("dryer", "Dryer is done", 2L), info("dish", "Dishwasher is done", 3L)))!!
+    assertEquals("Washer, Dryer and 1 more are done", three.title)
+  }
 }

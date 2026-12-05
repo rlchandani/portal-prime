@@ -76,6 +76,23 @@ internal object CcBackgroundPolicy {
     return CcAlert("open:$n@$now", CcSeverity.WARNING, kind, sorted.first().entityId, title, body, sorted.first().since,
         CcAlertAction.REMIND)
   }
+
+  /**
+   * Info alerts that arrive together become one banner ("Washer and Dryer are done"): the banner has one slot,
+   * so offering them one by one showed only the last (found 2026-12-04).
+   */
+  fun consolidateInfo(info: List<CcAlert>): CcAlert? {
+    if (info.size <= 1) return info.firstOrNull()
+    val sorted = info.sortedBy { it.since }
+    val n = sorted.size
+    val done = sorted.all { it.title.endsWith(" is done") }
+    val names = sorted.map { if (done) it.title.removeSuffix(" is done") else it.title }
+    val list = if (n <= 2) names.joinToString(" and ") else "${names.take(2).joinToString(", ")} and ${n - 2} more"
+    val title = if (done) "$list are done" else "$n updates"
+    val body = if (done) sorted.last().body else list
+    val first = sorted.first()
+    return first.copy(id = "info:" + sorted.joinToString("+") { it.id }, title = title, body = body, since = sorted.last().since)
+  }
 }
 
 /**
