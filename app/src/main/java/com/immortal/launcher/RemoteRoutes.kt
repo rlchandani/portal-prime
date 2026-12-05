@@ -547,13 +547,16 @@ class RemoteRoutes internal constructor(
             domainId == null -> json(400, err("domain_required"))
             else -> {
               val values = body.optJSONObject("values") ?: JSONObject()
-              val applied = SettingsRegistry.apply(context, domainId, values)
-              if (applied == null) json(404, err("unknown_domain"))
+              val result = SettingsRegistry.applyFromRemote(context, domainId, values)
+              val applied = result?.first
+              if (result == null || applied == null) json(404, err("unknown_domain"))
               else
                   json(
                       200,
                       ok()
                           .put("applied", JSONArray(applied.toList()))
+                          // Portal-only keys (e.g. drop-ins) are refused from the phone; the client shows why.
+                          .put("refused", JSONArray(result.second.toList()))
                           .put("domain", SettingsRegistry.domain(domainId)!!.schemaJson(context)))
             }
           }

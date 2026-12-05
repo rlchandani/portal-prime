@@ -74,6 +74,9 @@ internal object CallingSettings {
           ),
           defaults = { Settings() },
           onApplied = { context, _ -> Calling.settingsChanged(context) },
+          // A room set to "Chime, join" opens its camera after 3 s without a tap — like auto-answer, only someone at
+          // the Portal may turn that on; the phone remote could (found 2026-12-04).
+          portalOnlyKeys = setOf("dropInsOn", "dropInRooms"),
       )
 
   /** Writes one setting through the registry (validated, then the runtime re-announces itself). */

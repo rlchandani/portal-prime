@@ -37,7 +37,20 @@ class SettingsDomain<S>(
     /** Opt-in request source; bind [load] to this source's load for identical native/remote reads. */
     val schemaSnapshotSource: SettingsSnapshotSource<S>? = null,
     val onApplied: (Context, Set<String>) -> Unit = { _, _ -> },
+    /**
+     * Keys only someone at the Portal may change: the phone remote's writes skip them ([applyFromRemote]). For
+     * controls that open this room's camera without a tap (drop-ins that join on their own).
+     */
+    val portalOnlyKeys: Set<String> = emptySet(),
 ) {
+  /** A phone-remote write: [portalOnlyKeys] are refused (reported, not applied); everything else applies. */
+  fun applyFromRemote(c: Context, body: JSONObject): Pair<Set<String>, Set<String>> {
+    val refused = portalOnlyKeys.filter { body.has(it) }.toSet()
+    if (refused.isEmpty()) return apply(c, body) to emptySet()
+    val allowed = JSONObject(body.toString()).apply { refused.forEach { remove(it) } }
+    return apply(c, allowed) to refused
+  }
+
   /** The flat legacy wire payload — every spec's current value. Pure over the snapshot. */
   fun flatJson(s: S): JSONObject {
     val out = JSONObject()
@@ -142,4 +155,8 @@ object SettingsRegistry {
   /** Apply a body to one domain by id; null if no such domain. */
   fun apply(c: Context, domainId: String, body: JSONObject): Set<String>? =
       domain(domainId)?.apply(c, body)
+
+  /** The phone remote's apply: (applied, refused-as-portal-only); null if no such domain. */
+  fun applyFromRemote(c: Context, domainId: String, body: JSONObject): Pair<Set<String>, Set<String>>? =
+      domain(domainId)?.applyFromRemote(c, body)
 }
