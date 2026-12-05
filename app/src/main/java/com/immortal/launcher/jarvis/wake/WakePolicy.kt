@@ -30,6 +30,12 @@ internal object WakePolicy {
        * photo frame Activity counts: it is in front, so it hears the room.
        */
       val hostResumed: Boolean,
+      /**
+       * A Hearthpane screen is still visible under another window (Jarvis's card) and nobody else is recording. Jarvis's
+       * "Closes in 3 s" countdown is exactly this: it has let go of the mic, so a "Hey Jarvis" there went unheard
+       * (owner, 2026-12-05). Listening then opens a fresh Jarvis turn.
+       */
+      val underCardIdle: Boolean = false,
       /** A Hearthpane call or drop-in (ringing included). */
       val callActive: Boolean,
       /** The audio system is in another app's call ([WakeAudioFacts.systemCall]). */
@@ -80,7 +86,7 @@ internal object WakePolicy {
       !f.screenInteractive -> Reason.SCREEN_OFF
       f.dreaming -> Reason.DREAMING
       f.handingOff -> Reason.HANDING_OFF
-      !f.hostResumed -> Reason.NOT_IN_FRONT
+      !f.hostResumed && !f.underCardIdle -> Reason.NOT_IN_FRONT
       f.callActive || f.systemCall -> Reason.CALL
       f.micMuted -> Reason.MIC_MUTED
       f.cameraInUse -> Reason.CAMERA

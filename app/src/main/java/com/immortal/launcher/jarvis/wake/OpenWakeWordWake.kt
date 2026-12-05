@@ -70,6 +70,9 @@ internal class OpenWakeWordWake private constructor(
 
     /** The engine stopped unexpectedly ([reason] is for the log, no audio). */
     fun onEnded(reason: String)
+
+    /** A score bump that peaked at [peak] below the threshold and passed ([WakeNearMiss]); a number only. */
+    fun onNearMiss(peak: Float) = Unit
   }
 
   // ONNX sessions are built lazily on the capture thread (first start) and kept across start/stop,
@@ -83,6 +86,7 @@ internal class OpenWakeWordWake private constructor(
   @Volatile private var running = false
   private var thread: Thread? = null
   private var lastFireUptimeMs = 0L
+  private val nearMiss = WakeNearMiss()
 
   /** Main thread: true while the capture thread is listening (or about to). */
   val active: Boolean get() = running
@@ -217,6 +221,10 @@ internal class OpenWakeWordWake private constructor(
         if (score > tickMax) tickMax = score
 
         val now = SystemClock.uptimeMillis()
+        if (monitor == null) nearMiss.feed(score, threshold)?.let { peak ->
+          Log.i(TAG, "openWakeWord near-miss: peak=${"%.2f".format(peak)}")
+          listener.onNearMiss(peak)
+        }
         if (monitor != null) {
           if (now - tracedAt >= TRACE_MS) {
             Log.i(TAG, "WAKE MONITOR tick (openWakeWord): maxScore=${"%.2f".format(tickMax)}")
@@ -230,6 +238,7 @@ internal class OpenWakeWordWake private constructor(
           prevScore = score
           // Never fire in monitor mode: keep listening so the whole conversation is measured.
         } else if (score >= threshold && now - lastFireUptimeMs > DEBOUNCE_MS) {
+          nearMiss.clear()
           lastFireUptimeMs = now
           Log.i(TAG, "openWakeWord fire: score=${"%.2f".format(score)}")
           // Snapshot the pre-roll as the start of the utterance, report the wake, then keep the mic warm and capture

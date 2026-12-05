@@ -50,6 +50,8 @@ import java.util.concurrent.Executors
  */
 internal object HearthpaneWake {
   private const val TAG = "HearthpaneWake"
+  /** [WakeLog] engine label for an openWakeWord try that came close but didn't fire. */
+  const val NEAR_MISS = "oww-near"
   private const val START_DELAY_MS = 300L
   private const val RETRY_MS = 2_000L
   private const val MAX_RETRY_MS = 60_000L
@@ -63,6 +65,8 @@ internal object HearthpaneWake {
   private lateinit var signals: WakeSignals
   private lateinit var jarvisRecording: JarvisRecording
   private var resumed: WeakReference<Activity>? = null
+  /** The started (visible) Hearthpane screen, paused or not: what a wake under Jarvis's card opens Jarvis from. */
+  private var visible: WeakReference<Activity>? = null
   @Volatile private var callActive = false
   private var handoff = WakeHandoff()
   private var model: WakeWordModel? = null
@@ -133,6 +137,12 @@ internal object HearthpaneWake {
       main.post { arbitration.onPeerClaim(fromId, body) }
     }
     application.registerActivityLifecycleCallbacks(Lifecycle)
+    // Who else records decides whether a screen under Jarvis's card may listen ([WakePolicy.Facts.underCardIdle]):
+    // re-decide the moment Jarvis lets go of the mic (its closing countdown) or takes it again (Ask more).
+    application.getSystemService(android.media.AudioManager::class.java)?.registerAudioRecordingCallback(
+        object : android.media.AudioManager.AudioRecordingCallback() {
+          override fun onRecordingConfigChanged(configs: MutableList<android.media.AudioRecordingConfiguration>) = evaluate()
+        }, main)
     com.immortal.launcher.jarvis.JarvisPrivacy.install(application)
     CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
       Calling.state.map { it.busy }.distinctUntilChanged().collect { busy ->
@@ -158,6 +168,14 @@ internal object HearthpaneWake {
    * still through the always-on passive-listening session and breathes only when Jarvis has actually heard you.
    */
   val engaged: StateFlow<Boolean> = engagedState.asStateFlow()
+
+  /**
+   * Operator test (fleet `wake_simulate`): run the exact path a heard "Hey Jarvis" takes, at [score], without a voice.
+   * Lets the under-card re-open be verified on a Portal. Any thread.
+   */
+  fun simulateWake(score: Float) {
+    main.post { if (::app.isInitialized) handleWake(SystemClock.uptimeMillis(), score) }
+  }
 
   /** A setting changed (Settings › Jarvis, or the phone remote): decide again. Any thread. */
   fun refresh(@Suppress("UNUSED_PARAMETER") context: Context) {
@@ -240,6 +258,7 @@ internal object HearthpaneWake {
         screenInteractive = app.getSystemService(PowerManager::class.java)?.isInteractive != false,
         dreaming = signals.dreaming,
         hostResumed = host != null,
+        underCardIdle = host == null && visible?.get()?.isFinishing == false && !othersRecording(),
         callActive = callActive,
         systemCall = audio.systemCall,
         micMuted = audio.micMuted,
@@ -248,6 +267,12 @@ internal object HearthpaneWake {
         handingOff = handoff.active(now),
         muted = WakeMute.isMuted(app, System.currentTimeMillis()),
     )
+  }
+
+  /** Another app is capturing: any active recording beyond our own engine's. */
+  private fun othersRecording(): Boolean {
+    val configs = app.getSystemService(android.media.AudioManager::class.java)?.activeRecordingConfigurations ?: return false
+    return configs.size > if (detectorActive()) 1 else 0
   }
 
   private fun evaluate() {
@@ -406,7 +431,8 @@ internal object HearthpaneWake {
   private fun openJarvisFromWake(heardAtMs: Long) {
     arbitrating = false
     engagedState.value = OrbEngagement.afterResolved() // Jarvis's card takes over the feedback; the orb's ring rests.
-    val host = resumed?.get()
+    // Under Jarvis's card the screen is paused but still showing: open Jarvis from it (a fresh turn on the card).
+    val host = resumed?.get() ?: visible?.get()
     if (host == null || host.isFinishing) {
       Log.i(TAG, "heard ${(loadedWakeWord ?: WakeWord.DEFAULT).label} but no Hearthpane screen is in front any more")
       stopDetector()
@@ -464,6 +490,10 @@ internal object HearthpaneWake {
       main.post { handleWake(uptimeMs, score) }
     }
 
+    override fun onNearMiss(peak: Float) {
+      loader.execute { WakeLog.record(app, WakeLog.Event(System.currentTimeMillis(), NEAR_MISS, peak)) }
+    }
+
     override fun onEnded(reason: String) {
       main.post { handleEnded(reason) }
     }
@@ -484,8 +514,15 @@ internal object HearthpaneWake {
     }
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
-    override fun onActivityStarted(activity: Activity) = Unit
-    override fun onActivityStopped(activity: Activity) = Unit
+    override fun onActivityStarted(activity: Activity) {
+      visible = WeakReference(activity)
+      evaluate()
+    }
+
+    override fun onActivityStopped(activity: Activity) {
+      if (visible?.get() === activity) visible = null
+      evaluate()
+    }
     override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
     override fun onActivityDestroyed(activity: Activity) = Unit
   }

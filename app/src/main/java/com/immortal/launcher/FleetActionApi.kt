@@ -64,6 +64,9 @@ internal class FleetActionApi(private val actions: FleetActions) {
       // Wake counts for the engine trial (operator only): {} or {"clear":true}; moments + scores only, never audio.
       "wake_stats" -> json(200, JSONObject().put("ok", true).put("action", "wake_stats")
           .put("result", actions.wakeStats(body)))
+      // Wake path test without a voice (operator only): {"score":0.9}; runs exactly what a heard wake runs.
+      "wake_simulate" -> json(200, JSONObject().put("ok", true).put("action", "wake_simulate")
+          .put("result", actions.wakeSimulate(body)))
       "open_screen" -> openScreen(body)
       // Rotation test hook (operator only): {"request":"portrait"|"landscape"|"reverse_landscape"|"auto"|"forget"}.
       "orientation" -> {

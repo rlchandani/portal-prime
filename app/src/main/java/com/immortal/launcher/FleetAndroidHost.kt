@@ -227,6 +227,11 @@ internal class FleetAndroidHost(private val context: Context) :
       com.immortal.launcher.jarvis.wake.WakeEngineChoice.apply(context, body)
   override fun wakeStats(body: JSONObject): JSONObject =
       com.immortal.launcher.jarvis.wake.WakeLog.apply(context, body)
+  override fun wakeSimulate(body: JSONObject): JSONObject {
+    val score = body.optDouble("score", 0.9).toFloat().coerceIn(0f, 1f)
+    com.immortal.launcher.jarvis.wake.HearthpaneWake.simulateWake(score)
+    return JSONObject().put("simulated", score.toDouble())
+  }
   override fun isSettingsPage(page: String) = SettingsTree.contains(page)
 
   override fun openScreen(screen: String, page: String?): Boolean {
