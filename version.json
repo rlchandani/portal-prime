@@ -1,6 +1,6 @@
 {
-  "versionCode": 350,
-  "versionName": "1.357",
+  "versionCode": 351,
+  "versionName": "1.358",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Settings: changes from your phone show on an open page, a setting that can't change says so, the 'turn on first' note stays until you close it, Jarvis and search land on the right page, and TalkBack reads choices and steppers."
+  "notes": "Settings: Photo Frame, calendar and Sunrise pages now show changes made from your phone while they're open."
 }
