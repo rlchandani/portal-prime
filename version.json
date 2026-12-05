@@ -1,6 +1,6 @@
 {
-  "versionCode": 352,
-  "versionName": "1.359",
+  "versionCode": 353,
+  "versionName": "1.360",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Jarvis: each Portal can now switch to the stronger on-device wake engine on its own, and counts its wakes so rooms can be compared. Nothing changes until a Portal is switched."
+  "notes": "Jarvis: changing the wake sensitivity takes effect right away, and the stronger wake engine starts at a calmer, measured setting."
 }
