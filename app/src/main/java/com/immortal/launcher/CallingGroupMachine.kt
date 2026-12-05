@@ -139,7 +139,8 @@ internal object CallGroupMachine {
     val vouched = e.id == call.id && call.phase.connected && call.kind == CallKind.CALL && !call.locked &&
         connectedMember(call, e.from)
     val phoneFull = e.newcomer.phone && call.phones >= CallGroup.MAX_PHONES
-    if (!vouched || phoneFull || call.isMember(e.newcomer.deviceId) || call.full) return CallStep(state)
+    // "Group calls" off: this camera and mic stay one-to-one even when another member adds someone.
+    if (!e.groupsOn || !vouched || phoneFull || call.isMember(e.newcomer.deviceId) || call.full) return CallStep(state)
     val leg = CallLeg(e.newcomer, LegPhase.JOINING, e.now, offerer = false)
     return step(state, call.copy(legs = call.legs + leg))
   }

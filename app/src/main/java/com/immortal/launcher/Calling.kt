@@ -59,7 +59,7 @@ internal object Calling {
     HouseholdBus.register(CallWire.HELLO) { ctx, m -> if (portal(m)) CallWire.decodeHello(m.body)?.let { onHello(ctx, m.from, it) } }
     HouseholdBus.register(CallWire.JOIN) { ctx, m -> if (portal(m)) CallWire.decodeJoin(m.body)
         ?.takeIf { it.to == selfId(ctx) && it.newcomer.deviceId != it.to }
-        ?.let { dispatch(CallEvent.RemoteJoin(it.id, m.from, it.newcomer, now())) } }
+        ?.let { dispatch(CallEvent.RemoteJoin(it.id, m.from, it.newcomer, now(), CallingConfig.load(ctx).groupsOn)) } }
     main.post { announce(c, ask = true) }
   }
 

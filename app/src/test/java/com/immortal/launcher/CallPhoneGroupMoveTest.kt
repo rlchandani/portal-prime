@@ -262,4 +262,9 @@ class CallPhoneGroupMoveTest {
     assertEquals(CallEndReason.CANCELLED, toPhone.reason)
     assertEquals(CallEndReason.HUNG_UP, step.state.ended!!.reason)
   }
+
+  @Test fun withGroupCallsOffNobodyIsAddedToThisPortalsCall() {
+    val s = live()
+    assertEquals(s, reduce(s, CallEvent.RemoteJoin(id, kitchen.deviceId, phone, t0 + 5_000, groupsOn = false)).state)
+  }
 }

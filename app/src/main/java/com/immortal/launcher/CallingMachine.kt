@@ -131,7 +131,9 @@ internal sealed interface CallEvent {
   /** The phone this call moved here from asks for it back (`call_pull`): move it there. */
   data class RemotePull(val id: String, val from: String, val now: Long) : CallEvent
   /** Group: member [from] says [newcomer] joined; it will offer to us. */
-  data class RemoteJoin(val id: String, val from: String, val newcomer: CallContact, val now: Long) : CallEvent
+  /** [groupsOn]: this Portal's "Group calls" setting; off means nobody is added to its call (2026-12-04). */
+  data class RemoteJoin(val id: String, val from: String, val newcomer: CallContact, val now: Long,
+      val groupsOn: Boolean = true) : CallEvent
   data class Tick(val now: Long) : CallEvent
   data class KeepGoing(val now: Long) : CallEvent
   data class RemoteKeepGoing(val id: String, val from: String, val capAtMs: Long) : CallEvent
