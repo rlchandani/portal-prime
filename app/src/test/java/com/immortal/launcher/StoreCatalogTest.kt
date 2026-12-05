@@ -39,6 +39,17 @@ class StoreCatalogTest {
   }
 
   @Test
+  fun parse_keepsOneListingPerPackageSoTheGridKeysStayUnique() {
+    val twice = """{"categories":[
+        {"name":"Media","apps":[{"name":"VLC","packageName":"org.videolan.vlc"}]},
+        {"name":"Tools","apps":[{"name":"VLC","packageName":"org.videolan.vlc"},{"name":"Aurora","packageName":"com.aurora.store"}]}
+      ]}"""
+    val apps = StoreCatalog.parse(twice)
+    assertEquals(listOf("org.videolan.vlc", "com.aurora.store"), apps.map { it.packageName })
+    assertEquals("Media", apps[0].category)
+  }
+
+  @Test
   fun parse_readsFieldsAndAppliesDefaults() {
     val apps = StoreCatalog.parse(sample)
 

@@ -148,7 +148,9 @@ object StoreCatalog {
             )
       }
     }
-    return out
+    // One listing per package: the Store grid keys by packageName, so a catalog listing an app in two
+    // categories would crash it (duplicate LazyGrid key).
+    return out.distinctBy { it.packageName }
   }
 
   fun isInstalled(context: Context, pkg: String): Boolean =
@@ -256,10 +258,10 @@ object StoreCatalog {
     }
     status(app.packageName, "Resolving…")
     io.execute {
+      val apk = File(context.cacheDir, "${app.packageName}.apk")
       try {
         val url = resolveApkUrl(app)
         main.post { status(app.packageName, "Downloading…") }
-        val apk = File(context.cacheDir, "${app.packageName}.apk")
         download(url, apk, app.downloadHosts)
         main.post { status(app.packageName, "Installing…") }
         if (InstallDaemon.isAvailable(context)) {
@@ -275,6 +277,10 @@ object StoreCatalog {
         }
       } catch (t: Throwable) {
         main.post { status(app.packageName, "Error: ${t.message ?: t.javaClass.simpleName}") }
+      } finally {
+        // The daemon and the session both hold their own copy by now; every install left a full APK in the
+        // cache before (VLC is ~40 MB on a small disk; found 2026-12-05).
+        apk.delete()
       }
     }
   }

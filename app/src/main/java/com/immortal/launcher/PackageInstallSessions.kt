@@ -25,6 +25,8 @@ object PackageInstallSessions {
     val pi = context.packageManager.packageInstaller
     val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
     val sessionId = pi.createSession(params)
+    // A copy/fsync/commit failure abandons its session; staged sessions otherwise kept the APK's space (2026-12-05).
+    try {
     pi.openSession(sessionId).use { session ->
       session.openWrite("base.apk", 0, apk.length()).use { out ->
         apk.inputStream().use { it.copyTo(out) }
@@ -40,6 +42,10 @@ object PackageInstallSessions {
               .apply(configureResultIntent)
       val pending = PendingIntent.getBroadcast(context, sessionId, resultIntent, flags)
       session.commit(pending.intentSender)
+    }
+    } catch (failure: Exception) {
+      runCatching { pi.abandonSession(sessionId) }
+      throw failure
     }
   }
 }

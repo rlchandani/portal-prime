@@ -121,7 +121,12 @@ class ApkInstallActivity : ComponentActivity() {
     return ApkInfo(apk, label, icon, pkg)
   }
 
+  /** The session-status receiver (app context), dropped with this screen if no final status came. */
+  private var statusReceiver: android.content.BroadcastReceiver? = null
+
   override fun onDestroy() {
+    statusReceiver?.let { runCatching { applicationContext.unregisterReceiver(it) } }
+    statusReceiver = null
     if (!installInProgress) releaseIncoming(incomingApk)
     super.onDestroy()
   }
@@ -163,10 +168,16 @@ class ApkInstallActivity : ComponentActivity() {
         // re-delegation to com.android.packageinstaller via ACTION_VIEW, which failed whenever
         // the source URI wasn't one that installer could read ("Couldn't install on this device").
         setStatus("Installing…")
-        try {
-          commitSessionInstall(apk, setStatus)
-        } finally {
-          releaseIncoming(apk)
+        // Off the main thread (found 2026-12-05): the commit copies the whole APK into the session, and a
+        // 50–100 MB copy on the UI thread froze the screen for seconds. The session owns its copy once written.
+        installInProgress = true
+        thread {
+          try {
+            commitSessionInstall(apk, setStatus)
+          } finally {
+            releaseIncoming(apk)
+            installInProgress = false
+          }
         }
       }
     }
@@ -185,7 +196,7 @@ class ApkInstallActivity : ComponentActivity() {
                         intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
                     else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                runCatching { startActivity(confirm) }
+                runCatching { startActivity(confirm?.takeIf { InstallConfirmIntent.safe(it, packageName) }) }
                     .onFailure { setStatus("Couldn't open the installer") }
               }
               android.content.pm.PackageInstaller.STATUS_SUCCESS -> {
@@ -200,13 +211,15 @@ class ApkInstallActivity : ComponentActivity() {
           }
         }
     val filter = IntentFilter(APK_INSTALL_ACTION)
-    if (android.os.Build.VERSION.SDK_INT >= 33)
-        registerReceiver(receiver, filter, android.content.Context.RECEIVER_NOT_EXPORTED)
-    else @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(receiver, filter)
+    // Not exported on every API (Android 10 had no flag); registered on the app context, the same one every
+    // unregister below uses (it used to register on the Activity, so those unregisters silently failed).
+    androidx.core.content.ContextCompat.registerReceiver(app, receiver, filter,
+        androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+    statusReceiver = receiver
     runCatching { PackageInstallSessions.commit(this, apk, APK_INSTALL_ACTION) }
         .onFailure {
           runCatching { app.unregisterReceiver(receiver) }
-          setStatus("Couldn't install on this device")
+          runOnUiThread { setStatus("Couldn't install on this device") }
         }
   }
 

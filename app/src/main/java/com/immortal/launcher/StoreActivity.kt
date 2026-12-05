@@ -141,7 +141,7 @@ private fun StoreRoot() {
     }
   }
   LaunchedEffect(pendingConfirm) {
-    pendingConfirm?.let { launcher.launch(it); pendingConfirm = null }
+    pendingConfirm?.let { if (InstallConfirmIntent.safe(it, context.packageName)) launcher.launch(it); pendingConfirm = null }
   }
   DisposableEffect(Unit) {
     alive = true
@@ -161,8 +161,10 @@ private fun StoreRoot() {
       }
     }
     val filter = IntentFilter(STORE_INSTALL_ACTION)
-    if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-    else @Suppress("UnspecifiedRegisterReceiverFlag") context.registerReceiver(receiver, filter)
+    // Not exported on every API (found 2026-12-05): on the Portal's Android 10 any app could send this action
+    // with its own EXTRA_INTENT and have us launch it. ContextCompat adds a signature permission below 33.
+    androidx.core.content.ContextCompat.registerReceiver(context, receiver, filter,
+        androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
     onDispose { alive = false; generation++; runCatching { context.unregisterReceiver(receiver) } }
   }
   val install: (CatalogApp) -> Unit = { app ->
@@ -454,7 +456,10 @@ private fun StoreDetail(app: CatalogApp, status: String?, updates: Map<String, L
         StoreDetailRow("Version", app.versionCode?.toString() ?: "Latest release")
         StoreDetailRow("Package", app.packageName)
         app.submittedBy?.let { StoreDetailRow("Submitted by", it) }
-        app.homepage?.let { url -> ApprovedAppsButton("Open publisher website", modifier = Modifier.padding(top = 22.dp)) { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } } }
+        app.homepage?.let { url -> ApprovedAppsButton("Open publisher website", modifier = Modifier.padding(top = 22.dp)) {
+          runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+              .onFailure { android.widget.Toast.makeText(context, "No browser on this Portal to open the website", android.widget.Toast.LENGTH_SHORT).show() }
+        } }
       }
     }
   }

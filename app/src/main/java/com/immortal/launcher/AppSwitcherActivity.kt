@@ -73,14 +73,16 @@ class AppSwitcherActivity : ComponentActivity() {
   }
 }
 
-private data class AppItem(val label: String, val component: ComponentName, val icon: ImageBitmap, val lastUsedMs: Long = 0L, val fgMs: Long = 0L)
+private data class AppItem(val label: String, val component: ComponentName, val icon: ImageBitmap, val lastUsedMs: Long = 0L, val fgMs: Long = 0L,
+    /** False for Portal system apps (as Home's menu gates it); Uninstall there failed or did nothing. */
+    val uninstallable: Boolean = true)
 private data class RecentAppsLoad(val apps: List<AppItem>, val usageAccess: Boolean)
 private data class ApprovedAppsInventory(val installed: List<AppItem>, val shortcuts: Map<String, ImageBitmap>)
 
 /** One captured Home snapshot owns both app entries and shortcut artwork. */
 private fun appInventory(context: Context, entries: List<AppEntry>): ApprovedAppsInventory =
     ApprovedAppsInventory(
-        approvedInstalledEntries(context, entries).map { AppItem(it.label, it.component, it.icon) },
+        approvedInstalledEntries(context, entries).map { AppItem(it.label, it.component, it.icon, uninstallable = it.uninstallable) },
         approvedShortcutIcons(context, entries),
     )
 
@@ -405,7 +407,7 @@ private fun ApprovedAppsContent(
         runCatching { (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).killBackgroundProcesses(app.component.packageName) }
         menuFor = null
       }
-      AppsMenuRow("Uninstall", danger = true) { menuFor = null; launchApprovedIntent(context, Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.component.packageName}"))) }
+      if (app.uninstallable) AppsMenuRow("Uninstall", danger = true) { menuFor = null; launchApprovedIntent(context, Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.component.packageName}"))) }
     }
   }
   moveApp?.let { app ->
