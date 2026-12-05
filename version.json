@@ -1,6 +1,6 @@
 {
-  "versionCode": 340,
-  "versionName": "1.347",
+  "versionCode": 341,
+  "versionName": "1.348",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Home: bigger Calls/Today, hourly photo memory, live widget previews, drag widgets across pages; Control Center fixes."
+  "notes": "Control Center: Jarvis confirms in place, clearer 'Since' and banners. People: privacy fix for Not you?, quiet-hours switch, safer face storage."
 }
