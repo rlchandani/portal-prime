@@ -118,6 +118,22 @@ internal fun LauncherScreen(
   }
 
   var editMode by remember { mutableStateOf(false) }
+  // Customize ends when the screen goes off or the screensaver starts: it used to survive the night, so the
+  // morning Home opened in edit mode (found 2026-12-04). Not on every stop — adding an app widget visits the
+  // system's bind/configure screens mid-placement.
+  val editContext = LocalContext.current
+  DisposableEffect(editContext) {
+    val receiver = object : android.content.BroadcastReceiver() {
+      override fun onReceive(context: android.content.Context, intent: android.content.Intent) { editMode = false }
+    }
+    val filter = android.content.IntentFilter().apply {
+      addAction(android.content.Intent.ACTION_SCREEN_OFF)
+      addAction(android.content.Intent.ACTION_DREAMING_STARTED)
+    }
+    runCatching { editContext.registerReceiver(receiver, filter) }
+        .onFailure { android.util.Log.w("ImmortalHome", "Customize screen-off receiver not registered", it) }
+    onDispose { runCatching { editContext.unregisterReceiver(receiver) } }
+  }
   var showLibrary by rememberSaveable { mutableStateOf(false) }
   val addFlow = remember { HomeAddFlowState() }
   LaunchedEffect(editMode) { if (!editMode) addFlow.reset() }
