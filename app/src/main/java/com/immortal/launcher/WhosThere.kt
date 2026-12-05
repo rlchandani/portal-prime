@@ -407,7 +407,16 @@ internal object WhosThere {
         previewWanted = pendingTrigger != null || glance != null, greetedAtMs = greetedAtMs)
     home.value = WhosThereHomeView(view != WhosThereView.Shared,
         WhosThereViewPolicy.people(view).mapNotNull { id -> h.person(id)?.name })
+    // Re-publish when the pill would next change by the clock (quiet-hours edge, a pause ending).
+    main.removeCallbacks(clockRefresh)
+    WhosThereRefresh.next(now, chime?.quietHoursOn == true, chime?.quietStartMin ?: 0, chime?.quietEndMin ?: 0,
+        listOf(s.pausedUntilMs) + h.people.map { it.pausedUntilMs })?.let { at ->
+      main.postDelayed(clockRefresh, (at - now).coerceAtLeast(0L) + CLOCK_REFRESH_SLACK_MS)
+    }
   }
+
+  private val clockRefresh = Runnable { publish() }
+  private const val CLOCK_REFRESH_SLACK_MS = 1_000L
 
   /** Expected rotations to make faces upright: none in landscape; the Mini upright tries both turns. */
   private fun rotations(c: Context): List<Int> =

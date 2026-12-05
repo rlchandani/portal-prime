@@ -164,11 +164,14 @@ private fun IndicatorFor(ui: WhosThereUi, use24: Boolean, onWho: () -> Unit, mod
       WhosThereGlyph(WtGlyph.MOON, ApprovedHomePalette.Secondary, 26.dp, Modifier.padding(start = 10.dp))
       PillText("Off until ${WhosThereIndicatorPolicy.clock(ind.untilMinute, use24)}", ApprovedHomePalette.Secondary)
     }
-    WhosThereIndicator.TooDark -> IndicatorPill(modifier, "Too dark to see who’s here. Tap to choose", onWho) {
+    // Tap looks again (after turning a light on); the "Not you?" sheet is still on the personal Home's row.
+    WhosThereIndicator.TooDark -> IndicatorPill(modifier, "Too dark to see who’s here. Tap to look again",
+        { WhosThere.requestGlance(GlanceTrigger.MANUAL) }) {
       WhosThereGlyph(WtGlyph.BULB, ApprovedHomePalette.Secondary, 28.dp, Modifier.padding(start = 10.dp))
       PillText("Too dark", ApprovedHomePalette.Secondary)
     }
-    WhosThereIndicator.CameraCovered -> IndicatorPill(modifier, "Camera covered, recognition off", null) {
+    WhosThereIndicator.CameraCovered -> IndicatorPill(modifier, "Camera covered. Tap to look again once it's open",
+        { WhosThere.requestGlance(GlanceTrigger.MANUAL) }) {
       WhosThereGlyph(WtGlyph.CAMERA_OFF, ApprovedHomePalette.Secondary, 28.dp, Modifier.padding(start = 10.dp))
       PillText("Camera covered", ApprovedHomePalette.Secondary)
     }
