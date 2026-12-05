@@ -55,7 +55,13 @@ internal object WhosThereStore {
   }
 
   private fun dir(c: Context) = File(c.noBackupFilesDir, DIR)
-  private fun secure(c: Context) = YtKeystoreSecureStore(File(dir(c), "household.bin"), ALIAS)
+  private const val HOUSEHOLD_FILE = "household.bin"
+  private const val UNREADABLE_FILE = "household.unreadable.bin"
+  private val mutableLoadProblem = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+  /** Non-null when the saved people couldn't be read at start-up (shown in Settings › People). */
+  val loadProblem: kotlinx.coroutines.flow.StateFlow<String?> = mutableLoadProblem
+
+  private fun secure(c: Context) = YtKeystoreSecureStore(File(dir(c), HOUSEHOLD_FILE), ALIAS)
   private fun auditFile(c: Context) = File(dir(c), "audit.txt")
 
   private fun load(c: Context) {
@@ -63,7 +69,15 @@ internal object WhosThereStore {
     settings.value = WhosThereSettings(p.getBoolean("enabled", false), p.getLong("paused_until", 0L),
         p.getBoolean("hide_private_near", true), p.getLong("consent_at", 0L))
     household.value = runCatching { secure(c).load()?.let(WhosThereCodec::decode) }
-        .onFailure { Log.w(TAG, "household file unreadable; starting empty (${it.javaClass.simpleName})") }
+        .onFailure {
+          Log.w(TAG, "household file unreadable; starting empty (${it.javaClass.simpleName})")
+          // Move it aside instead of letting the next save overwrite it, and say so in Settings › People:
+          // an unreadable file silently became "nobody set up" and was then destroyed (found 2026-12-04).
+          val file = File(dir(c), HOUSEHOLD_FILE)
+          if (file.isFile && !file.renameTo(File(dir(c), UNREADABLE_FILE))) Log.w(TAG, "could not move the unreadable file aside")
+          mutableLoadProblem.value = "Faces saved on this Portal couldn't be read, so nobody is set up right now. " +
+              "Set people up again; recognition starts fresh."
+        }
         .getOrNull() ?: WhosThereHousehold()
     audit.value = runCatching { auditFile(c).takeIf { it.isFile }?.readText()?.let(WhosThereAudit::decode) }
         .getOrNull().orEmpty().let { WhosThereAudit.prune(it, System.currentTimeMillis()) }
@@ -119,6 +133,8 @@ internal object WhosThereStore {
 
   private fun wipeFiles(c: Context) {
     secure(c).clear()
+    File(dir(c), UNREADABLE_FILE).delete() // "Delete everything" includes a file that was moved aside
+    mutableLoadProblem.value = null
     runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ALIAS) }
   }
 }

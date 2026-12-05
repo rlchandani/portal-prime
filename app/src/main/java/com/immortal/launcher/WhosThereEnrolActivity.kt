@@ -109,9 +109,15 @@ private fun EnrolFlow(existingId: String?, onClose: () -> Unit) {
       CaptureHint("Nothing is recorded. Frames are turned into a template in memory, then thrown away.")
     }
     EnrolStep.CAPTURE -> WhosThereEnrolCapture(draft, onCancel = onClose, onDone = { looks ->
-      WhosThereStore.updateHousehold(context, { h -> h.upsert(draft).withTemplates(FaceTemplates(draft.id, looks)) })
-      WhosThereStore.record(context, AuditKind.ENROLLED)
-      step = EnrolStep.DONE
+      // Done only once the encrypted file is written: a failed save used to say "Got it" and lose the face on
+      // the next restart (found 2026-12-04).
+      val main = android.os.Handler(android.os.Looper.getMainLooper())
+      WhosThereStore.updateHousehold(context, { h -> h.upsert(draft).withTemplates(FaceTemplates(draft.id, looks)) }) { saved ->
+        main.post {
+          if (saved) { WhosThereStore.record(context, AuditKind.ENROLLED); step = EnrolStep.DONE }
+          else { error = "The face set-up couldn't be saved on this Portal. Try again."; step = EnrolStep.READY }
+        }
+      }
     }, onError = { error = it; step = EnrolStep.READY })
     EnrolStep.DONE -> CaptureFrame(onCancel = onClose, cameraOn = false, cancelLabel = "Close") {
       Box(Modifier.size(180.dp).clip(CircleShape).background(Color(0xFF2BB673)), contentAlignment = Alignment.Center) {

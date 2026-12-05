@@ -41,13 +41,14 @@ internal fun WhosTherePeopleBlock() {
   val ui by WhosThere.state.collectAsState()
   var consent by remember { mutableStateOf(false) }
   val unavailable = (ui.indicator as? WhosThereIndicator.Unavailable)?.message
+  val loadProblem by WhosThereStore.loadProblem.collectAsState()
   Card {
     ToggleRow("Recognise people on this Portal", settings.enabled, iconColor = SettingsTileColors.PURPLE.argb(),
         iconRes = approvedIconResource("face")) { on ->
       if (on) consent = true else WhosThereStore.updateSettings(context) { it.copy(enabled = false) }
     }
   }
-  FooterNote(unavailable ?: if (household.enrolled.isEmpty()) "Add someone below first. Uses the camera for about a second when someone walks up."
+  FooterNote(loadProblem ?: unavailable ?: if (household.enrolled.isEmpty()) "Add someone below first. Uses the camera for about a second when someone walks up."
       else "Uses the camera for about a second when someone walks up. A green dot and “Looking…” show the whole time.")
   SectionLabel("On this Portal")
   Card {
