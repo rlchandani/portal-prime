@@ -105,6 +105,19 @@ internal object CallRinger {
 
   fun chime(context: Context) = play(CallingRingtones.chime(), CallingConfig.load(context).ringVolume, loop = false)
 
+  /**
+   * The chime that warns "someone is about to see this room" (drop-in, Grandma auto-answer). It is promised as
+   * never silent, so it ignores a 0 ring volume ([PRIVACY_MIN_PCT] floor) and plays on the alarm channel, which Do
+   * Not Disturb and a muted ringer don't silence (found 2026-12-04: volume 0 skipped it entirely).
+   */
+  fun privacyChime(context: Context) = play(CallingRingtones.chime(), privacyVolume(CallingConfig.load(context).ringVolume),
+      loop = false, usage = AudioAttributes.USAGE_ALARM)
+
+  /** The privacy chime's volume: the ring volume, never below [PRIVACY_MIN_PCT]. Pure. */
+  fun privacyVolume(ringVolumePct: Int): Int = maxOf(ringVolumePct, PRIVACY_MIN_PCT)
+
+  const val PRIVACY_MIN_PCT = 40
+
   /** Settings › Ringtone preview: one period of [tone]. */
   fun preview(context: Context, tone: CallRingtone) =
       play(CallingRingtones.render(tone), CallingConfig.load(context).ringVolume, loop = false)
@@ -116,12 +129,13 @@ internal object CallRinger {
     runCatching { t.release() }
   }
 
-  private fun play(pcm: ShortArray, volumePct: Int, loop: Boolean) {
+  private fun play(pcm: ShortArray, volumePct: Int, loop: Boolean,
+      usage: Int = AudioAttributes.USAGE_NOTIFICATION_RINGTONE) {
     stop()
     if (volumePct <= 0) return
     runCatching {
       val t = AudioTrack.Builder()
-          .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+          .setAudioAttributes(AudioAttributes.Builder().setUsage(usage)
               .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
           .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
               .setSampleRate(CallingRingtones.SAMPLE_RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())

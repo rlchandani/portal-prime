@@ -35,11 +35,11 @@ internal object CallingEffects {
       is CallEffect.SendMediaState -> send(c, effect.to, CallWire.MEDIA,
           CallWire.encode(CallWire.Media(effect.id, effect.to, effect.cameraOn, effect.micOn, effect.autoAnswered)))
       is CallEffect.SendGo -> send(c, effect.to, CallPhoneWire.GO, CallPhoneWire.encodeGo(effect.id, effect.to))
-      CallEffect.AutoAnswerChime -> CallRinger.chime(c)
+      CallEffect.AutoAnswerChime -> CallRinger.privacyChime(c)
       CallEffect.Present -> present(c)
       is CallEffect.StartRing -> if (!effect.silent) CallRinger.ring(c)
       CallEffect.StopRing -> CallRinger.stop()
-      CallEffect.DropInChime -> CallRinger.chime(c)
+      CallEffect.DropInChime -> CallRinger.privacyChime(c)
       is CallEffect.OpenPreview -> Calling.state.value.call?.let { CallMediaHub.preview(c, it, effect.camera) }
       is CallEffect.StartMedia -> CallMediaHub.start(c, effect.call)
       is CallEffect.SetCamera -> CallMediaHub.camera(effect.on)
