@@ -1,6 +1,6 @@
 {
-  "versionCode": 342,
-  "versionName": "1.349",
+  "versionCode": 343,
+  "versionName": "1.350",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Who's-there pill updates itself and Too dark can be retried; Customize ends when the screen goes off."
+  "notes": "Control Center tells a slow device apart from one that didn't respond; fleet deploy check waits long enough."
 }
