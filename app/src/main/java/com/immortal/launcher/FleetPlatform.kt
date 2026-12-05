@@ -154,6 +154,8 @@ internal interface FleetActions {
   fun wakeStats(body: JSONObject): JSONObject = JSONObject()
   /** Runs the heard-wake path without a voice ([com.immortal.launcher.jarvis.wake.HearthpaneWake.simulateWake]). */
   fun wakeSimulate(body: JSONObject): JSONObject = JSONObject()
+  /** Stage-2 wake verifier mode ([com.immortal.launcher.jarvis.wake.WakeVerifierMode]). */
+  fun wakeVerifier(body: JSONObject): JSONObject = JSONObject()
   fun isSettingsPage(page: String): Boolean
   /** Open one of [FleetActionApi.SCREENS], optionally on a Settings [page]. */
   fun openScreen(screen: String, page: String?): Boolean

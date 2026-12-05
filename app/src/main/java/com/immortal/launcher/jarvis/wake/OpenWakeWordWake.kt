@@ -62,7 +62,17 @@ internal class OpenWakeWordWake private constructor(
     private val wakeWordLabel: String,
     private val nogap: WakeMic.Nogap?,
     private val listener: Listener,
+    /**
+     * Stage 2 (2026-12-05): the owner's verifier must agree before a fire opens Jarvis. A false wake scored 0.86 — inside
+     * the owner's own 0.85–0.89 — so no threshold could separate them. Null = stage 1 only. [enforce] false = shadow:
+     * score and log every fire, block nothing.
+     */
+    private val verifier: WakeVerifier? = null,
+    private val enforce: Boolean = true,
 ) {
+  /** The last [VerifierFeatures.WIN] raw samples (pre-gain, as the verifier was trained), for the stage-2 check. */
+  private val verifierRing = if (verifier != null) FloatArray(VerifierFeatures.WIN) else null
+  private var verifierPos = 0
   /** The wake signal, shaped like [WakeMic.Events] so [HearthpaneWake] can consume either engine. */
   interface Listener {
     /** A wake was heard at [uptimeMs] ([SystemClock.uptimeMillis]) with [score] in [0, 1]. */
@@ -73,6 +83,9 @@ internal class OpenWakeWordWake private constructor(
 
     /** A score bump that peaked at [peak] below the threshold and passed ([WakeNearMiss]); a number only. */
     fun onNearMiss(peak: Float) = Unit
+
+    /** Stage 2 rejected a fire of [score] (verifier [verifierScore]); numbers only. */
+    fun onVerifierReject(score: Float, verifierScore: Double) = Unit
   }
 
   // ONNX sessions are built lazily on the capture thread (first start) and kept across start/stop,
@@ -180,6 +193,9 @@ internal class OpenWakeWordWake private constructor(
         // does not pump, and hard-limit to the 16-bit range so no clipping distortion reaches the model.
         // Only the amplitude of the stage-1 input changes; the mel/embedding/classifier stages and all
         // window sizes are untouched. Constants below are sane starting values and are tunable on-device.
+        verifierRing?.let { ring ->
+          for (i in 0 until FRAME_SAMPLES) { ring[verifierPos] = frame[i] / PCM_SCALE; verifierPos = (verifierPos + 1) % ring.size }
+        }
         val rms = frameRms(frame)
         val targetGain = if (rms >= NOISE_FLOOR_RMS) minOf(MAX_GAIN, TARGET_RMS / rms) else UNITY_GAIN
         appliedGain = GAIN_SMOOTHING * appliedGain + (1f - GAIN_SMOOTHING) * targetGain
@@ -240,6 +256,14 @@ internal class OpenWakeWordWake private constructor(
         } else if (score >= threshold && now - lastFireUptimeMs > DEBOUNCE_MS) {
           nearMiss.clear()
           lastFireUptimeMs = now
+          val vScore = verifier?.let { v -> verifierRing?.let { v.score(orderedWindow(it, verifierPos)) } }
+          if (verifier != null && vScore != null) {
+            val pass = vScore >= verifier.threshold
+            Log.i(TAG, "openWakeWord verifier: ${if (pass) "pass" else "reject"} (score ${"%.2f".format(score)}, " +
+                "verifier ${"%.3f".format(vScore)} / ${"%.3f".format(verifier.threshold)}${if (enforce) "" else ", shadow"})")
+            if (!pass) listener.onVerifierReject(score, vScore)
+            if (!pass && enforce) continue // not the owner's "Hey Jarvis": keep listening, Jarvis stays closed
+          }
           Log.i(TAG, "openWakeWord fire: score=${"%.2f".format(score)}")
           // Snapshot the pre-roll as the start of the utterance, report the wake, then keep the mic warm and capture
           // the command the person is still speaking (the warm-mic bridge). The session ends when the bridge does.
@@ -437,7 +461,13 @@ internal class OpenWakeWordWake private constructor(
     return dest
   }
 
+  /** The ring unrolled oldest → newest (the verifier was trained on time-ordered windows). */
+  private fun orderedWindow(ring: FloatArray, pos: Int): FloatArray =
+      FloatArray(ring.size) { ring[(pos + it) % ring.size] }
+
   companion object {
+    /** 16-bit PCM to [-1, 1], the verifier's training scale. */
+    private const val PCM_SCALE = 32768f
     private const val TAG = "HearthpaneWake"
 
     // Pipeline constants — match openWakeWord's streaming inference (see class doc / msnilsen reference).
@@ -489,6 +519,8 @@ internal class OpenWakeWordWake private constructor(
         wakeWordLabel: String,
         nogap: WakeMic.Nogap?,
         listener: Listener,
+        verifier: WakeVerifier? = null,
+        enforce: Boolean = true,
     ): OpenWakeWordWake? {
       val app = context.applicationContext
       val assetsPresent = runCatching {
@@ -499,7 +531,7 @@ internal class OpenWakeWordWake private constructor(
         Log.w(TAG, "openWakeWord assets missing under $ASSET_DIR/; using bundled detector")
         return null
       }
-      return OpenWakeWordWake(app, threshold.coerceIn(0.01f, 0.99f), monitor, wakeWordLabel, nogap, listener)
+      return OpenWakeWordWake(app, threshold.coerceIn(0.01f, 0.99f), monitor, wakeWordLabel, nogap, listener, verifier, enforce)
     }
   }
 }

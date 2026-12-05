@@ -52,6 +52,8 @@ internal object HearthpaneWake {
   private const val TAG = "HearthpaneWake"
   /** [WakeLog] engine label for an openWakeWord try that came close but didn't fire. */
   const val NEAR_MISS = "oww-near"
+  /** [WakeLog] engine label for an openWakeWord fire the stage-2 verifier stopped. */
+  const val VERIFIER_REJECT = "oww-rejected"
   /** How long after a wake under Jarvis's card the fresh turn may still open (the card closes in ~0.5 s). */
   private const val REOPEN_WINDOW_MS = 2_500L
   private const val START_DELAY_MS = 300L
@@ -88,6 +90,8 @@ internal object HearthpaneWake {
   private var oww: OpenWakeWordWake? = null
   /** The threshold [oww] was built with; a fleet `wake_threshold` change rebuilds it ([reloadIfEngineChanged]). */
   private var owwBuiltThreshold: Float? = null
+  /** The verifier mode + staged file [oww] was built with ([WakeVerifierMode.signature]). */
+  private var owwBuiltVerifier: String? = null
   private var lastDecision: WakePolicy.Decision? = null
   private var jarvisWakeChecked = false
   private var retryMs = RETRY_MS
@@ -247,6 +251,12 @@ internal object HearthpaneWake {
     }
     // The threshold is fixed when the engine is built: a live tune left it on the old value until a restart (2026-12-05).
     val built = owwBuiltThreshold
+    val verifierChanged = owwBuiltVerifier != null && owwBuiltVerifier != WakeVerifierMode.signature(app)
+    if (wantOww && oww != null && verifierChanged) {
+      Log.i(TAG, "wake verifier changed; rebuilding")
+      oww?.delete()
+      oww = null
+    }
     if (wantOww && oww != null && built != null && built != OpenWakeWordWakeConfig.threshold(app)) {
       Log.i(TAG, "wake threshold ${"%.2f".format(built)} -> ${"%.2f".format(OpenWakeWordWakeConfig.threshold(app))}; rebuilding")
       oww?.delete()
@@ -363,8 +373,12 @@ internal object HearthpaneWake {
       // Zero-gap handoff: wire the same warm-mic sink as the bundled mic ([buildMic]) so the command spoken in one
       // breath after the wake word reaches Jarvis; null in monitor mode, which must never hand off.
       val nogap = if (monitorOn) null else WakeMic.Nogap { pcm -> NogapHandoff.write(app, pcm) }
+      val (verifier, enforce) = WakeVerifierMode.load(app)
+      owwBuiltVerifier = WakeVerifierMode.signature(app)
+      if (verifier != null) Log.i(TAG, "openWakeWord stage 2: verifier ${if (enforce) "enforcing" else "shadow"} " +
+          "(threshold ${"%.3f".format(verifier.threshold)})")
       OpenWakeWordWake.create(app, OpenWakeWordWakeConfig.threshold(app).also { owwBuiltThreshold = it }, monitor,
-          WakeWord.current(app).label, nogap, OwwEvents)
+          WakeWord.current(app).label, nogap, OwwEvents, verifier, enforce)
           ?.also { oww = it }
     } ?: return false
     engine.start()
@@ -502,6 +516,10 @@ internal object HearthpaneWake {
 
     override fun onNearMiss(peak: Float) {
       loader.execute { WakeLog.record(app, WakeLog.Event(System.currentTimeMillis(), NEAR_MISS, peak)) }
+    }
+
+    override fun onVerifierReject(score: Float, verifierScore: Double) {
+      loader.execute { WakeLog.record(app, WakeLog.Event(System.currentTimeMillis(), VERIFIER_REJECT, score)) }
     }
 
     override fun onEnded(reason: String) {

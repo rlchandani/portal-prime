@@ -65,6 +65,9 @@ internal class FleetActionApi(private val actions: FleetActions) {
       "wake_stats" -> json(200, JSONObject().put("ok", true).put("action", "wake_stats")
           .put("result", actions.wakeStats(body)))
       // Wake path test without a voice (operator only): {"score":0.9}; runs exactly what a heard wake runs.
+      // Stage-2 verifier mode (operator only): {"mode":"enforce"|"shadow"|"off"}; answers mode/staged/threshold.
+      "wake_verifier" -> json(200, JSONObject().put("ok", true).put("action", "wake_verifier")
+          .put("result", actions.wakeVerifier(body)))
       "wake_simulate" -> json(200, JSONObject().put("ok", true).put("action", "wake_simulate")
           .put("result", actions.wakeSimulate(body)))
       "open_screen" -> openScreen(body)
