@@ -1,6 +1,6 @@
 {
-  "versionCode": 347,
-  "versionName": "1.354",
+  "versionCode": 348,
+  "versionName": "1.355",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Apps: app installs are protected from other apps, big APKs install without freezing the screen, Uninstall only shows for apps that can be removed, Store downloads no longer fill storage, failed installs clean up."
+  "notes": "Header: Offline now shows when the internet is down (not just Wi-Fi), the Wi-Fi icon marks offline, room renames show right away, search opens empty, and Sleep explains when it can't turn the screen off."
 }
