@@ -78,15 +78,21 @@ internal data class CcLive(
   /** HA refused the call: put the entity back as HA has it. */
   fun failed(entityId: String): CcLive = copy(pending = pending - entityId)
 
+  /** What [expire] dropped: [silent] never answered (HA didn't even accept it); [slow] HA accepted, no state yet. */
+  data class Expiry(val live: CcLive, val silent: List<String>, val slow: List<String>)
+
   /**
-   * Drops overrides older than [ECHO_MS]. Returns the entities that never answered at all (no
-   * update since we asked) so the UI can say "didn't respond".
+   * Drops overrides older than [ECHO_MS]. An entity with no update since we asked is "didn't respond" only when
+   * Home Assistant never acknowledged the call; an acknowledged one is a slow device (a lock or cover that takes
+   * longer than [ECHO_MS]) — it used to get the same error toast (found 2026-12-04).
    */
-  fun expire(now: Long): Pair<CcLive, List<String>> {
+  fun expire(now: Long): Expiry {
     val old = pending.values.filter { now - it.sentAt >= ECHO_MS }
-    if (old.isEmpty()) return this to emptyList()
-    val silent = old.filter { !it.updated }.map { it.entityId }
-    return copy(pending = pending - old.map { it.entityId }.toSet()) to silent
+    if (old.isEmpty()) return Expiry(this, emptyList(), emptyList())
+    val quiet = old.filter { !it.updated }
+    return Expiry(copy(pending = pending - old.map { it.entityId }.toSet()),
+        silent = quiet.filter { !it.acknowledged }.map { it.entityId },
+        slow = quiet.filter { it.acknowledged }.map { it.entityId })
   }
 
   fun dismissDone(entityId: String): CcLive = copy(done = done - entityId)

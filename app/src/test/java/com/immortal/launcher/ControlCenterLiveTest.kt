@@ -35,6 +35,15 @@ class ControlCenterLiveTest {
     assertEquals("off", gone.view()["light.lamp"]!!.state)
   }
 
+  @Test fun expire_anAcknowledgedCallWithNoStateYetIsSlowNotSilent() {
+    // Home Assistant accepted the unlock, but the lock takes longer than the echo window.
+    val lock = CcEntity("lock.f", "locked")
+    val acked = CcLive().snapshot(listOf(lock)).send(CcCalls.unlock(lock), 0L).acknowledged("lock.f")
+    val e = acked.expire(CcLive.ECHO_MS)
+    assertTrue(e.silent.isEmpty())
+    assertEquals(listOf("lock.f"), e.slow)
+  }
+
   @Test fun nonMatchingUpdate_isNotSilent() {
     val lock = CcEntity("lock.f", "locked")
     val sent = CcLive().snapshot(listOf(lock)).send(CcCalls.unlock(lock), 0L)

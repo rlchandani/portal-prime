@@ -34,9 +34,13 @@ internal fun CcEngine.dispatch(call: CcCall, undoable: Boolean, onResult: ((Bool
 private const val EXPIRE_SLACK_MS = 50L
 
 internal fun CcEngine.expirePending() {
-  val (next, silent) = live.expire(clock())
-  live = next
-  if (silent.isNotEmpty()) toast("${live.raw[silent.first()]?.name ?: "A device"} didn't respond", error = true) else publish()
+  val e = live.expire(clock())
+  live = e.live
+  when {
+    e.silent.isNotEmpty() -> toast("${live.raw[e.silent.first()]?.name ?: "A device"} didn't respond", error = true)
+    e.slow.isNotEmpty() -> toast("${live.raw[e.slow.first()]?.name ?: "A device"} is taking a while", error = false)
+    else -> publish()
+  }
 }
 
 internal fun CcEngine.callResult(r: CcProtocol.Out.Result) {
