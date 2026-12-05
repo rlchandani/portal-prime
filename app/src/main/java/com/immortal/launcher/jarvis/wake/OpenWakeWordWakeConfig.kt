@@ -30,7 +30,9 @@ internal object OpenWakeWordWakeConfig {
    * so the compiled default is 0.6 and the exact value is tuned LIVE per household via [WakeThresholdTune]
    * (fleet `wake_threshold`) without a rebuild. Lower = hears you more easily but more false fires.
    */
-  const val DEFAULT_THRESHOLD = 0.6f
+  // 2026-12-05, re-scoring 1,306 real Family room clips (5.2 days) and 42 owner takes with this head: false fires per
+  // day 6.9 at 0.45, 3.1 at 0.6, 0.6 at 0.80; the owner's "Hey Jarvis" scores 0.90–0.92 at every setting up to 0.85.
+  const val DEFAULT_THRESHOLD = 0.8f
 
   /** The detection threshold [OpenWakeWordWake] fires at — the live [WakeThresholdTune] override if set,
    * else [DEFAULT_THRESHOLD]. Clamped to a sane open interval by the engine. */

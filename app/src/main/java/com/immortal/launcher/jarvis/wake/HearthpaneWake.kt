@@ -75,6 +75,8 @@ internal object HearthpaneWake {
   // The opt-in openWakeWord engine ([OpenWakeWordWakeConfig], default OFF). When enabled it replaces [mic] as the sole
   // wake mic; when off it stays null and every path below behaves exactly as before. Either engine, never both.
   private var oww: OpenWakeWordWake? = null
+  /** The threshold [oww] was built with; a fleet `wake_threshold` change rebuilds it ([reloadIfEngineChanged]). */
+  private var owwBuiltThreshold: Float? = null
   private var lastDecision: WakePolicy.Decision? = null
   private var jarvisWakeChecked = false
   private var retryMs = RETRY_MS
@@ -218,6 +220,13 @@ internal object HearthpaneWake {
       oww?.delete()
       oww = null
     }
+    // The threshold is fixed when the engine is built: a live tune left it on the old value until a restart (2026-12-05).
+    val built = owwBuiltThreshold
+    if (wantOww && oww != null && built != null && built != OpenWakeWordWakeConfig.threshold(app)) {
+      Log.i(TAG, "wake threshold ${"%.2f".format(built)} -> ${"%.2f".format(OpenWakeWordWakeConfig.threshold(app))}; rebuilding")
+      oww?.delete()
+      oww = null
+    }
   }
 
   private fun facts(now: Long): WakePolicy.Facts {
@@ -322,7 +331,8 @@ internal object HearthpaneWake {
       // Zero-gap handoff: wire the same warm-mic sink as the bundled mic ([buildMic]) so the command spoken in one
       // breath after the wake word reaches Jarvis; null in monitor mode, which must never hand off.
       val nogap = if (monitorOn) null else WakeMic.Nogap { pcm -> NogapHandoff.write(app, pcm) }
-      OpenWakeWordWake.create(app, OpenWakeWordWakeConfig.threshold(app), monitor, WakeWord.current(app).label, nogap, OwwEvents)
+      OpenWakeWordWake.create(app, OpenWakeWordWakeConfig.threshold(app).also { owwBuiltThreshold = it }, monitor,
+          WakeWord.current(app).label, nogap, OwwEvents)
           ?.also { oww = it }
     } ?: return false
     engine.start()
