@@ -83,7 +83,8 @@ internal data class MusicV3SearchState(
           outcome = if (result.value.tracks.isEmpty()) MusicV3SearchOutcome.NoResults(query)
           else MusicV3SearchOutcome.Results(query, result.value.tracks))
       // Not cached and the budget is spent: the resting notice shows, recent chips still work.
-      YtResult.Resting -> copy(remaining = 0, outcome = MusicV3SearchOutcome.Idle)
+      // A recent chip whose saved results expired can't run until tomorrow: drop it rather than leave a dead tap.
+      YtResult.Resting -> copy(remaining = 0, outcome = MusicV3SearchOutcome.Idle, recent = recent - query)
       YtResult.Offline -> copy(remaining = remainingNow, outcome = MusicV3SearchOutcome.Offline)
       YtResult.NeedsSignIn, is YtResult.Failed -> copy(remaining = remainingNow, outcome = MusicV3SearchOutcome.Failed)
     }

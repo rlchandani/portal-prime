@@ -109,4 +109,9 @@ class MusicV3DataModelTest {
     val shown = MusicV3SearchState().searching("abba").answered("abba", YtResult.Ok(YtSearchPage(listOf(track), 8, fromCache = false)), 8)
     assertEquals(shown, shown.abandoned())
   }
+
+  @Test fun aRestingAnswerDropsTheChipWhoseSavedResultsExpired() {
+    val s = MusicV3SearchState(recent = listOf("abba", "queen"), remaining = 0).searching("abba").answered("abba", YtResult.Resting, 0)
+    assertEquals(listOf("queen"), s.recent)
+  }
 }
