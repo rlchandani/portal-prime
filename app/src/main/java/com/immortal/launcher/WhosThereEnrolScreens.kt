@@ -111,7 +111,11 @@ internal fun WhosThereConsent(p: WhosTherePerson, onAgree: () -> Unit, onCancel:
     }
     Spacer(Modifier.height(20.dp))
     Card {
-      ToggleRow(if (kid) "I’m ${p.name}’s parent or guardian, and I agree" else "I’m ${p.name}, an adult, and I agree", agreed) { agreed = it }
+      ToggleRow(when {
+        kid -> "I’m ${p.name}’s parent or guardian, and I agree"
+        p.role == WhosThereRole.TEEN -> "I’m ${p.name}, and I agree" // a teen consents for themselves, not "an adult"
+        else -> "I’m ${p.name}, an adult, and I agree"
+      }, agreed) { agreed = it }
     }
     Spacer(Modifier.height(24.dp))
     PrimaryPillButton("Continue", enabled = agreed, onClick = onAgree)

@@ -138,11 +138,14 @@ private fun Card(card: PersonalCard, ui: WhosThereUi, use24: Boolean, modifier: 
 /** "For Maya · Not you?" — the correction is always one tap away. */
 @Composable
 private fun NotYouRow(ui: WhosThereUi, onNotYou: () -> Unit) {
-  Row(Modifier.fillMaxWidth().height(56.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+  // 72 dp so the pills keep the 64 dp touch floor (the 56 dp row squeezed them to 48).
+  Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
     val names = WhosThereViewPolicy.people(ui.view).mapNotNull { ui.person(it)?.name }
     val label = when {
       ui.view is WhosThereView.Family -> "Shared things only while you’re all here"
       (ui.view as? WhosThereView.Personal)?.confirm == true -> "Is this you, ${names.firstOrNull()}? Private items stay hidden until you say so"
+      (ui.view as? WhosThereView.Personal)?.picked == true ->
+        "Private items stay hidden until the camera recognises ${names.firstOrNull().orEmpty()}"
       ui.hidePrivate && ui.canReveal -> "Someone else is here, so private items are hidden"
       else -> "Just for ${names.firstOrNull().orEmpty()}"
     }
@@ -223,7 +226,7 @@ private fun DayCard(ui: WhosThereUi, p: WhosTherePerson, use24: Boolean, modifie
   val day = rememberPersonEvents(p, ui.people)
   PersonalCardFrame(modifier, "${p.name}’s day", { OwnerChip(p) }) {
     EventList(day, use24, ui.hidePrivate, ownerOf = { if (it.owner == EventOwner.MINE) p else null },
-        empty = if (day.source == null) "Add a calendar in Settings › Widgets › Calendar" else "Nothing else today")
+        empty = if (day.source == null) "Add your calendar in Settings › People & Recognition › ${p.name}" else "Nothing else today")
     if (p.calendarUrl == null && day.source != null) {
       Text("From the family calendar: events tagged “${p.name}:” or #${p.name.lowercase()}", color = ApprovedHomePalette.Secondary,
           fontSize = 18.sp, maxLines = 2)
@@ -236,7 +239,7 @@ private fun FamilyDayCard(ui: WhosThereUi, people: List<WhosTherePerson>, use24:
   val day = rememberPersonEvents(null, people)
   PersonalCardFrame(modifier, if (people.size == 2) "Today for you both" else "Today for you all", { OwnerChip(null) }) {
     EventList(day, use24, hide = true, ownerOf = { e -> people.firstOrNull { e.owner == EventOwner.MINE && WhosThereContent.mentions(e.title, it.name) } },
-        empty = if (day.source == null) "Add a calendar in Settings › Widgets › Calendar" else "Nothing else today")
+        empty = if (day.source == null) "Add each person’s calendar in Settings › People & Recognition" else "Nothing else today")
   }
 }
 
