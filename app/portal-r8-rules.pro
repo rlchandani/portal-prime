@@ -39,3 +39,10 @@
 -keep,allowshrinking,allowobfuscation class androidx.compose.ui.scrollcapture.**
 -keep,allowshrinking,allowobfuscation class androidx.compose.ui.text.android.AndroidLayoutApi34 { <methods>; }
 -keep,allowshrinking,allowobfuscation class androidx.compose.ui.text.android.selection.Api34SegmentFinder { <methods>; }
+
+# ONNX Runtime (openWakeWord, -PportalOwwWake=true): the native library looks up its Java classes, fields and
+# constructors by name over JNI (OnnxTensor, OrtSession$Result, OnnxValue subclasses...). The AAR ships no consumer
+# rules, so R8 renamed/stripped them and the wake thread aborted in OrtSession.run ("java_class == null"), which
+# crash-looped the launcher on the minified build (2026-12-02).
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
