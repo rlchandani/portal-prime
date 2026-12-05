@@ -71,11 +71,16 @@ internal fun ControlCenterOverlay(onClose: () -> Unit) {
           // the engine thread rather than the main thread (same order as ControlCenterActivity.onStart).
           ControlCenter.setVisible(context, true)
           ControlCenter.reloadSettings(context)
+          // Jarvis's home control asks "is a Control Center on screen?" before opening one. The layer never
+          // registered, so "unlock the front door" opened a second, sheet-less Control Center on top while the
+          // confirm landed on this layer (found 2026-12-04).
+          CcJarvisHome.screenStarted()
           Log.i(TAG, "Control Center layer visible")
         }
         Lifecycle.Event.ON_STOP -> if (shown) {
           shown = false
           ControlCenter.setVisible(context, false)
+          CcJarvisHome.screenStopped()
           Log.i(TAG, "Control Center layer hidden (Home stopped)")
         }
         else -> Unit
@@ -85,7 +90,7 @@ internal fun ControlCenterOverlay(onClose: () -> Unit) {
     lifecycleOwner.lifecycle.addObserver(observer)
     onDispose {
       lifecycleOwner.lifecycle.removeObserver(observer)
-      if (shown) ControlCenter.setVisible(context, false)
+      if (shown) { ControlCenter.setVisible(context, false); CcJarvisHome.screenStopped() }
       HomeOverlayState.controlCenterShown = false
       CcGpuTrim.instance.stopped()
       Log.i(TAG, "Control Center layer removed; renderer trim scheduled")
