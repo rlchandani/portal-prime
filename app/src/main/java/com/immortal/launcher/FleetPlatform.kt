@@ -148,6 +148,10 @@ internal interface FleetActions {
   fun photoSync(body: JSONObject): JSONObject = JSONObject()
   /** Live openWakeWord detection-threshold override ([com.immortal.launcher.jarvis.wake.WakeThresholdTune]). */
   fun wakeThreshold(body: JSONObject): JSONObject = JSONObject()
+  /** Per-Portal wake engine choice ([com.immortal.launcher.jarvis.wake.WakeEngineChoice]). */
+  fun wakeEngine(body: JSONObject): JSONObject = JSONObject()
+  /** Wake counts for engine comparison ([com.immortal.launcher.jarvis.wake.WakeLog]). */
+  fun wakeStats(body: JSONObject): JSONObject = JSONObject()
   fun isSettingsPage(page: String): Boolean
   /** Open one of [FleetActionApi.SCREENS], optionally on a Settings [page]. */
   fun openScreen(screen: String, page: String?): Boolean

@@ -41,4 +41,7 @@ internal object OpenWakeWordWakeConfig {
    * the bundled detector keeps running until the flag is flipped. No key is ever required.
    */
   fun isEnabled(): Boolean = BuildConfig.OWW_WAKE_ENABLED
+
+  /** The engine this Portal runs: the per-Portal fleet choice ([WakeEngineChoice]) over the build flag. */
+  fun isEnabled(context: Context): Boolean = WakeEngineChoice.owwOn(context)
 }

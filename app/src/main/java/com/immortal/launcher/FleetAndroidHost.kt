@@ -223,6 +223,10 @@ internal class FleetAndroidHost(private val context: Context) :
   }
   override fun wakeThreshold(body: JSONObject): JSONObject =
       com.immortal.launcher.jarvis.wake.WakeThresholdTune.apply(context, body)
+  override fun wakeEngine(body: JSONObject): JSONObject =
+      com.immortal.launcher.jarvis.wake.WakeEngineChoice.apply(context, body)
+  override fun wakeStats(body: JSONObject): JSONObject =
+      com.immortal.launcher.jarvis.wake.WakeLog.apply(context, body)
   override fun isSettingsPage(page: String) = SettingsTree.contains(page)
 
   override fun openScreen(screen: String, page: String?): Boolean {

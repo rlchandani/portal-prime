@@ -164,6 +164,7 @@ internal object HearthpaneWake {
         jarvisWakeChecked = false // turned back on: check Jarvis's background wake again
         reloadModelIfWakeWordChanged()
         reloadMicIfMonitorModeChanged()
+        reloadIfEngineChanged()
         evaluate()
       }
     }
@@ -200,6 +201,23 @@ internal object HearthpaneWake {
     oww?.delete()
     oww = null
     loadedMonitorMode = null
+  }
+
+  /**
+   * The per-Portal engine choice changed ([WakeEngineChoice], fleet `wake_engine`): stop the engine that should no longer
+   * run, so [evaluate] finds nothing capturing and [startNow] starts the chosen one. Main thread.
+   */
+  private fun reloadIfEngineChanged() {
+    val wantOww = OpenWakeWordWakeConfig.isEnabled(app)
+    if (wantOww && mic?.active == true) {
+      Log.i(TAG, "wake engine -> openWakeWord")
+      mic?.stop()
+    }
+    if (!wantOww && oww != null) {
+      Log.i(TAG, "wake engine -> microWakeWord")
+      oww?.delete()
+      oww = null
+    }
   }
 
   private fun facts(now: Long): WakePolicy.Facts {
@@ -282,7 +300,7 @@ internal object HearthpaneWake {
     }
     // Engine-selection seam: the opt-in openWakeWord engine when its flag is on and its models load, else the bundled
     // microWakeWord detector exactly as before (the fallback). A single branch; nothing below changes when the flag is off.
-    if (OpenWakeWordWakeConfig.isEnabled() && startOpenWakeWord()) return
+    if (OpenWakeWordWakeConfig.isEnabled(app) && startOpenWakeWord()) return
     val loaded = model
     if (loaded == null) return loadModel()
     val current = mic ?: buildMic(loaded).also { mic = it }
@@ -363,6 +381,9 @@ internal object HearthpaneWake {
 
   private fun handleWake(heardAtMs: Long, score: Float) {
     retryMs = RETRY_MS
+    // Count it (moment, engine, score; never audio) for the per-Portal engine trial (2026-12-05).
+    val engine = if (oww != null && OpenWakeWordWakeConfig.isEnabled(app)) WakeEngineChoice.OWW else WakeEngineChoice.MICRO
+    loader.execute { WakeLog.record(app, WakeLog.Event(System.currentTimeMillis(), engine, score)) }
     handoff = handoff.woke(SystemClock.uptimeMillis())
     engagedState.value = OrbEngagement.afterWakeHeard() // start the orb's "heard you" breathing until it resolves.
     evaluate()

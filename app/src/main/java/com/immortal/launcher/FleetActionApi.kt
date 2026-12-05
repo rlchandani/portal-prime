@@ -58,6 +58,12 @@ internal class FleetActionApi(private val actions: FleetActions) {
           .put("result", actions.photoSync(body)))
       "wake_threshold" -> json(200, JSONObject().put("ok", true).put("action", "wake_threshold")
           .put("result", actions.wakeThreshold(body)))
+      // Per-Portal wake engine (operator only): {"engine":"oww"|"micro"} or {"clear":true}; answers choice/running.
+      "wake_engine" -> json(200, JSONObject().put("ok", true).put("action", "wake_engine")
+          .put("result", actions.wakeEngine(body)))
+      // Wake counts for the engine trial (operator only): {} or {"clear":true}; moments + scores only, never audio.
+      "wake_stats" -> json(200, JSONObject().put("ok", true).put("action", "wake_stats")
+          .put("result", actions.wakeStats(body)))
       "open_screen" -> openScreen(body)
       // Rotation test hook (operator only): {"request":"portrait"|"landscape"|"reverse_landscape"|"auto"|"forget"}.
       "orientation" -> {
