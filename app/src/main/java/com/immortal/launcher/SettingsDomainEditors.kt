@@ -92,3 +92,19 @@ private fun rememberPlainDomainState(domain: SettingsDomain<Any>): SettingsDomai
 /** Whether the photo frame screensaver is on, for pages that hide its rows while it is off. */
 internal fun Map<String, SettingsDomainState>.screensaverOn(): Boolean =
     (this[SettingsDomains.screensaver.id]?.snapshot as? ScreensaverConfig.Settings)?.enabled ?: true
+
+/**
+ * For pages with their own write queue (Sounds, Screensaver, Sunrise…): reload when a phone/fleet/sync write lands in
+ * [domainIds] while the page is open, which they otherwise saw only on resume (found 2026-12-05). [idle] says nothing
+ * of the page's own is in flight (its own edits already read back), and [reload] reads the snapshot again.
+ */
+@Composable
+internal fun ReloadOnDomainChanges(active: Boolean, domainIds: Set<String>, idle: () -> Boolean, reload: suspend () -> Unit) {
+    val currentIdle = androidx.compose.runtime.rememberUpdatedState(idle)
+    val currentReload = androidx.compose.runtime.rememberUpdatedState(reload)
+    LaunchedEffect(active, domainIds) {
+        if (!active) return@LaunchedEffect
+        SettingsDomain.changes.collect { id -> if (id in domainIds && currentIdle.value()) currentReload.value() }
+    }
+}
+

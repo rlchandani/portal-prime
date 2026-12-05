@@ -80,6 +80,14 @@ internal fun rememberScreensaverEditor(): ScreensaverSettingsEditor {
       finally { if (revision == editRevision) applying.value = false }
     }
   }
+  // Phone/fleet/sync writes to the screensaver or calendar show while the page is open (they waited for a resume;
+  // 2026-12-05). Our own edits read back above, so only take a change with nothing of ours in flight.
+  ReloadOnDomainChanges(pageActive, remember { setOf(com.immortal.launcher.settings.SettingsDomains.screensaver.id,
+      com.immortal.launcher.settings.SettingsDomains.calendar.id) }, idle = { writes.isIdle && !applying.value }) {
+    val revision = editRevision
+    val loaded = readSnapshot()
+    if (revision == editRevision && writes.isIdle) state.value = loaded
+  }
   return ScreensaverSettingsEditor(state, applying, failed) { domain, key, value ->
     applying.value = true
     failed.value = false

@@ -123,14 +123,11 @@ internal fun ChimeSettingsContent() {
   }
   // A phone/fleet/sync write while Sounds is open shows at once (it waited for a resume; found 2026-12-05). Our own
   // edits already read back through publishAfterSave, so only take a change with no local write in flight.
-  LaunchedEffect(application, pageActive) {
-    if (!pageActive) return@LaunchedEffect
-    com.immortal.launcher.settings.SettingsDomain.changes.collect { id ->
-      if (id != com.immortal.launcher.settings.SettingsDomains.chime.id || !writes.isIdle || saveState.saving) return@collect
-      val revision = saveState.revision
-      val loaded = readSnapshot()
-      if (revision == saveState.revision && writes.isIdle) settings = loaded
-    }
+  ReloadOnDomainChanges(pageActive, setOf(com.immortal.launcher.settings.SettingsDomains.chime.id),
+      idle = { writes.isIdle && !saveState.saving }) {
+    val revision = saveState.revision
+    val loaded = readSnapshot()
+    if (revision == saveState.revision && writes.isIdle) settings = loaded
   }
   fun audition(preview: ChimePreview) {
     if (!ChimePreviews.enabled(saveState.saving, settings.volume)) return

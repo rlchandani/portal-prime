@@ -42,6 +42,7 @@ internal class SunriseSettingsWriteQueue(apply: (SunriseSettingEdit) -> Boolean)
   fun submitTime(hour: Int, minute: Int) = writes.submit(SunriseSettingEdit.Time(hour, minute))
   fun submitDays(days: Set<Int>) = writes.submit(SunriseSettingEdit.Days(days.toSet()))
   suspend fun awaitIdle() = writes.awaitIdle()
+  val isIdle: Boolean get() = writes.isIdle
 }
 
 /** Keep the bespoke day group and the registry's single alarm hook under one ordering lock. */

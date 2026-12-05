@@ -114,6 +114,11 @@ internal fun SunriseContent() {
       publishAfterSave(saveState.revision)
     }
   }
+  ReloadOnDomainChanges(pageActive, setOf(SettingsDomains.sunrise.id), idle = { writes.isIdle && !saveState.saving }) {
+    val revision = saveState.revision
+    val loaded = withContext(Dispatchers.IO) { SunriseConfig.load(application) }
+    if (revision == saveState.revision && writes.isIdle) settings = loaded
+  }
   fun submit(edit: () -> Unit) {
     if (saveState.saving) return
     saveState = saveState.beginEdit(writes.failureCount)
