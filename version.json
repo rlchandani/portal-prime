@@ -1,6 +1,6 @@
 {
-  "versionCode": 345,
-  "versionName": "1.352",
+  "versionCode": 346,
+  "versionName": "1.353",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Music: cached shelves survive going offline, search can't stick, multi-room notices a dead Snapcast server, follow-me and Bring it back fixes, guests don't see household history. Control Center plan loads faster. Wake engine fix for release builds."
+  "notes": "Screensaver: a page crash no longer restarts the Portal, night clock starts even if photos are already showing, settings changes apply without reopening, Back exits properly, failed web pages retry. Multi-room says when it can't reach the server."
 }
