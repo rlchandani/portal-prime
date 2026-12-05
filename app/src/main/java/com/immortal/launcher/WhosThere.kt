@@ -360,7 +360,9 @@ internal object WhosThere {
   private fun quiet(c: Context): Boolean {
     val s = runCatching { ChimeConfig.load(c) }.onFailure { Log.w(TAG, "quiet hours unreadable; treating as quiet") }
         .getOrNull() ?: return true // unreadable: fail safe, never glance
-    return ChimeConfig.inQuietWindow(minuteNow(), s.quietStartMin, s.quietEndMin)
+    // The quiet-hours switch counts, as for every other quiet-hours reader (ChimeConfig.isQuietNow): with it off,
+    // recognition was still skipped every night 22:00-08:00 (found 2026-12-04).
+    return s.quietHoursOn && ChimeConfig.inQuietWindow(minuteNow(), s.quietStartMin, s.quietEndMin)
   }
 
   private fun minuteNow(): Int = Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }
