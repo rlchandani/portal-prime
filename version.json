@@ -1,6 +1,6 @@
 {
-  "versionCode": 355,
-  "versionName": "1.362",
+  "versionCode": 356,
+  "versionName": "1.363",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Jarvis: an optional second check confirms it's really your voice saying Hey Jarvis before it opens, cutting false wakes from TV and conversation."
+  "notes": "Jarvis: a soft tone plays the instant it hears Hey Jarvis, and its card opens faster. Turn the tone off in Settings > Jarvis."
 }
