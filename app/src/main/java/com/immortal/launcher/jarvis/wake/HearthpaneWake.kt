@@ -148,6 +148,7 @@ internal object HearthpaneWake {
       main.post { arbitration.onPeerClaim(fromId, body) }
     }
     application.registerActivityLifecycleCallbacks(Lifecycle)
+    WakeEarcon.preload(application)
     // Who else records decides whether a screen under Jarvis's card may listen ([WakePolicy.Facts.underCardIdle]):
     // re-decide the moment Jarvis lets go of the mic (its closing countdown) or takes it again (Ask more).
     application.getSystemService(android.media.AudioManager::class.java)?.registerAudioRecordingCallback(
@@ -437,6 +438,7 @@ internal object HearthpaneWake {
 
   private fun handleWake(heardAtMs: Long, score: Float) {
     retryMs = RETRY_MS
+    WakeEarcon.play(app) // instant "heard you", before arbitration and the card (~1 s)
     // Count it (moment, engine, score; never audio) for the per-Portal engine trial (2026-12-05).
     val engine = if (oww != null && OpenWakeWordWakeConfig.isEnabled(app)) WakeEngineChoice.OWW else WakeEngineChoice.MICRO
     loader.execute { WakeLog.record(app, WakeLog.Event(System.currentTimeMillis(), engine, score)) }

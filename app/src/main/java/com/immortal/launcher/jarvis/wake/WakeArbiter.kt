@@ -52,7 +52,9 @@ object WakeArbiter {
    * perceptible wake latency. Only applied when peers are actually known (see the glue): a lone
    * Portal opens immediately and never pays this cost.
    */
-  const val DEFAULT_WINDOW_MS: Long = 250L
+  // 250 -> 150 ms (2026-12-05, "it takes time to react"): two Portals' engines fire within one 80 ms step of each other
+  // and a signed datagram crosses the LAN in a few ms, so 150 still settles the same utterance; every wake was paying 250.
+  const val DEFAULT_WINDOW_MS: Long = 150L
 
   fun decide(own: WakeClaim, peers: List<WakeClaim>, window: Long = DEFAULT_WINDOW_MS): WakeDecision {
     // Only peers whose wake belongs to the SAME utterance (within the window) contend.

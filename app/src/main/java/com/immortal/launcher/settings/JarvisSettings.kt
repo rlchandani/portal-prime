@@ -50,6 +50,15 @@ internal object JarvisSettings {
                       visible = { _, s -> s.wakeOnScreens },
                       scope = SettingScope.HOUSEHOLD),
                   BoolSpec(
+                      "wakeSound",
+                      "Sound when it hears you",
+                      get = { it.wakeSound },
+                      set = JarvisWakeConfig::setWakeSound,
+                      help = "A short soft tone the moment Jarvis hears “Hey Jarvis”, so you know it heard you " +
+                          "before its card appears. Silent during quiet hours.",
+                      visible = { _, s -> s.wakeOnScreens },
+                      scope = SettingScope.HOUSEHOLD),
+                  BoolSpec(
                       "arbitrateAcrossPortals",
                       "Only the nearest Portal answers",
                       get = { it.arbitrateAcrossPortals },
