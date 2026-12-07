@@ -44,7 +44,9 @@ class ReplacedHomeReceiver : BroadcastReceiver() {
           ?.activityInfo?.packageName == context.packageName
     }.onFailure { Log.w(TAG, "package replaced: couldn't resolve HOME", it) }.getOrDefault(false)
 
-    override fun inCall(): Boolean = RoutineScheduler.busy(context)
+    // A real call holds the audio mode; the handoff bridge alone can be a leftover (it kept Spotify up after 1.364).
+    override fun inCall(): Boolean = runCatching { context.getSystemService(android.media.AudioManager::class.java)?.mode }
+        .getOrNull().let { it == android.media.AudioManager.MODE_IN_CALL || it == android.media.AudioManager.MODE_IN_COMMUNICATION }
 
     override fun ownActivityResumed(): Boolean = OwnActivityResumes.any()
 

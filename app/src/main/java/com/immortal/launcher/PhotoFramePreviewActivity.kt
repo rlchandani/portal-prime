@@ -231,6 +231,9 @@ class PhotoFramePreviewActivity : ComponentActivity() {
 
   override fun onResume() {
     super.onResume()
+    // Back on the frame (Jarvis's card closed over it, a call handed back): the handoff is over, as on Home. Only Home
+    // cleared it, so a wake heard on the frame left the bridge set for hours (2026-12-06).
+    if (!JarvisHandoff.isPreparing(this)) DreamPolicy.clearBridge(this)
     reportNextFrame()
   }
 

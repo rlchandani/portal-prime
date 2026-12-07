@@ -82,7 +82,8 @@ object DreamPolicy {
   fun initFromPrefs(context: Context) {
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     bridgeAt = prefs.getLong(KEY_BRIDGE_AT, 0L)
-    inStockHandoff = prefs.getBoolean(KEY_IN_STOCK_HANDOFF, false)
+    inStockHandoff = prefs.getBoolean(KEY_IN_STOCK_HANDOFF, false) &&
+        !bridgeIsStale(bridgeAt, System.currentTimeMillis())
     portalHomeHandoff = inStockHandoff && prefs.getBoolean(KEY_PORTAL_HOME_HANDOFF, false)
     if (inStockHandoff) Log.i(TAG, "restored bridge from prefs: bridgeAt=$bridgeAt inStockHandoff=true")
   }
@@ -100,6 +101,16 @@ object DreamPolicy {
       context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
           .putLong(KEY_BRIDGE_AT, now).putBoolean(KEY_IN_STOCK_HANDOFF, true)
           .putBoolean(KEY_PORTAL_HOME_HANDOFF, portalHome).commit()
+
+  /**
+   * A persisted bridge older than [BRIDGE_STALE_MS] is a leftover, not a handoff in progress: a wake heard over the photo
+   * frame left one set from 08:01 until night (2026-12-06), so the process restarted by that night's update thought a
+   * call owned the screen and left Spotify in front. Pure.
+   */
+  fun bridgeIsStale(bridgeAtMs: Long, nowMs: Long): Boolean = bridgeAtMs <= 0L || nowMs - bridgeAtMs > BRIDGE_STALE_MS
+
+  /** Longer than any Meta call handoff this household makes; a real one also holds the audio mode. */
+  const val BRIDGE_STALE_MS = 2 * 60 * 60_000L
 
   /** Calls may proceed only after durable suppression; failure clears only this request. */
   fun markBridge(context: Context, portalHome: Boolean = false): Boolean {
