@@ -26,6 +26,10 @@ class WakeEngineTrialTest {
     assertTrue(WakeEngineChoice.owwOn(buildFlag = true, choice = null))
   }
 
+  @Test fun offRunsNeitherEngine() {
+    assertFalse(WakeEngineChoice.owwOn(buildFlag = true, choice = "off"))
+  }
+
   @Test fun eventsRoundTripAndJunkIsDropped() {
     val events = listOf(WakeLog.Event(tenAm, "oww", 0.91f), WakeLog.Event(tenAm + hour, "micro", 0.55f))
     assertEquals(events, WakeLog.decode(WakeLog.encode(events)))

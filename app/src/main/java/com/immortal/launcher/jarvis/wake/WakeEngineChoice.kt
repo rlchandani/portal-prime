@@ -21,17 +21,22 @@ import org.json.JSONObject
 internal object WakeEngineChoice {
   const val OWW = "oww"
   const val MICRO = "micro"
+  /** "Hey Jarvis" off on this Portal only (owner, 2026-12-06: Living Area, "I don't want it to … annoy my wife"). */
+  const val OFF = "off"
   private const val PREFS = "hearthpane_wake_engine"
   private const val KEY = "engine"
 
   /** The engine to run: an explicit choice wins; with none, the build flag decides. Pure. */
   fun owwOn(buildFlag: Boolean, choice: String?): Boolean = when (choice) {
     OWW -> true
-    MICRO -> false
+    MICRO, OFF -> false
     else -> buildFlag
   }
 
-  fun choice(context: Context): String? = prefs(context).getString(KEY, null)?.takeIf { it == OWW || it == MICRO }
+  fun choice(context: Context): String? = prefs(context).getString(KEY, null)?.takeIf { it == OWW || it == MICRO || it == OFF }
+
+  /** Wake is switched off on this Portal: no engine runs and the mic is released ([WakePolicy.Facts.enabled]). */
+  fun off(context: Context): Boolean = choice(context) == OFF
 
   fun owwOn(context: Context): Boolean = owwOn(BuildConfig.OWW_WAKE_ENABLED, choice(context))
 
@@ -39,8 +44,8 @@ internal object WakeEngineChoice {
     val engine = body.optString("engine")
     when {
       body.optBoolean("clear") -> prefs(context).edit().remove(KEY).apply()
-      engine == OWW || engine == MICRO -> prefs(context).edit().putString(KEY, engine).apply()
-      body.has("engine") -> return status(context).put("error", "engine must be \"oww\" or \"micro\"")
+      engine == OWW || engine == MICRO || engine == OFF -> prefs(context).edit().putString(KEY, engine).apply()
+      body.has("engine") -> return status(context).put("error", "engine must be \"oww\", \"micro\" or \"off\"")
     }
     if (body.has("engine") || body.has("clear")) HearthpaneWake.refresh(context) // swap engines now
     return status(context)
@@ -49,7 +54,7 @@ internal object WakeEngineChoice {
   private fun status(context: Context): JSONObject = JSONObject()
       .put("choice", choice(context) ?: JSONObject.NULL)
       .put("buildDefault", if (BuildConfig.OWW_WAKE_ENABLED) OWW else MICRO)
-      .put("running", if (owwOn(context)) OWW else MICRO)
+      .put("running", if (off(context)) OFF else if (owwOn(context)) OWW else MICRO)
       .put("owwThreshold", OpenWakeWordWakeConfig.threshold(context).toDouble())
 
   private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

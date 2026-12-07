@@ -269,7 +269,7 @@ internal object HearthpaneWake {
     val host = resumed?.get()
     val audio = signals.audio()
     return WakePolicy.Facts(
-        enabled = JarvisWakeConfig.load(app).wakeOnScreens,
+        enabled = JarvisWakeConfig.load(app).wakeOnScreens && !WakeEngineChoice.off(app),
         micPermission = app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
         jarvisInstalled = jarvisInstalled(),
         modelReady = modelState != ModelState.FAILED,
