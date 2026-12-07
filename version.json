@@ -1,6 +1,6 @@
 {
-  "versionCode": 357,
-  "versionName": "1.364",
+  "versionCode": 358,
+  "versionName": "1.365",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Jarvis: Hey Jarvis can now be switched off on one Portal without turning it off in the other rooms."
+  "notes": "Fixes Hearthpane not coming back to the front after an update, and routines being skipped after Jarvis opened over the photo frame."
 }
