@@ -1,6 +1,6 @@
 {
-  "versionCode": 358,
-  "versionName": "1.365",
+  "versionCode": 359,
+  "versionName": "1.366",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Fixes Hearthpane not coming back to the front after an update, and routines being skipped after Jarvis opened over the photo frame."
+  "notes": "Internal: listen-only audio capture for improving Hey Jarvis (off unless switched on for a Portal by its owner)."
 }
