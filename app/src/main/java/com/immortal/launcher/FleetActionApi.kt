@@ -64,6 +64,9 @@ internal class FleetActionApi(private val actions: FleetActions) {
       // Wake counts for the engine trial (operator only): {} or {"clear":true}; moments + scores only, never audio.
       "wake_stats" -> json(200, JSONObject().put("ok", true).put("action", "wake_stats")
           .put("result", actions.wakeStats(body)))
+      // Listen-only room recording files (operator only): {} status, {"before":ms} / {"clear":true} delete pulled files.
+      "room_capture" -> json(200, JSONObject().put("ok", true).put("action", "room_capture")
+          .put("result", actions.roomCapture(body)))
       // Wake path test without a voice (operator only): {"score":0.9}; runs exactly what a heard wake runs.
       // Stage-2 verifier mode (operator only): {"mode":"enforce"|"shadow"|"off"}; answers mode/staged/threshold.
       "wake_verifier" -> json(200, JSONObject().put("ok", true).put("action", "wake_verifier")

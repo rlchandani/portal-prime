@@ -88,6 +88,8 @@ internal object HearthpaneWake {
   // The opt-in openWakeWord engine ([OpenWakeWordWakeConfig], default OFF). When enabled it replaces [mic] as the sole
   // wake mic; when off it stays null and every path below behaves exactly as before. Either engine, never both.
   private var oww: OpenWakeWordWake? = null
+  /** Listen-only room recording when [WakeEngineChoice.RECORD] is chosen; null otherwise. */
+  private var roomCapture: RoomCapture? = null
   /** The threshold [oww] was built with; a fleet `wake_threshold` change rebuilds it ([reloadIfEngineChanged]). */
   private var owwBuiltThreshold: Float? = null
   /** The verifier mode + staged file [oww] was built with ([WakeVerifierMode.signature]). */
@@ -240,6 +242,9 @@ internal object HearthpaneWake {
    * run, so [evaluate] finds nothing capturing and [startNow] starts the chosen one. Main thread.
    */
   private fun reloadIfEngineChanged() {
+    val record = WakeEngineChoice.recording(app)
+    if (!record && roomCapture != null) { Log.i(TAG, "room capture off"); roomCapture?.stop(); roomCapture = null }
+    if (record) { mic?.stop(); oww?.delete(); oww = null }
     val wantOww = OpenWakeWordWakeConfig.isEnabled(app)
     if (wantOww && mic?.active == true) {
       Log.i(TAG, "wake engine -> openWakeWord")
@@ -269,7 +274,9 @@ internal object HearthpaneWake {
     val host = resumed?.get()
     val audio = signals.audio()
     return WakePolicy.Facts(
-        enabled = JarvisWakeConfig.load(app).wakeOnScreens && !WakeEngineChoice.off(app),
+        // Room capture runs under the same listen policy (pauses for calls, camera, other apps) even though the household
+        // wake switch is off: it records what wake would hear, and never opens Jarvis.
+        enabled = (JarvisWakeConfig.load(app).wakeOnScreens || WakeEngineChoice.recording(app)) && !WakeEngineChoice.off(app),
         micPermission = app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
         jarvisInstalled = jarvisInstalled(),
         modelReady = modelState != ModelState.FAILED,
@@ -325,12 +332,13 @@ internal object HearthpaneWake {
   }
 
   /** True while either wake engine is capturing. [oww] is null unless the openWakeWord flag is on. */
-  private fun detectorActive(): Boolean = mic?.active == true || oww?.active == true
+  private fun detectorActive(): Boolean = mic?.active == true || oww?.active == true || roomCapture?.active == true
 
   /** Stop whichever wake engine is live. Null-safe, so it is a no-op for the engine that isn't running. */
   private fun stopDetector() {
     mic?.stop()
     oww?.stop()
+    roomCapture?.stop()
   }
 
   private fun scheduleStart(delayMs: Long) {
@@ -352,6 +360,11 @@ internal object HearthpaneWake {
     }
     // Engine-selection seam: the opt-in openWakeWord engine when its flag is on and its models load, else the bundled
     // microWakeWord detector exactly as before (the fallback). A single branch; nothing below changes when the flag is off.
+    if (WakeEngineChoice.recording(app)) {
+      (roomCapture ?: RoomCapture(app).also { roomCapture = it }).start()
+      publishListening()
+      return
+    }
     if (OpenWakeWordWakeConfig.isEnabled(app) && startOpenWakeWord()) return
     val loaded = model
     if (loaded == null) return loadModel()
