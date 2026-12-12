@@ -165,7 +165,7 @@ private fun DeleteAllRow(clipCount: Int, controller: WakeCaptureController) {
 }
 
 @Composable
-private fun DangerButton(label: String, onClick: () -> Unit) {
+internal fun DangerButton(label: String, onClick: () -> Unit) {
   val p = LocalApprovedPalette.current
   val shape = RoundedCornerShape(26.dp)
   Box(Modifier.heightIn(min = 52.dp).clip(shape).background(p.error.copy(alpha = 0.14f))
@@ -228,7 +228,7 @@ private fun CenteredCard(icon: String, title: String, body: String, onClose: () 
 }
 
 @Composable
-private fun RoundIcon(icon: String, label: String, onClick: () -> Unit) {
+internal fun RoundIcon(icon: String, label: String, onClick: () -> Unit) {
   val p = LocalApprovedPalette.current
   Box(Modifier.size(68.dp).clip(CircleShape).background(p.surface2)
       .tvFocusable(CircleShape, ringColor = p.accent, onClick = onClick)

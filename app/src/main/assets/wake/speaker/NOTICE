@@ -24,6 +24,24 @@ be used to endorse or promote products derived from this software without specif
 permission. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY
 EXPRESS OR IMPLIED WARRANTIES ARE DISCLAIMED.
 
-The owner's enrollment (wake/speaker-enrollment.json: voice embeddings, cohort statistics and the
-decision threshold) is owner-specific. Like the personal wake model it is loaded at runtime only and
-is never bundled in this app, committed, synced to phones or shipped over OTA.
+cohort-v1.f32 (SHA-256 902c1e0c69beb4b0c6072d9189dc1e7cc5f88efff254b940fef6c7c185a3c011): the AS-norm
+cohort for on-device enrollment -- 958 speaker embeddings (256 float32 each, little-endian) computed
+with the model above from 1.5 s windows of two public corpora; no audio is included:
+  * LibriSpeech ASR corpus (dev-clean, dev-other, test-clean, test-other; 725 embeddings), V. Panayotov,
+    G. Chen, D. Povey, S. Khudanpur, "LibriSpeech: an ASR corpus based on public domain audio books",
+    ICASSP 2015. https://www.openslr.org/12 . Licensed under CC BY 4.0
+    (https://creativecommons.org/licenses/by/4.0/).
+  * DiPCo - Dinner Party Corpus (far-field array U01 channel 1, dev sessions; 233 embeddings),
+    M. Van Segbroeck et al., Amazon, 2019. https://zenodo.org/records/8122551 . Licensed under the
+    Community Data License Agreement - Permissive, Version 1.0 (https://cdla.dev/permissive-1-0/).
+noise-v1.pcm (SHA-256 92682cce3fc98edda1bf96e30d2170899a374c61157c4e0ee1ec33bac6be8a1b): ten 1.5 s
+excerpts (16 kHz mono int16) of DiPCo far-field array U02 channel 1, evaluation sessions S01/S03/S06/
+S07/S08, used unmodified as background when padding an enrollment. DiPCo as above, CDLA-Permissive-1.0;
+the data is provided "as is", without warranties. Both files are built by
+tools/wake/build_speaker_assets.py, which refuses any non-public source. The far-field room used for
+padding is a synthetic, seeded exponential-decay impulse response (no recorded RIR).
+
+The household's enrollment (wake/speaker-enrollment.json: voice embeddings and cohort statistics,
+one profile per person) is personal. It is made on the Portal ("Teach Jarvis your voice") or
+side-loaded, loaded at runtime only, and never bundled in this app, committed, synced to phones or
+shipped over OTA. Enrollment audio is never stored: only embeddings are kept.

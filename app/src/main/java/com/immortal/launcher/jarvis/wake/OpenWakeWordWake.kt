@@ -82,7 +82,7 @@ internal class OpenWakeWordWake private constructor(
     private val speakerFactory: (() -> SpeakerVerifier?)? = null,
     private val speakerEnforce: Boolean = true,
 ) {
-  private var speaker: SpeakerVerifier? = null
+  @Volatile private var speaker: SpeakerVerifier? = null
   /** A stage-1 crossing waiting for its peak before the speaker check ([PEAK_WAIT_FRAMES] at most). */
   private var peakPending = false
   private var peakScore = 0f
@@ -104,6 +104,12 @@ internal class OpenWakeWordWake private constructor(
 
     /** Stage 2 rejected a fire of [score] (verifier [verifierScore]); numbers only. */
     fun onVerifierReject(score: Float, verifierScore: Double) = Unit
+
+    /**
+     * Stage 3 passed [match] clearly enough to adopt ([SpeakerProfiles.adoptable]); [window] is the scored 1.5 s, kept
+     * in memory only. Called on the capture thread just before [onWake] for the same fire.
+     */
+    fun onSpeakerAdoptable(match: SpeakerMatch, window: FloatArray) = Unit
   }
 
   // ONNX sessions are built lazily on the capture thread (first start) and kept across start/stop,
@@ -135,6 +141,26 @@ internal class OpenWakeWordWake private constructor(
     running = false
     thread?.let { runCatching { it.join(JOIN_MS) } }
     thread = null
+  }
+
+  /**
+   * Implicit enrollment, on a worker thread (never the capture thread): pad [window] like an enrollment take, embed the
+   * copies with the live model, append them to person [id] ([SpeakerProfiles.adopt], cap and oldest-out there),
+   * persist, and swap the live profiles. Only embeddings are stored. Returns the new profiles, or null (no speaker
+   * check loaded, the person was forgotten meanwhile, or any failure: logged, nothing changed).
+   */
+  fun adoptSpeaker(id: String, window: FloatArray): SpeakerProfiles? {
+    val sv = speaker ?: return null
+    return runCatching {
+      val noise = SpeakerAssets.noise(context)
+      val copies = SpeakerAugment.augment(window, sv.profiles.nextSlot(id), noise)
+      val rows = copies.map { c -> sv.embedOffThread(c)?.let { e -> DoubleArray(e.size) { e[it].toDouble() } } ?: error("closed") }
+      SpeakerProfileStore.update(context) { cur ->
+        val now = cur ?: error("no profiles staged")
+        check(now.person(id) != null) { "person no longer enrolled" }
+        now.adopt(id, rows)
+      }?.also { sv.profiles = it }
+    }.onFailure { Log.w(TAG, "stage 3: wake not adopted: ${it.message}") }.getOrNull()
   }
 
   /** Stop and free the native ONNX sessions. The instance is unusable afterwards. */
@@ -290,13 +316,15 @@ internal class OpenWakeWordWake private constructor(
           lastFireUptimeMs = now
           val sv = speaker
           val window = peakWindow
-          val sScore = if (sv != null && window != null) runCatching { sv.score(window) }.getOrNull() else null
-          if (sv != null && sScore != null) {
-            val pass = sScore >= sv.scorer.threshold
+          val match = if (sv != null && window != null) runCatching { sv.match(window) }.getOrNull() else null
+          if (sv != null && window != null && match != null) {
+            val pass = match.accepted
             Log.i(TAG, "stage 3 speaker: ${if (pass) "pass" else "reject"} (peak ${"%.2f".format(peakScore)}, " +
-                "speaker ${"%.3f".format(sScore)} / ${"%.3f".format(sv.scorer.threshold)}${if (speakerEnforce) "" else ", shadow"})")
-            if (!pass) listener.onVerifierReject(peakScore, sScore)
+                "speaker ${"%.3f".format(match.score)} / ${"%.3f".format(match.threshold)}" +
+                "${match.runnerUp?.let { ", next ${"%.3f".format(it)}" } ?: ""}${if (speakerEnforce) "" else ", shadow"})")
+            if (!pass) listener.onVerifierReject(peakScore, match.score)
             if (!pass && speakerEnforce) continue
+            if (pass && SpeakerProfiles.adoptable(match)) listener.onSpeakerAdoptable(match, window)
           }
           Log.i(TAG, "openWakeWord fire: score=${"%.2f".format(peakScore)}")
           nogapBuffer?.trigger()

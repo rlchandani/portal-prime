@@ -45,7 +45,7 @@ internal object WakeReplay {
     SpeakerVerifier.create(context)?.let { sv ->
       try {
         val t0 = System.nanoTime(); val sScore = sv.score(window); val sMs = (System.nanoTime() - t0) / 1e6
-        out.put("speaker", sScore).put("speakerThreshold", sv.scorer.threshold).put("speakerMs", sMs).put("peakStep", peak)
+        out.put("speaker", sScore).put("speakerThreshold", sv.threshold).put("speakerMs", sMs).put("peakStep", peak)
       } finally { sv.close() }
     }
     return out

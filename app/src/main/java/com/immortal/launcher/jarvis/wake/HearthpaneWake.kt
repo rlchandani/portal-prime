@@ -109,6 +109,9 @@ internal object HearthpaneWake {
   // session — [listening] stays true that whole time, so animating on it pegged a ~60fps redraw on an always-on
   // panel for a cue that, being permanently on, told the user nothing.
   private val engagedState = MutableStateFlow(false)
+  /** Implicit enrollment: a clearly-passed wake waiting to prove itself a real Jarvis session ([SpeakerAdoptionGate]). */
+  private var adoption = SpeakerAdoptionGate()
+  private val adoptionCheck = Runnable { adoptIfDue() }
   private val startRunnable = Runnable { startPending = false; startNow() }
   private val minuteTick = Runnable { evaluate() }
 
@@ -486,6 +489,7 @@ internal object HearthpaneWake {
     val host = resumed?.get() ?: visible?.get()
     if (host == null || host.isFinishing) {
       Log.i(TAG, "heard ${(loadedWakeWord ?: WakeWord.DEFAULT).label} but no Hearthpane screen is in front any more")
+      adoption = adoption.dropped()
       stopDetector()
       return
     }
@@ -501,15 +505,40 @@ internal object HearthpaneWake {
     jarvisRecording.watch { mic?.stop(); oww?.stop() }
     if (!JarvisHandoff.launchFromWake(host, heardAtMs)) {
       Log.w(TAG, "Jarvis could not be opened from a wake")
+      adoption = adoption.dropped()
       stopDetector()
     } else {
       main.postDelayed({ NogapHandoff.deleteAsync(app) }, NOGAP_CLEANUP_MS)
+      // Under the card the screen resumes and re-opens at once: ambiguous, so never adopt from it.
+      adoption = if (underCard) adoption.dropped() else adoption.opened(SystemClock.uptimeMillis())
+      if (adoption.pending != null) {
+        main.removeCallbacks(adoptionCheck)
+        main.postDelayed(adoptionCheck, SpeakerAdoptionGate.CONFIRM_MS)
+      }
+    }
+  }
+
+  /** Jarvis stayed open for a clearly-passed wake: adopt it into that person's profile (off the main thread). */
+  private fun adoptIfDue() {
+    val candidate = adoption.due(SystemClock.uptimeMillis()) ?: return
+    adoption = adoption.adopted()
+    val engine = oww ?: return
+    loader.execute {
+      val updated = engine.adoptSpeaker(candidate.match.id, candidate.window) ?: return@execute
+      val wakes = updated.person(candidate.match.id)?.implicitWakes ?: 0
+      main.post {
+        // The live engine already has the new profiles; record the new file so a refresh does not rebuild it.
+        if (oww === engine) owwBuiltVerifier = WakeVerifierMode.signature(app)
+        Log.i(TAG, "stage 3: adopted a wake (speaker ${"%.2f".format(candidate.match.score)}; " +
+            "$wakes/${SpeakerProfiles.IMPLICIT_CAP} adopted)")
+      }
     }
   }
 
   /** A clearer Portal won: suppress this wake, drop the indicator and resume listening. No person data. */
   private fun yieldToClearer(room: String) {
     arbitrating = false
+    adoption = adoption.dropped()
     engagedState.value = OrbEngagement.afterResolved() // a clearer Portal won this wake: rest the orb's ring.
     Log.i(TAG, "yielded to a clearer Portal" + if (room.isNotBlank()) " ($room)" else "")
     handoff = WakeHandoff() // we are not handing off after all; let the mic resume for next time.
@@ -549,6 +578,11 @@ internal object HearthpaneWake {
       loader.execute { WakeLog.record(app, WakeLog.Event(System.currentTimeMillis(), VERIFIER_REJECT, score)) }
     }
 
+    override fun onSpeakerAdoptable(match: SpeakerMatch, window: FloatArray) {
+      val heardAt = SystemClock.uptimeMillis()
+      main.post { adoption = adoption.heard(SpeakerAdoptionGate.Candidate(match, window, heardAt)) }
+    }
+
     override fun onEnded(reason: String) {
       main.post { handleEnded(reason) }
     }
@@ -559,6 +593,7 @@ internal object HearthpaneWake {
       com.immortal.launcher.jarvis.JarvisKeepWarm.onScreenResumed(activity)
       resumed = WeakReference(activity)
       handoff = handoff.hostResumed()
+      adoption = adoption.hostResumed(SystemClock.uptimeMillis()) // Jarvis's card closed: early = a cancelled wake
       val pending = reopenAfterCardMs
       reopenAfterCardMs = 0L
       if (pending != 0L && SystemClock.uptimeMillis() - pending <= REOPEN_WINDOW_MS) {

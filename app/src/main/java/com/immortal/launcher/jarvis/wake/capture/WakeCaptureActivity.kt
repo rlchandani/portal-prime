@@ -19,7 +19,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.immortal.launcher.ControlCenterConfig
@@ -33,11 +35,11 @@ import com.immortal.launcher.ui.theme.LocalApprovedPalette
 import com.immortal.launcher.ui.theme.PortalPrimeTheme
 
 /**
- * Settings › Jarvis › *Teach Jarvis your voice*. The owner records their own real "Jarvis" / "Hey Jarvis" takes so a
- * personal wake model can be trained on the in-room voice the synthetic model misses (docs/plans/jarvis-wake-training
- * §3.2). Owner-only: only the recognised adult in front may open it ([WakeCaptureAccess]). Consent is asked every
- * session, never remembered. Clips stay on this Portal in app-private storage ([WakeCaptureStore]) and are copied off
- * over USB; nothing is uploaded and nothing is logged beyond counts.
+ * Settings › Jarvis › *Teach Jarvis your voice*. Siri-style: each household member says "Hey Jarvis" five times and
+ * Jarvis builds their voice profile on this Portal ([VoiceEnrollController]); "Forget my voice" removes it. Only
+ * embeddings are kept. The older training-clip recorder (raw takes for an off-device personal wake model,
+ * docs/plans/jarvis-wake-training §3.2, [WakeCaptureStore], copied off over USB) stays one tap away. Adult-only: only
+ * the recognised adult in front may open it ([WakeCaptureAccess]). Nothing is uploaded or logged beyond counts.
  */
 class WakeCaptureActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -71,8 +73,28 @@ private fun WakeCaptureRoot(onClose: () -> Unit) {
   }
 }
 
+/** The voice enrollment home (Siri-style, five "Hey Jarvis"), with the older training-clip recorder one tap away. */
 @Composable
 private fun OwnerSession(context: Context, onClose: () -> Unit) {
+  var clips by remember { mutableStateOf(false) }
+  if (clips) TrainingClipsSession(context, onClose = { clips = false }) else VoiceSession(context, { clips = true }, onClose)
+}
+
+@Composable
+private fun VoiceSession(context: Context, onTrainingClips: () -> Unit, onClose: () -> Unit) {
+  val controller = remember { VoiceEnrollController(context) }
+  DisposableEffect(controller) { onDispose { controller.dispose() } }
+  val ui by controller.ui.collectAsState()
+  val who by WhosThere.state.collectAsState()
+  val choices = remember(who) {
+    VoiceChoices.of(who.owner?.id, who.people.filter { !it.neverHere }.map { it.id to it.name })
+  }
+  VoiceEnrollScreen(ui, choices, controller, onTrainingClips, onClose)
+}
+
+/** Raw "keep saying it" training takes for an off-device personal wake model (copied off over USB). */
+@Composable
+private fun TrainingClipsSession(context: Context, onClose: () -> Unit) {
   val store = remember { WakeCaptureStore.open(context) }
   if (store == null) {
     WakeCaptureUnavailable(onClose)

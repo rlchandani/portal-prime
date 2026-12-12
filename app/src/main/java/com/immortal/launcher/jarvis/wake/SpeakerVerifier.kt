@@ -11,31 +11,26 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import ai.onnxruntime.TensorInfo
 import android.content.Context
+import android.os.SystemClock
 import java.io.File
 import java.nio.FloatBuffer
 
 /**
- * Stage 3 of "Hey Jarvis": is it the enrolled owner speaking? WeSpeaker ResNet34 (VoxCeleb, CC-BY-4.0, bundled at
- * [SpeakerEnrollment.MODEL_ASSET] with its NOTICE) embeds a window through the training-matched [SpeakerFbank];
- * [SpeakerScorer] compares it with the owner's side-loaded enrollment (mean cosine + AS-norm, prototype threshold).
- *
- * Exactly the prototype that was evaluated offline (wake-research stage3 + holdout, PREREG.json): the window is the
- * 1.5 s ([WINDOW_SAMPLES]) ending at the stage-1 score peak, 16 kHz samples in [-1, 1]. The enrollment
- * (`wake/speaker-enrollment.json`) is owner-specific and only ever side-loaded, checked internal-first like
- * [WakeVerifierStore]. Without one, [create] returns null and nothing changes. Not wired into the wake engine yet.
- * Not thread-safe: one instance per thread (fbank scratch); ORT inference ~19 ms per window on one desktop core.
+ * The speaker-embedding model alone: WeSpeaker ResNet34 (VoxCeleb, CC-BY-4.0, bundled at
+ * [SpeakerEnrollment.MODEL_ASSET] with its NOTICE) behind the training-matched [SpeakerFbank]. Used by the wake engine
+ * (inside [SpeakerVerifier]) and by on-device enrollment. [embed] uses this instance's fbank scratch (one thread);
+ * [embedWith] takes the caller's own [SpeakerFbank], and the ORT session itself may run on several threads at once.
  */
-internal class SpeakerVerifier private constructor(
-    private val env: OrtEnvironment,
-    private val session: OrtSession,
-    val scorer: SpeakerScorer,
-) {
+internal class SpeakerModel private constructor(private val env: OrtEnvironment, private val session: OrtSession) {
   private val fbank = SpeakerFbank()
   private val inputName = session.inputNames.first()
+  val dim: Long = (session.outputInfo.values.first().info as TensorInfo).shape.last()
 
-  /** The raw (un-normalised) speaker embedding of [window]. */
-  fun embed(window: FloatArray): FloatArray {
-    val feats = fbank.compute(window)
+  /** The raw (un-normalised) speaker embedding of [window] (16 kHz samples in [-1, 1], >= one 25 ms frame). */
+  fun embed(window: FloatArray): FloatArray = embedWith(fbank, window)
+
+  fun embedWith(features: SpeakerFbank, window: FloatArray): FloatArray {
+    val feats = features.compute(window)
     val shape = longArrayOf(1, feats.frames.toLong(), SpeakerFbank.NUM_BINS.toLong())
     OnnxTensor.createTensor(env, FloatBuffer.wrap(feats.data), shape).use { input ->
       session.run(mapOf(inputName to input)).use { out ->
@@ -46,40 +41,87 @@ internal class SpeakerVerifier private constructor(
     }
   }
 
-  /**
-   * AS-normed speaker score of [window] (the 1.5 s ending at the stage-1 peak). Throws [IllegalArgumentException]
-   * for a window shorter than one 25 ms frame.
-   */
-  fun score(window: FloatArray): Double = scorer.score(embed(window))
-
-  /** True iff [window] scores at or above the enrollment's threshold. */
-  fun accept(window: FloatArray): Boolean = score(window) >= scorer.threshold
-
   fun close() = session.close()
+
+  companion object {
+    /** The model, or null if it fails to load (logged). */
+    fun create(context: Context): SpeakerModel? = runCatching {
+      val env = OrtEnvironment.getEnvironment()
+      val opts = OrtSession.SessionOptions().apply { setIntraOpNumThreads(1); setInterOpNumThreads(1) }
+      val bytes = context.assets.open(SpeakerEnrollment.MODEL_ASSET).use { it.readBytes() }
+      SpeakerModel(env, env.createSession(bytes, opts))
+    }.onFailure { android.util.Log.w("HearthpaneWake", "speaker model failed to load: ${it.message}") }.getOrNull()
+  }
+}
+
+/**
+ * Stage 3 of "Hey Jarvis": is it someone enrolled on this Portal speaking? [SpeakerModel] embeds the window and
+ * [SpeakerProfiles] scores it against every enrolled person (mean cosine + AS-norm, PREREG threshold), taking the best
+ * match. One person enrolled = exactly the prototype evaluated offline (wake-research stage3 + holdout, PREREG.json);
+ * the window is the 1.5 s ([WINDOW_SAMPLES]) ending at the stage-1 score peak, 16 kHz samples in [-1, 1].
+ *
+ * The profiles (`wake/speaker-enrollment.json`, side-loaded or written by "Teach Jarvis your voice") are checked
+ * internal-first like [WakeVerifierStore]. Without any, [create] returns null and nothing changes. [embed] / [match]
+ * belong to the capture thread; [embedOffThread] serves the implicit-enrollment worker, and [profiles] may be swapped
+ * from any thread. ORT inference ~19 ms per window on one desktop core; [create] warms it up once.
+ */
+internal class SpeakerVerifier(private val model: SpeakerModel, profiles: SpeakerProfiles) {
+  init {
+    require(model.dim == profiles.dim.toLong()) { "model embedding dim ${model.dim} != enrollment dim ${profiles.dim}" }
+  }
+
+  @Volatile var profiles: SpeakerProfiles = profiles
+    set(value) {
+      require(value.dim.toLong() == model.dim) { "profiles dim ${value.dim} != model dim ${model.dim}" }
+      field = value
+    }
+  private val lock = Any()
+  private var closed = false
+
+  val threshold: Double get() = profiles.threshold
+
+  /** The raw (un-normalised) speaker embedding of [window]. Capture thread. */
+  fun embed(window: FloatArray): FloatArray = model.embed(window)
+
+  /** The best-matching enrolled person for [window]; null only if every profile was forgotten meanwhile. */
+  fun match(window: FloatArray): SpeakerMatch? = profiles.match(embed(window))
+
+  /** The best person's AS-normed score of [window]. Throws [IllegalArgumentException] for a window under 25 ms. */
+  fun score(window: FloatArray): Double = match(window)?.score ?: Double.NEGATIVE_INFINITY
+
+  /** True iff [window] scores at or above the threshold for some enrolled person. */
+  fun accept(window: FloatArray): Boolean = match(window)?.accepted == true
+
+  /** [embed] from another thread (its own fbank scratch); null once [close]d. */
+  fun embedOffThread(window: FloatArray): FloatArray? = synchronized(lock) {
+    if (closed) null else model.embedWith(SpeakerFbank(), window)
+  }
+
+  fun close() = synchronized(lock) {
+    if (!closed) { closed = true; model.close() }
+  }
 
   companion object {
     private const val TAG = "HearthpaneWake"
     /** 1.5 s at 16 kHz: the prototype's window, ending at stage 1's peak. */
     const val WINDOW_SAMPLES = 24000
 
-    /** The verifier, or null when no valid enrollment is staged or the model fails to load (logged). */
+    /**
+     * The verifier, or null when no valid enrollment is staged or the model fails to load (logged). Warm-up: one score
+     * on a silent window, so the first real wake does not pay ORT's first-run cost (logged in ms).
+     */
     fun create(context: Context): SpeakerVerifier? {
-      val file = locate(context) ?: return null
-      val scorer = runCatching { SpeakerEnrollment.parse(file.readText()).getOrThrow() }
-          .onFailure { android.util.Log.w(TAG, "speaker enrollment rejected: ${it.message}") }
+      val profiles = SpeakerProfileStore.load(context)?.takeIf { it.people.isNotEmpty() } ?: return null
+      val model = SpeakerModel.create(context) ?: return null
+      val verifier = runCatching { SpeakerVerifier(model, profiles) }
+          .onFailure { model.close(); android.util.Log.w(TAG, "speaker check not built: ${it.message}") }
           .getOrNull() ?: return null
-      return runCatching {
-        val env = OrtEnvironment.getEnvironment()
-        val opts = OrtSession.SessionOptions().apply { setIntraOpNumThreads(1); setInterOpNumThreads(1) }
-        val bytes = context.assets.open(SpeakerEnrollment.MODEL_ASSET).use { it.readBytes() }
-        val session = env.createSession(bytes, opts)
-        val outDim = (session.outputInfo.values.first().info as TensorInfo).shape.last()
-        if (outDim != scorer.dim.toLong()) {
-          session.close()
-          error("model embedding dim $outDim != enrollment dim ${scorer.dim}")
-        }
-        SpeakerVerifier(env, session, scorer)
-      }.onFailure { android.util.Log.w(TAG, "speaker model failed to load: ${it.message}") }.getOrNull()
+      val t0 = SystemClock.elapsedRealtime()
+      val warm = runCatching { verifier.score(FloatArray(WINDOW_SAMPLES)) }
+      android.util.Log.i(TAG, "stage 3 warm-up: ${SystemClock.elapsedRealtime() - t0} ms" +
+          (warm.exceptionOrNull()?.let { " (${it.javaClass.simpleName})" } ?: "") +
+          ", ${profiles.people.size} enrolled")
+      return verifier
     }
 
     /** The staged enrollment: `filesDir/wake/` first, then `getExternalFilesDir("wake")/`; null if none. */

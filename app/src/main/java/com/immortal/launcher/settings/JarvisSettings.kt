@@ -99,8 +99,9 @@ internal object JarvisSettings {
                       "Teach Jarvis your voice",
                       value = { _, _ -> "" },
                       activity = WakeCaptureActivity::class.java,
-                      help = "Record a few short takes of your own “Jarvis” and “Hey Jarvis” so Jarvis learns to " +
-                          "hear you across the room. Owner only; clips stay on this Portal and are never uploaded.",
+                      help = "Say “Hey Jarvis” five times so Jarvis knows your voice and wakes only for the " +
+                          "people who live here. One voice per person; “Forget my voice” removes it. Only a voice " +
+                          "signature is kept, on this Portal, never uploaded.",
                       scope = SettingScope.HOUSEHOLD),
               ),
           defaults = { JarvisWakeConfig.Settings() },
