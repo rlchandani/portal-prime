@@ -69,6 +69,11 @@ internal class OpenWakeWordWake private constructor(
      */
     private val verifier: WakeVerifier? = null,
     private val enforce: Boolean = true,
+    /**
+     * The livekit-wakeword scorer ([LiveKitScorer]) instead of the openWakeWord mel → embedding → head chain, chosen per
+     * Portal (fleet `wake_engine livekit`). Same capture, fire, near-miss, verifier and hand-off logic either way.
+     */
+    private val livekit: LiveKitScorer? = null,
 ) {
   /** The last [VerifierFeatures.WIN] raw samples (pre-gain, as the verifier was trained), for the stage-2 check. */
   private val verifierRing = if (verifier != null) FloatArray(VerifierFeatures.WIN) else null
@@ -172,6 +177,7 @@ internal class OpenWakeWordWake private constructor(
     var tickMax = 0f
     var tracedAt = SystemClock.uptimeMillis()
     monitor?.onSessionStart(System.currentTimeMillis())
+    livekit?.reset() // each listening session starts from the warmed-up state, as the reference does
 
     try {
       while (running) {
@@ -196,6 +202,7 @@ internal class OpenWakeWordWake private constructor(
         verifierRing?.let { ring ->
           for (i in 0 until FRAME_SAMPLES) { ring[verifierPos] = frame[i] / PCM_SCALE; verifierPos = (verifierPos + 1) % ring.size }
         }
+        val livekitScore = livekit?.step(FloatArray(FRAME_SAMPLES) { frame[it] / PCM_SCALE })
         val rms = frameRms(frame)
         val targetGain = if (rms >= NOISE_FLOOR_RMS) minOf(MAX_GAIN, TARGET_RMS / rms) else UNITY_GAIN
         appliedGain = GAIN_SMOOTHING * appliedGain + (1f - GAIN_SMOOTHING) * targetGain
@@ -211,6 +218,7 @@ internal class OpenWakeWordWake private constructor(
         // The dry-run monitor must see exactly what the model sees, so it records the GAINED PCM.
         if (monitor != null && frameBytes != null) monitor.ring.append(toLittleEndian(gained, frameBytes), frameBytes.size)
 
+        val score: Float = if (livekitScore != null) livekitScore else {
         for (v in gained) {
           rawBuffer[rawWritePos] = v
           rawWritePos = (rawWritePos + 1) % rawBuffer.size
@@ -233,7 +241,8 @@ internal class OpenWakeWordWake private constructor(
         // The first few predictions run on a half-filled embedding window and are unreliable (openWakeWord skips them).
         if (++predictionCount <= SKIP_INITIAL_PREDICTIONS) continue
 
-        val score = classify(featureBuffer.subList(featureBuffer.size - FEATURE_WINDOW, featureBuffer.size))
+        classify(featureBuffer.subList(featureBuffer.size - FEATURE_WINDOW, featureBuffer.size))
+        }
         if (score > tickMax) tickMax = score
 
         val now = SystemClock.uptimeMillis()
@@ -348,6 +357,7 @@ internal class OpenWakeWordWake private constructor(
   }
 
   private fun closeSessions() {
+    runCatching { livekit?.close() }
     runCatching { wakeSession?.close() }
     runCatching { embedSession?.close() }
     runCatching { melSession?.close() }
@@ -521,6 +531,7 @@ internal class OpenWakeWordWake private constructor(
         listener: Listener,
         verifier: WakeVerifier? = null,
         enforce: Boolean = true,
+        livekit: LiveKitScorer? = null,
     ): OpenWakeWordWake? {
       val app = context.applicationContext
       val assetsPresent = runCatching {
@@ -531,7 +542,7 @@ internal class OpenWakeWordWake private constructor(
         Log.w(TAG, "openWakeWord assets missing under $ASSET_DIR/; using bundled detector")
         return null
       }
-      return OpenWakeWordWake(app, threshold.coerceIn(0.01f, 0.99f), monitor, wakeWordLabel, nogap, listener, verifier, enforce)
+      return OpenWakeWordWake(app, threshold.coerceIn(0.01f, 0.99f), monitor, wakeWordLabel, nogap, listener, verifier, enforce, livekit)
     }
   }
 }

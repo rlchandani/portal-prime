@@ -229,6 +229,8 @@ internal class FleetAndroidHost(private val context: Context) :
       com.immortal.launcher.jarvis.wake.WakeLog.apply(context, body)
   override fun wakeVerifier(body: JSONObject): JSONObject =
       com.immortal.launcher.jarvis.wake.WakeVerifierMode.apply(context, body)
+  override fun wakeReplay(body: JSONObject): JSONObject =
+      com.immortal.launcher.jarvis.wake.WakeReplay.apply(context, body)
   override fun roomCapture(body: JSONObject): JSONObject =
       com.immortal.launcher.jarvis.wake.RoomCaptureFiles.apply(context, body)
   override fun wakeSimulate(body: JSONObject): JSONObject {

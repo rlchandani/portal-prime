@@ -94,6 +94,8 @@ internal object HearthpaneWake {
   private var owwBuiltThreshold: Float? = null
   /** The verifier mode + staged file [oww] was built with ([WakeVerifierMode.signature]). */
   private var owwBuiltVerifier: String? = null
+  /** Whether [oww] was built with the livekit scorer; switching scorers rebuilds it. */
+  private var owwBuiltLivekit: Boolean? = null
   private var lastDecision: WakePolicy.Decision? = null
   private var jarvisWakeChecked = false
   private var retryMs = RETRY_MS
@@ -257,6 +259,8 @@ internal object HearthpaneWake {
     }
     // The threshold is fixed when the engine is built: a live tune left it on the old value until a restart (2026-12-05).
     val built = owwBuiltThreshold
+    val scorerChanged = owwBuiltLivekit != null && owwBuiltLivekit != WakeEngineChoice.livekit(app)
+    if (wantOww && oww != null && scorerChanged) { Log.i(TAG, "wake scorer changed; rebuilding"); oww?.delete(); oww = null }
     val verifierChanged = owwBuiltVerifier != null && owwBuiltVerifier != WakeVerifierMode.signature(app)
     if (wantOww && oww != null && verifierChanged) {
       Log.i(TAG, "wake verifier changed; rebuilding")
@@ -391,8 +395,11 @@ internal object HearthpaneWake {
       owwBuiltVerifier = WakeVerifierMode.signature(app)
       if (verifier != null) Log.i(TAG, "openWakeWord stage 2: verifier ${if (enforce) "enforcing" else "shadow"} " +
           "(threshold ${"%.3f".format(verifier.threshold)})")
+      val livekit = if (WakeEngineChoice.livekit(app)) LiveKitScorer.create(app) else null
+      owwBuiltLivekit = livekit != null
+      if (livekit != null) Log.i(TAG, "wake scorer: livekit-wakeword hey_jarvis")
       OpenWakeWordWake.create(app, OpenWakeWordWakeConfig.threshold(app).also { owwBuiltThreshold = it }, monitor,
-          WakeWord.current(app).label, nogap, OwwEvents, verifier, enforce)
+          WakeWord.current(app).label, nogap, OwwEvents, verifier, enforce, livekit)
           ?.also { oww = it }
     } ?: return false
     engine.start()

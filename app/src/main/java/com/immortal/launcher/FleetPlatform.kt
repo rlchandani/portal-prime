@@ -156,6 +156,8 @@ internal interface FleetActions {
   fun wakeSimulate(body: JSONObject): JSONObject = JSONObject()
   /** Room-capture files ([com.immortal.launcher.jarvis.wake.RoomCaptureFiles]). */
   fun roomCapture(body: JSONObject): JSONObject = JSONObject()
+  /** On-device livekit replay of a WAV ([com.immortal.launcher.jarvis.wake.WakeReplay]). */
+  fun wakeReplay(body: JSONObject): JSONObject = JSONObject()
   /** Stage-2 wake verifier mode ([com.immortal.launcher.jarvis.wake.WakeVerifierMode]). */
   fun wakeVerifier(body: JSONObject): JSONObject = JSONObject()
   fun isSettingsPage(page: String): Boolean

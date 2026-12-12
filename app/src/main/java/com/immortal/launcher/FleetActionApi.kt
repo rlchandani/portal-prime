@@ -67,6 +67,9 @@ internal class FleetActionApi(private val actions: FleetActions) {
       // Listen-only room recording files (operator only): {} status, {"before":ms} / {"clear":true} delete pulled files.
       "room_capture" -> json(200, JSONObject().put("ok", true).put("action", "room_capture")
           .put("result", actions.roomCapture(body)))
+      // Device↔host parity (operator only): {"path":"<wav>"}; on-device livekit scores per 80 ms step.
+      "wake_replay" -> json(200, JSONObject().put("ok", true).put("action", "wake_replay")
+          .put("result", actions.wakeReplay(body)))
       // Wake path test without a voice (operator only): {"score":0.9}; runs exactly what a heard wake runs.
       // Stage-2 verifier mode (operator only): {"mode":"enforce"|"shadow"|"off"}; answers mode/staged/threshold.
       "wake_verifier" -> json(200, JSONObject().put("ok", true).put("action", "wake_verifier")

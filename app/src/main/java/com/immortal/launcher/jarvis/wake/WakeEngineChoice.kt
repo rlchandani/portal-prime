@@ -25,22 +25,26 @@ internal object WakeEngineChoice {
   const val OFF = "off"
   /** Listen-only room recording ([RoomCapture]); no engine runs and Jarvis never opens (consented 2026-12-08). */
   const val RECORD = "record"
+  /** livekit-wakeword hey_jarvis on the openWakeWord capture/fire path ([LiveKitScorer]). */
+  const val LIVEKIT = "livekit"
   private const val PREFS = "hearthpane_wake_engine"
   private const val KEY = "engine"
 
   /** The engine to run: an explicit choice wins; with none, the build flag decides. Pure. */
   fun owwOn(buildFlag: Boolean, choice: String?): Boolean = when (choice) {
-    OWW -> true
+    OWW, LIVEKIT -> true
     MICRO, OFF, RECORD -> false
     else -> buildFlag
   }
 
-  fun choice(context: Context): String? = prefs(context).getString(KEY, null)?.takeIf { it == OWW || it == MICRO || it == OFF || it == RECORD }
+  fun choice(context: Context): String? = prefs(context).getString(KEY, null)?.takeIf { it == OWW || it == MICRO || it == OFF || it == RECORD || it == LIVEKIT }
 
   /** Wake is switched off on this Portal: no engine runs and the mic is released ([WakePolicy.Facts.enabled]). */
   fun off(context: Context): Boolean = choice(context) == OFF
 
   fun recording(context: Context): Boolean = choice(context) == RECORD
+
+  fun livekit(context: Context): Boolean = choice(context) == LIVEKIT
 
   fun owwOn(context: Context): Boolean = owwOn(BuildConfig.OWW_WAKE_ENABLED, choice(context))
 
@@ -48,8 +52,8 @@ internal object WakeEngineChoice {
     val engine = body.optString("engine")
     when {
       body.optBoolean("clear") -> prefs(context).edit().remove(KEY).apply()
-      engine == OWW || engine == MICRO || engine == OFF || engine == RECORD -> prefs(context).edit().putString(KEY, engine).apply()
-      body.has("engine") -> return status(context).put("error", "engine must be \"oww\", \"micro\", \"off\" or \"record\"")
+      engine == OWW || engine == MICRO || engine == OFF || engine == RECORD || engine == LIVEKIT -> prefs(context).edit().putString(KEY, engine).apply()
+      body.has("engine") -> return status(context).put("error", "engine must be \"oww\", \"livekit\", \"micro\", \"off\" or \"record\"")
     }
     if (body.has("engine") || body.has("clear")) HearthpaneWake.refresh(context) // swap engines now
     return status(context)
@@ -58,7 +62,7 @@ internal object WakeEngineChoice {
   private fun status(context: Context): JSONObject = JSONObject()
       .put("choice", choice(context) ?: JSONObject.NULL)
       .put("buildDefault", if (BuildConfig.OWW_WAKE_ENABLED) OWW else MICRO)
-      .put("running", if (off(context)) OFF else if (recording(context)) RECORD else if (owwOn(context)) OWW else MICRO)
+      .put("running", if (off(context)) OFF else if (recording(context)) RECORD else if (livekit(context)) LIVEKIT else if (owwOn(context)) OWW else MICRO)
       .put("capture", RoomCaptureFiles.status(context))
       .put("owwThreshold", OpenWakeWordWakeConfig.threshold(context).toDouble())
 

@@ -36,7 +36,8 @@ internal object OpenWakeWordWakeConfig {
 
   /** The detection threshold [OpenWakeWordWake] fires at — the live [WakeThresholdTune] override if set,
    * else [DEFAULT_THRESHOLD]. Clamped to a sane open interval by the engine. */
-  fun threshold(context: Context): Float = WakeThresholdTune.override(context) ?: DEFAULT_THRESHOLD
+  fun threshold(context: Context): Float = WakeThresholdTune.override(context)
+      ?: if (WakeEngineChoice.livekit(context)) LiveKitScorer.DEFAULT_THRESHOLD else DEFAULT_THRESHOLD
 
   /**
    * True only when the openWakeWord engine is compiled in (`-PportalOwwWake=true`). Defaults OFF, so
