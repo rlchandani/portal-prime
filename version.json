@@ -1,6 +1,6 @@
 {
-  "versionCode": 360,
-  "versionName": "1.367",
+  "versionCode": 361,
+  "versionName": "1.368",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
   "notes": "Internal: groundwork for a better Hey Jarvis detector (stays off; nothing changes for you)."
 }
