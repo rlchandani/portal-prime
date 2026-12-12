@@ -34,7 +34,8 @@ internal object WakeVerifierMode {
 
   /** Changes when the mode or the staged file changes, so the engine rebuilds. */
   fun signature(context: Context): String =
-      "${mode(context)}:${WakeVerifierStore.locate(context)?.let { "${it.length()}@${it.lastModified()}" } ?: "none"}"
+      "${mode(context)}:${WakeVerifierStore.locate(context)?.let { "${it.length()}@${it.lastModified()}" } ?: "none"}:" +
+          (SpeakerVerifier.locate(context)?.let { "${it.length()}@${it.lastModified()}" } ?: "none")
 
   fun apply(context: Context, body: JSONObject): JSONObject {
     val mode = body.optString("mode")

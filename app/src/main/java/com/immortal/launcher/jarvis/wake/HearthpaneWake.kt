@@ -396,10 +396,15 @@ internal object HearthpaneWake {
       if (verifier != null) Log.i(TAG, "openWakeWord stage 2: verifier ${if (enforce) "enforcing" else "shadow"} " +
           "(threshold ${"%.3f".format(verifier.threshold)})")
       val livekit = if (WakeEngineChoice.livekit(app)) LiveKitScorer.create(app) else null
+      // Stage 3 rides the verifier mode (enforce / shadow / off) on the livekit scorer; built on the capture thread.
+      val speakerMode = WakeVerifierMode.mode(app)
+      val speakerFactory: (() -> SpeakerVerifier?)? =
+          if (livekit != null && speakerMode != WakeVerifierMode.OFF) ({ SpeakerVerifier.create(app) }) else null
       owwBuiltLivekit = livekit != null
       if (livekit != null) Log.i(TAG, "wake scorer: livekit-wakeword hey_jarvis")
       OpenWakeWordWake.create(app, OpenWakeWordWakeConfig.threshold(app).also { owwBuiltThreshold = it }, monitor,
-          WakeWord.current(app).label, nogap, OwwEvents, verifier, enforce, livekit)
+          WakeWord.current(app).label, nogap, OwwEvents, if (livekit != null) null else verifier, enforce, livekit,
+          speakerFactory, speakerMode == WakeVerifierMode.ENFORCE)
           ?.also { oww = it }
     } ?: return false
     engine.start()

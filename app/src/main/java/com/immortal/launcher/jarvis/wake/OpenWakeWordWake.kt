@@ -74,9 +74,22 @@ internal class OpenWakeWordWake private constructor(
      * Portal (fleet `wake_engine livekit`). Same capture, fire, near-miss, verifier and hand-off logic either way.
      */
     private val livekit: LiveKitScorer? = null,
+    /**
+     * Stage 3 (frozen "S6", 2026-12-11: 0 false accepts in 71 h of this household's audio): built on the capture thread
+     * (model + enrollment are ~30 MB), scored on the 1.5 s ending at stage 1's PEAK as in the validated prototype.
+     * [speakerEnforce] false = shadow: score and log every fire, block nothing.
+     */
+    private val speakerFactory: (() -> SpeakerVerifier?)? = null,
+    private val speakerEnforce: Boolean = true,
 ) {
+  private var speaker: SpeakerVerifier? = null
+  /** A stage-1 crossing waiting for its peak before the speaker check ([PEAK_WAIT_FRAMES] at most). */
+  private var peakPending = false
+  private var peakScore = 0f
+  private var peakFrames = 0
+  private var peakWindow: FloatArray? = null
   /** The last [VerifierFeatures.WIN] raw samples (pre-gain, as the verifier was trained), for the stage-2 check. */
-  private val verifierRing = if (verifier != null) FloatArray(VerifierFeatures.WIN) else null
+  private val verifierRing = if (verifier != null || speakerFactory != null) FloatArray(VerifierFeatures.WIN) else null
   private var verifierPos = 0
   /** The wake signal, shaped like [WakeMic.Events] so [HearthpaneWake] can consume either engine. */
   interface Listener {
@@ -136,6 +149,11 @@ internal class OpenWakeWordWake private constructor(
     Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
     try {
       if (!ensureModels()) return report("models unavailable")
+      if (speakerFactory != null && speaker == null) {
+        speaker = speakerFactory.invoke()
+        Log.i(TAG, if (speaker != null) "stage 3: speaker check ${if (speakerEnforce) "enforcing" else "shadow"}"
+            else "stage 3: no speaker enrollment staged; stage 1 only")
+      }
       val record = openRecord() ?: return report("mic unavailable")
       try {
         loop(record)
@@ -262,6 +280,32 @@ internal class OpenWakeWordWake private constructor(
           }
           prevScore = score
           // Never fire in monitor mode: keep listening so the whole conversation is measured.
+        } else if (peakPending) {
+          // Follow the crossing to its peak, then check the speaker on the 1.5 s ending there (the validated window).
+          val ring = verifierRing
+          if (score > peakScore && peakFrames < PEAK_WAIT_FRAMES && ring != null) {
+            peakScore = score; peakFrames++; peakWindow = orderedWindow(ring, verifierPos); continue
+          }
+          peakPending = false
+          lastFireUptimeMs = now
+          val sv = speaker
+          val window = peakWindow
+          val sScore = if (sv != null && window != null) runCatching { sv.score(window) }.getOrNull() else null
+          if (sv != null && sScore != null) {
+            val pass = sScore >= sv.scorer.threshold
+            Log.i(TAG, "stage 3 speaker: ${if (pass) "pass" else "reject"} (peak ${"%.2f".format(peakScore)}, " +
+                "speaker ${"%.3f".format(sScore)} / ${"%.3f".format(sv.scorer.threshold)}${if (speakerEnforce) "" else ", shadow"})")
+            if (!pass) listener.onVerifierReject(peakScore, sScore)
+            if (!pass && speakerEnforce) continue
+          }
+          Log.i(TAG, "openWakeWord fire: score=${"%.2f".format(peakScore)}")
+          nogapBuffer?.trigger()
+          listener.onWake(now, peakScore)
+          bridge(record, frame, nogapBuffer, nogapRawBytes)
+          return report("stopped")
+        } else if (score >= threshold && now - lastFireUptimeMs > DEBOUNCE_MS && speaker != null && verifierRing != null) {
+          nearMiss.clear()
+          peakPending = true; peakScore = score; peakFrames = 0; peakWindow = orderedWindow(verifierRing, verifierPos)
         } else if (score >= threshold && now - lastFireUptimeMs > DEBOUNCE_MS) {
           nearMiss.clear()
           lastFireUptimeMs = now
@@ -358,6 +402,7 @@ internal class OpenWakeWordWake private constructor(
 
   private fun closeSessions() {
     runCatching { livekit?.close() }
+    runCatching { speaker?.close() }; speaker = null
     runCatching { wakeSession?.close() }
     runCatching { embedSession?.close() }
     runCatching { melSession?.close() }
@@ -476,6 +521,8 @@ internal class OpenWakeWordWake private constructor(
       FloatArray(ring.size) { ring[(pos + it) % ring.size] }
 
   companion object {
+    /** Steps (80 ms each) to wait for stage 1's peak after the crossing before the speaker check. */
+    private const val PEAK_WAIT_FRAMES = 5
     /** 16-bit PCM to [-1, 1], the verifier's training scale. */
     private const val PCM_SCALE = 32768f
     private const val TAG = "HearthpaneWake"
@@ -532,6 +579,8 @@ internal class OpenWakeWordWake private constructor(
         verifier: WakeVerifier? = null,
         enforce: Boolean = true,
         livekit: LiveKitScorer? = null,
+        speakerFactory: (() -> SpeakerVerifier?)? = null,
+        speakerEnforce: Boolean = true,
     ): OpenWakeWordWake? {
       val app = context.applicationContext
       val assetsPresent = runCatching {
@@ -542,7 +591,7 @@ internal class OpenWakeWordWake private constructor(
         Log.w(TAG, "openWakeWord assets missing under $ASSET_DIR/; using bundled detector")
         return null
       }
-      return OpenWakeWordWake(app, threshold.coerceIn(0.01f, 0.99f), monitor, wakeWordLabel, nogap, listener, verifier, enforce, livekit)
+      return OpenWakeWordWake(app, threshold.coerceIn(0.01f, 0.99f), monitor, wakeWordLabel, nogap, listener, verifier, enforce, livekit, speakerFactory, speakerEnforce)
     }
   }
 }

@@ -34,8 +34,21 @@ internal object WakeReplay {
       }
     } finally { scorer.close() }
     val ms = (System.nanoTime() - started) / 1e6
-    return JSONObject().put("steps", scores.length()).put("max", best.toDouble())
+    val out = JSONObject().put("steps", scores.length()).put("max", best.toDouble())
         .put("msPerStep", if (scores.length() > 0) ms / scores.length() else 0.0).put("scores", scores)
+    // Stage 3 on the 1.5 s ending at the peak step (the validated window), when an enrollment is staged.
+    val peak = (0 until scores.length()).maxByOrNull { scores.getDouble(it) } ?: return out
+    val end = minOf(pcm.size, (peak + 1) * n)
+    val window = FloatArray(SpeakerVerifier.WINDOW_SAMPLES)
+    val start = end - window.size
+    for (k in window.indices) { val src = start + k; if (src >= 0) window[k] = pcm[src] / 32768f }
+    SpeakerVerifier.create(context)?.let { sv ->
+      try {
+        val t0 = System.nanoTime(); val sScore = sv.score(window); val sMs = (System.nanoTime() - t0) / 1e6
+        out.put("speaker", sScore).put("speakerThreshold", sv.scorer.threshold).put("speakerMs", sMs).put("peakStep", peak)
+      } finally { sv.close() }
+    }
+    return out
   }
 
   /** Samples of a canonical 44-byte-header PCM WAV (16 kHz mono 16-bit), or null. Pure. */
