@@ -1,0 +1,29 @@
+Speaker check model (stage 3 of "Hey Jarvis"): wespeaker_en_voxceleb_resnet34.onnx
+
+WeSpeaker ResNet34 speaker-embedding model, pretrained on VoxCeleb, by the WeSpeaker project
+(https://github.com/wenet-e2e/wespeaker). Copyright the WeSpeaker authors.
+Licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0):
+https://creativecommons.org/licenses/by/4.0/
+Original model: https://wespeaker-1256283475.cos.ap-shanghai.myqcloud.com/models/voxceleb/voxceleb_resnet34.onnx
+This file is the ONNX export with model metadata distributed by the sherpa-onnx project
+(https://github.com/k2-fsa/sherpa-onnx, speaker-recongition-models release). It is included unmodified.
+SHA-256 6928c40c3b5c695352998c261cb6f2250c4e52a991e324c0f63c2e10fe7c31f8
+The model is provided "as is", without warranties; see the licence.
+
+Front end: SpeakerFbank / SpeakerRfft are a Kotlin port of the Kaldi fbank as implemented by
+kaldi-native-fbank (https://github.com/csukuangfj/kaldi-native-fbank, Apache License 2.0,
+http://www.apache.org/licenses/LICENSE-2.0) with its FFT from KISS FFT
+(https://github.com/mborgerding/kissfft, commit febd4caeed32e33ad8b2e0bb5ea77542c40f18ec),
+Copyright (c) 2003-2010 Mark Borgerding, BSD 3-Clause License: Redistribution and use in source and
+binary forms, with or without modification, are permitted provided that the following conditions are
+met: redistributions of source code must retain the above copyright notice, this list of conditions
+and the following disclaimer; redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the documentation and/or other
+materials provided with the distribution; neither the author nor the names of any contributors may
+be used to endorse or promote products derived from this software without specific prior written
+permission. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY
+EXPRESS OR IMPLIED WARRANTIES ARE DISCLAIMED.
+
+The owner's enrollment (wake/speaker-enrollment.json: voice embeddings, cohort statistics and the
+decision threshold) is owner-specific. Like the personal wake model it is loaded at runtime only and
+is never bundled in this app, committed, synced to phones or shipped over OTA.
