@@ -1,6 +1,6 @@
 {
-  "versionCode": 362,
-  "versionName": "1.369",
+  "versionCode": 363,
+  "versionName": "1.370",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Jarvis: Teach Jarvis your voice now takes just 5 phrases, supports each family member, and can forget a voice. Hey Jarvis itself stays off for now."
+  "notes": "Jarvis: tuned the new Hey Jarvis detector after a week of testing in your home (it stays off until you turn it on)."
 }
