@@ -84,8 +84,12 @@ internal class LiveKitScorer private constructor(private val env: OrtEnvironment
     private const val OUT_SUFFIX = "_out"
     /** Bench/room operating point: 1 false accept in 49 h of this household's audio (2026-12-10). */
     const val DEFAULT_THRESHOLD = 0.75f
-    /** Stage 1 of the frozen S6 cascade (holdout/PREREG.json): 0.60 followed by the speaker check. */
-    const val S6_THRESHOLD = 0.60f
+    /**
+     * Stage 1 of the selected cascade, S9 (holdout/PREREG3.json, proof run 2026-12-14): 0.45 followed by the speaker
+     * check. 0 false accepts over 75.27 h of fresh household audio (one-sided 95% ≤ 0.040/h) and the best simulated owner
+     * recall (two tries: 97% quiet / 77% evening). S6 at 0.60 also passed but hears the owner less (83% / 62%).
+     */
+    const val S6_THRESHOLD = 0.45f
 
     fun create(context: Context): LiveKitScorer? = runCatching {
       val env = OrtEnvironment.getEnvironment()
