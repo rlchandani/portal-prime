@@ -283,7 +283,10 @@ internal object HearthpaneWake {
     return WakePolicy.Facts(
         // Room capture runs under the same listen policy (pauses for calls, camera, other apps) even though the household
         // wake switch is off: it records what wake would hear, and never opens Jarvis.
-        enabled = (JarvisWakeConfig.load(app).wakeOnScreens || WakeEngineChoice.recording(app)) && !WakeEngineChoice.off(app),
+        // A Portal switched to the validated livekit cascade is on by its own choice, so the household switch can stay off
+        // and no other Portal (e.g. one offline today) comes back on its old engine (owner go for Family, 2026-12-15).
+        enabled = (JarvisWakeConfig.load(app).wakeOnScreens || WakeEngineChoice.recording(app) ||
+            WakeEngineChoice.livekit(app)) && !WakeEngineChoice.off(app),
         micPermission = app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
         jarvisInstalled = jarvisInstalled(),
         modelReady = modelState != ModelState.FAILED,
