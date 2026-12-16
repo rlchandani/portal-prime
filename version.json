@@ -1,6 +1,6 @@
 {
-  "versionCode": 363,
-  "versionName": "1.370",
+  "versionCode": 364,
+  "versionName": "1.371",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Jarvis: tuned the new Hey Jarvis detector after a week of testing in your home (it stays off until you turn it on)."
+  "notes": "Jarvis: Hey Jarvis is back on the Family Area Portal with the new detector that checks it's your voice. Other rooms stay off."
 }
