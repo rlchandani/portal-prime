@@ -403,9 +403,10 @@ internal object HearthpaneWake {
       val nogap = if (monitorOn) null else WakeMic.Nogap { pcm -> NogapHandoff.write(app, pcm) }
       val (verifier, enforce) = WakeVerifierMode.load(app)
       owwBuiltVerifier = WakeVerifierMode.signature(app)
-      if (verifier != null) Log.i(TAG, "openWakeWord stage 2: verifier ${if (enforce) "enforcing" else "shadow"} " +
-          "(threshold ${"%.3f".format(verifier.threshold)})")
       val livekit = if (WakeEngineChoice.livekit(app)) LiveKitScorer.create(app) else null
+      // The livekit path never runs the legacy stage-2 verifier (passed as null below), so only log it when it is used.
+      if (verifier != null && livekit == null) Log.i(TAG, "openWakeWord stage 2: verifier ${if (enforce) "enforcing" else "shadow"} " +
+          "(threshold ${"%.3f".format(verifier.threshold)})")
       // Stage 3 rides the verifier mode (enforce / shadow / off) on the livekit scorer; built on the capture thread.
       val speakerMode = WakeVerifierMode.mode(app)
       val speakerFactory: (() -> SpeakerVerifier?)? =
