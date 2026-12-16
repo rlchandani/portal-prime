@@ -46,9 +46,9 @@ internal object WakeVerifierMode {
   }
 
   private fun status(context: Context): JSONObject {
-    val v = WakeVerifierStore.load(context)
-    return JSONObject().put("mode", mode(context)).put("staged", v != null)
-        .put("threshold", v?.threshold ?: JSONObject.NULL)
+    val speaker = SpeakerProfileStore.load(context)
+    return WakeVerifierStatus.json(mode(context), WakeEngineChoice.livekit(context), WakeVerifierStore.load(context)?.threshold,
+        speaker?.threshold, speaker?.people?.size ?: 0)
   }
 
   private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
