@@ -63,6 +63,7 @@ internal object WakeEngineChoice {
       .put("choice", choice(context) ?: JSONObject.NULL)
       .put("buildDefault", if (BuildConfig.OWW_WAKE_ENABLED) OWW else MICRO)
       .put("running", if (off(context)) OFF else if (recording(context)) RECORD else if (livekit(context)) LIVEKIT else if (owwOn(context)) OWW else MICRO)
+      .put("decision", HearthpaneWake.decisionLabel())
       .put("capture", RoomCaptureFiles.status(context))
       .put("owwThreshold", OpenWakeWordWakeConfig.threshold(context).toDouble())
 

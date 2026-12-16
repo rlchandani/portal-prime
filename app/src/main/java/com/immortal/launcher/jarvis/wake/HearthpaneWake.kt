@@ -96,7 +96,11 @@ internal object HearthpaneWake {
   private var owwBuiltVerifier: String? = null
   /** Whether [oww] was built with the livekit scorer; switching scorers rebuilds it. */
   private var owwBuiltLivekit: Boolean? = null
-  private var lastDecision: WakePolicy.Decision? = null
+  // Written on the main thread, read by the fleet status thread ([decisionLabel]).
+  @Volatile private var lastDecision: WakePolicy.Decision? = null
+
+  /** The live listen/pause decision for the fleet `wake_engine` status, so "is it hearing the room?" is one call. */
+  fun decisionLabel(): String = WakePolicy.label(lastDecision)
   private var jarvisWakeChecked = false
   private var retryMs = RETRY_MS
   private var startPending = false

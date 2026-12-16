@@ -97,4 +97,11 @@ internal object WakePolicy {
     }
     return reason?.let { Decision.Pause(it) } ?: Decision.Listen
   }
+
+  /** The decision as the fleet status reports it: "listening", "paused: <reason>", or "unknown" before the first one. */
+  fun label(decision: Decision?): String = when (decision) {
+    Decision.Listen -> "listening"
+    is Decision.Pause -> "paused: ${decision.reason.log}"
+    null -> "unknown"
+  }
 }
