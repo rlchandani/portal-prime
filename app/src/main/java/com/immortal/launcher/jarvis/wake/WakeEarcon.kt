@@ -21,8 +21,9 @@ import com.immortal.launcher.R
 internal object WakeEarcon {
   private const val TAG = "HearthpaneWake"
   private const val VOLUME = 0.55f
-  private var pool: SoundPool? = null
-  private var soundId = 0
+  // Written once by [preload] on the main thread, read by [play] on the capture thread (OWW fires play it there).
+  @Volatile private var pool: SoundPool? = null
+  @Volatile private var soundId = 0
   @Volatile private var ready = false
 
   fun preload(context: Context) {
@@ -36,7 +37,10 @@ internal object WakeEarcon {
     pool = p
   }
 
-  /** Play now if enabled and outside quiet hours. Main thread; never throws. */
+  /**
+   * Play now if enabled and outside quiet hours. Any thread (SoundPool.play is thread-safe): an openWakeWord fire calls
+   * it from the capture thread so the tone isn't queued behind the main thread (~230 ms live, 2026-12-20). Never throws.
+   */
   fun play(context: Context) {
     if (!JarvisWakeConfig.load(context).wakeSound) return
     if (runCatching { ChimeConfig.isQuietNow(context, quietMinute()) }.getOrDefault(false)) return

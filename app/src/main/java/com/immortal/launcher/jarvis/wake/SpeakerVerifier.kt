@@ -44,10 +44,17 @@ internal class SpeakerModel private constructor(private val env: OrtEnvironment,
   fun close() = session.close()
 
   companion object {
+    /**
+     * Intra-op threads for one embedding. The check sits between "Hey Jarvis" and the tone: on one Portal core it took
+     * ~550 ms live (2026-12-20). The same graph split over 4 of the 8 cores computes the same embedding (only float
+     * summation order can differ, ~1e-6), so the validated decisions stand; parity is re-checked with fleet wake_replay.
+     */
+    const val THREADS = 4
+
     /** The model, or null if it fails to load (logged). */
     fun create(context: Context): SpeakerModel? = runCatching {
       val env = OrtEnvironment.getEnvironment()
-      val opts = OrtSession.SessionOptions().apply { setIntraOpNumThreads(1); setInterOpNumThreads(1) }
+      val opts = OrtSession.SessionOptions().apply { setIntraOpNumThreads(THREADS); setInterOpNumThreads(1) }
       val bytes = context.assets.open(SpeakerEnrollment.MODEL_ASSET).use { it.readBytes() }
       SpeakerModel(env, env.createSession(bytes, opts))
     }.onFailure { android.util.Log.w("HearthpaneWake", "speaker model failed to load: ${it.message}") }.getOrNull()

@@ -472,9 +472,9 @@ internal object HearthpaneWake {
     true
   }.getOrDefault(false)
 
-  private fun handleWake(heardAtMs: Long, score: Float) {
+  private fun handleWake(heardAtMs: Long, score: Float, tonePlayed: Boolean = false) {
     retryMs = RETRY_MS
-    WakeEarcon.play(app) // instant "heard you", before arbitration and the card (~1 s)
+    if (!tonePlayed) WakeEarcon.play(app) // instant "heard you", before arbitration and the card (~1 s)
     // Count it (moment, engine, score; never audio) for the per-Portal engine trial (2026-12-05).
     val engine = if (oww != null && OpenWakeWordWakeConfig.isEnabled(app)) WakeEngineChoice.OWW else WakeEngineChoice.MICRO
     loader.execute { WakeLog.record(app, WakeLog.Event(System.currentTimeMillis(), engine, score)) }
@@ -575,7 +575,9 @@ internal object HearthpaneWake {
   /** The openWakeWord engine's detections, routed into the identical wake path as the bundled detector. */
   private object OwwEvents : OpenWakeWordWake.Listener {
     override fun onWake(uptimeMs: Long, score: Float) {
-      main.post { handleWake(uptimeMs, score) }
+      // The tone plays here, on the capture thread, the instant stage 3 passes; the rest needs the main thread.
+      val toned = ::app.isInitialized && runCatching { WakeEarcon.play(app) }.isSuccess
+      main.post { handleWake(uptimeMs, score, tonePlayed = toned) }
     }
 
     override fun onNearMiss(peak: Float) {
