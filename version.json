@@ -1,6 +1,6 @@
 {
-  "versionCode": 365,
-  "versionName": "1.372",
+  "versionCode": 366,
+  "versionName": "1.373",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Jarvis: behind-the-scenes status fixes so the new Hey Jarvis on the Family Area Portal can be monitored more reliably. No change to how it works."
+  "notes": "Jarvis: Hey Jarvis on the Family Area Portal answers faster — the 'heard you' tone now plays about three-quarters of a second sooner."
 }
