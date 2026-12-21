@@ -1,6 +1,6 @@
 {
-  "versionCode": 371,
-  "versionName": "1.378",
+  "versionCode": 372,
+  "versionName": "1.379",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Behind-the-scenes: a test hook for making Hey Jarvis listening lighter on the Family Area Portal. No change to how it works."
+  "notes": "Behind-the-scenes: tools to check Jarvis's setup and test talking over Jarvis. No change to how it works."
 }
