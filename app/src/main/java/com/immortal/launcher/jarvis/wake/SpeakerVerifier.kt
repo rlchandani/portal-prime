@@ -54,7 +54,11 @@ internal class SpeakerModel private constructor(private val env: OrtEnvironment,
     /** The model, or null if it fails to load (logged). */
     fun create(context: Context): SpeakerModel? = runCatching {
       val env = OrtEnvironment.getEnvironment()
-      val opts = OrtSession.SessionOptions().apply { setIntraOpNumThreads(THREADS); setInterOpNumThreads(1) }
+      // No spin-waiting: the check runs a few times an hour, so pool threads must sleep between runs, not spin.
+      val opts = OrtSession.SessionOptions().apply {
+        setIntraOpNumThreads(THREADS); setInterOpNumThreads(1)
+        addConfigEntry("session.intra_op.allow_spinning", "0")
+      }
       val bytes = context.assets.open(SpeakerEnrollment.MODEL_ASSET).use { it.readBytes() }
       SpeakerModel(env, env.createSession(bytes, opts))
     }.onFailure { android.util.Log.w("HearthpaneWake", "speaker model failed to load: ${it.message}") }.getOrNull()

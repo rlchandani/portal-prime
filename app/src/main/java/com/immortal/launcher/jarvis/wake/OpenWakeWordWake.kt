@@ -225,11 +225,13 @@ internal class OpenWakeWordWake private constructor(
     var tracedAt = SystemClock.uptimeMillis()
     monitor?.onSessionStart(System.currentTimeMillis())
     livekit?.reset() // each listening session starts from the warmed-up state, as the reference does
+    WakeCpu.onSessionStart()
 
     try {
       while (running) {
         val read = record.read(frame, 0, FRAME_SAMPLES)
         if (read < 0) return report("read error $read")
+        WakeCpu.onCaptureFrame()
         if (read != FRAME_SAMPLES) continue
 
         // Buffer the RAW pre-AGC pre-roll for the zero-gap handoff, BEFORE the in-place gain below. Feeding gained
