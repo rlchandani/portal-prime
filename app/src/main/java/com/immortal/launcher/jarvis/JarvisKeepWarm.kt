@@ -19,16 +19,32 @@ import java.util.concurrent.atomic.AtomicLong
  */
 internal object JarvisKeepWarm {
   const val MIN_INTERVAL_MS = 120_000L
+  /**
+   * A stage-1 "Hey Jarvis" crossing warms Jarvis while the speaker check and peak follow still run (~0.3–0.6 s head
+   * start on the card). Crossings come in bursts (10–14/h on busy evenings), so at most one warm per this interval.
+   */
+  const val CANDIDATE_INTERVAL_MS = 20_000L
+  /** While wake listens, re-warm this often so a wake after hours of idle still finds Jarvis warm (2.5 s card, 12-20). */
+  const val IDLE_INTERVAL_MS = 600_000L
   private val lastMs = AtomicLong(0L)
 
-  /** Whether a warm is due at [nowMs] after one at [lastMs] (0 = never). Pure. */
-  fun due(nowMs: Long, lastMs: Long): Boolean = lastMs == 0L || nowMs - lastMs >= MIN_INTERVAL_MS
+  /** Whether a warm is due at [nowMs] after one at [lastMs] (0 = never), at most every [intervalMs]. Pure. */
+  fun due(nowMs: Long, lastMs: Long, intervalMs: Long = MIN_INTERVAL_MS): Boolean =
+      lastMs == 0L || nowMs - lastMs >= intervalMs
 
   /** A Hearthpane screen resumed. Main thread; the call itself runs on the companion IPC thread. */
-  fun onScreenResumed(context: Context) {
+  fun onScreenResumed(context: Context) = warmIfDue(context, MIN_INTERVAL_MS)
+
+  /** Stage 1 heard a possible "Hey Jarvis" (before the speaker check). Any thread. */
+  fun onWakeCandidate(context: Context) = warmIfDue(context, CANDIDATE_INTERVAL_MS)
+
+  /** Wake is listening (the minute tick). Main thread. */
+  fun onListening(context: Context) = warmIfDue(context, IDLE_INTERVAL_MS)
+
+  private fun warmIfDue(context: Context, intervalMs: Long) {
     val now = SystemClock.elapsedRealtime()
     val last = lastMs.get()
-    if (!due(now, last) || !lastMs.compareAndSet(last, now)) return
+    if (!due(now, last, intervalMs) || !lastMs.compareAndSet(last, now)) return
     RemoteCompanionJarvis.warm(context)
   }
 }

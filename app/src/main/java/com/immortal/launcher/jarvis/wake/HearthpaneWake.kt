@@ -325,6 +325,8 @@ internal object HearthpaneWake {
       Log.i(TAG, if (decision is WakePolicy.Decision.Pause) "paused: ${decision.reason.log}" else "listening")
       lastDecision = decision
     }
+    // While wake listens, keep Jarvis warm (at most every 10 min) so a wake after hours of idle opens a warm card.
+    if (decision is WakePolicy.Decision.Listen) com.immortal.launcher.jarvis.JarvisKeepWarm.onListening(app)
     main.removeCallbacks(minuteTick)
     if (resumed?.get() != null) main.postDelayed(minuteTick, MINUTE_MS - System.currentTimeMillis() % MINUTE_MS)
     if (decision is WakePolicy.Decision.Pause) {
@@ -586,6 +588,10 @@ internal object HearthpaneWake {
 
     override fun onNearMiss(peak: Float) {
       loader.execute { WakeLog.record(app, WakeLog.Event(System.currentTimeMillis(), NEAR_MISS, peak)) }
+    }
+
+    override fun onCandidate() {
+      if (::app.isInitialized) com.immortal.launcher.jarvis.JarvisKeepWarm.onWakeCandidate(app)
     }
 
     override fun onVerifierReject(score: Float, verifierScore: Double) {

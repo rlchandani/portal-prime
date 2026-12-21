@@ -102,6 +102,9 @@ internal class OpenWakeWordWake private constructor(
     /** A score bump that peaked at [peak] below the threshold and passed ([WakeNearMiss]); a number only. */
     fun onNearMiss(peak: Float) = Unit
 
+    /** Stage 1 crossed the threshold; the peak follow and speaker check are about to run. Capture thread. */
+    fun onCandidate() = Unit
+
     /** Stage 2 rejected a fire of [score] (verifier [verifierScore]); numbers only. */
     fun onVerifierReject(score: Float, verifierScore: Double) = Unit
 
@@ -334,6 +337,7 @@ internal class OpenWakeWordWake private constructor(
         } else if (score >= threshold && now - lastFireUptimeMs > DEBOUNCE_MS && speaker != null && verifierRing != null) {
           nearMiss.clear()
           peakPending = true; peakScore = score; peakFrames = 0; peakWindow = orderedWindow(verifierRing, verifierPos)
+          listener.onCandidate() // let Jarvis warm up while the peak follow + speaker check run
         } else if (score >= threshold && now - lastFireUptimeMs > DEBOUNCE_MS) {
           nearMiss.clear()
           lastFireUptimeMs = now

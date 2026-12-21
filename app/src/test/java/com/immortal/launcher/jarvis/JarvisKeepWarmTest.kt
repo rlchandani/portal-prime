@@ -19,4 +19,15 @@ class JarvisKeepWarmTest {
 
   @Test fun twoMinutesLaterItWarmsAgain() =
       assertTrue(JarvisKeepWarm.due(nowMs = 10_000L + JarvisKeepWarm.MIN_INTERVAL_MS, lastMs = 10_000L))
+
+  @Test fun aWakeCandidateWarmsWhenNothingWarmedForTwentySeconds() =
+      assertTrue(JarvisKeepWarm.due(nowMs = 40_000L, lastMs = 10_000L, intervalMs = JarvisKeepWarm.CANDIDATE_INTERVAL_MS))
+
+  @Test fun aBurstOfCandidatesWarmsOnce() =
+      assertFalse(JarvisKeepWarm.due(nowMs = 15_000L, lastMs = 10_000L, intervalMs = JarvisKeepWarm.CANDIDATE_INTERVAL_MS))
+
+  @Test fun whileListeningJarvisIsRewarmedEveryTenMinutes() {
+    assertFalse(JarvisKeepWarm.due(nowMs = 10_000L + 9 * 60_000L, lastMs = 10_000L, intervalMs = JarvisKeepWarm.IDLE_INTERVAL_MS))
+    assertTrue(JarvisKeepWarm.due(nowMs = 10_000L + 10 * 60_000L, lastMs = 10_000L, intervalMs = JarvisKeepWarm.IDLE_INTERVAL_MS))
+  }
 }
