@@ -127,7 +127,10 @@ internal object HearthpaneWake {
   private val arbitration: WakeArbitration by lazy {
     WakeArbitration(
         enabled = { JarvisWakeConfig.load(app).arbitrateAcrossPortals },
-        peersKnown = { runCatching { RemoteDiscovery.peersJson().length() > 0 }.getOrDefault(false) },
+        // Wait only for peers that really wake: a discovered Portal with wake off never claims ([WakePeerLog]).
+        peersKnown = {
+          runCatching { RemoteDiscovery.peersJson().length() > 0 && WakePeerLog.anyRecent(app) }.getOrDefault(false)
+        },
         selfId = { RemoteCompanionStore.cachedId(app).orEmpty() },
         selfRoom = { FleetConfig.name(app) },
         now = { SystemClock.uptimeMillis() },
@@ -156,6 +159,7 @@ internal object HearthpaneWake {
     HouseholdBus.register(WakeClaimCodec.TYPE) { _, message ->
       val fromId = message.from
       val body = message.body
+      loader.execute { WakePeerLog.record(app, fromId) } // this peer wakes: arbitrate with it from now on
       main.post { arbitration.onPeerClaim(fromId, body) }
     }
     application.registerActivityLifecycleCallbacks(Lifecycle)
