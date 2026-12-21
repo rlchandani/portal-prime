@@ -1,6 +1,6 @@
 {
-  "versionCode": 368,
-  "versionName": "1.375",
+  "versionCode": 369,
+  "versionName": "1.376",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Jarvis: the Family Area Portal keeps Jarvis ready in the background so it opens faster after Hey Jarvis."
+  "notes": "Jarvis: Hey Jarvis on the Family Area Portal no longer drops the first words of what you say right after it."
 }
