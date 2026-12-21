@@ -334,7 +334,7 @@ internal class OpenWakeWordWake private constructor(
           Log.i(TAG, "openWakeWord fire: score=${"%.2f".format(peakScore)}")
           // The command starts around the stage-1 crossing, not at this (later) fire: the crossing frame, the peak
           // frames and this frame are already in the pre-roll; one more frame back for the end of "Jarvis".
-          nogapBuffer?.trigger(commandBackBytes = (peakFrames + COMMAND_ANCHOR_EXTRA_FRAMES) * FRAME_SAMPLES * BYTES_PER_SAMPLE)
+          nogapBuffer?.trigger(commandBackBytes = NogapPlan.commandBackBytes(peakFrames))
           listener.onWake(now, peakScore)
           bridge(record, frame, nogapBuffer, nogapRawBytes)
           return report("stopped")
@@ -559,8 +559,6 @@ internal class OpenWakeWordWake private constructor(
   companion object {
     /** Steps (80 ms each) to wait for stage 1's peak after the crossing before the speaker check. */
     private const val PEAK_WAIT_FRAMES = 5
-    /** Frames to anchor the command start before the fire beyond the peak-follow frames (see the fire). */
-    private const val COMMAND_ANCHOR_EXTRA_FRAMES = 3
     /**
      * 1 s of AudioRecord buffer: the capture thread stops reading while the speaker check runs (~240 ms, more while
      * Jarvis warms up on the same CPU); the old 320 ms buffer could overflow and drop the command's first word.

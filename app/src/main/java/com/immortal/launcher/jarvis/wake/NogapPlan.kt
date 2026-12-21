@@ -55,6 +55,18 @@ internal object NogapPlan {
   }
 
   /** The pre-roll ring's capacity in bytes. */
+  /** The openWakeWord engine's capture frame: 80 ms of 16 kHz mono 16-bit. */
+  const val OWW_FRAME_BYTES = 1_280 * 2
+
+  /** Frames to anchor the command start before the fire beyond the stage-1 peak-follow frames. */
+  const val COMMAND_ANCHOR_EXTRA_FRAMES = 3
+
+  /**
+   * How far before the openWakeWord fire the command starts, in bytes: the fire comes [peakFrames] frames after the
+   * stage-1 crossing, plus the crossing frame, the fire frame and one frame for the end of "Jarvis". Pure.
+   */
+  fun commandBackBytes(peakFrames: Int): Int = (peakFrames.coerceAtLeast(0) + COMMAND_ANCHOR_EXTRA_FRAMES) * OWW_FRAME_BYTES
+
   fun prerollCapacityBytes(): Int = bytesForMs(PREROLL_MS)
 
   /** The hard cap in bytes on the whole handoff buffer. */
