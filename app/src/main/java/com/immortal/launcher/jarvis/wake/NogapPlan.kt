@@ -25,7 +25,9 @@ internal object NogapPlan {
    * How much audio *before* the trigger is kept, so the wake-word tail and the command's first phoneme are not clipped
    * by the detector's own decision latency. An on-device tuning knob (see docs/agents/nogap-handoff.md).
    */
-  const val PREROLL_MS = 300L
+  // 1 s: the openWakeWord engine anchors the command back at its stage-1 crossing, up to (peak follow 5 + 3) frames
+  // × 80 ms = 640 ms before the fire, plus the original 300 ms of wake-word tail.
+  const val PREROLL_MS = 1_000L
 
   /** The hard cap on the whole handoff buffer (pre-roll + command). Bounds memory and the file if Jarvis never starts. */
   const val CAP_MS = 4_000L

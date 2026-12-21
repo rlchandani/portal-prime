@@ -31,6 +31,29 @@ class NogapBufferTest {
     assertArrayEquals(bytes(1, 2, 3, 4), buf.pcm())
   }
 
+  @Test fun theCommandCanStartBackInsideThePreRoll() {
+    // A late fire (stage-1 peak follow + speaker check): the command began [commandBackBytes] before the trigger.
+    val buf = NogapBuffer(prerollCapacityBytes = 8, capBytes = 64)
+    buf.feedPreroll(bytes(1, 2, 3, 4, 5, 6, 7, 8), 8)
+    buf.trigger(commandBackBytes = 4)
+    assertEquals(4, buf.commandStart())
+    assertArrayEquals(bytes(1, 2, 3, 4, 5, 6, 7, 8), buf.pcm())
+  }
+
+  @Test fun aCommandStartFurtherBackThanThePreRollClampsToItsStart() {
+    val buf = NogapBuffer(prerollCapacityBytes = 8, capBytes = 64)
+    buf.feedPreroll(bytes(1, 2, 3, 4), 4)
+    buf.trigger(commandBackBytes = 100)
+    assertEquals(0, buf.commandStart())
+  }
+
+  @Test fun anOddBackOffsetStaysSampleAligned() {
+    val buf = NogapBuffer(prerollCapacityBytes = 8, capBytes = 64)
+    buf.feedPreroll(bytes(1, 2, 3, 4, 5, 6, 7, 8), 8)
+    buf.trigger(commandBackBytes = 3)
+    assertEquals(4, buf.commandStart()) // 8 - 3 = 5 → down to the sample boundary at 4
+  }
+
   @Test fun preRollKeepsTheNewestWindowOldestFirst() {
     val buf = NogapBuffer(prerollCapacityBytes = 8, capBytes = 64)
     buf.feedPreroll(bytes(1, 2, 3, 4, 5, 6), 6)

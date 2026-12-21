@@ -38,15 +38,21 @@ internal class NogapBuffer(
     preroll.append(src, length)
   }
 
-  /** The wake fired: start the utterance with the buffered pre-roll (newest [capBytes] if it is larger). Idempotent. */
-  fun trigger() {
+  /**
+   * The wake fired: start the utterance with the buffered pre-roll (newest [capBytes] if it is larger). The command
+   * begins [commandBackBytes] before the trigger (0 = at it): the openWakeWord engine fires only after following the
+   * stage-1 peak and the speaker check, by which time the person is already saying the command, so its start is
+   * anchored back at the stage-1 crossing — otherwise the first word was never forwarded (owner, 2026-12-20).
+   * Idempotent.
+   */
+  fun trigger(commandBackBytes: Int = 0) {
     if (recording) return
     recording = true
     val snapshot = preroll.snapshot()
     val take = minOf(snapshot.size, recorded.size)
     System.arraycopy(snapshot, snapshot.size - take, recorded, 0, take)
     recordedLen = take
-    commandStart = take
+    commandStart = (take - commandBackBytes.coerceAtLeast(0)).coerceAtLeast(0) and 1.inv() // whole samples
   }
 
   /** Append the first [length] bytes of command audio (whole samples), stopping at the cap. Only while recording. */

@@ -330,7 +330,9 @@ internal class OpenWakeWordWake private constructor(
             if (pass && SpeakerProfiles.adoptable(match)) listener.onSpeakerAdoptable(match, window)
           }
           Log.i(TAG, "openWakeWord fire: score=${"%.2f".format(peakScore)}")
-          nogapBuffer?.trigger()
+          // The command starts around the stage-1 crossing, not at this (later) fire: the crossing frame, the peak
+          // frames and this frame are already in the pre-roll; one more frame back for the end of "Jarvis".
+          nogapBuffer?.trigger(commandBackBytes = (peakFrames + COMMAND_ANCHOR_EXTRA_FRAMES) * FRAME_SAMPLES * BYTES_PER_SAMPLE)
           listener.onWake(now, peakScore)
           bridge(record, frame, nogapBuffer, nogapRawBytes)
           return report("stopped")
@@ -506,7 +508,7 @@ internal class OpenWakeWordWake private constructor(
     if (min == AudioRecord.ERROR || min == AudioRecord.ERROR_BAD_VALUE) return null
     val rec = runCatching {
       AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
-          AudioFormat.ENCODING_PCM_16BIT, maxOf(min, FRAME_SAMPLES * BYTES_PER_SAMPLE * 4))
+          AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RECORD_BUFFER_BYTES))
     }.getOrNull() ?: return null
     if (rec.state == AudioRecord.STATE_INITIALIZED) return rec
     rec.release()
@@ -555,6 +557,13 @@ internal class OpenWakeWordWake private constructor(
   companion object {
     /** Steps (80 ms each) to wait for stage 1's peak after the crossing before the speaker check. */
     private const val PEAK_WAIT_FRAMES = 5
+    /** Frames to anchor the command start before the fire beyond the peak-follow frames (see the fire). */
+    private const val COMMAND_ANCHOR_EXTRA_FRAMES = 3
+    /**
+     * 1 s of AudioRecord buffer: the capture thread stops reading while the speaker check runs (~240 ms, more while
+     * Jarvis warms up on the same CPU); the old 320 ms buffer could overflow and drop the command's first word.
+     */
+    private const val RECORD_BUFFER_BYTES = 32_000 // 1 s of 16 kHz mono 16-bit
     /** 16-bit PCM to [-1, 1], the verifier's training scale. */
     private const val PCM_SCALE = 32768f
     private const val TAG = "HearthpaneWake"
