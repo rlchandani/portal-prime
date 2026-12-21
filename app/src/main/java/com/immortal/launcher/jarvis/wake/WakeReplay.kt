@@ -21,7 +21,9 @@ internal object WakeReplay {
     val file = File(body.optString("path"))
     if (!file.isFile) return JSONObject().put("error", "no such file")
     val pcm = pcm16(file.readBytes()) ?: return JSONObject().put("error", "expected 16 kHz mono 16-bit PCM WAV")
-    val scorer = LiveKitScorer.create(context) ?: return JSONObject().put("error", "livekit model unavailable")
+    // "ep": "xnnpack" scores this replay on the XNNPACK execution provider (parity + speed A/B before any live use).
+    val xnnpack = body.optString("ep") == "xnnpack"
+    val scorer = LiveKitScorer.create(context, xnnpack) ?: return JSONObject().put("error", "livekit model unavailable")
     val n = LiveKitScorer.FRAME_SAMPLES
     val scores = JSONArray()
     var best = 0f
@@ -34,7 +36,7 @@ internal object WakeReplay {
       }
     } finally { scorer.close() }
     val ms = (System.nanoTime() - started) / 1e6
-    val out = JSONObject().put("steps", scores.length()).put("max", best.toDouble())
+    val out = JSONObject().put("ep", if (xnnpack) "xnnpack" else "cpu").put("steps", scores.length()).put("max", best.toDouble())
         .put("msPerStep", if (scores.length() > 0) ms / scores.length() else 0.0).put("scores", scores)
     // Stage 3 on the 1.5 s ending at the peak step (the validated window), when an enrollment is staged.
     val peak = (0 until scores.length()).maxByOrNull { scores.getDouble(it) } ?: return out

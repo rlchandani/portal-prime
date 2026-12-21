@@ -91,9 +91,17 @@ internal class LiveKitScorer private constructor(private val env: OrtEnvironment
      */
     const val S6_THRESHOLD = 0.45f
 
-    fun create(context: Context): LiveKitScorer? = runCatching {
+    /**
+     * [xnnpack] adds ONNX Runtime's XNNPACK execution provider (single thread). Live listening costs ~34% of a core
+     * on Family (2026-12-21); XNNPACK may cut that, but only once fleet wake_replay shows its scores match the CPU
+     * provider within the 0.01-per-step parity gate. Until then only replays use it.
+     */
+    fun create(context: Context, xnnpack: Boolean = false): LiveKitScorer? = runCatching {
       val env = OrtEnvironment.getEnvironment()
-      val opts = OrtSession.SessionOptions().apply { setIntraOpNumThreads(1); setInterOpNumThreads(1) }
+      val opts = OrtSession.SessionOptions().apply {
+        setIntraOpNumThreads(1); setInterOpNumThreads(1)
+        if (xnnpack) addXnnpack(mapOf("intra_op_num_threads" to "1"))
+      }
       val bytes = context.assets.open(ASSET).use { it.readBytes() }
       LiveKitScorer(env, env.createSession(bytes, opts))
     }.onFailure { android.util.Log.w("HearthpaneWake", "livekit model failed to load: ${it.message}") }.getOrNull()
