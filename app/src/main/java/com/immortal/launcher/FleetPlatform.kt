@@ -154,6 +154,10 @@ internal interface FleetActions {
   fun wakeStats(body: JSONObject): JSONObject = JSONObject()
   /** Runs the heard-wake path without a voice ([com.immortal.launcher.jarvis.wake.HearthpaneWake.simulateWake]). */
   fun wakeSimulate(body: JSONObject): JSONObject = JSONObject()
+  /** Jarvis's provider status ([RemoteCompanionJarvis.status]). */
+  fun jarvisStatus(): JSONObject = JSONObject()
+  /** Jarvis's barge-in probe capture source ([RemoteCompanionJarvis.setProbeSource]). */
+  fun jarvisProbe(body: JSONObject): JSONObject = JSONObject()
   /** Room-capture files ([com.immortal.launcher.jarvis.wake.RoomCaptureFiles]). */
   fun roomCapture(body: JSONObject): JSONObject = JSONObject()
   /** On-device livekit replay of a WAV ([com.immortal.launcher.jarvis.wake.WakeReplay]). */

@@ -76,6 +76,12 @@ internal class FleetActionApi(private val actions: FleetActions) {
           .put("result", actions.wakeVerifier(body)))
       "wake_simulate" -> json(200, JSONObject().put("ok", true).put("action", "wake_simulate")
           .put("result", actions.wakeSimulate(body)))
+      // Jarvis operator reads/writes (only this launcher may call Jarvis's provider): status (model, wake…) and the
+      // barge-in echo-probe capture source {"source": "voice_recognition"|"voice_communication"|…_incall}.
+      "jarvis_status" -> json(200, JSONObject().put("ok", true).put("action", "jarvis_status")
+          .put("result", actions.jarvisStatus()))
+      "jarvis_probe" -> json(200, JSONObject().put("ok", true).put("action", "jarvis_probe")
+          .put("result", actions.jarvisProbe(body)))
       "open_screen" -> openScreen(body)
       // Rotation test hook (operator only): {"request":"portrait"|"landscape"|"reverse_landscape"|"auto"|"forget"}.
       "orientation" -> {

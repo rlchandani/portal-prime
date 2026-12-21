@@ -68,6 +68,28 @@ internal object RemoteCompanionJarvis {
       (!body.has("model") || body.opt("model") is String && Regex("[a-zA-Z0-9._-]{1,100}").matches(body.getString("model"))) &&
       (!body.has("wakeEnabled") || body.opt("wakeEnabled") is Boolean)
 
+  /** Jarvis's experimental barge-in capture sources (Jarvis ControlPolicy `probeCaptureSource`). */
+  val PROBE_SOURCES = setOf("voice_recognition", "voice_communication", "voice_communication_incall")
+
+  /** The requested probe source from a fleet body `{"action": …, "source": …}` (nothing else allowed), or null. Pure. */
+  fun probeSource(body: JSONObject): String? {
+    val keys = body.keys().asSequence().toSet()
+    if (!keys.all { it == "action" || it == "source" } || body.opt("source") !is String) return null
+    return body.getString("source").takeIf { it in PROBE_SOURCES }
+  }
+
+  /**
+   * Operator only (fleet `jarvis_probe`): set Jarvis's barge-in echo-probe capture source for its next conversation
+   * (`voice_recognition` = today's default). Only this launcher may call Jarvis's provider. Answers Jarvis's status.
+   */
+  fun setProbeSource(c: Context, body: JSONObject): JSONObject {
+    val source = probeSource(body) ?: return JSONObject().put("ok", false).put("error", "invalid_source")
+    val response = call(c, "configure", Bundle().apply { putString("probeCaptureSource", source) })
+        ?: return JSONObject().put("ok", false).put("error", "ipc_failed")
+    if (response.containsKey("ok") && !response.getBoolean("ok")) return JSONObject().put("ok", false).put("error", "rejected")
+    return JSONObject().put("ok", true).put("source", source).put("jarvis", status(c))
+  }
+
   fun configure(c: Context, body: JSONObject): JSONObject {
     if (!validConfiguration(body)) return JSONObject().put("ok", false).put("error", "invalid_configuration")
     val before = status(c)
