@@ -1,6 +1,6 @@
 {
-  "versionCode": 369,
-  "versionName": "1.376",
+  "versionCode": 370,
+  "versionName": "1.377",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Jarvis: Hey Jarvis on the Family Area Portal no longer drops the first words of what you say right after it."
+  "notes": "Behind-the-scenes: the Family Area Portal now reports how much power Hey Jarvis listening uses, so it can be kept light."
 }
