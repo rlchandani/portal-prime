@@ -41,11 +41,10 @@ class FleetHttpServerLimitsTest {
 
   @Test fun aHeadDribbledUnderTheSocketTimeoutIsDroppedAtItsBudget() {
     val clock = longArrayOf(0)
-    // One byte every 9 s never trips the 10 s per-read timeout; the total budget still ends it.
-    val input = Trickle("GET /info HTTP/1.1\r\nX-Slow: ".toByteArray(), 9_000, clock)
+    // Bytes that keep arriving never trip a per-read timeout; the total budget still ends it.
+    val input = Trickle("GET /info HTTP/1.1\r\nX-Slow: ".toByteArray(), 1_000, clock)
     assertNull(FleetHttpServer.readHead(input) { clock[0] })
-    assertTrue("gave up at ${clock[0]} ms", clock[0] <= FleetHttpServer.HEAD_BUDGET_MS + 9_000)
-    assertTrue(FleetHttpServer.HEAD_READ_TIMEOUT_MS < 30_000)
+    assertTrue("gave up at ${clock[0]} ms", clock[0] <= FleetHttpServer.HEAD_BUDGET_MS + 1_000)
   }
 
   @Test fun aTextBodyDribbledUnderTheSocketTimeoutIsRefusedAtItsBudget() {

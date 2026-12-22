@@ -17,6 +17,7 @@ import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.net.URLDecoder
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -232,12 +233,13 @@ class FleetHttpServer(
         Log.w(TAG, "rejecting non-LAN peer ${it.inetAddress?.hostAddress}")
         return
       }
-      // The request head has a short per-read timeout and a total budget, before any auth, so a
-      // client dribbling header bytes can't park one of the few server threads indefinitely.
-      it.soTimeout = HEAD_READ_TIMEOUT_MS
-      val input = it.getInputStream().buffered(16 * 1024)
+      // The whole request head has one deadline, before any auth, so a client that stalls or
+      // dribbles header bytes can't park one of the few server threads.
+      val source = HeadDeadlineInput(it)
+      val input = source.buffered(16 * 1024)
       val out = it.getOutputStream()
-      val head = runCatching { readHead(input) }.getOrNull()
+      val head = runCatching { readHead(input, ::monotonicMs) }.getOrNull()
+      source.headDone()
       it.soTimeout = 30_000
       if (head == null) {
         runCatching { writeResponse(out, Response(400, """{"ok":false,"error":"bad_request"}""")) }
@@ -293,7 +295,26 @@ class FleetHttpServer(
 
   // --- parsing (pure helpers are internal for unit tests) ---------------------
 
-  private fun readHead(input: InputStream): Head? = readHead(input, ::monotonicMs)
+  /** While the head is read, every socket read may wait only for what is left of [HEAD_BUDGET_MS]. */
+  private class HeadDeadlineInput(private val socket: Socket) : InputStream() {
+    private val source = socket.getInputStream()
+    private val deadline = monotonicMs() + HEAD_BUDGET_MS
+    private var readingHead = true
+
+    fun headDone() { readingHead = false }
+
+    private fun limitWait() {
+      if (!readingHead) return
+      val left = deadline - monotonicMs()
+      if (left <= 0) throw SocketTimeoutException("Request head outlasted its time budget")
+      socket.soTimeout = left.toInt()
+    }
+
+    override fun read(): Int { limitWait(); return source.read() }
+    override fun read(b: ByteArray, off: Int, len: Int): Int { limitWait(); return source.read(b, off, len) }
+    override fun available(): Int = source.available()
+    override fun close() = source.close()
+  }
 
   internal data class Head(
       val method: String,
@@ -309,8 +330,8 @@ class FleetHttpServer(
     /** Portal HTTP is small on purpose; [MAX_QUEUED] more connections wait, the rest are shed. */
     private const val THREADS = 6
     private const val MAX_QUEUED = 32
-    internal const val HEAD_READ_TIMEOUT_MS = 10_000
-    internal const val HEAD_BUDGET_MS = 15_000L
+    /** A real head arrives in one or two packets; this leaves room for a lost packet on weak WiFi. */
+    internal const val HEAD_BUDGET_MS = 5_000L
     internal const val BODY_TEXT_BUDGET_MS = 30_000L
     internal const val MAX_DRAIN_BYTES = 1024 * 1024
     internal const val DRAIN_BUDGET_MS = 5_000L
