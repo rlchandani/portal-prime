@@ -25,6 +25,8 @@ internal interface SyncSettings {
   fun wellFormed(key: String, raw: Any?): Any?
   /** [wellFormed] and valid on this build (options, bounds), or null. */
   fun validate(key: String, raw: Any?): Any?
+  /** Keys kept only to pass an Off on to older Portals ([SettingsSyncRelay]): never in [read], [apply] or [validate]. */
+  val relayOff: Set<String> get() = emptySet()
   /** Every household key in the same domains as [keys] (a setter may write its siblings). */
   fun siblingKeys(keys: Collection<String>): Set<String>
 }

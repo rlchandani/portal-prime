@@ -33,6 +33,7 @@ internal fun SettingsSyncCore.onSignal(m: HouseholdMessage) {
       JoinAction.FOUND -> {
         ledger = SettingsSyncEngine.found(ledger, settings.read(), settings.defaults(), me, now)
         persist()
+        holdRelayed()
         signal()
         log.i("founded household settings with ${ledger.records.size} changed values")
       }
@@ -104,8 +105,14 @@ private fun SettingsSyncCore.mergeAndWrite(records: List<SyncRecord>, from: Stri
   count("recordsApplied", result.applied.size.toLong())
   count("recordsRefused", result.rejected.toLong())
   if (result.rejected > 0) log.w("refused ${result.rejected} malformed setting(s) from $from")
-  val writes = result.applied.filter { ledger.lastKnown[it.key] != it.value }.associate { it.key to it.value }
+  val held = holdRelayed(records)
+  val writes = result.applied.filter { it.key !in settings.relayOff && ledger.lastKnown[it.key] != it.value }.associate { it.key to it.value }
   write(writes)
   persist()
   if (result.applied.isNotEmpty()) log.i("from $from: ${result.applied.joinToString { it.key }}")
+  if (held.isNotEmpty()) {
+    log.i("answered an older Portal's ${held.joinToString { it.key }}: it stays off")
+    announce(held)
+    signal()
+  }
 }

@@ -379,6 +379,7 @@ internal fun ToolsIntercomContent() {
     var host by rememberSaveable { mutableStateOf("") }
     var typingAddress by rememberSaveable { mutableStateOf(false) }
     val ask by IntercomAsk.asking.collectAsState()
+    val askLink by IntercomAsk.link.collectAsState()
     var askNow by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(ask, pageActive) {
         // The countdown and the listening time tick only while there is something to count.
@@ -409,7 +410,18 @@ internal fun ToolsIntercomContent() {
         broadcastStatus = "Microphone idle"
         listenStatus = INTERCOM_LISTEN_IDLE
     }
-    val policy = rememberToolsAudioSessionPolicy { stop() }
+    val policy = rememberToolsAudioSessionPolicy {
+        val was = mode
+        // Leaving reports more than once; the later ones must not wipe the reason.
+        val saidListening = listenStatus.takeIf { it == IntercomNight.LISTENING_STOPPED }
+        val saidBroadcast = broadcastStatus.takeIf { it == IntercomNight.BROADCAST_STOPPED }
+        stop()
+        saidListening?.let { listenStatus = it }
+        saidBroadcast?.let { broadcastStatus = it }
+        IntercomNight.interrupted(was)?.let {
+            if (was == IntercomMode.LISTENING || was == IntercomMode.CONNECTING) listenStatus = it else broadcastStatus = it
+        }
+    }
     LaunchedEffect(pageActive, permissionRequest) {
         if (pageActive) {
             micGranted = toolsMicrophoneGranted(context)
@@ -483,7 +495,14 @@ internal fun ToolsIntercomContent() {
         listeningTo = roomId
         mode = IntercomMode.CONNECTING
         listenStatus = "Connecting to $label…"
-        lan.startListening(address, credentials) { connected ->
+        lan.startListening(address, credentials, onLink = { link, alert ->
+            handler.post {
+                if (policy.accepts(request)) {
+                    listenStatus = if (link == LanLink.BACK) "${link.text} Listening to $label" else link.text
+                    if (alert) IntercomLinkAlert.lost(context)
+                }
+            }
+        }) { connected ->
             handler.post {
                 if (policy.accepts(request)) {
                     if (connected && lan.isActive) {
@@ -500,6 +519,8 @@ internal fun ToolsIntercomContent() {
         }
     }
 
+    if (mode != IntercomMode.IDLE) IntercomNightScreen()
+
     // The engine has no terminal UI callback. Observe only a live foreground session,
     // so a later disconnect cannot leave "Connected" displayed indefinitely.
     LaunchedEffect(mode, runningRequest, pageActive) {
@@ -510,9 +531,10 @@ internal fun ToolsIntercomContent() {
             delay(500)
             if (policy.accepts(request) && !lan.isActive) {
                 policy.invalidate()
+                val why = lan.ended?.text
                 stop()
-                if (wasBroadcast) broadcastStatus = "Broadcast ended. Start again when you're ready."
-                else listenStatus = "Connection ended. Check the other Portal and try Listen again."
+                if (wasBroadcast) broadcastStatus = why ?: "Broadcast ended. Start again when you're ready."
+                else listenStatus = why ?: "Connection ended. Check the other Portal and try Listen again."
                 break
             }
         }
@@ -565,7 +587,7 @@ internal fun ToolsIntercomContent() {
                 val asked = IntercomAskBook.peer(ask)?.id
                 rooms.forEach { room ->
                     if (asked == room.id && ask != IntercomAskBook.Status.Idle) {
-                        IntercomAskRow(ask, room, askNow,
+                        IntercomAskRow(ask, room, askNow, askLink,
                             onCancel = { IntercomAsk.cancel(context) },
                             onAskAgain = { room.address?.let { IntercomAsk.ask(context, IntercomAskBook.Peer(room.id, room.name, it)) } })
                     } else {
@@ -594,7 +616,7 @@ internal fun ToolsIntercomContent() {
                 }
                 Spacer(toolsFillWeight())
                 // The idle line says nothing the heading doesn't; show status once something happens.
-                if (listenStatus != INTERCOM_LISTEN_IDLE) ToolsStatus(listenStatus, active = listening)
+                if (listenStatus != INTERCOM_LISTEN_IDLE) ToolsStatus(listenStatus, active = listening && listenStatus != LanLink.LOST.text)
                 ToolsText(when {
                     myIp.isEmpty() -> "This Portal's address is unavailable. Check its Wi-Fi connection."
                     selfName.isNotBlank() -> "This Portal: $selfName · $myIp"

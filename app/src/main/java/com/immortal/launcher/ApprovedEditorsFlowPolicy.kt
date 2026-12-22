@@ -12,6 +12,32 @@ import java.util.Locale
 internal fun approvedEditorsCredential(draft: String, stored: String): String =
     draft.trim().ifBlank { stored }
 
+/**
+ * The token to try at [url]: a typed one, else the saved one, but only at the address it was saved for. A mistyped or
+ * changed address would otherwise hand the token to another device. "" when it has to be typed again.
+ */
+internal fun approvedEditorsTokenFor(url: String, draft: String, savedUrl: String, saved: String): String =
+    draft.trim().ifBlank { if (sameServer(url, savedUrl)) saved else "" }
+
+/** Same host and port, and never a step down from https to http. */
+private fun sameServer(a: String, b: String): Boolean = runCatching {
+    fun parts(value: String) = URI(value.trim()).let { u ->
+        val scheme = u.scheme.lowercase(Locale.ROOT)
+        Triple(scheme, u.host.lowercase(Locale.ROOT), if (u.port >= 0) u.port else if (scheme == "https") 443 else 80)
+    }
+    parts(a) == parts(b)
+}.getOrDefault(false)
+
+/** An Alpaca key and secret belong together: both typed, or both left blank to keep the saved pair. Null = one missing. */
+internal fun approvedEditorsKeyPair(key: String, secret: String, savedKey: String, savedSecret: String): Pair<String, String>? {
+    val pair = when {
+        key.isBlank() && secret.isBlank() -> savedKey to savedSecret
+        key.isBlank() || secret.isBlank() -> return null
+        else -> key.trim() to secret.trim()
+    }
+    return pair.takeIf { it.first.isNotBlank() && it.second.isNotBlank() }
+}
+
 internal fun approvedEditorsHttpUrl(value: String): Boolean = runCatching {
     val uri = URI(value.trim())
     uri.scheme?.lowercase(Locale.ROOT) in setOf("http", "https") && !uri.host.isNullOrBlank()

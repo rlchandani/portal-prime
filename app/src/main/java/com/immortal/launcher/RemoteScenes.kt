@@ -87,8 +87,18 @@ internal object RemoteScenes {
     val old = RemoteCompanionStore.scenes(c)
     val alarm = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
     for (i in 0 until old.length()) alarm.cancel(pending(c, old.getJSONObject(i).getString("id")))
-    RemoteCompanionStore.update(c, "scenes", scenes)
+    RemoteCompanionStore.update(c, "scenes", withoutLeftOut(scenes))
     rearm(c)
+  }
+  /** Scenes as they are saved: their settings steps without what a scene may not carry ([RemoteSnapshotPolicy]). */
+  internal fun withoutLeftOut(scenes: JSONArray): JSONArray = JSONArray(scenes.toString()).also { copy ->
+    for (i in 0 until copy.length()) {
+      val steps = copy.optJSONObject(i)?.optJSONArray("steps") ?: continue
+      for (k in 0 until steps.length()) {
+        val step = steps.optJSONObject(k)?.takeIf { it.optString("type") == "settings" } ?: continue
+        step.optJSONObject("values")?.let { step.put("values", RemoteSnapshotPolicy.withoutLeftOut(step.optString("domain"), it)) }
+      }
+    }
   }
   fun rearm(c: Context) {
     val scenes = RemoteCompanionStore.scenes(c)

@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.immortal.launcher.jarvis.wake.WakeHere
 import com.immortal.launcher.jarvis.wake.WakeMute
 import com.immortal.launcher.ui.theme.ProvideHearthpaneTouchTargets
 import java.util.TimeZone
@@ -89,6 +90,7 @@ private fun JarvisMuteSheet(onDone: () -> Unit) {
   var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
   LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(15_000) } }
   val muted = WakeMute.isMuted(until, now)
+  val on = remember { WakeHere.allowed(context) }
   val use24 = remember { android.text.format.DateFormat.is24HourFormat(context) }
   val morning = remember(now) {
     val at = WakeMute.until(WakeMute.Choice.MORNING, now)
@@ -105,9 +107,13 @@ private fun JarvisMuteSheet(onDone: () -> Unit) {
         Text("Hey Jarvis on this Portal", color = Color.White, fontSize = 38.sp, lineHeight = 48.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-          Box(Modifier.size(12.dp).clip(CircleShape).background(if (muted) Muted else Live))
-          Text(WakeMute.label(until, now, TimeZone.getDefault(), use24), color = Color(0xFFD6D6D6), fontSize = 24.sp)
+          Box(Modifier.size(12.dp).clip(CircleShape).background(if (muted || !on) Muted else Live))
+          Text(if (on) WakeMute.label(until, now, TimeZone.getDefault(), use24)
+              else if (WakeHere.isOn(context)) "Switched off for this Portal by whoever manages it."
+              else "Hey Jarvis is off here. Turn it on in Settings › Jarvis.", color = Color(0xFFD6D6D6), fontSize = 24.sp)
         }
+        // Muting a microphone that is already off changes nothing, and "Listening" here would be untrue.
+        if (!on) return@Column
         Spacer(Modifier.height(32.dp))
         if (muted) {
           MuteOption("Turn Hey Jarvis back on", primary = true) { WakeMute.unmute(context); onDone() }

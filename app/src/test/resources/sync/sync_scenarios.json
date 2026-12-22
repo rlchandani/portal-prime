@@ -84,7 +84,7 @@
     },
     {
       "name": "synced: a local edit gets the next version",
-      "ledger": {"phase": "SYNCED", "clock": 5, "records": [{"key": "chime.volume", "value": 55, "v": 5, "by": "hi"}], "lastKnown": {"chime.volume": 55}},
+      "ledger": {"phase": "SYNCED", "clock": 5, "records": [{"key": "chime.volume", "value": 55, "v": 5, "by": "hi"}, {"key": "jarvis.wakeOnScreens", "value": false, "v": 1, "by": "hi"}], "lastKnown": {"chime.volume": 55}},
       "prefs": {"immortal_chime": {"volume": 55}},
       "steps": [
         {"do": "install"},

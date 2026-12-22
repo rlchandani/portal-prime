@@ -80,7 +80,7 @@ internal object WhosThere {
   private var lastGlanceEndMs = 0L
   private var lastRecognisedMs = 0L
   private var lastPresence: PresenceState? = null
-  private var revealUntilMs = 0L
+  private var reveal: WhosTherePrivacy.Reveal? = null
   private var greetedAtMs = 0L
   private var lastDark = false
   private var lastCovered = false
@@ -108,9 +108,35 @@ internal object WhosThere {
       combine(WhosThereStore.settingsState, WhosThereStore.householdState, Calling.state) { _, _, _ -> }.collect {
         ensureModelsIfNeeded()
         if (inCall()) glance?.cancel("call started")
+        if (WhosThereStore.settingsState.value.pausedUntilMs > System.currentTimeMillis()) {
+          glance?.cancel("recognition paused") // a look already under way ends with the pause, camera included
+          clearPending()
+        }
         publish()
       }
     }
+    // Guest mode shows everyone the shared Home; when it ends, whoever is here is looked for afresh.
+    scope.launch {
+      var guests = false
+      GuestMode.state.collect {
+        val on = GuestMode.isOn()
+        val ended = guests && !on
+        guests = on
+        publish()
+        if (ended) { lookWhenHome = true; lookAfterGuests() }
+      }
+    }
+  }
+
+  /** Guest mode ended and nobody has been looked for since. */
+  private var lookWhenHome = false
+
+  /** One look, under every normal rule (quiet hours, pause, calls), once Home is in front and someone is here. */
+  private fun lookAfterGuests() {
+    if (!lookWhenHome || !homeVisible) return
+    lookWhenHome = false
+    val here = PresenceHub.current
+    if (here.presence == Presence.PRESENT && here.confident) main.post { requestGlance(GlanceTrigger.MANUAL) }
   }
 
   // ---------------------------------------------------------------- inputs from Home
@@ -128,6 +154,7 @@ internal object WhosThere {
     }
     // Quiet hours and pauses may have been changed in Settings meanwhile; the pill kept its old text.
     publish()
+    if (lookWhenHome) return lookAfterGuests()
     // Back on Home after a while away (the dream ended, the screen woke) with someone here.
     if (hiddenSince > 0L) WhosThereGlancePolicy.onReturn(now - hiddenSince, PresenceHub.current)
         ?.let { main.post { requestGlance(it) } }
@@ -200,7 +227,7 @@ internal object WhosThere {
     WhosThereStore.record(c, AuditKind.NOT_YOU)
     view = if (personId == null) WhosThereView.Shared else WhosThereView.Personal(personId, othersNear = true, picked = true)
     if (shown != null && shown != personId) notYouHold = shown to System.currentTimeMillis() + WhosThereViewPolicy.NOT_YOU_HOLD_MS
-    revealUntilMs = 0L
+    reveal = null
     publish()
   }
 
@@ -215,7 +242,7 @@ internal object WhosThere {
   /** "Show mine" from the Family view: their Home, private still blurred. */
   fun showMine(personId: String) {
     view = WhosThereView.Personal(personId, othersNear = true)
-    revealUntilMs = 0L
+    reveal = null
     publish()
   }
 
@@ -223,7 +250,8 @@ internal object WhosThere {
   fun reveal() {
     val c = app ?: return
     if (!WhosTherePrivacy.canReveal(privacy(c))) return
-    revealUntilMs = System.currentTimeMillis() + WhosThereViewPolicy.REVEAL_MS
+    val owner = (view as? WhosThereView.Personal)?.personId ?: return
+    reveal = WhosTherePrivacy.Reveal(owner, System.currentTimeMillis() + WhosThereViewPolicy.REVEAL_MS)
     publish()
     main.postDelayed({ publish() }, WhosThereViewPolicy.REVEAL_MS + 50)
   }
@@ -391,7 +419,7 @@ internal object WhosThere {
     val h = WhosThereStore.householdState.value
     val owner = (view as? WhosThereView.Personal)?.let { h.person(it.personId) }
     return WhosTherePrivacy.Context(view, owner, inCall(), WhosThereStore.settingsState.value.hidePrivateNear,
-        revealUntilMs, System.currentTimeMillis())
+        reveal, System.currentTimeMillis())
   }
 
   private fun publish() {
@@ -399,15 +427,9 @@ internal object WhosThere {
     val s = WhosThereStore.settingsState.value
     val h = WhosThereStore.householdState.value
     val now = System.currentTimeMillis()
-    // A person deleted or paused while their Home is up drops back to shared.
-    view = when (val v = view) {
-      is WhosThereView.Personal -> if (h.person(v.personId)?.recognisableAt(now) == true) v else WhosThereView.Shared
-      is WhosThereView.Family -> v.personIds.filter { h.person(it)?.recognisableAt(now) == true }.let {
-        when (it.size) { 0 -> WhosThereView.Shared; 1 -> WhosThereView.Personal(it[0], othersNear = true); else -> WhosThereView.Family(it) }
-      }
-      WhosThereView.Shared -> v
-    }
-    if (!s.enabled) view = WhosThereView.Shared
+    view = WhosThereViewPolicy.permitted(view, h.people, s.enabled, s.pausedUntilMs, GuestMode.isOn(now), now)
+    // A "Show" belongs to the visit it was tapped in: another person, the Family view or the shared Home ends it.
+    if (reveal?.personId != (view as? WhosThereView.Personal)?.personId) reveal = null
     val chime = runCatching { ChimeConfig.load(c) }.getOrNull()
     val indicator = WhosThereIndicatorPolicy.of(IndicatorInputs(s.enabled, h.enrolled.size, modelsError,
         looking = glance != null || pendingTrigger != null, view = view, pausedUntilMs = s.pausedUntilMs, inCall = inCall(),

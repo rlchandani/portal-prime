@@ -9,13 +9,12 @@ package com.immortal.launcher.jarvis.wake
 import android.content.Context
 
 /**
- * The household's "Hey Jarvis on Hearthpane screens" choice (household scope: synced to every Portal in the home).
- * On by default (quiet hours still silence it). Edited only through [com.immortal.launcher.settings.JarvisSettings.domain]: on-device
- * Settings › Jarvis and the phone remote.
+ * The Jarvis settings, edited only through [com.immortal.launcher.settings.JarvisSettings.domain]: on-device
+ * Settings › Jarvis and the phone remote. "Hey Jarvis" itself is this Portal's own value ([WakeHere]), off by default;
+ * the old household value `wake_on_screens` may still be in these prefs and is never read. The rest is household.
  */
 internal object JarvisWakeConfig {
   private const val PREFS = "hearthpane_jarvis_wake"
-  private const val KEY_ON_SCREENS = "wake_on_screens"
   private const val KEY_LEARN = "learn_from_conversations"
   private const val KEY_CLOSER = "closer_reading"
   private const val KEY_ARBITRATE = "arbitrate_across_portals"
@@ -37,7 +36,8 @@ internal object JarvisWakeConfig {
    * personal model staged for the chosen word ([WakeWordModel.load]).
    */
   data class Settings(
-      val wakeOnScreens: Boolean = true,
+      /** This Portal's own switch ([WakeHere]); off until someone here turns it on. */
+      val wakeOnScreens: Boolean = false,
       val learnFromConversations: Boolean = false,
       val closerReading: Boolean = true,
       val arbitrateAcrossPortals: Boolean = true,
@@ -49,14 +49,14 @@ internal object JarvisWakeConfig {
   private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
   fun load(c: Context): Settings = prefs(c).let { p ->
-    Settings(wakeOnScreens = p.getBoolean(KEY_ON_SCREENS, true), learnFromConversations = p.getBoolean(KEY_LEARN, false),
+    Settings(wakeOnScreens = WakeHere.isOn(c), learnFromConversations = p.getBoolean(KEY_LEARN, false),
         closerReading = p.getBoolean(KEY_CLOSER, true),
         arbitrateAcrossPortals = p.getBoolean(KEY_ARBITRATE, true),
         wakeWord = p.getString(KEY_WAKE_WORD, WakeWord.DEFAULT.setting) ?: WakeWord.DEFAULT.setting,
         wakeSound = p.getBoolean(KEY_WAKE_SOUND, true))
   }
 
-  fun setWakeOnScreens(c: Context, on: Boolean) = prefs(c).edit().putBoolean(KEY_ON_SCREENS, on).apply()
+  fun setWakeOnScreens(c: Context, on: Boolean) = WakeHere.set(c, on)
 
   /** Store the chosen wake word; an unknown value is normalised to the [WakeWord.DEFAULT] so the detector never stalls. */
   fun setWakeWord(c: Context, value: String) =

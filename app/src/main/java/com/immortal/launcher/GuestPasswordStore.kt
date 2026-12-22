@@ -15,10 +15,27 @@ import java.io.File
  * A guest-card credential. It never lives in SharedPreferences (fleet backups and settings
  * snapshots copy those): it is an AES-GCM file under `no_backup/guest`, keyed by a non-exportable
  * Keystore key, and [FleetSecretPaths] blocks that directory from the fleet file routes. Nothing
- * here logs the value; failures read as "not set".
+ * here logs the value. A guest sees nothing when it can't be read ([read]); an editor must tell that apart from
+ * "not set" ([load]).
  */
 internal open class GuestSecret(private val secure: YtSecureStore, private val accepts: (String) -> Boolean) {
-  fun read(): String = runCatching { secure.load() }.getOrNull().orEmpty()
+  /** What is stored, as far as it is known. */
+  sealed interface Stored {
+    data object Absent : Stored
+    /** Something may be stored, but it can't be decrypted or its state isn't known. */
+    data object Unreadable : Stored
+    data class Value(val text: String) : Stored {
+      override fun toString() = "Value"
+    }
+
+    companion object {
+      fun of(text: String): Stored = if (text.isEmpty()) Absent else Value(text)
+    }
+  }
+
+  fun load(): Stored = runCatching { Stored.of(secure.load().orEmpty()) }.getOrDefault(Stored.Unreadable)
+
+  fun read(): String = (load() as? Stored.Value)?.text.orEmpty()
 
   fun isSet(): Boolean = read().isNotEmpty()
 
@@ -29,7 +46,9 @@ internal open class GuestSecret(private val secure: YtSecureStore, private val a
     return runCatching { secure.save(value) }.isSuccess.also(::changed)
   }
 
-  fun clear(): Boolean = runCatching { secure.clear() }.isSuccess.also(::changed)
+  /** True only once nothing is left: a file that couldn't be deleted is not cleared. */
+  fun clear(): Boolean =
+      (runCatching { secure.clear() }.isSuccess && load() == Stored.Absent).also(::changed)
 
   /** Stores a value that passed an older, looser check ([GuestSecretsMigration] only). */
   internal fun writeMigrated(value: String): Boolean = runCatching { secure.save(value) }.isSuccess.also(::changed)

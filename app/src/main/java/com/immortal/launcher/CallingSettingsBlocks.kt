@@ -8,6 +8,7 @@ package com.immortal.launcher
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,7 +88,8 @@ internal fun CallDropInGridBlock() {
   if (!config.dropInsOn) return
   val rooms = remember(peers) { peers.sortedBy { it.name.lowercase() } }
   Card {
-    Column(Modifier.padding(28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    // Sideways when there are more rooms than fit: the last columns were squeezed or cut off.
+    Column(Modifier.horizontalScroll(rememberScrollState()).padding(28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Text("Tap a square in the $selfName column to change it. Rows drop in on columns.", color = p.secondary, fontSize = 21.sp)
       Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         GridLabel("From ↓ · to →", header = true)
@@ -95,18 +100,18 @@ internal fun CallDropInGridBlock() {
       Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         GridLabel(selfName)
         GridSame()
-        rooms.take(MAX_COLUMNS - 1).forEach { to -> GridCell(CallPolicy.dropInOn(to, self), editable = false) {} }
+        rooms.take(MAX_COLUMNS - 1).forEach { to -> GridCell(CallPolicy.dropInOn(to, self), selfName, to.name, editable = false) {} }
       }
       rooms.forEach { from ->
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
           GridLabel(from.name)
-          GridCell(DropInGrid.policyFor(config.dropIns, from.id), editable = true) {
+          GridCell(DropInGrid.policyFor(config.dropIns, from.id), from.name, selfName, editable = true) {
             val next = DropInGrid.encode(DropInGrid.cycle(config.dropIns, from.id))
             CallingSettings.set(context, "dropInRooms", next)
           }
           rooms.take(MAX_COLUMNS - 1).forEach { to ->
             if (to.id == from.id) GridSame() else GridCell(if (!to.dropInsOn) DropInPolicy.OFF
-                else DropInGrid.policyFor(to.dropInPolicies, from.id), editable = false) {}
+                else DropInGrid.policyFor(to.dropInPolicies, from.id), from.name, to.name, editable = false) {}
           }
         }
       }
@@ -135,7 +140,7 @@ private fun GridLabel(text: String, header: Boolean = false, mine: Boolean = fal
 }
 
 @Composable
-private fun GridCell(policy: DropInPolicy, editable: Boolean, onTap: () -> Unit) {
+private fun GridCell(policy: DropInPolicy, from: String, to: String, editable: Boolean, onTap: () -> Unit) {
   val p = LocalApprovedPalette.current
   val shape = RoundedCornerShape(22.dp)
   val (fill, edge) = when (policy) {
@@ -144,7 +149,10 @@ private fun GridCell(policy: DropInPolicy, editable: Boolean, onTap: () -> Unit)
     DropInPolicy.CHIME -> CallColors.Ok.copy(alpha = 0.22f) to CallColors.Ok.copy(alpha = 0.5f)
   }
   Box(Modifier.width(CELL_W).height(80.dp).background(fill, shape).border(1.5.dp, edge, shape)
-      .let { if (editable) it.callClick("Drop-ins: ${policy.label}", true, onTap) else it },
+      .let {
+        val spoken = "$from dropping in on $to: ${policy.label}"
+        if (editable) it.callClick(spoken, true, onTap) else it.clearAndSetSemantics { contentDescription = spoken }
+      },
       contentAlignment = Alignment.Center) {
     Text(policy.label, color = if (editable) p.text else p.secondary, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
   }

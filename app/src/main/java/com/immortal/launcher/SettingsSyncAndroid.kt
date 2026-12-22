@@ -18,7 +18,9 @@ internal class CatalogSyncSettings(private val c: Context, private val catalog: 
   override fun read() = catalog.read(c)
   override fun apply(values: Map<String, Any>) = catalog.apply(c, values)
   override fun defaults() = catalog.defaults()
-  override fun wellFormed(key: String, raw: Any?) = catalog.wellFormed(key, raw)
+  override val relayOff = setOf("jarvis.wakeOnScreens")
+  override fun wellFormed(key: String, raw: Any?) =
+      if (key in relayOff) SettingsSyncRelay.wellFormed(raw) else catalog.wellFormed(key, raw)
   override fun validate(key: String, raw: Any?) = catalog.validate(key, raw)
   override fun siblingKeys(keys: Collection<String>) = catalog.siblingKeys(keys)
 }

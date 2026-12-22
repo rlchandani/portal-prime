@@ -42,13 +42,27 @@ class SettingsDomain<S>(
      * controls that open this room's camera without a tap (drop-ins that join on their own).
      */
     val portalOnlyKeys: Set<String> = emptySet(),
+    /** Switches only someone at the Portal may turn on (this room's microphone); the phone remote may turn them off. */
+    val portalOnlyToTurnOn: Set<String> = emptySet(),
 ) {
-  /** A phone-remote write: [portalOnlyKeys] are refused (reported, not applied); everything else applies. */
-  fun applyFromRemote(c: Context, body: JSONObject): Pair<Set<String>, Set<String>> {
-    val refused = portalOnlyKeys.filter { body.has(it) }.toSet()
-    if (refused.isEmpty()) return apply(c, body) to emptySet()
+  /**
+   * A phone-remote write (settings, a snapshot or a scene): [portalOnlyKeys], and turning on a [portalOnlyToTurnOn]
+   * switch, are refused (reported, not applied); everything else applies. One lock, so a switch turned off here
+   * between the check and the write can't be turned back on.
+   */
+  fun applyFromRemote(c: Context, body: JSONObject): Pair<Set<String>, Set<String>> = synchronized(this) {
+    val refused = (portalOnlyKeys.filter { body.has(it) } + turnsOn(c, body)).toSet()
+    if (refused.isEmpty()) return@synchronized apply(c, body) to emptySet<String>()
     val allowed = JSONObject(body.toString()).apply { refused.forEach { remove(it) } }
-    return apply(c, allowed) to refused
+    apply(c, allowed) to refused
+  }
+
+  /** The [portalOnlyToTurnOn] keys [body] would switch on: anything but a plain off, unless it is on already. */
+  private fun turnsOn(c: Context, body: JSONObject): List<String> {
+    val asked = portalOnlyToTurnOn.filter { body.has(it) && body.opt(it).toString().trim().lowercase() != "false" }
+    if (asked.isEmpty()) return asked
+    val current = flatJson(c)
+    return asked.filter { current.opt(it) != true }
   }
 
   /** Text settings holding a password, key or private link: their values must not leave this Portal. */

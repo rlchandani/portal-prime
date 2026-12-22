@@ -27,7 +27,7 @@ internal object DinnerSettings {
                       get = { it.receive },
                       set = DinnerConfig::setReceive,
                       help = "Messages show here full width for 30 seconds.",
-                      scope = SettingScope.HOUSEHOLD),
+                      scope = SettingScope.DEVICE),
                   BoolSpec(
                       "speak",
                       "Say the message out loud",

@@ -55,16 +55,17 @@ internal fun GuestSettingsContent() {
   var loaded by remember { mutableStateOf<GuestCardContent?>(null) }
   LaunchedEffect(Unit) { loaded = withContext(Dispatchers.IO) { loadGuestCard(context) } }
   val card = loaded ?: return GuestHint("Loading the guest card…")
-  var draft by remember(card) { mutableStateOf(GuestSetupDraft.from(card.settings, card.password, card.doorCode)) }
+  var draft by remember(card) { mutableStateOf(GuestSetupDraft.from(card)) }
   var saved by remember { mutableStateOf(false) }
   var message by remember { mutableStateOf<String?>(null) }
   val scope = rememberCoroutineScope()
   val save: () -> Unit = {
     val plan = draft.save()
     scope.launch {
-      val ok = withContext(Dispatchers.IO) { writeGuestSetup(context, plan) }
-      saved = ok
-      message = if (ok) null else "Couldn't save the password or door code. Try again."
+      val result = withContext(Dispatchers.IO) { writeGuestSetup(context, plan) }
+      draft = draft.afterSave(plan, result)
+      saved = result.ok
+      message = result.problem(plan)
     }
   }
   val flow: @Composable (Modifier) -> Unit = { m ->
@@ -122,7 +123,7 @@ private fun GuestSetupFlow(
     GuestSetupStep.WELCOME -> GuestWelcomeStep(draft, onDraft)
     GuestSetupStep.FINISH -> GuestFinishStep(draft)
   }
-  val problem = message ?: draft.problem(draft.step)
+  val problem = message ?: draft.unreadable(draft.step) ?: draft.problem(draft.step)
   problem?.let { Text(it, color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp,
       modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
   Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -170,10 +171,17 @@ private fun GuestSetupPreview(content: GuestCardContent) {
 
 private val PREVIEW_QR = 260.dp
 
-/** Writes a finished setup; false when a secret couldn't be stored (non-secret values still apply). */
-internal fun writeGuestSetup(context: Context, plan: GuestSetupSave): Boolean {
-  GuestSettings.domain.apply(context, GuestSettings.domain.flatJson(plan.settings))
+/** Writes a finished setup and says what was really stored (non-secret values apply even when a secret fails). */
+internal fun writeGuestSetup(context: Context, plan: GuestSetupSave): GuestSetupResult {
+  val loaded = GuestSettings.domain.flatJson(plan.loaded)
+  val changed = GuestSettings.domain.flatJson(plan.settings).apply {
+    keys().asSequence().toList().filter { opt(it) == loaded.opt(it) }.forEach { remove(it) }
+  }
+  GuestSettings.domain.apply(context, changed)
   val password = plan.password?.let { GuestPasswordStore.get(context).write(it) } ?: true
-  val door = plan.doorCode?.let { GuestDoorCodeStore.get(context).write(it) } ?: true
-  return password && door
+  // An old plain copy still waiting to move would bring a removed code back.
+  val door = plan.doorCode?.let { code ->
+    (code.isNotEmpty() || GuestConfig.dropLegacyDoorCode(context)) && GuestDoorCodeStore.get(context).write(code)
+  } ?: true
+  return GuestSetupResult(GuestSettings.domain.load(context), password, door)
 }

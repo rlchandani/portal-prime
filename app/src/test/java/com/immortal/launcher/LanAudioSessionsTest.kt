@@ -40,6 +40,22 @@ class LanAudioSessionsTest {
     }
   }
 
+  @Test fun anyLiveFollowsEverySessionHoweverItEnds() {
+    assertFalse(LanAudioSessions.anyLive)
+    val broadcast = LanAudioSessions()
+    val listener = LanAudioSessions()
+    broadcast.start()
+    val replaced = broadcast.start() // takes the first one's place
+    val listening = listener.start()
+    assertTrue(LanAudioSessions.anyLive)
+    broadcast.stop()
+    broadcast.finish(replaced) // the worker's own late goodbye counts once
+    assertTrue("the other room is still listening", LanAudioSessions.anyLive)
+    listener.finish(listening)
+    listener.stop()
+    assertFalse(LanAudioSessions.anyLive)
+  }
+
   private class Transport {
     val connecting = CountDownLatch(1)
     val closed = CountDownLatch(1)

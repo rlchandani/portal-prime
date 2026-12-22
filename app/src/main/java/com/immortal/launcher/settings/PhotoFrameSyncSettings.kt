@@ -43,7 +43,16 @@ internal object PhotoFrameSyncSettings {
         url.none { it.isWhitespace() || it.isISOControl() }
   }
 
+  /** This Portal shows its own folder, NAS, Immich, WebDAV or web page: a choice made for that one room. */
+  private fun hasPrivateSource(c: Context): Boolean =
+      ScreensaverConfig.load(c).source.let { it != ScreensaverConfig.SOURCE_DEFAULT && it != ScreensaverConfig.SOURCE_URL }
+
+  /**
+   * Another room's pick follows only where a shared source is showing. A private source stays: it was replaced by the
+   * built-in photos without a word (found 2026-12-22). This domain is sync-only, so a pick made here never comes through.
+   */
   private fun applySharedSource(c: Context, v: String) {
+    if (hasPrivateSource(c)) return
     if (v == SHARED_DEFAULT) ScreensaverConfig.useDefault(c)
     else ScreensaverConfig.setAlbumUrl(c, v.removePrefix(SHARED_URL_PREFIX))
   }

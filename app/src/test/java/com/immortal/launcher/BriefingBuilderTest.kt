@@ -67,6 +67,25 @@ class BriefingBuilderTest {
     assertEquals(listOf("3° now · Rain"), w.lines)
   }
 
+  @Test fun guestModeLeavesOutTheCalendarTheListAndAnybodysPersonalBriefing() {
+    val mine = BriefingPersonalInputs("Maya", hidePrivate = false,
+        events = BriefingPart.Ready(emptyList()), reminders = listOf("Call the bank"))
+    val full = inputs(events = BriefingPart.Ready(listOf(event(9.0, "Dentist"))), list = listOf("Milk"),
+        timers = listOf(BriefingTimer("Oven", "Kitchen", 60_000L, false))).copy(personal = mine)
+    val b = BriefingBuilder.build(full.forGuests { true })
+    assertEquals(listOf(BriefingSectionKind.WEATHER, BriefingSectionKind.TIMERS), b.sections.map { it.kind })
+    val everything = b.sections.flatMap { it.lines }.joinToString() + b.title + b.subtitle + b.spoken + b.note
+    listOf("Dentist", "Milk", "Maya", "bank", "calendar", "list").forEach { assertFalse("$it in $everything", it in everything) }
+    assertTrue(b.spoken!!.contains("12 degrees"))
+    assertEquals("the same inputs come back when the guests leave", full, full.forGuests { false })
+  }
+
+  @Test fun guestModeDoesNotWaitForTheCalendarItWillNotShow() {
+    val b = BriefingBuilder.build(inputs(events = BriefingPart.Loading).forGuests { it == GuestContent.CALENDAR })
+    assertTrue(b.complete)
+    assertTrue("only what is hidden goes", b.sections.any { it.kind == BriefingSectionKind.LIST })
+  }
+
   @Test fun emptyCalendar_saysNothingToday() {
     val b = BriefingBuilder.build(inputs())
     assertEquals(listOf("Nothing on the calendar today"), b.section(BriefingSectionKind.CALENDAR)!!.lines)

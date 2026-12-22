@@ -131,6 +131,29 @@ class WhosTherePolicyTest {
 
   private fun out(rec: List<String>, faces: Int = rec.size, unsure: String? = null) = GlanceOutcome(rec, unsure, faces, 5)
 
+  private fun permitted(view: WhosThereView, enabled: Boolean = true, pausedUntil: Long = 0L, guests: Boolean = false,
+      who: List<WhosTherePerson> = people) = WhosThereViewPolicy.permitted(view, who, enabled, pausedUntil, guests, now)
+
+  @Test fun guestModeAPauseAndTheOffSwitchShowEveryoneTheSharedHome() {
+    val views = listOf(WhosThereView.Personal("mayaaaaa", othersNear = false), WhosThereView.Personal("mayaaaaa", true, picked = true),
+        WhosThereView.Personal("mayaaaaa", false, confirm = true), WhosThereView.Family(listOf("mayaaaaa", "arjunnnn")), WhosThereView.Shared)
+    views.forEach { v ->
+      assertEquals(WhosThereView.Shared, permitted(v, guests = true))
+      assertEquals(WhosThereView.Shared, permitted(v, pausedUntil = now + 1))
+      assertEquals(WhosThereView.Shared, permitted(v, enabled = false))
+      assertEquals("nothing blocks it", v, permitted(v))
+      assertEquals("an ended pause blocks nothing", v, permitted(v, pausedUntil = now))
+    }
+  }
+
+  @Test fun aPausedOrDeletedPersonDropsOutOfTheView() {
+    val family = WhosThereView.Family(listOf("mayaaaaa", "arjunnnn"))
+    val mayaPaused = listOf(maya.copy(pausedUntilMs = now + 1), arjun)
+    assertEquals(WhosThereView.Personal("arjunnnn", othersNear = true), permitted(family, who = mayaPaused))
+    assertEquals(WhosThereView.Shared, permitted(WhosThereView.Personal("mayaaaaa", false), who = mayaPaused))
+    assertEquals(WhosThereView.Shared, permitted(family, who = emptyList()))
+  }
+
   @Test fun onePersonGetsTheirHome() =
       assertEquals(WhosThereView.Personal("mayaaaaa", othersNear = false), WhosThereViewPolicy.select(out(listOf("mayaaaaa")), people, now))
 
@@ -188,7 +211,15 @@ class WhosTherePolicyTest {
   // ---- privacy ----
 
   private fun priv(view: WhosThereView, owner: WhosTherePerson? = maya, inCall: Boolean = false, setting: Boolean = true,
-                   reveal: Long = 0L) = WhosTherePrivacy.Context(view, owner, inCall, setting, reveal, now)
+                   reveal: Long = 0L, shownBy: String = "mayaaaaa") =
+      WhosTherePrivacy.Context(view, owner, inCall, setting, WhosTherePrivacy.Reveal(shownBy, reveal), now)
+
+  @Test fun aShowCountsOnlyForThePersonWhoTappedIt() {
+    val arjunNear = WhosThereView.Personal("arjunnnn", othersNear = true)
+    assertTrue("Maya's Show, now Arjun's Home", WhosTherePrivacy.hidePrivate(priv(arjunNear, owner = arjun, reveal = now + 30_000)))
+    assertFalse(WhosTherePrivacy.hidePrivate(priv(arjunNear, owner = arjun, reveal = now + 30_000, shownBy = "arjunnnn")))
+    assertTrue(WhosTherePrivacy.hidePrivate(priv(WhosThereView.Family(listOf("mayaaaaa", "arjunnnn")), reveal = now + 30_000)))
+  }
 
   @Test fun privateItemsShowOnlyToTheOwnerAlone() {
     assertFalse(WhosTherePrivacy.hidePrivate(priv(WhosThereView.Personal("mayaaaaa", false))))

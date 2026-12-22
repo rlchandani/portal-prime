@@ -139,7 +139,7 @@ internal object SettingsPageSections {
                     "while open. Needs the Home Assistant address and token (Advanced)."),
             section("Control Center", rows("controlcenter", "portalMode", "bannersListen", "bannersWarnings", "sharedRoom", "warningAfterMin",
                 "bannersInfo", "criticalSoundAtNight"),
-                footer = "Critical alerts (leak, smoke, CO) take over every Portal, even in kids mode. Sound follows quiet hours."),
+                footer = "Critical alerts (leak, smoke, gas, CO) take over every Portal, even in kids mode. Sound follows quiet hours."),
             section("Control Center · kids & confirmations", rows("controlcenter", "kidsHideLocks", "kidsHideGarage",
                 "kidsHideSecurity", "kidsHideCameras", "kidsHideValve", "kidsLockThermostat", "askUnlock", "askGarage", "askValve",
                 "askScenes"), footer = "Kids mode is enforced on this Portal only: Home Assistant can't limit what a token may do."),
@@ -183,12 +183,13 @@ internal object SettingsPageSections {
         ),
         P.JARVIS to listOf(
             section("Voice", rows("jarvis", "wakeOnScreens", "wakeWord", "wakeSound", "arbitrateAcrossPortals", "teachJarvisVoice"),
-                footer = "Hearthpane listens on this Portal only while one of its screens is in front. " +
-                    "Nothing is recorded or sent until Jarvis opens. Teaching Jarvis your voice records short " +
+                footer = "When it is on, Hearthpane listens on this Portal only while one of its screens is in front, and " +
+                    "sends nothing until Jarvis opens. Each Portal has its own switch. Teaching Jarvis your voice records short " +
                     "clips of your own “Jarvis”, kept on this Portal and never uploaded."),
             section("Memory", rows("jarvis", "learnFromConversations", "closerReading", "whatJarvisKnows"),
-                footer = "Learned from what's said to Jarvis, kept sealed on this Portal. Guests and children are " +
-                    "never learned. Off until you turn it on."),
+                footer = "What Jarvis learns is kept encrypted on your Portals and shared between them. With Closer " +
+                    "reading on, your own words are also sent as text to a cloud AI model after each chat. Guests and " +
+                    "children are never learned. Learning is off until you turn it on."),
         ),
         P.ABOUT to listOf(
             section("This Portal", block(B.DEVICE_NAME)),

@@ -29,15 +29,16 @@ internal object JarvisSettings {
               listOf(
                   BoolSpec(
                       "wakeOnScreens",
-                      "Hey Jarvis on Hearthpane screens",
+                      "Hey Jarvis on this Portal",
                       get = { it.wakeOnScreens },
                       set = JarvisWakeConfig::setWakeOnScreens,
                       // Corrected 2026-12-04: wake listens on the photo frame and through quiet hours
                       // (WakePolicy); the old text said it stopped there.
                       help = "Say “Hey Jarvis” while a Hearthpane screen is in front, including the photo frame. " +
-                          "Listening happens on this Portal and nothing is recorded. It stops during calls and " +
-                          "while the camera is in use. To pause it on one Portal, press and hold the Jarvis mic.",
-                      scope = SettingScope.HOUSEHOLD),
+                          "Listening happens on this Portal. It stops during calls and while the camera is in use. " +
+                          "Each Portal has its own switch, and it can only be turned on at that Portal. To pause " +
+                          "it for a while, press and hold the Jarvis mic.",
+                      scope = SettingScope.DEVICE),
                   EnumSpec(
                       "wakeWord",
                       "Wake word",
@@ -74,15 +75,16 @@ internal object JarvisSettings {
                       get = { it.learnFromConversations },
                       set = JarvisWakeConfig::setLearnFromConversations,
                       help = "Jarvis picks up the teams, stocks and news you talk about, with nothing to set up, " +
-                          "and uses them in later answers. It stays sealed on your Portals and follows you " +
-                          "between them. Guests and children are never learned.",
+                          "and uses them in later answers. What it learns is kept encrypted on your Portals and " +
+                          "follows you between them. Closer reading, below, also sends your words to a cloud AI " +
+                          "model; it is on unless you turn it off. Guests and children are never learned.",
                       scope = SettingScope.HOUSEHOLD),
                   BoolSpec(
                       "closerReading",
                       "Closer reading of conversations",
                       get = { it.closerReading },
                       set = JarvisWakeConfig::setCloserReading,
-                      help = "After a chat ends, Jarvis sends only your own words, as text, to its model for a " +
+                      help = "After a chat ends, Jarvis sends your own words, as text, to a cloud AI model for a " +
                           "closer read of topics, places and threads to pick up. Off: only what this Portal " +
                           "recognises by itself is learned.",
                       visible = { _, s -> s.learnFromConversations },
@@ -106,5 +108,7 @@ internal object JarvisSettings {
               ),
           defaults = { JarvisWakeConfig.Settings() },
           onApplied = { context, _ -> HearthpaneWake.refresh(context) },
+          // It opens this room's microphone: a phone may turn it off, only someone here may turn it on.
+          portalOnlyToTurnOn = setOf("wakeOnScreens"),
       )
 }

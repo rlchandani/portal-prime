@@ -16,6 +16,9 @@ internal class ScreensaverTestPrefs(initial: Map<String, Any?> = emptyMap()) : S
     private val values = initial.toMutableMap()
     var writeCount = 0
         private set
+    /** Writes that waited for the disk. */
+    var commitCount = 0
+        private set
     val context: Context = mock(Context::class.java).also {
         `when`(it.getSharedPreferences("immortal_screensaver", Context.MODE_PRIVATE)).thenReturn(this)
     }
@@ -47,6 +50,7 @@ internal class ScreensaverTestPrefs(initial: Map<String, Any?> = emptyMap()) : S
         override fun clear() = apply { clear = true }
         override fun commit(): Boolean {
             apply()
+            commitCount++
             return true
         }
         override fun apply() {

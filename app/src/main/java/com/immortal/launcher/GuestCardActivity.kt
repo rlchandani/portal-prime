@@ -62,6 +62,9 @@ internal object GuestStartChoices {
 /** The saved card with its secrets; call off the main thread. */
 internal fun loadGuestCard(context: android.content.Context): GuestCardContent {
   GuestFeature.migrateSecrets(context)
+  val password = GuestPasswordStore.get(context).load()
+  val doorCode = GuestDoorCodeStore.get(context).load()
   return GuestCardContent(com.immortal.launcher.settings.GuestSettings.domain.load(context),
-      GuestPasswordStore.get(context).read(), GuestDoorCodeStore.get(context).read(), ImmortalSettings.use24HourClock(context))
+      (password as? GuestSecret.Stored.Value)?.text.orEmpty(), (doorCode as? GuestSecret.Stored.Value)?.text.orEmpty(),
+      ImmortalSettings.use24HourClock(context), password, doorCode)
 }

@@ -44,6 +44,17 @@ class SettingsPresentationTest {
         SettingsDomains.immortal.flatJson(simple).get("maPassword"))
   }
 
+  @Test fun jarvisLearningSaysWordsGoToACloudModelWithAdvancedOffToo() {
+    val memory = com.immortal.launcher.SettingsPageSections.of("jarvis").single { it.header == "Memory" }
+    assertTrue(memory.footer!!.contains("sent as text to a cloud AI model"))
+    assertFalse(memory.footer!!.contains("on this Portal"))
+    assertTrue(SettingsPresentation.conciseHelp("jarvis", "closerReading", "").contains("cloud AI model"))
+    assertTrue(SettingsPresentation.conciseHelp("jarvis", "learnFromConversations", "").contains("Closer reading"))
+    val closer = JarvisSettings.domain.specs.first { it.key == "closerReading" } as BoolSpec<*>
+    assertTrue(closer.help!!.contains("cloud AI model"))
+    assertTrue("the default is the owner's to change", com.immortal.launcher.jarvis.wake.JarvisWakeConfig.Settings().closerReading)
+  }
+
   @Test fun everydayHelpUsesTheApprovedShortCopy() {
     assertEquals("Show photos when your Portal is idle.",
         SettingsPresentation.conciseHelp("screensaver", "enabled", "Technical explanation"))

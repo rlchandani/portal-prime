@@ -247,9 +247,11 @@ internal fun <S> SettingControl(
         is DerivedSpec<*> -> null
     }
     val shownHelp = if (advanced) fullHelp else SettingsPresentation.conciseHelp(domainId, spec.key, fullHelp)
-    val help = if (LocalSettingsSyncLabels.current && spec !is DerivedSpec<*> && !spec.effectiveScope.synced) {
+    val scopedHelp = if (LocalSettingsSyncLabels.current && spec !is DerivedSpec<*> && !spec.effectiveScope.synced) {
         thisPortalOnlyHelp(shownHelp)
     } else shownHelp
+    val help = liveSettingStatus(domainId, spec.key)?.let { listOf(it, scopedHelp.orEmpty()).filter(String::isNotBlank).joinToString(" ") }
+        ?: scopedHelp
     val title = settingsSpecText(spec)?.first?.let { SettingsChoicePolicy.displayTitle(domainId, spec.key, it) }.orEmpty()
     CompositionLocalProvider(LocalApprovedSettingsHelp provides help) {
         @Suppress("UNCHECKED_CAST")

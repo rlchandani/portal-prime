@@ -46,7 +46,7 @@ import com.immortal.launcher.ui.theme.PortalPrimeTheme
 import kotlinx.coroutines.delay
 
 /**
- * Portal-to-Portal LAN intercom / baby monitor (one-way audio). One Portal
+ * Portal-to-Portal LAN intercom (one-way audio). One Portal
  * broadcasts its mic; another listens. No servers, no GMS — raw PCM over TCP on the
  * local network (see [LanAudio]), only between Portals holding the household key. Needs the mic permission, requested on first use.
  */
@@ -100,7 +100,11 @@ internal fun IntercomContent() {
   DisposableEffect(owner, lan) {
     live = true
     val observer = LifecycleEventObserver { _, event ->
-      if (event == Lifecycle.Event.ON_STOP) stop()
+      if (event == Lifecycle.Event.ON_STOP) {
+        val interrupted = IntercomNight.interrupted(mode)
+        stop()
+        interrupted?.let { status = it }
+      }
     }
     owner.lifecycle.addObserver(observer)
     if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) stop()
@@ -120,8 +124,9 @@ internal fun IntercomContent() {
     while (isActive() && request == session) {
       delay(500)
       if (isActive() && request == session && !lan.isActive) {
+        val why = lan.ended?.text
         stop()
-        status = if (wasBroadcast) "Broadcast ended. Start again when you're ready."
+        status = why ?: if (wasBroadcast) "Broadcast ended. Start again when you're ready."
         else "Connection ended. Check the other Portal and try Listen again."
         break
       }
@@ -188,6 +193,7 @@ internal fun IntercomContent() {
 
   val broadcastBusy = mode == IntercomMode.BROADCAST || mode == IntercomMode.STARTING_BROADCAST
   val listenBusy = mode == IntercomMode.LISTENING || mode == IntercomMode.CONNECTING
+  if (broadcastBusy || listenBusy) IntercomNightScreen()
 
     Column {
       // Grouped as in the approved mock: what this Portal sends, then listening to another room.
@@ -208,7 +214,7 @@ internal fun IntercomContent() {
       }
       SettingsCardGap()
 
-      // Broadcast (baby monitor in the nursery): this device's mic → the network.
+      // Broadcast: this device's mic → the network.
       ActionButton(
           label = when (mode) {
             IntercomMode.BROADCAST -> "■ Stop broadcasting"
@@ -242,7 +248,14 @@ internal fun IntercomContent() {
               val address = host.trim()
               mode = IntercomMode.CONNECTING
               status = "Connecting…"
-              lan.startListening(address, credentials) { ok ->
+              lan.startListening(address, credentials, onLink = { link, alert ->
+                handler.post {
+                  if (isActive() && request == session) {
+                    status = if (link == LanLink.BACK) "${link.text} Listening to $address" else link.text
+                    if (alert) IntercomLinkAlert.lost(context)
+                  }
+                }
+              }) { ok ->
                 handler.post {
                   if (isActive() && request == session) {
                     val connected = ok && lan.isActive

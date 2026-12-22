@@ -95,6 +95,91 @@ class GuestSetupDraftTest {
     assertEquals("1234", saved.withDoorCode(on = true, code = "1234").save().doorCode)
   }
 
+  private fun GuestSetupDraft.saved(passwordOk: Boolean = true, doorCodeOk: Boolean = true,
+      stored: (GuestConfig.Settings) -> GuestConfig.Settings = { it }): GuestSetupDraft =
+      save().let { afterSave(it, GuestSetupResult(stored(it.settings), passwordOk, doorCodeOk)) }
+
+  @Test fun aDoorCodeAddedAndRemovedInOneVisitIsCleared() {
+    val added = fresh.pick(home).withPassword("password-a").withDoorCode(true, "4821")
+    assertEquals("4821", added.save().doorCode)
+    val again = added.saved()
+    assertNull("nothing to write yet", again.save().doorCode)
+    assertNull(again.save().password)
+    assertEquals("", again.withDoorCode(false, "4821").save().doorCode)
+  }
+
+  @Test fun aDoorCodeThatIsOffAndAPasswordNobodyNeedsAreAlwaysCleared() {
+    assertEquals("", fresh.save().doorCode)
+    assertEquals("", fresh.pick(home.copy(security = Security.NONE)).save().password)
+    val unreadable = GuestSetupDraft.from(GuestConfig.Settings(ssid = "Home"), "", "",
+        GuestSecret.Stored.Unreadable, GuestSecret.Stored.Unreadable)
+    assertEquals("", unreadable.save().doorCode)
+    assertFalse("a password is needed and unknown, so it must be typed", unreadable.canFinish)
+    assertTrue(unreadable.unreadable(PASSWORD)!!.contains("can't be read"))
+    assertTrue(unreadable.unreadable(BASICS)!!.contains("can't be read"))
+    assertNull(fresh.unreadable(PASSWORD))
+    assertNull(fresh.unreadable(BASICS))
+    assertEquals("password-a", unreadable.withPassword("password-a").save().password)
+  }
+
+  @Test fun goingBackToTheFirstPasswordAfterASaveWritesItAgain() {
+    val start = GuestSetupDraft.from(GuestConfig.Settings(ssid = "Home"), password = "password-a", doorCode = "")
+    assertEquals("password-a", start.withPassword("password-b").saved().withPassword("password-a").save().password)
+  }
+
+  @Test fun aSecretThatFailedToSaveStaysUnsavedWhateverItBecomes() {
+    val start = GuestSetupDraft.from(GuestConfig.Settings(ssid = "Home"), password = "password-a", doorCode = "4821")
+    val failed = start.withPassword("password-b").withDoorCode(false, "4821").saved(passwordOk = false, doorCodeOk = false)
+    assertEquals("password-b", failed.save().password)
+    assertEquals("the first password is written too", "password-a", failed.withPassword("password-a").save().password)
+    assertEquals("", failed.save().doorCode)
+    assertEquals("4821", failed.withDoorCode(true, "4821").save().doorCode)
+  }
+
+  @Test fun oneFailedSecretDoesNotMarkTheOther() {
+    val half = fresh.pick(home).withPassword("password-b").withDoorCode(true, "4821").saved(doorCodeOk = false)
+    assertNull(half.save().password)
+    assertEquals("4821", half.save().doorCode)
+  }
+
+  @Test fun aSettingChangedBackAfterAFailedSaveIsStillAChange() {
+    val start = GuestSetupDraft.from(GuestConfig.Settings(ssid = "Home"), password = "password-a", doorCode = "")
+    val failed = start.withHidePassword(false).withDoorCode(true, "4821").saved(doorCodeOk = false)
+    val plan = failed.withHidePassword(true).save()
+    assertFalse("stored: shown", plan.loaded.hidePassword)
+    assertTrue("asked: hidden", plan.settings.hidePassword)
+  }
+
+  @Test fun aPhonesChangeToAnUntouchedFieldSurvivesASaveThatFailedOrNot() {
+    for (ok in listOf(true, false)) {
+      val after = fresh.pick(home).withPassword("password-a").withDoorCode(true, "4821").withWelcome("Hi there")
+          .saved(doorCodeOk = ok) { it.copy(checkout = "10:00") }
+      assertEquals("10:00", after.settings.checkout)
+      assertEquals("Hi there", after.settings.welcome)
+      val next = after.withHidePassword(false).save()
+      assertEquals("not written again", next.loaded.checkout, next.settings.checkout)
+    }
+  }
+
+  @Test fun anEditMadeWhileSavingIsKept() {
+    val before = fresh.pick(home).withPassword("password-a")
+    val plan = before.save()
+    val after = before.withWelcome("Later").afterSave(plan, GuestSetupResult(plan.settings, passwordOk = true, doorCodeOk = true))
+    assertEquals("Later", after.settings.welcome)
+    assertEquals("Later", after.save().settings.welcome)
+    assertFalse(after.save().loaded.welcome == "Later")
+  }
+
+  @Test fun thePageSaysWhatIsNotSaved() {
+    val on = fresh.pick(home).withPassword("password-a").withDoorCode(true, "4821").save()
+    val off = fresh.pick(home).withPassword("password-a").save()
+    fun problem(plan: GuestSetupSave, password: Boolean, door: Boolean) = GuestSetupResult(plan.settings, password, door).problem(plan)
+    assertNull(problem(on, password = true, door = true))
+    assertTrue(problem(on, password = true, door = false)!!.startsWith("The door code isn't saved."))
+    assertTrue(problem(off, password = true, door = false)!!.contains("couldn't be removed"))
+    assertTrue(problem(on, password = false, door = false)!!.startsWith("The Wi-Fi password isn't saved. The door code"))
+  }
+
   @Test fun switchingToAnOpenNetworkClearsTheStoredPassword() {
     val saved = GuestSetupDraft.from(GuestConfig.Settings(ssid = "Home"), password = "hunter22", doorCode = "")
     assertEquals("", saved.pick(home.copy(ssid = "Cafe", security = Security.NONE)).save().password)

@@ -77,9 +77,9 @@ internal object DoorbellSettings {
                       "Watch for the doorbell here",
                       get = { it.listen },
                       set = DoorbellConfig::setListen,
-                      help = "Keeps a Home Assistant connection open on this Portal. One Portal is enough; " +
-                          "every Portal shows the doorbell either way.",
-                          scope = SettingScope.HOUSEHOLD),
+                      help = "Keeps a Home Assistant connection open on this Portal. Every Portal shows the doorbell as " +
+                          "long as one of them watches, so leave this on in at least one room.",
+                      scope = SettingScope.DEVICE),
               ),
           defaults = { DoorbellConfig.Settings() },
           onApplied = { context, _ -> DoorbellListener.restart(context) },

@@ -24,13 +24,12 @@ internal fun ApprovedEditorsAlpacaForm(onCancel: () -> Unit) {
             ApprovedEditorsActions("Save credentials", error, onCancel = {
                 key = ""; secret = ""; error = null; onCancel()
             }) {
-                val effectiveKey = approvedEditorsCredential(key, AlpacaConfig.keyId(context))
-                val effectiveSecret = approvedEditorsCredential(secret, AlpacaConfig.keySecret(context))
-                if (effectiveKey.isBlank() || effectiveSecret.isBlank()) {
+                val pair = approvedEditorsKeyPair(key, secret, AlpacaConfig.keyId(context), AlpacaConfig.keySecret(context))
+                if (pair == null) {
                     error = "Enter both an API Key ID and an API Secret Key."
                 } else {
                     // The Config writes the complete pair in one edit, only after validation.
-                    AlpacaConfig.setCredentials(context, effectiveKey, effectiveSecret)
+                    AlpacaConfig.setCredentials(context, pair.first, pair.second)
                     key = ""; secret = ""; error = null; saved = true
                 }
             }
@@ -38,13 +37,13 @@ internal fun ApprovedEditorsAlpacaForm(onCancel: () -> Unit) {
         }) {
             ApprovedEditorsField("API Key ID", key, { key = it; error = null; saved = false },
                 placeholder = if (AlpacaConfig.keyId(context).isBlank()) "Enter a new value"
-                    else "Leave blank to keep your saved key", secret = true)
+                    else "Leave both blank to keep your saved keys", secret = true)
             Divider()
             ApprovedEditorsField("API Secret Key", secret, { secret = it; error = null; saved = false },
                 placeholder = if (AlpacaConfig.keySecret(context).isBlank()) "Enter a new value"
-                    else "Leave blank to keep your saved secret", secret = true)
+                    else "Leave both blank to keep your saved keys", secret = true)
         }
         FooterNote("Get API keys at alpaca.markets → Paper/Live → API Keys. " +
-            "These credentials are shared by Stocks and Options scanner. Blank fields keep saved values.")
+            "These credentials are shared by Stocks and Options scanner. A new key ID needs its own secret.")
     }
 }

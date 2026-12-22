@@ -245,7 +245,7 @@ internal fun ApprovedSourcesField(
                 autoCorrectEnabled = false),
             visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
             cursorBrush = SolidColor(palette.accent),
-            modifier = modifier.fillMaxWidth().height(78.dp)
+            modifier = modifier.fillMaxWidth().defaultMinSize(minHeight = 78.dp)
                 .onFocusChanged { focused = it.isFocused }
                 .semantics { contentDescription = label }
                 .background(palette.background, RoundedCornerShape(15.dp))

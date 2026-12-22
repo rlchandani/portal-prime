@@ -32,7 +32,8 @@ class SettingScopeTest {
 
   @Test
   fun roomCameraAndConnectionSettingsStayOnThisPortal() {
-    val local = listOf("fleet.name", "calling.dropInsOn", "calling.dropInRooms", "controlcenter.sharedRoom",
+    val local = listOf("jarvis.wakeOnScreens", "controlcenter.bannersListen", "calling.whoCanCall", "calling.messagesOn",
+        "calling.phonesOn", "dinner.receive", "doorbell.listen", "fleet.name", "calling.dropInsOn", "calling.dropInRooms", "controlcenter.sharedRoom",
         "controlcenter.portalMode", "controlcenter.planStyle", "controlcenter.planRoom", "mqtt.host", "mqtt.username", "calendar.url", "immortal.maPlayerId",
         "screensaver.darkRoomLux", "screensaver.batterySaver", "sunrise.enabled", "guests.ssid", "guests.welcome")
     val scopes = all.toMap()
@@ -48,7 +49,7 @@ class SettingScopeTest {
   fun householdCoversTheSharedPolicies() {
     val keys = SettingsSyncCatalog.household.keys
     listOf("screensaver.mode", "screensaver.overnightNightClock", "digitalclock.face", "chime.quietHoursOn",
-        "chime.hourlyChimeOn", "music.quietCap", "controlcenter.askUnlock", "controlcenter.mapPeople", "calling.ringtone", "calling.whoCanCall",
+        "chime.hourlyChimeOn", "music.quietCap", "controlcenter.askUnlock", "controlcenter.mapPeople", "calling.ringtone", "calling.groupsOn",
         "immortal.settingsTheme", "photoframe.faceId", "photoframe.sharedSource", "weather.location", "followme.mode").forEach {
       assertTrue("$it should sync", it in keys)
     }

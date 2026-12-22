@@ -42,6 +42,7 @@ internal object FleetBackupArchive {
       "fleet_agent", // the fleet token and port: a restore keeps the current provisioning
       FleetBackupKeyStore.PREFS, // the enrolled backup key itself
       "immortal_http_cache", "crash_guard", "hearthpane_ota", // caches and runtime state
+      com.immortal.launcher.jarvis.wake.WakeHere.PREFS, // this Portal's microphone switch: only a person here turns it on
       "immortal_generated_bridge_write_probe", "screensaver_test_source", // verification hooks
   )
 

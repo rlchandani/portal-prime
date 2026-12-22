@@ -392,6 +392,9 @@
         {"advance": 100},
         {"do": "prefs", "prefs": {"hearthpane_control_center": {"banners_listen": false}}},
         {"do": "reloadSettings"},
+        {"do": "pending"},
+        {"do": "prefs", "prefs": {"immortal_ha": {"token": ""}}},
+        {"do": "reloadSettings"},
         {"do": "pending"}
       ]
     },

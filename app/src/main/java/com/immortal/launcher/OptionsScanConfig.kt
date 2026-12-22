@@ -52,12 +52,12 @@ object OptionsScanConfig {
     prefs(context).edit().putString(KEY_TICKERS, arr.toString()).apply()
   }
 
-  fun addTicker(context: Context, ticker: String) {
-    val clean = ticker.trim().uppercase()
-    if (clean.isBlank()) return
+  /** False when it can't be a symbol ([TickerSymbol]). */
+  fun addTicker(context: Context, ticker: String): Boolean {
+    val clean = TickerSymbol.clean(ticker) ?: return false
     val current = tickers(context)
-    if (current.contains(clean)) return
-    saveTickers(context, current + clean)
+    if (!current.contains(clean)) saveTickers(context, current + clean)
+    return true
   }
 
   fun removeTicker(context: Context, ticker: String) =

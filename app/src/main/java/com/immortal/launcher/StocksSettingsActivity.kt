@@ -58,15 +58,16 @@ internal fun StocksSettingsContent() {
                 manual = ""; error = null; onBack()
             }) {
                 if (manual.isBlank()) error = "Enter a symbol."
-                else { StocksConfig.add(context, manual); manual = ""; error = null; refresh() }
+                else if (!StocksConfig.add(context, manual)) error = TickerSymbol.HELP
+                else { manual = ""; error = null; refresh() }
             }
         }) {
             ApprovedEditorsField("Symbol", manual, { manual = it; error = null })
         }
-        if (rememberApprovedAdvanced()) {
-            SectionLabel("Advanced options")
-            AlpacaCredentialsCard()
-        }
+        // Always here: without an account no price ever shows, and the Stocks widget sends people to this page to
+        // connect one. The account page itself offers to turn on Advanced settings.
+        SectionLabel("Prices")
+        AlpacaCredentialsCard()
         SectionLabel("Popular choices")
         Card {
             FlowRow(Modifier.padding(horizontal = SettingsSpacing.TEXT_INSET_DP.dp, vertical = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -92,11 +93,9 @@ internal fun StocksSettingsContent() {
 internal fun AlpacaCredentialsCard() {
     val context = LocalContext.current
     val navigate = rememberApprovedSettingsNavigator()
-    if (rememberApprovedAdvanced()) {
-        Card {
-            NavRow("Alpaca account", value = if (AlpacaConfig.isConfigured(context)) "Credentials saved" else "Set up") {
-                navigate(approvedSettingsRoute("alpaca"))
-            }
+    Card {
+        NavRow("Alpaca account", value = if (AlpacaConfig.isConfigured(context)) "Credentials saved" else "Set up") {
+            navigate(approvedSettingsRoute("alpaca"))
         }
     }
 }

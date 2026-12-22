@@ -112,6 +112,7 @@ internal fun WhosTherePrivacyBlock() {
   val settings by WhosThereStore.settingsState.collectAsState()
   val audit by WhosThereStore.auditState.collectAsState()
   var confirmDelete by remember { mutableStateOf(false) }
+  var deleteFailed by remember(confirmDelete) { mutableStateOf(false) }
   var notices by remember { mutableStateOf(false) }
   val now = System.currentTimeMillis()
   Card {
@@ -155,7 +156,10 @@ internal fun WhosTherePrivacyBlock() {
     Column(Modifier.padding(horizontal = 36.dp).padding(bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
       Text("Every person and face template on this Portal is deleted now, and recognition turns off. Other Portals keep their own.",
           color = IosLabel, fontSize = 23.sp, lineHeight = 32.sp)
-      PrimaryPillButton("Delete everything") { WhosThereStore.deleteAll(context); confirmDelete = false }
+      if (deleteFailed) Text("Some recognition data couldn't be deleted. Try again.", color = IosRed, fontSize = 23.sp, lineHeight = 32.sp)
+      PrimaryPillButton("Delete everything") {
+        WhosThereStore.deleteAll(context) { gone -> deleteFailed = !gone; if (gone) confirmDelete = false }
+      }
       ApprovedSettingsTextButton("Cancel") { confirmDelete = false }
     }
   }

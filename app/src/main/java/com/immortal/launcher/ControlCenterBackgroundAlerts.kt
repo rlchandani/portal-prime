@@ -11,7 +11,7 @@ import org.json.JSONObject
 /**
  * Which Control Center alerts reach the screen while Hearthpane runs in the background (pure, unit
  * tested). Every Home Assistant entity takes part, by its device class, not only the floor plan's:
- *  - leak (moisture), smoke, CO and gas take over every Portal ([CcBannerPolicy] keeps gas silent at night);
+ *  - leak (moisture), smoke, CO and gas take over every Portal, and sound at night too ([CcBannerPolicy]);
  *  - doors, windows and the garage left open are one consolidated warning banner, at most once per
  *    [OPEN_BANNER_INTERVAL_MS], on shared-room Portals only;
  *  - appliance-done info keeps its existing banner; motion, tamper, `safety`, battery and the rest never banner.

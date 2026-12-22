@@ -81,6 +81,7 @@ internal fun OptionsSettingsContent() {
                 restoreDraft(); onBack()
             }) {
                 if (manual.isBlank()) error = "Enter a symbol."
+                else if (TickerSymbol.clean(manual) == null) error = TickerSymbol.HELP
                 else if (saveScan()) {
                     OptionsScanConfig.addTicker(context, manual); manual = ""
                     tickers = OptionsScanConfig.tickers(context)

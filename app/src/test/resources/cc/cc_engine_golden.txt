@@ -848,8 +848,12 @@ send#0 {"entity_ids":["binary_sensor.front_door","binary_sensor.kitchen_leak"],"
 advance 100 -> t=+30400
 do prefs {"prefs":{"hearthpane_control_center":{"banners_listen":false}}}
 do reloadSettings
-close#0 1000
 state LIVE '' live=+30200 retry=0 v=5 ents=2[binary_sensor.front_door=off,binary_sensor.kitchen_leak=off] pending=[] reg=11e/2c plan=1f/2r@-10000000/HOME_ASSISTANT toast=- debug=- alerts=[] scene=- - dismissed=[]
+do pending
+timers [29600]
+do prefs {"prefs":{"immortal_ha":{"token":""}}}
+do reloadSettings
+close#0 1000
 do pending
 timers []
 
@@ -913,7 +917,6 @@ state STALE 'Connecting' live=+0 retry=+61000 v=2 ents=11[alarm_control_panel.ho
 do pending
 timers [500]
 advance 1000 -> t=+76100
-close#1 1000
 do pending
 timers []
 

@@ -38,6 +38,25 @@ class GuestDoorCodeStoreTest {
     assertFalse(store.isSet())
   }
 
+  @Test fun absentAndUnreadableAreToldApart() {
+    assertEquals(GuestSecret.Stored.Absent, store.load())
+    store.write("4821")
+    assertEquals(GuestSecret.Stored.Value("4821"), store.load())
+    assertFalse("4821" in store.load().toString())
+    fake.broken = true
+    assertEquals(GuestSecret.Stored.Unreadable, store.load())
+    assertEquals("a guest sees nothing", "", store.read())
+  }
+
+  @Test fun aClearThatLeavesSomethingBehindIsAFailure() {
+    val stuck = GuestDoorCodeStore(object : YtSecureStore {
+      override fun load() = "4821"
+      override fun save(text: String) = Unit
+      override fun clear() = Unit
+    })
+    assertFalse(stuck.write(""))
+  }
+
   /** The migration path: a legacy prefs value. */
   private class Legacy(var value: String?, var dropOk: Boolean = true) : GuestSecretsMigration.LegacySource {
     var dropped = false

@@ -31,7 +31,7 @@ import org.json.JSONObject
 import kotlin.math.roundToInt
 
 private val LEVEL_LABEL_WIDTH = 240.dp
-private val LEVEL_VALUE_WIDTH = 110.dp
+private val LEVEL_VALUE_WIDTH = 150.dp
 
 /**
  * Settings › Music: "Music follows you" ([FollowMeSettingsSection]), the quiet-hours music cap (written through [MusicSettings.domain], like the

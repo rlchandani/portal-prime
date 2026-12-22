@@ -91,7 +91,7 @@ class ControlCenterAlertsCoverageTest {
     val kids = full.copy(portalMode = ControlCenterConfig.MODE_KIDS)
     assertEquals(CcBannerPolicy.Decision(CcBannerPolicy.Show.TAKEOVER, true), CcBannerPolicy.decide(gas, kids, quietHours = false))
     assertEquals(CcBannerPolicy.Decision(CcBannerPolicy.Show.TAKEOVER, true), CcBannerPolicy.decide(smoke, full, quietHours = true))
-    assertEquals(CcBannerPolicy.Decision(CcBannerPolicy.Show.TAKEOVER, false), CcBannerPolicy.decide(gas, full, quietHours = true))
+    assertEquals(CcBannerPolicy.Decision(CcBannerPolicy.Show.TAKEOVER, true), CcBannerPolicy.decide(gas, full, quietHours = true))
     assertTrue(CcBannerPolicy.decide(leakNoClass, full, quietHours = true).sound)
     assertFalse(CcBannerPolicy.decide(smoke, full.copy(criticalSoundAtNight = false), quietHours = true).sound)
     assertFalse(CcBannerPolicy.soundsAtNight(alert(CcSeverity.WARNING, CcKind.LEAK, "moisture")))

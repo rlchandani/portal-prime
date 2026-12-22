@@ -58,14 +58,14 @@ class ControlCenterBackgroundAlertsTest {
 
   // --- critical decisions: every Portal, sound in quiet hours except gas ----------------------
 
-  @Test fun criticals_takeOverEveryPortalMode_soundAtNightExceptGas() {
+  @Test fun criticals_takeOverEveryPortalMode_soundAtNight() {
     val modes = ControlCenterConfig.MODES.map { ControlCenterConfig.Settings(portalMode = it, sharedRoom = false) }
     for (cls in listOf("moisture", "smoke", "carbon_monoxide", "gas")) {
       val alert = alerts(sensor("x", cls)).single()
       modes.forEach { s ->
         assertEquals(CcBannerPolicy.Show.TAKEOVER, CcBannerPolicy.decide(alert, s, quietHours = true).show)
         assertTrue("$cls sounds by day", CcBannerPolicy.decide(alert, s, quietHours = false).sound)
-        assertEquals("$cls at night", cls != "gas", CcBannerPolicy.decide(alert, s, quietHours = true).sound)
+        assertTrue("$cls at night", CcBannerPolicy.decide(alert, s, quietHours = true).sound)
       }
     }
   }
@@ -163,7 +163,7 @@ class ControlCenterBackgroundAlertsTest {
     assertNull(CcAlertWire.decode(null))
     val gas = CcAlertWire.decode(CcAlertWire.encode(alerts(sensor("gas", "gas")).single()))!!
     assertEquals("gas", gas.deviceClass)
-    assertFalse("relayed gas stays silent at night", CcBannerPolicy.decide(gas, shared, quietHours = true).sound)
+    assertTrue("a relayed gas leak sounds at night", CcBannerPolicy.decide(gas, shared, quietHours = true).sound)
   }
 
   // --- the debug hook's validation ----------------------------------------------------------
