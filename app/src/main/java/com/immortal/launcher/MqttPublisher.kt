@@ -51,8 +51,11 @@ class MqttPublisher(private val appContext: Context) {
   private val id = MqttConfig.deviceId(appContext)
   private val base = "immortal/$id"
 
-  private val presenceListener = PresenceHub.Listener { st -> runCatching { publishPresence(st) } }
-  private val nowPlayingListener = NowPlayingHub.Listener { st -> runCatching { publishMedia(st) } }
+  /** Every state write goes through here: most of its callers are on the main thread. */
+  private val outbox = MqttOutbox { Log.w(TAG, "publish failed: $it") }
+
+  private val presenceListener = PresenceHub.Listener { st -> outbox.send { publishPresence(st) } }
+  private val nowPlayingListener = NowPlayingHub.Listener { st -> outbox.send { publishMedia(st) } }
   private var batteryReceiver: BroadcastReceiver? = null
   private var screenReceiver: BroadcastReceiver? = null
 
@@ -76,28 +79,23 @@ class MqttPublisher(private val appContext: Context) {
     val c = client // still connected here; the read loop hasn't torn it down yet
     Log.i(TAG, "stop(removeFromHa=$removeFromHa) connected=${c != null}")
     detach()
-    if (removeFromHa && c != null) {
-      // stop() runs on the main thread (Service.onDestroy), so the socket writes can't go
-      // here (NetworkOnMainThreadException). Do the removal — empty retained configs so HA
-      // drops the entities rather than leaving them "unavailable" — then a clean DISCONNECT
-      // (suppresses the LWT) on a worker, and block briefly so it actually reaches the broker.
-      val t =
-          Thread {
-                runCatching {
-                      clearDiscovery(c)
-                      Thread.sleep(300) // let the retained clears flush before we disconnect
-                      c.disconnect()
-                      Log.i(TAG, "teardown: cleared ${allEntities.size} entity configs")
-                    }
-                    .onFailure { Log.w(TAG, "teardown clear failed", it) }
-              }
-              .apply {
-                isDaemon = true
-                start()
-              }
-      runCatching { t.join(2500) } // onDestroy can wait a moment; ANR budget is generous
+    // stop() runs on the main thread (Service.onDestroy), so even the close belongs on the outbox:
+    // closing a TLS socket writes to it. Queued last, the removal also can't be overtaken by a state
+    // update. Block briefly so it reaches the broker; onDestroy's ANR budget is generous.
+    outbox.finish(TEARDOWN_WAIT_MS) {
+      if (removeFromHa && c != null) {
+        // Empty retained configs make HA drop the entities rather than leave them "unavailable",
+        // then a clean DISCONNECT suppresses the LWT.
+        runCatching {
+              clearDiscovery(c)
+              Thread.sleep(300) // let the retained clears flush before we disconnect
+              c.disconnect()
+              Log.i(TAG, "teardown: cleared ${allEntities.size} entity configs")
+            }
+            .onFailure { Log.w(TAG, "teardown clear failed", it) }
+      }
+      c?.close()
     }
-    runCatching { c?.close() }
     client = null
     worker?.interrupt()
     worker = null
@@ -148,8 +146,7 @@ class MqttPublisher(private val appContext: Context) {
                     // Heartbeat: refresh live-derived state so HA stays current even if the
                     // Portal's screen on/off broadcasts are unreliable (they are, for admin
                     // sleep) — keeps the screen sensor and presence from going stale.
-                    runCatching { publishScreen() }
-                    runCatching { publishPresence(PresenceHub.current) }
+                    outbox.send { publishPresence(PresenceHub.current) } // and the screen with it
                   }
                 }
               }
@@ -202,17 +199,17 @@ class MqttPublisher(private val appContext: Context) {
     NowPlayingHub.addListener(nowPlayingListener)
     val r =
         object : BroadcastReceiver() {
-          override fun onReceive(c: Context, i: Intent) = runCatching { publishBattery(i) }.let {}
+          override fun onReceive(c: Context, i: Intent) = outbox.send { publishBattery(i) }
         }
     batteryReceiver = r
     // Registering for a sticky broadcast returns the current battery intent — publish it now.
     val sticky = appContext.registerReceiver(r, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-    sticky?.let { runCatching { publishBattery(it) } }
+    sticky?.let { outbox.send { publishBattery(it) } }
     // Keep the screen switch state accurate as the display turns on/off (PresenceHub's
     // screen field can lag; the system broadcast is immediate).
     val sr =
         object : BroadcastReceiver() {
-          override fun onReceive(c: Context, i: Intent) = runCatching { publishScreen() }.let {}
+          override fun onReceive(c: Context, i: Intent) = outbox.send { publishScreen() }
         }
     screenReceiver = sr
     appContext.registerReceiver(
@@ -221,8 +218,10 @@ class MqttPublisher(private val appContext: Context) {
           addAction(Intent.ACTION_SCREEN_ON)
           addAction(Intent.ACTION_SCREEN_OFF)
         })
-    publishScreen()
-    publishIp()
+    outbox.send {
+      publishScreen()
+      publishIp()
+    }
   }
 
   private fun detach() {
@@ -286,7 +285,7 @@ class MqttPublisher(private val appContext: Context) {
     // Echo the last target so the text entity shows what it was set to. Only the "Open"
     // entity echoes; notify taps route via routeTarget() directly so a doorbell tap doesn't
     // rewrite this entity's retained state.
-    client?.publish("$base/open/state", payload.trim(), retain = true)
+    outbox.send { client?.publish("$base/open/state", payload.trim(), retain = true) }
   }
 
   /**
@@ -637,5 +636,6 @@ class MqttPublisher(private val appContext: Context) {
     const val KEEPALIVE_SEC = 45
     const val PING_MS = 20_000L
     const val BACKOFF_MS = 4_000L
+    const val TEARDOWN_WAIT_MS = 2_500L
   }
 }
