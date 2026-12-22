@@ -51,8 +51,7 @@ import org.json.JSONObject
  * color, font, size, layout, background, glow, show date, show seconds) render from
  * the `digitalclock` registry domain — the same specs the phone remote uses. The
  * screensaver-activation toggles route through the `immortal` domain so its `onApplied`
- * fires. The back-gesture section (accessibility service, overlay permission, test) is
- * genuinely bespoke system-action UI the registry can't model, so it stays hand-built.
+ * fires.
  */
 class ClockSettingsActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {

@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 
 /**
  * Shared helper for system-wide "go back" actions.
@@ -17,12 +16,10 @@ import android.util.Log
  * Immortal's HomeActivity so the user doesn't end up on the Portal's
  * stock Aloha launcher.
  *
- * Used by both the ImmortalBackGestureService (accessibility) and the
- * SystemBackGestureService (overlay).
+ * Used by the ImmortalBackGestureService (accessibility).
  */
 object BackHelper {
 
-  private const val TAG = "ImmortalBack"
   private val handler = Handler(Looper.getMainLooper())
 
   /**
@@ -33,13 +30,6 @@ object BackHelper {
    * The check is delayed by ~200ms so the activity stack has time to settle
    * after the back action before we check what the top activity is.
    */
-  fun performBack(context: Context) {
-    val topBefore = topActivityPackage(context)
-    if (requestGlobalBack(context)) {
-      handler.postDelayed({ maybeRerouteToImmortal(context, topBefore) }, 200)
-    }
-  }
-
   fun performBack(context: Context, dispatchBack: () -> Boolean) {
     val topBefore = topActivityPackage(context)
     if (runCatching { dispatchBack() }.getOrDefault(false)) {
@@ -86,32 +76,6 @@ object BackHelper {
     if (isLikelyHomeScreen(context, topAfter)) {
       ensureImmortalHome(context)
     }
-  }
-
-  fun isBackServiceEnabled(context: Context): Boolean {
-    val am =
-        context.getSystemService(Context.ACCESSIBILITY_SERVICE)
-            as android.view.accessibility.AccessibilityManager
-    return am.getEnabledAccessibilityServiceList(
-            android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK
-        )
-        .any {
-          it.resolveInfo.serviceInfo.packageName == context.packageName &&
-              it.resolveInfo.serviceInfo.name ==
-                  "com.immortal.launcher.ImmortalBackGestureService"
-        }
-  }
-
-  private fun requestGlobalBack(context: Context): Boolean {
-    if (isBackServiceEnabled(context)) {
-      val intent = Intent(ImmortalBackGestureService.ACTION_BACK).setPackage(context.packageName)
-      context.sendBroadcast(intent)
-      Log.i(TAG, "global back sent through Immortal accessibility service")
-      return true
-    }
-
-    Log.w(TAG, "global back requested but Immortal accessibility service is not enabled")
-    return false
   }
 
   private fun topActivityPackage(context: Context): String? {

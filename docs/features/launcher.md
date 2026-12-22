@@ -58,17 +58,17 @@ The background behind the grid is a wallpaper mode you pick in Settings (`Wallpa
 
 - **Touch sounds** — an optional soft click on taps, toggled under **More features** in Settings.
   (For chimes and spoken time, see [Ambient & sound](ambient-sound.md).)
-- **Back gesture** — an optional accessibility service (`ImmortalBackGestureService`) that adds a
-  system-wide "go back" action in any app, and routes a back-to-home to *Immortal's* home rather
-  than the Portal's stock launcher. Enable it from **More features → Back gesture** in Settings,
-  which opens Android's Accessibility screen where you switch the Immortal service on.
+- **Back action** — an optional accessibility service (`ImmortalBackGestureService`, listed as
+  *Hearthpane Back* in Android's Accessibility settings) that goes back in any app when it gets the
+  `com.immortal.launcher.BACK` broadcast, and routes a back-to-home to *Immortal's* home rather than
+  the Portal's stock launcher. It adds no swipe gesture.
 
 ## Settings
 
 `ImmortalSettingsActivity` is the on-device Settings screen, and every Immortal feature is reachable
 from it — the screensaver and clock, [sounds and the wake-light](ambient-sound.md), the welcome
-overlay, wallpaper, [almanac packs](screensaver.md#ambient-almanac-calendar-packs), touch sounds,
-and the back gesture. Each setting is rendered from a single declarative registry, so the same
+overlay, wallpaper, [almanac packs](screensaver.md#ambient-almanac-calendar-packs), and
+touch sounds. Each setting is rendered from a single declarative registry, so the same
 control appears here and on the [phone remote](remote.md), and can never quietly drift out of sync.
 
 ## Help tour

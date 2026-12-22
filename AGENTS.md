@@ -109,8 +109,8 @@ The Kotlin package is flat; files are grouped by name prefix:
   `DailyContent`)
 - **Wallpaper (home background):** `WallpaperConfig`, `AmbientBackground` / `HomeBackground`,
   `SkyColors`, `StarField`
-- **Accessibility / input:** back gesture `BackHelper`, `ImmortalBackGestureService`,
-  `SystemBackGestureService`; touch sounds `SystemSounds`
+- **Accessibility / input:** back action `BackHelper`, `ImmortalBackGestureService`;
+  touch sounds `SystemSounds`
 - **App store / install:** `StoreActivity`, `StoreCatalog`, `UpdateManager`, `InstallDaemon`,
   `HeadlessInstaller`, `ApkInstallActivity`, `ApkBrowserActivity`, `InstallConfirmService`
 - **Fleet agent (on-device HTTP API):** `FleetAgentService`, `FleetHttpServer`, `FleetRoutes`,
