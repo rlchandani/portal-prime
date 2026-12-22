@@ -12,6 +12,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.os.SystemClock
 import android.util.Log
 import java.io.InputStream
 import java.io.OutputStream
@@ -47,11 +48,17 @@ class LanAudio {
 
   val isActive: Boolean get() = sessions.isActive
 
+  /** Why the last session ended by itself, or null: stopped here, or simply disconnected. */
+  @Volatile internal var ended: LanAudioEnd? = null
+    private set
+
   /** Capture the mic and stream it to every household Portal (up to [MAX_LISTENERS]) that connects.
    * [onState] reports whether the listening socket bound, so the UI doesn't claim
    * it's broadcasting when the port couldn't be opened (e.g. already in use). */
   internal fun startBroadcast(credentials: IntercomCredentials, onState: (Boolean) -> Unit = {}) {
+    ended = null
     val session = sessions.start()
+    val wait = IntercomWait { SystemClock.elapsedRealtime() }
     val handshake = IntercomHandshake(credentials)
     val replay = HouseholdMessage.ReplayGuard()
     val slots = IntercomSlots(MAX_PENDING_HANDSHAKES, MAX_LISTENERS)
@@ -86,9 +93,13 @@ class LanAudio {
           }
           if (!session.isActive) return@Thread
           onState(true)
-          server.soTimeout = 0
           while (session.isActive) {
-            val socket = server.accept()
+            val socket = IntercomSockets.accept(server, wait)
+            if (socket == null) {
+              Log.i(TAG, "broadcast ended: no listener for ${IntercomWait.LIMIT_MS / 60_000} min")
+              if (session.isActive) ended = LanAudioEnd.NOBODY_LISTENED
+              break
+            }
             val ownedSocket = session.own { socket.close() } ?: break
             if (!slots.tryBeginHandshake()) {
               Log.w(TAG, "intercom connection refused: too many pending handshakes")
@@ -98,7 +109,7 @@ class LanAudio {
             // Each listener and microphone belongs to this exact broadcast session.
             Thread {
               try {
-                serveListener(session, socket, handshake, replay, slots)
+                serveListener(session, socket, handshake, replay, slots, wait)
               } catch (error: Throwable) {
                 if (session.isActive) Log.w(TAG, "mic pump ended", error)
               } finally {
@@ -123,6 +134,7 @@ class LanAudio {
       handshake: IntercomHandshake,
       replay: HouseholdMessage.ReplayGuard,
       slots: IntercomSlots,
+      wait: IntercomWait,
   ) {
     val result = try {
       if (!session.isActive) return
@@ -138,11 +150,13 @@ class LanAudio {
       Log.w(TAG, "intercom listener refused: $MAX_LISTENERS already connected")
       return
     }
+    wait.joined()
     try {
       if (session.isActive) {
         pumpMicTo(session, IntercomSealingOutputStream(socket.getOutputStream(), result.sessionKey))
       }
     } finally {
+      wait.left()
       slots.endListener()
     }
   }
@@ -183,6 +197,7 @@ class LanAudio {
   /** Connect to [host] and, once both sides prove the household key, play its sealed audio.
    * [onState] reports connect+handshake success/failure so the UI can show status. */
   internal fun startListening(host: String, credentials: IntercomCredentials, onState: (Boolean) -> Unit) {
+    ended = null
     val session = sessions.start()
     val handshake = IntercomHandshake(credentials)
     Thread {
@@ -214,8 +229,14 @@ class LanAudio {
           if (!ok) sessions.finish(session)
           onState(ok)
           if (accepted != null && session.isActive) runCatching {
+            IntercomSockets.expectAudio(socket)
             playFrom(session, IntercomOpeningInputStream(socket.getInputStream(), accepted.sessionKey))
-          }.onFailure { if (session.isActive) Log.w(TAG, "listen ended", it) }
+          }.onFailure {
+            if (session.isActive) {
+              if (it is java.net.SocketTimeoutException) ended = LanAudioEnd.PEER_GONE
+              Log.w(TAG, "listen ended", it)
+            }
+          }
         } finally {
           ownedSocket.close()
         }

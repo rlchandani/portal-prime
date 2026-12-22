@@ -120,8 +120,9 @@ internal fun IntercomContent() {
     while (isActive() && request == session) {
       delay(500)
       if (isActive() && request == session && !lan.isActive) {
+        val why = lan.ended?.text
         stop()
-        status = if (wasBroadcast) "Broadcast ended. Start again when you're ready."
+        status = why ?: if (wasBroadcast) "Broadcast ended. Start again when you're ready."
         else "Connection ended. Check the other Portal and try Listen again."
         break
       }

@@ -512,9 +512,10 @@ internal fun ToolsIntercomContent() {
             delay(500)
             if (policy.accepts(request) && !lan.isActive) {
                 policy.invalidate()
+                val why = lan.ended?.text
                 stop()
-                if (wasBroadcast) broadcastStatus = "Broadcast ended. Start again when you're ready."
-                else listenStatus = "Connection ended. Check the other Portal and try Listen again."
+                if (wasBroadcast) broadcastStatus = why ?: "Broadcast ended. Start again when you're ready."
+                else listenStatus = why ?: "Connection ended. Check the other Portal and try Listen again."
                 break
             }
         }
