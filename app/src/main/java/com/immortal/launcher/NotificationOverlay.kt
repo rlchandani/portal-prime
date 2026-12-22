@@ -40,7 +40,7 @@ import android.widget.TextView
  * (the host passes the dispatcher in — the overlay doesn't know about HA routing).
  *
  * Windows of this kind stack in the order they were added, so nothing is drawn while a smoke, leak, gas or CO takeover
- * is up ([CriticalTakeover]): the message waits in [NotifyWaiting] and shows once the takeover is over.
+ * is up ([CriticalTakeover]): the message waits and shows once the takeover is over ([NotifyTurns]).
  *
  * See `docs/design/mqtt-notifications.md` for the full schema and behavior contract.
  */
@@ -58,9 +58,12 @@ object NotificationOverlay {
   private var view: View? = null
   private var dismissAt: Long = 0
   private var onTapCallback: (() -> Unit)? = null
-  /** What [view] draws. */
-  private var current: NotifyWaiting.Item? = null
-  private var waiting = NotifyWaiting()
+  internal val turns = NotifyTurns(object : NotifyTurns.Screen {
+    override val ready: Boolean get() = host != null && wm != null
+    override fun draw(item: NotifyWaiting.Item) = showInternal(item)
+    override fun clear() = hideInternal()
+    override fun soon(block: () -> Unit) { main.post { block() } }
+  })
 
   // --- lifecycle (called by BarWatchService) ----------------------------------
 
@@ -68,14 +71,13 @@ object NotificationOverlay {
     main.post {
       host = service
       wm = service.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-      showNext()
+      turns.hostUp()
     }
   }
 
   fun detach() {
     main.post {
-      current?.takeIf { it.late }?.let(::wait)
-      hideInternal()
+      turns.hostLost()
       host = null
       wm = null
     }
@@ -90,52 +92,18 @@ object NotificationOverlay {
    * is tapped before auto-dismiss; the overlay itself doesn't know about HA routing.
    */
   fun show(spec: NotifyPayload, onTap: (() -> Unit)? = null) {
-    main.post { offer(NotifyWaiting.Item(spec, onTap, MonotonicMs.now())) }
+    main.post { turns.offer(NotifyWaiting.Item(spec, onTap, MonotonicMs.now())) }
   }
 
-  private fun offer(item: NotifyWaiting.Item) {
-    if (CriticalTakeover.up) {
-      Log.i(TAG, "a critical alert is up; the message waits")
-      return wait(item)
-    }
-    // One that waited and is only now on screen isn't lost to a newer message: it goes on after it.
-    current?.takeIf { it.late }?.let(::wait)
-    showInternal(item)
-  }
-
-  private fun wait(item: NotifyWaiting.Item) {
-    val (next, dropped) = waiting.add(item)
-    waiting = next
-    if (dropped > 0) Log.w(TAG, "too many messages waiting; dropped $dropped")
-  }
-
-  /** Main thread. A critical takeover is about to be drawn: the message on screen waits until it is over. */
-  internal fun stepAside() {
-    val showing = current ?: return
-    hideInternal()
-    wait(showing)
-  }
-
-  /** The takeover is over: what waited shows, one message after another. */
-  internal fun stepBack() { if (waiting.items.isNotEmpty()) main.post { showNext() } }
-
-  private fun showNext() {
-    if (CriticalTakeover.up || host == null || wm == null || view != null) return
-    val (item, rest, expired) = waiting.next(MonotonicMs.now())
-    waiting = rest
-    if (expired > 0) Log.w(TAG, "$expired messages waited too long; not shown")
-    if (item != null) showInternal(item)
-  }
-
-  private fun showInternal(item: NotifyWaiting.Item) {
+  private fun showInternal(item: NotifyWaiting.Item): Boolean {
     val spec = item.spec
     val ctx = host ?: run {
       // Boot race: MqttPublisher may receive a notify before BarWatchService.onServiceConnected
       // has fired. Drop with a log so it's visible in logcat — producers can retry.
       Log.w(TAG, "show() before attach(); dropping payload")
-      return
+      return false
     }
-    val wmgr = wm ?: return
+    val wmgr = wm ?: return false
 
     // Cancel any in-flight auto-dismiss before we replace.
     main.removeCallbacks(dismissRunnable)
@@ -170,7 +138,7 @@ object NotificationOverlay {
               y = standoffPx
             }
 
-    runCatching { wmgr.addView(card, lp); view = card; current = item }
+    runCatching { wmgr.addView(card, lp); view = card }
         .onFailure { Log.w(TAG, "addView failed", it) }
 
     // Wire taps (whole-card click).
@@ -178,7 +146,7 @@ object NotificationOverlay {
       val cb = onTapCallback
       hideInternal()
       runCatching { cb?.invoke() }
-      showNext()
+      turns.ended()
     }
 
     // Schedule auto-dismiss unless duration is 0 (acknowledgement-required).
@@ -194,16 +162,17 @@ object NotificationOverlay {
       val imageView = card.findViewWithTag<ImageView>(IMAGE_TAG) ?: return@let
       loadImage(src, imageView, card.findViewWithTag(IMAGE_PROBLEM_TAG))
     }
+    return view === card
   }
 
   /** Hide and free the current toast without firing on-tap. Safe to call repeatedly. */
   fun dismiss() {
-    main.post { hideInternal(); showNext() }
+    main.post { turns.ended() }
   }
 
   // --- internals --------------------------------------------------------------
 
-  private val dismissRunnable = Runnable { hideInternal(); showNext() }
+  private val dismissRunnable = Runnable { turns.ended() }
 
   private fun hideInternal() {
     main.removeCallbacks(dismissRunnable)
@@ -215,7 +184,6 @@ object NotificationOverlay {
   private fun removeView(wmgr: WindowManager) {
     view?.let { v -> runCatching { wmgr.removeView(v) } }
     view = null
-    current = null
   }
 
   // --- view building ----------------------------------------------------------
