@@ -66,6 +66,23 @@ internal object WhosThereViewPolicy {
     }
   }
 
+  /**
+   * The view that may be on screen now. Recognition off or Guest mode on: the shared Home, for
+   * whoever is standing there. A person deleted, paused or opted out while their Home is up drops out of it.
+   */
+  fun permitted(view: WhosThereView, people: List<WhosTherePerson>, enabled: Boolean, pausedUntilMs: Long,
+      guests: Boolean, nowMs: Long): WhosThereView {
+    if (!enabled || guests) return WhosThereView.Shared
+    fun ok(id: String) = people.firstOrNull { it.id == id }?.recognisableAt(nowMs) == true
+    return when (view) {
+      is WhosThereView.Personal -> if (ok(view.personId)) view else WhosThereView.Shared
+      is WhosThereView.Family -> view.personIds.filter(::ok).let {
+        when (it.size) { 0 -> WhosThereView.Shared; 1 -> WhosThereView.Personal(it[0], othersNear = true); else -> WhosThereView.Family(it) }
+      }
+      WhosThereView.Shared -> view
+    }
+  }
+
   /** People whose Home the view is for (for the indicator and tint). */
   fun people(view: WhosThereView): List<String> = when (view) {
     WhosThereView.Shared -> emptyList()

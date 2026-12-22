@@ -131,6 +131,27 @@ class WhosTherePolicyTest {
 
   private fun out(rec: List<String>, faces: Int = rec.size, unsure: String? = null) = GlanceOutcome(rec, unsure, faces, 5)
 
+  private fun permitted(view: WhosThereView, enabled: Boolean = true, pausedUntil: Long = 0L, guests: Boolean = false,
+      who: List<WhosTherePerson> = people) = WhosThereViewPolicy.permitted(view, who, enabled, pausedUntil, guests, now)
+
+  @Test fun guestModeAndTheOffSwitchShowEveryoneTheSharedHome() {
+    val views = listOf(WhosThereView.Personal("mayaaaaa", othersNear = false), WhosThereView.Personal("mayaaaaa", true, picked = true),
+        WhosThereView.Personal("mayaaaaa", false, confirm = true), WhosThereView.Family(listOf("mayaaaaa", "arjunnnn")), WhosThereView.Shared)
+    views.forEach { v ->
+      assertEquals(WhosThereView.Shared, permitted(v, guests = true))
+      assertEquals(WhosThereView.Shared, permitted(v, enabled = false))
+      assertEquals("nothing blocks it", v, permitted(v))
+    }
+  }
+
+  @Test fun aPausedOrDeletedPersonDropsOutOfTheView() {
+    val family = WhosThereView.Family(listOf("mayaaaaa", "arjunnnn"))
+    val mayaPaused = listOf(maya.copy(pausedUntilMs = now + 1), arjun)
+    assertEquals(WhosThereView.Personal("arjunnnn", othersNear = true), permitted(family, who = mayaPaused))
+    assertEquals(WhosThereView.Shared, permitted(WhosThereView.Personal("mayaaaaa", false), who = mayaPaused))
+    assertEquals(WhosThereView.Shared, permitted(family, who = emptyList()))
+  }
+
   @Test fun onePersonGetsTheirHome() =
       assertEquals(WhosThereView.Personal("mayaaaaa", othersNear = false), WhosThereViewPolicy.select(out(listOf("mayaaaaa")), people, now))
 

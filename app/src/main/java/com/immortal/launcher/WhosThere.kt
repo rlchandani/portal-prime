@@ -111,6 +111,28 @@ internal object WhosThere {
         publish()
       }
     }
+    // Guest mode shows everyone the shared Home; when it ends, whoever is here is looked for afresh.
+    scope.launch {
+      var guests = false
+      GuestMode.state.collect {
+        val on = GuestMode.isOn()
+        val ended = guests && !on
+        guests = on
+        publish()
+        if (ended) { lookWhenHome = true; lookAfterGuests() }
+      }
+    }
+  }
+
+  /** Guest mode ended and nobody has been looked for since. */
+  private var lookWhenHome = false
+
+  /** One look, under every normal rule (quiet hours, pause, calls), once Home is in front and someone is here. */
+  private fun lookAfterGuests() {
+    if (!lookWhenHome || !homeVisible) return
+    lookWhenHome = false
+    val here = PresenceHub.current
+    if (here.presence == Presence.PRESENT && here.confident) main.post { requestGlance(GlanceTrigger.MANUAL) }
   }
 
   // ---------------------------------------------------------------- inputs from Home
@@ -128,6 +150,7 @@ internal object WhosThere {
     }
     // Quiet hours and pauses may have been changed in Settings meanwhile; the pill kept its old text.
     publish()
+    if (lookWhenHome) return lookAfterGuests()
     // Back on Home after a while away (the dream ended, the screen woke) with someone here.
     if (hiddenSince > 0L) WhosThereGlancePolicy.onReturn(now - hiddenSince, PresenceHub.current)
         ?.let { main.post { requestGlance(it) } }
@@ -399,15 +422,8 @@ internal object WhosThere {
     val s = WhosThereStore.settingsState.value
     val h = WhosThereStore.householdState.value
     val now = System.currentTimeMillis()
-    // A person deleted or paused while their Home is up drops back to shared.
-    view = when (val v = view) {
-      is WhosThereView.Personal -> if (h.person(v.personId)?.recognisableAt(now) == true) v else WhosThereView.Shared
-      is WhosThereView.Family -> v.personIds.filter { h.person(it)?.recognisableAt(now) == true }.let {
-        when (it.size) { 0 -> WhosThereView.Shared; 1 -> WhosThereView.Personal(it[0], othersNear = true); else -> WhosThereView.Family(it) }
-      }
-      WhosThereView.Shared -> v
-    }
-    if (!s.enabled) view = WhosThereView.Shared
+    view = WhosThereViewPolicy.permitted(view, h.people, s.enabled, s.pausedUntilMs, GuestMode.isOn(now), now)
+    if (view == WhosThereView.Shared) revealUntilMs = 0L // a "Show" belongs to the Home it was tapped on
     val chime = runCatching { ChimeConfig.load(c) }.getOrNull()
     val indicator = WhosThereIndicatorPolicy.of(IndicatorInputs(s.enabled, h.enrolled.size, modelsError,
         looking = glance != null || pendingTrigger != null, view = view, pausedUntilMs = s.pausedUntilMs, inCall = inCall(),
