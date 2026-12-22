@@ -11,7 +11,7 @@ findings from user research.
 | Moment | Who / where | What Immortal already does | The gap |
 | --- | --- | --- | --- |
 | **Weekday morning, 07:00–08:30** | Parents and kids, Family Area (kitchen) | Sunrise wake-light, welcome greeting, Weather/Calendar/Timers/To-do/Alarm widgets, YouTube Music | "Do we need coats, will it rain at drop-off, what's missing from the list?" means walking over and reading several widgets |
-| **After school / bedtime** | Kids, either room | Bedtime story (TTS), Lamp with red night mode, countdown chips, soundscapes, sleep timer, one-way intercom/baby monitor | Kids can't read a list or a clock face. Bedtime takes 4–5 separate taps across Tools |
+| **After school / bedtime** | Kids, either room | Bedtime story (TTS), Lamp with red night mode, countdown chips, soundscapes, sleep timer, one-way intercom | Kids can't read a list or a clock face. Bedtime takes 4–5 separate taps across Tools |
 | **Evening** | Whole family, Living Area | Photo frame/screensaver, ambient music card, multi-room audio, pinned HA dashboard, overnight night clock | Music and messages stay in the room where they started. "Dinner's ready" is still shouted |
 | **Away / on the phone, plus guests** | Parent on the Pixel; visitors | Toolkit: photo upload, remote, scenes and schedules, settings. Browser remote | The phone can only *manage* the Portal. You can't share a photo or note into it from another app. Guests ask for the Wi-Fi password |
 
@@ -157,7 +157,7 @@ and TimeProgress.
 - **Speed-dial "Call Grandma".** Meta Contacts requires a trusted caller, so a contact
   deep link isn't possible without root.
 - **Room camera peek from the phone.** A camera feed out of a family room is a trust
-  breaker. The audio baby monitor already covers the real need.
+  breaker. The one-way intercom covers listening between rooms; it is not a baby monitor.
 - **Generic voice assistant or LLM chat.** Jarvis is an external app whose provider and
   voice health are unestablished. Don't build on it until the bridge is proven.
 - **Push notifications from phone apps to the Portal.** There's no Play Services or FCM
