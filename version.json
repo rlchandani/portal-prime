@@ -1,6 +1,6 @@
 {
-  "versionCode": 373,
-  "versionName": "1.380",
+  "versionCode": 374,
+  "versionName": "1.381",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Security and privacy: protects each Portal's remote-control key, keeps outside websites out of the phone page, hides your private calendar link, and Jarvis is never told saved passwords."
+  "notes": "Alarms ring reliably and stay on top, safety alerts at night, private Guest mode, Hey Jarvis switch per Portal, correct Outlook and world times, your weather city, photos refresh by themselves. New extras start off."
 }
