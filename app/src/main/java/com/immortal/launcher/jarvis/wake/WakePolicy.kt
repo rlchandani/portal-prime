@@ -16,7 +16,7 @@ package com.immortal.launcher.jarvis.wake
 internal object WakePolicy {
   /** Everything the decision reads, as one immutable snapshot. */
   data class Facts(
-      /** Settings › Jarvis › "Hey Jarvis on Hearthpane screens". */
+      /** Settings › Jarvis › "Hey Jarvis on this Portal": the person's own switch ([WakeHere]). Off wins over everything. */
       val enabled: Boolean,
       val micPermission: Boolean,
       /** Jarvis is installed, so a wake has somewhere to go. */
@@ -53,10 +53,13 @@ internal object WakePolicy {
       val handingOff: Boolean,
       /** "Mute Hey Jarvis on this Portal" ([WakeMute]) is on and hasn't run out. */
       val muted: Boolean = false,
+      /** The operator's kill switch: `wake_engine off` ([WakeEngineChoice.OFF]). */
+      val operatorOff: Boolean = false,
   )
 
   enum class Reason(val log: String) {
     DISABLED("turned off in Settings"),
+    OPERATOR_OFF("switched off by the operator"),
     MUTED("muted on this Portal"),
     NO_PERMISSION("no microphone permission"),
     NO_JARVIS("Jarvis isn't installed"),
@@ -79,6 +82,7 @@ internal object WakePolicy {
   fun decide(f: Facts): Decision {
     val reason = when {
       !f.enabled -> Reason.DISABLED
+      f.operatorOff -> Reason.OPERATOR_OFF
       f.muted -> Reason.MUTED
       !f.micPermission -> Reason.NO_PERMISSION
       !f.jarvisInstalled -> Reason.NO_JARVIS

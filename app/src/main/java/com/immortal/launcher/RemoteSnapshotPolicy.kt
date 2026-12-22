@@ -68,8 +68,9 @@ internal object RemoteSnapshotPolicy {
     return RemoteCompanionValidation(errors)
   }
 
+  /** A phone's snapshot or scene: the same portal-only rules as its settings page ([SettingsDomain.applyFromRemote]). */
   fun applyVerified(c: Context, domain: SettingsDomain<*>, requested: JSONObject): JSONObject = synchronized(domain) {
-    val attempt = runCatching { domain.apply(c, requested) }
+    val attempt = runCatching { domain.applyFromRemote(c, requested) }
     val actual = runCatching { values(c, listOf(domain)).getJSONObject(domain.id) }.getOrDefault(JSONObject())
     fun equal(a: Any?, b: Any?): Boolean = if (a.integer() != null && b.integer() != null) a.integer() == b.integer() else a == b
     val confirmed = requested.fieldKeys().filter { actual.has(it) && equal(requested.opt(it), actual.opt(it)) }
@@ -77,7 +78,9 @@ internal object RemoteSnapshotPolicy {
     (requested.fieldKeys() - confirmed.toSet()).sorted().forEach { key ->
       mismatches.put(JSONObject().put("key", key).put("requested", requested.opt(key)).put("actual", actual.opt(key) ?: JSONObject.NULL))
     }
-    val complete = attempt.isSuccess && attempt.getOrThrow() == requested.fieldKeys() && mismatches.length() == 0
+    // A refused key that already has the asked value changed nothing and is confirmed by the read-back.
+    val answered = attempt.getOrNull()?.let { (applied, refused) -> applied + refused }
+    val complete = answered == requested.fieldKeys() && mismatches.length() == 0
     JSONObject().put("domain", domain.id).put("ok", complete).put("applied", JSONArray(confirmed))
         .put("mismatches", mismatches).apply {
           if (!complete) put("error", if (attempt.isFailure) "apply_failed" else if (mismatches.length() > 0) "readback_mismatch" else "apply_incomplete")

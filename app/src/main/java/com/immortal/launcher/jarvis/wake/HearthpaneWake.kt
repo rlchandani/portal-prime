@@ -97,7 +97,13 @@ internal object HearthpaneWake {
   /** Whether [oww] was built with the livekit scorer; switching scorers rebuilds it. */
   private var owwBuiltLivekit: Boolean? = null
   // Written on the main thread, read by the fleet status thread ([decisionLabel]).
-  @Volatile private var lastDecision: WakePolicy.Decision? = null
+  private val decisionState = MutableStateFlow<WakePolicy.Decision?>(null)
+  private var lastDecision: WakePolicy.Decision?
+    get() = decisionState.value
+    set(value) { decisionState.value = value }
+
+  /** The live listen/pause decision, for the Settings row ([WakeStatusText]). */
+  val decision: StateFlow<WakePolicy.Decision?> = decisionState.asStateFlow()
 
   /** The live listen/pause decision for the fleet `wake_engine` status, so "is it hearing the room?" is one call. */
   fun decisionLabel(): String = WakePolicy.label(lastDecision)
@@ -151,6 +157,7 @@ internal object HearthpaneWake {
 
   fun install(application: Application) {
     app = application.applicationContext
+    WakeHere.migrate(app) // before the fleet agent or a peer can reach this Portal
     signals = WakeSignals(app, main) { evaluate() }
     signals.register()
     jarvisRecording = JarvisRecording(app, main)
@@ -289,12 +296,9 @@ internal object HearthpaneWake {
     val host = resumed?.get()
     val audio = signals.audio()
     return WakePolicy.Facts(
-        // Room capture runs under the same listen policy (pauses for calls, camera, other apps) even though the household
-        // wake switch is off: it records what wake would hear, and never opens Jarvis.
-        // A Portal switched to the validated livekit cascade is on by its own choice, so the household switch can stay off
-        // and no other Portal (e.g. one offline today) comes back on its old engine (owner go for Family, 2026-12-15).
-        enabled = (JarvisWakeConfig.load(app).wakeOnScreens || WakeEngineChoice.recording(app) ||
-            WakeEngineChoice.livekit(app)) && !WakeEngineChoice.off(app),
+        // The person's switch on this Portal decides, whatever engine is chosen; room capture (`record`) needs it too.
+        enabled = WakeHere.isOn(app),
+        operatorOff = WakeEngineChoice.off(app),
         micPermission = app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
         jarvisInstalled = jarvisInstalled(),
         modelReady = modelState != ModelState.FAILED,
@@ -479,6 +483,7 @@ internal object HearthpaneWake {
   }.getOrDefault(false)
 
   private fun handleWake(heardAtMs: Long, score: Float, tonePlayed: Boolean = false) {
+    if (!WakeHere.allowed(app)) return // switched off while this wake was on its way here
     retryMs = RETRY_MS
     if (!tonePlayed) WakeEarcon.play(app) // instant "heard you", before arbitration and the card (~1 s)
     // Count it (moment, engine, score; never audio) for the per-Portal engine trial (2026-12-05).
@@ -496,6 +501,12 @@ internal object HearthpaneWake {
   private fun openJarvisFromWake(heardAtMs: Long) {
     arbitrating = false
     engagedState.value = OrbEngagement.afterResolved() // Jarvis's card takes over the feedback; the orb's ring rests.
+    if (!WakeHere.allowed(app)) { // switched off during the arbitration wait: the wake dies with the switch
+      adoption = adoption.dropped()
+      handoff = WakeHandoff()
+      evaluate()
+      return
+    }
     // Under Jarvis's card the screen is paused but still showing: Jarvis takes a card intent there as "close", so send
     // it (the card goes at once) and open the fresh turn when the screen resumes (Lifecycle.onActivityResumed).
     val underCard = resumed?.get() == null
@@ -616,7 +627,7 @@ internal object HearthpaneWake {
       adoption = adoption.hostResumed(SystemClock.uptimeMillis()) // Jarvis's card closed: early = a cancelled wake
       val pending = reopenAfterCardMs
       reopenAfterCardMs = 0L
-      if (pending != 0L && SystemClock.uptimeMillis() - pending <= REOPEN_WINDOW_MS) {
+      if (pending != 0L && SystemClock.uptimeMillis() - pending <= REOPEN_WINDOW_MS && WakeHere.allowed(app)) {
         Log.i(TAG, "Jarvis's card closed for the wake; opening a fresh turn")
         JarvisHandoff.launchFromWake(activity, SystemClock.uptimeMillis())
       }

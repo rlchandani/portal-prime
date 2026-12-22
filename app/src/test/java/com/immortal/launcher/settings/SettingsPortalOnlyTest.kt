@@ -31,6 +31,42 @@ class SettingsPortalOnlyTest {
     assertEquals(mapOf<String, Any>("quality" to "high"), writes)
   }
 
+  private var mic = false
+  private val micDomain = SettingsDomain(
+      id = "m", title = "M", load = { mic },
+      specs = listOf(BoolSpec<Boolean>("listen", "Listen", get = { it }, set = { _, v -> mic = v }, scope = SettingScope.DEVICE)),
+      portalOnlyToTurnOn = setOf("listen"),
+  )
+
+  @Test fun theRemoteCannotTurnOnAMicrophoneSwitchHoweverItSpellsOn() {
+    for (on in listOf<Any>(true, "true", " TRUE ", 1, "yes")) {
+      assertEquals(emptySet<String>() to setOf("listen"), micDomain.applyFromRemote(context, JSONObject().put("listen", on)))
+      assertEquals("asked with $on", false, mic)
+    }
+  }
+
+  @Test fun theRemoteMayTurnItOffAndMaySendBackAnOnThatIsAlreadyOn() {
+    micDomain.apply(context, JSONObject().put("listen", true))
+    assertEquals(setOf("listen") to emptySet<String>(), micDomain.applyFromRemote(context, JSONObject().put("listen", true)))
+    assertEquals(setOf("listen") to emptySet<String>(), micDomain.applyFromRemote(context, JSONObject().put("listen", false)))
+    assertEquals(false, mic)
+  }
+
+  @Test fun aPhonesSnapshotOrSceneFollowsTheSameRules() {
+    val refused = com.immortal.launcher.RemoteSnapshotPolicy.applyVerified(context, micDomain, JSONObject().put("listen", true))
+    assertEquals(false, refused.getBoolean("ok"))
+    assertEquals("readback_mismatch", refused.getString("error"))
+    assertEquals(false, mic)
+    mic = true
+    assertTrue(com.immortal.launcher.RemoteSnapshotPolicy.applyVerified(context, micDomain, JSONObject().put("listen", true)).getBoolean("ok"))
+    assertTrue(com.immortal.launcher.RemoteSnapshotPolicy.applyVerified(context, micDomain, JSONObject().put("listen", false)).getBoolean("ok"))
+    assertEquals(false, mic)
+    // Drop-ins: a scene saved on a phone could turn them on; sending the value they already have is still fine.
+    assertEquals(false, com.immortal.launcher.RemoteSnapshotPolicy.applyVerified(context, domain, JSONObject().put("dropInsOn", true)).getBoolean("ok"))
+    assertTrue("dropInsOn" !in writes)
+    assertTrue(com.immortal.launcher.RemoteSnapshotPolicy.applyVerified(context, domain, JSONObject().put("dropInsOn", false)).getBoolean("ok"))
+  }
+
   @Test fun atThePortalTheSameKeyApplies() {
     domain.apply(context, JSONObject().put("dropInsOn", true))
     assertEquals(true, writes["dropInsOn"])

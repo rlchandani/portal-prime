@@ -48,11 +48,20 @@ internal object WakeEngineChoice {
 
   fun owwOn(context: Context): Boolean = owwOn(BuildConfig.OWW_WAKE_ENABLED, choice(context))
 
+  /**
+   * Stores the engine (null = the build default) and nothing else. The person's switch is settled first
+   * ([WakeHere.migrate]), so choosing an engine can never turn listening on.
+   */
+  fun choose(context: Context, engine: String?) {
+    WakeHere.migrate(context)
+    prefs(context).edit().apply { if (engine == null) remove(KEY) else putString(KEY, engine) }.apply()
+  }
+
   fun apply(context: Context, body: JSONObject): JSONObject {
     val engine = body.optString("engine")
     when {
-      body.optBoolean("clear") -> prefs(context).edit().remove(KEY).apply()
-      engine == OWW || engine == MICRO || engine == OFF || engine == RECORD || engine == LIVEKIT -> prefs(context).edit().putString(KEY, engine).apply()
+      body.optBoolean("clear") -> choose(context, null)
+      engine == OWW || engine == MICRO || engine == OFF || engine == RECORD || engine == LIVEKIT -> choose(context, engine)
       body.has("engine") -> return status(context).put("error", "engine must be \"oww\", \"livekit\", \"micro\", \"off\" or \"record\"")
     }
     if (body.has("engine") || body.has("clear")) HearthpaneWake.refresh(context) // swap engines now
@@ -62,7 +71,8 @@ internal object WakeEngineChoice {
   private fun status(context: Context): JSONObject = JSONObject()
       .put("choice", choice(context) ?: JSONObject.NULL)
       .put("buildDefault", if (BuildConfig.OWW_WAKE_ENABLED) OWW else MICRO)
-      .put("running", if (off(context)) OFF else if (recording(context)) RECORD else if (livekit(context)) LIVEKIT else if (owwOn(context)) OWW else MICRO)
+      .put("on", WakeHere.isOn(context))
+      .put("running", if (!WakeHere.allowed(context)) OFF else if (recording(context)) RECORD else if (livekit(context)) LIVEKIT else if (owwOn(context)) OWW else MICRO)
       .put("decision", HearthpaneWake.decisionLabel())
       .put("captureCpuPct", WakeCpu.capturePercent ?: JSONObject.NULL)
       .put("processCpuPct", WakeCpu.processPercent ?: JSONObject.NULL)

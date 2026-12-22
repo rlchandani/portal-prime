@@ -11,7 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Settings › Jarvis: "Hey Jarvis on Hearthpane screens" is registered, on by default, and has one home. */
+/** Settings › Jarvis: "Hey Jarvis on this Portal" is registered, off until someone turns it on, and has one home. */
 class JarvisSettingsTest {
   @Suppress("UNCHECKED_CAST")
   private val spec = JarvisSettings.domain.specs.first { it.key == "wakeOnScreens" } as BoolSpec<JarvisWakeConfig.Settings>
@@ -36,10 +36,13 @@ class JarvisSettingsTest {
     assertEquals(com.immortal.launcher.jarvis.wake.capture.WakeCaptureActivity::class.java, nav.activity)
   }
 
-  @Test fun wakeOnScreensDefaultsOn() {
-    assertTrue(JarvisWakeConfig.Settings().wakeOnScreens)
-    assertTrue(spec.get(requireNotNull(JarvisSettings.domain.defaults)()))
-    assertEquals("Hey Jarvis on Hearthpane screens", spec.title)
+  @Test fun heyJarvisIsThisPortalsOwnSwitchAndDefaultsOff() {
+    assertEquals(false, JarvisWakeConfig.Settings().wakeOnScreens)
+    assertEquals(false, spec.get(requireNotNull(JarvisSettings.domain.defaults)()))
+    assertEquals("Hey Jarvis on this Portal", spec.title)
+    assertEquals(SettingScope.DEVICE, spec.scope)
+    assertTrue("jarvis.wakeOnScreens" in SettingsSyncCatalog.NEVER_SYNC)
+    assertEquals(setOf("wakeOnScreens"), JarvisSettings.domain.portalOnlyToTurnOn)
   }
 
   @Test fun wakeWordIsATwoOptionEnumDefaultingToHeyJarvis() {

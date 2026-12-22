@@ -9,7 +9,7 @@ package com.immortal.launcher.jarvis.wake
 import org.json.JSONObject
 
 /**
- * With "Hey Jarvis on Hearthpane screens" on, Jarvis's own background wake (the companion `wakeEnabled`) has to be
+ * With "Hey Jarvis on this Portal" on, Jarvis's own background wake (the companion `wakeEnabled`) has to be
  * off. Measured on Family: it re-arms whenever a Hearthpane screen resumes, runs Vosk at ~65% of a core, and while
  * both capture, Android hands *it* the audio and Hearthpane near-silence, so neither wakes reliably. Hearthpane's
  * detector covers every Hearthpane screen, and Jarvis's foreground wake (Jarvis open) is unaffected. Pure.

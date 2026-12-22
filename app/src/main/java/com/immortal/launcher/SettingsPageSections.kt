@@ -181,8 +181,8 @@ internal object SettingsPageSections {
         ),
         P.JARVIS to listOf(
             section("Voice", rows("jarvis", "wakeOnScreens", "wakeWord", "wakeSound", "arbitrateAcrossPortals", "teachJarvisVoice"),
-                footer = "Hearthpane listens on this Portal only while one of its screens is in front. " +
-                    "Nothing is recorded or sent until Jarvis opens. Teaching Jarvis your voice records short " +
+                footer = "When it is on, Hearthpane listens on this Portal only while one of its screens is in front, and " +
+                    "sends nothing until Jarvis opens. Each Portal has its own switch. Teaching Jarvis your voice records short " +
                     "clips of your own “Jarvis”, kept on this Portal and never uploaded."),
             section("Memory", rows("jarvis", "learnFromConversations", "closerReading", "whatJarvisKnows"),
                 footer = "Learned from what's said to Jarvis, kept sealed on this Portal. Guests and children are " +
