@@ -14,6 +14,8 @@ package com.immortal.launcher
  */
 internal object HouseholdListMigration {
   data class Summary(val title: String, val body: String)
+  /** 7 November 2026, 13:40 Pacific: the commit that added [migrate]. No release before it could have run it. */
+  const val SHIPPED_MS = 1_794_087_651_000L
   private val SPACE = Regex("\\s+")
 
   fun migrate(state: HouseholdListState, todos: List<TodoStore.TodoItem>, portal: String, nowMs: Long): HouseholdListState =
@@ -30,14 +32,17 @@ internal object HouseholdListMigration {
       }
 
   /**
-   * Items added to the old list after [migrate] ran. When that was isn't recorded, but the newest old item it carried
-   * over tells: whatever is older was on the household list and has been removed there since, so it stays gone. An item
+   * Items added to the old list after [migrate] ran. When that was isn't recorded, but nothing older than [SHIPPED_MS]
+   * can be one, nor anything older than the newest item it is known to have carried over: those were on the household
+   * list and have been removed there since, so they stay gone. A text typed again later counts from its first time, or
+   * it would hide what was typed in between. An item
    * the household removed after it was typed stays gone too; one already on the list, renamed or not, isn't doubled.
    */
   fun migrateLate(state: HouseholdListState, todos: List<TodoStore.TodoItem>, portal: String, nowMs: Long): HouseholdListState {
     fun idOf(todo: TodoStore.TodoItem) = cleaned(todo.text)?.let(HouseholdListText::idFor)
     val carried = todos.filter { todo -> idOf(todo)?.let { state.items[it] }?.migratedFrom?.contains(portal) == true }
-    val migratedUpTo = carried.maxOfOrNull { it.createdMs } ?: Long.MIN_VALUE
+    val firstTyped = carried.groupBy(::idOf).values.map { same -> same.minOf { it.createdMs } }
+    val migratedUpTo = maxOf(SHIPPED_MS, firstTyped.maxOrNull() ?: SHIPPED_MS)
     val late = todos.filter { todo ->
       val held = idOf(todo)?.let { state.items[it] }
       todo.createdMs > migratedUpTo && (held == null || (!held.alive && (held.removal?.stamp?.at ?: 0L) < todo.createdMs))
