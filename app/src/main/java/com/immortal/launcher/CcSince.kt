@@ -6,7 +6,6 @@
  */
 package com.immortal.launcher
 
-import java.util.Calendar
 import java.util.TimeZone
 
 /**
@@ -15,6 +14,7 @@ import java.util.TimeZone
  */
 internal object CcSince {
   private const val WEEK_DAYS = 6
+  private const val DAY_MS = 86_400_000L
 
   /** "7:31 pm" today; "Yesterday 7:31 pm"; "Tue 7:31 pm" within the week; "Nov 22" before that. */
   fun label(changedMs: Long, nowMs: Long, time: (Long) -> String, zone: TimeZone = TimeZone.getDefault()): String {
@@ -27,10 +27,8 @@ internal object CcSince {
     }
   }
 
-  private fun dayIndex(ms: Long, zone: TimeZone): Long {
-    val c = Calendar.getInstance(zone).apply { timeInMillis = ms }
-    return c.get(Calendar.YEAR) * 400L + c.get(Calendar.DAY_OF_YEAR)
-  }
+  /** Days on the local calendar, counted through New Year (year and day-of-year left a gap there). */
+  private fun dayIndex(ms: Long, zone: TimeZone): Long = Math.floorDiv(ms + zone.getOffset(ms), DAY_MS)
 
   /**
    * The ids already announced, bounded: everything still active is kept (so a reconnect never re-announces it),

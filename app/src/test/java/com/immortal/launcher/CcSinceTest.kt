@@ -22,6 +22,13 @@ class CcSinceTest {
       set(2026, Calendar.NOVEMBER, 22, 9, 0) }.timeInMillis, now, time, zone))
   }
 
+  @Test fun yesterdayIsStillYesterdayOnNewYearsDay() {
+    val newYear = Calendar.getInstance(zone).apply { set(2027, Calendar.JANUARY, 1, 9, 0, 0) }.timeInMillis
+    assertEquals("Yesterday T", CcSince.label(at(31, 22, 0), newYear, time, zone))
+    assertTrue(CcSince.label(at(28, 22, 0), newYear, time, zone).endsWith(" T"))
+    assertEquals("Dec 25", CcSince.label(at(25, 22, 0), newYear, time, zone))
+  }
+
   @Test fun seenAlertsStayBoundedAndNeverForgetAnActiveOne() {
     var seen: Set<String>? = null
     repeat(2_000) { seen = CcSince.seen(seen, listOf("door:$it"), cap = 100) }
