@@ -37,13 +37,13 @@ internal object WhosThereStore {
   internal const val DIR = "whos_there"
 
   private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "whos-there-io").apply { isDaemon = true } }
-  private val household = MutableStateFlow(WhosThereHousehold())
+  private val people = WhosTherePeople(io)
   private val settings = MutableStateFlow(WhosThereSettings())
   private val audit = MutableStateFlow<List<AuditEvent>>(emptyList())
   private val loadedFlow = MutableStateFlow(false)
   @Volatile private var app: Context? = null
 
-  val householdState: StateFlow<WhosThereHousehold> = household.asStateFlow()
+  val householdState: StateFlow<WhosThereHousehold> = people.state
   val settingsState: StateFlow<WhosThereSettings> = settings.asStateFlow()
   val auditState: StateFlow<List<AuditEvent>> = audit.asStateFlow()
   val loaded: StateFlow<Boolean> = loadedFlow.asStateFlow()
@@ -68,7 +68,7 @@ internal object WhosThereStore {
     val p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     settings.value = WhosThereSettings(p.getBoolean("enabled", false), p.getLong("paused_until", 0L),
         p.getBoolean("hide_private_near", true), p.getLong("consent_at", 0L))
-    household.value = runCatching { secure(c).load()?.let(WhosThereCodec::decode) }
+    people.loaded(runCatching { secure(c).load()?.let(WhosThereCodec::decode) }
         .onFailure {
           Log.w(TAG, "household file unreadable; starting empty (${it.javaClass.simpleName})")
           // Move it aside instead of letting the next save overwrite it, and say so in Settings › People:
@@ -78,7 +78,7 @@ internal object WhosThereStore {
           mutableLoadProblem.value = "Faces saved on this Portal couldn't be read, so nobody is set up right now. " +
               "Set people up again; recognition starts fresh."
         }
-        .getOrNull() ?: WhosThereHousehold()
+        .getOrNull() ?: WhosThereHousehold())
     audit.value = runCatching { auditFile(c).takeIf { it.isFile }?.readText()?.let(WhosThereAudit::decode) }
         .getOrNull().orEmpty().let { WhosThereAudit.prune(it, System.currentTimeMillis()) }
     loadedFlow.value = true
@@ -94,30 +94,15 @@ internal object WhosThereStore {
   }
 
   /** Applies [edit] and writes the encrypted file. [onSaved] runs on the IO thread with the result. */
-  fun updateHousehold(c: Context, edit: (WhosThereHousehold) -> WhosThereHousehold, onSaved: (Boolean) -> Unit = {}) {
-    synchronized(this) { household.value = edit(household.value) }
-    // The latest household, not this edit's: an older one could bring back a person deleted meanwhile ([deletePerson]).
-    io.execute { onSaved(save(c, household.value)) }
-  }
+  fun updateHousehold(c: Context, edit: (WhosThereHousehold) -> WhosThereHousehold, onSaved: (Boolean) -> Unit = {}) =
+      people.update(faces(c.applicationContext), edit) { ok -> forgetProblem(ok); onSaved(ok) }
 
-  /**
-   * Deletes a person and their face templates. They leave the page only once the file without them is really stored:
-   * otherwise nobody showed, and the faces came back at the next start. [onDone] runs on the IO thread.
-   */
-  fun deletePerson(c: Context, id: String, onDone: (Boolean) -> Unit) = io.execute {
-    val ok = save(c, household.value.without(id))
-    if (ok) synchronized(this) { household.value = household.value.without(id) }
-    onDone(ok)
-  }
+  /** Deletes a person and their face templates. [onDone] runs on the IO thread; on false they are still on the page. */
+  fun deletePerson(c: Context, id: String, onDone: (Boolean) -> Unit) =
+      people.delete(faces(c.applicationContext), id) { ok -> forgetProblem(ok); onDone(ok) }
 
-  /** IO thread. False when [next] couldn't be stored (or the last person's file is still there). */
-  private fun save(c: Context, next: WhosThereHousehold): Boolean = runCatching {
-    val app = c.applicationContext
-    if (next.people.isEmpty()) {
-      wipeFiles(app)
-      check(secure(app).load() == null) { "file still there" }
-    } else secure(app).save(WhosThereCodec.encode(next))
-  }.onFailure { Log.w(TAG, "household save failed (${it.javaClass.simpleName})") }.isSuccess
+  /** With nobody left, a file moved aside as unreadable is gone too. */
+  private fun forgetProblem(saved: Boolean) { if (saved && people.state.value.people.isEmpty()) mutableLoadProblem.value = null }
 
   fun record(c: Context, kind: AuditKind, faces: Int = 0) {
     val now = System.currentTimeMillis()
@@ -136,7 +121,7 @@ internal object WhosThereStore {
   /** "Delete all recognition data on this Portal": people, templates, the key, and the audit. */
   fun deleteAll(c: Context, onDone: (Boolean) -> Unit = {}) {
     synchronized(this) {
-      household.value = WhosThereHousehold()
+      people.loaded(WhosThereHousehold())
       audit.value = emptyList()
     }
     updateSettings(c) { it.copy(enabled = false, pausedUntilMs = 0L, consentAtMs = 0L) }
@@ -146,17 +131,15 @@ internal object WhosThereStore {
         val app = c.applicationContext
         val audit = auditFile(app)
         audit.delete()
-        wipeFiles(app)
-        secure(app).load() == null && !File(dir(app), UNREADABLE_FILE).exists() && !audit.exists()
+        mutableLoadProblem.value = null
+        faces(app).wipe() && !audit.exists()
       }.onFailure { Log.w(TAG, "recognition data not deleted (${it.javaClass.simpleName})") }.getOrDefault(false)
       onDone(gone)
     }
   }
 
-  private fun wipeFiles(c: Context) {
-    secure(c).clear()
-    File(dir(c), UNREADABLE_FILE).delete() // "Delete everything" includes a file that was moved aside
-    mutableLoadProblem.value = null
+  private fun faces(c: Context) = WhosThereFaceFiles(secure(c), File(dir(c), UNREADABLE_FILE)) {
     runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ALIAS) }
+        .onFailure { Log.w(TAG, "face key not deleted (${it.javaClass.simpleName})") }
   }
 }
