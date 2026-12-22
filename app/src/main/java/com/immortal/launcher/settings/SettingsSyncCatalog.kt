@@ -131,6 +131,9 @@ internal class SettingsSyncCatalog(domains: List<SettingsDomain<*>>) {
     val NEVER_SYNC: Set<String> = setOf(
         "jarvis.wakeOnScreens",
         "calling.dropInsOn", "calling.dropInRooms", "screensaver.gestureWave",
+        // Named "this Portal": who may reach this room, and whether it keeps watch. Each keeps the value it had when
+        // these stopped syncing, so the change turns nothing on anywhere.
+        "calling.whoCanCall", "calling.messagesOn", "calling.phonesOn", "dinner.receive", "doorbell.listen",
         "controlcenter.bannersListen", "controlcenter.portalMode", "controlcenter.sharedRoom", "controlcenter.planRoom",
         "fleet.name",
         "mqtt.enabled", "mqtt.host", "mqtt.port", "mqtt.username", "mqtt.password", "mqtt.useTls", "mqtt.validateCert",
