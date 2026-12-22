@@ -16,6 +16,16 @@ import org.json.JSONObject
 internal object RemoteSnapshotPolicy {
   const val SCHEMA_VERSION = 1
   // Other strings contain connection data, usernames, or URLs with embedded credentials.
+  /**
+   * This Portal's microphone switch is never part of a snapshot or a scene: one saved earlier would silence it, and no
+   * phone could turn it back on. One that still names it is applied without it.
+   */
+  private val LEFT_OUT = setOf("jarvis.wakeOnScreens")
+
+  /** [values] of [domain] without what a snapshot or scene may not carry. */
+  fun withoutLeftOut(domain: String, values: JSONObject): JSONObject =
+      JSONObject(values.toString()).apply { keys().asSequence().toList().filter { "$domain.$it" in LEFT_OUT }.forEach(::remove) }
+
   private fun safe(domain: String, spec: SettingSpec<*>): Boolean = when (spec) {
     is BoolSpec, is IntSpec, is EnumSpec -> true
     is StringSpec -> !spec.secret && domain == "fleet" && spec.key == "name"
@@ -29,7 +39,7 @@ internal object RemoteSnapshotPolicy {
       val domain = raw as SettingsDomain<Any>
       val values = JSONObject()
       val snapshot = domain.load(c)
-      domain.specs.filter { safe(domain.id, it) }.forEach { it.putValue(values, snapshot) }
+      domain.specs.filter { safe(domain.id, it) && "${domain.id}.${it.key}" !in LEFT_OUT }.forEach { it.putValue(values, snapshot) }
       out.put(domain.id, values)
     }
     return out
@@ -39,7 +49,7 @@ internal object RemoteSnapshotPolicy {
       values.length() <= 256 && values.fieldKeys().all { key ->
         val spec = domain.specs.firstOrNull { it.key == key }
         val v = values.opt(key)
-        if (spec == null || !safe(domain.id, spec)) false else when (spec) {
+        if ("${domain.id}.$key" in LEFT_OUT) true else if (spec == null || !safe(domain.id, spec)) false else when (spec) {
           is BoolSpec -> v is Boolean
           is IntSpec -> v.integer()?.let { it in spec.min.toLong()..spec.max.toLong() } == true
           is EnumSpec -> v is String && spec.options.any { it.first == v } && spec.coerce(v) == v
@@ -69,7 +79,8 @@ internal object RemoteSnapshotPolicy {
   }
 
   /** A phone's snapshot or scene: the same portal-only rules as its settings page ([SettingsDomain.applyFromRemote]). */
-  fun applyVerified(c: Context, domain: SettingsDomain<*>, requested: JSONObject): JSONObject = synchronized(domain) {
+  fun applyVerified(c: Context, domain: SettingsDomain<*>, asked: JSONObject): JSONObject = synchronized(domain) {
+    val requested = withoutLeftOut(domain.id, asked)
     val attempt = runCatching { domain.applyFromRemote(c, requested) }
     val actual = runCatching { values(c, listOf(domain)).getJSONObject(domain.id) }.getOrDefault(JSONObject())
     fun equal(a: Any?, b: Any?): Boolean = if (a.integer() != null && b.integer() != null) a.integer() == b.integer() else a == b
