@@ -32,7 +32,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
@@ -83,17 +82,26 @@ private fun ModalFrame(ui: CcUi, open: Boolean, pop: CcPresence, fade: CcPresenc
     val width = if (currentLayoutClass().compact)
       Modifier.padding(horizontal = 24.dp, vertical = 24.dp).widthIn(max = CcStyle.ModalWidth).fillMaxWidth()
     else Modifier.width(CcStyle.ModalWidth)
-    Column(Modifier.align(Alignment.Center).then(width)
+    Box(Modifier.align(Alignment.Center).then(width)
         .graphicsLayer {
           val shown = pop.progress.value
           val k = MODAL_START_SCALE + (1f - MODAL_START_SCALE) * shown
-          scaleX = k; scaleY = k; alpha = fade.progress.value; translationY = (1f - shown) * lift
-        }
-        .shadow(if (c.dark) 40.dp else 24.dp, CcStyle.Modal, ambientColor = Color.Black, spotColor = Color.Black)
-        .clip(CcStyle.Modal).background(c.bg)
-        .blockScrimTaps()
-        .verticalScroll(rememberScrollState())
-        .padding(start = 46.dp, end = 46.dp, top = 44.dp, bottom = 40.dp), content = content)
+          scaleX = k; scaleY = k; translationY = (1f - shown) * lift
+        }) {
+      // The card and its contents fade side by side, each without an offscreen buffer: one alpha over the whole
+      // shadowed card made the GPU render it to a texture on every frame of the fade. The shadow fades with its own layer.
+      Box(Modifier.matchParentSize().graphicsLayer {
+        alpha = fade.progress.value; compositingStrategy = CompositingStrategy.ModulateAlpha
+        shadowElevation = (if (c.dark) 40.dp else 24.dp).toPx(); shape = CcStyle.Modal; clip = true
+        ambientShadowColor = Color.Black; spotShadowColor = Color.Black
+      }.background(c.bg))
+      Column(Modifier.fillMaxWidth()
+          .graphicsLayer { alpha = fade.progress.value; compositingStrategy = CompositingStrategy.ModulateAlpha }
+          .clip(CcStyle.Modal)
+          .blockScrimTaps()
+          .verticalScroll(rememberScrollState())
+          .padding(start = 46.dp, end = 46.dp, top = 44.dp, bottom = 40.dp), content = content)
+    }
     // Closing (fading out after Confirm or Cancel): the card is still drawn but must not act again — a second
     // tap on Run / Arm / Open garage in the 200–300 ms fade sent the call twice (found 2026-12-04).
     if (!open) Box(Modifier.fillMaxSize().blockScrimTaps())
