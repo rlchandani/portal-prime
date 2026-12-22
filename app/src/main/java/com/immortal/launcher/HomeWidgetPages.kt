@@ -77,6 +77,11 @@ internal fun ApprovedHomePagedWidgets(
   }
   // The draft is placed on its target page: follow it there.
   LaunchedEffect(targetPage, extraPage) { if (targetPage != null && targetPage != pageIndex) changePage(targetPage) }
+  // A widget added from the library places itself, maybe on another page: show it where it landed, with its ring.
+  LaunchedEffect(addFlow?.ring) {
+    val landed = addFlow?.ring?.let { HomePresentation.pageOf(widgets, it) }
+    if (landed != null && landed != pageIndex) changePage(landed)
+  }
   val pageFull = remember(widgets, page.index, editMode) {
     editMode && addFlow != null && HomeSlots.emptySlots(widgets, page.index).isEmpty()
   }

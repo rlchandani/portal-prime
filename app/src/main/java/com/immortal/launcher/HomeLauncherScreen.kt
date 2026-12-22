@@ -407,7 +407,7 @@ internal fun LauncherScreen(
         else {
           // The slot was taken meanwhile: keep the bound widget, auto-placed.
           homeWidgets = HomeWidgetStore.add(context, widget)
-          addFlow.draft = null
+          addFlow.added(widget.key)
         }
         homeWidgets = HomeWidgetStore.load(context)
       }
@@ -840,7 +840,9 @@ internal fun LauncherScreen(
           onAdd = { kind ->
             val spanY = if (kind in listOf(HomeWidgetStore.KIND_TODAY, HomeWidgetStore.KIND_QUICK_CONTROLS,
                 HomeWidgetStore.KIND_PHOTO_MEMORY)) 1 else 2
-            homeWidgets = HomeWidgetStore.add(context, HomeWidgetStore.custom(kind, spanY = spanY))
+            val widget = HomeWidgetStore.custom(kind, spanY = spanY)
+            homeWidgets = HomeWidgetStore.add(context, widget)
+            addFlow.added(widget.key)
             showLibrary = false
           }, onProvider = { provider ->
             val info = provider.info

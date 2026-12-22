@@ -67,6 +67,19 @@ class HomeSlotsAddTest {
     assertEquals(Slot(1, 0, 0), HomeSlots.firstEmptySlot(full, 0))
   }
 
+  @Test fun pageOf_findsWhereAnAddedWidgetLanded() {
+    val full = (0..7).map { w("w$it", Slot(0, it % 4, it / 4), span = ONE) }
+    val added = HomeWidgetStore.withAdded(full, fresh())
+    assertEquals(1, HomePresentation.pageOf(added, fresh().key))
+    assertEquals(0, HomePresentation.pageOf(added, full[3].key))
+    assertNull(HomePresentation.pageOf(full, fresh().key))
+    // Auto-arranged layouts (nothing saved as slots) too.
+    val auto = (0..8).map { w("a$it") }
+    val pages = (0 until HomePresentation.page(auto, 0).count).map { HomePresentation.page(auto, it).widgets }
+    assertEquals(pages.indexOfFirst { auto[8] in it }, HomePresentation.pageOf(auto, auto[8].key))
+    assertTrue(HomePresentation.pageOf(auto, auto[8].key)!! > 0)
+  }
+
   // --- which shapes fit -----------------------------------------------------------------------
 
   @Test fun canPlace_refusesOverlapsAndOffGrid() {
