@@ -295,12 +295,16 @@ private fun CcPlanAnimLayer(ctx: CcPlanDraw, hl: CcPlanFocus, walk: CcWalkView?,
   val clock: State<Float>? = if (loops) {
     rememberInfiniteTransition(label = "plan").animateFloat(0f, 1f, infiniteRepeatable(tween(CLOCK_MS, easing = LinearEasing)), label = "planClock")
   } else null
+  // Pulses alone (someone in a room is on by default, so this runs for as long as the map is looked at) redraw at half
+  // the frame rate: a ring grows about a pixel per step. The highlight and the walk keep every frame.
+  val pulseClock = remember(clock) { clock?.let { c -> derivedStateOf { ccPulseStep(c.value) } } }
+  val pulsesOnly = !hl.shows && walk == null
   val centres = remember(walk?.rooms, floor) { walk?.rooms?.map { id -> floor.rooms.firstOrNull { it.id == id }?.rect?.let(CcPlanGeo::center) } }
   Spacer(Modifier.fillMaxSize().graphicsLayer().drawBehind {
     // Screen space: pulses and edges are placed through the view, never drawn under a moving matrix.
     val e = iso.value
     val view = if (e > 0f) iso3.value.blend(e) else CcAffine.IDENTITY
-    clock?.let { ctx.drawAnimated(this, it.value, view); hl.drawEdge(this, it.value, view) }
+    (if (pulsesOnly) pulseClock else clock)?.let { ctx.drawAnimated(this, it.value, view); hl.drawEdge(this, it.value, view) }
     if (walk != null && centres != null) ctx.drawWalk(this, walk.rooms, centres, walk.progress.value, view)
   })
 }
@@ -322,6 +326,11 @@ internal const val MAX_CELL_DP = 34f
 private const val TAP_DP = 36f
 /** Loop period: pulses (÷3 = 2.2 s) and the highlight edge (÷4 = 1.65 s) both divide it. */
 private const val CLOCK_MS = 6_600
+/** Redraws per loop when only pulses move: one every 33 ms, two frames at 60 Hz. */
+private const val PULSE_STEPS = 198
+
+/** Clock [t] (0..1) held between pulse redraws. */
+internal fun ccPulseStep(t: Float): Float = kotlin.math.floor(t * PULSE_STEPS) / PULSE_STEPS
 /** Floors whose geometry stays cached (a Portal home rarely has more). */
 private const val FLOOR_CACHE = 4
 /** Clock value of the still frame (pulses drawn mid-ring so they still read). */
