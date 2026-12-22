@@ -246,6 +246,8 @@ internal fun approvedAppIdentity(pkg: String): Pair<String, Color>? = when (pkg)
 internal fun ApprovedAppsIcon(
     pkg: String, label: String, size: Dp,
     bitmap: androidx.compose.ui.graphics.ImageBitmap? = null, plain: Boolean = false,
+    /** Already measured ([AppEntry.iconFilled]); null scans [bitmap] here. */
+    filled: Boolean? = null,
 ) {
   val identity = approvedAppIdentity(pkg)
   // Artwork carries its own full-bleed colour only when it actually fills the tile. A transparent or
@@ -253,7 +255,12 @@ internal fun ApprovedAppsIcon(
   // approved tile draws that branded tile — matching the Store's own tile and the colored squircles
   // around it. A bare glyph with no known tile gets its own artwork on a shared neutral tile so it
   // never floats naked. A full-bleed icon is left untouched. Measured once per bitmap, not per recompose.
-  val fullBleed = remember(bitmap) { bitmap != null && IconRenderer.hasOwnBackground(bitmap.asAndroidBitmap()) }
+  val fullBleed = filled ?: remember(bitmap) {
+    // Hearthpane's own tiles change only with its version; anything else unmeasured is scanned as before.
+    bitmap != null && IconFillCache.shared.filled(pkg, BuildConfig.VERSION_CODE.toLong().takeIf { pkg.startsWith("builtin:") }) {
+      IconRenderer.hasOwnBackground(bitmap.asAndroidBitmap())
+    }
+  }
   val tileShape = RoundedCornerShape(size / 4)
   val backing = IconRenderer.iconBacking(hasBitmap = bitmap != null, fullBleed = fullBleed, hasIdentity = identity != null)
   when (backing) {

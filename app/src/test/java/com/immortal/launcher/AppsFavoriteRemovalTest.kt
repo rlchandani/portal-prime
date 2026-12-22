@@ -132,9 +132,9 @@ class AppsFavoriteRemovalTest {
       Mockito.`when`(component.flattenToString()).thenReturn(id)
       return type.getDeclaredConstructor(String::class.java, ComponentName::class.java,
           ImageBitmap::class.java, Long::class.javaPrimitiveType, Long::class.javaPrimitiveType,
-          Boolean::class.javaPrimitiveType)
+          Boolean::class.javaPrimitiveType, Boolean::class.javaObjectType)
           .apply { isAccessible = true }
-          .newInstance("Generated app", component, Mockito.mock(ImageBitmap::class.java), 0L, 0L, true)
+          .newInstance("Generated app", component, Mockito.mock(ImageBitmap::class.java), 0L, 0L, true, null)
     }
 
     fun click(isFavorite: Boolean = true) {

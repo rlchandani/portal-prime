@@ -38,6 +38,8 @@ internal data class AppEntry(
     val icon: ImageBitmap,
     val folder: String? = null,
     val uninstallable: Boolean = false,
+    /** The icon fills its own tile ([IconFillCache]), measured off the main thread; null: not measured yet. */
+    val iconFilled: Boolean? = null,
 )
 
 internal data class WidgetProviderEntry(
@@ -169,6 +171,8 @@ internal fun loadApps(context: Context): List<AppEntry> {
                 icon = bmp.asImageBitmap(),
                 folder = Curation.folderFor(ai.packageName),
                 uninstallable = isUninstallable,
+                iconFilled = IconFillCache.shared.filled("${ai.packageName}/${ai.name}",
+                    StoreCatalog.installedVersionCode(context, ai.packageName)) { IconRenderer.hasOwnBackground(bmp) },
             )
           },
       )

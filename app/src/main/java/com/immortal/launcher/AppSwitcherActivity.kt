@@ -38,6 +38,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -75,14 +76,17 @@ class AppSwitcherActivity : ComponentActivity() {
 
 private data class AppItem(val label: String, val component: ComponentName, val icon: ImageBitmap, val lastUsedMs: Long = 0L, val fgMs: Long = 0L,
     /** False for Portal system apps (as Home's menu gates it); Uninstall there failed or did nothing. */
-    val uninstallable: Boolean = true)
+    val uninstallable: Boolean = true,
+    /** [AppEntry.iconFilled]. */
+    val iconFilled: Boolean? = null)
 private data class RecentAppsLoad(val apps: List<AppItem>, val usageAccess: Boolean)
 private data class ApprovedAppsInventory(val installed: List<AppItem>, val shortcuts: Map<String, ImageBitmap>)
 
 /** One captured Home snapshot owns both app entries and shortcut artwork. */
 private fun appInventory(context: Context, entries: List<AppEntry>): ApprovedAppsInventory =
     ApprovedAppsInventory(
-        approvedInstalledEntries(context, entries).map { AppItem(it.label, it.component, it.icon, uninstallable = it.uninstallable) },
+        approvedInstalledEntries(context, entries).map { AppItem(it.label, it.component, it.icon, uninstallable = it.uninstallable,
+            iconFilled = it.iconFilled) },
         approvedShortcutIcons(context, entries),
     )
 
@@ -492,7 +496,8 @@ private fun InstalledAppTile(entry: AppsTileEntry, layout: LayoutClass, badge: I
         .padding(26.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
       BadgedBox(badge = { if (badge > 0) Badge { Text(if (badge > 9) "9+" else "$badge") } }) {
         ApprovedAppsIcon(entry.app?.component?.packageName ?: "builtin:${entry.builtin ?: "folder"}",
-            entry.label, 112.dp, entry.app?.icon ?: shortcutIcon, plain = entry.folder == null)
+            entry.label, 112.dp, entry.app?.icon ?: shortcutIcon, plain = entry.folder == null,
+            filled = entry.app?.iconFilled)
       }
       Text(entry.label, color = IosLabel, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Normal, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 14.dp))
       if (subtitle != null) Text(subtitle, color = IosSecondary, fontSize = 20.sp, lineHeight = 28.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 7.dp))
@@ -511,7 +516,8 @@ private fun CompactAppTile(entry: AppsTileEntry, layout: LayoutClass, badge: Int
         .padding(horizontal = 10.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Top) {
       BadgedBox(badge = { if (badge > 0) Badge { Text(if (badge > 9) "9+" else "$badge") } }) {
         ApprovedAppsIcon(entry.app?.component?.packageName ?: "builtin:${entry.builtin ?: "folder"}",
-            entry.label, if (layout.compactPortrait) 88.dp else 96.dp, entry.app?.icon ?: shortcutIcon, plain = entry.folder == null)
+            entry.label, if (layout.compactPortrait) 88.dp else 96.dp, entry.app?.icon ?: shortcutIcon, plain = entry.folder == null,
+            filled = entry.app?.iconFilled)
       }
       Text(entry.label, color = IosLabel, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Normal, textAlign = TextAlign.Center,
           maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp))
@@ -692,7 +698,10 @@ private fun loadRecents(context: Context, labelCache: RecentAppLabelCache, check
               val label = Curation.displayLabel(pkg, raw)
               if (raw in Curation.hiddenLabels || label in Curation.hiddenLabels) return@mapNotNull null
               val bmp = recentIcon(context, pkg, icons) { pm.getApplicationIcon(pkg) }
-              AppItem(label, component, bmp, last, fg[pkg] ?: 0)
+              AppItem(label, component, bmp, last, fg[pkg] ?: 0,
+                  iconFilled = IconFillCache.shared.filled("$pkg/recent", StoreCatalog.installedVersionCode(context, pkg)) {
+                    IconRenderer.hasOwnBackground(bmp.asAndroidBitmap())
+                  })
             }
             .getOrNull()
       }
