@@ -23,15 +23,21 @@ class SunriseReceiver : BroadcastReceiver() {
     if (intent?.action != SunriseScheduler.ACTION_FIRE) return
     val cfg = SunriseConfig.load(context)
     if (cfg.enabled) {
-      // Before anything touches the screen: an ending dream must already see that the light owns it.
-      val light = WakeLightState.started(cfg.rampMinutes, cfg.chime)
-      ScreenOwner.makeWay(context)
-      showWakeLight(context, light)
+      // A ringing alarm already wakes the room; the light would open over Dismiss and Snooze.
+      if (AlarmRinging.current() == null) openLight(context, cfg)
       // Empty repeat days mean one-shot: retain its settings but stop tomorrow's rearm.
       if (cfg.days.isEmpty()) SunriseConfig.setEnabled(context, false)
     }
     // Cancel a consumed one-shot or arm the next matching weekday.
     SunriseScheduler.reschedule(context)
+  }
+
+  private fun openLight(context: Context, cfg: SunriseConfig.Config) {
+    // Before anything touches the screen: an ending dream must already see that the light owns it.
+    val light = WakeLightState.started(cfg.rampMinutes, cfg.chime)
+    SleepScheduler.onWakingStarted(context)
+    ScreenOwner.makeWay(context)
+    showWakeLight(context, light)
   }
 
   /**
@@ -73,8 +79,12 @@ class SunriseReceiver : BroadcastReceiver() {
     runCatching { context.startActivity(activity) }
   }
 
-  private companion object {
-    const val CHANNEL = "immortal_sunrise"
-    const val NOTIF_ID = 42101
+  companion object {
+    private const val CHANNEL = "immortal_sunrise"
+    private const val NOTIF_ID = 42101
+
+    internal fun clearNotification(context: Context) {
+      runCatching { context.getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID) }
+    }
   }
 }

@@ -18,7 +18,22 @@ internal object WakeLightState {
   /** How long the light stays at full brightness when nobody turns it off. */
   const val HOLD_MINUTES = 30
 
+  /** [AlarmLedger] id for a light nobody turned off; no alarm slot uses it. */
+  const val MISSED_ID = -1
+  /** The chime plays as the light nears full, once however often the screen is rebuilt. */
+  private const val CHIME_AT = 0.85f
+
+  private const val SILENT_CHIME_PERCENT = 30
+
+  /** The closing chime's volume: the household's chime volume, or a soft one when that is 0%. */
+  fun chimeVolume(percent: Int): Float =
+      (if (percent <= 0) SILENT_CHIME_PERCENT else percent).coerceAtMost(100) / 100f
+
   @Volatile private var light: Light? = null
+  private var chimed = false
+  /** Somebody turned off an alarm while the light was on: they are up, so the light was not missed. */
+  @Volatile var attended = false
+    private set
 
   fun totalMs(light: Light): Long = (light.rampMinutes + HOLD_MINUTES) * 60_000L
 
@@ -27,9 +42,25 @@ internal object WakeLightState {
   fun current(now: Long = MonotonicMs.now()): Light? = active(light, now)
 
   fun started(rampMinutes: Int, chime: Boolean, now: Long = MonotonicMs.now()): Light =
-      Light(rampMinutes.coerceIn(1, 60), chime, now).also { light = it }
+      Light(rampMinutes.coerceIn(1, 60), chime, now).also { light = it; chimed = false; attended = false }
 
   fun ended() { light = null }
+
+  /** How long ago the light came on; 0 when it isn't. */
+  fun sinceStartMs(now: Long = MonotonicMs.now()): Long = light?.let { now - it.sinceMs } ?: 0L
+
+  fun noteAttended() { attended = true }
+
+  /** 0 at the start of the ramp, 1 at full brightness and while it holds. */
+  fun progress(light: Light, now: Long = MonotonicMs.now()): Float =
+      ((now - light.sinceMs) / (light.rampMinutes * 60_000f)).coerceIn(0f, 1f)
+
+  /** True once, when it is time for [light]'s chime. */
+  fun takeChime(light: Light, progress: Float): Boolean {
+    if (!light.chime || chimed || progress < CHIME_AT) return false
+    chimed = true
+    return true
+  }
 }
 
 /** Milliseconds that a clock or time-zone change can't move. (Plain JVM, unlike SystemClock.) */

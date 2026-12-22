@@ -148,6 +148,8 @@ class SunriseReceiverDeliveryTest {
           Mockito.anyInt(), Mockito.anyLong(), Mockito.any(PendingIntent::class.java))
     }
 
+    private var clockTime = 0L
+
     fun delivery(action: String = SunriseScheduler.ACTION_FIRE) = Mockito.mock(Intent::class.java).also {
       Mockito.`when`(it.action).thenReturn(action)
     }
@@ -165,7 +167,13 @@ class SunriseReceiverDeliveryTest {
             Mockito.mockStatic(PendingIntent::class.java, Answer<Any?> { call ->
               if (call.method.name in setOf("getActivity", "getBroadcast")) pending
               else Mockito.RETURNS_DEFAULTS.answer(call)
-            }).use { Mockito.mockStatic(android.util.Log::class.java).use { operation() } }
+            }).use {
+              Mockito.doAnswer { armed += clockTime; null }.`when`(alarms).setAlarmClock(
+                  Mockito.any(AlarmManager.AlarmClockInfo::class.java), Mockito.any(PendingIntent::class.java))
+              Mockito.mockConstruction(AlarmManager.AlarmClockInfo::class.java) { _, made ->
+                clockTime = made.arguments()[0] as Long
+              }.use { Mockito.mockStatic(android.util.Log::class.java).use { operation() } }
+            }
           }
         }
       }

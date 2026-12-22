@@ -34,6 +34,18 @@ internal object AlarmRinging {
   fun started(id: Int, label: String, now: Long = MonotonicMs.now()): Ring =
       Ring(id, label, now).also { state.value = it }
 
+  /**
+   * [AlarmSound] ran its two minutes and nobody answered: the ring ends (its screen closes with it) and is shown as
+   * missed. A newer ring that took over meanwhile is left alone.
+   */
+  fun unanswered(context: Context, ring: Ring) {
+    if (!state.compareAndSet(ring, null)) return
+    AlarmReceiver.clearNotification(context)
+    val ledger = AlarmLedgerStore.edit(context) { it.ringUnanswered(ring.id, ring.label, AlarmLedgerStore.now(context)) }
+    ledger.missed.lastOrNull()?.let { MissedAlarms.notify(context, it) }
+    SleepScheduler.onWakingEnded(context, attended = false)
+  }
+
   /** Forgets the ring without touching sound or screen (tests share this process-wide state). */
   internal fun dismissForTest() { state.value = null }
 
@@ -58,6 +70,7 @@ internal object AlarmRinging {
     val ring = take(now)
     if (ring == null && !force) return null
     silence(context)
+    WakeLightState.noteAttended()
     AlarmLedgerStore.edit(context) { it.ringAnswered() }
     SleepScheduler.onWakingEnded(context, attended = true)
     BriefingLauncher.afterWake(context)

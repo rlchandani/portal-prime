@@ -114,9 +114,14 @@ class AlarmRingActivity : ComponentActivity() {
     finish()
   }
 
-  /** A spoken snooze or stop (Jarvis) ends the ring elsewhere: close this screen with it. */
+  /** A spoken snooze or stop (Jarvis), or nobody answering, ends the ring elsewhere: close this screen with it. */
   @Composable
   private fun CloseWhenRingEnds() {
+    LaunchedEffect(Unit) {
+      // Rebuilt by the system after a restart, with no ring behind it: don't stay up for ever.
+      delay(AlarmRinging.RING_MS)
+      if (AlarmRinging.current() == null && !isFinishing) finish()
+    }
     LaunchedEffect(Unit) {
       var seen = false
       AlarmRinging.ringing.collect { ring ->

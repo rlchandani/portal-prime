@@ -120,10 +120,17 @@ private const val SHERPA_VOICE_PARAM = "sherpa_voice_name"
 
   /** Gentle sound marking sunrise. Two variants, chosen in Sounds settings:
    *  0 = "Morning" (golden_sunrise), 1 = "Rooster" (golden_sunrise_2). */
-  fun playSunriseTone(context: Context) {
-    val res = if (ChimeConfig.load(context).sunriseVariant == 1) R.raw.golden_sunrise_2 else R.raw.golden_sunrise
-    playRaw(context, res)
-  }
+  fun playSunriseTone(context: Context) = playRaw(context, sunriseRes(context))
+
+  /**
+   * The sunrise light's closing chime. It wakes someone who asked for it, so turning the hourly chime down to 0%
+   * doesn't silence it ([WakeLightState.chimeVolume]).
+   */
+  fun playWakeLightChime(context: Context) = playBundled(context, sunriseRes(context),
+      WakeLightState.chimeVolume(ChimeConfig.load(context).volume), "wake light chime failed")
+
+  private fun sunriseRes(context: Context): Int =
+      if (ChimeConfig.load(context).sunriseVariant == 1) R.raw.golden_sunrise_2 else R.raw.golden_sunrise
 
   /** Gentle sound marking sunset (res/raw/golden_sunset.mp3 — "Goodnight"). */
   fun playSunsetTone(context: Context) = playRaw(context, R.raw.golden_sunset)

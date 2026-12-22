@@ -35,7 +35,7 @@ class AlarmReceiver : BroadcastReceiver() {
     AlarmLedgerStore.edit(context) { it.ringStarted(id, label, AlarmLedgerStore.now(context)) }
     AlarmScheduler.snoozeDelivered(context, id)
     SleepScheduler.onWakingStarted(context)
-    AlarmSound.start(context)
+    AlarmSound.start(context) { AlarmRinging.unanswered(context.applicationContext, ring) }
     ScreenOwner.makeWay(context)
     showAlert(context, ring)
     if (!AlarmDeliveryPolicy.shouldAdvanceSchedule(snooze)) return

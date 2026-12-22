@@ -30,10 +30,10 @@ import kotlin.math.sin
  */
 object AlarmSound {
 
-  private const val AUTO_SILENCE_MS = 120_000L
+  internal const val AUTO_SILENCE_MS = 120_000L
   private const val SAMPLE_RATE = 44_100
 
-  private val handler = Handler(Looper.getMainLooper())
+  private val handler by lazy { Handler(Looper.getMainLooper()) }
   private var track: AudioTrack? = null
   private var fallback: Ringtone? = null
   private var wakeLock: PowerManager.WakeLock? = null
@@ -41,9 +41,15 @@ object AlarmSound {
   val isRinging: Boolean
     get() = track != null || fallback?.isPlaying == true
 
-  fun start(context: Context) {
+  /** Rings for [AUTO_SILENCE_MS], then calls [onUnanswered]. A second alarm while one rings gets its own full time. */
+  fun start(context: Context, onUnanswered: () -> Unit = {}) {
     val app = context.applicationContext
-    if (isRinging) return
+    handler.removeCallbacksAndMessages(null)
+    handler.postDelayed({ stop(app); onUnanswered() }, AUTO_SILENCE_MS)
+    if (isRinging) {
+      runCatching { wakeLock?.acquire(AUTO_SILENCE_MS + 5_000L) }
+      return
+    }
 
     runCatching {
       val pm = app.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -56,8 +62,6 @@ object AlarmSound {
 
     val started = runCatching { startChime() }.getOrDefault(false)
     if (!started) runCatching { startFallback(app) }
-
-    handler.postDelayed({ stop(app) }, AUTO_SILENCE_MS)
   }
 
   /** Soft synthesized bell chime, hardware-looped with a built-in pause between phrases. */

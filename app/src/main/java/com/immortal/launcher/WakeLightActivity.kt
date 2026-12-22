@@ -10,13 +10,11 @@ package com.immortal.launcher
 import android.content.Intent
 import android.content.Context
 import android.os.Bundle
+import android.util.Log
 import com.immortal.launcher.ui.theme.ProvideHearthpaneTouchTargets
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -33,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -44,7 +43,8 @@ import androidx.compose.ui.unit.sp
  * amber to bright daylight over the chosen ramp, optionally finishing with a soft chime
  * crescendo. People pay real money for a wake light; here the always-on panel is one.
  *
- * Launched by [SunriseReceiver] at the alarm time. Tap anywhere to dismiss.
+ * Launched by [SunriseReceiver] at the alarm time. Tap anywhere to dismiss; it ends by itself
+ * [WakeLightState.HOLD_MINUTES] after full brightness.
  */
 class WakeLightActivity : ComponentActivity() {
   companion object {
@@ -65,16 +65,36 @@ class WakeLightActivity : ComponentActivity() {
             WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
             WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD)
 
-    val rampMin = intent.getIntExtra(EXTRA_RAMP_MIN, 20).coerceIn(1, 60)
-    val chime = intent.getBooleanExtra(EXTRA_CHIME, true)
-    setContent { ProvideHearthpaneTouchTargets { WakeLightScreen(rampMin, chime, ::applyBrightness, ::dismiss) } }
+    // The light under way, not the launch extras: turning the Portal rebuilds this screen mid-ramp.
+    val light = WakeLightState.current()
+        ?: WakeLightState.started(intent.getIntExtra(EXTRA_RAMP_MIN, 20), intent.getBooleanExtra(EXTRA_CHIME, true))
+    setContent { ProvideHearthpaneTouchTargets { WakeLightScreen(light, ::applyBrightness, ::dismiss, ::runOut) } }
   }
 
   private fun dismiss() {
     if (isFinishing) return
-    WakeLightState.ended()
+    end(attended = true)
     BriefingLauncher.afterWake(this)
     finish()
+  }
+
+  /** Full brightness for [WakeLightState.HOLD_MINUTES] and nobody came: give the screen back and say so. */
+  private fun runOut() {
+    if (isFinishing) return
+    if (!WakeLightState.attended) {
+      val since = System.currentTimeMillis() - WakeLightState.sinceStartMs()
+      val missed = AlarmLedger.Missed(WakeLightState.MISSED_ID, "Sunrise alarm", since)
+      AlarmLedgerStore.edit(this) { it.withMissed(missed) }
+      MissedAlarms.notify(this, missed)
+    }
+    end(attended = false)
+    finish()
+  }
+
+  private fun end(attended: Boolean) {
+    WakeLightState.ended()
+    SunriseReceiver.clearNotification(this)
+    SleepScheduler.onWakingEnded(this, attended)
   }
 
   private fun applyBrightness(level: Float) {
@@ -82,28 +102,27 @@ class WakeLightActivity : ComponentActivity() {
   }
 }
 
+/** Smooth to the eye over a ramp of minutes, without drawing at 60 frames a second for all of it. */
+private const val RAMP_STEP_MS = 100L
+private const val HOLD_CHECK_MS = 5_000L
+
 @Composable
-private fun WakeLightScreen(rampMin: Int, chime: Boolean, onBrightness: (Float) -> Unit, onDismiss: () -> Unit) {
+private fun WakeLightScreen(light: WakeLightState.Light, onBrightness: (Float) -> Unit, onDismiss: () -> Unit,
+    onRunOut: () -> Unit) {
   val context = androidx.compose.ui.platform.LocalContext.current
-  // 0..1 progress through the ramp, animated over the full duration.
-  var target by remember { mutableFloatStateOf(0f) }
-  val progress by animateFloatAsState(
-      targetValue = target,
-      animationSpec = tween(durationMillis = rampMin * 60_000, easing = LinearEasing),
-      label = "sunriseRamp",
-  )
-  var chimed by remember { mutableStateOf(false) }
+  var progress by remember { mutableFloatStateOf(WakeLightState.progress(light)) }
+  androidx.activity.compose.BackHandler(onBack = onDismiss)
 
-  LaunchedEffect(Unit) { target = 1f }
-
-  // Drive the hardware backlight up alongside the on-screen colour.
-  LaunchedEffect(progress) {
-    onBrightness(0.05f + progress * 0.95f)
-    // Soft chime as we approach full light.
-    if (chime && !chimed && progress >= 0.85f) {
-      chimed = true
-      runCatching { ChimePlayer.playSunriseTone(context) }
+  LaunchedEffect(light) {
+    while (WakeLightState.active(light, MonotonicMs.now()) != null) {
+      progress = WakeLightState.progress(light)
+      // Drive the hardware backlight up alongside the on-screen colour.
+      onBrightness(0.05f + progress * 0.95f)
+      if (WakeLightState.takeChime(light, progress)) runCatching { ChimePlayer.playWakeLightChime(context) }
+          .onFailure { Log.w("ImmortalSunrise", "wake light chime failed", it) }
+      delay(if (progress < 1f) RAMP_STEP_MS else HOLD_CHECK_MS)
     }
+    onRunOut()
   }
 
   // Ember -> amber -> warm daylight.
