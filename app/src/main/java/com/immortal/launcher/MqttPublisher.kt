@@ -45,6 +45,9 @@ class MqttPublisher(private val appContext: Context) {
   @Volatile private var running = false
   private var worker: Thread? = null
   @Volatile private var client: MqttClient? = null
+  /** The settings the current (or in-progress) connection was made with. */
+  @Volatile private var endpoint: MqttEndpoint? = null
+  private val lifecycle = Any() // orders "stopped" against "connected"
   @Volatile private var hasBattery = false
   private val main = Handler(Looper.getMainLooper())
 
@@ -75,8 +78,11 @@ class MqttPublisher(private val appContext: Context) {
    * configs — otherwise HA would keep showing the Portal forever as "unavailable".
    */
   fun stop(removeFromHa: Boolean) {
-    running = false
-    val c = client // still connected here; the read loop hasn't torn it down yet
+    val c =
+        synchronized(lifecycle) {
+          running = false
+          client.also { client = null } // the read loop hasn't torn it down yet
+        }
     Log.i(TAG, "stop(removeFromHa=$removeFromHa) connected=${c != null}")
     detach()
     // stop() runs on the main thread (Service.onDestroy), so even the close belongs on the outbox:
@@ -88,6 +94,8 @@ class MqttPublisher(private val appContext: Context) {
         // then a clean DISCONNECT suppresses the LWT.
         runCatching {
               clearDiscovery(c)
+              // The clean DISCONNECT below suppresses the last will, so say it ourselves.
+              c.publish("$base/availability", "offline", retain = true)
               Thread.sleep(300) // let the retained clears flush before we disconnect
               c.disconnect()
               Log.i(TAG, "teardown: cleared ${allEntities.size} entity configs")
@@ -96,17 +104,26 @@ class MqttPublisher(private val appContext: Context) {
       }
       c?.close()
     }
-    client = null
     worker?.interrupt()
     worker = null
     MqttStatus.text = "Off"
+  }
+
+  /**
+   * Settings were applied while running. Starting a running service only re-enters `onStartCommand`,
+   * so without this a new broker address or login waited for the old connection to drop by itself.
+   */
+  fun reconcile() {
+    val c = client ?: return // not connected: the loop reads fresh settings on its next attempt
+    if (endpoint != MqttEndpoint.load(appContext)) outbox.send { c.close() } // the loop reconnects
   }
 
   // --- connection lifecycle ---------------------------------------------------
 
   private fun loop() {
     while (running) {
-      val host = MqttConfig.host(appContext)
+      val target = MqttEndpoint.load(appContext)
+      val host = target.host
       if (host.isBlank()) {
         MqttStatus.text = "No broker set"
         sleep(BACKOFF_MS)
@@ -115,15 +132,12 @@ class MqttPublisher(private val appContext: Context) {
       val c =
           MqttClient(
               host = host,
-              port = MqttConfig.port(appContext),
+              port = target.port,
               clientId = "immortal-$id",
-              username = MqttConfig.username(appContext),
-              password = MqttConfig.password(appContext),
+              username = target.username,
+              password = target.password,
               will = MqttClient.Will("$base/availability", "offline", retain = true),
-              tls =
-                  if (MqttConfig.useTls(appContext))
-                      MqttClient.Tls(validateCert = MqttConfig.validateCert(appContext))
-                  else null,
+              tls = if (target.useTls) MqttClient.Tls(validateCert = target.validateCert) else null,
           )
       MqttStatus.text = "Connecting to $host…"
       val ok = runCatching { c.connect(KEEPALIVE_SEC) }.getOrDefault(false)
@@ -133,16 +147,23 @@ class MqttPublisher(private val appContext: Context) {
         sleep(BACKOFF_MS)
         continue
       }
-      client = c
+      // Switched off, or pointed at another broker, while the handshake was in flight: announcing
+      // now would leave entities behind that nothing removes.
+      if (target != MqttEndpoint.load(appContext) || !adopt(c, target)) {
+        runCatching { c.close() }
+        continue
+      }
       MqttStatus.text = "Connected to $host"
-      Log.i(TAG, "connected to $host:${MqttConfig.port(appContext)}")
+      Log.i(TAG, "connected to $host:${target.port}")
 
       val pinger =
           Thread {
                 while (running && client === c) {
                   sleep(PING_MS)
                   if (running && client === c) {
-                    runCatching { c.ping() }.getOrElse { return@Thread }
+                    // A dead link fails here first. Close it so the blocked read ends and the
+                    // loop reconnects, instead of waiting for the socket to notice by itself.
+                    runCatching { c.ping() }.getOrElse { c.close(); return@Thread }
                     // Heartbeat: refresh live-derived state so HA stays current even if the
                     // Portal's screen on/off broadcasts are unreliable (they are, for admin
                     // sleep) — keeps the screen sensor and presence from going stale.
@@ -158,9 +179,10 @@ class MqttPublisher(private val appContext: Context) {
 
       runCatching {
             hasBattery = readBatteryPresent()
-            publishDiscovery(c)
-            c.publish("$base/availability", "online", retain = true)
-            c.subscribe("$base/+/set")
+            // On the outbox like everything else, so a stop() that lands now clears after it.
+            outbox.send {
+              runCatching { announce(c) }.onFailure { c.close(); throw it }
+            }
             attach() // hub listeners + battery receiver replay current state immediately
             while (running) {
               val pkt = c.readPacket() ?: break
@@ -181,9 +203,9 @@ class MqttPublisher(private val appContext: Context) {
           }
           .onFailure { if (running) Log.w(TAG, "connection ended: ${it.message}") }
 
+      synchronized(lifecycle) { if (client === c) client = null }
       detach()
       pinger.interrupt()
-      client = null
       runCatching { c.close() }
       if (running) {
         MqttStatus.text = "Reconnecting…"
@@ -191,6 +213,22 @@ class MqttPublisher(private val appContext: Context) {
       }
     }
     MqttStatus.text = "Off"
+  }
+
+  /** Take [c] as the live connection, unless stop() won the race. */
+  private fun adopt(c: MqttClient, target: MqttEndpoint): Boolean =
+      synchronized(lifecycle) {
+        if (running) {
+          endpoint = target
+          client = c
+        }
+        running
+      }
+
+  private fun announce(c: MqttClient) {
+    publishDiscovery(c)
+    c.publish("$base/availability", "online", retain = true)
+    c.subscribe("$base/+/set")
   }
 
   private fun attach() {

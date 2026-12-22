@@ -79,3 +79,22 @@ object MqttConfig {
     return id
   }
 }
+
+/** Everything one broker connection depends on: when any of it changes, the connection is remade. */
+internal data class MqttEndpoint(
+    val host: String,
+    val port: Int,
+    val username: String,
+    val password: String,
+    val useTls: Boolean,
+    val validateCert: Boolean,
+) {
+  /** Never the login: this could end up in a log line. */
+  override fun toString(): String = "$host:$port"
+
+  companion object {
+    fun load(c: Context) =
+        MqttEndpoint(MqttConfig.host(c), MqttConfig.port(c), MqttConfig.username(c), MqttConfig.password(c),
+            MqttConfig.useTls(c), MqttConfig.validateCert(c))
+  }
+}

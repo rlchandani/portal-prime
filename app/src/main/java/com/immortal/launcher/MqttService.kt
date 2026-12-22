@@ -35,7 +35,11 @@ class MqttService : Service() {
     publisher = MqttPublisher(applicationContext).also { it.start() }
   }
 
-  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    // [sync] on a running service only lands here, so this is where changed settings reach it.
+    publisher?.reconcile()
+    return START_STICKY
+  }
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -73,7 +77,10 @@ class MqttService : Service() {
     private const val CHANNEL = "mqtt_publisher"
     private const val NOTIF_ID = 4712
 
-    /** Start the publisher when enabled+configured, stop it otherwise. Safe to call repeatedly. */
+    /**
+     * Start the publisher when enabled+configured, stop it otherwise. A running one picks up changed
+     * settings. Safe to call repeatedly: nothing changed means nothing is sent.
+     */
     fun sync(context: Context) {
       val intent = Intent(context, MqttService::class.java)
       if (MqttConfig.isEnabled(context) && MqttConfig.isConfigured(context)) {
