@@ -58,6 +58,9 @@ internal object IntercomAsk {
   private val mutableAsking = MutableStateFlow<Status>(Status.Idle)
   private val mutableIncoming = MutableStateFlow<Incoming?>(null)
   private val mutableOnAir = MutableStateFlow<OnAir?>(null)
+  private val mutableLink = MutableStateFlow<LanLink?>(null)
+  /** While listening: lost or back again; null until the first loss. */
+  val link: StateFlow<LanLink?> = mutableLink.asStateFlow()
   val asking: StateFlow<Status> = mutableAsking.asStateFlow()
   val incoming: StateFlow<Incoming?> = mutableIncoming.asStateFlow()
   val onAir: StateFlow<OnAir?> = mutableOnAir.asStateFlow()
@@ -147,7 +150,14 @@ internal object IntercomAsk {
       mutableAsking.value = Status.Ended(connecting.peer, IntercomCredentials.SETUP_MESSAGE)
       return
     }
-    lan.startListening(connecting.peer.host, credentials) { connected ->
+    mutableLink.value = null
+    lan.startListening(connecting.peer.host, credentials, onLink = { link, alert ->
+      main.post(HouseholdBus.contained("listen_link") {
+        if ((mutableAsking.value as? Status.Listening)?.sid != connecting.sid) return@contained
+        mutableLink.value = link
+        if (alert) IntercomLinkAlert.lost(app)
+      })
+    }) { connected ->
       main.post(HouseholdBus.contained("listen_connect") {
         if (mutableAsking.value != connecting) return@contained
         when {

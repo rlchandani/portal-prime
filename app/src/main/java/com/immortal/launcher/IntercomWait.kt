@@ -14,28 +14,46 @@ import java.net.SocketTimeoutException
 /** Why an intercom session ended by itself, as the page says it. */
 internal enum class LanAudioEnd(val text: String) {
   NOBODY_LISTENED("Broadcast ended: nobody listened for 30 minutes. Start it again when you need it."),
-  PEER_GONE("The other Portal stopped sending. Check it and try Listen again."),
 }
 
 /**
  * How long a broadcast may wait for someone to listen. A forgotten one would keep the microphone available and the
- * screen on all night. Every listener that joins starts the wait again when the last one leaves. Any thread.
+ * screen on all night. A listener that vanished without saying goodbye is most likely reconnecting, so the wait holds
+ * for it, up to [lostHoldMs]: longer than any night, but not for ever. Any thread.
  */
-internal class IntercomWait(private val limitMs: Long = LIMIT_MS, private val now: () -> Long) {
-  private var listeners = 0
+internal class IntercomWait(
+    private val limitMs: Long = LIMIT_MS,
+    private val lostHoldMs: Long = LOST_HOLD_MS,
+    private val now: () -> Long,
+) {
+  /** One connection of the Portal [peer]. */
+  class Visit internal constructor(val peer: String)
+
+  private val here = HashSet<Visit>()
+  private val lost = HashMap<String, Long>()
   private var aloneSince = now()
 
-  @Synchronized fun joined() { listeners++ }
-
-  @Synchronized fun left() {
-    if (listeners > 0) listeners--
-    if (listeners == 0) aloneSince = now()
+  @Synchronized fun joined(peer: String): Visit {
+    lost.remove(peer)
+    return Visit(peer).also(here::add)
   }
 
-  @get:Synchronized val over: Boolean get() = listeners == 0 && now() - aloneSince >= limitMs
+  /** [goodbye]: its person stopped listening. Otherwise the connection broke. */
+  @Synchronized fun left(visit: Visit, goodbye: Boolean) {
+    if (!here.remove(visit)) return
+    if (goodbye) lost.remove(visit.peer) else if (here.none { it.peer == visit.peer }) lost[visit.peer] = now()
+    if (here.isEmpty()) aloneSince = now()
+  }
+
+  @get:Synchronized val over: Boolean
+    get() {
+      val at = now()
+      return here.isEmpty() && at - aloneSince >= limitMs && lost.values.none { at - it < lostHoldMs }
+    }
 
   companion object {
     const val LIMIT_MS = 30 * 60_000L
+    const val LOST_HOLD_MS = 12 * 60 * 60_000L
   }
 }
 
@@ -43,7 +61,11 @@ internal object IntercomSockets {
   /** The wait is looked at this often while no connection comes in. */
   const val ACCEPT_TICK_MS = 15_000
   /** A live broadcast sends many frames a second, silence included; this long without one means it is gone. */
-  const val SILENT_PEER_MS = 15_000
+  const val SILENT_PEER_MS = 5_000
+  /** The one byte a listener ever sends after the handshake: its person stopped listening. Older versions send none. */
+  private const val GOODBYE = 0x42
+  /** Closing with unread audio resets the connection, which can overtake the goodbye: give it this long to arrive. */
+  private const val GOODBYE_MS = 1_000L
 
   /** The next connection, or null once [wait] is over. Closing [server] throws, as a plain accept does. */
   @Throws(IOException::class)
@@ -57,4 +79,20 @@ internal object IntercomSockets {
 
   /** After the handshake: reading from a peer that vanished without closing fails instead of waiting for ever. */
   fun expectAudio(socket: Socket, silentMs: Int = SILENT_PEER_MS) { socket.soTimeout = silentMs }
+
+  /** Listener, any thread: stop reading at once, then tell the other Portal and close, off this thread. */
+  fun sayGoodbye(socket: Socket, waitMs: Long = GOODBYE_MS) {
+    runCatching { socket.shutdownInput() }
+    Thread({
+      runCatching {
+        socket.getOutputStream().run { write(GOODBYE); flush() }
+        socket.shutdownOutput()
+        Thread.sleep(waitMs)
+      }
+      runCatching { socket.close() }
+    }, "intercom-goodbye").apply { isDaemon = true; start() }
+  }
+
+  /** Broadcaster: blocks until the listener says goodbye (true) or the connection ends without one (false). */
+  fun awaitGoodbye(socket: Socket): Boolean = runCatching { socket.getInputStream().read() == GOODBYE }.getOrDefault(false)
 }

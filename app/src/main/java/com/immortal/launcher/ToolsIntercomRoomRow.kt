@@ -65,11 +65,13 @@ internal fun IntercomRoomRow(room: ToolsIntercomRooms.Room, active: Boolean, ena
 /** A room row while a listen request or session is live, or just ended (owner-approved mocks r1–r3). */
 @Composable
 internal fun IntercomAskRow(
-    status: IntercomAskBook.Status, room: ToolsIntercomRooms.Room, nowMs: Long,
+    status: IntercomAskBook.Status, room: ToolsIntercomRooms.Room, nowMs: Long, link: LanLink?,
     onCancel: () -> Unit, onAskAgain: () -> Unit,
 ) {
   val p = LocalApprovedPalette.current
-  val listening = status is IntercomAskBook.Status.Listening
+  val connected = status is IntercomAskBook.Status.Listening
+  val lost = connected && link == LanLink.LOST
+  val listening = connected && !lost
   val live = IntercomAskBook.sid(status) != null
   val failed = !live
   val shape = RoundedCornerShape(20.dp)
@@ -89,13 +91,17 @@ internal fun IntercomAskRow(
       Text(IntercomAskBook.title(status).ifBlank { room.name }, color = p.text, fontSize = 26.sp, lineHeight = 34.sp,
           fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (listening || failed) Box(Modifier.size(10.dp).clip(CircleShape).background(if (listening) p.green else p.error))
-        Text(IntercomAskBook.detail(status, nowMs), color = if (listening) p.green else p.secondary, fontSize = 21.sp,
+        if (listening || lost || failed) Box(Modifier.size(10.dp).clip(CircleShape).background(if (listening) p.green else p.error))
+        Text(when {
+          lost -> LanLink.LOST.text
+          listening && link == LanLink.BACK -> "${LanLink.BACK.text} " + IntercomAskBook.detail(status, nowMs)
+          else -> IntercomAskBook.detail(status, nowMs)
+        }, color = if (listening) p.green else p.secondary, fontSize = 21.sp,
             lineHeight = 28.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
       }
     }
     when {
-      listening -> ToolsButton("Stop", primary = true, modifier = Modifier.widthIn(min = 150.dp), onClick = onCancel)
+      connected -> ToolsButton("Stop", primary = true, modifier = Modifier.widthIn(min = 150.dp), onClick = onCancel)
       live -> ToolsButton("Cancel", modifier = Modifier.widthIn(min = 150.dp), onClick = onCancel)
       else -> ToolsButton("Ask again", primary = room.canListen, enabled = room.canListen,
           modifier = Modifier.widthIn(min = 150.dp), onClick = onAskAgain)

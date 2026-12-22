@@ -46,7 +46,7 @@ import com.immortal.launcher.ui.theme.PortalPrimeTheme
 import kotlinx.coroutines.delay
 
 /**
- * Portal-to-Portal LAN intercom / baby monitor (one-way audio). One Portal
+ * Portal-to-Portal LAN intercom (one-way audio). One Portal
  * broadcasts its mic; another listens. No servers, no GMS — raw PCM over TCP on the
  * local network (see [LanAudio]), only between Portals holding the household key. Needs the mic permission, requested on first use.
  */
@@ -210,7 +210,7 @@ internal fun IntercomContent() {
       }
       SettingsCardGap()
 
-      // Broadcast (baby monitor in the nursery): this device's mic → the network.
+      // Broadcast: this device's mic → the network.
       ActionButton(
           label = when (mode) {
             IntercomMode.BROADCAST -> "■ Stop broadcasting"
@@ -244,7 +244,14 @@ internal fun IntercomContent() {
               val address = host.trim()
               mode = IntercomMode.CONNECTING
               status = "Connecting…"
-              lan.startListening(address, credentials) { ok ->
+              lan.startListening(address, credentials, onLink = { link, alert ->
+                handler.post {
+                  if (isActive() && request == session) {
+                    status = if (link == LanLink.BACK) "${link.text} Listening to $address" else link.text
+                    if (alert) IntercomLinkAlert.lost(context)
+                  }
+                }
+              }) { ok ->
                 handler.post {
                   if (isActive() && request == session) {
                     val connected = ok && lan.isActive

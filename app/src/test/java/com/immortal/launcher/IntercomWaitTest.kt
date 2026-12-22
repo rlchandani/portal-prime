@@ -33,19 +33,57 @@ class IntercomWaitTest {
   }
 
   @Test fun aListenerKeepsItAllNightAndTheWaitStartsWhenTheLastOneLeaves() {
-    wait.joined(); wait.joined()
+    val a = wait.joined("a"); val b = wait.joined("b")
     now = 9 * 60 * 60_000L
     assertFalse(wait.over)
-    wait.left()
+    wait.left(a, goodbye = true)
     now += IntercomWait.LIMIT_MS
     assertFalse("one is still there", wait.over)
-    wait.left()
+    wait.left(b, goodbye = true)
     assertFalse(wait.over)
     now += IntercomWait.LIMIT_MS
     assertTrue(wait.over)
-    wait.left() // one goodbye too many changes nothing
-    wait.joined()
+    wait.left(b, goodbye = false) // it already left
+    assertTrue(wait.over)
+    wait.joined("a")
     assertFalse(wait.over)
+  }
+
+  @Test fun aListenerThatLostTheConnectionIsWaitedForAllNightButNotForEver() {
+    wait.left(wait.joined("a"), goodbye = false)
+    now += 9 * 60 * 60_000L
+    assertFalse("it is reconnecting", wait.over)
+    val back = wait.joined("a")
+    wait.left(back, goodbye = true)
+    now += IntercomWait.LIMIT_MS
+    assertTrue("back, and then stopped by its person", wait.over)
+    wait.left(wait.joined("a"), goodbye = false)
+    now += IntercomWait.LOST_HOLD_MS
+    assertTrue(wait.over)
+  }
+
+  @Test fun theOldConnectionOfAPortalThatIsAlreadyBackCountsForNothing() {
+    val stuck = wait.joined("a")
+    val fresh = wait.joined("a")
+    wait.left(stuck, goodbye = false)
+    wait.left(fresh, goodbye = true)
+    now += IntercomWait.LIMIT_MS
+    assertTrue(wait.over)
+  }
+
+  /** A listener with unread audio waiting, as it always has. */
+  private fun leave(how: (Socket) -> Unit): Boolean = loopback().use { server ->
+    val listener = Socket(server.inetAddress, server.localPort)
+    server.accept().use { room ->
+      repeat(20) { room.getOutputStream().write(ByteArray(1_000)) }
+      how(listener)
+      IntercomSockets.awaitGoodbye(room).also { listener.close() }
+    }
+  }
+
+  @Test fun stoppingIsToldApartFromALostConnection() {
+    assertTrue(leave { IntercomSockets.sayGoodbye(it, waitMs = 300) })
+    assertFalse(leave { it.close() })
   }
 
   private fun loopback() = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
