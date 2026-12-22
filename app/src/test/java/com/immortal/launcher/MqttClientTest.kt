@@ -87,6 +87,7 @@ class MqttClientTest {
       val c = clientTo(server)
       try {
         assertFalse(c.connect(keepAliveSec = 30, connectTimeoutMs = 2000))
+        assertEquals(5, c.refusal)
       } finally {
         c.close()
       }

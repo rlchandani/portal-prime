@@ -15,6 +15,12 @@ class MqttStatusTest {
       assertEquals("Enter your broker's address and tap Apply.", MqttStatus.line(" ", old))
   }
 
+  @Test fun aRefusedLoginIsNotAnUnreachableBroker() {
+    assertEquals("Can't reach broker at broker", MqttStatus.failure("broker", null))
+    for (code in listOf(4, 5)) assertEquals("broker refused the username or password", MqttStatus.failure("broker", code))
+    assertEquals("broker refused the connection", MqttStatus.failure("broker", 3))
+  }
+
   @Test fun withABrokerThePageShowsTheConnection() {
     assertEquals("Starting…", MqttStatus.line("broker", ""))
     assertEquals("Connected to broker", MqttStatus.line("broker", "Connected to broker"))
