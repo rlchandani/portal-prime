@@ -61,6 +61,9 @@ object SettingsPresentation {
       "chime.hourlyChimeOn" to "A soft chime on the hour.",
       "chime.spokenTimeOn" to "Says the time after the chime.",
       "chime.goldenHourOn" to "A gentle sound at sunrise and sunset.",
+      // Shown without Advanced too: these say what leaves the Portal.
+      "jarvis.learnFromConversations" to "Also turns on Closer reading, below, unless you switch that off.",
+      "jarvis.closerReading" to "Sends your own words, as text, to a cloud AI model after each chat.",
       "quickbar.enabled" to "A floating button to jump between apps.")
 
   fun isAdvanced(domainId: String, key: String): Boolean = "$domainId.$key" in advancedControls
