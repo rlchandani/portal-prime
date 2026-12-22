@@ -36,6 +36,7 @@ internal fun SettingsBlockContent(block: SettingsBlock) {
             SettingsBlock.ANNOUNCE_VOICE -> AnnouncementVoiceStatus()
             SettingsBlock.ALARM -> AlarmContent()
             SettingsBlock.SUNRISE -> SunriseContent()
+            SettingsBlock.NIGHT_NOTES -> NightNotesContent()
             SettingsBlock.SLEEP_TIMER -> SleepSettingsContent()
             SettingsBlock.SCREENSAVER_PREVIEW -> PrimaryPillButton("Preview full screen") {
                 context.startActivity(Intent(context, PhotoFramePreviewActivity::class.java))

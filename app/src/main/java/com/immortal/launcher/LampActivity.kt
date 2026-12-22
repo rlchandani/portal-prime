@@ -290,7 +290,7 @@ private fun LampSliderRow(
                     }
                 })
             Text("${(value * 100).roundToInt()}%", color = if (preview) Color(0xFFE9EDF3) else palette.secondary,
-                fontSize = 24.sp, lineHeight = 32.sp, modifier = Modifier.width(72.dp))
+                fontSize = 24.sp, lineHeight = 32.sp, softWrap = false, modifier = Modifier.widthIn(min = 72.dp))
         }
     }
 }

@@ -46,6 +46,7 @@ internal enum class SettingsBlock(
     SLEEP_TIMER(claims = setOf("screensaver.sleepTimerEnabled", "screensaver.sleepTimerMin",
         "screensaver.pauseAudioOnSleep", "screensaver.closeAppOnSleep"),
         rows = listOf(row("sleep.countdown", "Start countdown", "sleep timer"))),
+    NIGHT_NOTES,
     SCREENSAVER_PREVIEW(rows = listOf(row("frame.preview", "Preview full screen", "preview screensaver"))),
     SLIDESHOW_PREVIEW(rows = listOf(row("frame.livePreview", "Live preview", "slideshow transition crossfade motion"))),
     PHOTO_SYNC(rows = listOf(row("frame.photoSyncStatus", "Sharing status", "photo sync shared album last checked portals"))),

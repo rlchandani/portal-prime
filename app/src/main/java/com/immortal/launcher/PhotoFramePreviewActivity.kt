@@ -303,7 +303,10 @@ class PhotoFramePreviewActivity : ComponentActivity() {
     if (!nightClock) applyKeepScreenOn()
     val fresh = ScreensaverConfig.load(this)
     val built = builtFrom ?: return
-    if (!ScreensaverSettingsChanges.needsRebuild(built, fresh)) return
+    val mode = OvernightFrame.of(SleepScheduler.isOvernightNow(this), fresh.overnightNightClock, fresh.nightClockTone)
+    // "Night photo" and the clock colours are different frames, chosen when this one was built.
+    val nightModeChanged = overnightMode.nightClock && mode.nightClock && mode != overnightMode
+    if (!nightModeChanged && !ScreensaverSettingsChanges.needsRebuild(built, fresh)) return
     Log.i(TAG, "screensaver settings changed while showing -> rebuilding the frame")
     recreate()
   }

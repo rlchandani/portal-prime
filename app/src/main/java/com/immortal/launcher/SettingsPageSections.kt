@@ -66,7 +66,7 @@ internal object SettingsPageSections {
         ),
         P.NIGHT to listOf(
             section("Overnight", rows(SCREENSAVER, "overnightEnabled", "overnightStartMin", "overnightEndMin",
-                "overnightNightClock")),
+                "overnightNightClock"), block(B.NIGHT_NOTES)),
             section("Dark room", rows(SCREENSAVER, "darkRoomClock", "nightClockBrightness", "nightClockTone",
                 "darkRoomLux")),
             section(null, block(B.SLEEP_TIMER)),
