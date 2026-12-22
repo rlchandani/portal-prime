@@ -95,18 +95,18 @@ internal fun CallDropInGridBlock() {
       Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         GridLabel(selfName)
         GridSame()
-        rooms.take(MAX_COLUMNS - 1).forEach { to -> GridCell(CallPolicy.dropInOn(to, self), editable = false) {} }
+        rooms.take(MAX_COLUMNS - 1).forEach { to -> GridCell(CallPolicy.dropInOn(to, self), selfName, to.name, editable = false) {} }
       }
       rooms.forEach { from ->
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
           GridLabel(from.name)
-          GridCell(DropInGrid.policyFor(config.dropIns, from.id), editable = true) {
+          GridCell(DropInGrid.policyFor(config.dropIns, from.id), from.name, selfName, editable = true) {
             val next = DropInGrid.encode(DropInGrid.cycle(config.dropIns, from.id))
             CallingSettings.set(context, "dropInRooms", next)
           }
           rooms.take(MAX_COLUMNS - 1).forEach { to ->
             if (to.id == from.id) GridSame() else GridCell(if (!to.dropInsOn) DropInPolicy.OFF
-                else DropInGrid.policyFor(to.dropInPolicies, from.id), editable = false) {}
+                else DropInGrid.policyFor(to.dropInPolicies, from.id), from.name, to.name, editable = false) {}
           }
         }
       }
@@ -135,7 +135,7 @@ private fun GridLabel(text: String, header: Boolean = false, mine: Boolean = fal
 }
 
 @Composable
-private fun GridCell(policy: DropInPolicy, editable: Boolean, onTap: () -> Unit) {
+private fun GridCell(policy: DropInPolicy, from: String, to: String, editable: Boolean, onTap: () -> Unit) {
   val p = LocalApprovedPalette.current
   val shape = RoundedCornerShape(22.dp)
   val (fill, edge) = when (policy) {
@@ -144,7 +144,10 @@ private fun GridCell(policy: DropInPolicy, editable: Boolean, onTap: () -> Unit)
     DropInPolicy.CHIME -> CallColors.Ok.copy(alpha = 0.22f) to CallColors.Ok.copy(alpha = 0.5f)
   }
   Box(Modifier.width(CELL_W).height(80.dp).background(fill, shape).border(1.5.dp, edge, shape)
-      .let { if (editable) it.callClick("Drop-ins: ${policy.label}", true, onTap) else it },
+      .let {
+        val spoken = "$from dropping in on $to: ${policy.label}"
+        if (editable) it.callClick(spoken, true, onTap) else it.clearAndSetSemantics { contentDescription = spoken }
+      },
       contentAlignment = Alignment.Center) {
     Text(policy.label, color = if (editable) p.text else p.secondary, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
   }
