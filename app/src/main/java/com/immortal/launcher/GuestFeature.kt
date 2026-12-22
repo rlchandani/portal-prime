@@ -87,7 +87,8 @@ internal object GuestFeature {
     override fun hasPassword() = GuestPasswordStore.get(context).isSet()
     override fun setPassword(value: String) = GuestPasswordStore.get(context).write(value)
     override fun hasDoorCode(): Boolean { migrateSecrets(context); return GuestDoorCodeStore.get(context).isSet() }
-    override fun setDoorCode(value: String) = GuestDoorCodeStore.get(context).write(value)
+    override fun setDoorCode(value: String) =
+        (value.isNotEmpty() || GuestConfig.dropLegacyDoorCode(context)) && GuestDoorCodeStore.get(context).write(value)
     override fun setLegacyDoorCode(value: String) =
         GuestDoorCode.isStorable(value) && GuestDoorCodeStore.get(context).writeMigrated(value)
     override fun mode() = GuestMode.state.value

@@ -51,6 +51,9 @@ internal class GuestCardContent(
     val password: String,
     val doorCode: String,
     val use24: Boolean,
+    /** What the stores said, for the setup page; the card itself only shows what could be read. */
+    val storedPassword: GuestSecret.Stored = GuestSecret.Stored.of(password),
+    val storedDoorCode: GuestSecret.Stored = GuestSecret.Stored.of(doorCode),
 ) {
   val network: GuestWifi.Network
     get() = GuestWifi.Network(settings.ssid, password, settings.wifiSecurity, settings.hiddenNetwork)
