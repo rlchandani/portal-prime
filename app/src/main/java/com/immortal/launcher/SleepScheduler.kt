@@ -542,18 +542,29 @@ object SleepScheduler {
     )
   }
 
+  /** Whether the rest state may begin (pure): an alarm, the wake light or a critical alert first, then a running intercom. */
+  internal enum class RestNow { WAKING_FIRST, INTERCOM_FIRST, REST }
+
+  internal fun classifyRest(waking: Boolean, intercomLive: Boolean): RestNow = when {
+    waking -> RestNow.WAKING_FIRST // its end asks again (onWakingEnded), so no second timer runs against it
+    intercomLive -> RestNow.INTERCOM_FIRST
+    else -> RestNow.REST
+  }
+
   /**
    * Put the screen into the overnight rest state: a dimmed flip night clock, or dark. Either way
    * we force the system Dream off for the window first (so the stock dream can't re-light over us).
    */
   private fun enterOvernightRest(context: Context) {
-    ScreenOwner.interrupting()?.let { owner ->
+    val interrupting = ScreenOwner.interrupting()
+    val rest = classifyRest(interrupting != null, LanAudioSessions.anyLive)
+    if (rest == RestNow.WAKING_FIRST) {
       restWaits = true
-      Log.i(TAG, "overnight rest waits: ${owner.log}") // onWakingEnded applies it
+      Log.i(TAG, "overnight rest waits: ${interrupting?.log}") // onWakingEnded applies it
       return
     }
     SettingsGuard.reaffirmScreensaver(context) // inside the window this forces the system Dream off
-    if (LanAudioSessions.anyLive) {
+    if (rest == RestNow.INTERCOM_FIRST) {
       // Dark or the night clock would stop the intercom page, and the sound with it. Ask again a session later.
       Log.i(TAG, "overnight rest waits: the intercom is in use")
       startNightSession(context)

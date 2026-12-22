@@ -410,7 +410,18 @@ internal fun ToolsIntercomContent() {
         broadcastStatus = "Microphone idle"
         listenStatus = INTERCOM_LISTEN_IDLE
     }
-    val policy = rememberToolsAudioSessionPolicy { stop() }
+    val policy = rememberToolsAudioSessionPolicy {
+        val was = mode
+        // Leaving reports more than once; the later ones must not wipe the reason.
+        val saidListening = listenStatus.takeIf { it == IntercomNight.LISTENING_STOPPED }
+        val saidBroadcast = broadcastStatus.takeIf { it == IntercomNight.BROADCAST_STOPPED }
+        stop()
+        saidListening?.let { listenStatus = it }
+        saidBroadcast?.let { broadcastStatus = it }
+        IntercomNight.interrupted(was)?.let {
+            if (was == IntercomMode.LISTENING || was == IntercomMode.CONNECTING) listenStatus = it else broadcastStatus = it
+        }
+    }
     LaunchedEffect(pageActive, permissionRequest) {
         if (pageActive) {
             micGranted = toolsMicrophoneGranted(context)

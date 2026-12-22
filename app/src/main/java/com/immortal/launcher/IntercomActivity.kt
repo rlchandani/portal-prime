@@ -100,7 +100,11 @@ internal fun IntercomContent() {
   DisposableEffect(owner, lan) {
     live = true
     val observer = LifecycleEventObserver { _, event ->
-      if (event == Lifecycle.Event.ON_STOP) stop()
+      if (event == Lifecycle.Event.ON_STOP) {
+        val interrupted = IntercomNight.interrupted(mode)
+        stop()
+        interrupted?.let { status = it }
+      }
     }
     owner.lifecycle.addObserver(observer)
     if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) stop()
