@@ -29,7 +29,7 @@ private val FEED_SUGGESTIONS =
     listOf(
         "BBC" to "https://feeds.bbci.co.uk/news/world/rss.xml",
         "NPR" to "https://feeds.npr.org/1001/rss.xml",
-        "Reuters" to "https://www.reutersagency.com/feed/",
+        "The Guardian" to "https://www.theguardian.com/world/rss",
         "Hacker News" to "https://hnrss.org/frontpage",
         "The Verge" to "https://www.theverge.com/rss/index.xml",
         "Ars Technica" to "https://feeds.arstechnica.com/arstechnica/index",
@@ -64,7 +64,8 @@ internal fun NewsSettingsContent() {
                 name = ""; url = ""; error = null; onBack()
             }) {
                 if (!approvedEditorsHttpUrl(url)) error = "Enter a public http:// or https:// RSS / Atom URL."
-                else { NewsConfig.add(context, name, url); name = ""; url = ""; error = null; refresh() }
+                else if (!NewsConfig.add(context, name, url)) error = "That feed is already in your list."
+                else { name = ""; url = ""; error = null; refresh() }
             }
         }) {
             ApprovedEditorsField("Name (optional)", name, { name = it })
