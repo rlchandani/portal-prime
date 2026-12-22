@@ -119,15 +119,22 @@ internal object WhosThereStore {
   }
 
   /** "Delete all recognition data on this Portal": people, templates, the key, and the audit. */
-  fun deleteAll(c: Context, onDone: () -> Unit = {}) {
+  fun deleteAll(c: Context, onDone: (Boolean) -> Unit = {}) {
     synchronized(this) {
       household.value = WhosThereHousehold()
       audit.value = emptyList()
     }
     updateSettings(c) { it.copy(enabled = false, pausedUntilMs = 0L, consentAtMs = 0L) }
     io.execute {
-      runCatching { wipeFiles(c.applicationContext); auditFile(c.applicationContext).delete() }
-      onDone()
+      // Read back: a file that couldn't be deleted would bring the faces back at the next start.
+      val gone = runCatching {
+        val app = c.applicationContext
+        val audit = auditFile(app)
+        audit.delete()
+        wipeFiles(app)
+        secure(app).load() == null && !File(dir(app), UNREADABLE_FILE).exists() && !audit.exists()
+      }.onFailure { Log.w(TAG, "recognition data not deleted (${it.javaClass.simpleName})") }.getOrDefault(false)
+      onDone(gone)
     }
   }
 
