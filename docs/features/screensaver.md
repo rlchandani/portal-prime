@@ -14,6 +14,13 @@ the screen, or 12 % at speed; a shorter brush, a second finger or turning back l
 turned off in Android nothing follows the finger and letting go still changes the photo. The rules are in
 `PhotoSwipe.kt`, the movement in `assets/screensaver/scheduler.js`.
 
+**Photo date** (Settings > Photo Frame > On top of photos, off by default, Experimental) shows the day the photo on
+screen was taken, small, where the photo caption sits. It comes only from the camera's own record in the photo (EXIF
+`DateTimeOriginal`); edit, scan and file dates are not used, and neither are dates from an album service, which fall
+back to the upload day. A photo without one shows nothing, a pair shows a date only when both share it, and walls of
+photos show none. The place line keeps its own switch (**Show where photos were taken**). See
+`PhotoCaptureDates.kt`.
+
 ![The photo-frame screensaver showing a large clock over a landscape photo](../img/screensaver.png)
 
 ## Return to a pinned app

@@ -45,4 +45,16 @@ class PhotoFrameExtrasTest {
     }
     assertFalse(loads(-700f, 400).contains("exit"))
   }
+
+  @Test fun thePhotoDateReadsAFolderPhotoOnTheWorker() {
+    val rig = PhotoFrameGoldenRig(mapOf("mode" to ScreensaverConfig.MODE_SMART, "interval_sec" to 17, "photo_date" to true))
+    try {
+      rig.reconfigure(mapOf("source" to ScreensaverConfig.SOURCE_FOLDER, "folder_path" to rig.folder("a.jpg", "b.jpg")))
+      rig.create(); rig.buildQuietly(); rig.start(); rig.deliver()
+      rig.drain("io"); rig.advance(0); rig.deliver()
+      assertFalse("nothing is read on the main thread", rig.out.any { "setPhotoDate" in it })
+      rig.workers.keys.filter { it != "io" && it != "meta" }.forEach(rig::drain); rig.advance(0)
+      assertTrue(rig.out.joinToString("\n"), rig.out.any { "setPhotoDate(null, " in it })
+    } finally { rig.close() }
+  }
 }

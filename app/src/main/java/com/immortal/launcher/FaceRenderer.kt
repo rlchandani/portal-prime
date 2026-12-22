@@ -202,7 +202,18 @@ class FaceRenderer(
 
   /** Measured widget areas in window pixels, padded for the small burn-in drift. */
   fun photoOcclusions(): List<android.graphics.Rect> =
-      if (view.visibility != View.VISIBLE) emptyList() else buckets.values.mapNotNull { bucket ->
+      if (view.visibility != View.VISIBLE) emptyList()
+      else if (!captureDates) buckets.values.mapNotNull(::photoOcclusion)
+      else buckets.values.mapNotNull { bucket ->
+        val area = photoOcclusion(bucket)
+        if (bucket !== captionPanel?.parent) area
+        else captionArea.hold(
+            listOf(view.width, view.height, nowPlayingCard?.takeIf { it.parent === bucket }?.visibility),
+            area?.let { StickyArea.Area(it.left, it.top, it.right, it.bottom) })
+            ?.let { android.graphics.Rect(it.left, it.top, it.right, it.bottom) }
+      }
+
+  private fun photoOcclusion(bucket: LinearLayout): android.graphics.Rect? =
     if (bucket.visibility != View.VISIBLE || bucket.width <= 0 || bucket.height <= 0 ||
         bucket.childCount == 0 || (paperPhotoSurface && (0 until bucket.childCount).none {
           hasVisiblePaperContent(bucket.getChildAt(it))
@@ -214,7 +225,6 @@ class FaceRenderer(
       android.graphics.Rect(position[0] - padding, position[1] - padding,
           position[0] + bucket.width + padding, position[1] + bucket.height + padding)
     }
-  }
 
   // Time-bearing views the tick refreshes; null when the face omits them.
   private var clockFace: ClockFaceView? = null
@@ -253,6 +263,9 @@ class FaceRenderer(
   private var captionPanel: LinearLayout? = null
   /** False when the face turned photo captions off; only the fresh-photo badge shows then. */
   private var captionMetadata = true
+  /** "Photo date" is on: the date line is sized for the screen and its place is kept ([StickyArea]). */
+  private var captureDates = false
+  private val captionArea = StickyArea()
   private var captionMemory: TextView? = null
   private var captionPlace: TextView? = null
   private var captionDate: TextView? = null
@@ -388,6 +401,7 @@ class FaceRenderer(
       // Photo caption is photo metadata, so (like the widgets) it's skipped on a full-bleed clock.
       // It is always built on photo faces: with captions off it carries only the fresh-photo badge.
       captionMetadata = face.caption.enabled
+      captureDates = screensaver.photoDate
       buildCaption(face.caption)
     }
     // A running countdown timer is face-independent: it surfaces top-center on every face and
@@ -831,7 +845,10 @@ class FaceRenderer(
     place.maxLines = 1
     place.ellipsize = TextUtils.TruncateAt.END
     place.gravity = align
-    val date = text(14f, 0xCCFFFFFF.toInt(), true)
+    val screen = context.resources.displayMetrics
+    val dateSp = if (!captureDates) 14f
+        else PhotoCaptureDate.textSp(minOf(screen.widthPixels, screen.heightPixels) / screen.density)
+    val date = text(dateSp, if (captureDates) CAPTURE_DATE_COLOR else 0xCCFFFFFF.toInt(), true)
     date.maxLines = 1
     date.gravity = align
     col.addView(memory, LinearLayout.LayoutParams(WRAP, WRAP))
@@ -853,10 +870,19 @@ class FaceRenderer(
    * above the place when non-null. No-op when the caption isn't built (disabled, or a full-bleed
    * face).
    */
-  fun setCaption(place: String?, date: String?, memory: String? = null, fresh: String? = null) {
+  fun setCaption(place: String?, date: String?, memory: String? = null, fresh: String? = null) =
+      showCaption(CaptionLines.resolve(captionMetadata, place, date, memory, fresh))
+
+  /**
+   * "Photo date": the capture [day], whatever the face's caption setting; null shows none. The [place] keeps following
+   * that setting. Main thread.
+   */
+  fun setPhotoDate(day: String?, fresh: String? = null, place: String? = null) =
+      showCaption(CaptionLines.resolve(captionMetadata, place, null, null, fresh, capture = day))
+
+  private fun showCaption(lines: CaptionLines.Lines?) {
     if (work.isStopped) return
     val col = captionPanel ?: return
-    val lines = CaptionLines.resolve(captionMetadata, place, date, memory, fresh)
     if (lines == null) {
       col.visibility = View.GONE
       return
@@ -1102,6 +1128,8 @@ class FaceRenderer(
 
   private val MATCH = FrameLayout.LayoutParams.MATCH_PARENT
   private val WRAP = FrameLayout.LayoutParams.WRAP_CONTENT
+  /** Quieter than the clock, and still clear over a light photo with the caption's shadow and the scrim. */
+  private val CAPTURE_DATE_COLOR = 0xE6FFFFFF.toInt()
   /** The upright Mini's bottom scrim height (mock 420 dp). */
   private val COMPACT_SCRIM_DP = 420
   private fun dp(v: Int): Int = (v * context.resources.displayMetrics.density).toInt()

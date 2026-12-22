@@ -85,8 +85,16 @@ object FeatureRegistry {
           stage = FeatureStage.EXPERIMENTAL,
           note = "Automated tests pass; nobody has swiped a photo on a Portal yet.")
 
+  val PHOTO_DATE =
+      FeatureStatus(
+          id = "photo_date",
+          title = "Photo date",
+          stage = FeatureStage.EXPERIMENTAL,
+          note = "Automated tests pass; nobody has checked the dates against real photos on a Portal yet.")
+
   val all: List<FeatureStatus> =
-      listOf(HOME_ASSISTANT_EXTRAS, WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK, SPOKEN_ANNOUNCEMENTS, SWIPE_PHOTOS)
+      listOf(HOME_ASSISTANT_EXTRAS, WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK, SPOKEN_ANNOUNCEMENTS, SWIPE_PHOTOS,
+          PHOTO_DATE)
 
   /** Opt-in without a switch (someone has to use or add them); their status is shown where they are found. */
   val withoutSwitch: Set<FeatureStatus> = setOf(WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK)

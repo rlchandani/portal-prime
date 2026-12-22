@@ -294,6 +294,15 @@ class PhotoFrameController(
 
   private var settings = ScreensaverConfig.Settings()
 
+  // "Photo date" (off by default): capture days by photo URL or path, and which engine photo the last answer is for.
+  private val captureDatesDelegate = lazy { PhotoCaptureDates() }
+  private val captureDates get() = captureDatesDelegate.value
+  /** Files and the NAS are asked for their data here, never on [metaIo]: it also fetches the weather. */
+  private val photoReadsDelegate = lazy { PhotoReadLane(clock::uptimeMs) }
+  private val photoReads get() = photoReadsDelegate.value
+  private val showsPhotoDate get() = settings.photoDate && !photosOnly
+  @Volatile private var enginePhotosTurn = 0
+
   // Local-folder playback state.
   private var localMode = false
   private var playlist: List<MediaItem> = emptyList()
@@ -900,6 +909,7 @@ class PhotoFrameController(
     val intervalSec = settings.intervalSec
     val photoMotion = settings.photoMotion
     val use24 = ImmortalSettings.use24HourClock(context)
+    val showDates = showsPhotoDate
     val frozenFetch = remoteFetch
     val faceStore = FaceFocusStore(context.applicationContext).also {
       it.setActive(hostActive && !paused)
@@ -940,6 +950,9 @@ class PhotoFrameController(
                     runCatching {
                       EngineRemoteHttp.download(url, headers, USER_AGENT, target, remoteTransports!!) {
                         current() && photoRequestCurrent(generation)
+                      }.also { whole ->
+                        // The download still has its own data here; the scaled copy the page shows doesn't.
+                        if (whole && showDates) captureDates.readFile(url, target.path)
                       }
                     }.getOrDefault(false)
                   },
@@ -1111,6 +1124,13 @@ class PhotoFrameController(
                       }
                     }
                     @android.webkit.JavascriptInterface fun use24Hour(): Boolean = use24
+                    @android.webkit.JavascriptInterface fun wantsPhotosShown(): Boolean = showDates
+                    /** The photos now on screen, as numbers in the page's list; none for a wall of photos. */
+                    @android.webkit.JavascriptInterface fun photosShown(ids: String) {
+                      if (!showDates || ids.length > MAX_SHOWN_IDS) return
+                      val shown = ids.split(',').mapNotNull { it.toIntOrNull() }.map { catalog.urls.getOrNull(it) }
+                      ui.post { if (!stopped && owner == legacyEngineRevision && webView === wv) showEngineDate(shown) }
+                    }
                     // Ready copies or opaque bounded requests; bridge calls never decode or wait.
                     @android.webkit.JavascriptInterface
                     fun scaledUrl(url: String): String = scaledUrlForSize(url, photoDecodeEdge)
@@ -1280,6 +1300,8 @@ class PhotoFrameController(
     engineAlbumRefresh = null
     engineAlbumPlan = null
     engineCatalog = null
+    enginePhotosTurn++
+    if (showsPhotoDate && faceRendererDelegate.isInitialized()) faceRenderer.setPhotoDate(null)
     releaseEngineCover()
     retireWebView()
     engineActive = false
@@ -1564,6 +1586,7 @@ class PhotoFrameController(
     smbSource = null
     io.shutdownNow()
     metaIo.shutdownNow()
+    if (photoReadsDelegate.isInitialized()) photoReads.close()
     transcodeIo.shutdownNow()
     transport.shutdown() // Drain owned closes; never wait for a network read on the UI thread.
   }
@@ -1662,8 +1685,18 @@ class PhotoFrameController(
 
   /** Read EXIF date/GPS for a local file off [metaIo], reverse-geocode the place, then publish
    *  the caption — guarded by [gen] so a slow lookup for a superseded photo is dropped. */
-  private fun loadCaptionForLocal(path: String, g: Int) {
+  private fun loadCaptionForLocal(path: String, g: Int, pair: Boolean = false, partner: String? = null) {
     if (photosOnly) return
+    if (showsPhotoDate) {
+      photoReads.submit {
+        if (g != gen) return@submit
+        val day = captureDates.readFile(path, path)
+        val other = if (pair) partner?.let { captureDates.readFile(it, it) } else day
+        publishDate(PhotoCaptureDate.shared(listOf(day, other)), g,
+            runCatching { FreshPhotoStore.badgeFor(context, path) }.getOrNull()) { ExifInterface(path) }
+      }
+      return
+    }
     metaIo.execute {
       val meta = runCatching { PhotoCaption.read(ExifInterface(path), PhotoPlaces.allowed(context)) }.getOrNull()
       publishCaption(meta, g, runCatching { FreshPhotoStore.badgeFor(context, path) }.getOrNull())
@@ -1671,14 +1704,70 @@ class PhotoFrameController(
   }
 
   /** Same as [loadCaptionForLocal] but for an SMB file: a fresh read stream feeds EXIF. */
-  private fun loadCaptionForSmb(path: String, g: Int) {
+  private fun loadCaptionForSmb(path: String, g: Int, pair: Boolean = false, partner: String? = null) {
     if (photosOnly) return
     val src = smbSource ?: return
+    if (showsPhotoDate) {
+      photoReads.submit {
+        if (g != gen) return@submit
+        fun dayOf(photo: String) = captureDates.readStream(photo) { src.openStream(photo) }
+        val day = dayOf(path)
+        publishDate(PhotoCaptureDate.shared(listOf(day, if (pair) partner?.let(::dayOf) else day)), g, null) {
+          src.openStream(path)?.use { ExifInterface(it) }
+        }
+      }
+      return
+    }
     metaIo.execute {
       val meta =
           runCatching { src.openStream(path)?.use { PhotoCaption.read(ExifInterface(it), PhotoPlaces.allowed(context)) } }
               .getOrNull()
       publishCaption(meta, g)
+    }
+  }
+
+  /**
+   * The caption with "Photo date" on: the capture day at once, then the place if "Show where photos were taken" is on
+   * too. Each switch decides its own line; [open] is only used, for the location, when the place may be shown.
+   */
+  private fun publishDate(day: java.time.LocalDate?, g: Int, fresh: String?, open: () -> ExifInterface?) {
+    val label = day?.let { PhotoCaptureDate.label(it) }
+    ui.post { if (g == gen) faceRenderer.setPhotoDate(label, fresh) }
+    if (g != gen || !PhotoPlaces.allowed(context)) return
+    val meta = runCatching { open()?.let { PhotoCaption.read(it) } }.getOrNull()?.takeIf { it.hasLocation } ?: return
+    // Refused once the frame has stopped.
+    if (!stopped) metaIo.execute {
+      val place = PhotoPlaces.nameFor(context, meta.lat!!, meta.lng!!) ?: return@execute
+      ui.post { if (g == gen && PhotoPlaces.allowed(context)) faceRenderer.setPhotoDate(label, fresh, place) }
+    }
+  }
+
+  /** A web photo (Immich, WebDAV) in a native style: its day when it was read on the way in, else nothing. */
+  private fun captionForRemote(url: String, pair: Boolean = false, partner: String? = null) {
+    if (!showsPhotoDate) { faceRenderer.setCaption(null, null); return }
+    val day = captureDates.known(url)?.day
+    val other = if (pair) partner?.let { captureDates.known(it)?.day } else day
+    faceRenderer.setPhotoDate(PhotoCaptureDate.shared(listOf(day, other))?.let { PhotoCaptureDate.label(it) })
+  }
+
+  /**
+   * The engine page put [photos] on screen. A day already read shows at once; otherwise the line stays empty until the
+   * photo's own data has been read, so the last photo's date is never left over the next one.
+   */
+  private fun showEngineDate(photos: List<String?>) {
+    val turn = ++enginePhotosTurn
+    fun show(day: java.time.LocalDate?) = faceRenderer.setPhotoDate(day?.let { PhotoCaptureDate.label(it) })
+    val known = photos.map { url -> url?.let { captureDates.known(it) } }
+    if (known.all { it != null }) { show(PhotoCaptureDate.shared(known.map { it?.day })); return }
+    show(null)
+    photoReads.submit {
+      if (turn != enginePhotosTurn) return@submit
+      // Only files are opened here. A web photo was read as it arrived, or stays unknown.
+      val days = photos.map { url ->
+        url?.takeIf { it.startsWith("file://") }?.let { captureDates.readFile(it, it.removePrefix("file://")) }
+            ?: url?.let { captureDates.known(it)?.day }
+      }
+      ui.post { if (!stopped && turn == enginePhotosTurn) show(PhotoCaptureDate.shared(days)) }
     }
   }
 
@@ -1988,6 +2077,7 @@ class PhotoFrameController(
 
   private fun presentNative(photos: List<SlideshowPhoto>, automatic: Boolean = true) {
     if (stopped) return
+    enginePhotosTurn++
     if (!photosOnly) faceRenderer.setCaption(null, null)
     nativeStage.visibility = View.VISIBLE
     photo.visibility = View.GONE
@@ -2174,7 +2264,8 @@ class PhotoFrameController(
               stopVideo()
               nativeNavigation.commit(ready.first().sourceKey, partner)
               presentNative(ready, automatic)
-              loadCaptionForLocal(path, g)
+              loadCaptionForLocal(path, g, pair = ready.size > 1,
+                  partner = partner?.let { playlist.getOrNull(localDeckKeys.indexOf(it)) }?.path)
               armHold(localTick)
             }
           }, {
@@ -2722,7 +2813,9 @@ class PhotoFrameController(
               remoteFailStreak = 0; remoteReresolveStreak = 0
               nativeNavigation.commit(ready.first().sourceKey, partner)
               presentNative(ready, automatic)
-              if (smbSource != null) loadCaptionForSmb(url, g) else faceRenderer.setCaption(null, null)
+              val other = deck.firstOrNull { remoteKey(it) == partner }
+              if (smbSource != null) loadCaptionForSmb(url, g, ready.size > 1, other)
+              else captionForRemote(url, ready.size > 1, other)
               armHold(remoteTick)
             }
           }, { nativeNavigation.skipFailed(); remoteFailStreak++; advanceRemote(+1, automatic) }, nextAfterPartner = { key ->
@@ -2749,8 +2842,8 @@ class PhotoFrameController(
         photo.visibility = View.VISIBLE
         show(bmp)
         // EXIF caption only for SMB here — it reads the user's own files. The HTTP remote sources
-        // (iCloud/Google/Immich/DAV) serve EXIF-stripped images, so they carry no caption.
-        if (smbSource != null) loadCaptionForSmb(url, g) else faceRenderer.setCaption(null, null)
+        // (iCloud/Google/Immich/DAV) mostly serve EXIF-stripped images, so they carry no caption.
+        if (smbSource != null) loadCaptionForSmb(url, g) else captionForRemote(url)
         ui.postDelayed(remoteTick, intervalMs())
       }, onDiscard = { bmp?.let { if (!it.isRecycled) it.recycle() } })
     }
@@ -3309,10 +3402,12 @@ class PhotoFrameController(
     val cache = mediaCache
     if (cache != null && fetch == null) {
       cache.getIfPresent(url, isVideo = false)?.let { f ->
+        if (showsPhotoDate) captureDates.readFile(url, f.path)
         runCatching { decodeBoundedFile(f.path, maxEdge) }.getOrNull()?.let { return it }
       }
       val bytes = runCatching { downloadBytes(url, headers, generation) }.getOrNull() ?: return null
       if (!photoRequestCurrent(generation)) return null
+      if (showsPhotoDate) captureDates.readStream(url) { bytes.inputStream() }
       cache.putImage(url, bytes)
       if (!photoRequestCurrent(generation)) return null
       return decodeBoundedBytes(bytes, maxEdge)
@@ -3410,6 +3505,7 @@ class PhotoFrameController(
   /** The engine page fades its first photo in over 0.7 s (styles.css .ss-entry); shown after that. */
   private val ENGINE_ENTRY_MS = 900L
   private val SWIPE_BACK_MS = 220L
+  private val MAX_SHOWN_IDS = 64
   private val ENGINE_REVEAL_MS = 1_500L
   private val ENGINE_COVER_TIMEOUT_MS = 60_000L
   private fun dp(v: Int): Int = views.dp(v)

@@ -9,15 +9,17 @@ package com.immortal.launcher
 /**
  * What the screensaver caption shows. Place, date and the "years ago today" memory are photo
  * metadata and follow the face's caption setting; the fresh-photo "New from …" badge has its own
- * setting (ShareConfig) and shows even when captions are off. Null means hide the caption.
+ * setting (ShareConfig) and shows even when captions are off, and so does [resolve]'s capture day ("Photo date",
+ * [PhotoCaptureDate]). Null means hide the caption.
  */
 internal object CaptionLines {
   data class Lines(val badge: String?, val place: String?, val date: String?)
 
-  fun resolve(metadataOn: Boolean, place: String?, date: String?, memory: String?, fresh: String?): Lines? {
+  fun resolve(metadataOn: Boolean, place: String?, date: String?, memory: String?, fresh: String?,
+      capture: String? = null): Lines? {
     fun String?.clean() = this?.takeIf { it.isNotBlank() }
     val p = place.clean().takeIf { metadataOn }
-    val d = date.clean().takeIf { metadataOn }
+    val d = capture.clean() ?: date.clean().takeIf { metadataOn }
     val badge = fresh.clean() ?: memory.clean().takeIf { metadataOn }
     return if (badge == null && p == null && d == null) null else Lines(badge, p, d)
   }

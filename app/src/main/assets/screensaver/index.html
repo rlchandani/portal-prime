@@ -151,11 +151,22 @@
     return;
   }
 
+  // Off unless the household shows photo dates: then the host hears which photos are on screen, by number.
+  function photoReporter() {
+    try {
+      const host = window.Android;
+      if (host && typeof host.wantsPhotosShown === "function" && host.wantsPhotosShown())
+        return photos => { try { host.photosShown(photos.map(p => p.id).join(",")); } catch (_) {} };
+    } catch (_) {}
+    return undefined;
+  }
+
   engine = SS.startEngine({
     stage,
     mode: bridgeMode(),
     intervalSec: intervalSec(),
     photoMotion: photoMotion(),
+    onPhotos: photoReporter(),
     onMode: (_, modeId) => {
       if (modeId === "framed" || modeId === "mosaic") paperSurface(true);
       // Code-defined style only, once per decoded promotion; optional diagnostics never stop playback.

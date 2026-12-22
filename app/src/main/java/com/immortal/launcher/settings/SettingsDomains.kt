@@ -620,6 +620,17 @@ object SettingsDomains {
                       scope = SettingScope.DEVICE,
                       feature = FeatureRegistry.SWIPE_PHOTOS),
                   BoolSpec(
+                      "photoDate",
+                      FeatureRegistry.PHOTO_DATE.title,
+                      get = { it.photoDate },
+                      set = ScreensaverConfig::setPhotoDate,
+                      help = "A small line with the day the photo was taken, from the camera's own record in the photo. " +
+                          "Photos without one, such as most shared album photos, show no date. Where it was taken " +
+                          "has its own switch.",
+                      visible = { _, s -> s.enabled },
+                      scope = SettingScope.DEVICE,
+                      feature = FeatureRegistry.PHOTO_DATE),
+                  BoolSpec(
                       "welcomeEnabled",
                       "Welcome screen",
                       get = { it.welcomeEnabled },
@@ -642,6 +653,7 @@ object SettingsDomains {
                   "gestureWave" to "Display",
                   "photoPlace" to "Display",
                   "swipePhotos" to "Display",
+                  "photoDate" to "Display",
                   "welcomeEnabled" to "Display",
                   "batterySaver" to "Power & sleep",
                   "presenceMode" to "Power & sleep",
