@@ -899,7 +899,11 @@ class FaceRenderer(
     col.visibility = View.GONE
     // "On this day" memory badge — warm amber, above the place/date lines. Only shows for a
     // photo taken on today's month+day in a prior year (PhotoCaption.memoryYears).
-    val memory = text(15f, 0xFFFFD66E.toInt(), false)
+    val screen = context.resources.displayMetrics
+    val dateSp = if (!captureDates) 14f
+        else PhotoCaptureDate.textSp(minOf(screen.widthPixels, screen.heightPixels) / screen.density)
+    // The badge keeps its step above the date (15 to 14) when "Photo date" sizes both for the screen.
+    val memory = text(if (captureDates) dateSp * 15f / 14f else 15f, 0xFFFFD66E.toInt(), false)
     memory.typeface = Typeface.DEFAULT_BOLD
     memory.letterSpacing = 0.04f
     memory.maxLines = 1
@@ -910,9 +914,6 @@ class FaceRenderer(
     place.maxLines = 1
     place.ellipsize = TextUtils.TruncateAt.END
     place.gravity = align
-    val screen = context.resources.displayMetrics
-    val dateSp = if (!captureDates) 14f
-        else PhotoCaptureDate.textSp(minOf(screen.widthPixels, screen.heightPixels) / screen.density)
     val date = text(dateSp, if (captureDates) CAPTURE_DATE_COLOR else 0xCCFFFFFF.toInt(), true)
     date.maxLines = 1
     date.gravity = align
@@ -940,10 +941,21 @@ class FaceRenderer(
 
   /**
    * "Photo date": the capture [day], whatever the face's caption setting; null shows none. The [place] keeps following
-   * that setting. Main thread.
+   * that setting, and so does the "years ago today" [memory] above it. Main thread.
    */
-  fun setPhotoDate(day: String?, fresh: String? = null, place: String? = null) =
-      showCaption(CaptionLines.resolve(captionMetadata, place, null, null, fresh, capture = day))
+  fun setPhotoDate(day: String?, fresh: String? = null, place: String? = null, memory: String? = null) {
+    val lines = CaptionLines.resolve(captionMetadata, place, null, memory, fresh, capture = day)
+    val date = captionDate
+    showCaption(if (lines?.badge == null || date == null) lines
+        else CaptionLines.fitted(lines, date.paint.measureText(lines.date.orEmpty()), captionWidthPx()))
+  }
+
+  /** The width the caption's corner leaves for a line. */
+  private fun captionWidthPx(): Float {
+    val screen = context.resources.displayMetrics
+    val grid = ScreensaverLayout.grid(ScreensaverLayout.of(context))
+    return if (grid == null) screen.widthPixels - 2f * dp(40) else screen.widthPixels * grid.captionMaxFraction
+  }
 
   private fun showCaption(lines: CaptionLines.Lines?) {
     if (work.isStopped) return

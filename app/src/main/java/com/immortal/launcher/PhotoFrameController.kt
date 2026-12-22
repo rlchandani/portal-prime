@@ -1692,7 +1692,7 @@ class PhotoFrameController(
         if (g != gen) return@submit
         val day = captureDates.readFile(path, path)
         val other = if (pair) partner?.let { captureDates.readFile(it, it) } else day
-        publishDate(PhotoCaptureDate.shared(listOf(day, other)), g,
+        publishDate(PhotoCaptureDate.shared(listOf(day, other)), day?.let { PhotoCaptureDate.memory(it) }, g,
             runCatching { FreshPhotoStore.badgeFor(context, path) }.getOrNull()) { ExifInterface(path) }
       }
       return
@@ -1712,7 +1712,8 @@ class PhotoFrameController(
         if (g != gen) return@submit
         fun dayOf(photo: String) = captureDates.readStream(photo) { src.openStream(photo) }
         val day = dayOf(path)
-        publishDate(PhotoCaptureDate.shared(listOf(day, if (pair) partner?.let(::dayOf) else day)), g, null) {
+        publishDate(PhotoCaptureDate.shared(listOf(day, if (pair) partner?.let(::dayOf) else day)),
+            day?.let { PhotoCaptureDate.memory(it) }, g, null) {
           src.openStream(path)?.use { ExifInterface(it) }
         }
       }
@@ -1728,17 +1729,19 @@ class PhotoFrameController(
 
   /**
    * The caption with "Photo date" on: the capture day at once, then the place if "Show where photos were taken" is on
-   * too. Each switch decides its own line; [open] is only used, for the location, when the place may be shown.
+   * too, with the first photo's "years ago today" [memory] above both, as without the date. Each switch decides its
+   * own line; [open] is only used, for the location, when the place may be shown.
    */
-  private fun publishDate(day: java.time.LocalDate?, g: Int, fresh: String?, open: () -> ExifInterface?) {
+  private fun publishDate(day: java.time.LocalDate?, memory: String?, g: Int, fresh: String?,
+      open: () -> ExifInterface?) {
     val label = day?.let { PhotoCaptureDate.label(it) }
-    ui.post { if (g == gen) faceRenderer.setPhotoDate(label, fresh) }
+    ui.post { if (g == gen) faceRenderer.setPhotoDate(label, fresh, memory = memory) }
     if (g != gen || !PhotoPlaces.allowed(context)) return
     val meta = runCatching { open()?.let { PhotoCaption.read(it) } }.getOrNull()?.takeIf { it.hasLocation } ?: return
     // Refused once the frame has stopped.
     if (!stopped) metaIo.execute {
       val place = PhotoPlaces.nameFor(context, meta.lat!!, meta.lng!!) ?: return@execute
-      ui.post { if (g == gen && PhotoPlaces.allowed(context)) faceRenderer.setPhotoDate(label, fresh, place) }
+      ui.post { if (g == gen && PhotoPlaces.allowed(context)) faceRenderer.setPhotoDate(label, fresh, place, memory) }
     }
   }
 

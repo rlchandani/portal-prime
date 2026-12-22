@@ -23,4 +23,8 @@ internal object CaptionLines {
     val badge = fresh.clean() ?: memory.clean().takeIf { metadataOn }
     return if (badge == null && p == null && d == null) null else Lines(badge, p, d)
   }
+
+  /** The badge and the date share the caption; where the date doesn't fit under the badge, the badge stays alone. */
+  fun fitted(lines: Lines, datePx: Float, availablePx: Float): Lines =
+      if (lines.badge != null && lines.date != null && datePx > availablePx) lines.copy(date = null) else lines
 }

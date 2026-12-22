@@ -18,7 +18,8 @@ turned off in Android nothing follows the finger and letting go still changes th
 screen was taken, small, where the photo caption sits. It comes only from the camera's own record in the photo (EXIF
 `DateTimeOriginal`); edit, scan and file dates are not used, and neither are dates from an album service, which fall
 back to the upload day. A photo without one shows nothing, a pair shows a date only when both share it, and walls of
-photos show none. The place line keeps its own switch (**Show where photos were taken**). See
+photos show none. The "years ago today" badge stays, above
+the date; where both don't fit, the badge wins. The place line keeps its own switch (**Show where photos were taken**). See
 `PhotoCaptureDates.kt`.
 
 **Larger weather** (same place, off by default, Experimental) writes the temperature in large type on its own line
