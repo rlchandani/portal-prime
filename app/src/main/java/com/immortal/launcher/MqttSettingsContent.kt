@@ -248,8 +248,8 @@ internal fun MqttContent() {
                 checked = useTls,
                 onCheckedChange = { on ->
                   useTls = on
-                  // The registry selects defaults using the current saved port.
-                  apply()
+                  // The registry selects defaults using the current saved port. Nothing saved: the switch goes back.
+                  if (!apply()) useTls = baseline.useTls
                 },
                 modifier = Modifier.semantics { contentDescription = "Use TLS / SSL" },
             )
