@@ -48,6 +48,11 @@ internal fun WeatherLocationContent() {
   var saveFailed by remember { mutableStateOf(false) }
 
   fun choose(place: WeatherPlace?) {
+    if (place == chosen) { // nothing to save or look up again
+      search = PlaceSearchState.Idle
+      saveFailed = false
+      return
+    }
     val applied = WeatherSettings.domain.apply(context,
         JSONObject().put(WeatherSettings.LOCATION, place?.encode().orEmpty()))
     saveFailed = WeatherSettings.LOCATION !in applied

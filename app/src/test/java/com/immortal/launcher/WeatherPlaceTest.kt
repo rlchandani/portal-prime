@@ -6,7 +6,10 @@
  */
 package com.immortal.launcher
 
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import com.immortal.launcher.settings.SettingsSyncCatalog
 import com.immortal.launcher.settings.WeatherSettings
 import java.util.concurrent.CountDownLatch
@@ -79,6 +82,32 @@ class WeatherPlaceTest {
     val p = prefs("chosen_place" to boston.encode(), "resolved_at" to 5L)
     Weather.onPlaceChanged(p.context)
     assertEquals(5L, p.getLong("resolved_at", 0L))
+  }
+
+  @Test fun framesAlreadyShowingHearAboutANewPlaceUntilTheyStop() {
+    var heard = 0
+    val stop = Weather.observePlace { heard++ }
+    val p = prefs()
+    Mockito.`when`(p.context.getSharedPreferences("immortal_chime", Context.MODE_PRIVATE)).thenReturn(p)
+    Mockito.`when`(p.context.getSystemService(AlarmManager::class.java)).thenReturn(Mockito.mock(AlarmManager::class.java))
+    try {
+      Mockito.mockStatic(PendingIntent::class.java).use {
+        Mockito.mockConstruction(Intent::class.java, Mockito.withSettings().defaultAnswer(Mockito.RETURNS_SELF)).use {
+          // The household sync's own write path.
+          SettingsSyncCatalog.household.apply(p.context, mapOf("weather.location" to boston.encode()))
+        }
+      }
+      assertEquals(1, heard)
+      assertEquals(boston, WeatherPlaceConfig.chosen(p.context))
+    } finally { stop() }
+    Weather.onPlaceChanged(prefs().context)
+    assertEquals(1, heard)
+  }
+
+  @Test fun theWidgetPreviewForgetsTheOldCity() {
+    HomeWidgetSnapshots.publishWeather(Weather.Current("Edmonds", 48, 2), null)
+    Weather.onPlaceChanged(prefs().context)
+    assertNull(HomeWidgetSnapshots.weather.value)
   }
 
   // --- the setting ---

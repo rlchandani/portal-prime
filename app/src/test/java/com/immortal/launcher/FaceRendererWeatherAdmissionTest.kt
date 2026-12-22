@@ -42,6 +42,20 @@ class FaceRendererWeatherAdmissionTest {
         .postDelayed(Mockito.any(Runnable::class.java), Mockito.anyLong())
   }
 
+  @Test fun aNewWeatherLocationDropsTheOldCityAndFetchesAgain() = fixture(true) { f ->
+    f.refresh.run()
+    field(f.renderer, "weatherText").set(f.renderer, "old city")
+    Weather.onPlaceChanged(ScreensaverTestPrefs().also {
+      Mockito.`when`(it.context.getSharedPreferences("immortal_weather", Context.MODE_PRIVATE)).thenReturn(it)
+    }.context)
+    f.refresh.run()
+    Mockito.verify(f.request).cancel(true)
+    Mockito.verify(f.io, Mockito.times(2)).submit(Mockito.any(Runnable::class.java))
+    assertEquals("", field(f.renderer, "weatherText").get(f.renderer))
+    f.refresh.run() // the same place again keeps the request in flight
+    Mockito.verify(f.io, Mockito.times(2)).submit(Mockito.any(Runnable::class.java))
+  }
+
   private class Fixture(val renderer: FaceRenderer, val handler: Handler, visible: Boolean) {
     val work = field(renderer, "work").get(renderer) as FaceRendererWorkState
     val io = Mockito.mock(ExecutorService::class.java)

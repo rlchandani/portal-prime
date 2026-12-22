@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import java.text.SimpleDateFormat
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
 import java.util.Calendar
 import java.util.SimpleTimeZone
@@ -45,6 +46,14 @@ object Weather {
   /** Moves when the chosen place changes, here or from another Portal: composables that show weather key on it. */
   var placeRevision by mutableIntStateOf(0)
     private set
+
+  private val placeListeners = CopyOnWriteArrayList<() -> Unit>()
+
+  /** [placeRevision] for views: [changed] runs on the writer's thread. Returns the unsubscribe. */
+  internal fun observePlace(changed: () -> Unit): () -> Unit {
+    placeListeners += changed
+    return { placeListeners -= changed }
+  }
 
   /** The one place every reader uses, with its short name ("" while unknown). */
   private data class Location(val lat: Double, val lon: Double, val city: String)
@@ -144,7 +153,9 @@ object Weather {
     if (WeatherPlaceConfig.chosen(context) == null)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("resolved_at").apply()
     ToolsDiscoveryCache.clear()
+    HomeWidgetSnapshots.clearWeather()
     placeRevision++
+    placeListeners.forEach { it() }
   }
 
   /** Absolute solar instants, displayed using the weather response's location offset. */

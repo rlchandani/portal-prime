@@ -31,6 +31,9 @@ internal object HomeWidgetSnapshots {
     weatherState.update { previous -> WeatherReading(current, today ?: previous?.today) }
   }
 
+  /** The weather location changed: the last reading is another city's. */
+  fun clearWeather() { weatherState.value = null }
+
   /** Only a successful read of [url] is published (an unavailable feed keeps the last rows). */
   fun publishCalendar(url: String, rows: List<HomePresentationCalendar.Row>, unavailable: Boolean) {
     if (url.isBlank() || unavailable) return

@@ -60,6 +60,9 @@ class FaceRenderer(
   private val assets = AssetResolver(context)
   private val work = FaceRendererWorkState()
   private var weatherRequest: Future<*>? = null
+  /** The [Weather.placeRevision] the weather shown (or being fetched) belongs to. */
+  private var weatherPlace = Weather.placeRevision
+  private var stopPlaceWatch: (() -> Unit)? = null
   private var artRequest: Future<*>? = null
   private var artRequestId = 0L
 
@@ -283,6 +286,12 @@ class FaceRenderer(
     clockFace?.setHostActive(true)
     tick.run()
     refreshWeather.run()
+    if (stopPlaceWatch == null) stopPlaceWatch = Weather.observePlace {
+      ui.post {
+        ui.removeCallbacks(refreshWeather)
+        refreshWeather.run()
+      }
+    }
     if (nowPlayingCard != null && npListener == null) {
       npListener = NowPlayingHub.Listener {
         if (work.isCurrent(token)) ui.post {
@@ -301,6 +310,8 @@ class FaceRenderer(
     batteryReceiver = null
     batteryStatus = -1 to false
     if (oldBatteryReceiver != null) runCatching { context.unregisterReceiver(oldBatteryReceiver) }
+    stopPlaceWatch?.invoke()
+    stopPlaceWatch = null
     ui.removeCallbacksAndMessages(null)
     npListener?.let { NowPlayingHub.removeListener(it) }
     npListener = null
@@ -936,13 +947,21 @@ class FaceRenderer(
           val token = work.token() ?: return
           // Omitted weather has no consumer; do not admit IO or its periodic callback.
           if (weatherView == null) return
+          val place = Weather.placeRevision
+          if (place != weatherPlace) {
+            // Another city's weather, shown or on its way: drop it rather than show it until the next answer.
+            weatherPlace = place
+            weatherRequest?.cancel(true)
+            weatherRequest = null
+            weatherText = ""
+          }
           if (weatherRequest == null) {
             weatherRequest = io.submit {
               if (!work.isCurrent(token) || Thread.currentThread().isInterrupted) return@submit
               val w = runCatching { weatherFetch(context) }.getOrDefault("")
               if (!work.isCurrent(token) || Thread.currentThread().isInterrupted) return@submit
               ui.post {
-                if (work.isCurrent(token)) {
+                if (work.isCurrent(token) && place == Weather.placeRevision) {
                   weatherRequest = null
                   if (w.isNotBlank()) weatherText = w
                 }

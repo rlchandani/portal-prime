@@ -506,7 +506,7 @@ class PhotoFrameController(
     if (plan.gestureWave) resumeGestureCamera()
 
     // Feed the ambient dashboard's weather, and schedule its cycle (first card after ~45s).
-    if (plan.weather) refreshWeather.run()
+    if (plan.weather) { refreshWeather.run(); watchWeatherPlace() }
     if (plan.dashboard) ui.postDelayed(dashboard.cycle, PhotoFrameStartPlan.DASHBOARD_FIRST_MS)
 
     if (plan.welcomeOverlay) welcome.show()
@@ -1416,6 +1416,8 @@ class PhotoFrameController(
   @androidx.annotation.MainThread
   fun stop() {
     stopped = true
+    stopPlaceWatch?.invoke()
+    stopPlaceWatch = null
     splitPanel?.stop()
     nightPhotoOverlay?.setActive(false)
     if (sourceDiscoveryDelegate.isInitialized()) sourceDiscovery.close()
@@ -1650,6 +1652,23 @@ class PhotoFrameController(
         }
       }
 
+  private var stopPlaceWatch: (() -> Unit)? = null
+
+  /** A new weather location (chosen here or on another Portal) shows at once, not at the next refresh. */
+  private fun watchWeatherPlace() {
+    stopPlaceWatch?.invoke()
+    stopPlaceWatch = Weather.observePlace {
+      ui.post {
+        if (!stopped) {
+          dashboard.weatherText = ""
+          fetchWeather()
+          splitPanel?.setWeather("")
+          fetchSplitWeather()
+        }
+      }
+    }
+  }
+
   private fun fetchWeather() {
     metaIo.execute {
       // Shared resilient fetch: cached location + multi-provider geolocation.
@@ -1692,11 +1711,16 @@ class PhotoFrameController(
 
   private fun refreshSplitWeather() {
     if (stopped || splitPanel == null) return
+    fetchSplitWeather()
+    ui.postDelayed(::refreshSplitWeather, weatherRefreshMs)
+  }
+
+  private fun fetchSplitWeather() {
+    if (splitPanel == null) return
     metaIo.execute {
       val text = runCatching { Weather.fetch(context) }.getOrDefault("")
       ui.post { if (!stopped) splitPanel?.setWeather(text) }
     }
-    ui.postDelayed(::refreshSplitWeather, weatherRefreshMs)
   }
 
   /**

@@ -125,6 +125,14 @@ internal fun <T> produceHomeState(
   }
 }
 
+/**
+ * [produceHomeState] for weather. A new location starts it over instead of keeping the last value, so one city's
+ * forecast never sits under another city's name while the separate requests come in.
+ */
+@Composable
+internal fun <T> produceHomeWeather(vararg keys: Any?, producer: suspend ProduceStateScope<T?>.() -> Unit): State<T?> =
+    key(Weather.placeRevision) { produceHomeState<T?>(null, *keys, producer = producer) }
+
 internal enum class ApprovedLauncherTab(val id: String) {
   HOME("home"), APPS("apps"), TOOLS("tools");
 
