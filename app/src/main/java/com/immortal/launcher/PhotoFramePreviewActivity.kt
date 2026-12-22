@@ -44,6 +44,7 @@ class PhotoFramePreviewActivity : ComponentActivity() {
   private var powerReceiver: BroadcastReceiver? = null
   private var screenReceiver: BroadcastReceiver? = null
   private var hostStarted = false
+  private val onDreamCover: () -> Unit = ::updateHostVisibility
   private var nightBrightness: NightWindowBrightness? = null
 
   // Read from the *latest* intent (onCreate or onNewIntent), never captured in a closure:
@@ -156,6 +157,8 @@ class PhotoFramePreviewActivity : ComponentActivity() {
     // The "Hey Jarvis" listening indicator is the bottom-end tap-to-talk orb ([JarvisOrbView], shown here dimmed),
     // which breathes a ring while listening — so the frame no longer draws a separate ember dot.
     ImmortalDreamNavigation.attached(this)
+    DreamFrameCover.observe(onDreamCover)
+    frame.onFirstPhoto = onDreamCover
     frame.start()
     screenReceiver = object : BroadcastReceiver() {
       override fun onReceive(context: Context, intent: Intent) { updateHostVisibility() }
@@ -280,8 +283,10 @@ class PhotoFramePreviewActivity : ComponentActivity() {
 
   private fun updateHostVisibility() {
     if (!this::frame.isInitialized) return
+    // Leaving: onPause froze the last photo for the handoff; the dream going away meanwhile must not wake it.
+    if (isFinishing && hostStarted) return
     val power = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
-    val visible = hostStarted && power.isInteractive
+    val visible = DreamFrameCover.hostActive(hostStarted, power.isInteractive, frame.photoShown)
     nightBrightness?.setActive(visible)
     frame.setHostActive(visible)
   }
@@ -330,6 +335,7 @@ class PhotoFramePreviewActivity : ComponentActivity() {
 
   override fun onDestroy() {
     ImmortalDreamNavigation.detached(this)
+    DreamFrameCover.stopObserving(onDreamCover)
     powerReceiver?.let { runCatching { unregisterReceiver(it) } }
     screenReceiver?.let { runCatching { unregisterReceiver(it) } }
     settingsReceiver?.let { runCatching { unregisterReceiver(it) } }

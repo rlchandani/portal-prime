@@ -128,6 +128,7 @@ class PhotoDreamService : DreamService() {
     }
     setContentView(root)
     window?.let { FramePerformanceCapture.track(it, "PhotoDreamService") }
+    DreamFrameCover.shown(this)
     frame.start()
   }
 
@@ -158,6 +159,7 @@ class PhotoDreamService : DreamService() {
     handover?.cancel()
     handover = null
     ImmortalDreamNavigation.detached(this)
+    DreamFrameCover.gone(this)
     PinnedAppScreensaver.nativeDreamDetached()
     Log.i(TAG, "detached: dream ending")
     window?.let { FramePerformanceCapture.untrack(it) }

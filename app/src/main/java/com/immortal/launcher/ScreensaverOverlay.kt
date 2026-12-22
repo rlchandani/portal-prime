@@ -91,9 +91,11 @@ internal fun ScreensaverOverlay(onClose: () -> Unit) {
 
     fun updateHostVisibility() {
       val power = activity.getSystemService(Context.POWER_SERVICE) as PowerManager
-      // Home stopped (the frame Activity or a dream on top) pauses this frame too; it kept decoding and
-      // playing underneath, a second slideshow behind the first (found 2026-12-05).
-      val visible = power.isInteractive && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+      // Home stopped (the frame Activity on top) pauses this frame too; it kept decoding and playing underneath, a
+      // second slideshow behind the first (found 2026-12-05). A dream doesn't stop Home: [DreamFrameCover] says so.
+      val visible = DreamFrameCover.hostActive(
+          started = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED),
+          interactive = power.isInteractive, photoShown = frame.photoShown)
       nightBrightness.setActive(visible)
       frame.setHostActive(visible)
     }
@@ -105,6 +107,9 @@ internal fun ScreensaverOverlay(onClose: () -> Unit) {
       if (event == androidx.lifecycle.Lifecycle.Event.ON_START || event == androidx.lifecycle.Lifecycle.Event.ON_STOP) updateHostVisibility()
     }
     lifecycle.addObserver(lifecycleObserver)
+    val onDreamCover: () -> Unit = { updateHostVisibility() }
+    DreamFrameCover.observe(onDreamCover)
+    frame.onFirstPhoto = onDreamCover
 
     val screenReceiver = object : BroadcastReceiver() {
       override fun onReceive(c: Context, i: Intent) { updateHostVisibility() }
@@ -129,6 +134,7 @@ internal fun ScreensaverOverlay(onClose: () -> Unit) {
     Log.i(TAG, "screensaver preview shown as in-window layer")
     onDispose {
       lifecycle.removeObserver(lifecycleObserver)
+      DreamFrameCover.stopObserving(onDreamCover)
       runCatching { activity.unregisterReceiver(screenReceiver) }
       powerReceiver?.let { runCatching { activity.unregisterReceiver(it) } }
       window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
