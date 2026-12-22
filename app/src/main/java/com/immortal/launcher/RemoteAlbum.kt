@@ -529,7 +529,8 @@ object RemoteAlbum {
 
   internal fun isGoogleAvatarUrl(url: String): Boolean {
     val path = url.removePrefix("https://lh3.googleusercontent.com")
-    return path.startsWith("/a/") || path.startsWith("/a-/") ||
+    // /ogw/ is the signed-in account's picture in the page header, Google's silhouette when it has none.
+    return path.startsWith("/a/") || path.startsWith("/a-/") || path.startsWith("/ogw/") ||
         GOOGLE_MONOGRAM_SUFFIX.containsMatchIn(url)
   }
 

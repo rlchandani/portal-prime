@@ -208,6 +208,16 @@ class RemoteAlbumTest {
   }
 
   @Test
+  fun isGoogleAvatarUrl_dropsAccountWidgetAvatarOnlyAtThePathRoot() {
+    assertTrue(
+        RemoteAlbum.isGoogleAvatarUrl(
+            "https://lh3.googleusercontent.com/ogw/GeneratedAccount=s83"))
+    assertFalse(
+        RemoteAlbum.isGoogleAvatarUrl(
+            "https://lh3.googleusercontent.com/pw/ogw/GeneratedPhoto=w1920-h1080-no"))
+  }
+
+  @Test
   fun isGoogleAvatarUrl_dropsContributorMonogramOutsideOwnerPath() {
     assertTrue(
         RemoteAlbum.isGoogleAvatarUrl(
