@@ -83,8 +83,13 @@ private fun ApprovedEditorsHaContent(entitiesOnly: Boolean) {
     }
     fun discover(saveDraft: Boolean) {
         val candidateUrl = if (saveDraft) url.trim().trimEnd('/') else HaConfig.baseUrl(context)
-        val candidateToken = if (saveDraft) approvedEditorsCredential(token, HaConfig.token(context))
+        val candidateToken = if (saveDraft)
+            approvedEditorsTokenFor(candidateUrl, token, HaConfig.baseUrl(context), HaConfig.token(context))
             else HaConfig.token(context)
+        if (saveDraft && candidateToken.isBlank() && HaConfig.token(context).isNotBlank() && approvedEditorsHttpUrl(candidateUrl)) {
+            error = "The address changed. Enter the token again to send it there."
+            return
+        }
         if (!approvedEditorsHttpUrl(candidateUrl) || candidateToken.isBlank()) {
             error = "Enter your Home Assistant http:// or https:// address and a long-lived token."
             return

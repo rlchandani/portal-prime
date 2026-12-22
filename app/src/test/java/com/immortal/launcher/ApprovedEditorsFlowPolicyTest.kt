@@ -15,6 +15,26 @@ class ApprovedEditorsFlowPolicyTest {
         assertEquals("replacement", approvedEditorsCredential(" replacement ", "stored-secret"))
     }
 
+    @Test fun theSavedHomeAssistantTokenGoesOnlyToTheAddressItWasSavedFor() {
+        fun token(url: String, draft: String = "") =
+            approvedEditorsTokenFor(url, draft, "http://ha.local:8123", "saved-token")
+        assertEquals("saved-token", token("http://HA.local:8123/"))
+        assertEquals("", token("http://ha.locla:8123"))
+        assertEquals("", token("http://ha.local:8124"))
+        assertEquals("", token("https://ha.local:8123"))
+        assertEquals("", token("not an address"))
+        assertEquals("typed", token("http://other:8123", " typed "))
+        assertEquals("", approvedEditorsTokenFor("http://ha.local", "", "", ""))
+    }
+
+    @Test fun anAlpacaKeyIsNeverStoredWithAnotherKeysSecret() {
+        assertEquals("new" to "secret", approvedEditorsKeyPair(" new ", "secret", "old", "old-secret"))
+        assertEquals("old" to "old-secret", approvedEditorsKeyPair("", " ", "old", "old-secret"))
+        assertEquals(null, approvedEditorsKeyPair("new", "", "old", "old-secret"))
+        assertEquals(null, approvedEditorsKeyPair("", "secret", "old", "old-secret"))
+        assertEquals(null, approvedEditorsKeyPair("", "", "", ""))
+    }
+
     @Test fun haSearchMatchesIdsAndNamesAndLiftsBrowsingCap() {
         val entities = (1..35).map {
             ApprovedEditorsEntity("light.kitchen_$it", "Kitchen light $it")
