@@ -525,24 +525,28 @@
         <!-- Connect a self-hosted Immich server as the screensaver source. -->
         <activity
             android:name=".ImmichConnectActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="false"
             android:theme="@style/Theme.SampleApp.Navigation" />
 
         <!-- Connect an SMB / network share (NAS) as the screensaver source. -->
         <activity
             android:name=".SmbConnectActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="false"
             android:theme="@style/Theme.SampleApp.Navigation" />
 
         <!-- Connect a WebDAV folder (NAS WebDAV / Nextcloud) as the screensaver source. -->
         <activity
             android:name=".DavConnectActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="false"
             android:theme="@style/Theme.SampleApp.Navigation" />
 
         <!-- Render an arbitrary web page (Immich Kiosk, a dashboard) as the screensaver. -->
         <activity
             android:name=".WebUrlEntryActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="false"
             android:theme="@style/Theme.SampleApp.Navigation" />
 
