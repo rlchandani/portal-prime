@@ -898,6 +898,8 @@ function Enable-Fleet {
   $ip = ""
   if ("$(A shell "ip -f inet addr show wlan0 2>/dev/null")" -match 'inet (\d+\.\d+\.\d+\.\d+)') { $ip = $Matches[1] }
   Record-FleetInventory $name $ip $token $port
+  # Do not leave the token where other apps can read it; re-running this step publishes it again.
+  A shell "rm -f '$filesDir/agent.json'" | Out-Null
   $suffix = ""
   if ($name) { $suffix += " as `"$name`"" }
   if ($ip) { $suffix += " at $($ip):$port" }

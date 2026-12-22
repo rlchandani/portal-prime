@@ -21,10 +21,11 @@ import org.json.JSONObject
  * Two extra responsibilities beyond plain prefs, both to bridge the
  * shell-privileged provisioning kit (uid `shell`, which can't read our
  * app-private prefs):
- *  - We mirror `{name, token, port, enabled}` to the EXTERNAL files dir
- *    (`…/files/fleet/agent.json`) — shell-readable, the same place the install
- *    queue lives ([InstallDaemon]) — so the kit can read the generated token
- *    back into its host-side inventory.
+ *  - When the kit asks (next point) we publish `{name, token, port, enabled}` to the
+ *    EXTERNAL files dir (`…/files/fleet/agent.json`), which the shell can read, so the
+ *    kit can record the token in its host-side inventory. Legacy-storage apps can read
+ *    that folder too, so the copy is removed after a short window ([FleetManifest]);
+ *    the token itself lives only in our private preferences.
  *  - We read a kit-written `…/files/fleet/provision.json` (`{name?, enabled?}`)
  *    on start/boot and apply it, then delete it. That's how the `--fleet`
  *    provisioning step names a device and turns the agent on without needing
@@ -43,7 +44,6 @@ object FleetConfig {
 
   fun setEnabled(c: Context, on: Boolean) {
     prefs(c).edit().putBoolean("enabled", on).apply()
-    writeManifest(c)
   }
 
   /** Friendly device/room name shown in the fleet dashboard. Defaults to the model. */
@@ -60,7 +60,6 @@ object FleetConfig {
 
   fun setName(c: Context, name: String) {
     prefs(c).edit().putString("name", name).apply()
-    writeManifest(c)
   }
 
   fun port(c: Context): Int = prefs(c).getInt("port", DEFAULT_PORT)
@@ -69,11 +68,12 @@ object FleetConfig {
    * The bearer token every request must carry. Generated once (SecureRandom, 32
    * hex chars) on first read and persisted, so it's stable for the kit/inventory.
    */
+  @Synchronized
   fun token(c: Context): String {
     prefs(c).getString("token", null)?.let { if (it.isNotBlank()) return it }
     val fresh = newToken()
-    prefs(c).edit().putString("token", fresh).apply()
-    writeManifest(c)
+    // Committed, not applied: the kit may record this token and then kill the process.
+    prefs(c).edit().putString("token", fresh).commit()
     return fresh
   }
 
@@ -105,25 +105,40 @@ object FleetConfig {
 
   private fun fleetDir(c: Context) = File(c.getExternalFilesDir(null), "fleet")
 
-  /** Mirror identity to the shell-readable manifest so provisioning can read the token. */
-  fun writeManifest(c: Context) {
+  private fun manifestFile(c: Context) = File(fleetDir(c), "agent.json")
+
+  /** Publish identity to the shell-readable manifest so the waiting kit can read the token. */
+  private fun writeManifest(c: Context) {
     runCatching {
-      val dir = fleetDir(c).apply { mkdirs() }
+      fleetDir(c).mkdirs()
       val json =
           JSONObject()
               .put("name", name(c))
               .put("token", prefs(c).getString("token", "") ?: "")
               .put("port", port(c))
               .put("enabled", isEnabled(c))
-      File(dir, "agent.json").writeText(json.toString())
+      manifestFile(c).writeText(json.toString())
     }
   }
+
+  /**
+   * Remove the external token copy once the kit's window has passed, including the permanent one
+   * older versions left behind. Returns the delay until it should be tried again, or null when done.
+   */
+  @Synchronized
+  internal fun retireManifest(c: Context, now: Long = System.currentTimeMillis()): Long? =
+      FleetManifest.retire(
+          manifestFile(c),
+          File(c.dataDir, "shared_prefs/$PREFS.xml"),
+          prefs(c).getString("token", null),
+          now)
 
   /**
    * Apply a kit-written `provision.json` (`{name?, enabled?}`) if present, then
    * delete it. Called from [FleetAgentService.ensureRunning] on start/boot.
    * Returns true if a file was found and consumed.
    */
+  @Synchronized
   fun applyPendingProvisioning(c: Context): Boolean {
     val f = File(fleetDir(c), "provision.json")
     if (!f.exists()) return false

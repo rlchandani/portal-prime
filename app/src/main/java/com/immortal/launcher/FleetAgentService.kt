@@ -19,6 +19,7 @@ import android.os.IBinder
 import android.util.Log
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * The Fleet Agent: a foreground service that runs [FleetHttpServer]/[FleetRoutes]
@@ -120,6 +121,24 @@ class FleetAgentService : Service() {
 
   companion object {
     private const val TAG = "ImmortalFleet"
+    private const val MANIFEST_ATTEMPTS = 5
+    private val manifestCleanup by lazy {
+      Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "fleet-manifest").apply { isDaemon = true } }
+    }
+
+    /** Off the main thread, and never able to stop the agent from starting. */
+    private fun retireManifest(app: Context, delayMs: Long = 0, attemptsLeft: Int = MANIFEST_ATTEMPTS) {
+      runCatching {
+            manifestCleanup.schedule({
+              val again = runCatching { FleetConfig.retireManifest(app) }
+                  .onFailure { Log.w(TAG, "fleet manifest cleanup failed", it) }
+                  .getOrNull()
+              if (again != null && attemptsLeft > 1) retireManifest(app, again, attemptsLeft - 1)
+            }, delayMs, TimeUnit.MILLISECONDS)
+          }
+          .onFailure { Log.w(TAG, "fleet manifest cleanup not scheduled", it) }
+    }
+
     /**
      * One process-wide thread for [RemoteDiscovery]: start and stop stay in call order across
      * service instances, so a quick destroy/recreate can't tear down the newer advert.
@@ -137,6 +156,7 @@ class FleetAgentService : Service() {
     fun ensureRunning(context: Context) {
       runCatching {
             FleetConfig.applyPendingProvisioning(context)
+            retireManifest(context.applicationContext ?: context)
             // Start the agent if fleet management is provisioned OR the phone remote has
             // been turned on — the remote rides on this same service as its transport.
             if (!FleetConfig.isEnabled(context) && !RemotePairing.isEnabled(context)) return

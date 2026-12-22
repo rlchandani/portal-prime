@@ -993,6 +993,9 @@ enable_fleet() {
   local ip; ip="$(a shell "ip -f inet addr show wlan0 2>/dev/null" | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -1)"
 
   record_fleet_inventory "$name" "${ip:-}" "$token" "$port"
+  # Other apps can read this folder, so don't leave the token there. The app also removes it
+  # by itself after two minutes, and publishes it again whenever this step is re-run.
+  a shell "rm -f '$files_dir/agent.json'" >/dev/null 2>&1
   ok "Fleet agent enabled${name:+ as \"$name\"}${ip:+ at $ip:$port}"
 }
 
