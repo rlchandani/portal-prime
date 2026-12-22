@@ -88,13 +88,18 @@ internal fun ApprovedHomePagedWidgets(
     val landed = addFlow?.ring?.let { HomePresentation.pageOf(widgets, it) }
     if (landed != null && landed != pageIndex) changePage(landed)
   }
-  // Leaving Customize closes empty pages in the middle; while customizing they stay, as somewhere to drop a widget.
-  val customized = remember { mutableStateOf(false) }
-  LaunchedEffect(editMode) {
-    if (editMode) { customized.value = true; return@LaunchedEffect }
-    if (!customized.value) return@LaunchedEffect
-    customized.value = false
-    val closed = HomeSlots.closeEmptyPages(widgets) ?: return@LaunchedEffect
+  // Leaving Customize closes the middle pages emptied during it; until then they stay, as somewhere to drop a widget.
+  var gaps by remember { mutableStateOf<HomePageGaps?>(null) }
+  val edit: HomeWidgetChange = { before, after ->
+    onChanged(before, after).also { saved -> if (saved) gaps?.edited(after) }
+  }
+  LaunchedEffect(editMode, widgets) {
+    val session = gaps
+    if (session == null) { if (editMode) gaps = HomePageGaps(widgets); return@LaunchedEffect }
+    session.seen(widgets)
+    if (editMode) return@LaunchedEffect
+    gaps = null
+    val closed = HomeSlots.closeEmptyPages(widgets, session.kept) ?: return@LaunchedEffect
     val shown = closed.pageNow(pageIndex)
     if (onChanged(widgets, closed.widgets) && shown != pageIndex) changePage(shown)
   }
@@ -102,7 +107,7 @@ internal fun ApprovedHomePagedWidgets(
     editMode && addFlow != null && HomeSlots.emptySlots(widgets, page.index).isEmpty()
   }
   Column(modifier) {
-    ApprovedWidgetArea(widgets, page, editMode, host, manager, onChanged,
+    ApprovedWidgetArea(widgets, page, editMode, host, manager, edit,
         onEnterEdit = onEnterEdit, onPageChanged = changePage, navigation = navigation,
         preserveCounterFocus = counterFocused,
         modifier = Modifier.weight(1f).fillMaxWidth(), extraPage = extraPage)

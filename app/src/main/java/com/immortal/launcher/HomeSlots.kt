@@ -165,14 +165,22 @@ internal object HomeSlots {
     fun pageNow(index: Int): Int = index - closed.count { it < index }
   }
 
+  /** Empty pages with widgets after them; the first page may be one. */
+  fun emptyPages(widgets: List<HomeWidget>): Set<Int> {
+    if (!hasSlots(widgets)) return emptySet()
+    val pages = resolve(widgets, HomePresentation.spans(widgets))
+    return pages.indices.filter { pages[it].isEmpty() }.toSet()
+  }
+
   /**
-   * Moves later pages up over empty ones between them, which stayed for ever once their last widget left. The first
-   * page is kept even when empty: a household may want only its wallpaper there. Null when there is nothing to close.
+   * Moves later pages up over empty ones between them, which stayed for ever once their last widget left. Pages in
+   * [keep] ([HomePageGaps]) and the first page stay: a household may want only its wallpaper there. Null when there is
+   * nothing to close.
    */
-  fun closeEmptyPages(widgets: List<HomeWidget>): ClosedPages? {
+  fun closeEmptyPages(widgets: List<HomeWidget>, keep: Set<Int>): ClosedPages? {
     if (!hasSlots(widgets)) return null
     val pages = resolve(widgets, HomePresentation.spans(widgets))
-    val empty = pages.indices.filter { it > 0 && pages[it].isEmpty() }
+    val empty = pages.indices.filter { it > 0 && it !in keep && pages[it].isEmpty() }
     if (empty.isEmpty()) return null
     val moved = materialize(widgets, pages).map { widget ->
       widget.copy(slot = widget.slot?.let { slot -> slot.copy(page = slot.page - empty.count { it < slot.page }) })
