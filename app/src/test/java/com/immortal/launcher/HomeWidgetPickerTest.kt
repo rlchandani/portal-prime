@@ -33,7 +33,8 @@ class HomeWidgetPickerTest {
   @Test fun more_holdsTheRetireCandidates_withoutOptionsUnlessAdvanced() {
     val basic = HomeWidgetPicker.more(advanced = false, photoMemoryAllowed = true)
     // Picture routines (2026-11-07) and Chores (2026-11-17) are new kinds offered under More, ahead of the retire-candidates.
-    assertEquals(listOf(HomeWidgetStore.KIND_ROUTINES, HomeWidgetStore.KIND_CHORES, HomeWidgetStore.KIND_TODAY, HomeWidgetStore.KIND_QUICK_CONTROLS,
+    assertEquals(listOf(HomeWidgetStore.KIND_ROUTINES, HomeWidgetStore.KIND_CHORES,
+        HomeWidgetStore.KIND_WORLD_CLOCK_DIGITAL, HomeWidgetStore.KIND_TODAY, HomeWidgetStore.KIND_QUICK_CONTROLS,
         HomeWidgetStore.KIND_CRYPTO, HomeWidgetStore.KIND_NEWS, HomeWidgetStore.KIND_STOCKS,
         HomeWidgetStore.KIND_PHOTO_MEMORY), basic)
     val advanced = HomeWidgetPicker.more(advanced = true, photoMemoryAllowed = true)
@@ -67,7 +68,8 @@ class HomeWidgetPickerTest {
 
   @Test fun livePreviews_areOnlyLocalDataKinds() {
     assertEquals(setOf(HomeWidgetStore.KIND_TIMERS, HomeWidgetStore.KIND_TODO, HomeWidgetStore.KIND_ALARM,
-        HomeWidgetStore.KIND_WORLD_CLOCK, HomeWidgetStore.KIND_QUICK_CONTROLS), HomeWidgetPicker.livePreviewKinds)
+        HomeWidgetStore.KIND_WORLD_CLOCK, HomeWidgetStore.KIND_WORLD_CLOCK_DIGITAL, HomeWidgetStore.KIND_QUICK_CONTROLS),
+        HomeWidgetPicker.livePreviewKinds)
     assertFalse(HomeWidgetStore.KIND_WEATHER in HomeWidgetPicker.livePreviewKinds)
   }
 
@@ -95,6 +97,15 @@ class HomeWidgetPickerTest {
     val on = HomeWidgetPicker.more(advanced = false, photoMemoryAllowed = true, sports = true)
     assertEquals(on.indexOf(HomeWidgetStore.KIND_STOCKS) + 1, on.indexOf(HomeWidgetStore.KIND_SPORTS))
     assertTrue(HomeWidgetStore.KIND_SPORTS in RemoteLayoutPolicy.kinds)
+  }
+
+  @Test fun digitalWorldClock_isOptIn_andCarriesItsStatusInThePicker() {
+    val kind = HomeWidgetStore.KIND_WORLD_CLOCK_DIGITAL
+    assertEquals("Digital world clock", HomeWidgetPicker.label(kind))
+    assertFalse(kind in HomeWidgetPicker.everyday)
+    assertEquals(FeatureRegistry.DIGITAL_WORLD_CLOCK, HomeWidgetPicker.status(kind))
+    assertNull(HomeWidgetPicker.status(HomeWidgetStore.KIND_WORLD_CLOCK))
+    assertEquals("world", HomeWidgetSettingsPage.of(kind).page)
   }
 
   @Test fun everyKind_hasALabelAndIcon() {

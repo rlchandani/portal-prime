@@ -58,6 +58,8 @@ object HomeWidgetStore {
   const val KIND_APP_WIDGET = "appwidget"
   const val KIND_WEATHER = "weather"
   const val KIND_WORLD_CLOCK = "world_clock"
+  /** The same clocks as [KIND_WORLD_CLOCK] as a grid of digital times ([DigitalWorldClockWidget]). */
+  const val KIND_WORLD_CLOCK_DIGITAL = "world_clock_digital"
   const val KIND_TIMERS = "timers"
   const val KIND_CALENDAR = "calendar"
   const val KIND_ALARM = "alarm"

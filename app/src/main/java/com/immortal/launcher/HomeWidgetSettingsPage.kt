@@ -16,7 +16,7 @@ internal object HomeWidgetSettingsPage {
   data class Target(val page: String, val control: String? = null)
 
   fun of(kind: String): Target = when (kind) {
-    HomeWidgetStore.KIND_WORLD_CLOCK -> Target("world")
+    HomeWidgetStore.KIND_WORLD_CLOCK, HomeWidgetStore.KIND_WORLD_CLOCK_DIGITAL -> Target("world")
     HomeWidgetStore.KIND_TODAY -> Target("calendar")
     HomeWidgetStore.KIND_PHOTO_MEMORY -> Target("sources")
     HomeWidgetStore.KIND_QUICK_CONTROLS -> Target("quickbar")

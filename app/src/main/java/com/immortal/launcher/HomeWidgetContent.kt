@@ -79,6 +79,7 @@ internal fun ImmortalWidgetContent(
   when (widget.kind) {
     HomeWidgetStore.KIND_WEATHER -> ApprovedHomeWeather(modifier)
     HomeWidgetStore.KIND_WORLD_CLOCK -> ImmortalWorldClockWidget(modifier)
+    HomeWidgetStore.KIND_WORLD_CLOCK_DIGITAL -> DigitalWorldClockWidget(modifier)
     HomeWidgetStore.KIND_TIMERS -> SharedTimersWidget(modifier)
     HomeWidgetStore.KIND_CALENDAR -> ApprovedHomeCalendar(modifier)
     HomeWidgetStore.KIND_ALARM -> ImmortalAlarmWidget(modifier)

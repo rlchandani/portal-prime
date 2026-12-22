@@ -62,7 +62,9 @@ class FeatureStatusTest {
   /** Opt-in features with no switch still show their status where people find them. */
   @Test fun entriesWithoutASwitchAreShownWhereTheyAreFound() {
     assertTrue(FeatureRegistry.all.containsAll(FeatureRegistry.withoutSwitch))
+    val pickable = HomeWidgetPicker.more(advanced = true, photoMemoryAllowed = true).mapNotNull(HomeWidgetPicker::status)
     val root = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher")).first { it.exists() }
     assertTrue("FeatureStatusNote(FeatureRegistry.WORLD_CLOCK_SEARCH" in File(root, "WorldClockSettingsContent.kt").readText())
+    assertEquals(FeatureRegistry.withoutSwitch, (pickable + FeatureRegistry.WORLD_CLOCK_SEARCH).toSet())
   }
 }

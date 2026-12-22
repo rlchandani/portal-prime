@@ -55,6 +55,9 @@ The **World clock** widget shows up to four places' local times. Choose them in 
 - **Rename** a clock ("Mum") or leave the name empty to show the city again. Long names shrink or wrap; they are never cut.
 - There is one clock per time zone: picking a second city in the same zone offers to rename the clock instead.
 
+The **Digital world clock** widget (Experimental, under **More** in "Add a widget") shows the same clocks and names as a
+grid of large digital times that fills the slot, with "Tomorrow" or "Yesterday" where it is another day.
+
 Times follow each place's own daylight-saving rules from the Portal's time zone data.
 
 ## Wallpaper

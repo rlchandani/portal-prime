@@ -28,6 +28,7 @@ internal fun customWidgetLabel(kind: String): String =
     when (kind) {
       HomeWidgetStore.KIND_WEATHER -> "Weather"
       HomeWidgetStore.KIND_WORLD_CLOCK -> "World Clock"
+      HomeWidgetStore.KIND_WORLD_CLOCK_DIGITAL -> "Digital World Clock"
       HomeWidgetStore.KIND_TIMERS -> "Timers"
       HomeWidgetStore.KIND_CALENDAR -> "Calendar"
       HomeWidgetStore.KIND_ALARM -> "Alarm"
@@ -85,6 +86,7 @@ internal fun ApprovedWidgetLibrary(
         Triple(HomeWidgetStore.KIND_WEATHER, "Weather", "weather"),
         Triple(HomeWidgetStore.KIND_ALARM, "Alarm", "alarm"),
         Triple(HomeWidgetStore.KIND_WORLD_CLOCK, "World clock", "clock"),
+        Triple(HomeWidgetStore.KIND_WORLD_CLOCK_DIGITAL, "Digital world clock", "clock"),
         Triple(HomeWidgetStore.KIND_CRYPTO, "Crypto", "calculator"),
         Triple(HomeWidgetStore.KIND_QUICK_CONTROLS, "Quick controls", "tools"),
         Triple(HomeWidgetStore.KIND_PHOTO_MEMORY, "Photo memory", "photo"),

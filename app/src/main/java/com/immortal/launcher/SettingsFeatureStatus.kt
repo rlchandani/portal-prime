@@ -28,17 +28,23 @@ private const val STATUS_FILL_ALPHA = .22f
  */
 @Composable
 internal fun FeatureStatusNote(status: FeatureStatus, modifier: Modifier = Modifier) {
-    val tint: Color = when (status.stage) {
+    Column(modifier) {
+        FeatureStageLabel(status.stage)
+        Text(status.detail, color = IosSecondary, fontSize = Sizes.rowSub, lineHeight = 28.sp,
+            modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+/** The label alone, where the sentence has no room (the "Add a widget" tile, which speaks it). */
+@Composable
+internal fun FeatureStageLabel(stage: FeatureStage, modifier: Modifier = Modifier) {
+    val tint: Color = when (stage) {
         FeatureStage.EXPERIMENTAL -> AdvancedBadgeColor
         FeatureStage.TESTING -> IosBlue
         FeatureStage.STABLE -> IosGreen
     }
-    Column(modifier) {
-        Text(status.stage.label, color = IosLabel, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.semantics { contentDescription = "Status: ${status.stage.label}" }
-                .background(tint.copy(alpha = STATUS_FILL_ALPHA), RoundedCornerShape(7.dp))
-                .padding(horizontal = 9.dp, vertical = 3.dp))
-        Text(status.detail, color = IosSecondary, fontSize = Sizes.rowSub, lineHeight = 28.sp,
-            modifier = Modifier.padding(top = 6.dp))
-    }
+    Text(stage.label, color = IosLabel, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold,
+        modifier = modifier.semantics { contentDescription = "Status: ${stage.label}" }
+            .background(tint.copy(alpha = STATUS_FILL_ALPHA), RoundedCornerShape(7.dp))
+            .padding(horizontal = 9.dp, vertical = 3.dp))
 }

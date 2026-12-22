@@ -1,0 +1,83 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+package com.immortal.launcher
+
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.abs
+import kotlin.math.ceil
+
+/** What one digital clock says. [marker] is AM/PM, empty in 24-hour time. */
+internal data class DigitalClockFace(val name: String, val time: String, val marker: String, val day: String) {
+  val spoken: String get() = "$name, ${"$time $marker".trim()}, $day"
+}
+
+internal fun digitalClockFace(now: Date, clock: WorldClock, here: TimeZone, use24: Boolean, locale: Locale): DigitalClockFace {
+  val zone = TimeZone.getTimeZone(clock.zone)
+  fun text(pattern: String) = SimpleDateFormat(pattern, locale).apply { timeZone = zone }.format(now)
+  return DigitalClockFace(clock.label, text(if (use24) "HH:mm" else "h:mm"), if (use24) "" else text("a"),
+      WorldClocks.day(now, zone, here))
+}
+
+/**
+ * How the Digital world clock fills its slot: [shown] clocks in [columns] × [rows], every size multiplied by [scale],
+ * with the day line when [showDay]. The arrangement with the largest type wins, so a wide card puts clocks side by
+ * side and a tall one stacks them. Pure; sizes are dp at font scale 1.
+ */
+internal data class DigitalWorldClockLayout(val columns: Int, val rows: Int, val shown: Int, val scale: Float, val showDay: Boolean) {
+  companion object {
+    // One clock at scale 1: "12:59 PM" in 48/22 sp over a 22 sp name and a 20 sp day.
+    const val WIDTH = 176f
+    const val TIME_LINE = 52f
+    const val NAME_LINE = 28f
+    const val DAY_LINE = 26f
+    const val NAME_GAP = 2f
+    const val COMPACT_HEIGHT = TIME_LINE + NAME_GAP + NAME_LINE
+    const val FULL_HEIGHT = COMPACT_HEIGHT + DAY_LINE
+    const val GAP_DP = 24f
+    const val FOOTER_LINE = 24f
+    private const val FOOTER_GAP = 8f
+    /** Below this a card shows fewer clocks and counts the rest. */
+    private const val MIN_SCALE = .7f
+    private const val MAX_SCALE = 4f
+    /** The day line goes before the time gets smaller than this. */
+    private const val DAY_MIN_SCALE = .85f
+    private const val SAME_SCALE = .01f
+    private val EMPTY = DigitalWorldClockLayout(0, 0, 0, 1f, false)
+
+    fun footerHeight(fontScale: Float): Float = FOOTER_LINE * fontScale + FOOTER_GAP
+
+    fun of(widthDp: Float, heightDp: Float, total: Int, fontScale: Float): DigitalWorldClockLayout {
+      if (total <= 0 || listOf(widthDp, heightDp, fontScale).any { !it.isFinite() || it <= 0f }) return EMPTY
+      for (count in minOf(total, WorldClocks.ON_WIDGET) downTo 1) {
+        val height = heightDp - if (total > count) footerHeight(fontScale) else 0f
+        val best = (1..count).map { arranged(it, count, widthDp, height, fontScale) }.reduce(::better)
+        if (best.scale >= MIN_SCALE || (count == 1 && best.scale > 0f)) return best
+      }
+      return EMPTY
+    }
+
+    private fun arranged(columns: Int, count: Int, width: Float, height: Float, fontScale: Float): DigitalWorldClockLayout {
+      val rows = ceil(count / columns.toFloat()).toInt()
+      val across = (width - GAP_DP * (columns - 1)) / columns / (WIDTH * fontScale)
+      val cellHeight = (height - GAP_DP * (rows - 1)) / rows / fontScale
+      val full = minOf(across, cellHeight / FULL_HEIGHT, MAX_SCALE)
+      val compact = minOf(across, cellHeight / COMPACT_HEIGHT, MAX_SCALE)
+      val showDay = full >= DAY_MIN_SCALE || full >= compact
+      return DigitalWorldClockLayout(columns, rows, count, if (showDay) full else compact, showDay)
+    }
+
+    /** Larger type; at the same size the one that keeps the day, then the fuller one (fewer columns). */
+    private fun better(a: DigitalWorldClockLayout, b: DigitalWorldClockLayout): DigitalWorldClockLayout = when {
+      abs(a.scale - b.scale) > SAME_SCALE -> if (a.scale > b.scale) a else b
+      a.showDay != b.showDay -> if (a.showDay) a else b
+      else -> a
+    }
+  }
+}

@@ -64,10 +64,17 @@ object FeatureRegistry {
           stage = FeatureStage.EXPERIMENTAL,
           note = "Automated tests pass; nobody has searched for a city on a Portal yet.")
 
-  val all: List<FeatureStatus> = listOf(HOME_ASSISTANT_EXTRAS, WORLD_CLOCK_SEARCH)
+  val DIGITAL_WORLD_CLOCK =
+      FeatureStatus(
+          id = "digital_world_clock",
+          title = "Digital world clock widget",
+          stage = FeatureStage.EXPERIMENTAL,
+          note = "Automated tests pass; it has not been on a Portal's Home yet.")
+
+  val all: List<FeatureStatus> = listOf(HOME_ASSISTANT_EXTRAS, WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK)
 
   /** Opt-in without a switch (someone has to use or add them); their status is shown where they are found. */
-  val withoutSwitch: Set<FeatureStatus> = setOf(WORLD_CLOCK_SEARCH)
+  val withoutSwitch: Set<FeatureStatus> = setOf(WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK)
 
   /** Why [entries] may not ship; empty when they are fine. */
   fun problems(entries: List<FeatureStatus>): List<String> = buildList {

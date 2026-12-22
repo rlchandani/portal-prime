@@ -328,7 +328,7 @@ private fun ColumnScope.HomePickerGrid(
       contentPadding = PaddingValues(top = 32.dp, bottom = 32.dp),
       horizontalArrangement = Arrangement.spacedBy(24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
     items(everyday, key = { it }, contentType = { "kind" }) { kind ->
-      HomePickerTile(HomeWidgetPicker.label(kind), tileHeight, { onKind(kind) }) {
+      HomePickerTile(HomeWidgetPicker.label(kind), tileHeight, { onKind(kind) }, HomeWidgetPicker.status(kind)) {
         preview(kind, 1 to 2, Modifier.fillMaxSize())
       }
     }
@@ -337,7 +337,7 @@ private fun ColumnScope.HomePickerGrid(
     }
     if (showMore) {
       items(more, key = { it }, contentType = { "kind" }) { kind ->
-        HomePickerTile(HomeWidgetPicker.label(kind), tileHeight, { onKind(kind) }) {
+        HomePickerTile(HomeWidgetPicker.label(kind), tileHeight, { onKind(kind) }, HomeWidgetPicker.status(kind)) {
           preview(kind, 1 to 2, Modifier.fillMaxSize())
         }
       }
@@ -366,10 +366,16 @@ private fun ColumnScope.HomePickerGrid(
 }
 
 @Composable
-private fun HomePickerTile(label: String, height: Dp, onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun HomePickerTile(label: String, height: Dp, onClick: () -> Unit, status: FeatureStatus? = null,
+    content: @Composable () -> Unit) {
   ApprovedHomeSurface(Modifier.fillMaxWidth().height(height)) {
-    HomePreviewFrame(content)
-    Box(Modifier.matchParentSize().semantics { contentDescription = label; role = Role.Button }
+    if (status == null) HomePreviewFrame(content)
+    else Column(Modifier.fillMaxSize().clearAndSetSemantics { }) {
+      Box(Modifier.weight(1f)) { HomePreviewFrame(content) }
+      FeatureStageLabel(status.stage, Modifier.padding(start = 30.dp, bottom = 20.dp))
+    }
+    val spoken = if (status == null) label else "$label. ${status.spoken}"
+    Box(Modifier.matchParentSize().semantics { contentDescription = spoken; role = Role.Button }
         .tvFocusable(CardShape, focusScale = 1f, ringColor = ApprovedHomePalette.Accent, onClick = onClick))
   }
 }

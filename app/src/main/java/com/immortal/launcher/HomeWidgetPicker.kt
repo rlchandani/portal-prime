@@ -24,7 +24,8 @@ internal object HomeWidgetPicker {
    * memory is offered only while Home has none (it is the page hero).
    */
   fun more(advanced: Boolean, photoMemoryAllowed: Boolean, sports: Boolean = false): List<String> = listOfNotNull(
-      HomeWidgetStore.KIND_ROUTINES, HomeWidgetStore.KIND_CHORES, HomeWidgetStore.KIND_TODAY, HomeWidgetStore.KIND_QUICK_CONTROLS, HomeWidgetStore.KIND_CRYPTO,
+      HomeWidgetStore.KIND_ROUTINES, HomeWidgetStore.KIND_CHORES, HomeWidgetStore.KIND_WORLD_CLOCK_DIGITAL,
+      HomeWidgetStore.KIND_TODAY, HomeWidgetStore.KIND_QUICK_CONTROLS, HomeWidgetStore.KIND_CRYPTO,
       HomeWidgetStore.KIND_NEWS, HomeWidgetStore.KIND_STOCKS,
       // Jarvis personalization: only while "learn from conversations" is on, so the picker is unchanged without it.
       HomeWidgetStore.KIND_SPORTS.takeIf { sports },
@@ -40,7 +41,7 @@ internal object HomeWidgetPicker {
    */
   val livePreviewKinds: Set<String> = setOf(
       HomeWidgetStore.KIND_TIMERS, HomeWidgetStore.KIND_TODO, HomeWidgetStore.KIND_ALARM,
-      HomeWidgetStore.KIND_WORLD_CLOCK, HomeWidgetStore.KIND_QUICK_CONTROLS)
+      HomeWidgetStore.KIND_WORLD_CLOCK, HomeWidgetStore.KIND_WORLD_CLOCK_DIGITAL, HomeWidgetStore.KIND_QUICK_CONTROLS)
 
   /**
    * Kinds whose real widget would fetch or poll, previewed instead by their own layout over what
@@ -69,6 +70,7 @@ internal object HomeWidgetPicker {
     HomeWidgetStore.KIND_TODO -> "Household list"
     HomeWidgetStore.KIND_ALARM -> "Alarm"
     HomeWidgetStore.KIND_WORLD_CLOCK -> "World clock"
+    HomeWidgetStore.KIND_WORLD_CLOCK_DIGITAL -> "Digital world clock"
     HomeWidgetStore.KIND_TODAY -> "Today"
     HomeWidgetStore.KIND_QUICK_CONTROLS -> "Quick controls"
     HomeWidgetStore.KIND_CRYPTO -> "Crypto"
@@ -84,6 +86,10 @@ internal object HomeWidgetPicker {
     else -> "Widget"
   }
 
+  /** A new widget's status, written on its picker tile; null for the established ones. */
+  fun status(kind: String): FeatureStatus? =
+      FeatureRegistry.DIGITAL_WORLD_CLOCK.takeIf { kind == HomeWidgetStore.KIND_WORLD_CLOCK_DIGITAL }
+
   fun icon(kind: String): String = when (kind) {
     HomeWidgetStore.KIND_WEATHER -> "weather"
     HomeWidgetStore.KIND_CALENDAR, HomeWidgetStore.KIND_TODAY -> "calendar"
@@ -91,7 +97,7 @@ internal object HomeWidgetPicker {
     HomeWidgetStore.KIND_TIMERS -> "timer"
     HomeWidgetStore.KIND_TODO -> "notes"
     HomeWidgetStore.KIND_ALARM -> "alarm"
-    HomeWidgetStore.KIND_WORLD_CLOCK -> "clock"
+    HomeWidgetStore.KIND_WORLD_CLOCK, HomeWidgetStore.KIND_WORLD_CLOCK_DIGITAL -> "clock"
     HomeWidgetStore.KIND_QUICK_CONTROLS -> "tools"
     HomeWidgetStore.KIND_NEWS -> "globe"
     HomeWidgetStore.KIND_PHOTO_MEMORY -> "photo"

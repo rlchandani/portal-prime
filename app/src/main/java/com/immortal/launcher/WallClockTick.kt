@@ -33,12 +33,14 @@ import java.util.Date
  *
  * The receiver is scoped to the composition via [DisposableEffect] and unregistered when it leaves. It is registered
  * [ContextCompat.RECEIVER_NOT_EXPORTED] — all three actions are protected system broadcasts, so only the OS delivers them.
+ * With [running] false (a hidden page) nothing is registered and the last time is kept.
  */
 @Composable
-internal fun rememberWallClockMinute(): State<Date> {
+internal fun rememberWallClockMinute(running: Boolean = true): State<Date> {
   val context = LocalContext.current
   val now = remember { mutableStateOf(Date()) }
-  DisposableEffect(context) {
+  DisposableEffect(context, running) {
+    if (!running) return@DisposableEffect onDispose {}
     now.value = Date() // re-read immediately on (re)entry, so a reveal doesn't wait up to a minute for the first tick.
     val receiver = object : BroadcastReceiver() {
       override fun onReceive(c: Context, intent: Intent) { now.value = Date() }
