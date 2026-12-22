@@ -25,6 +25,7 @@ class ScreensaverSettingsChangesTest {
   }
 
   @Test fun liveSettingsDoNot() {
+    assertFalse(ScreensaverSettingsChanges.needsRebuild(base, base.copy(photoPlace = !base.photoPlace)))
     assertFalse(ScreensaverSettingsChanges.needsRebuild(base, base.copy(calendarEnabled = !base.calendarEnabled)))
     assertFalse(ScreensaverSettingsChanges.needsRebuild(base, base.copy(nightClockBrightness = base.nightClockBrightness + 5)))
     assertFalse(ScreensaverSettingsChanges.needsRebuild(base, base.copy(batterySaver = !base.batterySaver)))

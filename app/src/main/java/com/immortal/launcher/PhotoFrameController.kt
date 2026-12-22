@@ -508,6 +508,8 @@ class PhotoFrameController(
       }
     }
 
+    if (!photosOnly) watchPhotoPlace()
+
     // --- fork features layered on top of the Face overlay ---
     // Only spin up TTS when the welcome overlay will actually speak. The greeting uses the
     // Android TTS service selected on the device, keeping any neural engine out-of-process.
@@ -1450,6 +1452,8 @@ class PhotoFrameController(
     stopped = true
     stopPlaceWatch?.invoke()
     stopPlaceWatch = null
+    stopPhotoPlaceWatch?.invoke()
+    stopPhotoPlaceWatch = null
     splitPanel?.stop()
     nightPhotoOverlay?.setActive(false)
     if (sourceDiscoveryDelegate.isInitialized()) sourceDiscovery.close()
@@ -1611,7 +1615,7 @@ class PhotoFrameController(
   private fun loadCaptionForLocal(path: String, g: Int) {
     if (photosOnly) return
     metaIo.execute {
-      val meta = runCatching { PhotoCaption.read(ExifInterface(path)) }.getOrNull()
+      val meta = runCatching { PhotoCaption.read(ExifInterface(path), PhotoPlaces.allowed(context)) }.getOrNull()
       publishCaption(meta, g, runCatching { FreshPhotoStore.badgeFor(context, path) }.getOrNull())
     }
   }
@@ -1622,7 +1626,7 @@ class PhotoFrameController(
     val src = smbSource ?: return
     metaIo.execute {
       val meta =
-          runCatching { src.openStream(path)?.use { PhotoCaption.read(ExifInterface(it)) } }
+          runCatching { src.openStream(path)?.use { PhotoCaption.read(ExifInterface(it), PhotoPlaces.allowed(context)) } }
               .getOrNull()
       publishCaption(meta, g)
     }
@@ -1636,12 +1640,22 @@ class PhotoFrameController(
       return
     }
     // Resolve the place name on this background thread (network) before touching the UI.
-    val place = if (meta?.hasLocation == true) PhotoCaption.placeName(meta.lat!!, meta.lng!!) else null
+    val place = if (meta?.hasLocation == true) PhotoPlaces.nameFor(context, meta.lat!!, meta.lng!!) else null
     val date = meta?.let { PhotoCaption.formatDate(it.dateMillis) }
     // "On this day": an amber badge when the photo was taken on today's month+day in a prior year.
     // A freshly shared photo's "New from <phone> · just now" uses the same badge for its one turn.
     val memory = meta?.let { m -> PhotoCaption.memoryYears(m.dateMillis)?.let { PhotoCaption.memoryLabel(it) } }
-    ui.post { if (g == gen) faceRenderer.setCaption(place, date, memory, fresh) }
+    ui.post { if (g == gen) faceRenderer.setCaption(place?.takeIf { PhotoPlaces.allowed(context) }, date, memory, fresh) }
+  }
+
+  private var stopPhotoPlaceWatch: (() -> Unit)? = null
+
+  /** The setting went off, or a guest came: the place on screen goes at once, also while the frame is covered. */
+  private fun watchPhotoPlace() {
+    stopPhotoPlaceWatch?.invoke()
+    stopPhotoPlaceWatch = PhotoPlaces.observe {
+      view.post { if (!stopped && !PhotoPlaces.allowed(context)) faceRenderer.hideCaptionPlace() }
+    }
   }
 
   private fun applyFit() {
@@ -2955,7 +2969,8 @@ class PhotoFrameController(
   private fun publishTestCaption(photo: SlideshowPhoto) {
     if (photosOnly || !testSourceOn) return
     val scene = testScenes[photo.bitmap] ?: return
-    faceRenderer.setCaption(scene.place, scene.date, if (scene.memory) PhotoCaption.memoryLabel(2) else null)
+    faceRenderer.setCaption(scene.place?.takeIf { PhotoPlaces.allowed(context) }, scene.date,
+        if (scene.memory) PhotoCaption.memoryLabel(2) else null)
   }
 
   private fun fetchWebPhoto(): Bitmap? {

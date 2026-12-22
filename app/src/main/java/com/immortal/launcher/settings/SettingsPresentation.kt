@@ -8,6 +8,11 @@ package com.immortal.launcher.settings
 
 import com.immortal.launcher.ScreensaverConfig
 
+/** Said wherever the switch is shown, in full: it is the only place the household learns what is sent. */
+internal const val PHOTO_PLACE_HELP =
+    "Names the place under your own photos. To find the name, the photo's rough location (about 1 km) is sent to " +
+        "BigDataCloud, an online service. Off sends nothing."
+
 /** Presentation policy shared by the native renderer and phone schema. Never mutates settings. */
 object SettingsPresentation {
   private val advancedControls = setOf(
@@ -42,6 +47,7 @@ object SettingsPresentation {
       "screensaver.intervalSec" to "Seconds between photos, from 5 to 600.",
       "screensaver.photo_motion" to "Let photos move gently between transitions.",
       "screensaver.keep_people_in_frame" to "Keep detected faces visible as photos move.",
+      "screensaver.photoPlace" to PHOTO_PLACE_HELP,
       "screensaver.clockFace" to "Choose how the time appears.",
       "screensaver.photoSource" to "Choose the photos on your screen.",
       "screensaver.dismissTarget" to "Choose what opens when you leave the screensaver.",

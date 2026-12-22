@@ -98,6 +98,12 @@ copies are kept separate for each server, share and account. SMB still connects
 to list the album at startup and may read caption metadata from the server;
 saved copies do not provide offline album discovery.
 
+**Show where photos were taken** (Settings > Photo Frame > On top of photos, per Portal, on by default) names the
+place in the caption of folder and SMB photos in the native and Classic styles. The name comes from BigDataCloud,
+which is sent the photo's location rounded to two decimals (about 1 km), over https. Names are kept in memory only
+and never logged. Off, or in Guest mode, the location isn't read, nothing is sent, and a place on screen goes at
+once (`PhotoPlaces.kt`).
+
 ## Presence-aware behaviour
 
 The screensaver cooperates with the Portal's camera-based presence detection so it can run as a

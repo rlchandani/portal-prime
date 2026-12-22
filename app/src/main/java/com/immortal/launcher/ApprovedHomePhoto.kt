@@ -345,7 +345,7 @@ private fun decodeHomePhoto(open: () -> InputStream?): DecodedHomePhoto? {
   }
   val orientation = exif?.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
       ?: ExifInterface.ORIENTATION_NORMAL
-  val takenMs = exif?.let { PhotoCaption.read(it).dateMillis }
+  val takenMs = exif?.let { PhotoCaption.read(it, withPlace = false).dateMillis }
   return DecodedHomePhoto(oriented(bitmap, orientation), takenMs)
 }
 

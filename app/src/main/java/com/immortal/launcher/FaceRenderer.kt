@@ -879,6 +879,12 @@ class FaceRenderer(
     col.visibility = View.VISIBLE
   }
 
+  /** Takes the place off the caption on screen; the caption goes with it when nothing else is in it. Main thread. */
+  fun hideCaptionPlace() {
+    captionPlace?.apply { visibility = View.GONE; text = "" }
+    if (listOf(captionMemory, captionDate).none { it?.visibility == View.VISIBLE }) captionPanel?.visibility = View.GONE
+  }
+
   /** Metadata has plain text; unchanged content does not need another layout/invalidation. */
   private fun TextView.setMetadataText(value: String) {
     if (text?.toString() == value) return

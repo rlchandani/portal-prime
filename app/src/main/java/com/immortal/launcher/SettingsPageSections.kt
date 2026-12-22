@@ -52,7 +52,7 @@ internal object SettingsPageSections {
             section("Photos", rows(SCREENSAVER, "photoSource", "intervalSec", "shuffle", "includeVideo")),
             section("Sharing", rows(SCREENSAVER, "photoSync", "photoSyncDeletes"), block(B.PHOTO_SYNC),
                 footer = "Shared album: Pictures/Immortal. Photos travel only over your home Wi-Fi."),
-            section("On top of photos", rows(SCREENSAVER, "clockFace", "showNowPlaying", "welcomeEnabled"),
+            section("On top of photos", rows(SCREENSAVER, "clockFace", "photoPlace", "showNowPlaying", "welcomeEnabled"),
                 link("Calendar on the photo frame", P.CALENDAR, "calendar widget events")),
             section("When you tap", rows(SCREENSAVER, "dismissTarget", "gestureWave")),
             section("Advanced", rows(SCREENSAVER, "ambientDashboard"), advanced = true),
