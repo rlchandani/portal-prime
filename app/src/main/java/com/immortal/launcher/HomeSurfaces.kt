@@ -60,6 +60,9 @@ internal fun LiquidGlass(
       modifier = modifier, cornerRadius = cornerRadius, content = content)
 }
 
+/** Light appearance: how much of the background colour covers the wallpaper, on Home and in its preview. */
+internal const val HOME_DAY_WASH_ALPHA = .92f
+
 /** A single day wash keeps chrome readable over every selected wallpaper; night is unchanged. */
 @Composable
 internal fun ApprovedHomeBackground() {
@@ -86,7 +89,7 @@ internal fun ApprovedHomeBackground() {
         ApprovedHomeBackgroundEffects(wallpaper.grain)
       }
     }
-    if (!palette.dark) Box(Modifier.matchParentSize().background(palette.background.copy(alpha = .92f)))
+    if (!palette.dark) Box(Modifier.matchParentSize().background(palette.background.copy(alpha = HOME_DAY_WASH_ALPHA)))
   }
 }
 
