@@ -67,6 +67,8 @@ internal class SplitGlancePanel(private val context: Context) {
   }
   private val glyph = HearthWeatherGlyph(context)
   private val temperature = text(30f, 300)
+  /** Today's high and low, only with "Larger weather" on. */
+  private val weatherRange = text(17f, 400).apply { visibility = View.GONE }
   private val nextColumn = column()
   private val nextTitle = text(24f, 500).apply { ellipsize = TextUtils.TruncateAt.END }
   private val nextTime = text(17f, 400)
@@ -94,6 +96,7 @@ internal class SplitGlancePanel(private val context: Context) {
     weatherRow.addView(glyph, LinearLayout.LayoutParams(dp(30f), dp(30f)).apply { marginEnd = dp(8f) })
     weatherRow.addView(temperature)
     weatherColumn.addView(weatherRow, params(top = 6f))
+    weatherColumn.addView(weatherRange)
     nextColumn.addView(label("NEXT"))
     nextColumn.addView(nextTitle, params(top = 6f))
     nextColumn.addView(nextTime)
@@ -119,6 +122,7 @@ internal class SplitGlancePanel(private val context: Context) {
     fun size(v: TextView, dp: Float) = v.setTextSize(TypedValue.COMPLEX_UNIT_DIP, dp * scale)
     size(brand, t.brand); size(clock, t.clock); size(date, t.date)
     size(temperature, t.temperature); size(nextTitle, t.next); size(nextTime, t.nextTime)
+    size(weatherRange, t.nextTime)
     faintLabels.forEach { size(it, t.label) }
     (ember.layoutParams as? LinearLayout.LayoutParams)?.let {
       it.width = dp(10f); it.height = dp(12f); it.marginEnd = dp(10f); ember.layoutParams = it
@@ -189,7 +193,7 @@ internal class SplitGlancePanel(private val context: Context) {
     val m = nightMix
     listOf(clock, temperature, nextTitle).forEach { it.setTextColor(HearthReadability.lerpArgb(INK, NIGHT_INK, m)) }
     date.setTextColor(HearthReadability.lerpArgb(SUB, NIGHT_SUB, m))
-    nextTime.setTextColor(HearthReadability.lerpArgb(FAINT, NIGHT_FAINT, m))
+    listOf(nextTime, weatherRange).forEach { it.setTextColor(HearthReadability.lerpArgb(FAINT, NIGHT_FAINT, m)) }
     faintLabels.forEach { it.setTextColor(HearthReadability.lerpArgb(FAINT, NIGHT_FAINT, m)) }
     glyph.color = shade(EMBER_GLYPH, m)
     brand.setTextColor(shade(accent, m))
@@ -204,6 +208,20 @@ internal class SplitGlancePanel(private val context: Context) {
       glyph.condition = parsed.first
       if (temperature.text.toString() != parsed.second) temperature.text = parsed.second
     }
+  }
+
+  /** Today's high and low, checked again each minute: they go when that day ends. */
+  private var today: Weather.Today? = null
+
+  fun setToday(value: Weather.Today?, nowMillis: Long) {
+    today = value
+    setWeather(value?.let(LargeWeather::now).orEmpty())
+    showRange(LargeWeather.range(value, nowMillis))
+  }
+
+  private fun showRange(range: String?) {
+    weatherRange.visibility = if (range == null) View.GONE else View.VISIBLE
+    if (range != null && weatherRange.text.toString() != range) weatherRange.text = range
   }
 
   /** The next (or current) event; null hides the column. */
@@ -221,6 +239,7 @@ internal class SplitGlancePanel(private val context: Context) {
       val use24 = ImmortalSettings.use24HourClock(context)
       val locale = Locale.getDefault()
       val time = SimpleDateFormat(if (use24) "H:mm" else "h:mm", locale).format(now)
+      if (today != null) showRange(LargeWeather.range(today, now.time))
       if (time != shownTime) {
         shownTime = time
         clock.text = time

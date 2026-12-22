@@ -21,6 +21,11 @@ back to the upload day. A photo without one shows nothing, a pair shows a date o
 photos show none. The place line keeps its own switch (**Show where photos were taken**). See
 `PhotoCaptureDates.kt`.
 
+**Larger weather** (same place, off by default, Experimental) writes the temperature in large type on its own line
+under the clock, with today's high and low beside it, on the faces that show the weather; the flip clock and photos
+without a clock stay as they are. Split glance keeps its approved size and adds the high and low. It makes one
+Open-Meteo request in place of the small weather's, for the same location (chosen or automatic) and unit.
+
 ![The photo-frame screensaver showing a large clock over a landscape photo](../img/screensaver.png)
 
 ## Return to a pinned app

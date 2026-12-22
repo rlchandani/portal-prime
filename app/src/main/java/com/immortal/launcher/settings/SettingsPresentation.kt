@@ -50,6 +50,7 @@ object SettingsPresentation {
       "screensaver.photoPlace" to PHOTO_PLACE_HELP,
       "screensaver.swipePhotos" to "The photo follows your finger. A light brush changes nothing.",
       "screensaver.photoDate" to "The day a photo was taken, when the photo itself says so.",
+      "screensaver.largeWeather" to "In large type with today's high and low, on the ${com.immortal.launcher.Brand.NAME} clock face.",
       "screensaver.clockFace" to "Choose how the time appears.",
       "screensaver.photoSource" to "Choose the photos on your screen.",
       "screensaver.dismissTarget" to "Choose what opens when you leave the screensaver.",

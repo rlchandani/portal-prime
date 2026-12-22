@@ -631,6 +631,17 @@ object SettingsDomains {
                       scope = SettingScope.DEVICE,
                       feature = FeatureRegistry.PHOTO_DATE),
                   BoolSpec(
+                      "largeWeather",
+                      FeatureRegistry.LARGE_WEATHER.title,
+                      get = { it.largeWeather },
+                      set = ScreensaverConfig::setLargeWeather,
+                      help = "The temperature in large type with today's high and low, on the " + Brand.NAME +
+                          " clock face, the one that shows the weather. Split glance keeps its size and adds the high and low. The place is the one in " +
+                          "Widgets & Calendar › Weather.",
+                      visible = { _, s -> s.enabled },
+                      scope = SettingScope.DEVICE,
+                      feature = FeatureRegistry.LARGE_WEATHER),
+                  BoolSpec(
                       "welcomeEnabled",
                       "Welcome screen",
                       get = { it.welcomeEnabled },
@@ -654,6 +665,7 @@ object SettingsDomains {
                   "photoPlace" to "Display",
                   "swipePhotos" to "Display",
                   "photoDate" to "Display",
+                  "largeWeather" to "Display",
                   "welcomeEnabled" to "Display",
                   "batterySaver" to "Power & sleep",
                   "presenceMode" to "Power & sleep",

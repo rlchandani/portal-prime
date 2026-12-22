@@ -1903,6 +1903,13 @@ class PhotoFrameController(
 
   private fun fetchSplitWeather() {
     if (splitPanel == null) return
+    if (settings.largeWeather) {
+      metaIo.execute {
+        val today = Weather.fetchToday(context)
+        ui.post { if (!stopped) splitPanel?.setToday(today, clock.wallMs()) }
+      }
+      return
+    }
     metaIo.execute {
       val text = runCatching { Weather.fetch(context) }.getOrDefault("")
       ui.post { if (!stopped) splitPanel?.setWeather(text) }
