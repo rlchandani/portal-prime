@@ -232,6 +232,7 @@ object PresenceHub {
 
   /** Waking the display does not establish room occupancy or end an observed dream. */
   private fun onScreenOn(c: Context) {
+    SleepScheduler.onScreenOn(c)
     val next = presenceAfterScreenOn(current, isConfident(c))
     set(next.presence, next.screen, next.confident, c)
   }

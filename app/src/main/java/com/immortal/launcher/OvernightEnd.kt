@@ -33,4 +33,12 @@ internal object OvernightEnd {
   fun wakesPanel(f: Facts): Boolean =
       f.screensaverEnabled && f.overnightEnabled && !f.inWindow && !f.nightClock &&
           f.frameHoldsScreen && !f.screenInteractive && !f.screenOwnedElsewhere
+
+  /**
+   * The same for a window that was turned off, or moved so it is already over: no end alarm will come. [darkByWindow]
+   * says the window put the panel off; a screen someone switched off stays off. The new switches themselves
+   * (window off, night clock on) don't matter, only what darkened the panel.
+   */
+  fun wakesPanelAfterChange(f: Facts, darkByWindow: Boolean): Boolean =
+      darkByWindow && wakesPanel(f.copy(overnightEnabled = true, nightClock = false))
 }

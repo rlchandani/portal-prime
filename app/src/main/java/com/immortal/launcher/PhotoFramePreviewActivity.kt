@@ -90,7 +90,7 @@ class PhotoFramePreviewActivity : ComponentActivity() {
     nightClock = overnight.nightClock
     overnightMode = overnight
     if (overnight == OvernightFrame.SLEEP) {
-      ScreenControl.sleep(this)
+      SleepScheduler.darkenForWindow(this)
       finish()
       return
     }
@@ -204,7 +204,7 @@ class PhotoFramePreviewActivity : ComponentActivity() {
     val config = ScreensaverConfig.load(this)
     val now = OvernightFrame.of(SleepScheduler.isOvernightNow(this), config.overnightNightClock, config.nightClockTone)
     when (OvernightRelaunch.of(overnightMode, now)) {
-      OvernightRelaunch.SLEEP -> { Log.i(TAG, "onNewIntent: overnight is dark now -> sleep"); ScreenControl.sleep(this); finish(); return }
+      OvernightRelaunch.SLEEP -> { Log.i(TAG, "onNewIntent: overnight is dark now -> sleep"); SleepScheduler.darkenForWindow(this); finish(); return }
       OvernightRelaunch.RECREATE -> { Log.i(TAG, "onNewIntent: overnight $overnightMode -> $now, rebuilding"); recreate(); return }
       OvernightRelaunch.KEEP -> Unit
     }

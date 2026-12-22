@@ -68,6 +68,11 @@ object SleepScheduler {
   @Volatile private var nightSessionCtx: Context? = null
   // When the user last unambiguously woke/touched the device (USER_PRESENT or a launcher touch).
   @Volatile private var lastUserWakeAt = 0L
+  /**
+   * The dark window put the panel off and nothing has lit it since. Memory only: a process restarted inside the
+   * window enters the rest state again ([applyOvernightNow]), which sets it again.
+   */
+  @Volatile private var darkByWindow = false
   private val nightSessionElapsed = Runnable {
     nightSessionActive = false
     nightSessionCtx?.let { if (isOvernightNow(it)) enterOvernightRest(it) }
@@ -149,6 +154,16 @@ object SleepScheduler {
     } else if (isOvernightNow(context)) {
       startNightSession(context)
     }
+  }
+
+  /** The panel lit, whoever did it: if it goes dark again, that is no longer the window's doing. */
+  fun onScreenOn(context: Context) {
+    if (isInteractive(context)) darkByWindow = false
+  }
+
+  /** Puts the panel off for the dark overnight window. */
+  internal fun darkenForWindow(context: Context) {
+    darkByWindow = ScreenControl.sleep(context)
   }
 
   /** elapsedRealtime of the last real user wake or launcher touch, or 0 when none this process. */
@@ -321,7 +336,7 @@ object SleepScheduler {
         // Keep the system Dream suppressed for the window, then blank without an Activity launch
         // (no flash). Mirrors enterOvernightRest's dark path minus the screen-on round-trip.
         SettingsGuard.setSystemScreensaverEnabled(context, false)
-        ScreenControl.sleep(context)
+        darkenForWindow(context)
         true
       }
     }
@@ -351,7 +366,12 @@ object SleepScheduler {
   fun applyOvernightNow(context: Context) {
     scheduleOvernight(context)
     when (classifyOvernightApply(inWindow = isOvernightNow(context), interactive = isInteractive(context))) {
-      OvernightApply.LEAVE -> Unit
+      OvernightApply.LEAVE -> {
+        val dark = darkByWindow
+        darkByWindow = false
+        // Read the rest only when it matters: this also runs at every app start.
+        if (dark && OvernightEnd.wakesPanelAfterChange(overnightEndFacts(context), dark)) wakeFrame(context)
+      }
       OvernightApply.START_SESSION -> {
         SettingsGuard.reaffirmScreensaver(context)
         startNightSession(context)
@@ -376,8 +396,13 @@ object SleepScheduler {
     Log.i(TAG, "overnight end → restore screensaver")
     SettingsGuard.reaffirmScreensaver(context)
     scheduleOvernight(context)
-    if (!OvernightEnd.wakesPanel(overnightEndFacts(context))) return
-    Log.i(TAG, "overnight end → wake the always-on frame")
+    if (isOvernightNow(context)) return // moved, or the clock changed: the window still owns the panel
+    darkByWindow = false
+    if (OvernightEnd.wakesPanel(overnightEndFacts(context))) wakeFrame(context)
+  }
+
+  private fun wakeFrame(context: Context) {
+    Log.i(TAG, "overnight over → wake the always-on frame")
     ScreenControl.wake(context)
     launchFrame(context, "morning frame", dismissApp = true)
   }
@@ -410,7 +435,7 @@ object SleepScheduler {
       ScreenControl.wake(context) // the window may start while the screen is already off
       launchFrame(context, "night clock", dismissApp = false)
     } else {
-      ScreenControl.sleep(context)
+      darkenForWindow(context)
     }
   }
 
