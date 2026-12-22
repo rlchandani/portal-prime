@@ -112,7 +112,11 @@ private fun BriefingHost(personId: String?, onDismiss: () -> Unit, onSpeak: (Str
       inputs = inputs?.copy(nowMs = System.currentTimeMillis())
     }
   }
-  val briefing = remember(inputs, personal) { inputs?.copy(personal = personal)?.let(BriefingBuilder::build) }
+  // Guest mode turned on or off (or running out) while the briefing is open changes it at once.
+  val guests by GuestMode.state.collectAsState()
+  val briefing = remember(inputs, personal, guests) {
+    inputs?.copy(personal = personal)?.forGuests { GuestMode.hides(it) }?.let(BriefingBuilder::build)
+  }
   LaunchedEffect(briefing?.complete, speakTimedOut) {
     val text = briefing?.spoken ?: return@LaunchedEffect
     if (spoken || !(briefing.complete || speakTimedOut)) return@LaunchedEffect

@@ -58,7 +58,22 @@ internal data class BriefingInputs(
     val quiet: Boolean = false,
     /** Who's there? recognised an adult: the briefing is theirs ([BriefingPersonalPolicy]). */
     val personal: BriefingPersonalInputs? = null,
-)
+    /** Guest mode: these sections are left out, not shown as empty ([forGuests]). */
+    val calendarHidden: Boolean = false,
+    val listHidden: Boolean = false,
+) {
+  /**
+   * What a guest may see and hear: no household calendar, no shared list, nobody's personal briefing. [hides] is
+   * [GuestMode.hides]; with Guest mode off these inputs come back unchanged. Pure.
+   */
+  fun forGuests(hides: (GuestContent) -> Boolean): BriefingInputs {
+    val calendar = hides(GuestContent.CALENDAR)
+    val list = hides(GuestContent.HOUSEHOLD_LIST)
+    if (!calendar && !list) return this
+    return copy(personal = null, calendarHidden = calendar, listHidden = list,
+        events = if (calendar) BriefingPart.Ready(null) else events, listItems = if (list) emptyList() else listItems)
+  }
+}
 
 internal enum class BriefingSectionKind(val icon: String) {
   WEATHER("weather"),
