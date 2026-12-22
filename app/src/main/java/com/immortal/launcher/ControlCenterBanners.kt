@@ -60,6 +60,7 @@ internal object ControlCenterBanners {
   /** The real alert, kept through an accessibility unbind (see [OverlayHold]); previews are never held. */
   private var real = OverlayHold<CcBannerHold.Entry>()
   private var restored = false
+  private var queue = CcBannerQueue()
   private val previewTimeout = Runnable { if (showing?.preview == true) removeView() }
   private val realExpiry = Runnable { expireReal() }
 
@@ -97,12 +98,30 @@ internal object ControlCenterBanners {
     Log.i(TAG, "control center ${alert.severity.name.lowercase()} alert shown")
     main.post {
       val takeover = decision.show == CcBannerPolicy.Show.TAKEOVER
+      restoreOnce(app)
+      if (!takeover && CcBannerQueue.waits(CcBannerHold.slot(real, showing), alert)) {
+        queue = queue.add(CcBannerQueue.Item(alert, OverlayHoldStore.now()))
+        return@post
+      }
+      val replaced = real.held?.payload?.alert
       if (!holdReal(app, alert, takeover)) return@post
+      // An info banner cut short by something more urgent gets its turn afterwards.
+      if (replaced != null && replaced.severity == CcSeverity.INFO)
+        queue = queue.add(CcBannerQueue.Item(replaced, OverlayHoldStore.now()))
       if (decision.sound) {
         val volume = ((chime?.volume ?: 0) / PERCENT).coerceIn(MIN_VOLUME, 1f)
         runCatching { ChimePlayer.playPing(app, CRITICAL_RINGS, volume) }.onFailure { Log.w(TAG, "alert sound failed", it) }
       }
     }
+  }
+
+  /** The slot is free: the next waiting info banner takes it. */
+  private fun showNext() {
+    val app = app ?: return
+    if (real.held != null) return
+    val (item, rest) = queue.next(OverlayHoldStore.now())
+    queue = rest
+    if (item != null) holdReal(app, item.alert, takeover = false)
   }
 
   /**
@@ -185,7 +204,7 @@ internal object ControlCenterBanners {
 
   private fun expireReal() {
     real = real.expire(OverlayHoldStore.now())
-    if (real.held == null) { persist(); if (showing?.preview == false) removeView() } else scheduleExpiry(OverlayHoldStore.now())
+    if (real.held == null) { persist(); if (showing?.preview == false) removeView(); showNext() } else scheduleExpiry(OverlayHoldStore.now())
   }
 
   /** The user (or [hide]) dismissed the real alert: it is not brought back by a rebind. */
@@ -229,10 +248,10 @@ internal object ControlCenterBanners {
   }
 
   /** Closes the real alert and any preview. */
-  fun hide() = main.post { dismissReal(); removeView() }
+  fun hide() = main.post { queue = CcBannerQueue(); dismissReal(); removeView() }
 
   /** A button on the drawn banner: a preview just closes, a real alert is dismissed for good. */
-  private fun close(preview: Boolean) = if (preview) removeView() else dismissReal()
+  private fun close(preview: Boolean) = if (preview) removeView() else { dismissReal(); showNext() }
 
   private fun removeView() {
     main.removeCallbacks(previewTimeout)

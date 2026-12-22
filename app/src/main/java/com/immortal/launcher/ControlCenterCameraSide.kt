@@ -102,14 +102,15 @@ private const val FAILED = "Home Assistant didn't take the request."
 internal fun CcCameraRecent(camera: CcEntity, near: CcCameraLogic.Context, modifier: Modifier) {
   val c = LocalCc.current
   val motion = near.motion
+  val time: (Long) -> String = { CcSince.label(it, System.currentTimeMillis(), ::ccTime) }
   Column(modifier.ccCard().padding(22.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     CcSectionLabel("Recent")
-    EventRow("cam", cameraState(camera), camera.lastChanged.takeIf { it > 0 }?.let { "since ${ccTime(it)}" } ?: "", highlighted = false)
+    EventRow("cam", cameraState(camera), camera.lastChanged.takeIf { it > 0 }?.let { "since ${time(it)}" } ?: "", highlighted = false)
     motion.forEach { m ->
       val on = m.state == "on"
       val title = if (on) "Motion · ${m.name}" else "No motion · ${m.name}"
-      val time = m.lastChanged.takeIf { it > 0 }?.let { if (on) "since ${ccTime(it)}" else "last ${ccTime(it)}" } ?: ""
-      EventRow("motion", title, time, highlighted = on)
+      val since = m.lastChanged.takeIf { it > 0 }?.let { if (on) "since ${time(it)}" else "last ${time(it)}" } ?: ""
+      EventRow("motion", title, since, highlighted = on)
     }
     if (motion.isEmpty()) Text("No motion sensor next to this camera. Put one in the same room on the plan to see activity here.",
         color = c.sec, fontSize = 18.sp, lineHeight = 25.sp)

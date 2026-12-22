@@ -140,14 +140,16 @@ internal object CcSlices {
   fun lockWhoWhen(s: CcUiState, e: CcEntity): String {
     val who = CcSheetLogic.who(s, e)
     val verb = CcSheetLogic.lockText(e.state)
-    val parts = listOfNotNull(who?.let { "$verb by $it" } ?: verb.takeIf { e.lastChanged > 0 }, e.lastChanged.takeIf { it > 0 }?.let { ccTime(it) })
+    val parts = listOfNotNull(who?.let { "$verb by $it" } ?: verb.takeIf { e.lastChanged > 0 }, e.lastChanged.takeIf { it > 0 }?.let { CcSince.label(it, s.now, ::ccTime) })
     return parts.joinToString(" · ").ifEmpty { "Home Assistant hasn't said who changed it" }
   }
 
   fun garageSince(s: CcUiState, e: CcEntity): String {
     if (e.lastChanged <= 0) return ""
     val who = CcSheetLogic.who(s, e)
-    val verb = if (e.isOpen) "Since" else "Closed at"
-    return listOfNotNull("$verb ${ccTime(e.lastChanged)}", who).joinToString(" · ")
+    val at = CcSince.label(e.lastChanged, s.now, ::ccTime)
+    // "Closed at 7:25 pm" today; "Closed Tue 7:25 pm" once the day matters.
+    val verb = if (e.isOpen) "Since" else if (at == ccTime(e.lastChanged)) "Closed at" else "Closed"
+    return listOfNotNull("$verb $at", who).joinToString(" · ")
   }
 }
