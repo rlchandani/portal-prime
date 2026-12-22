@@ -25,6 +25,10 @@ import org.json.JSONObject
 /** Live status string for the settings screen (mirrors MultiRoomStatus). */
 object MqttStatus {
   @Volatile var text: String = ""
+
+  /** Pure: the line under the form. Without a saved [host] the publisher never starts, so it has nothing to say. */
+  internal fun line(host: String, text: String): String =
+      if (host.isBlank()) "Enter your broker's address and tap Apply." else text.ifBlank { "Starting…" }
 }
 
 /**

@@ -260,7 +260,7 @@ internal fun MqttContent() {
           // Live connection status — gives Apply visible feedback (Connecting… → Connected).
           error?.let { Text(it, color = IosRed, fontSize = Sizes.rowSub, modifier = Modifier.padding(horizontal = CardInset, vertical = 18.dp)) }
           Text(
-              status.ifBlank { "Starting…" },
+              MqttStatus.line(baseline.host, status),
               color = IosBlue,
               fontSize = Sizes.rowSub,
               modifier = Modifier.padding(start = CardInset, end = CardInset, top = 12.dp, bottom = 16.dp),
