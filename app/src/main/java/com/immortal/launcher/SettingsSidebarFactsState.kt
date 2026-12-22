@@ -16,16 +16,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.awaitCancellation
 
-private val SidebarFactPrefs = listOf(ScreensaverConfig.PREFS, AlarmConfig.PREFS, WallpaperConfig.PREFS)
+private val SidebarFactPrefs = listOf(ScreensaverConfig.PREFS, AlarmConfig.PREFS, MoreAlarms.PREFS,
+    AlarmLedgerStore.PREFS, WallpaperConfig.PREFS)
 private const val SCREENSAVER_ENABLED_KEY = "enabled"
 private const val SCREENSAVER_ENABLED_DEFAULT = true
 
 internal fun loadSettingsSidebarFacts(context: Context): SettingsSidebarFacts {
     val frameOn = context.getSharedPreferences(ScreensaverConfig.PREFS, Context.MODE_PRIVATE)
         .getBoolean(SCREENSAVER_ENABLED_KEY, SCREENSAVER_ENABLED_DEFAULT)
-    val alarm = AlarmConfig.load(context)
+    val alarms = AlarmWords.facts(context)
+    val next = AlarmWords.nextMinuteOfDay(alarms)
     val wallpaper = wallpaperHintLabel(WallpaperConfig.load(context).mode, WallpaperChoices)
-    return SettingsSidebarFacts(frameOn, alarm.enabled, alarm.hour * 60 + alarm.minute, wallpaper)
+    return SettingsSidebarFacts(frameOn, next != null, next ?: 0, wallpaper, alarms.use24)
 }
 
 /**

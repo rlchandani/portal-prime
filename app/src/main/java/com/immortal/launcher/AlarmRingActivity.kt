@@ -83,12 +83,13 @@ class AlarmRingActivity : ComponentActivity() {
     label = intent.getStringExtra(EXTRA_LABEL) ?: "Alarm"
     alarmId = intent.getIntExtra(AlarmRinging.EXTRA_ID, MoreAlarms.MAIN_ID)
     val alarm = AlarmConfig.load(this)
-    val previewTime = String.format(Locale.getDefault(), "%02d:%02d", alarm.hour, alarm.minute)
+    val use24 = ImmortalSettings.use24HourClock(this)
+    val previewTime = AlarmWords.time(alarm.hour, alarm.minute, use24)
     setContent {
       PortalPrimeTheme(darkTheme = true) {
         CompositionLocalProvider(LocalApprovedPalette provides ApprovedToolsPalette) {
           if (!preview) CloseWhenRingEnds()
-          AlarmRingScreen(label, preview, previewTime, onDismiss = ::dismiss, onSnooze = ::snooze)
+          AlarmRingScreen(label, preview, previewTime, use24, onDismiss = ::dismiss, onSnooze = ::snooze)
         }
       }
     }
@@ -135,7 +136,7 @@ class AlarmRingActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AlarmRingScreen(label: String, preview: Boolean, previewTime: String, onDismiss: () -> Unit, onSnooze: () -> Unit) {
+private fun AlarmRingScreen(label: String, preview: Boolean, previewTime: String, use24: Boolean, onDismiss: () -> Unit, onSnooze: () -> Unit) {
   BackHandler(onBack = onDismiss)
   var now by remember { mutableStateOf(Date()) }
   LaunchedEffect(preview) {
@@ -144,7 +145,7 @@ private fun AlarmRingScreen(label: String, preview: Boolean, previewTime: String
       delay(1000)
     }
   }
-  val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+  val timeFmt = remember(use24) { SimpleDateFormat(if (use24) "HH:mm" else "h:mm a", Locale.getDefault()) }
 
   Box(
       modifier = Modifier.fillMaxSize().background(ApprovedToolsPalette.background),

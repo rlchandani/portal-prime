@@ -209,7 +209,9 @@ class ApprovedToolsSummariesTest {
       try {
         // This suite owns the five preference-backed summaries; the live ones (call roster,
         // caches, reminders) are worded and tested in ToolsSummaryTextTest.
-        ApprovedToolsSummaries.load(fixture.context, nowMillis = NOW).filterKeys { it in PREFERENCE_BACKED }
+        org.mockito.Mockito.mockStatic(android.text.format.DateFormat::class.java).use {
+          ApprovedToolsSummaries.load(fixture.context, nowMillis = NOW).filterKeys { it in PREFERENCE_BACKED }
+        }
       } finally {
         fixture.verifyNoPreferenceEdits()
       }
@@ -230,6 +232,13 @@ class ApprovedToolsSummariesTest {
 
     init {
       `when`(context.getSharedPreferences("immortal_alarm", Context.MODE_PRIVATE)).thenReturn(alarm)
+      val empty = ScreensaverTestPrefs() // built first: it stubs a mock of its own
+      val clock24 = ScreensaverTestPrefs(mapOf("clock_format" to ImmortalSettings.CLOCK_24))
+      // The alarm card reads every alarm, a pending snooze and the household's clock format.
+      `when`(context.getSharedPreferences("immortal_alarms_more", Context.MODE_PRIVATE)).thenReturn(empty)
+      `when`(context.getSharedPreferences("immortal_alarm_ledger", Context.MODE_PRIVATE)).thenReturn(empty)
+      `when`(context.getSharedPreferences("immortal_settings", Context.MODE_PRIVATE))
+          .thenReturn(clock24)
       `when`(context.getSharedPreferences("immortal_timers", Context.MODE_PRIVATE)).thenReturn(timers)
       `when`(context.getSharedPreferences("immortal_countdown", Context.MODE_PRIVATE)).thenReturn(countdowns)
       `when`(context.getSharedPreferences("immortal_cameras", Context.MODE_PRIVATE)).thenReturn(cameras)

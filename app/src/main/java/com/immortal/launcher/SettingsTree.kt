@@ -112,7 +112,7 @@ internal object SettingsTree {
             lede = "What shows when nobody is using the Portal.",
             keywords = "screensaver slideshow idle photos style motion interval shuffle videos fit now playing welcome screen tap to exit wave gesture ambient dashboard"),
         SettingsPageDef(P.ALARMS, "Alarms & Wake", "timer", C.AMBER, SettingsGroup.MOST_USED,
-            lede = "One alarm, an optional sunrise that brightens the screen before it, and the morning briefing.",
+            lede = "Your alarms, an optional sunrise that brightens the screen before it, and the morning briefing.",
             keywords = "alarm wake sunrise ramp repeat days morning briefing good morning summary read aloud"),
         SettingsPageDef(P.NIGHT, "Night & Sleep", "sleep", C.INDIGO, SettingsGroup.MOST_USED,
             lede = "Screen off overnight, the dim night clock, the sleep timer and the lamp.",

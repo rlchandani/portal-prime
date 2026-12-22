@@ -23,13 +23,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.selected
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import android.util.Log
+import android.widget.Toast
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.immortal.launcher.ui.theme.PortalPrimeTheme
 import java.text.DateFormatSymbols
 import java.util.Calendar
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** Set the wake-up alarm: time, which days, and a label. Opened from Tools. */
 class AlarmSettingsActivity : ComponentActivity() {
@@ -66,6 +78,22 @@ internal fun AlarmContent() {
   val pageActive = LocalApprovedLauncherPageActive.current
   val editor = remember(application) { alarmSettingsEditor(application) }
   var config by remember(editor) { mutableStateOf(editor.snapshot) }
+  val scope = rememberCoroutineScope()
+  val saving = remember(editor) { Mutex() }
+  // Saving re-arms every alarm through AlarmManager: off the main thread and one at a time, as Tools does.
+  fun edit(change: AlarmSettingsEditor.() -> AlarmConfig.Config) {
+    scope.launch {
+      config = try {
+        saving.withLock { withContext(Dispatchers.IO) { editor.change() } }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.w("ImmortalAlarm", "couldn't save the alarm", e)
+        Toast.makeText(application, "Couldn’t save the alarm. Try again.", Toast.LENGTH_SHORT).show()
+        withContext(Dispatchers.IO) { AlarmConfig.load(application) }
+      }
+    }
+  }
   DisposableEffect(application, owner, editor, pageActive) {
     var active = false
     var stopObserving: (() -> Unit)? = null
@@ -120,27 +148,39 @@ internal fun AlarmContent() {
       // One card, as in the approved mock: the switch, its time and its days belong together.
       ApprovedSettingsSectionLabel("Alarm")
       Card {
-        ToggleRow("Alarm", enabled) { config = editor.setEnabled(it) }
+        ToggleRow("Alarm", enabled) { on -> edit { setEnabled(on) } }
         Divider()
         ApprovedClockTimeSetting(
             title = "Alarm time",
             value = hour * 60 + minute,
-            valueLabel = String.format(Locale.ROOT, "%02d:%02d", hour, minute),
-            help = "Choose the alarm time in 24-hour format.",
+            help = "Choose when this alarm rings.",
             enabled = true,
-            onApply = { config = editor.setTime(it / 60, it % 60) },
+            onApply = { minutes -> edit { setTime(minutes / 60, minutes % 60) } },
         )
         Divider()
-        SettingsDayChipsRow("Repeat", ALARM_DAY_LABELS, days, weekdayNames) { config = editor.toggleDay(it) }
+        SettingsDayChipsRow("Repeat", ALARM_DAY_LABELS, days, weekdayNames) { day -> edit { toggleDay(day) } }
       }
       FooterNote(repeatNote)
 
-      val next = remember(config, ClockChangeAlarms.revision) {
-        AlarmConfig.nextTrigger(config)
-      }
-      val fmt = remember { java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.util.Locale.getDefault()) }
-      SettingsStatusLine(
-          if (next != null) "Next: " + fmt.format(java.util.Date(next))
-          else "Alarm is off.")
+      AlarmStatusLines(pageActive)
     }
+}
+
+/** What will really ring: a snooze, a missed alarm, the next of every alarm (not only this page's) and the others on. */
+@Composable
+private fun AlarmStatusLines(pageActive: Boolean) {
+  val context = LocalContext.current.applicationContext
+  val scope = rememberCoroutineScope()
+  val facts by rememberAlarmFacts(pageActive)
+  val f = facts ?: return
+  AlarmWords.snoozed(f)?.let { text ->
+    Spacer(Modifier.height(16.dp))
+    Card { NavRow(text, value = "Turn off") { scope.turnOffSnoozes(context) } }
+  }
+  AlarmWords.missed(f)?.let { text ->
+    Spacer(Modifier.height(16.dp))
+    Card { NavRow(text, value = "OK") { scope.markMissedSeen(context) } }
+  }
+  SettingsStatusLine(AlarmWords.next(f))
+  AlarmWords.others(f)?.let { SettingsStatusLine(it) }
 }

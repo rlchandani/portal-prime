@@ -28,6 +28,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -39,13 +40,13 @@ import com.immortal.launcher.settings.IntSpec
 @Composable
 internal fun <S> ApprovedClockTimeSetting(
     spec: IntSpec<S>, value: Int, help: String?, enabled: Boolean, onApply: (Int) -> Unit,
-) = ApprovedClockTimeSetting(spec.title, value, spec.format(value), help, enabled, onApply)
+) = ApprovedClockTimeSetting(spec.title, value, help, enabled, onApply)
 
 /** Composite hour/minute settings use the same editor without inventing a persisted scalar. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ApprovedClockTimeSetting(
-    title: String, value: Int, valueLabel: String, help: String?, enabled: Boolean,
+    title: String, value: Int, help: String?, enabled: Boolean,
     onApply: (Int) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -54,7 +55,10 @@ internal fun ApprovedClockTimeSetting(
     val canEditNow by rememberUpdatedState(canEdit)
     val applyNow by rememberUpdatedState(onApply)
     SideEffect { if (!canEdit) open = false }
-    NavRow(title, valueLabel, enabled = canEdit) {
+    val context = LocalContext.current
+    // The household's Time format, like every clock on Home; the dial itself stays 24-hour.
+    val use24 = remember(value) { ImmortalSettings.use24HourClock(context) }
+    NavRow(title, AlarmWords.time(value / 60, value % 60, use24), enabled = canEdit) {
         if (canEditNow) open = true
     }
     if (open && canEdit) {

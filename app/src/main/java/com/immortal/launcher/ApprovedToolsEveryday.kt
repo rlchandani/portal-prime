@@ -153,6 +153,9 @@ internal fun ToolsAlarmContent() {
   var draftHour by rememberSaveable(stateSaver = EverydayNumberTextSaver) { mutableStateOf("7") }
   var draftMinute by rememberSaveable(stateSaver = EverydayNumberTextSaver) { mutableStateOf("0") }
   val alarm = load.value
+  val facts by rememberAlarmFacts(paneActive)
+  val use24 = facts?.use24 ?: remember { ImmortalSettings.use24HourClock(appContext) }
+  val scope = rememberCoroutineScope()
 
   fun changeAlarm(change: (Context) -> AlarmConfig.Config, closeEditor: Boolean = false) {
     operations.run("Couldn’t save the alarm. Try again.", task = {
@@ -174,18 +177,32 @@ internal fun ToolsAlarmContent() {
       EverydayLoadStatus(load)
       if (alarm != null) {
         EverydayValue(
-            String.format(Locale.ROOT, "%02d:%02d", alarm.hour, alarm.minute),
-            size = 168, centered = true,
+            AlarmWords.time(alarm.hour, alarm.minute, use24),
+            size = if (use24) 168 else 128, centered = true,
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp))
         val next = remember(alarm, paneActive, ClockChangeAlarms.revision) {
           if (paneActive) AlarmConfig.nextTrigger(alarm) else null
         }
         // Formatted once per change of the next trigger, not on every recomposition.
         val nextText = remember(next) {
-          next?.let { "Next: " + SimpleDateFormat("EEE d MMM, HH:mm", Locale.getDefault()).format(Date(it)) }
+          next?.let { "Next: " + SimpleDateFormat(if (use24) "EEE d MMM, HH:mm" else "EEE d MMM, h:mm a", Locale.getDefault()).format(Date(it)) }
         }
-        ToolsText(nextText ?: "Your alarm is turned off", secondary = true,
+        ToolsText(nextText ?: "This alarm is turned off", secondary = true,
             modifier = Modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally))
+        facts?.let { f ->
+          AlarmWords.snoozed(f)?.let { text ->
+            EverydayActions {
+              ToolsText(text)
+              ToolsButton("Turn off snooze") { scope.turnOffSnoozes(appContext) }
+            }
+          }
+          AlarmWords.missed(f)?.let { text ->
+            EverydayActions {
+              ToolsText(text)
+              ToolsButton("OK") { scope.markMissedSeen(appContext) }
+            }
+          }
+        }
         Spacer(toolsFillWeight())
         ToolsText("Repeat", secondary = true)
         Spacer(Modifier.height(12.dp))

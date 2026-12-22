@@ -271,7 +271,7 @@ internal fun <S> SettingControl(
             }
             NativeSettingsEditor.CLOCK_TIME -> {
                 val s = spec as IntSpec<S>
-                ApprovedClockTimeSetting(title, s.get(snapshot), s.format(s.get(snapshot)), help, editsEnabled) {
+                ApprovedClockTimeSetting(title, s.get(snapshot), help, editsEnabled) {
                     onApply(s.key, it)
                 }
             }

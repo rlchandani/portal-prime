@@ -705,6 +705,7 @@ internal fun LauncherScreen(
           RoutineHomeToast(Modifier.align(Alignment.BottomCenter).then(toastSides).padding(bottom = 24.dp))
           ChoresCelebrationBanner(Modifier.align(Alignment.BottomCenter).then(toastSides))
           ReminderAlertBanner(Modifier.align(Alignment.BottomCenter).then(toastSides))
+          MissedAlarmBanner(Modifier.align(Alignment.BottomCenter).then(toastSides))
           MusicV3PausedNote(Modifier.align(Alignment.BottomCenter).then(toastSides).padding(bottom = 24.dp))
           WhosThereHiChip(Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
           // The "Hey Jarvis" listening indicator now lives in the bottom-start tap-to-talk orb

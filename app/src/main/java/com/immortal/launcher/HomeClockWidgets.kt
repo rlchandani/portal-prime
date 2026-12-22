@@ -208,6 +208,7 @@ internal fun ImmortalAlarmWidget(modifier: Modifier = Modifier) {
     HomeAlarmSummary.shown(listOf(MoreAlarms.Alarm(MoreAlarms.MAIN_ID, cfg)) + more, System.currentTimeMillis())
   }
   val armed = shown.remainingMinutes != null
+  val facts by rememberAlarmFacts(active)
   val scope = rememberCoroutineScope()
   val open: () -> Unit = { context.openApprovedHomeSettings("alarm") }
   // Preserve the editable alarm time and inline enabled control within the approved card.
@@ -238,7 +239,7 @@ internal fun ImmortalAlarmWidget(modifier: Modifier = Modifier) {
       }
     }
     Text(
-        HomeAlarmSummary.caption(shown),
+        facts?.let(AlarmWords::snoozed) ?: HomeAlarmSummary.caption(shown),
         color = ApprovedHomePalette.Secondary,
         fontSize = 22.sp,
         lineHeight = 30.sp,

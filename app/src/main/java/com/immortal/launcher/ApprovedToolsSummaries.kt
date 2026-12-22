@@ -20,11 +20,7 @@ import kotlinx.coroutines.CancellationException
 internal object ApprovedToolsSummaries {
     fun load(context: Context, nowMillis: Long = System.currentTimeMillis()): Map<String, String> =
         mapOf(
-            "alarm" to summary {
-                val alarm = AlarmConfig.load(context)
-                if (!alarm.enabled) "Off" else String.format(Locale.getDefault(), "%02d:%02d · %s",
-                    alarm.hour, alarm.minute, if (alarm.days.isEmpty()) "Once" else "Repeating")
-            },
+            "alarm" to summary { AlarmWords.tile(AlarmWords.facts(context, nowMillis)) },
             "timers" to summary {
                 val running = TimerConfig.load(context).map { it.endAtMillis }.filter { it > nowMillis }
                 ToolsSummaryText.timers(running.size, running.minOrNull(), nowMillis)

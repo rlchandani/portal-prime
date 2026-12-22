@@ -277,12 +277,12 @@ internal fun DisplaySection(parts: Set<DisplayPart>) {
       if (ns.enabled) {
         Divider()
         // Times open the same clock editor as every other time row; warmth is a level slider.
-        ApprovedClockTimeSetting("From", ns.startMin, clockLabel(ns.startMin), null, enabled = true) { next ->
+        ApprovedClockTimeSetting("From", ns.startMin, null, enabled = true) { next ->
           DisplayControl.setNightShiftStart(context, next)
           updateNightShift { it.copy(startMin = next) }
         }
         Divider()
-        ApprovedClockTimeSetting("Until", ns.endMin, clockLabel(ns.endMin), null, enabled = true) { next ->
+        ApprovedClockTimeSetting("Until", ns.endMin, null, enabled = true) { next ->
           DisplayControl.setNightShiftEnd(context, next)
           updateNightShift { it.copy(endMin = next) }
         }
@@ -294,5 +294,6 @@ internal fun DisplaySection(parts: Set<DisplayPart>) {
       }
     }
     FooterNote("Warms the screen with an amber tint during the night window, easier on the eyes after dark.")
+    if (ns.enabled && ns.startMin == ns.endMin) FooterNote("Night Shift starts and ends at the same time, so it never runs.")
   }
 }

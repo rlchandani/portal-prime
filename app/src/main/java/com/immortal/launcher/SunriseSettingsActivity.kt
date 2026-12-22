@@ -141,7 +141,6 @@ internal fun SunriseContent() {
         ApprovedClockTimeSetting(
             title = "Wake time",
             value = settings.hour * 60 + settings.minute,
-            valueLabel = "%02d:%02d".format(settings.hour, settings.minute),
             help = "Choose your wake time with the clock or enter an exact hour and minute.",
             enabled = !applying,
         ) { minutes ->
@@ -183,7 +182,8 @@ internal fun SunriseContent() {
       })
     }
     val next = remember(settings, ClockChangeAlarms.revision) { SunriseConfig.nextTrigger(settings) }
-    val fmt = remember { java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.util.Locale.getDefault()) }
+    val use24 = ImmortalSettings.use24HourClock(context)
+    val fmt = remember(use24) { java.text.SimpleDateFormat(if (use24) "EEE d MMM, HH:mm" else "EEE d MMM, h:mm a", java.util.Locale.getDefault()) }
     SettingsStatusLine(if (next != null) "Next: " + fmt.format(java.util.Date(next)) else "Sunrise is off.")
     SettingsCardGap()
     PrimaryPillButton("Preview (1-min ramp)", enabled = !applying) {
