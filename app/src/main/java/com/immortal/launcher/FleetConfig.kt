@@ -10,7 +10,6 @@ package com.immortal.launcher
 import android.content.Context
 import android.os.Build
 import java.io.File
-import java.security.SecureRandom
 import org.json.JSONObject
 
 /**
@@ -71,16 +70,24 @@ object FleetConfig {
   @Synchronized
   fun token(c: Context): String {
     prefs(c).getString("token", null)?.let { if (it.isNotBlank()) return it }
-    val fresh = newToken()
+    val fresh = FleetTokenRotation.randomToken()
     // Committed, not applied: the kit may record this token and then kill the process.
     prefs(c).edit().putString("token", fresh).commit()
     return fresh
   }
 
-  private fun newToken(): String {
-    val bytes = ByteArray(16)
-    SecureRandom().nextBytes(bytes)
-    return bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+  /** True once the current token has been in shared storage and has not been rotated since. */
+  fun tokenRotationDue(c: Context): Boolean = prefs(c).getBoolean(FleetTokenRotation.ROTATION_DUE, false)
+
+  internal fun tokenRotation(c: Context) = FleetTokenRotation(
+      prefs = { prefs(c) },
+      currentToken = { token(c) },
+      onRotated = { old -> dropManifestHolding(c, old) })
+
+  /** A copy of a retired token is useless, and would mislead a kit that reads it. */
+  private fun dropManifestHolding(c: Context, retired: String) {
+    val file = manifestFile(c)
+    if (file.exists() && file.readText().contains(retired)) file.delete()
   }
 
   // --- free-form config bag (POST /config { "set": {...} }) ------------------
@@ -111,6 +118,7 @@ object FleetConfig {
   private fun writeManifest(c: Context) {
     runCatching {
       fleetDir(c).mkdirs()
+      if (prefs(c).contains("token")) markTokenExposed(c)
       val json =
           JSONObject()
               .put("name", name(c))
@@ -131,7 +139,11 @@ object FleetConfig {
           manifestFile(c),
           File(c.dataDir, "shared_prefs/$PREFS.xml"),
           prefs(c).getString("token", null),
-          now)
+          now,
+          markExposed = { markTokenExposed(c) })
+
+  private fun markTokenExposed(c: Context): Boolean =
+      tokenRotationDue(c) || prefs(c).edit().putBoolean(FleetTokenRotation.ROTATION_DUE, true).commit()
 
   /**
    * Apply a kit-written `provision.json` (`{name?, enabled?}`) if present, then

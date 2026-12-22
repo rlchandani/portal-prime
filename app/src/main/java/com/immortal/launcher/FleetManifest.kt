@@ -22,15 +22,19 @@ internal object FleetManifest {
   private val STORED_TOKEN = Regex("<string name=\"token\">([^<]+)</string>")
 
   /** Delete [manifest] when due. Returns the delay before another try, or null when it is gone. */
-  fun retire(manifest: File, preferences: File, liveToken: String?, now: Long): Long? {
+  fun retire(manifest: File, preferences: File, liveToken: String?, now: Long,
+      markExposed: () -> Boolean): Long? {
     if (!manifest.exists()) return null
     val age = now - manifest.lastModified()
     if (age in 0 until WINDOW_MS) return WINDOW_MS - age
     val stored = storedToken(preferences)
     if (stored == null || stored != liveToken) return WINDOW_MS
-    val published = runCatching { JSONObject(manifest.readText()).optString("token") }.getOrDefault("")
+    val published = runCatching { JSONObject(manifest.readText()).optString("token") }
+        .getOrDefault(stored) // unreadable: assume it held ours
     // A token we don't hold may be the owner's only copy; keep it rather than guess.
     if (published.isNotBlank() && published != stored) return WINDOW_MS
+    // Recorded first, so a crash in between cannot lose the fact that this token was readable.
+    if (published.isNotBlank() && !markExposed()) return WINDOW_MS
     return if (manifest.delete()) null else WINDOW_MS
   }
 

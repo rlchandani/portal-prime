@@ -33,6 +33,7 @@ internal class FleetAndroidHost(private val context: Context) :
   // --- FleetDevice ------------------------------------------------------------
 
   override fun token(): String = FleetConfig.token(context)
+  override fun tokenRotationDue(): Boolean = FleetConfig.tokenRotationDue(context)
   override fun name(): String = FleetConfig.name(context)
   override fun port(): Int = FleetConfig.port(context)
   override fun model(): String = Build.MODEL ?: ""

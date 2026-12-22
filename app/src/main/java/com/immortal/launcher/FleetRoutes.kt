@@ -42,7 +42,8 @@ class FleetRoutes(private val context: Context) {
           actions = FleetActionApi(host),
           perf = FleetPerfApi(host, host),
           perfHost = host,
-          delegated = delegatedRoutes()))
+          delegated = delegatedRoutes()),
+      rotation = FleetConfig.tokenRotation(context))
 
   /** Load (and later refresh) the catalog snapshot used by /info, /install, /update. */
   fun refreshCatalog() {

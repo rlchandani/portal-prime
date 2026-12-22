@@ -53,7 +53,8 @@ class FleetManifestTest {
     assertNull(FleetConfig.retireManifest(p.context, now))
     assertFalse(manifest.exists())
     assertEquals(token, FleetConfig.token(p.context))
-    assertEquals(0, p.writeCount)
+    assertTrue(FleetConfig.tokenRotationDue(p.context))
+    assertEquals("only the flag is written", 1, p.writeCount)
   }
 
   @Test fun theCopyStaysUntilTheTokenIsReadBackFromInternalStorage() {
@@ -112,6 +113,19 @@ class FleetManifestTest {
     FleetConfig.setName(p.context, "Study")
     FleetConfig.setEnabled(p.context, true)
     assertFalse(manifest.exists())
+    assertFalse(FleetConfig.tokenRotationDue(p.context))
+  }
+
+  @Test fun aRotationDropsTheOldTokensExternalCopyAndClearsTheFlag() {
+    val p = prefs("token" to token, "enabled" to true)
+    onDisk(token); oldCopy()
+    val rotation = FleetConfig.tokenRotation(p.context)
+    val fresh = JSONObject(String(rotation.begin().jsonBytes!!)).getString("token")
+    assertFalse(manifest.readText().contains(fresh))
+    assertEquals(200, rotation.confirm("Bearer $fresh").status)
+    assertFalse(manifest.exists())
+    assertEquals(fresh, FleetConfig.token(p.context))
+    assertFalse(FleetConfig.tokenRotationDue(p.context))
   }
 
   @Test fun aClockThatWentBackwardsDoesNotExtendTheWindow() {

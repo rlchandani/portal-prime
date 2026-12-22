@@ -32,6 +32,8 @@ internal class FleetTestHost : FleetDevice, FleetSettings, FleetPackages, FleetA
   var canReadLogs = true
   var logText = "line1\nline2"
   override fun token() = deviceToken.also { note("token") }
+  var rotationDue = false
+  override fun tokenRotationDue() = rotationDue
   override fun name() = deviceName
   override fun port() = 8723
   override fun model() = "Portal+"

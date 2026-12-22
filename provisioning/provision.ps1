@@ -875,7 +875,7 @@ function Enable-Fleet {
   $filesDir = "/sdcard/Android/data/$pkg/files/fleet"
   $name = $cfg["FLEET_NAME"]
   if (-not $name) { $name = Read-Host "  Name this Portal for the fleet dashboard (e.g. Living Room), Enter to skip" }
-  A shell "mkdir -p '$filesDir'" | Out-Null
+  A shell "mkdir -p '$filesDir'; rm -f '$filesDir/agent.json'" | Out-Null
   if ($name) {
     $esc = ($name -replace '\\','\\') -replace '"','\"'
     A shell "echo '{\""enabled\"":true,\""name\"":\""$esc\""}' > '$filesDir/provision.json'" | Out-Null

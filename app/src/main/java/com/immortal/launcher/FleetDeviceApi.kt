@@ -60,6 +60,7 @@ internal class FleetDeviceApi(
             .put("memoryHealth", device.memoryHealth(fresh = false))
             .put("canWriteSecureSettings", device.canWriteSecureSettings())
             .put("devMode", device.devMode())
+            .put("tokenRotationDue", device.tokenRotationDue())
             .put("capabilities", capabilities())
     // Installed catalog apps + a CHEAP (no-network) update hint from the catalog pin.
     // The authoritative F-Droid check is POST /update {"dryRun":true}, kept off the

@@ -18,6 +18,7 @@ internal class FleetRouter(
     private val token: () -> String,
     private val remote: FleetHandler,
     routes: Map<String, FleetHandler>,
+    private val rotation: FleetTokenRotation? = null,
 ) {
   private val routes: Map<String, FleetHandler> = HashMap(routes)
 
@@ -30,7 +31,14 @@ internal class FleetRouter(
 
   fun handle(req: FleetHttpServer.Request): FleetHttpServer.Response {
     if (req.path.startsWith(REMOTE_PREFIX)) return remote(req)
+    // The one path the current token does not open: it wants the pending one, and checks it itself.
+    if (rotation != null && req.path == FleetTokenRotation.CONFIRM_PATH) {
+      return if (req.method == "POST") rotation.confirm(req.header("authorization")) else json(401, err("unauthorized"))
+    }
     if (!FleetAuth.authorized(req.header("authorization"), token())) return json(401, err("unauthorized"))
+    if (rotation != null && req.path == FleetTokenRotation.BEGIN_PATH) {
+      return FleetReply.requireMethod("POST", req) { rotation.begin() }
+    }
     val route = routes[req.path] ?: return json(404, err("not_found"))
     return route(req)
   }

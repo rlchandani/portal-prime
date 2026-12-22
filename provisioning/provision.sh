@@ -963,7 +963,8 @@ enable_fleet() {
     printf "  %sName this Portal for the fleet dashboard (e.g. \"Living Room\"), Enter to skip: %s" "$D" "$N"
     IFS= read -r name || name=""
   fi
-  a shell "mkdir -p '$files_dir'" >/dev/null 2>&1
+  # A leftover copy could hold a token that has since been rotated.
+  a shell "mkdir -p '$files_dir'; rm -f '$files_dir/agent.json'" >/dev/null 2>&1
   if [ -n "$name" ]; then
     a shell "echo '{\"enabled\":true,\"name\":\"$(json_escape "$name")\"}' > '$files_dir/provision.json'" >/dev/null 2>&1
   else

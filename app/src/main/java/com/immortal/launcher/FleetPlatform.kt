@@ -19,6 +19,8 @@ import org.json.JSONObject
 /** Device identity, permissions and state (Context, Build, preferences, network). */
 internal interface FleetDevice {
   fun token(): String
+  /** The token has been readable in shared storage and should be rotated. Never the token itself. */
+  fun tokenRotationDue(): Boolean
   fun name(): String
   fun port(): Int
   fun model(): String
