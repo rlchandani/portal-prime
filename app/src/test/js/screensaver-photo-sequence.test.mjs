@@ -74,7 +74,7 @@ function page(mode, pool, next) {
   const engine = SS.startEngine({ stage: element(), mode, intervalSec: 30 });
   const settle = () => new Promise(resolve => setImmediate(resolve));
   return {
-    engine, asked, timers, settle,
+    engine, asked, timers, settle, SS,
     async advance(ms) {
       const end = now + ms;
       for (;;) {
@@ -173,6 +173,33 @@ test("a change that would leave nothing is not taken, and the show goes on", asy
   const count = p.asked.length;
   await p.advance(65_000);
   assert.ok(p.asked.length > count);
+});
+
+test("an idle show whose timer was lost starts again at the next read", async () => {
+  const p = page("shuffle", ["a", "b", "c"], random(7));
+  await p.advance(5_000);
+  // The beat fires, and choosing the next style fails: its clock is spent and nothing replaced it.
+  const pick = p.SS.pickNextMode;
+  p.SS.pickNextMode = () => { throw new Error("lost beat"); };
+  await assert.rejects(p.advance(60_000), /lost beat/);
+  p.SS.pickNextMode = pick;
+  const count = p.asked.length;
+  await p.advance(120_000);
+  assert.equal(p.timers.size, 0, "really idle");
+  assert.equal(p.asked.length, count, "really idle");
+  p.update({ front: [], back: [], removed: [] }, 300);
+  assert.ok(p.timers.size > 0, "a beat is due again");
+  await p.advance(65_000);
+  assert.ok(p.asked.length > count, "the show goes on");
+});
+
+test("an empty show keeps a beat due and starts when photos arrive", async () => {
+  const p = page("shuffle", [], random(8));
+  await p.advance(20_000);
+  assert.ok(p.timers.size > 0, "still looking");
+  p.update({ front: ["a", "b"], back: [], removed: [] }, 300);
+  await p.advance(6_000);
+  assert.ok(p.asked.length > 0, "the new photos show");
 });
 
 test("the host's model still matches the recording PhotoListRefreshTest replays", async () => {
