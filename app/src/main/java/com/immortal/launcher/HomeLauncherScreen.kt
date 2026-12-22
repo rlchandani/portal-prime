@@ -81,6 +81,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 
 private const val HOME_APP_WIDGET_HOST_ID = 0x4611
@@ -136,6 +137,17 @@ internal fun LauncherScreen(
     runCatching { editContext.registerReceiver(receiver, filter) }
         .onFailure { android.util.Log.w("ImmortalHome", "Customize screen-off receiver not registered", it) }
     onDispose { runCatching { editContext.unregisterReceiver(receiver) } }
+  }
+  val editView = androidx.compose.ui.platform.LocalView.current
+  LaunchedEffect(editMode) {
+    if (!editMode) return@LaunchedEffect
+    HomeEditSession.touched(android.os.SystemClock.uptimeMillis())
+    val frames = HomeEditSession.framesShown.value
+    launch { HomeEditSession.framesShown.first { it != frames }; editMode = false }
+    while (true) {
+      delay(HomeEditSession.nextCheckMs(android.os.SystemClock.uptimeMillis(), editView.hasWindowFocus()) ?: break)
+    }
+    editMode = false
   }
   var showLibrary by rememberSaveable { mutableStateOf(false) }
   val addFlow = remember { HomeAddFlowState() }
