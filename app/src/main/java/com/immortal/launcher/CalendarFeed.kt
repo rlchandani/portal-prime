@@ -212,7 +212,7 @@ object CalendarFeed {
     var rrule: String? = null
     val exdates = ArrayList<Long>()
     for (raw in body) {
-      val p = parseLine(raw) ?: continue
+      val p = CalendarProperty.parse(raw) ?: continue
       when (p.name.uppercase(Locale.US)) {
         "STATUS" -> if (p.value.equals("CANCELLED", ignoreCase = true)) return null
         "DTSTART" -> parseDt(p, zone, locale, zones)?.let { (m, allDay, parsedZone, rules) ->
@@ -283,28 +283,6 @@ object CalendarFeed {
     return out
   }
 
-  private data class Prop(val name: String, val params: Map<String, String>, val value: String)
-
-  /** Split a content line into name, parameters, and value (best-effort). */
-  private fun parseLine(line: String): Prop? {
-    if (line.isBlank()) return null
-    val colon = line.indexOf(':')
-    if (colon < 0) return null
-    val left = line.substring(0, colon)
-    val value = line.substring(colon + 1)
-    val parts = left.split(';')
-    val name = parts[0]
-    val params = HashMap<String, String>()
-    for (k in 1 until parts.size) {
-      val eq = parts[k].indexOf('=')
-      if (eq > 0) {
-        params[parts[k].substring(0, eq).uppercase(Locale.US)] =
-            parts[k].substring(eq + 1).trim('"')
-      }
-    }
-    return Prop(name, params, value)
-  }
-
   /**
    * Parse a date/date-time property to absolute millis. Returns the instant and
    * whether it's an all-day (date-only) value and its recurrence timezone. Handles:
@@ -318,7 +296,7 @@ object CalendarFeed {
    */
   private data class ParsedDateTime(val millis: Long, val allDay: Boolean, val zone: TimeZone, val rules: ZoneRules? = null)
 
-  private fun parseDt(p: Prop, defaultZone: TimeZone, locale: Locale, zones: ZoneTimes? = null): ParsedDateTime? {
+  private fun parseDt(p: CalendarProperty, defaultZone: TimeZone, locale: Locale, zones: ZoneTimes? = null): ParsedDateTime? {
     val v = p.value.substringBefore(',').trim()
     if (v.isEmpty()) return null
     val dateOnly = p.params["VALUE"].equals("DATE", true) || (v.length == 8 && !v.contains('T'))
@@ -595,7 +573,7 @@ object CalendarFeed {
   private fun parseUntil(v: String, zone: TimeZone): Long? =
       runCatching {
             val s = v.trim()
-            if (',' in s || parseDt(Prop("UNTIL", emptyMap(), s), zone, Locale.US) == null) return null
+            if (',' in s || parseDt(CalendarProperty("UNTIL", emptyMap(), s), zone, Locale.US) == null) return null
             if (s.length == 8 && !s.contains('T')) {
               val cal = Calendar.getInstance(zone)
               cal.clear()

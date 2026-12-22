@@ -133,13 +133,12 @@ class CalendarNamedZoneTest {
     val zones = old("Asia/Amman" to 2)
     val block = "BEGIN:VTIMEZONE\nTZID:Office\nBEGIN:STANDARD\nDTSTART:16010101T000000\nTZOFFSETFROM:+0300\nTZOFFSETTO:+0300\n" +
         "END:STANDARD\nEND:VTIMEZONE\n"
-    listOf("Pacific Standard Time", "Jordan Standard Time", "(UTC+02:00) Amman", "Office", "Mars/Base", "",
+    listOf("Pacific Standard Time", "Jordan Standard Time", "\"(UTC+02:00) Amman\"", "Office", "Mars/Base", "",
         "/example.org/Europe/Berlin").forEach { name ->
       val ics = feed(timed(name, "20261005T090000", "20261005T100000", "RRULE:FREQ=WEEKLY;COUNT=5"))
           .replace("BEGIN:VCALENDAR\n", "BEGIN:VCALENDAR\n$block")
       val before = starts(ics, "2026-10-01T00:00:00Z", null)
-      // Read as GMT; a name with a colon in it has always lost its event (the line is split at the first colon).
-      assertEquals(name, "2026-10-05T09:00:00Z".takeIf { ':' !in name }, before.firstOrNull())
+      assertEquals(name, "2026-10-05T09:00:00Z", before.first())
       assertEquals(name, before, starts(ics, "2026-10-01T00:00:00Z", zones))
     }
   }
