@@ -51,7 +51,7 @@ internal class SettingsSyncCore(
   private val detectNow = Runnable { worker.execute { detect() } }
   private val gossip: Runnable = object : Runnable {
     override fun run() {
-      worker.execute { detect(); signal() }
+      worker.execute { detect(); holdRelayed(); signal() }
       timers.postDelayed(GOSSIP_MS, this)
     }
   }
@@ -68,13 +68,34 @@ internal class SettingsSyncCore(
     if (ledger.lastKnown.isEmpty()) ledger = ledger.copy(lastKnown = settings.read())
     persist()
     reconcile()
+    holdRelayed()
     autoAdoptIfNothingToChoose()
+  }
+
+  /**
+   * Keeps the relayed Offs ([SettingsSyncRelay]) in the ledger, against [incoming] if a peer just sent some. Returns
+   * the ones just made, for the caller to announce; they are stored already.
+   */
+  fun holdRelayed(incoming: Collection<SyncRecord> = emptyList()): List<SyncRecord> {
+    if (settings.relayOff.isEmpty()) return emptyList()
+    val me = host.selfId() ?: return emptyList()
+    val (next, made) = SettingsSyncRelay.hold(ledger, settings.relayOff, incoming, me, clock())
+    if (made.isEmpty()) return made
+    ledger = next
+    persist()
+    return made
+  }
+
+  fun announce(records: List<SyncRecord>) = records.forEach { r ->
+    SettingsSyncWire.changedBody(r)?.let {
+      if (bus.send(SettingsSyncWire.CHANGED_TYPE, it)) { count("changedSent"); count("busBytesSent", it.toString().length.toLong()) }
+    }
   }
 
   fun startGossip() = timers.postDelayed(NETWORK_SETTLE_MS, gossip)
 
   /** A network came up: look for local changes and announce our digest once it has settled. */
-  fun networkAvailable() = timers.postDelayed(NETWORK_SETTLE_MS, Runnable { worker.execute { detect(); signal() } })
+  fun networkAvailable() = timers.postDelayed(NETWORK_SETTLE_MS, Runnable { worker.execute { detect(); holdRelayed(); signal() } })
 
   /** A household setting may have changed here (registry write, picker screen): look shortly. */
   fun noteLocalChange() {
@@ -132,8 +153,9 @@ internal class SettingsSyncCore(
     if (ledger.pending == null) return
     val me = host.selfId() ?: return
     val (next, writes) = SettingsSyncEngine.resolveJoin(ledger, settings.read(), settings.defaults(), me, clock(), keepMine)
-    ledger = next
-    write(writes)
+    ledger = next.copy(lastKnown = next.lastKnown - settings.relayOff)
+    holdRelayed()
+    write(writes.filterKeys { it !in settings.relayOff })
     host.setAdoptCardDismissed(false)
     persist()
     signal()
@@ -168,11 +190,7 @@ internal class SettingsSyncCore(
     persist()
     if (changed.isEmpty() || paused) return
     if (changed.size <= MAX_CHANGED_SENDS) {
-      changed.forEach { r ->
-        SettingsSyncWire.changedBody(r)?.let {
-          if (bus.send(SettingsSyncWire.CHANGED_TYPE, it)) { count("changedSent"); count("busBytesSent", it.toString().length.toLong()) }
-        }
-      }
+      announce(changed)
     }
     signal()
     log.i("local change: ${changed.joinToString { it.key }}")

@@ -52,7 +52,7 @@ internal class SyncGoldenHarness(private val dir: File) : AutoCloseable {
   }
 
   private val catalog get() = SettingsSyncCatalog.household
-  private val wellFormed: (String, Any?) -> Any? = { k, v -> catalog.wellFormed(k, v) }
+  private val wellFormed: (String, Any?) -> Any? = { k, v -> CatalogSyncSettings(context).wellFormed(k, v) }
   private val testThread = ThreadMocks(out)
   private val looper: MockedStatic<Looper> = Mockito.mockStatic(Looper::class.java)
   private val handlers: MockedConstruction<Handler> = Mockito.mockConstruction(Handler::class.java) { h, _ ->

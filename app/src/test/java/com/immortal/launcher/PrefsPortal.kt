@@ -7,18 +7,24 @@
 package com.immortal.launcher
 
 import android.content.Context
+import java.io.File
 import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
 
 /** A Context whose preference files are separate in-memory stores: one Portal's storage for config tests. */
-internal class PrefsPortal {
+/** With [dir], its private folders exist too, so a file on disk can disagree with what was loaded. */
+internal class PrefsPortal(dir: File? = null) {
   private val files = HashMap<String, ScreensaverTestPrefs>()
 
   val context: Context = mock(Context::class.java).also { c ->
     `when`(c.applicationContext).thenReturn(c)
     `when`(c.getSharedPreferences(anyString(), anyInt())).thenAnswer { prefs(it.getArgument(0)) }
+    if (dir != null) {
+      `when`(c.dataDir).thenReturn(dir)
+      `when`(c.noBackupFilesDir).thenReturn(File(dir, "no_backup"))
+    }
   }
 
   fun prefs(name: String): ScreensaverTestPrefs = files.getOrPut(name) { ScreensaverTestPrefs() }

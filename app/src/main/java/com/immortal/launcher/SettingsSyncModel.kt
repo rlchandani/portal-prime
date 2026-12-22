@@ -70,9 +70,7 @@ internal object SettingsSyncEngine {
    */
   fun offer(ledger: SyncLedger, record: SyncRecord, wellFormed: (String, Any?) -> Any?): Pair<SyncLedger, MergeOutcome> {
     val value = wellFormed(record.key, record.value) ?: return ledger to MergeOutcome.REJECTED
-    if (record.version.counter !in 1..MAX_COUNTER || !DEVICE.matches(record.version.device) || record.ts < 0) {
-      return ledger to MergeOutcome.REJECTED
-    }
+    if (!validVersion(record)) return ledger to MergeOutcome.REJECTED
     val current = ledger.records[record.key]
     if (current != null && current.version == record.version) return ledger to MergeOutcome.DUPLICATE
     if (current != null && current.version > record.version) return ledger to MergeOutcome.STALE
@@ -80,6 +78,9 @@ internal object SettingsSyncEngine {
     return ledger.copy(records = ledger.records + (record.key to accepted),
         clock = maxOf(ledger.clock, record.version.counter)) to MergeOutcome.APPLIED
   }
+
+  fun validVersion(r: SyncRecord): Boolean =
+      r.version.counter in 1..MAX_COUNTER && DEVICE.matches(r.version.device) && r.ts >= 0
 
   /** Offers every record in turn; [MergeResult.applied] are the ones that won (to write locally). */
   fun mergeAll(ledger: SyncLedger, records: Collection<SyncRecord>, wellFormed: (String, Any?) -> Any?): MergeResult {
