@@ -69,7 +69,8 @@ object MqttConfig {
 
   /**
    * The [MqttExtra] keys last left on the broker as retained messages. Kept so that switching the
-   * setting off while the broker is unreachable still cleans up at the next connection.
+   * setting off while the broker is unreachable still cleans up at the next connection. A key goes
+   * only when the broker has answered after being told to drop it.
    */
   internal fun publishedExtras(c: Context): Set<String> =
       prefs(c).getStringSet("published_extras", null)?.toSet().orEmpty()

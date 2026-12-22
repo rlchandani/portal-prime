@@ -27,7 +27,7 @@ class MqttPublisherLifecycleTest {
   private val closed = CountDownLatch(1)
   private val client = Mockito.mock(MqttClient::class.java)
 
-  private fun withPublisher(block: (MqttPublisher) -> Unit) {
+  private fun withPublisher(adopted: Boolean = true, block: (MqttPublisher) -> Unit) {
     val prefs = Mockito.mock(SharedPreferences::class.java)
     Mockito.`when`(prefs.getString(Mockito.anyString(), Mockito.any())).thenAnswer {
       if (it.getArgument<String>(0) == "device_id") "abc" else stored[it.getArgument(0)] ?: it.getArgument(1)
@@ -35,6 +35,15 @@ class MqttPublisherLifecycleTest {
     Mockito.`when`(prefs.getInt(Mockito.anyString(), Mockito.anyInt())).thenAnswer { stored[it.getArgument(0)] ?: it.getArgument(1) }
     Mockito.`when`(prefs.getBoolean(Mockito.anyString(), Mockito.anyBoolean())).thenAnswer {
       stored[it.getArgument(0)] ?: it.getArgument(1)
+    }
+    Mockito.`when`(prefs.getStringSet(Mockito.anyString(), Mockito.any())).thenAnswer {
+      stored[it.getArgument(0)] ?: it.getArgument(1)
+    }
+    val editor = Mockito.mock(SharedPreferences.Editor::class.java)
+    Mockito.`when`(prefs.edit()).thenReturn(editor)
+    Mockito.`when`(editor.putStringSet(Mockito.anyString(), Mockito.any())).thenAnswer {
+      stored[it.getArgument(0)] = it.getArgument<Set<String>>(1)
+      editor
     }
     val context = Mockito.mock(Context::class.java)
     Mockito.`when`(context.getSharedPreferences(Mockito.anyString(), Mockito.anyInt())).thenReturn(prefs)
@@ -49,7 +58,8 @@ class MqttPublisherLifecycleTest {
         Mockito.mockConstruction(Handler::class.java).use {
           val publisher = MqttPublisher(context)
           set(publisher, "running", true)
-          assertTrue(adopt(publisher, MqttEndpoint.load(context)))
+          assertTrue(call(publisher, "begin", client, MqttEndpoint.load(context)) as Boolean)
+          if (adopted) assertTrue(call(publisher, "adopt", client) as Boolean)
           block(publisher)
         }
       }
@@ -77,7 +87,63 @@ class MqttPublisherLifecycleTest {
   /** The handshake can finish just after the user switched MQTT off; announcing then orphans entities. */
   @Test fun aConnectionThatFinishesAfterStopIsNotUsed() = withPublisher {
     it.stop(removeFromHa = false)
-    assertFalse(adopt(it, MqttEndpoint("broker", 1883, "", "", false, true)))
+    assertFalse(call(it, "adopt", client) as Boolean)
+  }
+
+  /** A broker that accepts TCP and then says nothing must not outlive a corrected address. */
+  @Test fun aChangedAddressAbortsAConnectionStillBeingMade() = withPublisher(adopted = false) {
+    stored["host"] = "right-broker"
+    it.reconcile()
+    assertTrue(closed.await(5, TimeUnit.SECONDS))
+  }
+
+  @Test fun aWriteStuckOnADeadLinkDoesNotHoldBackTheClose() = withPublisher {
+    val stuck = CountDownLatch(1)
+    try {
+      outbox(it).send { stuck.await() }
+      stored["host"] = "right-broker"
+      it.reconcile()
+      assertTrue(closed.await(5, TimeUnit.SECONDS))
+    } finally {
+      stuck.countDown()
+    }
+  }
+
+  @Test fun stoppingClosesEvenWhenTheRemovalCannotGetThrough() = withPublisher {
+    val stuck = CountDownLatch(1)
+    try {
+      outbox(it).send { runCatching { stuck.await() } }
+      it.stop(removeFromHa = true)
+      assertTrue(closed.await(5, TimeUnit.SECONDS))
+    } finally {
+      stuck.countDown()
+    }
+  }
+
+  /** On a half-open link the clears vanish without an error; forgetting the keys orphans the entities. */
+  @Test fun clearedEntitiesAreForgottenOnlyOnceTheBrokerAnswered() = withPublisher {
+    stored["published_extras"] = setOf("mic_mute", "illuminance")
+    Mockito.`when`(client.ping()).thenReturn(7L)
+    val clear = "homeassistant/binary_sensor/immortal_abc/mic_mute/config="
+    call(it, "syncExtras", client)
+    assertEquals(1, sent.count { m -> m == clear })
+    call(it, "confirmCleared", client, 6L)
+    assertEquals(setOf("mic_mute", "illuminance"), stored["published_extras"])
+    call(it, "syncExtras", client) // the next connection
+    assertEquals("cleared again", 2, sent.count { m -> m == clear })
+    call(it, "confirmCleared", Mockito.mock(MqttClient::class.java), 99L)
+    assertEquals("another link's answer proves nothing", 2, (stored["published_extras"] as Set<*>).size)
+    call(it, "confirmCleared", client, 7L)
+    assertEquals(emptySet<String>(), stored["published_extras"])
+  }
+
+  @Test fun switchingMqttOffKeepsTheRecordUnlessTheBrokerAnswered() {
+    listOf(false to setOf("mic_mute"), true to emptySet()).forEach { (answered, left) ->
+      stored["published_extras"] = setOf("mic_mute")
+      Mockito.`when`(client.awaitPong(Mockito.anyLong(), Mockito.anyLong())).thenReturn(answered)
+      withPublisher { it.stop(removeFromHa = true) }
+      assertEquals(left, stored["published_extras"])
+    }
   }
 
   @Test fun theEndpointNeverPrintsTheLogin() =
@@ -86,7 +152,9 @@ class MqttPublisherLifecycleTest {
   private fun set(target: Any, name: String, value: Any?) =
       target.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(target, value)
 
-  private fun adopt(publisher: MqttPublisher, endpoint: MqttEndpoint): Boolean =
-      publisher.javaClass.getDeclaredMethod("adopt", MqttClient::class.java, MqttEndpoint::class.java)
-          .apply { isAccessible = true }.invoke(publisher, client, endpoint) as Boolean
+  private fun outbox(publisher: MqttPublisher): MqttOutbox =
+      publisher.javaClass.getDeclaredField("outbox").apply { isAccessible = true }.get(publisher) as MqttOutbox
+
+  private fun call(publisher: MqttPublisher, name: String, vararg args: Any): Any? =
+      publisher.javaClass.declaredMethods.single { it.name == name }.apply { isAccessible = true }.invoke(publisher, *args)
 }

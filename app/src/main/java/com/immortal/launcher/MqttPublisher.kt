@@ -56,8 +56,9 @@ class MqttPublisher(private val appContext: Context) {
   @Volatile private var running = false
   private var worker: Thread? = null
   @Volatile private var client: MqttClient? = null
-  /** The settings the current (or in-progress) connection was made with. */
-  @Volatile private var endpoint: MqttEndpoint? = null
+  /** The connection being made or in use, and the settings it was made with. Guarded by [lifecycle]. */
+  private var link: MqttClient? = null
+  private var endpoint: MqttEndpoint? = null
   private val lifecycle = Any() // orders "stopped" against "connected"
   @Volatile private var hasBattery = false
   private val main = Handler(Looper.getMainLooper())
@@ -73,6 +74,10 @@ class MqttPublisher(private val appContext: Context) {
       MqttExtras(appContext, outbox, main) { entity, value ->
         client?.publish(MqttExtraEntities.stateTopic(entity, id), value, retain = true)
       }
+
+  /** Extra entities cleared on [client], not yet proven to have reached the broker. Outbox only. */
+  private class PendingClear(val client: MqttClient, val ping: Long, val keys: Set<String>)
+  private var pendingClear: PendingClear? = null
 
   private val presenceListener = PresenceHub.Listener { st -> outbox.send { publishPresence(st) } }
   private val nowPlayingListener = NowPlayingHub.Listener { st -> outbox.send { publishMedia(st) } }
@@ -95,32 +100,26 @@ class MqttPublisher(private val appContext: Context) {
    * configs — otherwise HA would keep showing the Portal forever as "unavailable".
    */
   fun stop(removeFromHa: Boolean) {
-    val c =
-        synchronized(lifecycle) {
-          running = false
-          client.also { client = null } // the read loop hasn't torn it down yet
-        }
+    val current: MqttClient?
+    val c: MqttClient?
+    synchronized(lifecycle) {
+      running = false
+      current = link
+      c = client // the read loop hasn't torn it down yet
+      client = null
+    }
     Log.i(TAG, "stop(removeFromHa=$removeFromHa) connected=${c != null}")
     detach()
-    // stop() runs on the main thread (Service.onDestroy), so even the close belongs on the outbox:
-    // closing a TLS socket writes to it. Queued last, the removal also can't be overtaken by a state
-    // update. Block briefly so it reaches the broker; onDestroy's ANR budget is generous.
-    outbox.finish(TEARDOWN_WAIT_MS) {
-      if (removeFromHa && c != null) {
-        // Empty retained configs make HA drop the entities rather than leave them "unavailable",
-        // then a clean DISCONNECT suppresses the LWT.
-        runCatching {
-              clearDiscovery(c)
-              // The clean DISCONNECT below suppresses the last will, so say it ourselves.
-              c.publish("$base/availability", "offline", retain = true)
-              Thread.sleep(300) // let the retained clears flush before we disconnect
-              c.disconnect()
-              Log.i(TAG, "teardown: cleared ${allEntities.size} entity configs")
-            }
-            .onFailure { Log.w(TAG, "teardown clear failed", it) }
-      }
-      c?.close()
+    if (removeFromHa && c != null) {
+      // stop() runs on the main thread (Service.onDestroy). Queued last on the outbox, the removal
+      // can't be overtaken by a state update. Block briefly so it reaches the broker; onDestroy's
+      // ANR budget is generous.
+      outbox.finish(TEARDOWN_WAIT_MS) { removeEntities(c) }
+    } else {
+      outbox.finish(0L) {}
     }
+    // Never queued: behind a write stuck on a dead link it would wait as long as that write.
+    current?.let(::closeNow)
     worker?.interrupt()
     worker = null
     MqttStatus.text = "Off"
@@ -131,11 +130,38 @@ class MqttPublisher(private val appContext: Context) {
    * so without this a new broker address or login waited for the old connection to drop by itself.
    */
   fun reconcile() {
-    val c = client ?: return // not connected: the loop reads fresh settings on its next attempt
-    if (endpoint != MqttEndpoint.load(appContext)) outbox.send { c.close() } // the loop reconnects
+    val wanted = MqttEndpoint.load(appContext)
+    // Between attempts there is no link: the loop reads fresh settings on the next one.
+    val (current, made) = synchronized(lifecycle) { (link ?: return) to endpoint }
+    if (made != wanted) closeNow(current) // connecting or connected: the loop starts over
     else if (extras.running != MqttConfig.extraEntities(appContext)) {
-      outbox.send { if (client === c) syncExtras(c) }
+      outbox.send { if (client === current) syncExtras(current) }
     }
+  }
+
+  /** Close off the main thread (a TLS close may write), without waiting for anything queued. */
+  private fun closeNow(c: MqttClient) {
+    Thread({ c.close() }, "mqtt-close").apply { isDaemon = true }.start()
+  }
+
+  /**
+   * MQTT was switched off: empty retained configs make HA drop the entities rather than leave them
+   * "unavailable". Extra entities are forgotten only once the broker has answered; otherwise they
+   * are cleared at the next connection.
+   */
+  private fun removeEntities(c: MqttClient) {
+    runCatching {
+          clearDiscovery(c)
+          // The clean DISCONNECT below suppresses the last will, so say it ourselves.
+          c.publish("$base/availability", "offline", retain = true)
+          val delivered = c.awaitPong(c.ping(), TEARDOWN_CONFIRM_MS)
+          if (delivered && MqttConfig.publishedExtras(appContext).isNotEmpty()) {
+            MqttConfig.setPublishedExtras(appContext, emptySet())
+          }
+          c.disconnect()
+          Log.i(TAG, "teardown: cleared ${allEntities.size} entity configs, confirmed=$delivered")
+        }
+        .onFailure { Log.w(TAG, "teardown clear failed", it) }
   }
 
   // --- connection lifecycle ---------------------------------------------------
@@ -159,18 +185,21 @@ class MqttPublisher(private val appContext: Context) {
               will = MqttClient.Will("$base/availability", "offline", retain = true),
               tls = if (target.useTls) MqttClient.Tls(validateCert = target.validateCert) else null,
           )
+      if (!begin(c, target)) break
       MqttStatus.text = "Connecting to $host…"
       val ok = runCatching { c.connect(KEEPALIVE_SEC) }.getOrDefault(false)
       if (!ok) {
-        runCatching { c.close() }
+        release(c)
+        // Settings changed mid-attempt: that is why it ended, so try the new ones straight away.
+        if (target != MqttEndpoint.load(appContext)) continue
         MqttStatus.text = "Can't reach broker at $host"
         sleep(BACKOFF_MS)
         continue
       }
       // Switched off, or pointed at another broker, while the handshake was in flight: announcing
       // now would leave entities behind that nothing removes.
-      if (target != MqttEndpoint.load(appContext) || !adopt(c, target)) {
-        runCatching { c.close() }
+      if (target != MqttEndpoint.load(appContext) || !adopt(c)) {
+        release(c)
         continue
       }
       MqttStatus.text = "Connected to $host"
@@ -205,9 +234,14 @@ class MqttPublisher(private val appContext: Context) {
               runCatching { announce(c) }.onFailure { c.close(); throw it }
             }
             attach() // hub listeners + battery receiver replay current state immediately
-            while (running) {
+            // Until the link closes, not until `running` drops: stop() still needs its answers, and
+            // leaving early would close the socket under the removal it is sending.
+            while (true) {
               val pkt = c.readPacket() ?: break
-              if (pkt.type == 0x30) {
+              if (pkt.type == PINGRESP) {
+                val answered = c.pongReceived()
+                outbox.send { confirmCleared(c, answered) }
+              } else if (pkt.type == 0x30 && running) {
                 val (t, p) = c.parsePublish(pkt)
                 // Drop retained set-topic deliveries — both the broker's protocol-mandated
                 // replay on (re)subscribe AND any future producer publish with retain=true.
@@ -224,10 +258,9 @@ class MqttPublisher(private val appContext: Context) {
           }
           .onFailure { if (running) Log.w(TAG, "connection ended: ${it.message}") }
 
-      synchronized(lifecycle) { if (client === c) client = null }
+      release(c)
       detach()
       pinger.interrupt()
-      runCatching { c.close() }
       if (running) {
         MqttStatus.text = "Reconnecting…"
         sleep(BACKOFF_MS)
@@ -236,15 +269,30 @@ class MqttPublisher(private val appContext: Context) {
     MqttStatus.text = "Off"
   }
 
-  /** Take [c] as the live connection, unless stop() won the race. */
-  private fun adopt(c: MqttClient, target: MqttEndpoint): Boolean =
+  /** Register [c] before it connects, so stop() and reconcile() can abort the attempt. */
+  private fun begin(c: MqttClient, target: MqttEndpoint): Boolean =
       synchronized(lifecycle) {
         if (running) {
+          link = c
           endpoint = target
-          client = c
         }
         running
       }
+
+  /** Take [c] as the live connection, unless stop() won the race. */
+  private fun adopt(c: MqttClient): Boolean =
+      synchronized(lifecycle) {
+        if (running) client = c
+        running
+      }
+
+  private fun release(c: MqttClient) {
+    synchronized(lifecycle) {
+      if (client === c) client = null
+      if (link === c) link = null
+    }
+    runCatching { c.close() }
+  }
 
   private fun announce(c: MqttClient) {
     publishDiscovery(c)
@@ -257,6 +305,7 @@ class MqttPublisher(private val appContext: Context) {
   private fun syncExtras(c: MqttClient) {
     val on = MqttConfig.extraEntities(appContext)
     val before = MqttConfig.publishedExtras(appContext)
+    pendingClear = null // whatever it was about is decided again below
     if (!on) extras.stop() // first, so no late value brings a cleared topic back
     val plan = MqttExtraEntities.plan(on, if (on) extras.available() else emptySet(), before)
     val keep = plan.publish.map { it.key }.toSet()
@@ -270,9 +319,20 @@ class MqttPublisher(private val appContext: Context) {
             MqttExtraEntities.config(it, id, device, maxVolume).toString(), retain = true)
       }
     }
-    clearExtras(c, plan.clear)
-    if (plan.clear.isNotEmpty()) MqttConfig.setPublishedExtras(appContext, keep)
+    if (plan.clear.isNotEmpty()) {
+      // A write into a dead link succeeds too. Keep the record until this ping is answered; without
+      // that the next connection clears them again.
+      clearExtras(c, plan.clear)
+      pendingClear = PendingClear(c, c.ping(), plan.clear.map { it.key }.toSet())
+    }
     if (on) extras.start { client === c }
+  }
+
+  /** The broker has answered [answered] pings on [c]. Runs on the outbox. */
+  private fun confirmCleared(c: MqttClient, answered: Long) {
+    val done = pendingClear?.takeIf { it.client === c && answered >= it.ping } ?: return
+    pendingClear = null
+    MqttConfig.setPublishedExtras(appContext, MqttConfig.publishedExtras(appContext) - done.keys)
   }
 
   /** Drop the entity from HA, then its last value from the broker. */
@@ -579,10 +639,7 @@ class MqttPublisher(private val appContext: Context) {
   /** Remove this device's entities from HA by clearing their retained discovery configs. */
   private fun clearDiscovery(c: MqttClient) {
     allEntities.forEach { (component, obj) -> publishConfig(c, component, obj, null) }
-    val left = MqttConfig.publishedExtras(appContext)
-    if (left.isEmpty()) return
-    clearExtras(c, MqttExtraEntities.plan(false, emptySet(), left).clear)
-    MqttConfig.setPublishedExtras(appContext, emptySet())
+    clearExtras(c, MqttExtraEntities.plan(false, emptySet(), MqttConfig.publishedExtras(appContext)).clear)
   }
 
   private fun device(): JSONObject =
@@ -731,5 +788,7 @@ class MqttPublisher(private val appContext: Context) {
     const val PING_MS = 20_000L
     const val BACKOFF_MS = 4_000L
     const val TEARDOWN_WAIT_MS = 2_500L
+    const val TEARDOWN_CONFIRM_MS = 1_500L
+    const val PINGRESP = 0xD0
   }
 }

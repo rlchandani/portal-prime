@@ -13,6 +13,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketException
 import java.security.cert.X509Certificate
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
@@ -53,28 +54,45 @@ class MqttClient(
   /** A decoded incoming control packet. [type] is the high nibble (e.g. 0x30 = PUBLISH). */
   data class Packet(val type: Int, val flags: Int, val body: ByteArray)
 
-  private var socket: Socket? = null
+  /** The TCP socket, set before it connects so [close] can end an attempt, and the TLS one around it. */
+  @Volatile private var socket: Socket? = null
+  @Volatile private var tlsSocket: SSLSocket? = null
+  private val state = Object() // guards closed/pongs; never held across I/O
+  private var closed = false
+  private var pings = 0L // guarded by writeLock
+  private var pongs = 0L
   private var out: OutputStream? = null
   private var inp: InputStream? = null
   private var reader = MqttPacketReader(log = log)
   private val writeLock = Any()
   private var packetId = 0
 
-  /** Open the socket and complete the MQTT handshake. Returns true on CONNACK accepted. */
+  /**
+   * Open the socket and complete the MQTT handshake. Returns true on CONNACK accepted. Every step
+   * has a time limit, so something that accepts TCP but never answers can't hold the caller, and
+   * [close] from another thread ends the attempt at once.
+   */
   fun connect(keepAliveSec: Int, connectTimeoutMs: Int = 8000): Boolean {
     // Plain TCP first; the TLS handshake can only run once the socket is connected.
     val raw = Socket()
+    synchronized(state) {
+      if (closed) throw SocketException("closed before connecting")
+      socket = raw
+    }
     raw.connect(InetSocketAddress(host, port), connectTimeoutMs)
     raw.tcpNoDelay = true
-    val s = if (tls != null) wrapTls(raw) else raw
-    socket = s
+    raw.soTimeout = connectTimeoutMs
+    val s = if (tls != null) wrapTls(raw, connectTimeoutMs) else raw
     out = BufferedOutputStream(s.getOutputStream())
     inp = BufferedInputStream(s.getInputStream())
     reader = MqttPacketReader(log = log)
     sendConnect(keepAliveSec)
     val ack = readPacket() ?: return false
     // CONNACK (0x20): byte[1] is the return code; 0 = accepted.
-    return ack.type == 0x20 && ack.body.size >= 2 && ack.body[1].toInt() == 0
+    val accepted = ack.type == 0x20 && ack.body.size >= 2 && ack.body[1].toInt() == 0
+    // From here the pinger draws an answer well inside the keep-alive; longer silence is a dead link.
+    if (accepted) s.soTimeout = keepAliveSec * 1000 + READ_GRACE_MS
+    return accepted
   }
 
   /**
@@ -82,7 +100,7 @@ class MqttClient(
    * endpoint-identification algorithm so the JSSE checks the hostname too (an SSLSocket alone
    * verifies the chain but not the name); off, we trust everything for self-signed LAN setups.
    */
-  private fun wrapTls(raw: Socket): SSLSocket {
+  private fun wrapTls(raw: Socket, handshakeTimeoutMs: Int): SSLSocket {
     val opts = tls!!
     val ctx = SSLContext.getInstance("TLS")
     if (opts.validateCert) {
@@ -91,6 +109,8 @@ class MqttClient(
       ctx.init(null, arrayOf<TrustManager>(TrustAll), java.security.SecureRandom())
     }
     val ssl = ctx.socketFactory.createSocket(raw, host, port, true) as SSLSocket
+    tlsSocket = ssl
+    ssl.soTimeout = handshakeTimeoutMs
     ssl.useClientMode = true
     if (opts.validateCert) {
       ssl.sslParameters = ssl.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
@@ -123,13 +143,45 @@ class MqttClient(
     sendPacket(0x82, encShort(id) + encString(topicFilter) + byteArrayOf(0x00))
   }
 
-  fun ping() = sendPacket(0xC0, EMPTY)
+  /** Send a PINGREQ and return its number, for [awaitPong] or to compare with [pongReceived]. */
+  fun ping(): Long =
+      synchronized(writeLock) {
+        sendPacket(0xC0, EMPTY)
+        ++pings
+      }
+
+  /**
+   * The read loop saw a PINGRESP. Returns how many have arrived: a broker answers in order, so once
+   * this reaches a ping's number it has also handled everything written before that ping.
+   */
+  fun pongReceived(): Long = synchronized(state) { (++pongs).also { state.notifyAll() } }
+
+  /** Wait until ping number [ping] is answered. False when time runs out or the link is closed. */
+  fun awaitPong(ping: Long, timeoutMs: Long): Boolean {
+    val deadline = System.nanoTime() + timeoutMs * 1_000_000
+    synchronized(state) {
+      while (pongs < ping && !closed) {
+        val left = (deadline - System.nanoTime()) / 1_000_000
+        if (left <= 0) return false
+        state.wait(left)
+      }
+      return pongs >= ping
+    }
+  }
 
   fun disconnect() = runCatching { sendPacket(0xE0, EMPTY) }.let {}
 
+  /**
+   * Drop the link now, from any thread but the main one, even while another thread is stuck writing
+   * or connecting. The TCP socket goes first: closing the TLS one alone could wait for that write.
+   */
   fun close() {
+    synchronized(state) {
+      closed = true
+      state.notifyAll()
+    }
     runCatching { socket?.close() }
-    socket = null
+    runCatching { tlsSocket?.close() }
   }
 
   /**
@@ -206,5 +258,6 @@ class MqttClient(
   private companion object {
     const val TAG = "ImmortalMqtt"
     val EMPTY = ByteArray(0)
+    const val READ_GRACE_MS = 15_000
   }
 }
