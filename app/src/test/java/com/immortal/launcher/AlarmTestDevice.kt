@@ -99,11 +99,13 @@ internal class AlarmTestDevice {
   fun ledger(): AlarmLedger = AlarmLedgerStore.load(context)
 
   /** Delivers [id]'s alarm (or snooze), as AlarmManager would. */
-  fun deliver(id: Int = MoreAlarms.MAIN_ID, action: String = AlarmScheduler.ACTION_FIRE, label: String? = null) {
+  fun deliver(id: Int = MoreAlarms.MAIN_ID, action: String = AlarmScheduler.ACTION_FIRE, label: String? = null,
+      dueMs: Long = System.currentTimeMillis()) {
     armed.remove(if (action == AlarmScheduler.ACTION_FIRE) AlarmScheduler.requestCode(id) else AlarmScheduler.snoozeRequestCode(id))
     val intent = Mockito.mock(Intent::class.java)
     `when`(intent.action).thenReturn(action)
     `when`(intent.getIntExtra(AlarmRinging.EXTRA_ID, MoreAlarms.MAIN_ID)).thenReturn(id)
+    `when`(intent.getLongExtra(AlarmLateness.EXTRA_DUE, 0L)).thenReturn(dueMs)
     `when`(intent.getStringExtra(AlarmRingActivity.EXTRA_LABEL)).thenReturn(label)
     AlarmReceiver().onReceive(context, intent)
   }

@@ -134,6 +134,8 @@ class SunriseReceiverDeliveryTest {
     val armed = mutableListOf<Long>()
 
     init {
+      val others = ScreensaverTestPrefs()
+      Mockito.`when`(context.getSharedPreferences(Mockito.anyString(), Mockito.anyInt())).thenReturn(others)
       Mockito.`when`(context.getSharedPreferences("immortal_sunrise", Context.MODE_PRIVATE)).thenReturn(prefs)
       Mockito.`when`(context.getSystemService(AlarmManager::class.java)).thenReturn(alarms)
       Mockito.`when`(context.getSystemService(NotificationManager::class.java)).thenReturn(notifications)
@@ -152,6 +154,7 @@ class SunriseReceiverDeliveryTest {
 
     fun delivery(action: String = SunriseScheduler.ACTION_FIRE) = Mockito.mock(Intent::class.java).also {
       Mockito.`when`(it.action).thenReturn(action)
+      Mockito.`when`(it.getLongExtra(AlarmLateness.EXTRA_DUE, 0L)).thenReturn(System.currentTimeMillis())
     }
 
     fun withPlatform(operation: () -> Unit) {
@@ -172,7 +175,9 @@ class SunriseReceiverDeliveryTest {
                   Mockito.any(AlarmManager.AlarmClockInfo::class.java), Mockito.any(PendingIntent::class.java))
               Mockito.mockConstruction(AlarmManager.AlarmClockInfo::class.java) { _, made ->
                 clockTime = made.arguments()[0] as Long
-              }.use { Mockito.mockStatic(android.util.Log::class.java).use { operation() } }
+              }.use { Mockito.mockStatic(android.util.Log::class.java).use {
+                Mockito.mockStatic(android.os.SystemClock::class.java).use { operation() }
+              } }
             }
           }
         }

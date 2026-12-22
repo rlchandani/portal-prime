@@ -26,10 +26,10 @@ object AlarmScheduler {
 
   private fun alarms(c: Context) = c.getSystemService(AlarmManager::class.java)
 
-  private fun pi(c: Context, create: Boolean, id: Int = MoreAlarms.MAIN_ID): PendingIntent? {
+  private fun pi(c: Context, dueMs: Long, create: Boolean, id: Int = MoreAlarms.MAIN_ID): PendingIntent? {
     val flags = (if (create) PendingIntent.FLAG_UPDATE_CURRENT else PendingIntent.FLAG_NO_CREATE) or
         PendingIntent.FLAG_IMMUTABLE
-    val intent = Intent(c, AlarmReceiver::class.java).setAction(ACTION_FIRE)
+    val intent = Intent(c, AlarmReceiver::class.java).setAction(ACTION_FIRE).putExtra(AlarmLateness.EXTRA_DUE, dueMs)
     if (id != MoreAlarms.MAIN_ID) intent.putExtra(AlarmRinging.EXTRA_ID, id)
     return PendingIntent.getBroadcast(c, requestCode(id), intent, flags)
   }
@@ -77,7 +77,9 @@ object AlarmScheduler {
    * what was missed while the Portal was off, and arms every alarm's next time.
    */
   fun recover(context: Context) {
-    val on = MoreAlarms.all(context).filter { it.config.enabled }.associate { it.id to AlarmLedger.spec(it.config) }
+    val sunrise = SunriseConfig.load(context)
+    val on = MoreAlarms.all(context).filter { it.config.enabled }.associate { it.id to AlarmLedger.spec(it.config) } +
+        if (sunrise.enabled) mapOf(WakeLightState.LEDGER_ID to AlarmLedger.spec(sunrise)) else emptyMap()
     val now = AlarmLedgerStore.now(context)
     var recovery = AlarmLedger.Recovery(AlarmLedger(), emptyMap(), emptySet())
     val before = AlarmLedgerStore.load(context)
@@ -87,7 +89,8 @@ object AlarmScheduler {
     }
     arm(context, MoreAlarms.MAIN_ID, AlarmConfig.load(context), MoreAlarms.MAIN_ID in recovery.late)
     rescheduleMore(context, recovery.late)
-    (recovery.ledger.missed - before.missed.toSet()).forEach { MissedAlarms.notify(context, it) }
+    SunriseScheduler.arm(context, late = WakeLightState.LEDGER_ID in recovery.late)
+    if (recovery.ledger.missed.any { it !in before.missed }) MissedAlarms.notify(context, recovery.ledger)
   }
 
   private fun snoozePi(context: Context, id: Int, label: String, create: Boolean): PendingIntent? =
@@ -107,7 +110,7 @@ object AlarmScheduler {
 
   /** Arms [id]'s next time, or at once when [late]; a null or disabled [cfg] only cancels it. */
   private fun arm(context: Context, id: Int, cfg: AlarmConfig.Config?, late: Boolean = false) {
-    pi(context, create = false, id = id)?.let { alarms(context).cancel(it); it.cancel() }
+    pi(context, 0L, create = false, id = id)?.let { alarms(context).cancel(it); it.cancel() }
     val now = AlarmLedgerStore.now(context)
     val at = cfg?.let { AlarmConfig.nextTrigger(it, Calendar.getInstance().apply { timeInMillis = now.wallMs }) }
         ?.let { if (late) now.wallMs else it }
@@ -115,7 +118,7 @@ object AlarmScheduler {
       it.armedFor(id, cfg?.label.orEmpty(), cfg?.let(AlarmLedger::spec).orEmpty(), at, now)
     }
     if (at == null) return
-    val p = pi(context, create = true, id = id) ?: return
+    val p = pi(context, at, create = true, id = id) ?: return
     WakeAlarmClock.set(context, at, p, AlarmSettingsActivity::class.java)
   }
 }

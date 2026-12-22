@@ -15,6 +15,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.util.Log
 
 /** Fires at the sunrise-alarm time: launches the full-screen wake light, consumes a
  *  one-shot or arms the next repeating occurrence. */
@@ -22,6 +23,12 @@ class SunriseReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent?) {
     if (intent?.action != SunriseScheduler.ACTION_FIRE) return
     val cfg = SunriseConfig.load(context)
+    if (cfg.enabled && AlarmLateness.tooLate(intent, cfg.hour, cfg.minute)) {
+      Log.i("ImmortalSunrise", "sunrise delivered too late; the light stays off")
+      AlarmScheduler.recover(context)
+      return
+    }
+    AlarmLedgerStore.edit(context) { it.delivered(WakeLightState.LEDGER_ID) }
     if (cfg.enabled) {
       // A ringing alarm already wakes the room; the light would open over Dismiss and Snooze.
       if (AlarmRinging.current() == null) openLight(context, cfg)

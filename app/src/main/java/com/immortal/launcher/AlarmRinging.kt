@@ -14,13 +14,13 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * The alarm ringing right now, if any, and the two ways to end it: [snooze] and [dismiss]. The ringing screen's
  * buttons and Jarvis ("snooze", "stop the alarm") both go through here, so a spoken snooze also closes the screen
- * (it watches [ringing]). A ring counts as over once [AlarmSound]'s two-minute auto-silence has passed.
+ * (it watches [ringing]). A ring counts as over once [AlarmSound]'s auto-silence has passed.
  */
 internal object AlarmRinging {
   /** [id] is the alarm's slot ([MoreAlarms.MAIN_ID] for the main alarm); [sinceMs] is on [MonotonicMs]'s clock. */
   data class Ring(val id: Int, val label: String, val sinceMs: Long)
 
-  /** AlarmSound's auto-silence plus a little slack. */
+  /** Longer than the sound, so the screen is never given away while an alarm still rings. */
   const val RING_MS = 125_000L
   const val EXTRA_ID = "alarm_id"
   private val state = MutableStateFlow<Ring?>(null)
@@ -35,14 +35,14 @@ internal object AlarmRinging {
       Ring(id, label, now).also { state.value = it }
 
   /**
-   * [AlarmSound] ran its two minutes and nobody answered: the ring ends (its screen closes with it) and is shown as
+   * [AlarmSound] ran its full time and nobody answered: the ring ends (its screen closes with it) and is shown as
    * missed. A newer ring that took over meanwhile is left alone.
    */
   fun unanswered(context: Context, ring: Ring) {
     if (!state.compareAndSet(ring, null)) return
     AlarmReceiver.clearNotification(context)
     val ledger = AlarmLedgerStore.edit(context) { it.ringUnanswered(ring.id, ring.label, AlarmLedgerStore.now(context)) }
-    ledger.missed.lastOrNull()?.let { MissedAlarms.notify(context, it) }
+    MissedAlarms.notify(context, ledger)
     SleepScheduler.onWakingEnded(context, attended = false)
   }
 

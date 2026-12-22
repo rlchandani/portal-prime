@@ -57,9 +57,12 @@ internal object AlarmWords {
   fun snoozed(f: Facts): String? = f.ledger.snoozes.values.minByOrNull { it.atMs }
       ?.let { "Snoozed until ${time(it.atMs, f.use24, f.zone, f.locale)}" }
 
-  /** "Missed alarm: today at 07:00"; null when none was missed in the last day. */
-  fun missed(f: Facts): String? = f.ledger.recentMissed(f.nowMs).firstOrNull()
-      ?.let { "Missed alarm: ${dayAndTime(it.atMs, f.nowMs, f.use24, f.zone, f.locale)}" }
+  /** "Missed alarm: today at 07:00", or every one of them; null when none was missed in the last day. */
+  fun missed(f: Facts): String? = f.ledger.recentMissed(f.nowMs).ifEmpty { null }?.let { all ->
+    all.joinToString(", ", if (all.size == 1) "Missed alarm: " else "Missed alarms: ") {
+      dayAndTime(it.atMs, f.nowMs, f.use24, f.zone, f.locale)
+    }
+  }
 
   /** The next thing to ring as a minute of the day, a snooze included; null when nothing will. */
   fun nextMinuteOfDay(f: Facts): Int? = listOfNotNull(f.ledger.snoozes.values.minOfOrNull { it.atMs },

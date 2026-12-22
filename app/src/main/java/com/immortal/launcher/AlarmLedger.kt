@@ -21,13 +21,14 @@ internal data class AlarmLedger(
   data class Moment(val wallMs: Long, val elapsedMs: Long, val boot: Int)
 
   /** An alarm handed to AlarmManager. [spec] is its time and days, so an edited alarm is never called missed. */
-  data class Armed(val id: Int, val label: String, val atMs: Long, val spec: String, val setAtMs: Long, val boot: Int)
+  data class Armed(val id: Int, val label: String, val atMs: Long, val spec: String, val setAtMs: Long)
 
   /** [clockUnsure]: the clock was not set yet after a boot, so [atMs] still has to be compared once it is. */
   data class Snooze(val id: Int, val label: String, val minutes: Int, val atMs: Long, val elapsedAtMs: Long,
       val elapsedSetMs: Long, val boot: Int, val clockUnsure: Boolean = false)
 
-  data class Ringing(val id: Int, val label: String, val sinceMs: Long)
+  /** [earlier]: alarms this one cut in on before anybody answered; they are missed only if this one is too. */
+  data class Ringing(val id: Int, val label: String, val sinceMs: Long, val earlier: List<Missed> = emptyList())
 
   data class Missed(val id: Int, val label: String, val atMs: Long)
 
@@ -36,8 +37,11 @@ internal data class AlarmLedger(
 
   fun ringStarted(id: Int, label: String, now: Moment) = copy(
       // A ring resumed after a crash keeps its first start, so a ring that crashes the app can't come back for ever.
-      ringing = Ringing(id, label, snoozes[id]?.takeIf { it.minutes == 0 }?.atMs ?: now.wallMs),
+      ringing = Ringing(id, label, snoozes[id]?.takeIf { it.minutes == 0 }?.atMs ?: now.wallMs,
+          earlier = ringing?.takeIf { it.id != id }?.let { it.earlier + Missed(it.id, it.label, it.sinceMs) }
+              ?: ringing?.earlier.orEmpty()),
       snoozes = snoozes - id,
+      armed = armed - id,
       // It rang after all (a delivery that reached a starting process a moment after the check).
       missed = missed.filterNot { it.id == id && now.wallMs - it.atMs in 0..LATE_MS })
 
@@ -45,7 +49,11 @@ internal data class AlarmLedger(
 
   /** Nobody answered: the ring is over, and the household is told. */
   fun ringUnanswered(id: Int, label: String, now: Moment): AlarmLedger =
-      copy(ringing = null).withMissed(Missed(id, label, ringing?.takeIf { it.id == id }?.sinceMs ?: now.wallMs))
+      (ringing?.earlier.orEmpty() + Missed(id, label, ringing?.takeIf { it.id == id }?.sinceMs ?: now.wallMs))
+          .fold(copy(ringing = null)) { l, missed -> l.withMissed(missed) }
+
+  /** [id] was delivered, whatever came of it: it can't be missed any more. */
+  fun delivered(id: Int) = copy(armed = armed - id)
 
   fun snoozed(id: Int, label: String, minutes: Int, now: Moment): AlarmLedger {
     val ms = minutes * MINUTE_MS
@@ -68,15 +76,17 @@ internal data class AlarmLedger(
     // A clock far behind the last arming is one the Portal hasn't set yet after a power cut. Keep the real time, or
     // the alarm that was due while it was off could never be called missed.
     if (old != null && old.spec == spec && now.wallMs < old.setAtMs - CLOCK_BEHIND_MS) return this
+    // Due already and not delivered: [recovered] decides whether it still rings; re-arming must not hide it.
+    if (old != null && old.spec == spec && old.atMs <= now.wallMs) return this
     // Unchanged: nothing to save (every edit re-arms all six slots).
-    if (old != null && old.atMs == atMs && old.spec == spec && old.label == label && old.boot == now.boot) return this
-    return copy(armed = armed + (id to Armed(id, label, atMs, spec, now.wallMs, now.boot)))
+    if (old != null && old.atMs == atMs && old.spec == spec && old.label == label) return this
+    return copy(armed = armed + (id to Armed(id, label, atMs, spec, now.wallMs)))
   }
 
   /**
    * After an app start, a boot or a clock change: which snoozes to arm again and for how long, and which alarms were
-   * missed. An alarm that came due while the Portal was off is reported, not rung late; one that a clock change (or a
-   * restart of the app) jumped over rings now if it is less than [LATE_MS] ago. [specs] are the alarms that are on;
+   * missed. An alarm that came due while the Portal was off, or that a clock change jumped over, still rings if that
+   * was at most [LATE_MS] ago; an older one is reported, not rung. [specs] are the alarms that are on;
    * [ringLive]: this process is ringing right now (the clock was set mid-ring), so the ring needs no rescue.
    */
   fun recovered(now: Moment, specs: Map<Int, String>, ringLive: Boolean = false): Recovery {
@@ -103,11 +113,11 @@ internal data class AlarmLedger(
         delays[ring.id] = 0L
         next = next.copy(snoozes = next.snoozes + (ring.id to Snooze(ring.id, ring.label, 0, ring.sinceMs,
             now.elapsedMs, now.elapsedMs, now.boot)))
-      } else next = next.withMissed(Missed(ring.id, ring.label, ring.sinceMs))
+      } else next = (ring.earlier + Missed(ring.id, ring.label, ring.sinceMs)).fold(next) { l, missed -> l.withMissed(missed) }
     }
     val late = mutableSetOf<Int>()
     armed.values.filter { specs[it.id] == it.spec && it.atMs <= now.wallMs }.sortedBy { it.atMs }.forEach { a ->
-      if (a.boot == now.boot && now.wallMs - a.atMs <= LATE_MS) late += a.id
+      if (now.wallMs - a.atMs <= LATE_MS) late += a.id
       else next = next.withMissed(Missed(a.id, a.label, a.atMs))
       next = next.copy(armed = next.armed - a.id)
     }
@@ -131,6 +141,9 @@ internal data class AlarmLedger(
     private const val CLOCK_BEHIND_MS = 60 * 60_000L
     private const val MINUTE_MS = 60_000L
 
-    fun spec(c: AlarmConfig.Config): String = "%d:%d:%s".format(java.util.Locale.ROOT, c.hour, c.minute, c.days.sorted().joinToString(","))
+    fun spec(c: AlarmConfig.Config): String = spec(c.hour, c.minute, c.days)
+    fun spec(c: SunriseConfig.Config): String = spec(c.hour, c.minute, c.days)
+
+    private fun spec(hour: Int, minute: Int, days: Set<Int>) = "$hour:$minute:" + days.sorted().joinToString(",")
   }
 }

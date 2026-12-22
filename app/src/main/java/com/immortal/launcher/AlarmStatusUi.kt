@@ -36,7 +36,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.util.TimeZone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -87,7 +86,7 @@ internal fun MissedAlarmBanner(modifier: Modifier = Modifier) {
   if (ledger?.missed.isNullOrEmpty()) return
   val facts by rememberAlarmFacts()
   val f = facts ?: return
-  val missed = f.ledger.recentMissed(f.nowMs).firstOrNull() ?: return
+  val missed = f.ledger.recentMissed(f.nowMs).ifEmpty { return }
   val scope = rememberCoroutineScope()
   ApprovedHomeSurface(modifier.padding(bottom = 120.dp).widthIn(max = 980.dp), radius = 36.dp) {
     Row(Modifier.padding(horizontal = 32.dp, vertical = 22.dp), verticalAlignment = Alignment.CenterVertically,
@@ -97,10 +96,12 @@ internal fun MissedAlarmBanner(modifier: Modifier = Modifier) {
         ApprovedHomeIcon("bell", Modifier.size(36.dp), ApprovedHomePalette.Accent)
       }
       Column(Modifier.weight(1f, fill = false)) {
-        Text("Missed alarm · ${AlarmWords.dayAndTime(missed.atMs, f.nowMs, f.use24, TimeZone.getDefault())}",
-            color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp, maxLines = 1)
-        Text(missed.label.ifBlank { "Alarm" }, color = ApprovedHomePalette.Text, fontSize = 32.sp, lineHeight = 40.sp,
-            fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(if (missed.size == 1) "Missed alarm" else "Missed alarms", color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp, maxLines = 1)
+        missed.forEach {
+          Text("${it.label.ifBlank { "Alarm" }} · ${AlarmWords.dayAndTime(it.atMs, f.nowMs, f.use24, f.zone)}",
+              color = ApprovedHomePalette.Text, fontSize = 28.sp, lineHeight = 36.sp,
+              fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
       }
       ApprovedHomePillButton("OK") { scope.markMissedSeen(context) }
     }

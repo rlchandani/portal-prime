@@ -23,8 +23,10 @@ internal object MissedAlarms {
   private const val TAG = "ImmortalAlarm"
 
   /** The system note mainstream clock apps leave; Home's banner ([MissedAlarmBanner]) is what people will see. */
-  fun notify(context: Context, missed: AlarmLedger.Missed) {
-    Log.i(TAG, "missed alarm ${missed.id}, due ${missed.atMs}")
+  fun notify(context: Context, ledger: AlarmLedger) {
+    val now = System.currentTimeMillis()
+    val missed = ledger.recentMissed(now).ifEmpty { return }
+    Log.i(TAG, "missed alarms: ${missed.joinToString { "${it.id} due ${it.atMs}" }}")
     runCatching {
       val nm = context.getSystemService(NotificationManager::class.java)
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -33,9 +35,9 @@ internal object MissedAlarms {
       val open = PendingIntent.getActivity(context, 1, Intent(context, AlarmSettingsActivity::class.java),
           PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
       nm.notify(NOTIF_ID, Notification.Builder(context, CHANNEL).setSmallIcon(R.mipmap.ic_launcher)
-          .setContentTitle("Missed alarm")
-          .setContentText("${missed.label} · ${AlarmWords.dayAndTime(missed.atMs, System.currentTimeMillis(),
-              ImmortalSettings.use24HourClock(context), TimeZone.getDefault())}")
+          .setContentTitle(if (missed.size == 1) "Missed alarm" else "${missed.size} missed alarms")
+          .setContentText(missed.joinToString { "${it.label} · ${AlarmWords.dayAndTime(it.atMs, now,
+              ImmortalSettings.use24HourClock(context), TimeZone.getDefault())}" })
           .setAutoCancel(true).setContentIntent(open).build())
     }.onFailure { Log.w(TAG, "missed alarm note failed", it) }
   }

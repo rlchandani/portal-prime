@@ -15,6 +15,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.util.Log
 
 /** Fires at the alarm time: starts the chime, launches the full-screen ringing screen, then
  *  arms the next occurrence. */
@@ -29,6 +30,12 @@ class AlarmReceiver : BroadcastReceiver() {
     // A snoozed ring of an alarm deleted meanwhile still rings once, under its own label.
     val cfg = stored ?: if (snooze) AlarmConfig.Config(false, 0, 0, "Alarm", emptySet()) else return
     if (!AlarmDeliveryPolicy.shouldRing(cfg.enabled, snooze)) return
+    if (!snooze && AlarmLateness.tooLate(intent, cfg.hour, cfg.minute)) {
+      // The clock jumped past it (often: set again after a power cut). Not now, and still on for its next time.
+      Log.i("ImmortalAlarm", "alarm $id delivered too late; not ringing")
+      AlarmScheduler.recover(context)
+      return
+    }
     val label = intent.getStringExtra(AlarmRingActivity.EXTRA_LABEL)?.takeIf { snooze } ?: cfg.label
     // Before anything touches the screen: an ending dream must already see that the alarm owns it.
     val ring = AlarmRinging.started(id, label)

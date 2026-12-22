@@ -18,8 +18,9 @@ internal object WakeLightState {
   /** How long the light stays at full brightness when nobody turns it off. */
   const val HOLD_MINUTES = 30
 
-  /** [AlarmLedger] id for a light nobody turned off; no alarm slot uses it. */
-  const val MISSED_ID = -1
+  /** The sunrise light's place in the [AlarmLedger]; no alarm slot uses it. */
+  const val LEDGER_ID = -1
+  const val LABEL = "Sunrise alarm"
   /** The chime plays as the light nears full, once however often the screen is rebuilt. */
   private const val CHIME_AT = 0.85f
 

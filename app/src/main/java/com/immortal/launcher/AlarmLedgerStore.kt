@@ -49,26 +49,31 @@ internal object AlarmLedgerStore {
 internal object AlarmLedgerCodec {
   fun encode(l: AlarmLedger): String = JSONObject()
       .put("armed", array(l.armed.values) { JSONObject().put("id", it.id).put("label", it.label).put("at", it.atMs)
-          .put("spec", it.spec).put("setAt", it.setAtMs).put("boot", it.boot) })
+          .put("spec", it.spec).put("setAt", it.setAtMs) })
       .put("snoozes", array(l.snoozes.values) { JSONObject().put("id", it.id).put("label", it.label)
           .put("minutes", it.minutes).put("at", it.atMs).put("elapsedAt", it.elapsedAtMs)
           .put("elapsedSet", it.elapsedSetMs).put("boot", it.boot).put("unsure", it.clockUnsure) })
-      .apply { l.ringing?.let { put("ringing", JSONObject().put("id", it.id).put("label", it.label).put("since", it.sinceMs)) } }
-      .put("missed", array(l.missed) { JSONObject().put("id", it.id).put("label", it.label).put("at", it.atMs) })
+      .apply { l.ringing?.let { put("ringing", JSONObject().put("id", it.id).put("label", it.label).put("since", it.sinceMs)
+          .put("earlier", array(it.earlier, ::missed))) } }
+      .put("missed", array(l.missed, ::missed))
       .toString()
 
   fun decode(raw: String?): AlarmLedger {
     val o = runCatching { JSONObject(raw ?: return AlarmLedger()) }.getOrNull() ?: return AlarmLedger()
     return AlarmLedger(
         armed = items(o.optJSONArray("armed")) { AlarmLedger.Armed(it.getInt("id"), it.getString("label"),
-            it.getLong("at"), it.getString("spec"), it.getLong("setAt"), it.getInt("boot")) }.associateBy { it.id },
+            it.getLong("at"), it.getString("spec"), it.getLong("setAt")) }.associateBy { it.id },
         snoozes = items(o.optJSONArray("snoozes")) { AlarmLedger.Snooze(it.getInt("id"), it.getString("label"),
             it.getInt("minutes"), it.getLong("at"), it.getLong("elapsedAt"), it.getLong("elapsedSet"),
             it.getInt("boot"), it.optBoolean("unsure")) }.associateBy { it.id },
         ringing = o.optJSONObject("ringing")?.let { runCatching {
-          AlarmLedger.Ringing(it.getInt("id"), it.getString("label"), it.getLong("since")) }.getOrNull() },
-        missed = items(o.optJSONArray("missed")) { AlarmLedger.Missed(it.getInt("id"), it.getString("label"), it.getLong("at")) })
+          AlarmLedger.Ringing(it.getInt("id"), it.getString("label"), it.getLong("since"),
+              items(it.optJSONArray("earlier"), ::missed)) }.getOrNull() },
+        missed = items(o.optJSONArray("missed"), ::missed))
   }
+
+  private fun missed(m: AlarmLedger.Missed) = JSONObject().put("id", m.id).put("label", m.label).put("at", m.atMs)
+  private fun missed(o: JSONObject) = AlarmLedger.Missed(o.getInt("id"), o.getString("label"), o.getLong("at"))
 
   private fun <T> array(items: Collection<T>, json: (T) -> JSONObject) = JSONArray().apply { items.forEach { put(json(it)) } }
 

@@ -86,10 +86,65 @@ class AlarmLedgerTest {
 
   // ----- the alarms themselves
 
-  @Test fun anAlarmDueWhileThePortalWasOffIsReportedAndNotRungLate() {
-    val r = armedAt(seven, moment(seven - 60 * minute)).recovered(moment(seven + 3 * minute, 30_000, 2), on)
+  @Test fun anAlarmDueDuringAShortOutageRingsWhenThePortalIsBack() {
+    // Power off 06:55, due 07:00, app up 07:01.
+    val l = armedAt(seven, moment(seven - 5 * minute))
+    for (late in listOf(1L, 10L)) {
+      val r = l.recovered(moment(seven + late * minute, 30_000, 2), on)
+      assertEquals("$late min late", setOf(0), r.late)
+      assertTrue(r.ledger.missed.isEmpty())
+    }
+  }
+
+  @Test fun anAlarmDueDuringALongOutageIsReportedAndNotRung() {
+    val r = armedAt(seven, moment(seven - 60 * minute)).recovered(moment(seven + 11 * minute, 30_000, 2), on)
     assertEquals(listOf(AlarmLedger.Missed(0, "Work", seven)), r.ledger.missed)
     assertTrue(r.late.isEmpty())
+  }
+
+  @Test fun reArmingBeforeTheCheckCannotHideAnAlarmThatCameDue() {
+    val l = armedAt(seven, moment(seven - 60 * minute))
+    val later = moment(seven + 30 * minute, 30_000, 2)
+    assertEquals(seven, l.armedFor(0, "Work", spec, seven + 24 * 60 * minute, later).armed.getValue(0).atMs)
+    assertTrue("a delivered one is settled", l.delivered(0).recovered(later, on).ledger.missed.isEmpty())
+  }
+
+  @Test fun bothAlarmsAreReportedWhenTheSecondCutsInAndNobodyAnswers() {
+    val l = AlarmLedger().ringStarted(0, "Work", moment(seven)).ringStarted(1, "Gym", moment(seven + minute))
+    assertEquals(l, AlarmLedgerCodec.decode(AlarmLedgerCodec.encode(l)))
+    assertEquals(listOf("Work", "Gym"), l.ringUnanswered(1, "Gym", moment(seven + 11 * minute)).missed.map { it.label })
+    assertTrue("answering the second answers both", l.ringAnswered().missed.isEmpty())
+    val cut = l.recovered(moment(seven + 60 * minute, 30_000, 2), on).ledger
+    assertEquals(listOf("Work", "Gym"), cut.missed.map { it.label })
+  }
+
+  @Test fun aSunriseDueWhileThePortalWasOffIsReported() {
+    val sun = SunriseConfig.Config(true, 7, 0, 20, true, emptySet())
+    val id = WakeLightState.LEDGER_ID
+    val l = AlarmLedger().armedFor(id, WakeLightState.LABEL, AlarmLedger.spec(sun), seven, moment(seven - 60 * minute))
+    val specs = mapOf(id to AlarmLedger.spec(sun))
+    assertEquals("Sunrise alarm", l.recovered(moment(seven + 60 * minute, 1, 2), specs).ledger.missed.single().label)
+    assertEquals(setOf(id), l.recovered(moment(seven + 2 * minute, 1, 2), specs).late)
+    assertTrue(l.recovered(moment(seven + 60 * minute, 1, 2), emptyMap()).ledger.missed.isEmpty())
+  }
+
+  // ----- overdue deliveries
+
+  @Test fun anAlarmMeantForLongAgoIsTooLate() {
+    fun now(ms: Long) = Calendar.getInstance(pacific).apply { timeInMillis = ms }
+    assertFalse(AlarmLateness.tooLate(seven, 7, 0, now(seven)))
+    assertFalse(AlarmLateness.tooLate(seven, 7, 0, now(seven + 10 * minute)))
+    assertTrue(AlarmLateness.tooLate(seven, 7, 0, now(seven + 10 * minute + 1)))
+    assertTrue("armed while the clock said 1970", AlarmLateness.tooLate(8 * 60 * minute, 7, 0, now(at(2027, 1, 5, 22, 5))))
+    assertFalse("the clock was set back a little", AlarmLateness.tooLate(seven, 7, 0, now(seven - 5_000)))
+  }
+
+  @Test fun anAlarmArmedByTheOlderVersionIsJudgedByItsTimeOfDay() {
+    fun now(h: Int, m: Int, d: Int = 5) = Calendar.getInstance(pacific).apply { timeInMillis = at(2027, 1, d, h, m) }
+    assertFalse(AlarmLateness.tooLate(0L, 7, 0, now(7, 0)))
+    assertFalse(AlarmLateness.tooLate(0L, 7, 0, now(7, 9)))
+    assertTrue(AlarmLateness.tooLate(0L, 7, 0, now(22, 5)))
+    assertFalse("across midnight", AlarmLateness.tooLate(0L, 23, 58, now(0, 3, 6)))
   }
 
   @Test fun anAlarmStillAheadAfterARebootIsNotMissed() {
@@ -111,15 +166,15 @@ class AlarmLedgerTest {
     assertEquals(seven, far.ledger.missed.single().atMs)
   }
 
-  @Test fun aPowerCutThatLosesTheClockStillReportsTheMissedAlarmOnceTheTimeIsKnown() {
+  @Test fun aPowerCutThatLosesTheClockReportsTheMissedAlarmOnceTheTimeIsKnown() {
     val before = armedAt(seven, moment(seven - 60 * minute))
     val epoch = moment(minute, 30_000, 2)
     // The first start arms from a 1970 clock; the real due time must not be forgotten.
     val lost = before.recovered(epoch, on).ledger.armedFor(0, "Work", spec, 24 * 60 * minute, epoch)
     assertEquals(seven, lost.armed.getValue(0).atMs)
-    val r = lost.recovered(moment(seven + 2 * minute, 60_000, 2), on)
+    val r = lost.recovered(moment(seven + 15 * 60 * minute, 60_000, 2), on)
     assertEquals(seven, r.ledger.missed.single().atMs)
-    assertTrue("today's rule: not rung late after a power cut", r.late.isEmpty())
+    assertTrue("not at ten at night", r.late.isEmpty())
   }
 
   @Test fun aRingTakesBackAMissedNoteForTheSameAlarm() {

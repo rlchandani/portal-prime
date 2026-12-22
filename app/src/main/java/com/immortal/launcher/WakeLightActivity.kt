@@ -83,9 +83,8 @@ class WakeLightActivity : ComponentActivity() {
     if (isFinishing) return
     if (!WakeLightState.attended) {
       val since = System.currentTimeMillis() - WakeLightState.sinceStartMs()
-      val missed = AlarmLedger.Missed(WakeLightState.MISSED_ID, "Sunrise alarm", since)
-      AlarmLedgerStore.edit(this) { it.withMissed(missed) }
-      MissedAlarms.notify(this, missed)
+      val missed = AlarmLedger.Missed(WakeLightState.LEDGER_ID, WakeLightState.LABEL, since)
+      MissedAlarms.notify(this, AlarmLedgerStore.edit(this) { it.withMissed(missed) })
     }
     end(attended = false)
     finish()
