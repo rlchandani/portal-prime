@@ -44,15 +44,22 @@ object StocksConfig {
     prefs(context).edit().putString(KEY, arr.toString()).apply()
   }
 
-  /** Add a ticker (uppercased). Ignores blanks and duplicates. */
-  fun add(context: Context, ticker: String) {
-    val clean = ticker.trim().uppercase()
-    if (clean.isBlank()) return
+  /** Add a ticker (uppercased). Ignores duplicates; false when it can't be a symbol ([TickerSymbol]). */
+  fun add(context: Context, ticker: String): Boolean {
+    val clean = TickerSymbol.clean(ticker) ?: return false
     val current = load(context)
-    if (current.contains(clean)) return
-    save(context, current + clean)
+    if (!current.contains(clean)) save(context, current + clean)
+    return true
   }
 
   fun remove(context: Context, ticker: String) =
       save(context, load(context).filterNot { it == ticker.trim().uppercase() })
+}
+
+/** What may be a US ticker: "BRK.B", "BF-B". Anything else ("T&X") would break the request for the whole list. Pure. */
+internal object TickerSymbol {
+  const val HELP = "Use letters, digits, a dot or a dash, like BRK.B."
+  private val SHAPE = Regex("^[A-Z0-9][A-Z0-9.-]{0,9}$")
+
+  fun clean(raw: String): String? = raw.trim().uppercase(java.util.Locale.ROOT).takeIf(SHAPE::matches)
 }

@@ -58,7 +58,8 @@ internal fun StocksSettingsContent() {
                 manual = ""; error = null; onBack()
             }) {
                 if (manual.isBlank()) error = "Enter a symbol."
-                else { StocksConfig.add(context, manual); manual = ""; error = null; refresh() }
+                else if (!StocksConfig.add(context, manual)) error = TickerSymbol.HELP
+                else { manual = ""; error = null; refresh() }
             }
         }) {
             ApprovedEditorsField("Symbol", manual, { manual = it; error = null })
