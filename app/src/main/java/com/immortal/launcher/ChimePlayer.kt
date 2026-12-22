@@ -261,6 +261,8 @@ private const val SHERPA_VOICE_PARAM = "sherpa_voice_name"
       val engine = TextToSpeech(context.applicationContext) { status ->
         owner.initialized(status == TextToSpeech.SUCCESS)
       }
+      // Silence first: releasing the engine keeps a short grace period, in which queued words would still be heard.
+      stop = { owner.finish(); runCatching { engine.stop() } }
       owner.created(engine)
     }.onFailure { Log.w(TAG, "spoken time failed", it) }
     return stop

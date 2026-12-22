@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.lifecycleScope
 import com.immortal.launcher.ui.theme.PortalPrimeTheme
 import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
@@ -35,34 +36,31 @@ import kotlinx.coroutines.withContext
  * the main thread; the first frame is just the greeting.
  */
 class BriefingActivity : ComponentActivity() {
-  private var stopSpeech: () -> Unit = {}
+  private val voice = BriefingVoice({ GuestMode.isOn() }) { ChimePlayer.speakInChimeVoice(this, it) }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     // It can follow the alarm over the lock screen.
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) { setShowWhenLocked(true); setTurnScreenOn(true) }
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    // Not through composition: the reading must end even when no frame is being drawn.
+    lifecycleScope.launch { GuestMode.state.collect { voice.guestModeChanged() } }
     setContent {
       PortalPrimeTheme(darkTheme = false) {
         BackHandler(onBack = ::dismiss)
-        BriefingHost(personId = intent.getStringExtra(EXTRA_PERSON), onDismiss = ::dismiss, onSpeak = ::speak)
+        BriefingHost(personId = intent.getStringExtra(EXTRA_PERSON), onDismiss = ::dismiss, voice = voice)
       }
     }
   }
 
   override fun onStop() {
     // Leaving the card (Home, another app, screen off) ends the reading too.
-    stopSpeech()
+    voice.stop()
     super.onStop()
   }
 
-  private fun speak(text: String) {
-    stopSpeech()
-    stopSpeech = ChimePlayer.speakInChimeVoice(this, text)
-  }
-
   private fun dismiss() {
-    stopSpeech()
+    voice.stop()
     val now = System.currentTimeMillis()
     BriefingDayMarks.markDismissed(this, BriefingPolicy.localDay(now, TimeZone.getDefault()))
     finish()
@@ -89,7 +87,7 @@ private const val SPEAK_WAIT_MS = 12_000L
 private const val AUTO_CLOSE_MS = 10 * 60_000L
 
 @androidx.compose.runtime.Composable
-private fun BriefingHost(personId: String?, onDismiss: () -> Unit, onSpeak: (String) -> Unit) {
+private fun BriefingHost(personId: String?, onDismiss: () -> Unit, voice: BriefingVoice) {
   val context = androidx.compose.ui.platform.LocalContext.current
   var inputs by remember { mutableStateOf<BriefingInputs?>(null) }
   val personal = rememberBriefingPersonal(personId)
@@ -114,14 +112,18 @@ private fun BriefingHost(personId: String?, onDismiss: () -> Unit, onSpeak: (Str
   }
   // Guest mode turned on or off (or running out) while the briefing is open changes it at once.
   val guests by GuestMode.state.collectAsState()
-  val briefing = remember(inputs, personal, guests) {
-    inputs?.copy(personal = personal)?.forGuests { GuestMode.hides(it) }?.let(BriefingBuilder::build)
+  val forGuests = remember(inputs, guests) { GuestMode.isOn() }
+  val briefing = remember(inputs, personal, forGuests) {
+    inputs?.copy(personal = personal)?.forGuests { forGuests }?.let(BriefingBuilder::build)
   }
+  // The person's Home went away (paused, "Not you?", they left): their briefing leaves the screen and the speaker.
+  val showingFor = personId.takeIf { personal != null }
+  LaunchedEffect(showingFor) { voice.showing(showingFor) }
   LaunchedEffect(briefing?.complete, speakTimedOut) {
     val text = briefing?.spoken ?: return@LaunchedEffect
     if (spoken || !(briefing.complete || speakTimedOut)) return@LaunchedEffect
     spoken = true
-    onSpeak(text)
+    voice.start(text, forGuests, showingFor)
   }
   BriefingScreen(briefing, onDismiss)
 }
