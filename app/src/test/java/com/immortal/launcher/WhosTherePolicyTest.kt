@@ -211,7 +211,15 @@ class WhosTherePolicyTest {
   // ---- privacy ----
 
   private fun priv(view: WhosThereView, owner: WhosTherePerson? = maya, inCall: Boolean = false, setting: Boolean = true,
-                   reveal: Long = 0L) = WhosTherePrivacy.Context(view, owner, inCall, setting, reveal, now)
+                   reveal: Long = 0L, shownBy: String = "mayaaaaa") =
+      WhosTherePrivacy.Context(view, owner, inCall, setting, WhosTherePrivacy.Reveal(shownBy, reveal), now)
+
+  @Test fun aShowCountsOnlyForThePersonWhoTappedIt() {
+    val arjunNear = WhosThereView.Personal("arjunnnn", othersNear = true)
+    assertTrue("Maya's Show, now Arjun's Home", WhosTherePrivacy.hidePrivate(priv(arjunNear, owner = arjun, reveal = now + 30_000)))
+    assertFalse(WhosTherePrivacy.hidePrivate(priv(arjunNear, owner = arjun, reveal = now + 30_000, shownBy = "arjunnnn")))
+    assertTrue(WhosTherePrivacy.hidePrivate(priv(WhosThereView.Family(listOf("mayaaaaa", "arjunnnn")), reveal = now + 30_000)))
+  }
 
   @Test fun privateItemsShowOnlyToTheOwnerAlone() {
     assertFalse(WhosTherePrivacy.hidePrivate(priv(WhosThereView.Personal("mayaaaaa", false))))

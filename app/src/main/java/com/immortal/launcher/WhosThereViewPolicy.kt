@@ -99,9 +99,13 @@ internal object WhosTherePrivacy {
       val owner: WhosTherePerson?,
       val inCall: Boolean,
       val hidePrivateWhenOthersNear: Boolean,
-      val revealUntilMs: Long,
+      /** The last "Show", or null; it counts only for the person who tapped it. */
+      val reveal: Reveal?,
       val nowMs: Long,
   )
+
+  /** [personId]'s Home may show their private items until [untilMs]. Never anybody else's. */
+  data class Reveal(val personId: String, val untilMs: Long)
 
   /** True when the personal view's private items (reminders, private events) must be hidden. */
   fun hidePrivate(c: Context): Boolean {
@@ -109,7 +113,7 @@ internal object WhosTherePrivacy {
     if (view !is WhosThereView.Personal) return true // shared and family views never show private items
     if (c.owner == null || c.owner.role.parentManaged) return true // kids have no private items
     if (view.confirm || view.picked) return true
-    if (c.revealUntilMs > c.nowMs) return false // the owner tapped Show
+    if (c.reveal != null && c.reveal.personId == view.personId && c.reveal.untilMs > c.nowMs) return false // the owner tapped Show
     // A call owns the camera, so we can't see who walked in: stay private.
     if (c.inCall) return true
     return view.othersNear && c.hidePrivateWhenOthersNear
