@@ -79,11 +79,12 @@ internal fun ImmortalWorldClockWidget(modifier: Modifier = Modifier) {
     }
   }
   val selected = remember(clocks) { clocks.take(WorldClocks.ON_WIDGET) }
+  val times = rememberZoneTimes(remember(selected) { selected.map { it.zone } })
   ImmortalWidgetShell(title = "World clock", openPage = "world", modifier = modifier,
       scrollContent = false) {
     if (selected.isEmpty()) {
       ApprovedHomeWidgetMessage("Add cities to see their local time.")
-    } else BoxWithConstraints(Modifier.fillMaxSize()) {
+    } else if (times != null) BoxWithConstraints(Modifier.fillMaxSize()) {
       val density = androidx.compose.ui.platform.LocalDensity.current
       val availableHeight = maxHeight
       val availableWidth = maxWidth
@@ -99,8 +100,8 @@ internal fun ImmortalWorldClockWidget(modifier: Modifier = Modifier) {
       }
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         selected.take(visibleCount).forEach { clock ->
-          val display = remember(clock, now, use24) {
-            worldClockLine(now, clock.zone, use24, clock.label, Locale.getDefault())
+          val display = remember(clock, now, use24, times) {
+            worldClockLine(now, times.at(clock.zone, now), use24, clock.label, Locale.getDefault())
           }
           Column {
             Text(display.first, color = ApprovedHomePalette.Text, fontSize = 48.sp, lineHeight = 52.sp,
@@ -138,14 +139,17 @@ private fun WorldClockCaption(caption: String, name: String, available: Dp) {
       overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
 }
 
+/** Shown for a saved zone that has no rules. */
+internal const val NO_TIME = "--:--"
+
 /**
  * The two lines of one world-clock row: the local time and "City · Weekday", each formatted with the zone's OWN
  * formatters. Pure (no shared-formatter mutation, the latent smell it replaces), so it is unit-tested against
  * reference [SimpleDateFormat]s. Built per visible zone only when the minute (or 12/24h) changes, so allocation is
- * off the per-frame path.
+ * off the per-frame path. [tz] comes from [ZoneTimes.at]; null (an unknown zone) shows no time instead of GMT's.
  */
-internal fun worldClockLine(now: Date, zone: String, use24: Boolean, city: String, locale: Locale): Pair<String, String> {
-  val tz = TimeZone.getTimeZone(zone)
+internal fun worldClockLine(now: Date, tz: TimeZone?, use24: Boolean, city: String, locale: Locale): Pair<String, String> {
+  if (tz == null) return NO_TIME to city
   val time = SimpleDateFormat(if (use24) "HH:mm" else "h:mm a", locale).apply { timeZone = tz }
   val weekday = SimpleDateFormat("EEEE", locale).apply { timeZone = tz }
   return time.format(now) to "$city · ${weekday.format(now)}"

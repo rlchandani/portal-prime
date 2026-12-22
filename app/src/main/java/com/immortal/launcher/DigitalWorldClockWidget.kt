@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -20,9 +21,12 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -31,6 +35,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.immortal.launcher.ui.components.OnResume
 import java.util.Date
 import java.util.TimeZone
 
@@ -42,26 +47,40 @@ import java.util.TimeZone
 @Composable
 internal fun DigitalWorldClockWidget(modifier: Modifier = Modifier) {
   val clocks by rememberPreferenceSnapshot(ImmortalSettings.PREFS) { WorldClocks.load(it) }
-  val use24 = rememberUse24HourClock()
+  val times = rememberZoneTimes(remember(clocks) { clocks.take(WorldClocks.ON_WIDGET).map { it.zone } })
+  val use24 = rememberUse24OnHome()
   val now by rememberWallClockMinute(running = LocalApprovedLauncherPageActive.current)
   ImmortalWidgetShell(title = "Digital clocks", openPage = "world", modifier = modifier, scrollContent = false) {
     if (clocks.isEmpty()) ApprovedHomeWidgetMessage("Add cities to see their local time.")
-    else BoxWithConstraints(Modifier.fillMaxSize()) {
+    else if (times != null) BoxWithConstraints(Modifier.fillMaxSize()) {
       // Portal firmware can under-report enlarged text in density alone; the larger of the two is always enough.
       val fontScale = maxOf(LocalDensity.current.fontScale, LocalConfiguration.current.fontScale)
       val layout = DigitalWorldClockLayout.of(maxWidth.value, maxHeight.value, clocks.size, fontScale)
-      DigitalWorldClockGrid(clocks, layout, now, use24, maxWidth)
+      DigitalWorldClockGrid(clocks, layout, now, times, use24, maxWidth)
     }
   }
 }
 
+/** The time format, followed live, with Android's own 12/24-hour setting (used on Automatic) read again on resume. */
 @Composable
-private fun DigitalWorldClockGrid(clocks: List<WorldClock>, layout: DigitalWorldClockLayout, now: Date, use24: Boolean, width: Dp) {
+private fun rememberUse24OnHome(): Boolean {
+  val context = LocalContext.current
+  val format by rememberPreferenceSnapshot(ImmortalSettings.PREFS) { ImmortalSettings.load(it).clockFormat }
+  var system24 by remember { mutableStateOf(DateFormat.is24HourFormat(context)) }
+  OnResume { system24 = DateFormat.is24HourFormat(context) }
+  return ImmortalSettings.resolve24Hour(format, system24)
+}
+
+@Composable
+private fun DigitalWorldClockGrid(clocks: List<WorldClock>, layout: DigitalWorldClockLayout, now: Date, times: ZoneTimes,
+    use24: Boolean, width: Dp) {
   val locale = LocalConfiguration.current.locales[0]
   val gap = DigitalWorldClockLayout.GAP_DP.dp
   val shown = clocks.take(layout.shown)
   // The Portal's own zone is read with each tick, so a changed zone shows by the next minute.
-  val faces = remember(shown, now, use24, locale) { shown.map { digitalClockFace(now, it, TimeZone.getDefault(), use24, locale) } }
+  val faces = remember(shown, now, times, use24, locale) {
+    shown.map { digitalClockFace(now, it, times.at(it.zone, now), TimeZone.getDefault(), use24, locale) }
+  }
   Column(Modifier.fillMaxSize()) {
     if (faces.isNotEmpty()) Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
       val cell = (width - gap * (layout.columns - 1)) / layout.columns

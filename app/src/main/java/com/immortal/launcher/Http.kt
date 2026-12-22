@@ -8,6 +8,9 @@
 package com.immortal.launcher
 
 import android.util.Log
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.CancellationException
@@ -53,10 +56,25 @@ object Http {
       connectTimeoutMs: Int = DEFAULT_CONNECT_MS,
       readTimeoutMs: Int = DEFAULT_READ_MS,
       userAgent: String? = DEFAULT_UA,
+      /** A longer body counts as a failure; for services whose answers are known to be small. */
+      maxBytes: Int = Int.MAX_VALUE,
   ): String? =
       request("GET", url, headers, connectTimeoutMs, readTimeoutMs, userAgent) {
-        it.inputStream.use { s -> s.readBytes().toString(Charsets.UTF_8) }
+        it.inputStream.use { s -> s.readAtMost(maxBytes).toString(Charsets.UTF_8) }
       }
+
+  /** Everything in the stream, or an [IOException] as soon as it proves longer than [maxBytes]. */
+  internal fun InputStream.readAtMost(maxBytes: Int): ByteArray {
+    if (maxBytes == Int.MAX_VALUE) return readBytes()
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+    while (true) {
+      val count = read(buffer)
+      if (count < 0) return out.toByteArray()
+      if (out.size() + count > maxBytes) throw IOException("reply is longer than $maxBytes bytes")
+      out.write(buffer, 0, count)
+    }
+  }
 
   /** GET [url] and return the raw response bytes (images/binary), or null on non-2xx / failure. */
   fun getBytes(

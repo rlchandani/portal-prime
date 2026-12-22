@@ -15,7 +15,10 @@ import org.json.JSONObject
  */
 internal object WorldClockOnlineSearch {
   private const val MAX_QUERY = 100
-  private const val MAX_RESULTS = 10
+  const val MAX_RESULTS = 10
+  /** Ten places are about 5 KB. */
+  const val MAX_REPLY_BYTES = 64 * 1024
+  const val MAX_AREA = 80
 
   sealed interface Result {
     /** Empty when the service answered but knows no such place. */
@@ -41,15 +44,16 @@ internal object WorldClockOnlineSearch {
     return Result.Found(emptyList())
   }
 
-  /** Throws on a body that isn't the geocoder's; places whose zone this Portal can't show are left out. */
+  /** Throws on a body that isn't the geocoder's; places whose zone nobody here has rules for are left out. */
   fun parse(json: String, directory: WorldClockDirectory): List<WorldClockPlace> {
     val results = JSONObject(json).optJSONArray("results") ?: return emptyList()
-    return (0 until results.length()).mapNotNull { index ->
+    return (0 until minOf(results.length(), MAX_RESULTS)).mapNotNull { index ->
       val r = results.optJSONObject(index) ?: return@mapNotNull null
-      val city = r.optString("name").trim().ifEmpty { return@mapNotNull null }
+      val city = WorldClocks.cleanName(r.optString("name")) ?: return@mapNotNull null
       val zone = directory.deviceZone(r.optString("timezone")) ?: return@mapNotNull null
       val area = listOf(r.optString("admin1").trim(), r.optString("country").trim())
           .filter { it.isNotEmpty() && it != city }.distinct().joinToString(", ")
+          .take(MAX_AREA).dropLastWhile(Char::isHighSurrogate)
       WorldClockPlace(city, area, zone)
     }.distinct()
   }

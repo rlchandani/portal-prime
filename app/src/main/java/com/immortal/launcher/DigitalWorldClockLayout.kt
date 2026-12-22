@@ -18,8 +18,10 @@ internal data class DigitalClockFace(val name: String, val time: String, val mar
   val spoken: String get() = "$name, ${"$time $marker".trim()}, $day"
 }
 
-internal fun digitalClockFace(now: Date, clock: WorldClock, here: TimeZone, use24: Boolean, locale: Locale): DigitalClockFace {
-  val zone = TimeZone.getTimeZone(clock.zone)
+/** [there] is the clock's zone from [ZoneTimes.at] (null: unknown, so no time is claimed), [here] the Portal's own. */
+internal fun digitalClockFace(now: Date, clock: WorldClock, there: TimeZone?, here: TimeZone, use24: Boolean,
+    locale: Locale): DigitalClockFace {
+  val zone = there ?: return DigitalClockFace(clock.label, NO_TIME, "", "Unknown zone")
   fun text(pattern: String) = SimpleDateFormat(pattern, locale).apply { timeZone = zone }.format(now)
   return DigitalClockFace(clock.label, text(if (use24) "HH:mm" else "h:mm"), if (use24) "" else text("a"),
       WorldClocks.day(now, zone, here))

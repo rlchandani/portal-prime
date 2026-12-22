@@ -58,7 +58,9 @@ The **World clock** widget shows up to four places' local times. Choose them in 
 The **Digital world clock** widget (Experimental, under **More** in "Add a widget") shows the same clocks and names as a
 grid of large digital times that fills the slot, with "Tomorrow" or "Yesterday" where it is another day.
 
-Times follow each place's own daylight-saving rules from the Portal's time zone data.
+Times follow each place's own daylight-saving rules. Meta stopped updating the Portals' time zone data in 2020, so the app
+carries the current IANA rules (public domain) and uses them while they are newer than the Portal's own. The Portal's own
+clock still follows the system.
 
 ## Wallpaper
 

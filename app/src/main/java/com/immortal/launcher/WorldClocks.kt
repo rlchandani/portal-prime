@@ -41,8 +41,9 @@ internal object WorldClocks {
   fun save(c: Context, clocks: List<WorldClock>) =
       ImmortalSettings.setWorldClocks(c, clocks.map { it.zone }, encodeNames(clocks))
 
-  fun add(clocks: List<WorldClock>, zone: String, city: String): List<WorldClock> =
-      if (clocks.any { it.zone == zone }) clocks else clocks + WorldClock(zone, customName(zone, cleanName(city)))
+  /** [same] tells two spellings of one zone apart from two zones ([DeviceZoneData.sameClock] on a Portal). */
+  fun add(clocks: List<WorldClock>, zone: String, city: String, same: (String, String) -> Boolean): List<WorldClock> =
+      if (clocks.any { same(it.zone, zone) }) clocks else clocks + WorldClock(zone, customName(zone, cleanName(city)))
 
   fun remove(clocks: List<WorldClock>, zone: String): List<WorldClock> = clocks.filterNot { it.zone == zone }
 
@@ -68,7 +69,10 @@ internal object WorldClocks {
     return json.keys().asSequence().mapNotNull { zone -> cleanName(json.optString(zone))?.let { zone to it } }.toMap()
   }
 
-  /** How far [there] is from [here] at [now], from both zones' own daylight-saving rules. */
+  /**
+   * How far [there] is from [here] at [now], from both zones' own daylight-saving rules. [there] comes from
+   * [ZoneTimes.at]; [here] is the Portal's own zone, so the line agrees with the clock on its screen.
+   */
   fun difference(now: Date, there: TimeZone, here: TimeZone): String {
     val minutes = (there.getOffset(now.time) - here.getOffset(now.time)) / MINUTE_MS
     if (minutes == 0) return "Same time as here"

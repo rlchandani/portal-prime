@@ -79,7 +79,7 @@ internal fun WorldClockContent() {
 
   Column {
     WorldClockSearch(clocks,
-        onAdd = { save(WorldClocks.add(clocks, it.zone, it.city)) },
+        onAdd = { save(WorldClocks.add(clocks, it.zone, it.city, DeviceZoneData::sameClock)) },
         onRename = { clock, suggestion -> renaming = WorldClockRename(clock, suggestion) })
     FeatureStatusNote(FeatureRegistry.WORLD_CLOCK_SEARCH,
         Modifier.padding(horizontal = SettingsSpacing.TEXT_INSET_DP.dp).padding(top = SettingsSpacing.CARD_GAP_DP.dp))
@@ -90,8 +90,10 @@ internal fun WorldClockContent() {
     // own deferred slot so the 13 cities are composed a few per frame when the page opens.
     Card {
       SettingsStagedCardRows(WORLD_CLOCK_CITIES, itemKey = { it.second }) { (label, zone) ->
-        WorldClockCityRow(label, zone, clocks.map { it.zone }) { add ->
-          save(if (add) WorldClocks.add(clocks, zone, label) else WorldClocks.remove(clocks, zone))
+        val rank = remember(clocks, zone) { clocks.indexOfFirst { DeviceZoneData.sameClock(it.zone, zone) } }
+        WorldClockCityRow(label, zone, rank) { add ->
+          save(if (add) WorldClocks.add(clocks, zone, label, DeviceZoneData::sameClock)
+              else clocks.filterNot { DeviceZoneData.sameClock(it.zone, zone) })
         }
       }
     }
@@ -116,12 +118,15 @@ private fun WorldClockChosen(clocks: List<WorldClock>, onRename: (WorldClock) ->
   Card {
     if (clocks.isEmpty()) ApprovedEditorsEmpty("No clocks yet. Search above, or pick a popular city below.")
     val now = remember { Date() }
+    val times = rememberZoneTimes(remember(clocks) { clocks.map { it.zone } })
     clocks.forEachIndexed { index, clock ->
       key(clock.zone) {
         if (index > 0) Divider()
-        val difference = WorldClocks.difference(now, TimeZone.getTimeZone(clock.zone), TimeZone.getDefault())
+        val difference = times?.let { all ->
+          all.at(clock.zone, now)?.let { WorldClocks.difference(now, it, TimeZone.getDefault()) } ?: "unknown time zone"
+        }
         ApprovedEditorsCollectionRow(clock.label,
-            detail = listOf(if (index < WorldClocks.ON_WIDGET) "#${index + 1}" else "hidden",
+            detail = listOfNotNull(if (index < WorldClocks.ON_WIDGET) "#${index + 1}" else "hidden",
                 clock.zone.replace('_', ' '), difference).joinToString(" · "),
             onRemove = { onRemove(clock) }, action = "Rename", onAction = { onRename(clock) })
       }
@@ -141,11 +146,10 @@ private fun WorldClockRenameDialog(asked: WorldClockRename, onDismiss: () -> Uni
   }
 }
 
-/** One city: tapping toggles it; a chosen city shows its place in the widget (or "hidden" past four). */
+/** One city: tapping toggles it. [rank] is its place in the clocks, -1 when not chosen; a chosen city shows its place in the widget (or "hidden" past four). */
 @Composable
-private fun WorldClockCityRow(label: String, zone: String, selected: List<String>, onChange: (Boolean) -> Unit) {
-  val on = zone in selected
-  val rank = selected.indexOf(zone)
+private fun WorldClockCityRow(label: String, zone: String, rank: Int, onChange: (Boolean) -> Unit) {
+  val on = rank >= 0
   Row(
       modifier =
           Modifier.fillMaxWidth()

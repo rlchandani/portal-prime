@@ -16,6 +16,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -43,6 +44,7 @@ private sealed interface OnlineSearch {
 internal fun WorldClockSearch(clocks: List<WorldClock>, onAdd: (WorldClockPlace) -> Unit,
     onRename: (WorldClock, String) -> Unit) {
   val scope = rememberCoroutineScope()
+  val context = LocalContext.current
   val keyboard = LocalSoftwareKeyboardController.current
   var query by remember { mutableStateOf("") }
   var online by remember { mutableStateOf<OnlineSearch>(OnlineSearch.Idle) }
@@ -52,7 +54,7 @@ internal fun WorldClockSearch(clocks: List<WorldClock>, onAdd: (WorldClockPlace)
   val searching = WorldClockDirectory.canSearch(query)
   // Built at the first real query, not when the page opens: it reads names for every zone.
   val directory by produceState<WorldClockDirectory?>(null, locale, searching) {
-    if (searching && value == null) value = withContext(Dispatchers.Default) { WorldClockDirectory.forDevice(locale) }
+    if (searching && value == null) value = withContext(Dispatchers.Default) { WorldClockDirectory.forDevice(context, locale) }
   }
 
   fun edit(text: String) {
@@ -68,7 +70,9 @@ internal fun WorldClockSearch(clocks: List<WorldClock>, onAdd: (WorldClockPlace)
     online = OnlineSearch.Searching
     running = scope.launch {
       val result = withContext(Dispatchers.IO) {
-        WorldClockOnlineSearch.search(asked, locale.language, from) { Http.getString(it, readTimeoutMs = 8_000) }
+        WorldClockOnlineSearch.search(asked, locale.language, from) {
+          Http.getString(it, readTimeoutMs = 8_000, maxBytes = WorldClockOnlineSearch.MAX_REPLY_BYTES)
+        }
       }
       online = OnlineSearch.Done(asked, result)
     }
@@ -79,12 +83,15 @@ internal fun WorldClockSearch(clocks: List<WorldClock>, onAdd: (WorldClockPlace)
     IosTextField(query, ::edit, "Search any city or country")
     val from = directory
     if (searching && from != null) {
-      val found = remember(from, query) { from.search(query) }
       val more = ((online as? OnlineSearch.Done)?.result as? WorldClockOnlineSearch.Result.Found)?.places.orEmpty()
-      val places = (more + found).distinct()
-      if (places.isNotEmpty()) {
+      // The last answer stays up while the next one is worked out, off the main thread with its zones' rules.
+      val answer by produceState<List<FoundPlace>?>(null, from, query, more) {
+        value = withContext(Dispatchers.Default) { foundPlaces(ZoneTimes.load(context), (more + from.search(query)).distinct()) }
+      }
+      val places = answer
+      if (!places.isNullOrEmpty()) {
         SettingsCardGap()
-        WorldClockPlaces(places, clocks, from) { place, existing ->
+        WorldClockPlaces(places, clocks) { place, existing ->
           keyboard?.hide()
           if (existing != null) onRename(existing, place.city)
           else {
@@ -93,7 +100,7 @@ internal fun WorldClockSearch(clocks: List<WorldClock>, onAdd: (WorldClockPlace)
             added = place.city
           }
         }
-      } else if (online is OnlineSearch.Idle) {
+      } else if (places != null && online is OnlineSearch.Idle) {
         SettingsStatusLine("No match in this Portal’s own list. Try searching online.")
       }
       SettingsCardGap()
@@ -116,15 +123,22 @@ private fun searchNote(online: OnlineSearch): String? {
   }
 }
 
+/** A place with its difference from here, worked out with the search. */
+private data class FoundPlace(val place: WorldClockPlace, val difference: String)
+
+private fun foundPlaces(times: ZoneTimes, places: List<WorldClockPlace>): List<FoundPlace> {
+  val now = Date()
+  return places.mapNotNull { place ->
+    times.at(place.zone, now)?.let { FoundPlace(place, WorldClocks.difference(now, it, TimeZone.getDefault())) }
+  }
+}
+
 @Composable
-private fun WorldClockPlaces(places: List<WorldClockPlace>, clocks: List<WorldClock>, directory: WorldClockDirectory,
-    onPick: (WorldClockPlace, WorldClock?) -> Unit) {
-  val now = remember(places) { Date() }
+private fun WorldClockPlaces(places: List<FoundPlace>, clocks: List<WorldClock>, onPick: (WorldClockPlace, WorldClock?) -> Unit) {
   Card {
-    places.forEachIndexed { index, place ->
+    places.forEachIndexed { index, (place, difference) ->
       if (index > 0) Divider()
-      val existing = clocks.firstOrNull { directory.sameClock(it.zone, place.zone) }
-      val difference = WorldClocks.difference(now, TimeZone.getTimeZone(place.zone), TimeZone.getDefault())
+      val existing = remember(place, clocks) { clocks.firstOrNull { DeviceZoneData.sameClock(it.zone, place.zone) } }
       val detail = when {
         existing == null -> difference
         existing.label == place.city -> "Already added. Tap to rename"

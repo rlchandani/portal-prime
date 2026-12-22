@@ -23,6 +23,8 @@ class WorldClocksTest {
   }
   private val ny = WorldClock("America/New_York")
 
+  private val exact = { a: String, b: String -> a == b }
+
   private fun at(iso: String) = Date.from(java.time.Instant.parse(iso))
   private fun tz(id: String) = TimeZone.getTimeZone(id)
 
@@ -51,15 +53,27 @@ class WorldClocksTest {
 
   @Test fun removingAClockForgetsItsName() {
     WorldClocks.save(context, WorldClocks.remove(listOf(ny.copy(name = "Mum")), ny.zone))
-    WorldClocks.save(context, WorldClocks.add(WorldClocks.load(context), ny.zone, "New York"))
+    WorldClocks.save(context, WorldClocks.add(WorldClocks.load(context), ny.zone, "New York", exact))
     assertEquals(listOf("New York"), WorldClocks.load(context).map { it.label })
   }
 
   @Test fun addingACityKeepsTheNameThatWasPicked() {
-    assertEquals(listOf(WorldClock("America/New_York", "Boston")), WorldClocks.add(emptyList(), "America/New_York", "Boston"))
-    assertNull(WorldClocks.add(emptyList(), "America/New_York", "New York").single().name)
+    assertEquals(listOf(WorldClock("America/New_York", "Boston")), WorldClocks.add(emptyList(), "America/New_York", "Boston", exact))
+    assertNull(WorldClocks.add(emptyList(), "America/New_York", "New York", exact).single().name)
     // One clock per zone: a second city there does not replace or duplicate it.
-    assertEquals(listOf(ny), WorldClocks.add(listOf(ny), "America/New_York", "Boston"))
+    assertEquals(listOf(ny), WorldClocks.add(listOf(ny), "America/New_York", "Boston", exact))
+  }
+
+  @Test fun anotherSpellingOfAChosenZoneIsNotASecondClock() {
+    val icu = mapOf("Asia/Kolkata" to "Asia/Calcutta", "Asia/Calcutta" to "Asia/Calcutta", "Europe/Kiev" to "Europe/Kiev",
+        "Asia/Tokyo" to "Asia/Tokyo")
+    val same = { a: String, b: String -> sameZone(a, b, icu::get) }
+    val saved = listOf(WorldClock("Asia/Calcutta", "Priya"))
+    assertEquals(saved, WorldClocks.add(saved, "Asia/Kolkata", "Mumbai", same))
+    assertEquals(2, WorldClocks.add(saved, "Asia/Tokyo", "Tokyo", same).size)
+    // Renamed after the device's data was made, so the device has no canonical id for it.
+    assertTrue(same("Europe/Kyiv", "Europe/Kiev"))
+    assertTrue(!same("Europe/Kyiv", "Asia/Tokyo"))
   }
 
   @Test fun renamingTrimsAndAnEmptyNameGoesBackToTheCity() {

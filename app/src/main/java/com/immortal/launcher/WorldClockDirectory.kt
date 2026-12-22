@@ -6,12 +6,13 @@
  */
 package com.immortal.launcher
 
+import android.content.Context
 import java.text.Normalizer
 import java.util.Locale
 
 /** What the device's tz and locale data say; behind an interface because `android.icu` doesn't run in JVM tests. */
 internal interface WorldClockZoneData {
-  /** Every id this device can really compute a time for, old spellings included. */
+  /** Every id a time can really be computed for, old spellings included. */
   fun ids(): List<String>
   /** One id for all spellings of a zone; null when the data doesn't know [id]. */
   fun canonical(id: String): String?
@@ -23,18 +24,33 @@ internal interface WorldClockZoneData {
   fun countries(region: String): List<String>
 }
 
-/** [WorldClockZoneData] from the Portal itself: its tz database and Android's ICU names. Works offline. */
-internal class DeviceZoneData(private val locale: Locale) : WorldClockZoneData {
+/** Whether [a] and [b] are spellings of one zone, by [canonical] ids: Asia/Calcutta and Asia/Kolkata. */
+internal fun sameZone(a: String, b: String, canonical: (String) -> String?): Boolean {
+  fun one(id: String) = canonical(id) ?: WorldClockCities.olderIds[id]?.let(canonical) ?: id
+  return a == b || one(a) == one(b)
+}
+
+/** [WorldClockZoneData] on a Portal: [times]' zones with Android's ICU names. Works offline. */
+internal class DeviceZoneData(private val locale: Locale, private val times: ZoneTimes) : WorldClockZoneData {
   private val names by lazy { android.icu.text.TimeZoneNames.getInstance(locale) }
 
-  override fun ids(): List<String> = java.util.TimeZone.getAvailableIDs().asList()
-  override fun canonical(id: String): String? = android.icu.util.TimeZone.getCanonicalID(id)
+  override fun ids(): List<String> = times.ids.sorted()
+  // A zone renamed since the device's data was made (Europe/Kyiv) belongs with its older id.
+  override fun canonical(id: String): String? =
+      deviceCanonical(id) ?: WorldClockCities.olderIds[id]?.let(::deviceCanonical)
   override fun city(id: String): String? = names.getExemplarLocationName(id)
   // Throws for an id newer than ICU's own list.
-  override fun region(id: String): String? = runCatching { android.icu.util.TimeZone.getRegion(id) }.getOrNull()
+  override fun region(id: String): String? = runCatching { android.icu.util.TimeZone.getRegion(id) }.getOrNull() ?: times.country(id)
   override fun countries(region: String): List<String> {
     val country = Locale("", region)
     return listOf(country.getDisplayCountry(locale), country.getDisplayCountry(Locale.ENGLISH)).filter { it.isNotBlank() }.distinct()
+  }
+
+  companion object {
+    private fun deviceCanonical(id: String): String? = android.icu.util.TimeZone.getCanonicalID(id)
+
+    /** [sameZone] on this device; cheap enough for a settings row (no search list needed). */
+    fun sameClock(a: String, b: String): Boolean = sameZone(a, b, ::deviceCanonical)
   }
 }
 
@@ -45,7 +61,7 @@ internal data class WorldClockPlace(val city: String, val area: String, val zone
  * Finds a time zone by city or country name, offline: every zone city and country the device knows, plus
  * [WorldClockCities]. Built once per language (about 600 zones), off the main thread.
  */
-internal class WorldClockDirectory(data: WorldClockZoneData) {
+internal class WorldClockDirectory(private val data: WorldClockZoneData) {
   private class Entry(val place: WorldClockPlace, val zoneCity: Boolean, val weight: Int,
       val city: String, val cityWords: List<String>, val countries: List<String>, val countryWords: List<String>)
 
@@ -81,14 +97,14 @@ internal class WorldClockDirectory(data: WorldClockZoneData) {
     entries = found
   }
 
-  /** [id] as this device can show it, or null: Android silently falls back to GMT for an id it doesn't know. */
+  /** [id] as clocks are saved, or null for a zone nothing here has rules for. */
   fun deviceZone(id: String): String? {
     val here = id.takeIf { it in known } ?: WorldClockCities.olderIds[id]?.takeIf { it in known } ?: return null
     return savedId[here] ?: here
   }
 
   /** Two spellings of one zone, e.g. Asia/Calcutta and Asia/Kolkata. */
-  fun sameClock(a: String, b: String): Boolean = a == b || (deviceZone(a) ?: a) == (deviceZone(b) ?: b)
+  fun sameClock(a: String, b: String): Boolean = sameZone(a, b, data::canonical)
 
   /** The best [limit] places for "tokyo", "japan", "new y" or "london, united kingdom". */
   fun search(query: String, limit: Int = MAX_RESULTS): List<WorldClockPlace> {
@@ -142,8 +158,8 @@ internal class WorldClockDirectory(data: WorldClockZoneData) {
 
     /** Blocking the first time; call it off the main thread. */
     @Synchronized
-    fun forDevice(locale: Locale): WorldClockDirectory =
+    fun forDevice(context: Context, locale: Locale): WorldClockDirectory =
         cached?.takeIf { it.first == locale }?.second
-            ?: WorldClockDirectory(DeviceZoneData(locale)).also { cached = locale to it }
+            ?: WorldClockDirectory(DeviceZoneData(locale, ZoneTimes.load(context))).also { cached = locale to it }
   }
 }

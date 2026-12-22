@@ -6,10 +6,13 @@
  */
 package com.immortal.launcher
 
+import java.io.IOException
+import java.io.InputStream
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -136,6 +139,24 @@ class WorldClockDirectoryTest {
     assertEquals(2, asked.size)
     assertTrue(asked[1], "name=P%C3%B3rtland%26x&" in asked[1])
     assertEquals("Portland", (found as WorldClockOnlineSearch.Result.Found).places.first().city)
+  }
+
+  @Test fun aHugeOrHostileOnlineReplyIsCutToSize() {
+    val places = (1..500).joinToString(",") {
+      """{"name":"$it${"x".repeat(5000)}","admin1":"${"y".repeat(5000)}","country":"Z","timezone":"Asia/Tokyo"}"""
+    }
+    val parsed = WorldClockOnlineSearch.parse("""{"results":[$places]}""", directory)
+    assertEquals(WorldClockOnlineSearch.MAX_RESULTS, parsed.size)
+    assertTrue(parsed.all { it.city.length <= WorldClocks.MAX_NAME && it.area.length <= WorldClockOnlineSearch.MAX_AREA })
+  }
+
+  @Test fun aReplyBodyIsReadOnlyUpToItsLimit() = with(Http) {
+    assertEquals(100, ByteArray(100).inputStream().readAtMost(100).size)
+    assertThrows(IOException::class.java) { ByteArray(101).inputStream().readAtMost(100) }
+    // Stops while reading: this stream never ends.
+    val endless = object : InputStream() { override fun read() = 'x'.code }
+    assertThrows(IOException::class.java) { endless.readAtMost(100_000) }
+    Unit
   }
 
   @Test fun anUnknownZoneIsRefusedNotShownAsGmt() = assertNull(directory.deviceZone("Mars/Base"))

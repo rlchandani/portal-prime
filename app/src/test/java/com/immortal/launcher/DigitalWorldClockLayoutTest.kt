@@ -72,16 +72,23 @@ class DigitalWorldClockLayoutTest {
 
   private val summer = java.util.Date.from(java.time.Instant.parse("2026-07-01T21:05:00Z"))
 
+  private fun zone(id: String) = java.util.TimeZone.getTimeZone(id)
+
   @Test fun theFaceFollowsTheTimeFormatAndTheZonesDaylightSaving() {
-    val home = java.util.TimeZone.getTimeZone("America/Los_Angeles")
+    val home = zone("America/Los_Angeles")
     val london = WorldClock("Europe/London", "Mum")
     assertEquals(DigitalClockFace("Mum", "22:05", "", "Today"),
-        digitalClockFace(summer, london, home, use24 = true, java.util.Locale.US))
+        digitalClockFace(summer, london, zone("Europe/London"), home, use24 = true, java.util.Locale.US))
     assertEquals(DigitalClockFace("Mum", "10:05", "PM", "Today"),
-        digitalClockFace(summer, london, home, use24 = false, java.util.Locale.US))
+        digitalClockFace(summer, london, zone("Europe/London"), home, use24 = false, java.util.Locale.US))
     val winter = java.util.Date.from(java.time.Instant.parse("2026-12-01T21:05:00Z"))
-    assertEquals("21:05", digitalClockFace(winter, london, home, use24 = true, java.util.Locale.US).time)
-    assertEquals("Tomorrow", digitalClockFace(winter, WorldClock("Asia/Tokyo"), home, true, java.util.Locale.US).day)
+    assertEquals("21:05", digitalClockFace(winter, london, zone("Europe/London"), home, use24 = true, java.util.Locale.US).time)
+    assertEquals("Tomorrow", digitalClockFace(winter, WorldClock("Asia/Tokyo"), zone("Asia/Tokyo"), home, true, java.util.Locale.US).day)
+  }
+
+  @Test fun anUnknownZoneClaimsNoTime() {
+    val face = digitalClockFace(summer, WorldClock("Mars/Base"), null, zone("UTC"), use24 = false, java.util.Locale.US)
+    assertEquals(DigitalClockFace("Base", "--:--", "", "Unknown zone"), face)
   }
 
   @Test fun theFaceIsReadOutAsOneSentence() =
