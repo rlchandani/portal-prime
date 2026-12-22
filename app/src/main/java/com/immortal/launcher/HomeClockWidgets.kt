@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,9 +39,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.immortal.launcher.ui.components.OnResume
@@ -61,10 +66,10 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun ImmortalWorldClockWidget(modifier: Modifier = Modifier) {
   val context = androidx.compose.ui.platform.LocalContext.current
-  var zones by remember { mutableStateOf(ImmortalSettings.worldClockZones(context)) }
+  var clocks by remember { mutableStateOf(WorldClocks.load(context)) }
   var use24 by remember { mutableStateOf(ImmortalSettings.use24HourClock(context)) }
   OnResume {
-        zones = ImmortalSettings.worldClockZones(context)
+        clocks = WorldClocks.load(context)
         use24 = ImmortalSettings.use24HourClock(context)
   }
   val now by produceHomeState(initialValue = Date()) {
@@ -73,7 +78,7 @@ internal fun ImmortalWorldClockWidget(modifier: Modifier = Modifier) {
       delay(60_000L - System.currentTimeMillis() % 60_000L)
     }
   }
-  val selected = remember(zones) { zones.take(4) }
+  val selected = remember(clocks) { clocks.take(WorldClocks.ON_WIDGET) }
   ImmortalWidgetShell(title = "World clock", openPage = "world", modifier = modifier,
       scrollContent = false) {
     if (selected.isEmpty()) {
@@ -81,31 +86,30 @@ internal fun ImmortalWorldClockWidget(modifier: Modifier = Modifier) {
     } else BoxWithConstraints(Modifier.fillMaxSize()) {
       val density = androidx.compose.ui.platform.LocalDensity.current
       val availableHeight = maxHeight
+      val availableWidth = maxWidth
       val fontScale = androidx.compose.ui.platform.LocalConfiguration.current.fontScale
       // Portal firmware's SP conversion can under-budget enlarged text. Keep the
       // configured scale explicit and reserve at least its linear line height.
       val rowHeight = maxOf(with(density) { 52.sp.toDp().value }, 52f * fontScale) +
           maxOf(with(density) { 26.sp.toDp().value }, 26f * fontScale) + 2f
       val footerHeight = maxOf(with(density) { 24.sp.toDp().value }, 24f * fontScale)
-      val visibleCount = remember(zones.size, availableHeight, rowHeight, footerHeight) {
-        homeWorldClockVisibleCount(zones.size, availableHeight.value,
+      val visibleCount = remember(clocks.size, availableHeight, rowHeight, footerHeight) {
+        homeWorldClockVisibleCount(clocks.size, availableHeight.value,
             rowHeight, footerHeight)
       }
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        selected.take(visibleCount).forEach { zone ->
-          val display = remember(zone, now, use24) {
-            worldClockLine(now, zone, use24, worldClockCity(zone), Locale.getDefault())
+        selected.take(visibleCount).forEach { clock ->
+          val display = remember(clock, now, use24) {
+            worldClockLine(now, clock.zone, use24, clock.label, Locale.getDefault())
           }
           Column {
             Text(display.first, color = ApprovedHomePalette.Text, fontSize = 48.sp, lineHeight = 52.sp,
                 fontWeight = FontWeight.Normal, letterSpacing = (-1).sp, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
-            Text(display.second, color = ApprovedHomePalette.Secondary,
-                fontSize = 20.sp, lineHeight = 26.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp))
+            WorldClockCaption(display.second, clock.label, availableWidth)
           }
         }
-        val remaining = zones.size - visibleCount
+        val remaining = clocks.size - visibleCount
         if (remaining > 0 && availableHeight.value >= footerHeight) {
           Text(if (visibleCount == 0) "$remaining ${if (remaining == 1) "city" else "cities"}"
               else "$remaining more ${if (remaining == 1) "city" else "cities"}",
@@ -118,9 +122,21 @@ internal fun ImmortalWorldClockWidget(modifier: Modifier = Modifier) {
 
 }
 
-/** Short city label from a tz id, e.g. "America/New_York" → "New York". */
-private fun worldClockCity(zoneId: String): String =
-    zoneId.substringAfterLast('/').replace('_', ' ')
+/** "City · Weekday" under a time. A long name loses the weekday, then shrinks; it is never cut. */
+@Composable
+private fun WorldClockCaption(caption: String, name: String, available: Dp) {
+  val measurer = rememberTextMeasurer()
+  val style = LocalTextStyle.current.merge(TextStyle(fontSize = 20.sp, lineHeight = 26.sp))
+  val width = with(LocalDensity.current) { available.toPx() }
+  val (text, scale) = remember(caption, name, width, measurer, style) {
+    fun measured(text: String) = measurer.measure(text, style, softWrap = false, maxLines = 1).size.width.toFloat()
+    val full = measured(caption)
+    if (worldClockCaptionShowsDay(width, full)) caption to worldClockNameFit(width, full).scale
+    else name to worldClockNameFit(width, measured(name)).scale
+  }
+  Text(text, color = ApprovedHomePalette.Secondary, fontSize = 20.sp * scale, lineHeight = 26.sp, maxLines = 1,
+      overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+}
 
 /**
  * The two lines of one world-clock row: the local time and "City · Weekday", each formatted with the zone's OWN

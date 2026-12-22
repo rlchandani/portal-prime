@@ -32,6 +32,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import java.util.Date
+import java.util.TimeZone
 
 /** A curated set of cities for the world-clock picker (label → IANA tz id). */
 private val WORLD_CLOCK_CITIES =
@@ -51,8 +53,8 @@ private val WORLD_CLOCK_CITIES =
         "Sydney" to "Australia/Sydney",
     )
 
-/** The world-clock locations picker. Tapping a city toggles it; the widget shows the first four in
- * selection order. Back returns to the main settings page. */
+/** The world-clock locations: find any city or country, name the clocks, and pick from popular cities. The widgets
+ * show the first four in selection order. Back returns to the main settings page. */
 @Composable
 internal fun WorldClockScreen(onBack: () -> Unit) {
   SettingsScaffold(
@@ -68,27 +70,80 @@ internal fun WorldClockScreen(onBack: () -> Unit) {
 @Composable
 internal fun WorldClockContent() {
   val context = LocalContext.current
-  var selected by remember { mutableStateOf(ImmortalSettings.worldClockZones(context)) }
+  var clocks by remember { mutableStateOf(WorldClocks.load(context)) }
+  var renaming by remember { mutableStateOf<WorldClockRename?>(null) }
+  fun save(next: List<WorldClock>) {
+    clocks = next
+    WorldClocks.save(context, next)
+  }
 
   Column {
+    WorldClockSearch(clocks,
+        onAdd = { save(WorldClocks.add(clocks, it.zone, it.city)) },
+        onRename = { clock, suggestion -> renaming = WorldClockRename(clock, suggestion) })
+    FeatureStatusNote(FeatureRegistry.WORLD_CLOCK_SEARCH,
+        Modifier.padding(horizontal = SettingsSpacing.TEXT_INSET_DP.dp).padding(top = SettingsSpacing.CARD_GAP_DP.dp))
+    WorldClockChosen(clocks, onRename = { renaming = WorldClockRename(it, it.label) },
+        onRemove = { save(WorldClocks.remove(clocks, it.zone)) })
+    SectionLabel("Popular cities")
     // Plain card rows in the page's own scroll (no bounded list that clips its last row), each its
     // own deferred slot so the 13 cities are composed a few per frame when the page opens.
     Card {
       SettingsStagedCardRows(WORLD_CLOCK_CITIES, itemKey = { it.second }) { (label, zone) ->
-        WorldClockCityRow(label, zone, selected) { next ->
-          selected = next
-          ImmortalSettings.setWorldClockZones(context, next)
+        WorldClockCityRow(label, zone, clocks.map { it.zone }) { add ->
+          save(if (add) WorldClocks.add(clocks, zone, label) else WorldClocks.remove(clocks, zone))
         }
       }
     }
     FooterNote(
         "Tip: resize the widget to see more clocks. Re-pick a city to move it to the end of the order.")
   }
+  renaming?.let { asked ->
+    WorldClockRenameDialog(asked, onDismiss = { renaming = null }) { name ->
+      save(WorldClocks.rename(clocks, asked.clock.zone, name))
+      renaming = null
+    }
+  }
+}
+
+/** A clock being renamed, and the name its dialog starts with. */
+internal data class WorldClockRename(val clock: WorldClock, val suggestion: String)
+
+/** The chosen clocks in widget order, each with Rename and Remove. */
+@Composable
+private fun WorldClockChosen(clocks: List<WorldClock>, onRename: (WorldClock) -> Unit, onRemove: (WorldClock) -> Unit) {
+  SectionLabel("Your clocks")
+  Card {
+    if (clocks.isEmpty()) ApprovedEditorsEmpty("No clocks yet. Search above, or pick a popular city below.")
+    val now = remember { Date() }
+    clocks.forEachIndexed { index, clock ->
+      key(clock.zone) {
+        if (index > 0) Divider()
+        val difference = WorldClocks.difference(now, TimeZone.getTimeZone(clock.zone), TimeZone.getDefault())
+        ApprovedEditorsCollectionRow(clock.label,
+            detail = listOf(if (index < WorldClocks.ON_WIDGET) "#${index + 1}" else "hidden",
+                clock.zone.replace('_', ' '), difference).joinToString(" · "),
+            onRemove = { onRemove(clock) }, action = "Rename", onAction = { onRename(clock) })
+      }
+    }
+  }
+}
+
+@Composable
+private fun WorldClockRenameDialog(asked: WorldClockRename, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+  var draft by remember(asked) { mutableStateOf(asked.suggestion.take(WorldClocks.MAX_NAME)) }
+  ApprovedSettingsDialog("Rename ${asked.clock.label}", onDismiss = onDismiss,
+      help = "Up to ${WorldClocks.MAX_NAME} letters. Leave it empty to show ${worldClockCity(asked.clock.zone)}.") {
+    Column {
+      ApprovedEditorsField("Name", draft, { draft = it.take(WorldClocks.MAX_NAME) })
+      ApprovedEditorsActions("Save", onCancel = onDismiss) { onSave(draft) }
+    }
+  }
 }
 
 /** One city: tapping toggles it; a chosen city shows its place in the widget (or "hidden" past four). */
 @Composable
-private fun WorldClockCityRow(label: String, zone: String, selected: List<String>, onChange: (List<String>) -> Unit) {
+private fun WorldClockCityRow(label: String, zone: String, selected: List<String>, onChange: (Boolean) -> Unit) {
   val on = zone in selected
   val rank = selected.indexOf(zone)
   Row(
@@ -96,7 +151,7 @@ private fun WorldClockCityRow(label: String, zone: String, selected: List<String
           Modifier.fillMaxWidth()
               .defaultMinSize(minHeight = Sizes.rowMinHeight)
               .tvFocusableRow(focusFill = IosFocusTint, role = null) {
-                onChange(if (on) selected - zone else selected + zone)
+                onChange(!on)
               }
               .semantics {
                 role = Role.Switch

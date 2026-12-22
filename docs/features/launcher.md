@@ -44,6 +44,19 @@ and is fully navigable by remote on the [Portal TV](portal-tv.md).
 Countdown events you add in [Tools → Countdowns](tools.md) also appear on the grid as chips
 (`🎂 Birthday · 12 days`).
 
+## World clock
+
+The **World clock** widget shows up to four places' local times. Choose them in **Settings → Widgets → World clock**:
+
+- **Search any city or country** (Experimental). The Portal's own time zone data answers as you type, without the
+  internet, for every zone city and country plus a few hundred large cities that share a zone (Seattle, Osaka). A country
+  lists all of its zones. **Search online** looks up smaller places with Open-Meteo's keyless geocoder; the name you typed
+  is sent only when you tap it.
+- **Rename** a clock ("Mum") or leave the name empty to show the city again. Long names shrink or wrap; they are never cut.
+- There is one clock per time zone: picking a second city in the same zone offers to rename the clock instead.
+
+Times follow each place's own daylight-saving rules from the Portal's time zone data.
+
 ## Wallpaper
 
 The background behind the grid is a wallpaper mode you pick in Settings (`WallpaperConfig`):

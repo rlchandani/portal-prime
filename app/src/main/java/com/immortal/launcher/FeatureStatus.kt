@@ -57,7 +57,17 @@ object FeatureRegistry {
           stage = FeatureStage.EXPERIMENTAL,
           note = "Automated tests pass; it has not been tried on a Portal with Home Assistant yet.")
 
-  val all: List<FeatureStatus> = listOf(HOME_ASSISTANT_EXTRAS)
+  val WORLD_CLOCK_SEARCH =
+      FeatureStatus(
+          id = "world_clock_search",
+          title = "World clock city search",
+          stage = FeatureStage.EXPERIMENTAL,
+          note = "Automated tests pass; nobody has searched for a city on a Portal yet.")
+
+  val all: List<FeatureStatus> = listOf(HOME_ASSISTANT_EXTRAS, WORLD_CLOCK_SEARCH)
+
+  /** Opt-in without a switch (someone has to use or add them); their status is shown where they are found. */
+  val withoutSwitch: Set<FeatureStatus> = setOf(WORLD_CLOCK_SEARCH)
 
   /** Why [entries] may not ship; empty when they are fine. */
   fun problems(entries: List<FeatureStatus>): List<String> = buildList {

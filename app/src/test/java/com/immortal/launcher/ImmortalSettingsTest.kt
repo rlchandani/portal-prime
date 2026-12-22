@@ -61,6 +61,7 @@ class ImmortalSettingsTest {
     `when`(context.getSharedPreferences("immortal_settings", Context.MODE_PRIVATE)).thenReturn(prefs)
     `when`(prefs.getString("world_clock_zones", null)).thenAnswer { saved }
     `when`(prefs.edit()).thenReturn(editor)
+    `when`(editor.putString(eq("world_clock_labels"), anyString())).thenReturn(editor)
     `when`(editor.putString(eq("world_clock_zones"), anyString())).thenAnswer {
       saved = it.getArgument<String>(1)
       editor
@@ -77,7 +78,7 @@ class ImmortalSettingsTest {
   @Test
   fun `clearing selected cities stays empty on reload`() {
     val context = worldClockContext("Europe/London,Asia/Tokyo")
-    ImmortalSettings.setWorldClockZones(context, emptyList())
+    ImmortalSettings.setWorldClocks(context, emptyList(), "{}")
     assertTrue(ImmortalSettings.worldClockZones(context).isEmpty())
   }
 
@@ -97,7 +98,7 @@ class ImmortalSettingsTest {
   fun `more than four saved cities remain available in their original order`() {
     val zones = listOf("Europe/London", "Asia/Tokyo", "Europe/Paris", "Asia/Dubai", "Australia/Sydney")
     val context = worldClockContext(null)
-    ImmortalSettings.setWorldClockZones(context, zones)
+    ImmortalSettings.setWorldClocks(context, zones, "{}")
     assertEquals(zones, ImmortalSettings.worldClockZones(context))
   }
 

@@ -218,8 +218,13 @@ object ImmortalSettings {
     return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
   }
 
-  fun setWorldClockZones(c: Context, zones: List<String>) =
-      prefs(c).edit().putString("world_clock_zones", zones.joinToString(",")).apply()
+  /** The clocks' custom names as [WorldClocks] encodes them; null when none was ever saved. */
+  fun worldClockLabels(c: Context): String? = prefs(c).getString("world_clock_labels", null)
+
+  /** Zones and their names in one write, so a clock never shows without its name. */
+  fun setWorldClocks(c: Context, zones: List<String>, labels: String) =
+      prefs(c).edit().putString("world_clock_labels", labels)
+          .putString("world_clock_zones", zones.joinToString(",")).apply()
 
   fun setShowMiniPlayer(c: Context, on: Boolean) =
       prefs(c).edit().putBoolean("show_mini_player", on).apply()

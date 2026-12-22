@@ -9,6 +9,7 @@ package com.immortal.launcher
 import android.content.Context
 import com.immortal.launcher.settings.BoolSpec
 import com.immortal.launcher.settings.SettingsDomains
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -55,6 +56,13 @@ class FeatureStatusTest {
 
   @Test fun everyEntryIsShownBesideASwitch() {
     val shown = SettingsDomains.all.flatMap { it.specs }.mapNotNull { (it as? BoolSpec<*>)?.feature }
-    assertEquals(FeatureRegistry.all.toSet(), shown.toSet())
+    assertEquals(FeatureRegistry.all.toSet() - FeatureRegistry.withoutSwitch, shown.toSet())
+  }
+
+  /** Opt-in features with no switch still show their status where people find them. */
+  @Test fun entriesWithoutASwitchAreShownWhereTheyAreFound() {
+    assertTrue(FeatureRegistry.all.containsAll(FeatureRegistry.withoutSwitch))
+    val root = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher")).first { it.exists() }
+    assertTrue("FeatureStatusNote(FeatureRegistry.WORLD_CLOCK_SEARCH" in File(root, "WorldClockSettingsContent.kt").readText())
   }
 }
