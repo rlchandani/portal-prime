@@ -8,6 +8,7 @@ package com.immortal.launcher
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -86,7 +88,8 @@ internal fun CallDropInGridBlock() {
   if (!config.dropInsOn) return
   val rooms = remember(peers) { peers.sortedBy { it.name.lowercase() } }
   Card {
-    Column(Modifier.padding(28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    // Sideways when there are more rooms than fit: the last columns were squeezed or cut off.
+    Column(Modifier.horizontalScroll(rememberScrollState()).padding(28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Text("Tap a square in the $selfName column to change it. Rows drop in on columns.", color = p.secondary, fontSize = 21.sp)
       Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         GridLabel("From ↓ · to →", header = true)
