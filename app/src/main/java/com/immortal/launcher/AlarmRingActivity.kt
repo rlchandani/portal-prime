@@ -57,6 +57,8 @@ import kotlinx.coroutines.delay
 class AlarmRingActivity : ComponentActivity() {
   companion object {
     const val EXTRA_LABEL = "alarm_label"
+    /** Long enough for [AlarmScheduler.recover] to ring again after a crash; then a screen without a ring closes. */
+    private const val ORPHAN_MS = 30_000L
 
     internal fun intent(context: Context, ring: AlarmRinging.Ring): Intent = Intent(context, AlarmRingActivity::class.java)
         .putExtra(EXTRA_LABEL, ring.label)
@@ -120,7 +122,7 @@ class AlarmRingActivity : ComponentActivity() {
   private fun CloseWhenRingEnds() {
     LaunchedEffect(Unit) {
       // Rebuilt by the system after a restart, with no ring behind it: don't stay up for ever.
-      delay(AlarmRinging.RING_MS)
+      delay(ORPHAN_MS)
       if (AlarmRinging.current() == null && !isFinishing) finish()
     }
     LaunchedEffect(Unit) {
@@ -132,7 +134,7 @@ class AlarmRingActivity : ComponentActivity() {
   }
 
   // Dismiss/Snooze own ringing cleanup. Activity recreation must preserve the
-  // active alert; AlarmSound also has its independent two-minute auto-silence.
+  // active alert; AlarmSound also has its independent auto-silence.
 }
 
 @Composable

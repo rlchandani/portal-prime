@@ -21,7 +21,7 @@ internal object AlarmRinging {
   data class Ring(val id: Int, val label: String, val sinceMs: Long)
 
   /** Longer than the sound, so the screen is never given away while an alarm still rings. */
-  const val RING_MS = 125_000L
+  const val RING_MS = AlarmSound.AUTO_SILENCE_MS + 5_000L
   const val EXTRA_ID = "alarm_id"
   private val state = MutableStateFlow<Ring?>(null)
   val ringing: StateFlow<Ring?> = state.asStateFlow()

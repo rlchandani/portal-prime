@@ -26,17 +26,25 @@ import kotlin.math.sin
  * Plays the alarm's ringing sound. Rather than the harsh system alarm klaxon, it synthesizes a
  * soft ascending three-note bell chime (A major) that loops gently with a pause between repeats —
  * pleasant but still attention-getting. Holds a brief wake lock so it keeps sounding with the screen
- * off, and auto-silences after [AUTO_SILENCE_MS] (2 min). The ringing screen calls [stop] on dismiss.
+ * off, and auto-silences after [AUTO_SILENCE_MS] (10 min, the usual default of clock apps). The ringing screen calls [stop] on dismiss.
  */
 object AlarmSound {
 
-  internal const val AUTO_SILENCE_MS = 120_000L
+  internal const val AUTO_SILENCE_MS = 10 * 60_000L
+  /** The chime grows from [START_GAIN] to the household's own alarm volume over this long, never past it. */
+  private const val RAMP_MS = 60_000L
+  private const val RAMP_STEP_MS = 1_000L
+  private const val START_GAIN = 0.35f
+  private const val DUCK_GAIN = 0.2f
   private const val SAMPLE_RATE = 44_100
 
   private val handler by lazy { Handler(Looper.getMainLooper()) }
   private var track: AudioTrack? = null
   private var fallback: Ringtone? = null
   private var wakeLock: PowerManager.WakeLock? = null
+  private var gainStep: Runnable? = null
+  @Volatile private var startedMs = 0L
+  @Volatile private var duckedUntilMs = 0L
 
   val isRinging: Boolean
     get() = track != null || fallback?.isPlaying == true
@@ -46,7 +54,9 @@ object AlarmSound {
     val app = context.applicationContext
     handler.removeCallbacksAndMessages(null)
     handler.postDelayed({ stop(app); onUnanswered() }, AUTO_SILENCE_MS)
+    startedMs = MonotonicMs.now()
     if (isRinging) {
+      applyGain()
       runCatching { wakeLock?.acquire(AUTO_SILENCE_MS + 5_000L) }
       return
     }
@@ -62,6 +72,29 @@ object AlarmSound {
 
     val started = runCatching { startChime() }.getOrDefault(false)
     if (!started) runCatching { startFallback(app) }
+    applyGain()
+  }
+
+  /** Pure: how much of the alarm volume plays [sinceMs] into the ring; [ducked] while another sound needs to be heard. */
+  internal fun gain(sinceMs: Long, ducked: Boolean = false): Float =
+      (START_GAIN + (1f - START_GAIN) * sinceMs / RAMP_MS).coerceIn(START_GAIN, 1f) * if (ducked) DUCK_GAIN else 1f
+
+  /** Lowers a ringing alarm for [forMs], so a doorbell, timer or call on the same stream is heard. Never silences it. */
+  fun duck(forMs: Long) {
+    duckedUntilMs = maxOf(duckedUntilMs, MonotonicMs.now() + forMs)
+    if (isRinging) handler.post { applyGain() }
+  }
+
+  /** Sets the volume for this moment and looks again while it still has to change. */
+  private fun applyGain() {
+    gainStep?.let(handler::removeCallbacks)
+    gainStep = null
+    if (!isRinging) return
+    val now = MonotonicMs.now()
+    val gain = gain(now - startedMs, ducked = now < duckedUntilMs)
+    runCatching { track?.setVolume(gain) }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) runCatching { fallback?.volume = gain }
+    if (gain < 1f) gainStep = Runnable { applyGain() }.also { handler.postDelayed(it, RAMP_STEP_MS) }
   }
 
   /** Soft synthesized bell chime, hardware-looped with a built-in pause between phrases. */
@@ -107,6 +140,7 @@ object AlarmSound {
       runCatching { t.release() }
       return false
     }
+    runCatching { t.setVolume(START_GAIN) }
     t.play()
     track = t
     return true
