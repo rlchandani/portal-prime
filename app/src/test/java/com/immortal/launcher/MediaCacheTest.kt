@@ -142,4 +142,55 @@ class MediaCacheTest {
     // Nearly-full device (free <= headroom) → 0, so caching never fills the disk.
     assertEquals(0L, MediaCache.defaultBudget(1 * gb, ceilingBytes = 32 * gb))
   }
+
+  /** The app's files on a disk with [diskBytes] for the cache and free space together. */
+  private inner class Disk(private val diskBytes: Long) : File(tmp.root, "files") {
+    val cacheDir = File(this, MediaCache.DIR)
+    override fun getUsableSpace() = diskBytes - (cacheDir.listFiles()?.sumOf { it.length() } ?: 0L)
+    fun budget(ceilingBytes: Long = 4 * GB) = MediaCache.diskBudget(this, ceilingBytes)
+  }
+
+  @Test
+  fun diskBudget_doesNotShrinkAsTheCacheFills() {
+    val disk = Disk(2 * GB + 300 * MB)
+    assertEquals("no cache yet", 300 * MB, disk.budget().bytes)
+    val c = MediaCache(disk.cacheDir, disk.budget().bytes)
+    // Sparse files: the sizes are real, the disk blocks are not.
+    java.io.RandomAccessFile(c.imageFile("a"), "rw").use { it.setLength(40 * MB) }
+    java.io.RandomAccessFile(c.videoFile("v"), "rw").use { it.setLength(60 * MB) }
+    val later = disk.budget()
+    assertEquals(100 * MB, later.ownBytes)
+    assertEquals(2 * GB + 200 * MB, later.freeBytes)
+    assertEquals(300 * MB, later.bytes)
+    assertEquals("the household's cap still wins", 50 * MB, disk.budget(50 * MB).bytes)
+  }
+
+  @Test
+  fun diskBudget_givesBackTheHeadroomWhenOtherAppsFillTheDisk() {
+    val disk = Disk(2 * GB + 60 * MB)
+    val c = MediaCache(disk.cacheDir, Long.MAX_VALUE)
+    for ((i, name) in listOf("old", "new").withIndex()) {
+      java.io.RandomAccessFile(c.imageFile(name), "rw").use { it.setLength(50 * MB) }
+      c.imageFile(name).setLastModified(1_000L * (i + 1))
+    }
+    val budget = disk.budget().bytes
+    assertEquals(60 * MB, budget)
+    MediaCache(disk.cacheDir, budget).enforceBudget()
+    assertFalse("oldest evicted", c.isCached("old", isVideo = false))
+    assertTrue(c.isCached("new", isVideo = false))
+    assertTrue(disk.usableSpace >= MediaCache.HEADROOM_BYTES)
+  }
+
+  @Test
+  fun diskBudget_countsNoTemporaryFiles() {
+    val disk = Disk(3 * GB)
+    disk.cacheDir.mkdirs()
+    File(disk.cacheDir, ".half.mp4.tmp").writeBytes(ByteArray(500))
+    assertEquals(0L, disk.budget().ownBytes)
+  }
+
+  private companion object {
+    const val MB = 1024L * 1024
+    const val GB = 1024 * MB
+  }
 }

@@ -113,7 +113,7 @@ class MediaCache internal constructor(private val dir: File, private val budgetB
    */
   @Synchronized
   fun enforceBudget() {
-    val files = dir.listFiles()?.filter { it.isFile && !it.name.startsWith(".") } ?: return
+    val files = residentFiles(dir)
     var total = files.sumOf { it.length() }
     if (total <= budgetBytes) return
     for (f in files.sortedBy { it.lastModified() }) {
@@ -124,8 +124,7 @@ class MediaCache internal constructor(private val dir: File, private val budgetB
   }
 
   /** Current resident size (excludes in-flight temp files). */
-  fun sizeBytes(): Long =
-      dir.listFiles()?.filter { it.isFile && !it.name.startsWith(".") }?.sumOf { it.length() } ?: 0L
+  fun sizeBytes(): Long = residentFiles(dir).sumOf { it.length() }
 
   /**
    * Whether the cache has meaningful room left (under ~90% of budget). The prefetch worker stops
@@ -156,8 +155,27 @@ class MediaCache internal constructor(private val dir: File, private val budgetB
      * fixed [HEADROOM_BYTES] reserve. The wall Portals are dedicated to the frame, so we let the
      * cache use nearly all their spare space (keep-2GB) rather than only half — while a nearly-full
      * device (free ≤ headroom) yields 0, so caching simply never fills the disk.
+     *
+     * [ownBytes] is what the cache already holds. Those bytes came out of [freeBytes], so without
+     * them the budget would shrink as the cache fills, evicting good photos at every start and in
+     * the end switching the cache off.
      */
-    fun defaultBudget(freeBytes: Long, ceilingBytes: Long = 4L * 1024 * 1024 * 1024): Long =
-        minOf(ceilingBytes, (freeBytes - HEADROOM_BYTES).coerceAtLeast(0L))
+    fun defaultBudget(
+        freeBytes: Long, ceilingBytes: Long = 4L * 1024 * 1024 * 1024, ownBytes: Long = 0L,
+    ): Long = minOf(ceilingBytes, (freeBytes + ownBytes - HEADROOM_BYTES).coerceAtLeast(0L))
+
+    /** The [bytes] the cache may use, and the measurements behind it. */
+    class DiskBudget(val freeBytes: Long, val ownBytes: Long, val bytes: Long)
+
+    /** [defaultBudget] for the cache under the app's [filesDir] as the disk is now. Reads the disk: workers only. */
+    fun diskBudget(filesDir: File, ceilingBytes: Long): DiskBudget {
+      val own = residentFiles(File(filesDir, DIR)).sumOf { it.length() }
+      val free = filesDir.usableSpace
+      return DiskBudget(free, own, defaultBudget(free, ceilingBytes, own))
+    }
+
+    /** Finished cache entries in [dir]; hidden temp files are not counted. */
+    private fun residentFiles(dir: File): List<File> =
+        dir.listFiles()?.filter { it.isFile && !it.name.startsWith(".") }.orEmpty()
   }
 }

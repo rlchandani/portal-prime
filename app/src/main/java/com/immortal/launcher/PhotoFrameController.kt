@@ -3358,17 +3358,18 @@ class PhotoFrameController(
   private fun enableMediaCache() {
     if (stopped || mediaCache != null || !settings.cacheEnabled) return
     val ceiling = settings.cacheBudgetGb.toLong() * 1024L * 1024L * 1024L
-    val free = context.filesDir.usableSpace
-    val budget = MediaCache.defaultBudget(free, ceiling)
+    val disk = MediaCache.diskBudget(context.filesDir, ceiling)
+    val budget = disk.bytes
+    val measured = "free=${disk.freeBytes / MB}MB, cached=${disk.ownBytes / MB}MB"
     if (budget < MIN_CACHE_BUDGET_BYTES) {
-      Log.w(TAG, "media cache enabled but disk too full (free=${free / MB}MB -> budget=${budget / MB}MB); not caching")
+      Log.w(TAG, "media cache enabled but disk too full ($measured -> budget=${budget / MB}MB); not caching")
       return
     }
     val cache = MediaCache(context, budget).also { it.enforceBudget() } // worker-only scan/eviction
     if (stopped) return
     mediaCache = cache
     transcoder = VideoTranscoder(context)
-    Log.i(TAG, "media cache on: budget=${budget / MB}MB (cap=${settings.cacheBudgetGb}GB, free=${free / MB}MB)")
+    Log.i(TAG, "media cache on: budget=${budget / MB}MB (cap=${settings.cacheBudgetGb}GB, $measured)")
   }
 
   /** Inspect encoded content once, on the worker, without changing any other slideshow mode. */
