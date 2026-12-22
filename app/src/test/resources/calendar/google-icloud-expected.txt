@@ -1,0 +1,183 @@
+# America/New_York google 2026-10-01T00:00:00Z
+2026-10-05T20:00:00Z 2026-10-05T21:00:00Z time Football practice @ null
+2026-10-05T23:00:00Z 2026-10-05T23:30:00Z time Pay rent @ null
+2026-10-07T20:00:00Z 2026-10-07T21:00:00Z time Football practice @ null
+2026-10-12T17:00:00Z 2026-10-12T18:00:00Z time Dentist: check-up, both kids @ 12 Example Road, Springfield
+2026-10-12T20:00:00Z 2026-10-12T21:00:00Z time Football practice @ null
+2026-10-19T20:00:00Z 2026-10-19T21:00:00Z time Football practice @ null
+2026-10-20T19:00:00Z 2026-10-20T20:00:00Z time Call with the cousins @ null
+2026-10-21T20:00:00Z 2026-10-21T21:00:00Z time Football practice @ null
+2026-10-26T20:00:00Z 2026-10-26T21:00:00Z time Football practice @ null
+2026-10-28T20:00:00Z 2026-10-28T21:00:00Z time Football practice @ null
+2026-10-30T04:00:00Z 2026-11-02T05:00:00Z day Trip to the lake @ null
+2026-11-02T21:00:00Z 2026-11-02T22:00:00Z time Football practice @ null
+2026-11-04T21:00:00Z 2026-11-04T22:00:00Z time Football practice @ null
+2026-11-05T05:00:00Z 2026-11-06T05:00:00Z day Grandma’s birthday 🎂 @ null
+2026-11-06T00:00:00Z 2026-11-06T00:30:00Z time Pay rent @ null
+2026-11-09T21:00:00Z 2026-11-09T22:00:00Z time Football practice @ null
+2026-11-16T21:00:00Z 2026-11-16T22:00:00Z time Football practice @ null
+2026-11-18T21:00:00Z 2026-11-18T22:00:00Z time Football practice @ null
+2026-11-23T21:00:00Z 2026-11-23T22:00:00Z time Football practice @ null
+2026-11-25T21:00:00Z 2026-11-25T22:00:00Z time Football practice @ null
+# America/New_York google 2026-11-01T12:00:00Z
+2026-10-30T04:00:00Z 2026-11-02T05:00:00Z day Trip to the lake @ null
+2026-11-02T21:00:00Z 2026-11-02T22:00:00Z time Football practice @ null
+2026-11-04T21:00:00Z 2026-11-04T22:00:00Z time Football practice @ null
+2026-11-05T05:00:00Z 2026-11-06T05:00:00Z day Grandma’s birthday 🎂 @ null
+2026-11-06T00:00:00Z 2026-11-06T00:30:00Z time Pay rent @ null
+2026-11-09T21:00:00Z 2026-11-09T22:00:00Z time Football practice @ null
+2026-11-16T21:00:00Z 2026-11-16T22:00:00Z time Football practice @ null
+2026-11-18T21:00:00Z 2026-11-18T22:00:00Z time Football practice @ null
+2026-11-23T21:00:00Z 2026-11-23T22:00:00Z time Football practice @ null
+2026-11-25T21:00:00Z 2026-11-25T22:00:00Z time Football practice @ null
+2026-11-30T21:00:00Z 2026-11-30T22:00:00Z time Football practice @ null
+2026-12-02T21:00:00Z 2026-12-02T22:00:00Z time Football practice @ null
+2026-12-06T00:00:00Z 2026-12-06T00:30:00Z time Pay rent @ null
+2026-12-07T21:00:00Z 2026-12-07T22:00:00Z time Football practice @ null
+2026-12-09T21:00:00Z 2026-12-09T22:00:00Z time Football practice @ null
+2026-12-14T21:00:00Z 2026-12-14T22:00:00Z time Football practice @ null
+# America/New_York icloud 2026-10-01T00:00:00Z
+2026-10-08T17:30:00Z 2026-10-08T18:30:00Z time Choir practice @ Village Hall Example Lane, Sampleton
+2026-10-22T17:30:00Z 2026-10-22T18:30:00Z time Choir practice @ Village Hall Example Lane, Sampleton
+2026-10-24T04:00:00Z 2026-10-25T04:00:00Z day Clocks go back tonight @ null
+2026-10-25T08:00:00Z 2026-10-25T09:00:00Z time Sunday run @ null
+2026-11-01T08:00:00Z 2026-11-01T09:00:00Z time Sunday run @ null
+2026-11-01T16:00:00Z 2026-11-01T17:00:00Z time Floating brunch @ null
+2026-11-02T00:00:00Z 2026-11-02T01:00:00Z time Call Tokyo @ null
+2026-11-05T18:30:00Z 2026-11-05T19:30:00Z time Choir practice @ Village Hall Example Lane, Sampleton
+2026-11-08T08:00:00Z 2026-11-08T09:00:00Z time Sunday run @ null
+2026-11-15T08:00:00Z 2026-11-15T09:00:00Z time Sunday run @ null
+2026-11-22T08:00:00Z 2026-11-22T09:00:00Z time Sunday run @ null
+2026-11-29T08:00:00Z 2026-11-29T09:00:00Z time Sunday run @ null
+# America/New_York icloud 2026-11-01T12:00:00Z
+2026-11-01T16:00:00Z 2026-11-01T17:00:00Z time Floating brunch @ null
+2026-11-02T00:00:00Z 2026-11-02T01:00:00Z time Call Tokyo @ null
+2026-11-05T18:30:00Z 2026-11-05T19:30:00Z time Choir practice @ Village Hall Example Lane, Sampleton
+2026-11-08T08:00:00Z 2026-11-08T09:00:00Z time Sunday run @ null
+2026-11-15T08:00:00Z 2026-11-15T09:00:00Z time Sunday run @ null
+2026-11-22T08:00:00Z 2026-11-22T09:00:00Z time Sunday run @ null
+2026-11-29T08:00:00Z 2026-11-29T09:00:00Z time Sunday run @ null
+2026-12-03T18:30:00Z 2026-12-03T19:30:00Z time Choir practice @ Village Hall Example Lane, Sampleton
+2026-12-17T18:30:00Z 2026-12-17T19:30:00Z time Choir practice @ Village Hall Example Lane, Sampleton
+# America/Los_Angeles google 2026-10-01T00:00:00Z
+2026-10-05T20:00:00Z 2026-10-05T21:00:00Z time Football practice @ null
+2026-10-05T23:00:00Z 2026-10-05T23:30:00Z time Pay rent @ null
+2026-10-07T20:00:00Z 2026-10-07T21:00:00Z time Football practice @ null
+2026-10-12T17:00:00Z 2026-10-12T18:00:00Z time Dentist: check-up, both kids @ 12 Example Road, Springfield
+2026-10-12T20:00:00Z 2026-10-12T21:00:00Z time Football practice @ null
+2026-10-19T20:00:00Z 2026-10-19T21:00:00Z time Football practice @ null
+2026-10-20T19:00:00Z 2026-10-20T20:00:00Z time Call with the cousins @ null
+2026-10-21T20:00:00Z 2026-10-21T21:00:00Z time Football practice @ null
+2026-10-26T20:00:00Z 2026-10-26T21:00:00Z time Football practice @ null
+2026-10-28T20:00:00Z 2026-10-28T21:00:00Z time Football practice @ null
+2026-10-30T07:00:00Z 2026-11-02T08:00:00Z day Trip to the lake @ null
+2026-11-02T21:00:00Z 2026-11-02T22:00:00Z time Football practice @ null
+2026-11-04T21:00:00Z 2026-11-04T22:00:00Z time Football practice @ null
+2026-11-05T08:00:00Z 2026-11-06T08:00:00Z day Grandma’s birthday 🎂 @ null
+2026-11-06T00:00:00Z 2026-11-06T00:30:00Z time Pay rent @ null
+2026-11-09T21:00:00Z 2026-11-09T22:00:00Z time Football practice @ null
+2026-11-16T21:00:00Z 2026-11-16T22:00:00Z time Football practice @ null
+2026-11-18T21:00:00Z 2026-11-18T22:00:00Z time Football practice @ null
+2026-11-23T21:00:00Z 2026-11-23T22:00:00Z time Football practice @ null
+2026-11-25T21:00:00Z 2026-11-25T22:00:00Z time Football practice @ null
+# America/Los_Angeles google 2026-11-01T12:00:00Z
+2026-10-30T07:00:00Z 2026-11-02T08:00:00Z day Trip to the lake @ null
+2026-11-02T21:00:00Z 2026-11-02T22:00:00Z time Football practice @ null
+2026-11-04T21:00:00Z 2026-11-04T22:00:00Z time Football practice @ null
+2026-11-05T08:00:00Z 2026-11-06T08:00:00Z day Grandma’s birthday 🎂 @ null
+2026-11-06T00:00:00Z 2026-11-06T00:30:00Z time Pay rent @ null
+2026-11-09T21:00:00Z 2026-11-09T22:00:00Z time Football practice @ null
+2026-11-16T21:00:00Z 2026-11-16T22:00:00Z time Football practice @ null
+2026-11-18T21:00:00Z 2026-11-18T22:00:00Z time Football practice @ null
+2026-11-23T21:00:00Z 2026-11-23T22:00:00Z time Football practice @ null
+2026-11-25T21:00:00Z 2026-11-25T22:00:00Z time Football practice @ null
+2026-11-30T21:00:00Z 2026-11-30T22:00:00Z time Football practice @ null
+2026-12-02T21:00:00Z 2026-12-02T22:00:00Z time Football practice @ null
+2026-12-06T00:00:00Z 2026-12-06T00:30:00Z time Pay rent @ null
+2026-12-07T21:00:00Z 2026-12-07T22:00:00Z time Football practice @ null
+2026-12-09T21:00:00Z 2026-12-09T22:00:00Z time Football practice @ null
+2026-12-14T21:00:00Z 2026-12-14T22:00:00Z time Football practice @ null
+# America/Los_Angeles icloud 2026-10-01T00:00:00Z
+2026-10-08T17:30:00Z 2026-10-08T18:30:00Z time Choir practice @ Village Hall Example Lane, Sampleton
+2026-10-22T17:30:00Z 2026-10-22T18:30:00Z time Choir practice @ Village Hall Example Lane, Sampleton
+2026-10-24T07:00:00Z 2026-10-25T07:00:00Z day Clocks go back tonight @ null
+2026-10-25T08:00:00Z 2026-10-25T09:00:00Z time Sunday run @ null
+2026-11-01T08:00:00Z 2026-11-01T09:00:00Z time Sunday run @ null
+2026-11-01T19:00:00Z 2026-11-01T20:00:00Z time Floating brunch @ null
+2026-11-02T00:00:00Z 2026-11-02T01:00:00Z time Call Tokyo @ null
+2026-11-05T18:30:00Z 2026-11-05T19:30:00Z time Choir practice @ Village Hall Example Lane, Sampleton
+2026-11-08T08:00:00Z 2026-11-08T09:00:00Z time Sunday run @ null
+2026-11-15T08:00:00Z 2026-11-15T09:00:00Z time Sunday run @ null
+2026-11-22T08:00:00Z 2026-11-22T09:00:00Z time Sunday run @ null
+2026-11-29T08:00:00Z 2026-11-29T09:00:00Z time Sunday run @ null
+# America/Los_Angeles icloud 2026-11-01T12:00:00Z
+2026-11-01T19:00:00Z 2026-11-01T20:00:00Z time Floating brunch @ null
+2026-11-02T00:00:00Z 2026-11-02T01:00:00Z time Call Tokyo @ null
+2026-11-05T18:30:00Z 2026-11-05T19:30:00Z time Choir practice @ Village Hall Example Lane, Sampleton
+2026-11-08T08:00:00Z 2026-11-08T09:00:00Z time Sunday run @ null
+2026-11-15T08:00:00Z 2026-11-15T09:00:00Z time Sunday run @ null
+2026-11-22T08:00:00Z 2026-11-22T09:00:00Z time Sunday run @ null
+2026-11-29T08:00:00Z 2026-11-29T09:00:00Z time Sunday run @ null
+2026-12-03T18:30:00Z 2026-12-03T19:30:00Z time Choir practice @ Village Hall Example Lane, Sampleton
+2026-12-17T18:30:00Z 2026-12-17T19:30:00Z time Choir practice @ Village Hall Example Lane, Sampleton
+# Europe/London google 2026-10-01T00:00:00Z
+2026-10-05T20:00:00Z 2026-10-05T21:00:00Z time Football practice @ null
+2026-10-05T23:00:00Z 2026-10-05T23:30:00Z time Pay rent @ null
+2026-10-07T20:00:00Z 2026-10-07T21:00:00Z time Football practice @ null
+2026-10-12T17:00:00Z 2026-10-12T18:00:00Z time Dentist: check-up, both kids @ 12 Example Road, Springfield
+2026-10-12T20:00:00Z 2026-10-12T21:00:00Z time Football practice @ null
+2026-10-19T20:00:00Z 2026-10-19T21:00:00Z time Football practice @ null
+2026-10-20T19:00:00Z 2026-10-20T20:00:00Z time Call with the cousins @ null
+2026-10-21T20:00:00Z 2026-10-21T21:00:00Z time Football practice @ null
+2026-10-26T20:00:00Z 2026-10-26T21:00:00Z time Football practice @ null
+2026-10-28T20:00:00Z 2026-10-28T21:00:00Z time Football practice @ null
+2026-10-30T00:00:00Z 2026-11-02T00:00:00Z day Trip to the lake @ null
+2026-11-02T21:00:00Z 2026-11-02T22:00:00Z time Football practice @ null
+2026-11-04T21:00:00Z 2026-11-04T22:00:00Z time Football practice @ null
+2026-11-05T00:00:00Z 2026-11-06T00:00:00Z day Grandma’s birthday 🎂 @ null
+2026-11-06T00:00:00Z 2026-11-06T00:30:00Z time Pay rent @ null
+2026-11-09T21:00:00Z 2026-11-09T22:00:00Z time Football practice @ null
+2026-11-16T21:00:00Z 2026-11-16T22:00:00Z time Football practice @ null
+2026-11-18T21:00:00Z 2026-11-18T22:00:00Z time Football practice @ null
+2026-11-23T21:00:00Z 2026-11-23T22:00:00Z time Football practice @ null
+2026-11-25T21:00:00Z 2026-11-25T22:00:00Z time Football practice @ null
+# Europe/London google 2026-11-01T12:00:00Z
+2026-10-30T00:00:00Z 2026-11-02T00:00:00Z day Trip to the lake @ null
+2026-11-02T21:00:00Z 2026-11-02T22:00:00Z time Football practice @ null
+2026-11-04T21:00:00Z 2026-11-04T22:00:00Z time Football practice @ null
+2026-11-05T00:00:00Z 2026-11-06T00:00:00Z day Grandma’s birthday 🎂 @ null
+2026-11-06T00:00:00Z 2026-11-06T00:30:00Z time Pay rent @ null
+2026-11-09T21:00:00Z 2026-11-09T22:00:00Z time Football practice @ null
+2026-11-16T21:00:00Z 2026-11-16T22:00:00Z time Football practice @ null
+2026-11-18T21:00:00Z 2026-11-18T22:00:00Z time Football practice @ null
+2026-11-23T21:00:00Z 2026-11-23T22:00:00Z time Football practice @ null
+2026-11-25T21:00:00Z 2026-11-25T22:00:00Z time Football practice @ null
+2026-11-30T21:00:00Z 2026-11-30T22:00:00Z time Football practice @ null
+2026-12-02T21:00:00Z 2026-12-02T22:00:00Z time Football practice @ null
+2026-12-06T00:00:00Z 2026-12-06T00:30:00Z time Pay rent @ null
+2026-12-07T21:00:00Z 2026-12-07T22:00:00Z time Football practice @ null
+2026-12-09T21:00:00Z 2026-12-09T22:00:00Z time Football practice @ null
+2026-12-14T21:00:00Z 2026-12-14T22:00:00Z time Football practice @ null
+# Europe/London icloud 2026-10-01T00:00:00Z
+2026-10-08T17:30:00Z 2026-10-08T18:30:00Z time Choir practice @ Village Hall Example Lane, Sampleton
+2026-10-22T17:30:00Z 2026-10-22T18:30:00Z time Choir practice @ Village Hall Example Lane, Sampleton
+2026-10-23T23:00:00Z 2026-10-24T23:00:00Z day Clocks go back tonight @ null
+2026-10-25T08:00:00Z 2026-10-25T09:00:00Z time Sunday run @ null
+2026-11-01T08:00:00Z 2026-11-01T09:00:00Z time Sunday run @ null
+2026-11-01T11:00:00Z 2026-11-01T12:00:00Z time Floating brunch @ null
+2026-11-02T00:00:00Z 2026-11-02T01:00:00Z time Call Tokyo @ null
+2026-11-05T18:30:00Z 2026-11-05T19:30:00Z time Choir practice @ Village Hall Example Lane, Sampleton
+2026-11-08T08:00:00Z 2026-11-08T09:00:00Z time Sunday run @ null
+2026-11-15T08:00:00Z 2026-11-15T09:00:00Z time Sunday run @ null
+2026-11-22T08:00:00Z 2026-11-22T09:00:00Z time Sunday run @ null
+2026-11-29T08:00:00Z 2026-11-29T09:00:00Z time Sunday run @ null
+# Europe/London icloud 2026-11-01T12:00:00Z
+2026-11-01T11:00:00Z 2026-11-01T12:00:00Z time Floating brunch @ null
+2026-11-02T00:00:00Z 2026-11-02T01:00:00Z time Call Tokyo @ null
+2026-11-05T18:30:00Z 2026-11-05T19:30:00Z time Choir practice @ Village Hall Example Lane, Sampleton
+2026-11-08T08:00:00Z 2026-11-08T09:00:00Z time Sunday run @ null
+2026-11-15T08:00:00Z 2026-11-15T09:00:00Z time Sunday run @ null
+2026-11-22T08:00:00Z 2026-11-22T09:00:00Z time Sunday run @ null
+2026-11-29T08:00:00Z 2026-11-29T09:00:00Z time Sunday run @ null
+2026-12-03T18:30:00Z 2026-12-03T19:30:00Z time Choir practice @ Village Hall Example Lane, Sampleton
+2026-12-17T18:30:00Z 2026-12-17T19:30:00Z time Choir practice @ Village Hall Example Lane, Sampleton

@@ -111,8 +111,10 @@ The Kotlin package is flat; files are grouped by name prefix:
   `SkyColors`, `StarField`
 - **Named time zones:** the time in a zone picked by name ("Asia/Amman") comes from `ZoneTimes`, never `TimeZone.getTimeZone` or
   `ZoneId.of`: the Portals' own rules stopped at tz 2020d. The Portal's own local time stays `TimeZone.getDefault()`, to
-  agree with the system clock. `CalendarFeed` uses `changedRules`, which leaves every zone the Portal gets right alone. The rules are `assets/tz/tzdata`; `tools/tz/build-tzdata.py` rebuilds and checks them and says
-  how to move to a new IANA release (at least when one changes a rule).
+  agree with the system clock. The rules are
+  `assets/tz/tzdata`; `tools/tz/build-tzdata.py` rebuilds and checks them and says how to move to a new IANA release (at
+  least when one changes a rule). A calendar feed's zone names go through `CalendarZones` (IANA, then Windows names from
+  `assets/tz/windows-zones.tsv`, made by `tools/tz/build-windows-zones.py`, then the feed's own VTIMEZONE).
 - **Accessibility / input:** back action `BackHelper`, `ImmortalBackGestureService`;
   touch sounds `SystemSounds`
 - **App store / install:** `StoreActivity`, `StoreCatalog`, `UpdateManager`, `InstallDaemon`,

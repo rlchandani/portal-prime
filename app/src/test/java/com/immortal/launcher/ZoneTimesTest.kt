@@ -165,6 +165,73 @@ class ZoneTimesTest {
     assertThrows(Exception::class.java) { TzifRules.parse("TZif2".toByteArray()) }
   }
 
+  // A damaged asset must never reach a caller as an exception or a missing zone.
+  private val asset = file("src/main/assets/tz/tzdata").readBytes()
+  private val own = ZoneOffset.ofHours(9).rules
+  private val everyInstant = listOf("1969-12-31T00:00:00Z", "2024-02-29T12:00:00Z", "2026-07-01T00:00:00Z", "2039-11-01T00:00:00Z")
+      .map { Date.from(Instant.parse(it)) }
+
+  private fun useAll(bytes: ByteArray, ids: Collection<String>, what: String) {
+    val device = object : DeviceZones {
+      override val version = "2020d"
+      override val ids = bundle.ids
+      override fun rules(id: String) = own
+    }
+    val times = ZoneTimes.open(device, report = { _, _ -> }) { bytes }
+    assertTrue(what, times.version == "2020d" || TzdataBundle.RELEASE.matches(times.version!!))
+    ids.forEach { id ->
+      everyInstant.forEach { assertTrue("$what, $id", times.at(id, it) != null) }
+      times.changedRules(id, own = "none")
+      times.country(id)
+    }
+  }
+
+  @Test fun aTruncatedAssetFallsBackToTheDevice() {
+    val sample = bundle.ids.filterIndexed { i, _ -> i % 40 == 0 }
+    ((0..200) + (200..asset.size step 4_001) + (asset.size - 60 until asset.size)).forEach { useAll(asset.copyOf(it), sample, "cut at $it") }
+    // Cut inside the data: the whole file is refused, not just the zones past the cut.
+    assertEquals("2020d", ZoneTimes.open(FakeDevice("2020d"), { _, _ -> }) { asset.copyOf(asset.size / 2) }.version)
+    assertEquals("2020d", ZoneTimes.open(FakeDevice("2020d"), { _, _ -> }) { throw java.io.IOException("gone") }.version)
+  }
+
+  @Test fun randomlyAlteredAssetsNeverCrash() {
+    val random = kotlin.random.Random(20_261_222)
+    repeat(400) { round ->
+      val bytes = asset.copyOf()
+      // Half the rounds hit the header and index, where one byte matters most.
+      val reach = if (round % 2 == 0) 32_000 else bytes.size
+      repeat(1 + random.nextInt(200)) { bytes[random.nextInt(reach)] = random.nextInt(256).toByte() }
+      useAll(bytes, bundle.ids.shuffled(random).take(60), "round $round")
+    }
+    // Every byte of one zone's file and of the release name in turn.
+    val london = asset.indexOfZone("Europe/London")
+    ((0..23) + (london until london + 1_600)).forEach { at ->
+      listOf(0, 0x7f, 0xff).forEach { value ->
+        useAll(asset.copyOf().also { it[at] = value.toByte() }, listOf("Europe/London"), "byte $at = $value")
+      }
+    }
+  }
+
+  private fun ByteArray.indexOfZone(id: String): Int {
+    val buffer = java.nio.ByteBuffer.wrap(this)
+    val entry = (buffer.getInt(12) until buffer.getInt(16) step 52).first { String(this, it, 40, Charsets.US_ASCII).trimEnd('\u0000') == id }
+    return buffer.getInt(16) + buffer.getInt(entry + 40)
+  }
+
+  @Test fun impossibleCountsAreRefusedBeforeAnythingIsAllocated() {
+    val at = asset.indexOfZone("Europe/London")
+    val zone = asset.copyOfRange(at, at + 1_599)
+    val second = zone.indices.drop(1).first { String(zone, it, 4, Charsets.US_ASCII) == "TZif" }
+    listOf(0, second).forEach { header ->
+      (0 until 6).forEach { count ->
+        listOf(Int.MAX_VALUE, Int.MIN_VALUE, -1, 100_000).forEach { value ->
+          val bytes = zone.copyOf().also { java.nio.ByteBuffer.wrap(it).putInt(header + 20 + count * 4, value) }
+          assertThrows("$header/$count=$value", IllegalArgumentException::class.java) { TzifRules.parse(bytes) }
+        }
+      }
+    }
+  }
+
   @Test fun newZonesHaveACountry() {
     assertEquals("MX", bundle.country("America/Ciudad_Juarez"))
     assertEquals("CL", bundle.country("America/Coyhaique"))
