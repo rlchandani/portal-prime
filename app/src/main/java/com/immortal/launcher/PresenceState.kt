@@ -51,18 +51,29 @@ enum class ScreenState {
   OFF,
 }
 
+/** Who gave the current [PresenceState.presence]. */
+enum class PresenceSource {
+  /** Worked out from the dream, sleep and touch events the Portal sends every app. */
+  PROXY,
+  /** Meta's own camera-based detector, read from the system log ([MetaPresenceReader]). */
+  PORTAL,
+}
+
 /**
  * Immutable snapshot of the shared signal.
  *
  * @param confident false when the Always-on frame masks the proxy → treat [presence] as
  *   advisory only and defer to an authoritative source (HA occupancy / manual override).
  * @param sinceMs wall-clock millis when this state began (for grace-period timing downstream).
+ * @param source where [presence] came from. Informational: a change of source alone is no change of
+ *   state, so it never notifies listeners or restarts [sinceMs].
  */
 data class PresenceState(
     val presence: Presence,
     val screen: ScreenState,
     val confident: Boolean,
     val sinceMs: Long,
+    val source: PresenceSource = PresenceSource.PROXY,
 )
 
 /**
@@ -216,7 +227,7 @@ object PresenceHub {
   fun onMetaPresence(c: Context, present: Boolean) {
     val presence = if (present) Presence.PRESENT else Presence.ABSENT
     // Keep the screen state we already know; this signal says nothing about the display.
-    set(presence, current.screen, confident = true, context = c)
+    set(presence, current.screen, confident = true, context = c, source = PresenceSource.PORTAL)
   }
 
   /**
@@ -227,14 +238,14 @@ object PresenceHub {
     val interactive = runCatching { c.getSystemService(PowerManager::class.java)?.isInteractive }.getOrNull()
     if (interactive == false) return
     val next = presenceAfterAppFocused(current)
-    set(next.presence, next.screen, next.confident, c)
+    set(next.presence, next.screen, next.confident, c, current.source)
   }
 
   /** Waking the display does not establish room occupancy or end an observed dream. */
   private fun onScreenOn(c: Context) {
     SleepScheduler.onScreenOn(c)
     val next = presenceAfterScreenOn(current, isConfident(c))
-    set(next.presence, next.screen, next.confident, c)
+    set(next.presence, next.screen, next.confident, c, current.source)
   }
 
   /** Screen blanked outside the dream path (our own lockNow, power button). */
@@ -251,7 +262,7 @@ object PresenceHub {
     if (confident != current.confident) {
       // Confidence flipped without a presence event (e.g. unplugged a mains frame): keep the
       // presence value but correct its trustworthiness, so consumers re-evaluate.
-      set(if (confident) current.presence else Presence.UNKNOWN, current.screen, confident, c)
+      set(if (confident) current.presence else Presence.UNKNOWN, current.screen, confident, c, current.source)
     }
   }
 
@@ -266,10 +277,12 @@ object PresenceHub {
     )
   }
 
-  private fun set(presence: Presence, screen: ScreenState, confident: Boolean, context: Context) {
-    val next = PresenceState(presence, screen, confident, System.currentTimeMillis())
+  private fun set(presence: Presence, screen: ScreenState, confident: Boolean, context: Context,
+      source: PresenceSource = PresenceSource.PROXY) {
+    val next = PresenceState(presence, screen, confident, System.currentTimeMillis(), source)
     val prev = current
     if (prev.presence == next.presence && prev.screen == next.screen && prev.confident == next.confident) {
+      current = prev.copy(source = source)
       return // no meaningful change; don't churn listeners/broadcasts
     }
     current = next

@@ -29,6 +29,17 @@ object MqttStatus {
 }
 
 /**
+ * The presence entity's `source` attribute: `portal` is Meta's camera-based detector, `proxy` the
+ * dream/sleep/touch inference, `screen` the "is the panel on" guess used while neither has an answer.
+ */
+internal fun mqttPresenceSource(st: PresenceState): String =
+    when {
+      st.presence == Presence.UNKNOWN -> "screen"
+      st.source == PresenceSource.PORTAL -> "portal"
+      else -> "proxy"
+    }
+
+/**
  * Publishes this Portal to Home Assistant over MQTT Discovery, reusing the state immortal
  * already holds: [PresenceHub] (presence + screen), [NowPlayingHub] (media), the battery
  * broadcast, and [ScreenControl] for the one command we can honour. Owns a worker thread
@@ -404,7 +415,7 @@ class MqttPublisher(private val appContext: Context) {
         "$base/presence/attributes",
         JSONObject()
             .put("confident", st.confident)
-            .put("source", if (st.presence == Presence.UNKNOWN) "screen" else "proxy")
+            .put("source", mqttPresenceSource(st))
             .put("raw", st.presence.name.lowercase())
             .toString(),
         retain = true,
