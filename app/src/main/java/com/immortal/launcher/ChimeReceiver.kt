@@ -46,11 +46,16 @@ class ChimeReceiver : BroadcastReceiver() {
           else ChimePlayer.playSunsetTone(context)
           Log.i(TAG, "golden-hour tone fired (${intent.action})")
         }
-        // Share the scheduler's one worker and keep this receiver alive until its job finishes.
-        val pending = goAsync()
-        ChimeScheduler.requestGoldenHour(context) { pending.finish() }
+        requestSunTimes(context)
       }
+      ChimeScheduler.ACTION_GOLDEN_RETRY -> requestSunTimes(context)
     }
+  }
+
+  /** Shares the scheduler's one worker and keeps this receiver alive until its job finishes. */
+  private fun requestSunTimes(context: Context) {
+    val pending = goAsync()
+    ChimeScheduler.requestGoldenHour(context) { pending.finish() }
   }
 
   private companion object {

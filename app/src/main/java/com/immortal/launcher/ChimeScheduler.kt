@@ -27,7 +27,7 @@ import java.util.concurrent.Executors
  */
 object ChimeScheduler {
   private const val TAG = "ImmortalChime"
-  private val goldenWork = GoldenHourWork()
+  internal val goldenWork = GoldenHourWork()
   private val goldenExecutor by lazy {
     Executors.newSingleThreadExecutor { task ->
       Thread(task, "ImmortalSolarChime").apply { isDaemon = true }
@@ -38,9 +38,15 @@ object ChimeScheduler {
   const val ACTION_GOLDEN_SUNRISE = "com.immortal.launcher.CHIME_SUNRISE"
   const val ACTION_GOLDEN_SUNSET = "com.immortal.launcher.CHIME_SUNSET"
 
+  const val ACTION_GOLDEN_RETRY = "com.immortal.launcher.CHIME_GOLDEN_RETRY"
+
+  /** How soon the sun times are asked for again after a failed lookup. */
+  internal const val GOLDEN_RETRY_MS = 30 * 60_000L
+
   private const val RC_HOURLY = 2001
   private const val RC_SUNRISE = 2002
   private const val RC_SUNSET = 2003
+  internal const val RC_GOLDEN_RETRY = 2004
 
   private fun alarms(c: Context) = c.getSystemService(AlarmManager::class.java)
 
@@ -81,6 +87,7 @@ object ChimeScheduler {
       goldenWork.cancel {
         cancel(context, ACTION_GOLDEN_SUNRISE, RC_SUNRISE)
         cancel(context, ACTION_GOLDEN_SUNSET, RC_SUNSET)
+        cancel(context, ACTION_GOLDEN_RETRY, RC_GOLDEN_RETRY)
       }
     }
   }
@@ -101,7 +108,7 @@ object ChimeScheduler {
     goldenExecutor.execute {
       try {
         if (goldenWork.isCurrent(token) && ChimeConfig.load(app).goldenHourOn) {
-          scheduleGoldenHour(app, token)
+          armGoldenHour(app, token, Weather.fetchSunDays(app), System.currentTimeMillis())
         }
       } catch (error: Exception) {
         Log.w(TAG, "Solar chime scheduling unavailable: ${error.javaClass.simpleName}")
@@ -111,10 +118,22 @@ object ChimeScheduler {
     }
   }
 
-  private fun scheduleGoldenHour(context: Context, token: Long) {
-    val days = Weather.fetchSunDays(context) ?: return // Retain already-armed times on fetch failure.
-    val next = nextGoldenHourTimes(days, System.currentTimeMillis())
-    goldenWork.commit(token, { ChimeConfig.load(context).goldenHourOn }) {
+  /**
+   * Arms the next sunrise and sunset. [days] null: the lookup failed, so times already armed stay and it is tried again
+   * later. After both had fired nothing else was left to ask, and the tones stopped until the app restarted.
+   */
+  internal fun armGoldenHour(context: Context, token: Long, days: List<Weather.SunTimes>?, now: Long) {
+    val enabled = { ChimeConfig.load(context).goldenHourOn }
+    if (days == null) {
+      goldenWork.commit(token, enabled) {
+        setAlarm(context, now + GOLDEN_RETRY_MS, ACTION_GOLDEN_RETRY, RC_GOLDEN_RETRY)
+        Log.i(TAG, "Sun times unavailable; trying again later")
+      }
+      return
+    }
+    val next = nextGoldenHourTimes(days, now)
+    goldenWork.commit(token, enabled) {
+      cancel(context, ACTION_GOLDEN_RETRY, RC_GOLDEN_RETRY)
       next.sunriseMillis?.let { setAlarm(context, it, ACTION_GOLDEN_SUNRISE, RC_SUNRISE) }
           ?: cancel(context, ACTION_GOLDEN_SUNRISE, RC_SUNRISE)
       next.sunsetMillis?.let { setAlarm(context, it, ACTION_GOLDEN_SUNSET, RC_SUNSET) }
