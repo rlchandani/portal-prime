@@ -39,6 +39,9 @@ object FleetConfig {
   const val DEFAULT_PORT = 8723
   private const val KV_PREFIX = "kv:"
 
+  /** Logging must never decide whether a request is served (and isn't available in JVM tests). */
+  private fun warn(message: String) { runCatching { Log.w("FleetConfig", message) } }
+
   @Volatile private var identityBackup: FleetIdentityBackup? = null
 
   private fun prefs(c: Context): SharedPreferences {
@@ -54,7 +57,7 @@ object FleetConfig {
     // noBackupFilesDir is null only on a JVM test mock; File(null, name) would write to the working directory.
     val backup = FleetIdentityBackup(c.noBackupFilesDir?.let { File(it, "fleet-identity.json") })
     FleetIdentityBackup.toRestore(prefs.getString("token", null), backup.load())?.let {
-      Log.w("FleetConfig", "fleet preferences were lost; restored the saved identity")
+      warn("fleet preferences were lost; restored the saved identity")
       // Whether this token was ever readable by other apps was lost with the file, so assume it was.
       prefs.edit().putString("token", it.token).putBoolean("enabled", it.enabled)
           .putBoolean(FleetTokenRotation.ROTATION_DUE, true).commit()
@@ -66,7 +69,7 @@ object FleetConfig {
     val prefs = prefs(c)
     val token = prefs.getString("token", null)?.takeIf { it.isNotBlank() } ?: return
     if (identityBackup?.save(FleetIdentity(token, prefs.getBoolean("enabled", false))) == false)
-      Log.w("FleetConfig", "fleet identity copy not saved")
+      warn("fleet identity copy not saved")
   }
 
   fun isEnabled(c: Context): Boolean = prefs(c).getBoolean("enabled", false)
