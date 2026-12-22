@@ -103,6 +103,18 @@ class HearthpaneAlarmsTest {
     assertEquals(1, book.snoozes.size)
   }
 
+  @Test fun aNewAlarmNeverTakesTheSlotOfASnoozedOrRingingOne() {
+    book.snoozes = listOf(snoozed(0, 4)) // the main alarm: off after its one ring, still to ring again
+    call("action" to "set", "time" to "08:00")
+    assertEquals(1, book.saved.last().id)
+    call("action" to "cancel", "time" to "08:00")
+    assertEquals("turning the new one off leaves the snooze", 1, book.snoozes.size)
+    book.snoozes = emptyList()
+    book.ring = AlarmRinging.Ring(0, "Alarm", 0L)
+    call("action" to "set", "time" to "08:30")
+    assertEquals(1, book.saved.last().id)
+  }
+
   @Test fun turningEverythingOffIncludesSnoozes() {
     book.on(1, 9, 0)
     book.snoozes = listOf(snoozed(2, 4))

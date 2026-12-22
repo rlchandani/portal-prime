@@ -95,11 +95,16 @@ internal class HearthpaneAlarms(
         if (count > 1) " You have $count alarms on." else "")
   }
 
-  /** The main slot when it's off, else the lowest free other slot (as an off alarm); null when all are taken. */
+  /**
+   * The main slot when it's off, else the lowest free other slot (as an off alarm); null when all are taken. A slot whose
+   * alarm is ringing or snoozed is taken though its switch is off: turning the new alarm off would end that snooze.
+   */
   private fun freeSlot(all: List<MoreAlarms.Alarm>): MoreAlarms.Alarm? {
-    all.firstOrNull { it.id == MoreAlarms.MAIN_ID && !it.config.enabled }?.let { return it }
+    val waiting = book.snoozed().map { it.id }.toSet() + listOfNotNull(book.ringing()?.id)
+    all.firstOrNull { it.id == MoreAlarms.MAIN_ID && !it.config.enabled && it.id !in waiting }?.let { return it }
     val others = all.filter { it.id != MoreAlarms.MAIN_ID }
-    val free = others.firstOrNull { !it.config.enabled }?.id ?: MoreAlarms.freeId(others) ?: return null
+    val free = others.firstOrNull { !it.config.enabled && it.id !in waiting }?.id ?:
+        (1..MoreAlarms.MAX).firstOrNull { id -> id !in waiting && others.none { it.id == id } } ?: return null
     return MoreAlarms.Alarm(free, AlarmConfig.Config(false, 0, 0, DEFAULT_LABEL, emptySet()))
   }
 
@@ -107,7 +112,10 @@ internal class HearthpaneAlarms(
     val on = sorted(book.all().filter { it.config.enabled })
     val extra = listOfNotNull(
         book.snoozed().firstOrNull()?.let { "An alarm is snoozed until ${ReminderDue.clock(it.atMs, zone(), use24())}." },
-        book.missed().firstOrNull()?.let { "The alarm at ${ReminderDue.clock(it.atMs, zone(), use24())} was missed." })
+        book.missed().ifEmpty { null }?.let { all ->
+          val times = HearthpaneLists.spoken(all.map { ReminderDue.clock(it.atMs, zone(), use24()) })
+          if (all.size == 1) "The alarm at $times was missed." else "The alarms at $times were missed."
+        })
         .joinToString("") { " $it" }
     if (on.isEmpty()) return JSONObject().put("ok", true).put("set", book.snoozed().isNotEmpty())
         .put("message", if (extra.isEmpty()) "No alarm is on." else extra.trim())
