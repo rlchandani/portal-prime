@@ -8,13 +8,9 @@ package com.immortal.launcher
 
 import android.app.Activity
 import com.immortal.launcher.ui.theme.ProvideHearthpaneTouchTargets
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.content.pm.PackageInstaller
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -69,11 +65,14 @@ private fun StoreRoot() {
   var apps by remember { mutableStateOf<List<CatalogApp>>(emptyList()) }
   var loaded by remember { mutableStateOf(false) }
   var retry by remember { mutableStateOf(0) }
-  val status = remember { mutableStateMapOf<String, String>() }
+  val installs by StoreInstalls.state.collectAsState()
+  val status = installs.status
   var updates by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
   var query by remember { mutableStateOf("") }
   var detail by remember { mutableStateOf<CatalogApp?>(null) }
-  var pendingConfirm by remember { mutableStateOf<Intent?>(null) }
+  // Prompts this Store screen already showed (kept over a rotation, which may happen under the prompt itself);
+  // one left unanswered is shown again the next time the Store opens.
+  val promptsShown = androidx.compose.runtime.saveable.rememberSaveable { ArrayList<Long>() }
   var confirmApp by remember { mutableStateOf<CatalogApp?>(null) }
   var alive by remember { mutableStateOf(true) }
   var showUpdates by remember { mutableStateOf(false) }
@@ -105,9 +104,11 @@ private fun StoreRoot() {
   }
   val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
 
-  fun markInstalled(pkg: String) {
-    status[pkg] = "Installed ✓"
-    updates = updates - pkg
+  val installedAtOpen = remember { StoreInstalls.state.value.installed }
+  LaunchedEffect(installs.installed) {
+    val changed = installs.installed.filter { (pkg, times) -> installedAtOpen[pkg] != times }.keys
+    if (changed.isEmpty()) return@LaunchedEffect
+    updates = updates - changed
     installedEpoch++
   }
 
@@ -140,42 +141,19 @@ private fun StoreRoot() {
       cancelUpdates?.invoke()
     }
   }
-  LaunchedEffect(pendingConfirm) {
-    pendingConfirm?.let { if (InstallConfirmIntent.safe(it, context.packageName)) launcher.launch(it); pendingConfirm = null }
+  LaunchedEffect(installs.confirms) {
+    installs.confirms.values.sortedBy { it.id }.filterNot { it.id in promptsShown }.forEach { confirm ->
+      promptsShown += confirm.id
+      runCatching { launcher.launch(confirm.prompt) }
+          .onFailure { android.util.Log.w("HearthpaneStore", "install confirmation could not be opened", it) }
+    }
   }
   DisposableEffect(Unit) {
     alive = true
-    val receiver = object : BroadcastReceiver() {
-      override fun onReceive(c: Context, intent: Intent) {
-        val pkg = intent.getStringExtra(STORE_EXTRA_PKG) ?: return
-        when (val result = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -999)) {
-          PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-            pendingConfirm = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
-            else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_INTENT)
-            status[pkg] = "Confirm to install…"
-          }
-          PackageInstaller.STATUS_SUCCESS -> markInstalled(pkg)
-          PackageInstaller.STATUS_FAILURE_ABORTED -> status[pkg] = "Installation cancelled"
-          else -> status[pkg] = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)?.let { "Install failed: $it" } ?: "Install failed (status=$result)"
-        }
-      }
-    }
-    val filter = IntentFilter(STORE_INSTALL_ACTION)
-    // Not exported on every API (found 2026-12-05): on the Portal's Android 10 any app could send this action
-    // with its own EXTRA_INTENT and have us launch it. ContextCompat adds a signature permission below 33.
-    androidx.core.content.ContextCompat.registerReceiver(context, receiver, filter,
-        androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
-    onDispose { alive = false; generation++; runCatching { context.unregisterReceiver(receiver) } }
+    StoreInstalls.listen(context.applicationContext)
+    onDispose { alive = false; generation++; StoreInstalls.storeClosed() }
   }
-  val install: (CatalogApp) -> Unit = { app ->
-    if (!storeBusy(status[app.packageName]) && StoreCatalog.isCompatible(app)) {
-      StoreCatalog.install(context.applicationContext, app) { pkg, message ->
-        if (alive) {
-          if (message == "Installed ✓") markInstalled(pkg) else status[pkg] = message
-        }
-      }
-    }
-  }
+  val install: (CatalogApp) -> Unit = { app -> StoreInstalls.install(context, app) }
   BackHandler { when { confirmApp != null -> confirmApp = null; showUpdates -> showUpdates = false; detail != null -> detail = null; else -> activity?.finish() } }
   val scroll = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
   val scope = rememberCoroutineScope()
@@ -366,7 +344,7 @@ private fun StoreAppCard(app: CatalogApp, status: String?, updates: Map<String, 
   }
 }
 
-private fun storeBusy(status: String?): Boolean = status in setOf("Resolving…", "Downloading…", "Installing…", "Confirm to install…")
+private fun storeBusy(status: String?): Boolean = StoreInstallState.busy(status)
 
 @Composable
 private fun StoreAction(app: CatalogApp, status: String?, updates: Map<String, Long>, installed: Boolean?, onInstall: () -> Unit) {

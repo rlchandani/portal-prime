@@ -256,18 +256,18 @@ object StoreCatalog {
       status(app.packageName, "Paused — connect to your computer to add apps")
       return
     }
-    status(app.packageName, "Resolving…")
+    status(app.packageName, StoreInstallState.RESOLVING)
     io.execute {
       val apk = File(context.cacheDir, "${app.packageName}.apk")
       try {
         val url = resolveApkUrl(app)
-        main.post { status(app.packageName, "Downloading…") }
+        main.post { status(app.packageName, StoreInstallState.DOWNLOADING) }
         download(url, apk, app.downloadHosts)
-        main.post { status(app.packageName, "Installing…") }
+        main.post { status(app.packageName, StoreInstallState.INSTALLING) }
         if (InstallDaemon.isAvailable(context)) {
           // Silent install via the provisioning daemon — no system dialog.
           val ok = InstallDaemon.install(context, apk, app.packageName)
-          main.post { status(app.packageName, if (ok) "Installed ✓" else "Install failed") }
+          main.post { status(app.packageName, if (ok) StoreInstallState.INSTALLED else "Install failed") }
         } else {
           // Android-10 models — and Gen-1 once the overlay fix makes the stock
           // dialog visible — use the system installer dialog.
