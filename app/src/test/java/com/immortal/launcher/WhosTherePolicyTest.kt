@@ -134,13 +134,15 @@ class WhosTherePolicyTest {
   private fun permitted(view: WhosThereView, enabled: Boolean = true, pausedUntil: Long = 0L, guests: Boolean = false,
       who: List<WhosTherePerson> = people) = WhosThereViewPolicy.permitted(view, who, enabled, pausedUntil, guests, now)
 
-  @Test fun guestModeAndTheOffSwitchShowEveryoneTheSharedHome() {
+  @Test fun guestModeAPauseAndTheOffSwitchShowEveryoneTheSharedHome() {
     val views = listOf(WhosThereView.Personal("mayaaaaa", othersNear = false), WhosThereView.Personal("mayaaaaa", true, picked = true),
         WhosThereView.Personal("mayaaaaa", false, confirm = true), WhosThereView.Family(listOf("mayaaaaa", "arjunnnn")), WhosThereView.Shared)
     views.forEach { v ->
       assertEquals(WhosThereView.Shared, permitted(v, guests = true))
+      assertEquals(WhosThereView.Shared, permitted(v, pausedUntil = now + 1))
       assertEquals(WhosThereView.Shared, permitted(v, enabled = false))
       assertEquals("nothing blocks it", v, permitted(v))
+      assertEquals("an ended pause blocks nothing", v, permitted(v, pausedUntil = now))
     }
   }
 
