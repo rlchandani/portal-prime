@@ -45,6 +45,20 @@ class IntercomHandshakeTest {
     assertEquals(IntercomAuth.SESSION_KEY_SIZE, accepted.sessionKey.size)
   }
 
+  @Test fun aReconnectingListenerRecognisesTheSameBroadcastAndOnlyThat() {
+    fun heard(broadcastId: ByteArray?): Pair<String?, String> {
+      pool.submit { server.accept().use { IntercomHandshake(broadcasterCreds, broadcast = broadcastId).asBroadcaster(it, HouseholdMessage.ReplayGuard()) } }
+      val a = connect().use { IntercomHandshake(listenerCreds).asListener(it) } as Result.Accepted
+      return a.broadcast to HouseholdKey.toHex(a.sessionKey)
+    }
+    val tonight = ByteArray(IntercomHandshake.BROADCAST_ID) { 7 }
+    val one = heard(tonight); val two = heard(tonight)
+    assertEquals(one.first, two.first)
+    assertNotEquals("every connection still has its own key", one.second, two.second)
+    assertNotEquals(one.first, heard(ByteArray(IntercomHandshake.BROADCAST_ID) { 8 }).first)
+    assertNotEquals("an older version names none: never taken for the same", heard(null).first, heard(null).first)
+  }
+
   @Test fun listenerWithAnotherKeyIsRejectedAndGetsNoReply() {
     val broadcaster = broadcast(broadcasterCreds)
     val listener = connect().use { IntercomHandshake(IntercomCredentials(otherKey, "intruder")).asListener(it) }

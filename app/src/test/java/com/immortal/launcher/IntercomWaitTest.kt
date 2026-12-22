@@ -49,17 +49,17 @@ class IntercomWaitTest {
     assertFalse(wait.over)
   }
 
-  @Test fun aListenerThatLostTheConnectionIsWaitedForAllNightButNotForEver() {
+  @Test fun aListenerThatLostTheConnectionIsWaitedForForAnHour() {
     wait.left(wait.joined("a"), goodbye = false)
-    now += 9 * 60 * 60_000L
+    now += 60 * 60_000L - 1
     assertFalse("it is reconnecting", wait.over)
     val back = wait.joined("a")
     wait.left(back, goodbye = true)
     now += IntercomWait.LIMIT_MS
     assertTrue("back, and then stopped by its person", wait.over)
     wait.left(wait.joined("a"), goodbye = false)
-    now += IntercomWait.LOST_HOLD_MS
-    assertTrue(wait.over)
+    now += 60 * 60_000L
+    assertTrue("an hour, no longer", wait.over)
   }
 
   @Test fun theOldConnectionOfAPortalThatIsAlreadyBackCountsForNothing() {

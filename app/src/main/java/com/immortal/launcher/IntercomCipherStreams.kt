@@ -27,6 +27,8 @@ internal object IntercomFrames {
   const val TAG_BYTES = TAG_BITS / 8
   const val MAX_PLAINTEXT = 4_096
   const val MAX_FRAME = MAX_PLAINTEXT + TAG_BYTES
+  /** The last frame of a broadcast someone ended. */
+  val END = "END".toByteArray(Charsets.US_ASCII)
   private const val IV_BYTES = 12
   private const val TRANSFORM = "AES/GCM/NoPadding"
 
@@ -58,6 +60,9 @@ internal class IntercomSealingOutputStream(
     out.flush()
   }
 
+  /** The broadcast was ended on purpose. Sealed like audio, so nobody else can say it; audio frames have an even length. */
+  fun end() = write(IntercomFrames.END, 0, IntercomFrames.END.size)
+
   override fun flush() = out.flush()
   override fun close() = out.close()
 }
@@ -71,6 +76,10 @@ internal class IntercomOpeningInputStream(
   private var counter = 0L
   private var plain = ByteArray(0)
   private var position = 0
+
+  /** The broadcaster said it is over ([IntercomSealingOutputStream.end]); without it the stream was lost. */
+  var ended = false
+    private set
 
   override fun read(): Int {
     val one = ByteArray(1)
@@ -97,6 +106,11 @@ internal class IntercomOpeningInputStream(
       throw IOException("intercom frame failed authentication", error)
     }
     position = 0
+    if (plain.contentEquals(IntercomFrames.END)) {
+      ended = true
+      position = plain.size
+      return false
+    }
     return true
   }
 

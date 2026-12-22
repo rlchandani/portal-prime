@@ -402,10 +402,13 @@ internal fun ToolsIntercomContent() {
     // (it was read during composition and again right after).
     var myIp by remember { mutableStateOf("") }
 
-    fun stop() {
+    // Listening ended by itself: the button offers to start it again.
+    var listenAgain by remember { mutableStateOf(false) }
+    fun stop(onPurpose: Boolean = true) {
         runningRequest = null
         listeningTo = null
-        lan.stop()
+        listenAgain = false
+        lan.stop(onPurpose)
         mode = IntercomMode.IDLE
         broadcastStatus = "Microphone idle"
         listenStatus = INTERCOM_LISTEN_IDLE
@@ -415,7 +418,7 @@ internal fun ToolsIntercomContent() {
         // Leaving reports more than once; the later ones must not wipe the reason.
         val saidListening = listenStatus.takeIf { it == IntercomNight.LISTENING_STOPPED }
         val saidBroadcast = broadcastStatus.takeIf { it == IntercomNight.BROADCAST_STOPPED }
-        stop()
+        stop(onPurpose = false)
         saidListening?.let { listenStatus = it }
         saidBroadcast?.let { broadcastStatus = it }
         IntercomNight.interrupted(was)?.let {
@@ -495,11 +498,11 @@ internal fun ToolsIntercomContent() {
         listeningTo = roomId
         mode = IntercomMode.CONNECTING
         listenStatus = "Connecting to $label…"
-        lan.startListening(address, credentials, onLink = { link, alert ->
+        lan.startListening(address, credentials, onLink = { link ->
             handler.post {
                 if (policy.accepts(request)) {
                     listenStatus = if (link == LanLink.BACK) "${link.text} Listening to $label" else link.text
-                    if (alert) IntercomLinkAlert.lost(context)
+                    IntercomLinkAlert.told(context, link)
                 }
             }
         }) { connected ->
@@ -533,6 +536,7 @@ internal fun ToolsIntercomContent() {
                 policy.invalidate()
                 val why = lan.ended?.text
                 stop()
+                listenAgain = !wasBroadcast
                 if (wasBroadcast) broadcastStatus = why ?: "Broadcast ended. Start again when you're ready."
                 else listenStatus = why ?: "Connection ended. Check the other Portal and try Listen again."
                 break
@@ -609,7 +613,7 @@ internal fun ToolsIntercomContent() {
                 if (typingAddress) {
                     ToolsField("Other Portal's address", host, { host = it }, modifier = Modifier.fillMaxWidth())
                     val typedActive = listenBusy && listeningTo == null
-                    ToolsButton(if (typedActive) "Stop listening" else "Listen", primary = true,
+                    ToolsButton(if (typedActive) "Stop listening" else if (listenAgain) "Listen again" else "Listen", primary = true,
                         enabled = !listenBusy || typedActive, modifier = Modifier.fillMaxWidth()) {
                         if (typedActive) { policy.invalidate(); stop() } else beginListening()
                     }

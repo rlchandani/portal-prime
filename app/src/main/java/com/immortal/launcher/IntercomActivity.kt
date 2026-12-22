@@ -83,6 +83,8 @@ internal fun IntercomContent() {
   var mode by remember { mutableStateOf(IntercomMode.IDLE) }
   var host by remember { mutableStateOf("") }
   var status by remember { mutableStateOf("") }
+  /** Listening ended by itself: the button offers to start it again. */
+  var listenAgain by remember { mutableStateOf(false) }
   var live by remember { mutableStateOf(true) }
   var session by remember { mutableStateOf(0) }
   var permissionSession by remember { mutableStateOf<Int?>(null) }
@@ -90,10 +92,11 @@ internal fun IntercomContent() {
   val myIp = remember { localIp(context) }
 
   fun isActive() = live && pageActive && owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-  fun stop() {
+  fun stop(onPurpose: Boolean = true) {
     session++
     permissionSession = null
-    lan.stop()
+    lan.stop(onPurpose)
+    listenAgain = false
     mode = IntercomMode.IDLE
     status = ""
   }
@@ -102,7 +105,7 @@ internal fun IntercomContent() {
     val observer = LifecycleEventObserver { _, event ->
       if (event == Lifecycle.Event.ON_STOP) {
         val interrupted = IntercomNight.interrupted(mode)
-        stop()
+        stop(onPurpose = false)
         interrupted?.let { status = it }
       }
     }
@@ -126,6 +129,7 @@ internal fun IntercomContent() {
       if (isActive() && request == session && !lan.isActive) {
         val why = lan.ended?.text
         stop()
+        listenAgain = !wasBroadcast
         status = why ?: if (wasBroadcast) "Broadcast ended. Start again when you're ready."
         else "Connection ended. Check the other Portal and try Listen again."
         break
@@ -237,7 +241,7 @@ internal fun IntercomContent() {
               label = when (mode) {
                 IntercomMode.LISTENING -> "■ Stop listening"
                 IntercomMode.CONNECTING -> "Cancel connection"
-                else -> "👂 Listen"
+                else -> if (listenAgain) "👂 Listen again" else "👂 Listen"
               },
               primary = !listenBusy,
           ) {
@@ -248,11 +252,12 @@ internal fun IntercomContent() {
               val address = host.trim()
               mode = IntercomMode.CONNECTING
               status = "Connecting…"
-              lan.startListening(address, credentials, onLink = { link, alert ->
+              listenAgain = false
+              lan.startListening(address, credentials, onLink = { link ->
                 handler.post {
                   if (isActive() && request == session) {
                     status = if (link == LanLink.BACK) "${link.text} Listening to $address" else link.text
-                    if (alert) IntercomLinkAlert.lost(context)
+                    IntercomLinkAlert.told(context, link)
                   }
                 }
               }) { ok ->

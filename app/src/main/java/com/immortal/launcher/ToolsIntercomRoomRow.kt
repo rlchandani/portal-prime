@@ -103,7 +103,7 @@ internal fun IntercomAskRow(
     when {
       connected -> ToolsButton("Stop", primary = true, modifier = Modifier.widthIn(min = 150.dp), onClick = onCancel)
       live -> ToolsButton("Cancel", modifier = Modifier.widthIn(min = 150.dp), onClick = onCancel)
-      else -> ToolsButton("Ask again", primary = room.canListen, enabled = room.canListen,
+      else -> ToolsButton(if (status is IntercomAskBook.Status.Ended) "Listen again" else "Ask again", primary = room.canListen, enabled = room.canListen,
           modifier = Modifier.widthIn(min = 150.dp), onClick = onAskAgain)
     }
   }
