@@ -1,0 +1,129 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+package com.immortal.launcher
+
+import android.content.Context
+import android.util.Log
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import java.time.DateTimeException
+import java.time.Instant
+import java.time.ZoneId
+import java.time.zone.ZoneRules
+import java.util.Date
+import java.util.SimpleTimeZone
+import java.util.TimeZone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** The time zone rules built into this device. */
+internal interface DeviceZones {
+  /** Its IANA release, e.g. "2020d"; null when it can't be told. */
+  val version: String?
+  val ids: Set<String>
+  fun rules(id: String): ZoneRules?
+}
+
+internal object AndroidZones : DeviceZones {
+  // ICU's copy is the one Android's java.time reads.
+  override val version: String? get() = android.icu.util.TimeZone.getTZDataVersion()
+  override val ids: Set<String> get() = TimeZone.getAvailableIDs().toSet()
+  override fun rules(id: String): ZoneRules? = try {
+    ZoneId.of(id).rules
+  } catch (_: DateTimeException) {
+    null // Not an id this device knows.
+  }
+}
+
+/**
+ * The time in a NAMED zone ("Asia/Amman"), by current rules. Meta stopped updating the Portals' own time zone data
+ * (2020d), so countries that changed their clocks since then come out wrong from [TimeZone.getTimeZone] and
+ * [ZoneId.of]. This uses the rules shipped in the app while they are newer than the device's, else the device's.
+ *
+ * Only for places that are named. The Portal's own local time must keep using [TimeZone.getDefault], so the app always
+ * agrees with the system clock.
+ */
+internal class ZoneTimes(private val device: DeviceZones, shipped: TzdataBundle?) {
+  private val shipped: TzdataBundle? = shipped?.takeIf { isNewer(it.version, device.version) }
+
+  /** The release in use. */
+  val version: String? get() = shipped?.version ?: device.version
+  val ids: Set<String> by lazy { device.ids + this.shipped?.ids.orEmpty() }
+
+  /** Null when neither the app nor the device knows [id]; never a silent GMT. */
+  fun rules(id: String): ZoneRules? {
+    val current = try {
+      shipped?.rules(id)
+    } catch (e: Exception) {
+      Log.w(TAG, "shipped rules for $id are unreadable; using the device's", e)
+      null
+    }
+    return current ?: device.rules(id)
+  }
+
+  /** [id]'s offset at [at], as a fixed zone for the java.text formatters; null for an unknown id. */
+  fun at(id: String, at: Date): TimeZone? = rules(id)?.let {
+    SimpleTimeZone(it.getOffset(Instant.ofEpochMilli(at.time)).totalSeconds * 1000, id)
+  }
+
+  /** ISO country code for a zone the device's own names don't have yet. */
+  fun country(id: String): String? = shipped?.country(id)
+
+  companion object {
+    private const val TAG = "ZoneTimes"
+    private const val ASSET = "tz/tzdata"
+    private val RELEASE = Regex("(\\d{4})([a-z]+)")
+
+    @Volatile private var loaded: ZoneTimes? = null
+
+    /** The rules once [load] has run in this process, without blocking. */
+    fun ready(): ZoneTimes? = loaded
+
+    /** Reads the asset the first time (about 250 KB): call it off the main thread. */
+    @Synchronized
+    fun load(context: Context): ZoneTimes = loaded ?: ZoneTimes(AndroidZones, shipped(context)).also { loaded = it }
+
+    private fun shipped(context: Context): TzdataBundle? = runCatching {
+      TzdataBundle(context.assets.open(ASSET).use { it.readBytes() })
+    }.onFailure { Log.e(TAG, "the app's time zone rules can't be read; using the device's", it) }.getOrNull()
+
+    /** IANA releases: year, then a, b … z, za. An unknown device release counts as old. */
+    fun isNewer(shipped: String, device: String?): Boolean {
+      val a = requireNotNull(RELEASE.matchEntire(shipped)) { "bad release $shipped" }.destructured
+      val b = device?.let(RELEASE::matchEntire)?.destructured ?: return true
+      return compareValuesBy(a, b, { it.component1().toInt() }, { it.component2().length }, { it.component2() }) > 0
+    }
+  }
+}
+
+/**
+ * The [ZoneTimes] with every one of [zones] already parsed, or null for the moment that takes the first time in a
+ * process. Loading and parsing run off the main thread; show nothing rather than a time by old rules.
+ */
+@Composable
+internal fun rememberZoneTimes(zones: List<String>): ZoneTimes? {
+  val context = LocalContext.current.applicationContext
+  var prepared by remember { mutableStateOf(warmed.toSet()) }
+  LaunchedEffect(zones) {
+    if (prepared.containsAll(zones) && ZoneTimes.ready() != null) return@LaunchedEffect
+    withContext(Dispatchers.IO) {
+      val times = ZoneTimes.load(context)
+      zones.forEach { times.rules(it) }
+    }
+    warmed += zones
+    prepared = warmed.toSet()
+  }
+  return ZoneTimes.ready()?.takeIf { prepared.containsAll(zones) }
+}
+
+/** Zones parsed so far in this process; main thread only. */
+private val warmed = mutableSetOf<String>()
