@@ -9,7 +9,11 @@ import assert from "node:assert/strict";
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../main/assets/screensaver");
 const read = name => readFileSync(join(root, name), "utf8");
 const photo = seed => ({ seed, w: 1600, h: 1067, pw: 0 });
-const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+/** Lets queued frames and promises finish: turns of the event loop, since on a busy Mac 20 ms alone can pass before them. */
+const settle = async () => {
+  await new Promise(resolve => setTimeout(resolve, 20));
+  for (let turn = 0; turn < 20; turn++) await new Promise(resolve => setImmediate(resolve));
+};
 const W = 1000;
 
 function element() {
