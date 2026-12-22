@@ -19,7 +19,8 @@ import org.json.JSONObject
  *
  * Two production paths arrive here: Track 1 (HA `notify.send_message`) ships
  * `{"message": "..."}` via the entity's `command_template`; Track 2 (raw
- * `mqtt.publish`) ships the full schema. Same parsing path for both.
+ * `mqtt.publish`) ships the full schema. The fleet agent's `POST /notify` takes the same
+ * schema. One parser and one delivery ([NotifyDelivery]) for all of them.
  */
 data class NotifyPayload(
     val title: String,
@@ -31,6 +32,10 @@ data class NotifyPayload(
     val volume: Float,
     val wakeScreen: Boolean,
     val onTap: String?,
+    /** A line to say aloud ([SpokenAnnouncements]), independent of the message on screen. */
+    val speak: String? = null,
+    /** Silence any announcement and notification sound first. */
+    val stop: Boolean = false,
 ) {
   enum class Position {
     TOP,
@@ -41,9 +46,9 @@ data class NotifyPayload(
   val hasVisual: Boolean
     get() = title.isNotEmpty() || message.isNotEmpty()
 
-  /** True when there's nothing to do — neither visual nor audio. */
+  /** True when there's nothing to do — nothing to show, play, say or stop. */
   val isEmpty: Boolean
-    get() = !hasVisual && sound.isNullOrBlank()
+    get() = !hasVisual && sound.isNullOrBlank() && speak == null && !stop
 
   companion object {
     const val DEFAULT_DURATION_SEC = 6
@@ -80,6 +85,9 @@ data class NotifyPayload(
                       .coerceIn(0f, 1f),
               wakeScreen = obj.optBoolean("wake_screen", true),
               onTap = obj.optString("on_tap", "").ifBlank { null },
+              // Only real text: a null or a number from a template must not be read out.
+              speak = (obj.opt("speak") as? String)?.ifBlank { null },
+              stop = obj.optBoolean("stop", false),
           )
       return if (payload.isEmpty) null else payload
     }

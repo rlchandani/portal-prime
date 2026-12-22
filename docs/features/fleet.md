@@ -64,6 +64,30 @@ The CLI checks per-package receipts, including responses from older agents that
 always report top-level success. A failed or incomplete batch exits with failure
 while preserving its printed results.
 
+## Notifications without MQTT
+
+`POST /notify` takes the same payload as the [MQTT notify topic](smart-home.md#payload-fields) and answers with what
+really happened. It needs the fleet token like every other route.
+
+```bash
+./fleetctl raw POST /notify '{"title":"Kitchen","message":"Dinner is ready","speak":"Dinner is ready"}' --device Kitchen
+./fleetctl raw POST /notify '{"stop":true}' --device Kitchen
+./fleetctl raw GET /notify --device Kitchen     # can it show and speak? makes no sound
+```
+
+```json
+{"ok":true,"shown":true,"image":"not_requested","sound":"not_requested","speak":"off",
+ "speakMessage":"Spoken announcements are off in Settings › Sounds on this Portal."}
+```
+
+`speak` is `queued`, `not_requested`, or the reason it was not said: `off`, `quiet_hours`, `do_not_disturb`, `in_call`,
+`mic_in_use`, `jarvis_busy`, `volume_off`, `audio_busy`, `engine_not_answering`, `no_engine`, `no_voice`, `rate_limited`, `queue_full`,
+`unconfirmed`. `sound` is `accepted`, `not_requested`, `do_not_disturb`, `quiet_hours` or `refused_source`. `image` is
+`accepted`, `not_requested`, `not_shown` or `refused_source`; the card says so if an accepted one does not load. Nothing delivered answers 409 with `"error":"nothing_delivered"`.
+
+`GET /notify` reports `speech.state` (`ready`, `no_engine`, `no_voice`, `engine_not_answering`), the engine's package,
+the number of offline voices, and how the last announcement ended (`spoken`, `failed`, `stopped`, `timed_out`).
+
 ## Memory health
 
 Hearthpane samples memory every 15 minutes and reports `memoryHealth {status, reasons, values}`

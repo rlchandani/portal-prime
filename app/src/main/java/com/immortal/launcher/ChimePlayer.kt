@@ -171,6 +171,29 @@ private const val SHERPA_VOICE_PARAM = "sherpa_voice_name"
    */
   fun speakInChimeVoice(context: Context, text: String): () -> Unit = speakStoppable(context, text)
 
+  /** Apply the chosen voice; otherwise the best offline one for the Portal's language. */
+  internal fun applyVoice(t: TextToSpeech, voiceName: String) {
+    runCatching {
+      val lang = Locale.getDefault().language
+      val v =
+          if (voiceName.isNotBlank()) t.voices?.firstOrNull { it.name == voiceName }
+          else t.voices
+              ?.filter { it.locale.language == lang && !it.isNetworkConnectionRequired }
+              ?.maxByOrNull { it.quality }
+      if (v != null) {
+        t.language = v.locale
+        t.voice = v
+      } else {
+        t.language = Locale.getDefault()
+      }
+    }
+  }
+
+  internal fun speechParams(volume: Float, voiceName: String) = android.os.Bundle().apply {
+    putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume)
+    if (voiceName.isNotBlank()) putString(SHERPA_VOICE_PARAM, voiceName)
+  }
+
   private fun speak(
       context: Context,
       text: String,
@@ -202,21 +225,7 @@ private const val SHERPA_VOICE_PARAM = "sherpa_voice_name"
             fun deliver(playback: ChimeConfig.Settings) {
               val playbackVolume = (volumeOverride ?: (playback.volume / 100f)).coerceIn(0f, 1f)
               val voiceName = voiceNameOverride ?: playback.spokenVoice
-              // Apply the chosen voice; otherwise keep the existing offline quality fallback.
-              runCatching {
-                val lang = Locale.getDefault().language
-                val v =
-                    if (voiceName.isNotBlank()) t.voices?.firstOrNull { it.name == voiceName }
-                    else t.voices
-                        ?.filter { it.locale.language == lang && !it.isNetworkConnectionRequired }
-                        ?.maxByOrNull { it.quality }
-                if (v != null) {
-                  t.language = v.locale
-                  t.voice = v
-                } else {
-                  t.language = Locale.getDefault()
-                }
-              }
+              applyVoice(t, voiceName)
               if (alarmStream) runCatching { t.setAudioAttributes(ambientAttrs) }
               val listening = t.setOnUtteranceProgressListener(
                   object : android.speech.tts.UtteranceProgressListener() {
@@ -230,10 +239,7 @@ private const val SHERPA_VOICE_PARAM = "sherpa_voice_name"
                 owner.finish()
                 return
               }
-              val params = android.os.Bundle().apply {
-                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, playbackVolume)
-                if (voiceName.isNotBlank()) putString(SHERPA_VOICE_PARAM, voiceName)
-              }
+              val params = speechParams(playbackVolume, voiceName)
               owner.submitted(t.speak(text, TextToSpeech.QUEUE_FLUSH, params, "chime_time") == TextToSpeech.SUCCESS)
             }
             if (automatic == null) deliver(cfg)

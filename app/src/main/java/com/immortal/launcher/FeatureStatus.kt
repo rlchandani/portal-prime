@@ -71,7 +71,15 @@ object FeatureRegistry {
           stage = FeatureStage.EXPERIMENTAL,
           note = "Automated tests pass; it has not been on a Portal's Home yet.")
 
-  val all: List<FeatureStatus> = listOf(HOME_ASSISTANT_EXTRAS, WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK)
+  val SPOKEN_ANNOUNCEMENTS =
+      FeatureStatus(
+          id = "spoken_announcements",
+          title = "Spoken announcements",
+          stage = FeatureStage.EXPERIMENTAL,
+          note = "Automated tests pass; nobody has listened to it on a Portal yet.")
+
+  val all: List<FeatureStatus> =
+      listOf(HOME_ASSISTANT_EXTRAS, WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK, SPOKEN_ANNOUNCEMENTS)
 
   /** Opt-in without a switch (someone has to use or add them); their status is shown where they are found. */
   val withoutSwitch: Set<FeatureStatus> = setOf(WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK)

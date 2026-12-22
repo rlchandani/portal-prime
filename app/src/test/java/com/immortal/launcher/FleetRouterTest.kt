@@ -30,6 +30,7 @@ class FleetRouterTest {
           FleetActionApi(host),
           FleetPerfApi(host, host),
           host,
+          FleetNotifyApi(FakeFleetNotify()),
           delegatedPaths.associateWith { path -> { _: FleetHttpServer.Request -> delegatedHits += path; FleetHttpServer.Response(200, "{\"delegated\":\"$path\"}") } }))
 
   private fun authed(method: String, path: String, body: String = "", query: String = "") =
@@ -37,7 +38,7 @@ class FleetRouterTest {
 
   @Test fun theRouteTableIsExactlyTheDocumentedApi() {
     val own = setOf("/info", "/apps", "/install", "/update", "/dev", "/config", "/calendar", "/screensaver",
-        "/action", "/fs/list", "/fs/read", "/fs/write", "/logcat", "/diag", "/perf", "/perf/state",
+        "/action", "/notify", "/fs/list", "/fs/read", "/fs/write", "/logcat", "/diag", "/perf", "/perf/state",
         "/perf/filmstrip-render", "/perf/recent-apps", "/perf/webapp-startup", "/perf/tools-discovery",
         "/perf/remote-input")
     assertEquals(own + delegatedPaths, router.paths)
@@ -108,7 +109,7 @@ class FleetRouterTest {
     val allowed = mapOf(
         "/info" to setOf("GET"), "/apps" to setOf("GET"), "/install" to setOf("POST"), "/update" to setOf("POST"),
         "/dev" to setOf("GET", "POST"), "/config" to setOf("POST"), "/calendar" to setOf("GET", "POST"),
-        "/screensaver" to setOf("GET", "POST"), "/action" to setOf("POST"), "/fs/list" to setOf("GET"),
+        "/screensaver" to setOf("GET", "POST"), "/action" to setOf("POST"), "/notify" to setOf("GET", "POST"), "/fs/list" to setOf("GET"),
         "/fs/read" to setOf("GET"), "/fs/write" to setOf("POST"), "/logcat" to setOf("GET"), "/diag" to setOf("GET"),
         "/perf" to setOf("GET", "POST"), "/perf/state" to setOf("GET"), "/perf/filmstrip-render" to setOf("GET"),
         "/perf/recent-apps" to setOf("GET"), "/perf/webapp-startup" to setOf("GET"),
@@ -126,7 +127,7 @@ class FleetRouterTest {
     assertTrue(runCatching { FleetRouter({ "t" }, ok, mapOf("/remote/x" to ok)) }.isFailure)
     assertTrue(runCatching {
       FleetRouteTable.build(FleetDeviceApi(host, host, host, catalog), FleetInstallApi(host, host, files, catalog),
-          FleetFileApi(files), FleetActionApi(host), FleetPerfApi(host, host), host, mapOf("/info" to ok))
+          FleetFileApi(files), FleetActionApi(host), FleetPerfApi(host, host), host, FleetNotifyApi(FakeFleetNotify()), mapOf("/info" to ok))
     }.isFailure)
   }
 

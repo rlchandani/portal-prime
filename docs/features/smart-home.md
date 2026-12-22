@@ -85,6 +85,31 @@ All fields are optional. Full behavior rules in
 | `volume`      | float  | `1.0`      | Sound volume `0.0`–`1.0` of the alarm-stream max. Bounded by the user's system alarm-volume slider.                              |
 | `wake_screen` | bool   | `true`     | If the screen is off when the notify arrives, wake it so the toast is visible. Set `false` for low-priority chimes that shouldn't wake a sleeping room. |
 | `on_tap`      | string | `null`     | Tap target. URL, installed package name, or HA dashboard path. See *Tap targets* below.                                          |
+| `speak`       | string | `null`     | A line said aloud, up to 280 characters. Only with **Spoken announcements** on; see below.                                       |
+| `stop`        | bool   | `false`    | Silences the current announcement and sound, and forgets waiting announcements. Works alone: `{"stop": true}`.                    |
+
+**Where images and sounds may come from.** Only household addresses over http(s) (the home network or Tailscale),
+without a login in the URL and without redirects: images up to 8 MB in 8 s, sounds up to 10 MB in 10 s. An image may
+also be inline. A sound may also be a file the fleet file routes would serve, or an Android `content://media` or
+`content://settings` sound. A public address, such as a Nabu Casa URL, no longer works; use Home Assistant's local one.
+The Portal's own address is refused too. The card says "Picture blocked" or "Picture didn't load" in the picture's
+place. A sound stops after 30 s.
+
+**Quiet hours and `sound`.** Sent over MQTT, a `sound` still plays during quiet hours, so a doorbell automation keeps
+working. Sent to the fleet agent's `POST /notify`, it does not. Do Not Disturb silences both.
+
+### Spoken announcements (Experimental, off by default)
+
+Turn on **Settings → Sounds → Spoken announcements** on each Portal that may speak. Meta Portals ship without a
+text-to-speech engine; the line under the switch says whether this one can speak.
+
+- Spoken in the voice chosen in Sounds, at the Portal's own media volume, which is never raised. `volume` makes it quieter.
+- Never during quiet hours, Do Not Disturb, a call, or while Jarvis or anything else uses the microphone. It is dropped
+  then, not saved for later. A call, or Jarvis taking the sound, cuts it off.
+- Music ducks and comes back. "Hey Jarvis" pauses while the Portal speaks, so it can't wake itself.
+- One at a time, up to 3 waiting; after that **the newest is refused**. At most 6 a minute, and one that waited over a
+  minute is dropped. After 45 s one is cut off, so an engine that hangs can't keep "Hey Jarvis" or the music down.
+- With a `sound`, the words start 1.3 s after it. Tapping the message on screen silences the words.
 
 ### Special cases
 

@@ -41,6 +41,7 @@ internal object SettingsPageSections {
             section(null, block(B.TOUCH_SOUNDS)),
             section(null, block(B.CHIMES),
                 footer = "Music has its own quiet-hours limit in Music."),
+            section("Announcements", rows("announce", "spoken"), block(B.ANNOUNCE_VOICE)),
             section("Ambient soundscape", rows(SCREENSAVER, "soundscape", "soundscapeVolume"),
                 footer = "Plays softly while the photo frame is showing."),
         ),

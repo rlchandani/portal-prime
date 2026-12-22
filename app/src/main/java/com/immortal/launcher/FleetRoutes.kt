@@ -12,7 +12,7 @@ import android.content.Context
 /**
  * The Fleet Agent's HTTP API, as served by [FleetHttpServer]: the Android adapter. It wires the
  * pure route classes ([FleetRouter], [FleetDeviceApi], [FleetInstallApi], [FleetFileApi],
- * [FleetActionApi], [FleetPerfApi]) to the app through [FleetAndroidHost], and adds the routes
+ * [FleetActionApi], [FleetNotifyApi], [FleetPerfApi]) to the app through [FleetAndroidHost], and adds the routes
  * served by components that take the Context themselves (OTA, sealed backups, the phone remote
  * and the performance probes). Routing, the bearer gate, validation, path rules and response
  * shaping all live in the pure classes and run in JVM tests.
@@ -42,6 +42,7 @@ class FleetRoutes(private val context: Context) {
           actions = FleetActionApi(host),
           perf = FleetPerfApi(host, host),
           perfHost = host,
+          notify = FleetNotifyApi(NotifyAndroid(context)),
           delegated = delegatedRoutes()),
       rotation = FleetConfig.tokenRotation(context))
 

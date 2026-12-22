@@ -33,6 +33,7 @@ internal fun SettingsBlockContent(block: SettingsBlock) {
             SettingsBlock.MEDIA_VOLUME -> DisplaySection(setOf(DisplayPart.VOLUME))
             SettingsBlock.TOUCH_SOUNDS -> ApprovedTouchSounds()
             SettingsBlock.CHIMES -> ChimeSettingsContent()
+            SettingsBlock.ANNOUNCE_VOICE -> AnnouncementVoiceStatus()
             SettingsBlock.ALARM -> AlarmContent()
             SettingsBlock.SUNRISE -> SunriseContent()
             SettingsBlock.SLEEP_TIMER -> SleepSettingsContent()

@@ -11,7 +11,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
@@ -431,70 +430,20 @@ class MqttPublisher(private val appContext: Context) {
    * Reuses [ScreensaverDismiss]'s HA helpers so the behaviour matches the screensaver picker.
    */
   private fun openTarget(payload: String) {
-    if (!routeTarget(payload)) return
+    if (!NotifyTarget.open(appContext, payload)) return
     // Echo the last target so the text entity shows what it was set to. Only the "Open"
-    // entity echoes; notify taps route via routeTarget() directly so a doorbell tap doesn't
+    // entity echoes; notify taps route via [NotifyTarget] directly so a doorbell tap doesn't
     // rewrite this entity's retained state.
     outbox.send { client?.publish("$base/open/state", payload.trim(), retain = true) }
   }
 
   /**
-   * Dispatch a target string without touching any entity state. Same grammar as [openTarget]
-   * (full URL, installed package name, or bare HA dashboard path). Returns true when a target
-   * navigation was accepted, false for blank, unroutable or rejected input. An admitted
-   * timeout remains accepted because its launch may still complete on main.
-   */
-  private fun routeTarget(payload: String): Boolean {
-    val t = payload.trim()
-    if (t.isBlank()) return false
-    val pm = appContext.packageManager
-    val intent = when {
-      t.startsWith("http://") || t.startsWith("https://") || t.startsWith("homeassistant://") ->
-          Intent(Intent.ACTION_VIEW, Uri.parse(t))
-      else -> pm.getLaunchIntentForPackage(t) ?: run {
-        val pkg = ScreensaverDismiss.installedHaPackage(appContext) ?: return false
-        Intent(Intent.ACTION_VIEW, Uri.parse(ScreensaverDismiss.haDeepLink(t))).setPackage(pkg)
-      }
-    }
-    return try {
-      PinnedAppScreensaver.navigation {
-        appContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        true
-      }.optBoolean("ok")
-    } catch (_: PinnedCommandPending) {
-      Log.i(TAG, "target navigation completion unconfirmed")
-      true // Accepted navigation must not be treated as a rejected command to retry.
-    }
-  }
-
-  /**
-   * Render a notify payload (toast + optional sound). Schema: [NotifyPayload]; behavior
-   * rules: `docs/design/mqtt-notifications.md`. The handler is forgiving — malformed JSON
-   * is a silent no-op; partial payloads use defaults.
+   * Show, play or say a notification. Schema: [NotifyPayload]; delivery, shared with the fleet agent's
+   * `POST /notify`: [NotifyDelivery]; behavior rules: `docs/design/mqtt-notifications.md`. Forgiving:
+   * malformed JSON is a silent no-op and partial payloads use defaults.
    */
   private fun handleNotify(raw: String) {
-    val spec = NotifyPayload.parse(raw) ?: return // empty/malformed/no-op
-    if (spec.hasVisual) {
-      // wake_screen defaults to true. Always call wake when requested — idempotent if the
-      // device is already interactive, dismisses the photo dream if it's in front (PowerManager
-      // reports isInteractive=true while dreaming, so a screen-on check alone misses it; and
-      // PresenceHub.current.screen only reflects THIS process's dream service, which doesn't
-      // help if a sibling package owns the active dream). 3s auto-release wake lock, no harm.
-      if (spec.wakeScreen) ScreenControl.wake(appContext)
-      val tap: (() -> Unit)? = spec.onTap?.let { target -> { routeTarget(target) } }
-      NotificationOverlay.show(spec, tap)
-    }
-    if (!spec.sound.isNullOrBlank()) {
-      val nm =
-          appContext.getSystemService(Context.NOTIFICATION_SERVICE)
-              as? android.app.NotificationManager
-      val dndOff =
-          nm == null ||
-              nm.currentInterruptionFilter ==
-                  android.app.NotificationManager.INTERRUPTION_FILTER_ALL
-      if (dndOff) SoundPlayer.play(appContext, spec.sound, spec.volume)
-      else Log.i(TAG, "DND active; suppressing notify sound")
-    }
+    NotifyPayload.parse(raw)?.let { NotifyAndroid(appContext).deliver(it) }
   }
 
   // --- state (device → broker) ------------------------------------------------

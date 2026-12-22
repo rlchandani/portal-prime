@@ -599,6 +599,8 @@ class SettingsDomainTest {
             "MusicNightConfig",
             // FollowMeSettings.domain ("Music follows you", Settings › Music).
             "FollowMeConfig",
+            // AnnounceSettings.domain (Settings › Sounds › Announcements).
+            "AnnounceConfig",
             // BriefingSettings.domain (Settings › Alarms & Wake › Morning briefing).
             "BriefingConfig",
             // DoorbellSettings.domain (Settings › Home Assistant › Doorbell).

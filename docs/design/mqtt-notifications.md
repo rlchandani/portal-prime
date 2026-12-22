@@ -76,6 +76,9 @@ Field semantics:
 | `wake_screen` | bool   | `true`     | If the screen is off when the notify arrives, call `ScreenControl.wake` so the toast is visible. Set `false` for low-priority chimes that shouldn't wake a sleeping room. |
 | `on_tap`      | string | `null`     | Same string grammar as the existing `open` entity: full URL, installed package name, or bare HA dashboard path. |
 
+`speak`, `stop`, the limits on where `image` and `sound` may come from, and the fleet agent's `POST /notify` were added
+later; [Smart home](../features/smart-home.md#payload-fields) is the current reference for them.
+
 ### Special cases
 
 - **Empty payload** (`{}` or empty string): no-op. Safe so an HA automation can't

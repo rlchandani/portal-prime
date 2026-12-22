@@ -38,6 +38,7 @@ internal enum class SettingsBlock(
         row("display.touchTest", "Test touch sound", "tap to test click"))),
     CHIMES(claims = setOf("chime.*"), rows = listOf(row("chime.voice", "Spoken-time voice"),
         row("chime.preview", "Preview sounds", "test ping voice"))),
+    ANNOUNCE_VOICE(rows = listOf(row("announce.voice", "Announcement voice", "text to speech engine tts speak"))),
     ALARM(rows = listOf(row("alarm.enabled", "Alarm"),
         row("alarm.hour", "Alarm time", "hour minute alarm.minute"), row("alarm.days", "Repeat on"))),
     SUNRISE(claims = setOf("sunrise.*"), rows = listOf(row("sunrise.days", "Wake on", "repeat"),

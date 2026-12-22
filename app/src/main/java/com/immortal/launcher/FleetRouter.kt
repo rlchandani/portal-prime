@@ -59,6 +59,7 @@ internal object FleetPaths {
   const val CALENDAR = "/calendar"
   const val SCREENSAVER = "/screensaver"
   const val ACTION = "/action"
+  const val NOTIFY = "/notify"
   const val FS_LIST = "/fs/list"
   const val FS_READ = "/fs/read"
   const val FS_WRITE = "/fs/write"
@@ -88,6 +89,7 @@ internal object FleetRouteTable {
       actions: FleetActionApi,
       perf: FleetPerfApi,
       perfHost: FleetPerf,
+      notify: FleetNotifyApi,
       /** Routes served by components that check their own methods: OTA, backups and the probes. */
       delegated: Map<String, FleetHandler>,
   ): Map<String, FleetHandler> {
@@ -101,6 +103,7 @@ internal object FleetRouteTable {
         FleetPaths.CALENDAR to device::calendar,
         FleetPaths.SCREENSAVER to device::screensaver,
         FleetPaths.ACTION to post(actions::handle),
+        FleetPaths.NOTIFY to notify::handle,
         FleetPaths.FS_LIST to get(files::list),
         FleetPaths.FS_READ to get(files::read),
         FleetPaths.FS_WRITE to post(files::write),

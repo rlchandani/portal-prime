@@ -122,6 +122,9 @@ The Kotlin package is flat; files are grouped by name prefix:
 - **Multi-room audio / now playing:** `MultiRoom*`, `NowPlaying*`, `Snapcast*`, `Ma*`,
   `MediaSession*`, `MediaNotificationListenerService`
 - **Smart home (MQTT):** `Mqtt*`; every socket write goes through `MqttOutbox`, optional entities are `MqttExtra*`
+- **Notifications and spoken announcements:** `NotifyDelivery` (pure) + `NotifyAndroid` serve both MQTT and the fleet
+  agent's `/notify`; `NotifySources` limits where images and sounds come from; `AnnouncementQueue` (pure) +
+  `SpokenAnnouncements` speak through `ChimePlayer`. Never log message text.
 - **New-feature status (Experimental / Testing / Stable):** `FeatureStatus` + `FeatureRegistry`, passed to the
   feature's `BoolSpec(feature = …)`; Stable needs an evidence version and date or the tests fail
 - **Jarvis personalization (`memory/`):** switch `JarvisWakeConfig.learnFromConversations` (off by default) or the
