@@ -1503,5 +1503,5 @@ object SettingsDomains {
    * Domains that exist only so household sync can carry settings edited on their own picker
    * screens. Not rendered and not on the phone remote; scope rules apply exactly as in [all].
    */
-  val syncOnly: List<SettingsDomain<*>> = listOf(PhotoFrameSyncSettings.domain)
+  val syncOnly: List<SettingsDomain<*>> = listOf(PhotoFrameSyncSettings.domain, WeatherSettings.domain)
 }

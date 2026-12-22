@@ -17,7 +17,10 @@ and is fully navigable by remote on the [Portal TV](portal-tv.md).
 
 ## Header
 
-- **Clock / date / weather** — weather is keyless (Open-Meteo + IP geolocation).
+- **Clock / date / weather** — weather is keyless (Open-Meteo + IP geolocation). If the detected place is
+  wrong, search for your city under **Settings → Widgets → Weather → Location** (also keyless). The
+  choice is shared by the household's Portals and also drives sunrise and sunset, ISS passes, auroras
+  and prayer times.
 - **Now-playing mini-player** — a compact cover-art + play/pause control that appears whenever
   something is playing on the device, sourced from the device's own media session
   (`NowPlayingHub`). It stays out of the way when nothing's playing. See

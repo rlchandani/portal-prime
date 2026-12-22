@@ -32,13 +32,13 @@ internal fun ApprovedHomeWeather(modifier: Modifier = Modifier) {
     mode = ImmortalSettings.load(context).weatherWidget
     use24Hour = ImmortalSettings.use24HourClock(context)
   }
-  val current by produceHomeState<Weather.Current?>(null, fahrenheit) {
+  val current by produceHomeState<Weather.Current?>(null, fahrenheit, Weather.placeRevision) {
     while (true) {
       value = withContext(Dispatchers.IO) { Weather.fetchCurrent(context) }
       homeRefreshDelay(if (value == null) 60_000L else 30L * 60 * 1000)
     }
   }
-  val forecast by produceHomeState<Weather.Forecast?>(null, fahrenheit) {
+  val forecast by produceHomeState<Weather.Forecast?>(null, fahrenheit, Weather.placeRevision) {
     while (true) {
       value = withContext(Dispatchers.IO) { Weather.fetchForecast(context) }
       homeRefreshDelay(if (value == null) 60_000L else 30L * 60 * 1000)

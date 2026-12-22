@@ -8,6 +8,9 @@
 package com.immortal.launcher
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import java.text.SimpleDateFormat
 import java.util.concurrent.atomic.AtomicLong
 import java.util.Calendar
@@ -22,7 +25,8 @@ import org.json.JSONObject
  *
  * Robustness matters here: the free IP-geolocation services rate-limit hard
  * (ipapi.co returns HTTP 429 once its quota is hit), which previously blanked the
- * weather everywhere. So we:
+ * weather everywhere. A place chosen in Settings ([WeatherPlaceConfig]) is used as it is, with no
+ * lookup. Otherwise we:
  *   1. resolve the device's location ONCE and cache it (a fixed Portal doesn't
  *      move), so geolocation is hit at most once rather than on every refresh;
  *   2. try multiple geolocators (ipwho.is first — far more generous — then
@@ -38,14 +42,20 @@ object Weather {
   // datacenter city) or a relocated Portal self-corrects instead of being wrong forever.
   private const val LOCATION_TTL_MS = 7L * 24 * 60 * 60 * 1000 // 7 days
 
+  /** Moves when the chosen place changes, here or from another Portal: composables that show weather key on it. */
+  var placeRevision by mutableIntStateOf(0)
+    private set
+
+  /** The one place every reader uses, with its short name ("" while unknown). */
+  private data class Location(val lat: Double, val lon: Double, val city: String)
+
   /** [feelsLike] is Open-Meteo's apparent temperature; null when the response omits it. */
   internal data class Conditions(val temp: Int, val code: Int, val feelsLike: Int? = null)
   // Independent header/card/frame readers share brief current conditions, never failures.
   private val currentConditions = SingleFlightValueCache<String, Conditions>(30_000L, 4)
 
-  private fun conditions(context: Context): Conditions? {
-    val (lat, lon) = location(context) ?: return null
-    val url = currentUrl(lat, lon, ImmortalSettings.useFahrenheit(context))
+  private fun conditions(context: Context, at: Location): Conditions {
+    val url = currentUrl(at.lat, at.lon, ImmortalSettings.useFahrenheit(context))
     return currentConditions.get(url) { parseCurrent(httpGet(url)) }
   }
 
@@ -65,18 +75,24 @@ object Weather {
   /** Returns e.g. "☀️ 72°", or "" if it can't be fetched (caller can retry). */
   fun fetch(context: Context): String =
       runCatching {
-            val current = conditions(context) ?: return ""
+            val current = conditions(context, location(context) ?: return "")
             "${emoji(current.code)} ${current.temp}°"
           }
           .getOrDefault("")
 
-  /** Public accessor for the device's cached lat/lon (resolving + caching it once if
-   * needed). Used by location-aware features like the ISS pass predictor. Null on
+  /** Public accessor for the weather location's lat/lon (looking it up + caching it once if
+   * automatic). Used by location-aware features like the ISS pass predictor. Null on
    * failure. */
-  fun coordinates(context: Context): Pair<Double, Double>? = location(context)
+  fun coordinates(context: Context): Pair<Double, Double>? =
+      WeatherPlaceConfig.chosen(context)?.let { it.lat to it.lon } ?: detect(context)
+
+  /** The chosen place, else where the internet connection appears to be. */
+  private fun location(context: Context): Location? =
+      WeatherPlaceConfig.chosen(context)?.let { Location(it.lat, it.lon, it.city) }
+          ?: detect(context)?.let { (lat, lon) -> Location(lat, lon, detectedCity(context)) }
 
   /** Cached lat/lon, or a fresh geolocation (cached on success). Also caches the city name. */
-  private fun location(context: Context): Pair<Double, Double>? {
+  private fun detect(context: Context): Pair<Double, Double>? {
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     // Use the cached fix only while it's fresh (within the TTL); a stale one falls through to a
     // re-resolve, but the fresh cache still short-circuits the common every-call case.
@@ -117,13 +133,18 @@ object Weather {
     return null
   }
 
-  /** Clear the cached geolocation so the next call re-resolves (for a "re-detect location" action). */
-  fun clearLocationCache(context: Context) {
+  /**
+   * The place was chosen, changed or set back to automatic: drop everything worked out for the old one. Automatic also
+   * looks the location up again, keeping the last answer only as the offline fallback.
+   */
+  internal fun onPlaceChanged(context: Context) {
     solarLocationRevision.incrementAndGet()
     solarDays.clear()
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        .edit().remove("lat").remove("lon").remove("city").remove("resolved_at").apply()
     currentConditions.clear()
+    if (WeatherPlaceConfig.chosen(context) == null)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("resolved_at").apply()
+    ToolsDiscoveryCache.clear()
+    placeRevision++
   }
 
   /** Absolute solar instants, displayed using the weather response's location offset. */
@@ -149,7 +170,7 @@ object Weather {
 
   /** Today's sunrise + sunset from Open-Meteo (keyless). Null on fetch/parse failure. */
   fun fetchSunTimes(context: Context): SunTimes? = runCatching {
-    val (lat, lon) = location(context) ?: return null
+    val (lat, lon) = coordinates(context) ?: return null
     parseSunTimes(httpGet(sunTimesUrl(lat, lon)))
   }.getOrNull()
 
@@ -157,7 +178,7 @@ object Weather {
   internal fun fetchSunDays(context: Context): List<SunTimes>? {
     val revision = solarLocationRevision.get()
     val result = solarDays.get(revision) {
-      val (lat, lon) = location(context) ?: return@get null
+      val (lat, lon) = coordinates(context) ?: return@get null
       parseSunDays(httpGet(sunTimesUrl(lat, lon, days = 2)))
     }
     // A re-detect during lookup invalidates this location's result as well as its cached entry.
@@ -196,8 +217,8 @@ object Weather {
     return SimpleTimeZone(offset * 1000, "Weather location")
   }
 
-  /** Last known city name (empty until geolocation has succeeded once). */
-  fun cachedCity(context: Context): String =
+  /** Last automatically detected city name (empty until geolocation has succeeded once). */
+  internal fun detectedCity(context: Context): String =
       context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("city", "") ?: ""
 
   /** Current conditions for the redesigned weather widget: city, rounded temp, and weather code.
@@ -206,8 +227,9 @@ object Weather {
 
   fun fetchCurrent(context: Context): Current? =
       runCatching {
-            val current = conditions(context) ?: return null
-            Current(city = cachedCity(context), temp = current.temp, code = current.code,
+            val at = location(context) ?: return null
+            val current = conditions(context, at)
+            Current(city = at.city, temp = current.temp, code = current.code,
                 feelsLike = current.feelsLike)
           }
           .getOrNull()
@@ -253,7 +275,7 @@ object Weather {
    */
   fun fetchForecast(context: Context): Forecast? =
       runCatching {
-            val (lat, lon) = location(context) ?: return null
+            val (lat, lon) = coordinates(context) ?: return null
             // °F or °C per the user's setting (default: follow the device locale).
             val json = httpGet(forecastUrl(lat, lon, ImmortalSettings.useFahrenheit(context)))
             parseForecast(json, System.currentTimeMillis(), ImmortalSettings.use24HourClock(context))

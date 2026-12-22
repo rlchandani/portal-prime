@@ -49,6 +49,7 @@ internal fun SettingsBlockContent(block: SettingsBlock) {
             SettingsBlock.WALLPAPER -> WallpaperSection()
             SettingsBlock.QUICK_BUTTONS -> QuickButtonsSection()
             SettingsBlock.ALMANAC -> AlmanacSettingsContent()
+            SettingsBlock.WEATHER_LOCATION -> WeatherLocationContent()
             SettingsBlock.WORLD_CLOCK -> WorldClockContent()
             SettingsBlock.COUNTDOWNS -> CountdownSettingsContent()
             SettingsBlock.TODO -> TodoSettingsContent()

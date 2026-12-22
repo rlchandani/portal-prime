@@ -55,6 +55,7 @@ internal enum class SettingsBlock(
         row("wallpaper.grain", "Film grain"))),
     QUICK_BUTTONS(claims = setOf("quickbar.*")),
     ALMANAC(claims = setOf("calendarpacks.*")),
+    WEATHER_LOCATION(rows = listOf(row("weather.location", "Weather location", "city town place automatic detect"))),
     WORLD_CLOCK(rows = listOf(row("world.city", "Search city"))),
     COUNTDOWNS(rows = listOf(row("countdowns.name", "Name"), row("countdowns.year", "Year"),
         row("countdowns.month", "Month"), row("countdowns.day", "Day"), row("countdowns.emoji", "Icon"),

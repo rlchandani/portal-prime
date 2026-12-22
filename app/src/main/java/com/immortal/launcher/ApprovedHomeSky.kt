@@ -26,7 +26,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun ApprovedHomeSky() {
   val context = LocalContext.current
-  val sun by pollingState(refreshMs = 30 * 60_000L, retryMs = 60_000L) { Weather.fetchSunTimes(context) }
+  val sun by pollingState(Weather.placeRevision, refreshMs = 30 * 60_000L, retryMs = 60_000L) { Weather.fetchSunTimes(context) }
   val now by produceState(System.currentTimeMillis()) {
     while (true) {
       delay(60_000L - System.currentTimeMillis() % 60_000L)

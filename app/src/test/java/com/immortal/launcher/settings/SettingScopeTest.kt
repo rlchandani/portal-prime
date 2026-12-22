@@ -49,7 +49,7 @@ class SettingScopeTest {
     val keys = SettingsSyncCatalog.household.keys
     listOf("screensaver.mode", "screensaver.overnightNightClock", "digitalclock.face", "chime.quietHoursOn",
         "chime.hourlyChimeOn", "music.quietCap", "controlcenter.askUnlock", "controlcenter.mapPeople", "calling.ringtone", "calling.whoCanCall",
-        "immortal.settingsTheme", "photoframe.faceId", "photoframe.sharedSource", "followme.mode").forEach {
+        "immortal.settingsTheme", "photoframe.faceId", "photoframe.sharedSource", "weather.location", "followme.mode").forEach {
       assertTrue("$it should sync", it in keys)
     }
   }

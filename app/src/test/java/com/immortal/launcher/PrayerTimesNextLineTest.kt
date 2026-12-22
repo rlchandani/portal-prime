@@ -139,7 +139,7 @@ class PrayerTimesNextLineTest {
           weatherReads++
           resolvedAt
         }
-        "getString" -> {
+        "getString" -> if (call.getArgument<String>(0) == "chosen_place") "" /* automatic */ else {
           weatherReads++
           when (call.getArgument<String>(0)) {
             "lat" -> "40.7128"

@@ -36,13 +36,22 @@ internal object ToolsDiscoveryCache {
     @Volatile var passesAt = 0L
     @Volatile var aurora: Aurora.Status? = null
     @Volatile var auroraAt = 0L
+
+    /** Both answers are for one location: a new weather location starts over. */
+    fun clear() {
+        passes = null
+        passesAt = 0L
+        aurora = null
+        auroraAt = 0L
+    }
 }
 
 @Composable
 internal fun ToolsIssContent() {
     val context = LocalContext.current.applicationContext
     val active = LocalApprovedLauncherPageActive.current
-    var passes by remember { mutableStateOf(ToolsDiscoveryCache.passes) }
+    val place = Weather.placeRevision
+    var passes by remember(place) { mutableStateOf(ToolsDiscoveryCache.passes) }
     var foregroundAt by remember { mutableStateOf(System.currentTimeMillis()) }
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf(ToolsDiscoveryCache.passes?.let {
@@ -50,7 +59,7 @@ internal fun ToolsIssContent() {
     }) }
     var revision by remember { mutableStateOf(0) }
     val refreshGate = remember { ToolsRefreshGate() }
-    LaunchedEffect(active, revision) {
+    LaunchedEffect(active, revision, place) {
         if (!active) return@LaunchedEffect
         foregroundAt = System.currentTimeMillis()
         val remaining = passes?.filter { it.endMillis > foregroundAt }
@@ -183,12 +192,13 @@ internal fun ToolsIssPanel(
 internal fun ToolsAuroraContent() {
     val context = LocalContext.current.applicationContext
     val active = LocalApprovedLauncherPageActive.current
-    var outlook by remember { mutableStateOf(ToolsDiscoveryCache.aurora) }
+    val place = Weather.placeRevision
+    var outlook by remember(place) { mutableStateOf(ToolsDiscoveryCache.aurora) }
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var revision by remember { mutableStateOf(0) }
     val refreshGate = remember { ToolsRefreshGate() }
-    LaunchedEffect(active, revision) {
+    LaunchedEffect(active, revision, place) {
         if (!active) return@LaunchedEffect
         if (!refreshGate.isPending(revision) && outlook != null && System.currentTimeMillis() - ToolsDiscoveryCache.auroraAt < 15 * 60_000L) {
             ToolsDiscoveryDiagnostics.cacheHit("aurora")

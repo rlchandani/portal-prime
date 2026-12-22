@@ -66,18 +66,18 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
         fahrenheit = ImmortalSettings.useFahrenheit(context)
   }
   val current by
-      produceHomeState<Weather.Current?>(initialValue = null, fahrenheit) {
+      produceHomeState<Weather.Current?>(initialValue = null, fahrenheit, Weather.placeRevision) {
         while (true) {
           value = withContext(Dispatchers.IO) { Weather.fetchCurrent(context) }
           homeRefreshDelay(if (value == null) 60_000L else 30L * 60 * 1000)
         }
       }
   val forecast by
-      produceHomeState<Weather.Forecast?>(initialValue = null, fahrenheit) {
+      produceHomeState<Weather.Forecast?>(initialValue = null, fahrenheit, Weather.placeRevision) {
         value = withContext(Dispatchers.IO) { Weather.fetchForecast(context) }
       }
   val sun by
-      produceHomeState<Weather.SunTimes?>(initialValue = null) {
+      produceHomeState<Weather.SunTimes?>(initialValue = null, Weather.placeRevision) {
         value = withContext(Dispatchers.IO) { Weather.fetchSunTimes(context) }
       }
   var calendarUrl by remember { mutableStateOf(ScreensaverConfig.load(context).calendarUrl) }

@@ -57,7 +57,7 @@ import java.util.Calendar
 internal fun SkyBackground() {
   val context = LocalContext.current
   val sun by
-      produceState<Weather.SunTimes?>(initialValue = null) {
+      produceState<Weather.SunTimes?>(initialValue = null, Weather.placeRevision) {
         value = withContext(Dispatchers.IO) { Weather.fetchSunTimes(context) }
       }
   var now by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -136,7 +136,7 @@ internal fun SkyBackground() {
 internal fun DayProgressBar(modifier: Modifier = Modifier) {
   val context = LocalContext.current
   val sun by
-      produceState<Weather.SunTimes?>(initialValue = null) {
+      produceState<Weather.SunTimes?>(initialValue = null, Weather.placeRevision) {
         value = withContext(Dispatchers.IO) { Weather.fetchSunTimes(context) }
       }
   var now by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -164,7 +164,7 @@ internal fun DayProgressBar(modifier: Modifier = Modifier) {
 internal fun StarFieldBackground() {
   val context = LocalContext.current
   val coords by
-      produceState<Pair<Double, Double>?>(initialValue = null) {
+      produceState<Pair<Double, Double>?>(initialValue = null, Weather.placeRevision) {
         value = withContext(Dispatchers.IO) { Weather.coordinates(context) }
       }
   var now by remember { mutableStateOf(System.currentTimeMillis()) }

@@ -87,7 +87,12 @@ internal object SettingsPageSections {
                 footer = "Alarm and Home Assistant widgets are set up in Alarms & Wake and Home Assistant."),
             section("Advanced", link("Options scanner", P.OPTIONS), advanced = true),
         ),
-        P.WEATHER to listOf(section(null, rows(IMMORTAL, "weatherUnit", "weatherWidget"))),
+        P.WEATHER to listOf(
+            section(null, rows(IMMORTAL, "weatherUnit", "weatherWidget")),
+            section("Location", block(B.WEATHER_LOCATION),
+                footer = "Automatic can be off by a city or more. The location is also used for sunrise and sunset, " +
+                    "ISS passes, auroras and prayer times."),
+        ),
         P.CALENDAR to listOf(
             section("Feed", rows("calendar", "url")),
             section("Photo frame", rows("calendar", "widgetOn", "range", "size", "side")),
