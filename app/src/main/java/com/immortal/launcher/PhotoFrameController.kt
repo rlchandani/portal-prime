@@ -153,6 +153,9 @@ class PhotoFrameController(
   // A separate single-thread executor for caption work (EXIF read + the reverse-geocode
   // network call), so an 8s geocode lookup can never stall the image-decode pipeline on [io].
   private val metaIo = Executors.newSingleThreadExecutor()
+  // Shared-album re-reads wait up to 30 s per reply ([RemoteAlbum]); on [io] that would hold the next photo.
+  private val albumIoDelegate = lazy { Executors.newSingleThreadExecutor() }
+  private val albumIo get() = albumIoDelegate.value
   private val ui = PausableFrameCallbacks()
 
   private lateinit var photo: ImageView
@@ -1586,6 +1589,7 @@ class PhotoFrameController(
     smbSource = null
     io.shutdownNow()
     metaIo.shutdownNow()
+    if (albumIoDelegate.isInitialized()) albumIo.shutdownNow()
     if (photoReadsDelegate.isInitialized()) photoReads.close()
     transcodeIo.shutdownNow()
     transport.shutdown() // Drain owned closes; never wait for a network read on the UI thread.
@@ -2456,7 +2460,7 @@ class PhotoFrameController(
           val shareUrl = settings.albumUrl
           if (shareUrl.isNullOrBlank()) return
           val m = context.resources.displayMetrics
-          io.execute {
+          albumIo.execute {
             val fresh = RemoteAlbum.fetch(shareUrl, m.widthPixels, m.heightPixels)
             val urls = fresh?.photoUrls.orEmpty()
             ui.post {
@@ -2499,7 +2503,7 @@ class PhotoFrameController(
       override fun run() {
         if (!engineActive || stopped || owner != legacyEngineRevision) return
         val m = context.resources.displayMetrics
-        io.execute {
+        albumIo.execute {
           val album = RemoteAlbum.fetch(shareUrl, m.widthPixels, m.heightPixels)
           val fresh = album?.photoUrls.orEmpty()
           val headers = album?.headers.orEmpty()
@@ -2950,7 +2954,7 @@ class PhotoFrameController(
     remoteRecovery.request(automatic)
     remoteReresolveStreak++
     val m = context.resources.displayMetrics
-    io.execute {
+    albumIo.execute {
       val fresh = RemoteAlbum.fetch(shareUrl, m.widthPixels, m.heightPixels)
       val urls = fresh?.photoUrls.orEmpty()
       ui.post {
@@ -3354,17 +3358,18 @@ class PhotoFrameController(
   private fun enableMediaCache() {
     if (stopped || mediaCache != null || !settings.cacheEnabled) return
     val ceiling = settings.cacheBudgetGb.toLong() * 1024L * 1024L * 1024L
-    val free = context.filesDir.usableSpace
-    val budget = MediaCache.defaultBudget(free, ceiling)
+    val disk = MediaCache.diskBudget(context.filesDir, ceiling)
+    val budget = disk.bytes
+    val measured = "free=${disk.freeBytes / MB}MB, cached=${disk.ownBytes / MB}MB"
     if (budget < MIN_CACHE_BUDGET_BYTES) {
-      Log.w(TAG, "media cache enabled but disk too full (free=${free / MB}MB -> budget=${budget / MB}MB); not caching")
+      Log.w(TAG, "media cache enabled but disk too full ($measured -> budget=${budget / MB}MB); not caching")
       return
     }
     val cache = MediaCache(context, budget).also { it.enforceBudget() } // worker-only scan/eviction
     if (stopped) return
     mediaCache = cache
     transcoder = VideoTranscoder(context)
-    Log.i(TAG, "media cache on: budget=${budget / MB}MB (cap=${settings.cacheBudgetGb}GB, free=${free / MB}MB)")
+    Log.i(TAG, "media cache on: budget=${budget / MB}MB (cap=${settings.cacheBudgetGb}GB, $measured)")
   }
 
   /** Inspect encoded content once, on the worker, without changing any other slideshow mode. */

@@ -224,7 +224,7 @@ object RemoteAlbum {
             as HttpURLConnection
     return try {
       c.connectTimeout = 8000
-      c.readTimeout = 8000
+      c.readTimeout = METADATA_READ_TIMEOUT_MS // a right guess makes this the slow webstream call
       c.requestMethod = "POST"
       c.doOutput = true
       c.setRequestProperty("Content-Type", "application/json")
@@ -510,7 +510,7 @@ object RemoteAlbum {
     val c = URL(spec).openPhotoSourceConnection() as HttpURLConnection
     return try {
       c.connectTimeout = 8000
-      c.readTimeout = 10000
+      c.readTimeout = METADATA_READ_TIMEOUT_MS
       c.requestMethod = "POST"
       c.doOutput = true
       c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8")
@@ -529,7 +529,8 @@ object RemoteAlbum {
 
   internal fun isGoogleAvatarUrl(url: String): Boolean {
     val path = url.removePrefix("https://lh3.googleusercontent.com")
-    return path.startsWith("/a/") || path.startsWith("/a-/") ||
+    // /ogw/ is the signed-in account's picture in the page header, Google's silhouette when it has none.
+    return path.startsWith("/a/") || path.startsWith("/a-/") || path.startsWith("/ogw/") ||
         GOOGLE_MONOGRAM_SUFFIX.containsMatchIn(url)
   }
 
@@ -700,6 +701,13 @@ object RemoteAlbum {
         }
       }
 
+  /**
+   * Album lists are small but slow: Apple takes about 14 s to build the reply for 116 photos, so a
+   * 10 s wait lost the whole album. Only the wait for a connected host is long; a dead one still
+   * fails at the 8 s connect timeout. Callers must stay off the worker that decodes photos.
+   */
+  private const val METADATA_READ_TIMEOUT_MS = 30_000
+
   private const val USER_AGENT =
       "Mozilla/5.0 (Linux; Android 9) AppleWebKit/537.36 (KHTML, like Gecko) " +
           "Chrome/120.0.0.0 Safari/537.36 PortalPhotoFrame/1.0"
@@ -742,7 +750,7 @@ object RemoteAlbum {
     val c = URL(spec).openPhotoSourceConnection() as HttpURLConnection
     return try {
       c.connectTimeout = 8000
-      c.readTimeout = 10000
+      c.readTimeout = METADATA_READ_TIMEOUT_MS
       c.instanceFollowRedirects = true
       c.setRequestProperty("User-Agent", USER_AGENT)
       c.setRequestProperty("Accept-Language", "en-US,en;q=0.9")
@@ -765,7 +773,7 @@ object RemoteAlbum {
     val c = URL(spec).openPhotoSourceConnection() as HttpURLConnection
     return try {
       c.connectTimeout = 8000
-      c.readTimeout = 10000
+      c.readTimeout = METADATA_READ_TIMEOUT_MS
       c.requestMethod = "POST"
       c.doOutput = true
       c.setRequestProperty("Content-Type", "application/json")
