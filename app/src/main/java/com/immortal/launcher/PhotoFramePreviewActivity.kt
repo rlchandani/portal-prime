@@ -294,6 +294,8 @@ class PhotoFramePreviewActivity : ComponentActivity() {
     val visible = DreamFrameCover.hostActive(hostStarted, power.isInteractive, frame.photoShown)
     nightBrightness?.setActive(visible)
     frame.setHostActive(visible)
+    // The panel came back on over this frame: a tap at night, or after the idle screen-off.
+    if (visible && !nightClock) window.decorView.post { if (hostStarted) SleepScheduler.onFrameLit(this) }
   }
 
   private fun onScreensaverSettingsChanged() {
@@ -326,6 +328,7 @@ class PhotoFramePreviewActivity : ComponentActivity() {
 
   override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
     if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+      SleepScheduler.onInteraction(this)
       orbGesture = JarvisOrbHost.orbFor(this)?.hitsScreen(ev.rawX, ev.rawY) == true
     }
     if (orbGesture) {

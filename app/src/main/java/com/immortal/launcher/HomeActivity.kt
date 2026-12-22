@@ -279,6 +279,8 @@ class HomeActivity : ComponentActivity() {
       // The user is back on the launcher: end the idle session and, inside the overnight window,
       // arm the touch-renewed "you have the device" session. SleepScheduler owns that policy.
       SleepScheduler.onReturnedToLauncher(this)
+      // The in-window frame woke with Home: its own countdown starts over.
+      if (ScreensaverOverlayState.shown) SleepScheduler.onFrameLit(this)
     }
     idleFrame.resumed()
     ApprovedHomeNavigation.resumed(this)

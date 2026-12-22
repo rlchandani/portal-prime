@@ -85,6 +85,7 @@ object SleepScheduler {
   private const val WAKING_RETRY_MS = 5 * 60_000L
   private const val TIMER_PREFS = "immortal_sleep_timer"
   private const val KEY_TIMER_ENDS = "ends_at"
+
   const val ACTION_IDLE = "com.immortal.launcher.SLEEP_IDLE"
   const val ACTION_SLEEP_TIMER = "com.immortal.launcher.SLEEP_TIMER"
   const val ACTION_OVERNIGHT_START = "com.immortal.launcher.OVERNIGHT_START"
@@ -177,6 +178,19 @@ object SleepScheduler {
   /** elapsedRealtime of the last real user wake or launcher touch, or 0 when none this process. */
   fun lastInteractionElapsedMs(): Long = lastUserWakeAt
 
+  /**
+   * The photo frame is in front and the panel is lit (again). By day this starts the idle countdown afresh, since the
+   * last one may already have fired. In the dark window it hands over the device for one session, so a touch at 3am
+   * doesn't leave the photos lit until morning.
+   */
+  fun onFrameLit(context: Context) {
+    if (ScreenOwner.waking() != null || !isInteractive(context)) return
+    if (!isOvernightNow(context)) {
+      SettingsGuard.reaffirmScreensaver(context) // the idle screen-off switched the system Dream off
+      onScreensaverStarted(context)
+    } else if (!ScreensaverConfig.load(context).overnightNightClock && !nightSessionActive) startNightSession(context)
+  }
+
   /** An alarm or the sunrise light begins: no countdown from before may turn the screen off under it. */
   fun onWakingStarted(context: Context) = cancelIdle(context)
 
@@ -203,6 +217,7 @@ object SleepScheduler {
 
   /** The daytime idle alarm fired: turn the system Dream off so it can't re-light, then blank. */
   fun onIdleElapsed(context: Context) {
+    cancelIdle(context) // a delivered alarm's PendingIntent lives on and would read as "already counting" for ever
     if (ScreenOwner.waking() != null) return
     val cfg = ScreensaverConfig.load(context)
     if (!cfg.enabled || !cfg.idleSleepOn) return

@@ -285,12 +285,17 @@ internal class PinnedAppFrameHost(private val service: AccessibilityService) : P
 
     private fun registerPowerReceiver(cover: Cover) {
         val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) { reconcilePower(cover) }
+            override fun onReceive(context: Context?, intent: Intent?) {
+                reconcilePower(cover)
+                if (intent?.action == Intent.ACTION_SCREEN_ON && surface === cover && cover.mode == PinnedCoverMode.DAY)
+                    SleepScheduler.onFrameLit(service)
+            }
         }
         cover.receiver = receiver
         val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED).apply {
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(Intent.ACTION_SCREEN_ON)
         }
         // Sticky battery state also reconciles Portal+ (no battery), not just charging devices.
         runCatching {
