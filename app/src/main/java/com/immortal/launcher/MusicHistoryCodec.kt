@@ -21,6 +21,8 @@ internal object MusicHistoryCodec {
   /** Household message: `{action: clear, at}` or `{action: remove, v}`. */
   const val CHANGE = "music_history"
   const val ACTION_CLEAR = "clear"
+  /** A clear sent again; Portals that would apply it every time don't know this action and ignore it. */
+  const val ACTION_CLEAR_AGAIN = "clear_again"
   const val ACTION_REMOVE = "remove"
 
   const val MAX_TITLE = 120
@@ -33,6 +35,8 @@ internal object MusicHistoryCodec {
   /** A household change other than a new play. */
   sealed interface Change {
     data class Clear(val atMs: Long) : Change
+    /** For a Portal that was off at [Clear]; applied at most once. */
+    data class ClearAgain(val atMs: Long) : Change
     data class Remove(val videoId: String) : Change
   }
 
@@ -57,11 +61,15 @@ internal object MusicHistoryCodec {
 
   fun encodeChange(change: Change): JSONObject = when (change) {
     is Change.Clear -> JSONObject().put("action", ACTION_CLEAR).put("at", change.atMs)
+    is Change.ClearAgain -> JSONObject().put("action", ACTION_CLEAR_AGAIN).put("at", change.atMs)
     is Change.Remove -> JSONObject().put("action", ACTION_REMOVE).put("v", change.videoId)
   }
 
+  private fun time(body: JSONObject): Long? = (body.opt("at") as? Number)?.toLong()?.takeIf { it > 0L }
+
   fun decodeChange(body: JSONObject): Change? = when (body.optString("action")) {
-    ACTION_CLEAR -> (body.opt("at") as? Number)?.toLong()?.takeIf { it > 0L }?.let { Change.Clear(it) }
+    ACTION_CLEAR -> time(body)?.let { Change.Clear(it) }
+    ACTION_CLEAR_AGAIN -> time(body)?.let { Change.ClearAgain(it) }
     ACTION_REMOVE -> body.optString("v").takeIf(YtTrack::isValidVideoId)?.let { Change.Remove(it) }
     else -> null
   }

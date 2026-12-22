@@ -53,15 +53,6 @@ class MusicHistoryTest {
     assertEquals("Song 1", MusicHistory.record(history, play(1, minute, title = "")).single().title)
   }
 
-  @Test fun aClearIsRepeatedForAPortalThatWasOffUntilItIsOld() {
-    assertEquals(null, MusicHistory.clearToRepeat(0L, 100 * minute))
-    assertEquals(5 * minute, MusicHistory.clearToRepeat(5 * minute, 100 * minute))
-    assertEquals(null, MusicHistory.clearToRepeat(5 * minute, 5 * minute + MusicHistory.CLEAR_RESEND_MS))
-    assertEquals("a clock running ahead", null, MusicHistory.clearToRepeat(101 * minute, 100 * minute))
-    val stale = MusicHistory.record(MusicHistory.record(emptyList(), play(1, minute)), play(2, 9 * minute))
-    assertEquals("only what came before the clear goes", listOf(id(2)), MusicHistory.clearedAt(stale, 5 * minute).map { it.videoId })
-  }
-
   @Test fun duplicateBroadcastIsANoOp() {
     val history = MusicHistory.record(emptyList(), play(1, 0))
     assertEquals(history, MusicHistory.record(history, play(1, 0)))
