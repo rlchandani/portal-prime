@@ -261,7 +261,7 @@ internal fun DisplaySection(parts: Set<DisplayPart>) {
             modifier = Modifier.width(90.dp), textAlign = TextAlign.End)
       }
     }
-    FooterNote("Sets the media playback volume (music, videos, chimes).")
+    FooterNote("Sets the media playback volume (music and videos).")
   }
   if (DisplayPart.NIGHT_SHIFT in parts && laterParts) {
     SectionLabel("Night Shift")
