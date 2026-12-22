@@ -95,4 +95,10 @@ class CalendarUrlMaskTest {
     assertEquals(setOf("url"), domain.apply(p.context, JSONObject().put("url", "")))
     assertFalse(p.contains("calendar_url"))
   }
+
+  @Test fun aHintMadeToLookLikeAnAddressIsRefused() {
+    val real = "https://calendar.google.com/calendar/ical/a/private-b/basic.ics"
+    org.junit.Assert.assertTrue(CalendarFeed.isSupported(real))
+    org.junit.Assert.assertFalse(CalendarFeed.isSupported("https://" + CalendarFeed.hint(real)))
+  }
 }

@@ -8,7 +8,9 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Build
+import android.util.Log
 import java.io.File
 import org.json.JSONObject
 
@@ -37,12 +39,38 @@ object FleetConfig {
   const val DEFAULT_PORT = 8723
   private const val KV_PREFIX = "kv:"
 
-  private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+  @Volatile private var identityBackup: FleetIdentityBackup? = null
+
+  private fun prefs(c: Context): SharedPreferences {
+    val prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    if (identityBackup == null) restoreIdentity(c, prefs)
+    return prefs
+  }
+
+  /** Once per process: if the preferences came up without a token but we saved one, they were lost; put it back. */
+  @Synchronized
+  private fun restoreIdentity(c: Context, prefs: SharedPreferences) {
+    if (identityBackup != null) return
+    val backup = FleetIdentityBackup(File(c.noBackupFilesDir, "fleet-identity.json"))
+    FleetIdentityBackup.toRestore(prefs.getString("token", null), backup.load())?.let {
+      Log.w("FleetConfig", "fleet preferences were lost; restored the saved identity")
+      prefs.edit().putString("token", it.token).putBoolean("enabled", it.enabled).commit()
+    }
+    identityBackup = backup
+  }
+
+  private fun saveIdentity(c: Context) {
+    val prefs = prefs(c)
+    val token = prefs.getString("token", null)?.takeIf { it.isNotBlank() } ?: return
+    if (identityBackup?.save(FleetIdentity(token, prefs.getBoolean("enabled", false))) == false)
+      Log.w("FleetConfig", "fleet identity copy not saved")
+  }
 
   fun isEnabled(c: Context): Boolean = prefs(c).getBoolean("enabled", false)
 
   fun setEnabled(c: Context, on: Boolean) {
     prefs(c).edit().putBoolean("enabled", on).apply()
+    saveIdentity(c)
   }
 
   /** Friendly device/room name shown in the fleet dashboard. Defaults to the model. */
@@ -69,10 +97,11 @@ object FleetConfig {
    */
   @Synchronized
   fun token(c: Context): String {
-    prefs(c).getString("token", null)?.let { if (it.isNotBlank()) return it }
+    prefs(c).getString("token", null)?.let { if (it.isNotBlank()) return it.also { saveIdentity(c) } }
     val fresh = FleetTokenRotation.randomToken()
     // Committed, not applied: the kit may record this token and then kill the process.
     prefs(c).edit().putString("token", fresh).commit()
+    saveIdentity(c)
     return fresh
   }
 
@@ -82,7 +111,7 @@ object FleetConfig {
   internal fun tokenRotation(c: Context) = FleetTokenRotation(
       prefs = { prefs(c) },
       currentToken = { token(c) },
-      onRotated = { old -> dropManifestHolding(c, old) })
+      onRotated = { old -> saveIdentity(c); dropManifestHolding(c, old) })
 
   /** A copy of a retired token is useless, and would mislead a kit that reads it. */
   private fun dropManifestHolding(c: Context, retired: String) {

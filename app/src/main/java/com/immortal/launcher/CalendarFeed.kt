@@ -76,6 +76,7 @@ object CalendarFeed {
 
   /** True for a structurally valid link with a supported calendar endpoint. */
   fun isSupported(url: String): Boolean {
+    if (HIDDEN in url) return false // a [hint] someone turned back into an address
     val uri = calendarUri(url) ?: return false
     return uri.scheme.equals("webcal", ignoreCase = true) ||
         uri.path.orEmpty().contains(".ics", ignoreCase = true) ||
@@ -114,9 +115,11 @@ object CalendarFeed {
     }
   }
 
+  private const val HIDDEN = "\u2022\u2022\u2022\u2022"
+
   /** Names the feed's site without its address, which carries the key. Never a [isSupported] link. */
   fun hint(url: String): String =
-      if (url.isBlank()) "" else (calendarUri(url)?.host ?: "Saved link") + "/\u2022\u2022\u2022\u2022"
+      if (url.isBlank()) "" else (calendarUri(url)?.host ?: "Saved link") + "/" + HIDDEN
 
   /** `webcal://` is just `https://` for a calendar; normalise so we can fetch it. */
   fun normalizeUrl(url: String): String {
