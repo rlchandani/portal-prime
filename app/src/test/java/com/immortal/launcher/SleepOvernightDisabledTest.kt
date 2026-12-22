@@ -69,6 +69,8 @@ class SleepOvernightDisabledTest {
     val prefs = ScreensaverTestPrefs(mapOf(
         "enabled" to true, "overnight_enabled" to enabled,
         "overnight_night_clock" to nightClock,
+        // Around the real clock: a start outside its own window is ignored.
+        "overnight_start_min" to minuteFromNow(-5), "overnight_end_min" to minuteFromNow(120),
         "sleep_timer_enabled" to sleepTimer, "unrelated" to "retained"))
     val context = prefs.context
     val resolver = Mockito.mock(ContentResolver::class.java)
@@ -139,6 +141,12 @@ class SleepOvernightDisabledTest {
           }
         }
       }
+    }
+  }
+
+  private companion object {
+    fun minuteFromNow(delta: Int): Int = java.util.Calendar.getInstance().let {
+      Math.floorMod(it.get(java.util.Calendar.HOUR_OF_DAY) * 60 + it.get(java.util.Calendar.MINUTE) + delta, 24 * 60)
     }
   }
 }

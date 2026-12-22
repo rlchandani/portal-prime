@@ -78,6 +78,9 @@ object SleepScheduler {
     nightSessionCtx?.let { if (isOvernightNow(it)) enterOvernightRest(it) }
   }
 
+  /** The window as last applied, so a clock change acts only when it moved the Portal into or out of it. */
+  @Volatile private var insideWindow = false
+
   const val ACTION_IDLE = "com.immortal.launcher.SLEEP_IDLE"
   const val ACTION_SLEEP_TIMER = "com.immortal.launcher.SLEEP_TIMER"
   const val ACTION_OVERNIGHT_START = "com.immortal.launcher.OVERNIGHT_START"
@@ -368,7 +371,8 @@ object SleepScheduler {
   /** Apply the right state immediately (on boot, app start, or a settings change). */
   fun applyOvernightNow(context: Context) {
     scheduleOvernight(context)
-    when (classifyOvernightApply(inWindow = isOvernightNow(context), interactive = isInteractive(context))) {
+    insideWindow = isOvernightNow(context)
+    when (classifyOvernightApply(inWindow = insideWindow, interactive = isInteractive(context))) {
       OvernightApply.LEAVE -> {
         val dark = darkByWindow
         darkByWindow = false
@@ -386,8 +390,21 @@ object SleepScheduler {
   /** The window-start alarm fired: enter the rest state and arm tomorrow's alarms. */
   fun onWindowStart(context: Context) {
     Log.i(TAG, "overnight start")
-    if (ScreensaverConfig.load(context).overnightEnabled) enterOvernightRest(context)
     scheduleOvernight(context)
+    insideWindow = isOvernightNow(context)
+    // Armed before the window was turned off or moved, or the clock changed: no longer the start.
+    if (insideWindow) enterOvernightRest(context)
+  }
+
+  /** The time or time zone changed: arm the new instants, and act only if that moved us into or out of the window. */
+  fun onClockChanged(context: Context) {
+    val was = insideWindow
+    scheduleOvernight(context)
+    insideWindow = isOvernightNow(context)
+    when {
+      insideWindow && !was -> enterOvernightRest(context)
+      was && !insideWindow -> onWindowEnd(context)
+    }
   }
 
   /**
@@ -399,7 +416,8 @@ object SleepScheduler {
     Log.i(TAG, "overnight end → restore screensaver")
     SettingsGuard.reaffirmScreensaver(context)
     scheduleOvernight(context)
-    if (isOvernightNow(context)) return // moved, or the clock changed: the window still owns the panel
+    insideWindow = isOvernightNow(context)
+    if (insideWindow) return // moved, or the clock changed: the window still owns the panel
     darkByWindow = false
     if (OvernightEnd.wakesPanel(overnightEndFacts(context))) wakeFrame(context)
   }
@@ -504,13 +522,9 @@ object SleepScheduler {
   private fun isInteractive(context: Context): Boolean =
       context.getSystemService(PowerManager::class.java)?.isInteractive == true
 
-  private fun nextOccurrence(minuteOfDay: Int): Long {
-    val c = Calendar.getInstance()
-    c.set(Calendar.SECOND, 0)
-    c.set(Calendar.MILLISECOND, 0)
-    c.set(Calendar.HOUR_OF_DAY, minuteOfDay / 60)
-    c.set(Calendar.MINUTE, minuteOfDay % 60)
-    if (c.timeInMillis <= System.currentTimeMillis()) c.add(Calendar.DAY_OF_YEAR, 1)
-    return c.timeInMillis
-  }
+  private fun nextOccurrence(minuteOfDay: Int): Long = nextOvernightBoundary(minuteOfDay, Calendar.getInstance())
+
+  /** Pure. On the alarms' own rule, so a daylight-saving gap today never shifts tomorrow's time. */
+  internal fun nextOvernightBoundary(minuteOfDay: Int, from: Calendar): Long =
+      checkNotNull(nextLocalAlarmTrigger(enabled = true, minuteOfDay / 60, minuteOfDay % 60, days = emptySet(), from))
 }
