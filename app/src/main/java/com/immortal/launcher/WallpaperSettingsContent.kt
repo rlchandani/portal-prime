@@ -57,11 +57,18 @@ internal val WallpaperChoices: List<Pair<String, String>> =
         listOf(WallpaperConfig.SCREENSAVER to "Screensaver", WallpaperConfig.SKY to "Sky",
             WallpaperConfig.STARFIELD to "Star field")
 
+/** Pure. The Screensaver background can only read a folder on this Portal ([WallpaperConfig.loadPhoto]). */
+internal fun wallpaperSourceNote(mode: String, usesFolder: Boolean): String? =
+    if (mode != WallpaperConfig.SCREENSAVER || usesFolder) null
+    else "Screensaver shows your own photos here only when they come from a folder on this Portal. " +
+        "With your current photo source, Home shows a landscape."
+
 @Composable
 internal fun WallpaperSection() {
   val application = LocalContext.current.applicationContext
   var configuration by remember(application) { mutableStateOf(WallpaperConfig.load(application)) }
   OnResumeAfterFirstComposition { configuration = WallpaperConfig.load(application) }
+  val saver by rememberScreensaverEditor().settings
   val pageActive = LocalApprovedLauncherPageActive.current
   var previewRevision by remember { mutableStateOf(0) }
   var previewsLoading by remember { mutableStateOf(true) }
@@ -123,6 +130,9 @@ internal fun WallpaperSection() {
             }
           }
         }
+      }
+      wallpaperSourceNote(configuration.mode, saver.usesFolder)?.let {
+        Text(it, color = IosSecondary, fontSize = Sizes.rowSub)
       }
       if (previewsLoading) {
         Text("Loading photo previews…", color = IosSecondary, fontSize = Sizes.rowSub)
