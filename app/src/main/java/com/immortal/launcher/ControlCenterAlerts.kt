@@ -143,8 +143,8 @@ internal object CcBannerPolicy {
 
   data class Decision(val show: Show, val sound: Boolean)
 
-  /** The three alarms that may sound during quiet hours. */
-  val NIGHT_SOUND_CLASSES = setOf("moisture", "smoke", "carbon_monoxide")
+  /** The alarms that may sound during quiet hours. */
+  val NIGHT_SOUND_CLASSES = setOf("moisture", "smoke", "gas", "carbon_monoxide")
 
   fun soundsAtNight(alert: CcAlert): Boolean =
       alert.severity == CcSeverity.CRITICAL && (alert.deviceClass in NIGHT_SOUND_CLASSES ||
@@ -152,8 +152,7 @@ internal object CcBannerPolicy {
 
   fun decide(alert: CcAlert, s: ControlCenterConfig.Settings, quietHours: Boolean): Decision = when (alert.severity) {
     // Critical shows everywhere: kids mode, banners-only Portals, quiet hours. In quiet hours only a
-    // leak, smoke or carbon-monoxide alarm makes a sound (owner's decision, on by default); every
-    // other alert — gas and other critical kinds included — stays silent at night.
+    // leak, smoke, gas or carbon-monoxide alarm makes a sound (on by default); every other alert stays silent.
     CcSeverity.CRITICAL -> Decision(Show.TAKEOVER, sound = !quietHours || (s.criticalSoundAtNight && soundsAtNight(alert)))
     // Left-open warnings are for shared rooms only, never a takeover, silent day and night.
     CcSeverity.WARNING -> if (s.bannersListen && s.bannersWarnings && s.sharedRoom && s.portalMode == ControlCenterConfig.MODE_FULL &&

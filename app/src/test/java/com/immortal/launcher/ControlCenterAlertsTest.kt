@@ -84,14 +84,14 @@ class ControlCenterAlertsTest {
     assertEquals(CcBannerPolicy.Show.NONE, CcBannerPolicy.decide(battery, full, false).show)
   }
 
-  @Test fun nightSound_onlyLeakSmokeAndCo() {
+  @Test fun nightSound_onlyLeakSmokeGasAndCo() {
     val s = ControlCenterConfig.Settings()
     assertTrue(s.criticalSoundAtNight)
     fun crit(cls: String, kind: CcKind) = CcAlert("a", CcSeverity.CRITICAL, kind, "binary_sensor.x", "t", "", now, CcAlertAction.VIEW, cls)
-    listOf(crit("moisture", CcKind.LEAK), crit("smoke", CcKind.SMOKE), crit("carbon_monoxide", CcKind.SMOKE)).forEach { a ->
+    listOf(crit("moisture", CcKind.LEAK), crit("smoke", CcKind.SMOKE), crit("gas", CcKind.SMOKE), crit("carbon_monoxide", CcKind.SMOKE)).forEach { a ->
       assertEquals(CcBannerPolicy.Decision(CcBannerPolicy.Show.TAKEOVER, true), CcBannerPolicy.decide(a, s, quietHours = true))
     }
-    listOf(crit("gas", CcKind.SMOKE), crit("safety", CcKind.SMOKE)).forEach { a ->
+    listOf(crit("safety", CcKind.SMOKE)).forEach { a ->
       assertEquals(CcBannerPolicy.Decision(CcBannerPolicy.Show.TAKEOVER, false), CcBannerPolicy.decide(a, s, quietHours = true))
       assertTrue(CcBannerPolicy.decide(a, s, quietHours = false).sound)
     }
