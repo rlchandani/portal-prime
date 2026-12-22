@@ -33,12 +33,16 @@ internal class MqttExtras(
     private val outbox: MqttOutbox,
     private val main: Handler,
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
+    /** (requested step, top step) to the step quiet hours allow, as the phone remote does. */
+    private val allowedStep: (Int, Int) -> Int = { step, max -> MusicNightGuard.allowedStep(context, step, max) },
     private val publish: (MqttExtra, String) -> Unit,
 ) {
   private val audio by lazy { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
   private val sensors by lazy { context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager }
   private val volume by lazy { MusicVolume(context) }
   private val gate = MqttStateGate() // touched on the outbox thread only
+  /** The level an unmute would bring back: Android reports a muted stream as 0. */
+  @Volatile private var lastAudibleStep: Int? = null
   @Volatile
   var running = false
     private set
@@ -104,25 +108,45 @@ internal class MqttExtras(
     outbox.send {
       val am = audio ?: return@send
       if (volumeIsAudible()) {
-        offer(MqttExtra.VOLUME, volume.read().step.toString(), AUDIO_GAP_MS)
-        offer(MqttExtra.SPEAKER_MUTE, onOff(am.isStreamMute(AudioManager.STREAM_MUSIC)), AUDIO_GAP_MS)
+        val step = volume.read().step
+        val muted = am.isStreamMute(AudioManager.STREAM_MUSIC)
+        if (!muted) lastAudibleStep = step
+        offer(MqttExtra.VOLUME, step.toString(), AUDIO_GAP_MS)
+        offer(MqttExtra.SPEAKER_MUTE, onOff(muted), AUDIO_GAP_MS)
       }
       offer(MqttExtra.MIC_MUTE, onOff(am.isMicrophoneMute), AUDIO_GAP_MS)
     }
   }
 
-  /** Run a volume command. Returns false when [key] is not one of ours or the setting is off. */
+  /**
+   * Run a volume command. Returns false when [key] is not one of ours or the setting is off. The
+   * quiet-hours cap is applied first, so the room never hears the louder level.
+   */
   fun handle(key: String, payload: String): Boolean {
     if (!running || !volumeIsAudible()) return false
-    when (val command = MqttExtraEntities.command(key, payload, maxVolume())) {
-      is MqttExtraEntities.Command.Volume -> volume.setStep(command.step)
-      is MqttExtraEntities.Command.SpeakerMute ->
-          audio?.adjustStreamVolume(AudioManager.STREAM_MUSIC,
-              if (command.muted) AudioManager.ADJUST_MUTE else AudioManager.ADJUST_UNMUTE, 0)
+    val max = maxVolume()
+    when (val command = MqttExtraEntities.command(key, payload, max)) {
+      is MqttExtraEntities.Command.Volume -> volume.setStep(allowedStep(command.step, max))
+      is MqttExtraEntities.Command.SpeakerMute -> if (command.muted) adjust(AudioManager.ADJUST_MUTE) else unmute(max)
       null -> return false
     }
+    // Say what was applied even if it equals the last message: Home Assistant shows what it asked for.
+    outbox.send { gate.forget(MqttExtra.VOLUME.key); gate.forget(MqttExtra.SPEAKER_MUTE.key) }
     refreshAudio()
     return true
+  }
+
+  /** A mute from the daytime may hide a level that is too loud now; then set the allowed one, which unmutes. */
+  private fun unmute(max: Int) {
+    if (audio?.isStreamMute(AudioManager.STREAM_MUSIC) != true) return
+    val hidden = lastAudibleStep ?: max
+    val allowed = allowedStep(hidden, max)
+    if (allowed < hidden) volume.setStep(allowed)
+    adjust(AudioManager.ADJUST_UNMUTE)
+  }
+
+  private fun adjust(direction: Int) {
+    audio?.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0)
   }
 
   private fun offerReading(kind: MqttExtra, value: Double) {

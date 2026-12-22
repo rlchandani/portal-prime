@@ -84,6 +84,14 @@ class MqttExtraEntitiesTest {
     assertNull(gate.take("v", 500))
   }
 
+  @Test fun aForgottenValueIsRepeatedButKeepsTheGap() {
+    val gate = MqttStateGate()
+    gate.offer("v", "5", 0, 500); gate.take("v", 0)
+    gate.forget("v")
+    assertEquals(400L, gate.offer("v", "5", 100, 500))
+    assertEquals("5", gate.take("v", 500))
+  }
+
   @Test fun anUrgentChangeOvertakesASlowOneOnce() {
     val gate = MqttStateGate()
     gate.offer("lux", "5", 0, 30_000); gate.take("lux", 0)

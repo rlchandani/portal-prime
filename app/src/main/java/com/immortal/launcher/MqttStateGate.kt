@@ -16,7 +16,7 @@ import kotlin.math.max
  * messages and still ends on the right number. Not thread-safe; the MQTT worker owns it.
  */
 internal class MqttStateGate {
-  private class Topic(var sent: String? = null, var sentAt: Long = 0L, var pending: String? = null, var dueAt: Long? = null)
+  private class Topic(var sent: String? = null, var sentAt: Long? = null, var pending: String? = null, var dueAt: Long? = null)
 
   private val topics = HashMap<String, Topic>()
 
@@ -33,7 +33,7 @@ internal class MqttStateGate {
       return null
     }
     t.pending = value
-    val due = if (t.sent == null) nowMs else max(nowMs, t.sentAt + gapMs)
+    val due = max(nowMs, t.sentAt?.plus(gapMs) ?: nowMs)
     val scheduled = t.dueAt
     if (scheduled != null && scheduled <= due) return null
     t.dueAt = due
@@ -56,6 +56,11 @@ internal class MqttStateGate {
   /** The value went back to what was last sent: forget the change that was waiting. */
   fun cancel(key: String) {
     topics[key]?.apply { pending = null; dueAt = null }
+  }
+
+  /** Send the next offer even if nothing changed, still keeping the gap. */
+  fun forget(key: String) {
+    topics[key]?.sent = null
   }
 
   fun reset() = topics.clear()

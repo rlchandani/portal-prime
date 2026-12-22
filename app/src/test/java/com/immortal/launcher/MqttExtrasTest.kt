@@ -31,9 +31,12 @@ class MqttExtrasTest {
   private val sent = CopyOnWriteArrayList<String>()
   private var step = 5
   private var muted = false
+  private var cap = 15
+  private var speakerMuted = false
   @Volatile private var clock = 10_000L
   private val extras =
-      MqttExtras(context, outbox, Mockito.mock(Handler::class.java), now = { clock }) { e, v -> sent += "${e.key}=$v" }
+      MqttExtras(context, outbox, Mockito.mock(Handler::class.java), now = { clock },
+          allowedStep = { step, _ -> minOf(step, cap) }) { e, v -> sent += "${e.key}=$v" }
 
   init {
     Mockito.`when`(context.applicationContext).thenReturn(context)
@@ -43,6 +46,9 @@ class MqttExtrasTest {
     Mockito.`when`(audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)).thenReturn(15)
     Mockito.`when`(audio.getStreamVolume(AudioManager.STREAM_MUSIC)).thenAnswer { step }
     Mockito.`when`(audio.isMicrophoneMute).thenAnswer { muted }
+    Mockito.`when`(audio.isStreamMute(AudioManager.STREAM_MUSIC)).thenAnswer { speakerMuted }
+    Mockito.doAnswer { step = it.getArgument(1); null }.`when`(audio)
+        .setStreamVolume(Mockito.anyInt(), Mockito.anyInt(), Mockito.anyInt())
     outputs()
   }
 
@@ -87,6 +93,27 @@ class MqttExtrasTest {
     Mockito.verify(audio).setStreamVolume(AudioManager.STREAM_MUSIC, 9, 0)
     assertFalse(extras.handle("mic_mute", "OFF"))
     Mockito.verify(audio, Mockito.never()).isMicrophoneMute = Mockito.anyBoolean()
+  }
+
+  @Test fun quietHoursCapAVolumeCommandBeforeItIsHeardAndTheRealLevelIsReported() = started {
+    cap = 5 // already playing at 5, so nothing changes, but Home Assistant's slider shows 15
+    outbox.send { clock += 1_000 }
+    extras.handle("media_volume", "15")
+    Mockito.verify(audio).setStreamVolume(AudioManager.STREAM_MUSIC, 5, 0)
+    Mockito.verify(audio, Mockito.never()).setStreamVolume(AudioManager.STREAM_MUSIC, 15, 0)
+    assertEquals(2, settled().count { it == "media_volume=5" })
+  }
+
+  @Test fun unmutingAtNightNeverBringsBackALouderDaytimeLevel() = started {
+    val seen = java.util.concurrent.CountDownLatch(1)
+    outbox.send { seen.countDown() }
+    seen.await() // the level 5 has been noticed
+    speakerMuted = true
+    cap = 3
+    extras.handle("speaker_mute", "OFF")
+    val order = Mockito.inOrder(audio)
+    order.verify(audio).setStreamVolume(AudioManager.STREAM_MUSIC, 3, 0)
+    order.verify(audio).adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
   }
 
   @Test fun commandsAreIgnoredWhileTheSettingIsOff() {
