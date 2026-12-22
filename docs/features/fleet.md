@@ -85,6 +85,9 @@ really happened. It needs the fleet token like every other route.
 `unconfirmed`. `sound` is `accepted`, `not_requested`, `do_not_disturb`, `quiet_hours` or `refused_source`. `image` is
 `accepted`, `not_requested`, `not_shown` or `refused_source`; the card says so if an accepted one does not load. Nothing delivered answers 409 with `"error":"nothing_delivered"`.
 
+While a smoke, leak, gas or carbon monoxide alert has the screen, a message waits and shows once that is over: the answer
+is then `"shown":false,"waiting":true` with `shownProblem` `critical_alert_on_screen`.
+
 `GET /notify` reports `speech.state` (`ready`, `no_engine`, `no_voice`, `engine_not_answering`, `engine_paused`), the engine's package,
 the number of offline voices, and how the last announcement ended (`spoken`, `failed`, `stopped`, `timed_out`).
 

@@ -43,6 +43,17 @@ internal fun approvedEditorsHttpUrl(value: String): Boolean = runCatching {
     uri.scheme?.lowercase(Locale.ROOT) in setOf("http", "https") && !uri.host.isNullOrBlank()
 }.getOrDefault(false)
 
+/** Well-known tickers that aren't in [COIN_SUGGESTIONS], with their CoinGecko ids. */
+private val COIN_TICKERS = mapOf("BNB" to "binancecoin", "TRX" to "tron", "XLM" to "stellar", "SHIB" to "shiba-inu",
+    "USDT" to "tether", "USDC" to "usd-coin", "BCH" to "bitcoin-cash", "UNI" to "uniswap", "ATOM" to "cosmos",
+    "XMR" to "monero", "ETC" to "ethereum-classic", "HBAR" to "hedera-hashgraph")
+
+/** The CoinGecko id for what was typed: people type the ticker ("btc"), which CoinGecko doesn't answer to. */
+internal fun approvedEditorsCryptoId(typed: String): String {
+    val ticker = typed.trim().uppercase(Locale.ROOT)
+    return COIN_SUGGESTIONS.firstOrNull { it.second == ticker }?.first ?: COIN_TICKERS[ticker] ?: typed.trim()
+}
+
 internal fun approvedEditorsCryptoSymbol(id: String, symbol: String): String =
     symbol.trim().ifBlank { id.trim() }.uppercase(Locale.ROOT)
 

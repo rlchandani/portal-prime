@@ -18,7 +18,7 @@ internal data class MqttConnectionValues(
             if (normalizedHost != this@MqttConnectionValues.host.trim()) put("host", normalizedHost)
             if (port != this@MqttConnectionValues.port) put("port", port)
             if (normalizedUsername != this@MqttConnectionValues.username.trim()) put("username", normalizedUsername)
-            // Submit changed blanks too: the registry owns secret blank-ignore.
+            // Changed blanks too: the page clears an emptied password (the registry ignores a blank secret).
             if (password != this@MqttConnectionValues.password) put("password", password)
             if (useTls != this@MqttConnectionValues.useTls) put("useTls", useTls)
         }

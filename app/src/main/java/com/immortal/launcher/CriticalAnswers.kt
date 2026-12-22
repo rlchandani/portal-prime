@@ -21,6 +21,8 @@ internal object CriticalAnswers {
   private const val MAX_KEPT = 32
   private const val AGAIN_MS = 4_000L
   private val main by lazy { Handler(Looper.getMainLooper()) }
+  /** A message being read out or played has no card to tap while the alert is up, so answering silences it. */
+  internal var silenceMessages: () -> Unit = { SoundPlayer.release(); SpokenAnnouncements.stopIfAny() }
   @Volatile private var ids: List<String> = emptyList()
 
   fun install() = HouseholdBus.register(TYPE) { _, message -> decode(message.body)?.let(::note) }
@@ -28,6 +30,7 @@ internal object CriticalAnswers {
   /** Answered here. An operator's test alert stays on this Portal. */
   fun answer(context: Context, alert: CcAlert) {
     note(alert.id)
+    silenceMessages()
     if (alert.id.startsWith("test:")) return
     val body = encode(alert)
     HouseholdBus.send(context, TYPE, body)

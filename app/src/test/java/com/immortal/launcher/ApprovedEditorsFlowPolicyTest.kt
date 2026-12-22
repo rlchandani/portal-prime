@@ -103,5 +103,8 @@ class ApprovedEditorsFlowPolicyTest {
         assertFalse(approvedEditorsHttpUrl("file:///sdcard/feed.xml"))
         assertEquals("AVALANCHE-2", approvedEditorsCryptoSymbol(" avalanche-2 ", ""))
         assertEquals("AVAX", approvedEditorsCryptoSymbol("avalanche-2", " avax "))
+        assertEquals("bitcoin", approvedEditorsCryptoId(" btc "))
+        assertEquals("shiba-inu", approvedEditorsCryptoId("SHIB"))
+        assertEquals("avalanche-2", approvedEditorsCryptoId(" avalanche-2 "))
     }
 }

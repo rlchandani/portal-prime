@@ -25,7 +25,7 @@ class CryptoSettingsActivity : ComponentActivity() {
     }
 }
 
-private val COIN_SUGGESTIONS =
+internal val COIN_SUGGESTIONS =
     listOf(
         "bitcoin" to "BTC",
         "ethereum" to "ETH",
@@ -68,7 +68,7 @@ internal fun CryptoSettingsContent() {
             }) {
                 if (coinId.isBlank()) error = "Enter a CoinGecko id."
                 else {
-                    CryptoConfig.add(context, coinId, approvedEditorsCryptoSymbol(coinId, symbol))
+                    CryptoConfig.add(context, approvedEditorsCryptoId(coinId), approvedEditorsCryptoSymbol(coinId, symbol))
                     coinId = ""; symbol = ""; error = null; refresh()
                 }
             }

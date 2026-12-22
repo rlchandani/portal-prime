@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.immortal.launcher.ui.theme.ApprovedDarkPalette
+import com.immortal.launcher.ui.theme.LocalApprovedPalette
 
 private const val HOME_ASPECT = 16f / 10f
 private const val APP_COUNT = 6
@@ -75,6 +76,9 @@ internal fun WallpaperHomePreview() {
             modifier = Modifier.widthIn(max = HomePreviewMaxWidth)) {
             WallpaperBackdrop(wallpaper.mode, photo)
             if (wallpaper.grain) GrainOverlay()
+            // Light appearance nearly hides the wallpaper on the real Home too ([ApprovedHomeBackground]).
+            val palette = LocalApprovedPalette.current
+            if (!palette.dark) Box(Modifier.fillMaxSize().background(palette.background.copy(alpha = HOME_DAY_WASH_ALPHA)))
             MiniHome(PreviewClock.time(now, rememberUse24HourClock()), greeting)
         }
     }
@@ -109,21 +113,26 @@ private fun WallpaperBackdrop(mode: String, photo: ImageBitmap?) {
 
 @Composable
 private fun MiniHome(time: String, greeting: String) {
+    val palette = LocalApprovedPalette.current
+    val ink = if (palette.dark) Color.White else palette.text
+    val widget = if (palette.dark) WidgetFill else palette.surface
+    val secondWidget = if (palette.dark) SecondWidgetFill else palette.surface
+    val app = if (palette.dark) AppFill else palette.surface
     Column(Modifier.fillMaxSize().padding(start = 26.dp, end = 26.dp, top = PreviewCaptionClearance, bottom = 30.dp),
         verticalArrangement = Arrangement.SpaceBetween) {
         Row(Modifier.fillMaxWidth().fillMaxHeight(WIDGET_HEIGHT)) {
-            Column(Modifier.weight(CLOCK_WIDGET_WEIGHT).fillMaxHeight().background(WidgetFill, WidgetShape)
+            Column(Modifier.weight(CLOCK_WIDGET_WEIGHT).fillMaxHeight().background(widget, WidgetShape)
                 .padding(horizontal = 20.dp, vertical = 14.dp)) {
-                Text(time, color = Color.White, fontSize = 48.sp, lineHeight = 52.sp, fontWeight = FontWeight.ExtraLight)
-                Text(greeting, color = Color.White.copy(alpha = GREETING_ALPHA), fontSize = 16.sp, maxLines = 1,
+                Text(time, color = ink, fontSize = 48.sp, lineHeight = 52.sp, fontWeight = FontWeight.ExtraLight)
+                Text(greeting, color = ink.copy(alpha = GREETING_ALPHA), fontSize = 16.sp, maxLines = 1,
                     modifier = Modifier.padding(top = 6.dp))
             }
             Spacer(Modifier.weight(WIDGET_GAP_WEIGHT))
-            Box(Modifier.weight(SECOND_WIDGET_WEIGHT).fillMaxHeight().background(SecondWidgetFill, WidgetShape))
+            Box(Modifier.weight(SECOND_WIDGET_WEIGHT).fillMaxHeight().background(secondWidget, WidgetShape))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             repeat(APP_COUNT) {
-                Box(Modifier.weight(1f).aspectRatio(1f).background(AppFill, RoundedCornerShape(APP_CORNER_PERCENT)))
+                Box(Modifier.weight(1f).aspectRatio(1f).background(app, RoundedCornerShape(APP_CORNER_PERCENT)))
             }
         }
     }

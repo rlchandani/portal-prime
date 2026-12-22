@@ -31,6 +31,8 @@ class AnnouncementQueueTest {
       if (endAtOnce) done(true)
       return { log += "silence"; done(false) }
     }
+    var pingUntil = 0L
+    override fun pingLeftMs() = (pingUntil - time).coerceAtLeast(0L)
     override fun later(delayMs: Long, block: () -> Unit) { timers += time + delayMs to block }
     fun advance(ms: Long) {
       time += ms
@@ -146,6 +148,29 @@ class AnnouncementQueueTest {
     queue.stop()
     port.advance(1_300)
     assertFalse("say b" in port.log)
+  }
+
+  @Test fun wordsWaitForACriticalPingAndTheirChimeStillComesFirst() {
+    port.pingUntil = 5_800
+    queue.offer("a", 1f, delayMs = 1_300)
+    port.advance(5_800); port.advance(1_299)
+    assertEquals(listOf("hold"), port.log)
+    port.advance(1)
+    assertEquals(listOf("hold", "say a"), port.log)
+    port.advance(AnnouncementQueue.MAX_SPEECH_MS - 1_301)
+    assertTrue("the ping doesn't shorten its time", queue.speaking)
+    port.advance(1)
+    assertEquals("timed_out", queue.lastEnd)
+  }
+
+  @Test fun aPingThatStartsDuringTheChimeHoldsTheWordsAndStoppingForgetsThem() {
+    queue.offer("a", 1f, delayMs = 1_300)
+    port.pingUntil = 6_000
+    port.advance(1_300)
+    assertEquals(listOf("hold"), port.log)
+    queue.stop()
+    port.advance(6_000)
+    assertFalse("say a" in port.log)
   }
 
   @Test fun theReasonIsTheOneThatMattersMost() {

@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import java.util.Calendar
+import kotlin.math.roundToInt
 
 /**
  * Screen brightness + auto-brightness, and a launcher "Night Shift" warm tint.
@@ -58,13 +59,19 @@ object DisplayControl {
     val raw = runCatching {
       Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
     }.getOrDefault(128)
-    return (raw * 100f / 255f).toInt().coerceIn(0, 100)
+    return brightnessPercentOf(raw)
   }
+
+  /** Pure: the system's 0..255 as a percent. Rounded, as [brightnessRaw] is, so a chosen percent reads back as itself. */
+  internal fun brightnessPercentOf(raw: Int): Int = (raw * 100f / 255f).roundToInt().coerceIn(0, 100)
+
+  /** Pure: a chosen percent as the system's 1..255. */
+  internal fun brightnessRaw(percent: Int): Int = (percent.coerceIn(1, 100) * 255f / 100f).roundToInt().coerceIn(1, 255)
 
   /** Set brightness from a 0..100 percent. Returns true if the write stuck. Also drops
    * auto-brightness to manual so the value isn't immediately overridden. */
   fun setBrightnessPercent(context: Context, percent: Int): Boolean {
-    val raw = (percent.coerceIn(1, 100) * 255 / 100).coerceIn(1, 255)
+    val raw = brightnessRaw(percent)
     runCatching {
       Settings.System.putInt(
           context.contentResolver,
@@ -72,7 +79,7 @@ object DisplayControl {
           Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
       Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, raw)
     }
-    return brightnessPercent(context) == (raw * 100f / 255f).toInt().coerceIn(0, 100)
+    return brightnessPercent(context) == brightnessPercentOf(raw)
   }
 
   /** Whether auto-brightness (adaptive) is on. */
@@ -107,13 +114,29 @@ object DisplayControl {
           }
           .getOrDefault(0)
 
+  /**
+   * Pure: what the volume slider shows at step [step] of [max]. The Portal has about 15 steps, so [shown] stays while it
+   * still means that step; otherwise a drag to 50% would jump to 53% by itself.
+   */
+  internal fun volumeShown(shown: Int, step: Int, max: Int): Int =
+      if (max <= 0 || volumeStep(shown, max) == step) shown else step * 100 / max
+
+  /** Pure: the step nearest to [percent]. */
+  internal fun volumeStep(percent: Int, max: Int): Int = (percent.coerceIn(0, 100) * max + 50) / 100
+
+  /** [shown], or the volume the Portal is really at once that is another step. */
+  fun mediaVolumeShown(context: Context, shown: Int): Int = runCatching {
+    val am = audio(context)
+    volumeShown(shown, am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC),
+        am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC))
+  }.getOrDefault(shown)
+
   /** Set the media-stream volume from a 0..100 percent (mapped to the device's step range). */
   fun setMediaVolumePercent(context: Context, percent: Int) {
     runCatching {
       val am = audio(context)
       val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
-      val steps = (percent.coerceIn(0, 100) * max + 50) / 100 // round to nearest step
-      am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, steps, 0)
+      am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, volumeStep(percent, max), 0)
     }
   }
 

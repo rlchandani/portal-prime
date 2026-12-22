@@ -31,6 +31,13 @@ class NewsConfigIdentityTest {
     assertEquals(listOf(before[1]), NewsConfig.load(it.context)); assertEquals(1, it.applies)
   }
 
+  @Test fun aFeedAlreadyInTheListIsNotAddedTwice() = fixture(listOf(feed(5L, "A", "https://example.test/rss"))) {
+    assertEquals(false, NewsConfig.add(it.context, "Again", " https://example.test/rss/ "))
+    assertEquals(1, NewsConfig.load(it.context).size); it.assertReadOnly()
+    assertEquals(true, NewsConfig.add(it.context, "Other", "https://example.test/other"))
+    assertEquals(2, NewsConfig.load(it.context).size)
+  }
+
   @Test fun removingFirstDuplicatePreservesSecondFeed() = fixture(duplicates()) {
     val before = NewsConfig.load(it.context)
     NewsConfig.remove(it.context, before[0].id)

@@ -86,6 +86,8 @@ internal class SpokenAnnouncements private constructor(private val app: Context)
     worker.schedule({ runCatching(block) }, delayMs, TimeUnit.MILLISECONDS)
   }
 
+  override fun pingLeftMs(): Long = CriticalPing.household.leftMs()
+
   override fun refusal(): SpeakResult? = facts(askJarvis = false).refusal()
       ?: SpeakResult.ENGINE_STUCK.takeIf { speech?.stuck == true }
       ?: voice().refusal

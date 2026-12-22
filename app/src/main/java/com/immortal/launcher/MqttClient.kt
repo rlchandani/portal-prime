@@ -67,6 +67,10 @@ class MqttClient(
   private val writeLock = Any()
   private var packetId = 0
 
+  /** CONNACK return code of a [connect] the broker answered with no; null when it never answered. */
+  @Volatile var refusal: Int? = null
+    private set
+
   /**
    * Open the socket and complete the MQTT handshake. Returns true on CONNACK accepted. Every step
    * has a time limit, so something that accepts TCP but never answers can't hold the caller, and
@@ -90,6 +94,7 @@ class MqttClient(
     val ack = readPacket() ?: return false
     // CONNACK (0x20): byte[1] is the return code; 0 = accepted.
     val accepted = ack.type == 0x20 && ack.body.size >= 2 && ack.body[1].toInt() == 0
+    if (!accepted && ack.type == 0x20 && ack.body.size >= 2) refusal = ack.body[1].toInt() and 0xff
     // From here the pinger draws an answer well inside the keep-alive; longer silence is a dead link.
     if (accepted) s.soTimeout = keepAliveSec * 1000 + READ_GRACE_MS
     return accepted

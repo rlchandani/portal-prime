@@ -104,9 +104,14 @@ object CountdownConfig {
     }.getOrDefault(emptyList())
   }
 
-  /** Events sorted by how soon they occur (soonest first). */
-  fun loadSorted(context: Context): List<Event> =
-      load(context).sortedBy { it.daysUntil() }
+  /** Soonest first; one-off events that are over come last, the latest of them first. */
+  fun loadSorted(context: Context): List<Event> = sorted(load(context))
+
+  /** Pure. */
+  internal fun sorted(events: List<Event>, now: Calendar = Calendar.getInstance()): List<Event> =
+      events.map { it to it.daysUntil(now) }
+          .sortedWith(compareBy({ (_, days) -> days < 0 }, { (_, days) -> kotlin.math.abs(days) }))
+          .map { it.first }
 
   private fun save(context: Context, events: List<Event>) {
     val arr = JSONArray()

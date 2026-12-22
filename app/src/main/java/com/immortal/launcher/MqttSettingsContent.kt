@@ -102,6 +102,8 @@ internal fun MqttContent() {
     val stored = synchronized(SettingsDomains.mqtt) {
       // Submit only deliberate edits; untouched fields may have newer companion values.
       val changes = baseline.editedValues(host, chosenPort, user, pass, useTls)
+      // The field held the saved password, so an emptied one is a removal, not "unchanged".
+      if ((changes["password"] as? String)?.isBlank() == true) SettingsDomains.mqtt.clearSecret(context, "password")
       if (changes.isNotEmpty()) {
         val body = JSONObject()
         changes.forEach { (key, value) -> body.put(key, value) }
@@ -248,8 +250,8 @@ internal fun MqttContent() {
                 checked = useTls,
                 onCheckedChange = { on ->
                   useTls = on
-                  // The registry selects defaults using the current saved port.
-                  apply()
+                  // The registry selects defaults using the current saved port. Nothing saved: the switch goes back.
+                  if (!apply()) useTls = baseline.useTls
                 },
                 modifier = Modifier.semantics { contentDescription = "Use TLS / SSL" },
             )
@@ -260,7 +262,7 @@ internal fun MqttContent() {
           // Live connection status — gives Apply visible feedback (Connecting… → Connected).
           error?.let { Text(it, color = IosRed, fontSize = Sizes.rowSub, modifier = Modifier.padding(horizontal = CardInset, vertical = 18.dp)) }
           Text(
-              status.ifBlank { "Starting…" },
+              MqttStatus.line(baseline.host, status),
               color = IosBlue,
               fontSize = Sizes.rowSub,
               modifier = Modifier.padding(start = CardInset, end = CardInset, top = 12.dp, bottom = 16.dp),

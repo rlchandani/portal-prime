@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.immortal.launcher.ui.components.OnResumeAfterFirstComposition
 import com.immortal.launcher.ui.theme.PortalPrimeTheme
 
 import java.util.Calendar
@@ -40,6 +41,10 @@ internal fun CountdownSettingsContent() {
     val context = LocalContext.current
     val onBack = rememberApprovedSettingsBack()
     var events by remember { mutableStateOf(CountdownConfig.loadSorted(context)) }
+    // Tools may have changed the list, from another page of this Activity or from its own.
+    val pageActive = LocalApprovedLauncherPageActive.current
+    LaunchedEffect(pageActive) { if (pageActive) events = CountdownConfig.loadSorted(context) }
+    OnResumeAfterFirstComposition { events = CountdownConfig.loadSorted(context) }
     var label by remember { mutableStateOf("") }
     var emoji by remember { mutableStateOf("🎂") }
     val initialDate = remember { Calendar.getInstance() }

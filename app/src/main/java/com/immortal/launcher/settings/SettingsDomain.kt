@@ -144,6 +144,21 @@ class SettingsDomain<S>(
       }
 
   /**
+   * Removes the stored secret [key]. In [apply] a blank secret means "unchanged", because clients never see the value;
+   * only a form on this Portal that was filled with it can tell that somebody emptied it on purpose.
+   */
+  fun clearSecret(c: Context, key: String): Boolean =
+      synchronized(this) {
+        val spec = specs.filterIsInstance<StringSpec<S>>().firstOrNull { it.secret && it.key == key }
+            ?: return@synchronized false
+        spec.set(c, "")
+        valuesApplied?.invoke(c, id, setOf(key))
+        changes.tryEmit(id)
+        onApplied(c, setOf(key))
+        true
+      }
+
+  /**
    * Apply every present key WITHOUT firing [onApplied]. For callers that already run their own
    * side effects (e.g. `FleetScreensaver.apply`, whose route handlers call `afterScreensaverApply`
    * themselves) — delegating their value writes here unifies the spec definitions without

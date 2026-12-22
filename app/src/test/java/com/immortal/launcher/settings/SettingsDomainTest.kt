@@ -320,6 +320,19 @@ class SettingsDomainTest {
   }
 
   @Test
+  fun clearSecret_removesAStoredSecret_andNothingElse() {
+    val stored = mutableMapOf("pw" to "hunter2", "name" to "me")
+    val batches = mutableListOf<Set<String>>()
+    val d = SettingsDomain(id = "t", title = "T", load = { Snap() }, onApplied = { _, keys -> batches.add(keys) }, specs = listOf(
+        StringSpec<Snap>("pw", "Password", get = { stored.getValue("pw") }, set = { _, v -> stored["pw"] = v }, secret = true),
+        StringSpec<Snap>("name", "Name", get = { stored.getValue("name") }, set = { _, v -> stored["name"] = v })))
+    assertTrue(d.clearSecret(ctx, "pw"))
+    assertFalse("only secrets", d.clearSecret(ctx, "name"))
+    assertEquals(mapOf("pw" to "", "name" to "me"), stored)
+    assertEquals(listOf(setOf("pw")), batches)
+  }
+
+  @Test
   fun schemaJson_tagsSections_injectsDefaults_gatesHidden() {
     val d =
         SettingsDomain(

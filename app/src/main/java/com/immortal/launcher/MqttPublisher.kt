@@ -25,6 +25,20 @@ import org.json.JSONObject
 /** Live status string for the settings screen (mirrors MultiRoomStatus). */
 object MqttStatus {
   @Volatile var text: String = ""
+
+  // MQTT 3.1.1 CONNACK codes: bad user name or password, and not authorized (Mosquitto's answer to both).
+  private val LOGIN_REFUSED = setOf(4, 5)
+
+  /** Pure: why a connection failed; [refusal] is [MqttClient.refusal]. */
+  internal fun failure(host: String, refusal: Int?): String = when (refusal) {
+    null -> "Can't reach broker at $host"
+    in LOGIN_REFUSED -> "$host refused the username or password"
+    else -> "$host refused the connection"
+  }
+
+  /** Pure: the line under the form. Without a saved [host] the publisher never starts, so it has nothing to say. */
+  internal fun line(host: String, text: String): String =
+      if (host.isBlank()) "Enter your broker's address and tap Apply." else text.ifBlank { "Starting…" }
 }
 
 /**
@@ -191,7 +205,7 @@ class MqttPublisher(private val appContext: Context) {
         release(c)
         // Settings changed mid-attempt: that is why it ended, so try the new ones straight away.
         if (target != MqttEndpoint.load(appContext)) continue
-        MqttStatus.text = "Can't reach broker at $host"
+        MqttStatus.text = MqttStatus.failure(host, c.refusal)
         sleep(BACKOFF_MS)
         continue
       }

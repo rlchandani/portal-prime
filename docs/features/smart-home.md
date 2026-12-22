@@ -120,6 +120,8 @@ text-to-speech engine; the line under the switch says whether this one can speak
   just audio. Useful for chimes that shouldn't change what's on screen.
 - **Replace, don't stack**: a new toast arriving while one is showing replaces
   it. The previous sound keeps playing unless the new payload has its own `sound`.
+- **A smoke, leak, gas or carbon monoxide alert comes first**: a toast arriving (or showing) meanwhile waits and
+  shows once the alert is over, oldest first, up to six. The alert's own time doesn't count against them, up to an hour in all; toasts that need a tap are kept longer.
 - **DND audio gate**: when the system is in Do Not Disturb, sound is suppressed
   but the toast still renders. The visual is the polite signal that the device
   received the alert.

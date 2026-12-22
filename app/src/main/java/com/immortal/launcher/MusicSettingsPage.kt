@@ -85,7 +85,8 @@ private fun ClearHistoryRow() {
   var confirming by remember { mutableStateOf(false) }
   var cleared by remember { mutableStateOf(false) }
   when {
-    cleared -> NavRow("Music history cleared", enabled = false) {}
+    cleared -> NavRow("Music history cleared", subLabel = "A Portal that is off now may keep its history. Clear again once it is back on.",
+        enabled = false) {}
     confirming -> {
       NavRow("Clear on every Portal?", value = "Clear") {
         MusicHistoryFeature.clear(context)

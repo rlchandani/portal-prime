@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.immortal.launcher.ui.components.OnResumeAfterFirstComposition
 import com.immortal.launcher.ui.theme.PortalPrimeTheme
 
 class NewsSettingsActivity : ComponentActivity() {
@@ -29,7 +30,7 @@ private val FEED_SUGGESTIONS =
     listOf(
         "BBC" to "https://feeds.bbci.co.uk/news/world/rss.xml",
         "NPR" to "https://feeds.npr.org/1001/rss.xml",
-        "Reuters" to "https://www.reutersagency.com/feed/",
+        "The Guardian" to "https://www.theguardian.com/world/rss",
         "Hacker News" to "https://hnrss.org/frontpage",
         "The Verge" to "https://www.theverge.com/rss/index.xml",
         "Ars Technica" to "https://feeds.arstechnica.com/arstechnica/index",
@@ -54,6 +55,10 @@ internal fun NewsSettingsContent() {
     var removal by remember { mutableStateOf<NewsConfig.Feed?>(null) }
     val subscribed = remember(feeds) { feeds.map { it.url }.toSet() }
     fun refresh() { feeds = NewsConfig.load(context) }
+    // Tools may have changed the list, from another page of this Activity or from its own.
+    val pageActive = LocalApprovedLauncherPageActive.current
+    LaunchedEffect(pageActive) { if (pageActive) refresh() }
+    OnResumeAfterFirstComposition { refresh() }
     Column {
         ApprovedEditorsCollection("Your news", feeds, key = { it.id }) { feed ->
             ApprovedEditorsCollectionRow(feed.name.ifBlank { "Feed" }, feed.url,
@@ -64,7 +69,8 @@ internal fun NewsSettingsContent() {
                 name = ""; url = ""; error = null; onBack()
             }) {
                 if (!approvedEditorsHttpUrl(url)) error = "Enter a public http:// or https:// RSS / Atom URL."
-                else { NewsConfig.add(context, name, url); name = ""; url = ""; error = null; refresh() }
+                else if (!NewsConfig.add(context, name, url)) error = "That feed is already in your list."
+                else { name = ""; url = ""; error = null; refresh() }
             }
         }) {
             ApprovedEditorsField("Name (optional)", name, { name = it })

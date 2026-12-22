@@ -73,15 +73,18 @@ object NewsConfig {
     prefs(context).edit().putString(KEY, arr.toString()).apply()
   }
 
+  /** False when nothing was added: a blank address, or a feed already in the list. */
   @Synchronized
-  fun add(context: Context, name: String, url: String) {
+  fun add(context: Context, name: String, url: String): Boolean {
     val clean = url.trim()
-    if (clean.isBlank()) return
+    if (clean.isBlank()) return false
     val feeds = load(context)
+    if (feeds.any { it.url.trimEnd('/') == clean.trimEnd('/') }) return false
     val ids = feeds.mapTo(HashSet()) { it.id }
     var id = System.currentTimeMillis()
     while (id in ids) id = nextId(id)
     save(context, feeds + Feed(id, name.trim(), clean))
+    return true
   }
 
   @Synchronized

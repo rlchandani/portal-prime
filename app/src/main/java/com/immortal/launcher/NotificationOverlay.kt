@@ -39,13 +39,16 @@ import android.widget.TextView
  * timer, and re-arms a new one. Tap dismisses early and fires the payload's `on_tap` action
  * (the host passes the dispatcher in — the overlay doesn't know about HA routing).
  *
+ * Windows of this kind stack in the order they were added, so nothing is drawn while a smoke, leak, gas or CO takeover
+ * is up ([CriticalTakeover]): the message waits and shows once the takeover is over ([NotifyTurns]).
+ *
  * See `docs/design/mqtt-notifications.md` for the full schema and behavior contract.
  */
 object NotificationOverlay {
   private const val TAG = "ImmortalNotifyOverlay"
   private const val IMAGE_MAX_BYTES = 8 * 1024 * 1024
   private const val IMAGE_BUDGET_MS = 8_000L
-  private val main = Handler(Looper.getMainLooper())
+  private val main by lazy { Handler(Looper.getMainLooper()) }
 
   @Volatile private var host: AccessibilityService? = null
 
@@ -55,6 +58,12 @@ object NotificationOverlay {
   private var view: View? = null
   private var dismissAt: Long = 0
   private var onTapCallback: (() -> Unit)? = null
+  internal val turns = NotifyTurns(object : NotifyTurns.Screen {
+    override val ready: Boolean get() = host != null && wm != null
+    override fun draw(item: NotifyWaiting.Item) = showInternal(item)
+    override fun clear() = hideInternal()
+    override fun soon(block: () -> Unit) { main.post { block() } }
+  })
 
   // --- lifecycle (called by BarWatchService) ----------------------------------
 
@@ -62,12 +71,13 @@ object NotificationOverlay {
     main.post {
       host = service
       wm = service.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+      turns.hostUp()
     }
   }
 
   fun detach() {
-    main.post { hideInternal() }
     main.post {
+      turns.hostLost()
       host = null
       wm = null
     }
@@ -82,21 +92,22 @@ object NotificationOverlay {
    * is tapped before auto-dismiss; the overlay itself doesn't know about HA routing.
    */
   fun show(spec: NotifyPayload, onTap: (() -> Unit)? = null) {
-    main.post { showInternal(spec, onTap) }
+    main.post { turns.offer(NotifyWaiting.Item(spec, onTap, MonotonicMs.now())) }
   }
 
-  private fun showInternal(spec: NotifyPayload, onTap: (() -> Unit)?) {
+  private fun showInternal(item: NotifyWaiting.Item): Boolean {
+    val spec = item.spec
     val ctx = host ?: run {
       // Boot race: MqttPublisher may receive a notify before BarWatchService.onServiceConnected
       // has fired. Drop with a log so it's visible in logcat — producers can retry.
       Log.w(TAG, "show() before attach(); dropping payload")
-      return
+      return false
     }
-    val wmgr = wm ?: return
+    val wmgr = wm ?: return false
 
     // Cancel any in-flight auto-dismiss before we replace.
     main.removeCallbacks(dismissRunnable)
-    onTapCallback = onTap
+    onTapCallback = item.onTap
     removeView(wmgr)
 
     val card = buildCard(ctx, spec)
@@ -135,6 +146,7 @@ object NotificationOverlay {
       val cb = onTapCallback
       hideInternal()
       runCatching { cb?.invoke() }
+      turns.ended()
     }
 
     // Schedule auto-dismiss unless duration is 0 (acknowledgement-required).
@@ -150,16 +162,17 @@ object NotificationOverlay {
       val imageView = card.findViewWithTag<ImageView>(IMAGE_TAG) ?: return@let
       loadImage(src, imageView, card.findViewWithTag(IMAGE_PROBLEM_TAG))
     }
+    return view === card
   }
 
   /** Hide and free the current toast without firing on-tap. Safe to call repeatedly. */
   fun dismiss() {
-    main.post { hideInternal() }
+    main.post { turns.ended() }
   }
 
   // --- internals --------------------------------------------------------------
 
-  private val dismissRunnable = Runnable { hideInternal() }
+  private val dismissRunnable = Runnable { turns.ended() }
 
   private fun hideInternal() {
     main.removeCallbacks(dismissRunnable)

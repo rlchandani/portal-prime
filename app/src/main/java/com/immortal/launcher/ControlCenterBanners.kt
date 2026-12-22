@@ -127,7 +127,9 @@ internal object ControlCenterBanners {
         queue = queue.add(CcBannerQueue.Item(replaced, OverlayHoldStore.now()))
       if (decision.sound) {
         val volume = ((chime?.volume ?: 0) / PERCENT).coerceIn(MIN_VOLUME, 1f)
-        AlarmSound.duck(CRITICAL_RINGS * RING_GAP_MS + RING_TAIL_MS) // the alarm shares this stream
+        val pingMs = CRITICAL_RINGS * RING_GAP_MS + RING_TAIL_MS
+        AlarmSound.duck(pingMs) // the alarm shares this stream
+        CriticalPing.household.sounding(pingMs)
         runCatching { ChimePlayer.playPing(app, CRITICAL_RINGS, volume) }.onFailure { Log.w(TAG, "alert sound failed", it) }
       }
     }

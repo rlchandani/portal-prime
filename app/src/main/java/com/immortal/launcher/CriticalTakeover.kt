@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.util.Log
 
 /**
  * Whether a smoke, leak, gas or CO takeover has the screen. Windows of the same kind stack in the order they were
@@ -14,8 +15,16 @@ import android.content.Context
  * ([ScreenOwner.cardsWait]). Kept by [ControlCenterBanners] with the alert it holds, a parked one included.
  */
 internal object CriticalTakeover {
+  /** The message overlay. */
+  internal interface Messages {
+    fun stepAside()
+    fun stepBack()
+  }
+
   @Volatile var up = false
     private set
+  /** Replaceable so tests can watch it. */
+  internal var messages: () -> Messages = { NotificationOverlay.turns }
 
   /**
    * Main thread. Call before the takeover is drawn or the panel lit: cards already showing leave first. [attended]:
@@ -27,6 +36,10 @@ internal object CriticalTakeover {
     if (now) {
       context?.let(SleepScheduler::onWakingStarted)
       ScreenOwner.cardsStepAside()
-    } else context?.let { ScreenOwner.ownerEnded(it, attended) }
+      runCatching { messages().stepAside() }.onFailure { Log.w("ImmortalScreen", "a message didn't step aside", it) }
+    } else {
+      context?.let { ScreenOwner.ownerEnded(it, attended) }
+      runCatching { messages().stepBack() }.onFailure { Log.w("ImmortalScreen", "a message didn't come back", it) }
+    }
   }
 }
