@@ -51,6 +51,12 @@ class SettingsDomain<S>(
     return apply(c, allowed) to refused
   }
 
+  /** Text settings holding a password, key or private link: their values must not leave this Portal. */
+  fun privateKeys(): Set<String> =
+      specs.filterIsInstance<StringSpec<S>>().filter { it.secret || it.mask != null }.mapTo(HashSet()) { it.key }
+
+  internal fun stringKeys(): Set<String> = specs.filterIsInstance<StringSpec<S>>().mapTo(HashSet()) { it.key }
+
   /** The flat legacy wire payload — every spec's current value. Pure over the snapshot. */
   fun flatJson(s: S): JSONObject {
     val out = JSONObject()

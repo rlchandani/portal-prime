@@ -33,9 +33,22 @@ internal object SettingsJarvisContext {
           val domain = control.substringBefore('.', "")
           val key = control.substringAfter('.', "")
           val flat = values.getOrPut(domain) { runCatching { SettingsRegistry.domain(domain)?.flatJson(context) }.getOrNull() }
-          ScreenContext.SettingsRow(control, row.title, flat?.opt(key)?.takeUnless { it == JSONObject.NULL })
+          val private = key in SettingsRegistry.domain(domain)?.privateKeys().orEmpty()
+          ScreenContext.SettingsRow(control, row.title, shown(flat?.opt(key)?.takeUnless { it == JSONObject.NULL }, private))
         }
     return ScreenContext.settings(title, path, rows)
+  }
+
+  private val LINK = Regex("^\\s*[a-zA-Z][a-zA-Z0-9+.-]*://")
+
+  /**
+   * [value] as Jarvis may hear it. Screen context goes to Gemini, so a password, key or private feed is only ever
+   * "set" or "not set", and so is any link: a shared album or calendar address works like a key.
+   */
+  internal fun shown(value: Any?, private: Boolean): Any? = when {
+    private -> if (value?.toString().isNullOrBlank()) "not set" else "set"
+    value is String && LINK.containsMatchIn(value) -> "set"
+    else -> value
   }
 
   /** Rows anywhere in Settings matching [query], ranked like Settings search; each word tried alone if none match. */
