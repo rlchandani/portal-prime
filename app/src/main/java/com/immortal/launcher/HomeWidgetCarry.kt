@@ -64,7 +64,14 @@ internal class HomeWidgetCarry {
       val fromPage: Int,
   )
 
-  data class Undo(val before: List<HomeWidgetStore.HomeWidget>, val after: List<HomeWidgetStore.HomeWidget>, val text: String)
+  data class Undo(val before: List<HomeWidgetStore.HomeWidget>, val after: List<HomeWidgetStore.HomeWidget>,
+      val label: String, val page: Int) {
+    val text: String get() = "$label moved to page ${page + 1}"
+
+    /** Done closed the page the widget left ([closed], from [saved]): Undo now brings that page back as well. */
+    fun afterClosing(saved: List<HomeWidgetStore.HomeWidget>, closed: HomeSlots.ClosedPages): Undo =
+        if (after != saved) this else copy(after = closed.widgets, page = closed.pageNow(page))
+  }
 
   /** Customize on Portal+ with nothing placing: the only time a drag may be carried. Read by the grids. */
   var offered by mutableStateOf(false)

@@ -70,6 +70,7 @@ internal fun ApprovedHomePagedWidgets(
   var pageIndex by remember { mutableStateOf(0) }
   var counterFocused by remember { mutableStateOf(false) }
   val navigation = remember { ApprovedHomePagerNavigation() }
+  val carry = remember { HomeWidgetCarry() }
   val addFlow = LocalHomeAddFlow.current
   val savedPages = remember(widgets) { HomePresentation.page(widgets, 0).count }
   val targetPage = addFlow?.targetPage
@@ -101,14 +102,16 @@ internal fun ApprovedHomePagedWidgets(
     gaps = null
     val closed = HomeSlots.closeEmptyPages(widgets, session.kept) ?: return@LaunchedEffect
     val shown = closed.pageNow(pageIndex)
-    if (onChanged(widgets, closed.widgets) && shown != pageIndex) changePage(shown)
+    if (!onChanged(widgets, closed.widgets)) return@LaunchedEffect
+    carry.undo = carry.undo?.afterClosing(widgets, closed)
+    if (shown != pageIndex) changePage(shown)
   }
   val pageFull = remember(widgets, page.index, editMode) {
     editMode && addFlow != null && HomeSlots.emptySlots(widgets, page.index).isEmpty()
   }
   Column(modifier) {
     ApprovedWidgetArea(widgets, page, editMode, host, manager, edit,
-        onEnterEdit = onEnterEdit, onPageChanged = changePage, navigation = navigation,
+        onEnterEdit = onEnterEdit, onPageChanged = changePage, navigation = navigation, carry = carry,
         preserveCounterFocus = counterFocused,
         modifier = Modifier.weight(1f).fillMaxWidth(), extraPage = extraPage)
     // A slim row under the widgets for page dots (and Add widget while customizing). No heading or
