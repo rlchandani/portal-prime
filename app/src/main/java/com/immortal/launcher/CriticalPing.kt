@@ -8,12 +8,16 @@ package com.immortal.launcher
 
 /**
  * While the ping of a critical alert sounds, a Home Assistant message's sound or speech would mask it, so those start
- * just after it. Only the ping: during the rest of the alert they are heard as usual. Any thread.
+ * just after it, and one already playing is stopped ([silence]). Only the ping: during the rest of the alert they are
+ * heard as usual. Any thread.
  */
-internal class CriticalPing(private val now: () -> Long) {
+internal class CriticalPing(private val silence: () -> Unit = {}, private val now: () -> Long) {
   @Volatile private var untilMs: Long? = null
 
-  fun sounding(forMs: Long) { untilMs = now() + forMs }
+  fun sounding(forMs: Long) {
+    untilMs = now() + forMs
+    silence()
+  }
 
   fun leftMs(): Long = untilMs?.let { (it - now()).coerceAtLeast(0L) } ?: 0L
 
@@ -23,5 +27,5 @@ internal class CriticalPing(private val now: () -> Long) {
     if (left == 0L) block() else later(left) { after(later, block) }
   }
 
-  companion object { val household = CriticalPing(MonotonicMs::now) }
+  companion object { val household = CriticalPing({ CriticalAnswers.silenceMessages() }, MonotonicMs::now) }
 }

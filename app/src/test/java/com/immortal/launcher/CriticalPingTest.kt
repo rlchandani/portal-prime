@@ -42,6 +42,16 @@ class CriticalPingTest {
     assertTrue(played)
   }
 
+  @Test fun aMessageAlreadyPlayingStopsWhenThePingStarts() {
+    val before = CriticalAnswers.silenceMessages
+    var silenced = 0
+    CriticalAnswers.silenceMessages = { silenced++ }
+    try {
+      CriticalPing.household.sounding(0L)
+      assertEquals(1, silenced)
+    } finally { CriticalAnswers.silenceMessages = before }
+  }
+
   @Test fun answeringTheAlertSilencesMessages() {
     val before = CriticalAnswers.silenceMessages
     var silenced = 0
