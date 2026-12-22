@@ -30,6 +30,11 @@
     let current = null, incoming = null, outgoing = null, prev = null;
     let stopped = false, paused = false, queued = null, promotionFrame = null, handoff = null;
     let history = [], historyIndex = -1;
+    // Photos added while running that no beat has asked for yet: they stay next in line.
+    const fresh = new Map();
+    let lastAsked = null;
+    const held = new Set();
+    const shuffles = !opts.mode || opts.mode === "shuffle";
     const clocks = { beat: null, fade: null, resize: null, handoff: null, relay: null };
     // The dim lands at once, under the system's own rotation animation, so the old layout is
     // never seen stretched to the new window; the re-laid beat then reveals over 500 ms.
@@ -94,7 +99,7 @@
       // Photo bands (SS.paintStrips) wait for this dissolve to end.
       if (outgoing) { if (SS.fades) SS.fades.begin(outgoing); arm("fade", finishFade, XFADE_MS + 100); }
       else if (opts.onSettled) opts.onSettled(scene.modeId);
-      if (!opts.mode || opts.mode === "shuffle") {
+      if (shuffles) {
         arm("beat", () => advance("auto"), Math.max(SS.BEAT[scene.modeId] || intervalMs, intervalMs));
       }
       if (!outgoing && queued) { const direction = queued; queued = null; navigate(direction); }
@@ -198,13 +203,60 @@
       };
       promotionFrame = requestAnimationFrame(step);
     }
-    function beatDeck() {
+    function beatDeck(replay) {
       let watching = false;
       try { watching = !!(window.Android && window.Android.isWatching && window.Android.isWatching()); } catch (_) {}
-      return SS.peopleDeck(deck, watching);
+      const view = SS.peopleDeck(deck, watching);
+      if (replay) return view;
+      let next = fresh.size ? SS.mergeDeck(view, cursor.i, [...fresh.values()], [], Infinity) : { deck: view, cursor: cursor.i };
+      next = SS.notAgain(next.deck, next.cursor, lastAsked);
+      cursor.i = next.cursor;
+      return next.deck === view ? view : refill(view, next.deck);
+    }
+    // Modes hold their deck for as long as they run, so it is changed in place.
+    function refill(list, photos) { const next = photos.slice(); list.length = 0; next.forEach(p => list.push(p)); return list; }
+    // The photo list changed: nothing on screen moves, the next photo to load comes from the new list. This page
+    // owns the list; the answer is what it holds now (photo ids), which the host works from next time. A change that
+    // would leave nothing to show is not taken.
+    function update(change) {
+      if (stopped) return false;
+      const removed = new Set(change.removed), scenes = [current, incoming].filter(Boolean);
+      const active = scenes.length ? scenes[scenes.length - 1].view : deck;
+      const before = active.slice(), at = cursor.i, max = change.max || Infinity;
+      let next = SS.mergeDeck(before, at, change.front, removed, max);
+      const have = new Set(next.deck.map(p => p.seed));
+      const back = change.back.filter(p => !have.has(p.seed)).slice(0, Math.max(0, max - next.deck.length));
+      next = SS.notAgain(next.deck.concat(back), next.cursor, lastAsked);
+      if (next.deck.length) {
+        const kept = new Set(next.deck.map(p => p.seed));
+        new Set([deck, ...scenes.map(scene => scene.view)]).forEach(list => {
+          if (list === active) { refill(list, next.deck); return; }
+          // Another order of the same photos (faces first while someone watches).
+          const own = SS.mergeDeck(list, at, change.front, removed, Infinity).deck.filter(p => kept.has(p.seed));
+          const listed = new Set(own.map(p => p.seed));
+          refill(list, own.concat(next.deck.filter(p => !listed.has(p.seed))));
+        });
+        cursor.i = next.cursor;
+        if (cursor.ahead) cursor.ahead = cursor.ahead.filter(seed => kept.has(seed));
+        change.front.forEach(p => fresh.set(p.seed, p));
+        [...fresh.keys()].forEach(seed => { if (!kept.has(seed)) fresh.delete(seed); });
+        new Set([...history, ...scenes, ...held]).forEach(entry => {
+          entry.start = SS.remapStart(before, active, entry.start); entry.moved = true;
+        });
+        // A strip is dealt once and loops; the next one takes the new photos.
+        if (opts.mode === "filmstrip" && change.front.length && current) advance("auto");
+      }
+      keepGoing();
+      return deck.map(p => p.id);
+    }
+    // Whatever happened to the list, a show with no beat on its way gets one.
+    function keepGoing() {
+      if (stopped || incoming || outgoing || handoff || clocks.beat || clocks.relay) return;
+      if (!current || shuffles || !deck.length) arm("beat", () => advance("auto"), Math.min(intervalMs, 5000));
     }
     function advance(direction = "next") {
-      if (stopped || !deck.length || (paused && direction === "auto")) return false;
+      if (stopped || (paused && direction === "auto")) return false;
+      if (!deck.length) { keepGoing(); return false; }
       if (outgoing || handoff) { queued = direction; return true; }
       disarm("beat");
       const navigationIndex = incoming && incoming.historyIndex != null ?
@@ -226,25 +278,28 @@
       if (!SS.MODES[modeId]) modeId = "kenBurns";
       // Replaying a beat replays its deck order, early-shown pair photos included.
       if (target) { cursor.i = target.start; cursor.ahead = []; }
+      const view = beatDeck(!!target);
       const layer = document.createElement("div");
       const layered = LAYERED_MODES.has(modeId);
       layer.className = "ss-beat freeze" + (layered ? " layered" : "") + (layered && current ? " prewarm" : "");
       layer.style.setProperty("--motion-duration", (intervalMs + MOTION_OVERLAP_MS) + "ms");
       stage.appendChild(layer);
-      const scene = { layer, modeId, start: cursor.i, historyIndex: targetIndex, live: true, ready: false,
+      const scene = { layer, view, modeId, start: cursor.i, historyIndex: targetIndex, live: true, ready: false,
         nativeToken: "ss-" + (++sceneSequence), relay, cls, landscape: innerWidth > innerHeight };
       incoming = scene;
       const ctx = {
         root: layer, deck, cursor, W: innerWidth, H: innerHeight, cls, nativeToken: scene.nativeToken,
-        url: photoSizer(cls),
+        url: askedFor(photoSizer(cls)),
         photoMs: intervalMs, microMs: intervalMs, motionMs: intervalMs + MOTION_OVERLAP_MS,
         photoMotion: opts.photoMotion !== false,
         ambientMs: Math.min(9000, Math.max(3500, Math.round(intervalMs / 4))),
+        hold: () => { const place = { start: cursor.i }; held.add(place); return place; },
+        release: place => { held.delete(place); },
         record: start => { if (scene.live) remember(scene, start); },
         done: () => { if (scene === current && scene.live) advance("auto"); },
       };
       try {
-        scene.cleanup = SS.MODES[modeId].run(ctx, beatDeck());
+        scene.cleanup = SS.MODES[modeId].run(ctx, view);
         if (paused) scene.cleanup.pause();
         Promise.resolve(scene.cleanup.ready).then(ok => {
           if (!scene.live || stopped || incoming !== scene) return;
@@ -264,6 +319,9 @@
         arm("beat", () => advance("auto"), Math.min(intervalMs, 5000));
       }
       return true;
+    }
+    function askedFor(sizer) {
+      return (photo, edge, drawn) => { fresh.delete(photo.seed); lastAsked = photo.seed; return sizer(photo, edge, drawn); };
     }
     // Compact screens (the Mini) decode at most what is drawn: the display's long edge in device
     // pixels, or the size a mode says it draws (a pan or a cover crop runs past the screen). The
@@ -357,7 +415,7 @@
     }
     return {
       advance: () => navigate("next"), next: () => navigate("next"), previous: () => navigate("previous"),
-      pause, resume,
+      pause, resume, update,
       stop() {
         if (stopped) return;
         stopped = true; queued = null; cancelHandoff();

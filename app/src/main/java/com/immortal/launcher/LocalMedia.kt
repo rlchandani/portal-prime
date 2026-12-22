@@ -83,12 +83,14 @@ object LocalMedia {
    * at [max] media items and [maxScan] directory entries. Each physical directory
    * is visited once, including when aliases or parent links appear in the tree.
    * Stable order by path; the caller shuffles if the user asked for it.
+   * [onSkipped] reports a folder that could not be read.
    */
   fun enumerate(
       path: String,
       includeVideo: Boolean,
       max: Int = 2000,
       maxScan: Int = 20_000,
+      onSkipped: () -> Unit = {},
   ): List<MediaItem> {
     val out = ArrayList<MediaItem>()
     if (max <= 0 || maxScan <= 0) return out
@@ -102,7 +104,7 @@ object LocalMedia {
       PhotoSourceWork.checkpoint()
       val dir = stack.removeLast()
       if (!visitDirectory(dir, visited)) continue
-      val children = runCatching { dir.listFiles() }.getOrNull() ?: continue
+      val children = runCatching { dir.listFiles() }.getOrNull() ?: run { onSkipped(); null } ?: continue
       for (f in children.sortedBy { it.name.lowercase() }) {
         PhotoSourceWork.checkpoint()
         if (out.size >= max || scanned >= maxScan) break

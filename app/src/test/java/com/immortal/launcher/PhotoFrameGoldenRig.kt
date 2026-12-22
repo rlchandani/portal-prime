@@ -106,6 +106,8 @@ internal class PhotoFrameGoldenRig(
   data class Load(val asset: SlideshowAsset, val onReady: (List<SlideshowPhoto>, String?) -> Unit, val onFailure: () -> Unit)
   /** Source discoveries (Immich, WebDAV, shared album) waiting for their answer. */
   val discoveries = ArrayList<(Any?) -> Unit>()
+  /** What the newest of those discoveries would run on the photo source worker. */
+  private var discoveryBlock: Function0<Any?>? = null
   /** Engine preparations: the metadata step the WebView engine would run on its worker. */
   val preparations = ArrayList<(() -> Boolean) -> String>()
   private var viewerArgs: List<Any?> = emptyList()
@@ -342,6 +344,7 @@ internal class PhotoFrameGoldenRig(
     construct(SlideshowSourceDiscovery::class.java, special = { inv, _ ->
       if (inv.method.name != "load") UNHANDLED else {
         @Suppress("UNCHECKED_CAST") discoveries += inv.arguments[1] as (Any?) -> Unit
+        @Suppress("UNCHECKED_CAST") run { discoveryBlock = inv.arguments[0] as Function0<Any?> }
         null
       }
     })
@@ -583,6 +586,13 @@ internal class PhotoFrameGoldenRig(
 
   /** The newest source discovery answers with [result]. */
   fun discover(result: Any?) { discoveries.last()(result); flush("discover ${render(result)}") }
+
+  /** The newest source discovery really runs (a local folder) and answers with what it found. */
+  fun runDiscovery() {
+    val found = discoveryBlock!!.invoke()
+    discoveries.last()(found)
+    flush("run discovery")
+  }
 
   /** Runs the newest engine preparation as its worker would and records the photo list it built. */
   fun prepareEngine() { val json = preparations.last()({ true }); event("engine photos ${clean(json)}"); flush("prepareEngine") }

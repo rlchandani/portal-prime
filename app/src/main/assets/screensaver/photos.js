@@ -38,7 +38,7 @@
   const raw = fromBridge() || picsumFallback();
 
   // Normalize into the engine's photo objects. w/h may be 0/absent → measured lazily on first use.
-  const PHOTOS = raw.map((p, i) => ({
+  const photoOf = (p, i) => ({
     id: i,
     // The engine's duplicate-avoidance (SS.take exclude lists) keys photos by `seed`. The Chrome
     // mock's Picsum photos carry one natively; bridge photos must get one too or every photo
@@ -58,7 +58,8 @@
     // People-weight (0..1): how face-centric the photo is. Drives the presence-aware
     // deck bias (SS.peopleDeck) — people photos lead while someone is watching.
     pw: typeof p.pw === "number" ? p.pw : 0,
-  }));
+  });
+  const PHOTOS = raw.map(photoOf);
 
   // Measure a photo's real dimensions (once). Returns a promise resolving to the photo with w/h set.
   function measure(p, signal) {
@@ -105,6 +106,14 @@
   }
 
   window.PHOTOS = PHOTOS;
+  // Photos that joined the running show. The host names each by its index in its own photo list (`id`), which only
+  // ever grows, so a photo keeps its identity after others are deleted and when it comes back.
+  window.admitPhotos = function (items) {
+    return (items || []).map((p) => {
+      if (!PHOTOS[p.id]) PHOTOS[p.id] = photoOf(p, p.id);
+      return PHOTOS[p.id];
+    });
+  };
   window.measurePhoto = measure;
   window.premeasureAll = premeasureAll;
 

@@ -86,13 +86,15 @@
       if (!await running() || !active || busy) return false;
       if (paused) return run(fn);
       busy = true;
-      const start = ctx.cursor.i;
+      const before = ctx.cursor.i;
+      // The photo list may change while this composition loads; the host keeps the held place right.
+      const place = ctx.hold ? ctx.hold() : { start: before };
       try {
         const result = await fn();
-        if (active && result !== false && ctx.cursor.i !== start && ctx.record) ctx.record(start);
+        if (active && result !== false && (ctx.cursor.i !== before || place.moved) && ctx.record) ctx.record(place.start);
         return active && result !== false;
       } catch (_) { return false; }
-      finally { busy = false; drainNavigation(); }
+      finally { if (ctx.release) ctx.release(place); busy = false; drainNavigation(); }
     }
     function drainNavigation() {
       if (!active || paused || !started || busy || navigating || !pendingNavigation) return;

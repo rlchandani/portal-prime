@@ -56,6 +56,7 @@ internal class FilmstripEngine(
   private var urls = urls.toList()
   private var decode = decode
   private var watching = watching
+  private var lead: Set<String> = emptySet()
   private var preparationRevision = 0L
   private var pendingBackdrop: Int? = null
   private data class Card(val container: FrameLayout, val image: ImageView, val dimmer: View)
@@ -124,11 +125,13 @@ internal class FilmstripEngine(
     prepareIfSized()
   }
 
-  fun reload(urls: List<String>, decode: (String, Int) -> Bitmap?, watching: Boolean) {
+  /** [first]: photos that just joined, dealt before the rest. */
+  fun reload(urls: List<String>, decode: (String, Int) -> Bitmap?, watching: Boolean, first: List<String> = emptyList()) {
     if (closed) return
     this.urls = urls.toList()
     this.decode = decode
     this.watching = watching
+    lead = first.toSet()
     prepareIfSized(replace = true)
   }
 
@@ -141,6 +144,7 @@ internal class FilmstripEngine(
     val frozenUrls = urls
     val frozenDecode = decode
     val frozenWatching = watching
+    val frozenLead = lead
     val revision = ++preparationRevision
     val budgetKey = "$pixelOwner-deck-$revision"
     work.submit { current ->
@@ -152,7 +156,8 @@ internal class FilmstripEngine(
       try {
         // Same legacy selection: shuffled unique deck, stable people bias while watched, at most 12.
         val shuffled = if (orderedSelection) frozenUrls else frozenUrls.distinct().shuffled()
-        val deck = (if (!orderedSelection && frozenWatching) shuffled.sortedByDescending { weight(it) } else shuffled).take(12)
+        val ranked = if (!orderedSelection && frozenWatching) shuffled.sortedByDescending { weight(it) } else shuffled
+        val deck = (if (frozenLead.isEmpty()) ranked else ranked.sortedByDescending { it in frozenLead }).take(12)
         val count = reusePhotos?.size ?: deck.size
         // Keep the small bitmap and two allocations charged while shared across the deck.
         backdropScratch = budget.reserve(3L * 1024 * 1024, current) ?: throw CancellationException()

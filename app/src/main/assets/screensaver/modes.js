@@ -526,6 +526,42 @@
 
   // Photos not currently on screen. Swap/drop beats call this first and skip
   // the beat when it's empty — a static composition beats a duplicated one.
+  // The running show's photo list changed. Photos before the cursor were shown this pass, the rest are waiting:
+  // both keep their order, [removed] seeds drop out and [added] photos come next. Over [max], the photos shown
+  // longest ago leave first. Returns the new list and where its cursor stands.
+  window.SS.mergeDeck = function (deck, cursor, added, removed, max) {
+    const gone = new Set(removed || []);
+    (added || []).forEach((p) => gone.add(p.seed));
+    const at = deck.length ? cursor % deck.length : 0;
+    const shown = deck.slice(0, at).filter((p) => !gone.has(p.seed));
+    const waiting = deck.slice(at).filter((p) => !gone.has(p.seed));
+    const fresh = added || [];
+    const over = shown.length + fresh.length + waiting.length - (max || Infinity);
+    if (over > 0) {
+      const fromWaiting = over - shown.splice(0, over).length;
+      if (fromWaiting > 0) waiting.splice(Math.max(0, waiting.length - fromWaiting), fromWaiting);
+    }
+    return { deck: shown.concat(fresh, waiting), cursor: shown.length };
+  };
+  // [seed] was on screen last: when a changed list would show it again at once, it goes to the end of the line.
+  window.SS.notAgain = function (deck, cursor, seed) {
+    if (deck.length < 2) return { deck, cursor };
+    const at = cursor % deck.length;
+    if (deck[at].seed !== seed) return { deck, cursor };
+    if (at === deck.length - 1) return { deck, cursor: 0 };
+    return { deck: deck.slice(0, at).concat(deck.slice(at + 1), deck[at]), cursor };
+  };
+  // Where a remembered start in the old list is in the new one: the same photo, or the next that is still there.
+  window.SS.remapStart = function (before, after, start) {
+    if (!before.length) return 0;
+    const index = new Map(after.map((p, i) => [p.seed, i]));
+    for (let k = 0; k < before.length; k++) {
+      const found = index.get(before[(start + k) % before.length].seed);
+      if (found !== undefined) return found;
+    }
+    return 0;
+  };
+
   window.SS.unused = function (deck, exclude) {
     const ex = new Set(exclude || []);
     return deck.filter((p) => !ex.has(p.seed));

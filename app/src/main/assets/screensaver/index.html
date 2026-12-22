@@ -41,6 +41,13 @@
   window.immortalSlideshow = {
     next: () => engine && !closed ? engine.next() : false,
     previous: () => engine && !closed ? engine.previous() : false,
+    // The host's photo list changed: the show goes on with it. False: nothing running yet, ask again later.
+    update: change => {
+      if (!engine || closed) return false;
+      const front = window.admitPhotos(change.front), back = window.admitPhotos(change.back);
+      front.concat(back).slice(0, 6).forEach(p => window.measurePhoto(p));
+      return engine.update({ front, back, removed: change.removed || [], max: change.max });
+    },
     pause: () => {
       requestedPause = true;
       if (measurement) measurement.abort();

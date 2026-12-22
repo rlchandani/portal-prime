@@ -137,8 +137,8 @@ class MusicPhotoPolicyTest {
           musicPhotoRestartKey(saved.copy(cacheEnabled = true)))
       assertEquals("disabled cache budget", musicPhotoRestartKey(saved),
           musicPhotoRestartKey(saved.copy(cacheBudgetGb = 8)))
-      if (saved == album) {
-        assertNotEquals("shared album refresh", musicPhotoRestartKey(saved),
+      if (saved != defaults) {
+        assertNotEquals("photo list refresh", musicPhotoRestartKey(saved),
             musicPhotoRestartKey(saved.copy(albumRefreshMin = 15)))
       } else {
         assertEquals("unused album refresh", musicPhotoRestartKey(saved),

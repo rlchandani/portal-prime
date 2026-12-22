@@ -25,7 +25,7 @@ internal fun musicPhotoRestartKey(saved: ScreensaverConfig.Settings): MusicPhoto
   return MusicPhotoRestartKey(
       source = source,
       intervalSec = saved.intervalSec,
-      albumRefreshMin = saved.albumRefreshMin.takeIf { source is PhotoFrameSource.SharedAlbum },
+      albumRefreshMin = saved.albumRefreshMin.takeIf { source is PhotoFrameSource.SharedAlbum || PhotoSourceListing.refreshes(source) },
       // The toggle also controls startup cache cleanup for sources that cannot use the cache.
       cacheEnabled = saved.cacheEnabled,
       cacheBudgetGb = saved.cacheBudgetGb.takeIf { saved.cacheEnabled && usesMediaCache })

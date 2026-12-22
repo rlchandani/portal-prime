@@ -73,8 +73,8 @@ class SmbSource(
   /** Recursively list image file paths (share-relative, backslash-separated), capped at [cap]. */
   fun listImages(cap: Int = 1000): List<String> = listImagesOrNull(cap).orEmpty()
 
-  /** Null when the starting folder is unreadable; child folders remain best-effort. */
-  fun listImagesOrNull(cap: Int = 1000): List<String>? {
+  /** Null when the starting folder is unreadable; child folders remain best-effort ([onSkipped]). */
+  fun listImagesOrNull(cap: Int = 1000, onSkipped: () -> Unit = {}): List<String>? {
     val sh = share ?: return null
     val out = ArrayList<String>()
     val stack = ArrayDeque<String>()
@@ -83,7 +83,7 @@ class SmbSource(
     while (stack.isNotEmpty() && out.size < cap) {
       PhotoSourceWork.checkpoint()
       val dir = stack.removeLast()
-      val entries = runCatching { sh.list(dir) }.getOrNull() ?: if (dir == rootPath) return null else continue
+      val entries = runCatching { sh.list(dir) }.getOrNull() ?: if (dir == rootPath) return null else { onSkipped(); continue }
       for (e in entries) {
         PhotoSourceWork.checkpoint()
         if (out.size >= cap) break

@@ -92,6 +92,9 @@ internal object PhotoFrameEngineScript {
   fun playback(hostActive: Boolean, paused: Boolean): String =
       "window.immortalSlideshow?.${if (plays(hostActive, paused)) "resume" else "pause"}()"
 
+  /** Hands the running page a changed photo list; it answers with the photos it holds now ([PhotoListRefresh.pageDeck]). */
+  fun update(change: String): String = "window.immortalSlideshow?.update?.($change) ?? false"
+
   /** The engine page URL: native clock, cache-busting asset version, initial pause. */
   fun pageUrl(assetVersion: Int, hostActive: Boolean, paused: Boolean): String =
       "file:///android_asset/screensaver/index.html?nativeClock=1&v=$assetVersion&hostPaused=${if (plays(hostActive, paused)) 0 else 1}"

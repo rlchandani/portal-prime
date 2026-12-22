@@ -94,7 +94,8 @@ object ImmichSource {
   /**
    * Playable media for [albumId] (or the whole library when null/blank), capped at [cap] items:
    * preview URLs for images, playback URLs for videos when [includeVideo] is on (the "Play
-   * videos" setting — videos stream through the same auth'd remote path). Null on failure.
+   * videos" setting — videos stream through the same auth'd remote path). Null on failure;
+   * [onSkipped] reports a page that could not be read.
    */
   fun listMedia(
       base: String,
@@ -102,11 +103,12 @@ object ImmichSource {
       albumId: String?,
       includeVideo: Boolean = false,
       cap: Int = 1000,
+      onSkipped: () -> Unit = {},
   ): List<Media>? =
       runCatching {
             val b = normalizeBase(base)
             val headers = authHeaders(apiKey)
-            val assets = searchAssets(b, headers, cap, albumId?.takeIf { it.isNotBlank() }, includeVideo)
+            val assets = searchAssets(b, headers, cap, albumId?.takeIf { it.isNotBlank() }, includeVideo, onSkipped)
             if (assets.isEmpty()) {
               Log.w(TAG, "search returned no assets (album=${albumId ?: "library"})")
             }
@@ -131,6 +133,7 @@ object ImmichSource {
       cap: Int,
       albumId: String?,
       includeVideo: Boolean,
+      onSkipped: () -> Unit,
   ): List<Pair<String, Boolean>> {
     val out = ArrayList<Pair<String, Boolean>>()
     val seen = HashSet<String>()
@@ -142,7 +145,8 @@ object ImmichSource {
       if (!includeVideo) req.put("type", "IMAGE")
       if (albumId != null) req.put("albumIds", JSONArray().put(albumId))
       pagesFetched++
-      val body = httpPostJson("$base/api/search/metadata", headers, req.toString()) ?: break
+      val body = httpPostJson("$base/api/search/metadata", headers, req.toString())
+      if (body == null) { onSkipped(); break }
       val assets = JSONObject(body).optJSONObject("assets") ?: break
       val items = assets.optJSONArray("items") ?: break
       if (items.length() == 0) break

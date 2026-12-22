@@ -79,6 +79,8 @@ internal class SlideshowStage(
   private val paused get() = dissolvePause.paused
   private val hostActive get() = dissolvePause.hostActive
   var onPresented: (() -> Unit)? = null
+  /** A scene is fully visible: its fade has ended (or there was none). */
+  var onFadedIn: (() -> Unit)? = null
   /**
    * A rotation left a two-photo scene that no longer pairs on the new screen (a stacked pair
    * turned, a portrait pair upright): the first photo stays, and the companion (its source key)
@@ -173,6 +175,7 @@ internal class SlideshowStage(
       layer.alpha = 1f
       if (!first) layers[outgoing].clear()
       onPresented?.invoke()
+      onFadedIn?.invoke()
       return
     }
     layer.alpha = 0f
@@ -193,6 +196,7 @@ internal class SlideshowStage(
           if (!first) layers[outgoing].clear()
           fade = null
           dissolvePause.end()
+          onFadedIn?.invoke()
         }
       })
       start()

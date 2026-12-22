@@ -298,6 +298,8 @@ class PhotoFrameController(
   private var localMode = false
   private var playlist: List<MediaItem> = emptyList()
   private var localDeckKeys: List<String> = emptyList()
+  /** Photos a phone shared, spliced into [playlist]: not in the source, so a refresh must not drop them. */
+  private var sharedPaths: Set<String> = emptySet()
   private var localIndex = -1
   private var localImageFailStreak = 0
   // Bumped on every advance so a slow image-decode or an old video's completion
@@ -357,6 +359,18 @@ class PhotoFrameController(
   private val webFeed = PhotoFrameWebFeed(context, transport, clock, unsplashKey, unsplashQuery,
       download = { url, generation -> downloadBitmap(url, generation = generation) },
       decodeStream = { decodeBoundedStream(it) }, testSource = { testSourceOn }, testPhoto = ::nextTestPhoto)
+
+  /** A photo (or video, or web page) has fully faded in since [start]; hosts may rest the frame from then on. */
+  var photoShown = false
+    private set
+  /** Called once, on main, when [photoShown] turns true. */
+  var onFirstPhoto: (() -> Unit)? = null
+
+  private fun markPhotoShown() {
+    if (photoShown || stopped) return
+    photoShown = true
+    onFirstPhoto?.invoke()
+  }
 
   /** Host (dream / preview activity) sets this to dismiss the frame on tap. */
   var onExit: (() -> Unit)? = null
@@ -431,6 +445,7 @@ class PhotoFrameController(
     val root = view as FrameLayout
     observeNightSettings()
     if (nightClockOnly) {
+      markPhotoShown()
       quietClock?.setActive(hostVisible)
       onNightClockChanged?.invoke(true)
       return
@@ -518,6 +533,7 @@ class PhotoFrameController(
 
   /** Starts [source]'s pipeline: discovery off Main, then the engine, the native deck or the web feed. */
   private fun startSource(source: PhotoFrameSource, feedRoute: PhotoFrameFeedRoute) {
+    scheduleSourceRefresh(source, feedRoute)
     when (source) {
       is PhotoFrameSource.WebPage -> {
         // Web-page source takes over the whole frame — no photo feed, no Immortal overlay.
@@ -539,11 +555,15 @@ class PhotoFrameController(
           ui.post {
             if (stopped) return@post
             if (pool != null && pool.urls.isNotEmpty()) {
+              leaveWebFeed()
               startEngine(pool.urls, dims = pool.dims, warmLocalCopies = true)
+              engineDeck = PhotoListRefresh.EngineDeck(pool.urls, ordered.mapTo(HashSet()) { "file://" + it.path })
               return@post
             }
             if (ordered.isNotEmpty()) {
+              leaveWebFeed()
               playlist = ordered
+              sharedPaths = emptySet()
               localDeckKeys = deckKeys
               localMode = true
               localIndex = -1
@@ -601,12 +621,15 @@ class PhotoFrameController(
           ui.post {
             if (stopped) return@post
             if (media.isNotEmpty()) {
+              leaveWebFeed()
               val ordered = PhotoFrameDeck.ordered(media, source.shuffle)
               // Engine mode: images only (WebView can't play the video URLs), auth via header inject.
               if (ScreensaverConfig.usesEngine(settings.mode)) {
                 val urls = PhotoFrameDeck.engineImages(ordered, { it.isVideo }, { it.url })
                 if (urls.isNotEmpty()) {
-                  startEngine(urls, authHeaders = ImmichSource.authHeaders(source.key)); return@post
+                  startEngine(urls, authHeaders = ImmichSource.authHeaders(source.key))
+                  engineDeck = PhotoListRefresh.EngineDeck(urls, urls.toHashSet())
+                  return@post
                 }
               }
               remoteUrls = ordered.map { it.url }
@@ -638,11 +661,14 @@ class PhotoFrameController(
           ui.post {
             if (stopped) return@post
             if (media.isNotEmpty()) {
+              leaveWebFeed()
               val ordered = PhotoFrameDeck.ordered(media, source.shuffle)
               if (ScreensaverConfig.usesEngine(settings.mode)) {
                 val urls = PhotoFrameDeck.engineImages(ordered, { it.isVideo }, { it.url })
                 if (urls.isNotEmpty()) {
-                  startEngine(urls, authHeaders = DavSource.authHeaders(source.user, source.pass)); return@post
+                  startEngine(urls, authHeaders = DavSource.authHeaders(source.user, source.pass))
+                  engineDeck = PhotoListRefresh.EngineDeck(urls, urls.toHashSet())
+                  return@post
                 }
               }
               remoteUrls = ordered.map { it.url }
@@ -685,6 +711,7 @@ class PhotoFrameController(
                       discard()
                       return@Runnable
                     }
+                    leaveWebFeed()
                     smbSource = connected
                     remoteUrls = PhotoFrameDeck.ordered(paths, source.shuffle)
                     remoteFetch = { p, edge -> fetchSmbImage(connected, p, edge) }
@@ -756,7 +783,7 @@ class PhotoFrameController(
     }
     wv.webViewClient = object : android.webkit.WebViewClient() {
       override fun onPageFinished(v: android.webkit.WebView, url: String) {
-        if (!stopped && webView === v && !hostActive) v.onPause()
+        if (!stopped && webView === v) { markPhotoShown(); if (!hostActive) v.onPause() }
       }
 
       override fun onRenderProcessGone(v: android.webkit.WebView, detail: android.webkit.RenderProcessGoneDetail?) =
@@ -814,8 +841,8 @@ class PhotoFrameController(
     legacyFaceStore?.close()
     // Freeze source/bridge inputs without doing cache hydration or JSON work on Main.
     val urls = photoUrls.toList()
-    val localPhotoRequests = EngineLocalPhotoRequests(urls, owner)
-    val remotePhotoRequests = EngineRemotePhotoRequests(urls, owner)
+    val catalog = EnginePhotoCatalog(urls, owner)
+    engineCatalog = catalog
     val dimensions = dims.toMap()
     val headers = authHeaders.toMap()
     val mode = settings.mode
@@ -853,9 +880,9 @@ class PhotoFrameController(
               // Register immediately so any later bridge/layout/load failure has Main-owned cleanup.
               webView = wv
               if (BuildConfig.DEBUG) android.webkit.WebView.setWebContentsDebuggingEnabled(true)
-              val remoteTransports = if (remotePhotoRequests.hasSources)
+              val remoteTransports = if (catalog.remote.hasSources)
                 EnginePhotoTransports { transport.cancelIo.execute(it) }.also { legacyRemoteTransports = it } else null
-              val remoteImages = if (remotePhotoRequests.hasSources) EngineRemoteImageCache(
+              val remoteImages = if (catalog.remote.hasSources) EngineRemoteImageCache(
                   java.io.File(context.cacheDir, "ss_remote/${java.util.UUID.randomUUID()}"),
                   download = { url, target, current ->
                     val generation = transport.generation.get()
@@ -906,13 +933,13 @@ class PhotoFrameController(
                         req: android.webkit.WebResourceRequest,
                     ): android.webkit.WebResourceResponse? {
                       val u = req.url
-                      if (localPhotoRequests.owns(u.toString()) || remotePhotoRequests.owns(u.toString())) {
+                      if (catalog.local.owns(u.toString()) || catalog.remote.owns(u.toString())) {
                         fun unavailable() = android.webkit.WebResourceResponse("image/jpeg", null,
                             404, "Photo unavailable", emptyMap(), java.io.ByteArrayInputStream(byteArrayOf()))
                         if (stopped || webView !== v || owner != legacyEngineRevision ||
                             !req.method.equals("GET", ignoreCase = true)) return unavailable()
-                        val remote = remotePhotoRequests.resolve(u.toString())
-                        val local = localPhotoRequests.resolve(u.toString())
+                        val remote = catalog.remote.resolve(u.toString())
+                        val local = catalog.local.resolve(u.toString())
                         val file = when {
                           remote != null -> remoteImages?.prepareForLoad(remote.first, remote.second)
                           local != null -> scaledCache.prepareForLoad(local.first, local.second)
@@ -954,7 +981,7 @@ class PhotoFrameController(
                     }
                   }
               val hybrid = if (BuildConfig.PORTAL_NATIVE_FILMSTRIP && mode == "shuffle" && !forceLegacy) {
-                HybridFilmstripHost(view as FrameLayout,wv,urls,intervalSec.toLong()*1000,
+                HybridFilmstripHost(view as FrameLayout,wv,catalog.urls,intervalSec.toLong()*1000,
                     decode={ url,edge ->
                       decodeNativeFilmstrip(url, edge, headers, frozenFetch)
                     },
@@ -975,9 +1002,9 @@ class PhotoFrameController(
                   isCurrent = { !stopped && owner == legacyEngineRevision &&
                       legacyFaceStore === faceStore && engineActive && webView === wv },
                   mayRun = { hostActive && !paused },
-                  startWarm = { faceStore.startWarmUp(urls, headers) },
+                  startWarm = { faceStore.startWarmUp(catalog.urls.toList(), headers) },
               ).also { legacyWarmup = it }
-              val liveFocus = LegacyPhotoFocusBridge(urls,
+              val liveFocus = LegacyPhotoFocusBridge(catalog.urls,
                   isCurrent = { !stopped && owner == legacyEngineRevision &&
                       legacyFaceStore === faceStore && engineActive && webView === wv },
                   cachedMetadata = faceStore::cachedMetadata)
@@ -1002,6 +1029,7 @@ class PhotoFrameController(
                     @android.webkit.JavascriptInterface
                     fun reportPresentedStyle(modeId: String) {
                       styleReporter.receive(modeId)
+                      ui.post { if (owner == legacyEngineRevision && webView === wv) enginePresented() }
                       // The scheduler reports only after its decoded scene is promoted.
                       // Warming is independent of optional diagnostics being enabled.
                       if (SlideshowStyle.fromWire(modeId) != null) warmup.presented()
@@ -1037,10 +1065,10 @@ class PhotoFrameController(
                     fun scaledUrl(url: String): String = scaledUrlForSize(url, photoDecodeEdge)
                     @android.webkit.JavascriptInterface
                     fun scaledUrlForSize(url: String, edge: Int): String {
-                      remotePhotoRequests.urlFor(url, edge)?.let { pending ->
+                      catalog.remote.urlFor(url, edge)?.let { pending ->
                         return remoteImages?.ready(url, edge)?.let { "file://" + it.absolutePath } ?: pending
                       }
-                      val pendingUrl = localPhotoRequests.urlFor(url, edge) ?: return ""
+                      val pendingUrl = catalog.local.urlFor(url, edge) ?: return ""
                       val file = FramePerformanceCapture.measureImageResolution { measurement ->
                         scaledCache.resolveForBoundedLoad(url.removePrefix("file://"), edge, measurement)
                       } ?: return pendingUrl
@@ -1068,7 +1096,7 @@ class PhotoFrameController(
               fun engineParams(): FrameLayout.LayoutParams =
                   if (root.width > 0 && root.height > 0) FrameLayout.LayoutParams(root.width, root.height)
                   else FrameLayout.LayoutParams(MATCH, MATCH)
-              root.addView(wv, engineParams())
+              if (coverEngine()) root.addView(wv, 0, engineParams()) else root.addView(wv, engineParams())
               refreshGalleryOverlays()
               val resize = View.OnLayoutChangeListener { _, l, t, r, b, ol, ot, or2, ob ->
                 if (!stopped && webView === wv &&
@@ -1150,6 +1178,7 @@ class PhotoFrameController(
             }
             FramePerformanceCapture.prepareSlideshowStyleReport(host, SlideshowStyle.FILMSTRIP)?.accept()
             nativeFilmstripInput?.let { faceStore.startWarmUp(it.urls, it.headers) }
+            enginePresented()
           }
         },
         onFailure = {
@@ -1162,7 +1191,8 @@ class PhotoFrameController(
           }
         })
     nativeFilmstrip = stage // Main owns the stage before layout/start can fail.
-    root.addView(stage, FrameLayout.LayoutParams(MATCH, MATCH))
+    if (coverEngine()) root.addView(stage, 0, FrameLayout.LayoutParams(MATCH, MATCH))
+    else root.addView(stage, FrameLayout.LayoutParams(MATCH, MATCH))
     runCatching { faceRenderer.view.bringToFront() }
     calendar.bringToFront()
     dashboard.bringToFront()
@@ -1198,6 +1228,8 @@ class PhotoFrameController(
     engineAlbumRefresh?.let { ui.removeCallbacks(it) }
     engineAlbumRefresh = null
     engineAlbumPlan = null
+    engineCatalog = null
+    releaseEngineCover()
     retireWebView()
     engineActive = false
   }
@@ -1533,6 +1565,7 @@ class PhotoFrameController(
         }
       }
     }
+    nativeStage.onFadedIn = ::markPhotoShown
     root.addView(nativeStage, FrameLayout.LayoutParams(MATCH, MATCH))
 
     if (!photosOnly) {
@@ -2046,6 +2079,7 @@ class PhotoFrameController(
     if (fresh != null) {
       if (fresh.inserted) {
         playlist = PhotoFrameDeck.splice(playlist, fresh.index, MediaItem(fresh.path, false))
+        sharedPaths = sharedPaths + fresh.path
         localDeckKeys = PhotoFrameDeck.splice(localDeckKeys, fresh.index, localKey(fresh.path))
       }
       localIndex = fresh.index
@@ -2202,6 +2236,7 @@ class PhotoFrameController(
     videoView.setOnInfoListener { what, _ ->
       if (g == gen && !stopped && what == android.media.MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
         videoReady = true
+        markPhotoShown()
         if (native) {
           nativeNavigation.commit(key, null)
           nativeStage.visibility = View.GONE
@@ -2322,6 +2357,238 @@ class PhotoFrameController(
     ui.postDelayed(task, PhotoFrameSchedule.albumRefreshMs(settings.albumRefreshMin))
   }
 
+  // --- Folder / Immich / WebDAV / SMB list refresh -----------------------------
+  // These lists were read once per start, so an always-on frame never showed a photo added later, kept trying deleted
+  // ones, and stayed on the built-in photos for good when the source was empty at start (found 2026-12-05). The source
+  // is re-read on the household's album interval, on the photo source worker, and the show carries on around it.
+  private var sourceRefresh: Runnable? = null
+  /** The built-in feed is what plays (chosen, or as the fallback). */
+  private var webFeedActive = false
+
+  private var engineDeck: PhotoListRefresh.EngineDeck? = null
+  private var engineCatalog: EnginePhotoCatalog? = null
+
+  /**
+   * What a re-read found, prepared off Main: deck [keys] for a folder ([localKey] stats every file), and what it
+   * changes for the [deck] the engine was playing, with the page's JSON for it.
+   */
+  private class Relisted(val listing: PhotoListing, val keys: Map<String, String>, val deck: PhotoListRefresh.EngineDeck?,
+      val update: PhotoListRefresh.EngineUpdate?, val front: String, val back: String)
+
+  private fun relist(source: PhotoFrameSource, deck: PhotoListRefresh.EngineDeck?, faces: FaceFocusStore?): Relisted? {
+    val listing = PhotoSourceListing.list(source) ?: return null
+    val local = source is PhotoFrameSource.Folder
+    if (deck == null) return Relisted(listing,
+        if (local) listing.items.associate { it.path to localKey(it.path) } else emptyMap(), null, null, "[]", "[]")
+    val update = PhotoListRefresh.engineUpdate(deck, listing,
+        url = { if (local) "file://" + it.path else it.path },
+        select = { items -> if (local) PhotoFrameDeck.enginePool(items, decodePlan::orientedSize)
+            else PhotoFrameDeck.EnginePool(items.map { it.path }, HashMap()) })
+    fun json(pool: PhotoFrameDeck.EnginePool?): String = if (pool == null || pool.urls.isEmpty()) "[]" else
+        LegacySlideshowPreparation.photosJson(pool.urls, pool.dims, { faces?.focusFor(it) }, { faces?.weightFor(it) ?: 0f })
+    return Relisted(listing, emptyMap(), deck, update, json(update?.front), json(update?.back))
+  }
+
+  private fun scheduleSourceRefresh(source: PhotoFrameSource, feedRoute: PhotoFrameFeedRoute) {
+    sourceRefresh?.let { ui.removeCallbacks(it) }
+    sourceRefresh = null
+    if (!PhotoSourceListing.refreshes(source)) return
+    val task = object : Runnable {
+      override fun run() {
+        if (stopped || sourceRefresh !== this) return
+        val deck = engineDeck
+        val faces = legacyFaceStore
+        sourceDiscovery.load(block = { relist(source, deck, faces) }, onResult = { found ->
+          // Held back while the host is away, like every other deck change.
+          ui.post {
+            if (stopped || sourceRefresh !== this) return@post
+            ui.postDelayed(this, PhotoFrameSchedule.albumRefreshMs(settings.albumRefreshMin))
+            if (found != null) applyListing(source, feedRoute, found)
+          }
+        })
+      }
+    }
+    sourceRefresh = task
+    ui.postDelayed(task, PhotoFrameSchedule.albumRefreshMs(settings.albumRefreshMin))
+  }
+
+  private fun applyListing(source: PhotoFrameSource, feedRoute: PhotoFrameFeedRoute, found: Relisted) {
+    val shuffle = when (source) {
+      is PhotoFrameSource.Folder -> source.shuffle
+      is PhotoFrameSource.Immich -> source.shuffle
+      is PhotoFrameSource.WebDav -> source.shuffle
+      is PhotoFrameSource.Smb -> source.shuffle
+      else -> return
+    }
+    when {
+      localMode -> applyLocalListing(found, shuffle)
+      remoteMode -> applyRemoteListing(found, shuffle)
+      engineActive -> applyEngineListing(found)
+      // The built-in feed was standing in for this source, and it has photos now. A viewer holding or adjusting a
+      // photo keeps it; the next read tries again.
+      webFeedActive && found.listing.items.isNotEmpty() && !paused && !viewerControls.isEditing -> {
+        Log.i(TAG, "photo source is back (${found.listing.items.size} items); leaving the built-in feed")
+        startSource(source, feedRoute)
+      }
+    }
+  }
+
+  private fun applyLocalListing(found: Relisted, shuffle: Boolean) {
+    val native = ScreensaverConfig.isNativeStage(settings.mode)
+    val shown = nativeNavigation.lastShownKey?.let { localDeckKeys.indexOf(it) }?.takeIf { native && it >= 0 } ?: localIndex
+    val deck = PhotoListRefresh.merged(playlist, found.listing, shuffle, sharedPaths, shown) ?: playlist
+    val oldKeys = if (native) playlist.indices.associate { playlist[it].path to localDeckKeys[it] } else emptyMap()
+    val keys = if (native) deck.map { found.keys[it.path] ?: oldKeys.getValue(it.path) } else emptyList()
+    if (deck === playlist && keys == localDeckKeys) return
+    Log.i(TAG, "photo folder changed (${playlist.size} -> ${deck.size})")
+    val old = playlist
+    val playing = old.getOrNull(localIndex)
+    val keepVideo = videoView.visibility == View.VISIBLE && playing != null && playing in deck
+    if (native && !keepVideo) cancelNativeRequest()
+    playlist = deck
+    localDeckKeys = keys
+    if (native) nativeNavigation.refresh(keys)
+    val current = if (native && !keepVideo) keys.indexOf(nativeNavigation.currentKey) else -1
+    localIndex = if (current >= 0) current else PhotoListRefresh.rebase(old, localIndex, deck)
+    if (native && !keepVideo && !paused && !viewerControls.isEditing) armHold(localTick, schedule.leftAfterManifest())
+  }
+
+  private fun applyRemoteListing(found: Relisted, shuffle: Boolean) {
+    val current = remoteUrls.map { MediaItem(it, it in remoteVideos) }
+    val shown = nativeNavigation.lastShownKey?.let { key -> remoteUrls.indexOfFirst { remoteKey(it) == key } }
+        ?.takeIf { it >= 0 } ?: remoteIndex
+    val deck = PhotoListRefresh.merged(current, found.listing, shuffle, shown = shown) ?: return
+    Log.i(TAG, "photo source changed (${current.size} -> ${deck.size})")
+    val oldUrls = remoteUrls
+    val oldIndex = remoteIndex
+    remoteVideos = deck.filter { it.isVideo }.mapTo(HashSet()) { it.path }
+    applyRemoteManifest(deck.map { it.path }, remoteHeaders)
+    if (remoteIndex < 0) remoteIndex = PhotoListRefresh.rebase(oldUrls, oldIndex, remoteUrls)
+    schedulePrefetch()
+  }
+
+  /** The running engine takes the change in place; nothing on screen moves. Untouched when its pool didn't change. */
+  private fun applyEngineListing(found: Relisted) {
+    val update = found.update ?: return
+    val deck = found.deck ?: return
+    if (engineDeck !== deck) return
+    if (!update.changed) { engineDeck = update.deck(deck.pool); return }
+    Log.i(TAG, "engine photos changed: +${update.front.urls.size} -${update.removed.size} (filled up with ${update.back.urls.size})")
+    nativeFilmstrip?.let { strip ->
+      val input = nativeFilmstripInput ?: return
+      val gone = update.removed.toHashSet()
+      val pool = (update.front.urls + deck.pool.filterNot { it in gone } + update.back.urls).take(PhotoFrameDeck.ENGINE_MAX_PHOTOS)
+      nativeFilmstripInput = input.copy(urls = pool, dims = input.dims + update.front.dims + update.back.dims)
+      engineDeck = update.deck(pool)
+      // Holds the strip on screen until the new one is decoded.
+      strip.reload(pool, { url, edge -> decodeNativeFilmstrip(url, edge, input.headers, remoteFetch) },
+          PresenceHub.current.presence == Presence.PRESENT, first = update.front.urls)
+      return
+    }
+    val wv = webView ?: return // Still preparing its first page: the next read finds the same change again.
+    val catalog = engineCatalog ?: return
+    val joined = update.front.urls + update.back.urls
+    catalog.extend(joined)
+    fun numbered(photos: String): org.json.JSONArray = org.json.JSONArray(photos).also { list ->
+      for (i in 0 until list.length()) list.getJSONObject(i).let { it.put("id", catalog.indexOf(it.getString("url"))) }
+    }
+    val change = org.json.JSONObject().put("front", numbered(found.front)).put("back", numbered(found.back))
+        .put("removed", org.json.JSONArray(update.removed)).put("max", PhotoFrameDeck.ENGINE_MAX_PHOTOS)
+    wv.evaluateJavascript(PhotoFrameEngineScript.update(change.toString())) { answer ->
+      if (stopped || webView !== wv || engineDeck !== deck) return@evaluateJavascript
+      val held = PhotoListRefresh.pageDeck(answer, catalog.urls)
+      if (held == null) { Log.i(TAG, "engine page not ready for new photos; trying again at the next read"); return@evaluateJavascript }
+      engineDeck = update.deck(held)
+      if (joined.isEmpty()) return@evaluateJavascript
+      scaledCache.warm(joined.filter { it.startsWith("file://") }.map { it.removePrefix("file://") })
+    }
+  }
+
+  /** The configured source takes over from the built-in feed; the photo on screen stays until the first new one. */
+  private fun leaveWebFeed() {
+    if (!webFeedActive) return
+    webFeedActive = false
+    ui.removeCallbacks(rotate)
+    if (ScreensaverConfig.isNativeStage(settings.mode)) {
+      cancelNativeRequest()
+      nativeNavigation.reset()
+      clearNativeHistory()
+    } else {
+      history.clear()
+      index = -1
+      engineTakesOver = ScreensaverConfig.usesEngine(settings.mode)
+    }
+  }
+
+  // An engine starting over a photo of the built-in feed is attached behind it and only shown once its own first
+  // photo has faded in, so the change is one dissolve and never a black screen.
+  private var engineTakesOver = false
+  private var engineCovered = false
+  private val engineReveal = Runnable { revealEngine() }
+  private val engineCoverTimeout = object : Runnable {
+    override fun run() {
+      if (!engineCovered) return
+      if (paused) { ui.postDelayed(this, ENGINE_COVER_TIMEOUT_MS); return } // A held page loads nothing.
+      Log.w(TAG, "the returning photo source drew nothing; keeping the built-in feed")
+      startWeb()
+    }
+  }
+
+  /** Whether the engine view being attached goes behind the photo on screen. */
+  private fun coverEngine(): Boolean {
+    if (!engineTakesOver) return engineCovered
+    engineTakesOver = false
+    engineCovered = true
+    ui.postDelayed(engineCoverTimeout, ENGINE_COVER_TIMEOUT_MS)
+    return true
+  }
+
+  /** The engine's first composition is up (or fading in, on its page). */
+  private fun enginePresented() {
+    if (!photoShown) ui.postDelayed({ markPhotoShown() }, ENGINE_ENTRY_MS)
+    if (!engineCovered) return
+    ui.removeCallbacks(engineCoverTimeout)
+    ui.removeCallbacks(engineReveal)
+    ui.postDelayed(engineReveal, ENGINE_ENTRY_MS)
+  }
+
+  private fun revealEngine() {
+    if (!engineCovered || stopped) return
+    photoFade?.removeAllListeners()
+    photoFade?.cancel()
+    val fade = AnimatorSet().apply {
+      playTogether(ObjectAnimator.ofFloat(photo, View.ALPHA, 0f), ObjectAnimator.ofFloat(photoBack, View.ALPHA, 0f))
+      duration = ENGINE_REVEAL_MS
+      interpolator = AccelerateDecelerateInterpolator()
+      addListener(object : AnimatorListenerAdapter() {
+        override fun onAnimationEnd(animation: Animator) {
+          if (stopped || photoFade !== animation) return
+          photoFade = null
+          engineCovered = false
+          cancelKenBurns()
+          photo.setImageDrawable(null); photo.visibility = View.GONE
+          photoBack.setImageDrawable(null); photoBack.visibility = View.GONE
+        }
+      })
+    }
+    photoFade = fade
+    fade.start()
+    if (!hostActive) fade.pause()
+  }
+
+  /** The engine is going away before it was shown: the photo in front of it stays. */
+  private fun releaseEngineCover() {
+    ui.removeCallbacks(engineCoverTimeout)
+    ui.removeCallbacks(engineReveal)
+    if (!engineCovered) return
+    engineCovered = false
+    engineTakesOver = true // A replacement engine starts behind the same photo.
+    photoFade?.removeAllListeners()
+    photoFade?.cancel()
+    photoFade = null
+    (if (photoBackIsFront) photoBack else photo).alpha = 1f
+  }
+
   private fun applyRemoteManifest(urls: List<String>, headers: Map<String, String>) {
     if (urls == remoteUrls && headers == remoteHeaders) return
     val oldUrl = remoteUrls.getOrNull(remoteIndex)
@@ -2333,7 +2600,7 @@ class PhotoFrameController(
       nativeNavigation.refresh(urls.map(::remoteKey))
       remoteIndex = if (keepVideo) urls.indexOfFirst { it == oldUrl }
           else urls.indexOfFirst { remoteKey(it) == nativeNavigation.currentKey }
-      if (!keepVideo && !viewerControls.isEditing)
+      if (!keepVideo && !paused && !viewerControls.isEditing)
         armHold(remoteTick, schedule.leftAfterManifest())
     } else remoteIndex = urls.indexOfFirst { it == oldUrl }
   }
@@ -2554,9 +2821,15 @@ class PhotoFrameController(
     ui.removeCallbacks(localTick)
     ui.removeCallbacks(remoteTick)
     ui.removeCallbacks(remoteRefresh)
+    engineDeck = null
+    engineTakesOver = false
+    webFeedActive = true
     restorePhotoAfterVideo()
     webNext(automatic)
-    if (!ScreensaverConfig.isNativeStage(settings.mode)) ui.postDelayed(rotate, intervalMs())
+    if (!ScreensaverConfig.isNativeStage(settings.mode)) {
+      ui.removeCallbacks(rotate)
+      ui.postDelayed(rotate, intervalMs())
+    }
   }
 
   /** Forward through history, loading a fresh photo when at the end. */
@@ -2642,7 +2915,7 @@ class PhotoFrameController(
     io.execute {
       val bmp = fetchWebPhoto() ?: return@execute
       ui.postOwned(Runnable {
-        if (stopped) { bmp.recycle(); return@Runnable }
+        if (stopped || !webFeedActive) { bmp.recycle(); return@Runnable }
         photo.visibility = View.VISIBLE
         if (history.size >= PhotoFrameDeck.CLASSIC_HISTORY) history.removeAt(0) // cap memory; GC reclaims
         history.add(bmp)
@@ -2734,6 +3007,7 @@ class PhotoFrameController(
           frontView.setImageDrawable(null)
           photoBackIsFront = !photoBackIsFront
           photoFade = null
+          markPhotoShown()
         }
       })
     }
@@ -3068,6 +3342,10 @@ class PhotoFrameController(
   // Cap on consecutive shared-album re-resolves before yielding to the built-in feed (a real
   // sustained outage), reset on any successful photo. See [reresolveOrFallback].
   private val MAX_RERESOLVE = 3
+  /** The engine page fades its first photo in over 0.7 s (styles.css .ss-entry); shown after that. */
+  private val ENGINE_ENTRY_MS = 900L
+  private val ENGINE_REVEAL_MS = 1_500L
+  private val ENGINE_COVER_TIMEOUT_MS = 60_000L
   private fun dp(v: Int): Int = views.dp(v)
 
   internal companion object {

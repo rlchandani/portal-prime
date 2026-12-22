@@ -674,6 +674,7 @@ FaceRenderer1.start(Face)
 GalleryOverlayLayoutObserver1.setActive(true)
 exec meta
 Handler1.postDelayed(fn, 1800000)
+Handler1.postDelayed(fn, 3600000)
 exec io
 > deliver feed x1
 FaceRenderer1.setCaption(null, null, null, null)
@@ -697,7 +698,7 @@ FaceRenderer1.photoOcclusions()
 SlideshowStage1.show([photo(feed#0)], true, true, 17000, [], false, false, true, NONE, true, SMART, false)
 SlideshowViewerControls1.photoChanged()
 log i ImmortalSlideshow: ready native scene: photos=1, pixels=0
-pending [0, 1800000, 1800000]
+pending [0, 1800000, 1800000, 3600000]
 > advance 17000
 SlideshowLoader1.load(asset(local:<dir>/photos/a.jpg:10:1600000000000), [asset(local:<dir>/photos/b.jpg:11:1600000000000)], asset(local:<dir>/photos/b.jpg:11:1600000000000), false, true, fn, fn, fn, NONE, false)
 > deliver local:<dir>/photos/a.jpg:10:1600000000000 x1
@@ -744,7 +745,7 @@ SlideshowViewerControls1.photoChanged()
 log i ImmortalSlideshow: ready native scene: photos=1, pixels=0
 exec meta
 Handler1.postDelayed(fn, 17000)
-pending [17000, 1783000, 1783000]
+pending [17000, 1783000, 1783000, 3583000]
 
 ## folder on portrait pair asks for partner pairs
 > create
@@ -762,6 +763,7 @@ FaceRenderer1.start(Face)
 GalleryOverlayLayoutObserver1.setActive(true)
 exec meta
 Handler1.postDelayed(fn, 1800000)
+Handler1.postDelayed(fn, 3600000)
 exec io
 > deliver feed x1
 FaceRenderer1.setCaption(null, null, null, null)
@@ -802,6 +804,7 @@ FaceRenderer1.start(Face)
 GalleryOverlayLayoutObserver1.setActive(true)
 exec meta
 Handler1.postDelayed(fn, 1800000)
+Handler1.postDelayed(fn, 3600000)
 exec io
 > deliver feed x1
 FaceRenderer1.setCaption(null, null, null, null)
@@ -815,7 +818,7 @@ SlideshowViewerControls1.photoChanged()
 log i ImmortalSlideshow: ready native scene: photos=1, pixels=0
 > drain io
 Handler1.postDelayed(fn, 0)
-pending [0, 1800000, 1800000]
+pending [0, 1800000, 1800000, 3600000]
 
 ## folder on an engine style: oriented sizes for a seed, junk dropped, videos skipped
 > create
@@ -830,6 +833,7 @@ FaceRenderer1.start(Face)
 GalleryOverlayLayoutObserver1.setActive(true)
 exec meta
 Handler1.postDelayed(fn, 1800000)
+Handler1.postDelayed(fn, 3600000)
 exec io
 > drain io
 Handler1.postDelayed(fn, 0)
@@ -844,7 +848,7 @@ FaceFocusStore1.weightFor("file://<dir>/photos/rot90_4000x3000.jpg")
 FaceFocusStore1.focusFor("file://<dir>/photos/unknown.jpg")
 FaceFocusStore1.weightFor("file://<dir>/photos/unknown.jpg")
 engine photos [{"w":3000,"h":2000,"url":"file://<dir>/photos/a_3000x2000.jpg"},{"w":3000,"h":4000,"url":"file://<dir>/photos/rot90_4000x3000.jpg"},{"url":"file://<dir>/photos/unknown.jpg"}]
-pending [1800000, 1800000]
+pending [1800000, 1800000, 3600000]
 
 ## folder on classic: decode on the worker, fallback after a full failed pass
 > create
@@ -859,6 +863,7 @@ FaceRenderer1.start(Face)
 GalleryOverlayLayoutObserver1.setActive(true)
 exec meta
 Handler1.postDelayed(fn, 1800000)
+Handler1.postDelayed(fn, 3600000)
 exec io
 > drain io
 Handler1.postDelayed(fn, 0)
@@ -891,7 +896,7 @@ AnimatorSet2.addListener(fn)
 AnimatorSet2.start()
 exec meta
 Handler1.postDelayed(fn, 17000)
-pending [17000, 1800000, 1800000]
+pending [17000, 1800000, 1800000, 3600000]
 
 ## empty folder falls back to the built-in feed
 > create
@@ -909,6 +914,7 @@ FaceRenderer1.start(Face)
 GalleryOverlayLayoutObserver1.setActive(true)
 exec meta
 Handler1.postDelayed(fn, 1800000)
+Handler1.postDelayed(fn, 3600000)
 exec io
 > deliver feed x1
 FaceRenderer1.setCaption(null, null, null, null)
@@ -940,7 +946,7 @@ SlideshowStage1.show([photo(feed#0)], true, true, 17000, [], false, false, true,
 SlideshowViewerControls1.photoChanged()
 log i ImmortalSlideshow: ready native scene: photos=1, pixels=0
 Handler1.postDelayed(fn, 17000)
-pending [17000, 1800000, 1800000]
+pending [17000, 1800000, 1800000, 3600000]
 
 ## local decode sizes: native bounded bytes with identity, classic file decode
 > create
@@ -958,6 +964,7 @@ FaceRenderer1.start(Face)
 GalleryOverlayLayoutObserver1.setActive(true)
 exec meta
 Handler1.postDelayed(fn, 1800000)
+Handler1.postDelayed(fn, 3600000)
 exec io
 > decodeAsset feed 2400
 decode bytes 64B edge=2400
@@ -999,6 +1006,7 @@ FaceRenderer1.start(Face)
 GalleryOverlayLayoutObserver1.setActive(true)
 exec meta
 Handler1.postDelayed(fn, 1800000)
+Handler1.postDelayed(fn, 3600000)
 SlideshowSourceDiscovery1.load(fn, fn)
 > deliver feed x1
 FaceRenderer1.setCaption(null, null, null, null)
@@ -1026,7 +1034,7 @@ SlideshowViewerControls1.photoChanged()
 log i ImmortalSlideshow: ready native scene: photos=1, pixels=0
 FaceRenderer1.setCaption(null, null, null, null)
 Handler1.postDelayed(fn, 17000)
-pending [17000, 1800000, 1800000]
+pending [17000, 1800000, 1800000, 3600000]
 > advance 17000
 SlideshowLoader1.cancel()
 SlideshowStage1.pause()
@@ -1052,13 +1060,13 @@ SlideshowVideoView1.setOnCompletionListener(fn)
 SlideshowVideoView1.setOnErrorListener(fn)
 SlideshowVideoView1.setVideoURI(uri(https://immich.test/v), {"x-api-key"="k1"})
 Handler1.postDelayed(fn, 300000)
-pending [300000, 1783000, 1783000]
+pending [300000, 1783000, 1783000, 3583000]
 > advance 17000
 > deliver remote:immich:https://immich.test/a x1
 > fail remote:immich:https://immich.test/b
 Handler1.removeCallbacks(fn)
 SlideshowLoader1.load(asset(remote:immich:https://immich.test/b), [asset(remote:immich:https://immich.test/a)], asset(remote:immich:https://immich.test/a), false, true, fn, fn, fn, NONE, false)
-pending [1766000, 1766000]
+pending [1766000, 1766000, 3566000]
 
 ## Immich on an engine style hands images (no videos) to the engine with the key header
 > create
@@ -1073,6 +1081,7 @@ FaceRenderer1.start(Face)
 GalleryOverlayLayoutObserver1.setActive(true)
 exec meta
 Handler1.postDelayed(fn, 1800000)
+Handler1.postDelayed(fn, 3600000)
 SlideshowSourceDiscovery1.load(fn, fn)
 > discover [Media, Media]
 Handler1.postDelayed(fn, 0)
@@ -1100,6 +1109,7 @@ FaceRenderer1.start(Face)
 GalleryOverlayLayoutObserver1.setActive(true)
 exec meta
 Handler1.postDelayed(fn, 1800000)
+Handler1.postDelayed(fn, 3600000)
 SlideshowSourceDiscovery1.load(fn, fn)
 > deliver feed x1
 FaceRenderer1.setCaption(null, null, null, null)
@@ -1121,7 +1131,7 @@ SlideshowStage1.resume()
 SlideshowViewerControls1.photoChanged()
 SlideshowLoader1.cancel()
 SlideshowLoader1.load(asset(feed), [], null, false, true, fn, fn, null, NONE, false)
-pending [1800000, 1800000]
+pending [1800000, 1800000, 3600000]
 
 ## shared album on smart frame refreshes on its interval
 > create

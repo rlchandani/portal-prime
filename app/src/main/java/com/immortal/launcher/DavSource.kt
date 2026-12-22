@@ -61,7 +61,7 @@ object DavSource {
    * Playable media (image URLs, plus video URLs when [includeVideo]) under [baseUrl], capped at
    * [cap]. Videos stream through the same auth'd remote path as Immich (a plain GET with the
    * Basic-auth header), so a WebDAV share can back a video wall — see [PhotoFrameController]'s
-   * WebDAV branch. Null on failure.
+   * WebDAV branch. Null on failure; [onSkipped] reports a subfolder that could not be read.
    */
   fun listMedia(
       baseUrl: String,
@@ -69,7 +69,8 @@ object DavSource {
       pass: String?,
       includeVideo: Boolean = false,
       cap: Int = 1000,
-  ): List<Media>? = crawl(baseUrl, user, pass, includeVideo, cap)
+      onSkipped: () -> Unit = {},
+  ): List<Media>? = crawl(baseUrl, user, pass, includeVideo, cap, onSkipped)
 
   /**
    * PROPFIND-crawl [baseUrl] and its subfolders, returning image files (and, when [includeVideo],
@@ -82,6 +83,7 @@ object DavSource {
       pass: String?,
       includeVideo: Boolean,
       cap: Int,
+      onSkipped: () -> Unit = {},
   ): List<Media>? =
       runCatching {
             val headers = authHeaders(user, pass)
@@ -96,7 +98,7 @@ object DavSource {
               val url = stack.removeLast()
               if (!seen.add(url)) continue
               val selfPath = URI(url).rawPath
-              val body = propfind(url, headers, "1") ?: if (url == rootUrl) return null else continue
+              val body = propfind(url, headers, "1") ?: if (url == rootUrl) return null else { onSkipped(); continue }
               for ((href, isCollection) in parseEntries(body)) {
                 PhotoSourceWork.checkpoint()
                 if (out.size >= cap) break
