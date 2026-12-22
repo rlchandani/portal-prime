@@ -54,6 +54,7 @@ private fun PersonScreen(id: String, onBack: () -> Unit) {
   LaunchedEffect(loaded, p) { if (loaded && p == null) onBack() }
   if (p == null) return
   var confirmDelete by remember { mutableStateOf(false) }
+  var deleteFailed by remember(confirmDelete) { mutableStateOf(false) }
   var calendar by remember(p.id) { mutableStateOf(p.calendarUrl.orEmpty()) }
   var calendarError by remember { mutableStateOf<String?>(null) }
   var calendarSaved by remember(p.id) { mutableStateOf(false) }
@@ -132,11 +133,13 @@ private fun PersonScreen(id: String, onBack: () -> Unit) {
     Column(Modifier.padding(horizontal = 36.dp).padding(bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
       Text("${p.name}’s face templates are deleted from this Portal now. Chores, routines and the household list aren’t touched.",
           color = IosLabel, fontSize = 23.sp, lineHeight = 32.sp)
+      if (deleteFailed) Text("${p.name}’s face data couldn't be deleted. Try again.", color = IosRed, fontSize = 23.sp, lineHeight = 32.sp)
       PrimaryPillButton("Delete") {
-        WhosThereStore.updateHousehold(context, { h -> h.without(p.id) })
-        WhosThereStore.record(context, AuditKind.DELETED)
-        confirmDelete = false
-        onBack()
+        // The page closes by itself once the person is gone.
+        WhosThereStore.deletePerson(context, p.id) { gone ->
+          deleteFailed = !gone
+          if (gone) WhosThereStore.record(context, AuditKind.DELETED)
+        }
       }
       ApprovedSettingsTextButton("Cancel") { confirmDelete = false }
     }

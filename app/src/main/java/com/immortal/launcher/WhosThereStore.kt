@@ -95,14 +95,29 @@ internal object WhosThereStore {
 
   /** Applies [edit] and writes the encrypted file. [onSaved] runs on the IO thread with the result. */
   fun updateHousehold(c: Context, edit: (WhosThereHousehold) -> WhosThereHousehold, onSaved: (Boolean) -> Unit = {}) {
-    val next = synchronized(this) { edit(household.value).also { household.value = it } }
-    io.execute {
-      val ok = runCatching {
-        if (next.people.isEmpty()) wipeFiles(c) else secure(c.applicationContext).save(WhosThereCodec.encode(next))
-      }.onFailure { Log.w(TAG, "household save failed (${it.javaClass.simpleName})") }.isSuccess
-      onSaved(ok)
-    }
+    synchronized(this) { household.value = edit(household.value) }
+    // The latest household, not this edit's: an older one could bring back a person deleted meanwhile ([deletePerson]).
+    io.execute { onSaved(save(c, household.value)) }
   }
+
+  /**
+   * Deletes a person and their face templates. They leave the page only once the file without them is really stored:
+   * otherwise nobody showed, and the faces came back at the next start. [onDone] runs on the IO thread.
+   */
+  fun deletePerson(c: Context, id: String, onDone: (Boolean) -> Unit) = io.execute {
+    val ok = save(c, household.value.without(id))
+    if (ok) synchronized(this) { household.value = household.value.without(id) }
+    onDone(ok)
+  }
+
+  /** IO thread. False when [next] couldn't be stored (or the last person's file is still there). */
+  private fun save(c: Context, next: WhosThereHousehold): Boolean = runCatching {
+    val app = c.applicationContext
+    if (next.people.isEmpty()) {
+      wipeFiles(app)
+      check(secure(app).load() == null) { "file still there" }
+    } else secure(app).save(WhosThereCodec.encode(next))
+  }.onFailure { Log.w(TAG, "household save failed (${it.javaClass.simpleName})") }.isSuccess
 
   fun record(c: Context, kind: AuditKind, faces: Int = 0) {
     val now = System.currentTimeMillis()
