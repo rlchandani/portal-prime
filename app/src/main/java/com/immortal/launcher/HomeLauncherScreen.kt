@@ -293,12 +293,12 @@ internal fun LauncherScreen(
   var searchApplyError by remember { mutableStateOf<String?>(null) }
   var showPair by remember { mutableStateOf(false) }
   var showSleep by remember { mutableStateOf(false) }
-  var pairUrl by remember { mutableStateOf<String?>(null) }
-  var pairPin by remember { mutableStateOf<String?>(null) }
   var appMenu by remember { mutableStateOf<AppEntry?>(null) }
   var search by remember { mutableStateOf("") }
+  // The dialog flags are read only in effects, taps and the two scopes below: read at the top of this screen, each
+  // opening recomposed all of Home behind the dialog (found 2026-12-05).
   // A closed search starts empty next time; it reopened showing the last query's filtered results (2026-12-05).
-  LaunchedEffect(showSearch) { if (!showSearch) search = "" }
+  LaunchedEffect(Unit) { snapshotFlow { showSearch }.collect { open -> if (!open) search = "" } }
   // Prefs-backed chrome values. Each is held as scoped state (read only by the header/greeting/music
   // chrome, not at the top of this composable), and re-read on resume below. mutableStateOf's default
   // structural-equality policy makes an unchanged re-read a no-op write, so a resume where nothing
@@ -467,8 +467,10 @@ internal fun LauncherScreen(
   val musicCard = rememberMusicHomeCardShown(
       musicOpen = HomeMusicCover.cardSeesMusicOpen(homeMusicLayout, musicClosing), customizing = editMode)
   val toastInsets = rememberMusicToastInsets(musicCard)
-  MusicHomeDialogCover(showLibrary || addFlow.pickerSlot != null || addFlow.draft != null || showPair || showSleep ||
-      showSearch || pendingSetting != null || appMenu != null)
+  HomeRecomposeScope {
+    MusicHomeDialogCover(showLibrary || addFlow.pickerSlot != null || addFlow.draft != null || showPair || showSleep ||
+        showSearch || pendingSetting != null || appMenu != null)
+  }
   MusicVideoScreenHold()
   CompositionLocalProvider(
       com.immortal.launcher.ui.theme.LocalApprovedPalette provides
@@ -540,10 +542,7 @@ internal fun LauncherScreen(
                   lit = editMode, size = b) { editMode = !editMode }
             HomeHeaderOverflowButton(size = b,
                 status = when (connected) { true -> "Connected"; false -> "Offline"; else -> "Connecting" },
-                onRemote = {
-                  val (url, pin) = enableRemoteAndMintPin(context)
-                  pairUrl = url; pairPin = pin; showPair = true
-                },
+                onRemote = { showPair = true },
                 onSleep = { showSleep = true })
             hey?.let { pkg ->
               Box(Modifier.size(b).clip(CircleShape).background(ApprovedHomePalette.Chrome).approvedOutline(CircleShape)
@@ -588,10 +587,7 @@ internal fun LauncherScreen(
               Text(when (connected) { true -> "Connected"; false -> "Offline"; else -> "Connecting" }, color = ApprovedHomePalette.Secondary, fontSize = 20.sp)
             if (showCustomize)
               ApprovedHomeTextButton(if (editMode) "Done" else "Customize") { editMode = !editMode }
-            ApprovedHeaderButton("remote", "Connect your phone") {
-              val (url, pin) = enableRemoteAndMintPin(context)
-              pairUrl = url; pairPin = pin; showPair = true
-            }
+            ApprovedHeaderButton("remote", "Connect your phone") { showPair = true }
             ApprovedHeaderButton("sleep", "Sleep screen") { showSleep = true }
             ApprovedThemeButton()
             hey?.let { pkg ->
@@ -861,16 +857,16 @@ internal fun LauncherScreen(
           onRefresh = { ApprovedHomeInventory.invalidate() },
           onPair = {
             showLibrary = false
-            val (url, pin) = enableRemoteAndMintPin(context)
-            pairUrl = url; pairPin = pin; showPair = true
+            showPair = true
           },
           onSleep = { showLibrary = false; showSleep = true },
           onSearch = { showLibrary = false; showSearch = true },
           onSettings = { showLibrary = false; context.launchSafely(ImmortalSettingsActivity::class.java) })
+      HomeRecomposeScope {
       if (showPair) ApprovedHomeDialog("Control from your phone", { showPair = false }) {
         Text("Scan with a phone on the same Wi-Fi, or open the address and enter the code.",
             color = ApprovedHomePalette.Secondary, fontSize = 23.sp, lineHeight = 32.sp)
-        RemotePairCard(pairUrl, pairPin, showHeader = false)
+        RemotePairIssuedCard(showHeader = false)
         PairDoneButton { showPair = false }
       }
       if (showSleep) ApprovedHomeDialog("Sleep screen", { showSleep = false }) {
@@ -948,6 +944,7 @@ internal fun LauncherScreen(
               appMenu = null
             }, onUninstall = { appMenu = null; onUninstall(app.component.packageName) },
             onDismiss = { appMenu = null })
+      }
       }
     }
   }

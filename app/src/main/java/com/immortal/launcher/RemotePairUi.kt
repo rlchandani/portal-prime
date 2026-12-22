@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -62,18 +64,38 @@ import kotlinx.coroutines.withContext
  * card. Enables the feature ([RemotePairing]), the accessibility service it needs
  * ([SettingsGuard.reconcileBarWatch]) and the agent that serves it; `url` is null off Wi-Fi.
  */
-fun enableRemoteAndMintPin(context: Context): Pair<String?, String?> {
+private fun enableRemoteAndMintPin(context: Context): Pair<String?, String?> {
   RemotePairing.setEnabled(context, true)
   SettingsGuard.reconcileBarWatch(context)
   // The nav buttons + touchpad route through the accessibility service; if an app update left it
   // enabled-but-unbound, force a rebind now so the remote isn't half-dead on connect.
   SettingsGuard.ensureBarWatchConnected(context)
   FleetAgentService.ensureRunning(context)
-  val pin = RemotePairing.newPin()
+  // Address first: a new PIN retires the one on screen at once, and the lookup can take a moment.
   val ip = lanIp()
   val url = if (ip != null) "http://$ip:${FleetConfig.port(context)}/remote/ui" else null
-  return url to pin
+  return url to RemotePairing.newPin()
 }
+
+/** [enableRemoteAndMintPin] off the main thread: it writes secure settings and walks the network interfaces. */
+internal suspend fun issueRemotePairing(context: Context): Pair<String?, String?> {
+  val app = context.applicationContext
+  return withContext(Dispatchers.IO) { enableRemoteAndMintPin(app) }
+}
+
+/** A fresh code for as long as this is composed, with the card's empty surface holding its place until it is ready. */
+@Composable
+internal fun RemotePairIssuedCard(showHeader: Boolean = true) {
+  val context = LocalContext.current
+  val issued by produceState<Pair<String?, String?>?>(null) { value = issueRemotePairing(context) }
+  val current = issued
+  if (current != null) RemotePairCard(current.first, current.second, showHeader = showHeader)
+  else Surface(color = IosCard, shape = RoundedCornerShape(24.dp),
+      modifier = Modifier.fillMaxWidth().heightIn(min = PAIR_CARD_HEIGHT)) {}
+}
+
+/** About the height of a card with its QR code, so the dialog doesn't jump when the code arrives. */
+private val PAIR_CARD_HEIGHT = 430.dp
 
 /**
  * The scan-to-pair card: a QR (URL + `#pin=` so scanning auto-pairs) plus the manual code and
@@ -95,6 +117,17 @@ fun RemotePairCard(
   val displayedPin = issued.second
   var livePin by remember(displayedPin) {
     mutableStateOf(RemotePairing.displayPin(displayedPin)?.value)
+  }
+  val scope = rememberCoroutineScope()
+  var issuing by remember { mutableStateOf(false) }
+  /** The code on screen when a new one was asked for: it stays up until the new one replaces it. */
+  var replacedPin by remember { mutableStateOf<String?>(null) }
+  val reissue: () -> Unit = {
+    if (!issuing) {
+      issuing = true
+      replacedPin = livePin
+      scope.launch { try { issued = issueRemotePairing(context) } finally { issuing = false; replacedPin = null } }
+    }
   }
   LaunchedEffect(owner, displayedPin) {
     owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -137,7 +170,7 @@ fun RemotePairCard(
     if (displayedUrl == null) {
       Column(Modifier.padding(35.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Text("Connect your Portal to Wi-Fi to use the remote.", color = IosSecondary, fontSize = 24.sp)
-        TintedPill("Check connection") { issued = enableRemoteAndMintPin(context) }
+        TintedPill("Check connection", onClick = reissue)
       }
     } else {
       Row(
@@ -156,13 +189,11 @@ fun RemotePairCard(
           // monospace so blue stays reserved strictly for controls (the one tappable colour).
           Text(displayedUrl, color = IosSecondary, fontSize = 24.sp, lineHeight = 36.sp,
               fontFamily = FontFamily.Monospace)
-          if (livePin != null && cooldownSec == 0L) {
+          if ((livePin ?: replacedPin) != null && cooldownSec == 0L) {
             Text("This code works once and expires after 5 minutes.",
                 color = IosSecondary, fontSize = 22.sp, lineHeight = 32.sp)
           }
-          TintedPill("Generate new code", enabled = cooldownSec == 0L) {
-            issued = enableRemoteAndMintPin(context)
-          }
+          TintedPill("Generate new code", enabled = cooldownSec == 0L, onClick = reissue)
           if (!photoAccess) {
             Text("To import photos from your phone, allow file access on this Portal.",
                 color = IosSecondary, fontSize = 20.sp, lineHeight = 28.sp)
@@ -173,7 +204,7 @@ fun RemotePairCard(
           }
         }
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-          val current = livePin
+          val current = livePin ?: replacedPin
           // A code shown during the cooldown couldn't be used yet, so the wait wins.
           if (current != null && cooldownSec == 0L) {
             val pairUrl = remember(displayedUrl, current) { "$displayedUrl#pin=$current" }

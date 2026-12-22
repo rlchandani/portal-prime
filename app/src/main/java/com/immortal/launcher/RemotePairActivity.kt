@@ -56,19 +56,17 @@ private fun RemotePairScreen() {
 /** Hidden until asked: one tap enables the remote, mints a PIN and shows the QR/PIN card. */
 @Composable
 internal fun PhonePairingContent() {
-  val context = LocalContext.current
-  var issued by remember { mutableStateOf<Pair<String?, String?>?>(null) }
-  val current = issued
-  if (current == null) {
+  var shown by remember { mutableStateOf(false) }
+  if (!shown) {
     Card {
       NavRow("Show pairing code", subLabel = "Shows a QR code and a one-time PIN for your phone.") {
-        issued = enableRemoteAndMintPin(context)
+        shown = true
       }
     }
   } else {
-    RemotePairCard(current.first, current.second)
+    RemotePairIssuedCard()
     Spacer(Modifier.size(18.dp))
-    Card { NavRow("Hide pairing code") { issued = null } }
+    Card { NavRow("Hide pairing code") { shown = false } }
   }
   PairedPhonesSection()
 }
