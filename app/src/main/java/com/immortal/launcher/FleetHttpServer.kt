@@ -241,26 +241,26 @@ class FleetHttpServer(
       val head = runCatching { readHead(input, ::monotonicMs) }.getOrNull()
       source.headDone()
       it.soTimeout = 30_000
+      val origin = corsOrigin(head?.headers?.get("origin"))
       if (head == null) {
-        runCatching { writeResponse(out, Response(400, """{"ok":false,"error":"bad_request"}""")) }
+        runCatching { writeResponse(out, Response(400, """{"ok":false,"error":"bad_request"}"""), origin) }
         return
       }
       // CORS preflight: the phone remote, served by one Portal, calls other Portals'
-      // agents cross-origin (multi-device). Answer OPTIONS here, before auth, with the
-      // permissive headers — the LAN peer guard above and the bearer token remain the
-      // real gates (CORS is only a browser read-policy, not an auth bypass).
+      // agents cross-origin (multi-device). Answer OPTIONS here, before auth; only a
+      // household page is named in the reply ([corsOrigin]), so a browser stops any other.
       if (head.method == "OPTIONS") {
-        runCatching { writeResponse(out, Response.preflight()) }
+        runCatching { writeResponse(out, Response.preflight(), origin) }
         return
       }
       val lengthText = head.headers["content-length"]
       if (lengthText != null && (lengthText.isEmpty() || lengthText.any { it !in '0'..'9' })) {
-        runCatching { writeResponse(out, Response(400, """{"ok":false,"error":"bad_content_length"}""")) }
+        runCatching { writeResponse(out, Response(400, """{"ok":false,"error":"bad_content_length"}"""), origin) }
         return
       }
       val len = lengthText?.toIntOrNull()
       if (lengthText != null && len == null) {
-        runCatching { writeResponse(out, Response(413, """{"ok":false,"error":"body_too_large"}""")) }
+        runCatching { writeResponse(out, Response(413, """{"ok":false,"error":"body_too_large"}"""), origin) }
         return
       }
       val req = Request(head.method, head.path, head.query, head.headers, input, len ?: 0,
@@ -281,7 +281,7 @@ class FleetHttpServer(
       resp.use {
         val rejected = it.status >= 400
         if (!rejected) runCatching { req.drainRemaining() }
-        runCatching { writeResponse(out, it) }
+        runCatching { writeResponse(out, it, origin) }
         // The client must receive a rejection before we wait for an upload it
         // might no longer send. Half-close first, then drain to avoid resetting
         // the connection before the client has read the completed response.
@@ -337,6 +337,16 @@ class FleetHttpServer(
     internal const val DRAIN_BUDGET_MS = 5_000L
 
     internal fun monotonicMs(): Long = System.nanoTime() / 1_000_000
+
+    /**
+     * The Origin to allow to read a reply: only a page served from the home network or tailnet,
+     * by the same rule as pairing and the roster. Null (no permission) for every other page, and
+     * for native clients, which send no Origin and need none. Found 2026-12: this was `*`.
+     */
+    internal fun corsOrigin(origin: String?): String? = origin?.takeIf {
+      RemoteRoster.isHouseholdBase(it) &&
+          java.net.URI(it).run { rawPath.isNullOrEmpty() && rawQuery == null && rawFragment == null }
+    }
 
     /** Read up to the blank line and parse the request line + headers, within [HEAD_BUDGET_MS]. */
     internal fun readHead(input: InputStream, clock: () -> Long): Head? {
@@ -411,15 +421,16 @@ class FleetHttpServer(
         }
   }
 
-  private fun writeResponse(out: OutputStream, resp: Response) {
+  private fun writeResponse(out: OutputStream, resp: Response, allowedOrigin: String?) {
     val header =
         buildString {
           append("HTTP/1.1 ${resp.status} ${reason(resp.status)}\r\n")
           append("Content-Type: ${resp.contentType}\r\n")
-          // Allow the cross-origin phone remote (multi-device) to read responses. The LAN
-          // peer guard + bearer token are the real gates; CORS is only a browser read-policy.
-          append("Access-Control-Allow-Origin: *\r\n")
-          for ((k, v) in resp.extraHeaders) append("$k: $v\r\n")
+          // Lets another household Portal's page (multi-device) read the reply. The LAN peer
+          // guard + bearer token are the real gates; CORS is only a browser read-policy.
+          allowedOrigin?.let { append("Access-Control-Allow-Origin: $it\r\n") }
+          append("Vary: ${listOfNotNull(resp.extraHeaders["Vary"], "Origin").joinToString(", ")}\r\n")
+          for ((k, v) in resp.extraHeaders) if (k != "Vary") append("$k: $v\r\n")
           if (resp.jsonBytes != null) append("Content-Length: ${resp.jsonBytes.size}\r\n")
           else if (resp.streamLength >= 0) append("Content-Length: ${resp.streamLength}\r\n")
           append("Connection: close\r\n\r\n")

@@ -84,9 +84,10 @@ Results distinguish confirmed, failed, unconfirmed and unsent copies. **Cancel r
 - App icons are served unauthenticated (they aren't secrets), which keeps the token out of image
   URLs. Everything that reads the app list or sends input is authenticated.
 - **Multi-device** keeps each Portal's token on the phone (paired per-device). A Portal never mints
-  or shares another Portal's token itself — the phone is the only courier. The agent sends
-  permissive CORS headers so one Portal's page can call the others, but the LAN peer guard and the
-  per-device token remain the real gates (CORS is only a browser read-policy).
+  or shares another Portal's token itself — the phone is the only courier. The agent's
+  CORS headers name only pages served from the home network or tailnet (private IPv4, CGNAT,
+  `.local`, `.ts.net`), so one Portal's page can call the others and other websites cannot read
+  replies. The LAN peer guard and the per-device token remain the real gates.
 - **Roster backup** (reconnecting, above) stores the phone's token list on each paired Portal so the
   fleet survives a storage wipe. This is gated by the same PIN that pairing uses — reading the backup
   is no more powerful than walking up to each Portal and pairing it in person — but it does mean a

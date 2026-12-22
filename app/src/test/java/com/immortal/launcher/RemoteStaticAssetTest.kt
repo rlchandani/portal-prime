@@ -207,10 +207,12 @@ class RemoteStaticAssetTest {
     val output = ByteArrayOutputStream()
     val server = FleetHttpServer(0) { error("unused handler") }
     FleetHttpServer::class.java.getDeclaredMethod("writeResponse", OutputStream::class.java,
-        FleetHttpServer.Response::class.java).apply { isAccessible = true }.invoke(server, output, response)
+        FleetHttpServer.Response::class.java, String::class.java).apply { isAccessible = true }
+        .invoke(server, output, response, null)
     val wire = output.toString("ISO-8859-1")
     assertTrue(wire.startsWith("HTTP/1.1 304 Not Modified\r\n"))
     assertTrue(wire.contains("Content-Length: ${bytes.size}\r\n"))
+    assertTrue(wire.contains("Vary: Accept-Encoding, Origin\r\n"))
     assertTrue(wire.endsWith("\r\n\r\n"))
   }
 }
