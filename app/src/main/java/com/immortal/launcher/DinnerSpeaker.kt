@@ -62,10 +62,12 @@ internal object DinnerSpeaker {
   private fun boostVolume(context: Context, restoreAfterMs: Long) {
     val audio = context.getSystemService(AudioManager::class.java) ?: return
     val volume = boost ?: AnnouncementVolume(AnnouncementVolume.System(audio)).also { boost = it }
+    // First, or a ringing alarm would jump to full volume with the stream.
+    AlarmSound.holdToChosen(volume.chosenShare(AudioManager.STREAM_ALARM))
     volume.boost(AudioManager.STREAM_ALARM)
     // A second call while boosted extends the window; the first saved level is what comes back.
     pendingRestore?.let(main::removeCallbacks)
-    val restore = Runnable { volume.restore(); pendingRestore = null }
+    val restore = Runnable { volume.restore(); AlarmSound.holdToChosen(1f); pendingRestore = null }
     pendingRestore = restore
     main.postDelayed(restore, restoreAfterMs)
   }

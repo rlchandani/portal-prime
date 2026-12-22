@@ -45,6 +45,7 @@ object AlarmSound {
   private var gainStep: Runnable? = null
   @Volatile private var startedMs = 0L
   @Volatile private var duckedUntilMs = 0L
+  @Volatile private var chosenShare = 1f
 
   val isRinging: Boolean
     get() = track != null || fallback?.isPlaying == true
@@ -85,16 +86,30 @@ object AlarmSound {
     if (isRinging) handler.post { applyGain() }
   }
 
+  /**
+   * A loud household call lifts the alarm stream to its maximum: [share] keeps the alarm at the level the person chose
+   * for it meanwhile ([AnnouncementVolume.chosenShare]); 1 when the stream is back.
+   */
+  fun holdToChosen(share: Float) {
+    chosenShare = share.coerceIn(0f, 1f)
+    if (!isRinging) return
+    if (Looper.myLooper() == Looper.getMainLooper()) applyGain() else handler.post { applyGain() }
+  }
+
+  /** Pure: what reaches the player. Never more than [share], whatever the ramp or a dip says. */
+  internal fun level(sinceMs: Long, ducked: Boolean, share: Float): Float = gain(sinceMs, ducked) * share
+
   /** Sets the volume for this moment and looks again while it still has to change. */
   private fun applyGain() {
     gainStep?.let(handler::removeCallbacks)
     gainStep = null
     if (!isRinging) return
     val now = MonotonicMs.now()
-    val gain = gain(now - startedMs, ducked = now < duckedUntilMs)
-    runCatching { track?.setVolume(gain) }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) runCatching { fallback?.volume = gain }
-    if (gain < 1f) gainStep = Runnable { applyGain() }.also { handler.postDelayed(it, RAMP_STEP_MS) }
+    val ducked = now < duckedUntilMs
+    val level = level(now - startedMs, ducked, chosenShare)
+    runCatching { track?.setVolume(level) }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) runCatching { fallback?.volume = level }
+    if (gain(now - startedMs, ducked) < 1f) gainStep = Runnable { applyGain() }.also { handler.postDelayed(it, RAMP_STEP_MS) }
   }
 
   /** Soft synthesized bell chime, hardware-looped with a built-in pause between phrases. */
@@ -140,7 +155,7 @@ object AlarmSound {
       runCatching { t.release() }
       return false
     }
-    runCatching { t.setVolume(START_GAIN) }
+    runCatching { t.setVolume(level(0L, ducked = false, chosenShare)) }
     t.play()
     track = t
     return true
