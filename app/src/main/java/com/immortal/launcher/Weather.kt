@@ -41,6 +41,7 @@ object Weather {
   private val solarDays = GoldenHourSolarCache()
   // Re-resolve the IP geolocation after this long, so a bad first fix (IP geo can land on the ISP's
   // datacenter city) or a relocated Portal self-corrects instead of being wrong forever.
+  private const val DAY_MS = 24L * 60 * 60 * 1000
   private const val LOCATION_TTL_MS = 7L * 24 * 60 * 60 * 1000 // 7 days
 
   /** Moves when the chosen place changes, here or from another Portal: composables that show weather key on it. */
@@ -80,6 +81,39 @@ object Weather {
     return Conditions(current.getDouble("temperature_2m").roundToInt(), current.getInt("weather_code"),
         feelsLike = apparent.takeUnless { it.isNaN() }?.roundToInt())
   }
+
+  /**
+   * The temperature now with today's [hi] and [lo] at the weather location (null when the answer has none).
+   * [endsAt] is that location's midnight, when they stop being today's.
+   */
+  data class Today(val temp: Int, val code: Int, val hi: Int?, val lo: Int?, val endsAt: Long?)
+  private val todayConditions = SingleFlightValueCache<String, Today>(30_000L, 4)
+
+  internal fun todayUrl(lat: Double, lon: Double, fahrenheit: Boolean): String {
+    val unit = if (fahrenheit) "fahrenheit" else "celsius"
+    return "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
+        "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min" +
+        "&forecast_days=1&temperature_unit=$unit&timezone=auto"
+  }
+
+  internal fun parseToday(json: String): Today {
+    val root = JSONObject(json)
+    val current = parseCurrent(json)
+    val daily = root.optJSONObject("daily")
+    fun first(name: String): Int? = daily?.optJSONArray(name)?.optDouble(0)?.takeUnless { it.isNaN() }?.roundToInt()
+    val endsAt = daily?.optJSONArray("time")?.optString(0)?.let { day ->
+      val format = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = responseZone(root); isLenient = false }
+      runCatching { format.parse(day)!!.time + DAY_MS }.getOrNull()
+    }
+    return Today(current.temp, current.code, first("temperature_2m_max"), first("temperature_2m_min"), endsAt)
+  }
+
+  /** Null if it can't be fetched (caller can retry). */
+  internal fun fetchToday(context: Context): Today? = runCatching {
+    val at = location(context) ?: return null
+    val url = todayUrl(at.lat, at.lon, ImmortalSettings.useFahrenheit(context))
+    todayConditions.get(url) { parseToday(httpGet(url)) }
+  }.getOrNull()
 
   /** Returns e.g. "☀️ 72°", or "" if it can't be fetched (caller can retry). */
   fun fetch(context: Context): String =
@@ -150,6 +184,7 @@ object Weather {
     solarLocationRevision.incrementAndGet()
     solarDays.clear()
     currentConditions.clear()
+    todayConditions.clear()
     if (WeatherPlaceConfig.chosen(context) == null)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("resolved_at").apply()
     ToolsDiscoveryCache.clear()

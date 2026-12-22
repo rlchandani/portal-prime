@@ -243,8 +243,10 @@
     return {
       cleanup, active: () => !disposed,
       next() { settle(); return roots[1 - cur]; },
-      present(incoming) {
+      // [photos]: what the whole composition now shows, for a style that shows one photo (or a pair).
+      present(incoming, photos) {
         if (disposed) return;
+        if (photos && ctx.shown) ctx.shown(photos);
         const outgoing = roots[cur];
         incoming.classList.remove("on"); incoming.classList.remove("retired");
         ctx.root.appendChild(incoming);
@@ -560,7 +562,7 @@
       bg(hero, u, applyCompact(plan, root, hero, null));
       compactMotion(ctx, hero, plan, p);
       beat = k + 1;
-      dissolve.present(root);
+      dissolve.present(root, [p]);
     };
   }
 
@@ -775,7 +777,7 @@
           }
         }
         onScreen = seedsOf(prep.ps);
-        dissolve.present(root);
+        dissolve.present(root, prep.ps);
       });
     }
     const compactStep = compactPanStep(ctx, t, dissolve, layers, false);
@@ -818,7 +820,7 @@
       f.innerHTML = "";
       f.classList.toggle("column", upright);
       resources.forEach(url => f.appendChild(containCell(url)));
-      dissolve.present(f);
+      dissolve.present(f, ps);
     }
     t.start(step); t.every(step, ctx.photoMs);
     return dissolve.cleanup;
@@ -908,7 +910,7 @@
         A.edge.style.willChange = "transform";
         A.edge.style.animation = "paperPrintLift 22s ease-in-out infinite alternate";
       }
-      dissolve.present(root);
+      dissolve.present(root, [p]);
     }
     t.start(step); t.every(step, ctx.photoMs);
     const cleanup = () => {
@@ -1092,7 +1094,7 @@
           hero.style.animation = `cinematicDrift ${ctx.motionMs}ms linear forwards`;
         }
         onScreen = seedsOf(prep.ps);
-        dissolve.present(root);
+        dissolve.present(root, prep.ps);
       });
     }
     const compactStep = compactPanStep(ctx, t, dissolve, layers, true);
@@ -1203,7 +1205,7 @@
         if (!dissolve.active()) return false;
         const scene = dissolve.next();
         const images = collage ? renderCollage(scene, ps, urls) : [photo(scene, ps[0], urls[0], true, compact)];
-        resources.set(scene, images); beat = nextBeat; onScreen = seedsOf(ps); dissolve.present(scene);
+        resources.set(scene, images); beat = nextBeat; onScreen = seedsOf(ps); dissolve.present(scene, collage ? [] : ps);
       });
     }
     // A Portal+ single (or portrait pair) keeps the shipped gentle push and its 2 s dissolve.
@@ -1219,7 +1221,7 @@
           image.style.animation = `cinematicDrift ${ctx.motionMs}ms linear forwards`;
           image.style.willChange = "transform";
         }
-        resources.set(scene, [image]); beat = nextBeat; onScreen = seedsOf(prep.ps); dissolve.present(scene);
+        resources.set(scene, [image]); beat = nextBeat; onScreen = seedsOf(prep.ps); dissolve.present(scene, prep.ps);
       });
     }
     t.start(step); t.every(step, ctx.photoMs);
@@ -1299,7 +1301,7 @@
         if (!dissolve.active()) return false;
         const root = dissolve.next(), layer = layers.find(layer => layer.root === root);
         layer.photo = p; layout(layer, url);
-        dissolve.present(root);
+        dissolve.present(root, [p]);
       });
     }
     t.start(step); t.every(step, ctx.photoMs);
@@ -1852,7 +1854,7 @@
         const root = dissolve.next(), image = layers.find(layer => layer.root === root).img;
         const layer = layers.find(layer => layer.root === root);
         layer.photo = p; layoutImage(layer, u);
-        dissolve.present(root);
+        dissolve.present(root, [p]);
       });
     }
     t.start(step); t.every(step, ctx.photoMs);

@@ -611,6 +611,39 @@ object SettingsDomains {
                       visible = { _, s -> s.enabled },
                       scope = SettingScope.DEVICE),
                   BoolSpec(
+                      "swipePhotos",
+                      FeatureRegistry.SWIPE_PHOTOS.title,
+                      get = { it.swipePhotos },
+                      set = ScreensaverConfig::setSwipePhotos,
+                      help = "The photo follows your finger and the next or previous one slides in. A light brush " +
+                          "changes nothing, and a tap still leaves the photos. In Smart frame, Portrait pair, Whole " +
+                          "photo and the Gallery styles the photo gives a little, then the next one fades in.",
+                      visible = { _, s -> s.enabled },
+                      scope = SettingScope.DEVICE,
+                      feature = FeatureRegistry.SWIPE_PHOTOS),
+                  BoolSpec(
+                      "photoDate",
+                      FeatureRegistry.PHOTO_DATE.title,
+                      get = { it.photoDate },
+                      set = ScreensaverConfig::setPhotoDate,
+                      help = "A small line with the day the photo was taken, from the camera's own record in the photo. " +
+                          "Photos without one, such as most shared album photos, show no date. Where it was taken " +
+                          "has its own switch.",
+                      visible = { _, s -> s.enabled },
+                      scope = SettingScope.DEVICE,
+                      feature = FeatureRegistry.PHOTO_DATE),
+                  BoolSpec(
+                      "largeWeather",
+                      FeatureRegistry.LARGE_WEATHER.title,
+                      get = { it.largeWeather },
+                      set = ScreensaverConfig::setLargeWeather,
+                      help = "The temperature in large type with today's high and low, on the " + Brand.NAME +
+                          " clock face, the one that shows the weather. Split glance keeps its size and adds the high and low. The place is the one in " +
+                          "Widgets & Calendar › Weather.",
+                      visible = { _, s -> s.enabled },
+                      scope = SettingScope.DEVICE,
+                      feature = FeatureRegistry.LARGE_WEATHER),
+                  BoolSpec(
                       "welcomeEnabled",
                       "Welcome screen",
                       get = { it.welcomeEnabled },
@@ -632,6 +665,9 @@ object SettingsDomains {
                   "ambientDashboard" to "Display",
                   "gestureWave" to "Display",
                   "photoPlace" to "Display",
+                  "swipePhotos" to "Display",
+                  "photoDate" to "Display",
+                  "largeWeather" to "Display",
                   "welcomeEnabled" to "Display",
                   "batterySaver" to "Power & sleep",
                   "presenceMode" to "Power & sleep",

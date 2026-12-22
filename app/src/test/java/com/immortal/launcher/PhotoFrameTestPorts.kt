@@ -29,6 +29,8 @@ internal object PhotoFrameTestPorts {
     set(controller, "calendar", PhotoFrameCalendarPanel(context, views, ports,
         settings = { get(controller, "settings") as ScreensaverConfig.Settings }, testSource = { false },
         featureOwnsScreen = { false }, splitPanel = { null }))
+    if (get(controller, "settings") == null) set(controller, "settings", ScreensaverConfig.Settings())
+    set(controller, "swipeDelegate", lazy { PhotoFrameSwipe({ 0 }, {}, {}, {}) })
     set(controller, "welcome", PhotoFrameWelcome(context, views, post = { _, _ -> }, remove = {}))
   }
 

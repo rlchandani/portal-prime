@@ -273,6 +273,13 @@ object ScreensaverConfig {
       val gestureWave: Boolean = false,
       // The place line of the photo caption ([PhotoPlaces]): sends a rough location to look up its name.
       val photoPlace: Boolean = true,
+      // Experimental: the photo follows a finger and slides to the next or previous one. Off = a swipe
+      // is judged once the finger has left, as before.
+      val swipePhotos: Boolean = false,
+      // Experimental: the day a photo was taken, from the photo's own data ([PhotoCaptureDate]).
+      val photoDate: Boolean = false,
+      // Experimental: the face's weather larger, on its own line, with today's high and low.
+      val largeWeather: Boolean = false,
       // Welcome-back overlay: shown for ~3s when the screensaver first starts
       // (i.e. when presence is detected and the Portal wakes from sleep). Shows
       // a greeting, the time, and the date. Dismissed by tap or auto-fade.
@@ -398,6 +405,9 @@ object ScreensaverConfig {
         ambientDashboard = p.getBoolean("ambient_dashboard", false),
         gestureWave = p.getBoolean("gesture_wave", false),
         photoPlace = photoPlace(context),
+        swipePhotos = p.getBoolean("swipe_photos", false),
+        photoDate = p.getBoolean("photo_date", false),
+        largeWeather = p.getBoolean("large_weather", false),
         welcomeEnabled = p.getBoolean("welcome_enabled", true),
         dismissAppComponent = p.getString("dismiss_app_component", null),
         dismissHaDashboard = p.getString("dismiss_ha_dashboard", null),
@@ -421,6 +431,12 @@ object ScreensaverConfig {
     prefs(c).edit().putBoolean("photo_place", on).apply()
     PhotoPlaces.onChanged()
   }
+
+  fun setSwipePhotos(c: Context, on: Boolean) = prefs(c).edit().putBoolean("swipe_photos", on).apply()
+
+  fun setPhotoDate(c: Context, on: Boolean) = prefs(c).edit().putBoolean("photo_date", on).apply()
+
+  fun setLargeWeather(c: Context, on: Boolean) = prefs(c).edit().putBoolean("large_weather", on).apply()
 
   /** Keep the idle timeout sane (0 = off, else 1…120 min). */
   fun clampIdle(min: Int): Int = if (min <= 0) 0 else min.coerceIn(1, 120)

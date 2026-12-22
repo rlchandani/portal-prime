@@ -6,6 +6,26 @@ clock/battery/date/weather widgets that doubles as the Portal's screensaver.
 In the idle screensaver, swipe to change photos and tap to exit. In the deliberate
 Photos viewer, tap to reveal Previous, Pause/Resume, Next, Adjust and Done.
 
+**Swipe photos** (Settings > Photo Frame > Photos, off by default, Experimental) makes the photo follow the
+finger. In the styles drawn by the web engine the next or previous photo slides in beside it, on the same two
+layers a dissolve uses; the filmstrip keeps its own way of moving. In Smart frame, Portrait pair, Whole photo
+and the Gallery styles the photo gives a little and the next one fades in. The photo changes from a quarter of
+the screen, or 12 % at speed; a shorter brush, a second finger or turning back leaves it. With animations
+turned off in Android nothing follows the finger and letting go still changes the photo. The rules are in
+`PhotoSwipe.kt`, the movement in `assets/screensaver/scheduler.js`.
+
+**Photo date** (Settings > Photo Frame > On top of photos, off by default, Experimental) shows the day the photo on
+screen was taken, small, where the photo caption sits. It comes only from the camera's own record in the photo (EXIF
+`DateTimeOriginal`); edit, scan and file dates are not used, and neither are dates from an album service, which fall
+back to the upload day. A photo without one shows nothing, a pair shows a date only when both share it, and walls of
+photos show none. The place line keeps its own switch (**Show where photos were taken**). See
+`PhotoCaptureDates.kt`.
+
+**Larger weather** (same place, off by default, Experimental) writes the temperature in large type on its own line
+under the clock, with today's high and low beside it, on the faces that show the weather; the flip clock and photos
+without a clock stay as they are. Split glance keeps its approved size and adds the high and low. It makes one
+Open-Meteo request in place of the small weather's, for the same location (chosen or automatic) and unit.
+
 ![The photo-frame screensaver showing a large clock over a landscape photo](../img/screensaver.png)
 
 ## Return to a pinned app

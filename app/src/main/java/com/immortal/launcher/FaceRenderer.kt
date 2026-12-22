@@ -54,6 +54,8 @@ class FaceRenderer(
     private val weatherFetch: (Context) -> String = { Weather.fetch(it) },
     /** Monotonic clock shared with [NowPlayingState.positionUpdatedElapsedMs]. */
     private val elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
+    /** In place of [weatherFetch] while "Larger weather" is on. */
+    private val todayFetch: (Context) -> Weather.Today? = { Weather.fetchToday(it) },
 ) {
   private val io = Executors.newSingleThreadExecutor()
   private val ui = Handler(Looper.getMainLooper())
@@ -202,7 +204,18 @@ class FaceRenderer(
 
   /** Measured widget areas in window pixels, padded for the small burn-in drift. */
   fun photoOcclusions(): List<android.graphics.Rect> =
-      if (view.visibility != View.VISIBLE) emptyList() else buckets.values.mapNotNull { bucket ->
+      if (view.visibility != View.VISIBLE) emptyList()
+      else if (!captureDates) buckets.values.mapNotNull(::photoOcclusion)
+      else buckets.values.mapNotNull { bucket ->
+        val area = photoOcclusion(bucket)
+        if (bucket !== captionPanel?.parent) area
+        else captionArea.hold(
+            listOf(view.width, view.height, nowPlayingCard?.takeIf { it.parent === bucket }?.visibility),
+            area?.let { StickyArea.Area(it.left, it.top, it.right, it.bottom) })
+            ?.let { android.graphics.Rect(it.left, it.top, it.right, it.bottom) }
+      }
+
+  private fun photoOcclusion(bucket: LinearLayout): android.graphics.Rect? =
     if (bucket.visibility != View.VISIBLE || bucket.width <= 0 || bucket.height <= 0 ||
         bucket.childCount == 0 || (paperPhotoSurface && (0 until bucket.childCount).none {
           hasVisiblePaperContent(bucket.getChildAt(it))
@@ -214,7 +227,6 @@ class FaceRenderer(
       android.graphics.Rect(position[0] - padding, position[1] - padding,
           position[0] + bucket.width + padding, position[1] + bucket.height + padding)
     }
-  }
 
   // Time-bearing views the tick refreshes; null when the face omits them.
   private var clockFace: ClockFaceView? = null
@@ -226,6 +238,10 @@ class FaceRenderer(
   private var weatherView: TextView? = null
   private var weatherDivider: TextView? = null
   private var weatherText: String = ""
+  /** "Larger weather" is on: [weatherView] is its own line under the clock, with today's high and low beside it. */
+  private var largeWeather = false
+  private var weatherRangeView: TextView? = null
+  private var weatherToday: Weather.Today? = null
   private var blinkOn = true
 
   // A running countdown timer (started from the home-screen Timers widget), shown top-center so it
@@ -253,6 +269,9 @@ class FaceRenderer(
   private var captionPanel: LinearLayout? = null
   /** False when the face turned photo captions off; only the fresh-photo badge shows then. */
   private var captionMetadata = true
+  /** "Photo date" is on: the date line is sized for the screen and its place is kept ([StickyArea]). */
+  private var captureDates = false
+  private val captionArea = StickyArea()
   private var captionMemory: TextView? = null
   private var captionPlace: TextView? = null
   private var captionDate: TextView? = null
@@ -349,10 +368,12 @@ class FaceRenderer(
     captionMetadata = true
     captionPlace = null
     captionDate = null
+    weatherRangeView = null
+    val screensaver = ScreensaverConfig.load(context)
+    largeWeather = screensaver.largeWeather
 
     buildClockCluster(face.clock)
     val fullBleed = clockFace?.fullBleed == true
-    val screensaver = ScreensaverConfig.load(context)
 
     // Now-playing shows on EVERY face — including the full-bleed flip clock — whenever the user has
     // the setting on (it's high-value enough to be its own switch, not tied to face selection). It's
@@ -388,6 +409,7 @@ class FaceRenderer(
       // Photo caption is photo metadata, so (like the widgets) it's skipped on a full-bleed clock.
       // It is always built on photo faces: with captions off it carries only the fresh-photo badge.
       captionMetadata = face.caption.enabled
+      captureDates = screensaver.photoDate
       buildCaption(face.caption)
     }
     // A running countdown timer is face-independent: it surfaces top-center on every face and
@@ -691,19 +713,74 @@ class FaceRenderer(
       batteryDivider = divider().also { row.addView(it) }
       batteryView = textView(baseSp = 22f, spec = clock, light = false).also { row.addView(it) }
     }
-    if (face.weather.enabled && face.weather.position == clock.position) {
+    if (!largeWeather && face.weather.enabled && face.weather.position == clock.position) {
       weatherDivider = divider().also { row.addView(it) }
       weatherView = textView(baseSp = 22f, spec = clock, light = false).also { row.addView(it) }
     }
     // MATCH_PARENT width so the row spans the clock width; CENTER_HORIZONTAL centers
     // the date+weather group within that width
+    val largeWeatherHere = largeWeather && face.weather.enabled && face.weather.position == clock.position
+    // The large weather can be wider than the clock: the lines then share the clock's edge, not a centre it isn't on.
+    val side = horizontalGravity(clock.position)
     if (row.childCount > 0) {
       val wrapper = LinearLayout(context)
-      wrapper.gravity = Gravity.CENTER_HORIZONTAL
+      wrapper.gravity = if (largeWeatherHere) side else Gravity.CENTER_HORIZONTAL
       paperForegrounds[wrapper] = FaceStyle.colorWithOpacity(clock.color, clock.opacity)
       wrapper.addView(row, LinearLayout.LayoutParams(WRAP, LinearLayout.LayoutParams.WRAP_CONTENT))
-      col.addView(wrapper, LinearLayout.LayoutParams(MATCH, LinearLayout.LayoutParams.WRAP_CONTENT))
+      col.addView(wrapper, clusterLine(ownWidth = largeWeatherHere))
     }
+    if (largeWeatherHere) {
+      col.addView(buildLargeWeather(side or Gravity.CENTER_VERTICAL), clusterLine(ownWidth = true))
+    }
+  }
+
+  /**
+   * A line under the clock. A MATCH_PARENT line in this wrapping column gets the clock's width and is cut off there, so
+   * one that may be wider than the clock ([ownWidth]) has to bring its own.
+   */
+  private fun clusterLine(ownWidth: Boolean): LinearLayout.LayoutParams =
+      LinearLayout.LayoutParams(if (ownWidth) WRAP else MATCH, LinearLayout.LayoutParams.WRAP_CONTENT)
+
+  /** [weatherView]'s wanted size in px, and the texts and screen it was last fitted for. */
+  private var largeWeatherPx = 0f
+  private var largeWeatherFitted: Any? = null
+
+  /** Unusually long texts shrink together until the line fits beside its neighbours. No work while nothing changed. */
+  private fun fitLargeWeather() {
+    val now = weatherView ?: return
+    val range = weatherRangeView ?: return
+    val screen = context.resources.displayMetrics
+    val key = listOf(now.text?.toString(), range.text?.toString(), screen.widthPixels, gridClass)
+    if (key == largeWeatherFitted) return
+    largeWeatherFitted = key
+    fun width(view: TextView, px: Float) =
+        TextPaint(view.paint).apply { textSize = px }.measureText(view.text?.toString().orEmpty())
+    val rangePx = largeWeatherPx * LargeWeather.RANGE_SHARE
+    val share = LargeWeather.fit(width(now, largeWeatherPx), width(range, rangePx), dp(LargeWeather.GAP_DP).toFloat(),
+        LargeWeather.availablePx(ScreensaverLayout.of(context), screen.widthPixels, screen.density))
+    now.setTextSize(TypedValue.COMPLEX_UNIT_PX, largeWeatherPx * share)
+    range.setTextSize(TypedValue.COMPLEX_UNIT_PX, rangePx * share)
+  }
+
+  /** The temperature now, larger, and today's high and low on the same line. Both follow the clock's own style. */
+  private fun buildLargeWeather(gravity: Int): LinearLayout {
+    val screen = context.resources.displayMetrics
+    // [textView] applies the face's own scale; the size below already has it.
+    val size = LargeWeather.textSp(minOf(screen.widthPixels, screen.heightPixels) / screen.density,
+        face.clock.sizeScale) * 100f / maxOf(1, face.clock.sizeScale)
+    val line = LinearLayout(context)
+    line.gravity = gravity
+    line.clipChildren = false
+    paperForegrounds[line] = FaceStyle.colorWithOpacity(face.clock.color, face.clock.opacity)
+    weatherView = textView(baseSp = size, spec = face.clock).also { it.maxLines = 1; line.addView(it) }
+    weatherRangeView = textView(baseSp = size * LargeWeather.RANGE_SHARE, spec = face.clock, light = false).also {
+      it.maxLines = 1
+      it.visibility = View.GONE
+      line.addView(it, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(LargeWeather.GAP_DP) })
+    }
+    largeWeatherPx = weatherView?.textSize ?: 0f
+    largeWeatherFitted = null
+    return line
   }
 
   /** Weather / battery that aren't co-located with the clock get their own line in their bucket. */
@@ -714,7 +791,9 @@ class FaceRenderer(
             bucket(face.battery.position).addView(it)
           }
     }
-    if (face.weather.enabled && face.weather.position != face.clock.position) {
+    if (largeWeather && face.weather.enabled && face.weather.position != face.clock.position) {
+      bucket(face.weather.position).addView(buildLargeWeather(Gravity.CENTER_VERTICAL))
+    } else if (face.weather.enabled && face.weather.position != face.clock.position) {
       weatherView =
           textView(baseSp = 22f, spec = face.clock, light = false).also {
             bucket(face.weather.position).addView(it)
@@ -831,7 +910,10 @@ class FaceRenderer(
     place.maxLines = 1
     place.ellipsize = TextUtils.TruncateAt.END
     place.gravity = align
-    val date = text(14f, 0xCCFFFFFF.toInt(), true)
+    val screen = context.resources.displayMetrics
+    val dateSp = if (!captureDates) 14f
+        else PhotoCaptureDate.textSp(minOf(screen.widthPixels, screen.heightPixels) / screen.density)
+    val date = text(dateSp, if (captureDates) CAPTURE_DATE_COLOR else 0xCCFFFFFF.toInt(), true)
     date.maxLines = 1
     date.gravity = align
     col.addView(memory, LinearLayout.LayoutParams(WRAP, WRAP))
@@ -853,10 +935,19 @@ class FaceRenderer(
    * above the place when non-null. No-op when the caption isn't built (disabled, or a full-bleed
    * face).
    */
-  fun setCaption(place: String?, date: String?, memory: String? = null, fresh: String? = null) {
+  fun setCaption(place: String?, date: String?, memory: String? = null, fresh: String? = null) =
+      showCaption(CaptionLines.resolve(captionMetadata, place, date, memory, fresh))
+
+  /**
+   * "Photo date": the capture [day], whatever the face's caption setting; null shows none. The [place] keeps following
+   * that setting. Main thread.
+   */
+  fun setPhotoDate(day: String?, fresh: String? = null, place: String? = null) =
+      showCaption(CaptionLines.resolve(captionMetadata, place, null, null, fresh, capture = day))
+
+  private fun showCaption(lines: CaptionLines.Lines?) {
     if (work.isStopped) return
     val col = captionPanel ?: return
-    val lines = CaptionLines.resolve(captionMetadata, place, date, memory, fresh)
     if (lines == null) {
       col.visibility = View.GONE
       return
@@ -913,6 +1004,12 @@ class FaceRenderer(
           weatherView?.setMetadataText(weatherText)
           weatherView?.visibility = if (hasWeather) View.VISIBLE else View.GONE
           weatherDivider?.visibility = if (hasWeather) View.VISIBLE else View.GONE
+          weatherRangeView?.let { view ->
+            val range = LargeWeather.range(weatherToday, now.time)
+            view.setMetadataText(range.orEmpty())
+            view.visibility = if (hasWeather && range != null) View.VISIBLE else View.GONE
+            fitLargeWeather()
+          }
           // Shared countdown timer: show "M:SS" while running, the alarm banner while ringing.
           // A household timer ([SharedTimers]) counts down here too; its "Timer done" card is an overlay.
           val timerState = TimerStore.load(context)
@@ -960,16 +1057,20 @@ class FaceRenderer(
             weatherRequest?.cancel(true)
             weatherRequest = null
             weatherText = ""
+            weatherToday = null
           }
           if (weatherRequest == null) {
             weatherRequest = io.submit {
               if (!work.isCurrent(token) || Thread.currentThread().isInterrupted) return@submit
-              val w = runCatching { weatherFetch(context) }.getOrDefault("")
+              val today = if (largeWeather) runCatching { todayFetch(context) }.getOrNull() else null
+              val w = if (largeWeather) today?.let(LargeWeather::now).orEmpty()
+                  else runCatching { weatherFetch(context) }.getOrDefault("")
               if (!work.isCurrent(token) || Thread.currentThread().isInterrupted) return@submit
               ui.post {
                 if (work.isCurrent(token) && place == Weather.placeRevision) {
                   weatherRequest = null
                   if (w.isNotBlank()) weatherText = w
+                  if (today != null) weatherToday = today
                 }
               }
             }
@@ -1102,6 +1203,8 @@ class FaceRenderer(
 
   private val MATCH = FrameLayout.LayoutParams.MATCH_PARENT
   private val WRAP = FrameLayout.LayoutParams.WRAP_CONTENT
+  /** Quieter than the clock, and still clear over a light photo with the caption's shadow and the scrim. */
+  private val CAPTURE_DATE_COLOR = 0xE6FFFFFF.toInt()
   /** The upright Mini's bottom scrim height (mock 420 dp). */
   private val COMPACT_SCRIM_DP = 420
   private fun dp(v: Int): Int = (v * context.resources.displayMetrics.density).toInt()

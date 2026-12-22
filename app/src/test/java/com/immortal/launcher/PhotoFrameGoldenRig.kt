@@ -453,11 +453,12 @@ internal class PhotoFrameGoldenRig(
 
   fun prev() { controller.prev(); flush("prev") }
 
-  fun touch(action: Int, x: Float, y: Float) {
+  fun touch(action: Int, x: Float, y: Float, timeMs: Long = 0L) {
     val ev = Mockito.mock(MotionEvent::class.java)
     Mockito.`when`(ev.actionMasked).thenReturn(action)
     Mockito.`when`(ev.x).thenReturn(x)
     Mockito.`when`(ev.y).thenReturn(y)
+    Mockito.`when`(ev.eventTime).thenReturn(timeMs)
     controller.onTouch(ev)
     flush("touch $action $x,$y")
   }
