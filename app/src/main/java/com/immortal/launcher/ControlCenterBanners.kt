@@ -60,10 +60,11 @@ internal object ControlCenterBanners {
   /** What [view] draws: a real alert or a preview. */
   private var showing: CcBannerSlot.Showing? = null
   /** The real alert, kept through an accessibility unbind (see [OverlayHold]); previews are never held. */
+  private var answered = false
   private var real = OverlayHold<CcBannerHold.Entry>()
     set(value) {
       field = value
-      CriticalTakeover.set(app, value.held?.payload?.takeover == true)
+      CriticalTakeover.set(app, value.held?.payload?.takeover == true, answered)
     }
   private var restored = false
   private var queue = CcBannerQueue()
@@ -144,9 +145,10 @@ internal object ControlCenterBanners {
   private fun holdReal(app: Context, alert: CcAlert, takeover: Boolean): Boolean {
     restoreOnce(app)
     if (!CcBannerSlot.admitReal(CcBannerHold.slot(real, showing), alert)) return false
-    ScreenControl.wake(app)
     val now = OverlayHoldStore.now()
-    real = real.offer(alert.id, CcBannerHold.Entry(alert, takeover), now + if (takeover) TAKEOVER_MS else BANNER_MS)
+    // Before the panel lights: what was dark or in use decides what comes back afterwards.
+    real = real.offer(alert.id, CcBannerHold.arriving(real.held?.payload, alert, takeover), now + if (takeover) TAKEOVER_MS else BANNER_MS)
+    ScreenControl.wake(app)
     persist()
     if (real.shown) drawReal()
     else { scheduleExpiry(now); Log.w(TAG, "real alert held until the accessibility host binds") }
@@ -210,17 +212,37 @@ internal object ControlCenterBanners {
   }
 
   private fun expireReal() {
-    real = real.expire(OverlayHoldStore.now())
-    if (real.held == null) { persist(); if (showing?.preview == false) removeView(); showNext() } else scheduleExpiry(OverlayHoldStore.now())
+    if (real.expire(OverlayHoldStore.now()).held == null) { finishReal(byPerson = false); showNext() } else scheduleExpiry(OverlayHoldStore.now())
   }
 
   /** The user (or [hide]) dismissed the real alert: it is not brought back by a rebind. */
   private fun dismissReal() {
+    finishReal(byPerson = true)
+  }
+
+  /**
+   * The held alert was answered or ran out. An earlier critical it had replaced takes its place in the same step, with
+   * its full time and no second sound, unless its sensor has cleared since.
+   */
+  private fun finishReal(byPerson: Boolean) {
     main.removeCallbacks(realExpiry)
-    real = real.dismiss()
+    val now = OverlayHoldStore.now()
+    val next = CcBannerHold.following(real.held?.payload, ::isOver)
+    answered = byPerson
+    real = if (next == null) real.dismiss() else real.offer(next.alert.id, next, now + TAKEOVER_MS)
     persist()
     if (showing?.preview == false) removeView()
+    if (next == null) return
+    Log.i(TAG, "an earlier critical alert is still unanswered; showing it again")
+    app?.let(ScreenControl::wake)
+    if (real.shown) drawReal() else scheduleExpiry(now)
   }
+
+  private fun isOver(alert: CcAlert): Boolean = runCatching {
+    val state = ControlCenter.state(app ?: return false).value
+    CcBannerHold.over(alert, live = state.connection.phase == CcPhase.LIVE, entity = state.entities[alert.entityId],
+        dismissed = (state.dismissed[alert.id] ?: 0L) > System.currentTimeMillis())
+  }.onFailure { Log.w(TAG, "alert state unreadable; it counts as still on", it) }.getOrDefault(false)
 
   private fun restoreOnce(app: Context) {
     this.app = app
@@ -248,14 +270,21 @@ internal object ControlCenterBanners {
     val lp = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,
         if (takeover) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT,
         type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
-        .apply { gravity = Gravity.TOP; this.token = token }
+        .apply {
+          gravity = Gravity.TOP; this.token = token
+          if (takeover && !preview) {
+            // It is the topmost window: neither the system's screen timeout nor a dimmed night clock below may hide it.
+            flags = flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL
+          }
+        }
     runCatching { wmgr.addView(root, lp) }.onFailure { Log.w(TAG, "addView failed (preview=$preview)", it); return false }
     view = root; viewWm = wmgr; viewHost = where; showing = CcBannerSlot.Showing(alert.severity, preview)
     return true
   }
 
   /** Closes the real alert and any preview. */
-  fun hide() = main.post { queue = CcBannerQueue(); dismissReal(); removeView() }
+  fun hide() = main.post { queue = CcBannerQueue(); answered = true; real = real.dismiss(); dismissReal(); removeView() }
 
   /** A button on the drawn banner: a preview just closes, a real alert is dismissed for good. */
   private fun close(preview: Boolean) = if (preview) removeView() else { dismissReal(); showNext() }
