@@ -81,11 +81,11 @@ really happened. It needs the fleet token like every other route.
 ```
 
 `speak` is `queued`, `not_requested`, or the reason it was not said: `off`, `quiet_hours`, `do_not_disturb`, `in_call`,
-`mic_in_use`, `jarvis_busy`, `volume_off`, `audio_busy`, `engine_not_answering`, `no_engine`, `no_voice`, `rate_limited`, `queue_full`,
+`mic_in_use`, `jarvis_busy`, `volume_off`, `audio_busy`, `engine_not_answering`, `engine_paused`, `no_engine`, `no_voice`, `rate_limited`, `queue_full`,
 `unconfirmed`. `sound` is `accepted`, `not_requested`, `do_not_disturb`, `quiet_hours` or `refused_source`. `image` is
 `accepted`, `not_requested`, `not_shown` or `refused_source`; the card says so if an accepted one does not load. Nothing delivered answers 409 with `"error":"nothing_delivered"`.
 
-`GET /notify` reports `speech.state` (`ready`, `no_engine`, `no_voice`, `engine_not_answering`), the engine's package,
+`GET /notify` reports `speech.state` (`ready`, `no_engine`, `no_voice`, `engine_not_answering`, `engine_paused`), the engine's package,
 the number of offline voices, and how the last announcement ended (`spoken`, `failed`, `stopped`, `timed_out`).
 
 ## Memory health

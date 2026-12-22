@@ -41,7 +41,7 @@ internal class SpokenAnnouncements private constructor(private val app: Context)
   private val worker = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "announce").apply { isDaemon = true } }
   private val main = Handler(Looper.getMainLooper())
   private val audio = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-  private val queue = AnnouncementQueue(this)
+  private val queue = AnnouncementQueue(this, trust = trust)
   private var voice: SpeechVoice? = null
   private var voiceAt = 0L
   /** The latest engine; kept only to know whether it is still hanging. */
@@ -63,7 +63,11 @@ internal class SpokenAnnouncements private constructor(private val app: Context)
   /** Null when the Portal is too busy to say. Silent. */
   fun status(): Status? = runCatching {
     worker.submit<Status> {
-      val known = if (speech?.stuck == true) SpeechVoice(SpeechVoice.State.NOT_ANSWERING) else voice()
+      val known = when {
+        trust.paused(now()) -> SpeechVoice(SpeechVoice.State.PAUSED)
+        speech?.stuck == true -> SpeechVoice(SpeechVoice.State.NOT_ANSWERING)
+        else -> voice()
+      }
       Status(AnnounceConfig.load(app).spoken, known, queue.speaking, queue.waitingCount, queue.lastEnd ?: lastFailure)
     }.get(ANSWER_MS, TimeUnit.MILLISECONDS)
   }.getOrNull()
@@ -162,6 +166,7 @@ internal class SpokenAnnouncements private constructor(private val app: Context)
   private fun abandon() {
     Log.w(TAG, "announcement held the sound too long; released")
     lastFailure = "timed_out"
+    trust.timedOut(now())
     synchronized(Companion) { if (instance === this) instance = null }
     stop()
   }
@@ -181,6 +186,7 @@ internal class SpokenAnnouncements private constructor(private val app: Context)
     /** Beyond [AnnouncementQueue.MAX_SPEECH_MS], which normally ends things first. */
     private const val HARD_CAP_MS = 55_000L
     @Volatile private var lastFailure: String? = null
+    private val trust = EngineTrust()
 
     /** The media stream, as speech: music apps duck for it and the room's own volume applies. */
     private val SPEECH: AudioAttributes by lazy {

@@ -20,6 +20,8 @@ internal enum class SpeakResult(val code: String, val message: String) {
   VOLUME_OFF("volume_off", "Not spoken: the volume is at zero."),
   AUDIO_BUSY("audio_busy", "Not spoken: another app is holding the sound."),
   ENGINE_STUCK("engine_not_answering", "Not spoken: the text-to-speech engine on this Portal isn't answering."),
+  ENGINE_PAUSED("engine_paused",
+      "Not spoken: the text-to-speech engine stopped answering twice in a row, so speech is paused for 10 minutes."),
   NO_ENGINE("no_engine", "This Portal has no text-to-speech engine. Install one, such as Portal TTS from Apps."),
   NO_VOICE("no_voice", "The text-to-speech engine has no voice for this Portal's language."),
   RATE_LIMITED("rate_limited", "Not spoken: too many announcements in the last minute."),
@@ -56,7 +58,8 @@ internal data class SpeechText(val text: String, val truncated: Boolean) {
  * order. An announcement that waited longer than [MAX_AGE_MS], or whose turn comes during a call,
  * quiet hours or a Jarvis conversation, is dropped rather than said late.
  */
-internal class AnnouncementQueue(private val port: Port, private val maxSpeechMs: Long = MAX_SPEECH_MS) {
+internal class AnnouncementQueue(private val port: Port, private val maxSpeechMs: Long = MAX_SPEECH_MS,
+    private val trust: EngineTrust = EngineTrust()) {
   interface Port {
     fun now(): Long
     /** Why nothing may be spoken right now, or null. Asked again for every announcement in turn. */
@@ -89,6 +92,7 @@ internal class AnnouncementQueue(private val port: Port, private val maxSpeechMs
     if (accepted.size >= MAX_PER_WINDOW) return SpeakResult.RATE_LIMITED
     if (waiting.size >= MAX_WAITING) return SpeakResult.QUEUE_FULL
     if (volume <= 0f) return SpeakResult.VOLUME_OFF
+    if (trust.paused(now)) return SpeakResult.ENGINE_PAUSED
     port.refusal()?.let { return it }
     val item = Item(text, volume, now, delayMs)
     if (speaking) waiting.addLast(item) else if (!start(item)) return SpeakResult.AUDIO_BUSY
@@ -112,7 +116,7 @@ internal class AnnouncementQueue(private val port: Port, private val maxSpeechMs
     val mine = ++turn
     stopCurrent = {} // until the engine has the words; done() may also arrive before speak() returns
     if (item.delayMs > 0) port.later(item.delayMs) { if (turn == mine && speaking) say(item, mine) } else say(item, mine)
-    port.later(maxSpeechMs) { if (turn == mine && speaking) { finish("timed_out"); next() } }
+    port.later(maxSpeechMs) { if (turn == mine && speaking) { trust.timedOut(port.now()); finish("timed_out"); next() } }
     return true
   }
 
@@ -123,6 +127,7 @@ internal class AnnouncementQueue(private val port: Port, private val maxSpeechMs
 
   private fun ended(ok: Boolean) {
     stopCurrent = null
+    if (ok) trust.spoke()
     lastEnd = if (ok) "spoken" else "failed"
     next()
   }
@@ -138,7 +143,7 @@ internal class AnnouncementQueue(private val port: Port, private val maxSpeechMs
   private fun next() {
     while (true) {
       val item = waiting.removeFirstOrNull() ?: break
-      if (port.now() - item.at > MAX_AGE_MS || port.refusal() != null) continue
+      if (port.now() - item.at > MAX_AGE_MS || trust.paused(port.now()) || port.refusal() != null) continue
       if (start(item)) return
     }
     // The room still rings for a moment; "Hey Jarvis" must not hear our last word.
@@ -159,6 +164,32 @@ internal class AnnouncementQueue(private val port: Port, private val maxSpeechMs
     /** An engine that never reports back must not hold the sound and the wake word for ever. */
     const val MAX_SPEECH_MS = 45_000L
     const val TAIL_MS = 400L
+  }
+}
+
+/**
+ * Every announcement that never reports back pauses "Hey Jarvis" until its time limit. After
+ * [MAX_TIMEOUTS] in a row nothing is tried for [PAUSE_MS]; then one more timeout pauses again, and one
+ * announcement spoken to the end clears it. Shared by every queue of the process; any thread.
+ */
+internal class EngineTrust {
+  private var timeouts = 0
+  private var pausedUntil: Long? = null
+
+  @Synchronized fun timedOut(nowMs: Long) {
+    if (++timeouts >= MAX_TIMEOUTS) pausedUntil = nowMs + PAUSE_MS
+  }
+
+  @Synchronized fun spoke() {
+    timeouts = 0
+    pausedUntil = null
+  }
+
+  @Synchronized fun paused(nowMs: Long): Boolean = pausedUntil?.let { nowMs < it } == true
+
+  companion object {
+    const val MAX_TIMEOUTS = 2
+    const val PAUSE_MS = 10 * 60_000L
   }
 }
 

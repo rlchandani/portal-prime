@@ -114,6 +114,28 @@ class AnnouncementQueueTest {
     assertEquals("timed_out", queue.lastEnd)
   }
 
+  /** Each message to an engine that never reports back would pause "Hey Jarvis" for the full limit. */
+  @Test fun twoTimeoutsInARowPauseSpeechForTenMinutesUntilOneSucceeds() {
+    fun timeOut() { assertEquals(SpeakResult.QUEUED, say("a")); port.advance(AnnouncementQueue.MAX_SPEECH_MS) }
+    timeOut()
+    say("fine"); port.done!!(true)
+    timeOut()
+    assertEquals("a success in between clears the first", SpeakResult.QUEUED, say("b")); say("waiting")
+    port.advance(AnnouncementQueue.MAX_SPEECH_MS)
+    assertFalse("the one waiting is not tried either", "say waiting" in port.log)
+    assertEquals(SpeakResult.ENGINE_PAUSED, say("c"))
+    port.advance(EngineTrust.PAUSE_MS - 1)
+    assertEquals(SpeakResult.ENGINE_PAUSED, say("c"))
+    port.advance(1)
+    timeOut()
+    assertEquals("still failing: paused again at once", SpeakResult.ENGINE_PAUSED, say("d"))
+    port.advance(EngineTrust.PAUSE_MS)
+    say("e"); port.done!!(true)
+    timeOut()
+    assertEquals("cleared by one success", SpeakResult.QUEUED, say("f"))
+    assertEquals(SpeakResult.ENGINE_PAUSED, SpeechVoice(SpeechVoice.State.PAUSED).refusal)
+  }
+
   @Test fun aChimeIsLetThroughFirstAndCanStillBeStopped() {
     assertEquals(SpeakResult.QUEUED, queue.offer("a", 1f, delayMs = 1_300))
     assertEquals(listOf("hold"), port.log)

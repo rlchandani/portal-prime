@@ -109,6 +109,7 @@ text-to-speech engine; the line under the switch says whether this one can speak
 - Music ducks and comes back. "Hey Jarvis" pauses while the Portal speaks, so it can't wake itself.
 - One at a time, up to 3 waiting; after that **the newest is refused**. At most 6 a minute, and one that waited over a
   minute is dropped. After 45 s one is cut off, so an engine that hangs can't keep "Hey Jarvis" or the music down.
+  After two such cut-offs in a row, speech is refused for 10 minutes (`engine_paused`).
 - With a `sound`, the words start 1.3 s after it. Tapping the message on screen silences the words.
 
 ### Special cases

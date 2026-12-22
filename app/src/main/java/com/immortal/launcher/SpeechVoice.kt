@@ -29,6 +29,8 @@ internal data class SpeechVoice(
     NO_VOICE("no_voice"),
     /** An engine is installed but did not start in time. */
     NOT_ANSWERING("engine_not_answering"),
+    /** It took announcements but never finished them ([EngineTrust]). */
+    PAUSED("engine_paused"),
   }
 
   val refusal: SpeakResult? get() = when (state) {
@@ -36,6 +38,7 @@ internal data class SpeechVoice(
     State.NO_VOICE -> SpeakResult.NO_VOICE
     State.NO_ENGINE -> SpeakResult.NO_ENGINE
     State.NOT_ANSWERING -> SpeakResult.ENGINE_STUCK
+    State.PAUSED -> SpeakResult.ENGINE_PAUSED
   }
 
   /** The line under the Settings switch. */
@@ -45,6 +48,7 @@ internal data class SpeechVoice(
     State.NO_ENGINE -> "This Portal can't speak yet: it has no text-to-speech engine. Install one, such as Portal TTS from Apps."
     State.NO_VOICE -> "The text-to-speech engine has no voice for this Portal's language. Add one in the engine's own app."
     State.NOT_ANSWERING -> "The text-to-speech engine on this Portal isn't answering."
+    State.PAUSED -> "The text-to-speech engine stopped answering twice in a row, so speech is paused for 10 minutes."
   }
 
   companion object {
