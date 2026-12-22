@@ -24,6 +24,14 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.util.TimeZone
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Portal-wide Control Center banners, generalised from the doorbell card: the same
@@ -50,6 +58,7 @@ internal object ControlCenterBanners {
   private const val PREVIEW_TRACKING = 0.12f
 
   private val main = Handler(Looper.getMainLooper())
+  private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main) }
   private var host: AccessibilityService? = null
   private var wm: WindowManager? = null
   private var app: Context? = null
@@ -75,7 +84,8 @@ internal object ControlCenterBanners {
   fun attach(service: AccessibilityService) = main.post {
     host = service; wm = service.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
     restoreOnce(service.applicationContext)
-    real = real.hostReady(OverlayHoldStore.now())
+    real = real.copy(hostUp = true)
+    if (real.held != null && real.remainingMs(OverlayHoldStore.now()) == null) expireReal()
     if (real.shown) { Log.i(TAG, "real alert back after a rebind"); drawReal() } else persist()
   }
 
@@ -212,11 +222,23 @@ internal object ControlCenterBanners {
   }
 
   private fun expireReal() {
-    if (real.expire(OverlayHoldStore.now()).held == null) { finishReal(byPerson = false); showNext() } else scheduleExpiry(OverlayHoldStore.now())
+    val now = OverlayHoldStore.now()
+    val held = real.held ?: return
+    if (now < held.deadlineMs) return scheduleExpiry(now)
+    if (CriticalLateCheck.late(held.deadlineMs, now)) {
+      // Slept through: nothing lights up for old news. Ask first ([CriticalLateCheck]).
+      val earlier = held.payload.earlier
+      real = real.offer(held.id, held.payload.copy(earlier = emptyList()), held.deadlineMs)
+      if (earlier.isNotEmpty()) checkLate(earlier)
+    }
+    finishReal(byPerson = false)
+    showNext()
   }
 
   /** The user (or [hide]) dismissed the real alert: it is not brought back by a rebind. */
   private fun dismissReal() {
+    val app = app
+    real.held?.payload?.takeIf { it.takeover && app != null }?.let { CriticalAnswers.answer(checkNotNull(app), it.alert) }
     finishReal(byPerson = true)
   }
 
@@ -238,7 +260,40 @@ internal object ControlCenterBanners {
     if (real.shown) drawReal() else scheduleExpiry(now)
   }
 
-  private fun isOver(alert: CcAlert): Boolean = runCatching {
+  private var lateCheck: Job? = null
+
+  private fun checkLate(earlier: List<CcAlert>) {
+    val app = app ?: return
+    lateCheck?.cancel()
+    var check = CriticalLateCheck(earlier, OverlayHoldStore.now())
+    lateCheck = scope.launch {
+      ControlCenter.restart(app) // a new connection reports every sensor afresh
+      // The bound is real time too: a Portal that dozes off again finds the check over when it wakes.
+      val verdict = withTimeoutOrNull(CriticalLateCheck.ANSWER_MS) {
+        ControlCenter.state(app).map { s ->
+          check.heard(s, OverlayHoldStore.now()) { a -> CriticalAnswers.answered(a.id) || (s.dismissed[a.id] ?: 0L) > System.currentTimeMillis() }
+              .also { if (it is CriticalLateCheck.Verdict.Wait) check = it.check }
+        }.first { it !is CriticalLateCheck.Verdict.Wait }
+      }
+      if (verdict is CriticalLateCheck.Verdict.Show) showConfirmed(app, verdict.confirmed)
+      else Log.i(TAG, "an old critical alert was not confirmed; not shown again")
+    }
+  }
+
+  private fun showConfirmed(app: Context, confirmed: List<CcAlert>) {
+    val held = real.held
+    if (held?.payload?.takeover == true) { // a new one is up: these follow it
+      real = real.offer(held.id, held.payload.copy(earlier = confirmed + held.payload.earlier), held.deadlineMs)
+      return persist()
+    }
+    val now = OverlayHoldStore.now()
+    real = real.offer(confirmed.last().id, CcBannerHold.Entry(confirmed.last(), true, confirmed.dropLast(1)), now + TAKEOVER_MS)
+    persist()
+    ScreenControl.wake(app)
+    if (real.shown) drawReal() else scheduleExpiry(now)
+  }
+
+  private fun isOver(alert: CcAlert): Boolean = CriticalAnswers.answered(alert.id) || runCatching {
     val state = ControlCenter.state(app ?: return false).value
     CcBannerHold.over(alert, live = state.connection.phase == CcPhase.LIVE, entity = state.entities[alert.entityId],
         dismissed = (state.dismissed[alert.id] ?: 0L) > System.currentTimeMillis())

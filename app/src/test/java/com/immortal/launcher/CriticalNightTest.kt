@@ -82,6 +82,24 @@ class CriticalNightTest {
       assertTrue("nothing opens over whoever answered", effects.isEmpty()) }
   }
 
+  @Test fun theMorningFrameNeverCoversACall() = alone {
+    val audio = org.mockito.Mockito.mock(android.media.AudioManager::class.java)
+    org.mockito.Mockito.`when`(context.getSystemService(android.media.AudioManager::class.java)).thenReturn(audio)
+    org.mockito.Mockito.`when`(audio.mode).thenReturn(android.media.AudioManager.MODE_IN_COMMUNICATION)
+    night(); goDark(); alertUp(); day(); SleepScheduler.onWindowEnd(context); alertOver(attended = false)
+    assertTrue("$effects", effects.isEmpty())
+  }
+
+  @Test fun aCallThatEndedBeforeTheAlertDoesNotCostTheMorningFrame() = alone {
+    val audio = org.mockito.Mockito.mock(android.media.AudioManager::class.java)
+    org.mockito.Mockito.`when`(context.getSystemService(android.media.AudioManager::class.java)).thenReturn(audio)
+    org.mockito.Mockito.`when`(audio.mode).thenReturn(android.media.AudioManager.MODE_IN_COMMUNICATION)
+    night(); goDark(); alertUp(); day(); SleepScheduler.onWindowEnd(context)
+    org.mockito.Mockito.`when`(audio.mode).thenReturn(android.media.AudioManager.MODE_NORMAL)
+    alertOver(attended = false)
+    assertEquals(listOf("wake", "activity"), effects)
+  }
+
   @Test fun aScreenInUseAtNightIsLeftAsItWas() = alone {
     night(); alertUp(); alertOver(attended = false)
     assertTrue("$effects", effects.isEmpty())
@@ -152,5 +170,51 @@ class CriticalNightTest {
     val both = arriving(alert("a"), alert("b"))
     assertEquals(both, CcBannerHold.decode(CcBannerHold.encode(both)))
     assertTrue(CcBannerHold.decode(CcBannerHold.encode(both).apply { remove("earlier") })!!.earlier.isEmpty())
+  }
+
+  // ----- an expiry the Portal slept through
+
+  private fun state(phase: CcPhase, vararg on: Pair<String, String>, unconfirmed: Set<String> = emptySet()) = CcUiState(
+      connection = CcConnection(phase = phase), entities = on.associate { (id, s) -> id to CcEntity(id, s) }, unconfirmed = unconfirmed)
+  private fun check() = CriticalLateCheck(listOf(alert("a"), alert("b")), askedMs = 0L)
+  private fun CriticalLateCheck.then(s: CcUiState, at: Long = 5_000L, skip: (CcAlert) -> Boolean = { false }) = heard(s, at, skip)
+  private fun CriticalLateCheck.reconnected() = (then(state(CcPhase.STALE)) as CriticalLateCheck.Verdict.Wait).check
+
+  @Test fun anExpiryIsLateOnlyWhenItWasSleptThrough() {
+    assertFalse(CriticalLateCheck.late(deadlineMs = 0L, nowMs = 60_000L))
+    assertTrue(CriticalLateCheck.late(deadlineMs = 0L, nowMs = 60_001L))
+    assertTrue(CriticalLateCheck.late(deadlineMs = 0L, nowMs = 4 * 60 * 60_000L))
+  }
+
+  @Test fun whatTheOldConnectionLastSaidIsNoConfirmation() {
+    val old = check().then(state(CcPhase.LIVE, "a" to "on", "b" to "on"))
+    assertEquals(CriticalLateCheck.Verdict.Wait(check()), old)
+  }
+
+  @Test fun aSensorFreshlyReportedOnComesBackAndSaysSo() {
+    val v = check().reconnected().then(state(CcPhase.LIVE, "a" to "on", "b" to "off")) as CriticalLateCheck.Verdict.Show
+    assertEquals(listOf("a"), v.confirmed.map { it.entityId })
+    assertEquals("Checked just now: still active. Check it", v.confirmed.single().body)
+  }
+
+  @Test fun aClearLostOrSilentSensorIsDropped() {
+    val c = check().reconnected()
+    for (s in listOf(state(CcPhase.LIVE, "a" to "off", "b" to "off"), state(CcPhase.LIVE, "a" to "unavailable"), state(CcPhase.LIVE),
+        state(CcPhase.LIVE, "a" to "on", unconfirmed = setOf("a")))) assertEquals(CriticalLateCheck.Verdict.Drop, c.then(s))
+    assertTrue("still connecting", c.then(state(CcPhase.UNREACHABLE)) is CriticalLateCheck.Verdict.Wait)
+    assertEquals("no answer in a minute", CriticalLateCheck.Verdict.Drop, c.then(state(CcPhase.UNREACHABLE), at = 60_001L))
+    assertEquals("asleep again meanwhile", CriticalLateCheck.Verdict.Drop, c.then(state(CcPhase.LIVE, "a" to "on"), at = 3_600_000L))
+  }
+
+  @Test fun anAlertAnsweredInAnotherRoomNeverComesBack() {
+    val a = alert("smoke.kitchen", 7L)
+    assertFalse(CriticalAnswers.answered(a.id))
+    CriticalAnswers.note(CriticalAnswers.decode(CriticalAnswers.encode(a))!!)
+    assertTrue(CriticalAnswers.answered(a.id))
+    assertNull(CcBannerHold.following(arriving(a, alert("b"))) { CriticalAnswers.answered(it.id) })
+    val late = CriticalLateCheck(listOf(a), 0L, reconnecting = true)
+    assertEquals(CriticalLateCheck.Verdict.Drop, late.then(state(CcPhase.LIVE, "smoke.kitchen" to "on")) { CriticalAnswers.answered(it.id) })
+    assertFalse("a new alarm of the same sensor", CriticalAnswers.answered(alert("smoke.kitchen", 8L).id))
+    assertNull(CriticalAnswers.decode(org.json.JSONObject()))
   }
 }
