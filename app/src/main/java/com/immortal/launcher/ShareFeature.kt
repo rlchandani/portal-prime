@@ -73,11 +73,11 @@ internal object ShareFeature {
     return accepted(request.id, HomeNoteStore.current(context).stateOf(request.id) ?: HomeNotes.SHOWN)
   }
 
-  /** Quiet hours: a link becomes a note with an Open button instead of opening. */
+  /** When it can't open now, a link becomes a note with an Open button instead of opening. */
   private fun receiveLink(context: Context, request: ShareRequest.Link): FleetHttpServer.Response {
     val known = HomeNoteStore.current(context).stateOf(request.id)
     if (known != null) return accepted(request.id, known)
-    if (ShareQuiet.isQuietNow(context, HomeNoteStore.clock())) {
+    if (!SharedLinkRule.opensNow(ShareQuiet.isQuietNow(context, HomeNoteStore.clock()), ScreenOwner.interrupting())) {
       HomeNoteStore.add(context, HomeNote(request.id, request.from, HomeNoteStore.clock(), url = request.url, title = request.title))
       HomeNoteStore.link(context, request.id, "note")
       return accepted(request.id, "note")
@@ -132,4 +132,9 @@ internal object ShareFeature {
       "back" -> HomeNoteStore.undo(context, id)
     }
   }
+}
+
+internal object SharedLinkRule {
+  /** Pure: a link opens at once, except in quiet hours and over an alarm, the sunrise light or a critical alert. */
+  fun opensNow(quiet: Boolean, owner: ScreenOwner.Owner?): Boolean = !quiet && owner == null
 }
