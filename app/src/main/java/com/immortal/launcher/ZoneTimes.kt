@@ -53,7 +53,11 @@ internal object AndroidZones : DeviceZones {
  * Only for places that are named. The Portal's own local time must keep using [TimeZone.getDefault], so the app always
  * agrees with the system clock.
  */
-internal class ZoneTimes(private val device: DeviceZones, shipped: TzdataBundle?) {
+internal class ZoneTimes(
+    private val device: DeviceZones,
+    shipped: TzdataBundle?,
+    private val report: (String, Throwable) -> Unit = { message, e -> Log.w(TAG, message, e) },
+) {
   private val shipped: TzdataBundle? = shipped?.takeIf { isNewer(it.version, device.version) }
 
   /** The release in use. */
@@ -66,7 +70,7 @@ internal class ZoneTimes(private val device: DeviceZones, shipped: TzdataBundle?
   private fun shippedRules(id: String): ZoneRules? = try {
     shipped?.rules(id)
   } catch (e: Exception) {
-    Log.w(TAG, "shipped rules for $id are unreadable; using the device's", e)
+    report("shipped rules for $id are unreadable; using the device's", e)
     null
   }
 
@@ -105,7 +109,6 @@ internal class ZoneTimes(private val device: DeviceZones, shipped: TzdataBundle?
     /** Just before 2020d, the last release the Portals got. */
     private val COMPARE_FROM = Instant.parse("2020-10-01T00:00:00Z")
     private val COMPARE_UNTIL = Instant.parse("2041-01-01T00:00:00Z")
-    private val RELEASE = Regex("(\\d{4})([a-z]+)")
 
     @Volatile private var loaded: ZoneTimes? = null
 
@@ -122,16 +125,21 @@ internal class ZoneTimes(private val device: DeviceZones, shipped: TzdataBundle?
 
     /** Reads the asset the first time (about 250 KB): call it off the main thread. */
     @Synchronized
-    fun load(context: Context): ZoneTimes = loaded ?: ZoneTimes(AndroidZones, shipped(context)).also { loaded = it }
+    fun load(context: Context): ZoneTimes = loaded
+        ?: open(AndroidZones) { context.assets.open(ASSET).use { it.readBytes() } }.also { loaded = it }
 
-    private fun shipped(context: Context): TzdataBundle? = runCatching {
-      TzdataBundle(context.assets.open(ASSET).use { it.readBytes() })
-    }.onFailure { Log.e(TAG, "the app's time zone rules can't be read; using the device's", it) }.getOrNull()
+    /** The shipped rules from [read] over [device]'s; just [device]'s when they are missing or damaged in any way. */
+    fun open(device: DeviceZones, report: (String, Throwable) -> Unit = { message, e -> Log.w(TAG, message, e) },
+        read: () -> ByteArray): ZoneTimes {
+      val shipped = runCatching { TzdataBundle(read()) }
+          .onFailure { report("the app's time zone rules can't be read; using the device's", it) }.getOrNull()
+      return ZoneTimes(device, shipped, report)
+    }
 
-    /** IANA releases: year, then a, b … z, za. An unknown device release counts as old. */
+    /** An unknown device release counts as old. */
     fun isNewer(shipped: String, device: String?): Boolean {
-      val a = requireNotNull(RELEASE.matchEntire(shipped)) { "bad release $shipped" }.destructured
-      val b = device?.let(RELEASE::matchEntire)?.destructured ?: return true
+      val a = requireNotNull(TzdataBundle.RELEASE.matchEntire(shipped)) { "bad release $shipped" }.destructured
+      val b = device?.let(TzdataBundle.RELEASE::matchEntire)?.destructured ?: return true
       return compareValuesBy(a, b, { it.component1().toInt() }, { it.component2().length }, { it.component2() }) > 0
     }
   }

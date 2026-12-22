@@ -25,6 +25,12 @@ internal object TzifRules {
   private const val RESERVED_BYTES = 15
   private const val LEAP_BYTES_V1 = 8
   private const val TYPE_BYTES = 6
+  /** Well above any real zone (the longest has about 240 changes and 20 types). */
+  private const val MAX_TIMES = 2_000
+  private const val MAX_TYPES = 256
+  private const val MAX_FOOTER = 100
+  /** One common and one leap year. */
+  private val PROBE_YEARS = listOf(2037, 2040)
   private const val HOUR = 3_600
   private const val DAY_HOURS = 24
   private const val WEEK = 7
@@ -43,6 +49,7 @@ internal object TzifRules {
     val h = header(input)
     require(h.leaps == 0) { "leap seconds are not civil time" }
     val times = LongArray(h.times) { input.readLong() }
+    require((1 until times.size).all { times[it - 1] < times[it] }) { "changes out of order" }
     val typeOf = IntArray(h.times) { input.readUnsignedByte() }
     val types = List(h.types) {
       LocalType(ZoneOffset.ofTotalSeconds(input.readInt()), input.readUnsignedByte() != 0).also { input.readUnsignedByte() }
@@ -50,7 +57,7 @@ internal object TzifRules {
     val rest = h.chars + h.isStd + h.isUt
     require(input.skipBytes(rest) == rest) { "truncated" }
     val footer = input.readBytes().toString(Charsets.US_ASCII)
-    require(footer.length >= 2 && footer.first() == '\n' && footer.last() == '\n') { "no footer" }
+    require(footer.length in 2..MAX_FOOTER && footer.first() == '\n' && footer.last() == '\n') { "no footer" }
     return rules(times, typeOf, types, lastRules(footer.trim()))
   }
 
@@ -58,7 +65,11 @@ internal object TzifRules {
     require(input.readInt() == MAGIC) { "not a TZif file" }
     require(input.readUnsignedByte() >= '2'.code) { "no 64-bit data" }
     input.skipBytes(RESERVED_BYTES)
-    return Header(input.readInt(), input.readInt(), input.readInt(), input.readInt(), input.readInt(), input.readInt())
+    val h = Header(input.readInt(), input.readInt(), input.readInt(), input.readInt(), input.readInt(), input.readInt())
+    // Checked before anything is allocated or skipped by them: a damaged count could ask for gigabytes.
+    require(h.times in 0..MAX_TIMES && h.types in 1..MAX_TYPES && h.chars in 0..MAX_TYPES * 4 && h.leaps in 0..MAX_TYPES &&
+        h.isStd in 0..h.types && h.isUt in 0..h.types) { "impossible counts" }
+    return h
   }
 
   private fun rules(times: LongArray, typeOf: IntArray, types: List<LocalType>, last: List<ZoneOffsetTransitionRule>): ZoneRules {
@@ -102,6 +113,8 @@ internal object TzifRules {
     fun offset(seconds: Int) = ZoneOffset.ofTotalSeconds(seconds)
     return listOf(yearly(start, offset(standard), offset(standard), offset(summer)),
         yearly(end, offset(standard), offset(summer), offset(standard))).sortedBy { it.month }
+        // A date that some years don't have would only fail later, when a time in such a year is asked for.
+        .onEach { rule -> PROBE_YEARS.forEach(rule::createTransition) }
   }
 
   /** "M10.5.0/3": month, week (5 = last), day (0 = Sunday), local time; the time may lie days before or after. */
