@@ -77,7 +77,11 @@ internal class CcEngine(
   /** Someone needs the full on-screen subscription: this Portal's screen, or a phone's lease. */
   val foreground: Boolean get() = visible > 0 || remoteUntil > clock()
 
-  val wantSocket: Boolean get() = foreground || (ui.settings.bannersListen && host.haConfigured())
+  /**
+   * Open whenever Home Assistant is set up: leak, smoke, gas and CO alerts must reach every Portal, so no setting may
+   * close it. "Banners on this Portal" only hides warnings and info ([CcBannerPolicy]).
+   */
+  val wantSocket: Boolean get() = foreground || host.haConfigured()
 
   init {
     ui = ui.copy(debug = CcTestPlan.label(dryRun, testPlan != null))

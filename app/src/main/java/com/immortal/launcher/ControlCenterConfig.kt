@@ -58,6 +58,7 @@ internal object ControlCenterConfig {
       val askGarage: Boolean = true,
       val askValve: Boolean = true,
       val askScenes: Boolean = true,
+      /** Warning and info banners on this Portal; critical alerts always show ([CcBannerPolicy]). Per Portal. */
       val bannersListen: Boolean = true,
       val bannersWarnings: Boolean = true,
       /** A shared room (kitchen, family, living): only these show the doors-left-open banner. */

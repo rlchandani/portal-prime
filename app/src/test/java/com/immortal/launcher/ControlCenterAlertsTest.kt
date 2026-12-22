@@ -67,6 +67,8 @@ class ControlCenterAlertsTest {
     val kidsMode = full.copy(portalMode = ControlCenterConfig.MODE_KIDS)
     val bannersOnly = full.copy(portalMode = ControlCenterConfig.MODE_BANNERS)
     assertEquals(CcBannerPolicy.Decision(CcBannerPolicy.Show.TAKEOVER, true), CcBannerPolicy.decide(crit, full, quietHours = false))
+    assertEquals("the banner switch never hides a critical alert", CcBannerPolicy.Decision(CcBannerPolicy.Show.TAKEOVER, true),
+        CcBannerPolicy.decide(crit, full.copy(bannersListen = false, bannersWarnings = false, bannersInfo = false), quietHours = false))
     // crit has no device class but is a LEAK: sounds at night by default (owner's decision).
     assertEquals(CcBannerPolicy.Decision(CcBannerPolicy.Show.TAKEOVER, true), CcBannerPolicy.decide(crit, kidsMode, quietHours = true))
     assertFalse(CcBannerPolicy.decide(crit, full.copy(criticalSoundAtNight = false), quietHours = true).sound)
@@ -75,6 +77,8 @@ class ControlCenterAlertsTest {
     assertFalse(CcBannerPolicy.decide(warn, full, false).sound)
     assertEquals(CcBannerPolicy.Show.NONE, CcBannerPolicy.decide(warn, kidsMode, false).show)
     assertEquals(CcBannerPolicy.Show.NONE, CcBannerPolicy.decide(warn, full.copy(bannersWarnings = false), false).show)
+    assertEquals(CcBannerPolicy.Show.NONE, CcBannerPolicy.decide(warn, full.copy(bannersListen = false), false).show)
+    assertEquals(CcBannerPolicy.Show.NONE, CcBannerPolicy.decide(info, full.copy(bannersListen = false), false).show)
     assertEquals(CcBannerPolicy.Show.BANNER, CcBannerPolicy.decide(info, full, false).show)
     assertEquals(CcBannerPolicy.Show.NONE, CcBannerPolicy.decide(info, full, true).show)
     assertEquals(CcBannerPolicy.Show.NONE, CcBannerPolicy.decide(battery, full, false).show)

@@ -137,7 +137,7 @@ internal object SettingsPageSections {
                     "while open. Needs the Home Assistant address and token (Advanced)."),
             section("Control Center", rows("controlcenter", "portalMode", "bannersListen", "bannersWarnings", "sharedRoom", "warningAfterMin",
                 "bannersInfo", "criticalSoundAtNight"),
-                footer = "Critical alerts (leak, smoke, CO) take over every Portal, even in kids mode. Sound follows quiet hours."),
+                footer = "Critical alerts (leak, smoke, gas, CO) take over every Portal, even in kids mode. Sound follows quiet hours."),
             section("Control Center · kids & confirmations", rows("controlcenter", "kidsHideLocks", "kidsHideGarage",
                 "kidsHideSecurity", "kidsHideCameras", "kidsHideValve", "kidsLockThermostat", "askUnlock", "askGarage", "askValve",
                 "askScenes"), footer = "Kids mode is enforced on this Portal only: Home Assistant can't limit what a token may do."),

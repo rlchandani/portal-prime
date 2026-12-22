@@ -209,7 +209,7 @@ class CcEngineConnectionTest {
     assertEquals(CcPhase.NOT_CONFIGURED, r.state.connection.phase)
   }
 
-  @Test fun hiddenScreenDropsToTheBackgroundSetAndClosesWhenNobodyNeedsIt() {
+  @Test fun hiddenScreenKeepsTheAlertSubscriptionWhateverTheBannerSwitchSays() {
     val r = CcEngineRig().apply { connectLive() }
     r.engine.setVisible(false); r.sched.runDue()
     assertEquals(listOf("unsubscribe_events", "subscribe_entities"), r.ws.types().takeLast(2))
@@ -217,6 +217,10 @@ class CcEngineConnectionTest {
     assertEquals(listOf("binary_sensor.leak"), (0 until ids.length()).map(ids::getString))
     assertEquals(setOf("binary_sensor.leak"), r.engine.live.raw.keys)
     r.host.settings = r.host.settings.copy(bannersListen = false)
+    r.engine.reloadSettings(); r.sched.runDue()
+    assertEquals("a leak must still reach this Portal", null, r.ws.closed)
+    assertTrue(r.engine.wantSocket)
+    r.host.token = ""
     r.engine.reloadSettings(); r.sched.runDue()
     assertEquals(1000, r.ws.closed)
     assertTrue(r.sched.pendingDelays().isEmpty())
@@ -231,7 +235,7 @@ class CcEngineConnectionTest {
     r.engine.remoteWatch(); r.sched.runDue()
     r.advance(CcRemoteWatch.LEASE_MS + CcRemoteWatch.EXPIRY_SLACK_MS * 2)
     assertFalse(r.engine.foreground)
-    assertEquals(1000, r.ws.closed)
+    assertEquals("back to the alert subscription, not closed", null, r.ws.closed)
   }
 }
 

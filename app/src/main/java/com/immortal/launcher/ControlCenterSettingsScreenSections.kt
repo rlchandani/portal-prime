@@ -114,8 +114,8 @@ internal fun CcSetBanners(st: ControlCenterConfig.Settings, ui: CcUi, write: (St
   val quietText = quiet?.let { CcSetLogic.quietLabel(it.quietHoursOn, it.quietStartMin, it.quietEndMin) } ?: QUIET_DEFAULT
   CcSetHeading("Alerts & banners", "Banners appear over any Portal app, like the doorbell card.")
   CcSetGroup {
-    CcSetRow("Critical — leak, smoke, CO", "Full screen with sound, even in kids mode · can't be turned off") { CcTag("Always", CcTone.RED) }
-    CcSetToggle("Alert banners on this Portal", "Keeps a small Home Assistant connection open for alerts", "bannersListen", st.bannersListen, write)
+    CcSetRow("Critical — leak, smoke, gas, CO", "Full screen with sound, even in kids mode · can't be turned off") { CcTag("Always", CcTone.RED) }
+    CcSetToggle("Warnings and info on this Portal", "Critical alerts always show", "bannersListen", st.bannersListen, write)
     CcSetToggle("Warnings — garage, doors, windows left open", "One silent banner, at most once an hour",
         "bannersWarnings", st.bannersWarnings, write)
     CcSetToggle("Shared room", "Only shared-room Portals show left-open banners", "sharedRoom", st.sharedRoom, write)
