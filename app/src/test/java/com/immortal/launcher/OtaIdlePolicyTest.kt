@@ -30,6 +30,12 @@ class OtaIdlePolicyTest {
     assertNull(wait(idleNight.copy(sinceTouchMs = 10 * minute)))
   }
 
+  @Test fun anAlarmNearbyHoldsAnUpdateHoweverLongItHasWaited() {
+    assertEquals(OtaWait.ALARM, wait(idleNight.copy(alarmNear = true)))
+    assertEquals(OtaWait.ALARM, wait(idleNight.copy(alarmNear = true, pendingForMs = OtaConstants.WINDOW_GRACE_MS * 2)))
+    assertNull(wait(idleNight.copy(alarmNear = true), manual = true))
+  }
+
   @Test fun manualUpdateBypassesIdle() {
     val busy = idleNight.copy(musicPlaying = true, inCall = true, routineOnScreen = true,
         sinceTouchMs = 0, minuteOfDay = 12 * 60)

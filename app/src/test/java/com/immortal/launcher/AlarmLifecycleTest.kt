@@ -1,0 +1,163 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+package com.immortal.launcher
+
+import java.util.Calendar
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Delivered alarms through the real receiver, scheduler, ledger and settings; only Android itself is faked. */
+class AlarmLifecycleTest {
+  private val device = AlarmTestDevice()
+
+  private fun mainAlarm(minutesFromNow: Int, enabled: Boolean = true, days: Set<String> = emptySet()) {
+    val c = Calendar.getInstance().apply { add(Calendar.MINUTE, minutesFromNow) }
+    device.put("immortal_alarm", "enabled" to enabled, "hour" to c.get(Calendar.HOUR_OF_DAY),
+        "minute" to c.get(Calendar.MINUTE), "label" to "Work", "days" to days)
+  }
+
+  @Test fun aRingOwnsTheScreenAndLightsItBeforeAnythingOpens() = device.use {
+    mainAlarm(0)
+    deliver()
+    assertEquals(ScreenOwner.Owner.ALARM, ScreenOwner.current())
+    assertEquals(listOf("wake", "activity"), effects)
+    assertFalse("a one-time alarm is used up", AlarmConfig.load(context).enabled)
+  }
+
+  @Test fun aSnoozeComesBackAfterAReboot() = device.use {
+    mainAlarm(0)
+    deliver()
+    AlarmRinging.snooze(context)
+    assertEquals(elapsedMs + 9 * 60_000L, snooze()!!.atMs)
+    reboot()
+    AlarmScheduler.recover(context)
+    val back = checkNotNull(snooze()) { "the snooze was lost" }
+    assertTrue(back.atMs - elapsedMs in 8 * 60_000L..9 * 60_000L)
+  }
+
+  @Test fun anotherAlarmDoesNotCancelTheSnooze() = device.use {
+    mainAlarm(0)
+    deliver()
+    AlarmRinging.snooze(context)
+    // The main slot is off after a one-time ring, so "also wake me at 8" is saved there.
+    AlarmConfig.save(context, AlarmConfig.load(context).copy(enabled = true, hour = 8))
+    AlarmScheduler.reschedule(context)
+    assertNotNull(snooze())
+    assertNotNull(alarm())
+    ToolsAlarmEdits.setTime(context, 9, 30)
+    assertNotNull("moving an alarm keeps the snooze", snooze())
+  }
+
+  @Test fun turningTheAlarmOffEndsItsSnooze() = device.use {
+    mainAlarm(0)
+    deliver()
+    AlarmRinging.snooze(context)
+    ToolsAlarmEdits.setEnabled(context, false)
+    assertNull(snooze())
+    assertTrue(ledger().snoozes.isEmpty())
+  }
+
+  @Test fun aClockChangeKeepsTheSnoozeAndArmsEverything() = device.use {
+    mainAlarm(60)
+    AlarmScheduler.snooze(context, 0, "Work", 9)
+    ClockChangeAlarms.rearm(android.content.Intent.ACTION_TIMEZONE_CHANGED, { AlarmScheduler.recover(context) }, {})
+    assertNotNull(snooze()); assertNotNull(alarm())
+  }
+
+  @Test fun aClockSetWhileRingingDoesNotRingAgainAfterDismiss() = device.use {
+    mainAlarm(0)
+    deliver()
+    AlarmScheduler.recover(context)
+    assertNull("no second ring is waiting", snooze())
+    AlarmRinging.dismiss(context)
+    assertTrue(ledger().missed.isEmpty() && ledger().ringing == null)
+  }
+
+  @Test fun aRingNobodyAnswersEndsAndIsShownAsMissed() = device.use {
+    mainAlarm(0)
+    deliver()
+    AlarmRinging.unanswered(context, AlarmRinging.current()!!)
+    assertNull(ScreenOwner.current())
+    assertEquals("Work", ledger().missed.single().label)
+    assertNull(ledger().ringing)
+  }
+
+  @Test fun anOlderRingRunningOutLeavesTheNewerOneRinging() = device.use {
+    val first = AlarmRinging.started(0, "Work")
+    val second = AlarmRinging.started(1, "Gym", first.sinceMs + 60_000L)
+    AlarmRinging.unanswered(context, first)
+    assertEquals(second, AlarmRinging.ringing.value)
+    assertTrue(ledger().missed.isEmpty())
+  }
+
+  @Test fun anAnsweredRingIsNotMissed() = device.use {
+    mainAlarm(0)
+    deliver()
+    AlarmRinging.dismiss(context)
+    assertTrue(ledger().missed.isEmpty())
+    assertNull(ledger().ringing)
+    reboot()
+    AlarmScheduler.recover(context)
+    assertTrue(ledger().missed.isEmpty())
+  }
+
+  @Test fun aOneTimeAlarmMissedInAPowerCutIsReportedAndStaysOnForTomorrow() = device.use {
+    mainAlarm(-3)
+    val due = System.currentTimeMillis() - 3 * 60_000L
+    AlarmLedgerStore.edit(context) {
+      it.armedFor(0, "Work", AlarmLedger.spec(AlarmConfig.load(context)), due, AlarmLedger.Moment(due - 1, 5L, boot))
+    }
+    reboot()
+    AlarmScheduler.recover(context)
+    assertEquals(due, ledger().missed.single().atMs)
+    assertTrue(AlarmConfig.load(context).enabled)
+    assertTrue("not rung late", alarm()!!.atMs > System.currentTimeMillis() + 60_000L)
+  }
+
+  @Test fun theIdleScreenOffNeverActsDuringARing() = device.use {
+    put("immortal_screensaver", "enabled" to true, "idle_sleep_min" to 30)
+    AlarmRinging.started(0, "Work")
+    SleepScheduler.onIdleElapsed(context)
+    assertFalse("lock" in effects)
+    AlarmRinging.dismissForTest(); WakeLightState.started(20, true)
+    SleepScheduler.onIdleElapsed(context)
+    assertFalse("lock" in effects)
+    WakeLightState.ended()
+    SleepScheduler.onIdleElapsed(context)
+    assertTrue("lock" in effects)
+  }
+
+  @Test fun aSleepTimerThatRunsOutDuringARingWaits() = device.use {
+    put("immortal_screensaver", "enabled" to true, "sleep_timer_enabled" to true, "pause_audio_on_sleep" to false,
+        "close_app_on_sleep" to false)
+    AlarmRinging.started(0, "Work")
+    SleepScheduler.onSleepTimerElapsed(context)
+    assertFalse("lock" in effects)
+    assertTrue(SleepScheduler.sleepTimerEndsAtMs > System.currentTimeMillis())
+    AlarmRinging.dismissForTest()
+    SleepScheduler.onSleepTimerElapsed(context)
+    assertTrue("lock" in effects)
+  }
+
+  @Test fun theSunriseLightDoesNotOpenOverARing() = device.use {
+    put("immortal_sunrise", "enabled" to true, "hour" to 7, "minute" to 0, "days" to setOf("1", "2", "3", "4", "5", "6", "7"))
+    AlarmRinging.started(0, "Work")
+    val fire = org.mockito.Mockito.mock(android.content.Intent::class.java)
+    org.mockito.Mockito.`when`(fire.action).thenReturn(SunriseScheduler.ACTION_FIRE)
+    SunriseReceiver().onReceive(context, fire)
+    assertNull(WakeLightState.current())
+    assertTrue(effects.isEmpty())
+    AlarmRinging.dismissForTest()
+    SunriseReceiver().onReceive(context, fire)
+    assertNotNull(WakeLightState.current())
+    assertEquals(listOf("wake", "activity"), effects)
+  }
+}

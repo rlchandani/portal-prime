@@ -45,6 +45,8 @@ internal object OtaConstants {
   const val FAILED_CHECK_RETRY_MS = 1 * HOUR_MS
   /** No touch for this long before an automatic install. */
   const val TOUCH_IDLE_MS = 10 * MINUTE_MS
+  /** No automatic install this close to an alarm: the restart could lose it. */
+  const val ALARM_GUARD_MS = 15 * MINUTE_MS
   /** Preferred automatic install window, minutes of the local day: 02:00 to 05:00. */
   const val WINDOW_START_MIN = 2 * 60
   const val WINDOW_END_MIN = 5 * 60

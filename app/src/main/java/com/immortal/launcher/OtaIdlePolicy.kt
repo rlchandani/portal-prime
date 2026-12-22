@@ -19,11 +19,14 @@ internal data class OtaIdleSignals(
     val quietHours: Boolean,
     /** How long this update has been available without installing. */
     val pendingForMs: Long,
+    /** An alarm or the sunrise light is on, snoozed, or due within [OtaConstants.ALARM_GUARD_MS]. */
+    val alarmNear: Boolean = false,
 )
 
 /** Why an automatic install is waiting. */
 internal enum class OtaWait(val wire: String) {
   CALL("call"),
+  ALARM("alarm"),
   ROUTINE("routine"),
   MUSIC("music"),
   RECENT_TOUCH("recent_touch"),
@@ -31,7 +34,7 @@ internal enum class OtaWait(val wire: String) {
 }
 
 /**
- * Automatic installs never interrupt anyone: no call, routine, music or touch in the last
+ * Automatic installs never interrupt anyone: no call, alarm, routine, music or touch in the last
  * [OtaConstants.TOUCH_IDLE_MS], and preferably 02:00 to 05:00 or quiet hours. An update pending
  * longer than [OtaConstants.WINDOW_GRACE_MS] may install at any idle moment. "Update now" skips all of
  * this (never the integrity checks).
@@ -41,6 +44,7 @@ internal object OtaIdlePolicy {
   fun waitReason(s: OtaIdleSignals, manual: Boolean): OtaWait? = when {
     manual -> null
     s.inCall -> OtaWait.CALL
+    s.alarmNear -> OtaWait.ALARM
     s.routineOnScreen -> OtaWait.ROUTINE
     s.musicPlaying -> OtaWait.MUSIC
     s.sinceTouchMs != null && s.sinceTouchMs < OtaConstants.TOUCH_IDLE_MS -> OtaWait.RECENT_TOUCH

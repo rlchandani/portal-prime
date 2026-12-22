@@ -60,6 +60,7 @@ internal object OtaDevice {
         minuteOfDay = DinnerQuiet.minuteOfDay(now, zone),
         quietHours = quiet,
         pendingForMs = pendingForMs,
+        alarmNear = AlarmWatch.near(context, now, OtaConstants.ALARM_GUARD_MS),
     )
   }
 
