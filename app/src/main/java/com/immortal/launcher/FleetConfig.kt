@@ -54,7 +54,9 @@ object FleetConfig {
     val backup = FleetIdentityBackup(File(c.noBackupFilesDir, "fleet-identity.json"))
     FleetIdentityBackup.toRestore(prefs.getString("token", null), backup.load())?.let {
       Log.w("FleetConfig", "fleet preferences were lost; restored the saved identity")
-      prefs.edit().putString("token", it.token).putBoolean("enabled", it.enabled).commit()
+      // Whether this token was ever readable by other apps was lost with the file, so assume it was.
+      prefs.edit().putString("token", it.token).putBoolean("enabled", it.enabled)
+          .putBoolean(FleetTokenRotation.ROTATION_DUE, true).commit()
     }
     identityBackup = backup
   }
