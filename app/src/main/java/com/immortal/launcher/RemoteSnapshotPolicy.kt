@@ -17,10 +17,11 @@ internal object RemoteSnapshotPolicy {
   const val SCHEMA_VERSION = 1
   // Other strings contain connection data, usernames, or URLs with embedded credentials.
   /**
-   * This Portal's microphone switch is never part of a snapshot or a scene: one saved earlier would silence it, and no
-   * phone could turn it back on. One that still names it is applied without it.
+   * Switches only someone at the Portal may turn on (its microphone, drop-ins) are never part of a snapshot or a scene:
+   * one saved earlier would turn them off, and no phone could turn them back on. One that still names them is applied
+   * without them, and says so ("skipped").
    */
-  private val LEFT_OUT = setOf("jarvis.wakeOnScreens")
+  internal val LEFT_OUT = setOf("jarvis.wakeOnScreens", "calling.dropInsOn")
 
   /** [values] of [domain] without what a snapshot or scene may not carry. */
   fun withoutLeftOut(domain: String, values: JSONObject): JSONObject =
@@ -78,22 +79,26 @@ internal object RemoteSnapshotPolicy {
     return RemoteCompanionValidation(errors)
   }
 
-  /** A phone's snapshot or scene: the same portal-only rules as its settings page ([SettingsDomain.applyFromRemote]). */
+  /**
+   * A phone's snapshot or scene: the same portal-only rules as its settings page ([SettingsDomain.applyFromRemote]). A
+   * key that may not be set from here is skipped and listed; it never fails the rest.
+   */
   fun applyVerified(c: Context, domain: SettingsDomain<*>, asked: JSONObject): JSONObject = synchronized(domain) {
     val requested = withoutLeftOut(domain.id, asked)
     val attempt = runCatching { domain.applyFromRemote(c, requested) }
     val actual = runCatching { values(c, listOf(domain)).getJSONObject(domain.id) }.getOrDefault(JSONObject())
     fun equal(a: Any?, b: Any?): Boolean = if (a.integer() != null && b.integer() != null) a.integer() == b.integer() else a == b
+    val refused = attempt.getOrNull()?.second.orEmpty()
     val confirmed = requested.fieldKeys().filter { actual.has(it) && equal(requested.opt(it), actual.opt(it)) }
     val mismatches = JSONArray()
-    (requested.fieldKeys() - confirmed.toSet()).sorted().forEach { key ->
+    (requested.fieldKeys() - confirmed.toSet() - refused).sorted().forEach { key ->
       mismatches.put(JSONObject().put("key", key).put("requested", requested.opt(key)).put("actual", actual.opt(key) ?: JSONObject.NULL))
     }
-    // A refused key that already has the asked value changed nothing and is confirmed by the read-back.
-    val answered = attempt.getOrNull()?.let { (applied, refused) -> applied + refused }
+    val skipped = (asked.fieldKeys() - requested.fieldKeys()) + (refused - confirmed.toSet())
+    val answered = attempt.getOrNull()?.let { (applied, _) -> applied + refused }
     val complete = answered == requested.fieldKeys() && mismatches.length() == 0
     JSONObject().put("domain", domain.id).put("ok", complete).put("applied", JSONArray(confirmed))
-        .put("mismatches", mismatches).apply {
+        .put("skipped", JSONArray(skipped.sorted())).put("mismatches", mismatches).apply {
           if (!complete) put("error", if (attempt.isFailure) "apply_failed" else if (mismatches.length() > 0) "readback_mismatch" else "apply_incomplete")
         }
   }
