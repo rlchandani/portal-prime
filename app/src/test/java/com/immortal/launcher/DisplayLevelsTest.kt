@@ -20,4 +20,11 @@ class DisplayLevelsTest {
     assertEquals(100, DisplayControl.brightnessPercentOf(255))
     assertEquals(0, DisplayControl.brightnessPercentOf(0))
   }
+
+  @Test fun theVolumeSliderStaysWhereItWasPutButFollowsARealChange() {
+    for (percent in 0..100) assertEquals(percent, DisplayControl.volumeShown(percent, DisplayControl.volumeStep(percent, 15), 15))
+    assertEquals("a volume key turned it down", 46, DisplayControl.volumeShown(50, 7, 15))
+    assertEquals("muted", 0, DisplayControl.volumeShown(50, 0, 15))
+    assertEquals("no audio service", 50, DisplayControl.volumeShown(50, 0, 0))
+  }
 }

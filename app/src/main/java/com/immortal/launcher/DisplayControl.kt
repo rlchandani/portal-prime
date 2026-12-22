@@ -114,13 +114,29 @@ object DisplayControl {
           }
           .getOrDefault(0)
 
+  /**
+   * Pure: what the volume slider shows at step [step] of [max]. The Portal has about 15 steps, so [shown] stays while it
+   * still means that step; otherwise a drag to 50% would jump to 53% by itself.
+   */
+  internal fun volumeShown(shown: Int, step: Int, max: Int): Int =
+      if (max <= 0 || volumeStep(shown, max) == step) shown else step * 100 / max
+
+  /** Pure: the step nearest to [percent]. */
+  internal fun volumeStep(percent: Int, max: Int): Int = (percent.coerceIn(0, 100) * max + 50) / 100
+
+  /** [shown], or the volume the Portal is really at once that is another step. */
+  fun mediaVolumeShown(context: Context, shown: Int): Int = runCatching {
+    val am = audio(context)
+    volumeShown(shown, am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC),
+        am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC))
+  }.getOrDefault(shown)
+
   /** Set the media-stream volume from a 0..100 percent (mapped to the device's step range). */
   fun setMediaVolumePercent(context: Context, percent: Int) {
     runCatching {
       val am = audio(context)
       val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
-      val steps = (percent.coerceIn(0, 100) * max + 50) / 100 // round to nearest step
-      am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, steps, 0)
+      am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, volumeStep(percent, max), 0)
     }
   }
 

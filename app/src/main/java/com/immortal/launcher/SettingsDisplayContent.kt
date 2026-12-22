@@ -38,6 +38,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 
 private data class BrightnessSnapshot(
@@ -109,6 +111,28 @@ internal fun DisplaySection(parts: Set<DisplayPart>) {
         snapshot = loaded
         confirmedBrightness = BrightnessSnapshot(loaded.canWrite, loaded.brightness, loaded.autoBrightness)
         brightnessError = null
+      }
+    }
+  }
+  LaunchedEffect(context, lifecycleOwner, pageActive) {
+    if (!pageActive) return@LaunchedEffect
+    lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+      DisplayLevelChanges.observe(context).collectLatest {
+        // A drag here reports its own steps too: wait until it is still, then show what the Portal really has.
+        delay(DisplayLevelChanges.SETTLE_MS)
+        val revision = editRevision
+        val shown = snapshot?.volume ?: return@collectLatest
+        val (levels, volume) = withContext(Dispatchers.IO) {
+          writes.awaitIdle()
+          runCatching {
+            BrightnessSnapshot(DisplayControl.canWrite(context), DisplayControl.brightnessPercent(context),
+                DisplayControl.autoBrightness(context)) to DisplayControl.mediaVolumeShown(context, shown)
+          }.getOrNull()
+        } ?: return@collectLatest
+        if (revision != editRevision) return@collectLatest
+        snapshot = snapshot?.copy(canWrite = levels.canWrite, brightness = levels.brightness,
+            autoBrightness = levels.autoBrightness, volume = volume)
+        confirmedBrightness = levels
       }
     }
   }
