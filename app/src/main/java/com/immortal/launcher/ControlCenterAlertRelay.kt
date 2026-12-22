@@ -27,6 +27,7 @@ internal object CcAlertRelay {
   private var dryGate = CcAlertGate()
 
   fun install(context: Context) {
+    CriticalAnswers.install()
     HouseholdBus.register(CcAlertWire.TYPE) { ctx, message -> onHousehold(ctx, message) }
   }
 

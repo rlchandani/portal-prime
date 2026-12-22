@@ -233,13 +233,17 @@ object SleepScheduler {
         someone -> startNightSession(context)
         !leaveInUse -> enterOvernightRest(context)
       }
-      morning && !someone && wouldWakeADarkPanel(context) -> wakeFrame(context)
+      morning && !someone && wouldWakeADarkPanel(context, callActive(context)) -> wakeFrame(context)
       idle -> onFrameLit(context)
     }
   }
 
-  private fun wouldWakeADarkPanel(context: Context): Boolean = OvernightEnd.wakesPanel(
-      overnightEndFacts(context).copy(screenInteractive = false, screenOwnedElsewhere = false))
+  private fun wouldWakeADarkPanel(context: Context, ownedElsewhere: Boolean): Boolean = OvernightEnd.wakesPanel(
+      overnightEndFacts(context).copy(screenInteractive = false, screenOwnedElsewhere = ownedElsewhere))
+
+  private fun callActive(context: Context): Boolean = RoutineScheduler.inCall(context) ||
+      // A handoff left over from last evening is not a call: it must not keep the panel black.
+      (DreamPolicy.inStockHandoff && !DreamPolicy.bridgeIsStale(DreamPolicy.bridgeAt, System.currentTimeMillis()))
 
   /** The launcher is no longer foreground: drop any pending overnight re-sleep. */
   fun onLeftLauncher() {
@@ -512,7 +516,7 @@ object SleepScheduler {
     darkByWindow = false
     if (ScreenOwner.interrupting() != null) {
       restWaits = false
-      morningWaits = !inUseAtNight && wouldWakeADarkPanel(context) // onWakingEnded applies it
+      morningWaits = !inUseAtNight && wouldWakeADarkPanel(context, ownedElsewhere = false) // onWakingEnded applies it
       return
     }
     if (OvernightEnd.wakesPanel(overnightEndFacts(context))) wakeFrame(context)
@@ -534,9 +538,7 @@ object SleepScheduler {
         frameHoldsScreen = DreamPolicy.holdScreenOn(cfg.presenceMode, DreamPolicy.hasBattery(context),
             cfg.batterySaver, DreamPolicy.isPowered(context)),
         screenInteractive = isInteractive(context),
-        screenOwnedElsewhere = ScreenOwner.ownsScreen() || RoutineScheduler.inCall(context) ||
-            // A handoff left over from last evening is not a call: it must not keep the panel black.
-            (DreamPolicy.inStockHandoff && !DreamPolicy.bridgeIsStale(DreamPolicy.bridgeAt, System.currentTimeMillis())),
+        screenOwnedElsewhere = ScreenOwner.ownsScreen() || callActive(context),
     )
   }
 
