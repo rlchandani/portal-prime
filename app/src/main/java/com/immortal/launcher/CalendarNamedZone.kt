@@ -15,7 +15,8 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * Calendar events in a named zone whose rules changed since this device's own were made ([ZoneTimes.changedRules]).
+ * Calendar events in a zone whose rules this device doesn't have: changed since its own were made
+ * ([ZoneTimes.changedRules]), or described by the feed itself ([CalendarZoneBlock]).
  * java.util.Calendar can't be given such rules, so the arithmetic is done on the wall-clock time there (held as if it
  * were UTC) and only the results become instants. Every other zone keeps [CalendarFeed]'s original path. Pure.
  */

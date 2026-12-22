@@ -176,7 +176,7 @@ object CalendarFeed {
       val location: String?,
       val rrule: String?,
       val exdates: List<Long>,
-      /** Set when [zone]'s own rules on this device are out of date ([ZoneTimes.changedRules]). */
+      /** Set when [zone] alone would be wrong ([CalendarZones.Zone.rules]). */
       val rules: ZoneRules?,
   )
   private data class PreparedDocument(
@@ -188,19 +188,20 @@ object CalendarFeed {
   private fun prepareDocument(ics: String, zone: TimeZone, locale: Locale, zones: ZoneTimes?): PreparedDocument {
     val lines = unfold(ics)
     val events = ArrayList<PreparedEvent>()
+    val feedZones = CalendarZones(lines, zone, zones)
     var i = 0
     while (i < lines.size) {
       if (lines[i].trim().equals("BEGIN:VEVENT", ignoreCase = true)) {
         var end = i + 1
         while (end < lines.size && !lines[end].trim().equals("END:VEVENT", ignoreCase = true)) end++
-        prepareEvent(lines.subList(i + 1, minOf(end, lines.size)), zone, locale, zones)?.let(events::add)
+        prepareEvent(lines.subList(i + 1, minOf(end, lines.size)), zone, locale, feedZones)?.let(events::add)
         i = end + 1
       } else i++
     }
     return PreparedDocument(events.toList(), zone, locale)
   }
 
-  private fun prepareEvent(body: List<String>, zone: TimeZone, locale: Locale, zones: ZoneTimes?): PreparedEvent? {
+  private fun prepareEvent(body: List<String>, zone: TimeZone, locale: Locale, zones: CalendarZones): PreparedEvent? {
     var start: Long? = null
     var startZone = zone
     var startRules: ZoneRules? = null
@@ -288,15 +289,14 @@ object CalendarFeed {
    * whether it's an all-day (date-only) value and its recurrence timezone. Handles:
    *  - `VALUE=DATE` or bare `yyyyMMdd` → local midnight, all-day
    *  - `yyyyMMdd'T'HHmmss'Z'` → UTC
-   *  - `;TZID=Zone:yyyyMMdd'T'HHmmss` → that zone, by current rules ([ZoneTimes]) where the device's are out of date.
-   *    Any other name (Outlook's "Pacific Standard Time", a feed's own VTIMEZONE) is read as GMT
+   *  - `;TZID=Zone:yyyyMMdd'T'HHmmss` → that zone, as [CalendarZones] reads the name
    *  - `yyyyMMdd'T'HHmmss` → device-local (floating)
    *
    * EXDATE lists are split by the caller so every value retains the property's parameters.
    */
   private data class ParsedDateTime(val millis: Long, val allDay: Boolean, val zone: TimeZone, val rules: ZoneRules? = null)
 
-  private fun parseDt(p: CalendarProperty, defaultZone: TimeZone, locale: Locale, zones: ZoneTimes? = null): ParsedDateTime? {
+  private fun parseDt(p: CalendarProperty, defaultZone: TimeZone, locale: Locale, zones: CalendarZones? = null): ParsedDateTime? {
     val v = p.value.substringBefore(',').trim()
     if (v.isEmpty()) return null
     val dateOnly = p.params["VALUE"].equals("DATE", true) || (v.length == 8 && !v.contains('T'))
@@ -329,18 +329,14 @@ object CalendarFeed {
               isLenient = false
               timeZone = TimeZone.getTimeZone("UTC")
             }.parse(basic.dropLast(2) + "00") ?: return null
-            val zone =
-                when {
-                  utc -> TimeZone.getTimeZone("UTC")
-                  p.params["TZID"] != null -> TimeZone.getTimeZone(p.params["TZID"])
-                  else -> defaultZone
-                }
+            val named = if (utc) null else p.params["TZID"]?.let { zones?.of(it) }
+            val zone = if (utc) TimeZone.getTimeZone("UTC") else named?.zone ?: defaultZone
             val fmt = SimpleDateFormat("yyyyMMdd'T'HHmmss", Locale.US)
-            val changed = if (utc) null else p.params["TZID"]?.let { zones?.changedRules(it, own = defaultZone.id) }
-            if (changed != null) {
+            val rules = named?.rules
+            if (rules != null) {
               fmt.timeZone = TimeZone.getTimeZone("UTC")
               val wall = fmt.parse(basic)?.time ?: return null
-              return ParsedDateTime(CalendarNamedZone.instant(changed, wall), false, zone, changed)
+              return ParsedDateTime(CalendarNamedZone.instant(rules, wall), false, zone, rules)
             }
             fmt.timeZone = zone
             ParsedDateTime(fmt.parse(basic)?.time ?: return null, false, zone)

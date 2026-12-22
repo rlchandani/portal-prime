@@ -57,6 +57,8 @@ internal class ZoneTimes(
     private val device: DeviceZones,
     shipped: TzdataBundle?,
     private val report: (String, Throwable) -> Unit = { message, e -> Log.w(TAG, message, e) },
+    /** Windows zone name → IANA id. */
+    private val windows: Map<String, String> = emptyMap(),
 ) {
   private val shipped: TzdataBundle? = shipped?.takeIf { isNewer(it.version, device.version) }
 
@@ -103,9 +105,13 @@ internal class ZoneTimes(
   /** ISO country code for a zone the device's own names don't have yet. */
   fun country(id: String): String? = shipped?.country(id)
 
+  /** The IANA zone Outlook and Exchange mean by a name such as "Pacific Standard Time"; null for any other name. */
+  fun windowsZone(name: String): String? = windows[name]
+
   companion object {
     private const val TAG = "ZoneTimes"
     private const val ASSET = "tz/tzdata"
+    private const val WINDOWS_ASSET = "tz/windows-zones.tsv"
     /** Just before 2020d, the last release the Portals got. */
     private val COMPARE_FROM = Instant.parse("2020-10-01T00:00:00Z")
     private val COMPARE_UNTIL = Instant.parse("2041-01-01T00:00:00Z")
@@ -126,15 +132,23 @@ internal class ZoneTimes(
     /** Reads the asset the first time (about 250 KB): call it off the main thread. */
     @Synchronized
     fun load(context: Context): ZoneTimes = loaded
-        ?: open(AndroidZones) { context.assets.open(ASSET).use { it.readBytes() } }.also { loaded = it }
+        ?: open(AndroidZones, windows = { context.assets.open(WINDOWS_ASSET).use { it.readBytes() } }) {
+          context.assets.open(ASSET).use { it.readBytes() }
+        }.also { loaded = it }
 
     /** The shipped rules from [read] over [device]'s; just [device]'s when they are missing or damaged in any way. */
     fun open(device: DeviceZones, report: (String, Throwable) -> Unit = { message, e -> Log.w(TAG, message, e) },
-        read: () -> ByteArray): ZoneTimes {
+        windows: () -> ByteArray = { ByteArray(0) }, read: () -> ByteArray): ZoneTimes {
       val shipped = runCatching { TzdataBundle(read()) }
           .onFailure { report("the app's time zone rules can't be read; using the device's", it) }.getOrNull()
-      return ZoneTimes(device, shipped, report)
+      val names = runCatching { windowsNames(windows().toString(Charsets.UTF_8)) }
+          .onFailure { report("the Windows time zone names can't be read", it) }.getOrDefault(emptyMap())
+      return ZoneTimes(device, shipped, report, names)
     }
+
+    /** "Pacific Standard Time<tab>America/Los_Angeles" lines, made by tools/tz/build-windows-zones.py. */
+    fun windowsNames(table: String): Map<String, String> = table.lineSequence()
+        .filter { !it.startsWith('#') && '\t' in it }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
 
     /** An unknown device release counts as old. */
     fun isNewer(shipped: String, device: String?): Boolean {
