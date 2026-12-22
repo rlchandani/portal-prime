@@ -8,7 +8,9 @@ package com.immortal.launcher.jarvis.wake
 
 /** What Settings › Jarvis says under the "Hey Jarvis" switch: what the microphone is really doing, never the wish. Pure. */
 internal object WakeStatusText {
-  fun line(on: Boolean, decision: WakePolicy.Decision?, micActive: Boolean, recording: Boolean): String = when {
+  fun line(on: Boolean, decision: WakePolicy.Decision?, micActive: Boolean, recording: Boolean,
+      problem: String? = null): String = when {
+    problem != null && !micActive -> "Off: $problem. It stays off until it is set again."
     !on -> if (micActive) "Stopping…" else "Off. Hearthpane isn't using the microphone for “Hey Jarvis”."
     decision is WakePolicy.Decision.Pause ->
         if (decision.reason == WakePolicy.Reason.DISABLED) "Starting…" else "Paused: ${reason(decision.reason)}."

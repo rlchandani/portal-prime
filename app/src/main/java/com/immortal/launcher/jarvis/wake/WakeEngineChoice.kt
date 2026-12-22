@@ -54,8 +54,14 @@ internal object WakeEngineChoice {
    */
   fun choose(context: Context, engine: String?) {
     WakeHere.migrate(context)
-    prefs(context).edit().apply { if (engine == null) remove(KEY) else putString(KEY, engine) }.apply()
+    // Still open because the old choice can't be read: this choice must not settle it as On at the next start.
+    if (!known(context) && !WakeHere.settled(context)) WakeHere.set(context, false)
+    prefs(context).edit().putString(KEY, engine.orEmpty()).commit() // "" = the build default, and proof the file is whole
   }
+
+  /** False when the stored choice was lost with a damaged file: it might have been the operator's off. */
+  fun known(context: Context): Boolean = runCatching { prefs(context).contains(KEY) }.getOrDefault(false) ||
+      WakeHereCopy.intact(WakeHereCopy.prefsFile(context, PREFS))
 
   fun apply(context: Context, body: JSONObject): JSONObject {
     val engine = body.optString("engine")
@@ -72,6 +78,7 @@ internal object WakeEngineChoice {
       .put("choice", choice(context) ?: JSONObject.NULL)
       .put("buildDefault", if (BuildConfig.OWW_WAKE_ENABLED) OWW else MICRO)
       .put("on", WakeHere.isOn(context))
+      .put("switchProblem", WakeHere.state(context).problem ?: JSONObject.NULL)
       .put("running", if (!WakeHere.allowed(context)) OFF else if (recording(context)) RECORD else if (livekit(context)) LIVEKIT else if (owwOn(context)) OWW else MICRO)
       .put("decision", HearthpaneWake.decisionLabel())
       .put("captureCpuPct", WakeCpu.capturePercent ?: JSONObject.NULL)

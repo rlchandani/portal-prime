@@ -22,5 +22,6 @@ internal fun liveSettingStatus(domainId: String, key: String): String? {
   val context = LocalContext.current
   val decision by HearthpaneWake.decision.collectAsState()
   val listening by HearthpaneWake.listening.collectAsState()
-  return WakeStatusText.line(WakeHere.isOn(context), decision, listening, WakeEngineChoice.recording(context))
+  val state = WakeHere.state(context)
+  return WakeStatusText.line(state == WakeHere.State.ON, decision, listening, WakeEngineChoice.recording(context), state.problem)
 }

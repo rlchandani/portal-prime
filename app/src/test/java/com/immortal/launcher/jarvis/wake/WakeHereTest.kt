@@ -161,6 +161,10 @@ class WakeHereTest {
     assertEquals("Starting…", line(decision = null, mic = false))
     assertEquals("Starting…", line(mic = false))
     assertTrue(line(recording = true).startsWith("Recording this room"))
+    WakeHere.State.entries.mapNotNull { it.problem }.forEach { problem ->
+      val text = WakeStatusText.line(false, Decision.Pause(Reason.DISABLED), micActive = false, recording = false, problem = problem)
+      assertTrue(text, text.startsWith("Off: ") && problem in text)
+    }
     Reason.entries.filter { it != Reason.DISABLED }.forEach {
       val text = line(decision = Decision.Pause(it), mic = false)
       assertTrue(text, text.startsWith("Paused: ") && text.endsWith("."))
