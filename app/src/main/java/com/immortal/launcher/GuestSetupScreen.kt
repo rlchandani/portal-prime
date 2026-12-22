@@ -62,7 +62,9 @@ internal fun GuestSettingsContent() {
   val save: () -> Unit = {
     val plan = draft.save()
     scope.launch {
-      val ok = withContext(Dispatchers.IO) { writeGuestSetup(context, plan) }
+      val (ok, stored) = withContext(Dispatchers.IO) { writeGuestSetup(context, plan) to loadGuestCard(context) }
+      draft = if (ok) draft.afterSave(stored.settings, stored.password, stored.doorCode)
+          else draft.afterFailedSave(stored.password, stored.doorCode)
       saved = ok
       message = if (ok) null else "Couldn't save the password or door code. Try again."
     }
@@ -172,7 +174,11 @@ private val PREVIEW_QR = 260.dp
 
 /** Writes a finished setup; false when a secret couldn't be stored (non-secret values still apply). */
 internal fun writeGuestSetup(context: Context, plan: GuestSetupSave): Boolean {
-  GuestSettings.domain.apply(context, GuestSettings.domain.flatJson(plan.settings))
+  val loaded = GuestSettings.domain.flatJson(plan.loaded)
+  val changed = GuestSettings.domain.flatJson(plan.settings).apply {
+    keys().asSequence().toList().filter { opt(it) == loaded.opt(it) }.forEach { remove(it) }
+  }
+  GuestSettings.domain.apply(context, changed)
   val password = plan.password?.let { GuestPasswordStore.get(context).write(it) } ?: true
   val door = plan.doorCode?.let { GuestDoorCodeStore.get(context).write(it) } ?: true
   return password && door

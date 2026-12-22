@@ -95,6 +95,33 @@ class GuestSetupDraftTest {
     assertEquals("1234", saved.withDoorCode(on = true, code = "1234").save().doorCode)
   }
 
+  @Test fun aDoorCodeAddedAndRemovedInOneVisitIsCleared() {
+    val added = fresh.pick(home).withPassword("password-a").withDoorCode(true, "4821")
+    assertEquals("4821", added.save().doorCode)
+    val again = added.afterSave(added.save().settings, "password-a", "4821")
+    assertNull("nothing to write yet", again.save().doorCode)
+    assertEquals("", again.withDoorCode(false, "4821").save().doorCode)
+  }
+
+  @Test fun goingBackToTheFirstPasswordAfterASaveWritesItAgain() {
+    val start = GuestSetupDraft.from(GuestConfig.Settings(ssid = "Home"), password = "password-a", doorCode = "")
+    val changed = start.withPassword("password-b")
+    val again = changed.afterSave(changed.settings, "password-b", "")
+    assertEquals("password-a", again.withPassword("password-a").save().password)
+  }
+
+  @Test fun aHalfFailedSaveKeepsTheEditsAndComparesWithWhatWasStored() {
+    val edited = fresh.pick(home).withPassword("password-b").withDoorCode(true, "4821").afterFailedSave("password-b", "")
+    assertNull(edited.save().password)
+    assertEquals("4821", edited.save().doorCode)
+  }
+
+  @Test fun aSaveKnowsWhatWasLoadedSoAPhonesChangeSurvives() {
+    val plan = fresh.withWelcome("Hi there").save()
+    assertEquals(GuestConfig.Settings(), plan.loaded)
+    assertEquals("Hi there", plan.settings.welcome)
+  }
+
   @Test fun switchingToAnOpenNetworkClearsTheStoredPassword() {
     val saved = GuestSetupDraft.from(GuestConfig.Settings(ssid = "Home"), password = "hunter22", doorCode = "")
     assertEquals("", saved.pick(home.copy(ssid = "Cafe", security = Security.NONE)).save().password)

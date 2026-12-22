@@ -16,8 +16,12 @@ internal enum class GuestSetupStep(val title: String) {
   FINISH("Preview & finish"),
 }
 
-/** What "Looks good" writes; a null secret is left as it is, "" clears it. */
-internal class GuestSetupSave(val settings: GuestConfig.Settings, val password: String?, val doorCode: String?) {
+/**
+ * What "Looks good" writes: the settings that differ from [loaded] (a phone may have changed the others meanwhile),
+ * and the secrets; a null secret is left as it is, "" clears it.
+ */
+internal class GuestSetupSave(val settings: GuestConfig.Settings, val password: String?, val doorCode: String?,
+    val loaded: GuestConfig.Settings) {
   override fun toString() = "GuestSetupSave(password=${password != null}, doorCode=${doorCode != null})"
 }
 
@@ -33,6 +37,7 @@ internal data class GuestSetupDraft(
     val step: GuestSetupStep,
     private val savedPassword: String,
     private val savedDoorCode: String,
+    private val savedSettings: GuestConfig.Settings = settings,
 ) {
   val steps: List<GuestSetupStep>
     get() = GuestSetupStep.entries.filter { it != GuestSetupStep.PASSWORD || settings.wifiSecurity.needsPassword }
@@ -116,8 +121,16 @@ internal data class GuestSetupDraft(
       else -> null
     }
     val door = if (doorCodeOn) doorCode.takeIf { it != savedDoorCode } else "".takeIf { savedDoorCode.isNotEmpty() }
-    return GuestSetupSave(settings.copy(welcome = settings.welcome.trim()), password, door)
+    return GuestSetupSave(settings.copy(welcome = settings.welcome.trim()), password, door, savedSettings)
   }
+
+  /** After a save: the stored card is the new starting point, so "Edit again" can clear what this visit added. */
+  fun afterSave(settings: GuestConfig.Settings, password: String, doorCode: String): GuestSetupDraft =
+      from(settings, password, doorCode).copy(step = step)
+
+  /** A save that only partly worked: the edits stay, compared from now on with what is really stored. */
+  fun afterFailedSave(password: String, doorCode: String): GuestSetupDraft =
+      copy(savedPassword = password, savedDoorCode = doorCode)
 
   override fun toString() = "GuestSetupDraft(step=$step, ssidSet=${settings.ssid.isNotBlank()})"
 
