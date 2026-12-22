@@ -69,6 +69,8 @@ internal class AnnouncementQueue(private val port: Port, private val maxSpeechMs
     /** Speak once; [done] is called exactly once, on the port's thread, also after the returned stop. */
     fun speak(text: String, volume: Float, done: (Boolean) -> Unit): () -> Unit
     fun later(delayMs: Long, block: () -> Unit)
+    /** How long a critical alert still pings; nothing is said over it. */
+    fun pingLeftMs(): Long = 0L
   }
 
   private data class Item(val text: String, val volume: Float, val at: Long, val delayMs: Long)
@@ -115,9 +117,18 @@ internal class AnnouncementQueue(private val port: Port, private val maxSpeechMs
     if (hold == null) hold = port.hold() ?: return false
     val mine = ++turn
     stopCurrent = {} // until the engine has the words; done() may also arrive before speak() returns
-    if (item.delayMs > 0) port.later(item.delayMs) { if (turn == mine && speaking) say(item, mine) } else say(item, mine)
-    port.later(maxSpeechMs) { if (turn == mine && speaking) { trust.timedOut(port.now()); finish("timed_out"); next() } }
+    // A chime that plays first is held back by the ping too, so its time counts from there.
+    afterPing(mine) {
+      port.later(maxSpeechMs) { if (turn == mine && speaking) { trust.timedOut(port.now()); finish("timed_out"); next() } }
+      if (item.delayMs > 0) port.later(item.delayMs) { afterPing(mine) { say(item, mine) } } else say(item, mine)
+    }
     return true
+  }
+
+  private fun afterPing(mine: Long, block: () -> Unit) {
+    if (turn != mine || !speaking) return
+    val left = port.pingLeftMs()
+    if (left > 0L) port.later(left) { afterPing(mine, block) } else block()
   }
 
   private fun say(item: Item, mine: Long) {

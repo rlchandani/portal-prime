@@ -62,11 +62,13 @@ object SoundPlayer {
     val app = context.applicationContext
     val request = requests.incrementAndGet()
     fun start(done: () -> Unit = {}, open: (MediaPlayer) -> Unit) = main.post {
-      // A newer sound or a release while this one was still being fetched wins.
-      try {
-        if (requests.get() == request) startInternal(app, volume.coerceIn(0f, 1f), open)
-      } finally {
-        done()
+      CriticalPing.household.after({ ms, block -> main.postDelayed({ block() }, ms) }) {
+        // A newer sound or a release while this one was still being fetched, or held, wins.
+        try {
+          if (requests.get() == request) startInternal(app, volume.coerceIn(0f, 1f), open)
+        } finally {
+          done()
+        }
       }
     }
     when (sound) {
