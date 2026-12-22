@@ -115,6 +115,9 @@ During an overnight window the screensaver can show a **dimmed clock** instead o
 dark — and a deliberate tap inside the window wakes the device for normal use, returning to
 sleep a short while after you stop interacting.
 
+When a dark window ends, a Portal set to **Always on** lights up again with its photo frame. One that
+follows presence stays dark until someone comes in.
+
 ## Welcome-back overlay
 
 When the screensaver starts, Immortal can show a brief **welcome-back overlay**

@@ -42,9 +42,12 @@ internal object RoutineScheduler {
   }
 
   /** Never interrupt a call (README): an active call or the Meta Calls handoff delays the start. */
-  fun busy(c: Context): Boolean {
+  fun busy(c: Context): Boolean = inCall(c) || DreamPolicy.inStockHandoff
+
+  /** A call is using the audio right now. */
+  fun inCall(c: Context): Boolean {
     val mode = runCatching { c.getSystemService(AudioManager::class.java)?.mode }.getOrNull()
-    return mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION || DreamPolicy.inStockHandoff
+    return mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION
   }
 
   /**

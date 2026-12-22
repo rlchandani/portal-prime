@@ -367,11 +367,36 @@ object SleepScheduler {
     scheduleOvernight(context)
   }
 
-  /** The window-end alarm fired: restore the screensaver per the user's setting, re-arm tomorrow. */
+  /**
+   * The window-end alarm fired: restore the screensaver per the user's setting, re-arm tomorrow. The dark window put
+   * the panel off itself, and restoring the setting doesn't light it, so an Always-on Portal is woken back onto its
+   * frame here ([OvernightEnd]).
+   */
   fun onWindowEnd(context: Context) {
     Log.i(TAG, "overnight end → restore screensaver")
     SettingsGuard.reaffirmScreensaver(context)
     scheduleOvernight(context)
+    if (!OvernightEnd.wakesPanel(overnightEndFacts(context))) return
+    Log.i(TAG, "overnight end → wake the always-on frame")
+    ScreenControl.wake(context)
+    launchFrame(context, "morning frame", dismissApp = true)
+  }
+
+  private fun overnightEndFacts(context: Context): OvernightEnd.Facts {
+    val cfg = ScreensaverConfig.load(context)
+    return OvernightEnd.Facts(
+        screensaverEnabled = cfg.enabled,
+        overnightEnabled = cfg.overnightEnabled,
+        inWindow = isOvernightNow(context),
+        nightClock = cfg.overnightNightClock,
+        frameHoldsScreen = DreamPolicy.holdScreenOn(cfg.presenceMode, DreamPolicy.hasBattery(context),
+            cfg.batterySaver, DreamPolicy.isPowered(context)),
+        screenInteractive = isInteractive(context),
+        screenOwnedElsewhere = RoutineScreenState.ownsScreen() || InstallAutoConfirm.isArmed() ||
+            YtVideoScreenState.ownsScreen() || RoutineScheduler.inCall(context) ||
+            // A handoff left over from last evening is not a call: it must not keep the panel black.
+            (DreamPolicy.inStockHandoff && !DreamPolicy.bridgeIsStale(DreamPolicy.bridgeAt, System.currentTimeMillis())),
+    )
   }
 
   /**
@@ -383,7 +408,7 @@ object SleepScheduler {
     if (ScreensaverConfig.load(context).overnightNightClock) {
       cancelIdle(context) // the bedside clock stays up; no stray daytime idle alarm may blank it
       ScreenControl.wake(context) // the window may start while the screen is already off
-      launchNightClock(context)
+      launchFrame(context, "night clock", dismissApp = false)
     } else {
       ScreenControl.sleep(context)
     }
@@ -424,19 +449,23 @@ object SleepScheduler {
     }
   }
 
-  /** The pinned host reconciles its overnight cover; the legacy path retains the night-clock Activity. */
-  private fun launchNightClock(context: Context) {
+  /**
+   * Opens the frame Activity, which picks the night clock or the photos by the time. With a pinned app its host shows
+   * the matching cover instead. [dismissApp]: a tap honours "open when dismissed", as on the screensaver.
+   */
+  private fun launchFrame(context: Context, what: String, dismissApp: Boolean) {
     try {
       val result = PinnedAppScreensaver.selectFrame {
         context.startActivity(Intent(context, PhotoFramePreviewActivity::class.java)
+            .putExtra(PhotoFramePreviewActivity.EXTRA_LAUNCH_DISMISS_APP, dismissApp)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         true
       }
-      if (!result.optBoolean("ok")) Log.w(TAG, "night clock unavailable")
+      if (!result.optBoolean("ok")) Log.w(TAG, "$what unavailable")
     } catch (_: PinnedCommandPending) {
-      Log.i(TAG, "night clock completion unconfirmed")
+      Log.i(TAG, "$what completion unconfirmed")
     } catch (e: Exception) {
-      Log.w(TAG, "night clock launch failed", e)
+      Log.w(TAG, "$what launch failed", e)
     }
   }
 
