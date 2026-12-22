@@ -188,6 +188,7 @@ internal fun IntercomContent() {
 
   val broadcastBusy = mode == IntercomMode.BROADCAST || mode == IntercomMode.STARTING_BROADCAST
   val listenBusy = mode == IntercomMode.LISTENING || mode == IntercomMode.CONNECTING
+  if (broadcastBusy || listenBusy) IntercomNightScreen()
 
     Column {
       // Grouped as in the approved mock: what this Portal sends, then listening to another room.

@@ -500,6 +500,8 @@ internal fun ToolsIntercomContent() {
         }
     }
 
+    if (mode != IntercomMode.IDLE) IntercomNightScreen()
+
     // The engine has no terminal UI callback. Observe only a live foreground session,
     // so a later disconnect cannot leave "Connected" displayed indefinitely.
     LaunchedEffect(mode, runningRequest, pageActive) {

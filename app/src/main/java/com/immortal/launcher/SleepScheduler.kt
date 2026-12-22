@@ -553,6 +553,12 @@ object SleepScheduler {
       return
     }
     SettingsGuard.reaffirmScreensaver(context) // inside the window this forces the system Dream off
+    if (LanAudioSessions.anyLive) {
+      // Dark or the night clock would stop the intercom page, and the baby monitor with it. Ask again a session later.
+      Log.i(TAG, "overnight rest waits: the intercom is in use")
+      startNightSession(context)
+      return
+    }
     if (ScreensaverConfig.load(context).overnightNightClock) {
       cancelIdle(context) // the bedside clock stays up; no stray daytime idle alarm may blank it
       ScreenControl.wake(context) // the window may start while the screen is already off
