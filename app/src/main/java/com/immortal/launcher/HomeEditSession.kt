@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.update
 internal object HomeEditSession {
   /** Customize closes after this long without a touch. */
   const val IDLE_MS = 5 * 60_000L
-  /** How often focus is looked at, so time in a dialog or another screen counts as use. */
+  /** How often Home is looked at, so time in another screen counts as use. */
   const val STEP_MS = 30_000L
 
   private val touchedAt = AtomicLong()
@@ -28,17 +28,17 @@ internal object HomeEditSession {
   /** Counts the times the photo frame came up. */
   val framesShown: StateFlow<Int> = frames.asStateFlow()
 
-  /** A touch or key on Home, or Customize opening. */
+  /** A touch or key on Home or in one of its dialogs ([ReportHomeDialogTouches]), or Customize opening. */
   fun touched(nowMs: Long) = touchedAt.set(nowMs)
 
   fun frameShown() = frames.update { it + 1 }
 
   /**
-   * How long to wait before asking again, or null once Customize should close. Without Home's focus somebody is in the
-   * widget picker or a system setup screen, whose touches never reach Home.
+   * How long to wait before asking again, or null once Customize should close. While another screen is in front, such
+   * as an app widget's setup, its touches can't be seen, so that time counts as use: the widget being set up is kept.
    */
-  fun nextCheckMs(nowMs: Long, homeFocused: Boolean): Long? {
-    if (!homeFocused) touched(nowMs)
+  fun nextCheckMs(nowMs: Long, homeInFront: Boolean): Long? {
+    if (!homeInFront) touched(nowMs)
     val left = IDLE_MS - (nowMs - touchedAt.get())
     return if (left <= 0) null else minOf(left, STEP_MS)
   }

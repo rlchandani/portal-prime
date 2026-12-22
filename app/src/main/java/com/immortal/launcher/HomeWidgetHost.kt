@@ -120,6 +120,7 @@ internal fun ApprovedWidgetArea(
 ) {
   var remove by remember { mutableStateOf<HomeWidgetStore.HomeWidget?>(null) }
   val onRemove: (HomeWidgetStore.HomeWidget) -> Unit = remember { { remove = it } }
+  LaunchedEffect(editMode) { if (!editMode) remove = null }
   val configuration = androidx.compose.ui.platform.LocalConfiguration.current
   val isTv = configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK ==
       android.content.res.Configuration.UI_MODE_TYPE_TELEVISION

@@ -97,7 +97,7 @@ private fun ApprovedWidgetCell(
       val gapPx = with(density) { 24.dp.toPx() }
       val resizeRtl = androidx.compose.ui.platform.LocalLayoutDirection.current ==
           androidx.compose.ui.unit.LayoutDirection.Rtl
-      LaunchedEffect(editMode) { resizeDraft = null; resizeSnapshot = null; resizeAccum = Offset.Zero }
+      LaunchedEffect(editMode) { if (!editMode) showTimers = false; resizeDraft = null; resizeSnapshot = null; resizeAccum = Offset.Zero }
       val compactLegend = currentLayoutClass().compact
       Box(cell.zIndex(if (resizeDraft != null) 2f else 0f)
           .onSizeChanged { widthPx = it.width; heightPx = it.height }
@@ -270,6 +270,7 @@ private fun ApprovedWidgetGrid(
   val context = androidx.compose.ui.platform.LocalContext.current
   val spans = remember(visible) { HomePresentation.spans(visible) }
   var move by remember { mutableStateOf<HomeWidgetStore.HomeWidget?>(null) }
+  LaunchedEffect(editMode) { if (!editMode) move = null }
   val addFlow = LocalHomeAddFlow.current
   val emptySlots = remember(widgets, pageIndex, editMode) {
     if (editMode && addFlow != null) HomeSlots.emptySlots(widgets, pageIndex) else emptyList()

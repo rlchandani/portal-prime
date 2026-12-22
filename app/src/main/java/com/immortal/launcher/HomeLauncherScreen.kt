@@ -138,17 +138,6 @@ internal fun LauncherScreen(
         .onFailure { android.util.Log.w("ImmortalHome", "Customize screen-off receiver not registered", it) }
     onDispose { runCatching { editContext.unregisterReceiver(receiver) } }
   }
-  val editView = androidx.compose.ui.platform.LocalView.current
-  LaunchedEffect(editMode) {
-    if (!editMode) return@LaunchedEffect
-    HomeEditSession.touched(android.os.SystemClock.uptimeMillis())
-    val frames = HomeEditSession.framesShown.value
-    launch { HomeEditSession.framesShown.first { it != frames }; editMode = false }
-    while (true) {
-      delay(HomeEditSession.nextCheckMs(android.os.SystemClock.uptimeMillis(), editView.hasWindowFocus()) ?: break)
-    }
-    editMode = false
-  }
   var showLibrary by rememberSaveable { mutableStateOf(false) }
   val addFlow = remember { HomeAddFlowState() }
   LaunchedEffect(editMode) { if (!editMode) addFlow.reset() }
@@ -307,6 +296,22 @@ internal fun LauncherScreen(
   var showSleep by remember { mutableStateOf(false) }
   var appMenu by remember { mutableStateOf<AppEntry?>(null) }
   var search by remember { mutableStateOf("") }
+  val editLifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+  LaunchedEffect(editMode) {
+    if (!editMode) return@LaunchedEffect
+    HomeEditSession.touched(android.os.SystemClock.uptimeMillis())
+    val frames = HomeEditSession.framesShown.value
+    launch { HomeEditSession.framesShown.first { it != frames }; editMode = false }
+    while (true) {
+      val inFront = editLifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+      delay(HomeEditSession.nextCheckMs(android.os.SystemClock.uptimeMillis(), inFront) ?: break)
+    }
+    // A dialog left open goes too: over Home it would keep the photo frame from opening. The picker, Move and Remove
+    // close with Customize itself.
+    showLibrary = false; showSearch = false; showPair = false; showSleep = false
+    appMenu = null; pendingSetting = null; searchApplyError = null
+    editMode = false
+  }
   // The dialog flags are read only in effects, taps and the two scopes below: read at the top of this screen, each
   // opening recomposed all of Home behind the dialog (found 2026-12-05).
   // A closed search starts empty next time; it reopened showing the last query's filtered results (2026-12-05).
