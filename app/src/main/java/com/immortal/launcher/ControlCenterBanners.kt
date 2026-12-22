@@ -40,6 +40,8 @@ internal object ControlCenterBanners {
   private const val BANNER_MS = 20_000L
   private const val TAKEOVER_MS = 10 * 60_000L
   private const val CRITICAL_RINGS = 3
+  private const val RING_GAP_MS = 1_400L
+  private const val RING_TAIL_MS = 1_600L
   private const val PERCENT = 100f
   private const val MIN_VOLUME = 0.5f
   private const val CRITICAL_BG = 0xFF43191E.toInt()
@@ -59,6 +61,10 @@ internal object ControlCenterBanners {
   private var showing: CcBannerSlot.Showing? = null
   /** The real alert, kept through an accessibility unbind (see [OverlayHold]); previews are never held. */
   private var real = OverlayHold<CcBannerHold.Entry>()
+    set(value) {
+      field = value
+      CriticalTakeover.set(app, value.held?.payload?.takeover == true)
+    }
   private var restored = false
   private var queue = CcBannerQueue()
   private val previewTimeout = Runnable { if (showing?.preview == true) removeView() }
@@ -110,6 +116,7 @@ internal object ControlCenterBanners {
         queue = queue.add(CcBannerQueue.Item(replaced, OverlayHoldStore.now()))
       if (decision.sound) {
         val volume = ((chime?.volume ?: 0) / PERCENT).coerceIn(MIN_VOLUME, 1f)
+        AlarmSound.duck(CRITICAL_RINGS * RING_GAP_MS + RING_TAIL_MS) // the alarm shares this stream
         runCatching { ChimePlayer.playPing(app, CRITICAL_RINGS, volume) }.onFailure { Log.w(TAG, "alert sound failed", it) }
       }
     }

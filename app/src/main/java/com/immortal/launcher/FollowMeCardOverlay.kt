@@ -96,6 +96,7 @@ internal object FollowMeCardOverlay {
    * instead ([MusicV3FollowMeInScreen]): this overlay would cover the YouTube player.
    */
   fun showAsk(ask: Ask, onContinue: () -> Unit, onNotNow: () -> Unit): Boolean {
+    if (ScreenOwner.cardsWait()) return false // an offer, not news: it is dropped, not kept waiting
     if (MusicV3FollowMeInScreen.offerAsk(ask.title, ask.line, ASK_MS, onContinue, onNotNow)) return true.also { dismiss() }
     val now = OverlayHoldStore.now()
     callbacks = Callbacks(onContinue, onNotNow, null)
@@ -104,6 +105,7 @@ internal object FollowMeCardOverlay {
   }
 
   fun showFollowed(text: String, onUndo: () -> Unit): Boolean {
+    if (ScreenOwner.cardsWait()) return false
     if (MusicV3FollowMeInScreen.offerNotice(text, FOLLOWED_MS, onUndo)) return true.also { dismiss() }
     val now = OverlayHoldStore.now()
     callbacks = Callbacks(null, null, onUndo)

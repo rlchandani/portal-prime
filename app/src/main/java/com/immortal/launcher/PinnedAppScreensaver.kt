@@ -55,7 +55,7 @@ internal object PinnedAppScreensaver {
     fun nativeDreamDetached() { owner?.nativeDreamDetached() }
     fun nativeDreamTapped(): Boolean = owner?.nativeDreamTapped() ?: !expiredPin
     /** Every way to raise the curtain ends here, so the [ScreenOwner] rule does too. */
-    fun showFrame(): Boolean = ScreenOwner.waking() == null && owner?.takeIf { it.pinned }?.showFrame() == true
+    fun showFrame(): Boolean = ScreenOwner.interrupting() == null && owner?.takeIf { it.pinned }?.showFrame() == true
     fun yieldToWaking() { owner?.yieldToWaking() }
     fun pinCurrent(): Boolean {
         val applied = owner?.pinCurrent() == true
@@ -70,7 +70,7 @@ internal object PinnedAppScreensaver {
 
     /** Choose and launch on main together: no worker-side stale 'unpinned' decision. */
     fun selectFrame(legacyLaunch: () -> Boolean): JSONObject = onMain {
-        val waking = ScreenOwner.waking()
+        val waking = ScreenOwner.interrupting()
         if (waking != null) {
             JSONObject().put("ok", false).put("result", "alarm_on_screen").put("reason", waking.log)
         } else if (hasPin()) {

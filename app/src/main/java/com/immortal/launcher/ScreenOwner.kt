@@ -19,6 +19,7 @@ import android.util.Log
  */
 internal object ScreenOwner {
   enum class Owner(val log: String) {
+    CRITICAL("a critical alert is up"),
     ALARM("an alarm is ringing"),
     WAKE_LIGHT("the sunrise light is on"),
     ROUTINE("a routine is on screen"),
@@ -27,7 +28,7 @@ internal object ScreenOwner {
     VIDEO("a YouTube video is playing"),
   }
 
-  fun current(): Owner? = waking() ?: when {
+  fun current(): Owner? = interrupting() ?: when {
     RoutineScreenState.ownsScreen() -> Owner.ROUTINE
     InstallAutoConfirm.isArmed() -> Owner.INSTALL
     YtVideoScreenState.ownsScreen() -> Owner.VIDEO
@@ -35,6 +36,9 @@ internal object ScreenOwner {
   }
 
   fun ownsScreen(): Boolean = current() != null
+
+  /** What no routine, card, request or shared link may open over: a critical alert first, then [waking]. */
+  fun interrupting(): Owner? = if (CriticalTakeover.up) Owner.CRITICAL else waking()
 
   /** A ringing alarm or the sunrise light: these also keep the screen from being turned off by a timer. */
   fun waking(): Owner? = when {
@@ -58,24 +62,41 @@ internal object ScreenOwner {
    * The household's full-screen cards (dinner call, timer done, doorbell) are drawn above every Activity, so while an
    * alarm rings they would hide Dismiss and Snooze. They sound at once (the alarm dips for them), the ring screen says
    * so in a line ([RingNotes]), other Portals show them as usual, and here they wait their turn. The sunrise light may be
-   * covered (a tap brings it back), and a smoke, leak or gas takeover always comes first.
+   * covered (a tap brings it back). A critical takeover comes before everything, whichever started first.
    */
-  fun cardsWait(): Boolean = waking() == Owner.ALARM
+  fun cardsWait(): Boolean = CriticalTakeover.up || waking() == Owner.ALARM
 
-  private fun cardsStepAside() {
-    listOf(DinnerCardOverlay::stepAside, SharedTimerPresenter::stepAside, DoorbellCardOverlay::stepAside,
-        FollowMeCardOverlay::hide).forEach { stepAside ->
-      runCatching { stepAside() }.onFailure { Log.w(TAG, "a card didn't step aside", it) }
-    }
+  /** A card that gives way and may come back; each keeps its own deadline. Replaceable so tests can watch one. */
+  internal interface WaitingCard {
+    fun stepAside()
+    fun stepBack(context: Context)
   }
 
-  /** The ring is over: cards that arrived or were up during it show for whatever is left of their time. */
-  fun ringEnded(context: Context) {
+  private val householdCards = listOf(
+      card({ DinnerCardOverlay.stepAside() }) { DinnerCardOverlay.stepBack() },
+      card({ DoorbellCardOverlay.stepAside() }) { DoorbellCardOverlay.stepBack() },
+      card({ SharedTimerPresenter.stepAside() }) { SharedTimerPresenter.hostReady(it.applicationContext) },
+      card({ FollowMeCardOverlay.hide() }) {})
+  internal var cards: List<WaitingCard> = householdCards
+
+  private fun card(aside: () -> Unit, back: (Context) -> Unit) = object : WaitingCard {
+    override fun stepAside() = aside()
+    override fun stepBack(context: Context) = back(context)
+  }
+
+  internal fun cardsStepAside() = cards.forEach { card ->
+    runCatching { card.stepAside() }.onFailure { Log.w(TAG, "a card didn't step aside", it) }
+  }
+
+  /**
+   * A ring or a critical takeover is over. While the other one still has the screen the cards keep waiting; after the
+   * last one, each shows for whatever is left of its time.
+   */
+  fun ownerEnded(context: Context) {
+    if (waking() != Owner.ALARM) RingNotes.clearAll()
     if (cardsWait()) return
-    RingNotes.clearAll()
-    listOf({ DinnerCardOverlay.stepBack() }, { DoorbellCardOverlay.stepBack() },
-        { SharedTimerPresenter.hostReady(context.applicationContext) }).forEach { stepBack ->
-      runCatching { stepBack() }.onFailure { Log.w(TAG, "a card didn't come back", it) }
+    cards.forEach { card ->
+      runCatching { card.stepBack(context) }.onFailure { Log.w(TAG, "a card didn't come back", it) }
     }
   }
 

@@ -104,7 +104,7 @@ class IntercomAskActivity : ComponentActivity() {
 internal object IntercomAskUi : IntercomAsk.Presenter {
   override fun showRequest(context: Context, incoming: IntercomAsk.Incoming) {
     // Unlike a call, a listening request can go unanswered: it never opens over an alarm or the sunrise light.
-    if (ScreenOwner.waking() != null) { Log.i("ImmortalIntercomAsk", "an alarm has the screen; request not shown"); return }
+    if (ScreenOwner.interrupting() != null) { Log.i("ImmortalIntercomAsk", "an alarm has the screen; request not shown"); return }
     runCatching { ImmortalDreamNavigation.dismissForNavigation() }
     ScreenControl.wake(context)
     runCatching { CallRinger.chime(context) }.onFailure { Log.w("ImmortalIntercomAsk", "chime failed", it) }
