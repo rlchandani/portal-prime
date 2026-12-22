@@ -92,6 +92,18 @@ internal object WhosThereGlancePolicy {
     else -> null
   }
 
+  /**
+   * How long until a tap refused only for its cooldown may look again, or null. "Too dark" invites a tap right after
+   * the glance ended; inside the cooldown that tap did nothing at all.
+   */
+  fun retryInMs(i: GlanceInputs): Long? =
+      if (i.trigger != GlanceTrigger.MANUAL || firstSkip(i) != GlanceSkip.COOLDOWN) null
+      else (i.lastGlanceEndMs + MANUAL_COOLDOWN_MS - i.nowMs).coerceIn(0L, MANUAL_COOLDOWN_MS)
+
+  /** A newer tap, or a glance that starts now, replaces a tap still waiting for its cooldown; a refused arrival doesn't. */
+  fun replacesWaitingTap(trigger: GlanceTrigger, decision: GlanceDecision): Boolean =
+      trigger == GlanceTrigger.MANUAL || decision == GlanceDecision.Go
+
   /** Home came back after [awayMs] (dream ended, screen woke): a wake glance if someone is here. */
   fun onReturn(awayMs: Long, presence: PresenceState): GlanceTrigger? =
       if (awayMs >= RETURN_AFTER_MS && presence.presence == Presence.PRESENT && presence.confident) GlanceTrigger.WAKE else null

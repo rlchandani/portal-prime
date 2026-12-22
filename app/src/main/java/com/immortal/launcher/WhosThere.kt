@@ -102,6 +102,8 @@ internal object WhosThere {
     app = c
     WhosThereStore.init(c)
     PresenceHub.addListener { s -> main.post { onPresence(s) } }
+    // Quiet hours changed from a phone while Home is in front: the pill says so now, not at the next clock edge.
+    scope.launch { com.immortal.launcher.settings.SettingsDomain.changes.collect { if (it == "chime") publish() } }
     scope.launch {
       combine(WhosThereStore.settingsState, WhosThereStore.householdState, Calling.state) { _, _, _ -> }.collect {
         ensureModelsIfNeeded()
@@ -124,6 +126,8 @@ internal object WhosThere {
       clearPending()
       return
     }
+    // Quiet hours and pauses may have been changed in Settings meanwhile; the pill kept its old text.
+    publish()
     // Back on Home after a while away (the dream ended, the screen woke) with someone here.
     if (hiddenSince > 0L) WhosThereGlancePolicy.onReturn(now - hiddenSince, PresenceHub.current)
         ?.let { main.post { requestGlance(it) } }
@@ -168,9 +172,12 @@ internal object WhosThere {
       return "posted"
     }
     val c = app ?: return "not installed"
-    val decision = WhosThereGlancePolicy.decide(inputs(c, trigger))
+    val asked = inputs(c, trigger)
+    val decision = WhosThereGlancePolicy.decide(asked)
+    if (WhosThereGlancePolicy.replacesWaitingTap(trigger, decision)) main.removeCallbacks(retryTap)
     if (decision is GlanceDecision.Skip) {
       lastSkip = decision.reason
+      WhosThereGlancePolicy.retryInMs(asked)?.let { main.postDelayed(retryTap, it) }
       if (trigger != GlanceTrigger.ARRIVAL || decision.reason != GlanceSkip.OFF) Log.i(TAG, "glance skipped: ${decision.reason.log} (${trigger.name.lowercase()})")
       return "skipped: ${decision.reason.log}"
     }
@@ -250,7 +257,11 @@ internal object WhosThere {
     if (next.screen != ScreenState.INTERACTIVE) {
       glance?.cancel("screen ${next.screen.name.lowercase()}")
       clearPending()
-      if (view != WhosThereView.Shared) { view = WhosThereView.Shared; publish() }
+      // "Too dark" and "Camera covered" describe the last look; by the next wake the room has changed.
+      val stale = lastDark || lastCovered
+      lastDark = false
+      lastCovered = false
+      if (view != WhosThereView.Shared || stale) { view = WhosThereView.Shared; publish() }
       return
     }
     if (next.presence == Presence.ABSENT && next.confident && view != WhosThereView.Shared) {
@@ -416,6 +427,7 @@ internal object WhosThere {
   }
 
   private val clockRefresh = Runnable { publish() }
+  private val retryTap = Runnable { requestGlance(GlanceTrigger.MANUAL) }
   private const val CLOCK_REFRESH_SLACK_MS = 1_000L
 
   /** Expected rotations to make faces upright: none in landscape; the Mini upright tries both turns. */

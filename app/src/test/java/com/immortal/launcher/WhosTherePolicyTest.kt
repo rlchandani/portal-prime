@@ -57,6 +57,22 @@ class WhosTherePolicyTest {
     assertEquals(GlanceSkip.COOLDOWN, skip(go.copy(trigger = GlanceTrigger.MANUAL, lastGlanceEndMs = now - 1_000)))
   }
 
+  @Test fun aTapInsideItsCooldownLooksAgainWhenItEnds() {
+    val tap = go.copy(trigger = GlanceTrigger.MANUAL, lastGlanceEndMs = now - 1_000)
+    assertEquals(2_000L, WhosThereGlancePolicy.retryInMs(tap))
+    assertNull("allowed now", WhosThereGlancePolicy.retryInMs(tap.copy(lastGlanceEndMs = now - 5_000)))
+    assertNull("another rule refused it", WhosThereGlancePolicy.retryInMs(tap.copy(inCall = true)))
+    assertNull("only taps", WhosThereGlancePolicy.retryInMs(go.copy(lastGlanceEndMs = now - 1_000)))
+  }
+
+  @Test fun aRefusedArrivalLeavesAWaitingTapAlone() {
+    val refused = GlanceDecision.Skip(GlanceSkip.COOLDOWN)
+    assertFalse(WhosThereGlancePolicy.replacesWaitingTap(GlanceTrigger.ARRIVAL, refused))
+    assertFalse(WhosThereGlancePolicy.replacesWaitingTap(GlanceTrigger.WAKE, refused))
+    assertTrue(WhosThereGlancePolicy.replacesWaitingTap(GlanceTrigger.ARRIVAL, GlanceDecision.Go))
+    assertTrue(WhosThereGlancePolicy.replacesWaitingTap(GlanceTrigger.MANUAL, refused))
+  }
+
   @Test fun notAgainRightAfterARecognition() {
     assertEquals(GlanceSkip.RECENTLY_RECOGNISED, skip(go.copy(lastRecognisedMs = now - 10_000)))
     assertEquals(GlanceSkip.RECENTLY_RECOGNISED, skip(go.copy(trigger = GlanceTrigger.WAKE, lastRecognisedMs = now - 10_000)))
