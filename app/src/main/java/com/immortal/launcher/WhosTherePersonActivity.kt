@@ -56,6 +56,7 @@ private fun PersonScreen(id: String, onBack: () -> Unit) {
   var confirmDelete by remember { mutableStateOf(false) }
   var calendar by remember(p.id) { mutableStateOf(p.calendarUrl.orEmpty()) }
   var calendarError by remember { mutableStateOf<String?>(null) }
+  var calendarSaved by remember(p.id) { mutableStateOf(false) }
   val looks = household.templatesOf(p.id)?.looks?.size ?: 0
   val now = System.currentTimeMillis()
   SettingsScaffold(title = p.name, onBack = onBack) {
@@ -99,14 +100,20 @@ private fun PersonScreen(id: String, onBack: () -> Unit) {
       SectionLabel("${p.name}’s calendar")
       Card {
         Column(Modifier.padding(horizontal = 28.dp, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-          IosTextField(calendar, { calendar = it; calendarError = null }, "Optional: a private ICS / webcal link")
+          IosTextField(calendar, { calendar = it; calendarError = null; calendarSaved = false }, "Optional: a private ICS / webcal link")
           calendarError?.let { Text(it, color = IosRed, fontSize = 20.sp) }
+          when {
+            calendarSaved -> Text(if (p.calendarUrl == null) "Calendar removed" else "Calendar saved", color = IosSecondary, fontSize = 20.sp)
+            calendarError == null && calendar.trim() != p.calendarUrl.orEmpty() ->
+              Text("Not saved yet. Tap Save calendar to keep it.", color = IosSecondary, fontSize = 20.sp)
+          }
           PrimaryPillButton("Save calendar") {
             val url = calendar.trim()
             when {
-              url.isEmpty() -> WhosThereStore.updateHousehold(context, { h -> h.upsert(p.copy(calendarUrl = null)) })
+              url.isEmpty() ->
+                WhosThereStore.updateHousehold(context, { h -> h.upsert(p.copy(calendarUrl = null)) }) { calendarSaved = it }
               url.startsWith("https://") || url.startsWith("webcal://") ->
-                WhosThereStore.updateHousehold(context, { h -> h.upsert(p.copy(calendarUrl = url)) })
+                WhosThereStore.updateHousehold(context, { h -> h.upsert(p.copy(calendarUrl = url)) }) { calendarSaved = it }
               else -> calendarError = "Use an https:// or webcal:// link"
             }
           }
