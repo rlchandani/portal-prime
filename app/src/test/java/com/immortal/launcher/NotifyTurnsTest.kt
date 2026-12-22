@@ -75,6 +75,14 @@ class NotifyTurnsTest {
     assertEquals("others are replaced, as before", listOf("x", "y"), shown.takeLast(2))
   }
 
+  @Test fun aMessageOutlastsAlertsThatFollowOneAnother() = device.use {
+    message("covered"); critical(true); message("a")
+    timeMs = 50 * 60_000L; critical(false); finish()
+    assertEquals(listOf("covered", "covered", "a"), shown)
+    critical(true); message("b"); timeMs += 60 * 60_000L; critical(false)
+    assertEquals("an hour is old news", null, onScreen)
+  }
+
   @Test fun waitingMessagesSurviveTheScreenServiceGoingAway() = device.use {
     critical(true); message("a"); hostUp = false; critical(false)
     assertEquals(null, onScreen)

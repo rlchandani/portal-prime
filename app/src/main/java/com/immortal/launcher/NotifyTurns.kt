@@ -30,6 +30,7 @@ internal class NotifyTurns(
   /** What is on screen. */
   private var current: NotifyWaiting.Item? = null
   private var waiting = NotifyWaiting()
+  private var criticalSince: Long? = null
 
   fun offer(item: NotifyWaiting.Item) {
     if (criticalUp()) {
@@ -54,13 +55,18 @@ internal class NotifyTurns(
 
   /** A critical takeover is about to be drawn: the message on screen waits until it is over. */
   override fun stepAside() {
+    criticalSince = now()
     val showing = current ?: return
     leave()
     wait(showing)
   }
 
   /** The takeover is over: what waited shows, one message after another. */
-  override fun stepBack() { if (waiting.items.isNotEmpty()) screen.soon(::next) }
+  override fun stepBack() {
+    criticalSince?.let { waiting = waiting.held(it, now()) }
+    criticalSince = null
+    if (waiting.items.isNotEmpty()) screen.soon(::next)
+  }
 
   private fun next() {
     if (criticalUp() || !screen.ready || current != null) return

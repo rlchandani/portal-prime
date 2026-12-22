@@ -12,10 +12,13 @@ package com.immortal.launcher
  * it on the main thread.
  */
 internal data class NotifyWaiting(val items: List<Item> = emptyList()) {
-  /** [late]: it has waited, so a newer message only interrupts it. */
-  data class Item(val spec: NotifyPayload, val onTap: (() -> Unit)?, val offeredMs: Long, val late: Boolean = false) {
+  /** [late]: it has waited, so a newer message only interrupts it. [behindMs]: how long a takeover held it back. */
+  data class Item(val spec: NotifyPayload, val onTap: (() -> Unit)?, val offeredMs: Long, val late: Boolean = false,
+      val behindMs: Long = 0L) {
     /** Stays until somebody taps it. */
     val sticky: Boolean get() = spec.durationSec <= 0
+
+    fun fresh(nowMs: Long): Boolean = (nowMs - offeredMs).let { it < MAX_AGE_MS && it - behindMs < MAX_WAIT_MS }
   }
 
   data class Next(val item: Item?, val rest: NotifyWaiting, val expired: Int)
@@ -28,16 +31,22 @@ internal data class NotifyWaiting(val items: List<Item> = emptyList()) {
     return NotifyWaiting(all.filterNot { a -> dropped.any { it === a } }) to excess
   }
 
+  /** A takeover (or several in a row) that began at [sinceMs] is over: that time isn't held against the messages. */
+  fun held(sinceMs: Long, nowMs: Long) =
+      NotifyWaiting(items.map { it.copy(behindMs = it.behindMs + (nowMs - maxOf(sinceMs, it.offeredMs)).coerceAtLeast(0L)) })
+
   /** The next message at [nowMs]. One that needs a tap comes last, or it would hold up the rest. */
   fun next(nowMs: Long): Next {
-    val fresh = items.filter { it.sticky || nowMs - it.offeredMs < MAX_WAIT_MS }
+    val fresh = items.filter { it.sticky || it.fresh(nowMs) }
     val item = fresh.firstOrNull { !it.sticky } ?: fresh.firstOrNull()
     return Next(item, NotifyWaiting(fresh.filterNot { it === item }), items.size - fresh.size)
   }
 
   companion object {
     const val MAX = 6
-    /** Longer than one takeover lasts; older news would only confuse. */
+    /** Not counting takeovers; older news would only confuse. */
     const val MAX_WAIT_MS = 15 * 60_000L
+    /** Counting everything: several takeovers can follow one another. */
+    const val MAX_AGE_MS = 60 * 60_000L
   }
 }

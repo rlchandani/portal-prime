@@ -47,6 +47,17 @@ class NotifyWaitingTest {
     assertNull(next.rest.next(NotifyWaiting.MAX_WAIT_MS).item)
   }
 
+  @Test fun timeBehindTakeoversIsNotHeldAgainstAMessageForUpToAnHour() {
+    val min = 60_000L
+    val q = queue(item("before", 0), item("during", 20 * min)).held(10 * min, 40 * min)
+    assertEquals(listOf(30 * min, 20 * min), q.items.map { it.behindMs })
+    assertEquals(listOf("before", "during"), drain(q, 44 * min))
+    assertEquals("15 minutes of its own", listOf("during"), drain(q, 45 * min))
+    val long = queue(item("a", 0)).held(0, 59 * min)
+    assertEquals(listOf("a"), drain(long, 60 * min - 1))
+    assertEquals("an hour in all", emptyList<String>(), drain(long.held(59 * min, 60 * min), 60 * min))
+  }
+
   @Test fun aFullQueueDropsTheOldestTimedMessageAndCountsIt() {
     var q = queue(item("tap", 0, duration = 0))
     var dropped = 0
