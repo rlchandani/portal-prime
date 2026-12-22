@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.util.Log
 
 /**
  * Whether a smoke, leak, gas or CO takeover has the screen. Windows of the same kind stack in the order they were
@@ -27,6 +28,10 @@ internal object CriticalTakeover {
     if (now) {
       context?.let(SleepScheduler::onWakingStarted)
       ScreenOwner.cardsStepAside()
-    } else context?.let { ScreenOwner.ownerEnded(it, attended) }
+      runCatching { NotificationOverlay.stepAside() }.onFailure { Log.w("ImmortalScreen", "a message didn't step aside", it) }
+    } else {
+      context?.let { ScreenOwner.ownerEnded(it, attended) }
+      runCatching { NotificationOverlay.stepBack() }.onFailure { Log.w("ImmortalScreen", "a message didn't come back", it) }
+    }
   }
 }

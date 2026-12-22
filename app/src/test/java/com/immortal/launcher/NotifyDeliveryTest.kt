@@ -21,6 +21,8 @@ class NotifyDeliveryTest {
     var allowed = true
     var tap: (() -> Unit)? = null
     override fun overlayReady() = ready
+    var critical = false
+    override fun criticalUp() = critical
     override fun wakeScreen() { log += "wake" }
     override fun show(spec: NotifyPayload, onTap: (() -> Unit)?) { log += "show"; tap = onTap }
     override fun openTarget(target: String) { log += "open $target" }
@@ -48,6 +50,18 @@ class NotifyDeliveryTest {
     assertNull("a tap only dismisses", port.tap)
     assertTrue(spoken.isEmpty())
     assertEquals("""{"image":"not_requested","ok":true,"shown":true,"sound":"not_requested","speak":"not_requested"}""", sorted(r.json()))
+  }
+
+  @Test fun aMessageDuringACriticalAlertWaitsAndSaysSo() {
+    port.critical = true
+    val r = deliver("""{"message":"Washer is done","image":"http://192.0.2.1/a.jpg"}""")
+    assertTrue("kept for later, not dropped", "show" in port.log)
+    assertFalse(r.shown)
+    assertTrue(r.delivered)
+    val json = r.json()
+    assertTrue(json.getBoolean("ok") && json.getBoolean("waiting"))
+    assertEquals("critical_alert_on_screen", json.getString("shownProblem"))
+    assertEquals("accepted", json.getString("image"))
   }
 
   @Test fun theScreenStaysAsItIsWhenAsked() {

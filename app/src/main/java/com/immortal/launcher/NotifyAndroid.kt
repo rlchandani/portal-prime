@@ -50,6 +50,8 @@ internal class NotifyAndroid(context: Context) : NotifyDelivery.Port, FleetNotif
 
   override fun overlayReady(): Boolean = NotificationOverlay.ready
 
+  override fun criticalUp(): Boolean = CriticalTakeover.up
+
   /**
    * Always called when requested: idempotent if the device is already interactive, and it dismisses
    * the photo dream if that is in front (PowerManager reports isInteractive=true while dreaming, so a
