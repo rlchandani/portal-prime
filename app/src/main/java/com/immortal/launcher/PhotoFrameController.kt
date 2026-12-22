@@ -153,6 +153,9 @@ class PhotoFrameController(
   // A separate single-thread executor for caption work (EXIF read + the reverse-geocode
   // network call), so an 8s geocode lookup can never stall the image-decode pipeline on [io].
   private val metaIo = Executors.newSingleThreadExecutor()
+  // Shared-album re-reads wait up to 30 s per reply ([RemoteAlbum]); on [io] that would hold the next photo.
+  private val albumIoDelegate = lazy { Executors.newSingleThreadExecutor() }
+  private val albumIo get() = albumIoDelegate.value
   private val ui = PausableFrameCallbacks()
 
   private lateinit var photo: ImageView
@@ -1586,6 +1589,7 @@ class PhotoFrameController(
     smbSource = null
     io.shutdownNow()
     metaIo.shutdownNow()
+    if (albumIoDelegate.isInitialized()) albumIo.shutdownNow()
     if (photoReadsDelegate.isInitialized()) photoReads.close()
     transcodeIo.shutdownNow()
     transport.shutdown() // Drain owned closes; never wait for a network read on the UI thread.
@@ -2456,7 +2460,7 @@ class PhotoFrameController(
           val shareUrl = settings.albumUrl
           if (shareUrl.isNullOrBlank()) return
           val m = context.resources.displayMetrics
-          io.execute {
+          albumIo.execute {
             val fresh = RemoteAlbum.fetch(shareUrl, m.widthPixels, m.heightPixels)
             val urls = fresh?.photoUrls.orEmpty()
             ui.post {
@@ -2499,7 +2503,7 @@ class PhotoFrameController(
       override fun run() {
         if (!engineActive || stopped || owner != legacyEngineRevision) return
         val m = context.resources.displayMetrics
-        io.execute {
+        albumIo.execute {
           val album = RemoteAlbum.fetch(shareUrl, m.widthPixels, m.heightPixels)
           val fresh = album?.photoUrls.orEmpty()
           val headers = album?.headers.orEmpty()
@@ -2950,7 +2954,7 @@ class PhotoFrameController(
     remoteRecovery.request(automatic)
     remoteReresolveStreak++
     val m = context.resources.displayMetrics
-    io.execute {
+    albumIo.execute {
       val fresh = RemoteAlbum.fetch(shareUrl, m.widthPixels, m.heightPixels)
       val urls = fresh?.photoUrls.orEmpty()
       ui.post {
