@@ -90,14 +90,14 @@ internal object ScreenOwner {
 
   /**
    * A ring or a critical takeover is over. While the other one still has the screen the cards keep waiting; after the
-   * last one, each shows for whatever is left of its time.
+   * last one, each shows for whatever is left of its time, and the night, morning or idle state due by now is applied.
    */
-  fun ownerEnded(context: Context) {
+  fun ownerEnded(context: Context, attended: Boolean) {
     if (waking() != Owner.ALARM) RingNotes.clearAll()
-    if (cardsWait()) return
-    cards.forEach { card ->
+    if (!cardsWait()) cards.forEach { card ->
       runCatching { card.stepBack(context) }.onFailure { Log.w(TAG, "a card didn't come back", it) }
     }
+    SleepScheduler.onWakingEnded(context, attended)
   }
 
   /**

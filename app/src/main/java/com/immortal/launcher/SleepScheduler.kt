@@ -171,7 +171,7 @@ object SleepScheduler {
 
   /** Puts the panel off for the dark overnight window. */
   internal fun darkenForWindow(context: Context) {
-    if (ScreenOwner.waking() != null) return
+    if (ScreenOwner.interrupting() != null) return
     darkByWindow = ScreenControl.sleep(context)
   }
 
@@ -184,24 +184,62 @@ object SleepScheduler {
    * doesn't leave the photos lit until morning.
    */
   fun onFrameLit(context: Context) {
-    if (ScreenOwner.waking() != null || !isInteractive(context)) return
+    if (ScreenOwner.interrupting() != null || !isInteractive(context)) return
     if (!isOvernightNow(context)) {
       SettingsGuard.reaffirmScreensaver(context) // the idle screen-off switched the system Dream off
       onScreensaverStarted(context)
     } else if (!ScreensaverConfig.load(context).overnightNightClock && !nightSessionActive) startNightSession(context)
   }
 
-  /** An alarm or the sunrise light begins: no countdown from before may turn the screen off under it. */
-  fun onWakingStarted(context: Context) = cancelIdle(context)
+  // What an alarm, the sunrise light or a critical alert interrupted, so its end can put the right thing back.
+  private var interrupted = false
+  private var attendedSoFar = false
+  private var inUseAtNight = false
+  private var restWaits = false
+  private var morningWaits = false
+  private var idleWaits = false
 
   /**
-   * The alarm or light is over. Inside the overnight window the rest state it interrupted comes back: after a session
-   * when somebody turned it off, at once when nobody did.
+   * An alarm, the sunrise light or a critical alert begins ([ScreenOwner.interrupting] is already set, the panel not
+   * yet lit): no countdown from before may turn the screen off under it.
+   */
+  fun onWakingStarted(context: Context) {
+    val lit = isInteractive(context)
+    val frameUp = ImmortalDreamNavigation.hasOwnedSurface() || ScreensaverOverlayState.shown
+    // Counting, or already off by that count: either way it starts over afterwards.
+    if (pi(context, ACTION_IDLE, RC_IDLE, create = false) != null || (!lit && frameUp)) idleWaits = true
+    cancelIdle(context)
+    if (interrupted) return // a second one joined; what the first one interrupted still stands
+    interrupted = true
+    inUseAtNight = lit && !darkByWindow && isOvernightNow(context) && !ScreensaverConfig.load(context).overnightNightClock
+  }
+
+  /**
+   * One of them is over ([attended]: somebody answered it). After the last one the state of this moment is applied.
+   * Inside the overnight window: a session for whoever answered, else its rest state, unless the screen was simply in
+   * use before. After a window that ended meanwhile with nobody there: the morning frame.
    */
   fun onWakingEnded(context: Context, attended: Boolean) {
-    if (ScreenOwner.waking() != null || !isOvernightNow(context)) return
-    if (attended) startNightSession(context) else enterOvernightRest(context)
+    attendedSoFar = attendedSoFar || attended
+    if (ScreenOwner.interrupting() != null) return
+    val someone = attendedSoFar
+    val leaveInUse = inUseAtNight && !restWaits
+    val morning = morningWaits
+    val idle = idleWaits
+    interrupted = false; attendedSoFar = false; inUseAtNight = false
+    restWaits = false; morningWaits = false; idleWaits = false
+    when {
+      isOvernightNow(context) -> when {
+        someone -> startNightSession(context)
+        !leaveInUse -> enterOvernightRest(context)
+      }
+      morning && !someone && wouldWakeADarkPanel(context) -> wakeFrame(context)
+      idle -> onFrameLit(context)
+    }
   }
+
+  private fun wouldWakeADarkPanel(context: Context): Boolean = OvernightEnd.wakesPanel(
+      overnightEndFacts(context).copy(screenInteractive = false, screenOwnedElsewhere = false))
 
   /** The launcher is no longer foreground: drop any pending overnight re-sleep. */
   fun onLeftLauncher() {
@@ -218,7 +256,7 @@ object SleepScheduler {
   /** The daytime idle alarm fired: turn the system Dream off so it can't re-light, then blank. */
   fun onIdleElapsed(context: Context) {
     cancelIdle(context) // a delivered alarm's PendingIntent lives on and would read as "already counting" for ever
-    if (ScreenOwner.waking() != null) return
+    if (ScreenOwner.interrupting() != null) { idleWaits = true; return }
     val cfg = ScreensaverConfig.load(context)
     if (!cfg.enabled || !cfg.idleSleepOn) return
     SettingsGuard.setSystemScreensaverEnabled(context, false)
@@ -287,7 +325,7 @@ object SleepScheduler {
     setSleepTimerEnd(context, 0L)
     val cfg = ScreensaverConfig.load(context)
     if (!cfg.sleepTimerEnabled) return
-    if (ScreenOwner.waking() != null) {
+    if (ScreenOwner.interrupting() != null) {
       val at = System.currentTimeMillis() + WAKING_RETRY_MS
       setAlarm(context, at, ACTION_SLEEP_TIMER, RC_SLEEP_TIMER)
       setSleepTimerEnd(context, at)
@@ -472,6 +510,11 @@ object SleepScheduler {
     insideWindow = isOvernightNow(context)
     if (insideWindow) return // moved, or the clock changed: the window still owns the panel
     darkByWindow = false
+    if (ScreenOwner.interrupting() != null) {
+      restWaits = false
+      morningWaits = !inUseAtNight && wouldWakeADarkPanel(context) // onWakingEnded applies it
+      return
+    }
     if (OvernightEnd.wakesPanel(overnightEndFacts(context))) wakeFrame(context)
   }
 
@@ -502,7 +545,8 @@ object SleepScheduler {
    * we force the system Dream off for the window first (so the stock dream can't re-light over us).
    */
   private fun enterOvernightRest(context: Context) {
-    ScreenOwner.waking()?.let { owner ->
+    ScreenOwner.interrupting()?.let { owner ->
+      restWaits = true
       Log.i(TAG, "overnight rest waits: ${owner.log}") // onWakingEnded applies it
       return
     }

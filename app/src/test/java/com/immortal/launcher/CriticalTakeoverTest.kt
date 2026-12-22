@@ -55,7 +55,7 @@ class CriticalTakeoverTest {
     order.forEachIndexed { i, step ->
       when (step) {
         Step.RING_ON -> { AlarmRinging.started(0, "Alarm"); ScreenOwner.makeWay(context); ringing = true }
-        Step.RING_OFF -> { AlarmRinging.dismissForTest(); ScreenOwner.ownerEnded(context); ringing = false }
+        Step.RING_OFF -> { AlarmRinging.dismissForTest(); ScreenOwner.ownerEnded(context, attended = true); ringing = false }
         Step.CARD_ON -> { room.arrive(); due = true }
         Step.CARD_EXPIRES -> { room.expire(); due = false }
         Step.CRITICAL_ON -> { CriticalTakeover.set(context, true); room.windows += "critical"; critical = true }

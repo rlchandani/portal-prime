@@ -17,10 +17,16 @@ internal object CriticalTakeover {
   @Volatile var up = false
     private set
 
-  /** Main thread. Call before the takeover is drawn: cards already showing leave first. */
-  fun set(context: Context?, now: Boolean) {
+  /**
+   * Main thread. Call before the takeover is drawn or the panel lit: cards already showing leave first. [attended]:
+   * somebody answered it, rather than its time running out.
+   */
+  fun set(context: Context?, now: Boolean, attended: Boolean = true) {
     if (now == up) return
     up = now
-    if (now) ScreenOwner.cardsStepAside() else context?.let(ScreenOwner::ownerEnded)
+    if (now) {
+      context?.let(SleepScheduler::onWakingStarted)
+      ScreenOwner.cardsStepAside()
+    } else context?.let { ScreenOwner.ownerEnded(it, attended) }
   }
 }

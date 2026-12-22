@@ -93,7 +93,7 @@ class WakeLightActivity : ComponentActivity() {
   private fun end(attended: Boolean) {
     WakeLightState.ended()
     SunriseReceiver.clearNotification(this)
-    SleepScheduler.onWakingEnded(this, attended)
+    ScreenOwner.ownerEnded(this, attended)
   }
 
   private fun applyBrightness(level: Float) {
