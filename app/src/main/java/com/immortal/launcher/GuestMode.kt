@@ -96,6 +96,7 @@ internal object GuestMode {
 
   fun set(value: GuestModeState) {
     mutable.value = value
+    PhotoPlaces.onChanged()
   }
 
   fun isOn(nowMs: Long = System.currentTimeMillis()): Boolean = mutable.value.isOn(nowMs)

@@ -603,6 +603,14 @@ object SettingsDomains {
                       // It opens this room's camera, so only someone in this room may turn it on.
                       scope = SettingScope.DEVICE),
                   BoolSpec(
+                      "photoPlace",
+                      "Show where photos were taken",
+                      get = { it.photoPlace },
+                      set = ScreensaverConfig::setPhotoPlace,
+                      help = PHOTO_PLACE_HELP,
+                      visible = { _, s -> s.enabled },
+                      scope = SettingScope.DEVICE),
+                  BoolSpec(
                       "welcomeEnabled",
                       "Welcome screen",
                       get = { it.welcomeEnabled },
@@ -623,6 +631,7 @@ object SettingsDomains {
                   "antiBurnIn" to "Display",
                   "ambientDashboard" to "Display",
                   "gestureWave" to "Display",
+                  "photoPlace" to "Display",
                   "welcomeEnabled" to "Display",
                   "batterySaver" to "Power & sleep",
                   "presenceMode" to "Power & sleep",

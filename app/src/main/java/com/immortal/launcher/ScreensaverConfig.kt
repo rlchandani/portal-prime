@@ -271,6 +271,8 @@ object ScreensaverConfig {
       // (Camera2 motion detection, never the gated Smart Camera SDK). Off by default;
       // no-ops without the CAMERA permission.
       val gestureWave: Boolean = false,
+      // The place line of the photo caption ([PhotoPlaces]): sends a rough location to look up its name.
+      val photoPlace: Boolean = true,
       // Welcome-back overlay: shown for ~3s when the screensaver first starts
       // (i.e. when presence is detected and the Portal wakes from sleep). Shows
       // a greeting, the time, and the date. Dismissed by tap or auto-fade.
@@ -395,6 +397,7 @@ object ScreensaverConfig {
         soundscapeVolume = p.getInt("soundscape_volume", 40).coerceIn(0, 100),
         ambientDashboard = p.getBoolean("ambient_dashboard", false),
         gestureWave = p.getBoolean("gesture_wave", false),
+        photoPlace = photoPlace(context),
         welcomeEnabled = p.getBoolean("welcome_enabled", true),
         dismissAppComponent = p.getString("dismiss_app_component", null),
         dismissHaDashboard = p.getString("dismiss_ha_dashboard", null),
@@ -411,6 +414,13 @@ object ScreensaverConfig {
 
   fun setGestureWave(c: Context, on: Boolean) =
       prefs(c).edit().putBoolean("gesture_wave", on).apply()
+
+  fun photoPlace(c: Context): Boolean = prefs(c).getBoolean("photo_place", true)
+
+  fun setPhotoPlace(c: Context, on: Boolean) {
+    prefs(c).edit().putBoolean("photo_place", on).apply()
+    PhotoPlaces.onChanged()
+  }
 
   /** Keep the idle timeout sane (0 = off, else 1…120 min). */
   fun clampIdle(min: Int): Int = if (min <= 0) 0 else min.coerceIn(1, 120)

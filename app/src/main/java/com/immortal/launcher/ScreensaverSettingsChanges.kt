@@ -23,13 +23,13 @@ internal object ScreensaverSettingsChanges {
   }
 
   /**
-   * True when something the running frame can't apply live changed. Live already: the calendar card, the night
+   * True when something the running frame can't apply live changed. Live already: the calendar card, the photo place, the night
    * clock controls ([NightSettingsChanges]), power/sleep behaviour (keep-screen-on is re-applied, the scheduler reads
    * its own). A repeated push of the same settings never rebuilds.
    */
   fun needsRebuild(started: ScreensaverConfig.Settings, fresh: ScreensaverConfig.Settings): Boolean =
       started.copy(
-          enabled = fresh.enabled,
+          enabled = fresh.enabled, photoPlace = fresh.photoPlace,
           calendarUrl = fresh.calendarUrl, calendarRange = fresh.calendarRange, calendarEnabled = fresh.calendarEnabled,
           calendarSize = fresh.calendarSize, calendarSide = fresh.calendarSide,
           darkRoomClock = fresh.darkRoomClock, darkRoomLux = fresh.darkRoomLux,

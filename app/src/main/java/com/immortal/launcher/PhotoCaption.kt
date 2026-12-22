@@ -8,13 +8,10 @@
 package com.immortal.launcher
 
 import androidx.exifinterface.media.ExifInterface
-import java.net.HttpURLConnection
-import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONObject
 
 /**
@@ -38,8 +35,11 @@ object PhotoCaption {
       get() = dateMillis == null && !hasLocation
   }
 
-  /** Pull capture date + GPS from an already-opened [ExifInterface]. Best-effort. */
-  fun read(exif: ExifInterface): Meta {
+  /**
+   * Pull capture date + GPS from an already-opened [ExifInterface]. Best-effort. Without [withPlace] the location is
+   * not even read.
+   */
+  fun read(exif: ExifInterface, withPlace: Boolean = true): Meta {
     val dateMillis =
         runCatching {
               val raw =
@@ -53,7 +53,7 @@ object PhotoCaption {
               }
             }
             .getOrNull()
-    val latLng = runCatching { exif.getLatLong() }.getOrNull()
+    val latLng = if (withPlace) runCatching { exif.getLatLong() }.getOrNull() else null
     return Meta(dateMillis, latLng?.get(0), latLng?.get(1))
   }
 
@@ -94,56 +94,7 @@ object PhotoCaption {
   fun memoryLabel(years: Int): String =
       if (years == 1) "1 year ago today" else "$years years ago today"
 
-  // --- reverse geocoding (keyless) -------------------------------------------
-  // BigDataCloud's reverse-geocode-client endpoint needs no key — the same keyless-web-service
-  // approach Immortal already uses for weather (Open-Meteo) and IP geolocation. Results are
-  // cached by a coarse (~1km) lat/lng key, and misses are cached too, so a place is looked up
-  // at most once and the slideshow never re-hits the network for the same spot.
-  private val cache = ConcurrentHashMap<String, String>()
-
-  /**
-   * Reverse-geocode coordinates to a "City, Country" label. Network call, best-effort:
-   * returns null on any failure. MUST be called off the main thread.
-   */
-  fun placeName(lat: Double, lng: Double): String? {
-    val key = "%.2f,%.2f".format(Locale.US, lat, lng)
-    cache[key]?.let { return it.ifEmpty { null } }
-    // Cache only a COMPLETED lookup — a resolved place, or a valid response with nothing to show.
-    // A network/redirect failure is transient, so leave it UNCACHED and let the next photo cycle
-    // retry; caching it would brand this spot permanently blank on a single bad fetch.
-    val result = runCatching { fetchPlace(lat, lng) }
-    if (result.isFailure) return null
-    val place = result.getOrNull()
-    cache[key] = place ?: ""
-    return place
-  }
-
-  private fun fetchPlace(lat: Double, lng: Double): String? {
-    // BigDataCloud 307-redirects api.bigdatacloud.net -> api-bdc.io (a different host).
-    // HttpURLConnection's auto-redirect does NOT follow 307/308, so we'd otherwise read the empty
-    // redirect body and fail to parse. Follow redirects ourselves (any 3xx, cross-host/protocol).
-    var spec =
-        "https://api.bigdatacloud.net/data/reverse-geocode-client" +
-            "?latitude=$lat&longitude=$lng&localityLanguage=en"
-    var hops = 0
-    while (true) {
-      val c = URL(spec).openConnection() as HttpURLConnection
-      c.connectTimeout = 8000
-      c.readTimeout = 8000
-      c.instanceFollowRedirects = false // we handle every hop, so 307/308 aren't silently dropped
-      c.setRequestProperty("User-Agent", "PortalPhotoFrame/1.0")
-      val code = c.responseCode
-      val location = if (code in 300..399) c.getHeaderField("Location") else null
-      if (location != null && hops < 3) {
-        c.disconnect()
-        spec = URL(URL(spec), location).toString() // resolve relative or absolute
-        hops++
-        continue
-      }
-      val body = c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-      return parsePlace(body)
-    }
-  }
+  // --- place names: looked up by [PhotoPlaces] ---------------------------------
 
   /** Pull a "City, Country" label from a BigDataCloud reverse-geocode JSON body. Pure. */
   internal fun parsePlace(body: String): String? {
