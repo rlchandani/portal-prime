@@ -24,6 +24,28 @@ class MqttPresenceSourceTest {
     assertEquals("screen", mqttPresenceSource(state(Presence.UNKNOWN, PresenceSource.PORTAL)))
   }
 
+  /** The detector's thread keeps the screen it read; the main thread keeps the presence it read. */
+  @Test fun twoThreadsNeverOverwriteEachOthersHalf() {
+    val current = PresenceHub::class.java.getDeclaredField("current").apply { isAccessible = true }
+    val before = PresenceHub.current
+    val context = Mockito.mock(Context::class.java)
+    val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+    try {
+      repeat(5_000) { round ->
+        current.set(PresenceHub, PresenceState(Presence.ABSENT, ScreenState.DREAMING, confident = true, sinceMs = 0L))
+        val start = java.util.concurrent.CyclicBarrier(2)
+        // android.util.Log is not available on these threads; it throws after the state is written.
+        listOf<() -> Unit>({ PresenceHub.onAppFocused(context) }, { PresenceHub.onMetaPresence(context, true) })
+            .map { event -> pool.submit { start.await(); runCatching(event) } }.forEach { it.get() }
+        assertEquals("round $round", Presence.PRESENT to ScreenState.INTERACTIVE,
+            PresenceHub.current.presence to PresenceHub.current.screen)
+      }
+    } finally {
+      pool.shutdownNow()
+      current.set(PresenceHub, before)
+    }
+  }
+
   @Test fun aNewSourceForTheSameAnswerIsRecordedWithoutWakingListeners() {
     val current = PresenceHub::class.java.getDeclaredField("current").apply { isAccessible = true }
     val before = PresenceHub.current

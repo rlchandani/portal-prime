@@ -141,14 +141,23 @@ object PresenceHub {
   private val listeners = CopyOnWriteArrayList<Listener>()
   private var app: Context? = null
 
+  /**
+   * Held from reading [current] until its listeners have heard the change. Most events arrive on the
+   * main thread but [MetaPresenceReader]'s come from its own; without this one of them could write
+   * back a screen or presence the other had just replaced, or deliver the older state last.
+   */
+  private val lock = Any()
+
   @Volatile
   var current: PresenceState = PresenceState(Presence.UNKNOWN, ScreenState.OFF, confident = false, sinceMs = 0L)
     private set
 
   /** Subscribe (in-process). Immediately replays the current state to the new listener. */
   fun addListener(l: Listener) {
-    listeners.add(l)
-    l.onPresenceChanged(current)
+    synchronized(lock) {
+      listeners.add(l)
+      l.onPresenceChanged(current)
+    }
   }
 
   fun removeListener(l: Listener) = listeners.remove(l)
@@ -194,8 +203,10 @@ object PresenceHub {
       context.getSystemService(PowerManager::class.java)?.isInteractive
     }.getOrNull()
     val confident = isConfident(context)
-    set(if (confident) current.presence else Presence.UNKNOWN,
-        initialPresenceScreen(interactive, current.screen), confident, context)
+    update(context) {
+      it.copy(presence = if (confident) it.presence else Presence.UNKNOWN,
+          screen = initialPresenceScreen(interactive, it.screen), confident = confident)
+    }
   }
 
   /** The dream came up: the Portal's presence service saw someone. */
@@ -227,7 +238,7 @@ object PresenceHub {
   fun onMetaPresence(c: Context, present: Boolean) {
     val presence = if (present) Presence.PRESENT else Presence.ABSENT
     // Keep the screen state we already know; this signal says nothing about the display.
-    set(presence, current.screen, confident = true, context = c, source = PresenceSource.PORTAL)
+    update(c) { it.copy(presence = presence, confident = true, source = PresenceSource.PORTAL) }
   }
 
   /**
@@ -237,15 +248,14 @@ object PresenceHub {
   fun onAppFocused(c: Context) {
     val interactive = runCatching { c.getSystemService(PowerManager::class.java)?.isInteractive }.getOrNull()
     if (interactive == false) return
-    val next = presenceAfterAppFocused(current)
-    set(next.presence, next.screen, next.confident, c, current.source)
+    update(c, ::presenceAfterAppFocused)
   }
 
   /** Waking the display does not establish room occupancy or end an observed dream. */
   private fun onScreenOn(c: Context) {
     SleepScheduler.onScreenOn(c)
-    val next = presenceAfterScreenOn(current, isConfident(c))
-    set(next.presence, next.screen, next.confident, c, current.source)
+    val confident = isConfident(c)
+    update(c) { presenceAfterScreenOn(it, confident) }
   }
 
   /** Screen blanked outside the dream path (our own lockNow, power button). */
@@ -259,10 +269,11 @@ object PresenceHub {
   /** Power changed → whether the frame is pinned (and thus whether the proxy is observable). */
   private fun refreshConfidence(c: Context) {
     val confident = isConfident(c)
-    if (confident != current.confident) {
-      // Confidence flipped without a presence event (e.g. unplugged a mains frame): keep the
-      // presence value but correct its trustworthiness, so consumers re-evaluate.
-      set(if (confident) current.presence else Presence.UNKNOWN, current.screen, confident, c, current.source)
+    // Confidence flipped without a presence event (e.g. unplugged a mains frame): keep the
+    // presence value but correct its trustworthiness, so consumers re-evaluate.
+    update(c) {
+      if (confident == it.confident) it
+      else it.copy(presence = if (confident) it.presence else Presence.UNKNOWN, confident = confident)
     }
   }
 
@@ -277,13 +288,17 @@ object PresenceHub {
     )
   }
 
-  private fun set(presence: Presence, screen: ScreenState, confident: Boolean, context: Context,
-      source: PresenceSource = PresenceSource.PROXY) {
-    val next = PresenceState(presence, screen, confident, System.currentTimeMillis(), source)
+  /** A verdict from the dream/sleep/touch proxy that doesn't depend on the state before it. */
+  private fun set(presence: Presence, screen: ScreenState, confident: Boolean, context: Context) =
+      update(context) { it.copy(presence = presence, screen = screen, confident = confident, source = PresenceSource.PROXY) }
+
+  /** The only writer of [current]: [change] sees the latest state and nobody can write in between. */
+  private fun update(context: Context, change: (PresenceState) -> PresenceState) = synchronized(lock) {
     val prev = current
+    val next = change(prev).copy(sinceMs = System.currentTimeMillis())
     if (prev.presence == next.presence && prev.screen == next.screen && prev.confident == next.confident) {
-      current = prev.copy(source = source)
-      return // no meaningful change; don't churn listeners/broadcasts
+      current = prev.copy(source = next.source)
+      return@synchronized // no meaningful change; don't churn listeners/broadcasts
     }
     current = next
     Log.i(TAG, "presence ${prev.presence}/${prev.screen} -> ${next.presence}/${next.screen} confident=${next.confident}")
