@@ -17,6 +17,17 @@ import kotlinx.coroutines.flow.update
 
 /** Everything on disk that holds faces: the encrypted file, one moved aside as unreadable, and their key. */
 internal class WhosThereFaceFiles(private val sealed: YtSecureStore, private val unreadable: File, private val dropKey: () -> Unit) {
+  /**
+   * Stores [household], which no longer has somebody who asked to be deleted. A file moved aside as unreadable holds
+   * everybody set up before it broke, possibly them too, and its key is still here. Nothing reads it back and the page
+   * asked everybody in it to set up again, so all of it goes. First, so a failure leaves the person listed and stored.
+   */
+  fun saveWithout(household: WhosThereHousehold) {
+    unreadable.delete()
+    check(!unreadable.exists()) { "unreadable file still there" }
+    save(household)
+  }
+
   /** Throws when [household] couldn't be stored. With nobody left there is no file at all. */
   fun save(household: WhosThereHousehold) {
     if (household.people.isNotEmpty()) return sealed.save(WhosThereCodec.encode(household))
@@ -54,19 +65,19 @@ internal class WhosTherePeople(private val io: Executor) {
   fun update(files: WhosThereFaceFiles, edit: (WhosThereHousehold) -> WhosThereHousehold, onSaved: (Boolean) -> Unit) {
     household.update(edit)
     // The latest household, not this edit's: an older one could bring back a person deleted meanwhile ([delete]).
-    io.execute { onSaved(save(files, household.value)) }
+    io.execute { onSaved(stored { files.save(household.value) }) }
   }
 
   /**
-   * A person leaves the page only once the file without them is really stored: otherwise nobody showed, and the faces
-   * came back at the next start.
+   * A person leaves the page only once the file without them is really stored and no older file can hold them:
+   * otherwise nobody showed, and the faces came back at the next start.
    */
   fun delete(files: WhosThereFaceFiles, id: String, onDone: (Boolean) -> Unit) = io.execute {
-    val ok = save(files, household.value.without(id))
+    val ok = stored { files.saveWithout(household.value.without(id)) }
     if (ok) household.update { it.without(id) }
     onDone(ok)
   }
 
-  private fun save(files: WhosThereFaceFiles, next: WhosThereHousehold): Boolean = runCatching { files.save(next) }
+  private fun stored(write: () -> Unit): Boolean = runCatching(write)
       .onFailure { Log.w("HearthpaneWhosThere", "household save failed (${it.javaClass.simpleName})") }.isSuccess
 }

@@ -95,14 +95,14 @@ internal object WhosThereStore {
 
   /** Applies [edit] and writes the encrypted file. [onSaved] runs on the IO thread with the result. */
   fun updateHousehold(c: Context, edit: (WhosThereHousehold) -> WhosThereHousehold, onSaved: (Boolean) -> Unit = {}) =
-      people.update(faces(c.applicationContext), edit) { ok -> forgetProblem(ok); onSaved(ok) }
+      people.update(faces(c.applicationContext), edit) { ok -> if (ok && people.state.value.people.isEmpty()) mutableLoadProblem.value = null; onSaved(ok) }
 
   /** Deletes a person and their face templates. [onDone] runs on the IO thread; on false they are still on the page. */
   fun deletePerson(c: Context, id: String, onDone: (Boolean) -> Unit) =
-      people.delete(faces(c.applicationContext), id) { ok -> forgetProblem(ok); onDone(ok) }
-
-  /** With nobody left, a file moved aside as unreadable is gone too. */
-  private fun forgetProblem(saved: Boolean) { if (saved && people.state.value.people.isEmpty()) mutableLoadProblem.value = null }
+      people.delete(faces(c.applicationContext), id) { ok ->
+        if (ok) mutableLoadProblem.value = null // the unreadable file is gone too
+        onDone(ok)
+      }
 
   fun record(c: Context, kind: AuditKind, faces: Int = 0) {
     val now = System.currentTimeMillis()
