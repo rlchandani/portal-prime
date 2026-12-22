@@ -158,11 +158,7 @@ internal fun DisplaySection(parts: Set<DisplayPart>) {
       } else {
         confirmedBrightness = actual
         val applied = actual.canWrite && when (expected) {
-          is DisplayEdit.Brightness -> {
-            // Android stores 0..255; match the same integer quantization as DisplayControl.
-            val raw = (expected.percent.coerceIn(1, 100) * 255 / 100).coerceIn(1, 255)
-            !actual.autoBrightness && actual.brightness == (raw * 100f / 255f).toInt()
-          }
+          is DisplayEdit.Brightness -> !actual.autoBrightness && actual.brightness == expected.percent.coerceIn(1, 100)
           is DisplayEdit.AutoBrightness -> actual.autoBrightness == expected.enabled
           is DisplayEdit.Volume -> false
         }
