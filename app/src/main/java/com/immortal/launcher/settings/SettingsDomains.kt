@@ -592,7 +592,7 @@ object SettingsDomains {
                       get = { it.ambientDashboard },
                       set = ScreensaverConfig::setAmbientDashboard,
                       help = "Now and then shows the time, weather and your next event between photos. Works with Classic, " +
-                          "Smart frame, Portrait pair, Whole photo and the Gallery styles, not the other styles.",
+                          "Smart frame, Portrait pair, Whole photo, Gallery print and Gallery spread, not the other styles.",
                       visible = { _, s -> s.enabled },
                       scope = SettingScope.HOUSEHOLD),
                   BoolSpec(

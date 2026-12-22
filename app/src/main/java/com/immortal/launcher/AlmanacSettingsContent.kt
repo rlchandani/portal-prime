@@ -69,7 +69,7 @@ internal fun AlmanacSettingsContent() {
     NavRow("Photo Frame") { navigate(approvedSettingsRoute(SettingsPageIds.FRAME, "screensaver.ambientDashboard")) }
   }
   FooterNote("Adds optional daily lines to the photo frame’s ambient dashboard. Turn on Ambient dashboard in Photo Frame; " +
-      "it works with Classic, Smart frame, Portrait pair, Whole photo and the Gallery styles.")
+      "it works with Classic, Smart frame, Portrait pair, Whole photo, Gallery print and Gallery spread.")
   val current = snapshot
   if (current == null && !failed) FooterNote("Loading Almanac settings…")
   if (current != null) {
