@@ -80,6 +80,9 @@ internal object TimerDoneOverlay {
     if (currentId == timerId) remove()
   }
 
+  /** An alarm rings: the card goes, and [SharedTimerPresenter.hostReady] shows it again afterwards. */
+  fun stepAside() = remove()
+
   private fun remove() {
     view?.let { v -> runCatching { wm?.removeView(v) } }
     view = null

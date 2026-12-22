@@ -55,6 +55,7 @@ internal object SharedTimerPresenter {
     ScreenControl.wake(context)
     show(context, timer, decision)
     if (sound && decision.sound) {
+      AlarmSound.duck(TimerRingSound.LENGTH_MS)
       runCatching { TimerRingSound.play(context, timer.name) }.onFailure { Log.w(TAG, "timer ring failed", it) }
       schedule(reminders, timer.id, SharedTimerRing.REMINDER_MS) { remind(context, timer.id) }
     }
@@ -64,7 +65,18 @@ internal object SharedTimerPresenter {
     }
   }
 
+  /** An alarm began: the card gives way to a line on the ring screen. */
+  fun stepAside() {
+    TimerDoneOverlay.stepAside()
+    SharedTimers.timers.value.filter { it.state == SharedTimerState.RINGING }.forEach(::note)
+  }
+
+  private fun note(timer: SharedTimer) = RingNotes.put(RingNotes.timerKey(timer.id), RingNotes.timerText(timer.name),
+      SharedTimer.RING_TIMEOUT_MS - (SharedTimers.clock() - timer.changedAtMs).coerceAtLeast(0L))
+
   private fun show(context: Context, timer: SharedTimer, decision: SharedTimerRing.Decision) {
+    // Behind a ringing alarm: a line on its screen now, the card when it is over ([hostReady]) if it still rings.
+    if (ScreenOwner.cardsWait()) return note(timer)
     val card = TimerDoneOverlay.Card(timer.id, timer.name, SharedTimerRing.doneLine(timer), SharedTimerRing.statusLine(decision),
         decision.quiet)
     TimerDoneOverlay.show(card,
@@ -74,7 +86,7 @@ internal object SharedTimerPresenter {
 
   private fun remind(context: Context, id: String) {
     val timer = SharedTimers.timers.value.firstOrNull { it.id == id && it.state == SharedTimerState.RINGING } ?: return
-    if (decision(context, timer).sound) runCatching { TimerRingSound.play(context, timer.name) }
+    if (decision(context, timer).sound) runCatching { AlarmSound.duck(TimerRingSound.LENGTH_MS); TimerRingSound.play(context, timer.name) }
   }
 
   /** Stopped, +1 min or cancelled anywhere: close the card, then show any other timer still ringing. */
@@ -82,6 +94,7 @@ internal object SharedTimerPresenter {
     reminders.remove(id)?.let(main::removeCallbacks)
     timeouts.remove(id)?.let(main::removeCallbacks)
     TimerDoneOverlay.hide(id)
+    RingNotes.clear(RingNotes.timerKey(id))
     if (TimerDoneOverlay.showing) return
     val next = newestRinging(except = id) ?: return
     show(context, next, decision(context, next))

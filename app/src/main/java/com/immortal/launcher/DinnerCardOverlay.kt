@@ -108,16 +108,25 @@ internal object DinnerCardOverlay {
     val now = OverlayHoldStore.now()
     pendingReply = onReply
     hold = hold.offer(SLOT, model, now + SHOW_MS)
+    if (ScreenOwner.cardsWait()) note()
     if (hold.shown) draw() else { removeView(); schedule(now); Log.w(TAG, "dinner card held until the accessibility host binds") }
   }
 
   /** Dismissed (reply, swipe, tap outside, or stopped elsewhere): it is not brought back by a rebind. */
   fun hide() {
     hold = hold.dismiss()
+    RingNotes.clear(RingNotes.DINNER)
     pendingReply = null
     main.removeCallbacks(timeout)
     removeView()
   }
+
+  /** An alarm rings: the card leaves the screen but keeps its time. */
+  fun stepAside() { removeView(); note() }
+
+  private fun note() = RingNotes.put(RingNotes.DINNER, hold.held?.payload?.title.orEmpty(), hold.remainingMs(OverlayHoldStore.now()))
+
+  fun stepBack() { if (hold.shown && view == null) draw() }
 
   private fun draw() {
     val model = hold.held?.payload ?: return
@@ -126,6 +135,7 @@ internal object DinnerCardOverlay {
     val now = OverlayHoldStore.now()
     val remaining = hold.remainingMs(now) ?: run { expire(); return }
     removeView()
+    if (ScreenOwner.cardsWait()) return schedule(now)
     val reply = pendingReply
     val root = buildRoot(ctx, model, remaining) { r -> hide(); reply?.invoke(r) }
     val lp = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,

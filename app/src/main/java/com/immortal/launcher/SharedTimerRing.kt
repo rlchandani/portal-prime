@@ -39,6 +39,8 @@ internal object SharedTimerRing {
 internal object TimerRingSound {
   private const val RINGS = 3
   private const val RING_GAP_MS = 1_400L
+  /** The rings and the spoken name, roughly: how long a ringing alarm makes room for them. */
+  const val LENGTH_MS = RINGS * RING_GAP_MS + 3_000L
 
   /** A fresh main-thread [Handler] per ring, as before, so nothing is held between rings. */
   fun play(context: Context, label: String) {

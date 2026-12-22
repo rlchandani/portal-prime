@@ -43,8 +43,8 @@ internal object OtaIdlePolicy {
   /** Null means install now. */
   fun waitReason(s: OtaIdleSignals, manual: Boolean): OtaWait? = when {
     manual -> null
-    s.inCall -> OtaWait.CALL
     s.alarmNear -> OtaWait.ALARM
+    s.inCall -> OtaWait.CALL
     s.routineOnScreen -> OtaWait.ROUTINE
     s.musicPlaying -> OtaWait.MUSIC
     s.sinceTouchMs != null && s.sinceTouchMs < OtaConstants.TOUCH_IDLE_MS -> OtaWait.RECENT_TOUCH

@@ -19,6 +19,8 @@ import java.util.TimeZone
 internal object DoorbellPresenter {
   private const val TAG = "HearthpaneDoorbell"
   private const val DOORBELL_RINGS = 2
+  /** A ringing alarm makes room for the two chimes. */
+  private const val DOORBELL_DUCK_MS = 4_000L
   /** The doorbell must be heard even when the hourly chime is set very low. */
   private const val MIN_VOLUME = 0.6f
   private const val PERCENT = 100f
@@ -35,6 +37,7 @@ internal object DoorbellPresenter {
     main.post {
       ScreenControl.wake(app)
       DoorbellCardOverlay.show(app, card)
+      if (decision.sound) AlarmSound.duck(DOORBELL_DUCK_MS)
       if (decision.sound) runCatching { ChimePlayer.playPing(app, DOORBELL_RINGS, volume) }
           .onFailure { Log.w(TAG, "doorbell chime failed", it) }
     }

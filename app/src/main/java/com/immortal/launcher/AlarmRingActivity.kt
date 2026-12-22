@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -175,6 +176,14 @@ private fun AlarmRingScreen(label: String, preview: Boolean, previewTime: String
           textAlign = TextAlign.Center,
       )
       if (preview) ToolsText("Preview only · no sound or real alarm scheduled", true, Modifier.padding(top = 20.dp))
+      // What arrived meanwhile. Above the buttons and at most two short lines, so it never covers or moves past them.
+      val notes by RingNotes.notes.collectAsState()
+      val waiting = if (preview) emptyList() else remember(notes, now) { RingNotes.shown(notes, MonotonicMs.now()) }
+      waiting.forEach { line ->
+        Text(line, color = ApprovedToolsPalette.accent, fontSize = 30.sp, lineHeight = 38.sp, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 16.dp))
+      }
       Spacer(Modifier.height(40.dp))
       androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         ToolsButton("Dismiss", primary = true, onClick = onDismiss)

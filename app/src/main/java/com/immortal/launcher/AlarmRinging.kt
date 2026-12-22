@@ -43,6 +43,7 @@ internal object AlarmRinging {
     AlarmReceiver.clearNotification(context)
     val ledger = AlarmLedgerStore.edit(context) { it.ringUnanswered(ring.id, ring.label, AlarmLedgerStore.now(context)) }
     MissedAlarms.notify(context, ledger)
+    ScreenOwner.ringEnded(context)
     SleepScheduler.onWakingEnded(context, attended = false)
   }
 
@@ -58,6 +59,7 @@ internal object AlarmRinging {
     val ring = take(now) ?: fallback ?: return null
     silence(context)
     AlarmScheduler.snooze(context.applicationContext, ring.id, ring.label, minutes)
+    ScreenOwner.ringEnded(context)
     SleepScheduler.onWakingEnded(context, attended = true)
     return ring
   }
@@ -72,6 +74,7 @@ internal object AlarmRinging {
     silence(context)
     WakeLightState.noteAttended()
     AlarmLedgerStore.edit(context) { it.ringAnswered() }
+    ScreenOwner.ringEnded(context)
     SleepScheduler.onWakingEnded(context, attended = true)
     BriefingLauncher.afterWake(context)
     return ring

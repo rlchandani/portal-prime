@@ -41,8 +41,11 @@ internal object RoutineScheduler {
         .onFailure { Log.w(TAG, "routine alarm not armed", it) }
   }
 
-  /** Never interrupt a call (README): an active call or the Meta Calls handoff delays the start. */
-  fun busy(c: Context): Boolean = inCall(c) || DreamPolicy.inStockHandoff
+  /**
+   * Never interrupt a call (README) or a wake-up: a call, the Meta Calls handoff, a ringing alarm or the sunrise light
+   * delays the start.
+   */
+  fun busy(c: Context): Boolean = ScreenOwner.waking() != null || inCall(c) || DreamPolicy.inStockHandoff
 
   /** A call is using the audio right now. */
   fun inCall(c: Context): Boolean {
@@ -56,6 +59,7 @@ internal object RoutineScheduler {
    * also tries a direct start, which works when Home is in front.
    */
   fun launch(c: Context) {
+    if (ScreenOwner.waking() != null) return // the routine is kept; RoutineEngine.step opens it afterwards
     ScreenControl.wake(c) // also ends a running screensaver dream
     val activity = Intent(c, RoutineTakeoverActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)

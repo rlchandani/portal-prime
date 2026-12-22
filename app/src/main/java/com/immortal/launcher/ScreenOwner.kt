@@ -49,8 +49,34 @@ internal object ScreenOwner {
    */
   fun makeWay(context: Context) {
     ScreenControl.wake(context)
+    if (cardsWait()) cardsStepAside()
     runCatching { PinnedAppScreensaver.yieldToWaking() }.onFailure { Log.w(TAG, "pinned frame didn't yield", it) }
     runCatching { ImmortalDreamNavigation.endDream() }.onFailure { Log.w(TAG, "dream didn't end", it) }
+  }
+
+  /**
+   * The household's full-screen cards (dinner call, timer done, doorbell) are drawn above every Activity, so while an
+   * alarm rings they would hide Dismiss and Snooze. They sound at once (the alarm dips for them), the ring screen says
+   * so in a line ([RingNotes]), other Portals show them as usual, and here they wait their turn. The sunrise light may be
+   * covered (a tap brings it back), and a smoke, leak or gas takeover always comes first.
+   */
+  fun cardsWait(): Boolean = waking() == Owner.ALARM
+
+  private fun cardsStepAside() {
+    listOf(DinnerCardOverlay::stepAside, SharedTimerPresenter::stepAside, DoorbellCardOverlay::stepAside,
+        FollowMeCardOverlay::hide).forEach { stepAside ->
+      runCatching { stepAside() }.onFailure { Log.w(TAG, "a card didn't step aside", it) }
+    }
+  }
+
+  /** The ring is over: cards that arrived or were up during it show for whatever is left of their time. */
+  fun ringEnded(context: Context) {
+    if (cardsWait()) return
+    RingNotes.clearAll()
+    listOf({ DinnerCardOverlay.stepBack() }, { DoorbellCardOverlay.stepBack() },
+        { SharedTimerPresenter.hostReady(context.applicationContext) }).forEach { stepBack ->
+      runCatching { stepBack() }.onFailure { Log.w(TAG, "a card didn't come back", it) }
+    }
   }
 
   /**

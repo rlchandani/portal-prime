@@ -48,6 +48,8 @@ internal object DinnerSpeaker {
     val app = context.applicationContext
     val holdMs = if (speak) (SPEAK_AFTER_CHIME_MS + 1_500L + MS_PER_WORD * text.split(' ').size).coerceAtMost(MAX_FOCUS_MS) else SPEAK_AFTER_CHIME_MS
     requestFocus(app, holdMs)
+    // Also while a loud call lifts the alarm stream: a ringing alarm must not get louder with it.
+    AlarmSound.duck(holdMs + RESTORE_MARGIN_MS)
     if (loud) boostVolume(app, holdMs + RESTORE_MARGIN_MS)
     val chimeVolume = if (loud) 1f else null
     runCatching { ChimePlayer.playPing(app, repeats = 1, volumeOverride = chimeVolume) }.onFailure { Log.w(TAG, "chime failed", it) }

@@ -239,6 +239,7 @@ internal object MusicHandoff {
 
   /** Playback must be on screen and visible: wake, leave the screensaver and open Hearthpane's music. */
   internal fun openMusicScreen(context: Context) {
+    if (ScreenOwner.waking() != null) { Log.i(TAG, "an alarm has the screen; music screen not opened"); return }
     ScreenControl.wake(context)
     runCatching {
       context.startActivity(Intent(context, HomeActivity::class.java).putExtra(APPROVED_HOME_MUSIC, true)

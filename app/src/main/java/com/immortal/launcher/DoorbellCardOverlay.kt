@@ -106,6 +106,7 @@ internal object DoorbellCardOverlay {
     restoreOnce(context)
     val now = OverlayHoldStore.now()
     hold = hold.offer(card.alertId, card, now + DoorbellRing.SHOW_MS)
+    if (ScreenOwner.cardsWait()) note()
     persist()
     if (hold.shown) draw() else { removeView(); schedule(now); Log.w(TAG, "doorbell card held until the accessibility host binds") }
   }
@@ -113,10 +114,19 @@ internal object DoorbellCardOverlay {
   /** Dismissed: it is not brought back by a rebind. */
   fun hide() {
     hold = hold.dismiss()
+    RingNotes.clear(RingNotes.DOORBELL)
     persist()
     removeView()
     main.removeCallbacks(timeout)
   }
+
+  /** An alarm rings: the card leaves the screen but keeps its time. */
+  fun stepAside() { removeView(); note() }
+
+  private fun note() = RingNotes.put(RingNotes.DOORBELL, hold.held?.payload?.title.orEmpty(),
+      hold.remainingMs(OverlayHoldStore.now()))
+
+  fun stepBack() { if (hold.shown && view == null) draw() }
 
   private fun draw() {
     val card = hold.held?.payload ?: return
@@ -125,6 +135,7 @@ internal object DoorbellCardOverlay {
     val now = OverlayHoldStore.now()
     if (hold.remainingMs(now) == null) { expire(); return }
     removeView()
+    if (ScreenOwner.cardsWait()) return schedule(now)
     val picture = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
     val placeholder = TextView(ctx).apply {
       text = if (card.camera.isBlank()) "No camera chosen for the doorbell" else "Connecting to camera…"

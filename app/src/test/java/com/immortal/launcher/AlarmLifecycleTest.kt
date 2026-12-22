@@ -109,17 +109,122 @@ class AlarmLifecycleTest {
     assertTrue(ledger().missed.isEmpty())
   }
 
-  @Test fun aOneTimeAlarmMissedInAPowerCutIsReportedAndStaysOnForTomorrow() = device.use {
-    mainAlarm(-3)
-    val due = System.currentTimeMillis() - 3 * 60_000L
+  private fun AlarmTestDevice.wasDue(minutesAgo: Int): Long {
+    mainAlarm(-minutesAgo)
+    val due = System.currentTimeMillis() - minutesAgo * 60_000L
     AlarmLedgerStore.edit(context) {
       it.armedFor(0, "Work", AlarmLedger.spec(AlarmConfig.load(context)), due, AlarmLedger.Moment(due - 1, 5L, boot))
     }
     reboot()
+    return due
+  }
+
+  @Test fun aOneTimeAlarmMissedInAPowerCutIsReportedAndStaysOnForTomorrow() = device.use {
+    val due = wasDue(minutesAgo = 30)
     AlarmScheduler.recover(context)
     assertEquals(due, ledger().missed.single().atMs)
     assertTrue(AlarmConfig.load(context).enabled)
     assertTrue("not rung late", alarm()!!.atMs > System.currentTimeMillis() + 60_000L)
+  }
+
+  @Test fun anAlarmDueMinutesAgoDuringAnOutageIsArmedForNow() = device.use {
+    wasDue(minutesAgo = 3)
+    AlarmScheduler.recover(context)
+    assertTrue(alarm()!!.atMs <= System.currentTimeMillis())
+    assertTrue(ledger().missed.isEmpty())
+  }
+
+  @Test fun anOverdueAlarmFromALostClockNeitherRingsNorSwitchesItselfOff() = device.use {
+    mainAlarm(-120)
+    deliver(dueMs = 7 * 60 * 60_000L) // armed while the clock said 1970
+    assertNull(AlarmRinging.current())
+    assertTrue(effects.isEmpty())
+    assertTrue(AlarmConfig.load(context).enabled)
+    assertTrue("never really due", ledger().missed.isEmpty())
+    assertTrue(alarm()!!.atMs > System.currentTimeMillis())
+  }
+
+  @Test fun anOverdueSunriseLeavesADarkBedroomDark() = device.use {
+    put("immortal_sunrise", "enabled" to true, "hour" to 7, "minute" to 0, "days" to emptySet<String>())
+    val fire = org.mockito.Mockito.mock(android.content.Intent::class.java)
+    org.mockito.Mockito.`when`(fire.action).thenReturn(SunriseScheduler.ACTION_FIRE)
+    org.mockito.Mockito.`when`(fire.getLongExtra(AlarmLateness.EXTRA_DUE, 0L)).thenReturn(7 * 60 * 60_000L)
+    SunriseReceiver().onReceive(context, fire)
+    assertNull(WakeLightState.current())
+    assertTrue(effects.isEmpty())
+    assertTrue(SunriseConfig.load(context).enabled)
+  }
+
+  @Test fun aRoutineWaitsForTheAlarmAndTheSunriseLight() = device.use {
+    assertFalse(RoutineScheduler.busy(context))
+    AlarmRinging.started(0, "Work")
+    assertTrue(RoutineScheduler.busy(context))
+    RoutineScheduler.launch(context)
+    assertTrue("nothing opens over the ring", effects.isEmpty())
+    AlarmRinging.dismissForTest(); WakeLightState.started(20, true)
+    assertTrue(RoutineScheduler.busy(context))
+    RoutineScheduler.launch(context)
+    assertTrue(effects.isEmpty())
+  }
+
+  @Test fun fullScreenCardsWaitForARingButNotForTheLight() = device.use {
+    WakeLightState.started(20, true)
+    assertFalse(ScreenOwner.cardsWait())
+    AlarmRinging.started(0, "Work")
+    assertTrue(ScreenOwner.cardsWait())
+  }
+
+  @Test fun theAlarmDipsForADoorbellOrTimerButIsNeverSilenced() {
+    for (since in listOf(0L, 30_000L, 300_000L)) {
+      val dipped = AlarmSound.gain(since, ducked = true)
+      assertTrue(dipped > 0f && dipped < AlarmSound.gain(since) / 2)
+    }
+  }
+
+  @Test fun theRingScreenSaysWhatIsWaitingWhileItStillMatters() {
+    RingNotes.clearAll()
+    RingNotes.put(RingNotes.DOORBELL, "Someone’s at the door", 60_000L, now = 0L)
+    RingNotes.put(RingNotes.timerKey("a"), RingNotes.timerText("Pasta"), 600_000L, now = 1_000L)
+    fun shown(at: Long) = RingNotes.shown(RingNotes.notes.value, at)
+    assertEquals(listOf("Timer done: Pasta", "Someone’s at the door"), shown(2_000L))
+    assertEquals("the visitor has gone", listOf("Timer done: Pasta"), shown(60_000L))
+    RingNotes.put(RingNotes.DINNER, "Dinner’s ready", 30_000L, now = 2_000L)
+    assertEquals("never more than fits above the buttons", RingNotes.MAX_SHOWN, shown(3_000L).size)
+    RingNotes.clear(RingNotes.timerKey("a")) // stopped in another room
+    assertFalse(shown(3_000L).any { "Pasta" in it })
+    RingNotes.put(RingNotes.DINNER, "Dinner’s ready", remainingMs = null)
+    assertFalse(shown(3_000L).any { "Dinner" in it })
+    assertEquals("Timer done", RingNotes.timerText(""))
+    RingNotes.clearAll()
+  }
+
+  @Test fun aWaitingCardComesBackOnlyWhileItIsRelevant() {
+    val waiting = OverlayHold<String>(hostUp = true).offer("bell", "door", deadlineMs = 60_000L)
+    assertTrue("the ring ended in time", waiting.expire(59_999L).shown)
+    assertFalse("the ring outlasted it", waiting.expire(60_000L).shown)
+  }
+
+  @Test fun theEndOfARingClearsItsLines() = device.use {
+    mainAlarm(0)
+    deliver()
+    RingNotes.put(RingNotes.DOORBELL, "Someone’s at the door", 60_000L)
+    AlarmRinging.dismiss(context)
+    assertTrue(RingNotes.notes.value.isEmpty())
+  }
+
+  @Test fun theScreenIsHeldForAsLongAsTheAlarmSounds() {
+    assertEquals(10 * 60_000L, AlarmSound.AUTO_SILENCE_MS)
+    assertTrue(AlarmRinging.RING_MS > AlarmSound.AUTO_SILENCE_MS)
+    val ring = AlarmRinging.Ring(0, "Work", 0L)
+    assertNotNull(AlarmRinging.active(ring, AlarmSound.AUTO_SILENCE_MS))
+    assertNull(AlarmRinging.active(ring, AlarmRinging.RING_MS + 1))
+  }
+
+  @Test fun theChimeGrowsToTheChosenVolumeAndNeverPastIt() {
+    assertTrue(AlarmSound.gain(0L) in 0.2f..0.5f)
+    assertTrue(AlarmSound.gain(30_000L) > AlarmSound.gain(0L))
+    assertEquals(1f, AlarmSound.gain(60_000L), 0f)
+    assertEquals(1f, AlarmSound.gain(AlarmSound.AUTO_SILENCE_MS), 0f)
   }
 
   @Test fun theIdleScreenOffNeverActsDuringARing() = device.use {
@@ -152,6 +257,7 @@ class AlarmLifecycleTest {
     AlarmRinging.started(0, "Work")
     val fire = org.mockito.Mockito.mock(android.content.Intent::class.java)
     org.mockito.Mockito.`when`(fire.action).thenReturn(SunriseScheduler.ACTION_FIRE)
+    org.mockito.Mockito.`when`(fire.getLongExtra(AlarmLateness.EXTRA_DUE, 0L)).thenReturn(System.currentTimeMillis())
     SunriseReceiver().onReceive(context, fire)
     assertNull(WakeLightState.current())
     assertTrue(effects.isEmpty())

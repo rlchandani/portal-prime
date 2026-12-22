@@ -102,7 +102,7 @@ internal object RoutineEngine : RoutineActions {
       when {
         current != null && !current.preview && current.run.rid == r.id -> {
           screen = current.copy(routine = r)
-          if (!visible && !RoutineScheduler.busy(app)) RoutineScheduler.launch(app)
+          if (!visible) { if (RoutineScheduler.busy(app)) retry = true else RoutineScheduler.launch(app) }
         }
         RoutineScheduler.busy(app) -> retry = true // README: wait for the call to end, no chime
         else -> open(r, active, chime = false)

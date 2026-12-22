@@ -50,6 +50,8 @@ class BootReceiver : BroadcastReceiver() {
         h.postDelayed(
             {
               runCatching {
+                // A start-up app may have opened over an alarm that came back after the reboot.
+                ScreenOwner.reclaim(context)
                 BootLaunch.finishStartup(
                     stayInApp = runCatching { ImmortalSettings.load(context).stayInStartupApp }
                         .getOrDefault(false),
