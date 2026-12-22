@@ -30,8 +30,15 @@ import org.json.JSONObject
  */
 object RemoteApps {
 
-  private val iconCache = RemoteAppIconCache<Context>(subscribe = subscribe@ { context, invalidate ->
-    val app = context.applicationContext ?: return@subscribe false
+  private val iconCache = RemoteAppIconCache<Context>(subscribe = ::watchPackages)
+
+  /** Our own icon, which anyone on the LAN may request: one entry per allowed size, kept apart. */
+  private val ownIconCache = RemoteAppIconCache<Context>(subscribe = ::watchPackages,
+      ttlMillis = RemoteOwnIcon.TTL_MS, maxEntries = RemoteOwnIcon.SIZES.size,
+      maxRetainedBytes = RemoteOwnIcon.MAX_BYTES)
+
+  private fun watchPackages(context: Context, invalidate: () -> Unit): Boolean {
+    val app = context.applicationContext ?: return false
     val filter = IntentFilter().apply {
       addAction(Intent.ACTION_PACKAGE_ADDED)
       addAction(Intent.ACTION_PACKAGE_REMOVED)
@@ -43,8 +50,8 @@ object RemoteApps {
       override fun onReceive(context: Context, intent: Intent) { invalidate() }
     }
     ContextCompat.registerReceiver(app, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-    true
-  })
+    return true
+  }
 
   private val appListInventory = RemoteAppListInventory<Context>(subscribe = subscribe@ { context, invalidate ->
     val app = context.applicationContext ?: return@subscribe false
@@ -102,6 +109,13 @@ object RemoteApps {
 
   /** A package's launcher icon as PNG bytes (square [sizePx]), or null if unavailable. */
   fun iconPng(context: Context, pkg: String, sizePx: Int = 144): ByteArray? =
+      iconPng(iconCache, context, pkg, sizePx)
+
+  /** Hearthpane's own icon at one of [RemoteOwnIcon.SIZES]. */
+  internal fun ownIconPng(context: Context, sizePx: Int): ByteArray? =
+      iconPng(ownIconCache, context, context.packageName, sizePx)
+
+  private fun iconPng(cache: RemoteAppIconCache<Context>, context: Context, pkg: String, sizePx: Int): ByteArray? =
       runCatching {
             fun render(): ByteArray {
               val drawable = context.packageManager.getApplicationIcon(pkg)
@@ -113,7 +127,7 @@ object RemoteApps {
             }
             val key = runCatching { RemoteAppIconKey(context.packageName, pkg, sizePx,
                 context.resources.configuration.toString()) }.getOrNull()
-            if (key == null) render() else iconCache.png(context, key,
+            if (key == null) render() else cache.png(context, key,
                 canRetain = { context.resources.configuration.toString() == key.resources },
                 loader = ::render)
           }

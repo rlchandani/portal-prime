@@ -180,4 +180,22 @@ class RemoteAppIconCacheTest {
         assertArrayEquals(byteArrayOf(2), cache.png("ctx", key) { calls++; byteArrayOf(3) })
         assertEquals(2, calls)
     }
+
+    @Test fun ownIconSizesAreLimitedToTheOnesThePageUses() {
+        val advertised = Regex("app-icon\\?size=(\\d+)").findAll(RemoteHtml.PAGE).map { it.groupValues[1] }.toList()
+        assertEquals(listOf("64", "180"), advertised)
+        (advertised + listOf("192", "512")).forEach { assertEquals(it.toInt(), RemoteOwnIcon.size(it)) }
+        assertEquals(RemoteOwnIcon.SIZES.toSet(), (-5..5_000).map { RemoteOwnIcon.size("$it") }.toSet())
+        listOf(null, "", "abc", "99999999999").forEach { assertEquals(192, RemoteOwnIcon.size(it)) }
+    }
+
+    @Test fun everyOwnIconSizeStaysCachedEvenWhenLarge() {
+        val cache = RemoteAppIconCache<String>({ _, _ -> true }, ttlMillis = RemoteOwnIcon.TTL_MS,
+            maxEntries = RemoteOwnIcon.SIZES.size, maxRetainedBytes = RemoteOwnIcon.MAX_BYTES)
+        var renders = 0
+        repeat(3) { for (px in 1..1_024) {
+            cache.png("ctx", key.copy(sizePx = RemoteOwnIcon.size("$px"))) { renders++; ByteArray(300_000) }
+        } }
+        assertEquals(RemoteOwnIcon.SIZES.size, renders)
+    }
 }

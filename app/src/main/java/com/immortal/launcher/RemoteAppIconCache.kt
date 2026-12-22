@@ -52,3 +52,16 @@ internal class RemoteAppIconCache<C : Any>(
 
     fun invalidate() { cache.clear() }
 }
+
+/** The page's icon link, the iOS home-screen icon and the two manifest icons; nothing else is rendered. */
+internal object RemoteOwnIcon {
+    val SIZES = listOf(64, 180, 192, 512)
+    const val TTL_MS = 60 * 60_000L
+    const val MAX_BYTES = 1024 * 1024
+
+    /** The smallest allowed size that covers the request, or the largest one. */
+    fun size(requested: String?): Int {
+        val wanted = requested?.toIntOrNull() ?: 192
+        return SIZES.firstOrNull { it >= wanted } ?: SIZES.last()
+    }
+}

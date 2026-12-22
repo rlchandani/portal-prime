@@ -216,12 +216,11 @@ class RemoteRoutes internal constructor(
 
   /**
    * Immortal's own launcher icon as PNG, for the manifest icons and the iOS apple-touch-icon.
-   * Public like [icon] (an app icon isn't a secret), and rendered at the requested (clamped) size
+   * Public like [icon] (an app icon isn't a secret), and rendered at the nearest of a few sizes
    * from our adaptive launcher icon — so the installed remote wears the same face as the app.
    */
   private fun appIcon(req: FleetHttpServer.Request): FleetHttpServer.Response {
-    val size = (req.queryParam("size")?.toIntOrNull() ?: 192).coerceIn(48, 1024)
-    val png = RemoteApps.iconPng(context, context.packageName, size) ?: return json(404, err("no_icon"))
+    val png = RemoteApps.ownIconPng(context, RemoteOwnIcon.size(req.queryParam("size"))) ?: return json(404, err("no_icon"))
     return FleetHttpServer.Response.stream(200, "image/png", png.size.toLong()) { it.write(png) }
   }
 
