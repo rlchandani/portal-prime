@@ -11,6 +11,7 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.text.SimpleDateFormat
+import java.time.zone.ZoneRules
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
@@ -40,7 +41,8 @@ import java.util.TimeZone
  */
 object CalendarFeed {
   private val feedReader = CalendarFeedReader(::httpGet)
-  private val preparedFeed = CalendarPreparedFeed(::prepareDocument, ::evaluateDocument,
+  private val preparedFeed = CalendarPreparedFeed(
+      { ics, zone, locale -> prepareDocument(ics, zone, locale, ZoneTimes.current()) }, ::evaluateDocument,
       retainPrepared = { it.events.size <= 2048 })
 
 
@@ -160,6 +162,10 @@ object CalendarFeed {
   internal fun parse(ics: String, nowMillis: Long, horizonDays: Int = 45): List<Event> =
       preparedFeed.parse(ics, nowMillis, horizonDays)
 
+  /** [parse] with given zone rules (null: only the device's own), uncached. */
+  internal fun parse(ics: String, nowMillis: Long, horizonDays: Int, zones: ZoneTimes?): List<Event> = evaluateDocument(
+      prepareDocument(ics, TimeZone.getDefault(), Locale.getDefault(Locale.Category.FORMAT), zones), nowMillis, horizonDays)
+
   private data class PreparedEvent(
       val start: Long,
       val zone: TimeZone,
@@ -170,6 +176,8 @@ object CalendarFeed {
       val location: String?,
       val rrule: String?,
       val exdates: List<Long>,
+      /** Set when [zone]'s own rules on this device are out of date ([ZoneTimes.changedRules]). */
+      val rules: ZoneRules?,
   )
   private data class PreparedDocument(
       val events: List<PreparedEvent>,
@@ -177,7 +185,7 @@ object CalendarFeed {
       val locale: Locale,
   )
 
-  private fun prepareDocument(ics: String, zone: TimeZone, locale: Locale): PreparedDocument {
+  private fun prepareDocument(ics: String, zone: TimeZone, locale: Locale, zones: ZoneTimes?): PreparedDocument {
     val lines = unfold(ics)
     val events = ArrayList<PreparedEvent>()
     var i = 0
@@ -185,16 +193,17 @@ object CalendarFeed {
       if (lines[i].trim().equals("BEGIN:VEVENT", ignoreCase = true)) {
         var end = i + 1
         while (end < lines.size && !lines[end].trim().equals("END:VEVENT", ignoreCase = true)) end++
-        prepareEvent(lines.subList(i + 1, minOf(end, lines.size)), zone, locale)?.let(events::add)
+        prepareEvent(lines.subList(i + 1, minOf(end, lines.size)), zone, locale, zones)?.let(events::add)
         i = end + 1
       } else i++
     }
     return PreparedDocument(events.toList(), zone, locale)
   }
 
-  private fun prepareEvent(body: List<String>, zone: TimeZone, locale: Locale): PreparedEvent? {
+  private fun prepareEvent(body: List<String>, zone: TimeZone, locale: Locale, zones: ZoneTimes?): PreparedEvent? {
     var start: Long? = null
     var startZone = zone
+    var startRules: ZoneRules? = null
     var startAllDay = false
     var end: Long? = null
     var endAllDay = false
@@ -206,16 +215,16 @@ object CalendarFeed {
       val p = parseLine(raw) ?: continue
       when (p.name.uppercase(Locale.US)) {
         "STATUS" -> if (p.value.equals("CANCELLED", ignoreCase = true)) return null
-        "DTSTART" -> parseDt(p, zone, locale)?.let { (m, allDay, parsedZone) ->
-          start = m; startAllDay = allDay; startZone = parsedZone
+        "DTSTART" -> parseDt(p, zone, locale, zones)?.let { (m, allDay, parsedZone, rules) ->
+          start = m; startAllDay = allDay; startZone = parsedZone; startRules = rules
         }
-        "DTEND" -> parseDt(p, zone, locale)?.let { (m, allDay) -> end = m; endAllDay = allDay }
+        "DTEND" -> parseDt(p, zone, locale, zones)?.let { (m, allDay) -> end = m; endAllDay = allDay }
         "SUMMARY" -> title = unescapeText(p.value)
         "LOCATION" -> location = unescapeText(p.value).ifBlank { null }
         "RRULE" -> rrule = p.value
         "EXDATE" ->
             p.value.split(',').forEach { value ->
-              parseDt(p.copy(value = value), zone, locale)?.let { (m, _) -> exdates.add(m) }
+              parseDt(p.copy(value = value), zone, locale, zones)?.let { (m, _) -> exdates.add(m) }
             }
       }
     }
@@ -229,7 +238,7 @@ object CalendarFeed {
           ((e + zone.getOffset(e).toLong() - s - zone.getOffset(s).toLong()) /
               (24L * 60 * 60 * 1000)).toInt()
     } else null
-    return PreparedEvent(s, startZone, duration, allDayDays, title, startAllDay, location, rrule, exdates.toList())
+    return PreparedEvent(s, startZone, duration, allDayDays, title, startAllDay, location, rrule, exdates.toList(), startRules)
   }
 
   private fun evaluateDocument(document: PreparedDocument, nowMillis: Long, horizonDays: Int): List<Event> {
@@ -240,6 +249,8 @@ object CalendarFeed {
           ?: event.duration.coerceAtLeast(0L)
       val earliestStart = runCatching { Math.subtractExact(nowMillis, span) }.getOrDefault(Long.MIN_VALUE)
       val starts = if (event.rrule.isNullOrBlank()) listOf(event.start)
+          else if (event.rules != null) CalendarNamedZone.expand(event.rules, event.start, event.rrule, event.exdates,
+              horizonEnd, earliestStart)
           else expandRecurrence(event.start, event.rrule, event.exdates, horizonEnd, earliestStart, event.zone)
       for (start in starts) {
         val end = if (event.allDayDays != null) {
@@ -299,14 +310,15 @@ object CalendarFeed {
    * whether it's an all-day (date-only) value and its recurrence timezone. Handles:
    *  - `VALUE=DATE` or bare `yyyyMMdd` → local midnight, all-day
    *  - `yyyyMMdd'T'HHmmss'Z'` → UTC
-   *  - `;TZID=Zone:yyyyMMdd'T'HHmmss` → that zone
+   *  - `;TZID=Zone:yyyyMMdd'T'HHmmss` → that zone, by current rules ([ZoneTimes]) where the device's are out of date.
+   *    Any other name (Outlook's "Pacific Standard Time", a feed's own VTIMEZONE) is read as GMT
    *  - `yyyyMMdd'T'HHmmss` → device-local (floating)
    *
    * EXDATE lists are split by the caller so every value retains the property's parameters.
    */
-  private data class ParsedDateTime(val millis: Long, val allDay: Boolean, val zone: TimeZone)
+  private data class ParsedDateTime(val millis: Long, val allDay: Boolean, val zone: TimeZone, val rules: ZoneRules? = null)
 
-  private fun parseDt(p: Prop, defaultZone: TimeZone, locale: Locale): ParsedDateTime? {
+  private fun parseDt(p: Prop, defaultZone: TimeZone, locale: Locale, zones: ZoneTimes? = null): ParsedDateTime? {
     val v = p.value.substringBefore(',').trim()
     if (v.isEmpty()) return null
     val dateOnly = p.params["VALUE"].equals("DATE", true) || (v.length == 8 && !v.contains('T'))
@@ -346,6 +358,12 @@ object CalendarFeed {
                   else -> defaultZone
                 }
             val fmt = SimpleDateFormat("yyyyMMdd'T'HHmmss", Locale.US)
+            val changed = if (utc) null else p.params["TZID"]?.let { zones?.changedRules(it, own = defaultZone.id) }
+            if (changed != null) {
+              fmt.timeZone = TimeZone.getTimeZone("UTC")
+              val wall = fmt.parse(basic)?.time ?: return null
+              return ParsedDateTime(CalendarNamedZone.instant(changed, wall), false, zone, changed)
+            }
             fmt.timeZone = zone
             ParsedDateTime(fmt.parse(basic)?.time ?: return null, false, zone)
           }

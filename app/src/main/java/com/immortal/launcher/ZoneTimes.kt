@@ -22,6 +22,7 @@ import java.time.zone.ZoneRules
 import java.util.Date
 import java.util.SimpleTimeZone
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -60,14 +61,34 @@ internal class ZoneTimes(private val device: DeviceZones, shipped: TzdataBundle?
   val ids: Set<String> by lazy { device.ids + this.shipped?.ids.orEmpty() }
 
   /** Null when neither the app nor the device knows [id]; never a silent GMT. */
-  fun rules(id: String): ZoneRules? {
-    val current = try {
-      shipped?.rules(id)
-    } catch (e: Exception) {
-      Log.w(TAG, "shipped rules for $id are unreadable; using the device's", e)
-      null
-    }
-    return current ?: device.rules(id)
+  fun rules(id: String): ZoneRules? = shippedRules(id) ?: device.rules(id)
+
+  private fun shippedRules(id: String): ZoneRules? = try {
+    shipped?.rules(id)
+  } catch (e: Exception) {
+    Log.w(TAG, "shipped rules for $id are unreadable; using the device's", e)
+    null
+  }
+
+  /**
+   * [id]'s current rules where this device gets it wrong (or doesn't know it), else null: for code that must stay
+   * exactly as it was in every other zone. Also null for the Portal's own zone [own], under any of its names, so what
+   * is local to the Portal keeps agreeing with its clock.
+   */
+  fun changedRules(id: String, own: String): ZoneRules? {
+    val current = shippedRules(id) ?: return null
+    val old = device.rules(id) ?: return current.takeIf { id !in device.ids }
+    if (old == device.rules(own)) return null
+    return current.takeIf { changed.getOrPut(id) { differ(old, current) } }
+  }
+
+  private val changed = ConcurrentHashMap<String, Boolean>()
+
+  /** Whether the two ever show another time in the years a calendar or clock can still show. */
+  private fun differ(a: ZoneRules, b: ZoneRules): Boolean {
+    fun changes(rules: ZoneRules) = generateSequence(rules.nextTransition(COMPARE_FROM)) { rules.nextTransition(it.instant) }
+        .map { it.instant }.takeWhile { it < COMPARE_UNTIL }
+    return (sequenceOf(COMPARE_FROM) + changes(a) + changes(b)).any { a.getOffset(it) != b.getOffset(it) }
   }
 
   /** [id]'s offset at [at], as a fixed zone for the java.text formatters; null for an unknown id. */
@@ -81,12 +102,23 @@ internal class ZoneTimes(private val device: DeviceZones, shipped: TzdataBundle?
   companion object {
     private const val TAG = "ZoneTimes"
     private const val ASSET = "tz/tzdata"
+    /** Just before 2020d, the last release the Portals got. */
+    private val COMPARE_FROM = Instant.parse("2020-10-01T00:00:00Z")
+    private val COMPARE_UNTIL = Instant.parse("2041-01-01T00:00:00Z")
     private val RELEASE = Regex("(\\d{4})([a-z]+)")
 
     @Volatile private var loaded: ZoneTimes? = null
 
     /** The rules once [load] has run in this process, without blocking. */
     fun ready(): ZoneTimes? = loaded
+
+    @Volatile private var app: Context? = null
+
+    /** Lets code without a context use [current]. Reads nothing yet. */
+    fun install(context: Context) { app = context.applicationContext }
+
+    /** [load] for code without a context; null before [install] (JVM tests), which means the device's own rules. */
+    fun current(): ZoneTimes? = loaded ?: app?.let(::load)
 
     /** Reads the asset the first time (about 250 KB): call it off the main thread. */
     @Synchronized

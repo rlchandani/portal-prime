@@ -51,6 +51,8 @@ class ImmortalApp : Application() {
    * observers that must see Home's own callbacks, the status bar, and every alarm re-arm.
    */
   private fun installBeforeFirstFrame() {
+    // Current time zone rules for calendar feeds; the asset is read when first needed.
+    ZoneTimes.install(this)
     // Household features: phone-provisioned key route (the signed bus itself starts deferred).
     RemoteFeatureRoutes.registerHouseholdKey()
     // Control Center on the paired phone: /remote/controlcenter* (the HA token stays here).
