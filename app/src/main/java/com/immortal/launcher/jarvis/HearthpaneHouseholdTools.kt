@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.immortal.launcher.AlarmConfig
+import com.immortal.launcher.AlarmLedgerStore
 import com.immortal.launcher.AlarmRinging
 import com.immortal.launcher.AlarmScheduler
 import com.immortal.launcher.BriefingActivity
@@ -98,12 +99,16 @@ internal object HearthpaneHouseholdTools {
     }
     override fun remove(id: Int) {
       if (id == MoreAlarms.MAIN_ID) {
-        AlarmConfig.save(ctx, AlarmConfig.load(ctx).copy(enabled = false)); AlarmScheduler.reschedule(ctx)
+        AlarmConfig.save(ctx, AlarmConfig.load(ctx).copy(enabled = false)); AlarmScheduler.reschedule(ctx, cancelSnooze = true)
       } else {
-        MoreAlarms.edit(ctx) { all -> all.filterNot { it.id == id } }; AlarmScheduler.rescheduleMore(ctx)
+        MoreAlarms.edit(ctx) { all -> all.filterNot { it.id == id } }
+        AlarmScheduler.cancelSnooze(ctx, id); AlarmScheduler.rescheduleMore(ctx)
       }
     }
     override fun ringing() = AlarmRinging.current()
+    override fun snoozed() = AlarmLedgerStore.load(ctx).snoozes.values.sortedBy { it.atMs }
+    override fun cancelSnooze(id: Int) = AlarmScheduler.cancelSnooze(ctx, id)
+    override fun missed() = AlarmLedgerStore.load(ctx).recentMissed(System.currentTimeMillis())
     override fun snooze(minutes: Int) = onMain(null) { AlarmRinging.snooze(ctx, minutes) }
     override fun dismiss() = onMain(null) { AlarmRinging.dismiss(ctx) }
   }

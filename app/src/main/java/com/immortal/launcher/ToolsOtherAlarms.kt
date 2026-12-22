@@ -63,6 +63,7 @@ internal fun otherAlarmSubtitle(c: AlarmConfig.Config): String {
 internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean = false) {
   val context = LocalContext.current.applicationContext
   val operations = rememberEverydayOperations()
+  val use24 = remember { ImmortalSettings.use24HourClock(context) }
   var revision by remember { mutableStateOf(0) }
   DisposableEffect(context) {
     val stop = MoreAlarms.observe(context) { revision++ }
@@ -79,8 +80,12 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
   var draftLabel by rememberSaveable { mutableStateOf("") }
   val draft = OtherAlarmDraft(draftHour, draftMinute, draftDays.toSet(), draftLabel)
 
-  fun change(edit: (List<MoreAlarms.Alarm>) -> List<MoreAlarms.Alarm>) {
-    operations.run(SAVE_ERROR, task = { MoreAlarms.edit(context, edit); AlarmScheduler.rescheduleMore(context) }) {
+  fun change(turnedOff: Int?, edit: (List<MoreAlarms.Alarm>) -> List<MoreAlarms.Alarm>) {
+    operations.run(SAVE_ERROR, task = {
+      MoreAlarms.edit(context, edit)
+      turnedOff?.let { AlarmScheduler.cancelSnooze(context, it) }
+      AlarmScheduler.rescheduleMore(context)
+    }) {
       revision++
     }
   }
@@ -92,8 +97,8 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
     }
     list.forEachIndexed { index, alarm ->
       if (index > 0) EverydayDivider()
-      OtherAlarmRow(alarm, enabled = !operations.busy,
-          onToggle = { change { all -> all.map { if (it.id == alarm.id) it.copy(config = it.config.copy(enabled = !it.config.enabled)) else it } } },
+      OtherAlarmRow(alarm, enabled = !operations.busy, use24 = use24,
+          onToggle = { change(alarm.id.takeIf { alarm.config.enabled }) { all -> all.map { if (it.id == alarm.id) it.copy(config = it.config.copy(enabled = !it.config.enabled)) else it } } },
           onRemove = { removeId = alarm.id })
     }
     val full = alarms != null && list.size >= MoreAlarms.MAX
@@ -148,18 +153,18 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
     val selected = alarms?.firstOrNull { it.id == id }
     ToolsConfirm(
         "Remove this alarm?",
-        selected?.let { "Remove the ${clockText(it.config)} alarm? Your other alarms stay on." } ?: "This alarm is gone.",
+        selected?.let { "Remove the ${clockText(it.config, use24)} alarm? Your other alarms stay on." } ?: "This alarm is gone.",
         confirmLabel = "Remove alarm",
         onDismiss = { removeId = null },
-        onConfirm = { removeId = null; if (selected != null) change { all -> all.filterNot { it.id == id } } },
+        onConfirm = { removeId = null; if (selected != null) change(id) { all -> all.filterNot { it.id == id } } },
     )
   }
 }
 
-private fun clockText(c: AlarmConfig.Config) = String.format(Locale.ROOT, "%02d:%02d", c.hour, c.minute)
+private fun clockText(c: AlarmConfig.Config, use24: Boolean) = AlarmWords.time(c.hour, c.minute, use24)
 
 @Composable
-private fun OtherAlarmRow(alarm: MoreAlarms.Alarm, enabled: Boolean, onToggle: () -> Unit, onRemove: () -> Unit) {
+private fun OtherAlarmRow(alarm: MoreAlarms.Alarm, enabled: Boolean, use24: Boolean, onToggle: () -> Unit, onRemove: () -> Unit) {
   val c = alarm.config
   Column(Modifier.fillMaxWidth().heightIn(min = 100.dp).padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -167,7 +172,7 @@ private fun OtherAlarmRow(alarm: MoreAlarms.Alarm, enabled: Boolean, onToggle: (
         EverydayTitle(otherAlarmSubtitle(c))
         ToolsStatus(if (c.enabled) "Alarm enabled" else "Alarm off", active = c.enabled)
       }
-      EverydayValue(clockText(c), size = 56)
+      EverydayValue(clockText(c, use24), size = 56)
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       ToolsButton(if (c.enabled) "Turn off" else "Turn on", enabled = enabled, onClick = onToggle)

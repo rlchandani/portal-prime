@@ -1,0 +1,77 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+package com.immortal.launcher
+
+import android.content.Context
+import android.os.SystemClock
+import android.provider.Settings
+import android.util.Log
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Saves the [AlarmLedger] at once (a power cut can follow) and shares it with the screens that show alarms. */
+internal object AlarmLedgerStore {
+  internal const val PREFS = "immortal_alarm_ledger"
+  private const val KEY = "ledger"
+  private const val TAG = "ImmortalAlarm"
+  private val lock = Any()
+  private val state = MutableStateFlow<AlarmLedger?>(null)
+
+  /** Null until the first [load]. */
+  val ledger: StateFlow<AlarmLedger?> = state.asStateFlow()
+
+  fun now(context: Context): AlarmLedger.Moment = AlarmLedger.Moment(System.currentTimeMillis(), SystemClock.elapsedRealtime(),
+      runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0) }.getOrDefault(0))
+
+  fun load(context: Context): AlarmLedger = synchronized(lock) {
+    AlarmLedgerCodec.decode(prefs(context).getString(KEY, null)).also { state.value = it }
+  }
+
+  fun edit(context: Context, change: (AlarmLedger) -> AlarmLedger): AlarmLedger = synchronized(lock) {
+    val before = load(context)
+    val next = change(before)
+    if (next != before && !prefs(context).edit().putString(KEY, AlarmLedgerCodec.encode(next)).commit())
+      Log.w(TAG, "alarm ledger not saved")
+    next.also { state.value = it }
+  }
+
+  private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+}
+
+/** Tolerant: a damaged entry is dropped, never the whole ledger. */
+internal object AlarmLedgerCodec {
+  fun encode(l: AlarmLedger): String = JSONObject()
+      .put("armed", array(l.armed.values) { JSONObject().put("id", it.id).put("label", it.label).put("at", it.atMs)
+          .put("spec", it.spec).put("setAt", it.setAtMs).put("boot", it.boot) })
+      .put("snoozes", array(l.snoozes.values) { JSONObject().put("id", it.id).put("label", it.label)
+          .put("minutes", it.minutes).put("at", it.atMs).put("elapsedAt", it.elapsedAtMs)
+          .put("elapsedSet", it.elapsedSetMs).put("boot", it.boot).put("unsure", it.clockUnsure) })
+      .apply { l.ringing?.let { put("ringing", JSONObject().put("id", it.id).put("label", it.label).put("since", it.sinceMs)) } }
+      .put("missed", array(l.missed) { JSONObject().put("id", it.id).put("label", it.label).put("at", it.atMs) })
+      .toString()
+
+  fun decode(raw: String?): AlarmLedger {
+    val o = runCatching { JSONObject(raw ?: return AlarmLedger()) }.getOrNull() ?: return AlarmLedger()
+    return AlarmLedger(
+        armed = items(o.optJSONArray("armed")) { AlarmLedger.Armed(it.getInt("id"), it.getString("label"),
+            it.getLong("at"), it.getString("spec"), it.getLong("setAt"), it.getInt("boot")) }.associateBy { it.id },
+        snoozes = items(o.optJSONArray("snoozes")) { AlarmLedger.Snooze(it.getInt("id"), it.getString("label"),
+            it.getInt("minutes"), it.getLong("at"), it.getLong("elapsedAt"), it.getLong("elapsedSet"),
+            it.getInt("boot"), it.optBoolean("unsure")) }.associateBy { it.id },
+        ringing = o.optJSONObject("ringing")?.let { runCatching {
+          AlarmLedger.Ringing(it.getInt("id"), it.getString("label"), it.getLong("since")) }.getOrNull() },
+        missed = items(o.optJSONArray("missed")) { AlarmLedger.Missed(it.getInt("id"), it.getString("label"), it.getLong("at")) })
+  }
+
+  private fun <T> array(items: Collection<T>, json: (T) -> JSONObject) = JSONArray().apply { items.forEach { put(json(it)) } }
+
+  private fun <T> items(a: JSONArray?, read: (JSONObject) -> T): List<T> =
+      (0 until (a?.length() ?: 0)).mapNotNull { i -> a?.optJSONObject(i)?.let { runCatching { read(it) }.getOrNull() } }
+}

@@ -15,13 +15,13 @@ import org.junit.Test
 class ClockChangeAlarmsTest {
   private val actions = listOf(Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED)
 
-  @Test fun recognizedEventsRearmAlarmWithoutCancellingSnoozeThenWakeLight() {
+  @Test fun recognizedEventsRearmAlarmThenWakeLight() {
     for (action in actions) {
       val calls = mutableListOf<String>()
       ClockChangeAlarms.rearm(action,
-          alarm = { cancelSnooze -> calls += "alarm:$cancelSnooze" },
+          alarm = { calls += "alarm" },
           wakeLight = { calls += "wakeLight" })
-      assertEquals(listOf("alarm:false", "wakeLight"), calls)
+      assertEquals(listOf("alarm", "wakeLight"), calls)
     }
   }
 
@@ -57,12 +57,12 @@ class ClockChangeAlarmsTest {
 
   @Test fun repeatedAndMixedEventsAreNotDeduplicated() {
     val before = ClockChangeAlarms.revision
-    val snoozeFlags = mutableListOf<Boolean>()
+    var alarms = 0
     var wakes = 0
     for (action in listOf(actions[0], actions[0], null, actions[1], actions[1])) {
-      ClockChangeAlarms.rearm(action, { snoozeFlags += it }, { wakes++ })
+      ClockChangeAlarms.rearm(action, { alarms++ }, { wakes++ })
     }
-    assertEquals(listOf(false, false, false, false), snoozeFlags)
+    assertEquals(4, alarms)
     assertEquals(4, wakes)
     assertEquals(before + 4, ClockChangeAlarms.revision)
   }
@@ -83,9 +83,17 @@ class ClockChangeAlarmsTest {
     val before = ClockChangeAlarms.revision
     expectIsolatedFailure(actions[0], alarmFails = true, wakeFails = true)
     val calls = mutableListOf<String>()
-    ClockChangeAlarms.rearm(actions[1], { calls += "alarm:$it" }, { calls += "wakeLight" })
-    assertEquals(listOf("alarm:false", "wakeLight"), calls)
+    ClockChangeAlarms.rearm(actions[1], { calls += "alarm" }, { calls += "wakeLight" })
+    assertEquals(listOf("alarm", "wakeLight"), calls)
     assertEquals(before + 2, ClockChangeAlarms.revision)
+  }
+
+  @Test fun theOvernightWindowFollowsTheClockEvenAfterEarlierFailures() {
+    for (action in actions) {
+      var overnight = 0
+      ClockChangeAlarms.rearm(action, { throw IOException() }, { throw IOException() }, { throw IOException() }) { overnight++ }
+      assertEquals(1, overnight)
+    }
   }
 
   private fun expectIsolatedFailure(action: String, alarmFails: Boolean, wakeFails: Boolean) {
@@ -93,14 +101,14 @@ class ClockChangeAlarmsTest {
     val calls = mutableListOf<String>()
     ClockChangeAlarms.rearm(action,
         alarm = {
-          calls += "alarm:$it"
+          calls += "alarm"
           if (alarmFails) throw IOException()
         },
         wakeLight = {
           calls += "wakeLight"
           if (wakeFails) throw IllegalArgumentException()
         })
-    assertEquals(listOf("alarm:false", "wakeLight"), calls)
+    assertEquals(listOf("alarm", "wakeLight"), calls)
     assertEquals(before + 1, ClockChangeAlarms.revision)
   }
 }

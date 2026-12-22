@@ -33,7 +33,6 @@ object SunriseScheduler {
     val cfg = SunriseConfig.load(context)
     val at = SunriseConfig.nextTrigger(cfg) ?: return
     val p = pi(context, create = true) ?: return
-    runCatching { alarms(context).setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, p) }
-        .onFailure { runCatching { alarms(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, p) } }
+    WakeAlarmClock.set(context, at, p, SunriseSettingsActivity::class.java)
   }
 }

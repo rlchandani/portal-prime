@@ -39,6 +39,11 @@ class HearthpaneAlarmsTest {
       else alarms.filterNot { it.id == id }
     }
     override fun ringing() = ring
+    var snoozes = emptyList<com.immortal.launcher.AlarmLedger.Snooze>()
+    var missedOnes = emptyList<com.immortal.launcher.AlarmLedger.Missed>()
+    override fun snoozed() = snoozes
+    override fun cancelSnooze(id: Int) { snoozes = snoozes.filterNot { it.id == id } }
+    override fun missed() = missedOnes
     override fun snooze(minutes: Int) = ring.also { snoozedFor = minutes; ring = null }
     override fun dismiss() = ring.also { dismissed = true; ring = null }
 
@@ -62,6 +67,55 @@ class HearthpaneAlarmsTest {
         call("action" to "set", "time" to "18:00", "repeat" to "weekdays", "label" to "Pickup").getString("message"))
     assertEquals("Pickup", book.saved.last().config.label)
     assertEquals(AlarmDays.WEEKDAYS, book.saved.last().config.days)
+  }
+
+  private fun snoozed(id: Int, minutes: Int, label: String = "Alarm") =
+      com.immortal.launcher.AlarmLedger.Snooze(id, label, 9, now + minutes * 60_000L, 0, 0, 1)
+
+  @Test fun turningOffASnoozedOneOffAlarmStopsItRingingAgain() {
+    book.snoozes = listOf(snoozed(0, 4))
+    assertEquals("Turned off the alarm snoozed until 7:09 am.", call("action" to "cancel").getString("message"))
+    assertTrue(book.snoozes.isEmpty())
+  }
+
+  @Test fun turningOffASnoozeKeepsTheRepeatingAlarmForNextTime() {
+    book.on(1, 7, 0, days = AlarmDays.WEEKDAYS)
+    book.snoozes = listOf(snoozed(1, 4))
+    val said = call("action" to "stop").getString("message")
+    assertEquals("Turned off the alarm snoozed until 7:09 am. The next alarm is tomorrow at 7 am.", said)
+    assertEquals(listOf(1), book.enabled().map { it.id })
+  }
+
+  @Test fun aSnoozeIsFoundByItsNameItsNewTimeOrItsOwnTime() {
+    for (args in listOf("label" to "gym", "time" to "07:09", "time" to "06:30")) {
+      book.on(2, 6, 30, "Gym"); book.remove(2)
+      book.alarms = MoreAlarms.put(book.alarms, MoreAlarms.Alarm(2, AlarmConfig.Config(false, 6, 30, "Gym", emptySet())))
+      book.snoozes = listOf(snoozed(2, 4, "Gym"))
+      assertTrue(call("action" to "cancel", args).getBoolean("ok"))
+      assertTrue("$args", book.snoozes.isEmpty())
+    }
+  }
+
+  @Test fun aSnoozeOfAnotherAlarmIsLeftAlone() {
+    book.on(1, 9, 0)
+    book.snoozes = listOf(snoozed(2, 4, "Gym"))
+    call("action" to "cancel", "time" to "09:00")
+    assertEquals(1, book.snoozes.size)
+  }
+
+  @Test fun turningEverythingOffIncludesSnoozes() {
+    book.on(1, 9, 0)
+    book.snoozes = listOf(snoozed(2, 4))
+    call("action" to "cancel", "all" to true)
+    assertTrue(book.snoozes.isEmpty() && book.enabled().isEmpty())
+  }
+
+  @Test fun theListMentionsSnoozedAndMissedAlarms() {
+    book.snoozes = listOf(snoozed(0, 4))
+    assertEquals("An alarm is snoozed until 7:09 am.", call("action" to "list").getString("message"))
+    book.snoozes = emptyList()
+    book.missedOnes = listOf(com.immortal.launcher.AlarmLedger.Missed(0, "Alarm", now - 5 * 60_000L))
+    assertEquals("The alarm at 7 am was missed.", call("action" to "list").getString("message"))
   }
 
   @Test fun aSecondAlarmIsAddedBesideTheFirstNotInItsPlace() {

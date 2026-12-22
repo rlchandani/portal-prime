@@ -25,8 +25,8 @@ class BootReceiver : BroadcastReceiver() {
       ChimeScheduler.reschedule(context)
       // Re-arm the sunrise wake-light alarm.
       SunriseScheduler.reschedule(context)
-      // Re-arm the wake-up alarm clock.
-      AlarmScheduler.reschedule(context, cancelSnooze = false)
+      // Re-arm the alarm clock and any snooze, and report what was missed while the Portal was off.
+      AlarmScheduler.recover(context)
       // Kitchen alarms also disappear on reboot; keep future timers and discard missed ones.
       TimerConfig.rearmAll(context)
       // Picture routines: re-arm the next start/auto-close alarm (and resume a run in progress).

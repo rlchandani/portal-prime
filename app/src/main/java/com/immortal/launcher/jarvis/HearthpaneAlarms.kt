@@ -7,6 +7,7 @@
 package com.immortal.launcher.jarvis
 
 import com.immortal.launcher.AlarmConfig
+import com.immortal.launcher.AlarmLedger
 import com.immortal.launcher.AlarmRinging
 import com.immortal.launcher.AlarmSnooze
 import com.immortal.launcher.MoreAlarms
@@ -27,6 +28,11 @@ internal interface AlarmBook {
   /** Turns the main alarm off, or deletes another one. */
   fun remove(id: Int)
   fun ringing(): AlarmRinging.Ring?
+  /** Alarms that will ring again after a snooze, soonest first; their own switch may already be off. */
+  fun snoozed(): List<AlarmLedger.Snooze> = emptyList()
+  fun cancelSnooze(id: Int) {}
+  /** Alarms nobody answered in the last day, newest first. */
+  fun missed(): List<AlarmLedger.Missed> = emptyList()
   fun snooze(minutes: Int): AlarmRinging.Ring?
   fun dismiss(): AlarmRinging.Ring?
 }
@@ -99,20 +105,32 @@ internal class HearthpaneAlarms(
 
   private fun read(): JSONObject {
     val on = sorted(book.all().filter { it.config.enabled })
-    if (on.isEmpty()) return JSONObject().put("ok", true).put("set", false).put("message", "No alarm is on.")
+    val extra = listOfNotNull(
+        book.snoozed().firstOrNull()?.let { "An alarm is snoozed until ${ReminderDue.clock(it.atMs, zone(), use24())}." },
+        book.missed().firstOrNull()?.let { "The alarm at ${ReminderDue.clock(it.atMs, zone(), use24())} was missed." })
+        .joinToString("") { " $it" }
+    if (on.isEmpty()) return JSONObject().put("ok", true).put("set", book.snoozed().isNotEmpty())
+        .put("message", if (extra.isEmpty()) "No alarm is on." else extra.trim())
     val next = nextText(on.first().config)?.let { " Next one: $it." }.orEmpty()
     val message = if (on.size == 1) "The alarm is on ${describe(on.single().config)}.$next"
     else "You have ${on.size} alarms on: ${HearthpaneLists.spoken(on.map { short(it.config) })}.$next"
-    return JSONObject().put("ok", true).put("set", true).put("message", message).put("alarms", json(on))
+    return JSONObject().put("ok", true).put("set", true).put("message", message + extra).put("alarms", json(on))
   }
 
   private fun cancel(args: JSONObject): JSONObject {
     val time = (args.opt("time") as? String)?.trim()?.ifEmpty { null } ?: (args.opt("from") as? String)?.trim()?.ifEmpty { null }
     val label = (args.opt("label") as? String)?.trim()?.ifEmpty { null }
     val all = (args.opt("all") as? Boolean) == true
-    if (time == null && label == null && !all && book.ringing() != null) return stop()
+    if (time == null && label == null && !all) {
+      if (book.ringing() != null) return stop()
+      // "Turn off the alarm" just after a snooze means the one about to ring again, not next week's.
+      if (book.snoozed().isNotEmpty()) return endSnoozes(book.snoozed())
+    }
+    val snoozedHits = if (all) book.snoozed() else book.snoozed().filter { s -> matches(s, time, label) }
+    snoozedHits.forEach { book.cancelSnooze(it.id) }
     val on = book.all().filter { it.config.enabled }
-    if (on.isEmpty()) return JSONObject().put("ok", true).put("message", "There's no alarm on.")
+    if (on.isEmpty()) return if (snoozedHits.isNotEmpty()) snoozeOff(snoozedHits)
+        else JSONObject().put("ok", true).put("message", "There's no alarm on.")
     if (all) {
       on.forEach { book.remove(it.id) }
       return JSONObject().put("ok", true).put("message",
@@ -121,7 +139,7 @@ internal class HearthpaneAlarms(
     val gone = when (val picked = pick(on, time, label)) {
       is Pick.One -> listOf(picked.alarm)
       is Pick.Many -> if (time == null && label == null) return needsWhich(on, "Which alarm should go off?") else picked.alarms
-      is Pick.None -> return picked.reply
+      is Pick.None -> return if (snoozedHits.isNotEmpty()) snoozeOff(snoozedHits) else picked.reply
     }
     gone.forEach { book.remove(it.id) }
     return JSONObject().put("ok", true).put("message",
@@ -136,8 +154,32 @@ internal class HearthpaneAlarms(
     return JSONObject().put("ok", true).put("message", "Snoozed for $minutes minute${if (minutes == 1) "" else "s"}.")
   }
 
+  /** By the name, by the time it will ring again, or by the alarm's own time. */
+  private fun matches(s: AlarmLedger.Snooze, time: String?, label: String?): Boolean {
+    if (time == null && label == null) return false
+    val clock = time?.let { ReminderTimeText.parse(it) ?: return false }
+    val again = Calendar.getInstance(zone()).apply { timeInMillis = s.atMs }
+    val own = book.all().firstOrNull { it.id == s.id }?.config
+    val timeFits = clock == null || (again.get(Calendar.HOUR_OF_DAY) == clock.hour && again.get(Calendar.MINUTE) == clock.minute) ||
+        (own?.hour == clock.hour && own.minute == clock.minute)
+    val words = label?.lowercase()
+    return timeFits && (words == null || s.label.lowercase().contains(words) || words.contains(s.label.lowercase()))
+  }
+
+  private fun endSnoozes(snoozes: List<AlarmLedger.Snooze>): JSONObject {
+    snoozes.forEach { book.cancelSnooze(it.id) }
+    return snoozeOff(snoozes)
+  }
+
+  private fun snoozeOff(ended: List<AlarmLedger.Snooze>): JSONObject {
+    val times = HearthpaneLists.spoken(ended.map { ReminderDue.clock(it.atMs, zone(), use24()) })
+    val on = sorted(book.all().filter { it.config.enabled }).firstOrNull()?.let { nextText(it.config) }
+    return JSONObject().put("ok", true).put("message", "Turned off the alarm snoozed until $times." +
+        if (on == null) "" else " The next alarm is $on.")
+  }
+
   private fun stop(): JSONObject {
-    book.dismiss() ?: return notRinging()
+    book.dismiss() ?: return if (book.snoozed().isEmpty()) notRinging() else endSnoozes(book.snoozed())
     return JSONObject().put("ok", true).put("message", "Stopped the alarm.")
   }
 

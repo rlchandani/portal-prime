@@ -16,6 +16,8 @@ internal interface AlarmSettingsEditorBackend {
   fun setTime(hour: Int, minute: Int)
   fun setDays(value: Set<Int>)
   fun reschedule()
+  /** The alarm was turned off: its pending snooze goes too. Any other edit keeps the snooze. */
+  fun cancelSnooze() {}
 }
 
 /** Immediate field edits never replay a stale enabled flag, label or repeat selection. */
@@ -24,7 +26,10 @@ internal class AlarmSettingsEditor(private val backend: AlarmSettingsEditorBacke
     private set
 
   fun refresh(): AlarmConfig.Config = backend.read().also { snapshot = it }
-  fun setEnabled(value: Boolean) = edit { backend.setEnabled(value) }
+  fun setEnabled(value: Boolean) = edit {
+    backend.setEnabled(value)
+    if (!value) backend.cancelSnooze()
+  }
   fun stepHour(delta: Int) = edit {
     backend.setHour((backend.read().hour + delta + 24) % 24)
   }
@@ -64,4 +69,5 @@ internal fun alarmSettingsEditor(
       override fun setTime(hour: Int, minute: Int) = AlarmConfig.setTime(context, hour, minute)
       override fun setDays(value: Set<Int>) = AlarmConfig.setDays(context, value)
       override fun reschedule() = onReschedule()
+      override fun cancelSnooze() = AlarmScheduler.cancelSnooze(context, MoreAlarms.MAIN_ID)
     })

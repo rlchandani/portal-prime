@@ -58,8 +58,8 @@ internal object ClockChangeAlarmsDeviceChecks {
     for ((index, action) in actions.withIndex()) {
       check("dispatcher.$index.alarm_false_then_wake_light") {
         val calls = mutableListOf<String>()
-        ClockChangeAlarms.rearm(action, { calls += "alarm:$it" }, { calls += "wakeLight" })
-        calls == listOf("alarm:false", "wakeLight")
+        ClockChangeAlarms.rearm(action, { calls += "alarm" }, { calls += "wakeLight" })
+        calls == listOf("alarm", "wakeLight")
       }
       check("dispatcher.$index.revision_once") {
         val before = ClockChangeAlarms.revision
@@ -79,14 +79,14 @@ internal object ClockChangeAlarmsDeviceChecks {
           val calls = mutableListOf<String>()
           ClockChangeAlarms.rearm(action,
               alarm = {
-                calls += "alarm:$it"
+                calls += "alarm"
                 if (pair.first) throw IOException()
               },
               wakeLight = {
                 calls += "wakeLight"
                 if (pair.second) throw IllegalArgumentException()
               })
-          calls == listOf("alarm:false", "wakeLight") && ClockChangeAlarms.revision == before + 1
+          calls == listOf("alarm", "wakeLight") && ClockChangeAlarms.revision == before + 1
         }
       }
     }

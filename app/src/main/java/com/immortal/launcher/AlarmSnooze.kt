@@ -21,7 +21,17 @@ internal object AlarmSnooze {
       elapsedRealtimeMillis: Long = SystemClock.elapsedRealtime(),
       minutes: Int = MINUTES,
   ) {
-    val at = elapsedRealtimeMillis + minutes.coerceIn(ALLOWED_MINUTES) * 60_000L
+    scheduleIn(exact, fallback, minutes.coerceIn(ALLOWED_MINUTES) * 60_000L, elapsedRealtimeMillis)
+  }
+
+  /** The same for what is left of a snooze after a restart; zero rings at once. */
+  fun scheduleIn(
+      exact: (Int, Long) -> Unit,
+      fallback: (Int, Long) -> Unit,
+      delayMs: Long,
+      elapsedRealtimeMillis: Long = SystemClock.elapsedRealtime(),
+  ) {
+    val at = elapsedRealtimeMillis + delayMs.coerceAtLeast(0L)
     runCatching { exact(AlarmManager.ELAPSED_REALTIME_WAKEUP, at) }
         .onFailure { runCatching { fallback(AlarmManager.ELAPSED_REALTIME_WAKEUP, at) } }
   }

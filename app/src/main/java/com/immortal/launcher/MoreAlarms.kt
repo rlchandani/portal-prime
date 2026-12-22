@@ -19,7 +19,7 @@ import org.json.JSONObject
 internal object MoreAlarms {
   const val MAIN_ID = 0
   const val MAX = 5
-  private const val PREFS = "immortal_alarms_more"
+  internal const val PREFS = "immortal_alarms_more"
   private const val KEY = "alarms"
   private val lock = Any()
 

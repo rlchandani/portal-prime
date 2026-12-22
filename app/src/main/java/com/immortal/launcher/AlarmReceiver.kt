@@ -32,6 +32,9 @@ class AlarmReceiver : BroadcastReceiver() {
     val label = intent.getStringExtra(AlarmRingActivity.EXTRA_LABEL)?.takeIf { snooze } ?: cfg.label
     // Before anything touches the screen: an ending dream must already see that the alarm owns it.
     val ring = AlarmRinging.started(id, label)
+    AlarmLedgerStore.edit(context) { it.ringStarted(id, label, AlarmLedgerStore.now(context)) }
+    AlarmScheduler.snoozeDelivered(context, id)
+    SleepScheduler.onWakingStarted(context)
     AlarmSound.start(context)
     ScreenOwner.makeWay(context)
     showAlert(context, ring)

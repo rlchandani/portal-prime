@@ -18,13 +18,13 @@ internal object ClockChangeAlarms {
   var revision by mutableIntStateOf(0)
     private set
 
-  fun rearm(action: String?, alarm: (Boolean) -> Unit, wakeLight: () -> Unit,
+  fun rearm(action: String?, alarm: () -> Unit, wakeLight: () -> Unit,
       chimes: () -> Unit = {}, overnight: () -> Unit = {}) {
     if (action != Intent.ACTION_TIME_CHANGED && action != Intent.ACTION_TIMEZONE_CHANGED) return
     revision++
-    // Recompute regular occurrences without cancelling a user's existing snooze.
+    // Recompute regular occurrences; a pending snooze stays.
     // Each scheduler may fail independently; still attempt the others and refresh labels.
-    runCatching { alarm(false) }
+    runCatching { alarm() }
     runCatching { wakeLight() }
     runCatching { chimes() }
     runCatching { overnight() }
@@ -35,7 +35,7 @@ internal object ClockChangeAlarms {
 class ClockChangeReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     ClockChangeAlarms.rearm(intent.action,
-        alarm = { cancelSnooze -> AlarmScheduler.reschedule(context, cancelSnooze) },
+        alarm = { AlarmScheduler.recover(context) },
         wakeLight = { SunriseScheduler.reschedule(context) },
         chimes = { ChimeScheduler.reschedule(context) },
         overnight = { SleepScheduler.onClockChanged(context) })

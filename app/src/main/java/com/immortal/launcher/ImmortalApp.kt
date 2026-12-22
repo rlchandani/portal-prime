@@ -115,8 +115,8 @@ class ImmortalApp : Application() {
     // Arm the next sunrise wake-light alarm per the user's config.
     SunriseScheduler.reschedule(this)
 
-    // Arm the next wake-up alarm per the user's config.
-    AlarmScheduler.reschedule(this, cancelSnooze = false)
+    // Arm the wake-up alarms and bring back a pending snooze.
+    AlarmScheduler.recover(this)
 
     // Restore kitchen timer ownership, including a due timer waking this cold process.
     TimerConfig.rearmAll(this, dropExpired = false)

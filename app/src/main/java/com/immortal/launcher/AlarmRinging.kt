@@ -6,10 +6,7 @@
  */
 package com.immortal.launcher
 
-import android.app.AlarmManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,17 +45,8 @@ internal object AlarmRinging {
       now: Long = MonotonicMs.now()): Ring? {
     val ring = take(now) ?: fallback ?: return null
     silence(context)
-    val app = context.applicationContext
-    val intent = Intent(app, AlarmReceiver::class.java).setAction(AlarmScheduler.ACTION_SNOOZE)
-        .putExtra(EXTRA_ID, ring.id).putExtra(AlarmRingActivity.EXTRA_LABEL, ring.label)
-    val pi = PendingIntent.getBroadcast(app, AlarmScheduler.snoozeRequestCode(ring.id), intent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-    val am = app.getSystemService(AlarmManager::class.java)
-    AlarmSnooze.schedule(
-        exact = { type, at -> am.setExactAndAllowWhileIdle(type, at, pi) },
-        fallback = { type, at -> am.setAndAllowWhileIdle(type, at, pi) },
-        minutes = minutes,
-    )
+    AlarmScheduler.snooze(context.applicationContext, ring.id, ring.label, minutes)
+    SleepScheduler.onWakingEnded(context, attended = true)
     return ring
   }
 
@@ -70,6 +58,8 @@ internal object AlarmRinging {
     val ring = take(now)
     if (ring == null && !force) return null
     silence(context)
+    AlarmLedgerStore.edit(context) { it.ringAnswered() }
+    SleepScheduler.onWakingEnded(context, attended = true)
     BriefingLauncher.afterWake(context)
     return ring
   }
