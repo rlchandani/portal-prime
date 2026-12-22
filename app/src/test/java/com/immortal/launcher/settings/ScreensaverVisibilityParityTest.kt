@@ -103,7 +103,8 @@ class ScreensaverVisibilityParityTest {
     val p = prefs(false)
     ScreensaverConfig.setCalendarUrl(p.context, "https://calendar.example/home.ics")
     val calendar = controls(SettingsDomains.calendar.schemaJson(p.context))
-    assertEquals("https://calendar.example/home.ics", calendar.getValue("url").getString("value"))
+    assertEquals(com.immortal.launcher.CalendarFeed.hint("https://calendar.example/home.ics"),
+        calendar.getValue("url").getString("value"))
     assertTrue(calendar.containsKey("widgetOn"))
     assertEquals(setOf("enabled"), controls(domain.schemaJson(p.context)).keys)
   }

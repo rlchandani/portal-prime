@@ -611,6 +611,7 @@ export function captureProfile(schema) {
     for (const c of domain.controls || []) {
       if (
         !c.secret &&
+        !c.masked && // a hint, not the saved value: applying it later would fail
         !c.readOnly &&
         ['bool', 'int', 'enum', 'string'].includes(c.type) &&
         safeDraft(c.value)

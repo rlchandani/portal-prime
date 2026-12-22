@@ -452,7 +452,7 @@ class RemoteRoutes internal constructor(
     return when (req.method) {
         "GET" -> {
           val s = ScreensaverConfig.load(context)
-          json(200, ok().put("sources", FleetScreensaver.sourcesJson(s)).put("calendar", FleetCalendar.toJson(s)))
+          json(200, ok().put("sources", FleetScreensaver.sourcesJson(s)).put("calendar", FleetCalendar.remoteJson(s)))
         }
         "POST" -> {
           val body = parseJson(req.bodyText())
@@ -472,7 +472,7 @@ class RemoteRoutes internal constructor(
                 ok()
                     .put("applied", JSONArray(applied))
                     .put("sources", FleetScreensaver.sourcesJson(s))
-                    .put("calendar", FleetCalendar.toJson(s)))
+                    .put("calendar", FleetCalendar.remoteJson(s, body.opt("calendarUrl") as? String)))
           }
         }
         else -> json(405, err("method_not_allowed"))
@@ -559,7 +559,7 @@ class RemoteRoutes internal constructor(
                           .put("applied", JSONArray(applied.toList()))
                           // Portal-only keys (e.g. drop-ins) are refused from the phone; the client shows why.
                           .put("refused", JSONArray(result.second.toList()))
-                          .put("domain", SettingsRegistry.domain(domainId)!!.schemaJson(context)))
+                          .put("domain", SettingsRegistry.domain(domainId)!!.schemaJsonAfterWrite(context, values)))
             }
           }
         }

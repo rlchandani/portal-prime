@@ -70,6 +70,24 @@ class SettingsDomain<S>(
     return schemaJson(c, if (source != null) request.load(source) else load(c), includeInactive)
   }
 
+  /**
+   * The schema answering a write of [submitted]. A masked value the client itself just sent, and
+   * which is now stored, comes back in full: clients confirm a save by comparing the two, and it
+   * tells them nothing they did not already know.
+   */
+  fun schemaJsonAfterWrite(c: Context, submitted: JSONObject): JSONObject {
+    val s = load(c)
+    val schema = schemaJson(c, s, includeInactive = false)
+    val controls = schema.getJSONArray("controls")
+    for (index in 0 until controls.length()) {
+      val control = controls.getJSONObject(index)
+      val spec = specs.firstOrNull { it.key == control.getString("key") } as? StringSpec<S> ?: continue
+      val sent = submitted.opt(spec.key) as? String ?: continue
+      if (spec.mask != null && sent.trim() == spec.get(s)) control.put("value", spec.get(s))
+    }
+    return schema
+  }
+
   private fun schemaJson(c: Context, s: S, includeInactive: Boolean): JSONObject {
     val defJson = defaults?.let { flatJson(it()) }
     val controls = JSONArray()

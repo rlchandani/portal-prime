@@ -114,6 +114,10 @@ object CalendarFeed {
     }
   }
 
+  /** Names the feed's site without its address, which carries the key. Never a [isSupported] link. */
+  fun hint(url: String): String =
+      if (url.isBlank()) "" else (calendarUri(url)?.host ?: "Saved link") + "/\u2022\u2022\u2022\u2022"
+
   /** `webcal://` is just `https://` for a calendar; normalise so we can fetch it. */
   fun normalizeUrl(url: String): String {
     val u = url.trim()

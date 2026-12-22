@@ -288,6 +288,7 @@ test('profiles keep ordinary legacy values reachable but never persist credentia
           { key: 'apiKey', type: 'string', secret: true, value: '' },
           { key: 'url', type: 'string', value: 'https://example.org/feed?token=secret' },
           { key: 'title', type: 'string', value: 'Hello' },
+          { key: 'feed', type: 'string', masked: true, value: 'example.org/••••' },
         ],
       },
     ],

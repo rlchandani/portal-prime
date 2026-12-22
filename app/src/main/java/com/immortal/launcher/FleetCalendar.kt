@@ -41,6 +41,15 @@ object FleetCalendar {
   fun toJson(s: ScreensaverConfig.Settings): JSONObject = SettingsDomains.calendar.flatJson(s)
 
   /**
+   * [toJson] for a paired phone (`/remote/sources`): the link is only a hint, except right after the
+   * phone itself saved it as [submittedUrl]. The operator's `/calendar` keeps the full link.
+   */
+  fun remoteJson(s: ScreensaverConfig.Settings, submittedUrl: String? = null): JSONObject {
+    val url = s.calendarUrl.orEmpty()
+    return toJson(s).put("url", if (submittedUrl?.trim() == url) url else CalendarFeed.hint(url))
+  }
+
+  /**
    * Apply a pushed calendar config. Only the keys actually present are touched, so a partial push
    * (e.g. just `{"range":"week"}`) leaves the link untouched. Returns the list of applied keys.
    */

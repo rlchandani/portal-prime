@@ -233,12 +233,22 @@ class EnumSpec<S>(
   }
 }
 
+/**
+ * Shows remotes a recognisable [hint] in place of a string that carries a key, such as a private
+ * calendar link. Unlike `secret`, the field can still be cleared with a blank value. A hint must be
+ * blank for a blank value, and must fail the spec's `applyWhen` so that one Portal's hint can never
+ * be saved as another's value.
+ */
+class StringMask(val hint: (String) -> String, val stored: (Context) -> String)
+
 class StringSpec<S>(
     override val key: String,
     val title: String,
     val get: (S) -> String,
     val set: (Context, String) -> Unit,
     val secret: Boolean = false,
+    /** For a value remotes may see only as a hint; see [StringMask]. */
+    val mask: StringMask? = null,
     val entry: Entry = Entry.Inline,
     /** Apply guard — e.g. only write when non-blank (the value keys that also flip a source). */
     val applyWhen: (String) -> Boolean = { true },
@@ -267,8 +277,9 @@ class StringSpec<S>(
           // Never expose a stored secret's cleartext in the schema — advertise only whether one is
           // set (`hasValue`), so a client can show a masked field and leave it untouched unless the
           // user types a new value.
-          .put("value", if (secret) "" else get(s))
+          .put("value", if (secret) "" else mask?.hint?.invoke(get(s)) ?: get(s))
           .put("secret", secret)
+          .apply { if (mask != null) put("masked", true) }
           .apply { if (secret) put("hasValue", get(s).isNotBlank()) }
           .put("entry", entry.wire())
 
@@ -277,6 +288,8 @@ class StringSpec<S>(
     val v = body.opt(k) as? String ?: return false
     // A blank submit for a secret means "leave it unchanged" (the field is masked, not cleared).
     if (secret && v.isBlank()) return false
+    // An unchanged form sends the hint back: satisfied, and the stored value stays as it is.
+    if (mask != null && v.isNotBlank() && v.trim() == mask.hint(mask.stored(c))) return true
     if (!applyWhen(v)) return false
     set(c, v)
     return true

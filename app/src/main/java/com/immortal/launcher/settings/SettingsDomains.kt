@@ -85,6 +85,8 @@ object SettingsDomains {
                       get = { it.calendarUrl ?: "" },
                       set = ScreensaverConfig::setCalendarUrl,
                       applyWhen = { it.isBlank() || CalendarFeed.isSupported(it) },
+                      // A private feed's address is its password.
+                      mask = StringMask(CalendarFeed::hint) { ScreensaverConfig.load(it).calendarUrl.orEmpty() },
                       entry = Entry.Nav(CalendarUrlEntryActivity::class.java),
                       help =
                           "One feed supplies Home and the screensaver. Use a public iCalendar (.ics) link, " +
