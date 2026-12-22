@@ -21,11 +21,10 @@ import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * The MQTT-notify toast. A bottom- or top-anchored card with optional image + title +
@@ -44,11 +43,14 @@ import java.net.URL
  */
 object NotificationOverlay {
   private const val TAG = "ImmortalNotifyOverlay"
-  private const val IMAGE_MAX_EDGE_PX = 512
-  private const val IMAGE_TIMEOUT_MS = 3000
+  private const val IMAGE_MAX_BYTES = 8 * 1024 * 1024
+  private const val IMAGE_BUDGET_MS = 8_000L
   private val main = Handler(Looper.getMainLooper())
 
-  private var host: AccessibilityService? = null
+  @Volatile private var host: AccessibilityService? = null
+
+  /** Whether [show] has somewhere to draw; false until the accessibility service has connected. */
+  val ready: Boolean get() = host != null
   private var wm: WindowManager? = null
   private var view: View? = null
   private var dismissAt: Long = 0
@@ -87,7 +89,7 @@ object NotificationOverlay {
     val ctx = host ?: run {
       // Boot race: MqttPublisher may receive a notify before BarWatchService.onServiceConnected
       // has fired. Drop with a log so it's visible in logcat — producers can retry.
-      Log.w(TAG, "show() before attach(); dropping payload (title='${spec.title}')")
+      Log.w(TAG, "show() before attach(); dropping payload")
       return
     }
     val wmgr = wm ?: return
@@ -146,7 +148,7 @@ object NotificationOverlay {
     // Image (if any) fetches in the background and sets when ready.
     spec.image?.let { src ->
       val imageView = card.findViewWithTag<ImageView>(IMAGE_TAG) ?: return@let
-      loadImage(src, imageView)
+      loadImage(src, imageView, card.findViewWithTag(IMAGE_PROBLEM_TAG))
     }
   }
 
@@ -174,6 +176,7 @@ object NotificationOverlay {
   // --- view building ----------------------------------------------------------
 
   private const val IMAGE_TAG = "notify_image"
+  private const val IMAGE_PROBLEM_TAG = "notify_image_problem"
 
   private fun buildCard(ctx: Context, spec: NotifyPayload): View {
     val d = ctx.resources.displayMetrics.density
@@ -210,7 +213,21 @@ object NotificationOverlay {
           }
       val imgLp = LinearLayout.LayoutParams(dp(80), dp(80))
       imgLp.setMargins(0, 0, dp(12), 0)
-      card.addView(img, imgLp)
+      // The reason takes the empty picture's place, in the message's own colour.
+      val problem =
+          TextView(ctx).apply {
+            tag = IMAGE_PROBLEM_TAG
+            visibility = View.GONE
+            gravity = Gravity.CENTER
+            setTextColor(0xFFCCCCCC.toInt())
+            textSize = 12f
+            setPadding(dp(4), 0, dp(4), 0)
+          }
+      val frame = FrameLayout(ctx)
+      val fill = FrameLayout.LayoutParams.MATCH_PARENT
+      frame.addView(img, FrameLayout.LayoutParams(fill, fill))
+      frame.addView(problem, FrameLayout.LayoutParams(fill, fill))
+      card.addView(frame, imgLp)
     }
 
     val textColumn =
@@ -260,54 +277,42 @@ object NotificationOverlay {
 
   // --- image loading ----------------------------------------------------------
 
-  private fun loadImage(source: String, target: ImageView) {
-    Thread {
-          val bitmap = if (source.startsWith("data:")) decodeInline(source) else fetchAndDecode(source)
-          if (bitmap != null) main.post { runCatching { target.setImageBitmap(bitmap) } }
+  private fun loadImage(source: String, target: ImageView, problem: TextView) {
+    fun say(text: String) {
+      problem.text = text
+      problem.visibility = View.VISIBLE
+    }
+    val image = NotifySources.image(source) ?: run {
+      Log.w(TAG, "image refused: not from the household")
+      say(NotifyImage.BLOCKED)
+      return
+    }
+    HouseholdFetch.execute {
+      val bitmap = runCatching {
+        when (image) {
+          is NotifySources.Source.Remote ->
+              decodeSampled(HouseholdFetch.bytes(image.url, IMAGE_MAX_BYTES, IMAGE_BUDGET_MS))
+          is NotifySources.Source.Inline ->
+              decodeSampled(Base64.decode(image.uri.substringAfter(','), Base64.DEFAULT))
+          else -> null
         }
-        .apply {
-          isDaemon = true
-          name = "notify-image-fetch"
-        }
-        .start()
+      }.onFailure { Log.w(TAG, "image failed: ${it.javaClass.simpleName}") }
+      main.post {
+        val ready = bitmap.getOrNull()
+        if (ready != null) runCatching { target.setImageBitmap(ready) } else say(NotifyImage.problem(bitmap.exceptionOrNull()))
+      }
+    }
   }
 
-  /** Decode a `data:image/...;base64,...` URI. Falls back to null on any malformed input. */
-  private fun decodeInline(uri: String): Bitmap? =
-      runCatching {
-            val comma = uri.indexOf(',')
-            if (comma <= 0) return@runCatching null
-            val bytes = Base64.decode(uri.substring(comma + 1), Base64.DEFAULT)
-            decodeSampled(bytes)
-          }
-          .onFailure { Log.w(TAG, "inline image decode failed", it) }
-          .getOrNull()
-
-  /** Fetch [url] with a short timeout and decode with `inSampleSize` to cap memory. */
-  private fun fetchAndDecode(url: String): Bitmap? =
-      runCatching {
-            val conn = URL(url).openConnection() as HttpURLConnection
-            conn.connectTimeout = IMAGE_TIMEOUT_MS
-            conn.readTimeout = IMAGE_TIMEOUT_MS
-            conn.instanceFollowRedirects = true
-            conn.inputStream.use { it.readBytes() }.also { conn.disconnect() }
-          }
-          .onFailure { Log.w(TAG, "image fetch failed: ${Http.logSafeUrl(url)} (${it.javaClass.simpleName})") }
-          .getOrNull()
-          ?.let { decodeSampled(it) }
-
   /**
-   * Decode [bytes] with `inSampleSize` chosen so the long edge lands at ≤ [IMAGE_MAX_EDGE_PX].
-   * Two-pass: header-only first to read dimensions, then full decode at the sampled size.
-   * Non-optional on Gen-1 Portal+ — full-res decode of a 4K snapshot will OOM.
+   * Decode [bytes] so both edges land at or under [NotifyImage.MAX_EDGE_PX], or null when it isn't a
+   * picture or is too large to try. Two passes: the header first, then the pixels at the sampled size.
+   * Non-optional on Gen-1 Portal+: full-res decode of a 4K snapshot will OOM.
    */
   private fun decodeSampled(bytes: ByteArray): Bitmap? {
-    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-    val long = maxOf(opts.outWidth, opts.outHeight)
-    var sample = 1
-    while (long / sample > IMAGE_MAX_EDGE_PX) sample *= 2
-    val full = BitmapFactory.Options().apply { inSampleSize = sample }
-    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, full)
+    val header = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, header)
+    val sample = NotifyImage.sampleSize(header.outWidth, header.outHeight) ?: return null
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
   }
 }

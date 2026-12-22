@@ -388,7 +388,7 @@ class MqttPublisher(private val appContext: Context) {
   private fun handleCommand(topic: String, payload: String) {
     // topic = immortal/<id>/<obj>/set
     val obj = topic.removePrefix("$base/").removeSuffix("/set")
-    Log.i(TAG, "command: $obj = $payload")
+    Log.i(TAG, "command: $obj") // never the payload: it can be a message or a private link
     main.post {
       runCatching {
         when (obj) {

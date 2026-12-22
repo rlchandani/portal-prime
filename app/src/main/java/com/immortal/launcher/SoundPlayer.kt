@@ -17,6 +17,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import java.io.File
+import java.io.FileInputStream
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * One-shot `MediaPlayer` wrapper for MQTT-notify chimes (see `MqttPublisher.handleNotify`).
@@ -28,7 +31,7 @@ import android.util.Log
  * `STREAM_MUSIC` playback (Snapcast, cast, Spotify) ducks for the chime's duration and
  * restores after.
  *
- * Single in-flight player; a new [play] releases the previous one. [release] is idempotent.
+ * Stops by itself after [PlaybackLimit.MAX_MS]. Single in-flight player; a new [play] releases the previous one. [release] is idempotent.
  * Failures (bad URL, codec mismatch, network) surface as a single `Log.w` and never throw —
  * the visual toast still renders. See `docs/design/mqtt-notifications.md` § *Sound*.
  */
@@ -36,32 +39,72 @@ object SoundPlayer {
   private const val TAG = "ImmortalSoundPlayer"
   private val main = Handler(Looper.getMainLooper())
 
+  private const val SOUND_MAX_BYTES = 10 * 1024 * 1024
+  private const val SOUND_BUDGET_MS = 10_000L
+  private val requests = AtomicInteger()
+  private val limit = PlaybackLimit { ms, stop -> main.postDelayed({ stop() }, ms) }
+
   @Volatile private var current: MediaPlayer? = null
   @Volatile private var focusRequest: AudioFocusRequest? = null
   @Volatile private var stashedContext: Context? = null
 
   /**
    * Play [source] (http(s) URL or local URI) at [volume] (0.0–1.0 of the alarm-stream
-   * max, bounded by the user's system slider). Releases any in-flight player first. Returns
-   * immediately; preparation and playback happen on `MediaPlayer`'s own thread.
+   * max, bounded by the user's system slider). Releases any in-flight player first. Returns at
+   * once: false when [NotifySources] refuses [source], true when it will be tried. Fetching runs on
+   * a worker, preparation and playback on `MediaPlayer`'s own thread.
    */
-  fun play(context: Context, source: String, volume: Float) {
-    if (source.isBlank()) return
-    Log.i(TAG, "play(volume=$volume) source=$source")
-    main.post { startInternal(context.applicationContext, source, volume.coerceIn(0f, 1f)) }
+  fun play(context: Context, source: String, volume: Float): Boolean {
+    val sound = NotifySources.sound(source) ?: run {
+      Log.w(TAG, "sound refused: not a household address or an allowed file")
+      return false
+    }
+    val app = context.applicationContext
+    val request = requests.incrementAndGet()
+    fun start(done: () -> Unit = {}, open: (MediaPlayer) -> Unit) = main.post {
+      // A newer sound or a release while this one was still being fetched wins.
+      try {
+        if (requests.get() == request) startInternal(app, volume.coerceIn(0f, 1f), open)
+      } finally {
+        done()
+      }
+    }
+    when (sound) {
+      is NotifySources.Source.LocalFile -> start { player -> openFile(player, sound.file) }
+      is NotifySources.Source.Content -> start { player -> player.setDataSource(app, Uri.parse(sound.uri)) }
+      is NotifySources.Source.Remote -> HouseholdFetch.execute {
+        // Fetched here rather than by MediaPlayer, which would look the host up again itself, follow
+        // redirects anywhere and read without a limit.
+        runCatching {
+              val bytes = HouseholdFetch.bytes(sound.url, SOUND_MAX_BYTES, SOUND_BUDGET_MS)
+              val file = File.createTempFile("notify", ".snd", app.cacheDir)
+              runCatching { file.writeBytes(bytes) }.onFailure { file.delete(); throw it }
+              // The open file stays readable to the player after its name is gone.
+              start(done = { file.delete() }) { player -> openFile(player, file) }
+            }
+            .onFailure { Log.w(TAG, "sound fetch failed: ${Http.logSafeUrl(sound.url)} (${it.javaClass.simpleName})") }
+      }
+      is NotifySources.Source.Inline -> return false
+    }
+    return true
   }
+
+  private fun openFile(player: MediaPlayer, file: File) =
+      FileInputStream(file).use { player.setDataSource(it.fd) }
 
   /** Stop and free any active player. Safe to call from any thread; safe to call repeatedly. */
   fun release() {
+    requests.incrementAndGet()
     main.post { releaseInternal() }
   }
 
-  private fun startInternal(appContext: Context, source: String, volume: Float) {
+  private fun startInternal(appContext: Context, volume: Float, open: (MediaPlayer) -> Unit) {
     stashedContext = appContext
     // Release a previous player, but on a worker so a slow `stop()` doesn't ANR if we're
     // already on the main thread. The new player gets installed immediately below.
     val previous = current
     current = null
+    limit.end()
     if (previous != null) {
       Thread { runCatching { previous.release() } }.apply { isDaemon = true }.start()
     }
@@ -95,21 +138,22 @@ object SoundPlayer {
       return
     }
 
+    val created = MediaPlayer()
     val player =
         runCatching {
-              MediaPlayer().apply {
+              created.apply {
                 setAudioAttributes(attrs)
                 setVolume(volume, volume)
-                setDataSource(appContext, Uri.parse(source))
+                open(this)
                 setOnPreparedListener { it.start() }
                 setOnCompletionListener { mp ->
-                  if (current === mp) current = null
+                  if (current === mp) { current = null; limit.end() }
                   runCatching { mp.release() }
                   abandonFocus(am)
                 }
                 setOnErrorListener { mp, what, extra ->
-                  Log.w(TAG, "playback error what=$what extra=$extra src=$source")
-                  if (current === mp) current = null
+                  Log.w(TAG, "playback error what=$what extra=$extra")
+                  if (current === mp) { current = null; limit.end() }
                   runCatching { mp.release() }
                   abandonFocus(am)
                   true // we've handled it
@@ -118,17 +162,20 @@ object SoundPlayer {
               }
             }
             .onFailure {
-              Log.w(TAG, "setDataSource failed for $source", it)
+              Log.w(TAG, "sound could not be opened: ${it.javaClass.simpleName}")
+              runCatching { created.release() }
               abandonFocus(am)
             }
             .getOrNull()
 
     current = player
+    if (player != null) limit.start { if (current === player) releaseInternal() }
   }
 
   private fun releaseInternal() {
     val mp = current
     current = null
+    limit.end()
     if (mp != null) runCatching { mp.release() }
     val am = stashedContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     abandonFocus(am)
