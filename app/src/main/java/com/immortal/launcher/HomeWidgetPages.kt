@@ -82,6 +82,16 @@ internal fun ApprovedHomePagedWidgets(
     val landed = addFlow?.ring?.let { HomePresentation.pageOf(widgets, it) }
     if (landed != null && landed != pageIndex) changePage(landed)
   }
+  // Leaving Customize closes empty pages in the middle; while customizing they stay, as somewhere to drop a widget.
+  val customized = remember { mutableStateOf(false) }
+  LaunchedEffect(editMode) {
+    if (editMode) { customized.value = true; return@LaunchedEffect }
+    if (!customized.value) return@LaunchedEffect
+    customized.value = false
+    val closed = HomeSlots.closeEmptyPages(widgets) ?: return@LaunchedEffect
+    val shown = closed.pageNow(pageIndex)
+    if (onChanged(widgets, closed.widgets) && shown != pageIndex) changePage(shown)
+  }
   val pageFull = remember(widgets, page.index, editMode) {
     editMode && addFlow != null && HomeSlots.emptySlots(widgets, page.index).isEmpty()
   }

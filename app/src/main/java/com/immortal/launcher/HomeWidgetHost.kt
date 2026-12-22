@@ -162,6 +162,8 @@ internal fun ApprovedWidgetArea(
         if (target in 0..lastIndex.value) { pageChanged.value(target); true } else false
       }
     }
+    // The layout moved on (Done closed an empty page, a phone edit): this Undo could only be refused.
+    LaunchedEffect(widgets) { if (carry.undo?.let { it.after != widgets } == true) carry.undo = null }
     fun dropCarried(held: HomeWidgetCarry.Carried) {
       carry.carried = null
       carry.dwell.reset()

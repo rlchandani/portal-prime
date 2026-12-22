@@ -80,6 +80,27 @@ class HomeSlotsAddTest {
     assertTrue(HomePresentation.pageOf(auto, auto[8].key)!! > 0)
   }
 
+  @Test fun closeEmptyPages_movesLaterPagesUp_andNothingElse() {
+    val later = listOf(w("b", Slot(2, 1, 1)), w("c", Slot(4, 3, 0)))
+    val closed = HomeSlots.closeEmptyPages(mockPage + later)!!
+    assertEquals(mockPage + listOf(w("b", Slot(1, 1, 1)), w("c", Slot(2, 3, 0))), closed.widgets)
+    assertEquals(3, HomeSlots.pageCount(closed.widgets))
+    // The page being looked at stays in view; an empty one gives way to the next.
+    assertEquals(listOf(0, 1, 1, 2, 2), (0..4).map(closed::pageNow))
+    assertNull("once is enough", HomeSlots.closeEmptyPages(closed.widgets))
+  }
+
+  @Test fun closeEmptyPages_keepsAnEmptyFirstPage() {
+    assertNull(HomeSlots.closeEmptyPages(listOf(w("a", Slot(1, 0, 0)))))
+    assertEquals(listOf(w("a", Slot(1, 0, 0))), HomeSlots.closeEmptyPages(listOf(w("a", Slot(2, 0, 0))))!!.widgets)
+  }
+
+  @Test fun closeEmptyPages_leavesFullAndAutoArrangedLayoutsAlone() {
+    assertNull(HomeSlots.closeEmptyPages(emptyList()))
+    assertNull(HomeSlots.closeEmptyPages(mockPage + w("b", Slot(1, 0, 0))))
+    assertNull(HomeSlots.closeEmptyPages((0..12).map { w("a$it") }))
+  }
+
   // --- which shapes fit -----------------------------------------------------------------------
 
   @Test fun canPlace_refusesOverlapsAndOffGrid() {
