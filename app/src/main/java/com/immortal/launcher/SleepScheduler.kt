@@ -242,9 +242,12 @@ object SleepScheduler {
 
   // ----- overnight window ----------------------------------------------------
 
+  /** The Overnight rows are hidden while the photo frame is off, so nothing may run behind them. */
+  internal fun runsOvernight(cfg: ScreensaverConfig.Settings): Boolean = cfg.enabled && cfg.overnightEnabled
+
   fun isOvernightNow(context: Context): Boolean {
     val cfg = ScreensaverConfig.load(context)
-    if (!cfg.overnightEnabled) return false
+    if (!runsOvernight(cfg)) return false
     return inWindow(nowMinuteOfDay(), cfg.overnightStartMin, cfg.overnightEndMin)
   }
 
@@ -345,7 +348,7 @@ object SleepScheduler {
   /** (Re)schedule the daily start/end alarms, or clear them if disabled. */
   fun scheduleOvernight(context: Context) {
     val cfg = ScreensaverConfig.load(context)
-    if (!cfg.overnightEnabled) {
+    if (!runsOvernight(cfg)) {
       cancel(context, ACTION_OVERNIGHT_START, RC_OVERNIGHT_START)
       cancel(context, ACTION_OVERNIGHT_END, RC_OVERNIGHT_END)
       return

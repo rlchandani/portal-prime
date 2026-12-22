@@ -92,6 +92,6 @@ internal object ShareQuiet {
     val chime = ChimeConfig.load(context)
     val frame = ScreensaverConfig.load(context)
     return isQuiet(minute, Window(chime.quietHoursOn, chime.quietStartMin, chime.quietEndMin),
-        Window(frame.overnightEnabled, frame.overnightStartMin, frame.overnightEndMin))
+        Window(SleepScheduler.runsOvernight(frame), frame.overnightStartMin, frame.overnightEndMin))
   }
 }
