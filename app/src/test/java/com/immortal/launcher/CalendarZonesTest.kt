@@ -145,7 +145,7 @@ class CalendarZonesTest {
   // --- a VTIMEZONE's own rules ---
 
   private fun rules(vararg parts: String): ZoneRules? = CalendarZoneBlock.all(
-      listOf("BEGIN:VTIMEZONE", "TZID:X") + parts.flatMap { it.lines() } + "END:VTIMEZONE").getValue("X").rules()
+      listOf("BEGIN:VTIMEZONE", "TZID:X") + parts.flatMap { it.lines() } + "END:VTIMEZONE", CalendarWork {}).getValue("X").rules(CalendarWork {})
   private fun part(kind: String, start: String, from: String, to: String, more: String = "") =
       "BEGIN:$kind\nDTSTART:$start\nTZOFFSETFROM:$from\nTZOFFSETTO:$to\n" + (if (more.isEmpty()) "" else "$more\n") + "END:$kind"
   private fun ZoneRules.hours(at: String) = getOffset(Instant.parse(at)).totalSeconds / 3600.0
@@ -191,5 +191,41 @@ class CalendarZonesTest {
     }
     assertNull(rules(part("STANDARD", "19700101T000000", "+0100", "+9900")))
     assertNull(rules("BEGIN:STANDARD\nTZOFFSETTO:+0100\nEND:STANDARD"))
+  }
+
+  @Test fun aBlockThatAsksForTooMuchIsRefusedQuicklyAndCostsOnlyItself() {
+    val many = { n: Int, text: (Int) -> String -> (1..n).joinToString(",", transform = text) }
+    val endless = "20200101T000000"
+    val hostile = mapOf(
+        "every day of every month" to listOf("RRULE:FREQ=YEARLY;BYMONTH=${many(12) { "$it" }};BYMONTHDAY=${many(31) { "$it" }}"),
+        "a million months" to listOf("RRULE:FREQ=YEARLY;BYMONTH=${many(1_000_000) { "3" }};BYDAY=SU"),
+        "a million weekdays" to listOf("RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=${many(1_000_000) { "1SU" }}"),
+        "month 0" to listOf("RRULE:FREQ=YEARLY;BYMONTH=0"), "day 0" to listOf("RRULE:FREQ=YEARLY;BYMONTHDAY=0"), "day 32" to listOf("RRULE:FREQ=YEARLY;BYMONTHDAY=32"),
+        "a huge count" to listOf("RRULE:FREQ=YEARLY;COUNT=2000000000"), "a negative step" to listOf("RRULE:FREQ=YEARLY;INTERVAL=-1"),
+        "a number too long to read" to listOf("RRULE:FREQ=YEARLY;COUNT=99999999999999999999"),
+        "a million dates" to listOf("RDATE:" + many(1_000_000) { "20210101T000000" }),
+        "a million date lines" to List(4_000) { "RDATE:" + many(250) { "20210101T000000" } })
+    hostile.forEach { (what, lines) ->
+      val block = "BEGIN:VTIMEZONE\nTZID:Bad\n" + part("STANDARD", endless, "+0000", "+0900", lines.joinToString("\n")) + "\nEND:VTIMEZONE\n"
+      val started = System.nanoTime()
+      // Read as any zone nobody knows, with a good block and the rest of the calendar intact.
+      assertEquals(what, "2026-10-05T13:00:00Z", start("Bad", block + block("Office")))
+      assertEquals(what, "2026-10-05T00:00:00Z", start("Office", block + block("Office")))
+      assertTrue("$what took too long", System.nanoTime() - started < 3_000_000_000L)
+    }
+    // A day in a rule's list twice is one day.
+    val twice = rules(part("DAYLIGHT", "20200301T020000", "+0000", "+0100", "RRULE:FREQ=YEARLY;BYMONTH=3,3;BYDAY=1SU,1SU"),
+        part("STANDARD", "20201001T020000", "+0100", "+0000", "RRULE:FREQ=YEARLY;BYMONTH=10;BYMONTHDAY=1,1"))!!
+    assertEquals(listOf(1.0, 0.0), listOf("2026-07-01", "2026-12-01").map { twice.hours("${it}T00:00:00Z") })
+  }
+
+  @Test fun tooManyPartsLinesOrBlocksAreLeftOut() {
+    val parts = List(501) { part("STANDARD", "20200101T000000", "+0000", "+0900") }.joinToString("\n")
+    assertEquals("2026-10-05T13:00:00Z", start("Bad", "BEGIN:VTIMEZONE\nTZID:Bad\n$parts\nEND:VTIMEZONE\n"))
+    val long = "BEGIN:VTIMEZONE\nTZID:Bad\n" + "X-NOTE:x\n".repeat(6_000) + part("STANDARD", "20200101T000000", "+0000", "+0900") + "\nEND:VTIMEZONE\n"
+    assertEquals("2026-10-05T13:00:00Z", start("Bad", long))
+    val blocks = (1..600).joinToString("") { block("Z$it") }
+    assertEquals("2026-10-05T00:00:00Z", start("Z500", blocks))
+    assertEquals("2026-10-05T13:00:00Z", start("Z501", blocks))
   }
 }

@@ -40,13 +40,13 @@ internal object CalendarNamedZone {
       instantMs + rules.getOffset(Instant.ofEpochMilli(instantMs)).totalSeconds * 1000L
 
   /** [CalendarFeed.expandRecurrence] by [rules]: each occurrence keeps its wall-clock time across a rule change. */
-  fun expand(rules: ZoneRules, start: Long, rrule: String, exdates: List<Long>, horizonEnd: Long, notBefore: Long): List<Long> {
+  fun expand(rules: ZoneRules, start: Long, rrule: String, exdates: Set<Long>, horizonEnd: Long, notBefore: Long,
+      work: CalendarWork? = null): List<Long> {
     val startWall = wall(rules, start)
     // A day's margin on both sides: offsets differ along the way, and the caller drops what lies outside.
     val walls = CalendarFeed.expandRecurrence(startWall, wallUntil(rules, rrule), emptyList(),
-        wall(rules, horizonEnd) + DAY_MS, wall(rules, notBefore.coerceAtLeast(Long.MIN_VALUE / 2)) - DAY_MS, UTC)
-    val excluded = exdates.toHashSet()
-    return walls.map { if (it == startWall) start else instant(rules, it) }.filter { it <= horizonEnd && it !in excluded }
+        wall(rules, horizonEnd) + DAY_MS, wall(rules, notBefore.coerceAtLeast(Long.MIN_VALUE / 2)) - DAY_MS, UTC, work)
+    return walls.map { if (it == startWall) start else instant(rules, it) }.filter { it <= horizonEnd && it !in exdates }
   }
 
   /** A UTC UNTIL as the wall-clock time there; an invalid one is left for the expansion to refuse as before. */

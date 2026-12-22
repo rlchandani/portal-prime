@@ -10,11 +10,12 @@ import java.time.zone.ZoneRules
 import java.util.TimeZone
 
 /** What one feed's TZID names mean on this Portal, whose own zone is [home]. */
-internal class CalendarZones(lines: List<String>, private val home: TimeZone, private val times: ZoneTimes?) {
+internal class CalendarZones(lines: List<String>, private val home: TimeZone, private val times: ZoneTimes?,
+    private val work: CalendarWork) {
   /** [rules] is set when [zone] alone would be wrong here: out of date on this device, or described by the feed. */
   class Zone(val zone: TimeZone, val rules: ZoneRules?)
 
-  private val blocks by lazy { CalendarZoneBlock.all(lines) }
+  private val blocks by lazy { CalendarZoneBlock.all(lines, work) }
   private val calendarZone by lazy {
     lines.firstNotNullOfOrNull { line ->
       if (!line.startsWith("X-WR-TIMEZONE", ignoreCase = true)) null else CalendarProperty.parse(line)?.value?.trim()
@@ -34,7 +35,7 @@ internal class CalendarZones(lines: List<String>, private val home: TimeZone, pr
   fun of(tzid: String): Zone = resolved.getOrPut(tzid) {
     val name = tzid.trim()
     val block = blocks[name]
-    named(name) ?: block?.location?.let(::named) ?: block?.rules()?.let { Zone(home, it) }
+    named(name) ?: block?.location?.let(::named) ?: block?.rules(work)?.let { Zone(home, it) }
         ?: calendarZone?.let(::named) ?: Zone(home, null)
   }
 

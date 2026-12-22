@@ -74,6 +74,6 @@ class CalendarExceptionsTest {
   @Test fun anUnreadableInstanceChangesNothing() {
     val shown = shown(series("EXDATE:soon", "EXDATE;VALUE=DATE:20261399") + event("UID:s", "SUMMARY:Moved", "RECURRENCE-ID:never", "DTSTART:20261020T120000Z"))
     assertEquals(all, shown)
-    assertTrue(CalendarExceptions.replacedInstances(listOf("RECURRENCE-ID:20261007")).isEmpty())
+    assertTrue(CalendarExceptions.replacedInstances(listOf("RECURRENCE-ID:20261007"), CalendarWork {}).isEmpty())
   }
 }

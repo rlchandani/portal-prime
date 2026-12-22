@@ -19,8 +19,11 @@ internal object CalendarExceptions {
     val isException: Boolean get() = recurrenceId != null
   }
 
+  /** Occurrences to leave out: [instants], and any on [days] (since 1970, in the event's own zone). */
+  class Excluded(val instants: Set<Long>, val days: Set<Long>)
+
   /** The instances replaced in an unfolded feed, by UID. */
-  fun replacedInstances(lines: List<String>): Map<String, List<CalendarProperty>> {
+  fun replacedInstances(lines: List<String>, work: CalendarWork): Map<String, List<CalendarProperty>> {
     // Most feeds have none: don't read every event twice for nothing.
     if (lines.none { it.startsWith(RECURRENCE_ID, ignoreCase = true) }) return emptyMap()
     val found = HashMap<String, MutableList<CalendarProperty>>()
@@ -29,7 +32,7 @@ internal object CalendarExceptions {
       val text = line.trim()
       if (text.equals("BEGIN:VEVENT", ignoreCase = true)) event = i + 1
       else if (event >= 0 && text.equals("END:VEVENT", ignoreCase = true)) {
-        identity(lines.subList(event, i))?.let { id -> id.recurrenceId?.let { found.getOrPut(id.uid) { ArrayList() } += it } }
+        identity(lines.subList(event, i))?.let { id -> id.recurrenceId?.takeIf { work.spend(CalendarWork.Kind.REPLACEMENTS) }?.let { found.getOrPut(id.uid) { ArrayList() } += it } }
         event = -1
       }
     }
