@@ -21,7 +21,7 @@ legacy name. "Portal" meaning the Meta hardware stays as it is.
 | Settings copy | `ImmortalSettingsActivity`, `SettingsDomains` (domain title), `SettingsPresentation`, `ApprovedSettingsShell` (version line), `SleepSettingsActivity`, `ScreensaverDismissAppActivity`, `ScreensaverSourcesActivity`, `FolderPickerActivity`, `DavConnectActivity`, `SmbConnectActivity` | Immortal → Calder |
 | Diagnostics / permission fixes | `DevicePermissions` (`fix`, `enables`, `degraded` text) | "Run Calder setup …" |
 | Store / installer | `StoreActivity`, `ApkBrowserActivity`, `ApkInstallActivity` ("via Calder") | Immortal → Calder |
-| Notifications | `MqttService`, `FleetAgentService`, `SystemBackGestureService` titles | Immortal → Calder (channel names had no brand) |
+| Notifications | `MqttService`, `FleetAgentService` titles | Immortal → Calder (channel names had no brand) |
 | Toasts | `FleetRoutes`, `MqttPublisher` | Immortal → Calder |
 | TTS spoken string | `ChimePlayer`, `SoundPreviewPlayback` (EN + RO) | "…selected voice for Calder." |
 | Screensaver face name | `ScreensaverFace`, `FaceCatalog` (`immortal-classic`) | name → `Brand.NAME`; id unchanged |

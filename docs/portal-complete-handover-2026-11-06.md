@@ -646,7 +646,7 @@ One Android module, Kotlin/Jetpack Compose:
 | Tools | `ToolsActivity`, `HomeToolOverlays`, camera/lamp/story/intercom/countdown and keyless helpers |
 | Ambient | `Chime*`, `Sunrise*`, `Sleep*`, `ScreenControl` |
 | Wallpaper | `WallpaperConfig`, `AmbientBackground`, `HomeBackground`, `SkyColors`, `StarField` |
-| Input | `BackHelper`, accessibility back-gesture services, `SystemSounds`, `Remote*`, `TvFocus` |
+| Input | `BackHelper`, accessibility Back service, `SystemSounds`, `Remote*`, `TvFocus` |
 | Store/install | `StoreActivity`, `StoreCatalog`, `UpdateManager`, `InstallDaemon`, `HeadlessInstaller`, install Activities/services |
 | Fleet | `FleetAgentService`, `FleetHttpServer`, `FleetRoutes`, `FleetConfig`, `FleetFs`, `FleetDiag`, `FleetCalendar`, `FleetScreensaver` |
 | Paired browser/API | `RemoteHtml`, `RemoteCompanionRoutes`, bundled `remote/core.mjs`, `control-center.js`, `control-center.css` |
