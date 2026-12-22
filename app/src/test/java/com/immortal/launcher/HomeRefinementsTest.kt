@@ -105,6 +105,16 @@ class HomeRefinementsTest {
     assertTrue(HomeRefinements.showsPageIndicator(2))
   }
 
+  @Test fun aTouchBesideTheCurrentDotGoesOnePageThatWay() {
+    // Page 2 of 4: dots at 0-8, 16-38 (current), 46-54, 62-70, then "2 of 4".
+    assertEquals(0, HomeRefinements.pageForIndicatorTap(-10f, index = 1, count = 4))
+    assertEquals(0, HomeRefinements.pageForIndicatorTap(20f, index = 1, count = 4))
+    assertEquals(2, HomeRefinements.pageForIndicatorTap(50f, index = 1, count = 4))
+    assertEquals("the far dot and the text are still one page on", 2, HomeRefinements.pageForIndicatorTap(120f, index = 1, count = 4))
+    assertEquals(0, HomeRefinements.pageForIndicatorTap(0f, index = 0, count = 4))
+    assertEquals(3, HomeRefinements.pageForIndicatorTap(200f, index = 3, count = 4))
+  }
+
   // --- Home Assistant widget (bug: "Open dashboard" opened the web dashboard, not Control Center) ---
 
   @Test fun haWidget_opensControlCenterOnceHomeAssistantIsConnected() {

@@ -8,17 +8,20 @@
 package com.immortal.launcher
 
 import android.appwidget.AppWidgetHost
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.Role
 import android.appwidget.AppWidgetManager
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,6 +50,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -134,6 +140,8 @@ private fun ApprovedWidgetPageIndicator(
     onFocusChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+  val tapPage = rememberUpdatedState(changePage)
+  val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
   Row(modifier, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
     Row(Modifier.clip(RoundedCornerShape(18.dp)).semantics {
           contentDescription = "Widget page ${index + 1} of $count"
@@ -160,14 +168,25 @@ private fun ApprovedWidgetPageIndicator(
             }
           }
         }.onFocusChanged { onFocusChanged(it.isFocused) }.focusable()
-        .padding(horizontal = 14.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        .pointerInput(index, count, rtl) {
+          detectTapGestures { at ->
+            val fromStart = if (rtl) size.width - at.x else at.x
+            val target = HomeRefinements.pageForIndicatorTap((fromStart - INDICATOR_PADDING.toPx()).toDp().value, index, count)
+            if (target != index) tapPage.value(target)
+          }
+        }
+        .padding(horizontal = INDICATOR_PADDING, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(HomeRefinements.DOT_GAP_DP.dp), verticalAlignment = Alignment.CenterVertically) {
       repeat(count) { dot ->
         val active = dot == index
-        Box(Modifier.height(8.dp).width(if (active) 22.dp else 8.dp).clip(RoundedCornerShape(4.dp))
+        // Screen readers still go straight to a page; touches are the whole row's, above.
+        Box(Modifier.height(HomeRefinements.DOT_DP.dp)
+            .width((if (active) HomeRefinements.ACTIVE_DOT_DP else HomeRefinements.DOT_DP).dp).clip(RoundedCornerShape(4.dp))
             .background(if (active) ApprovedHomePalette.Text else ApprovedHomePalette.Secondary.copy(alpha = .45f))
-            .semantics { contentDescription = "Widget page ${dot + 1}"; selected = active }
-            .clickable(role = Role.Tab, onClickLabel = "Show widget page ${dot + 1}") { changePage(dot) })
+            .semantics {
+              contentDescription = "Widget page ${dot + 1}"; selected = active; role = Role.Tab
+              onClick("Show widget page ${dot + 1}") { changePage(dot); true }
+            })
       }
       Spacer(Modifier.width(6.dp))
       Text("${index + 1} of $count", color = ApprovedHomePalette.Secondary, fontSize = 20.sp,
@@ -175,3 +194,5 @@ private fun ApprovedWidgetPageIndicator(
     }
   }
 }
+
+private val INDICATOR_PADDING = 14.dp

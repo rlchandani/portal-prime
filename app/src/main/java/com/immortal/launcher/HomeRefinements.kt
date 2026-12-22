@@ -96,4 +96,18 @@ internal object HomeRefinements {
 
   /** Widget page dots + "n of m" appear only when there is more than one page to move between. */
   fun showsPageIndicator(pageCount: Int): Boolean = pageCount > 1
+
+  /** The dots as drawn, in dp: the current page's is a longer pill. */
+  const val DOT_DP = 8
+  const val ACTIVE_DOT_DP = 22
+  const val DOT_GAP_DP = 8
+
+  /**
+   * The page a touch on the indicator goes to: one on after the current page's dot, one back before it, as on a phone.
+   * The dots are 16 dp apart, too close for a finger to pick one. [x] is dp from the first dot's leading edge.
+   */
+  fun pageForIndicatorTap(x: Float, index: Int, count: Int): Int {
+    val current = index * (DOT_DP + DOT_GAP_DP) + ACTIVE_DOT_DP / 2f
+    return (index + if (x < current) -1 else 1).coerceIn(0, (count - 1).coerceAtLeast(0))
+  }
 }
