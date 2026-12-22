@@ -47,7 +47,7 @@ internal object LargeWeather {
   /** How much of its size the line keeps to fit [availablePx]: 1 unless the texts are unusually long. */
   fun fit(nowPx: Float, rangePx: Float, gapPx: Float, availablePx: Float): Float {
     val texts = nowPx + rangePx
-    return if (texts <= 0f) 1f else ((availablePx - gapPx) / texts).coerceIn(0f, 1f)
+    return if (texts <= 0f) 1f else ((availablePx - gapPx - ROUNDING_PX) / texts).coerceIn(0f, 1f)
   }
 
   /** The high and low beside it. */
@@ -57,6 +57,8 @@ internal object LargeWeather {
   private const val SMALL_SP = 22f
   private const val LEAST_STEP = 1.3f
   const val GAP_DP = 16
+  /** Each text is laid out in whole pixels, rounded up: without this the low could be cut off by one. */
+  const val ROUNDING_PX = 2f
   /** The widest now-playing card: its padding, art, gap and text (AmbientMusicCardView). */
   const val NOW_PLAYING_DP = 702f
   private const val LARGE_SIDE_DP = 40

@@ -106,6 +106,25 @@ class PhotoCaptureDatesTest {
         CaptionLines.resolve(true, "Paris, France", null, null, null, capture = "July 4, 2019"))
   }
 
+  @Test fun theYearsAgoBadgeStaysAboveTheDate() {
+    val now = today.atTime(8, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    assertEquals("3 years ago today", PhotoCaptureDate.memory(today.minusYears(3), now))
+    assertEquals("1 year ago today", PhotoCaptureDate.memory(today.minusYears(1), now))
+    assertNull(PhotoCaptureDate.memory(today.minusYears(3).plusDays(1), now))
+    assertNull(PhotoCaptureDate.memory(today, now))
+    val both = CaptionLines.Lines("3 years ago today", null, "December 22, 2023")
+    assertEquals(both, CaptionLines.resolve(true, null, null, "3 years ago today", null, capture = "December 22, 2023"))
+    assertEquals("as without the date, the badge keeps to the face's setting", both.copy(badge = null),
+        CaptionLines.resolve(false, null, null, "3 years ago today", null, capture = "December 22, 2023"))
+  }
+
+  @Test fun withoutRoomForBothTheBadgeWins() {
+    val both = CaptionLines.Lines("3 years ago today", "Paris, France", "December 22, 2023")
+    assertEquals(both, CaptionLines.fitted(both, 280f, 281f))
+    assertEquals(both.copy(date = null), CaptionLines.fitted(both, 282f, 281f))
+    assertEquals("alone, the date stays", both.copy(badge = null), CaptionLines.fitted(both.copy(badge = null), 282f, 281f))
+  }
+
   @Test fun theDatesPlaceOnlyGrowsUntilItsNeighbourChanges() {
     val sticky = StickyArea()
     assertNull(sticky.hold(false, null))

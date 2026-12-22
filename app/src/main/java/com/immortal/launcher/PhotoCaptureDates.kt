@@ -42,6 +42,11 @@ internal object PhotoCaptureDate {
   fun label(day: LocalDate, locale: Locale = Locale.getDefault()): String =
       DateFormatter.format(Date.from(day.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant()), "yMMMMd", locale)
 
+  /** "3 years ago today" for [day], the photo caption's own rule ([PhotoCaption.memoryYears]); null on other days. */
+  fun memory(day: LocalDate, now: Long = System.currentTimeMillis()): String? =
+      PhotoCaption.memoryYears(day.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), now)
+          ?.let(PhotoCaption::memoryLabel)
+
   /** One date for everything on screen: a pair taken on different days, or with one unknown, shows none. */
   fun shared(days: List<LocalDate?>): LocalDate? = days.firstOrNull()?.takeIf { first -> days.all { it == first } }
 

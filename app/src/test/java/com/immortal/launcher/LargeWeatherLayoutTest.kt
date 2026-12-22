@@ -93,6 +93,21 @@ class LargeWeatherLayoutTest {
       assertEquals(s.name, LargeWeather.textSp(minOf(s.w, s.h).toFloat()), line(s, 100, today).sp, .01f)
   }
 
+  @Test fun roundingEachTextUpNeverPushesTheLowOut() {
+    for (s in screens) for (scale in scales) for (today in weathers) {
+      val d = s.density
+      val sp = LargeWeather.textSp(minOf(s.w, s.h).toFloat(), scale)
+      val now = width(LargeWeather.now(today), sp) * d
+      val range = width(LargeWeather.range(today, 0)!!, sp * LargeWeather.RANGE_SHARE) * d
+      val gap = (LargeWeather.GAP_DP * d).toInt().toFloat()
+      val available = LargeWeather.availablePx(s.cls, (s.w * d).toInt(), d)
+      val share = LargeWeather.fit(now, range, gap, available)
+      val drawn = kotlin.math.ceil(now * share) + kotlin.math.ceil(range * share) + gap
+      assertTrue("${s.name} face $scale ${LargeWeather.now(today)}: $drawn of $available", drawn <= available + .01f)
+    }
+    assertEquals("exactly 2 px are kept", 98f / 200f, LargeWeather.fit(100f, 100f, 0f, 100f), .0001f)
+  }
+
   /** The bug: the line was given the clock's width, and nearly always needs more. */
   @Test fun theLineIsWiderThanTheClockSoItBringsItsOwnWidth() {
     for (is24h in listOf(false, true)) for (s in screens) {
