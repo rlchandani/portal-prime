@@ -267,6 +267,8 @@ internal fun ToggleRow(
     enabled: Boolean = true,
     /** A drawable glyph for the badge instead of [iconSymbol] text. */
     iconRes: Int? = null,
+    /** A new feature's status, shown under the row's help. */
+    feature: FeatureStatus? = null,
     onChange: (Boolean) -> Unit,
 ) {
     Row(
@@ -283,8 +285,10 @@ internal fun ToggleRow(
             IconBadge(color = iconColor, symbol = iconSymbol, iconRes = iconRes)
             Spacer(Modifier.size(12.dp))
         }
-        ApprovedSettingsLabel(title, LocalApprovedSettingsHelp.current,
-            Modifier.weight(1f).padding(end = 24.dp))
+        Column(Modifier.weight(1f).padding(end = 24.dp)) {
+            ApprovedSettingsLabel(title, LocalApprovedSettingsHelp.current)
+            feature?.let { FeatureStatusNote(it, Modifier.padding(top = 10.dp)) }
+        }
         // Visual only — the row toggles it (so the remote's centre button works).
         ApprovedSettingsSwitch(checked, enabled = enabled)
     }

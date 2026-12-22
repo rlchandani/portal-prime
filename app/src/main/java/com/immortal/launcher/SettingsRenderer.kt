@@ -256,7 +256,7 @@ internal fun <S> SettingControl(
         when (nativeSettingsEditor(spec)) {
             NativeSettingsEditor.TOGGLE -> {
                 val s = spec as BoolSpec<S>
-                ToggleRow(title, s.get(snapshot), enabled = editsEnabled) { onApply(s.key, it) }
+                ToggleRow(title, s.get(snapshot), enabled = editsEnabled, feature = s.feature) { onApply(s.key, it) }
             }
             NativeSettingsEditor.CHOICE -> {
                 val s = spec as EnumSpec<S>

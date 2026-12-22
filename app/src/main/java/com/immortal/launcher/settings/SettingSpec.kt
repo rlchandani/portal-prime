@@ -8,6 +8,7 @@
 package com.immortal.launcher.settings
 
 import android.content.Context
+import com.immortal.launcher.FeatureStatus
 import java.math.BigDecimal
 import org.json.JSONArray
 import org.json.JSONObject
@@ -115,6 +116,8 @@ class BoolSpec<S>(
     val aliases: List<String> = emptyList(),
     val visible: (Context, S) -> Boolean = { _, _ -> true },
     override val scope: SettingScope? = null,
+    /** Set on the switch of a new feature: how proven it is, shown beside the switch. */
+    val feature: FeatureStatus? = null,
 ) : SettingSpec<S> {
   override fun visibleWhen(c: Context, s: S) = visible(c, s)
 
@@ -123,7 +126,10 @@ class BoolSpec<S>(
   }
 
   override fun metaJson(c: Context, s: S): JSONObject =
-      JSONObject().put("key", key).put("type", "bool").put("title", title).withHelp(help).put("value", get(s))
+      JSONObject().put("key", key).put("type", "bool").put("title", title)
+          .withHelp(listOfNotNull(help, feature?.spoken).joinToString(" ").ifEmpty { null })
+          .apply { feature?.let { put("status", it.stage.label) } }
+          .put("value", get(s))
 
   override fun applyFrom(c: Context, body: JSONObject): Boolean {
     val k = firstPresent(key, aliases, body) ?: return false

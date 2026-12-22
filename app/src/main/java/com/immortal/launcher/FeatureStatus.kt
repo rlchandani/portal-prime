@@ -1,0 +1,67 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+package com.immortal.launcher
+
+import java.time.LocalDate
+
+/** How far a new feature has been proven. The label is always shown as text, never as colour alone. */
+enum class FeatureStage(val label: String) {
+  /** Built and unit-tested. Nobody has watched it work on a Portal yet. */
+  EXPERIMENTAL("Experimental"),
+  /** Works on a real Portal; still being lived with. */
+  TESTING("Testing"),
+  /** Proven on a named release and date ([FeatureStatus.evidenceVersion], [FeatureStatus.evidenceDate]). */
+  STABLE("Stable"),
+}
+
+/**
+ * What Settings says about one new feature, beside its switch.
+ *
+ * @param note one plain sentence: what has been checked, or what is still missing.
+ * @param evidenceVersion the release it was proven on, e.g. "1.380". Required for [FeatureStage.STABLE].
+ * @param evidenceDate the day it was proven, as yyyy-mm-dd. Required for [FeatureStage.STABLE].
+ */
+data class FeatureStatus(
+    val id: String,
+    val title: String,
+    val stage: FeatureStage,
+    val note: String,
+    val evidenceVersion: String? = null,
+    val evidenceDate: String? = null,
+) {
+  /** The sentence under the label, with its evidence when there is some. */
+  val detail: String
+    get() {
+      val evidence = listOfNotNull(evidenceVersion?.let { "version $it" }, evidenceDate).joinToString(", ")
+      return if (evidence.isEmpty()) note else "$note Checked: $evidence."
+    }
+
+  /** Read out by TalkBack, and shown where there is no room for a label (the phone remote). */
+  val spoken: String get() = "Status: ${stage.label}. $detail"
+}
+
+/**
+ * Every new feature that ships switched off, with its status. Add one entry per feature, starting at
+ * [FeatureStage.EXPERIMENTAL], and pass it to the feature's `BoolSpec(feature = …)`. Move it up only
+ * with evidence from a real Portal; [problems] fails the build when Stable has none.
+ */
+object FeatureRegistry {
+  val all: List<FeatureStatus> = emptyList()
+
+  /** Why [entries] may not ship; empty when they are fine. */
+  fun problems(entries: List<FeatureStatus>): List<String> = buildList {
+    entries.groupBy { it.id }.filterValues { it.size > 1 }.keys.forEach { add("$it: listed twice") }
+    entries.forEach { e ->
+      if (e.id.isBlank() || e.title.isBlank()) add("${e.id}: needs an id and a title")
+      if (!e.note.trim().endsWith(".")) add("${e.id}: the note must be a full sentence")
+      if (e.evidenceDate != null && runCatching { LocalDate.parse(e.evidenceDate) }.isFailure)
+          add("${e.id}: the evidence date must be yyyy-mm-dd")
+      if (e.stage == FeatureStage.STABLE && (e.evidenceVersion.isNullOrBlank() || e.evidenceDate.isNullOrBlank()))
+          add("${e.id}: Stable needs an evidence version and date")
+    }
+  }
+}
