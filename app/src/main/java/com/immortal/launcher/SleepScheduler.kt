@@ -81,6 +81,8 @@ object SleepScheduler {
   /** The window as last applied, so a clock change acts only when it moved the Portal into or out of it. */
   @Volatile private var insideWindow = false
 
+  /** A sleep timer that runs out during an alarm tries again this much later. */
+  private const val WAKING_RETRY_MS = 5 * 60_000L
   private const val TIMER_PREFS = "immortal_sleep_timer"
   private const val KEY_TIMER_ENDS = "ends_at"
   const val ACTION_IDLE = "com.immortal.launcher.SLEEP_IDLE"
@@ -168,11 +170,24 @@ object SleepScheduler {
 
   /** Puts the panel off for the dark overnight window. */
   internal fun darkenForWindow(context: Context) {
+    if (ScreenOwner.waking() != null) return
     darkByWindow = ScreenControl.sleep(context)
   }
 
   /** elapsedRealtime of the last real user wake or launcher touch, or 0 when none this process. */
   fun lastInteractionElapsedMs(): Long = lastUserWakeAt
+
+  /** An alarm or the sunrise light begins: no countdown from before may turn the screen off under it. */
+  fun onWakingStarted(context: Context) = cancelIdle(context)
+
+  /**
+   * The alarm or light is over. Inside the overnight window the rest state it interrupted comes back: after a session
+   * when somebody turned it off, at once when nobody did.
+   */
+  fun onWakingEnded(context: Context, attended: Boolean) {
+    if (ScreenOwner.waking() != null || !isOvernightNow(context)) return
+    if (attended) startNightSession(context) else enterOvernightRest(context)
+  }
 
   /** The launcher is no longer foreground: drop any pending overnight re-sleep. */
   fun onLeftLauncher() {
@@ -188,6 +203,7 @@ object SleepScheduler {
 
   /** The daytime idle alarm fired: turn the system Dream off so it can't re-light, then blank. */
   fun onIdleElapsed(context: Context) {
+    if (ScreenOwner.waking() != null) return
     val cfg = ScreensaverConfig.load(context)
     if (!cfg.enabled || !cfg.idleSleepOn) return
     SettingsGuard.setSystemScreensaverEnabled(context, false)
@@ -256,6 +272,12 @@ object SleepScheduler {
     setSleepTimerEnd(context, 0L)
     val cfg = ScreensaverConfig.load(context)
     if (!cfg.sleepTimerEnabled) return
+    if (ScreenOwner.waking() != null) {
+      val at = System.currentTimeMillis() + WAKING_RETRY_MS
+      setAlarm(context, at, ACTION_SLEEP_TIMER, RC_SLEEP_TIMER)
+      setSleepTimerEnd(context, at)
+      return
+    }
     sleepNow(context, pauseAudio = cfg.pauseAudioOnSleep, closeApp = cfg.closeAppOnSleep)
   }
 
@@ -465,6 +487,10 @@ object SleepScheduler {
    * we force the system Dream off for the window first (so the stock dream can't re-light over us).
    */
   private fun enterOvernightRest(context: Context) {
+    ScreenOwner.waking()?.let { owner ->
+      Log.i(TAG, "overnight rest waits: ${owner.log}") // onWakingEnded applies it
+      return
+    }
     SettingsGuard.reaffirmScreensaver(context) // inside the window this forces the system Dream off
     if (ScreensaverConfig.load(context).overnightNightClock) {
       cancelIdle(context) // the bedside clock stays up; no stray daytime idle alarm may blank it
