@@ -28,6 +28,7 @@ internal object MusicHistoryFeature {
   private const val TAG = "HearthpaneMusicHistory"
   private const val PREFS = "music_history"
   private const val KEY = "plays_v1"
+  private const val KEY_CLEARED = "cleared_at"
 
   private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main) }
   private val flow = MutableStateFlow<List<MusicPlay>>(emptyList())
@@ -82,12 +83,29 @@ internal object MusicHistoryFeature {
     if (!HouseholdBus.send(context, MusicHistoryCodec.PLAYED, MusicHistoryCodec.encodeWire(play))) {
       Log.i(TAG, "play kept on this Portal only (no household key yet)")
     }
+    repeatClear(context)
   }
 
-  private fun apply(context: Context, change: MusicHistoryCodec.Change) = change(context) { list ->
-    when (change) {
-      is MusicHistoryCodec.Change.Clear -> MusicHistory.clearedAt(list, change.atMs)
-      is MusicHistoryCodec.Change.Remove -> MusicHistory.remove(list, change.videoId)
+  /** With every play, so a Portal that was off during "Clear on every Portal" catches up. */
+  private fun repeatClear(context: Context) {
+    val at = MusicHistory.clearToRepeat(prefs(context).getLong(KEY_CLEARED, 0L), System.currentTimeMillis()) ?: return
+    broadcast(context, MusicHistoryCodec.Change.Clear(at))
+  }
+
+  /** Kept by every Portal that hears a clear, so any of them can pass it on. */
+  @Synchronized
+  private fun rememberClear(context: Context, atMs: Long) {
+    val p = prefs(context)
+    if (atMs in p.getLong(KEY_CLEARED, 0L) + 1..System.currentTimeMillis()) p.edit().putLong(KEY_CLEARED, atMs).apply()
+  }
+
+  private fun apply(context: Context, change: MusicHistoryCodec.Change) {
+    if (change is MusicHistoryCodec.Change.Clear) rememberClear(context, change.atMs)
+    change(context) { list ->
+      when (change) {
+        is MusicHistoryCodec.Change.Clear -> MusicHistory.clearedAt(list, change.atMs)
+        is MusicHistoryCodec.Change.Remove -> MusicHistory.remove(list, change.videoId)
+      }
     }
   }
 

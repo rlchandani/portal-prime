@@ -28,6 +28,7 @@ internal object MusicHistory {
   const val MAX_ENTRIES = 200
   /** Playing the same video again in the same room within this window moves its time instead of adding. */
   const val REPLAY_WINDOW_MS = 10 * 60_000L
+  const val CLEAR_RESEND_MS = 30 * 24 * 60 * 60_000L
   /** "Recently played" shown under an empty search field. */
   const val EMPTY_FIELD_ROWS = 5
 
@@ -53,6 +54,14 @@ internal object MusicHistory {
   /** A household "clear" sent at [clearedAtMs] keeps anything played after it (a newer song elsewhere). */
   fun clearedAt(history: List<MusicPlay>, clearedAtMs: Long): List<MusicPlay> =
       history.filter { it.playedAtMs > clearedAtMs }
+
+  /**
+   * The clear to send again at [nowMs], or null: a Portal that was off when it was sent still has the old songs. After
+   * [CLEAR_RESEND_MS] it is let go. Repeating it is harmless: anything played since stays. One from a clock running ahead
+   * is never repeated: it would keep deleting new songs.
+   */
+  fun clearToRepeat(clearedAtMs: Long, nowMs: Long): Long? =
+      clearedAtMs.takeIf { it in 1L..nowMs && nowMs - it < CLEAR_RESEND_MS }
 
   /** "Living Area · 2 h ago". */
   fun where(play: MusicPlay, nowMs: Long): String =
