@@ -120,7 +120,7 @@ class WorldClockDirectoryTest {
     assertEquals(listOf(
         WorldClockPlace("Portland", "Oregon, United States", "America/Los_Angeles"),
         // Newer spelling than this Portal's tz data: Android would silently show GMT for it.
-        WorldClockPlace("Kyiv", "Ukraine", "Europe/Kiev")), WorldClockOnlineSearch.parse(answer, directory))
+        WorldClockPlace("Kyiv", "Ukraine", "Europe/Kiev")), PlaceGeocoder.parse(answer) { WorldClockOnlineSearch.place(it, directory) })
   }
 
   @Test fun onlineSaysOfflineApartFromNotFound() {
@@ -145,8 +145,8 @@ class WorldClockDirectoryTest {
     val places = (1..500).joinToString(",") {
       """{"name":"$it${"x".repeat(5000)}","admin1":"${"y".repeat(5000)}","country":"Z","timezone":"Asia/Tokyo"}"""
     }
-    val parsed = WorldClockOnlineSearch.parse("""{"results":[$places]}""", directory)
-    assertEquals(WorldClockOnlineSearch.MAX_RESULTS, parsed.size)
+    val parsed = PlaceGeocoder.parse("""{"results":[$places]}""") { WorldClockOnlineSearch.place(it, directory) }
+    assertEquals(PlaceGeocoder.MAX_RESULTS, parsed.size)
     assertTrue(parsed.all { it.city.length <= WorldClocks.MAX_NAME && it.area.length <= WorldClockOnlineSearch.MAX_AREA })
   }
 

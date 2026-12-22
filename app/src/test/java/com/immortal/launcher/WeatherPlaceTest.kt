@@ -144,7 +144,7 @@ class WeatherPlaceTest {
       {"name":"","latitude":1.0,"longitude":1.0},{"name":"No coordinates"}]}"""
 
   @Test fun theSearchReadsNamesRegionsAndCoordinates() {
-    val places = WeatherPlaceSearch.parse(answer)
+    val places = PlaceGeocoder.parse(answer, WeatherPlaceSearch::place)
     assertEquals(listOf("Portland, Oregon, United States", "Portland, Maine, United States", "Tokyo, Japan"),
         places.map { it.name })
     assertEquals(45.52345, places[0].lat, 1e-9)
@@ -162,7 +162,7 @@ class WeatherPlaceTest {
   }
 
   @Test fun theQueryIsEscaped() {
-    val url = WeatherPlaceSearch.url("São Paulo&count=99", "pt")
+    val url = PlaceGeocoder.url("São Paulo&count=99", "pt")
     assertTrue(url, "name=S%C3%A3o+Paulo%26count%3D99&count=8&language=pt" in url)
   }
 
@@ -184,7 +184,7 @@ class WeatherPlaceTest {
   @Test fun aSlowAnswerSaysSoAndStillArrives() = runBlocking {
     var slow = 0
     val release = CountDownLatch(1)
-    val result = WeatherPlaceSearch.await(CoroutineScope(Dispatchers.Default), slowAfterMs = 20, giveUpAfterMs = 10_000,
+    val result = PlaceGeocoder.await(CoroutineScope(Dispatchers.Default), slowAfterMs = 20, giveUpAfterMs = 10_000,
         onSlow = { slow++; release.countDown() }) {
       release.await(5, TimeUnit.SECONDS)
       PlaceSearchResult.Found(listOf(boston))
@@ -196,9 +196,9 @@ class WeatherPlaceTest {
   @Test fun aStuckRequestStopsWaitingWithoutBeingInterruptible() = runBlocking {
     val release = CountDownLatch(1)
     try {
-      val result = WeatherPlaceSearch.await(CoroutineScope(Dispatchers.Default), slowAfterMs = 10, giveUpAfterMs = 40,
+      val result = PlaceGeocoder.await(CoroutineScope(Dispatchers.Default), slowAfterMs = 10, giveUpAfterMs = 40,
           onSlow = {}) { release.await(20, TimeUnit.SECONDS); PlaceSearchResult.NoMatches }
-      assertEquals(PlaceSearchResult.Unavailable, result)
+      assertNull(result)
       assertEquals(1L, release.count)
     } finally { release.countDown() }
   }

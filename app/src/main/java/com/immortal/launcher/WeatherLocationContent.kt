@@ -100,9 +100,9 @@ private fun WeatherPlaceSearchForm(state: PlaceSearchState, onState: (PlaceSearc
     running?.cancel()
     onState(PlaceSearchState.Searching())
     running = scope.launch {
-      val result = WeatherPlaceSearch.await(scope, onSlow = { onState(PlaceSearchState.Searching(slow = true)) }) {
-        WeatherPlaceSearch.search(asked, Locale.getDefault().language) { Http.getString(it, readTimeoutMs = 8_000) }
-      }
+      val result = PlaceGeocoder.await(scope, onSlow = { onState(PlaceSearchState.Searching(slow = true)) }) {
+        WeatherPlaceSearch.search(asked, Locale.getDefault().language, PlaceGeocoder::fetch)
+      } ?: PlaceSearchResult.Unavailable
       onState(PlaceSearchState.Done(asked, result))
     }
   }

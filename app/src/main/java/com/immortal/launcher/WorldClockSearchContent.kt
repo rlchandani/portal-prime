@@ -32,7 +32,7 @@ import kotlinx.coroutines.withContext
 /** What the online half of the search is doing; the offline half answers as you type. */
 private sealed interface OnlineSearch {
   data object Idle : OnlineSearch
-  data object Searching : OnlineSearch
+  data class Searching(val slow: Boolean = false) : OnlineSearch
   data class Done(val query: String, val result: WorldClockOnlineSearch.Result) : OnlineSearch
 }
 
@@ -67,13 +67,11 @@ internal fun WorldClockSearch(clocks: List<WorldClock>, onAdd: (WorldClockPlace)
     val asked = query.trim()
     keyboard?.hide()
     running?.cancel()
-    online = OnlineSearch.Searching
+    online = OnlineSearch.Searching()
     running = scope.launch {
-      val result = withContext(Dispatchers.IO) {
-        WorldClockOnlineSearch.search(asked, locale.language, from) {
-          Http.getString(it, readTimeoutMs = 8_000, maxBytes = WorldClockOnlineSearch.MAX_REPLY_BYTES)
-        }
-      }
+      val result = PlaceGeocoder.await(scope, onSlow = { online = OnlineSearch.Searching(slow = true) }) {
+        WorldClockOnlineSearch.search(asked, locale.language, from, PlaceGeocoder::fetch)
+      } ?: WorldClockOnlineSearch.Result.Unavailable
       online = OnlineSearch.Done(asked, result)
     }
   }
@@ -104,7 +102,8 @@ internal fun WorldClockSearch(clocks: List<WorldClock>, onAdd: (WorldClockPlace)
         SettingsStatusLine("No match in this Portal’s own list. Try searching online.")
       }
       SettingsCardGap()
-      if (online is OnlineSearch.Searching) SettingsStatusLine("Searching online…")
+      val waiting = online as? OnlineSearch.Searching
+      if (waiting != null) SettingsStatusLine(if (waiting.slow) "Still searching. The connection is slow." else "Searching online…")
       else CardPillButton("Search online for “${query.trim()}”") { searchOnline(from) }
     }
     if (searching && from == null) SettingsStatusLine("Loading places…")

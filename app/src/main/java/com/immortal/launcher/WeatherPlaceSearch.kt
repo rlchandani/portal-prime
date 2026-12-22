@@ -6,11 +6,6 @@
  */
 package com.immortal.launcher
 
-import java.net.URLEncoder
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 internal sealed interface PlaceSearchResult {
@@ -21,60 +16,25 @@ internal sealed interface PlaceSearchResult {
   object Unavailable : PlaceSearchResult
 }
 
-/** City search for the weather location, on Open-Meteo's keyless geocoder (the forecast's own service). */
+/** City search for the weather location, on the shared [PlaceGeocoder] (the forecast's own service). */
 internal object WeatherPlaceSearch {
   /** The geocoder answers nothing for a single letter. */
   const val MIN_QUERY = 2
-  private const val MAX_QUERY = 100
-  private const val MAX_RESULTS = 8
-  const val SLOW_AFTER_MS = 3_000L
-  const val GIVE_UP_AFTER_MS = 15_000L
 
   fun canSearch(query: String): Boolean = query.trim().length >= MIN_QUERY
 
-  fun url(name: String, language: String): String =
-      "https://geocoding-api.open-meteo.com/v1/search?name=" + URLEncoder.encode(name, "UTF-8") +
-          "&count=$MAX_RESULTS&language=" + URLEncoder.encode(language, "UTF-8") + "&format=json"
-
-  /** Blocking. The geocoder knows only plain names, so "Portland, Maine" falls back to "Portland", Maine first. */
+  /** Blocking. */
   fun search(query: String, language: String, fetch: (String) -> String?): PlaceSearchResult {
-    val full = query.trim().take(MAX_QUERY)
-    val city = full.substringBefore(',').trim()
-    val area = full.substringAfter(',', "").trim()
-    for (name in listOf(full, city).filter(::canSearch).distinct()) {
-      val body = fetch(url(name, language)) ?: return PlaceSearchResult.Unavailable
-      val places = runCatching { parse(body) }.getOrNull() ?: return PlaceSearchResult.Unavailable
-      if (places.isNotEmpty()) return PlaceSearchResult.Found(
-          if (area.isEmpty()) places else places.sortedByDescending { it.region.contains(area, ignoreCase = true) })
-    }
-    return PlaceSearchResult.NoMatches
+    val places = PlaceGeocoder.search(query, language, MIN_QUERY, fetch, WeatherPlace::region, ::place)
+    return if (places == null) PlaceSearchResult.Unavailable
+    else if (places.isEmpty()) PlaceSearchResult.NoMatches else PlaceSearchResult.Found(places)
   }
 
-  /** Throws on a body that isn't the geocoder's; entries without a name or coordinates are skipped. */
-  fun parse(json: String): List<WeatherPlace> {
-    val results = JSONObject(json).optJSONArray("results") ?: return emptyList()
-    return (0 until results.length()).mapNotNull { index ->
-      val r = results.optJSONObject(index) ?: return@mapNotNull null
-      val name = r.optString("name").trim()
-      if (name.isEmpty()) return@mapNotNull null
-      val label = listOf(name, r.optString("admin1").trim(), r.optString("country").trim())
-          .filter { it.isNotEmpty() }.distinct().joinToString(", ")
-      WeatherPlace.parse(WeatherPlace(label, r.optDouble("latitude"), r.optDouble("longitude")).encode())
-    }.distinct()
-  }
-
-  /**
-   * [load]'s answer from a worker of [scope]. A blocked request can't be interrupted, so this stops waiting for it
-   * instead: [onSlow] after [slowAfterMs], and [PlaceSearchResult.Unavailable] after [giveUpAfterMs].
-   */
-  suspend fun await(scope: CoroutineScope, slowAfterMs: Long = SLOW_AFTER_MS, giveUpAfterMs: Long = GIVE_UP_AFTER_MS,
-      onSlow: () -> Unit, load: () -> PlaceSearchResult): PlaceSearchResult {
-    val answer = scope.async(Dispatchers.IO) { runCatching(load).getOrDefault(PlaceSearchResult.Unavailable) }
-    try {
-      withTimeoutOrNull(slowAfterMs) { answer.await() }?.let { return it }
-      onSlow()
-      return withTimeoutOrNull(giveUpAfterMs - slowAfterMs) { answer.await() } ?: PlaceSearchResult.Unavailable
-    } finally { answer.cancel() }
+  /** Null without a name or real coordinates. */
+  fun place(answer: JSONObject): WeatherPlace? {
+    val name = answer.optString("name").trim().ifEmpty { return null }
+    val label = listOf(name, PlaceGeocoder.area(answer, name)).filter { it.isNotEmpty() }.joinToString(", ")
+    return WeatherPlace.parse(WeatherPlace(label, answer.optDouble("latitude"), answer.optDouble("longitude")).encode())
   }
 }
 
