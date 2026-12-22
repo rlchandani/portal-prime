@@ -76,6 +76,10 @@ class PhotoFramePreviewActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    if (ScreenOwner.reclaim(this)) {
+      finish()
+      return
+    }
     // Immersive fullscreen.
     WindowCompat.setDecorFitsSystemWindows(window, false)
     WindowInsetsControllerCompat(window, window.decorView).apply {
@@ -204,6 +208,7 @@ class PhotoFramePreviewActivity : ComponentActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
+    if (!isFinishing && ScreenOwner.reclaim(this)) return
     val config = ScreensaverConfig.load(this)
     val now = OvernightFrame.of(SleepScheduler.isOvernightNow(this), config.overnightNightClock, config.nightClockTone)
     when (OvernightRelaunch.of(overnightMode, now)) {

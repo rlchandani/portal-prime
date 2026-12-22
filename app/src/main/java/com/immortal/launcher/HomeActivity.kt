@@ -260,6 +260,8 @@ class HomeActivity : ComponentActivity() {
   // settings, put them back every time Immortal comes to the foreground.
   override fun onResume() {
     super.onResume()
+    // Nothing else here can stop a ring: Home (a start-up app returning, a remote command) must not leave it behind.
+    ScreenOwner.reclaim(this)
     // Meta's cold bootstrap sends MAIN/HOME/CLEAR_TOP to the default launcher. This transient
     // resume is still part of Calls; apply bounded recovery before treating it as the user's return.
     val incoming = pendingResumeIntent

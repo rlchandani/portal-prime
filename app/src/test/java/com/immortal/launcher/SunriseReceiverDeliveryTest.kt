@@ -24,6 +24,8 @@ import org.mockito.stubbing.Answer
 
 /** Production receiver/config/scheduler; preferences and Android effects are captured locally. */
 class SunriseReceiverDeliveryTest {
+  @org.junit.After fun lightOff() = WakeLightState.ended()
+
   @Test fun oneShotFiresOnceDisablesOnlyEnabledAndArmsNoNextOccurrence() {
     val fixture = Fixture()
     fixture.withPlatform {
@@ -163,7 +165,7 @@ class SunriseReceiverDeliveryTest {
             Mockito.mockStatic(PendingIntent::class.java, Answer<Any?> { call ->
               if (call.method.name in setOf("getActivity", "getBroadcast")) pending
               else Mockito.RETURNS_DEFAULTS.answer(call)
-            }).use { operation() }
+            }).use { Mockito.mockStatic(android.util.Log::class.java).use { operation() } }
           }
         }
       }

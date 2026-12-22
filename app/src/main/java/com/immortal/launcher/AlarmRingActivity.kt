@@ -7,6 +7,8 @@
 
 package com.immortal.launcher
 
+import android.content.Intent
+import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -55,6 +57,10 @@ import kotlinx.coroutines.delay
 class AlarmRingActivity : ComponentActivity() {
   companion object {
     const val EXTRA_LABEL = "alarm_label"
+
+    internal fun intent(context: Context, ring: AlarmRinging.Ring): Intent = Intent(context, AlarmRingActivity::class.java)
+        .putExtra(EXTRA_LABEL, ring.label)
+        .putExtra(AlarmRinging.EXTRA_ID, ring.id)
   }
   private var preview = false
   private var label = "Alarm"
@@ -104,7 +110,7 @@ class AlarmRingActivity : ComponentActivity() {
   }
 
   private fun snooze() {
-    if (!preview) AlarmRinging.snooze(this, fallback = AlarmRinging.Ring(alarmId, label, System.currentTimeMillis()))
+    if (!preview) AlarmRinging.snooze(this, fallback = AlarmRinging.Ring(alarmId, label, MonotonicMs.now()))
     finish()
   }
 

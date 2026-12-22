@@ -52,6 +52,12 @@ class PhotoDreamService : DreamService() {
     pinnedOrigin = PinnedAppScreensaver.hasPin()
     ImmortalDreamNavigation.attached(this)
     PinnedAppScreensaver.nativeDreamAttached()
+    // The system started a dream over a ringing alarm: leave at once, before any photo is drawn.
+    ScreenOwner.waking()?.let { owner ->
+      Log.i(TAG, "attached: ${owner.log}; ending the dream")
+      finish()
+      return
+    }
     // Counted like a Control Center window: its photos and textures are dropped 4 s after it goes.
     if (!gpuCounted) { gpuCounted = true; CcGpuTrim.instance.started() }
     // DreamService installs Android's separate Dream window animation. It can keep a
@@ -247,6 +253,9 @@ internal object ImmortalDreamNavigation {
     continuation.finish()
     return true
   }
+
+  /** Ends a running dream for an alarm ([ScreenOwner.makeWay]); the frame Activity stays below the ring screen. */
+  fun endDream() { active.get()?.finish() }
 
   fun dismissForNavigation(): Boolean {
     val service = active.get()

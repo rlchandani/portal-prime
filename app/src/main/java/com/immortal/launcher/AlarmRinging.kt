@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * (it watches [ringing]). A ring counts as over once [AlarmSound]'s two-minute auto-silence has passed.
  */
 internal object AlarmRinging {
-  /** [id] is the alarm's slot ([MoreAlarms.MAIN_ID] for the main alarm). */
+  /** [id] is the alarm's slot ([MoreAlarms.MAIN_ID] for the main alarm); [sinceMs] is on [MonotonicMs]'s clock. */
   data class Ring(val id: Int, val label: String, val sinceMs: Long)
 
   /** AlarmSound's auto-silence plus a little slack. */
@@ -32,16 +32,20 @@ internal object AlarmRinging {
   /** The ring still under way at [now]; null once it auto-silenced. Pure. */
   fun active(ring: Ring?, now: Long): Ring? = ring?.takeIf { now - it.sinceMs in 0..RING_MS }
 
-  fun current(now: Long = System.currentTimeMillis()): Ring? = active(state.value, now)
+  fun current(now: Long = MonotonicMs.now()): Ring? = active(state.value, now)
 
-  fun started(id: Int, label: String, now: Long = System.currentTimeMillis()) { state.value = Ring(id, label, now) }
+  fun started(id: Int, label: String, now: Long = MonotonicMs.now()): Ring =
+      Ring(id, label, now).also { state.value = it }
+
+  /** Forgets the ring without touching sound or screen (tests share this process-wide state). */
+  internal fun dismissForTest() { state.value = null }
 
   /**
    * Stops the ring and rings again in [minutes]; null when nothing was ringing. The ringing screen passes its own
    * alarm as [fallback] so its button always works, even for a ring this process no longer remembers.
    */
   fun snooze(context: Context, minutes: Int = AlarmSnooze.MINUTES, fallback: Ring? = null,
-      now: Long = System.currentTimeMillis()): Ring? {
+      now: Long = MonotonicMs.now()): Ring? {
     val ring = take(now) ?: fallback ?: return null
     silence(context)
     val app = context.applicationContext
@@ -62,7 +66,7 @@ internal object AlarmRinging {
    * Stops the ring for good (the next occurrence stays armed); null when nothing was ringing. The ringing screen
    * passes [force] so Dismiss always silences it.
    */
-  fun dismiss(context: Context, force: Boolean = false, now: Long = System.currentTimeMillis()): Ring? {
+  fun dismiss(context: Context, force: Boolean = false, now: Long = MonotonicMs.now()): Ring? {
     val ring = take(now)
     if (ring == null && !force) return null
     silence(context)

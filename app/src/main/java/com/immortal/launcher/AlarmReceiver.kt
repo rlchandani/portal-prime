@@ -30,9 +30,11 @@ class AlarmReceiver : BroadcastReceiver() {
     val cfg = stored ?: if (snooze) AlarmConfig.Config(false, 0, 0, "Alarm", emptySet()) else return
     if (!AlarmDeliveryPolicy.shouldRing(cfg.enabled, snooze)) return
     val label = intent.getStringExtra(AlarmRingActivity.EXTRA_LABEL)?.takeIf { snooze } ?: cfg.label
+    // Before anything touches the screen: an ending dream must already see that the alarm owns it.
+    val ring = AlarmRinging.started(id, label)
     AlarmSound.start(context)
-    AlarmRinging.started(id, label)
-    showAlert(context, id, label)
+    ScreenOwner.makeWay(context)
+    showAlert(context, ring)
     if (!AlarmDeliveryPolicy.shouldAdvanceSchedule(snooze)) return
     if (cfg.days.isEmpty()) {
       // One-shot alarm (no repeat days): turn it off after firing so it doesn't re-arm for the
@@ -51,11 +53,9 @@ class AlarmReceiver : BroadcastReceiver() {
    * full-screen activity even from the background / lock screen. We also try a direct
    * start (harmless on API 28 where it's allowed and is a no-op duplicate otherwise).
    */
-  private fun showAlert(context: Context, id: Int, label: String) {
+  private fun showAlert(context: Context, ring: AlarmRinging.Ring) {
     val activity =
-        Intent(context, AlarmRingActivity::class.java)
-            .putExtra(AlarmRingActivity.EXTRA_LABEL, label)
-            .putExtra(AlarmRinging.EXTRA_ID, id)
+        AlarmRingActivity.intent(context, ring)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
     val pi =
@@ -74,7 +74,7 @@ class AlarmReceiver : BroadcastReceiver() {
     val notif =
         Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(label)
+            .setContentTitle(ring.label)
             .setContentText("Alarm")
             .setContentIntent(pi)
             .setCategory(Notification.CATEGORY_ALARM)

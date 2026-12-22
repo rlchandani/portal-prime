@@ -7,6 +7,8 @@
 
 package com.immortal.launcher
 
+import android.content.Intent
+import android.content.Context
 import android.os.Bundle
 import com.immortal.launcher.ui.theme.ProvideHearthpaneTouchTargets
 import android.view.WindowManager
@@ -48,6 +50,10 @@ class WakeLightActivity : ComponentActivity() {
   companion object {
     const val EXTRA_RAMP_MIN = "ramp_min"
     const val EXTRA_CHIME = "chime"
+
+    internal fun intent(context: Context, light: WakeLightState.Light): Intent = Intent(context, WakeLightActivity::class.java)
+        .putExtra(EXTRA_RAMP_MIN, light.rampMinutes)
+        .putExtra(EXTRA_CHIME, light.chime)
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -66,6 +72,7 @@ class WakeLightActivity : ComponentActivity() {
 
   private fun dismiss() {
     if (isFinishing) return
+    WakeLightState.ended()
     BriefingLauncher.afterWake(this)
     finish()
   }

@@ -43,8 +43,7 @@ internal class DreamHandover(
             cfg.batterySaver, DreamPolicy.isPowered(context)),
         roomEmpty = IdleFramePolicy.roomEmpty(PresenceHub.current),
         screenInteractive = context.getSystemService(PowerManager::class.java)?.isInteractive != false,
-        screenOwnedElsewhere = RoutineScreenState.ownsScreen() || InstallAutoConfirm.isArmed() ||
-            YtVideoScreenState.ownsScreen(),
+        screenOwnedElsewhere = ScreenOwner.ownsScreen(),
         pinned = pinnedOrigin || PinnedAppScreensaver.hasPin(),
         bridged = DreamHandoverPolicy.bridged(DreamPolicy.inStockHandoff,
             System.currentTimeMillis() - DreamPolicy.bridgeAt),

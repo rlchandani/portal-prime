@@ -417,8 +417,7 @@ object SleepScheduler {
         frameHoldsScreen = DreamPolicy.holdScreenOn(cfg.presenceMode, DreamPolicy.hasBattery(context),
             cfg.batterySaver, DreamPolicy.isPowered(context)),
         screenInteractive = isInteractive(context),
-        screenOwnedElsewhere = RoutineScreenState.ownsScreen() || InstallAutoConfirm.isArmed() ||
-            YtVideoScreenState.ownsScreen() || RoutineScheduler.inCall(context) ||
+        screenOwnedElsewhere = ScreenOwner.ownsScreen() || RoutineScheduler.inCall(context) ||
             // A handoff left over from last evening is not a call: it must not keep the panel black.
             (DreamPolicy.inStockHandoff && !DreamPolicy.bridgeIsStale(DreamPolicy.bridgeAt, System.currentTimeMillis())),
     )

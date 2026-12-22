@@ -146,6 +146,10 @@ internal class PinnedAppFrameHost(private val service: AccessibilityService) : P
         QuickBar.setPinState(eligible(foreground), pinned, covered || nativeCover)
     }
 
+    override fun yieldToWaking() {
+        if (!closed) removeSurface() // the curtain is above every Activity, the ring screen included
+    }
+
     override fun nativeDreamAttached() {
         if (closed || !pinned) return
         nativeCover = true

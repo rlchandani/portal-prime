@@ -24,6 +24,8 @@ internal interface PinnedScreensaverHost {
     fun nativeDreamDetached()
     fun nativeDreamTapped(): Boolean = true
     fun markSessionExpired() {}
+    /** An alarm is about to open under this curtain: take the curtain away. */
+    fun yieldToWaking() {}
     fun revealCover(): Boolean = false
     fun status(): JSONObject
 }
@@ -52,7 +54,9 @@ internal object PinnedAppScreensaver {
     fun nativeDreamAttached() { owner?.nativeDreamAttached() }
     fun nativeDreamDetached() { owner?.nativeDreamDetached() }
     fun nativeDreamTapped(): Boolean = owner?.nativeDreamTapped() ?: !expiredPin
-    fun showFrame(): Boolean = owner?.takeIf { it.pinned }?.showFrame() == true
+    /** Every way to raise the curtain ends here, so the [ScreenOwner] rule does too. */
+    fun showFrame(): Boolean = ScreenOwner.waking() == null && owner?.takeIf { it.pinned }?.showFrame() == true
+    fun yieldToWaking() { owner?.yieldToWaking() }
     fun pinCurrent(): Boolean {
         val applied = owner?.pinCurrent() == true
         if (applied) expiredPin = false
@@ -66,7 +70,10 @@ internal object PinnedAppScreensaver {
 
     /** Choose and launch on main together: no worker-side stale 'unpinned' decision. */
     fun selectFrame(legacyLaunch: () -> Boolean): JSONObject = onMain {
-        if (hasPin()) {
+        val waking = ScreenOwner.waking()
+        if (waking != null) {
+            JSONObject().put("ok", false).put("result", "alarm_on_screen").put("reason", waking.log)
+        } else if (hasPin()) {
             val shown = showFrame()
             status().put("ok", shown).put("result", if (shown) "shown" else "pinned_return_unavailable")
         } else JSONObject().put("ok", legacyLaunch()).put("result", "legacy_frame_requested")

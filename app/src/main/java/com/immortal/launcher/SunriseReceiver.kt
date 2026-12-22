@@ -23,7 +23,10 @@ class SunriseReceiver : BroadcastReceiver() {
     if (intent?.action != SunriseScheduler.ACTION_FIRE) return
     val cfg = SunriseConfig.load(context)
     if (cfg.enabled) {
-      showWakeLight(context, cfg)
+      // Before anything touches the screen: an ending dream must already see that the light owns it.
+      val light = WakeLightState.started(cfg.rampMinutes, cfg.chime)
+      ScreenOwner.makeWay(context)
+      showWakeLight(context, light)
       // Empty repeat days mean one-shot: retain its settings but stop tomorrow's rearm.
       if (cfg.days.isEmpty()) SunriseConfig.setEnabled(context, false)
     }
@@ -38,11 +41,9 @@ class SunriseReceiver : BroadcastReceiver() {
    * full-screen activity even from the background / lock screen. We also try a direct
    * start (harmless on API 28 where it's allowed and is a no-op duplicate otherwise).
    */
-  private fun showWakeLight(context: Context, cfg: SunriseConfig.Config) {
+  private fun showWakeLight(context: Context, light: WakeLightState.Light) {
     val activity =
-        Intent(context, WakeLightActivity::class.java)
-            .putExtra(WakeLightActivity.EXTRA_RAMP_MIN, cfg.rampMinutes)
-            .putExtra(WakeLightActivity.EXTRA_CHIME, cfg.chime)
+        WakeLightActivity.intent(context, light)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
     val pi =

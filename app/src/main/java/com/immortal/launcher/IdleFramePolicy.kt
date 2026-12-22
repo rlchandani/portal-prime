@@ -38,7 +38,7 @@ internal object IdleFramePolicy {
       val homeFocused: Boolean,
       /** Something on Home holds the screen awake (playing music, the Apps page, a tool): no timeout would come. */
       val homeKeepsScreenOn: Boolean,
-      /** A routine, an install confirmation or a YouTube video owns the screen. */
+      /** [ScreenOwner]: an alarm, the sunrise light, a routine, an install confirmation or a video. */
       val screenOwnedElsewhere: Boolean,
   )
 

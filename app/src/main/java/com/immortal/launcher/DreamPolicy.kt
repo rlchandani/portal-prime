@@ -225,27 +225,16 @@ object DreamPolicy {
     // companion). SUPPRESSED (a Calls handoff) leaves presence untouched.
     PresenceHub.onDreamStopped(context, verdict)
     if (!recoverImmortalFrame || verdict != DreamStopVerdict.REDREAM) return
+    // Before the overnight rule: an alarm inside the dark window must be neither covered nor blanked. A relaunched
+    // frame would open over the owner half a second after it appears.
+    ScreenOwner.current()?.let { owner ->
+      Log.i(TAG, "${owner.log}; not relaunching frame")
+      return
+    }
     // Inside the overnight window the SleepScheduler owns the screen. In dark mode, relaunching the
     // frame would wake the screen just to blank it again — a flash every time a stray sibling/system
     // dream cycles overnight (issue #73). Let the scheduler re-blank in place instead.
     if (SleepScheduler.handleRedreamDuringOvernight(context)) return
-    // A routine takeover wakes the screen out of the dream; relaunching the frame here would cover
-    // the routine half a second after it appears. The routine owns the screen until it ends.
-    if (RoutineScreenState.ownsScreen()) {
-      Log.i(TAG, "routine on screen; not relaunching frame")
-      return
-    }
-    // A headless install's system confirmation owns the screen: a relaunched frame would cover
-    // and pause that dialog, and Android 10 disables its Install button while it is paused.
-    if (InstallAutoConfirm.isArmed()) {
-      Log.i(TAG, "install confirmation on screen; not relaunching frame")
-      return
-    }
-    // A playing YouTube video owns the screen (the photo frame would cover the official player).
-    if (YtVideoScreenState.ownsScreen()) {
-      Log.i(TAG, "YouTube video playing; not relaunching frame")
-      return
-    }
     if (pinnedOrigin || PinnedAppScreensaver.hasPin()) {
       // An accessibility overlay preserves the underlying external task. Never fall back to
       // the launcher Activity if attaching this curtain fails: that would displace the app.

@@ -25,7 +25,7 @@ internal object DreamHandoverPolicy {
       val frameHoldsScreen: Boolean,
       val roomEmpty: Boolean,
       val screenInteractive: Boolean,
-      /** A routine, an install confirmation or a YouTube video owns the screen. */
+      /** [ScreenOwner]: an alarm, the sunrise light, a routine, an install confirmation or a video. */
       val screenOwnedElsewhere: Boolean,
       /** A pinned app is under this dream ([PinnedAppScreensaver]). */
       val pinned: Boolean,
