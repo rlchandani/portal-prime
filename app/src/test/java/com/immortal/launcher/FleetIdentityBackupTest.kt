@@ -52,6 +52,12 @@ class FleetIdentityBackupTest {
     assertEquals(1_000_000L, file.lastModified())
   }
 
+  @Test fun `without a private folder nothing is written or restored`() {
+    assertTrue(FleetIdentityBackup(null).save(identity))
+    assertNull(FleetIdentityBackup(null).load())
+    assertFalse(File("fleet-identity.json").exists())
+  }
+
   @Test fun `only lost preferences are restored, never a token that is still there`() {
     assertEquals(identity, FleetIdentityBackup.toRestore(storedToken = null, saved = identity))
     assertEquals(identity, FleetIdentityBackup.toRestore(storedToken = " ", saved = identity))

@@ -246,7 +246,8 @@ class MaMusicClientTest {
   @Test fun timesOutAuthThenReconnectsWithNewIdsAndClosesOnDetach() {
     val sockets = CopyOnWriteArrayList<Fake>(); val seen = Seen()
     val client = MaMusicClient(onSelection = { g, s -> seen.selections.add(g to s) },
-        transportFactory = { _, _ -> Fake().also { sockets.add(it) } }, limits = limits.copy(requestTimeoutMs = 80))
+        transportFactory = { _, _ -> Fake().also { sockets.add(it) } }, limits = limits)
+    // The normal 500 ms limit: with 80 ms a busy machine also timed out the second login, which this test answers.
     client.config(config())
     try {
       await { sockets.isNotEmpty() }

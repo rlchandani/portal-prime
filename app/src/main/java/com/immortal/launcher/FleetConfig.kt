@@ -51,7 +51,8 @@ object FleetConfig {
   @Synchronized
   private fun restoreIdentity(c: Context, prefs: SharedPreferences) {
     if (identityBackup != null) return
-    val backup = FleetIdentityBackup(File(c.noBackupFilesDir, "fleet-identity.json"))
+    // noBackupFilesDir is null only on a JVM test mock; File(null, name) would write to the working directory.
+    val backup = FleetIdentityBackup(c.noBackupFilesDir?.let { File(it, "fleet-identity.json") })
     FleetIdentityBackup.toRestore(prefs.getString("token", null), backup.load())?.let {
       Log.w("FleetConfig", "fleet preferences were lost; restored the saved identity")
       // Whether this token was ever readable by other apps was lost with the file, so assume it was.

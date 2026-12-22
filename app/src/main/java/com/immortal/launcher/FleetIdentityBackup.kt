@@ -19,27 +19,28 @@ internal data class FleetIdentity(val token: String, val enabled: Boolean)
  * over USB. The copy lives outside backups ([android.content.Context.getNoBackupFilesDir]) and is only read when the
  * preferences hold no token.
  */
-internal class FleetIdentityBackup(private val file: File) {
+internal class FleetIdentityBackup(private val file: File?) {
   private var last: FleetIdentity? = null
 
   @Synchronized
   fun load(): FleetIdentity? = runCatching {
-    val json = JSONObject(file.readText())
+    val json = JSONObject(file?.readText() ?: return@runCatching null)
     FleetIdentity(json.getString("token"), json.getBoolean("enabled")).takeIf { it.token.isNotBlank() }
   }.getOrNull().also { last = it }
 
   /** Replace the copy whole, so a crash leaves the old or the new one. True when [identity] is the saved one. */
   @Synchronized
   fun save(identity: FleetIdentity): Boolean {
+    val target = file ?: return true
     if (identity == last) return true
-    val temporary = File(file.path + ".tmp")
+    val temporary = File(target.path + ".tmp")
     val saved = runCatching {
-      file.parentFile?.mkdirs()
+      target.parentFile?.mkdirs()
       FileOutputStream(temporary).use {
         it.write(JSONObject().put("token", identity.token).put("enabled", identity.enabled).toString().toByteArray())
         it.fd.sync()
       }
-      temporary.renameTo(file)
+      temporary.renameTo(target)
     }.getOrDefault(false)
     if (saved) last = identity else temporary.delete()
     return saved
