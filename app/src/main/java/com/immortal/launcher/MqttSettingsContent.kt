@@ -102,6 +102,8 @@ internal fun MqttContent() {
     val stored = synchronized(SettingsDomains.mqtt) {
       // Submit only deliberate edits; untouched fields may have newer companion values.
       val changes = baseline.editedValues(host, chosenPort, user, pass, useTls)
+      // The field held the saved password, so an emptied one is a removal, not "unchanged".
+      if ((changes["password"] as? String)?.isBlank() == true) SettingsDomains.mqtt.clearSecret(context, "password")
       if (changes.isNotEmpty()) {
         val body = JSONObject()
         changes.forEach { (key, value) -> body.put(key, value) }
