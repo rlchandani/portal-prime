@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.immortal.launcher.ui.components.OnResumeAfterFirstComposition
 import com.immortal.launcher.ui.theme.PortalPrimeTheme
 
 class NewsSettingsActivity : ComponentActivity() {
@@ -54,6 +55,10 @@ internal fun NewsSettingsContent() {
     var removal by remember { mutableStateOf<NewsConfig.Feed?>(null) }
     val subscribed = remember(feeds) { feeds.map { it.url }.toSet() }
     fun refresh() { feeds = NewsConfig.load(context) }
+    // Tools may have changed the list, from another page of this Activity or from its own.
+    val pageActive = LocalApprovedLauncherPageActive.current
+    LaunchedEffect(pageActive) { if (pageActive) refresh() }
+    OnResumeAfterFirstComposition { refresh() }
     Column {
         ApprovedEditorsCollection("Your news", feeds, key = { it.id }) { feed ->
             ApprovedEditorsCollectionRow(feed.name.ifBlank { "Feed" }, feed.url,
