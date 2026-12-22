@@ -100,3 +100,24 @@ for(const [name,activity] of [
  ['missing binding permission',activityBound.replace('   permission=android.permission.BIND_ACCESSIBILITY_SERVICE\n','')],
  ['wrong binding permission',activityBound.replace('permission=android.permission.BIND_ACCESSIBILITY_SERVICE','permission=com.public.other.PERMISSION')],
 ])test('component-bound fallback rejects '+name,()=>{const r=run({bound:anonymousBound,activity});assert.equal(r.status,1,r.stdout+r.stderr)});
+
+// config.env ships ENABLE_FLEET=false; the explicit flag must still reach the device, the plain run must not.
+const shippedConfig=readFileSync(join(root,'provisioning/config.env'),'utf8');
+const fleetRun=(args,config=shippedConfig)=>{
+ const names=['resolve_adb','wait_for_device','install_client','start_shizuku','install_apps','push_assets','grant_perms','apply_system_tweaks','disable_verifier','disable_installer_overlay','disable_ota','disable_presence','snapshot_stock','set_launcher','set_screensaver','configure_boot_apps','maybe_restore_alexa','ok','a','sleep'];
+ const body=`set -u; N='';G='';Y='';B='';D='';\nset -a\n${config}\nset +a\n${names.map(n=>n+'(){ :; };').join('\n')}\nwarn(){ :; }; check_calls_access(){ return 0; }; step(){ printf 'STEP:%s\\n' "$1"; };\n${fn('enable_fleet')}\n${fn('do_provision')}\n${source.slice(source.indexOf('case "${1:-}" in'))}`;
+ return spawnSync('bash',['-c',body,'fleet-test',...args],{encoding:'utf8',timeout:5000,input:''});
+};
+for(const flag of ['--fleet','-f'])test(flag+' enables the fleet agent although config.env leaves it off',()=>{
+ assert.match(shippedConfig,/^ENABLE_FLEET=false$/m);
+ const r=fleetRun([flag]);assert.match(r.stdout,/STEP:Enabling the WiFi fleet agent/,r.stdout+r.stderr);
+});
+test('a plain provision run still follows ENABLE_FLEET',()=>{
+ const off=fleetRun([]);assert.equal(off.status,0,off.stdout+off.stderr);assert.doesNotMatch(off.stdout,/fleet agent/i);
+ assert.match(fleetRun([],shippedConfig.replace(/^ENABLE_FLEET=false$/m,'ENABLE_FLEET=true')).stdout,/STEP:Enabling the WiFi fleet agent/);
+});
+test('the Windows -Fleet switch overrides config before the agent step',()=>{
+ const ps=readFileSync(join(root,'provisioning/provision.ps1'),'utf8');
+ const route=ps.match(/^if \(\$Fleet\) \{[\s\S]*?^\}/m);assert.ok(route,'Missing -Fleet route');
+ assert.match(route[0],/\$cfg\["ENABLE_FLEET"\] = "true"\r?\n\s+Enable-Fleet/);
+});

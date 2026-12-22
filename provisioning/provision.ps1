@@ -953,6 +953,8 @@ if ($CheckAccess) {
 
 if ($Fleet) {
   Wait-Device
+  # The explicit switch wins over the opt-in default in config.env.
+  $cfg["ENABLE_FLEET"] = "true"
   Enable-Fleet
   exit 0
 }
