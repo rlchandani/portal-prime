@@ -154,7 +154,7 @@ object WallpaperConfig {
           .getOrNull()
 
   private fun screensaverPhoto(context: Context): Bitmap? {
-    val cfg = ScreensaverConfig.load(context)
+    val cfg = GuestPolicy.screensaver(ScreensaverConfig.load(context)) // no family photo behind Home while guests are here
     val folder = cfg.folderPath
     if (cfg.usesFolder && folder != null && LocalMedia.isAccessible(folder)) {
       val pick =
@@ -191,8 +191,10 @@ fun HomeBackground(modifier: Modifier = Modifier) {
             Modifier.fillMaxSize().background(Brush.verticalGradient(gradient.map { Color(it) })))
       }
       WallpaperConfig.isPhoto(mode) -> {
+        val guests by GuestMode.state.collectAsState()
         val bmp by
-            produceState<android.graphics.Bitmap?>(initialValue = null, mode) {
+            produceState<android.graphics.Bitmap?>(initialValue = null, mode, guests) {
+              if (GuestMode.hides(GuestContent.PHOTOS)) value = null
               value = withContext(Dispatchers.IO) { WallpaperConfig.loadPhoto(context, mode) }
             }
         val b = bmp
