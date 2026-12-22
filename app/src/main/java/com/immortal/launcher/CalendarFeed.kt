@@ -31,7 +31,7 @@ import java.util.TimeZone
  * common `DTSTART`/`DTEND` forms (UTC `Z`, `TZID=`, floating, and all-day `VALUE=DATE`),
  * `SUMMARY`/`LOCATION` with text escapes, and the recurrence rules people actually
  * use (`RRULE` with `FREQ`/`INTERVAL`/`COUNT`/`UNTIL`, weekly `BYDAY`, plus `EXDATE`
- * exclusions). Events explicitly marked `STATUS:CANCELLED` are omitted. Anything it
+ * exclusions and moved or cancelled single instances, [CalendarExceptions]). Events explicitly marked `STATUS:CANCELLED` are omitted. Anything it
  * can't make sense of is skipped rather than crashing, and a
  * malformed recurrence falls back to showing the event once — the frame degrades
  * gracefully, like the rest of the screensaver.
@@ -176,9 +176,14 @@ object CalendarFeed {
       val location: String?,
       val rrule: String?,
       val exdates: List<Long>,
+      /** Days (since 1970, in the event's zone) without an occurrence. */
+      val exdays: Set<Long>,
       /** Set when [zone] alone would be wrong ([CalendarZones.Zone.rules]). */
       val rules: ZoneRules?,
-  )
+  ) {
+    fun dayOf(at: Long): Long =
+        Math.floorDiv(if (rules != null) CalendarNamedZone.wall(rules, at) else at + zone.getOffset(at), 86_400_000L)
+  }
   private data class PreparedDocument(
       val events: List<PreparedEvent>,
       val zone: TimeZone,
@@ -189,19 +194,21 @@ object CalendarFeed {
     val lines = unfold(ics)
     val events = ArrayList<PreparedEvent>()
     val feedZones = CalendarZones(lines, zone, zones)
+    val replaced = CalendarExceptions.replacedInstances(lines)
     var i = 0
     while (i < lines.size) {
       if (lines[i].trim().equals("BEGIN:VEVENT", ignoreCase = true)) {
         var end = i + 1
         while (end < lines.size && !lines[end].trim().equals("END:VEVENT", ignoreCase = true)) end++
-        prepareEvent(lines.subList(i + 1, minOf(end, lines.size)), zone, locale, feedZones)?.let(events::add)
+        prepareEvent(lines.subList(i + 1, minOf(end, lines.size)), zone, locale, feedZones, replaced)?.let(events::add)
         i = end + 1
       } else i++
     }
     return PreparedDocument(events.toList(), zone, locale)
   }
 
-  private fun prepareEvent(body: List<String>, zone: TimeZone, locale: Locale, zones: CalendarZones): PreparedEvent? {
+  private fun prepareEvent(body: List<String>, zone: TimeZone, locale: Locale, zones: CalendarZones,
+      replaced: Map<String, List<CalendarProperty>>): PreparedEvent? {
     var start: Long? = null
     var startZone = zone
     var startRules: ZoneRules? = null
@@ -211,7 +218,7 @@ object CalendarFeed {
     var title = ""
     var location: String? = null
     var rrule: String? = null
-    val exdates = ArrayList<Long>()
+    val excluded = ArrayList<CalendarProperty>()
     for (raw in body) {
       val p = CalendarProperty.parse(raw) ?: continue
       when (p.name.uppercase(Locale.US)) {
@@ -223,13 +230,18 @@ object CalendarFeed {
         "SUMMARY" -> title = unescapeText(p.value)
         "LOCATION" -> location = unescapeText(p.value).ifBlank { null }
         "RRULE" -> rrule = p.value
-        "EXDATE" ->
-            p.value.split(',').forEach { value ->
-              parseDt(p.copy(value = value), zone, locale, zones)?.let { (m, _) -> exdates.add(m) }
-            }
+        "EXDATE" -> p.value.split(',').forEach { value -> excluded.add(p.copy(value = value)) }
       }
     }
     val s = start ?: return null
+    CalendarExceptions.identity(body)?.let { if (!it.isException) excluded += replaced[it.uid].orEmpty() }
+    val exdates = excluded.mapNotNull { exception ->
+      // An all-day event is excluded by its date, whatever time or zone the exporter wrote with it (Exchange: midnight there).
+      val named = if (startAllDay) CalendarExceptions.asDate(exception) else exception
+      parseDt(named, zone, locale, zones)?.millis
+    }
+    // A bare date leaves out a timed event's occurrence on that day, in the event's own zone.
+    val exdays = if (startAllDay) emptySet() else excluded.mapNotNullTo(HashSet(), CalendarExceptions::bareDay)
     val e = end
     if (title.isBlank()) title = "(busy)"
     val duration = (e ?: s) - s
@@ -239,7 +251,7 @@ object CalendarFeed {
           ((e + zone.getOffset(e).toLong() - s - zone.getOffset(s).toLong()) /
               (24L * 60 * 60 * 1000)).toInt()
     } else null
-    return PreparedEvent(s, startZone, duration, allDayDays, title, startAllDay, location, rrule, exdates.toList(), startRules)
+    return PreparedEvent(s, startZone, duration, allDayDays, title, startAllDay, location, rrule, exdates, exdays, startRules)
   }
 
   private fun evaluateDocument(document: PreparedDocument, nowMillis: Long, horizonDays: Int): List<Event> {
@@ -254,6 +266,7 @@ object CalendarFeed {
               horizonEnd, earliestStart)
           else expandRecurrence(event.start, event.rrule, event.exdates, horizonEnd, earliestStart, event.zone)
       for (start in starts) {
+        if (event.exdays.isNotEmpty() && !event.rrule.isNullOrBlank() && event.dayOf(start) in event.exdays) continue
         val end = if (event.allDayDays != null) {
           Calendar.getInstance(document.zone, document.locale).apply {
             timeInMillis = start
