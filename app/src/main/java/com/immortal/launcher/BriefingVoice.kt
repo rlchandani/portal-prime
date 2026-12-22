@@ -6,50 +6,57 @@
  */
 package com.immortal.launcher
 
+/** What the briefing may hold right now, or what one reading was allowed to hold when it was made. */
+internal data class BriefingAudience(
+    /** Guest mode: no household calendar, list or personal part. */
+    val guests: Boolean,
+    /** Whose personal briefing, or null for the household's. */
+    val personId: String?,
+    /** That person's private items (reminders, private events) are showing. */
+    val privateShown: Boolean,
+) {
+  /**
+   * Whether words made for this audience may still be heard by [now]. False as soon as anything narrowed: guests are
+   * here, the person's Home stopped showing (or it is someone else's), or their private items hid. Wider is fine. Pure.
+   */
+  fun stillAllowedFor(now: BriefingAudience): Boolean =
+      (guests || !now.guests) && (personId == null || personId == now.personId) && (!privateShown || now.privateShown)
+}
+
 /**
- * Who may hear the morning briefing. It is read once per opening, and something private that starts while it is
- * reading ends it at once: Guest mode turning on (here, from a phone or on a schedule), or the recognised person's
- * Home no longer showing (a pause, "Not you?", they left). What was cut off never starts again, and once guests have
- * been here nothing meant for the household is read by itself after they go. Main thread only; no Android, so tests
- * drive it with fakes.
+ * Reads the morning briefing aloud, once per opening, only while everything it was allowed to say still is. When
+ * [allowed] becomes narrower than the reading's own audience it ends at once, engine queue included, and never starts
+ * again; once guests have been here, nothing meant for the household is read by itself after they go. Main thread only.
  */
 internal class BriefingVoice(
-    private val guestsNow: () -> Boolean,
+    private val allowed: () -> BriefingAudience,
     /** Starts reading and returns the handle that silences it, engine queue included. */
     private val read: (String) -> () -> Unit,
 ) {
   private var silence: () -> Unit = {}
-  private var readingFor: String? = null
+  private var saying: BriefingAudience? = null
   private var sawGuests = false
 
-  /**
-   * [builtForGuests]: [text] was filtered for Guest mode. A text built before Guest mode changed is stale and is
-   * never read. [personId]: whose personal briefing it is, or null for the household's.
-   */
-  fun start(text: String, builtForGuests: Boolean, personId: String?) {
-    val guests = guestsNow()
-    if (guests) sawGuests = true
-    if (builtForGuests != guests || (!guests && sawGuests)) return
+  /** [madeFor]: what [text] was allowed to hold when it was built; a text that is out of date by now is not read. */
+  fun start(text: String, madeFor: BriefingAudience) {
+    val now = allowed()
+    sawGuests = sawGuests || now.guests
+    if (!madeFor.stillAllowedFor(now) || (sawGuests && !madeFor.guests)) return
     stop()
-    readingFor = personId
+    saying = madeFor
     silence = read(text)
   }
 
-  /** Guest mode as it is now, on every change. */
-  fun guestModeChanged() {
-    if (!guestsNow()) return
-    sawGuests = true
-    stop()
-  }
-
-  /** Whose personal briefing is on screen now (null: the household's). A reading made for someone else ends. */
-  fun showing(personId: String?) {
-    if (readingFor != null && readingFor != personId) stop()
+  /** Guest mode, who is recognised, or what is hidden changed. */
+  fun recheck() {
+    val now = allowed()
+    sawGuests = sawGuests || now.guests
+    if (saying?.stillAllowedFor(now) == false) stop()
   }
 
   fun stop() {
     silence()
     silence = {}
-    readingFor = null
+    saying = null
   }
 }
