@@ -609,6 +609,17 @@ object SettingsDomains {
                       visible = { _, s -> s.enabled },
                       scope = SettingScope.DEVICE),
                   BoolSpec(
+                      "swipePhotos",
+                      FeatureRegistry.SWIPE_PHOTOS.title,
+                      get = { it.swipePhotos },
+                      set = ScreensaverConfig::setSwipePhotos,
+                      help = "The photo follows your finger and the next or previous one slides in. A light brush " +
+                          "changes nothing, and a tap still leaves the photos. In Smart frame, Portrait pair, Whole " +
+                          "photo and the Gallery styles the photo gives a little, then the next one fades in.",
+                      visible = { _, s -> s.enabled },
+                      scope = SettingScope.DEVICE,
+                      feature = FeatureRegistry.SWIPE_PHOTOS),
+                  BoolSpec(
                       "welcomeEnabled",
                       "Welcome screen",
                       get = { it.welcomeEnabled },
@@ -630,6 +641,7 @@ object SettingsDomains {
                   "ambientDashboard" to "Display",
                   "gestureWave" to "Display",
                   "photoPlace" to "Display",
+                  "swipePhotos" to "Display",
                   "welcomeEnabled" to "Display",
                   "batterySaver" to "Power & sleep",
                   "presenceMode" to "Power & sleep",

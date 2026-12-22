@@ -383,6 +383,13 @@ class PhotoFrameController(
   private var downX = 0f
   private var downY = 0f
   private var webPageActive = false
+  // "Swipe photos" (off by default): built on the first touch while it is on.
+  private val swipeDelegate = lazy {
+    PhotoFrameSwipe(width = { view.width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels },
+        onFrame = { view.postOnAnimation(it) }, follow = ::followSwipe, release = ::releaseSwipe,
+        later = { task, delay -> view.postDelayed(task, delay) }, forget = { view.removeCallbacks(it) })
+  }
+  private val swipesPhotos get() = settings.swipePhotos && !photosOnly
 
   /** Hosts forward their touch events here. */
   fun onTouch(ev: MotionEvent) {
@@ -399,9 +406,10 @@ class PhotoFrameController(
       return
     }
     // While the timer alarm is showing, the slide-to-stop owns the touch stream.
-    if (faceRenderer.handleAlarmTouch(ev)) return
+    if (faceRenderer.handleAlarmTouch(ev)) { cancelSwipe(); return }
     // A tap on the now-playing card opens its walk-up controls instead of exiting the frame.
-    if (!welcome.visible && faceRenderer.handleMusicCardTouch(ev)) return
+    if (!welcome.visible && faceRenderer.handleMusicCardTouch(ev)) { cancelSwipe(); return }
+    if (swipesPhotos && !welcome.visible) { swipeDelegate.value.touch(ev); return }
     when (ev.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
         downX = ev.x
@@ -419,10 +427,51 @@ class PhotoFrameController(
         when (PhotoFrameGesture.classify(dx, dy)) {
           PhotoFrameGesture.Kind.NEXT -> next()
           PhotoFrameGesture.Kind.PREVIOUS -> prev()
-          PhotoFrameGesture.Kind.TAP -> if (interactivePreview && nativePhotoMode) viewerControls.toggle() else onExit?.invoke()
+          PhotoFrameGesture.Kind.TAP -> tapped()
           PhotoFrameGesture.Kind.NONE -> Unit
         }
       }
+    }
+  }
+
+  private fun tapped() {
+    if (interactivePreview && nativePhotoMode) viewerControls.toggle() else onExit?.invoke()
+  }
+
+  private fun cancelSwipe() { if (swipeDelegate.isInitialized()) swipeDelegate.value.cancel() }
+
+  /** The page moves its own photos (never the native filmstrip, which the page doesn't draw). */
+  private val swipePage: android.webkit.WebView? get() = webView?.takeIf { engineActive && nativeFilmstrip == null }
+
+  /** With animations turned off nothing follows the finger; letting go still changes the photo. */
+  private fun followSwipe(share: Float) {
+    if (stopped || !hostActive) return
+    if (android.os.Build.VERSION.SDK_INT >= 26 && !android.animation.ValueAnimator.areAnimatorsEnabled()) return
+    val page = swipePage
+    when {
+      page != null -> bridge(page).run(PhotoFrameEngineScript.swipe(share))
+      // The native styles decode the next photo only when asked, so the one on screen gives a little.
+      nativePhotoMode && !splitGlance -> {
+        nativeStage.animate().cancel()
+        nativeStage.translationX = PhotoSwipeTracker.give(share) * nativeStage.width
+      }
+    }
+  }
+
+  private fun releaseSwipe(end: PhotoSwipeTracker.End) {
+    if (stopped) return
+    if (end.kind == PhotoFrameGesture.Kind.TAP) { tapped(); return }
+    val page = swipePage
+    if (end.followed && page != null) {
+      bridge(page).run(PhotoFrameEngineScript.swipeEnd(end.kind, end.speed))
+      return
+    }
+    if (end.followed && nativeStage.translationX != 0f)
+        nativeStage.animate().translationX(0f).setDuration(SWIPE_BACK_MS).start()
+    when (end.kind) {
+      PhotoFrameGesture.Kind.NEXT -> next()
+      PhotoFrameGesture.Kind.PREVIOUS -> prev()
+      else -> Unit
     }
   }
 
@@ -1359,6 +1408,7 @@ class PhotoFrameController(
     if (stopped || hostActive == value) return
     val now = clock.uptimeMs()
     if (!value) {
+      cancelSwipe()
       schedule.suspend(now)
       hostActive = false
       photoPause.setHostActive(false)
@@ -3359,6 +3409,7 @@ class PhotoFrameController(
   private val MAX_RERESOLVE = 3
   /** The engine page fades its first photo in over 0.7 s (styles.css .ss-entry); shown after that. */
   private val ENGINE_ENTRY_MS = 900L
+  private val SWIPE_BACK_MS = 220L
   private val ENGINE_REVEAL_MS = 1_500L
   private val ENGINE_COVER_TIMEOUT_MS = 60_000L
   private fun dp(v: Int): Int = views.dp(v)

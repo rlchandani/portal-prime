@@ -6,6 +6,14 @@ clock/battery/date/weather widgets that doubles as the Portal's screensaver.
 In the idle screensaver, swipe to change photos and tap to exit. In the deliberate
 Photos viewer, tap to reveal Previous, Pause/Resume, Next, Adjust and Done.
 
+**Swipe photos** (Settings > Photo Frame > Photos, off by default, Experimental) makes the photo follow the
+finger. In the styles drawn by the web engine the next or previous photo slides in beside it, on the same two
+layers a dissolve uses; the filmstrip keeps its own way of moving. In Smart frame, Portrait pair, Whole photo
+and the Gallery styles the photo gives a little and the next one fades in. The photo changes from a quarter of
+the screen, or 12 % at speed; a shorter brush, a second finger or turning back leaves it. With animations
+turned off in Android nothing follows the finger and letting go still changes the photo. The rules are in
+`PhotoSwipe.kt`, the movement in `assets/screensaver/scheduler.js`.
+
 ![The photo-frame screensaver showing a large clock over a landscape photo](../img/screensaver.png)
 
 ## Return to a pinned app

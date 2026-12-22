@@ -35,7 +35,9 @@
     let lastAsked = null;
     const held = new Set();
     const shuffles = !opts.mode || opts.mode === "shuffle";
-    const clocks = { beat: null, fade: null, resize: null, handoff: null, relay: null };
+    const clocks = { beat: null, fade: null, resize: null, handoff: null, relay: null, swipe: null, finger: null };
+    // A finger dragging the photo (the host's "Swipe photos" setting); null whenever no finger does.
+    let swipe = null;
     // The dim lands at once, under the system's own rotation animation, so the old layout is
     // never seen stretched to the new window; the re-laid beat then reveals over 500 ms.
     function dim(on) {
@@ -69,6 +71,7 @@
     function finishFade() {
       if (SS.fades) SS.fades.end(outgoing);
       dispose(outgoing); outgoing = null;
+      if (current && current.slideMs) { current.layer.style.transition = "none"; current.slideMs = 0; }
       if (current && opts.onSettled) opts.onSettled(current.modeId);
       if (queued && !stopped && !paused) {
         const direction = queued; queued = null; advance(direction);
@@ -91,13 +94,19 @@
       else if (!outgoing) scene.layer.classList.add("ss-entry");
       // Any scene laid out after a turn (the re-lay, or a navigation that replaced it) reveals.
       dim(false);
+      if (scene.slideMs) {
+        // Both layers are already drawn and only move: the finger's photo leaves, its neighbour arrives.
+        slide(outgoing.layer, scene.side * -innerWidth, scene.slideMs);
+        slide(scene.layer, 0, scene.slideMs);
+      }
       scene.layer.classList.remove("freeze", "prewarm");
       scene.layer.classList.add("on");
       try { console.info("photo_beat " + scene.modeId); } catch (_) {}
       if (opts.onMode) opts.onMode(SS.MODES[scene.modeId].name, scene.modeId);
       if (opts.onReady) opts.onReady();
+      if (opts.onPhotos) opts.onPhotos(scene.photos || []);
       // Photo bands (SS.paintStrips) wait for this dissolve to end.
-      if (outgoing) { if (SS.fades) SS.fades.begin(outgoing); arm("fade", finishFade, XFADE_MS + 100); }
+      if (outgoing) { if (SS.fades) SS.fades.begin(outgoing); arm("fade", finishFade, scene.slideMs ? scene.slideMs + 40 : XFADE_MS + 100); }
       else if (opts.onSettled) opts.onSettled(scene.modeId);
       if (shuffles) {
         arm("beat", () => advance("auto"), Math.max(SS.BEAT[scene.modeId] || intervalMs, intervalMs));
@@ -220,6 +229,7 @@
     // would leave nothing to show is not taken.
     function update(change) {
       if (stopped) return false;
+      dropLostSwipe();
       const removed = new Set(change.removed), scenes = [current, incoming].filter(Boolean);
       const active = scenes.length ? scenes[scenes.length - 1].view : deck;
       const before = active.slice(), at = cursor.i, max = change.max || Infinity;
@@ -251,11 +261,12 @@
     }
     // Whatever happened to the list, a show with no beat on its way gets one.
     function keepGoing() {
-      if (stopped || incoming || outgoing || handoff || clocks.beat || clocks.relay) return;
+      if (stopped || swipe || incoming || outgoing || handoff || clocks.beat || clocks.relay) return;
       if (!current || shuffles || !deck.length) arm("beat", () => advance("auto"), Math.min(intervalMs, 5000));
     }
     function advance(direction = "next") {
       if (stopped || (paused && direction === "auto")) return false;
+      dropSwipe();
       if (!deck.length) { keepGoing(); return false; }
       if (outgoing || handoff) { queued = direction; return true; }
       disarm("beat");
@@ -263,17 +274,32 @@
           incoming.historyIndex : historyIndex;
       if (incoming) { dispose(incoming); incoming = null; }
       if (promotionFrame != null) { cancelAnimationFrame(promotionFrame); promotionFrame = null; }
-      let target = null, targetIndex = null;
-      if (direction === "previous" && navigationIndex > 0) targetIndex = navigationIndex - 1;
-      else if (direction === "next" && navigationIndex >= 0 && navigationIndex + 1 < history.length) targetIndex = navigationIndex + 1;
-      if (targetIndex != null) target = history[targetIndex];
+      let targetIndex = historyStep(direction, navigationIndex);
+      let target = targetIndex != null ? history[targetIndex] : null;
       if (direction === "previous" && !target && current) target = { modeId: current.modeId, start: Math.max(0, current.start - 1) };
       const relay = direction === "relay" && !!current;
       if (relay) { target = { modeId: current.modeId, start: current.start }; targetIndex = historyIndex; }
+      stageScene(target, targetIndex, relay, scene => {
+        if (scene.ready) { if (!paused) present(scene); return; }
+        if (scene.relay) dim(false);
+        dispose(scene); incoming = null;
+        // Keep the last decoded scene while a source fails; retry without a tight loop.
+        arm("beat", () => advance("auto"), Math.min(intervalMs, 5000));
+      });
+      return true;
+    }
+    // Where [direction] leads in the shows so far; null when it leads somewhere new.
+    function historyStep(direction, from) {
+      if (direction === "previous" && from > 0) return from - 1;
+      if (direction === "next" && from >= 0 && from + 1 < history.length) return from + 1;
+      return null;
+    }
+    // Builds the next composition behind the visible one. [settled] runs once: scene.ready, or it failed.
+    function stageScene(target, targetIndex, relay, settled, enabled = opts.enabledModes || SS.MODE_IDS) {
       // A host page without the layout helpers keeps the shipped ("L") behaviour.
       const cls = typeof SS.layoutClass === "function" ? SS.layoutClass(innerWidth, innerHeight) : "L";
       let modeId = target ? target.modeId : opts.mode && opts.mode !== "shuffle" ?
-          opts.mode : SS.pickNextMode(opts.enabledModes || SS.MODE_IDS, deck, prev, cls);
+          opts.mode : SS.pickNextMode(enabled, deck, prev, cls);
       if (typeof SS.modeFor === "function") modeId = SS.modeFor(cls, modeId);
       if (!SS.MODES[modeId]) modeId = "kenBurns";
       // Replaying a beat replays its deck order, early-shown pair photos included.
@@ -296,6 +322,12 @@
         hold: () => { const place = { start: cursor.i }; held.add(place); return place; },
         release: place => { held.delete(place); },
         record: start => { if (scene.live) remember(scene, start); },
+        // What a one-photo composition shows; modes with several photos report none.
+        shown: opts.onPhotos ? photos => {
+          if (!scene.live) return;
+          scene.photos = photos;
+          if (scene === current) opts.onPhotos(photos);
+        } : undefined,
         done: () => { if (scene === current && scene.live) advance("auto"); },
       };
       try {
@@ -303,21 +335,172 @@
         if (paused) scene.cleanup.pause();
         Promise.resolve(scene.cleanup.ready).then(ok => {
           if (!scene.live || stopped || incoming !== scene) return;
-          if (!ok) {
-            if (scene.relay) dim(false);
-            dispose(scene); incoming = null;
-            // Keep the last decoded scene while a source fails; retry without a tight loop.
-            arm("beat", () => advance("auto"), Math.min(intervalMs, 5000));
-            return;
-          }
-          scene.ready = true;
-          if (!paused) present(scene);
+          scene.ready = !!ok;
+          settled(scene);
         });
-      } catch (_) {
-        if (scene.relay) dim(false);
-        dispose(scene); incoming = null;
-        arm("beat", () => advance("auto"), Math.min(intervalMs, 5000));
+      } catch (_) { settled(scene); }
+      return scene;
+    }
+
+    // ---- Swiping with a finger ---------------------------------------------------------------
+    // The host sends how far the finger has moved, as a share of the screen, at most once a frame
+    // (swipe), then where it let go (swipeEnd). The visible beat follows by transform and its
+    // neighbour, prepared like any next beat, moves beside it: the same two layers a dissolve
+    // holds, never a third. Until the neighbour is decoded, or when there is none, the photo only
+    // gives a little. A swipe that is let go puts the deck back, so nothing is skipped.
+    // A finger the host stops telling us about (its window went, the end was never delivered) lets go
+    // by itself after SWIPE_LOST_MS without a move; the photo is held still for no longer than that.
+    const SWIPE_LOST_MS = 10000;
+    const SWIPE_GIVE = .12, SWIPE_TURN = .02, SWIPE_JOIN_MS = 140, SLIDE_MIN_MS = 160, SLIDE_MAX_MS = 320;
+    const moveTo = (layer, x) => { layer.style.transform = "translate3d(" + Math.round(x * 10) / 10 + "px,0,0)"; };
+    function slide(layer, x, ms) {
+      void layer.offsetWidth; // The move starts from where the finger left it.
+      layer.style.transition = "transform " + ms + "ms cubic-bezier(.22,1,.36,1)";
+      moveTo(layer, x);
+    }
+    // As fast as the finger was going, within limits: [left] in screens, [speed] in screens per ms.
+    const slideTime = (left, speed) => Math.round(Math.max(SLIDE_MIN_MS,
+      Math.min(SLIDE_MAX_MS, speed > 0 ? left / speed * 2 : SLIDE_MAX_MS)));
+    const swipeSide = direction => direction === "next" ? 1 : -1;
+    function placeSwipe() {
+      const { dx, side, scene } = swipe, joined = !!(scene && scene.ready) && Math.sign(dx) !== side;
+      const most = SWIPE_GIVE * innerWidth, pulled = Math.abs(dx) * innerWidth;
+      const x = joined ? Math.max(-1, Math.min(1, dx)) * innerWidth :
+        Math.sign(dx) * most * (1 - Math.exp(-pulled / (most * 2)));
+      moveTo(current.layer, x);
+      if (scene) moveTo(scene.layer, x + side * innerWidth);
+    }
+    function swipeBy(dx) {
+      if (stopped || paused || !Number.isFinite(dx)) return false;
+      if (swipe && swipe.settling) return true;
+      if (!swipe && !(dx && beginSwipe(dx < 0 ? "next" : "previous"))) return false;
+      if (Math.abs(dx) > SWIPE_TURN && Math.sign(dx) === swipe.side) {
+        releaseNeighbour();
+        prepareNeighbour(dx < 0 ? "next" : "previous");
       }
+      swipe.dx = dx; swipe.movedAt = Date.now();
+      placeSwipe();
+      arm("finger", letGo, SWIPE_LOST_MS);
+      return true;
+    }
+    function beginSwipe(direction) {
+      // The strip has its own way of moving, and native layers cannot follow the page.
+      if (!current || incoming || outgoing || handoff || clocks.relay || promotionFrame != null ||
+          current.modeId === "filmstrip" || current.cleanup.nativeToken) return false;
+      const place = { start: cursor.i }, beat = clocks.beat;
+      swipe = { dx: 0, side: 0, direction, scene: null, settling: false, place,
+        ahead: cursor.ahead, asked: lastAsked, fresh: new Map(fresh),
+        beat: beat && { fn: beat.fn, left: Math.max(0, beat.due - Date.now()) } };
+      held.add(place);
+      disarm("beat");
+      current.layer.classList.add("freeze");
+      current.cleanup.pause();
+      current.layer.style.transition = "none";
+      // Kept until this beat goes: dropping it would redraw the whole screen once more.
+      current.layer.style.willChange = "transform";
+      // A pan or a zoom runs past the screen's edge, which now is the edge between two photos.
+      current.layer.style.overflow = "hidden";
+      // With two photos in view, what is said about one of them would be read as the other's.
+      if (opts.onPhotos) opts.onPhotos([]);
+      prepareNeighbour(direction);
+      return true;
+    }
+    function prepareNeighbour(direction) {
+      const mine = swipe;
+      mine.direction = direction; mine.side = swipeSide(direction);
+      if (deck.length < 2) return;
+      const index = historyStep(direction, historyIndex);
+      let target = index != null ? history[index] : null;
+      if (direction === "previous" && !target) {
+        if (!(current.start > 0)) return;
+        target = { modeId: current.modeId, start: current.start - 1 };
+      }
+      if (target && target.modeId === "filmstrip") return;
+      const enabled = (opts.enabledModes || SS.MODE_IDS).filter(id => id !== "filmstrip");
+      let building = true;
+      const scene = stageScene(target, index, false, ready => {
+        if (!building && (!swipe || swipe.scene !== ready)) {
+          // Let go before it had loaded: it arrives by the usual dissolve.
+          if (ready.ready) { if (!paused) present(ready); return; }
+          dispose(ready); incoming = null;
+          arm("beat", () => advance("auto"), Math.min(intervalMs, 5000));
+          return;
+        }
+        if (!ready.ready) { mine.scene = ready; releaseNeighbour(); placeSwipe(); return; }
+        if (swipe.settling) return;
+        // From giving a little to following the finger: one short catch-up, then one to one.
+        [current.layer, ready.layer].forEach(layer => { layer.style.transition = "transform " + SWIPE_JOIN_MS + "ms ease-out"; });
+        placeSwipe();
+        arm("swipe", () => {
+          if (swipe) [current.layer, ready.layer].forEach(layer => { layer.style.transition = "none"; });
+        }, SWIPE_JOIN_MS);
+      }, enabled);
+      building = false;
+      if (!scene.live) return;
+      swipe.scene = scene; scene.side = swipe.side;
+      Object.assign(scene.layer.style, { transition: "none", opacity: "1", willChange: "transform", overflow: "hidden" });
+    }
+    // The deck goes back to where it was, wherever a list change has moved that place since.
+    function releaseNeighbour() {
+      const s = swipe;
+      if (s.scene) { dispose(s.scene); if (incoming === s.scene) incoming = null; s.scene = null; }
+      const listed = new Set(deck.map(p => p.seed));
+      cursor.i = s.place.start;
+      cursor.ahead = (s.ahead || []).filter(seed => listed.has(seed));
+      lastAsked = s.asked;
+      s.fresh.forEach((p, seed) => { if (listed.has(seed)) fresh.set(seed, p); });
+    }
+    // The photo is back in place: its motion and the show's own clock go on.
+    function endSwipe(keepBeat) {
+      const s = swipe;
+      swipe = null; disarm("swipe"); disarm("finger"); held.delete(s.place);
+      if (!current) return;
+      current.layer.style.transition = "none";
+      current.layer.classList.remove("freeze");
+      current.cleanup.resume();
+      if (opts.onPhotos) opts.onPhotos(current.photos || []);
+      if (keepBeat && s.beat) arm("beat", s.beat.fn, s.beat.left);
+    }
+    function letGo() { dropSwipe(); keepGoing(); }
+    // Without its own timer (each list read asks): a swipe nobody has moved or finished for that long.
+    function dropLostSwipe() {
+      if (swipe && Date.now() - swipe.movedAt > SWIPE_LOST_MS) dropSwipe();
+    }
+    function dropSwipe() {
+      if (!swipe) return;
+      releaseNeighbour();
+      if (current) moveTo(current.layer, 0);
+      endSwipe(true);
+    }
+    function swipeEnd(direction, speed) {
+      if (!swipe) return direction === "next" || direction === "previous" ? navigate(direction) : false;
+      if (swipe.settling) return false;
+      const s = swipe, wanted = direction === s.direction && !!s.scene;
+      if (wanted && s.scene.ready) {
+        s.scene.slideMs = slideTime(1 - Math.min(1, Math.abs(s.dx)), speed);
+        swipe = null; disarm("swipe"); disarm("finger"); held.delete(s.place);
+        commit(s.scene);
+        return true;
+      }
+      const ms = SLIDE_MIN_MS + 60;
+      if (wanted) {
+        // Back to an ordinary beat still loading. It was opaque off screen: hidden first, and only then
+        // given its fade and its place back, or it would fade out over the photo as a flash.
+        const layer = s.scene.layer;
+        layer.style.transition = "none"; layer.style.opacity = "";
+        void layer.offsetWidth;
+        Object.assign(layer.style, { transform: "", willChange: "", overflow: "" });
+        void layer.offsetWidth;
+        layer.style.transition = "";
+        s.scene.side = 0;
+        endSwipe(false);
+        slide(current.layer, 0, ms);
+        return true;
+      }
+      s.settling = true; disarm("finger");
+      slide(current.layer, 0, ms);
+      if (s.scene) slide(s.scene.layer, s.side * innerWidth, ms);
+      arm("swipe", () => { releaseNeighbour(); endSwipe(true); keepGoing(); }, ms + 20);
       return true;
     }
     function askedFor(sizer) {
@@ -358,6 +541,7 @@
     }
     function pause() {
       if (paused || stopped) return;
+      dropSwipe();
       paused = true;
       Object.values(clocks).filter(Boolean).forEach(clock => {
         if (clock.id != null) { clock.remaining = Math.max(0, clock.due - Date.now()); clearTimeout(clock.id); clock.id = null; }
@@ -415,9 +599,10 @@
     }
     return {
       advance: () => navigate("next"), next: () => navigate("next"), previous: () => navigate("previous"),
-      pause, resume, update,
+      pause, resume, update, swipe: swipeBy, swipeEnd,
       stop() {
         if (stopped) return;
+        dropSwipe();
         stopped = true; queued = null; cancelHandoff();
         // A turn that lands just before the frame closes must not leave the stage dimmed.
         relayPending = false; dimmed = false; stage.style.transition = "none"; stage.style.opacity = "";

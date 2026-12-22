@@ -84,6 +84,19 @@ internal object PhotoFrameStagePolicy {
 internal object PhotoFrameEngineScript {
   const val NEXT = "window.immortalSlideshow?.next()"
   const val PREVIOUS = "window.immortalSlideshow?.previous()"
+  /** The finger has moved the photo by [share] of the screen (negative: towards the next one). */
+  fun swipe(share: Float): String = "window.immortalSlideshow?.swipe?.($share)"
+
+  /** The finger let go: slide on, or back when [kind] is neither next nor previous. */
+  fun swipeEnd(kind: PhotoFrameGesture.Kind, speed: Float): String {
+    val direction = when (kind) {
+      PhotoFrameGesture.Kind.NEXT -> "next"
+      PhotoFrameGesture.Kind.PREVIOUS -> "previous"
+      else -> ""
+    }
+    return "window.immortalSlideshow?.swipeEnd?.('$direction', $speed)"
+  }
+
   const val RESIZE = "window.dispatchEvent(new Event('resize'))"
 
   /** The engine plays only while the host is active and the viewer isn't paused. */

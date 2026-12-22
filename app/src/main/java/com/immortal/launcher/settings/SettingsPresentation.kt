@@ -48,6 +48,7 @@ object SettingsPresentation {
       "screensaver.photo_motion" to "Let photos move gently between transitions.",
       "screensaver.keep_people_in_frame" to "Keep detected faces visible as photos move.",
       "screensaver.photoPlace" to PHOTO_PLACE_HELP,
+      "screensaver.swipePhotos" to "The photo follows your finger. A light brush changes nothing.",
       "screensaver.clockFace" to "Choose how the time appears.",
       "screensaver.photoSource" to "Choose the photos on your screen.",
       "screensaver.dismissTarget" to "Choose what opens when you leave the screensaver.",
