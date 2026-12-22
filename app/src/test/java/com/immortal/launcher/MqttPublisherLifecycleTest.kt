@@ -138,9 +138,13 @@ class MqttPublisherLifecycleTest {
   }
 
   @Test fun switchingMqttOffKeepsTheRecordUnlessTheBrokerAnswered() {
+    // Stubbed once, before any thread uses the mock: stubbing again while the first round's close
+    // thread still calls it can bind the answer to that call instead.
+    val broker = java.util.concurrent.atomic.AtomicBoolean()
+    Mockito.`when`(client.awaitPong(Mockito.anyLong(), Mockito.anyLong())).thenAnswer { broker.get() }
     listOf(false to setOf("mic_mute"), true to emptySet()).forEach { (answered, left) ->
       stored["published_extras"] = setOf("mic_mute")
-      Mockito.`when`(client.awaitPong(Mockito.anyLong(), Mockito.anyLong())).thenReturn(answered)
+      broker.set(answered)
       withPublisher { it.stop(removeFromHa = true) }
       assertEquals(left, stored["published_extras"])
     }
