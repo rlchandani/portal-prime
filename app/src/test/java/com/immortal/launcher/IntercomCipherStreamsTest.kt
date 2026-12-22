@@ -25,6 +25,19 @@ class IntercomCipherStreamsTest {
     assertArrayEquals(pcm + pcm.copyOf(10), played.toByteArray())
   }
 
+  @Test fun aBroadcastEndedOnPurposeIsToldApartFromALostOne() {
+    fun heard(end: Boolean): Pair<ByteArray, Boolean> {
+      val wire = ByteArrayOutputStream()
+      IntercomSealingOutputStream(wire, sessionKey).apply { write(pcm); if (end) end() }
+      val input = IntercomOpeningInputStream(ByteArrayInputStream(wire.toByteArray()), sessionKey)
+      return input.readBytes() to input.ended
+    }
+    val (audio, ended) = heard(end = true)
+    assertArrayEquals("the goodbye is not played", pcm, audio)
+    assertTrue(ended)
+    assertFalse(heard(end = false).second)
+  }
+
   @Test fun ciphertextDoesNotContainThePlainPcm() {
     val wire = seal(pcm)
     assertEquals(2 + pcm.size + IntercomFrames.TAG_BYTES, wire.size)

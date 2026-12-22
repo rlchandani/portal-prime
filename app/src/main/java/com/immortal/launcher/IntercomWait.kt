@@ -14,12 +14,16 @@ import java.net.SocketTimeoutException
 /** Why an intercom session ended by itself, as the page says it. */
 internal enum class LanAudioEnd(val text: String) {
   NOBODY_LISTENED("Broadcast ended: nobody listened for 30 minutes. Start it again when you need it."),
+  /** The other three: this Portal was listening, and is not any more. */
+  ROOM_ENDED("The other room ended its broadcast. You are no longer listening."),
+  GAVE_UP("Couldn't reconnect for an hour. You are no longer listening."),
+  NEW_BROADCAST("The connection was lost and the other room has started a new broadcast. You are not listening to it."),
 }
 
 /**
  * How long a broadcast may wait for someone to listen. A forgotten one would keep the microphone available and the
  * screen on all night. A listener that vanished without saying goodbye is most likely reconnecting, so the wait holds
- * for it, up to [lostHoldMs]: longer than any night, but not for ever. Any thread.
+ * for it, up to [lostHoldMs]: as long as a listener goes on trying ([IntercomListening]). Any thread.
  */
 internal class IntercomWait(
     private val limitMs: Long = LIMIT_MS,
@@ -53,7 +57,7 @@ internal class IntercomWait(
 
   companion object {
     const val LIMIT_MS = 30 * 60_000L
-    const val LOST_HOLD_MS = 12 * 60 * 60_000L
+    const val LOST_HOLD_MS = IntercomListening.GIVE_UP_MS
   }
 }
 
@@ -91,6 +95,12 @@ internal object IntercomSockets {
       }
       runCatching { socket.close() }
     }, "intercom-goodbye").apply { isDaemon = true; start() }
+  }
+
+  /** Broadcaster: leaves the sender a moment to say the broadcast is over, then closes, stuck or not. */
+  fun closeSoon(socket: Socket, waitMs: Long = GOODBYE_MS) {
+    Thread({ runCatching { Thread.sleep(waitMs) }; runCatching { socket.close() } }, "intercom-close")
+        .apply { isDaemon = true; start() }
   }
 
   /** Broadcaster: blocks until the listener says goodbye (true) or the connection ends without one (false). */

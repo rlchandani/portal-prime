@@ -28,9 +28,15 @@ internal class IntercomHandshake(
     private val credentials: IntercomCredentials,
     private val timeoutMs: Int = TIMEOUT_MS,
     private val random: SecureRandom = SecureRandom(),
+    /**
+     * Broadcaster: names this broadcast in the first half of every nonce, so a listener that reconnects knows it is still
+     * the one its person chose. The other half stays random, and the wire is unchanged: older versions send all random.
+     */
+    private val broadcast: ByteArray? = null,
 ) {
   sealed interface Result {
-    class Accepted(val sessionKey: ByteArray, val peerId: String?) : Result
+    /** [broadcast]: listener side only, which broadcast this is. */
+    class Accepted(val sessionKey: ByteArray, val peerId: String?, val broadcast: String? = null) : Result
     class Rejected(val reason: Reason) : Result
   }
 
@@ -38,7 +44,7 @@ internal class IntercomHandshake(
 
   /** Broadcaster side. [replay] remembers listener nonces across this broadcast's connections. */
   fun asBroadcaster(socket: Socket, replay: HouseholdMessage.ReplayGuard): Result = guarded(socket) { io ->
-    val broadcasterNonce = nonce()
+    val broadcasterNonce = nonce().also { broadcast?.copyInto(it, endIndex = BROADCAST_ID) }
     io.write(MAGIC + broadcasterNonce)
     if (!io.read(MAGIC.size).contentEquals(MAGIC)) return@guarded Result.Rejected(Reason.BAD_MAGIC)
     val listenerNonce = io.read(IntercomAuth.NONCE_SIZE)
@@ -68,7 +74,8 @@ internal class IntercomHandshake(
     val expected = IntercomAuth.broadcasterProof(credentials.key, broadcasterNonce, listenerNonce)
     if (!IntercomAuth.matches(expected, reply)) return@guarded Result.Rejected(Reason.BAD_PROOF)
     Result.Accepted(
-        IntercomAuth.sessionKey(credentials.key, broadcasterNonce, listenerNonce, credentials.deviceId), null)
+        IntercomAuth.sessionKey(credentials.key, broadcasterNonce, listenerNonce, credentials.deviceId), null,
+        broadcast = HouseholdKey.toHex(broadcasterNonce.copyOf(BROADCAST_ID)))
   }
 
   private fun nonce() = ByteArray(IntercomAuth.NONCE_SIZE).also(random::nextBytes)
@@ -115,6 +122,8 @@ internal class IntercomHandshake(
 
   companion object {
     const val TIMEOUT_MS = 2_000
+    /** Bytes of the nonce that name the broadcast. */
+    const val BROADCAST_ID = IntercomAuth.NONCE_SIZE / 2
     private const val NANOS_PER_MS = 1_000_000L
     /** Protocol tag: an old raw-PCM peer never sends it, so it fails closed. */
     val MAGIC: ByteArray = "IMMIC/1\n".toByteArray(Charsets.US_ASCII)

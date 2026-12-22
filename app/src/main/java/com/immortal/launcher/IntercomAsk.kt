@@ -151,11 +151,11 @@ internal object IntercomAsk {
       return
     }
     mutableLink.value = null
-    lan.startListening(connecting.peer.host, credentials, onLink = { link, alert ->
+    lan.startListening(connecting.peer.host, credentials, onLink = { link ->
       main.post(HouseholdBus.contained("listen_link") {
         if ((mutableAsking.value as? Status.Listening)?.sid != connecting.sid) return@contained
         mutableLink.value = link
-        if (alert) IntercomLinkAlert.lost(app)
+        IntercomLinkAlert.told(app, link)
       })
     }) { connected ->
       main.post(HouseholdBus.contained("listen_connect") {
@@ -181,7 +181,7 @@ internal object IntercomAsk {
         val status = mutableAsking.value
         if (status !is Status.Listening || status.sid != sid) return
         if (!lan.isActive) {
-          mutableAsking.value = Status.Ended(status.peer, "Connection to ${status.peer.name} ended")
+          mutableAsking.value = Status.Ended(status.peer, lan.ended?.text ?: "Connection to ${status.peer.name} ended")
           send(app, IntercomAskWire.END, IntercomAskWire.encode(End(sid, status.peer.id, End.Why.STOPPED)))
           return
         }

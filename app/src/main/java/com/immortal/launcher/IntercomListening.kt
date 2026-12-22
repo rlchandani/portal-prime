@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.os.SystemClock
 
 /** What a listening page must say about its connection. Silence alone never means the other room is quiet. */
 internal enum class LanLink(val text: String) {
@@ -15,58 +16,91 @@ internal enum class LanLink(val text: String) {
 }
 
 /**
- * Listening that comes back by itself for as long as its page is open. The first connection either works or is
- * reported as failed; after that every loss is told at once and tried again. Blocking; no Android, no sockets.
+ * Listening that comes back by itself while its page is open. The first connection either works or is reported as
+ * failed; after that every loss is told at once and tried again, for up to [GIVE_UP_MS]. It ends for good, with a
+ * reason, when the other room ends its broadcast, when that time is up, or when the other room is by now running a
+ * different broadcast: only a person's tap joins a new one. Blocking; no Android, no sockets.
  */
 internal class IntercomListening<L : Any>(
     private val active: () -> Boolean,
     /** One attempt: connected and proven, or null. */
     private val connect: () -> L?,
-    /** Plays until the stream is lost. */
-    private val play: (L) -> Unit,
+    /** Plays until the stream stops: true when the other room ended it, false when it was lost. */
+    private val play: (L) -> Boolean,
+    /** Both are connections to the same broadcast. */
+    private val same: (L, L) -> Boolean,
+    /** Leaves a connection that won't be played. */
+    private val leave: (L) -> Unit,
     private val pause: (Long) -> Unit,
     private val now: () -> Long,
-    /** [LanLink.LOST] with true: also sound the alert. */
-    private val tell: (LanLink, Boolean) -> Unit,
+    private val tell: (LanLink) -> Unit,
 ) {
-  fun run(first: (Boolean) -> Unit) {
-    var link: L? = connect()
-    if (!active()) return
-    first(link != null)
+  /** Null when [active] turned false or the first connection failed. */
+  fun run(first: (Boolean) -> Unit): LanAudioEnd? {
+    val chosen = connect()
+    if (!active()) return null
+    first(chosen != null)
+    var link: L = chosen ?: return null
     var tries = 0
-    while (link != null) {
+    var lostAt = 0L
+    while (true) {
       val since = now()
-      play(link)
-      if (!active()) return
-      // A link that keeps breaking within seconds is one outage: one alert, and the waits go on growing.
-      if (now() - since >= STEADY_MS) tries = 0
-      tell(LanLink.LOST, tries == 0)
-      link = null
-      while (link == null) {
+      val ended = play(link)
+      if (!active()) return null
+      if (ended) return LanAudioEnd.ROOM_ENDED
+      // A link that keeps breaking within seconds is one outage: the waits go on growing, and so does its hour.
+      if (tries == 0 || now() - since >= STEADY_MS) { tries = 0; lostAt = now() }
+      tell(LanLink.LOST)
+      var next: L? = null
+      while (next == null) {
+        if (now() - lostAt >= GIVE_UP_MS) return LanAudioEnd.GAVE_UP
         pause(backoffMs(tries++))
-        if (!active()) return
-        link = connect()
-        if (!active()) return
+        if (!active()) return null
+        next = connect()
+        if (!active()) return null
       }
-      tell(LanLink.BACK, false)
+      if (!same(chosen, next)) {
+        leave(next)
+        return LanAudioEnd.NEW_BROADCAST
+      }
+      link = next
+      tell(LanLink.BACK)
     }
   }
 
   companion object {
     const val STEADY_MS = 10_000L
+    /** How long a lost connection is tried again; a broadcast waits as long for it ([IntercomWait]). */
+    const val GIVE_UP_MS = 60 * 60_000L
     private val BACKOFF_S = listOf(1L, 2L, 5L, 10L, 15L)
 
     fun backoffMs(tries: Int): Long = BACKOFF_S[tries.coerceIn(BACKOFF_S.indices)] * 1_000L
   }
 }
 
+/** Lets the alert sound at most once per [gapMs], whatever the connection does in between. The screen always tells. */
+internal class IntercomAlertGate(private val gapMs: Long = GAP_MS) {
+  private var last: Long? = null
+
+  @Synchronized fun sounds(nowMs: Long): Boolean =
+      (last?.let { nowMs - it >= gapMs } ?: true).also { if (it) last = nowMs }
+
+  companion object {
+    const val GAP_MS = 10 * 60_000L
+  }
+}
+
 /**
  * The sound of a lost intercom connection: what matters when nobody is looking at the screen. The person asked to
- * listen, so it sounds in quiet hours too, at a level that doesn't startle.
+ * listen, so it sounds in quiet hours too, at a level that doesn't startle, and not again for ten minutes.
  */
 internal object IntercomLinkAlert {
   private const val PINGS = 2
   private const val VOLUME = 0.4f
+  private val gate = IntercomAlertGate()
 
-  fun lost(context: Context) = ChimePlayer.playPing(context.applicationContext, PINGS, VOLUME)
+  fun told(context: Context, link: LanLink) {
+    if (link == LanLink.LOST && gate.sounds(SystemClock.elapsedRealtime()))
+      ChimePlayer.playPing(context.applicationContext, PINGS, VOLUME)
+  }
 }
