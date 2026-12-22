@@ -123,12 +123,12 @@ internal class SettingsSyncCatalog(domains: List<SettingsDomain<*>>) {
 
     /**
      * Never synced, whatever their declared scope: the catalog refuses to build if one is marked
-     * household. Drop-ins and the drop-in room grid open this Portal's camera and microphone;
+     * household. Drop-ins, the drop-in room grid and the photo wave open this Portal's camera or microphone;
      * Kids mode and Shared room describe the room; the name identifies it; MQTT holds its own
      * connection and credentials.
      */
     val NEVER_SYNC: Set<String> = setOf(
-        "calling.dropInsOn", "calling.dropInRooms",
+        "calling.dropInsOn", "calling.dropInRooms", "screensaver.gestureWave",
         "controlcenter.portalMode", "controlcenter.sharedRoom", "controlcenter.planRoom",
         "fleet.name",
         "mqtt.enabled", "mqtt.host", "mqtt.port", "mqtt.username", "mqtt.password", "mqtt.useTls", "mqtt.validateCert",

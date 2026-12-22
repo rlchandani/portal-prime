@@ -42,7 +42,7 @@ object SettingsChoicePolicy {
       "immortal.clockFormat" to "Time format",
       "screensaver.enabled" to "Photo frame screensaver",
       "screensaver.mode" to "Style",
-      "screensaver.gestureWave" to "Wave to wake",
+      "screensaver.gestureWave" to "Wave for next photo",
       "sunrise.rampMinutes" to "Ramp",
       "chime.volume" to "Chime & voice volume",
   )

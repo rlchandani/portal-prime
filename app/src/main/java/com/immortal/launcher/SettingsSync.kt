@@ -71,6 +71,7 @@ internal object SettingsSync {
   fun install(context: Context) {
     if (installed) return
     installed = true
+    WaveCameraSettle.run(context) // reads the saved ledger, which start() rewrites
     val sync = core(context)
     sync.bind()
     val householdDomains = SettingsSyncCatalog.household.entries.values.map { it.domain.id }.toSet()

@@ -16,8 +16,8 @@ import org.json.JSONObject
  * catalog keys are recorded (see [com.immortal.launcher.settings.SettingsSyncCatalog]).
  */
 internal object SettingsSyncStore {
-  private const val PREFS = "immortal_settings_sync"
-  private const val KEY = "ledger"
+  internal const val PREFS = "immortal_settings_sync"
+  internal const val KEY = "ledger"
 
   fun load(context: Context, wellFormed: (String, Any?) -> Any?): SyncLedger? =
       context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)?.let { decode(it, wellFormed) }

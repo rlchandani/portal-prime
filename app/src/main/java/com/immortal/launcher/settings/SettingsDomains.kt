@@ -595,11 +595,13 @@ object SettingsDomains {
                       scope = SettingScope.HOUSEHOLD),
                   BoolSpec(
                       "gestureWave",
-                      "Gesture wave to wake",
+                      "Wave for next photo",
                       get = { it.gestureWave },
                       set = ScreensaverConfig::setGestureWave,
+                      help = "Uses this Portal's camera while photos are showing. Other Portals don't change.",
                       visible = { _, s -> s.enabled },
-                      scope = SettingScope.HOUSEHOLD),
+                      // It opens this room's camera, so only someone in this room may turn it on.
+                      scope = SettingScope.DEVICE),
                   BoolSpec(
                       "welcomeEnabled",
                       "Welcome screen",
