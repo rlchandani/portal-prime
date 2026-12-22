@@ -81,6 +81,8 @@ object SleepScheduler {
   /** The window as last applied, so a clock change acts only when it moved the Portal into or out of it. */
   @Volatile private var insideWindow = false
 
+  private const val TIMER_PREFS = "immortal_sleep_timer"
+  private const val KEY_TIMER_ENDS = "ends_at"
   const val ACTION_IDLE = "com.immortal.launcher.SLEEP_IDLE"
   const val ACTION_SLEEP_TIMER = "com.immortal.launcher.SLEEP_TIMER"
   const val ACTION_OVERNIGHT_START = "com.immortal.launcher.OVERNIGHT_START"
@@ -215,6 +217,20 @@ object SleepScheduler {
   @Volatile var sleepTimerEndsAtMs: Long = 0L
     private set
 
+  private fun setSleepTimerEnd(context: Context, atMs: Long) {
+    sleepTimerEndsAtMs = atMs
+    context.getSharedPreferences(TIMER_PREFS, Context.MODE_PRIVATE)?.edit()?.putLong(KEY_TIMER_ENDS, atMs)?.apply()
+  }
+
+  /** App start: a timer armed before a restart is still shown as running, and survives a reboot. */
+  fun restoreSleepTimer(context: Context, nowMs: Long = System.currentTimeMillis()) {
+    val at = context.getSharedPreferences(TIMER_PREFS, Context.MODE_PRIVATE)?.getLong(KEY_TIMER_ENDS, 0L) ?: 0L
+    val longest = ScreensaverConfig.clampSleepTimer(Int.MAX_VALUE) * 60_000L
+    if (at <= nowMs || at - nowMs > longest) return
+    sleepTimerEndsAtMs = at
+    setAlarm(context, at, ACTION_SLEEP_TIMER, RC_SLEEP_TIMER)
+  }
+
   /** Arm a one-shot sleep timer. */
   fun armSleepTimer(context: Context) {
     val cfg = ScreensaverConfig.load(context)
@@ -225,19 +241,19 @@ object SleepScheduler {
     val minutes = ScreensaverConfig.clampSleepTimer(cfg.sleepTimerMin)
     val at = System.currentTimeMillis() + minutes * 60_000L
     setAlarm(context, at, ACTION_SLEEP_TIMER, RC_SLEEP_TIMER)
-    sleepTimerEndsAtMs = at
+    setSleepTimerEnd(context, at)
     Log.i(TAG, "sleep timer armed for $minutes min")
   }
 
   /** Cancel the one-shot sleep timer. */
   fun cancelSleepTimer(context: Context) {
-    sleepTimerEndsAtMs = 0L
+    setSleepTimerEnd(context, 0L)
     cancel(context, ACTION_SLEEP_TIMER, RC_SLEEP_TIMER)
   }
 
   /** An explicitly started timer expired; disabled timers stay harmless after cancellation. */
   fun onSleepTimerElapsed(context: Context) {
-    sleepTimerEndsAtMs = 0L
+    setSleepTimerEnd(context, 0L)
     val cfg = ScreensaverConfig.load(context)
     if (!cfg.sleepTimerEnabled) return
     sleepNow(context, pauseAudio = cfg.pauseAudioOnSleep, closeApp = cfg.closeAppOnSleep)
