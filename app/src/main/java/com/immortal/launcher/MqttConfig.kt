@@ -62,6 +62,21 @@ object MqttConfig {
   fun setValidateCert(c: Context, on: Boolean) =
       prefs(c).edit().putBoolean("validate_cert", on).apply()
 
+  /** "Extra sensors and volume" ([MqttExtra]). Off by default; does nothing while [isEnabled] is off. */
+  fun extraEntities(c: Context): Boolean = prefs(c).getBoolean("extra_entities", false)
+
+  fun setExtraEntities(c: Context, on: Boolean) = prefs(c).edit().putBoolean("extra_entities", on).apply()
+
+  /**
+   * The [MqttExtra] keys last left on the broker as retained messages. Kept so that switching the
+   * setting off while the broker is unreachable still cleans up at the next connection.
+   */
+  internal fun publishedExtras(c: Context): Set<String> =
+      prefs(c).getStringSet("published_extras", null)?.toSet().orEmpty()
+
+  internal fun setPublishedExtras(c: Context, keys: Set<String>) =
+      prefs(c).edit().putStringSet("published_extras", keys).apply()
+
   /** True once a broker host is set — the publisher stays idle until then. */
   fun isConfigured(c: Context): Boolean = host(c).isNotBlank()
 

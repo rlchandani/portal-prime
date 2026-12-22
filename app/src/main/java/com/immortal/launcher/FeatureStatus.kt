@@ -50,7 +50,14 @@ data class FeatureStatus(
  * with evidence from a real Portal; [problems] fails the build when Stable has none.
  */
 object FeatureRegistry {
-  val all: List<FeatureStatus> = emptyList()
+  val HOME_ASSISTANT_EXTRAS =
+      FeatureStatus(
+          id = "ha_extras",
+          title = "Extra sensors and volume",
+          stage = FeatureStage.EXPERIMENTAL,
+          note = "Automated tests pass; it has not been tried on a Portal with Home Assistant yet.")
+
+  val all: List<FeatureStatus> = listOf(HOME_ASSISTANT_EXTRAS)
 
   /** Why [entries] may not ship; empty when they are fine. */
   fun problems(entries: List<FeatureStatus>): List<String> = buildList {

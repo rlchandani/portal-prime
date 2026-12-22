@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.immortal.launcher.settings.BoolSpec
 import com.immortal.launcher.settings.SettingsDomains
 import org.json.JSONObject
 
@@ -64,6 +66,7 @@ internal fun MqttScreen(onBack: () -> Unit) {
 internal fun MqttContent() {
   val context = LocalContext.current
   var enabled by remember { mutableStateOf(MqttConfig.isEnabled(context)) }
+  var extras by remember { mutableStateOf(MqttConfig.extraEntities(context)) }
   fun readConnection() = MqttConnectionValues(MqttConfig.host(context), MqttConfig.port(context),
       MqttConfig.username(context), MqttConfig.password(context), MqttConfig.useTls(context))
   var baseline by remember { mutableStateOf(synchronized(SettingsDomains.mqtt) { readConnection() }) }
@@ -262,6 +265,18 @@ internal fun MqttContent() {
               fontSize = Sizes.rowSub,
               modifier = Modifier.padding(start = CardInset, end = CardInset, top = 12.dp, bottom = 16.dp),
           )
+        }
+      }
+      if (enabled) {
+        SettingsCardGap()
+        val spec = SettingsDomains.mqtt.specs.first { it.key == "extraEntities" } as BoolSpec<*>
+        CompositionLocalProvider(LocalApprovedSettingsHelp provides spec.help) {
+          Card {
+            ToggleRow(spec.title, extras, feature = spec.feature) { on ->
+              SettingsDomains.mqtt.apply(context, JSONObject().put(spec.key, on))
+              extras = MqttConfig.extraEntities(context)
+            }
+          }
         }
       }
       FooterNote(

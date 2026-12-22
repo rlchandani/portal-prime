@@ -117,7 +117,9 @@ The Kotlin package is flat; files are grouped by name prefix:
   `FleetConfig`, `FleetFs`, `FleetDiag`, `FleetCalendar`, `FleetScreensaver`
 - **Multi-room audio / now playing:** `MultiRoom*`, `NowPlaying*`, `Snapcast*`, `Ma*`,
   `MediaSession*`, `MediaNotificationListenerService`
-- **Smart home (MQTT):** `Mqtt*`
+- **Smart home (MQTT):** `Mqtt*`; every socket write goes through `MqttOutbox`, optional entities are `MqttExtra*`
+- **New-feature status (Experimental / Testing / Stable):** `FeatureStatus` + `FeatureRegistry`, passed to the
+  feature's `BoolSpec(feature = …)`; Stable needs an evidence version and date or the tests fail
 - **Jarvis personalization (`memory/`):** switch `JarvisWakeConfig.learnFromConversations` (off by default) or the
   operator `MemoryDebug` (`fleet action jarvis_memory_debug {"forceOn":true}`); Jarvis's `memory_context` /
   `memory_observe` / `memory_forget` and `hearthpane.memory` in `MemoryHandoff` / `MemoryTool`; pure rules in

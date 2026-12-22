@@ -11,6 +11,8 @@ The publisher reuses the state Immortal already holds and surfaces it to Home As
 - **Presence** and **screen** state (`PresenceHub`).
 - **Now-playing** media (`NowPlayingHub`) — see [Multi-room audio](multi-room-audio.md).
 - **Battery** (on models that have one).
+- Optional and off by default: **volume, mutes and room sensors** — see
+  [Extra sensors and volume](../guides/home-assistant.md#extra-sensors-and-volume-experimental-off-by-default).
 
 ## What it can control
 

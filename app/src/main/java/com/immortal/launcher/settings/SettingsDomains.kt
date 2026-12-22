@@ -34,6 +34,7 @@ import com.immortal.launcher.ScreensaverSourcesActivity
 import com.immortal.launcher.ImmortalSettings
 import com.immortal.launcher.HomeDashboardConfig
 import com.immortal.launcher.invalidateApprovedDashboardInventory
+import com.immortal.launcher.FeatureRegistry
 import com.immortal.launcher.MqttConfig
 import com.immortal.launcher.MqttService
 import com.immortal.launcher.MultiRoomService
@@ -907,6 +908,16 @@ object SettingsDomains {
                       set = MqttConfig::setUseTls,
                       visible = { c, _ -> MqttConfig.isEnabled(c) },
                       scope = SettingScope.DEVICE),
+                  BoolSpec(
+                      "extraEntities",
+                      FeatureRegistry.HOME_ASSISTANT_EXTRAS.title,
+                      get = { MqttConfig.extraEntities(it) },
+                      set = MqttConfig::setExtraEntities,
+                      help = "Adds volume, speaker mute, microphone mute (read-only) and this Portal's room " +
+                          "sensors, such as light, to Home Assistant.",
+                      visible = { c, _ -> MqttConfig.isEnabled(c) },
+                      scope = SettingScope.DEVICE,
+                      feature = FeatureRegistry.HOME_ASSISTANT_EXTRAS),
                   // On-by-default and auto-managed: hidden on-device (settings-reimagining Phase 5).
                   // Certificate validation should stay on; the phone remote can still turn it off
                   // for a self-signed broker. (Was: isEnabled && useTls.)

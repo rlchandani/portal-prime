@@ -34,4 +34,6 @@ them across while it's plugged into your computer), or use a network/self-hosted
 The Portal won't let an unprivileged app read Meta's camera-based presence detection — it's
 front-camera computer vision behind a platform-signature permission. Immortal instead infers
 presence from the system's own dream/sleep lifecycle, which *is* derived from that signal. See
-the [multi-room design notes](design/multi-room-audio.md) for how this is used.
+the [multi-room design notes](design/multi-room-audio.md) for how this is used. On a provisioned Portal, Hearthpane
+also reads the detector's verdicts from the system log (`MetaPresenceReader`, needs `READ_LOGS`). It opens no
+camera, but that answer does come from Meta's camera.

@@ -68,6 +68,12 @@ class MqttPublisher(private val appContext: Context) {
   /** Every state write goes through here: most of its callers are on the main thread. */
   private val outbox = MqttOutbox { Log.w(TAG, "publish failed: $it") }
 
+  /** The entities behind the "Extra sensors and volume" setting; idle while it is off. */
+  private val extras =
+      MqttExtras(appContext, outbox, main) { entity, value ->
+        client?.publish(MqttExtraEntities.stateTopic(entity, id), value, retain = true)
+      }
+
   private val presenceListener = PresenceHub.Listener { st -> outbox.send { publishPresence(st) } }
   private val nowPlayingListener = NowPlayingHub.Listener { st -> outbox.send { publishMedia(st) } }
   private var batteryReceiver: BroadcastReceiver? = null
@@ -127,6 +133,9 @@ class MqttPublisher(private val appContext: Context) {
   fun reconcile() {
     val c = client ?: return // not connected: the loop reads fresh settings on its next attempt
     if (endpoint != MqttEndpoint.load(appContext)) outbox.send { c.close() } // the loop reconnects
+    else if (extras.running != MqttConfig.extraEntities(appContext)) {
+      outbox.send { if (client === c) syncExtras(c) }
+    }
   }
 
   // --- connection lifecycle ---------------------------------------------------
@@ -179,6 +188,7 @@ class MqttPublisher(private val appContext: Context) {
                     // Portal's screen on/off broadcasts are unreliable (they are, for admin
                     // sleep) — keeps the screen sensor and presence from going stale.
                     outbox.send { publishPresence(PresenceHub.current) } // and the screen with it
+                    extras.refreshAudio() // sends only what a missed broadcast left stale
                   }
                 }
               }
@@ -238,9 +248,39 @@ class MqttPublisher(private val appContext: Context) {
 
   private fun announce(c: MqttClient) {
     publishDiscovery(c)
+    syncExtras(c)
     c.publish("$base/availability", "online", retain = true)
     c.subscribe("$base/+/set")
   }
+
+  /** Bring the extra entities on the broker in line with the setting. Runs on the outbox. */
+  private fun syncExtras(c: MqttClient) {
+    val on = MqttConfig.extraEntities(appContext)
+    val before = MqttConfig.publishedExtras(appContext)
+    if (!on) extras.stop() // first, so no late value brings a cleared topic back
+    val plan = MqttExtraEntities.plan(on, if (on) extras.available() else emptySet(), before)
+    val keep = plan.publish.map { it.key }.toSet()
+    // Remember before sending: a crash half way must still leave a trail to clean up.
+    if (!before.containsAll(keep)) MqttConfig.setPublishedExtras(appContext, before + keep)
+    if (plan.publish.isNotEmpty()) {
+      val device = device()
+      val maxVolume = extras.maxVolume()
+      plan.publish.forEach {
+        c.publish(MqttExtraEntities.configTopic(it, id),
+            MqttExtraEntities.config(it, id, device, maxVolume).toString(), retain = true)
+      }
+    }
+    clearExtras(c, plan.clear)
+    if (plan.clear.isNotEmpty()) MqttConfig.setPublishedExtras(appContext, keep)
+    if (on) extras.start { client === c }
+  }
+
+  /** Drop the entity from HA, then its last value from the broker. */
+  private fun clearExtras(c: MqttClient, entities: List<MqttExtra>) =
+      entities.forEach {
+        c.publish(MqttExtraEntities.configTopic(it, id), "", retain = true)
+        c.publish(MqttExtraEntities.stateTopic(it, id), "", retain = true)
+      }
 
   private fun attach() {
     // Each addListener replays current state immediately, so this also does the initial publish.
@@ -274,6 +314,7 @@ class MqttPublisher(private val appContext: Context) {
   }
 
   private fun detach() {
+    extras.stop()
     runCatching { PresenceHub.removeListener(presenceListener) }
     runCatching { NowPlayingHub.removeListener(nowPlayingListener) }
     batteryReceiver?.let { r -> runCatching { appContext.unregisterReceiver(r) } }
@@ -317,9 +358,9 @@ class MqttPublisher(private val appContext: Context) {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             true
           }
-          else -> Log.w(TAG, "unknown command $obj")
+          else -> if (!extras.handle(obj, payload)) Log.w(TAG, "ignored command $obj")
         }
-      }
+      }.onFailure { Log.w(TAG, "command $obj failed", it) }
     }
   }
 
@@ -538,6 +579,10 @@ class MqttPublisher(private val appContext: Context) {
   /** Remove this device's entities from HA by clearing their retained discovery configs. */
   private fun clearDiscovery(c: MqttClient) {
     allEntities.forEach { (component, obj) -> publishConfig(c, component, obj, null) }
+    val left = MqttConfig.publishedExtras(appContext)
+    if (left.isEmpty()) return
+    clearExtras(c, MqttExtraEntities.plan(false, emptySet(), left).clear)
+    MqttConfig.setPublishedExtras(appContext, emptySet())
   }
 
   private fun device(): JSONObject =
