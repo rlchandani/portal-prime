@@ -18,8 +18,7 @@ internal object HouseholdListMigration {
 
   fun migrate(state: HouseholdListState, todos: List<TodoStore.TodoItem>, portal: String, nowMs: Long): HouseholdListState =
       todos.fold(state) { s, todo ->
-        val text = HouseholdListText.clean(todo.text.trim().replace(SPACE, " ").take(HouseholdListText.MAX_TEXT))
-            ?: return@fold s
+        val text = cleaned(todo.text) ?: return@fold s
         val existing = s.liveByText(text)
         if (existing != null) {
           if (portal in existing.migratedFrom) s
@@ -29,6 +28,25 @@ internal object HouseholdListMigration {
           HouseholdListOps.add(s, text, portal, at, migratedFrom = setOf(portal), done = todo.done).state
         }
       }
+
+  /**
+   * Items added to the old list after [migrate] ran. When that was isn't recorded, but the newest old item it carried
+   * over tells: whatever is older was on the household list and has been removed there since, so it stays gone. An item
+   * the household removed after it was typed stays gone too; one already on the list, renamed or not, isn't doubled.
+   */
+  fun migrateLate(state: HouseholdListState, todos: List<TodoStore.TodoItem>, portal: String, nowMs: Long): HouseholdListState {
+    fun idOf(todo: TodoStore.TodoItem) = cleaned(todo.text)?.let(HouseholdListText::idFor)
+    val carried = todos.filter { todo -> idOf(todo)?.let { state.items[it] }?.migratedFrom?.contains(portal) == true }
+    val migratedUpTo = carried.maxOfOrNull { it.createdMs } ?: Long.MIN_VALUE
+    val late = todos.filter { todo ->
+      val held = idOf(todo)?.let { state.items[it] }
+      todo.createdMs > migratedUpTo && (held == null || (!held.alive && (held.removal?.stamp?.at ?: 0L) < todo.createdMs))
+    }
+    return migrate(state, late, portal, nowMs)
+  }
+
+  private fun cleaned(text: String): String? =
+      HouseholdListText.clean(text.trim().replace(SPACE, " ").take(HouseholdListText.MAX_TEXT))
 
   /** Copy for the one-time dialog, or null when nothing was migrated. */
   fun summary(state: HouseholdListState): Summary? {

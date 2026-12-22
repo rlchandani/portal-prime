@@ -29,79 +29,77 @@ private fun TodoSettingsScreen() {
     SettingsScaffold(title = "To-do", onBack = onBack) { TodoSettingsContent() }
 }
 
+/** The household list itself, as Home, Tools, Jarvis, the phones and the other Portals show it. */
 @Composable
 internal fun TodoSettingsContent() {
     val context = LocalContext.current
     val onBack = rememberApprovedSettingsBack()
-    var itemsResult by remember {
-        mutableStateOf<Result<List<TodoStore.TodoItem>>>(runCatching { TodoStore.load(context) })
-    }
+    val state by remember(context) {
+        HouseholdListStore.ensureLoaded(context)
+        HouseholdListStore.state
+    }.collectAsState()
     var draft by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var removal by remember { mutableStateOf<TodoStore.TodoItem?>(null) }
+    var removal by remember { mutableStateOf<HouseholdItem?>(null) }
     var clearCompleted by remember { mutableStateOf(false) }
-    val items = itemsResult.getOrNull()
-    val ordered = remember(items) { items?.sortedBy { it.done } }
-    fun refresh() { itemsResult = runCatching { TodoStore.load(context) } }
-    fun mutate(action: () -> Unit): Boolean {
-        val result = runCatching(action)
-        refresh()
-        error = when {
-            result.isFailure -> "Changes couldn't be saved. Try again."
-            itemsResult.isFailure -> "Changes were saved, but your to-do list couldn't be read. Try again."
-            else -> null
-        }
-        return result.isSuccess
+    val done = remember(state) { state.done() }
+    val ordered = remember(state) { state.open() + state.done() }
+    fun edit(op: (HouseholdListState, String, Long) -> HouseholdListOps.Result): HouseholdListOps.Outcome {
+        val by = HouseholdListSync.selfName(context)
+        return HouseholdListStore.edit(context) { op(it, by, HouseholdListStore.clock()) }
     }
 
     Column {
-        if (ordered != null) {
-            ApprovedEditorsCollection("Your to-do", ordered, key = { it.id }) { item ->
-                ApprovedEditorsCollectionRow(item.text,
-                    detail = if (item.done) "Completed" else "",
-                    onRemove = { error = null; removal = item },
-                    action = if (item.done) "Undo" else "Complete",
-                    onAction = { mutate { TodoStore.toggle(context, item.id) } })
-            }
-        } else {
-            SectionLabel("Your to-do")
-            Card {
-                Column {
-                    ApprovedEditorsEmpty("Your to-do list is unavailable. It couldn't be read. Try again before making changes.")
-                    ApprovedSettingsTextButton("Try again") {
-                        refresh()
-                        if (itemsResult.isSuccess) error = null
-                    }
-                }
-            }
+        ApprovedEditorsCollection("Household list", ordered, key = { it.id }) { item ->
+            val ticked = item.done.value
+            ApprovedEditorsCollectionRow(item.text.value,
+                detail = if (ticked) "Completed" else "",
+                onRemove = { error = null; removal = item },
+                action = if (ticked) "Undo" else "Complete",
+                onAction = { edit { s, by, at -> HouseholdListOps.setDone(s, item.id, !ticked, by, at, local = true) } })
         }
         ApprovedEditorsForm(actions = {
-            ApprovedEditorsActions(error = error, enabled = itemsResult.isSuccess, onCancel = {
+            ApprovedEditorsActions(error = error, enabled = true, onCancel = {
                 draft = ""; error = null; onBack()
             }) {
-                if (draft.isBlank()) error = "Enter what needs doing."
-                else if (mutate { TodoStore.add(context, draft) }) draft = ""
+                error = todoAddError(draft)
+                    ?: todoAddError(edit { s, by, at -> HouseholdListOps.add(s, draft, by, at, local = true) })
+                if (error == null) draft = ""
             }
         }) {
-            ApprovedEditorsField("What needs doing?", draft, { draft = it; error = null },
-                enabled = itemsResult.isSuccess)
+            ApprovedEditorsField("What needs doing?", draft, { draft = it; error = null }, enabled = true)
         }
-        if (items?.any { it.done } == true) {
+        if (done.isNotEmpty()) {
             Spacer(Modifier.height(24.dp))
             ApprovedSettingsTextButton("Clear completed") { error = null; clearCompleted = true }
         }
     }
     removal?.let { item ->
-        TodoRemoveDialog(item.text, error, onCancel = { removal = null; error = null }) {
-            if (mutate { TodoStore.remove(context, item.id) }) removal = null
+        TodoRemoveDialog(item.text.value, error, onCancel = { removal = null; error = null }) {
+            edit { s, by, at -> HouseholdListOps.remove(s, item.id, by, at, local = true) }
+            removal = null
         }
     }
     if (clearCompleted) {
         TodoRemoveDialog("completed items", error,
             onCancel = { clearCompleted = false; error = null }) {
-            if (mutate { TodoStore.clearCompleted(context) }) clearCompleted = false
+            edit { s, by, at -> HouseholdListOps.clearDone(s, done.map { it.id }, by, at, local = true) }
+            clearCompleted = false
         }
     }
+}
+
+/** Why [draft] can't be added, or null. Pure. */
+internal fun todoAddError(draft: String): String? = when {
+    draft.isBlank() -> "Enter what needs doing."
+    draft.trim().length > HouseholdListText.MAX_TEXT -> "Keep it to ${HouseholdListText.MAX_TEXT} characters."
+    else -> null
+}
+
+internal fun todoAddError(outcome: HouseholdListOps.Outcome): String? = when (outcome) {
+    is HouseholdListOps.Outcome.Duplicate -> "That's already on the list."
+    is HouseholdListOps.Outcome.Applied, is HouseholdListOps.Outcome.MovedBack -> null
+    else -> "It couldn't be added. Try again."
 }
 
 @Composable

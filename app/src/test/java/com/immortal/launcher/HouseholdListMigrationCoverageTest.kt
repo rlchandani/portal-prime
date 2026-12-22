@@ -43,6 +43,49 @@ class HouseholdListMigrationCoverageTest {
     assertTrue(migrate(HouseholdListState(), "Den", todo("Stamps", done = true)).live().single().done.value)
   }
 
+  private fun late(s: HouseholdListState, vararg todos: TodoStore.TodoItem) =
+      HouseholdListMigration.migrateLate(s, todos.toList(), "Den", now)
+
+  @Test fun itemsTypedInSettingsAfterTheMigrationAreBroughtOver() {
+    val eggs = todo("Eggs", created = 100)
+    val s = late(migrate(HouseholdListState(), "Den", eggs), eggs, todo("Milk", created = 200), todo("Stamps", done = true, created = 300))
+    assertEquals(setOf("Eggs", "Milk", "Stamps"), s.live().map { it.text.value }.toSet())
+    assertTrue(s.liveByText("Stamps")!!.done.value)
+  }
+
+  @Test fun bringingLateItemsOverTwiceOrOverASharedOneMakesNoDuplicates() {
+    val first = migrate(HouseholdListState(), "Den", todo("Eggs", created = 100))
+    val shared = HouseholdListOps.add(first, "milk", "Attic", 150).state
+    val todos = arrayOf(todo("Eggs", created = 100), todo("Milk", created = 200), todo("Jam", created = 300))
+    val once = late(shared, *todos)
+    assertEquals(3, once.live().size)
+    assertEquals(3, late(once, *todos).live().size)
+  }
+
+  @Test fun whatTheHouseholdRemovedSinceStaysGone() {
+    val eggs = todo("Eggs", created = 100); val jam = todo("Jam", created = 120)
+    var s = migrate(HouseholdListState(), "Den", eggs, jam)
+    s = HouseholdListOps.remove(s, HouseholdListText.idFor("Eggs"), "Den", 500).state
+    // Pruned long ago: the household list no longer knows Eggs at all.
+    val pruned = HouseholdListState(s.items - HouseholdListText.idFor("Eggs"))
+    assertEquals(listOf("Jam"), late(s, eggs, jam).live().map { it.text.value })
+    assertEquals(listOf("Jam"), late(pruned, eggs, jam).live().map { it.text.value })
+  }
+
+  @Test fun anItemRenamedOnTheHouseholdListIsNotDoubled() {
+    val eggs = todo("Eggs", created = 100)
+    var s = migrate(HouseholdListState(), "Den", eggs)
+    s = HouseholdListOps.rename(s, HouseholdListText.idFor("Eggs"), "Brown eggs", "Den", 500).state
+    assertEquals(listOf("Brown eggs"), late(s, eggs).live().map { it.text.value })
+  }
+
+  @Test fun anItemTypedAgainAfterItsRemovalComesOver() {
+    val jam = todo("Jam", created = 50)
+    var s = HouseholdListOps.add(migrate(HouseholdListState(), "Den", jam), "Milk", "Attic", 100).state
+    s = HouseholdListOps.remove(s, HouseholdListText.idFor("Milk"), "Attic", 200).state
+    assertEquals(setOf("Jam", "Milk"), late(s, jam, todo("Milk", created = 300)).live().map { it.text.value }.toSet())
+  }
+
   @Test fun onePortalWithSeveralItemsUsesPlural() {
     val s = migrate(HouseholdListState(), "Den", todo("Eggs"), todo("Milk"))
     assertTrue(HouseholdListMigration.summary(s)!!.body.startsWith("Den had 2 items."))

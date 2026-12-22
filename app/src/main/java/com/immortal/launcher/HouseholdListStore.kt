@@ -26,6 +26,7 @@ internal object HouseholdListStore {
   private const val FILE = "household_list.json"
   private const val PREFS = "immortal_household_list"
   private const val MIGRATED = "migrated_todo"
+  private const val MIGRATED_LATE = "migrated_todo_late"
   private const val MIGRATION_SEEN = "migration_dialog_seen"
 
   /** Where a change came from; remote ones mark arrivals on the widget. */
@@ -98,6 +99,21 @@ internal object HouseholdListStore {
     val portal = HouseholdListText.cleanName(FleetConfig.name(context)) ?: "This Portal"
     update(context, Source.LOCAL) { s -> HouseholdListMigration.migrate(s, todos, portal, clock()) to Unit }
     prefs.edit().putBoolean(MIGRATED, true).putBoolean(MIGRATION_SEEN, todos.isEmpty()).apply()
+  }
+
+  /**
+   * One more pass over the old To-do list: the Settings page kept adding to it after [migrateTodosOnce] had run, where
+   * nothing else showed it (found 2026-12-22). The old list is left as it is.
+   */
+  fun migrateLateTodosOnce(context: Context) {
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    if (!prefs.getBoolean(MIGRATED, false) || prefs.getBoolean(MIGRATED_LATE, false)) return
+    val todos = runCatching { TodoStore.load(context) }.getOrElse {
+      Log.w(TAG, "old To-do list unreadable; its later items wait", it); return
+    }
+    val portal = HouseholdListText.cleanName(FleetConfig.name(context)) ?: "This Portal"
+    update(context, Source.LOCAL) { s -> HouseholdListMigration.migrateLate(s, todos, portal, clock()) to Unit }
+    prefs.edit().putBoolean(MIGRATED_LATE, true).apply()
   }
 
   /** The one-time "lists are now one" dialog copy, until it has been shown. */

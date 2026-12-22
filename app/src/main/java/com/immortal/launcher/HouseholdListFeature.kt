@@ -33,6 +33,7 @@ internal object HouseholdListFeature {
     HouseholdBus.register(HouseholdListPeerAuth.SIGNAL_TYPE) { ctx, message -> HouseholdListSync.onSignal(ctx, message) }
     HouseholdListStore.ensureLoaded(app)
     HouseholdListStore.migrateTodosOnce(app)
+    HouseholdListStore.migrateLateTodosOnce(app)
     watchNetwork(app)
     HouseholdListSync.signal(app)
   }
