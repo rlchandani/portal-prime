@@ -105,7 +105,8 @@ The Kotlin package is flat; files are grouped by name prefix:
   `LampActivity`, `BedtimeStoryActivity` / `Stories`, `IntercomActivity` / `LanAudio`,
   `CountdownSettingsActivity` / `CountdownConfig`, plus the keyless helpers `Converter`, `IssPasses`,
   `Aurora`, `PrayerTimes`
-- **Ambient & sound:** chimes `Chime*` / `ChimeConfig`; sunrise wake-light `Sunrise*` /
+- **Ambient & sound:** `LowerOthers` lowers other apps under alarms, timers and critical pings (never under a chime);
+  chimes `Chime*` / `ChimeConfig`; sunrise wake-light `Sunrise*` /
   `SunriseConfig`; almanac packs `CalendarPacks` (+ `FeastDays`, `NameDays`, `IrishHolidays`,
   `DailyContent`)
 - **Wallpaper (home background):** `WallpaperConfig`, `AmbientBackground` / `HomeBackground`,

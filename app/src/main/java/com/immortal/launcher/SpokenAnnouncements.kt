@@ -136,6 +136,7 @@ internal class SpokenAnnouncements private constructor(private val app: Context)
         .setOnAudioFocusChangeListener({ change ->
           if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) stop()
         }, main)
+        .setWillPauseWhenDucked(true) // else another app's duck turns down an alarm of ours too ([LowerOthers])
         .build() else null
     // Give our own wake recording a moment to end before counting who else records.
     val recording = object : AudioManager.AudioRecordingCallback() {

@@ -37,6 +37,7 @@ object TimerAlarm {
   private var track: AudioTrack? = null
   private var fallback: Ringtone? = null
   private var wakeLock: PowerManager.WakeLock? = null
+  private var others: LowerOthers.Hold? = null
 
   val isRinging: Boolean
     get() = track != null || fallback?.isPlaying == true
@@ -56,6 +57,8 @@ object TimerAlarm {
 
     val started = runCatching { startChime() }.getOrDefault(false)
     if (!started) runCatching { startFallback(app) }
+    others?.release()
+    others = if (isRinging) LowerOthers.during(app, AUTO_SILENCE_MS + 5_000L) else null
 
     handler.postDelayed({ stop(app) }, AUTO_SILENCE_MS)
   }
@@ -165,6 +168,8 @@ object TimerAlarm {
     fallback = null
     runCatching { wakeLock?.let { if (it.isHeld) it.release() } }
     wakeLock = null
+    others?.release()
+    others = null
     TimerStore.stopRinging(context.applicationContext)
   }
 }

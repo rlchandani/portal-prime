@@ -125,14 +125,18 @@ internal object ControlCenterBanners {
       // An info banner cut short by something more urgent gets its turn afterwards.
       if (replaced != null && replaced.severity == CcSeverity.INFO)
         queue = queue.add(CcBannerQueue.Item(replaced, OverlayHoldStore.now()))
-      if (decision.sound) {
-        val volume = ((chime?.volume ?: 0) / PERCENT).coerceIn(MIN_VOLUME, 1f)
-        val pingMs = CRITICAL_RINGS * RING_GAP_MS + RING_TAIL_MS
-        AlarmSound.duck(pingMs) // the alarm shares this stream
-        CriticalPing.household.sounding(pingMs)
-        runCatching { ChimePlayer.playPing(app, CRITICAL_RINGS, volume) }.onFailure { Log.w(TAG, "alert sound failed", it) }
-      }
+      if (decision.sound) ping(app, chime?.volume ?: 0)
     }
+  }
+
+  /** The sound of a critical alert, over an alarm and other apps' music. */
+  internal fun ping(app: Context, chimeVolume: Int) {
+    val volume = (chimeVolume / PERCENT).coerceIn(MIN_VOLUME, 1f)
+    val pingMs = CRITICAL_RINGS * RING_GAP_MS + RING_TAIL_MS
+    AlarmSound.duck(pingMs) // the alarm shares this stream
+    CriticalPing.household.sounding(pingMs)
+    LowerOthers.during(app, pingMs)
+    runCatching { ChimePlayer.playPing(app, CRITICAL_RINGS, volume) }.onFailure { Log.w(TAG, "alert sound failed", it) }
   }
 
   /** The slot is free: the next waiting info banner takes it. */

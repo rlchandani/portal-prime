@@ -43,6 +43,7 @@ object AlarmSound {
   private var fallback: Ringtone? = null
   private var wakeLock: PowerManager.WakeLock? = null
   private var gainStep: Runnable? = null
+  private var others: LowerOthers.Hold? = null
   @Volatile private var startedMs = 0L
   @Volatile private var duckedUntilMs = 0L
   @Volatile private var chosenShare = 1f
@@ -59,6 +60,7 @@ object AlarmSound {
     if (isRinging) {
       applyGain()
       runCatching { wakeLock?.acquire(AUTO_SILENCE_MS + 5_000L) }
+      lowerOthers(app)
       return
     }
 
@@ -74,6 +76,14 @@ object AlarmSound {
     val started = runCatching { startChime() }.getOrDefault(false)
     if (!started) runCatching { startFallback(app) }
     applyGain()
+    lowerOthers(app)
+  }
+
+  /** Once it sounds, and again for a second alarm; the new hold comes first so music doesn't jump up between them. */
+  private fun lowerOthers(app: Context) {
+    val before = others
+    others = if (isRinging) LowerOthers.during(app, AUTO_SILENCE_MS + 5_000L) else null
+    before?.release()
   }
 
   /** Pure: how much of the alarm volume plays [sinceMs] into the ring; [ducked] while another sound needs to be heard. */
@@ -218,5 +228,7 @@ object AlarmSound {
     fallback = null
     runCatching { wakeLock?.let { if (it.isHeld) it.release() } }
     wakeLock = null
+    others?.release()
+    others = null
   }
 }
