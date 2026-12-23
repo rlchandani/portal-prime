@@ -15,6 +15,13 @@ const ids = ['kenBurns', 'diptych', 'framed', 'galleryWall', 'push', 'memories',
 const html = readFileSync(new URL('index.html', assets), 'utf8');
 const entry = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
 
+// The page loads modes.js before the scheduler: its real list helpers, so a new one can't be missing here.
+function deckHelpers() {
+  const context = vm.createContext({}); context.window = context;
+  vm.runInContext(readFileSync(new URL('modes.js', assets), 'utf8'), context);
+  return context.SS;
+}
+
 // Actual entry page and scheduler, synthetic scene readiness/DOM/clock; no image data or network.
 function fixture({ mode = 'filmstrip', bridge = 'present', motionBridge = 'missing',
   motionValue = true, configMotion, sequence } = {}) {
@@ -58,7 +65,7 @@ function fixture({ mode = 'filmstrip', bridge = 'present', motionBridge = 'missi
     setTimeout: schedule, clearTimeout: id => timers.delete(id), clearInterval: id => timers.delete(id),
     requestAnimationFrame: fn => schedule(fn, 16), cancelAnimationFrame: id => timers.delete(id),
     addEventListener: (name, handler) => handlers.set(name, handler), removeEventListener() {},
-    SS: { MODES: modes, MODE_IDS: ids, BEAT: {}, peopleDeck: deck => deck,
+    SS: { ...deckHelpers(), MODES: modes, MODE_IDS: ids, BEAT: {}, peopleDeck: deck => deck,
       pickNextMode: () => sequence ? sequence.shift() || 'push' : 'filmstrip' },
   });
   context.window = context;
