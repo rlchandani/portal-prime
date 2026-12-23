@@ -160,15 +160,16 @@ internal data class GuestSetupDraft(
 
   /**
    * A secret nobody touched here is neither written nor cleared: a phone may have set it a moment ago. The password
-   * belongs to its network, so choosing another network counts, and choosing an open one clears it. A touched door code
+   * belongs to its network's name, so choosing another name writes it, and choosing an open network clears it. A touched door code
    * that is off is cleared whatever is thought to be stored.
    */
   fun save(): GuestSetupSave {
     val password = when {
       !wifiEdited -> null
       !settings.wifiSecurity.needsPassword -> ""
-      GuestSecret.Stored.of(this.password) == savedPassword -> null
-      else -> this.password
+      // Another network takes the password shown with it, even one that looks stored: a phone may just have changed it.
+      passwordTouched || settings.ssid != savedSettings.ssid -> this.password.ifEmpty { null }
+      else -> null
     }
     val door = when {
       !doorCodeTouched -> null
@@ -198,20 +199,22 @@ internal data class GuestSetupDraft(
         password = text,
         savedPassword = nowPassword,
         savedDoorCode = nowDoorCode,
-        passwordTouched = !result.passwordOk || (passwordTouched && GuestSecret.Stored.of(text) != nowPassword),
+        // Also when a clear overtook a return to a network that needs the password still shown.
+        passwordTouched = !result.passwordOk || ((passwordTouched || plan.password != null) && GuestSecret.Stored.of(text) != nowPassword),
         doorCodeTouched = !result.doorCodeOk || (doorCodeTouched && !isDoorCode(nowDoorCode, doorCodeOn, doorCode)))
   }
 
   /**
    * The draft after the stored card changed elsewhere (a phone saved it) while the setup is open. Whatever was edited here
    * stays, the network with its password as one; the rest follows [card], a secret that couldn't be read before included.
+   * A password nobody typed here still follows a phone's newer one for the same network name.
    */
   fun refreshed(card: GuestCardContent): GuestSetupDraft {
     val keepWifi = wifiEdited
     val merged = copy(
         settings = GuestSetupMerge.keepEdits(settings, savedSettings, card.settings, keepWifi),
         savedSettings = card.settings,
-        password = if (keepWifi) password else card.password,
+        password = if (passwordTouched || (keepWifi && card.settings.ssid != settings.ssid)) password else card.password,
         savedPassword = card.storedPassword,
         doorCodeOn = if (doorCodeTouched) doorCodeOn else card.doorCode.isNotEmpty(),
         doorCode = if (doorCodeTouched) doorCode else card.doorCode,

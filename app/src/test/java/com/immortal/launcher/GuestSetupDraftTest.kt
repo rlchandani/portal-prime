@@ -242,6 +242,33 @@ class GuestSetupDraftTest {
     assertEquals("Attic", stored.withWelcome("Mine").refreshed(card("", settings = attic)).settings.ssid)
   }
 
+  @Test fun anotherNetworkTakesThePasswordShownWithItEvenIfItLooksStored() {
+    val cafe = stored.pick(home.copy(ssid = "Cafe"))
+    assertEquals("a phone may have replaced it unseen", "password-a", cafe.save().password)
+    assertNull("written once", cafe.saved().save().password)
+    val unreadable = GuestSetupDraft.from(GuestConfig.Settings(ssid = "Home"), "", "", GuestSecret.Stored.Unreadable)
+        .pick(home.copy(ssid = "Cafe"))
+    assertFalse("nothing to write it with", unreadable.canFinish)
+    assertNull("and an empty one is never a removal", unreadable.save().password)
+  }
+
+  @Test fun theSameNetworkFollowsAPhonesNewerPasswordUnlessOneWasTyped() {
+    val hidden = stored.manual("Home", Security.SAE, hidden = true)
+    assertNull("nor written over before the page knows it", hidden.save().password)
+    val d = hidden.refreshed(card("password-p"))
+    assertEquals("password-p", d.password)
+    assertEquals(listOf(Security.SAE.wire, true), d.settings.run { listOf(security, hiddenNetwork) })
+    assertNull(d.save().password)
+    assertEquals("password-b", hidden.withPassword("password-b").refreshed(card("password-p")).save().password)
+  }
+
+  @Test fun goingBackToTheOldNetworkWhileItsPasswordIsClearedWritesItAgain() {
+    val open = stored.pick(home.copy(security = Security.NONE))
+    val plan = open.save()
+    val d = open.pick(home).afterSave(plan, GuestSetupResult(plan.settings, passwordOk = true, doorCodeOk = true))
+    assertEquals("password-a", d.save().password)
+  }
+
   @Test fun aChangedNetworkIsWrittenWhole() {
     val plan = stored.pick(home.copy(ssid = "Cafe")).save()
     assertEquals(setOf("ssid", "security", "hiddenNetwork"), guestSettingsToWrite(plan).keys().asSequence().toSet())
