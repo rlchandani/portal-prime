@@ -64,16 +64,18 @@ internal fun MusicSettingsContent() {
 
 @Composable
 private fun LevelRow(level: Int, onChange: (Int) -> Unit) {
-  var shown by remember(level) { mutableStateOf(level.toFloat()) }
+  val draft = rememberSettingsSliderDraft()
+  val shown = draft.shown(level)
   Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = Sizes.rowMinHeight).padding(horizontal = 28.dp, vertical = 10.dp),
       verticalAlignment = Alignment.CenterVertically) {
     Text("Loudest music", color = IosLabel, fontSize = Sizes.rowTitle, modifier = Modifier.width(LEVEL_LABEL_WIDTH))
-    Slider(value = shown, onValueChange = { shown = it }, onValueChangeFinished = { onChange(shown.roundToInt()) },
+    Slider(value = shown.toFloat(), onValueChange = { draft.drag(it.roundToInt()) },
+        onValueChangeFinished = { draft.lift(level)?.let(onChange) },
         valueRange = MusicNightCapMath.MIN_LEVEL.toFloat()..MusicNightCapMath.SCALE.toFloat(),
         steps = MusicNightCapMath.SCALE - MusicNightCapMath.MIN_LEVEL - 1,
         colors = SliderDefaults.colors(thumbColor = IosBlue, activeTrackColor = IosBlue, inactiveTrackColor = IosDivider),
         modifier = Modifier.weight(1f).semantics { contentDescription = "Loudest music during quiet hours" })
-    Text("${shown.roundToInt()} of ${MusicNightCapMath.SCALE}", color = IosSecondary, fontSize = Sizes.rowValue,
+    Text("$shown of ${MusicNightCapMath.SCALE}", color = IosSecondary, fontSize = Sizes.rowValue,
         modifier = Modifier.width(LEVEL_VALUE_WIDTH), textAlign = TextAlign.End)
   }
 }
