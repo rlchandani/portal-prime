@@ -67,6 +67,40 @@ class HomeSlotsAddTest {
     assertEquals(Slot(1, 0, 0), HomeSlots.firstEmptySlot(full, 0))
   }
 
+  @Test fun pageOf_findsWhereAnAddedWidgetLanded() {
+    val full = (0..7).map { w("w$it", Slot(0, it % 4, it / 4), span = ONE) }
+    val added = HomeWidgetStore.withAdded(full, fresh())
+    assertEquals(1, HomePresentation.pageOf(added, fresh().key))
+    assertEquals(0, HomePresentation.pageOf(added, full[3].key))
+    assertNull(HomePresentation.pageOf(full, fresh().key))
+    // Auto-arranged layouts (nothing saved as slots) too.
+    val auto = (0..8).map { w("a$it") }
+    val pages = (0 until HomePresentation.page(auto, 0).count).map { HomePresentation.page(auto, it).widgets }
+    assertEquals(pages.indexOfFirst { auto[8] in it }, HomePresentation.pageOf(auto, auto[8].key))
+    assertTrue(HomePresentation.pageOf(auto, auto[8].key)!! > 0)
+  }
+
+  @Test fun closeEmptyPages_movesLaterPagesUp_andNothingElse() {
+    val later = listOf(w("b", Slot(2, 1, 1)), w("c", Slot(4, 3, 0)))
+    val closed = HomeSlots.closeEmptyPages(mockPage + later, emptySet())!!
+    assertEquals(mockPage + listOf(w("b", Slot(1, 1, 1)), w("c", Slot(2, 3, 0))), closed.widgets)
+    assertEquals(3, HomeSlots.pageCount(closed.widgets))
+    // The page being looked at stays in view; an empty one gives way to the next.
+    assertEquals(listOf(0, 1, 1, 2, 2), (0..4).map(closed::pageNow))
+    assertNull("once is enough", HomeSlots.closeEmptyPages(closed.widgets, emptySet()))
+  }
+
+  @Test fun closeEmptyPages_keepsAnEmptyFirstPage() {
+    assertNull(HomeSlots.closeEmptyPages(listOf(w("a", Slot(1, 0, 0))), emptySet()))
+    assertEquals(listOf(w("a", Slot(1, 0, 0))), HomeSlots.closeEmptyPages(listOf(w("a", Slot(2, 0, 0))), emptySet())!!.widgets)
+  }
+
+  @Test fun closeEmptyPages_leavesFullAndAutoArrangedLayoutsAlone() {
+    assertNull(HomeSlots.closeEmptyPages(emptyList(), emptySet()))
+    assertNull(HomeSlots.closeEmptyPages(mockPage + w("b", Slot(1, 0, 0)), emptySet()))
+    assertNull(HomeSlots.closeEmptyPages((0..12).map { w("a$it") }, emptySet()))
+  }
+
   // --- which shapes fit -----------------------------------------------------------------------
 
   @Test fun canPlace_refusesOverlapsAndOffGrid() {

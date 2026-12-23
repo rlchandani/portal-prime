@@ -8,17 +8,20 @@
 package com.immortal.launcher
 
 import android.appwidget.AppWidgetHost
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.Role
 import android.appwidget.AppWidgetManager
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,6 +50,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -64,6 +70,7 @@ internal fun ApprovedHomePagedWidgets(
   var pageIndex by remember { mutableStateOf(0) }
   var counterFocused by remember { mutableStateOf(false) }
   val navigation = remember { ApprovedHomePagerNavigation() }
+  val carry = remember { HomeWidgetCarry() }
   val addFlow = LocalHomeAddFlow.current
   val savedPages = remember(widgets) { HomePresentation.page(widgets, 0).count }
   val targetPage = addFlow?.targetPage
@@ -77,12 +84,34 @@ internal fun ApprovedHomePagedWidgets(
   }
   // The draft is placed on its target page: follow it there.
   LaunchedEffect(targetPage, extraPage) { if (targetPage != null && targetPage != pageIndex) changePage(targetPage) }
+  // A widget added from the library places itself, maybe on another page: show it where it landed, with its ring.
+  LaunchedEffect(addFlow?.ring) {
+    val landed = addFlow?.ring?.let { HomePresentation.pageOf(widgets, it) }
+    if (landed != null && landed != pageIndex) changePage(landed)
+  }
+  // Leaving Customize closes the middle pages emptied during it; until then they stay, as somewhere to drop a widget.
+  var gaps by remember { mutableStateOf<HomePageGaps?>(null) }
+  val edit: HomeWidgetChange = { before, after ->
+    onChanged(before, after).also { saved -> if (saved) gaps?.edited(after) }
+  }
+  LaunchedEffect(editMode, widgets) {
+    val session = gaps
+    if (session == null) { if (editMode) gaps = HomePageGaps(widgets); return@LaunchedEffect }
+    session.seen(widgets)
+    if (editMode) return@LaunchedEffect
+    gaps = null
+    val closed = HomeSlots.closeEmptyPages(widgets, session.kept) ?: return@LaunchedEffect
+    val shown = closed.pageNow(pageIndex)
+    if (!onChanged(widgets, closed.widgets)) return@LaunchedEffect
+    carry.undo = carry.undo?.afterClosing(widgets, closed)
+    if (shown != pageIndex) changePage(shown)
+  }
   val pageFull = remember(widgets, page.index, editMode) {
     editMode && addFlow != null && HomeSlots.emptySlots(widgets, page.index).isEmpty()
   }
   Column(modifier) {
-    ApprovedWidgetArea(widgets, page, editMode, host, manager, onChanged,
-        onEnterEdit = onEnterEdit, onPageChanged = changePage, navigation = navigation,
+    ApprovedWidgetArea(widgets, page, editMode, host, manager, edit,
+        onEnterEdit = onEnterEdit, onPageChanged = changePage, navigation = navigation, carry = carry,
         preserveCounterFocus = counterFocused,
         modifier = Modifier.weight(1f).fillMaxWidth(), extraPage = extraPage)
     // A slim row under the widgets for page dots (and Add widget while customizing). No heading or
@@ -119,6 +148,8 @@ private fun ApprovedWidgetPageIndicator(
     onFocusChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+  val tapPage = rememberUpdatedState(changePage)
+  val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
   Row(modifier, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
     Row(Modifier.clip(RoundedCornerShape(18.dp)).semantics {
           contentDescription = "Widget page ${index + 1} of $count"
@@ -145,14 +176,25 @@ private fun ApprovedWidgetPageIndicator(
             }
           }
         }.onFocusChanged { onFocusChanged(it.isFocused) }.focusable()
-        .padding(horizontal = 14.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        .pointerInput(index, count, rtl) {
+          detectTapGestures { at ->
+            val fromStart = if (rtl) size.width - at.x else at.x
+            val target = HomeRefinements.pageForIndicatorTap((fromStart - INDICATOR_PADDING.toPx()).toDp().value, index, count)
+            if (target != index) tapPage.value(target)
+          }
+        }
+        .padding(horizontal = INDICATOR_PADDING, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(HomeRefinements.DOT_GAP_DP.dp), verticalAlignment = Alignment.CenterVertically) {
       repeat(count) { dot ->
         val active = dot == index
-        Box(Modifier.height(8.dp).width(if (active) 22.dp else 8.dp).clip(RoundedCornerShape(4.dp))
+        // Screen readers still go straight to a page; touches are the whole row's, above.
+        Box(Modifier.height(HomeRefinements.DOT_DP.dp)
+            .width((if (active) HomeRefinements.ACTIVE_DOT_DP else HomeRefinements.DOT_DP).dp).clip(RoundedCornerShape(4.dp))
             .background(if (active) ApprovedHomePalette.Text else ApprovedHomePalette.Secondary.copy(alpha = .45f))
-            .semantics { contentDescription = "Widget page ${dot + 1}"; selected = active }
-            .clickable(role = Role.Tab, onClickLabel = "Show widget page ${dot + 1}") { changePage(dot) })
+            .semantics {
+              contentDescription = "Widget page ${dot + 1}"; selected = active; role = Role.Tab
+              onClick("Show widget page ${dot + 1}") { changePage(dot); true }
+            })
       }
       Spacer(Modifier.width(6.dp))
       Text("${index + 1} of $count", color = ApprovedHomePalette.Secondary, fontSize = 20.sp,
@@ -160,3 +202,5 @@ private fun ApprovedWidgetPageIndicator(
     }
   }
 }
+
+private val INDICATOR_PADDING = 14.dp

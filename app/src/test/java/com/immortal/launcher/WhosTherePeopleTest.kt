@@ -75,6 +75,29 @@ class WhosTherePeopleTest {
     assertTrue(page.isEmpty() && disk.file == null && !unreadable.exists() && !disk.key)
   }
 
+  @Test fun deletingOnePersonAlsoRemovesAnOlderFileThatMayHoldThem() {
+    setUp("A", "B"); unreadable.writeText("old")
+    delete("A"); runDisk()
+    assertEquals(listOf(true), results)
+    assertFalse(unreadable.exists())
+    assertEquals(listOf("B"), page); assertEquals(listOf("B"), disk.names())
+    assertTrue("the others still need the key", disk.key)
+  }
+
+  @Test fun anOlderFileThatStaysMeansThePersonWasNotDeleted() {
+    setUp("A", "B")
+    unreadable.mkdir(); File(unreadable, "x").writeText("can't be deleted")
+    delete("A"); runDisk()
+    assertEquals(listOf(false), results)
+    assertEquals(listOf("A", "B"), page); assertEquals(listOf("A", "B"), disk.names())
+  }
+
+  @Test fun addingSomebodyLeavesTheOlderFileAlone() {
+    unreadable.writeText("old")
+    setUp("A")
+    assertTrue(unreadable.exists())
+  }
+
   @Test fun aFailedDeleteOfTheLastPersonKeepsThemReadable() {
     setUp("A")
     disk.stuck = true; delete("A"); runDisk()

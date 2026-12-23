@@ -69,6 +69,7 @@ internal fun ApprovedHomeWidgetLibraryScreen(
       onDismissRequest = onBack,
       properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
   ) { ProvideHearthpaneTouchTargets {
+    ReportHomeDialogTouches()
     val view = LocalView.current
     DisposableEffect(view) {
       (view.parent as? DialogWindowProvider)?.window?.let { window ->

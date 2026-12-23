@@ -34,6 +34,10 @@ internal object HomePresentation {
     return Page(null, placed.map { it.widget }, index, pages.size, placed.map { it.placement })
   }
 
+  /** The page widget [key] is shown on, or null when it isn't on Home. */
+  fun pageOf(widgets: List<HomeWidgetStore.HomeWidget>, key: String): Int? =
+      (0 until page(widgets, 0).count).firstOrNull { index -> pageWidgets(widgets, page(widgets, index)).any { it.key == key } }
+
   /**
    * Customize's page: [page], plus (when [extraPage]) one empty page after the last so the add flow
    * can place a widget there before anything is saved on it.

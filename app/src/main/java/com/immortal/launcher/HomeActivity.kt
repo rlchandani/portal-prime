@@ -324,6 +324,7 @@ class HomeActivity : ComponentActivity() {
   override fun onUserInteraction() {
     super.onUserInteraction()
     idleFrame.interacted()
+    HomeEditSession.touched(android.os.SystemClock.uptimeMillis())
   }
 
   private fun enterImmersive() {

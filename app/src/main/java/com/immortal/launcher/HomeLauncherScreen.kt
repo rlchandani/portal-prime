@@ -81,6 +81,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 
 private const val HOME_APP_WIDGET_HOST_ID = 0x4611
@@ -295,6 +296,22 @@ internal fun LauncherScreen(
   var showSleep by remember { mutableStateOf(false) }
   var appMenu by remember { mutableStateOf<AppEntry?>(null) }
   var search by remember { mutableStateOf("") }
+  val editLifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+  LaunchedEffect(editMode) {
+    if (!editMode) return@LaunchedEffect
+    HomeEditSession.touched(android.os.SystemClock.uptimeMillis())
+    val frames = HomeEditSession.framesShown.value
+    launch { HomeEditSession.framesShown.first { it != frames }; editMode = false }
+    while (true) {
+      val inFront = editLifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+      delay(HomeEditSession.nextCheckMs(android.os.SystemClock.uptimeMillis(), inFront) ?: break)
+    }
+    // A dialog left open goes too: over Home it would keep the photo frame from opening. The picker, Move and Remove
+    // close with Customize itself.
+    showLibrary = false; showSearch = false; showPair = false; showSleep = false
+    appMenu = null; pendingSetting = null; searchApplyError = null
+    editMode = false
+  }
   // The dialog flags are read only in effects, taps and the two scopes below: read at the top of this screen, each
   // opening recomposed all of Home behind the dialog (found 2026-12-05).
   // A closed search starts empty next time; it reopened showing the last query's filtered results (2026-12-05).
@@ -407,7 +424,7 @@ internal fun LauncherScreen(
         else {
           // The slot was taken meanwhile: keep the bound widget, auto-placed.
           homeWidgets = HomeWidgetStore.add(context, widget)
-          addFlow.draft = null
+          addFlow.added(widget.key)
         }
         homeWidgets = HomeWidgetStore.load(context)
       }
@@ -840,7 +857,9 @@ internal fun LauncherScreen(
           onAdd = { kind ->
             val spanY = if (kind in listOf(HomeWidgetStore.KIND_TODAY, HomeWidgetStore.KIND_QUICK_CONTROLS,
                 HomeWidgetStore.KIND_PHOTO_MEMORY)) 1 else 2
-            homeWidgets = HomeWidgetStore.add(context, HomeWidgetStore.custom(kind, spanY = spanY))
+            val widget = HomeWidgetStore.custom(kind, spanY = spanY)
+            homeWidgets = HomeWidgetStore.add(context, widget)
+            addFlow.added(widget.key)
             showLibrary = false
           }, onProvider = { provider ->
             val info = provider.info

@@ -260,6 +260,7 @@ internal fun HomeWidgetPickerSheet(
   var showMore by rememberSaveable(slot) { mutableStateOf(false) }
   Dialog(onDismissRequest = onDismiss,
       properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { ProvideHearthpaneTouchTargets {
+    ReportHomeDialogTouches()
     val view = LocalView.current
     DisposableEffect(view) {
       (view.parent as? DialogWindowProvider)?.window?.let { window ->

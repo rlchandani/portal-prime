@@ -52,6 +52,7 @@ internal fun ApprovedHomeDialog(
   if (!LocalApprovedLauncherPageActive.current || !LocalApprovedWidgetPageInput.current) return
   androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss,
       properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) { ProvideHearthpaneTouchTargets {
+    ReportHomeDialogTouches()
     CompositionLocalProvider(LocalApprovedHomePopup provides true) {
     // Compact (the Mini): the shared 24 dp side margin instead of 80%, so content gets 752 dp, not 640.
     val frame = if (currentLayoutClass().compact) compactDialogFrame(880, 1096)

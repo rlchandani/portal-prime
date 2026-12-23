@@ -113,12 +113,14 @@ internal fun ApprovedWidgetArea(
     onEnterEdit: () -> Unit,
     onPageChanged: (Int) -> Unit,
     navigation: ApprovedHomePagerNavigation,
+    carry: HomeWidgetCarry,
     preserveCounterFocus: Boolean,
     modifier: Modifier = Modifier,
     extraPage: Boolean = false,
 ) {
   var remove by remember { mutableStateOf<HomeWidgetStore.HomeWidget?>(null) }
   val onRemove: (HomeWidgetStore.HomeWidget) -> Unit = remember { { remove = it } }
+  LaunchedEffect(editMode) { if (!editMode) remove = null }
   val configuration = androidx.compose.ui.platform.LocalConfiguration.current
   val isTv = configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK ==
       android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
@@ -146,7 +148,6 @@ internal fun ApprovedWidgetArea(
     val flingVelocityPx = with(density) { HomePagerGesture.FLING_VELOCITY_DP.dp.toPx() }
     // Customize on Portal+: carry a widget to another page at the screen edge (HomeWidgetCarry).
     val carryOffered = editMode && !currentLayoutClass().compact && !placing
-    val carry = remember { HomeWidgetCarry() }
     val latestWidgets = rememberUpdatedState(widgets)
     val latestChanged = rememberUpdatedState(onChanged)
     val lastIndex = rememberUpdatedState(prepared.lastIndex)
@@ -162,6 +163,8 @@ internal fun ApprovedWidgetArea(
         if (target in 0..lastIndex.value) { pageChanged.value(target); true } else false
       }
     }
+    // The layout moved on (another edit, here or from a phone): this Undo could only be refused.
+    LaunchedEffect(widgets) { if (carry.undo?.let { it.after != widgets } == true) carry.undo = null }
     fun dropCarried(held: HomeWidgetCarry.Carried) {
       carry.carried = null
       carry.dwell.reset()
@@ -177,7 +180,7 @@ internal fun ApprovedWidgetArea(
       }
       if (moved == now) return
       latestChanged.value(now, moved)
-      carry.undo = HomeWidgetCarry.Undo(now, moved, "${held.label} moved to page ${slot.page + 1}")
+      carry.undo = HomeWidgetCarry.Undo(now, moved, held.label, slot.page)
     }
     // Settle to the target once the finger lifts (or a button/Move jumps pages). While a drag is in
     // progress it owns `scroll`, so this stays out of the way until the drag ends.
