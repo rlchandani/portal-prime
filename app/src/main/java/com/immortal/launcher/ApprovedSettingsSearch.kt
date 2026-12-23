@@ -35,6 +35,11 @@ internal data class ApprovedSettingsSearchResult(
 ) {
     /** Kept for callers that expect a blank id for page results. */
     val id: String get() = control.orEmpty()
+
+    /** What a query is compared with, prepared with the index: every key typed did this again for every row. */
+    internal val searchTitle: String = normalize(title)
+    internal val searchNamed: String = normalize("$title $keywords")
+    internal val searchAll: String = "$searchNamed ${normalize("$help $crumb")}"
 }
 
 /** Read-only values shown on the Automatically managed page (hidden registry specs). */
@@ -158,16 +163,14 @@ internal fun approvedSettingsSearch(
     if (phrase.isBlank()) return emptyList()
     val words = phrase.split(' ')
     val scored = index.mapNotNull { entry ->
-        val title = normalize(entry.title)
-        val named = normalize("${entry.title} ${entry.keywords}")
-        val haystack = normalize("$named ${entry.help} ${entry.crumb}")
-        if (!words.all { it in haystack }) return@mapNotNull null
+        val title = entry.searchTitle
+        if (!words.all { it in entry.searchAll }) return@mapNotNull null
         var score = when {
             title == phrase -> 0.0
             title.startsWith(phrase) -> 1.0
             title.contains(phrase) -> 2.0
             words.all { it in title } -> 2.5
-            words.all { it in named } -> KEYWORD_ONLY
+            words.all { it in entry.searchNamed } -> KEYWORD_ONLY
             else -> KEYWORD_ONLY + 0.5
         }
         if (entry.alias) score += 3.0

@@ -111,6 +111,17 @@ class ApprovedSettingsSearchMatchingTest {
         assertFalse(calendar.advanced)
     }
 
+    /** Hundreds of rows: only the query itself may be prepared while someone types. */
+    @Test fun typingPreparesOnlyTheQuery() {
+        val source = java.io.File("src/main/java/com/immortal/launcher/ApprovedSettingsSearch.kt").readText()
+        val search = source.substringAfter("internal fun approvedSettingsSearch(").substringBefore("/** Why a highlighted row")
+        assertEquals(listOf("query.trim()"), Regex("normalize\\(([\\w.]+(?:\\(\\))?)").findAll(search).map { it.groupValues[1] }.toList())
+        assertFalse("lowercase" in search)
+        val token = result("Long-Lived Token", keywords = "HA‑Key", crumb = "Home-Assistant")
+        assertEquals(listOf("longlived token", "longlived token hakey", "longlived token hakey  homeassistant"),
+            token.run { listOf(searchTitle, searchNamed, searchAll) })
+    }
+
     @Test fun technicalIdsStaySearchable() {
         assertEquals("display.brightness", approvedSettingsSearch(index, "display.brightness").first().id)
     }
