@@ -18,10 +18,11 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * Lowers other apps' music and video while an alarm, a timer or a critical ping sounds, and lets it come back.
+ * Lowers other apps' music and video while an alarm, a timer or a critical ping sounds, and lets it come back. A camera
+ * someone watches pauses it instead ([pausing]).
  *
  * Strictly a courtesy: the sound never waits for the answer, and a refusal or a later loss changes nothing about it.
- * Every hold ends by itself after its [during] limit, whatever happened to its owner; Android ends it if the process
+ * A [during] hold ends by itself after its limit, whatever happened to its owner; Android ends any hold if the process
  * dies. Each hold is its own entry in Android's focus stack, so with two sounds others stay low until both are over.
  */
 internal object LowerOthers {
@@ -43,20 +44,30 @@ internal object LowerOthers {
   }
 
   /** Replaced in tests. */
-  @Volatile internal var ask: (Context, Long) -> Hold = ::fromAndroid
+  @Volatile internal var ask: (Context, Long) -> Hold = { context, maxMs -> fromAndroid(context, maxMs, Wish.LOWER) }
+
+  /** Replaced in tests. */
+  @Volatile internal var askToPause: (Context) -> Hold = { context -> fromAndroid(context, null, Wish.PAUSE) }
 
   /** Lowers others until [Hold.release], [maxMs] at most. Returns at once, never throws. Any thread. */
   fun during(context: Context, maxMs: Long): Hold =
       runCatching { ask(context, maxMs) }.onFailure { Log.w(TAG, "others stay as they are", it) }.getOrDefault(NOTHING)
 
-  private fun fromAndroid(context: Context, maxMs: Long): Hold {
+  /**
+   * Pauses others until [Hold.release], for a video with sound that someone watches; they play on afterwards. There is no
+   * limit, so whoever asks must release it wherever the video can end. Returns at once, never throws. Any thread.
+   */
+  fun pausing(context: Context): Hold =
+      runCatching { askToPause(context) }.onFailure { Log.w(TAG, "others play on", it) }.getOrDefault(NOTHING)
+
+  private fun fromAndroid(context: Context, maxMs: Long?, wish: Wish): Hold {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return NOTHING
     val manager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return NOTHING
-    return hold(AndroidAudio(manager), maxMs) { delayMs, block -> worker.schedule(block, delayMs, TimeUnit.MILLISECONDS) }
+    return hold(AndroidAudio(manager, wish), maxMs) { delayMs, block -> worker.schedule(block, delayMs, TimeUnit.MILLISECONDS) }
   }
 
   /** The rules, apart from Android. [later] runs blocks one at a time, in order of when they are due. */
-  internal fun hold(audio: Audio, maxMs: Long, later: (Long, () -> Unit) -> Unit): Hold {
+  internal fun hold(audio: Audio, maxMs: Long?, later: (Long, () -> Unit) -> Unit): Hold {
     var asked = false
     var over = false
     fun end() {
@@ -65,7 +76,7 @@ internal object LowerOthers {
       // Also after a refusal or a failed request: giving back what was never given is harmless, keeping it is not.
       if (asked) runCatching { audio.giveBack() }.onFailure { Log.w(TAG, "giving back failed", it) }
     }
-    later(maxMs, ::end)
+    if (maxMs != null) later(maxMs, ::end)
     later(0L) {
       // A call that can't be ruled out counts as one.
       if (!over && !runCatching { audio.inCall() }.getOrDefault(true)) {
@@ -76,19 +87,27 @@ internal object LowerOthers {
     return Hold { later(0L, ::end) }
   }
 
+  /** What others are asked to do, and the kind of sound that asks. */
+  internal enum class Wish(val gain: Int, val usage: Int, val content: Int) {
+    LOWER(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK, AudioAttributes.USAGE_ALARM,
+        AudioAttributes.CONTENT_TYPE_SONIFICATION),
+    PAUSE(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT, AudioAttributes.USAGE_MEDIA, AudioAttributes.CONTENT_TYPE_MOVIE),
+  }
+
   /**
    * Transient, may duck: Android 10 itself turns down the music of an app that holds focus and turns it up again
-   * afterwards, and nobody is told to stop. A plain transient request would pause it. The usage is the sound's own.
+   * afterwards, and nobody is told to stop. A plain transient request ([Wish.PAUSE]) pauses it. The usage is the sound's own.
    *
    * The listener is this object, so that each hold is a separate client to Android (an empty lambda would be one shared
-   * object), and it does nothing: losing the focus must not touch a ringing alarm.
+   * object), and it does nothing: losing the focus must not touch a ringing alarm, or stop a camera.
    */
   @RequiresApi(Build.VERSION_CODES.O)
-  internal class AndroidAudio(private val manager: AudioManager) : Audio, AudioManager.OnAudioFocusChangeListener {
+  internal class AndroidAudio(private val manager: AudioManager, private val wish: Wish = Wish.LOWER) :
+      Audio, AudioManager.OnAudioFocusChangeListener {
     private val request: AudioFocusRequest by lazy {
-      AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-          .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
-              .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+      AudioFocusRequest.Builder(wish.gain)
+          .setAudioAttributes(AudioAttributes.Builder().setUsage(wish.usage)
+              .setContentType(wish.content).build())
           .setOnAudioFocusChangeListener(this)
           // Without this, Android turns down every sound of this app, a ringing alarm too, whenever another app's
           // notification asks to duck, and can leave it down. With it we are only told, and do nothing.

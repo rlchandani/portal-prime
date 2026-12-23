@@ -53,7 +53,7 @@ class LowerOthersTest {
       override fun giveBack() { lowering -= this; log += "back" }
     }
 
-    fun hold(audio: LowerOthers.Audio = audio(), maxMs: Long = 1_000L) =
+    fun hold(audio: LowerOthers.Audio = audio(), maxMs: Long? = 1_000L) =
         LowerOthers.hold(audio, maxMs) { delayMs, block -> due += nowMs + delayMs to block }
 
     fun advance(ms: Long = 0L) {
@@ -80,6 +80,14 @@ class LowerOthersTest {
     hold(); advance(999)
     assertEquals(1, lowering.size)
     advance(1)
+    assertTrue(lowering.isEmpty())
+  }
+
+  @Test fun aCameraHoldsOthersForAsLongAsItIsWatched() = room {
+    val hold = hold(maxMs = null)
+    advance(24 * 3_600_000L)
+    assertEquals(1, lowering.size)
+    hold.release(); advance()
     assertTrue(lowering.isEmpty())
   }
 
@@ -114,6 +122,9 @@ class LowerOthersTest {
   @Test fun aBrokenAudioServiceNeverReachesTheSound() = Mockito.mockStatic(Log::class.java).use {
     LowerOthers.ask = { _, _ -> throw IllegalStateException("no service") }
     LowerOthers.during(Mockito.mock(android.content.Context::class.java), 1_000L).release()
+    val real = LowerOthers.askToPause
+    LowerOthers.askToPause = { throw IllegalStateException("no service") }
+    try { LowerOthers.pausing(Mockito.mock(android.content.Context::class.java)).release() } finally { LowerOthers.askToPause = real }
   }
 
   // --- What Android is asked -------------------------------------------------
@@ -146,6 +157,8 @@ class LowerOthersTest {
         LowerOthers.AndroidAudio(manager).ask()
         Mockito.verify(manager).abandonAudioFocusRequest(request)
         assertEquals(List(2) { AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK }, gains)
+        LowerOthers.AndroidAudio(manager, LowerOthers.Wish.PAUSE).ask()
+        assertEquals("a camera pauses music, and only for now", AudioManager.AUDIOFOCUS_GAIN_TRANSIENT, gains.last())
         assertNotSame("two sounds are two clients to Android", listeners[0], listeners[1])
         builders.constructed().forEach { b ->
           Mockito.verify(b, Mockito.never()).setAcceptsDelayedFocusGain(Mockito.anyBoolean())

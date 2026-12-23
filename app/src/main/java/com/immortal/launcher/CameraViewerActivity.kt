@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.immortal.launcher.ui.theme.LocalApprovedPalette
 import com.immortal.launcher.ui.theme.PortalPrimeTheme
-import java.util.concurrent.atomic.AtomicBoolean
 
 private const val APPROVED_CAMERA_STREAM_ID = "approved_camera_stream_id"
 
@@ -42,7 +41,7 @@ internal fun cameraStreamIntent(context: Context, id: Long): Intent =
 
 /** Existing native RTSP player and saved-camera editor, with separate Activity destinations. */
 class CameraViewerActivity : ComponentActivity() {
-    private var video: VideoView? = null
+    private var video: CameraStreamPlayer? = null
     private var streamStopped = false
     private var foreground = false
     private var viewingStream = false
@@ -74,7 +73,7 @@ class CameraViewerActivity : ComponentActivity() {
     override fun onStop() {
         foreground = false
         streamStopped = video != null
-        video?.stopPlayback()
+        video?.stop()
         restoreWindow()
         super.onStop()
     }
@@ -96,7 +95,7 @@ class CameraViewerActivity : ComponentActivity() {
 
     override fun onDestroy() {
         foreground = false
-        video?.stopPlayback()
+        video?.stop()
         restoreWindow()
         super.onDestroy()
     }
@@ -108,7 +107,7 @@ class CameraViewerActivity : ComponentActivity() {
 
 @Composable
 private fun CameraViewerScreen(
-    streamId: Long?, onVideoCreated: (VideoView) -> Unit, onVideoReleased: (VideoView) -> Unit,
+    streamId: Long?, onVideoCreated: (CameraStreamPlayer) -> Unit, onVideoReleased: (CameraStreamPlayer) -> Unit,
     canPlay: () -> Boolean,
 ) {
     val context = LocalContext.current
@@ -188,14 +187,13 @@ internal fun CameraControlsContent(onDismiss: () -> Unit) {
 @Composable
 private fun CameraLiveStream(
     camera: CameraConfig.Camera, onBack: () -> Unit,
-    onVideoCreated: (VideoView) -> Unit, onVideoReleased: (VideoView) -> Unit,
+    onVideoCreated: (CameraStreamPlayer) -> Unit, onVideoReleased: (CameraStreamPlayer) -> Unit,
     canPlay: () -> Boolean,
 ) {
     val palette = LocalApprovedPalette.current
     var failed by remember(camera.id) { mutableStateOf(false) }
     var loading by remember(camera.id) { mutableStateOf(true) }
     var attempt by remember(camera.id) { mutableIntStateOf(0) }
-    val released = remember(camera.id) { AtomicBoolean(false) }
     val canPlayNow by rememberUpdatedState(canPlay)
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(palette.background)) {
@@ -208,42 +206,21 @@ private fun CameraLiveStream(
                     factory = { context ->
                         VideoView(context).apply {
                             setMediaController(MediaController(context).also { it.setAnchorView(this) })
-                            setOnPreparedListener { player ->
-                                if (!released.get() && canPlayNow()) {
-                                    loading = false
-                                    failed = false
-                                    player.isLooping = true
-                                    start()
-                                }
-                            }
-                            setOnErrorListener { _, _, _ ->
-                                if (!released.get() && canPlayNow()) {
-                                    loading = false
-                                    failed = true
-                                    stopPlayback()
-                                }
-                                true
-                            }
-                            onVideoCreated(this)
+                            tag = CameraStreamPlayer(this,
+                                pauseOthers = { LowerOthers.pausing(context.applicationContext) },
+                                canPlay = { canPlayNow() },
+                                onPlaying = { loading = false; failed = false },
+                                onFailed = { loading = false; failed = true },
+                            ).also(onVideoCreated)
                         }
                     },
                     modifier = Modifier.fillMaxSize(),
                     onReset = null,
                     onRelease = { view ->
-                        released.set(true)
-                        view.setOnPreparedListener(null)
-                        view.setOnErrorListener(null)
-                        view.stopPlayback()
-                        view.setMediaController(null)
-                        onVideoReleased(view)
+                        (view.tag as CameraStreamPlayer).let { it.release(); onVideoReleased(it) }
                     },
                     update = { view ->
-                        if (view.tag != attempt) {
-                            view.stopPlayback()
-                            view.tag = attempt
-                            loading = true
-                            view.setVideoPath(camera.url)
-                        }
+                        if ((view.tag as CameraStreamPlayer).open(camera.url, attempt)) loading = true
                     },
                 )
                 if (failed) {
