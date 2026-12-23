@@ -59,6 +59,13 @@ class FeatureStatusTest {
     assertEquals(FeatureRegistry.all.toSet() - FeatureRegistry.withoutSwitch, shown.toSet())
   }
 
+  /** The camera limit measured on a Portal+ is told before anyone turns the wave on, here and on the phone remote. */
+  @Test fun theWaveSwitchSaysWhatItCannotDoYet() {
+    val wave = SettingsDomains.all.flatMap { it.specs }.filterIsInstance<BoolSpec<*>>().single { it.key == "gestureWave" }
+    assertEquals(FeatureStage.EXPERIMENTAL, wave.feature?.stage)
+    assertTrue("7 seconds" in wave.feature!!.note && "Hey Jarvis" in wave.feature!!.note)
+  }
+
   /** Opt-in features with no switch still show their status where people find them. */
   @Test fun entriesWithoutASwitchAreShownWhereTheyAreFound() {
     assertTrue(FeatureRegistry.all.containsAll(FeatureRegistry.withoutSwitch))

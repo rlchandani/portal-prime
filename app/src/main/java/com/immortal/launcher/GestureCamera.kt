@@ -35,8 +35,10 @@ import kotlin.math.abs
  * (logs and releases) rather than risking the launcher/dream process. Off by default;
  * the user opts in, and it no-ops without the CAMERA permission.
  *
- * NOTE (experimental): feasibility on real Portal hardware is unverified. Frame-difference
- * gesture detection is a heuristic, not the framed Smart Camera tracking. Keep the opt-in.
+ * NOTE (experimental): this opens camera 0 without an on-screen preview. On a Portal+ every such open was
+ * ended by the system after 7.0 s (docs/research/camera-spike-results-2026-11-17.md, LED policy), so waves
+ * can only be seen in the first seconds. While camera 0 is open "Hey Jarvis" pauses (WakePolicy). Other
+ * models are untested. Settings says so through [FeatureRegistry.WAVE_PHOTO]. Keep the opt-in.
  */
 class GestureCamera(
     private val context: Context,

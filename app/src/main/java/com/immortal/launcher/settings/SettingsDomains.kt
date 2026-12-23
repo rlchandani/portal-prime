@@ -603,7 +603,8 @@ object SettingsDomains {
                       help = "Uses this Portal's camera while photos are showing. Other Portals don't change.",
                       visible = { _, s -> s.enabled },
                       // It opens this room's camera, so only someone in this room may turn it on.
-                      scope = SettingScope.DEVICE),
+                      scope = SettingScope.DEVICE,
+                      feature = FeatureRegistry.WAVE_PHOTO),
                   BoolSpec(
                       "photoPlace",
                       "Show where photos were taken",
