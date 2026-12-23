@@ -40,7 +40,7 @@ private val LEVEL_VALUE_WIDTH = 150.dp
 @Composable
 internal fun MusicSettingsContent() {
   val context = LocalContext.current
-  var settings by remember { mutableStateOf(MusicNightConfig.load(context)) }
+  var settings by rememberLiveSettings(MusicSettings.domain)
   fun apply(key: String, value: Any) {
     MusicSettings.domain.apply(context, JSONObject().put(key, value))
     settings = MusicNightConfig.load(context)

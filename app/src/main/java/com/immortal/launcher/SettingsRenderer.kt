@@ -352,7 +352,8 @@ internal fun <S> ApprovedIntSetting(spec: IntSpec<S>, value: Int, help: String?,
 @Composable
 internal fun <S> ApprovedIntDialog(spec: IntSpec<S>, value: Int, help: String?, enabled: Boolean, title: String,
     onDismiss: () -> Unit, onApply: (Int) -> Unit) {
-    var draft by remember(value) { mutableStateOf(value.toString()) }
+    // Composed only while open: a value saved elsewhere meanwhile must not replace the number being entered.
+    var draft by remember { mutableStateOf(value.toString()) }
     var error by remember { mutableStateOf<String?>(null) }
     ApprovedSettingsDialog(title, onDismiss = onDismiss, help = help) {
         if (spec.asText) {

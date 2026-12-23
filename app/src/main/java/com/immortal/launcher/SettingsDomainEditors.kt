@@ -10,6 +10,7 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -108,3 +109,16 @@ internal fun ReloadOnDomainChanges(active: Boolean, domainIds: Set<String>, idle
     }
 }
 
+/**
+ * [domain]'s snapshot for a page whose own edits apply at once: read again after every write to it, from this page, a
+ * phone, the fleet or sync. Drags and dialogs keep their own drafts, so a reload never replaces what someone is choosing.
+ */
+@Composable
+internal fun <S> rememberLiveSettings(domain: SettingsDomain<S>): MutableState<S> {
+    val context = LocalContext.current
+    val state = remember(domain, context) { mutableStateOf(domain.load(context)) }
+    ReloadOnDomainChanges(active = true, remember(domain) { setOf(domain.id) }, idle = { true }) {
+        state.value = domain.load(context)
+    }
+    return state
+}

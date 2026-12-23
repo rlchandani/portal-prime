@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -60,7 +59,7 @@ private fun SleepSettingsScreen() {
 internal fun SleepSettingsContent() {
   val context = LocalContext.current
   val advanced = com.immortal.launcher.ui.theme.LocalAdvancedSettings.current
-  var settings by remember { mutableStateOf(ScreensaverConfig.load(context)) }
+  var settings by rememberLiveSettings(SettingsDomains.screensaver)
   val firstFocus = remember { FocusRequester() }
   val sleepAfterSpec = remember {
     SettingsDomains.screensaver.specs.filterIsInstance<IntSpec<ScreensaverConfig.Settings>>()

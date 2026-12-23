@@ -8,8 +8,6 @@ package com.immortal.launcher
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.immortal.launcher.settings.FollowMeSettings
@@ -19,7 +17,7 @@ import org.json.JSONObject
 @Composable
 internal fun FollowMeSettingsSection() {
   val context = LocalContext.current.applicationContext
-  var followMe by remember(context) { mutableStateOf(FollowMeConfig.load(context)) }
+  var followMe by rememberLiveSettings(FollowMeSettings.domain)
   SettingsRows(FollowMeSettings.domain, followMe, deferRows = true) { key, value ->
     FollowMeSettings.domain.apply(context, JSONObject().put(key, value))
     followMe = FollowMeConfig.load(context)
