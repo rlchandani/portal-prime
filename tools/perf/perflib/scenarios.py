@@ -28,6 +28,7 @@ CC_OPEN = {"action": "open_control_center", "screen": "map"}
 DOOR_ROW = "door is open"
 # Control Center steps count Flags 0 and 1, as the cc-* A/B scripts did: on BACK to Home every Home
 # frame carries Flags 1 (window became visible), so flags-0-only reads an empty window.
+# settings2home needs the same rule for the same reason.
 CC_FLAGS = (0, 1)
 HOME = "HomeActivity"
 CC = "ControlCenterActivity"
@@ -199,8 +200,9 @@ BASE = {
         "warmup": 1,
         "inner": 4,
         "steps": [
-            {"name": "open", "do": [("tap_label", "Settings")], "wait": 2.5, "expect": SETTINGS},
-            {"name": "return", "do": [("key", "BACK")], "wait": 3, "expect": HOME},
+            {"name": "open", "do": [("tap_label", "Settings")], "wait": 2.5, "expect": SETTINGS, "flags": CC_FLAGS,
+             "frame_ms": True},
+            {"name": "return", "do": [("key", "BACK")], "wait": 3, "expect": HOME, "flags": CC_FLAGS, "frame_ms": True},
         ],
         "teardown": [],
     },
