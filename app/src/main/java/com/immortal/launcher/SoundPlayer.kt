@@ -189,6 +189,9 @@ object SoundPlayer {
       val req =
           AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
               .setAudioAttributes(attrs)
+              // Else another app's duck would turn down all our sounds, an alarm too ([LowerOthers]). Needs a listener.
+              .setOnAudioFocusChangeListener { }
+              .setWillPauseWhenDucked(true)
               .build()
       focusRequest = req
       am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED

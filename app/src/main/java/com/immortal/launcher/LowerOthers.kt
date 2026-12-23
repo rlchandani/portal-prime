@@ -90,6 +90,9 @@ internal object LowerOthers {
           .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
               .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
           .setOnAudioFocusChangeListener(this)
+          // Without this, Android turns down every sound of this app, a ringing alarm too, whenever another app's
+          // notification asks to duck, and can leave it down. With it we are only told, and do nothing.
+          .setWillPauseWhenDucked(true)
           .build()
     }
 

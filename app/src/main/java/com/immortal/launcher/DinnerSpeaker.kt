@@ -80,6 +80,7 @@ internal object DinnerSpeaker {
         .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
         .setOnAudioFocusChangeListener { }
+        .setWillPauseWhenDucked(true) // else another app's duck turns down an alarm of ours too ([LowerOthers])
         .build()
     runCatching { audio.requestAudioFocus(request) }.onFailure { Log.w(TAG, "audio focus failed", it) }
     focus = request

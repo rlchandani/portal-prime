@@ -118,6 +118,16 @@ class LowerOthersTest {
 
   // --- What Android is asked -------------------------------------------------
 
+  /** One request without it is enough for Android to turn down the whole app, a ringing alarm included. */
+  @Test fun noFocusRequestLetsAnotherAppTurnOurSoundsDown() {
+    val asking = java.io.File("src/main/java").walkTopDown().filter { it.extension == "kt" }
+        .associate { it.name to it.readText() }.filterValues { "AudioFocusRequest.Builder(" in it }
+    assertTrue(asking.size >= 4)
+    asking.forEach { (name, source) ->
+      assertEquals(name, source.split("AudioFocusRequest.Builder(").size, source.split(".setWillPauseWhenDucked(true)").size)
+    }
+  }
+
   @Test fun androidIsAskedToDuckNotToPauseAndALossDoesNothing() = Mockito.mockStatic(Log::class.java).use {
     val gains = mutableListOf<Any?>()
     val listeners = mutableListOf<AudioManager.OnAudioFocusChangeListener>()
@@ -139,6 +149,7 @@ class LowerOthersTest {
         assertNotSame("two sounds are two clients to Android", listeners[0], listeners[1])
         builders.constructed().forEach { b ->
           Mockito.verify(b, Mockito.never()).setAcceptsDelayedFocusGain(Mockito.anyBoolean())
+          Mockito.verify(b).setWillPauseWhenDucked(true)
         }
         Mockito.clearInvocations(manager)
         listeners[0].onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
