@@ -152,13 +152,16 @@ object DreamPolicy {
     })
   }
 
-  fun hasBattery(context: Context): Boolean =
-      runCatching {
-            context
-                .registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-                ?.getBooleanExtra(BatteryManager.EXTRA_PRESENT, false) == true
-          }
-          .getOrDefault(false)
+  private val battery = BatteryPresence()
+
+  /**
+   * Whether this Portal has a battery. Asked of Android once per process: Settings pages ask while they compose, several
+   * times per change, and each question was a call to another process.
+   */
+  fun hasBattery(context: Context): Boolean = battery.present {
+    context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        ?.getBooleanExtra(BatteryManager.EXTRA_PRESENT, false)
+  }
 
   fun isPowered(context: Context): Boolean =
       runCatching {
@@ -251,4 +254,12 @@ object DreamPolicy {
     }
         .onFailure { Log.w(TAG, "frame relaunch failed", it) }
   }
+}
+
+/** A battery is built in or not, so Android's first answer is kept. No answer (null, or it failed) means no, for now. */
+internal class BatteryPresence {
+  @Volatile private var known: Boolean? = null
+
+  fun present(ask: () -> Boolean?): Boolean =
+      known ?: runCatching(ask).getOrNull()?.also { known = it } ?: false
 }
