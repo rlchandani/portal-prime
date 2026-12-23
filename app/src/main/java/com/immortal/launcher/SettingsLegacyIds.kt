@@ -80,7 +80,7 @@ internal object SettingsLegacyIds {
         "speed" to page(P.ADVANCED, "ext.speed_test"),
         "system" to page(P.SYSTEM),
         "managed" to page(P.MANAGED),
-        "debug" to page(P.ADVANCED, "debug.enabled"),
+        "debug" to page(P.ADVANCED),
         "advanced" to page(P.ADVANCED),
     )
 

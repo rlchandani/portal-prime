@@ -121,7 +121,6 @@ internal enum class SettingsBlock(
     PEOPLE_PRIVACY(rows = listOf(row("people.pause", "Pause recognition"), row("people.hidePrivate", "Hide private items when others are near"),
         row("people.audit", "Audit log", "counts times 30 days"), row("people.deleteAll", "Delete all recognition data"),
         row("people.notices", "Model licences", "apache mediapipe sface tensorflow"))),
-    DEBUG_MODE(rows = listOf(row("debug.enabled", "Debug mode", "bug button diagnostics"))),
     BOOT_APPS(claims = setOf("immortal.stayInStartupApp"), rows = listOf(row("boot.apps", "Open at startup"))),
     MANAGED(claims = ApprovedManagedControls),
 }

@@ -153,26 +153,6 @@ internal fun managedValueLabel(meta: org.json.JSONObject?): String {
   return value.toString()
 }
 
-// ---------------------------------------------------------------------------
-// Debug toggle row (uses a local pref; only relevant in debug builds)
-// ---------------------------------------------------------------------------
-
-private const val PREFS_DEBUG = "immortal_debug"
-
-@Composable
-internal fun IosDebugRow(context: android.content.Context) {
-  val prefs = remember { context.getSharedPreferences(PREFS_DEBUG, android.content.Context.MODE_PRIVATE) }
-  var debug by remember { mutableStateOf(prefs.getBoolean("debug_mode", false)) }
-  ToggleRow(
-      title = "Debug Mode",
-      checked = debug,
-      onChange = {
-        debug = it
-        prefs.edit().putBoolean("debug_mode", it).apply()
-      },
-  )
-}
-
 /** Device-name edits use the registry; saved readback stays current without replacing an open draft. */
 @Composable
 internal fun DeviceNameSection() {

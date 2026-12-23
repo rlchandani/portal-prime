@@ -66,6 +66,6 @@ internal val SettingsSearchAliases: List<SettingsSearchAlias> = listOf(
     alias("Device", "Welcome to Hearthpane", P.ABOUT, "ext.help_tour"),
     alias("Advanced", "Almanac", P.CALENDAR, "calendarpacks.prayer"),
     alias("Advanced", "Multi-room audio", P.MUSIC, "immortal.multiRoomEnabled"),
-    alias("Advanced", "Diagnostics", P.ADVANCED, "debug.enabled"),
+    alias("Advanced", "Diagnostics", P.ADVANCED, "link.${P.MANAGED}"),
     alias("Advanced", "Automatically managed settings", P.MANAGED),
 )

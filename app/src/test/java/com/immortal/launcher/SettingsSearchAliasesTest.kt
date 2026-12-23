@@ -60,6 +60,14 @@ class SettingsSearchAliasesTest {
         assertTrue(!index.single { it.control == "display.brightness" }.advanced)
     }
 
+    /** Its switch was stored and never read; the section it stood in is still found by name. */
+    @Test fun debugModeIsGoneAndDiagnosticsStillOpens() {
+        assertTrue(index.none { it.control == "debug.enabled" || it.title == "Debug mode" })
+        val diagnostics = index.single { it.alias && it.title == "Diagnostics" }
+        assertEquals("advanced", diagnostics.page)
+        assertTrue(diagnostics.advanced)
+    }
+
     @Test fun anAliasIntoAnAdvancedSectionIsAdvanced() {
         assertTrue(index.single { it.alias && it.title == "Almanac" }.advanced)
     }

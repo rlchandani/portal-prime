@@ -83,7 +83,6 @@ internal fun SettingsBlockContent(block: SettingsBlock) {
             SettingsBlock.ABOUT_HEALTH -> DeviceHealthContent()
             SettingsBlock.SYNC -> SettingsSyncBlock()
             SettingsBlock.ADVANCED_SWITCH -> AdvancedSettingsSwitch()
-            SettingsBlock.DEBUG_MODE -> Card { IosDebugRow(context) }
             SettingsBlock.BOOT_APPS -> BootAppsContent()
             SettingsBlock.MANAGED -> ApprovedManagedSettingsPage()
         }
