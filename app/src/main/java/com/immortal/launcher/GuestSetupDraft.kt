@@ -168,6 +168,32 @@ internal data class GuestSetupDraft(
       savedPassword = stored(plan.password, result.passwordOk, savedPassword),
       savedDoorCode = stored(plan.doorCode, result.doorCodeOk, savedDoorCode))
 
+  /**
+   * The draft after the stored card changed elsewhere (a phone saved it) while the setup is open. Whatever was edited here
+   * stays, field by field; the rest follows [card]. A secret whose stored state is unknown (it couldn't be read, or its
+   * last write failed) is left alone, so a code someone just removed here can't come back.
+   */
+  fun refreshed(card: GuestCardContent): GuestSetupDraft {
+    val merged = copy(settings = GuestSetupMerge.keepEdits(settings, savedSettings, card.settings),
+        savedSettings = card.settings).withStoredPassword(card).withStoredDoorCode(card)
+    return if (merged.step in merged.steps) merged else merged.copy(step = GuestSetupStep.NETWORK)
+  }
+
+  private fun withStoredPassword(card: GuestCardContent): GuestSetupDraft = when {
+    savedPassword == GuestSecret.Stored.Unreadable -> this
+    GuestSecret.Stored.of(password) == savedPassword -> copy(password = card.password, savedPassword = card.storedPassword)
+    else -> copy(savedPassword = card.storedPassword)
+  }
+
+  private fun withStoredDoorCode(card: GuestCardContent): GuestSetupDraft {
+    val untouched = if (doorCodeOn) keepsSavedDoorCode else savedDoorCode == GuestSecret.Stored.Absent
+    return when {
+      savedDoorCode == GuestSecret.Stored.Unreadable -> this
+      untouched -> copy(doorCodeOn = card.doorCode.isNotEmpty(), doorCode = card.doorCode, savedDoorCode = card.storedDoorCode)
+      else -> copy(savedDoorCode = card.storedDoorCode)
+    }
+  }
+
   private fun stored(written: String?, ok: Boolean, before: GuestSecret.Stored): GuestSecret.Stored = when {
     !ok -> GuestSecret.Stored.Unreadable
     written == null -> before

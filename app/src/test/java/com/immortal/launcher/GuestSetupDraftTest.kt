@@ -170,6 +170,50 @@ class GuestSetupDraftTest {
     assertFalse(after.save().loaded.welcome == "Later")
   }
 
+  // --- A phone saves the card while the setup is open --------------------------
+
+  private val stored = GuestSetupDraft.from(GuestConfig.Settings(ssid = "Home", welcome = "Hi"), "password-a", "4821")
+  private fun card(password: String = "password-a", doorCode: String = "4821", settings: GuestConfig.Settings =
+      GuestConfig.Settings(ssid = "Home", welcome = "Hi")) = GuestCardContent(settings, password, doorCode, use24 = false)
+
+  @Test fun aPhonesSaveShowsInTheOpenSetup() {
+    val d = stored.refreshed(card("password-p", "9999", GuestConfig.Settings(ssid = "Attic", welcome = "Hello", checkout = "10:00")))
+    assertEquals(listOf("Attic", "Hello", "10:00"), d.settings.run { listOf(ssid, welcome, checkout) })
+    assertEquals("password-p", d.password)
+    assertEquals("9999", d.doorCode)
+    assertNull("nothing to write back", d.save().password)
+    assertNull(d.save().doorCode)
+    assertEquals(d.save().loaded, d.save().settings)
+    assertFalse(stored.refreshed(card(doorCode = "")).doorCodeOn)
+    assertTrue(fresh.refreshed(card()).doorCodeOn)
+  }
+
+  @Test fun aPhonesSaveNeverReplacesWhatIsBeingEntered() {
+    val typing = stored.withWelcome("Welcome, dear gue").withPassword("pass").withDoorCode(true, "12")
+    val d = typing.refreshed(card("password-p", "9999", GuestConfig.Settings(ssid = "Home", welcome = "Hello", checkout = "10:00")))
+    assertEquals("Welcome, dear gue", d.settings.welcome)
+    assertEquals("pass", d.password)
+    assertEquals("12", d.doorCode)
+    assertEquals("the rest follows", "10:00", d.settings.checkout)
+    assertEquals("going back to the old one is a change now", "password-a", d.withPassword("password-a").save().password)
+    val on = fresh.withDoorCode(true, "")
+    assertEquals("just turned on, nothing typed yet", "", on.refreshed(card()).doorCode)
+    assertFalse("just turned off", stored.withDoorCode(false, "4821").refreshed(card(doorCode = "9999")).doorCodeOn)
+  }
+
+  @Test fun aCodeThatFailedToGoAwayIsNotTurnedBackOn() {
+    val failed = stored.withDoorCode(false, "4821").saved(doorCodeOk = false).refreshed(card())
+    assertFalse(failed.doorCodeOn)
+    assertEquals("", failed.save().doorCode)
+    assertEquals("password-b", stored.withPassword("password-b").saved(passwordOk = false).refreshed(card()).save().password)
+  }
+
+  @Test fun aPasswordStepThatIsNoLongerNeededIsLeft() {
+    val d = stored.goTo(PASSWORD).refreshed(card(settings = GuestConfig.Settings(ssid = "Cafe", security = Security.NONE.wire)))
+    assertEquals(NETWORK, d.step)
+    assertEquals(BASICS, stored.goTo(BASICS).refreshed(card()).step)
+  }
+
   @Test fun thePageSaysWhatIsNotSaved() {
     val on = fresh.pick(home).withPassword("password-a").withDoorCode(true, "4821").save()
     val off = fresh.pick(home).withPassword("password-a").save()

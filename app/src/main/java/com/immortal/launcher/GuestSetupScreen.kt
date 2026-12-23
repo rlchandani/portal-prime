@@ -53,19 +53,34 @@ import kotlinx.coroutines.withContext
 internal fun GuestSettingsContent() {
   val context = LocalContext.current.applicationContext
   var loaded by remember { mutableStateOf<GuestCardContent?>(null) }
+  // Counted from before the first read, so a phone's save during it is not missed. Secrets are not in the registry.
+  var registryWrites by remember { mutableStateOf(0) }
+  ReloadOnDomainChanges(active = true, remember { setOf(GuestSettings.domain.id) }, idle = { true }) { registryWrites++ }
+  val secretWrites by GuestCardChanges.revision.collectAsState()
+  val openedAt = remember { secretWrites }
   LaunchedEffect(Unit) { loaded = withContext(Dispatchers.IO) { loadGuestCard(context) } }
   val card = loaded ?: return GuestHint("Loading the guest card…")
   var draft by remember(card) { mutableStateOf(GuestSetupDraft.from(card)) }
   var saved by remember { mutableStateOf(false) }
   var message by remember { mutableStateOf<String?>(null) }
+  var saving by remember { mutableStateOf(false) }
+  // Keyed on saving too: a read that a save overtakes is dropped, and one that came during it runs afterwards.
+  LaunchedEffect(registryWrites, secretWrites, saving) {
+    if (saving || (registryWrites == 0 && secretWrites == openedAt)) return@LaunchedEffect
+    val stored = withContext(Dispatchers.IO) { loadGuestCard(context) }
+    draft = draft.refreshed(stored)
+  }
   val scope = rememberCoroutineScope()
   val save: () -> Unit = {
     val plan = draft.save()
+    saving = true
     scope.launch {
-      val result = withContext(Dispatchers.IO) { writeGuestSetup(context, plan) }
-      draft = draft.afterSave(plan, result)
-      saved = result.ok
-      message = result.problem(plan)
+      try {
+        val result = withContext(Dispatchers.IO) { writeGuestSetup(context, plan) }
+        draft = draft.afterSave(plan, result)
+        saved = result.ok
+        message = result.problem(plan)
+      } finally { saving = false }
     }
   }
   val flow: @Composable (Modifier) -> Unit = { m ->
