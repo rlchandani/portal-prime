@@ -108,12 +108,14 @@ class GuestSetupDraftTest {
     assertEquals("", again.withDoorCode(false, "4821").save().doorCode)
   }
 
-  @Test fun aDoorCodeThatIsOffAndAPasswordNobodyNeedsAreAlwaysCleared() {
-    assertEquals("", fresh.save().doorCode)
+  @Test fun choosingAnOpenNetworkClearsThePasswordAndAnUnreadableSecretIsLeftAlone() {
+    assertNull(fresh.save().doorCode)
     assertEquals("", fresh.pick(home.copy(security = Security.NONE)).save().password)
     val unreadable = GuestSetupDraft.from(GuestConfig.Settings(ssid = "Home"), "", "",
         GuestSecret.Stored.Unreadable, GuestSecret.Stored.Unreadable)
-    assertEquals("", unreadable.save().doorCode)
+    assertNull("nobody touched it", unreadable.save().doorCode)
+    assertNull(unreadable.save().password)
+    assertEquals("turned on and off again", "", unreadable.withDoorCode(true, "").withDoorCode(false, "").save().doorCode)
     assertFalse("a password is needed and unknown, so it must be typed", unreadable.canFinish)
     assertTrue(unreadable.unreadable(PASSWORD)!!.contains("can't be read"))
     assertTrue(unreadable.unreadable(BASICS)!!.contains("can't be read"))
@@ -206,6 +208,64 @@ class GuestSetupDraftTest {
     assertFalse(failed.doorCodeOn)
     assertEquals("", failed.save().doorCode)
     assertEquals("password-b", stored.withPassword("password-b").saved(passwordOk = false).refreshed(card()).save().password)
+  }
+
+  @Test fun aSecretRemovedHereFollowsThePhoneAfterwards() {
+    val open = stored.pick(home.copy(ssid = "Cafe", security = Security.NONE)).withDoorCode(false, "4821").saved()
+    assertEquals("gone from the page too", "", open.password)
+    val d = open.refreshed(card("password-p", "9999"))
+    assertEquals("password-p", d.password)
+    assertEquals("9999", d.doorCode)
+    assertTrue(d.doorCodeOn)
+    assertNull(d.save().password)
+    assertNull(d.save().doorCode)
+  }
+
+  @Test fun aPasswordTypedForANewNetworkWhileTheOldOneIsClearedIsKept() {
+    val open = stored.pick(home.copy(ssid = "Cafe", security = Security.NONE))
+    val plan = open.save()
+    val d = open.pick(home.copy(ssid = "Attic")).withPassword("password-n")
+        .afterSave(plan, GuestSetupResult(plan.settings, passwordOk = true, doorCodeOk = true))
+    assertEquals("Attic", d.settings.ssid)
+    assertEquals("password-n", d.save().password)
+  }
+
+  @Test fun aNetworkChosenHereIsNeverMixedWithAPhones() {
+    val attic = GuestConfig.Settings(ssid = "Attic", security = Security.NONE.wire, hiddenNetwork = true, welcome = "Hello")
+    val picked = stored.pick(home.copy(ssid = "Cafe")).refreshed(card("", settings = attic))
+    assertEquals(listOf("Cafe", Security.WPA.wire, false), picked.settings.run { listOf(ssid, security, hiddenNetwork) })
+    assertEquals("the rest follows", "Hello", picked.settings.welcome)
+    assertEquals("written with its network", "password-a", picked.save().password)
+    val typed = stored.withPassword("password-b").refreshed(card("", settings = attic))
+    assertEquals("a password typed for Home stays with Home", listOf("Home", Security.WPA.wire), typed.settings.run { listOf(ssid, security) })
+    assertEquals("password-b", typed.save().password)
+    assertEquals("Attic", stored.withWelcome("Mine").refreshed(card("", settings = attic)).settings.ssid)
+  }
+
+  @Test fun aChangedNetworkIsWrittenWhole() {
+    val plan = stored.pick(home.copy(ssid = "Cafe")).save()
+    assertEquals(setOf("ssid", "security", "hiddenNetwork"), guestSettingsToWrite(plan).keys().asSequence().toSet())
+    assertEquals("a new password goes with the network it was typed for", setOf("ssid", "security", "hiddenNetwork"),
+        guestSettingsToWrite(stored.withPassword("password-b").save()).keys().asSequence().toSet())
+    assertEquals(setOf("welcome"), guestSettingsToWrite(stored.withWelcome("Mine").save()).keys().asSequence().toSet())
+  }
+
+  @Test fun anUnreadableSecretFollowsAPhonesNewOne() {
+    val unreadable = GuestSetupDraft.from(GuestConfig.Settings(ssid = "Home"), "", "",
+        GuestSecret.Stored.Unreadable, GuestSecret.Stored.Unreadable)
+    val d = unreadable.refreshed(card("password-p", "9999"))
+    assertEquals("password-p", d.password)
+    assertTrue(d.doorCodeOn)
+    assertEquals("9999", d.doorCode)
+    assertNull(d.save().password)
+    assertNull(d.save().doorCode)
+  }
+
+  @Test fun anUntouchedSecretIsNotDeletedByASaveThatBeatsTheRefresh() {
+    val openCard = GuestSetupDraft.from(GuestConfig.Settings(ssid = "Cafe", security = Security.NONE.wire), "", "")
+    val plan = openCard.withWelcome("Mine").save()
+    assertNull(plan.password)
+    assertNull(plan.doorCode)
   }
 
   @Test fun aPasswordStepThatIsNoLongerNeededIsLeft() {

@@ -186,13 +186,21 @@ private fun GuestSetupPreview(content: GuestCardContent) {
 
 private val PREVIEW_QR = 260.dp
 
+private val NETWORK_KEYS = setOf("ssid", "security", "hiddenNetwork")
+
+/** The settings changed here; the network goes whole, and with its password, so a phone's save can't leave half of another. */
+internal fun guestSettingsToWrite(plan: GuestSetupSave): org.json.JSONObject {
+  val loaded = GuestSettings.domain.flatJson(plan.loaded)
+  val sameNetwork = plan.password == null && GuestSetupMerge.sameNetwork(plan.settings, plan.loaded)
+  return GuestSettings.domain.flatJson(plan.settings).apply {
+    keys().asSequence().toList()
+        .filter { if (it in NETWORK_KEYS) sameNetwork else opt(it) == loaded.opt(it) }.forEach { remove(it) }
+  }
+}
+
 /** Writes a finished setup and says what was really stored (non-secret values apply even when a secret fails). */
 internal fun writeGuestSetup(context: Context, plan: GuestSetupSave): GuestSetupResult {
-  val loaded = GuestSettings.domain.flatJson(plan.loaded)
-  val changed = GuestSettings.domain.flatJson(plan.settings).apply {
-    keys().asSequence().toList().filter { opt(it) == loaded.opt(it) }.forEach { remove(it) }
-  }
-  GuestSettings.domain.apply(context, changed)
+  GuestSettings.domain.apply(context, guestSettingsToWrite(plan))
   val password = plan.password?.let { GuestPasswordStore.get(context).write(it) } ?: true
   // An old plain copy still waiting to move would bring a removed code back.
   val door = plan.doorCode?.let { code ->

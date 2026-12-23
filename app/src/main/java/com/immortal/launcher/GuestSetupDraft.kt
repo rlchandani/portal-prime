@@ -57,6 +57,9 @@ internal data class GuestSetupDraft(
     private val savedPassword: GuestSecret.Stored,
     private val savedDoorCode: GuestSecret.Stored,
     private val savedSettings: GuestConfig.Settings = settings,
+    /** Edited here, or its last write failed: only then may a save write or clear the secret. */
+    private val passwordTouched: Boolean = false,
+    private val doorCodeTouched: Boolean = false,
 ) {
   val steps: List<GuestSetupStep>
     get() = GuestSetupStep.entries.filter { it != GuestSetupStep.PASSWORD || settings.wifiSecurity.needsPassword }
@@ -73,7 +76,8 @@ internal data class GuestSetupDraft(
     step == GuestSetupStep.PASSWORD && savedPassword == GuestSecret.Stored.Unreadable && password.isEmpty() ->
       "The saved password can't be read. Type it again."
     step == GuestSetupStep.BASICS && savedDoorCode == GuestSecret.Stored.Unreadable && !doorCodeOn ->
-      "The saved door code can't be read, so it is off. Saving removes it."
+      if (doorCodeTouched) "The saved door code can't be read. Saving removes it."
+      else "The saved door code can't be read. Type a new one, or leave it as it is."
     else -> null
   }
 
@@ -114,7 +118,10 @@ internal data class GuestSetupDraft(
   fun manual(ssid: String, security: Security, hidden: Boolean) =
       copy(settings = settings.copy(ssid = ssid.trim().take(GuestConfig.MAX_TEXT), security = security.wire, hiddenNetwork = hidden))
 
-  fun withPassword(value: String) = copy(password = value.filterNot { it.isISOControl() }.take(GuestPasswordStore.MAX_LENGTH))
+  fun withPassword(value: String): GuestSetupDraft {
+    val text = value.filterNot { it.isISOControl() }.take(GuestPasswordStore.MAX_LENGTH)
+    return copy(password = text, passwordTouched = GuestSecret.Stored.of(text) != savedPassword)
+  }
 
   fun withHidePassword(on: Boolean) = copy(settings = settings.copy(hidePassword = on))
 
@@ -134,8 +141,16 @@ internal data class GuestSetupDraft(
 
   fun removeNote(note: String) = copy(settings = settings.copy(customNotes = GuestBasics.encodeNotes(settings.notes - note)))
 
-  fun withDoorCode(on: Boolean, code: String) =
-      copy(doorCodeOn = on, doorCode = if (code == savedDoorCodeText) code else GuestDoorCode.clean(code))
+  fun withDoorCode(on: Boolean, code: String): GuestSetupDraft {
+    val text = if (code == savedDoorCodeText) code else GuestDoorCode.clean(code)
+    return copy(doorCodeOn = on, doorCode = text, doorCodeTouched = !isDoorCode(savedDoorCode, on, text))
+  }
+
+  private fun isDoorCode(stored: GuestSecret.Stored, on: Boolean, code: String): Boolean = when (stored) {
+    GuestSecret.Stored.Absent -> !on
+    is GuestSecret.Stored.Value -> on && code == stored.text
+    GuestSecret.Stored.Unreadable -> false
+  }
 
   fun withContact(id: String) = if (GuestBasics.isValidContact(id)) copy(settings = settings.copy(contact = id)) else this
 
@@ -144,54 +159,64 @@ internal data class GuestSetupDraft(
   fun withWelcome(value: String) = copy(settings = settings.copy(welcome = GuestBasics.cleanWelcome(value)))
 
   /**
-   * A door code that is off, or a password the network doesn't need, is always cleared, whatever is thought to be
-   * stored: clearing nothing is harmless, and a code left behind by a failed read is not.
+   * A secret nobody touched here is neither written nor cleared: a phone may have set it a moment ago. The password
+   * belongs to its network, so choosing another network counts, and choosing an open one clears it. A touched door code
+   * that is off is cleared whatever is thought to be stored.
    */
   fun save(): GuestSetupSave {
     val password = when {
+      !wifiEdited -> null
       !settings.wifiSecurity.needsPassword -> ""
       GuestSecret.Stored.of(this.password) == savedPassword -> null
       else -> this.password
     }
-    val door = if (doorCodeOn) doorCode.takeIf { GuestSecret.Stored.of(it) != savedDoorCode } else ""
+    val door = when {
+      !doorCodeTouched -> null
+      doorCodeOn -> doorCode.takeIf { GuestSecret.Stored.of(it) != savedDoorCode }
+      else -> ""
+    }
     return GuestSetupSave(settings.copy(welcome = settings.welcome.trim()), password, door, savedSettings)
   }
+
+  /** The network and its password are one choice. */
+  private val wifiEdited: Boolean get() = passwordTouched || !GuestSetupMerge.sameNetwork(settings, savedSettings)
 
   /**
    * The draft after [plan] was written: what is stored now is what the next save compares with, so changing something
    * back is written too. A secret that wasn't stored stays unsaved (its state is unknown, so the next save writes it
    * whatever it is). Settings edited since [plan] stay; the rest follow the stored card, a phone's changes included.
    */
-  fun afterSave(plan: GuestSetupSave, result: GuestSetupResult): GuestSetupDraft = copy(
-      settings = GuestSetupMerge.keepEdits(settings, plan.settings, result.settings),
-      savedSettings = result.settings,
-      savedPassword = stored(plan.password, result.passwordOk, savedPassword),
-      savedDoorCode = stored(plan.doorCode, result.doorCodeOk, savedDoorCode))
+  fun afterSave(plan: GuestSetupSave, result: GuestSetupResult): GuestSetupDraft {
+    val nowPassword = stored(plan.password, result.passwordOk, savedPassword)
+    val nowDoorCode = stored(plan.doorCode, result.doorCodeOk, savedDoorCode)
+    // A password that was cleared is gone from the page too, unless another network was chosen meanwhile.
+    val cleared = plan.password == "" && result.passwordOk && !settings.wifiSecurity.needsPassword
+    val text = if (cleared) "" else password
+    return copy(
+        settings = GuestSetupMerge.keepEdits(settings, plan.settings, result.settings),
+        savedSettings = result.settings,
+        password = text,
+        savedPassword = nowPassword,
+        savedDoorCode = nowDoorCode,
+        passwordTouched = !result.passwordOk || (passwordTouched && GuestSecret.Stored.of(text) != nowPassword),
+        doorCodeTouched = !result.doorCodeOk || (doorCodeTouched && !isDoorCode(nowDoorCode, doorCodeOn, doorCode)))
+  }
 
   /**
    * The draft after the stored card changed elsewhere (a phone saved it) while the setup is open. Whatever was edited here
-   * stays, field by field; the rest follows [card]. A secret whose stored state is unknown (it couldn't be read, or its
-   * last write failed) is left alone, so a code someone just removed here can't come back.
+   * stays, the network with its password as one; the rest follows [card], a secret that couldn't be read before included.
    */
   fun refreshed(card: GuestCardContent): GuestSetupDraft {
-    val merged = copy(settings = GuestSetupMerge.keepEdits(settings, savedSettings, card.settings),
-        savedSettings = card.settings).withStoredPassword(card).withStoredDoorCode(card)
+    val keepWifi = wifiEdited
+    val merged = copy(
+        settings = GuestSetupMerge.keepEdits(settings, savedSettings, card.settings, keepWifi),
+        savedSettings = card.settings,
+        password = if (keepWifi) password else card.password,
+        savedPassword = card.storedPassword,
+        doorCodeOn = if (doorCodeTouched) doorCodeOn else card.doorCode.isNotEmpty(),
+        doorCode = if (doorCodeTouched) doorCode else card.doorCode,
+        savedDoorCode = card.storedDoorCode)
     return if (merged.step in merged.steps) merged else merged.copy(step = GuestSetupStep.NETWORK)
-  }
-
-  private fun withStoredPassword(card: GuestCardContent): GuestSetupDraft = when {
-    savedPassword == GuestSecret.Stored.Unreadable -> this
-    GuestSecret.Stored.of(password) == savedPassword -> copy(password = card.password, savedPassword = card.storedPassword)
-    else -> copy(savedPassword = card.storedPassword)
-  }
-
-  private fun withStoredDoorCode(card: GuestCardContent): GuestSetupDraft {
-    val untouched = if (doorCodeOn) keepsSavedDoorCode else savedDoorCode == GuestSecret.Stored.Absent
-    return when {
-      savedDoorCode == GuestSecret.Stored.Unreadable -> this
-      untouched -> copy(doorCodeOn = card.doorCode.isNotEmpty(), doorCode = card.doorCode, savedDoorCode = card.storedDoorCode)
-      else -> copy(savedDoorCode = card.storedDoorCode)
-    }
   }
 
   private fun stored(written: String?, ok: Boolean, before: GuestSecret.Stored): GuestSecret.Stored = when {
@@ -216,12 +241,17 @@ internal data class GuestSetupDraft(
   }
 }
 
-/** Field by field: an edit made here since the save wins, everything else is what is stored. */
+/** Field by field, the network's three as one: an edit made here since the save wins, everything else is what is stored. */
 internal object GuestSetupMerge {
-  fun keepEdits(mine: GuestConfig.Settings, written: GuestConfig.Settings, stored: GuestConfig.Settings): GuestConfig.Settings {
+  fun sameNetwork(a: GuestConfig.Settings, b: GuestConfig.Settings): Boolean =
+      a.ssid == b.ssid && a.security == b.security && a.hiddenNetwork == b.hiddenNetwork
+
+  fun keepEdits(mine: GuestConfig.Settings, written: GuestConfig.Settings, stored: GuestConfig.Settings,
+      keepNetwork: Boolean = !sameNetwork(mine, written)): GuestConfig.Settings {
     fun <T> pick(of: (GuestConfig.Settings) -> T): T = if (of(mine) == of(written)) of(stored) else of(mine)
+    val network = if (keepNetwork) mine else stored
     return stored.copy(
-        ssid = pick { it.ssid }, security = pick { it.security }, hiddenNetwork = pick { it.hiddenNetwork },
+        ssid = network.ssid, security = network.security, hiddenNetwork = network.hiddenNetwork,
         hidePassword = pick { it.hidePassword }, welcome = pick { it.welcome }, checkout = pick { it.checkout },
         goodToKnow = pick { it.goodToKnow }, customNotes = pick { it.customNotes }, contact = pick { it.contact },
         contactName = pick { it.contactName })
