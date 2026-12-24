@@ -158,6 +158,25 @@ class AlarmLedgerTest {
     assertTrue(l.recovered(moment(seven + minute, 30_000, 2), mapOf(0 to "8:0:")).ledger.missed.isEmpty())
   }
 
+  @Test fun onlyAnAlarmGoneForGoodIsUsedUp() {
+    val once = AlarmConfig.Config(true, 7, 0, "Work", emptySet())
+    val l = armedAt(seven, moment(seven - 60 * minute))
+    assertTrue("still rings", l.recovered(moment(seven + 10 * minute, 30_000, 2), on).gone.isEmpty())
+    val gone = l.recovered(moment(seven + 11 * minute, 30_000, 2), on).gone[0]
+    assertTrue(AlarmLedger.usedUp(gone, once))
+    assertFalse("moved", AlarmLedger.usedUp(gone, once.copy(hour = 8)))
+    assertFalse("now repeats", AlarmLedger.usedUp(gone, once.copy(days = setOf(Calendar.MONDAY))))
+    assertFalse(AlarmLedger.usedUp(gone, once.copy(enabled = false)))
+    assertFalse(AlarmLedger.usedUp(null, once))
+    val snoozed = AlarmLedger().snoozed(0, "Work", 9, moment(seven)).recovered(moment(seven + 60 * minute, 30_000, 2), on)
+    assertTrue("a missed snooze says nothing about the alarm itself", snoozed.gone.isEmpty())
+  }
+
+  @Test fun anAlarmArmedUnderALostClockIsNotUsedUpWhenTheClockIsSet() {
+    val l = armedAt(7 * 60 * minute, moment(minute))
+    assertTrue(l.recovered(moment(seven - 60 * minute), on).gone.isEmpty())
+  }
+
   @Test fun aClockSetPastAnAlarmRingsItWhenRecentElseReportsIt() {
     val l = armedAt(seven, moment(seven - minute))
     assertEquals(setOf(0), l.recovered(moment(seven + 5 * minute), on).late)

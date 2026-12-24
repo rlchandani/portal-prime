@@ -109,8 +109,8 @@ class AlarmLifecycleTest {
     assertTrue(ledger().missed.isEmpty())
   }
 
-  private fun AlarmTestDevice.wasDue(minutesAgo: Int): Long {
-    mainAlarm(-minutesAgo)
+  private fun AlarmTestDevice.wasDue(minutesAgo: Int, days: Set<String> = emptySet()): Long {
+    mainAlarm(-minutesAgo, days = days)
     val due = System.currentTimeMillis() - minutesAgo * 60_000L
     AlarmLedgerStore.edit(context) {
       it.armedFor(0, "Work", AlarmLedger.spec(AlarmConfig.load(context)), due, AlarmLedger.Moment(due - 1, 5L, boot))
@@ -119,12 +119,48 @@ class AlarmLifecycleTest {
     return due
   }
 
-  @Test fun aOneTimeAlarmMissedInAPowerCutIsReportedAndStaysOnForTomorrow() = device.use {
+  @Test fun aOneTimeAlarmMissedInAPowerCutIsReportedAndDoesNotRingTomorrow() = device.use {
     val due = wasDue(minutesAgo = 30)
     AlarmScheduler.recover(context)
     assertEquals(due, ledger().missed.single().atMs)
+    assertFalse(AlarmConfig.load(context).enabled)
+    assertNull(alarm())
+    // Turned on again by hand, it is a new alarm: the old missed note can't switch it off.
+    AlarmConfig.setEnabled(context, true)
+    AlarmScheduler.reschedule(context)
+    reboot()
+    AlarmScheduler.recover(context)
+    assertTrue(AlarmConfig.load(context).enabled)
+    assertTrue(alarm()!!.atMs > System.currentTimeMillis())
+  }
+
+  @Test fun aRepeatingAlarmMissedInAPowerCutStaysOn() = device.use {
+    wasDue(minutesAgo = 30, days = setOf("1", "2", "3", "4", "5", "6", "7"))
+    AlarmScheduler.recover(context)
+    assertEquals(1, ledger().missed.size)
     assertTrue(AlarmConfig.load(context).enabled)
     assertTrue("not rung late", alarm()!!.atMs > System.currentTimeMillis() + 60_000L)
+  }
+
+  @Test fun anotherOneTimeAlarmAndTheSunriseAreTurnedOffWhenMissedToo() = device.use {
+    val c = Calendar.getInstance().apply { add(Calendar.MINUTE, -30) }
+    val gym = AlarmConfig.Config(true, c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), "Gym", emptySet())
+    val later = Calendar.getInstance().apply { add(Calendar.MINUTE, 120) }
+    val tea = gym.copy(hour = later.get(Calendar.HOUR_OF_DAY), minute = later.get(Calendar.MINUTE), label = "Tea")
+    MoreAlarms.edit(context) { listOf(MoreAlarms.Alarm(1, gym), MoreAlarms.Alarm(2, tea)) }
+    SunriseConfig.save(context, SunriseConfig.Config(true, gym.hour, gym.minute, 20, true, emptySet()))
+    val due = System.currentTimeMillis() - 30 * 60_000L
+    val then = AlarmLedger.Moment(due - 1, 5L, boot)
+    AlarmLedgerStore.edit(context) {
+      it.armedFor(1, "Gym", AlarmLedger.spec(gym), due, then)
+          .armedFor(WakeLightState.LEDGER_ID, WakeLightState.LABEL, AlarmLedger.spec(gym), due, then)
+    }
+    reboot()
+    AlarmScheduler.recover(context)
+    assertEquals(listOf(false, true), MoreAlarms.load(context).map { it.config.enabled })
+    assertFalse(SunriseConfig.load(context).enabled)
+    assertNull(alarm(1))
+    assertNotNull(alarm(2))
   }
 
   @Test fun anAlarmDueMinutesAgoDuringAnOutageIsArmedForNow() = device.use {
@@ -132,6 +168,7 @@ class AlarmLifecycleTest {
     AlarmScheduler.recover(context)
     assertTrue(alarm()!!.atMs <= System.currentTimeMillis())
     assertTrue(ledger().missed.isEmpty())
+    assertTrue("it is turned off when it rings", AlarmConfig.load(context).enabled)
   }
 
   @Test fun anOverdueAlarmFromALostClockNeitherRingsNorSwitchesItselfOff() = device.use {

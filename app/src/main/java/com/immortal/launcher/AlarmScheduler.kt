@@ -74,7 +74,8 @@ object AlarmScheduler {
 
   /**
    * App start, boot or a clock change: brings back pending snoozes, rings what was jumped over a moment ago, reports
-   * what was missed while the Portal was off, and arms every alarm's next time.
+   * what was missed while the Portal was off, and arms every alarm's next time. A one-time alarm that was missed is
+   * turned off, as if it had rung.
    */
   fun recover(context: Context) {
     val sunrise = SunriseConfig.load(context)
@@ -87,10 +88,21 @@ object AlarmScheduler {
     recovery.snoozeDelays.forEach { (id, delay) ->
       armSnooze(context, id, recovery.ledger.snoozes[id]?.label ?: "Alarm", delay)
     }
+    turnOffUsedUp(context, recovery.gone)
     arm(context, MoreAlarms.MAIN_ID, AlarmConfig.load(context), MoreAlarms.MAIN_ID in recovery.late)
     rescheduleMore(context, recovery.late)
     SunriseScheduler.arm(context, late = WakeLightState.LEDGER_ID in recovery.late)
     if (recovery.ledger.missed.any { it !in before.missed }) MissedAlarms.notify(context, recovery.ledger)
+  }
+
+  /** Reads each alarm again, so one edited since keeps its new setting. */
+  private fun turnOffUsedUp(context: Context, gone: Map<Int, String>) {
+    if (gone.isEmpty()) return
+    if (AlarmLedger.usedUp(gone[MoreAlarms.MAIN_ID], AlarmConfig.load(context))) AlarmConfig.setEnabled(context, false)
+    if (gone.keys.any { it in 1..MoreAlarms.MAX }) MoreAlarms.edit(context) { all ->
+      all.map { if (AlarmLedger.usedUp(gone[it.id], it.config)) it.copy(config = it.config.copy(enabled = false)) else it }
+    }
+    if (AlarmLedger.usedUp(gone[WakeLightState.LEDGER_ID], SunriseConfig.load(context))) SunriseConfig.setEnabled(context, false)
   }
 
   private fun snoozePi(context: Context, id: Int, label: String, create: Boolean): PendingIntent? =
