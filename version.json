@@ -1,6 +1,6 @@
 {
-  "versionCode": 374,
-  "versionName": "1.381",
+  "versionCode": 375,
+  "versionName": "1.382",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Alarms ring reliably and stay on top, safety alerts at night, private Guest mode, Hey Jarvis switch per Portal, correct Outlook and world times, your weather city, photos refresh by themselves. New extras start off."
+  "notes": "Alarms stay loud over music, cameras and other apps. Safety alerts are never covered by messages. Settings follow changes made on your phone. Customize closes only pages you emptied. Shared albums no longer show account pictures. Many small fixes."
 }
