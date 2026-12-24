@@ -32,12 +32,8 @@ internal data class AlarmLedger(
 
   data class Missed(val id: Int, val label: String, val atMs: Long)
 
-  /**
-   * What [recovered] asks AlarmManager for. [late] alarms and snoozes with no time left ring at once. [gone]: alarms
-   * whose time passed too long ago to ring, with the [spec] they had, so a one-time one can be turned off ([usedUp]).
-   */
-  data class Recovery(val ledger: AlarmLedger, val snoozeDelays: Map<Int, Long>, val late: Set<Int>,
-      val gone: Map<Int, String> = emptyMap())
+  /** What [recovered] asks AlarmManager for. [late] alarms and snoozes with no time left ring at once. */
+  data class Recovery(val ledger: AlarmLedger, val snoozeDelays: Map<Int, Long>, val late: Set<Int>)
 
   fun ringStarted(id: Int, label: String, now: Moment) = copy(
       // A ring resumed after a crash keeps its first start, so a ring that crashes the app can't come back for ever.
@@ -120,16 +116,12 @@ internal data class AlarmLedger(
       } else next = (ring.earlier + Missed(ring.id, ring.label, ring.sinceMs)).fold(next) { l, missed -> l.withMissed(missed) }
     }
     val late = mutableSetOf<Int>()
-    val gone = mutableMapOf<Int, String>()
     armed.values.filter { specs[it.id] == it.spec && it.atMs <= now.wallMs }.sortedBy { it.atMs }.forEach { a ->
       if (now.wallMs - a.atMs <= LATE_MS) late += a.id
-      else {
-        next = next.withMissed(Missed(a.id, a.label, a.atMs))
-        if (a.setAtMs >= CLOCK_KNOWN_MS) gone[a.id] = a.spec
-      }
+      else next = next.withMissed(Missed(a.id, a.label, a.atMs))
       next = next.copy(armed = next.armed - a.id)
     }
-    return Recovery(next, delays, late, gone)
+    return Recovery(next, delays, late)
   }
 
   private fun Snooze.sameBoot(now: Moment) = boot == now.boot && now.elapsedMs >= elapsedSetMs
@@ -146,14 +138,8 @@ internal data class AlarmLedger(
     /** Missed alarms stay on screen this long unless dismissed. */
     const val MISSED_SHOWN_MS = 24 * 60 * 60_000L
     const val MAX_MISSED = 5
-    /** 1 January 2026, before this app existed: an alarm armed under an earlier clock was never really due. */
-    private const val CLOCK_KNOWN_MS = 1_767_225_600_000L
     private const val CLOCK_BEHIND_MS = 60 * 60_000L
     private const val MINUTE_MS = 60_000L
-
-    /** Whether the one-time alarm that was [gone] is still the one set now; an edited alarm is a new one. */
-    fun usedUp(gone: String?, c: AlarmConfig.Config): Boolean = c.enabled && c.days.isEmpty() && gone == spec(c)
-    fun usedUp(gone: String?, c: SunriseConfig.Config): Boolean = c.enabled && c.days.isEmpty() && gone == spec(c)
 
     fun spec(c: AlarmConfig.Config): String = spec(c.hour, c.minute, c.days)
     fun spec(c: SunriseConfig.Config): String = spec(c.hour, c.minute, c.days)

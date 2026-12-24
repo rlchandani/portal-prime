@@ -31,8 +31,7 @@ class AlarmReceiver : BroadcastReceiver() {
     val cfg = stored ?: if (snooze) AlarmConfig.Config(false, 0, 0, "Alarm", emptySet()) else return
     if (!AlarmDeliveryPolicy.shouldRing(cfg.enabled, snooze)) return
     if (!snooze && AlarmLateness.tooLate(intent, cfg.hour, cfg.minute)) {
-      // The clock jumped past it (often: set again after a power cut). Not now; a
-      // repeating alarm stays on for its next time.
+      // The clock jumped past it (often: set again after a power cut). Not now, and still on for its next time.
       Log.i("ImmortalAlarm", "alarm $id delivered too late; not ringing")
       AlarmScheduler.recover(context)
       return
