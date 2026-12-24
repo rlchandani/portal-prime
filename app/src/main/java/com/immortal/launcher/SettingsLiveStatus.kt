@@ -53,4 +53,4 @@ private fun cameraAllowed(context: Context): Boolean =
 
 /** Null when waving can work. Pure. */
 internal fun waveCameraLine(cameraAllowed: Boolean): String? = if (cameraAllowed) null else
-    "Hearthpane has no camera access on this Portal, so waving does nothing. Allow it in Portal & Android › App permissions."
+    "Waving needs the camera, and Hearthpane has no camera access on this Portal. Allow it in Portal & Android › App permissions."

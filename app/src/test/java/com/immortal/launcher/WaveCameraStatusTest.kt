@@ -17,7 +17,7 @@ class WaveCameraStatusTest {
   @Test fun theRowSaysWhenTheCameraIsNotAllowedAndWhereToAllowIt() {
     assertNull(waveCameraLine(cameraAllowed = true))
     val line = waveCameraLine(cameraAllowed = false)!!
-    assertTrue(line, "waving does nothing" in line)
+    assertTrue(line, "no camera access" in line)
     val page = SettingsTree.pages.single { it.id == SettingsPageIds.SYSTEM }
     assertTrue(line, "${page.title} › App permissions" in line)
     assertEquals(1, SettingsPageSections.of(page.id).flatMap { it.items }.filterIsInstance<SettingsExternalItem>()
