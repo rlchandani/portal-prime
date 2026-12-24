@@ -70,6 +70,7 @@ class HomeActivity : ComponentActivity() {
 
   /** Opens the photo frame as this app's Activity at idle, so "Hey Jarvis" keeps working ([IdleFramePolicy]). */
   private val idleFrame = IdleFrameTimer(this)
+  private val focusPresence = HomeFocusPresence.of(this)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -254,6 +255,7 @@ class HomeActivity : ComponentActivity() {
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
     if (hasFocus) enterImmersive()
+    focusPresence.changed(hasFocus)
   }
 
   // Self-heal: if anything (e.g. the stock launcher) reset our screensaver
@@ -307,6 +309,7 @@ class HomeActivity : ComponentActivity() {
   }
 
   override fun onDestroy() {
+    focusPresence.stop()
     cancelWebViewStartup?.invoke()
     cancelWebViewStartup = null
     ApprovedHomeNavigation.unavailable(this)
