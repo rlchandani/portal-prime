@@ -7,6 +7,7 @@
 
 package com.immortal.launcher
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -31,10 +32,23 @@ class HomeFocusPresenceTest {
 
   @Test
   fun onlyAHomeWithNothingOverItEndsTheFrame() {
-    assertTrue(HomeFocusPolicy.frameIsGone(homeFocused = true, frameLayerShown = false, dreaming = false))
-    assertFalse(HomeFocusPolicy.frameIsGone(homeFocused = false, frameLayerShown = false, dreaming = false))
-    assertFalse(HomeFocusPolicy.frameIsGone(homeFocused = true, frameLayerShown = true, dreaming = false))
-    assertFalse(HomeFocusPolicy.frameIsGone(homeFocused = true, frameLayerShown = false, dreaming = true))
+    fun gone(resumed: Boolean = true, focused: Boolean = true, layer: Boolean = false, pinned: Boolean = false,
+        dreaming: Boolean = false) = HomeFocusPolicy.frameIsGone(resumed, focused, layer, pinned, dreaming)
+    assertTrue(gone())
+    assertFalse("a slow frame is opening over Home", gone(resumed = false))
+    assertFalse(gone(focused = false))
+    assertFalse(gone(layer = true))
+    assertFalse(gone(pinned = true))
+    assertFalse(gone(dreaming = true))
+  }
+
+  /** Activities can't run in these tests, so the two places that must call in are checked in the source. */
+  @Test
+  fun homeAndTheInWindowFrameAreWiredIn() {
+    fun source(name: String) = File("src/main/java/com/immortal/launcher/$name").readText()
+    val focus = source("HomeActivity.kt").substringAfter("fun onWindowFocusChanged").substringBefore("\n  }")
+    assertTrue(focus.contains("focusPresence.changed(hasFocus)"))
+    assertTrue(source("ScreensaverOverlay.kt").contains("BackHandler { frame.onExit?.invoke()"))
   }
 
   @Test

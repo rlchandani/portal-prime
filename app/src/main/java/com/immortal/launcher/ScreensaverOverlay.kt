@@ -67,7 +67,8 @@ internal fun ScreensaverOverlay(onClose: () -> Unit) {
   val nightBrightness = remember { NightWindowBrightness(activity, window) }
   val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
 
-  BackHandler { onClose() }
+  // The same exit as a tap: closing alone left presence on "dreaming" over Home.
+  BackHandler { frame.onExit?.invoke() ?: onClose() }
 
   DisposableEffect(Unit) {
     ScreensaverOverlayState.shown = true

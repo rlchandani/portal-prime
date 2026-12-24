@@ -7,9 +7,10 @@
 
 package com.immortal.launcher
 
-import android.app.Activity
 import android.os.Handler
 import android.os.Looper
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
 import com.immortal.launcher.jarvis.wake.HearthpaneWake
 
 /** Whether Home, still in front once [SETTLE_MS] has passed, may say the photo frame is gone. */
@@ -20,8 +21,17 @@ internal object HomeFocusPolicy {
    */
   const val SETTLE_MS = 2_000L
 
-  fun frameIsGone(homeFocused: Boolean, frameLayerShown: Boolean, dreaming: Boolean): Boolean =
-      homeFocused && !frameLayerShown && !dreaming
+  /**
+   * [homeResumed] because Home is paused, but still focused, while a slow frame is being opened over it.
+   * [pinnedFrameShown] because that frame is an overlay that never takes the focus.
+   */
+  fun frameIsGone(
+      homeResumed: Boolean,
+      homeFocused: Boolean,
+      frameLayerShown: Boolean,
+      pinnedFrameShown: Boolean,
+      dreaming: Boolean,
+  ): Boolean = homeResumed && homeFocused && !frameLayerShown && !pinnedFrameShown && !dreaming
 }
 
 /**
@@ -45,14 +55,18 @@ internal class HomeFocusPresence(
   fun stop() = cancel(settled)
 
   companion object {
-    fun of(home: Activity): HomeFocusPresence {
+    fun of(home: ComponentActivity): HomeFocusPresence {
       val main = Handler(Looper.getMainLooper())
       return HomeFocusPresence(
           post = { task, ms -> main.postDelayed(task, ms) },
           cancel = main::removeCallbacks,
           frameIsGone = {
-            HomeFocusPolicy.frameIsGone(homeFocused = home.hasWindowFocus() && !home.isFinishing,
-                frameLayerShown = ScreensaverOverlayState.shown, dreaming = HearthpaneWake.dreaming())
+            HomeFocusPolicy.frameIsGone(
+                homeResumed = home.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+                homeFocused = home.hasWindowFocus() && !home.isFinishing,
+                frameLayerShown = ScreensaverOverlayState.shown,
+                pinnedFrameShown = PinnedAppScreensaver.hasFrame(),
+                dreaming = HearthpaneWake.dreaming())
           },
           report = { PresenceHub.onAppFocused(home) })
     }
