@@ -83,6 +83,9 @@ object SleepScheduler {
 
   /** A sleep timer that runs out during an alarm or an intercom session tries again this much later. */
   private const val WAKING_RETRY_MS = 5 * 60_000L
+  /** After half an hour of that it is dropped: a baby monitor can run all night, and a dark screen at breakfast helps nobody. */
+  internal const val MAX_SLEEP_TIMER_RETRIES = 6
+  @Volatile private var sleepTimerRetries = 0
   private const val TIMER_PREFS = "immortal_sleep_timer"
   private const val KEY_TIMER_ENDS = "ends_at"
 
@@ -313,6 +316,7 @@ object SleepScheduler {
     }
     val minutes = ScreensaverConfig.clampSleepTimer(cfg.sleepTimerMin)
     val at = System.currentTimeMillis() + minutes * 60_000L
+    sleepTimerRetries = 0
     setAlarm(context, at, ACTION_SLEEP_TIMER, RC_SLEEP_TIMER)
     setSleepTimerEnd(context, at)
     Log.i(TAG, "sleep timer armed for $minutes min")
@@ -320,6 +324,7 @@ object SleepScheduler {
 
   /** Cancel the one-shot sleep timer. */
   fun cancelSleepTimer(context: Context) {
+    sleepTimerRetries = 0
     setSleepTimerEnd(context, 0L)
     cancel(context, ACTION_SLEEP_TIMER, RC_SLEEP_TIMER)
   }
@@ -331,11 +336,17 @@ object SleepScheduler {
     if (!cfg.sleepTimerEnabled) return
     // Screen-off would stop the intercom page, and a baby monitor with it.
     if (ScreenOwner.interrupting() != null || LanAudioSessions.anyLive) {
+      if (++sleepTimerRetries > MAX_SLEEP_TIMER_RETRIES) {
+        sleepTimerRetries = 0
+        Log.i(TAG, "sleep timer dropped: the Portal stayed in use long after it ran out")
+        return
+      }
       val at = System.currentTimeMillis() + WAKING_RETRY_MS
       setAlarm(context, at, ACTION_SLEEP_TIMER, RC_SLEEP_TIMER)
       setSleepTimerEnd(context, at)
       return
     }
+    sleepTimerRetries = 0
     sleepNow(context, pauseAudio = cfg.pauseAudioOnSleep, closeApp = cfg.closeAppOnSleep)
   }
 

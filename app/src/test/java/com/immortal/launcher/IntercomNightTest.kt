@@ -86,6 +86,18 @@ class IntercomNightTest {
     assertEquals(0L, SleepScheduler.sleepTimerEndsAtMs)
   }
 
+  /** A monitor that runs all night must not end in a dark screen at breakfast. */
+  @Test fun aSleepTimerGivesUpWhenTheIntercomGoesOnAndOn() = device.use {
+    put("immortal_screensaver", "enabled" to true, "sleep_timer_enabled" to true, "sleep_timer_min" to 30)
+    SleepScheduler.cancelSleepTimer(context)
+    intercom.start()
+    repeat(SleepScheduler.MAX_SLEEP_TIMER_RETRIES) { SleepScheduler.onSleepTimerElapsed(context) }
+    assertTrue("still waiting", SleepScheduler.sleepTimerEndsAtMs > 0L)
+    SleepScheduler.onSleepTimerElapsed(context)
+    assertEquals("given up", 0L, SleepScheduler.sleepTimerEndsAtMs)
+    assertTrue("$effects", "lock" !in effects)
+  }
+
   @Test fun anAlarmComesBeforeTheIntercomAndBothBeforeTheRest() {
     assertEquals(RestNow.WAKING_FIRST, SleepScheduler.classifyRest(waking = true, intercomLive = true))
     assertEquals(RestNow.WAKING_FIRST, SleepScheduler.classifyRest(waking = true, intercomLive = false))
