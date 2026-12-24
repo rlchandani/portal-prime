@@ -56,9 +56,11 @@ internal object WakeLightState {
   fun progress(light: Light, now: Long = MonotonicMs.now()): Float =
       ((now - light.sinceMs) / (light.rampMinutes * 60_000f)).coerceIn(0f, 1f)
 
+  fun chimeDue(light: Light, progress: Float): Boolean = light.chime && progress >= CHIME_AT
+
   /** True once, when it is time for [light]'s chime. */
   fun takeChime(light: Light, progress: Float): Boolean {
-    if (!light.chime || chimed || progress < CHIME_AT) return false
+    if (chimed || !chimeDue(light, progress)) return false
     chimed = true
     return true
   }

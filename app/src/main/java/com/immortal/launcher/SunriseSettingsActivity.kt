@@ -8,7 +8,6 @@
 package com.immortal.launcher
 
 import android.app.Activity
-import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -187,9 +186,7 @@ internal fun SunriseContent() {
     SettingsStatusLine(if (next != null) "Next: " + fmt.format(java.util.Date(next)) else "Sunrise is off.")
     SettingsCardGap()
     PrimaryPillButton("Preview (1-min ramp)", enabled = !applying) {
-      context.startActivity(Intent(context, WakeLightActivity::class.java)
-          .putExtra(WakeLightActivity.EXTRA_RAMP_MIN, 1)
-          .putExtra(WakeLightActivity.EXTRA_CHIME, settings.chime))
+      context.startActivity(WakeLightActivity.previewIntent(context, settings.chime))
     }
   }
 }

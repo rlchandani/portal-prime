@@ -45,16 +45,29 @@ import androidx.compose.ui.unit.sp
  *
  * Launched by [SunriseReceiver] at the alarm time. Tap anywhere to dismiss; it ends by itself
  * [WakeLightState.HOLD_MINUTES] after full brightness.
+ *
+ * The settings page opens it as a [SunrisePreview] instead, which only ever closes itself. The launch mode stays
+ * standard: the real light's CLEAR_TOP then replaces an open preview with a new instance, never through onNewIntent.
  */
 class WakeLightActivity : ComponentActivity() {
   companion object {
     const val EXTRA_RAMP_MIN = "ramp_min"
     const val EXTRA_CHIME = "chime"
+    const val EXTRA_PREVIEW = "preview"
+    private const val STATE_PREVIEW_SINCE = "preview_since"
+    private const val STATE_PREVIEW_CHIMED = "preview_chimed"
 
     internal fun intent(context: Context, light: WakeLightState.Light): Intent = Intent(context, WakeLightActivity::class.java)
         .putExtra(EXTRA_RAMP_MIN, light.rampMinutes)
         .putExtra(EXTRA_CHIME, light.chime)
+
+    internal fun previewIntent(context: Context, chime: Boolean): Intent = Intent(context, WakeLightActivity::class.java)
+        .putExtra(EXTRA_PREVIEW, true)
+        .putExtra(EXTRA_CHIME, chime)
   }
+
+  /** Set only while this screen is a preview from Settings. */
+  private var preview: SunrisePreview? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -65,10 +78,56 @@ class WakeLightActivity : ComponentActivity() {
             WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
             WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD)
 
+    if (intent.getBooleanExtra(EXTRA_PREVIEW, false)) {
+      openPreview(savedInstanceState)
+      return
+    }
     // The light under way, not the launch extras: turning the Portal rebuilds this screen mid-ramp.
     val light = WakeLightState.current()
         ?: WakeLightState.started(intent.getIntExtra(EXTRA_RAMP_MIN, 20), intent.getBooleanExtra(EXTRA_CHIME, true))
-    setContent { ProvideHearthpaneTouchTargets { WakeLightScreen(light, ::applyBrightness, ::dismiss, ::runOut) } }
+    setContent {
+      ProvideHearthpaneTouchTargets {
+        WakeLightScreen(light, stillOn = { WakeLightState.active(light, MonotonicMs.now()) != null },
+            takeChime = { WakeLightState.takeChime(light, it) }, onBrightness = ::applyBrightness,
+            onDismiss = ::dismiss, onRunOut = ::runOut)
+      }
+    }
+  }
+
+  private fun openPreview(saved: Bundle?) {
+    if (ScreenOwner.waking() != null) { // the real thing is on: show that, and leave it alone
+      finish()
+      ScreenOwner.reclaim(this)
+      return
+    }
+    val chime = intent.getBooleanExtra(EXTRA_CHIME, true)
+    // Turning the Portal rebuilds this screen; the ramp carries on.
+    val shown = if (saved != null && saved.containsKey(STATE_PREVIEW_SINCE)) {
+      SunrisePreview(WakeLightState.Light(SunrisePreview.RAMP_MINUTES, chime, saved.getLong(STATE_PREVIEW_SINCE)),
+          chimed = saved.getBoolean(STATE_PREVIEW_CHIMED))
+    } else SunrisePreview.started(chime)
+    preview = shown
+    setContent {
+      ProvideHearthpaneTouchTargets {
+        WakeLightScreen(shown.light, stillOn = { shown.on(waking = ScreenOwner.waking() != null) },
+            takeChime = shown::takeChime, onBrightness = ::applyBrightness,
+            onDismiss = { finish() }, onRunOut = { finish() })
+      }
+    }
+  }
+
+  override fun onSaveInstanceState(outState: Bundle) {
+    super.onSaveInstanceState(outState)
+    preview?.let {
+      outState.putLong(STATE_PREVIEW_SINCE, it.light.sinceMs)
+      outState.putBoolean(STATE_PREVIEW_CHIMED, it.chimed)
+    }
+  }
+
+  /** Home, an alarm or anything else over a preview ends it; turning the Portal doesn't. */
+  override fun onStop() {
+    super.onStop()
+    if (preview != null && !isChangingConfigurations) finish()
   }
 
   private fun dismiss() {
@@ -106,18 +165,18 @@ private const val RAMP_STEP_MS = 100L
 private const val HOLD_CHECK_MS = 5_000L
 
 @Composable
-private fun WakeLightScreen(light: WakeLightState.Light, onBrightness: (Float) -> Unit, onDismiss: () -> Unit,
-    onRunOut: () -> Unit) {
+private fun WakeLightScreen(light: WakeLightState.Light, stillOn: () -> Boolean, takeChime: (Float) -> Boolean,
+    onBrightness: (Float) -> Unit, onDismiss: () -> Unit, onRunOut: () -> Unit) {
   val context = androidx.compose.ui.platform.LocalContext.current
   var progress by remember { mutableFloatStateOf(WakeLightState.progress(light)) }
   androidx.activity.compose.BackHandler(onBack = onDismiss)
 
   LaunchedEffect(light) {
-    while (WakeLightState.active(light, MonotonicMs.now()) != null) {
+    while (stillOn()) {
       progress = WakeLightState.progress(light)
       // Drive the hardware backlight up alongside the on-screen colour.
       onBrightness(0.05f + progress * 0.95f)
-      if (WakeLightState.takeChime(light, progress)) runCatching { ChimePlayer.playWakeLightChime(context) }
+      if (takeChime(progress)) runCatching { ChimePlayer.playWakeLightChime(context) }
           .onFailure { Log.w("ImmortalSunrise", "wake light chime failed", it) }
       delay(if (progress < 1f) RAMP_STEP_MS else HOLD_CHECK_MS)
     }
