@@ -74,6 +74,14 @@ object SettingsPresentation {
       "jarvis.learnFromConversations" to "Also turns on Closer reading, below, unless you switch that off.",
       "jarvis.closerReading" to "Sends your own words, as text, to a cloud AI model after each chat.",
       "quickbar.enabled" to "A floating button to jump between apps.")
+  /** Rows whose own help is said without Advanced too: who can reach this room, what stays silent, what must stay on. */
+  private val alwaysExplained = setOf(
+      "calling.whoCanCall", "calling.ringVolume", "calling.quietMode", "calling.dropInsOn", "calling.messagesOn",
+      "calling.phonesOn",
+      "doorbell.chime", "doorbell.cooldownSec", "doorbell.listen",
+      "controlcenter.portalMode", "controlcenter.bannersListen", "controlcenter.sharedRoom",
+      "controlcenter.bannersInfo", "controlcenter.criticalSoundAtNight", "controlcenter.askUnlock",
+      "controlcenter.askGarage", "controlcenter.mapPeople")
 
   fun isAdvanced(domainId: String, key: String): Boolean = "$domainId.$key" in advancedControls
   fun isAdvancedOption(domainId: String, key: String, value: String): Boolean =
@@ -87,7 +95,9 @@ object SettingsPresentation {
     advanced || value == selected || !isAdvancedOption(domainId, key, value)
   }
 
-  @Suppress("UNUSED_PARAMETER")
-  fun conciseHelp(domainId: String, key: String, fallback: String?): String =
-      shortHelp["$domainId.$key"].orEmpty()
+  /** The help shown without Advanced: the short text, or [fullHelp] for the few rows that need all of it. */
+  fun conciseHelp(domainId: String, key: String, fullHelp: String?): String {
+    val id = "$domainId.$key"
+    return shortHelp[id] ?: fullHelp.orEmpty().takeIf { id in alwaysExplained }.orEmpty()
+  }
 }

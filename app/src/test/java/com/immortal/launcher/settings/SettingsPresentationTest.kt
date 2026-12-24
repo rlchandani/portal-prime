@@ -55,6 +55,27 @@ class SettingsPresentationTest {
     assertTrue("the default is the owner's to change", com.immortal.launcher.jarvis.wake.JarvisWakeConfig.Settings().closerReading)
   }
 
+  @Test fun callsDoorbellAndControlCenterExplainThemselvesWithoutAdvanced() {
+    fun shown(domain: SettingsDomain<*>, key: String): String {
+      val spec = domain.specs.single { it.key == key }
+      val help = when (spec) {
+        is BoolSpec<*> -> spec.help
+        is EnumSpec<*> -> spec.help
+        is IntSpec<*> -> spec.help
+        else -> null
+      }
+      assertFalse("$key has nothing to say", help.isNullOrBlank())
+      return SettingsPresentation.conciseHelp(domain.id, key, help).also { assertEquals(key, help, it) }
+    }
+    assertTrue(shown(DoorbellSettings.domain, "listen").contains("leave this on in at least one room"))
+    listOf("chime", "cooldownSec").forEach { shown(DoorbellSettings.domain, it) }
+    listOf("whoCanCall", "ringVolume", "quietMode", "dropInsOn", "messagesOn", "phonesOn")
+        .forEach { shown(CallingSettings.domain, it) }
+    listOf("portalMode", "bannersListen", "sharedRoom", "bannersInfo", "criticalSoundAtNight", "askUnlock", "askGarage",
+        "mapPeople").forEach { shown(ControlCenterSettings.domain, it) }
+    assertEquals("technical help stays in Advanced", "", SettingsPresentation.conciseHelp("doorbell", "trigger", "event.*"))
+  }
+
   @Test fun everydayHelpUsesTheApprovedShortCopy() {
     assertEquals("Show photos when your Portal is idle.",
         SettingsPresentation.conciseHelp("screensaver", "enabled", "Technical explanation"))
