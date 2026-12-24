@@ -39,11 +39,7 @@ object OptionsScanConfig {
 
   fun tickers(context: Context): List<String> {
     val raw = prefs(context).getString(KEY_TICKERS, null) ?: return emptyList()
-    return runCatching {
-          val arr = JSONArray(raw)
-          (0 until arr.length()).map { arr.getString(it).trim().uppercase() }.filter { it.isNotBlank() }
-        }
-        .getOrDefault(emptyList())
+    return TickerSymbol.decodeList(raw)
   }
 
   private fun saveTickers(context: Context, tickers: List<String>) {

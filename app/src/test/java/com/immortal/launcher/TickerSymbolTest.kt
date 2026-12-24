@@ -28,4 +28,18 @@ class TickerSymbolTest {
     assertFalse(OptionsScanConfig.addTicker(context, "T&X"))
     assertTrue(OptionsScanConfig.tickers(context).isEmpty())
   }
+
+  @Test fun aBadSymbolSavedLongAgoIsLeftOutAndTheRestCanStillBeRemoved() {
+    val saved = """["aapl","T&X","",7,"BRK.B","A B"]"""
+    val portal = PrefsPortal()
+    listOf("immortal_stocks", "immortal_options").forEach { portal.prefs(it).edit().putString("tickers", saved).apply() }
+    val context = portal.context
+    assertEquals(listOf("AAPL", "BRK.B"), StocksConfig.load(context))
+    assertEquals(listOf("AAPL", "BRK.B"), OptionsScanConfig.tickers(context))
+    StocksConfig.remove(context, "aapl")
+    OptionsScanConfig.removeTicker(context, "BRK.B")
+    assertEquals(listOf("BRK.B"), StocksConfig.load(context))
+    assertEquals(listOf("AAPL"), OptionsScanConfig.tickers(context))
+    assertTrue(TickerSymbol.decodeList("not json").isEmpty())
+  }
 }

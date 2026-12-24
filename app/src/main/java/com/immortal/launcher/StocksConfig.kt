@@ -24,19 +24,12 @@ object StocksConfig {
 
   // Reuse the pure decode for unchanged stored JSON so a Home resume re-reads the preference without
   // re-parsing it on the main thread (same pattern as HomeWidgetStore/UserLayout).
-  private val snapshot = ParsedLayoutSnapshot<List<String>>(emptyList(), ::decode)
+  private val snapshot = ParsedLayoutSnapshot<List<String>>(emptyList(), TickerSymbol::decodeList)
 
   fun load(context: Context): List<String> {
     val raw = prefs(context).getString(KEY, null) ?: return emptyList()
     return snapshot.read(raw)
   }
-
-  private fun decode(raw: String): List<String> =
-      runCatching {
-            val arr = JSONArray(raw)
-            (0 until arr.length()).map { arr.getString(it).trim().uppercase() }.filter { it.isNotBlank() }
-          }
-          .getOrDefault(emptyList())
 
   private fun save(context: Context, tickers: List<String>) {
     val arr = JSONArray()
@@ -62,4 +55,10 @@ internal object TickerSymbol {
   private val SHAPE = Regex("^[A-Z0-9][A-Z0-9.-]{0,9}$")
 
   fun clean(raw: String): String? = raw.trim().uppercase(java.util.Locale.ROOT).takeIf(SHAPE::matches)
+
+  /** The symbols in a saved list. One saved before [clean] was checked is left out, so it can't stop the others' prices. */
+  fun decodeList(raw: String): List<String> = runCatching {
+    val saved = JSONArray(raw)
+    (0 until saved.length()).mapNotNull { i -> (saved.opt(i) as? String)?.let(::clean) }
+  }.getOrDefault(emptyList())
 }
