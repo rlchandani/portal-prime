@@ -73,6 +73,19 @@ class IntercomNightTest {
     }
   }
 
+  @Test fun aSleepTimerWaitsForTheIntercomAndComesWhenItEnds() = device.use {
+    put("immortal_screensaver", "enabled" to true, "sleep_timer_enabled" to true, "pause_audio_on_sleep" to false,
+        "close_app_on_sleep" to false)
+    intercom.start()
+    SleepScheduler.onSleepTimerElapsed(context)
+    assertTrue("the broadcast goes on: $effects", effects.isEmpty())
+    assertTrue("asked again later", SleepScheduler.sleepTimerEndsAtMs > System.currentTimeMillis())
+    intercom.stop()
+    SleepScheduler.onSleepTimerElapsed(context)
+    assertTrue("$effects", "lock" in effects)
+    assertEquals(0L, SleepScheduler.sleepTimerEndsAtMs)
+  }
+
   @Test fun anAlarmComesBeforeTheIntercomAndBothBeforeTheRest() {
     assertEquals(RestNow.WAKING_FIRST, SleepScheduler.classifyRest(waking = true, intercomLive = true))
     assertEquals(RestNow.WAKING_FIRST, SleepScheduler.classifyRest(waking = true, intercomLive = false))

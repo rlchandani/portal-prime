@@ -81,7 +81,7 @@ object SleepScheduler {
   /** The window as last applied, so a clock change acts only when it moved the Portal into or out of it. */
   @Volatile private var insideWindow = false
 
-  /** A sleep timer that runs out during an alarm tries again this much later. */
+  /** A sleep timer that runs out during an alarm or an intercom session tries again this much later. */
   private const val WAKING_RETRY_MS = 5 * 60_000L
   private const val TIMER_PREFS = "immortal_sleep_timer"
   private const val KEY_TIMER_ENDS = "ends_at"
@@ -329,7 +329,8 @@ object SleepScheduler {
     setSleepTimerEnd(context, 0L)
     val cfg = ScreensaverConfig.load(context)
     if (!cfg.sleepTimerEnabled) return
-    if (ScreenOwner.interrupting() != null) {
+    // Screen-off would stop the intercom page, and a baby monitor with it.
+    if (ScreenOwner.interrupting() != null || LanAudioSessions.anyLive) {
       val at = System.currentTimeMillis() + WAKING_RETRY_MS
       setAlarm(context, at, ACTION_SLEEP_TIMER, RC_SLEEP_TIMER)
       setSleepTimerEnd(context, at)
