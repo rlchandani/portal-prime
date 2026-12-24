@@ -111,4 +111,10 @@ class ClockChangeAlarmsTest {
     assertEquals(listOf("alarm", "wakeLight"), calls)
     assertEquals(before + 1, ClockChangeAlarms.revision)
   }
+
+  /** recover() lights a sunrise the clock just jumped over; arming it a second time moved that light to the next day. */
+  @Test fun theReceiverLeavesTheSunriseToRecover() {
+    val source = java.io.File("src/main/java/com/immortal/launcher/ClockChangeAlarms.kt").readText()
+    assertEquals(false, "SunriseScheduler" in source)
+  }
 }

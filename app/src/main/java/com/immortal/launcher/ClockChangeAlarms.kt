@@ -36,7 +36,7 @@ class ClockChangeReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     ClockChangeAlarms.rearm(intent.action,
         alarm = { AlarmScheduler.recover(context) },
-        wakeLight = { SunriseScheduler.reschedule(context) },
+        wakeLight = {}, // recover() arms it too; arming it again here moved a light due a moment ago to its next day
         chimes = { ChimeScheduler.reschedule(context) },
         overnight = { SleepScheduler.onClockChanged(context) })
     runCatching { RoutinesFeature.onClockChanged(context, intent.action) }
