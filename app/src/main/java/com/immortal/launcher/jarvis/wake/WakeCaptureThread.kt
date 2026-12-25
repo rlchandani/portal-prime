@@ -28,11 +28,12 @@ internal class WakeCaptureThread(private val name: String, private val joinMs: L
 
   fun start() {
     if (active) return
-    val before = thread
+    var before = thread?.takeIf { it.isAlive }
     val mine = Session()
     session = mine
     thread = Thread({
       before?.join()
+      before = null // Android keeps a finished thread's Runnable: this would chain every past session in memory
       if (mine.live) body(mine)
     }, name).apply { isDaemon = true; start() }
   }
