@@ -116,35 +116,25 @@ internal class OpenWakeWordWake private constructor(
   }
 
   // ONNX sessions are built lazily on the capture thread (first start) and kept across start/stop,
-  // since start/stop serialise (stop joins the thread). They are freed only in [delete].
+  // since [WakeCaptureThread] never runs two sessions at once. They are freed only in [delete].
   @Volatile private var ortEnv: OrtEnvironment? = null
   @Volatile private var melSession: OrtSession? = null
   @Volatile private var embedSession: OrtSession? = null
   @Volatile private var wakeSession: OrtSession? = null
   private var wakeInputName: String = DEFAULT_WAKE_INPUT
 
-  @Volatile private var running = false
-  private var thread: Thread? = null
+  private val capture = WakeCaptureThread("hearthpane-oww", JOIN_MS, ::run)
   private var lastFireUptimeMs = 0L
   private val nearMiss = WakeNearMiss()
 
   /** Main thread: true while the capture thread is listening (or about to). */
-  val active: Boolean get() = running
+  val active: Boolean get() = capture.active
 
   /** Main thread. Starts listening unless a session is already live. Idempotent. */
-  fun start() {
-    if (running) return
-    running = true
-    thread = Thread(::run, "hearthpane-oww").apply { isDaemon = true; start() }
-  }
+  fun start() = capture.start()
 
   /** Main thread. Stops at once: the blocked read returns and the capture thread releases the mic. Idempotent. */
-  fun stop() {
-    if (!running) return
-    running = false
-    thread?.let { runCatching { it.join(JOIN_MS) } }
-    thread = null
-  }
+  fun stop() = capture.stop()
 
   /**
    * Implicit enrollment, on a worker thread (never the capture thread): pad [window] like an enrollment take, embed the
@@ -167,25 +157,23 @@ internal class OpenWakeWordWake private constructor(
   }
 
   /** Stop and free the native ONNX sessions. The instance is unusable afterwards. */
-  fun delete() {
-    stop()
-    closeSessions()
-  }
+  fun delete() = capture.close(::closeSessions)
 
   // ------------------------------------------------------------------ capture thread
 
-  private fun run() {
+  private fun run(session: WakeCaptureThread.Session) {
     Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
     try {
-      if (!ensureModels()) return report("models unavailable")
+      if (!ensureModels()) return report(session, "models unavailable")
       if (speakerFactory != null && speaker == null) {
         speaker = speakerFactory.invoke()
         Log.i(TAG, if (speaker != null) "stage 3: speaker check ${if (speakerEnforce) "enforcing" else "shadow"}"
             else "stage 3: no speaker enrollment staged; stage 1 only")
       }
-      val record = openRecord() ?: return report("mic unavailable")
+      if (!session.live) return report(session, "stopped") // stopped while the models loaded: never open the mic
+      val record = openRecord() ?: return report(session, "mic unavailable")
       try {
-        loop(record)
+        loop(record, session)
       } finally {
         runCatching { record.stop() }
         record.release()
@@ -193,13 +181,13 @@ internal class OpenWakeWordWake private constructor(
     } catch (e: Throwable) {
       // UnsatisfiedLinkError (no native lib) is an Error, not an Exception: still just "unavailable".
       Log.w(TAG, "openWakeWord capture failed: ${e.javaClass.simpleName}")
-      report("capture error")
+      report(session, "capture error")
     }
   }
 
-  private fun loop(record: AudioRecord) {
+  private fun loop(record: AudioRecord, session: WakeCaptureThread.Session) {
     record.startRecording()
-    if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) return report("mic busy")
+    if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) return report(session, "mic busy")
 
     // Streaming state, all local to this capture session (reset on every start).
     val rawBuffer = FloatArray(SAMPLE_RATE * RAW_BUFFER_SECONDS)
@@ -228,9 +216,9 @@ internal class OpenWakeWordWake private constructor(
     WakeCpu.onSessionStart()
 
     try {
-      while (running) {
+      while (session.live) {
         val read = record.read(frame, 0, FRAME_SAMPLES)
-        if (read < 0) return report("read error $read")
+        if (read < 0) return report(session, "read error $read")
         WakeCpu.onCaptureFrame()
         if (read != FRAME_SAMPLES) continue
 
@@ -336,8 +324,8 @@ internal class OpenWakeWordWake private constructor(
           // frames and this frame are already in the pre-roll; one more frame back for the end of "Jarvis".
           nogapBuffer?.trigger(commandBackBytes = NogapPlan.commandBackBytes(peakFrames))
           listener.onWake(now, peakScore)
-          bridge(record, frame, nogapBuffer, nogapRawBytes)
-          return report("stopped")
+          bridge(record, session, frame, nogapBuffer, nogapRawBytes)
+          return report(session, "stopped")
         } else if (score >= threshold && now - lastFireUptimeMs > DEBOUNCE_MS && speaker != null && verifierRing != null) {
           nearMiss.clear()
           peakPending = true; peakScore = score; peakFrames = 0; peakWindow = orderedWindow(verifierRing, verifierPos)
@@ -358,11 +346,11 @@ internal class OpenWakeWordWake private constructor(
           // the command the person is still speaking (the warm-mic bridge). The session ends when the bridge does.
           nogapBuffer?.trigger()
           listener.onWake(now, score)
-          bridge(record, frame, nogapBuffer, nogapRawBytes)
-          return report("stopped")
+          bridge(record, session, frame, nogapBuffer, nogapRawBytes)
+          return report(session, "stopped")
         }
       }
-      report("stopped")
+      report(session, "stopped")
     } finally {
       frame.fill(0)
       frameBytes?.fill(0)
@@ -377,9 +365,10 @@ internal class OpenWakeWordWake private constructor(
    * nothing, so Gemini never transcribes room noise into a nonsense request. With no sink the audio is read and
    * discarded, exactly keeping the mic warm.
    */
-  private fun bridge(record: AudioRecord, frame: ShortArray, buffer: NogapBuffer?, scratch: ByteArray?) {
+  private fun bridge(record: AudioRecord, session: WakeCaptureThread.Session, frame: ShortArray, buffer: NogapBuffer?,
+      scratch: ByteArray?) {
     val end = SystemClock.uptimeMillis() + NogapPlan.BRIDGE_MS
-    while (running && SystemClock.uptimeMillis() < end && buffer?.full() != true) {
+    while (session.live && SystemClock.uptimeMillis() < end && buffer?.full() != true) {
       val n = record.read(frame, 0, FRAME_SAMPLES)
       if (n < 0) break
       if (buffer != null && scratch != null && n > 0) {
@@ -409,8 +398,8 @@ internal class OpenWakeWordWake private constructor(
   }
 
   /** Report the capture outcome once. [HearthpaneWake] ignores "stopped" (a clean stop) and retries any other reason. */
-  private fun report(reason: String) {
-    running = false
+  private fun report(session: WakeCaptureThread.Session, reason: String) {
+    session.end()
     listener.onEnded(reason)
   }
 
