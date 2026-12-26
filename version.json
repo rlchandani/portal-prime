@@ -1,6 +1,6 @@
 {
-  "versionCode": 375,
-  "versionName": "1.382",
+  "versionCode": 376,
+  "versionName": "1.383",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Alarms stay loud over music, cameras and other apps. Safety alerts are never covered by messages. Settings follow changes made on your phone. Customize closes only pages you emptied. Shared albums no longer show account pictures. Many small fixes."
+  "notes": "Trying out a sunrise light no longer counts as a missed alarm, the sleep timer waits for an intercom call to end, one bad stock symbol no longer stops the others, and more settings explain themselves."
 }
