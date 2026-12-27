@@ -38,7 +38,7 @@ internal class CameraLease internal constructor(
  * - a less important one holds it: that one is told ([CameraLease.onLost]) and closes; the newcomer has the lease;
  * - the same kind holds it: the newest wins, as Android does it (a new call may start while the last one still closes).
  *
- * Callbacks run on the caller's thread, outside the lock. They must be quick and may arrive before [acquire] has
+ * Callbacks run on the caller's thread, outside the lock. They only close the camera or hand that on, and may arrive before [acquire] has
  * returned to the user they are for. Pure, so every pair of users is tested on the JVM.
  */
 internal class CameraLeases(private val warn: (String) -> Unit) {
@@ -87,6 +87,11 @@ internal class CameraLeases(private val warn: (String) -> Unit) {
 /** Camera 0 of this Portal. Everything in Hearthpane that opens it goes through here. */
 internal object CameraOwner {
   private const val TAG = "HearthpaneCamera"
+  /**
+   * How long someone who was refused waits before giving up. A call that just ended needs a moment to close the camera,
+   * and a glance or a video message often starts exactly then.
+   */
+  const val WAIT_MS = 2_000L
   private val leases = CameraLeases { Log.w(TAG, it) }
 
   fun acquire(user: CameraUser, onLost: () -> Unit): CameraLease? = leases.acquire(user, onLost)

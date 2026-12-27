@@ -73,7 +73,7 @@ internal class WhosThereGlance(
   private val busy = AtomicBoolean(false)
   private val finished = AtomicBoolean(false)
   private val seen = AtomicInteger(0)
-  private val camera = WhosThereCamera(context, preview, this)
+  private val camera = WhosThereCamera(context, CameraUser.FACE_GLANCE, preview, this)
   @Volatile private var openMs = -1L
   @Volatile private var firstFrameAt = 0L
   @Volatile private var lockedRotation: Int? = null

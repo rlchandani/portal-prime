@@ -22,16 +22,19 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Camera 0 (Meta's virtual, AI-framed camera: the only one third-party apps can open) with a
  * visible preview surface and a small YUV reader. Frames are copied into a [YuvFrame] only when
  * the analysis side is free ([wantFrame]), handed over, and the [android.media.Image] is closed
  * at once. Nothing is ever written to storage. [close] releases everything immediately; it is
- * idempotent and safe from any thread.
+ * idempotent and safe from any thread. Opens only with [CameraOwner]'s lease for [user], and fails
+ * like a disconnect when a more important user takes the camera.
  */
 internal class WhosThereCamera(
     private val context: Context,
+    private val user: CameraUser,
     private val preview: Surface?,
     private val listener: Listener,
 ) {
@@ -49,6 +52,7 @@ internal class WhosThereCamera(
   @Volatile private var reader: ImageReader? = null
   @Volatile private var device: CameraDevice? = null
   @Volatile private var session: CameraCaptureSession? = null
+  private val lease = AtomicReference<CameraLease?>(null)
   private var openedAt = 0L
 
   /** Opens on the camera thread: no binder calls or allocations on the UI thread mid-frame. */
@@ -62,6 +66,9 @@ internal class WhosThereCamera(
       fail("camera permission missing"); return
     }
     val manager = context.getSystemService(CameraManager::class.java) ?: return fail("no camera service")
+    lease.set(CameraOwner.acquire(user) { fail("camera taken by another user") } ?: return waitForCamera())
+    // Closed or taken over meanwhile: [release] may have run before there was a lease to give back.
+    if (closed.get()) return dropLease()
     val t0 = SystemClock.elapsedRealtime()
     val r = ImageReader.newInstance(WIDTH, HEIGHT, ImageFormat.YUV_420_888, 3)
     reader = r
@@ -162,8 +169,19 @@ internal class WhosThereCamera(
     session = null
     device = null
     reader = null
+    dropLease()
     thread.quitSafely()
     return SystemClock.elapsedRealtime() - t0
+  }
+
+  /** Refused: opens as soon as the camera is free, or fails after [CameraOwner.WAIT_MS]. */
+  private fun waitForCamera() {
+    CameraOwner.whenFree { open() }
+    handler.postDelayed({ if (lease.get() == null) fail("camera in use") }, CameraOwner.WAIT_MS)
+  }
+
+  private fun dropLease() {
+    lease.getAndSet(null)?.release()
   }
 
   companion object {

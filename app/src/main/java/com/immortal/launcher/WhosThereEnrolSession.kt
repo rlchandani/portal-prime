@@ -32,7 +32,7 @@ internal class WhosThereEnrolSession(
   private val main = Handler(Looper.getMainLooper())
   private val busy = AtomicBoolean(false)
   private val finished = AtomicBoolean(false)
-  private val camera = WhosThereCamera(context, preview, this)
+  private val camera = WhosThereCamera(context, CameraUser.FACE_SETUP, preview, this)
   private val startedAt = SystemClock.elapsedRealtime()
   private var state = WhosThereEnrolPolicy.start(SystemClock.elapsedRealtime())
   @Volatile private var rotation: Int? = null
