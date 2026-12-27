@@ -49,7 +49,7 @@ internal object RoomLookPortal {
   /** "Pictures allowed until 6:00 PM", or null when they aren't. */
   fun line(context: Context): String? {
     if (!allowedState.value) return null
-    val quiet = runCatching { RoomLookFactsReader.quiet(context) }.getOrNull()
+    val quiet = runCatching { RoomLookAndroidSource.quiet(context) }.getOrNull()
     val zone = ZoneId.systemDefault()
     val until = gate?.allowedUntil(RoomLookStore.now(context), quiet, zone)
     if (until == null) allowedState.value = false
@@ -67,5 +67,5 @@ internal object RoomLookPortal {
 
   /** The person just touched Settings, so it is in front. */
   private fun fromSettings(context: Context): RoomLookFacts =
-      RoomLookFactsReader(context, { true }, { WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }).read()
+      RoomLookFactsReader(RoomLookAndroidSource(context), { true }, { WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }).read()
 }

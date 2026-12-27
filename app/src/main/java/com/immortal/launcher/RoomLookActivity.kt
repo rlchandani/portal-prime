@@ -46,7 +46,7 @@ class RoomLookActivity : ComponentActivity() {
   /** Read by the checks on their own thread. */
   @Volatile private var front = false
   @Volatile private var brightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-  private val facts by lazy { RoomLookFactsReader(this, { front }, { brightness }) }
+  private val facts by lazy { RoomLookFactsReader(RoomLookAndroidSource(this), { front }, { brightness }) }
 
   private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
     // Refused or not, the first check says it.

@@ -41,57 +41,103 @@ internal class RoomLookMicWatch {
     return recordings > if (own) 1 else 0
   }
 
-  companion object { const val GRACE_MS = 2_000L }
+  companion object {
+    const val GRACE_MS = 2_000L
+    /** One for the app: Settings and the picture screen follow the same wake word. */
+    val shared = RoomLookMicWatch()
+  }
+}
+
+/** The running app, as [RoomLookFactsReader] asks it. Null, or throwing, means "can't tell". */
+internal interface RoomLookSource {
+  fun cameraGranted(): Boolean?
+  fun interactive(): Boolean?
+  fun dreaming(): Boolean?
+  fun brightnessPercent(): Int?
+  /** A call of Hearthpane's, or one handed to the Portal's own app. */
+  fun callBusy(): Boolean?
+  fun audioMode(): Int?
+  /** The audio source of every recording under way, the wake word's included. */
+  fun recordings(): List<Int>?
+  fun wakeEngaged(): Boolean?
+  fun wakeListening(): Boolean?
+  fun interrupted(): Boolean?
+  fun kids(): Boolean?
+  fun guest(): Boolean?
+  /** Null until the settings are loaded. */
+  fun pausedUntilMs(): Long?
+  fun quiet(): RoomLookQuiet?
+  fun haMark(): String?
 }
 
 /**
- * Reads [RoomLookFacts] from the running app, on any thread. Each fact on its own: what throws or isn't loaded yet is
- * null, and null refuses. [inFront] and [windowBrightness] come from the asking screen, which must keep them safe to
- * read from here.
+ * Turns [source] into [RoomLookFacts], on any thread. Each fact on its own: what throws or isn't known is null, and null
+ * refuses. [inFront] and [windowBrightness] come from the asking screen, which must keep them safe to read from here.
  */
-internal class RoomLookFactsReader(context: Context, private val inFront: () -> Boolean, private val windowBrightness: () -> Float) {
-  private val app = context.applicationContext
-  private val audio = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-  private val power = app.getSystemService(Context.POWER_SERVICE) as? PowerManager
-
-  fun read(nowMs: Long = MonotonicMs.now()): RoomLookFacts = RoomLookFacts(
-      cameraGranted = known { WhosThereCamera.granted(app) },
+internal class RoomLookFactsReader(private val source: RoomLookSource, private val inFront: () -> Boolean,
+                                   private val windowBrightness: () -> Float, private val mic: RoomLookMicWatch = RoomLookMicWatch.shared) {
+  fun read(nowMs: Long = MonotonicMs.now(), wallMs: Long = System.currentTimeMillis()): RoomLookFacts = RoomLookFacts(
+      cameraGranted = known { source.cameraGranted() },
       inFront = known(inFront),
-      screenAwake = known { power?.let { it.isInteractive && !HearthpaneWake.dreaming() } },
-      screenBright = known { RoomLookBrightness.bright(windowBrightness(), systemPercent()) },
+      screenAwake = known { awake() },
+      screenBright = known { RoomLookBrightness.bright(windowBrightness(), known { source.brightnessPercent() }) },
       inCall = known { call() },
-      jarvisTalking = known { HearthpaneWake.engaged.value || otherRecording(nowMs) ?: return@known null },
-      alarm = known { ScreenOwner.interrupting() != null },
-      kidsMode = known { ControlCenterConfig.load(app).kids },
-      guestMode = known { GuestMode.isOn() },
-      recognitionPaused = known { if (WhosThereStore.loaded.value) paused() else null },
-      quiet = known { quiet(app) },
-      haMark = known { RoomLookPairing.mark(HaConfig.baseUrl(app), HaConfig.token(app)) },
+      jarvisTalking = known { talking(nowMs) },
+      alarm = known { source.interrupted() },
+      kidsMode = known { source.kids() },
+      guestMode = known { source.guest() },
+      recognitionPaused = known { source.pausedUntilMs()?.let { it > wallMs } },
+      quiet = known { source.quiet() },
+      haMark = known { source.haMark() },
       zone = ZoneId.systemDefault())
 
   private fun <T> known(read: () -> T?): T? = runCatching(read).getOrNull()
 
-  private fun systemPercent(): Int? = known {
-    DisplayControl.brightnessPercentOf(Settings.System.getInt(app.contentResolver, Settings.System.SCREEN_BRIGHTNESS))
+  private fun awake(): Boolean? {
+    val on = source.interactive() ?: return null
+    val dreaming = source.dreaming() ?: return null
+    return on && !dreaming
   }
 
   private fun call(): Boolean? {
-    if (Calling.state.value.busy || DreamPolicy.inStockHandoff) return true
-    // Not WakeAudioFacts.read: that answers "free" when it can't tell.
-    val manager = audio ?: return null
-    return WakeAudioFacts.isCallMode(manager.mode) ||
-        WakeAudioFacts.hasCallCapture(manager.activeRecordingConfigurations.map { it.clientAudioSource })
+    if (source.callBusy() ?: return null) return true
+    if (WakeAudioFacts.isCallMode(source.audioMode() ?: return null)) return true
+    return WakeAudioFacts.hasCallCapture(source.recordings() ?: return null)
   }
 
-  private fun otherRecording(nowMs: Long): Boolean? =
-      audio?.let { mic.busy(it.activeRecordingConfigurations.size, HearthpaneWake.listening.value, nowMs) }
+  private fun talking(nowMs: Long): Boolean? {
+    if (source.wakeEngaged() ?: return null) return true
+    val recordings = source.recordings() ?: return null
+    return mic.busy(recordings.size, source.wakeListening() ?: return null, nowMs)
+  }
+}
 
-  private fun paused(): Boolean = WhosThereStore.settingsState.value.pausedUntilMs > System.currentTimeMillis()
+/** The app and its Portal. */
+internal class RoomLookAndroidSource(context: Context) : RoomLookSource {
+  private val app = context.applicationContext
+  private val audio = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+  private val power = app.getSystemService(Context.POWER_SERVICE) as? PowerManager
+
+  override fun cameraGranted(): Boolean = WhosThereCamera.granted(app)
+  override fun interactive(): Boolean? = power?.isInteractive
+  override fun dreaming(): Boolean = HearthpaneWake.dreaming()
+  override fun brightnessPercent(): Int =
+      DisplayControl.brightnessPercentOf(Settings.System.getInt(app.contentResolver, Settings.System.SCREEN_BRIGHTNESS))
+  override fun callBusy(): Boolean = Calling.state.value.busy || DreamPolicy.inStockHandoff
+  // Not WakeAudioFacts.read: that answers "free" when it can't tell.
+  override fun audioMode(): Int? = audio?.mode
+  override fun recordings(): List<Int>? = audio?.activeRecordingConfigurations?.map { it.clientAudioSource }
+  override fun wakeEngaged(): Boolean = HearthpaneWake.engaged.value
+  override fun wakeListening(): Boolean = HearthpaneWake.listening.value
+  override fun interrupted(): Boolean = ScreenOwner.interrupting() != null
+  override fun kids(): Boolean = ControlCenterConfig.load(app).kids
+  override fun guest(): Boolean = GuestMode.isOn()
+  override fun pausedUntilMs(): Long? =
+      if (WhosThereStore.loaded.value) WhosThereStore.settingsState.value.pausedUntilMs else null
+  override fun quiet(): RoomLookQuiet = quiet(app)
+  override fun haMark(): String? = RoomLookPairing.mark(HaConfig.baseUrl(app), HaConfig.token(app))
 
   companion object {
-    /** One for the app: Settings and the picture screen follow the same wake word. */
-    private val mic = RoomLookMicWatch()
-
     fun quiet(context: Context): RoomLookQuiet =
         ChimeConfig.load(context).let { RoomLookQuiet(it.quietHoursOn, it.quietStartMin, it.quietEndMin) }
   }
