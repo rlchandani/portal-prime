@@ -46,6 +46,7 @@ internal sealed interface RoomLookStep {
  * | Step      | Event                                          | Next      |
  * |-----------|------------------------------------------------|-----------|
  * | Countdown | [COUNTDOWN_MS] over, and checked at least once | Taking    |
+ * | Countdown | [COUNTDOWN_MS] over, never checked             | Ended     |
  * | Taking    | a settled, bright frame after [PREVIEW_MS]     | Keeping   |
  * | Taking    | [GOOD_FRAME_MS] without one, camera lost       | Ended     |
  * | Keeping   | the picture is made                            | Picture   |
@@ -61,8 +62,8 @@ internal class RoomLookSession(startedMs: Long, private val onEnd: () -> Unit) {
   val running: Boolean get() = steps.value !is RoomLookStep.Ended
 
   private var stepMs = startedMs
-  private var checkedMs = startedMs
-  private var checked = false
+  /** Null until the first check, which has the whole countdown to answer. */
+  private var checkedMs: Long? = null
   private var firstFrameMs: Long? = null
   private var frames = 0
   private var dark = false
@@ -73,7 +74,8 @@ internal class RoomLookSession(startedMs: Long, private val onEnd: () -> Unit) {
     val now = steps.value
     if (now is RoomLookStep.Ended) return
     // No answer is not a yes: a check that hangs must not leave the camera open.
-    if (nowMs - checkedMs > STALE_MS) return end(RoomLookEnd.Refused(RoomLookRefusal.UNREADABLE))
+    val seen = checkedMs
+    if (seen != null && nowMs - seen > STALE_MS) return end(RoomLookEnd.Refused(RoomLookRefusal.UNREADABLE))
     val spent = nowMs - stepMs
     when (now) {
       is RoomLookStep.Countdown -> count(spent, nowMs)
@@ -85,7 +87,9 @@ internal class RoomLookSession(startedMs: Long, private val onEnd: () -> Unit) {
   }
 
   private fun count(spent: Long, nowMs: Long) {
-    if (spent >= COUNTDOWN_MS && checked) return go(RoomLookStep.Taking, nowMs)
+    if (spent >= COUNTDOWN_MS) {
+      return if (checkedMs != null) go(RoomLookStep.Taking, nowMs) else end(RoomLookEnd.Refused(RoomLookRefusal.UNREADABLE))
+    }
     val left = (COUNTDOWN_MS - spent + SECOND_MS - 1) / SECOND_MS
     steps.value = RoomLookStep.Countdown(left.coerceAtLeast(1).toInt())
   }
@@ -93,11 +97,11 @@ internal class RoomLookSession(startedMs: Long, private val onEnd: () -> Unit) {
   /** The Portal was looked at again; [why] is what speaks against the picture now. */
   @Synchronized
   fun checked(nowMs: Long, why: RoomLookRefusal?) {
-    // The camera is closed again, so the wake word opens the microphone. That is no reason to take the picture away.
-    val wakeWordBack = why == RoomLookRefusal.JARVIS && steps.value == RoomLookStep.Picture
+    // The camera is closing or closed, so the wake word opens the microphone. That is no reason to lose the picture.
+    val step = steps.value
+    val wakeWordBack = why == RoomLookRefusal.JARVIS && (step == RoomLookStep.Keeping || step == RoomLookStep.Picture)
     if (why != null && !wakeWordBack) return end(RoomLookEnd.Refused(why))
     checkedMs = nowMs
-    checked = true
   }
 
   /** A camera frame of brightness [luma]. True once: for the frame to keep. */

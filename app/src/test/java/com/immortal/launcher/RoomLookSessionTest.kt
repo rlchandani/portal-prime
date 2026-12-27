@@ -17,7 +17,7 @@ class RoomLookSessionTest {
   private val dim = GlanceResult.DARK_LUMA - 1f
   private var finished = 0
   private var now = 100_000L
-  private val session = RoomLookSession(now) { finished++ }
+  private var session = RoomLookSession(now) { finished++ }
 
   private val step get() = session.step.value
 
@@ -26,6 +26,11 @@ class RoomLookSessionTest {
     now += 100
     session.checked(now, null)
     session.tick(now)
+  }
+
+  private fun again() {
+    finished = 0
+    session = RoomLookSession(now) { finished++ }
   }
 
   private fun toTaking() {
@@ -67,11 +72,10 @@ class RoomLookSessionTest {
   }
 
   @Test fun theCameraNeverOpensBeforeTheRoomWasChecked() {
-    var t = now
-    repeat(19) { t += 100; session.tick(t) }
-    assertTrue(step is RoomLookStep.Countdown)
-    session.tick(now + RoomLookSession.STALE_MS + 1)
-    now += RoomLookSession.STALE_MS + 1
+    repeat(49) { now += 100; session.tick(now) }
+    assertEquals("a slow first check has the whole countdown", RoomLookStep.Countdown(1), step)
+    now += 100
+    session.tick(now)
     assertEnded(RoomLookEnd.Refused(RoomLookRefusal.UNREADABLE))
   }
 
@@ -82,9 +86,27 @@ class RoomLookSessionTest {
   }
 
   @Test fun aRefusingCheckEndsEveryStep() {
-    toTaking()
-    session.checked(now, RoomLookRefusal.IN_CALL)
-    assertEnded(RoomLookEnd.Refused(RoomLookRefusal.IN_CALL))
+    val steps = mapOf<RoomLookStep, () -> Unit>(
+        RoomLookStep.Countdown(3) to { pass(2_000) },
+        RoomLookStep.Taking to { toTaking() },
+        RoomLookStep.Keeping to { toTaking(); assertTrue(frames(bright)) },
+        RoomLookStep.Picture to { toPicture() })
+    steps.forEach { (wanted, reach) ->
+      again()
+      reach()
+      assertEquals(wanted, step)
+      session.checked(now, RoomLookRefusal.IN_CALL)
+      assertEnded(RoomLookEnd.Refused(RoomLookRefusal.IN_CALL))
+    }
+  }
+
+  @Test fun someoneTalkingEndsItUntilTheFrameIsChosen() {
+    listOf({ pass(2_000) }, { toTaking() }).forEach { reach ->
+      again()
+      reach()
+      session.checked(now, RoomLookRefusal.JARVIS)
+      assertEnded(RoomLookEnd.Refused(RoomLookRefusal.JARVIS))
+    }
   }
 
   @Test fun aCheckThatHangsClosesTheCamera() {
@@ -169,7 +191,11 @@ class RoomLookSessionTest {
   }
 
   @Test fun theWakeWordComingBackLeavesThePictureUp() {
-    toPicture()
+    toTaking()
+    assertTrue(frames(bright))
+    session.checked(now, RoomLookRefusal.JARVIS)
+    assertEquals(RoomLookStep.Keeping, step)
+    assertTrue(session.taken(true, now))
     session.checked(now, RoomLookRefusal.JARVIS)
     assertEquals(RoomLookStep.Picture, step)
     session.checked(now, RoomLookRefusal.IN_CALL)
