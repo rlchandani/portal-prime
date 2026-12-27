@@ -44,8 +44,11 @@ class CalendarLoadTest {
     }
   }
 
-  /** The best of three, so that one pause of the machine doesn't count. */
-  private fun nanos(ics: String): Long = (1..3).minOf { val from = System.nanoTime(); parse(ics); System.nanoTime() - from }
+  private val cpu = java.lang.management.ManagementFactory.getThreadMXBean()
+
+  /** This thread's own work, best of three: on a busy machine the time spent waiting for a turn doesn't count. */
+  private fun nanos(ics: String): Long =
+      (1..3).minOf { val from = cpu.currentThreadCpuTime; parse(ics); cpu.currentThreadCpuTime - from }
 
   @Test fun everyWorstShapeCostsInProportionToItsSize() {
     val series = "RRULE:FREQ=WEEKLY;BYDAY=MO"
