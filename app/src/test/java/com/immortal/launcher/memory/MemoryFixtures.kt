@@ -37,10 +37,14 @@ internal object MemoryFixtures {
     var signals = 0
     /** The files are there but can't be read. */
     var unreadable = false
+    /** Runs once, while a profile is on its way to the disk. */
+    var whileSaving: (() -> Unit)? = null
+    /** How many of the next profile reads fail. */
+    var failingReads = 0
 
     val runtime = MemoryRuntime(
-        load = { if (unreadable) null else saved[it] ?: MemoryProfile(it) },
-        save = { p -> saves++; if (failSaves) false else { saved[p.scope] = p; true } },
+        load = { if (unreadable || failingReads-- > 0) null else saved[it] ?: MemoryProfile(it) },
+        save = { p -> saves++; whileSaving?.also { whileSaving = null }?.invoke(); if (failSaves) false else { saved[p.scope] = p; true } },
         loadUsage = { usage.takeUnless { unreadable } },
         saveUsage = { usage = it; true },
         remove = { saved.remove(it); true },

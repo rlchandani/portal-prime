@@ -8,6 +8,7 @@ package com.immortal.launcher.memory
 
 import com.immortal.launcher.memory.MemoryFixtures.NOW
 import java.time.ZoneOffset
+import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -56,6 +57,25 @@ class MemoryRuntimeTest {
     assertEquals(MemoryProfile(house, pausedMs = NOW, forgotAllMs = NOW), store.saved[house])
     assertTrue(store.usage.buckets.isEmpty())
     assertTrue(store.runtime.profile(house).facts.isEmpty())
+  }
+
+  /** Runs [forget] on another thread while a write of what was remembered is under way, and finishes both. */
+  private fun forgetDuringAWrite(forget: () -> Unit) {
+    remember()
+    var forgetting: Thread? = null
+    store.whileSaving = { forgetting = thread { forget() }.also { it.join(300) } }
+    store.runTimers()
+    checkNotNull(forgetting).join(10_000)
+  }
+
+  @Test fun aWriteUnderWayDoesNotBringBackAForgottenScope() {
+    forgetDuringAWrite { store.runtime.forgetScope(house) }
+    assertTrue(store.saved.getValue(house).facts.isEmpty())
+  }
+
+  @Test fun aWriteUnderWayDoesNotSurviveForgettingEverything() {
+    forgetDuringAWrite { store.runtime.forgetAll() }
+    assertTrue(store.saved.isEmpty())
   }
 
   @Test fun chipFeedbackIsWrittenWithTheNextWriteAndForgottenWithItsScope() {

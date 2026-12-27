@@ -35,6 +35,11 @@ internal class MemoryRuntime(
     private val profilesSaved: () -> Unit = {},
 ) {
   private val lock = Any()
+  /**
+   * Held from taking something out of memory until it is on disk, by every write: an older copy still on its way could
+   * otherwise land after a Forget all and be back at the next start. Taken before [lock], never inside it.
+   */
+  private val writing = Any()
   private var profiles: Map<MemoryScope, MemoryProfile> = emptyMap()
   /** Scopes whose file couldn't be read yet; what [profiles] has for them is only what is new. */
   private var unread: Set<MemoryScope> = emptySet()
@@ -112,6 +117,11 @@ internal class MemoryRuntime(
 
   /** Writes everything changed since the last write. */
   fun flush() {
+    if (synchronized(writing) { writeChanged() }) profilesSaved()
+  }
+
+  /** Under [writing], so what it takes from memory is still the newest when it lands. True when a profile was stored. */
+  private fun writeChanged(): Boolean {
     var waiting = false
     val (toSave, counts, chips) = synchronized(lock) {
       writePending = false
@@ -126,18 +136,18 @@ internal class MemoryRuntime(
     }
     if (waiting) scheduleWrite() // until the file can be read
     val failed = toSave.filterNot(save).map { it.scope }.toSet()
-    if (toSave.size > failed.size) profilesSaved()
     val usageFailed = counts != null && !saveUsage(counts)
     val feedbackFailed = chips != null && !saveFeedback(chips)
     if (failed.isNotEmpty() || usageFailed || feedbackFailed) {
-      // Not only with the next change: on the main thread a write doesn't wait for the Keystore.
       synchronized(lock) {
         dirty = dirty + failed
         usageDirty = usageDirty || usageFailed
         feedbackDirty = feedbackDirty || feedbackFailed
       }
+      // Not only with the next change: on the main thread a write doesn't wait for the Keystore.
       scheduleWrite()
     }
+    return toSave.size > failed.size
   }
 
   /**
@@ -146,6 +156,14 @@ internal class MemoryRuntime(
    * ([MemoryLearner.forgotAll]), so every other Portal forgets the same when it syncs. True when it is all written.
    */
   fun forgetScope(scope: MemoryScope): Boolean {
+    val (saved, countsSaved) = synchronized(writing) { writeForgotten(scope) }
+    revisions.value++
+    if (saved) profilesSaved()
+    return saved && countsSaved
+  }
+
+  /** Under [writing]. Whether the tombstone, and whether the counts and the feedback without [scope], were stored. */
+  private fun writeForgotten(scope: MemoryScope): Pair<Boolean, Boolean> {
     val tombstone = MemoryLearner.forgotAll(scope, now())
     val (counts, chips) = synchronized(lock) {
       profiles = profiles + (scope to tombstone)
@@ -153,7 +171,6 @@ internal class MemoryRuntime(
       dirty = dirty - scope
       wipeCounts(scope)
     }
-    revisions.value++
     val saved = save(tombstone)
     val chipsSaved = chips != null && saveFeedback(chips)
     val usageSaved = counts != null && saveUsage(counts)
@@ -165,8 +182,7 @@ internal class MemoryRuntime(
       }
       scheduleWrite()
     }
-    if (saved) profilesSaved()
-    return usageSaved && chipsSaved && saved
+    return saved to (chipsSaved && usageSaved)
   }
 
   /**
@@ -174,6 +190,16 @@ internal class MemoryRuntime(
    * all" in it drops this Portal's usage counts and chip feedback for the scope too. Returns the merged profile.
    */
   fun mergeIn(theirs: MemoryProfile): MemoryProfile {
+    val (merged, changed) = synchronized(writing) { takeIn(theirs) }
+    if (changed) {
+      revisions.value++
+      flush()
+    }
+    return merged
+  }
+
+  /** Under [writing]: [theirs] merged in memory, whether that changed anything, and what it wiped gone from disk. */
+  private fun takeIn(theirs: MemoryProfile): Pair<MemoryProfile, Boolean> {
     val scope = theirs.scope
     val (merged, changed, wiped) = synchronized(lock) {
       val mine = MemoryLearner.refresh(cached(scope), now())
@@ -191,11 +217,7 @@ internal class MemoryRuntime(
       wiped.second?.let(saveFeedback)
       wiped.first?.let(saveUsage)
     }
-    if (changed) {
-      revisions.value++
-      flush()
-    }
-    return merged
+    return merged to changed
   }
 
   /**
@@ -241,6 +263,12 @@ internal class MemoryRuntime(
 
   /** Forget all: every profile and every count, in memory and on disk, at once. True when nothing remains. */
   fun forgetAll(): Boolean {
+    val gone = synchronized(writing) { wipeAll() }
+    revisions.value++
+    return gone
+  }
+
+  private fun wipeAll(): Boolean {
     synchronized(lock) {
       profiles = emptyMap()
       unread = emptySet()
@@ -250,7 +278,6 @@ internal class MemoryRuntime(
       usageDirty = false
       feedbackDirty = false
     }
-    revisions.value++
     return wipe()
   }
 
