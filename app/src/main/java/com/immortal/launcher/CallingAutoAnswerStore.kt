@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Strict codec for [AutoAnswerRules]. Anything unexpected (wrong version, wrong types, a bad id,
@@ -70,19 +72,35 @@ internal object AutoAnswerEdits {
  * `no_backup/` [AutoAnswerRepository.DIR], which [FleetSecretPaths] blocks from the fleet file
  * routes, outside SharedPreferences and the settings registry, so no phone, remote, fleet call or
  * other Portal can read or write it. Failures read as everything off. While the file may only be out of reach it is read
- * again on every use, and no change is taken: written over, the saved rules would be lost.
+ * again on every use, and no change is taken: written over, the saved rules would be lost. It is also read again by
+ * itself through [later] (a delay in ms and what to do then), so screens showing [rules] get them without a use.
  */
-internal class AutoAnswerRepository(private val secure: YtSecureStore, private val warn: (String) -> Unit = { Log.w(TAG, it) }) {
+internal class AutoAnswerRepository(
+    private val secure: YtSecureStore,
+    private val later: (Long, () -> Unit) -> Unit = { _, _ -> },
+    private val warn: (String) -> Unit = { Log.w(TAG, it) },
+) {
   /** The file is there but couldn't be read when it was last needed. */
-  private var unread = false
+  @Volatile private var unread = false
   private val mutable = MutableStateFlow(read() ?: AutoAnswerRules())
   val rules: StateFlow<AutoAnswerRules> = mutable.asStateFlow()
 
+  init {
+    if (unread) readLater(REREAD_FIRST_MS)
+  }
+
   /** The rules as they are now, read again if that failed before. */
+  fun current(): AutoAnswerRules = if (unread) readAgain() else mutable.value
+
   @Synchronized
-  fun current(): AutoAnswerRules {
+  private fun readAgain(): AutoAnswerRules {
     if (unread) read()?.let { mutable.value = it }
     return mutable.value
+  }
+
+  private fun readLater(delayMs: Long): Unit = later(delayMs) {
+    readAgain()
+    if (unread) readLater(minOf(delayMs * 2, REREAD_MAX_MS))
   }
 
   private fun read(): AutoAnswerRules? {
@@ -111,6 +129,8 @@ internal class AutoAnswerRepository(private val secure: YtSecureStore, private v
 
   companion object {
     private const val TAG = "HearthpaneGrandma"
+    const val REREAD_FIRST_MS = 6_000L // after a Keystore that was away is waited for again
+    const val REREAD_MAX_MS = 5 * 60_000L
     const val DIR = "hearthpane_grandma"
   }
 }
@@ -118,11 +138,14 @@ internal class AutoAnswerRepository(private val secure: YtSecureStore, private v
 /** This Portal's Grandma mode and auto-answer rules (on-device screens only). */
 internal object CallAutoAnswerStore {
   private const val ALIAS = "hearthpane.calling.grandma"
+  /** Changes and repeated reads, in order: the main thread must not wait for the Keystore. */
+  private val io = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "hearthpane-grandma").apply { isDaemon = true } }
   @Volatile private var repo: AutoAnswerRepository? = null
 
   fun repository(context: Context): AutoAnswerRepository = repo ?: synchronized(this) {
     repo ?: AutoAnswerRepository(YtKeystoreSecureStore(
-        File(File(context.applicationContext.noBackupFilesDir, AutoAnswerRepository.DIR), "rules.bin"), ALIAS))
+        File(File(context.applicationContext.noBackupFilesDir, AutoAnswerRepository.DIR), "rules.bin"), ALIAS),
+        later = { delayMs, task -> io.schedule(Runnable { task() }, delayMs, TimeUnit.MILLISECONDS) })
         .also { repo = it }
   }
 
@@ -130,7 +153,13 @@ internal object CallAutoAnswerStore {
 
   fun flow(context: Context): StateFlow<AutoAnswerRules> = repository(context).rules
 
-  /** For the on-device setup screen only; arming edits are refused unless [CallInPerson.confirmed]. */
-  fun update(context: Context, edit: (AutoAnswerRules) -> AutoAnswerRules): Boolean =
-      repository(context).update(CallInPerson.confirmed(Calling.now()), edit)
+  /**
+   * For the on-device setup screen only; arming edits are refused unless [CallInPerson.confirmed] at the tap. [onDone]
+   * runs on the io thread and hears whether the change is stored. It is made even when the screen is left meanwhile.
+   */
+  fun update(context: Context, edit: (AutoAnswerRules) -> AutoAnswerRules, onDone: (Boolean) -> Unit) {
+    val app = context.applicationContext
+    val inPerson = CallInPerson.confirmed(Calling.now())
+    io.execute { onDone(repository(app).update(inPerson, edit)) }
+  }
 }

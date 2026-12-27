@@ -103,6 +103,19 @@ class CallAutoAnswerTest {
     assertEquals(on.allowed + alex, AutoAnswerCodec.decode(store.text).allowed)
   }
 
+  @Test fun aFailedFirstReadIsRepeatedUntilTheScreensHaveTheRules() {
+    val store = Fake(AutoAnswerCodec.encode(on), broken = true)
+    val waiting = ArrayDeque<Pair<Long, () -> Unit>>()
+    val repo = AutoAnswerRepository(store, later = { ms, task -> waiting += ms to task }) {}
+    repeat(12) { waiting.removeFirst().second() }
+    assertEquals("less and less often", AutoAnswerRepository.REREAD_MAX_MS, waiting.single().first)
+    assertEquals(AutoAnswerRules(), repo.rules.value)
+    store.broken = false
+    waiting.removeFirst().second()
+    assertEquals("nobody asked for them", on, repo.rules.value)
+    assertTrue("and then it stops", waiting.isEmpty())
+  }
+
   @Test fun armingNeedsSomeoneAtThePortal() {
     val store = Fake()
     val repo = AutoAnswerRepository(store) {}

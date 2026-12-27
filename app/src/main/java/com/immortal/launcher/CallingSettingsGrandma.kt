@@ -85,7 +85,7 @@ internal fun CallGrandmaBlock() {
   val phones by CallPhoneMailbox.phones.collectAsState()
   var pending by remember { mutableStateOf<PendingArm?>(null) }
   var refused by remember { mutableStateOf(false) }
-  fun apply(edit: (AutoAnswerRules) -> AutoAnswerRules) { refused = !CallAutoAnswerStore.update(context, edit) }
+  fun apply(edit: (AutoAnswerRules) -> AutoAnswerRules) { CallAutoAnswerStore.update(context, edit) { stored -> refused = !stored } }
   Card {
     GrandmaRow("Grandma mode", "Big faces, big buttons, nothing to get lost in. Calls and in-call show only Hang up, Quieter and Louder.",
         rules.grandmaMode) { on -> pending = null; apply { AutoAnswerEdits.grandma(it, on) } }
