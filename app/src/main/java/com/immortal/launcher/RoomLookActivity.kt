@@ -190,13 +190,9 @@ class RoomLookActivity : ComponentActivity() {
   /** Off the camera thread, which has a camera to close. */
   private fun keep(frame: YuvFrame, s: RoomLookSession) {
     val current = ask ?: return frame.wipe()
-    lifecycleScope.launch(Dispatchers.Default) {
-      val made = try {
-        check(current, s) // once more, right before there is a picture
-        if (s.running) develop(frame) else null
-      } finally {
-        frame.wipe()
-      }
+    lifecycleScope.launchThenWipe(Dispatchers.Default, wipe = { frame.wipe() }) {
+      check(current, s) // once more, right before there is a picture
+      val made = if (s.running) develop(frame) else null
       runOnUiThread { show(made, s) }
     }
   }

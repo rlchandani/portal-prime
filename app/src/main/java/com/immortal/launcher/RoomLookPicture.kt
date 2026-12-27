@@ -14,6 +14,17 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.YuvImage
 import java.io.ByteArrayOutputStream
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+/**
+ * Runs [block], then [wipe], however it ends. Also when it is cancelled before it starts, where a `finally` inside it
+ * would never run.
+ */
+internal fun CoroutineScope.launchThenWipe(context: CoroutineContext, wipe: () -> Unit, block: suspend CoroutineScope.() -> Unit): Job =
+    launch(context, block = block).also { job -> job.invokeOnCompletion { wipe() } }
 
 /** Compresses an NV21 frame. The Android one is [RoomLookJpeg]; tests use a fake. */
 internal fun interface RoomLookEncoder {

@@ -6,6 +6,12 @@
  */
 package com.immortal.launcher
 
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.cancel
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -61,6 +67,30 @@ class RoomLookPictureTest {
     }
     assertNotNull(picture)
     assertTrue(copy.isNotEmpty() && copy.all { it == 0.toByte() })
+  }
+
+  /** Holds everything back until [run]. */
+  private class Queue : CoroutineDispatcher() {
+    private val tasks = mutableListOf<Runnable>()
+    override fun dispatch(context: CoroutineContext, block: Runnable) { tasks += block }
+    fun run() { while (tasks.isNotEmpty()) tasks.removeAt(0).run() }
+  }
+
+  @Test fun aFrameIsWipedEvenWhenItsWorkNeverStarts() {
+    val queue = Queue()
+    var worked = 0
+    var wiped = 0
+    val scope = CoroutineScope(Job())
+    scope.launchThenWipe(queue, { wiped++ }) { worked++ }
+    scope.cancel()
+    queue.run()
+    assertEquals("cancelled while it waited", listOf(0, 1), listOf(worked, wiped))
+    scope.launchThenWipe(queue, { wiped++ }) { worked++ }
+    queue.run()
+    assertEquals("cancelled before", listOf(0, 2), listOf(worked, wiped))
+    CoroutineScope(Job()).launchThenWipe(queue, { assertEquals(1, worked); wiped++ }) { worked++ }
+    queue.run()
+    assertEquals("and after the work", listOf(1, 3), listOf(worked, wiped))
   }
 
   @Test fun theBestQualityThatFitsIsUsed() {

@@ -200,6 +200,11 @@ class RoomLookStoreTest {
         screen.indexOf("FLAG_SECURE") in 0 until screen.indexOf("setContent {"))
   }
 
+  @Test fun theChosenFrameIsWipedHoweverItsWorkEnds() {
+    val keep = File(sources, "RoomLookActivity.kt").readText().substringAfter("private fun keep(").substringBefore("\n  }")
+    assertTrue("launchThenWipe(Dispatchers.Default, wipe = { frame.wipe() })" in keep)
+  }
+
   @Test fun onlyTheSettingsPageStartsTheScreen() {
     val starts = kotlin().filter { "RoomLookActivity::class" in it.readText() }.map { it.name }
     assertEquals(listOf("RoomLookSettings.kt"), starts)
