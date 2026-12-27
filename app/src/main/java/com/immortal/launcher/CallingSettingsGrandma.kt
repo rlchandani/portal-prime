@@ -6,19 +6,14 @@
  */
 package com.immortal.launcher
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -32,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -42,7 +36,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.immortal.launcher.ui.theme.LocalApprovedPalette
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** A change waiting for the press-and-hold at this Portal. */
 private sealed interface PendingArm {
@@ -189,8 +182,6 @@ private fun GrandmaRow(title: String, help: String, checked: Boolean?, enabled: 
 @Composable
 private fun ConfirmInPerson(title: String, onCancel: () -> Unit, onConfirm: () -> Unit) {
   val p = LocalApprovedPalette.current
-  var holding by remember { mutableStateOf(false) }
-  val fill by animateFloatAsState(if (holding) 1f else 0f, tween(if (holding) CallInPerson.HOLD_MS.toInt() else RESET_MS), label = "hold")
   Column(Modifier.padding(top = 18.dp).fillMaxWidth().background(p.surface, RoundedCornerShape(Sizes.cardRadius))
       .border(2.dp, p.accent.copy(alpha = 0.5f), RoundedCornerShape(Sizes.cardRadius)).padding(28.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -198,20 +189,7 @@ private fun ConfirmInPerson(title: String, onCancel: () -> Unit, onConfirm: () -
     Text("${GrandmaSettingsCopy.IN_PERSON} It never answers in quiet hours, for drop-ins, or after Not now for 30 minutes.",
         color = p.secondary, fontSize = Sizes.rowSub, lineHeight = 28.sp)
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-      Box(Modifier.weight(1f).height(Sizes.primaryTarget).background(p.surface2, RoundedCornerShape(50))
-          .semantics { role = Role.Button; contentDescription = "Hold for 2 seconds to turn on" }
-          .pointerInput(Unit) {
-            detectTapGestures(onPress = {
-              holding = true
-              val released = withTimeoutOrNull(CallInPerson.HOLD_MS) { tryAwaitRelease() }
-              holding = false
-              if (released == null) onConfirm()
-            })
-          }) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(fill).background(CallColors.Ok, RoundedCornerShape(50)))
-        Text(if (holding) "Keep holding…" else "Hold for 2 seconds to turn on", color = if (fill > HALF) Color.White else p.text,
-            fontSize = Sizes.actionButton, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
-      }
+      HoldToConfirm(Modifier.weight(1f), onConfirm)
       CallPill("Cancel", onCancel, size = CallButtonSize.SM, surface = callsSurface())
     }
   }
@@ -229,6 +207,4 @@ private fun NoteCard(icon: String, text: String, tint: Color) {
 }
 
 private const val DIMMED = 0.45f
-private const val RESET_MS = 150
-private const val HALF = 0.5f
 private const val PHONES_REFRESH_MS = 5_000L
