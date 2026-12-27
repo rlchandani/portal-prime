@@ -74,17 +74,19 @@ internal data class RoomLookState(
     val pairing: RoomLookPairing? = null,
     /** Requests of the last day, for [RoomLookLimits]. */
     val asked: List<RoomLookMoment> = emptyList(),
-    /** Home Assistant may still show a picture: the "No current picture" card is due, also after a restart. */
-    val cardOwed: Boolean = false,
+    /** Where a picture may still be showing: each gets a "No current picture" card, also after a restart or a new pairing. */
+    val owedCards: List<RoomLookTarget> = emptyList(),
 )
 
 /** Strict codec: anything unexpected reads as not paired, so a damaged file can only turn the feature off. */
 internal object RoomLookCodec {
   private const val VERSION = 1
   private const val MOMENT_FIELDS = 3
+  private const val TARGET_FIELDS = 2
 
   fun encode(s: RoomLookState): String {
-    val o = JSONObject().put("v", VERSION).put("card", s.cardOwed)
+    val o = JSONObject().put("v", VERSION)
+        .put("cards", JSONArray().also { a -> s.owedCards.forEach { t -> a.put(JSONArray().put(t.base).put(t.webhookId)) } })
         .put("asked", JSONArray().also { a -> s.asked.forEach { m -> a.put(JSONArray().put(m.wallMs).put(m.elapsedMs).put(m.boot)) } })
     s.pairing?.let { p ->
       o.put("pair", JSONObject().put("base", p.target.base).put("hook", p.target.webhookId).put("user", p.userId).put("mark", p.haMark))
@@ -99,19 +101,27 @@ internal object RoomLookCodec {
 
   private fun read(o: JSONObject): RoomLookState? {
     if (o.opt("v") != VERSION) return null
-    val card = o.opt("card") as? Boolean ?: return null
+    val cards = o.opt("cards") as? JSONArray ?: return null
+    if (cards.length() > RoomLookRepository.MAX_OWED) return null
+    val owed = (0 until cards.length()).map { owedCard(cards.opt(it)) ?: return null }
     val asked = o.opt("asked") as? JSONArray ?: return null
     if (asked.length() > RoomLookLimits.PER_DAY) return null
     val moments = (0 until asked.length()).map { moment(asked.opt(it)) ?: return null }
-    if (!o.has("pair")) return RoomLookState(null, moments, card)
+    if (!o.has("pair")) return RoomLookState(null, moments, owed)
     val pairing = pairing(o.opt("pair") as? JSONObject ?: return null) ?: return null
-    return RoomLookState(pairing, moments, card)
+    return RoomLookState(pairing, moments, owed)
   }
 
   private fun moment(raw: Any?): RoomLookMoment? {
     val a = raw as? JSONArray ?: return null
     if (a.length() != MOMENT_FIELDS) return null
     return RoomLookMoment(whole(a.opt(0)) ?: return null, whole(a.opt(1)) ?: return null, a.opt(2) as? Int ?: return null)
+  }
+
+  private fun owedCard(raw: Any?): RoomLookTarget? {
+    val a = raw as? JSONArray ?: return null
+    if (a.length() != TARGET_FIELDS) return null
+    return RoomLookTarget.of(a.opt(0) as? String ?: return null, a.opt(1) as? String ?: return null)
   }
 
   private fun pairing(o: JSONObject): RoomLookPairing? {
@@ -148,8 +158,21 @@ internal class RoomLookRepository(private val secure: YtSecureStore, private val
     return stored
   }
 
+  /** [target] may be about to show a picture. False when that couldn't be stored: then no picture may be sent. */
+  @Synchronized
+  fun oweCard(target: RoomLookTarget): Boolean = when {
+    target in state.owedCards -> true
+    state.owedCards.size >= MAX_OWED -> false
+    else -> update { it.copy(owedCards = it.owedCards + target) }
+  }
+
+  /** [target] shows no picture. The others stay owed. */
+  fun cardSettled(target: RoomLookTarget): Boolean = update { it.copy(owedCards = it.owedCards - target) }
+
   companion object {
     private const val TAG = "HearthpaneRoomLook"
+    /** Pairings that never got their card. Past this no picture is sent rather than one forgotten. */
+    const val MAX_OWED = 5
     const val DIR = "hearthpane_room_look"
   }
 }

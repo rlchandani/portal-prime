@@ -27,7 +27,8 @@ import org.junit.Test
 
 /** The sealed store, and that nothing outside this Portal's own screens can read it or turn the feature on. */
 class RoomLookStoreTest {
-  private val full = RoomLookState(pairing, listOf(at("09:00"), at("10:00")), cardOwed = true)
+  private val oldTarget = checkNotNull(RoomLookTarget.of("https://old.example", OLD_HOOK))
+  private val full = RoomLookState(pairing, listOf(at("09:00"), at("10:00")), owedCards = listOf(oldTarget))
 
   // --- codec and repository -----------------------------------------------------------------------
 
@@ -40,10 +41,21 @@ class RoomLookStoreTest {
     val good = RoomLookCodec.encode(full)
     listOf(null, "", "not json", "[]", "{}", good.replace("\"v\":1", "\"v\":2"), good.replace("https:", "http:"),
         good.replace(HOOK, "short"), good.replace(USER, "someone"), good.replace(mark, "x"),
-        good.replace("\"card\":true", "\"card\":1"), good.replace("[[", "[7,["),
-        """{"v":1,"card":false,"asked":[],"pair":null}""", """{"v":1,"card":false,"asked":[],"pair":"x"}""",
-        """{"v":1,"card":false,"asked":[${List(21) { "[1,1,1]" }.joinToString(",")}]}""",
-    ).forEach { assertNull(it, RoomLookCodec.decode(it).pairing) }
+        good.replace("https://old.example", "http://old.example"), good.replace(OLD_HOOK, "short"), good.replace("[[", "[7,["),
+        """{"v":1,"cards":true,"asked":[]}""", """{"v":1,"asked":[]}""",
+        """{"v":1,"cards":[],"asked":[],"pair":null}""", """{"v":1,"cards":[],"asked":[],"pair":"x"}""",
+        """{"v":1,"cards":[],"asked":[${List(21) { "[1,1,1]" }.joinToString(",")}]}""",
+    ).forEach { assertEquals(it, RoomLookState(), RoomLookCodec.decode(it)) }
+  }
+
+  @Test fun owedCardsAreKeptPerTargetAndNeverPastTheCap() {
+    val store = MemoryStore()
+    val repo = repository(store)
+    val targets = (1..RoomLookRepository.MAX_OWED).map { checkNotNull(RoomLookTarget.of("https://ha$it.example", HOOK)) }
+    targets.forEach { assertTrue(repo.oweCard(it)) }
+    assertFalse(repo.oweCard(oldTarget))
+    assertTrue(repo.cardSettled(targets[1]))
+    assertEquals(targets - targets[1], repository(store).state.owedCards)
   }
 
   @Test fun aBrokenStoreIsOffAndAFailedWriteChangesNothing() {
@@ -76,7 +88,7 @@ class RoomLookStoreTest {
 
   @Test fun printingTheStateShowsNoSecret() {
     val text = "$full ${full.pairing} ${full.pairing?.target}"
-    listOf(HOOK, USER, mark, "ha.example").forEach { assertFalse(it, it in text) }
+    listOf(HOOK, OLD_HOOK, USER, mark, "ha.example", "old.example").forEach { assertFalse(it, it in text) }
   }
 
   // --- who can't reach it -------------------------------------------------------------------------
@@ -139,5 +151,9 @@ class RoomLookStoreTest {
     assertNull(saved.allow(RoomLookTime.ONE_HOUR, at("12:00"), RoomLookFixtures.person, RoomLookFixtures.fine))
     assertEquals(before, store.text)
     assertNull(gate.allowedUntil(at("12:00"), RoomLookFixtures.nights, RoomLookFixtures.zone))
+  }
+
+  private companion object {
+    const val OLD_HOOK = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
   }
 }

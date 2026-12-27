@@ -14,8 +14,11 @@ import java.net.NoRouteToHostException
 import java.net.Proxy
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
+import kotlin.concurrent.withLock
+import okhttp3.Call
 import okhttp3.ConnectionPool
 import okhttp3.ConnectionSpec
 import okhttp3.HttpUrl
@@ -44,6 +47,12 @@ internal enum class RoomLookSent(val code: String, val mayHaveArrived: Boolean, 
   CERTIFICATE("certificate", false, true),
   BAD_ADDRESS("bad_address", false, false),
   NO_PICTURE("no_picture", false, false),
+  /** The permission ended before this post. */
+  NOT_ALLOWED("not_allowed", false, false),
+  /** The permission ended during the post. */
+  CANCELLED("cancelled", true, false),
+  /** The card it would need couldn't be noted, so the picture wasn't sent. */
+  NOT_STORED("not_stored", false, false),
 }
 
 /**
@@ -52,75 +61,142 @@ internal enum class RoomLookSent(val code: String, val mayHaveArrived: Boolean, 
  * shows the last picture until another one arrives. Neither the address, the webhook id nor an exception's text (it
  * can quote both) is ever logged.
  *
- * [send] blocks: call it from a worker thread. [later] runs a task after a delay, also on a worker thread.
+ * [send] blocks: call it from a worker thread. [later] runs a task after a delay, also on a worker thread. Which Home
+ * Assistants are owed a card is kept in [store], so a restart or a new pairing doesn't lose one.
  */
 internal class RoomLookSender(
+    private val store: RoomLookRepository,
     private val later: (delayMs: Long, task: () -> Unit) -> Unit,
-    /** A card is due (true) or no longer (false): kept in [RoomLookState.cardOwed] so a restart doesn't lose it. */
-    private val owed: (Boolean) -> Unit,
     private val card: () -> ByteArray? = RoomLookCard::render,
     client: OkHttpClient = OkHttpClient(),
-    timeoutMs: Long = TIMEOUT_MS,
+    private val timeoutMs: Long = TIMEOUT_MS,
     private val pause: (Long) -> Unit = { Thread.sleep(it) },
     private val log: (String) -> Unit = { Log.i(TAG, it) },
 ) {
   private val http = locked(client, timeoutMs)
   /** One post at a time, so a card can't overtake the next picture. Also guards [due]. */
-  private val io = Any()
-  /** The card that is due, by identity. A newer picture replaces it. */
-  private var due: Any? = null
+  private val io = ReentrantLock()
+  /** The scheduled card of each target, by identity. A newer picture there replaces it. */
+  private var due: Map<RoomLookTarget, Any> = emptyMap()
+  /** The picture on its way, for [cancelPicture]. Never a card. */
+  @Volatile private var flight: Flight? = null
 
-  /** Sends [picture] and wipes it, however this ends. */
-  fun send(target: RoomLookTarget, picture: RoomLookPicture): RoomLookSent = try {
-    synchronized(io) { sendNow(target, picture) }.also { log("room picture: ${it.code}") }
+  private class Flight(val call: Call) {
+    @Volatile var cancelled = false
+  }
+
+  /**
+   * Sends [picture] and wipes it, however this ends. [stillAllowed] ([RoomLookGate.check] says null) is asked right
+   * before every post of the picture, the retry included; a wait for another post can't outlast the permission.
+   */
+  fun send(target: RoomLookTarget, picture: RoomLookPicture, stillAllowed: () -> Boolean): RoomLookSent = try {
+    io.withLock { sendNow(target, picture, stillAllowed) }.also { log("room picture: ${it.code}") }
   } finally {
     picture.wipe()
   }
 
-  /** After a restart with [RoomLookState.cardOwed]: Home Assistant may still be showing the room. */
-  fun sendOwedCard(target: RoomLookTarget) = synchronized(io) { scheduleCard(target, 0L) }
+  /** The permission ended ([RoomLookGate]'s onEnded): stops a picture on its way. Never waits; cards go on. */
+  fun cancelPicture() {
+    flight?.let {
+      it.cancelled = true
+      it.call.cancel()
+    }
+  }
 
-  private fun sendNow(target: RoomLookTarget, picture: RoomLookPicture): RoomLookSent {
+  /** After a restart: every Home Assistant that may still show the room gets its card now. */
+  fun sendOwedCards() = io.withLock { store.state.owedCards.forEach { scheduleCard(it, 0L) } }
+
+  /**
+   * The last try for every owed card before "Forget Home Assistant" erases where they go. True when no picture is left
+   * showing. Takes about [waitMs] at most, and calls off the scheduled cards.
+   */
+  fun lastCards(waitMs: Long = LAST_CARDS_WAIT_MS): Boolean {
+    cancelPicture()
+    val end = nowMs() + waitMs
+    val free = try { io.tryLock(waitMs, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) {
+      Thread.currentThread().interrupt()
+      false
+    }
+    if (!free) {
+      log("room picture last card: ${RoomLookSent.TIMEOUT.code}")
+      return false
+    }
+    try {
+      due = emptyMap()
+      return store.state.owedCards.map { postCard(it, "last card") { end - nowMs() } }.all { it == RoomLookSent.SENT }
+    } finally {
+      io.unlock()
+    }
+  }
+
+  private fun sendNow(target: RoomLookTarget, picture: RoomLookPicture, stillAllowed: () -> Boolean): RoomLookSent {
     val url = target.url() ?: return RoomLookSent.BAD_ADDRESS
     val jpeg = picture.bytes() ?: return RoomLookSent.NO_PICTURE
-    owed(true) // before the post: a crash in between must not leave the picture up
-    val delivery = deliver(url, jpeg)
-    if (delivery.mayHaveArrived) scheduleCard(target, CARD_AFTER_MS)
-    else if (due == null) owed(false) // nothing left the Portal, and no earlier picture is waiting for its card
-    return delivery.result
+    val owedBefore = target in store.state.owedCards
+    // Before the post: a crash in between must not leave the picture up.
+    if (!store.oweCard(target)) return RoomLookSent.NOT_STORED
+    var mayHaveArrived = true // also when something unexpected is thrown
+    try {
+      val delivery = deliver { postPicture(url, jpeg, stillAllowed) }
+      mayHaveArrived = delivery.mayHaveArrived
+      return delivery.result
+    } finally {
+      if (mayHaveArrived) scheduleCard(target, CARD_AFTER_MS)
+      else if (!owedBefore) store.cardSettled(target) // an earlier picture there still needs its card
+    }
   }
 
   private fun scheduleCard(target: RoomLookTarget, delayMs: Long) {
     val token = Any()
-    due = token
+    due = due + (target to token)
     later(delayMs) { sendCard(target, token, 1) }
   }
 
   /** Tries again for a while: until it arrives, the room stays on someone's dashboard. */
   private fun sendCard(target: RoomLookTarget, token: Any, attempt: Int) {
-    synchronized(io) {
-      if (due !== token) return
-      val url = target.url()
-      val jpeg = card()?.let { RoomLookPicture.of(it) }?.bytes()
-      val result = if (url == null || jpeg == null) RoomLookSent.NO_PICTURE else deliver(url, jpeg).result
-      log("room picture card: ${result.code}")
-      if (result == RoomLookSent.SENT) {
-        due = null
-        owed(false)
+    io.withLock {
+      if (due[target] !== token || target !in store.state.owedCards) return
+      if (postCard(target, "card") { timeoutMs } == RoomLookSent.SENT) {
+        due = due - target
         return
       }
     }
     if (attempt < CARD_ATTEMPTS) later(CARD_AGAIN_MS) { sendCard(target, token, attempt + 1) }
   }
 
+  /** Needs no permission: it takes the room off the screen. */
+  private fun postCard(target: RoomLookTarget, what: String, limitMs: () -> Long): RoomLookSent {
+    val url = target.url()
+    val jpeg = card()?.let { RoomLookPicture.of(it) }?.bytes()
+    val result = if (url == null || jpeg == null) RoomLookSent.NO_PICTURE else deliver { postOnce(call(url, jpeg), limitMs()) }.result
+    log("room picture $what: ${result.code}")
+    if (result == RoomLookSent.SENT) store.cardSettled(target)
+    return result
+  }
+
   private class Delivery(val result: RoomLookSent, val mayHaveArrived: Boolean)
 
-  private fun deliver(url: HttpUrl, jpeg: ByteArray): Delivery {
-    val first = post(url, jpeg)
+  private fun deliver(post: () -> RoomLookSent): Delivery {
+    val first = post()
     if (!first.again || !paused()) return Delivery(first, first.mayHaveArrived)
-    val second = post(url, jpeg)
+    val second = post()
     return Delivery(second, first.mayHaveArrived || second.mayHaveArrived)
   }
+
+  /** The call is in [flight] before the question, so a permission that ends after a yes still cancels it. */
+  private fun postPicture(url: HttpUrl, jpeg: ByteArray, stillAllowed: () -> Boolean): RoomLookSent {
+    val mine = Flight(call(url, jpeg))
+    flight = mine
+    try {
+      if (!stillAllowed()) return RoomLookSent.NOT_ALLOWED
+      val result = postOnce(mine.call, timeoutMs)
+      return if (mine.cancelled && result != RoomLookSent.SENT) RoomLookSent.CANCELLED else result
+    } finally {
+      flight = null
+    }
+  }
+
+  private fun call(url: HttpUrl, jpeg: ByteArray): Call = http.newCall(Request.Builder().url(url).post(body(jpeg)).build())
 
   /** False when the thread was told to stop: then there is no second try. */
   private fun paused(): Boolean = try {
@@ -131,12 +207,14 @@ internal class RoomLookSender(
     false
   }
 
-  private fun post(url: HttpUrl, jpeg: ByteArray): RoomLookSent = try {
-    http.newCall(Request.Builder().url(url).post(body(jpeg)).build()).execute().use {
-      if (it.isSuccessful) RoomLookSent.SENT else RoomLookSent.REFUSED
+  private fun postOnce(call: Call, limitMs: Long): RoomLookSent {
+    if (limitMs <= 0) return RoomLookSent.TIMEOUT
+    call.timeout().timeout(minOf(limitMs, timeoutMs), TimeUnit.MILLISECONDS)
+    return try {
+      call.execute().use { if (it.isSuccessful) RoomLookSent.SENT else RoomLookSent.REFUSED }
+    } catch (e: IOException) {
+      outcome(e)
     }
-  } catch (e: IOException) {
-    outcome(e)
   }
 
   private fun body(jpeg: ByteArray): RequestBody = Once(MultipartBody.Builder().setType(MultipartBody.FORM)
@@ -161,6 +239,9 @@ internal class RoomLookSender(
     const val CARD_AFTER_MS = 2 * 60_000L
     const val CARD_AGAIN_MS = 60_000L
     const val CARD_ATTEMPTS = 30
+    const val LAST_CARDS_WAIT_MS = 10_000L
+
+    private fun nowMs(): Long = TimeUnit.NANOSECONDS.toMillis(System.nanoTime())
 
     /** [client] with everything that could send a picture somewhere else switched off. Its certificate check stays. */
     internal fun locked(client: OkHttpClient, timeoutMs: Long): OkHttpClient = client.newBuilder()

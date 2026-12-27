@@ -218,10 +218,48 @@ class RoomLookPolicyTest {
     val store = MemoryStore()
     val gate = allowed(store = store)
     gate.finished(go(gate, noon))
-    assertTrue(gate.forget())
+    assertEquals(RoomLookForgotten.DONE, gate.forget { true })
     assertNull(gate.pair(pairing, person))
     assertNull(gate.allow(RoomLookTime.ONE_HOUR, noon, person, fine))
     assertEquals(RoomLookRefusal.ONE_A_MINUTE, why(gate.begin(noon.plus(1), fine)))
+  }
+
+  @Test fun forgettingTriesTheCardBeforeItErasesTheSecret() {
+    val store = MemoryStore()
+    val gate = allowed(store = store)
+    val repo = repository(store)
+    assertTrue(repo.oweCard(RoomLookFixtures.target))
+    val gateOverIt = RoomLookGate(repo)
+    var secretsAtTheTry = 0
+    assertEquals(RoomLookForgotten.CARD_FAILED, gateOverIt.forget {
+      secretsAtTheTry = listOfNotNull(repo.state.pairing).size + repo.state.owedCards.size
+      false
+    })
+    assertEquals(2, secretsAtTheTry)
+    assertEquals(RoomLookState(), RoomLookCodec.decode(store.text))
+    // A card that fails in an unexpected way changes nothing about the erasing, and a store that can't be written says so.
+    assertEquals(RoomLookForgotten.CARD_FAILED, gate.forget { error("broken") })
+    assertNull(gate.pair(pairing, person))
+    store.broken = true
+    assertEquals(RoomLookForgotten.NOT_ERASED, gate.forget { true })
+  }
+
+  @Test fun everyEndOfAPermissionIsReportedOnce() {
+    var ends = 0
+    val gate = RoomLookGate(repository()) { ends++ }
+    fun again() { assertNull(gate.allow(RoomLookTime.ONE_HOUR, noon, person, fine)) }
+    assertNull(gate.pair(pairing, person))
+    assertEquals(0, ends)
+    again(); gate.stop(); gate.stop()
+    assertEquals(1, ends)
+    again(); gate.check(noon.plus(hour), fine)
+    assertEquals(2, ends)
+    again(); gate.allowedUntil(noon.plus(hour), nights, zone)
+    assertEquals(3, ends)
+    again(); gate.check(noon, fine.copy(inCall = true))
+    assertEquals("a call only refuses", 3, ends)
+    gate.forget { true }
+    assertEquals(4, ends)
   }
 
   // --- one at a time ----------------------------------------------------------------------------

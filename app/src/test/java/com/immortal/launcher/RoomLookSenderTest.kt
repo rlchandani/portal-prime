@@ -16,7 +16,9 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.nio.file.Files
 import java.security.KeyStore
+import java.util.concurrent.Callable
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -30,19 +32,23 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The sender against a local server: what arrives, what never leaves, and what the log says. */
 class RoomLookSenderTest {
-  private class Seen(val path: String, val type: String, val body: String)
+  private class Seen(val port: Int, val path: String, val type: String, val body: String)
 
   private val seen = CopyOnWriteArrayList<Seen>()
   private val elsewhere = CopyOnWriteArrayList<String>()
   private val servers = mutableListOf<HttpServer>()
   private val threads: ExecutorService = Executors.newCachedThreadPool()
   private val logs = CopyOnWriteArrayList<String>()
-  private val owed = CopyOnWriteArrayList<Boolean>()
+  private val saved = RoomLookFixtures.MemoryStore()
+  private val store = RoomLookFixtures.repository(saved)
+  /** What a restart would find. */
+  private val owed: List<RoomLookTarget> get() = RoomLookFixtures.repository(saved).state.owedCards
   private val pauses = CopyOnWriteArrayList<Long>()
   private val later = ArrayDeque<Pair<Long, () -> Unit>>()
 
@@ -50,6 +56,8 @@ class RoomLookSenderTest {
     servers.forEach { it.stop(0) }
     threads.shutdownNow()
   }
+
+  private val yes = { true }
 
   // --- the fake Home Assistant ------------------------------------------------------------------
 
@@ -70,7 +78,7 @@ class RoomLookSenderTest {
   }
 
   private fun note(x: HttpExchange) {
-    seen += Seen(x.requestURI.path, x.requestHeaders.getFirst("Content-Type").orEmpty(),
+    seen += Seen(x.localAddress.port, x.requestURI.path, x.requestHeaders.getFirst("Content-Type").orEmpty(),
         x.requestBody.readBytes().toString(Charsets.ISO_8859_1))
   }
 
@@ -80,7 +88,7 @@ class RoomLookSenderTest {
   }
 
   private fun sender(client: OkHttpClient = good.trusting, timeoutMs: Long = 10_000L, card: () -> ByteArray? = { jpeg(CARD) }) =
-      RoomLookSender({ ms, task -> later.addLast(ms to task) }, { owed += it }, card, client, timeoutMs, { pauses += it }, { logs += it })
+      RoomLookSender(store, { ms, task -> later.addLast(ms to task) }, card, client, timeoutMs, { pauses += it }, { logs += it })
 
   private fun target(base: String) = checkNotNull(RoomLookTarget.of(base, HOOK))
 
@@ -101,7 +109,7 @@ class RoomLookSenderTest {
 
   @Test fun thePictureArrivesAsHomeAssistantExpectsIt() {
     val picture = picture()
-    assertEquals(RoomLookSent.SENT, sender().send(target(https()), picture))
+    assertEquals(RoomLookSent.SENT, sender().send(target(https()), picture, yes))
     val s = seen.single()
     assertEquals("/api/webhook/$HOOK", s.path)
     assertTrue(s.type, s.type.startsWith("multipart/form-data; boundary="))
@@ -111,20 +119,21 @@ class RoomLookSenderTest {
   }
 
   @Test fun twoMinutesLaterTheCardReplacesIt() {
-    sender().send(target(https()), picture())
-    assertEquals(listOf(true), owed)
+    val t = target(https())
+    sender().send(t, picture(), yes)
+    assertEquals(listOf(t), owed)
     assertEquals(RoomLookSender.CARD_AFTER_MS, runLater())
     assertEquals(2, seen.size)
     assertTrue(CARD in seen[1].body && ROOM !in seen[1].body)
-    assertEquals(listOf(true, false), owed)
+    assertTrue(owed.isEmpty())
     assertTrue(later.isEmpty())
   }
 
   @Test fun aNewerPicturePutsTheCardOff() {
     val sender = sender()
     val t = target(https())
-    sender.send(t, picture())
-    sender.send(t, picture())
+    sender.send(t, picture(), yes)
+    sender.send(t, picture(), yes)
     runLater()
     assertEquals("the first card is no longer due", 2, seen.size)
     runLater()
@@ -134,63 +143,167 @@ class RoomLookSenderTest {
   @Test fun aCardThatFailsIsTriedAgainForAWhile() {
     var up = true
     val base = https { reply(it, if (up) 200 else 500) }
-    sender().send(target(base), picture())
+    sender().send(target(base), picture(), yes)
     up = false
     runLater()
-    assertEquals("still owed", listOf(true), owed)
+    assertEquals("still owed", listOf(target(base)), owed)
     up = true
     assertEquals(RoomLookSender.CARD_AGAIN_MS, runLater())
-    assertEquals(listOf(true, false), owed)
+    assertTrue(owed.isEmpty())
   }
 
   @Test fun theCardGivesUpButStaysOwed() {
     var up = true
     val base = https { reply(it, if (up) 200 else 500) }
-    sender().send(target(base), picture())
+    sender().send(target(base), picture(), yes)
     up = false
     repeat(RoomLookSender.CARD_ATTEMPTS) { runLater() }
     assertTrue(later.isEmpty())
-    assertEquals(listOf(true), owed)
+    assertEquals(listOf(target(base)), owed)
   }
 
   @Test fun aCardOwedFromBeforeARestartIsSentAtOnce() {
-    sender().sendOwedCard(target(https()))
+    store.oweCard(target(https()))
+    sender().sendOwedCards()
     assertEquals(0L, runLater())
     assertTrue(CARD in seen.single().body)
-    assertEquals(listOf(false), owed)
+    assertTrue(owed.isEmpty())
+  }
+
+  // --- a card is never lost -------------------------------------------------------------------------
+
+  @Test fun aFailedPictureKeepsACardOwedFromBeforeARestart() {
+    val t = target(https())
+    store.oweCard(t)
+    assertEquals(RoomLookSent.CERTIFICATE, sender(OkHttpClient()).send(t, picture(), yes))
+    assertEquals(listOf(t), owed)
+  }
+
+  @Test fun anUnexpectedFailureStillSchedulesTheCard() {
+    val picture = picture()
+    val sender = sender()
+    val t = target(https())
+    assertThrows(IllegalStateException::class.java) { sender.send(t, picture) { error("broken") } }
+    assertNull(picture.bytes())
+    assertEquals(listOf(t), owed)
+    assertEquals(RoomLookSender.CARD_AFTER_MS, runLater())
+    assertTrue(CARD in seen.single().body)
+  }
+
+  @Test fun anotherHomeAssistantDoesNotTakeTheOldOnesCard() {
+    val sender = sender()
+    val old = target(https())
+    val new = target(https { reply(it, 200) })
+    sender.send(old, picture(), yes)
+    sender.send(new, picture(), yes)
+    assertEquals(listOf(old, new), owed)
+    seen.clear()
+    runLater()
+    assertTrue("the old one's card", CARD in seen.single().body && old.base.endsWith(":${seen.single().port}"))
+    assertEquals("only the delivered one is cleared", listOf(new), owed)
+    runLater()
+    assertTrue(owed.isEmpty())
+  }
+
+  @Test fun aPictureWhoseCardCannotBeNotedIsNotSent() {
+    saved.broken = true
+    assertEquals(RoomLookSent.NOT_STORED, sender().send(target(https()), picture(), yes))
+    assertTrue(seen.isEmpty() && later.isEmpty())
+  }
+
+  @Test fun forgettingSendsEveryOwedCardFirst() {
+    val t = target(https())
+    store.oweCard(target(https()))
+    val sender = sender()
+    sender.send(t, picture(), yes)
+    val gate = RoomLookGate(store, sender::cancelPicture)
+    assertEquals(RoomLookForgotten.DONE, gate.forget { sender.lastCards() })
+    assertEquals(2, seen.count { CARD in it.body })
+    assertTrue(owed.isEmpty())
+    seen.clear()
+    runLater()
+    assertTrue("its scheduled card is called off", seen.isEmpty())
+  }
+
+  @Test fun forgettingWaitsOnlySoLongAndSaysWhenTheCardFailed() {
+    store.oweCard(target(https { Thread.sleep(5_000) }))
+    val sender = sender()
+    val began = System.nanoTime()
+    assertEquals(RoomLookForgotten.CARD_FAILED, RoomLookGate(store).forget { sender.lastCards(600L) })
+    assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began) < 4_000)
+    assertTrue("the secret is erased all the same", owed.isEmpty())
+  }
+
+  // --- the permission, up to the last moment ----------------------------------------------------------
+
+  @Test fun aPermissionThatEndedWhileWaitingSendsNothing() {
+    val picture = picture()
+    assertEquals(RoomLookSent.NOT_ALLOWED, sender().send(target(https()), picture) { false })
+    assertTrue(seen.isEmpty() && later.isEmpty() && owed.isEmpty())
+    assertNull(picture.bytes())
+  }
+
+  @Test fun theRetryAsksAgain() {
+    var asked = 0
+    val base = https { Thread.sleep(3_000) }
+    assertEquals(RoomLookSent.NOT_ALLOWED, sender(timeoutMs = 700L).send(target(base), picture()) { ++asked == 1 })
+    assertEquals(2, asked)
+    assertEquals("the first try may have arrived", RoomLookSender.CARD_AFTER_MS, later.single().first)
+  }
+
+  @Test fun endingThePermissionCancelsThePictureButNotItsCard() {
+    val arrived = CountDownLatch(1)
+    var slow = true
+    val base = https { x -> arrived.countDown(); if (slow) Thread.sleep(5_000); reply(x, 200) }
+    val sender = sender()
+    val gate = RoomLookGate(store, sender::cancelPicture)
+    val now = RoomLookFixtures.at("12:00")
+    assertNull(gate.pair(RoomLookFixtures.pairing, RoomLookFixtures.person))
+    assertNull(gate.allow(RoomLookTime.ONE_HOUR, now, RoomLookFixtures.person, RoomLookFixtures.fine))
+    val result = threads.submit(Callable {
+      sender.send(target(base), picture()) { gate.check(now, RoomLookFixtures.fine) == null }
+    })
+    assertTrue(arrived.await(10, TimeUnit.SECONDS))
+    gate.stop()
+    assertEquals(RoomLookSent.CANCELLED, result.get(4, TimeUnit.SECONDS))
+    assertTrue("no second try", pauses.isEmpty())
+    slow = false
+    runLater()
+    assertTrue("the card needs no permission", CARD in seen.last().body)
+    assertTrue(owed.isEmpty())
   }
 
   // --- certificates ------------------------------------------------------------------------------
 
   @Test fun anUntrustedCertificateGetsNothing() {
     val picture = picture()
-    assertEquals(RoomLookSent.CERTIFICATE, sender(OkHttpClient()).send(target(https()), picture))
+    assertEquals(RoomLookSent.CERTIFICATE, sender(OkHttpClient()).send(target(https()), picture, yes))
     nothingLeft(picture)
     assertEquals("one retry", listOf(RoomLookSender.RETRY_AFTER_MS), pauses)
   }
 
   @Test fun aTrustedCertificateForAnotherNameGetsNothing() {
     val picture = picture()
-    assertEquals(RoomLookSent.CERTIFICATE, sender(otherName.trusting).send(target(https(otherName)), picture))
+    assertEquals(RoomLookSent.CERTIFICATE, sender(otherName.trusting).send(target(https(otherName)), picture, yes))
     nothingLeft(picture)
   }
 
   @Test fun aFailedPictureKeepsAnEarlierCardDue() {
     val sender = sender()
     val t = target(https())
-    sender.send(t, picture())
+    sender.send(t, picture(), yes)
     val closed = ServerSocket(0).use { it.localPort }
-    assertEquals(RoomLookSent.UNREACHABLE, sender.send(target("https://$HOST:$closed"), picture()))
+    assertEquals(RoomLookSent.UNREACHABLE, sender.send(target("https://$HOST:$closed"), picture(), yes))
     runLater()
     assertTrue(CARD in seen[1].body)
-    assertFalse(owed.last())
+    assertTrue(owed.isEmpty())
   }
 
   private fun nothingLeft(picture: RoomLookPicture) {
     assertTrue(seen.isEmpty())
     assertNull(picture.bytes())
     assertTrue("no card for a picture that never left", later.isEmpty())
-    assertEquals(listOf(true, false), owed)
+    assertTrue(owed.isEmpty())
   }
 
   // --- redirects, plain HTTP, errors ----------------------------------------------------------------
@@ -201,7 +314,7 @@ class RoomLookSenderTest {
     listOf(301, 302, 303, 307, 308).forEach { status ->
       seen.clear()
       val base = https { reply(it, status, "Location" to "http://$HOST:$port/elsewhere") }
-      assertEquals(RoomLookSent.REFUSED, sender().send(target(base), picture()))
+      assertEquals(RoomLookSent.REFUSED, sender().send(target(base), picture(), yes))
       assertEquals(1, seen.size)
     }
     assertTrue(elsewhere.isEmpty())
@@ -212,7 +325,7 @@ class RoomLookSenderTest {
     // A server that speaks plain HTTP on the https port: the TLS handshake fails and there is no fallback.
     val http = HttpServer.create(InetSocketAddress(HOST, 0), 0)
     val port = serve(http) { note(it); reply(it, 200) }
-    assertFalse(sender(timeoutMs = 700L).send(target("https://$HOST:$port"), picture()) == RoomLookSent.SENT)
+    assertFalse(sender(timeoutMs = 700L).send(target("https://$HOST:$port"), picture(), yes) == RoomLookSent.SENT)
     assertTrue(seen.isEmpty())
   }
 
@@ -227,14 +340,14 @@ class RoomLookSenderTest {
 
   @Test fun anErrorIsNotRetriedEvenWhenTheServerAsksForIt() {
     val base = https { reply(it, 503, "Retry-After" to "0") }
-    assertEquals(RoomLookSent.REFUSED, sender().send(target(base), picture()))
+    assertEquals(RoomLookSent.REFUSED, sender().send(target(base), picture(), yes))
     assertEquals(1, seen.size)
   }
 
   @Test fun aSilentServerTimesOutAfterOneRetry() {
     val picture = picture()
     val base = https { Thread.sleep(3_000) }
-    assertEquals(RoomLookSent.TIMEOUT, sender(timeoutMs = 700L).send(target(base), picture))
+    assertEquals(RoomLookSent.TIMEOUT, sender(timeoutMs = 700L).send(target(base), picture, yes))
     assertEquals(listOf(RoomLookSender.RETRY_AFTER_MS), pauses)
     assertNull(picture.bytes())
     assertEquals("it may have arrived, so the card is due", RoomLookSender.CARD_AFTER_MS, later.single().first)
@@ -242,7 +355,7 @@ class RoomLookSenderTest {
 
   @Test fun aWipedPictureIsNotSent() {
     val picture = picture().apply { wipe() }
-    assertEquals(RoomLookSent.NO_PICTURE, sender().send(target(https()), picture))
+    assertEquals(RoomLookSent.NO_PICTURE, sender().send(target(https()), picture, yes))
     assertTrue(seen.isEmpty() && owed.isEmpty())
   }
 
@@ -251,9 +364,9 @@ class RoomLookSenderTest {
   @Test fun theLogHoldsCodesOnly() {
     val base = https()
     val sender = sender()
-    sender.send(target(base), picture())
+    sender.send(target(base), picture(), yes)
     runLater()
-    sender(OkHttpClient()).send(target(base), picture())
+    sender(OkHttpClient()).send(target(base), picture(), yes)
     val codes = RoomLookSent.values().map { it.code }
     assertEquals(3, logs.size)
     logs.forEach { line -> assertTrue(line, codes.any { line == "room picture: $it" || line == "room picture card: $it" }) }
