@@ -80,7 +80,9 @@ internal class RoomLookSender(
   /** One post at a time, so a card can't overtake the next picture. Also guards [due]. */
   private val io = ReentrantLock()
   /** The scheduled card of each target, by identity. A newer picture there replaces it. */
-  private var due: Map<RoomLookTarget, Any> = emptyMap()
+  private var due: Map<RoomLookTarget, Due> = emptyMap()
+  /** The latest [sendOwedCards] that still waits for [store]; an older one stops. */
+  @Volatile private var reading: Any? = null
   /** The post on its way, for [cancelPicture] and [lastCards]. */
   @Volatile private var flight: Flight? = null
   /** [lastCards] waits for [io]: a card on its way stops and comes back on its schedule. */
@@ -90,6 +92,9 @@ internal class RoomLookSender(
   private val watcher: ScheduledExecutorService by lazy {
     Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "hearthpane-room-look-watch").apply { isDaemon = true } }
   }
+
+  /** [overdue]: its time has come already, so it may be tried at any moment. */
+  private class Due(val overdue: Boolean)
 
   private class Flight(val call: Call, val picture: Boolean) {
     @Volatile var cancelled = false
@@ -116,13 +121,18 @@ internal class RoomLookSender(
     post.call.cancel()
   }
 
-  /** After a restart: every Home Assistant that may still show the room gets its card now, or once [store] can be read. */
-  fun sendOwedCards() = sendOwedCards(1)
+  /**
+   * Every overdue card goes now, or once [store] can be read. Call it after a restart and whenever the network is back.
+   * A card that waits for its two minutes after a picture isn't hurried.
+   */
+  fun sendOwedCards() = sendOwedCards(Any().also { reading = it }, 1)
 
-  private fun sendOwedCards(attempt: Int) {
-    if (!store.readable) return later(againMs(attempt)) { sendOwedCards(attempt + 1) }
-    // One that is due already follows a picture sent meanwhile.
-    io.withLock { store.state.owedCards.filter { it !in due }.forEach { scheduleCard(it, 0L) } }
+  private fun sendOwedCards(mine: Any, attempt: Int) {
+    if (reading !== mine) return
+    if (!store.readable) return later(againMs(attempt)) { sendOwedCards(mine, attempt + 1) }
+    io.withLock {
+      store.state.owedCards.filter { due[it]?.overdue != false }.forEach { scheduleCard(it, 0L, overdue = true) }
+    }
   }
 
   /**
@@ -140,7 +150,7 @@ internal class RoomLookSender(
       val targets = store.state.owedCards.sortedByDescending { it == current } // stable: the others keep their order
       targets.forEachIndexed { i, target ->
         val share = (end - nowMs()) / (targets.size - i)
-        if (postLastCard(target, share) != RoomLookSent.SENT && target !in due) scheduleCard(target, CARD_AGAIN_MS)
+        if (postLastCard(target, share) != RoomLookSent.SENT && target !in due) scheduleCard(target, CARD_AGAIN_MS, overdue = true)
       }
     } finally {
       io.unlock()
@@ -173,24 +183,29 @@ internal class RoomLookSender(
       mayHaveArrived = delivery.mayHaveArrived
       return delivery.result
     } finally {
-      if (mayHaveArrived) scheduleCard(target, CARD_AFTER_MS)
+      if (mayHaveArrived) scheduleCard(target, CARD_AFTER_MS, overdue = false)
       else if (!owedBefore) store.cardSettled(target) // an earlier picture there still needs its card
     }
   }
 
-  private fun scheduleCard(target: RoomLookTarget, delayMs: Long) {
-    val token = Any()
+  private fun scheduleCard(target: RoomLookTarget, delayMs: Long, overdue: Boolean) {
+    val token = Due(overdue)
     due = due + (target to token)
     later(delayMs) { sendCard(target, token, 1) }
   }
 
   /** Tries again until it arrives, less and less often: until then the room stays on someone's dashboard. */
-  private fun sendCard(target: RoomLookTarget, token: Any, attempt: Int) {
-    io.withLock {
-      if (due[target] !== token || target !in store.state.owedCards) return
+  private fun sendCard(target: RoomLookTarget, token: Due, attempt: Int) {
+    val next = io.withLock {
+      if (due[target] !== token) return
+      if (target !in store.state.owedCards) { // forgotten meanwhile
+        due = due - target
+        return
+      }
       if (postCard(target) == RoomLookSent.SENT) return
+      Due(overdue = true).also { due = due + (target to it) }
     }
-    later(againMs(attempt)) { sendCard(target, token, attempt + 1) }
+    later(againMs(attempt)) { sendCard(target, next, attempt + 1) }
   }
 
   /** Needs no permission: it takes the room off the screen. Under [io], as is [postLastCard]. */

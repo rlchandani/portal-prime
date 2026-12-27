@@ -177,6 +177,41 @@ class RoomLookSenderTest {
     assertTrue(owed.isEmpty())
   }
 
+  @Test fun theNetworkComingBackTriesOverdueCardsAtOnceAndOnlyThose() {
+    var up = true
+    val failed = target(https { reply(it, if (up) 200 else 500) })
+    val fresh = target(https())
+    val sender = sender()
+    sender.send(failed, picture(), yes)
+    up = false
+    repeat(4) { runLater() }
+    sender.send(fresh, picture(), yes)
+    up = true
+    seen.clear()
+    sender.sendOwedCards()
+    assertEquals(listOf(8 * 60_000L, RoomLookSender.CARD_AFTER_MS, 0L), later.map { it.first })
+    later.removeLast().second()
+    assertTrue(CARD in seen.single().body)
+    assertEquals("the fresh picture keeps its two minutes", listOf(fresh), owed)
+    runLater()
+    assertEquals("the old schedule is called off", 1, seen.size)
+    runLater()
+    assertTrue(owed.isEmpty() && later.isEmpty())
+  }
+
+  @Test fun aForgottenTargetThatIsPairedAgainStartsClean() {
+    val t = target(https())
+    val sender = sender()
+    sender.send(t, picture(), yes)
+    store.update { it.copy(owedCards = emptyList()) } // forgotten
+    runLater()
+    assertEquals("no card, its secret is gone", 1, seen.size)
+    store.oweCard(t)
+    sender.sendOwedCards()
+    assertEquals("not taken for one that is still scheduled", 0L, runLater())
+    assertTrue(CARD in seen[1].body)
+  }
+
   @Test fun owedCardsWaitForAStoreThatCannotBeReadYet() {
     store.oweCard(target(https()))
     saved.unreadable = true
