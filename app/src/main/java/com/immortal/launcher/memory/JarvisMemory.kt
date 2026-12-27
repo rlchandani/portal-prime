@@ -153,7 +153,7 @@ internal object JarvisMemory {
   private fun record(context: Context, scope: MemoryScope, surface: String) {
     val zone = ZoneId.systemDefault()
     val runtime = runtime(context)
-    if (runtime.profile(scope).paused) return
+    if (runtime.snapshot(scope)?.paused != false) return // also while nobody knows
     runtime.recordUsage { it.record(scope, surface, System.currentTimeMillis(), zone) }
   }
 

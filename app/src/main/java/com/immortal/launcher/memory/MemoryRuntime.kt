@@ -56,6 +56,18 @@ internal class MemoryRuntime(
     MemoryLearner.refresh(cached(scope), now())
   }
 
+  /**
+   * Whether [scope]'s file could be read, tried again now if not. Until then nothing may be learned: what is in memory
+   * doesn't say whether learning is paused.
+   */
+  fun readable(scope: MemoryScope): Boolean = snapshot(scope) != null
+
+  /** [scope]'s profile for an Undo, or null while its file can't be read: put back, that would replace what is in it. */
+  fun snapshot(scope: MemoryScope): MemoryProfile? = synchronized(lock) {
+    val known = profile(scope)
+    known.takeIf { scope !in unread }
+  }
+
   /** Applies [change] to [scope]'s profile; [immediate] writes now (Forget), otherwise within [WRITE_DELAY_MS]. */
   fun update(scope: MemoryScope, immediate: Boolean = false, change: (MemoryProfile) -> MemoryProfile): MemoryProfile {
     val next = synchronized(lock) {
@@ -118,11 +130,13 @@ internal class MemoryRuntime(
     val usageFailed = counts != null && !saveUsage(counts)
     val feedbackFailed = chips != null && !saveFeedback(chips)
     if (failed.isNotEmpty() || usageFailed || feedbackFailed) {
+      // Not only with the next change: on the main thread a write doesn't wait for the Keystore.
       synchronized(lock) {
         dirty = dirty + failed
         usageDirty = usageDirty || usageFailed
         feedbackDirty = feedbackDirty || feedbackFailed
       }
+      scheduleWrite()
     }
   }
 
@@ -141,9 +155,16 @@ internal class MemoryRuntime(
     }
     revisions.value++
     val saved = save(tombstone)
-    if (!saved) synchronized(lock) { dirty = dirty + scope }
     val chipsSaved = chips != null && saveFeedback(chips)
     val usageSaved = counts != null && saveUsage(counts)
+    if (!saved || !chipsSaved || !usageSaved) {
+      synchronized(lock) {
+        if (!saved) dirty = dirty + scope
+        usageDirty = usageDirty || (counts != null && !usageSaved)
+        feedbackDirty = feedbackDirty || (chips != null && !chipsSaved)
+      }
+      scheduleWrite()
+    }
     if (saved) profilesSaved()
     return usageSaved && chipsSaved && saved
   }
@@ -242,6 +263,7 @@ internal class MemoryRuntime(
       unread = unread + scope
       return known ?: MemoryProfile(scope)
     }
+    if (scope in unread) revisions.value++ // a screen may be showing less
     unread = unread - scope
     val all = if (known == null) stored else MemorySync.merge(stored, known, now())
     profiles = profiles + (scope to all)

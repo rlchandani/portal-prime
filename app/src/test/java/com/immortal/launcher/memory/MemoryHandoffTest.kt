@@ -101,6 +101,16 @@ class MemoryHandoffTest {
     assertFalse(open("c1").getBoolean("learning"))
   }
 
+  @Test fun nothingIsLearnedWhileTheProfileCannotBeRead() {
+    store.saved[MemoryScope.Household] = MemoryLearner.setPaused(MemoryProfile(MemoryScope.Household), true, NOW)
+    store.unreadable = true
+    assertFalse(open("c1").getBoolean("learning"))
+    assertTrue(end("c1", "Keep an eye on AMD.").getBoolean("ignored"))
+    store.unreadable = false
+    assertTrue("it was paused all along", store.runtime.profile(MemoryScope.Household).paused)
+    assertTrue(facts().isEmpty())
+  }
+
   @Test fun theDigestIsWrittenOnlyAsLearnedFactsDebounced() {
     conversation("c1", "Keep an eye on AMD.")
     assertTrue(store.saved.isEmpty())

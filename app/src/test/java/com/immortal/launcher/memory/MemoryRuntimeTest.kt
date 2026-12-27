@@ -107,6 +107,26 @@ class MemoryRuntimeTest {
     assertTrue(store.runtime.feedback().suppressed(house, "app:a"))
   }
 
+  @Test fun thereIsNoUndoToAProfileThatWasNotRead() {
+    savedBefore()
+    assertEquals(null, store.runtime.snapshot(house))
+    val before = store.runtime.revision.value
+    store.unreadable = false
+    assertEquals(listOf(amd.factId), store.runtime.snapshot(house)?.facts?.map { it.id })
+    assertEquals("the screen hears of it", before + 1, store.runtime.revision.value)
+  }
+
+  @Test fun aFailedForgetIsWrittenWithoutAnotherChange() {
+    remember()
+    store.runTimers()
+    store.failSaves = true
+    store.runtime.forgetScope(house)
+    store.runTimers()
+    store.failSaves = false
+    store.runTimers()
+    assertTrue(store.saved.getValue(house).facts.isEmpty())
+  }
+
   @Test fun forgetAllWhileTheCountsCannotBeReadIsNotReportedDoneAndFollowsLater() {
     savedBefore()
     assertEquals(false, store.runtime.forgetScope(house))

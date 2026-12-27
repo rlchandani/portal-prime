@@ -114,6 +114,8 @@ private fun KnowsScreen(onClose: () -> Unit) {
       is MemoryAccess.Off -> KnowsLocked(a.reason, onClose)
       is MemoryAccess.On -> {
         val profile = remember(a.scope, revision) { runtime.profile(a.scope) }
+        // The main thread doesn't wait for the Keystore; [revision] tells when the profile could be read after all.
+        LaunchedEffect(a.scope) { JarvisMemory.background { runtime.readable(a.scope) } }
         val portal = remember { runCatching { DinnerCall.selfName(context) }.getOrDefault("Portal") }
         val rows = remember(profile) {
           KnowsRows.rows(profile, System.currentTimeMillis(), ZoneId.systemDefault(), here = portal)
@@ -146,16 +148,22 @@ private class KnowsActions(
 
   private fun now() = System.currentTimeMillis()
 
+  /** No Undo without a [before]: the saved profile wasn't readable, and an empty one would replace it. */
+  private fun undoTo(before: MemoryProfile?, immediate: Boolean): (() -> Unit)? {
+    if (before == null) return null
+    return { runtime.update(scope, immediate) { _ -> before } }
+  }
+
   fun forget(row: KnowsRows.Row) {
-    val before = runtime.profile(scope)
+    val before = runtime.snapshot(scope)
     runtime.update(scope, immediate = true) { MemoryLearner.forget(it, setOf(row.id), now()) }
-    report(Undoable(KnowsText.forgot(row.title)) { runtime.update(scope, immediate = true) { _ -> before } })
+    report(Undoable(KnowsText.forgot(row.title), undoTo(before, immediate = true)))
   }
 
   fun keep(row: KnowsRows.Row) {
-    val before = runtime.profile(scope)
+    val before = runtime.snapshot(scope)
     runtime.update(scope) { MemoryLearner.keep(it, row.id, portal, now()) }
-    report(Undoable(KnowsText.kept(row.title)) { runtime.update(scope) { _ -> before } })
+    report(Undoable(KnowsText.kept(row.title), undoTo(before, immediate = false)))
   }
 
   fun setLearning(on: Boolean) {
@@ -169,9 +177,9 @@ private class KnowsActions(
   }
 
   fun forgetAll() {
-    val before = runtime.profile(scope)
+    val before = runtime.snapshot(scope)
     runtime.forgetScope(scope)
-    report(Undoable(KnowsText.forgotAll(scope is MemoryScope.Household, access.firstName)) { runtime.update(scope, immediate = true) { _ -> before } })
+    report(Undoable(KnowsText.forgotAll(scope is MemoryScope.Household, access.firstName), undoTo(before, immediate = true)))
   }
 }
 

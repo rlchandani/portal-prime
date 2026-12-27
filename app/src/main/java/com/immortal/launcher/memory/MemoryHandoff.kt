@@ -54,7 +54,7 @@ internal class MemoryHandoff(
     val profile = runtime.profile(on.scope)
     val note = MemoryNote.build(MemoryNote.Inputs(access, profile, nowMs, zone(), screen))
     if (note.offeredTopics.isNotEmpty()) runtime.update(on.scope) { MemoryLearner.markShown(it, note.offeredTopics) }
-    val learning = !profile.paused
+    val learning = !profile.paused && runtime.readable(on.scope)
     return JSONObject()
         .put("learning", learning)
         .put("scope", if (on.scope is MemoryScope.Household) "household" else "person")
@@ -105,7 +105,7 @@ internal class MemoryHandoff(
     val on = frozen as? MemoryAccess.On
     // Someone else recognised by the end: the words may be theirs, so they go to nobody's profile.
     val someoneElse = current is MemoryAccess.On && current.scope is MemoryScope.Person && current.scope != on?.scope
-    if (on == null || current is MemoryAccess.Off || someoneElse) {
+    if (on == null || current is MemoryAccess.Off || someoneElse || !runtime.readable(on.scope)) {
       synchronized(lock) { conversations = conversations.finished(digest.conversationId, null, emptySet(), nowMs) }
       return JSONObject().put("learned", JSONArray()).put("ignored", true)
     }
