@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -119,5 +120,26 @@ class CameraOwnerTest {
     leases.whenFree { ran = true }
     call.release()
     assertTrue(ran)
+  }
+
+  // --- everyone goes through it --------------------------------------------------------------------
+
+  private val sources = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher"))
+      .first { it.isDirectory }
+
+  @Test fun everyFileThatOpensACameraAsksFirstAndGivesTheLeaseBack() {
+    val opens = Regex("""\w\.openCamera\(|\.createCapturer\(|Camera\.open\(""")
+    val users = sources.walkTopDown().filter { it.extension == "kt" && opens.containsMatchIn(it.readText()) }.toList()
+    assertEquals(setOf("CallingMedia.kt", "CallMessageRecorder.kt", "GestureCamera.kt", "WhosThereCamera.kt"), users.map { it.name }.toSet())
+    users.forEach { f ->
+      val text = f.readText()
+      assertTrue("${f.name} must ask CameraOwner", "CameraOwner.acquire(" in text)
+      assertTrue("${f.name} must release its lease", "?.release()" in text)
+    }
+  }
+
+  @Test fun nothingAsksForARoomPictureYet() {
+    val askers = sources.walkTopDown().filter { it.extension == "kt" && "CameraUser.ROOM_PICTURE" in it.readText() }.map { it.name }.toList()
+    assertTrue("$askers", askers.isEmpty())
   }
 }

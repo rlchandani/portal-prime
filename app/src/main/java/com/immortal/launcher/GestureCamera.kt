@@ -19,6 +19,7 @@ import android.hardware.camera2.CaptureRequest
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
 import kotlin.math.abs
@@ -38,7 +39,9 @@ import kotlin.math.abs
  * NOTE (experimental): this opens camera 0 without an on-screen preview. On a Portal+ every such open was
  * ended by the system after 7.0 s (docs/research/camera-spike-results-2026-11-17.md, LED policy), so waves
  * can only be seen in the first seconds. While camera 0 is open "Hey Jarvis" pauses (WakePolicy). Other
- * models are untested. Settings says so through [FeatureRegistry.WAVE_PHOTO]. Keep the opt-in.
+ * models are untested. It is the least important camera user ([CameraOwner]): it gives way to a call, a message
+ * or a glance and starts again when the camera is free; a system disconnect still ends it for good.
+ * Settings says so through [FeatureRegistry.WAVE_PHOTO]. Keep the opt-in.
  */
 class GestureCamera(
     private val context: Context,
@@ -53,8 +56,15 @@ class GestureCamera(
   private var prev: IntArray? = null
   private var lastWaveAt = 0L
   @Volatile private var running = false
+  /** Between [start] and [stop]: also while another user has the camera. */
+  private var wanted = false
+  private var lease: CameraLease? = null
+  /** Counts opens, so a late callback of a closed camera can't end the next one. */
+  @Volatile private var opening = 0
+  private val main by lazy { Handler(Looper.getMainLooper()) }
 
   /** Begin watching for waves. Safe to call when unsupported/ungranted — it no-ops. */
+  @Synchronized
   fun start() {
     if (running) return
     if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) !=
@@ -68,6 +78,8 @@ class GestureCamera(
         Log.i(TAG, "no front camera — gesture control disabled")
         return
       }
+      wanted = true
+      lease = CameraOwner.acquire(CameraUser.WAVE, ::giveWay) ?: return waitForCamera()
       thread = HandlerThread("immortal-gesture").apply { start() }
       handler = Handler(thread!!.looper)
       reader = ImageReader.newInstance(W, H, ImageFormat.YUV_420_888, 2).apply {
@@ -82,8 +94,39 @@ class GestureCamera(
   }
 
   /** Stop and release everything. Idempotent. */
+  @Synchronized
   fun stop() {
+    wanted = false
+    close()
+  }
+
+  /** Someone more important takes the camera. Runs on their thread. */
+  @Synchronized
+  private fun giveWay() {
+    Log.i(TAG, "camera needed elsewhere — wave pauses")
+    close()
+    waitForCamera()
+  }
+
+  private fun waitForCamera() {
+    if (!wanted) return
+    CameraOwner.whenFree { main.postDelayed(::resume, RESUME_AFTER_MS) }
+  }
+
+  @Synchronized
+  private fun resume() {
+    if (wanted) start()
+  }
+
+  /** A callback of open number [mine] says the camera is gone: the end, unless it is about an earlier one. */
+  @Synchronized
+  private fun ended(mine: Int) {
+    if (mine == opening) stop()
+  }
+
+  private fun close() {
     running = false
+    opening++
     runCatching { session?.close() }
     runCatching { device?.close() }
     runCatching { reader?.close() }
@@ -94,6 +137,8 @@ class GestureCamera(
     thread = null
     handler = null
     prev = null
+    lease?.release()
+    lease = null
   }
 
   private fun pickFrontCamera(manager: CameraManager): String? =
@@ -104,27 +149,32 @@ class GestureCamera(
 
   @Suppress("MissingPermission") // checked in start()
   private fun openCamera(manager: CameraManager, cameraId: String) {
+    val mine = opening
     manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
-      override fun onOpened(camera: CameraDevice) {
-        // An asynchronous open may finish after its owner suspended/replaced this instance.
-        if (!running) { camera.close(); return }
-        device = camera
-        runCatching { createSession(camera) }.onFailure { Log.w(TAG, "session create failed", it); stop() }
-      }
-      override fun onDisconnected(camera: CameraDevice) { stop() }
+      override fun onOpened(camera: CameraDevice) = opened(camera, mine)
+      override fun onDisconnected(camera: CameraDevice) { camera.close(); ended(mine) }
       override fun onError(camera: CameraDevice, error: Int) {
         Log.w(TAG, "camera error $error")
-        stop()
+        camera.close()
+        ended(mine)
       }
     }, handler)
   }
 
-  private fun createSession(camera: CameraDevice) {
+  @Synchronized
+  private fun opened(camera: CameraDevice, mine: Int) {
+    // An asynchronous open may finish after its owner suspended/replaced this instance, or gave the camera away.
+    if (!running || mine != opening) { camera.close(); return }
+    device = camera
+    runCatching { createSession(camera, mine) }.onFailure { Log.w(TAG, "session create failed", it); ended(mine) }
+  }
+
+  private fun createSession(camera: CameraDevice, mine: Int) {
     val surface = reader?.surface ?: return
     @Suppress("DEPRECATION")
     camera.createCaptureSession(listOf(surface), object : CameraCaptureSession.StateCallback() {
       override fun onConfigured(s: CameraCaptureSession) {
-        if (!running) { runCatching { s.close() }; return }
+        if (!running || mine != opening) { runCatching { s.close() }; return }
         session = s
         runCatching {
           val req = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
@@ -132,10 +182,10 @@ class GestureCamera(
             set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
           }
           s.setRepeatingRequest(req.build(), null, handler)
-        }.onFailure { Log.w(TAG, "repeating request failed", it); stop() }
+        }.onFailure { Log.w(TAG, "repeating request failed", it); ended(mine) }
       }
       override fun onConfigureFailed(s: CameraCaptureSession) {
-        Log.w(TAG, "session configure failed"); stop()
+        Log.w(TAG, "session configure failed"); ended(mine)
       }
     }, handler)
   }
@@ -192,5 +242,6 @@ class GestureCamera(
     const val BLOCK_DELTA = 28 // per-block luminance change that counts as "moved"
     const val FRAME_DELTA = 2200 // summed change across the frame for a wave
     const val DEBOUNCE_MS = 1500L
+    const val RESUME_AFTER_MS = 500L // lets the last user finish closing
   }
 }
