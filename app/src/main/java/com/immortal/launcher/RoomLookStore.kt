@@ -1,0 +1,170 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+package com.immortal.launcher
+
+import android.content.Context
+import android.os.SystemClock
+import android.provider.Settings
+import android.util.Log
+import com.immortal.launcher.youtube.YtKeystoreSecureStore
+import com.immortal.launcher.youtube.YtSecureStore
+import java.io.File
+import java.security.MessageDigest
+import java.security.SecureRandom
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Where pictures go: Home Assistant's push-camera webhook, HTTPS only. Its own copy of the address, because the saved
+ * Home Assistant connection can be replaced from outside (`ha_adopt`). The webhook id is a secret; [toString] is redacted.
+ */
+internal class RoomLookTarget private constructor(val base: String, val webhookId: String) {
+  fun url(): HttpUrl? = parse(base)?.newBuilder()?.addPathSegments(WEBHOOK_PATH)?.addPathSegment(webhookId)?.build()
+
+  override fun equals(other: Any?): Boolean = other is RoomLookTarget && other.base == base && other.webhookId == webhookId
+  override fun hashCode(): Int = 31 * base.hashCode() + webhookId.hashCode()
+  override fun toString(): String = "RoomLookTarget(hidden)"
+
+  companion object {
+    private const val WEBHOOK_PATH = "api/webhook"
+    private const val ID_BYTES = 32
+    private val ID = Regex("[A-Za-z0-9_-]{32,128}")
+
+    /** Null for anything but a plain https address (no sign-in, query or fragment in it) and a long random id. */
+    fun of(base: String, webhookId: String): RoomLookTarget? =
+        if (parse(base) != null && ID.matches(webhookId)) RoomLookTarget(base, webhookId) else null
+
+    fun newWebhookId(random: SecureRandom = SecureRandom()): String = hex(ByteArray(ID_BYTES).also(random::nextBytes))
+
+    private fun parse(base: String): HttpUrl? = base.toHttpUrlOrNull()?.takeIf {
+      it.isHttps && it.username.isEmpty() && it.password.isEmpty() && it.query == null && it.fragment == null
+    }
+
+    internal fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
+  }
+}
+
+/** The one Home Assistant user who may ask, and where the picture goes. [toString] is redacted. */
+internal data class RoomLookPairing(val target: RoomLookTarget, val userId: String, val haMark: String) {
+  override fun toString(): String = "RoomLookPairing(hidden)"
+
+  companion object {
+    private val USER = Regex("[0-9a-f]{32}")
+    private val MARK = Regex("[0-9a-f]{64}")
+
+    fun of(target: RoomLookTarget?, userId: String, haMark: String): RoomLookPairing? =
+        if (target != null && USER.matches(userId) && MARK.matches(haMark)) RoomLookPairing(target, userId, haMark) else null
+
+    /** A fingerprint of the saved connection: tells that it changed without keeping it. Null when there is none. */
+    fun mark(url: String, token: String): String? {
+      if (url.isBlank() || token.isBlank()) return null
+      return RoomLookTarget.hex(MessageDigest.getInstance("SHA-256").digest("$url\n$token".toByteArray(Charsets.UTF_8)))
+    }
+  }
+}
+
+/** Everything kept on disk. A running permission is deliberately not here ([RoomLookGate]). */
+internal data class RoomLookState(
+    val pairing: RoomLookPairing? = null,
+    /** Requests of the last day, for [RoomLookLimits]. */
+    val asked: List<RoomLookMoment> = emptyList(),
+    /** Home Assistant may still show a picture: the "No current picture" card is due, also after a restart. */
+    val cardOwed: Boolean = false,
+)
+
+/** Strict codec: anything unexpected reads as not paired, so a damaged file can only turn the feature off. */
+internal object RoomLookCodec {
+  private const val VERSION = 1
+  private const val MOMENT_FIELDS = 3
+
+  fun encode(s: RoomLookState): String {
+    val o = JSONObject().put("v", VERSION).put("card", s.cardOwed)
+        .put("asked", JSONArray().also { a -> s.asked.forEach { m -> a.put(JSONArray().put(m.wallMs).put(m.elapsedMs).put(m.boot)) } })
+    s.pairing?.let { p ->
+      o.put("pair", JSONObject().put("base", p.target.base).put("hook", p.target.webhookId).put("user", p.userId).put("mark", p.haMark))
+    }
+    return o.toString()
+  }
+
+  fun decode(raw: String?): RoomLookState {
+    if (raw.isNullOrBlank()) return RoomLookState()
+    return runCatching { read(JSONObject(raw)) }.getOrNull() ?: RoomLookState()
+  }
+
+  private fun read(o: JSONObject): RoomLookState? {
+    if (o.opt("v") != VERSION) return null
+    val card = o.opt("card") as? Boolean ?: return null
+    val asked = o.opt("asked") as? JSONArray ?: return null
+    if (asked.length() > RoomLookLimits.PER_DAY) return null
+    val moments = (0 until asked.length()).map { moment(asked.opt(it)) ?: return null }
+    if (!o.has("pair")) return RoomLookState(null, moments, card)
+    val pairing = pairing(o.opt("pair") as? JSONObject ?: return null) ?: return null
+    return RoomLookState(pairing, moments, card)
+  }
+
+  private fun moment(raw: Any?): RoomLookMoment? {
+    val a = raw as? JSONArray ?: return null
+    if (a.length() != MOMENT_FIELDS) return null
+    return RoomLookMoment(whole(a.opt(0)) ?: return null, whole(a.opt(1)) ?: return null, a.opt(2) as? Int ?: return null)
+  }
+
+  private fun pairing(o: JSONObject): RoomLookPairing? {
+    val target = RoomLookTarget.of(o.opt("base") as? String ?: return null, o.opt("hook") as? String ?: return null)
+    return RoomLookPairing.of(target, o.opt("user") as? String ?: return null, o.opt("mark") as? String ?: return null)
+  }
+
+  private fun whole(raw: Any?): Long? = when (raw) {
+    is Int -> raw.toLong()
+    is Long -> raw
+    else -> null
+  }
+}
+
+/**
+ * The state in an AES-GCM file sealed with a non-exportable Keystore key, under `no_backup/` [DIR]: outside
+ * SharedPreferences and the settings registry, blocked from the fleet file routes by [FleetSecretPaths], and in no
+ * backup or sync. Only [RoomLookGate] and [RoomLookSender] use it. Failures read as not paired.
+ */
+internal class RoomLookRepository(private val secure: YtSecureStore, private val warn: (String) -> Unit = { Log.w(TAG, it) }) {
+  @Volatile var state: RoomLookState = load()
+    private set
+
+  private fun load(): RoomLookState = runCatching { RoomLookCodec.decode(secure.load()) }
+      .onFailure { warn("room picture store unreadable, off") }.getOrDefault(RoomLookState())
+
+  /** Applies [edit]. False when it couldn't be stored; the old state then stays. */
+  @Synchronized
+  fun update(edit: (RoomLookState) -> RoomLookState): Boolean {
+    val after = edit(state)
+    if (after == state) return true
+    val stored = runCatching { secure.save(RoomLookCodec.encode(after)) }.onFailure { warn("room picture store not written") }.isSuccess
+    if (stored) state = after
+    return stored
+  }
+
+  companion object {
+    private const val TAG = "HearthpaneRoomLook"
+    const val DIR = "hearthpane_room_look"
+  }
+}
+
+/** This Portal's store and clock. Nothing opens it yet: the settings page and the listener are later stages. */
+internal object RoomLookStore {
+  private const val ALIAS = "hearthpane.room.look"
+  private const val FILE = "look.bin"
+  @Volatile private var repo: RoomLookRepository? = null
+
+  fun repository(context: Context): RoomLookRepository = repo ?: synchronized(this) {
+    repo ?: RoomLookRepository(YtKeystoreSecureStore(
+        File(File(context.applicationContext.noBackupFilesDir, RoomLookRepository.DIR), FILE), ALIAS)).also { repo = it }
+  }
+
+  fun now(context: Context): RoomLookMoment = RoomLookMoment(System.currentTimeMillis(), SystemClock.elapsedRealtime(),
+      Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1))
+}

@@ -20,7 +20,8 @@ import java.io.File
  * `no_backup/hearthpane_vmsg` and `no_backup/hearthpane_vmsg_out`, the phone outbox, and Who's
  * there's face templates ([WhosThereStore]) under `no_backup/whos_there`, and the household key
  * ([HouseholdKey]) under `no_backup/household`, and personalization profiles
- * ([MemoryProfileStore]) under `no_backup/memory`.
+ * ([MemoryProfileStore]) under `no_backup/memory`, and who may ask for a room picture and where it
+ * goes ([RoomLookRepository]) under `no_backup/hearthpane_room_look`.
  *
  * [isPrivate] (`/fs/list`, `/fs/read` and `/fs/write`) refuses more: the app's whole private data
  * directory (`shared_prefs`, `databases`, `files`, `no_backup`, `app_*`, `cache`), which holds the
@@ -47,7 +48,9 @@ internal object FleetSecretPaths {
       // The household key, sealed with its Keystore key ([HouseholdKey]).
       listOf("no_backup", HouseholdKey.DIR),
       // Personalization profiles, one sealed file per scope ([MemoryProfileStore]).
-      listOf("no_backup", MemoryProfileStore.DIR)) +
+      listOf("no_backup", MemoryProfileStore.DIR),
+      // Room pictures for Home Assistant: the webhook secret, the allowed user and the request count (sealed).
+      listOf("no_backup", RoomLookRepository.DIR)) +
       // Retired cross-home calling's sealed leftovers, until RetiredHomeLinkCleanup has removed them.
       RetiredHomeLinkCleanup.DIRS.map { listOf("no_backup", it) }
 
