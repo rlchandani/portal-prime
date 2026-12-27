@@ -10,11 +10,17 @@ package com.immortal.launcher
  * One open of the camera, from asking for it to its end. Android answers an open later, on the user's camera thread, and
  * an open can't be taken back: a device that arrives after the end must still be closed, and the thread must live until
  * then. So [end] closes what there is, and only once no answer is outstanding the lease is given back and [finished] runs
- * (once; the thread may quit there). Safe from any thread. Pure: [D] is the camera device.
+ * (once; the thread may quit there).
+ *
+ * An open without an answer after [CameraOwner.ANSWER_MS] is over: [silent] tells the user, the lease goes back and
+ * [finished] runs, on [later]'s thread since the user's own may be the one that hangs. A device that still arrives is
+ * closed. Safe from any thread. Pure: [D] is the camera device.
  */
 internal class CameraOpen<D : Any>(
     val lease: CameraLease,
+    private val later: (delayMs: Long, task: () -> Unit) -> Unit,
     private val close: (D) -> Unit,
+    private val silent: () -> Unit,
     private val finished: () -> Unit,
 ) {
   private val lock = Any()
@@ -31,7 +37,10 @@ internal class CameraOpen<D : Any>(
     }
     var began = false
     try {
-      began = lease.open(open)
+      began = lease.open {
+        later(CameraOwner.ANSWER_MS, ::giveUpWaiting)
+        open()
+      }
     } finally {
       if (!began) answered(null)
     }
@@ -62,6 +71,20 @@ internal class CameraOpen<D : Any>(
     }
     held?.let(close)
     settle()
+  }
+
+  private fun giveUpWaiting() {
+    synchronized(lock) {
+      if (!pending || done) return
+      ended = true
+      done = true
+    }
+    try {
+      silent()
+    } finally {
+      lease.release()
+      finished()
+    }
   }
 
   private fun answered(camera: D?) {

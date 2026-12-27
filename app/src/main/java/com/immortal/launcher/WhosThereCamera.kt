@@ -42,6 +42,7 @@ internal class WhosThereCamera(
     /** Called on the camera thread. Return quickly; heavy work belongs on the analysis thread. */
     fun onFrame(frame: YuvFrame)
     fun wantFrame(): Boolean
+    /** On any thread. */
     fun onFailed(reason: String)
   }
 
@@ -70,7 +71,8 @@ internal class WhosThereCamera(
     val manager = context.getSystemService(CameraManager::class.java) ?: return fail("no camera service")
     // The loss is handled on the camera thread, like every other answer.
     val lease = CameraOwner.acquire(user) { handler.post { fail("camera taken by another user") } } ?: return wait.ask()
-    val mine = CameraOpen<CameraDevice>(lease, { it.close() }, { thread.quitSafely() })
+    val mine = CameraOpen<CameraDevice>(lease, CameraOwner::later, close = { it.close() },
+        silent = { fail("camera did not answer") }, finished = { thread.quitSafely() })
     val closedMeanwhile = synchronized(lock) {
       if (!closed.get()) current = mine
       closed.get()
@@ -81,7 +83,7 @@ internal class WhosThereCamera(
       val r = ImageReader.newInstance(WIDTH, HEIGHT, ImageFormat.YUV_420_888, 3)
       reader = r
       r.setOnImageAvailableListener({ onImage(it) }, handler)
-      if (!mine.begin { manager.openCamera(CAMERA_ID, answers(mine, r, t0), handler) }) fail("camera taken by another user")
+      if (!mine.begin { manager.openCamera(CAMERA_ID, answers(mine, r, t0), CameraOwner.answers) }) fail("camera taken by another user")
     } catch (e: Exception) {
       // CameraAccessException (in use, disabled by policy), SecurityException, IllegalArgumentException.
       fail("camera unavailable: ${e.javaClass.simpleName}")
@@ -90,7 +92,7 @@ internal class WhosThereCamera(
     }
   }
 
-  private fun answers(mine: CameraOpen<CameraDevice>, r: ImageReader, t0: Long) = object : CameraDevice.StateCallback() {
+  private fun answers(mine: CameraOpen<CameraDevice>, r: ImageReader, t0: Long) = CameraAnswers(handler, object : CameraDevice.StateCallback() {
     override fun onOpened(camera: CameraDevice) {
       if (!mine.opened(camera)) return fail("camera taken by another user") // says nothing when already closed
       openedAt = SystemClock.elapsedRealtime()
@@ -99,7 +101,7 @@ internal class WhosThereCamera(
     }
     override fun onDisconnected(camera: CameraDevice) { mine.gone(camera); fail("camera disconnected") }
     override fun onError(camera: CameraDevice, error: Int) { mine.gone(camera); fail("camera error $error") }
-  }
+  })
 
   @Suppress("DEPRECATION") // createCaptureSession(List) is the API 24-compatible form
   private fun startSession(camera: CameraDevice, r: ImageReader) {

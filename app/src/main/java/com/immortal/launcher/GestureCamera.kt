@@ -57,17 +57,20 @@ class GestureCamera(
 
   @Volatile private var lastWaveAt = 0L
   private val main by lazy { Handler(Looper.getMainLooper()) }
-  private val turns = WaveTurns<Look>(CameraOwner.leases, { task -> main.postDelayed(task, RESUME_AFTER_MS) }, ::create,
+  private val turns = WaveTurns<Look>(CameraOwner.leases, { task -> main.postDelayed({ guarded(task) }, RESUME_AFTER_MS) }, ::create,
       { look -> look.handler.post { open(look) } }, ::end)
 
   /** Begin watching for waves. Safe to call when unsupported/ungranted — it no-ops. */
-  fun start() {
+  fun start() = guarded { turns.start() }
+
+  /** The permission can go, and a look can fail, between a start and coming back after a call as well. */
+  private fun guarded(task: () -> Unit) {
     if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) !=
         PackageManager.PERMISSION_GRANTED) {
       Log.i(TAG, "no camera permission — gesture control disabled")
       return
     }
-    runCatching { turns.start() }.onFailure {
+    runCatching(task).onFailure {
       Log.w(TAG, "gesture camera start failed", it)
       stop()
     }
@@ -78,7 +81,13 @@ class GestureCamera(
 
   private fun create(lease: CameraLease): Look {
     val thread = HandlerThread("immortal-gesture").apply { start() }
-    return Look(thread, Handler(thread.looper), CameraOpen(lease, { it.close() }, { thread.quitSafely() }))
+    lateinit var look: Look
+    val open = CameraOpen<CameraDevice>(lease, CameraOwner::later, close = { it.close() }, silent = {
+      Log.w(TAG, "camera did not answer")
+      turns.over(look)
+    }, finished = { thread.quitSafely() })
+    look = Look(thread, Handler(thread.looper), open)
+    return look
   }
 
   /** Closes [look] on its own thread, so neither the frame nor a call that needs the camera waits for it. */
@@ -114,14 +123,15 @@ class GestureCamera(
       look.reader = ImageReader.newInstance(W, H, ImageFormat.YUV_420_888, 2).apply {
         setOnImageAvailableListener({ onFrame(look, it) }, look.handler)
       }
-      look.open.begin { manager.openCamera(cameraId, answers(look), look.handler) }
+      val began = look.open.begin { manager.openCamera(cameraId, answers(look), CameraOwner.answers) }
+      if (!began && look.open.lease.held) turns.over(look) // someone else's open hangs
     }.onFailure {
       Log.w(TAG, "gesture camera start failed", it)
       turns.over(look)
     }
   }
 
-  private fun answers(look: Look) = object : CameraDevice.StateCallback() {
+  private fun answers(look: Look) = CameraAnswers(look.handler, object : CameraDevice.StateCallback() {
     override fun onOpened(camera: CameraDevice) {
       // An asynchronous open may finish after its owner suspended/replaced this instance, or gave the camera away.
       if (!look.open.opened(camera)) return
@@ -133,7 +143,7 @@ class GestureCamera(
       look.open.gone(camera)
       turns.over(look)
     }
-  }
+  })
 
   private fun createSession(look: Look, camera: CameraDevice) {
     val surface = look.reader?.surface ?: return

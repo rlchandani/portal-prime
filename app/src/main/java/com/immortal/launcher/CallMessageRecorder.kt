@@ -164,14 +164,16 @@ internal class CallMessageRecorder(context: Context, private val testFrames: Boo
         ?: return events.onCameraProblem()
     val lease = CameraOwner.acquire(CameraUser.VIDEO_MESSAGE) { post(::cameraTaken) } ?: return wait.ask()
     unanswered++
-    val mine = CameraOpen<CameraDevice>(lease, { it.close() }) { unanswered--; quitWhenAnswered() }
+    lateinit var mine: CameraOpen<CameraDevice>
+    mine = CameraOpen(lease, CameraOwner::later, close = { it.close() }, silent = { handler.post { lost(mine) } },
+        finished = { handler.post { unanswered--; quitWhenAnswered() } })
     current = mine
     runCatching {
-      if (!mine.begin { cm.openCamera(id, answers(mine), handler) }) cameraTaken()
+      if (!mine.begin { cm.openCamera(id, answers(mine), CameraOwner.answers) }) lost(mine)
     }.onFailure { Log.w(TAG, "camera open failed", it); lost(mine) }
   }
 
-  private fun answers(mine: CameraOpen<CameraDevice>) = object : CameraDevice.StateCallback() {
+  private fun answers(mine: CameraOpen<CameraDevice>) = CameraAnswers(handler, object : CameraDevice.StateCallback() {
     override fun onOpened(device: CameraDevice) {
       if (!mine.opened(device)) return cameraTaken() // too late: switched off, released or taken
       camera = device
@@ -179,7 +181,7 @@ internal class CallMessageRecorder(context: Context, private val testFrames: Boo
     }
     override fun onDisconnected(device: CameraDevice) { mine.gone(device); lost(mine) }
     override fun onError(device: CameraDevice, error: Int) { mine.gone(device); lost(mine) }
-  }
+  })
 
   /** [mine] is over. Says so only while it is the current one. */
   private fun lost(mine: CameraOpen<CameraDevice>) {

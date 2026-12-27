@@ -150,6 +150,20 @@ class CameraOwnerTest {
     assertTrue("a start that fails", "if (capturer == null) dropLease()" in call)
   }
 
+  @Test fun anAnswerFindsSomeoneAfterItsUsersThreadHasEnded() {
+    listOf("WhosThereCamera.kt", "CallMessageRecorder.kt", "GestureCamera.kt").forEach { name ->
+      val text = source(name)
+      assertTrue(name, Regex("""openCamera\([^\n]*, CameraOwner\.answers\) \}""").containsMatchIn(text))
+      assertTrue(name, "= CameraAnswers(" in text)
+    }
+    assertTrue("if (!own.post { answer() }) camera.close()" in source("CameraOwner.kt"))
+  }
+
+  @Test fun waveComesBackUnderTheSameChecksAsItStarts() {
+    val wave = source("GestureCamera.kt")
+    assertTrue("fun start() = guarded {" in wave && "postDelayed({ guarded(task) }" in wave)
+  }
+
   @Test fun aVideoMessagePreviewThatRunsTakesTheBusyNoteAway() {
     // Its waiting is CameraWait (CameraOpenTest); this is only the wire to the screen.
     val recorder = source("CallMessageRecorder.kt")
