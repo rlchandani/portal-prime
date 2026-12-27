@@ -163,6 +163,19 @@ class YtAccountsTest {
     assertTrue("and then it stops", waiting.isEmpty())
   }
 
+  @Test fun aRetryThatFindsTheKeyLostLeavesTheFileAlone() = runBlocking {
+    val file = Guarded(storedAccounts("UC-A" to "RT-A"), java.io.IOException("away"))
+    val before = file.text
+    val waiting = ArrayDeque<suspend () -> Unit>()
+    val store = YtAccountStore(file) { _, task -> waiting += task }
+    file.failure = com.immortal.launcher.SealingKeyLostException()
+    waiting.removeFirst()()
+    assertEquals(before, file.text)
+    assertTrue("nothing left to do", waiting.isEmpty())
+    store.upsert(account("UC-B"), "RT-B")
+    assertEquals(listOf("UC-B"), YtAccountStore(Guarded(file.text, null)).accounts.value.map { it.id })
+  }
+
   @Test fun aSignInThatCouldNotBeWrittenIsWrittenLater() = runBlocking {
     val file = Guarded(null, null).apply { full = true }
     val waiting = ArrayDeque<suspend () -> Unit>()

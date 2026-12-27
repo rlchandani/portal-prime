@@ -176,7 +176,8 @@ internal class YtAccountStore(
     if (unread) {
       val all = withStored(state.value)
       if (!unread) {
-        persist(all)
+        // With nothing to store the file stays, also one that is lost: only a change may delete it.
+        if (unsaved || all.accounts.isNotEmpty()) persist(all)
         publish(all)
       }
     } else if (unsaved) persist(state.value)
@@ -190,6 +191,7 @@ internal class YtAccountStore(
    */
   private fun persist(snapshot: YtAccountsSnapshot) {
     if (unread) {
+      unsaved = true
       persistFailures++
       return
     }
