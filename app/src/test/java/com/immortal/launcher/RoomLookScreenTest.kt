@@ -88,6 +88,15 @@ class RoomLookScreenTest {
     assertEquals("a taken one is the screen's to finish", 0, ask.finished)
   }
 
+  @Test fun moreTapsWhileTheScreenStartsDoNothing() {
+    val tap = RoomLookTap()
+    assertTrue(tap.starts(1_000))
+    assertFalse(tap.starts(1_100))
+    tap.over()
+    assertTrue(tap.starts(1_200))
+    assertTrue("a screen that never came", tap.starts(1_200 + RoomLookPass.VALID_MS))
+  }
+
   @Test fun aRequestIsCheckedByTheGateAndGivenBack() {
     val noon = at("12:00")
     val gate = RoomLookGate(repository())

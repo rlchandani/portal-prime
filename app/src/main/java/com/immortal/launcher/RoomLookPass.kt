@@ -14,6 +14,20 @@ internal interface RoomLookAsk {
   fun finished()
 }
 
+/** Lets one tap start the picture screen; more taps do nothing until [over], or [RoomLookPass.VALID_MS]. Main thread. */
+internal class RoomLookTap {
+  private var sinceMs: Long? = null
+
+  fun starts(nowMs: Long): Boolean {
+    val since = sinceMs
+    if (since != null && nowMs - since < RoomLookPass.VALID_MS) return false
+    sinceMs = nowMs
+    return true
+  }
+
+  fun over() { sinceMs = null }
+}
+
 /** "Try a picture here": nothing is asked of Home Assistant and the picture never leaves the Portal. */
 internal object RoomLookTryHere : RoomLookAsk {
   override val title: String get() = RoomLookCopy.TRY_TITLE

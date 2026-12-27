@@ -205,6 +205,8 @@ class RoomLookStoreTest {
     assertEquals(listOf("RoomLookSettings.kt"), starts)
     val gives = kotlin().filter { "RoomLookPass.shared.give(" in it.readText() }.map { it.name }
     assertEquals(listOf("RoomLookPortal.kt"), gives)
+    val row = File(sources, "RoomLookSettings.kt").readText().substringAfter("NavRow(RoomLookCopy.TRY,").substringBefore("\n    }\n")
+    assertTrue("one tap, one screen", row.indexOf("if (tap.starts(") in 0 until row.indexOf("tryHere("))
     val rows = File(sources, "SettingsBlocks.kt").readText()
     assertFalse("search doesn't list it", "picture here" in rows || "ask for a picture" in rows)
   }
