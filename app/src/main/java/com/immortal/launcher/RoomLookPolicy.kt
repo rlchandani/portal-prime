@@ -34,6 +34,8 @@ internal enum class RoomLookRefusal(val code: String) {
   SIX_AN_HOUR("six_an_hour"),
   TWENTY_A_DAY("twenty_a_day"),
   NOT_STORED("not_stored"),
+  /** What is stored can't be read right now. It says nothing about the permission, so it doesn't end one. */
+  UNREADABLE("unreadable"),
   /** This request is over. */
   NOT_RUNNING("not_running"),
   /** The permission or the pairing this request started under was replaced. */

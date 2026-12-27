@@ -68,6 +68,48 @@ class RoomLookStoreTest {
     assertEquals(RoomLookState(), repository(store).state)
   }
 
+  @Test fun aFailedReadIsNotAnEmptyStoreAndNothingOverwritesTheFile() {
+    val store = MemoryStore(RoomLookCodec.encode(full), unreadable = true)
+    val before = store.text
+    val warnings = mutableListOf<String>()
+    val repo = RoomLookRepository(store) { warnings += it }
+    assertFalse(repo.readable)
+    assertFalse(repo.update { it.copy(asked = listOf(at("11:00"))) })
+    assertFalse(repo.oweCard(oldTarget))
+    assertEquals(before, store.text)
+    assertEquals("said once", 1, warnings.size)
+    store.unreadable = false
+    assertEquals("read again by itself", full, repo.state)
+    assertTrue(repo.readable)
+    assertTrue(repo.cardSettled(oldTarget))
+    assertEquals(full.copy(owedCards = emptyList()), repository(store).state)
+  }
+
+  @Test fun anUnreadableStoreRefusesEverythingUntilItReads() {
+    val store = MemoryStore(RoomLookCodec.encode(full), unreadable = true)
+    val before = store.text
+    val gate = RoomLookGate(repository(store))
+    val noon = at("12:00")
+    fun allow() = gate.allow(RoomLookTime.ONE_HOUR, noon, RoomLookFixtures.person, RoomLookFixtures.fine)
+    assertEquals(RoomLookRefusal.UNREADABLE, gate.pair(pairing, RoomLookFixtures.person))
+    assertEquals(RoomLookRefusal.UNREADABLE, allow())
+    assertEquals(RoomLookStart.Refused(RoomLookRefusal.UNREADABLE), gate.begin(noon, RoomLookFixtures.fine))
+    assertEquals(before, store.text)
+    store.unreadable = false
+    assertNull("still paired", allow())
+  }
+
+  @Test fun onlyForgettingThrowsAnUnreadableFileAway() {
+    val store = MemoryStore(RoomLookCodec.encode(full), unreadable = true)
+    val gate = RoomLookGate(repository(store))
+    assertEquals("a card may have been owed", RoomLookForgotten.CARD_FAILED, gate.forget { })
+    assertNull(store.text)
+    assertNull("can be paired again", gate.pair(pairing, RoomLookFixtures.person))
+    val stuck = MemoryStore(RoomLookCodec.encode(full), broken = true)
+    assertEquals(RoomLookForgotten.NOT_ERASED, RoomLookGate(repository(stuck)).forget { })
+    assertNotNull(stuck.text)
+  }
+
   // --- the address and the secrets ----------------------------------------------------------------
 
   @Test fun onlyAPlainHttpsAddressIsATarget() {

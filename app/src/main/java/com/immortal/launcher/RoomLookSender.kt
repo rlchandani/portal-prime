@@ -116,8 +116,14 @@ internal class RoomLookSender(
     post.call.cancel()
   }
 
-  /** After a restart: every Home Assistant that may still show the room gets its card now. */
-  fun sendOwedCards() = io.withLock { store.state.owedCards.forEach { scheduleCard(it, 0L) } }
+  /** After a restart: every Home Assistant that may still show the room gets its card now, or once [store] can be read. */
+  fun sendOwedCards() = sendOwedCards(1)
+
+  private fun sendOwedCards(attempt: Int) {
+    if (!store.readable) return later(againMs(attempt)) { sendOwedCards(attempt + 1) }
+    // One that is due already follows a picture sent meanwhile.
+    io.withLock { store.state.owedCards.filter { it !in due }.forEach { scheduleCard(it, 0L) } }
+  }
 
   /**
    * The last try for every owed card before "Forget Home Assistant" erases where they go: [current] first, one try

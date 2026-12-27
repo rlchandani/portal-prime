@@ -139,22 +139,51 @@ internal object RoomLookCodec {
 /**
  * The state in an AES-GCM file sealed with a non-exportable Keystore key, under `no_backup/` [DIR]: outside
  * SharedPreferences and the settings registry, blocked from the fleet file routes by [FleetSecretPaths], and in no
- * backup or sync. Only [RoomLookGate] and [RoomLookSender] use it. Failures read as not paired.
+ * backup or sync. Only [RoomLookGate] and [RoomLookSender] use it.
+ *
+ * A file that can't be read (the Keystore does fail now and then) isn't an empty one: until a later read works, [state]
+ * shows nothing, [readable] is false and nothing is written, so the good file isn't replaced. Every use reads again.
  */
 internal class RoomLookRepository(private val secure: YtSecureStore, private val warn: (String) -> Unit = { Log.w(TAG, it) }) {
-  @Volatile var state: RoomLookState = load()
-    private set
+  /** Null while the file can't be read. */
+  private var known: RoomLookState? = null
+  private var warned = false
 
-  private fun load(): RoomLookState = runCatching { RoomLookCodec.decode(secure.load()) }
-      .onFailure { warn("room picture store unreadable, off") }.getOrDefault(RoomLookState())
+  init { read() }
 
-  /** Applies [edit]. False when it couldn't be stored; the old state then stays. */
+  /** What is stored, or nothing while that can't be read. */
+  val state: RoomLookState get() = read() ?: RoomLookState()
+
+  /** Once true, it stays true. */
+  val readable: Boolean get() = read() != null
+
+  @Synchronized
+  private fun read(): RoomLookState? = known ?: load().also { known = it }
+
+  private fun load(): RoomLookState? = runCatching { RoomLookCodec.decode(secure.load()) }.onFailure {
+    if (!warned) warn("room picture store unreadable, off: ${it.javaClass.simpleName}")
+    warned = true
+  }.getOrNull()
+
+  /**
+   * For "Forget Home Assistant" only: throws away a file that can't be read, as its key may be gone for good. True when
+   * it did; false when the file can be read after all, or couldn't be removed.
+   */
+  @Synchronized
+  fun dropUnreadable(): Boolean {
+    if (readable) return false
+    runCatching { secure.clear() }.onFailure { warn("room picture store not removed: ${it.javaClass.simpleName}") }
+    return readable
+  }
+
+  /** Applies [edit]. False when it couldn't be stored, or the old state couldn't be read; that one then stays. */
   @Synchronized
   fun update(edit: (RoomLookState) -> RoomLookState): Boolean {
-    val after = edit(state)
-    if (after == state) return true
+    val before = read() ?: return false
+    val after = edit(before)
+    if (after == before) return true
     val stored = runCatching { secure.save(RoomLookCodec.encode(after)) }.onFailure { warn("room picture store not written") }.isSuccess
-    if (stored) state = after
+    if (stored) known = after
     return stored
   }
 

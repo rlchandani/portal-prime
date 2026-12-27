@@ -177,6 +177,21 @@ class RoomLookSenderTest {
     assertTrue(owed.isEmpty())
   }
 
+  @Test fun owedCardsWaitForAStoreThatCannotBeReadYet() {
+    store.oweCard(target(https()))
+    saved.unreadable = true
+    val restarted = RoomLookSender(RoomLookFixtures.repository(saved), { ms, task -> later.addLast(ms to task) }, { jpeg(CARD) },
+        good.trusting, 10_000L, { pauses += it }, { logs += it })
+    restarted.sendOwedCards()
+    assertEquals(RoomLookSender.CARD_AGAIN_MS, runLater())
+    assertTrue(seen.isEmpty())
+    saved.unreadable = false
+    runLater()
+    assertEquals(0L, runLater())
+    assertTrue(CARD in seen.single().body)
+    assertTrue(owed.isEmpty() && later.isEmpty())
+  }
+
   // --- a card is never lost -------------------------------------------------------------------------
 
   @Test fun aFailedPictureKeepsACardOwedFromBeforeARestart() {

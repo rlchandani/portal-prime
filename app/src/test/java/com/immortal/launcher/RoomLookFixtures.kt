@@ -35,10 +35,11 @@ internal object RoomLookFixtures {
       jarvisTalking = false, kidsMode = false, guestMode = false, recognitionPaused = false, quiet = nights, haMark = mark,
       zone = zone)
 
-  class MemoryStore(var text: String? = null, var broken: Boolean = false) : YtSecureStore {
-    override fun load(): String? { if (broken) throw IllegalStateException("key gone"); return text }
+  /** [broken]: neither reads nor writes. [unreadable]: writes still work, which is what makes it dangerous. */
+  class MemoryStore(var text: String? = null, var broken: Boolean = false, var unreadable: Boolean = false) : YtSecureStore {
+    override fun load(): String? { if (broken || unreadable) throw IllegalStateException("key gone"); return text }
     override fun save(text: String) { if (broken) throw IllegalStateException("key gone"); this.text = text }
-    override fun clear() { text = null }
+    override fun clear() { if (broken) throw IllegalStateException("key gone"); text = null; unreadable = false }
   }
 
   fun repository(store: MemoryStore = MemoryStore()) = RoomLookRepository(store) {}

@@ -22,7 +22,7 @@ internal sealed interface RoomLookStart {
 /** How "Forget Home Assistant" went. */
 internal enum class RoomLookForgotten(val code: String) {
   DONE("forgotten"),
-  /** Everything is erased here, but a Home Assistant may go on showing the last picture. */
+  /** Everything is erased here, but a Home Assistant may go on showing the last picture (or whether one does couldn't be read). */
   CARD_FAILED("forgotten_card_failed"),
   /** The pairing is still stored and off; the owed cards stay scheduled. */
   NOT_ERASED("not_erased"),
@@ -47,6 +47,8 @@ internal enum class RoomLookForgotten(val code: String) {
  * | forgetting | erased                                         | idle, not paired, nothing owed                    |
  * | forgetting | could not be erased                            | idle, still paired, cards still owed              |
  *
+ * While [store] can't be read, everything but [stop] and [forget] refuses with UNREADABLE and nothing changes.
+ *
  * "Card owed" belongs to a target and lives in [store], next to the other states. [store] must be the one the sender uses.
  *
  * Safe from any thread. [onEnded] runs when a permission ends, under this gate's lock: it must be quick
@@ -62,6 +64,7 @@ internal class RoomLookGate(private val store: RoomLookRepository, private val o
   fun pair(pairing: RoomLookPairing, person: RoomLookPerson): RoomLookRefusal? {
     if (forgetting) return RoomLookRefusal.FORGETTING
     if (!person.present) return RoomLookRefusal.NEEDS_PERSON
+    if (!store.readable) return RoomLookRefusal.UNREADABLE
     end()
     return if (store.update { it.copy(pairing = pairing) }) null else RoomLookRefusal.NOT_STORED
   }
@@ -90,6 +93,7 @@ internal class RoomLookGate(private val store: RoomLookRepository, private val o
 
   @Synchronized
   private fun erase(): RoomLookForgotten {
+    if (store.dropUnreadable()) return RoomLookForgotten.CARD_FAILED
     var owed = false
     val erased = store.update {
       owed = it.owedCards.isNotEmpty()
@@ -103,6 +107,7 @@ internal class RoomLookGate(private val store: RoomLookRepository, private val o
   fun allow(time: RoomLookTime, now: RoomLookMoment, person: RoomLookPerson, facts: RoomLookFacts): RoomLookRefusal? {
     if (forgetting) return RoomLookRefusal.FORGETTING
     if (!person.present) return RoomLookRefusal.NEEDS_PERSON
+    if (!store.readable) return RoomLookRefusal.UNREADABLE
     val pairing = store.state.pairing ?: return RoomLookRefusal.NOT_PAIRED
     if (pairing.haMark != facts.haMark) return ended(RoomLookRefusal.HA_CHANGED, facts)
     val quiet = facts.quiet ?: return RoomLookRefusal.QUIET_HOURS
@@ -166,6 +171,7 @@ internal class RoomLookGate(private val store: RoomLookRepository, private val o
 
   private fun refusal(now: RoomLookMoment, facts: RoomLookFacts): RoomLookRefusal? =
       if (forgetting) RoomLookRefusal.FORGETTING
+      else if (!store.readable) RoomLookRefusal.UNREADABLE
       else RoomLookPolicy.refusal(store.state.pairing, grant, now, facts)?.let { ended(it, facts) }
 
   /** The request is over, however it went. A late call for an older request does nothing. */
