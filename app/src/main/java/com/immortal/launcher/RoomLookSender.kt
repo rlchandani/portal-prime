@@ -178,14 +178,13 @@ internal class RoomLookSender(
     later(delayMs) { sendCard(target, token, 1) }
   }
 
-  /** Tries again for a while: until it arrives, the room stays on someone's dashboard. */
+  /** Tries again until it arrives, less and less often: until then the room stays on someone's dashboard. */
   private fun sendCard(target: RoomLookTarget, token: Any, attempt: Int) {
     io.withLock {
       if (due[target] !== token || target !in store.state.owedCards) return
       if (postCard(target) == RoomLookSent.SENT) return
-      if (attempt == CARD_ATTEMPTS) due = due - target // stays owed: [sendOwedCards] at the next start
     }
-    if (attempt < CARD_ATTEMPTS) later(CARD_AGAIN_MS) { sendCard(target, token, attempt + 1) }
+    later(againMs(attempt)) { sendCard(target, token, attempt + 1) }
   }
 
   /** Needs no permission: it takes the room off the screen. Under [io], as is [postLastCard]. */
@@ -287,8 +286,13 @@ internal class RoomLookSender(
     const val CHECK_EVERY_MS = 250L
     const val CARD_AFTER_MS = 2 * 60_000L
     const val CARD_AGAIN_MS = 60_000L
-    const val CARD_ATTEMPTS = 30
+    const val CARD_AGAIN_MAX_MS = 30 * 60_000L
+    private const val MAX_DOUBLINGS = 5
     const val LAST_CARDS_WAIT_MS = 10_000L
+
+    /** The wait after the failed try number [attempt]: doubles from [CARD_AGAIN_MS] to [CARD_AGAIN_MAX_MS]. */
+    internal fun againMs(attempt: Int): Long =
+        minOf(CARD_AGAIN_MS shl (attempt - 1).coerceIn(0, MAX_DOUBLINGS), CARD_AGAIN_MAX_MS)
 
     private fun nowMs(): Long = TimeUnit.NANOSECONDS.toMillis(System.nanoTime())
 

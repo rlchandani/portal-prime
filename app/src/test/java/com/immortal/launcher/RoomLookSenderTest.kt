@@ -142,7 +142,7 @@ class RoomLookSenderTest {
     assertTrue(CARD in seen[2].body)
   }
 
-  @Test fun aCardThatFailsIsTriedAgainForAWhile() {
+  @Test fun aCardThatFailsIsTriedAgain() {
     var up = true
     val base = https { reply(it, if (up) 200 else 500) }
     sender().send(target(base), picture(), yes)
@@ -154,14 +154,19 @@ class RoomLookSenderTest {
     assertTrue(owed.isEmpty())
   }
 
-  @Test fun theCardGivesUpButStaysOwed() {
+  @Test fun theCardNeverGivesUpButAsksLessOften() {
     var up = true
     val base = https { reply(it, if (up) 200 else 500) }
     sender().send(target(base), picture(), yes)
     up = false
-    repeat(RoomLookSender.CARD_ATTEMPTS) { runLater() }
-    assertTrue(later.isEmpty())
+    assertEquals(RoomLookSender.CARD_AFTER_MS, runLater())
+    val minutes = List(40) { runLater() / 60_000L }
+    assertEquals(listOf(1L, 2L, 4L, 8L, 16L, 30L, 30L), minutes.take(7))
+    assertEquals(setOf(30L), minutes.drop(5).toSet())
     assertEquals(listOf(target(base)), owed)
+    up = true
+    runLater()
+    assertTrue(owed.isEmpty() && later.isEmpty())
   }
 
   @Test fun aCardOwedFromBeforeARestartIsSentAtOnce() {
