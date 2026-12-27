@@ -55,7 +55,7 @@ class RoomLookSenderTest {
     threads.shutdownNow()
   }
 
-  private val yes = { true }
+  private val yes = { Long.MAX_VALUE }
 
   // --- the fake Home Assistant ------------------------------------------------------------------
 
@@ -89,8 +89,8 @@ class RoomLookSenderTest {
       RoomLookSender(store, { ms, task -> later.addLast(ms to task) }, card, client, timeoutMs, { pauses += it }, { logs += it })
 
   /** Most tests here are about the post only: any ticket for [target] will do. */
-  private fun RoomLookSender.send(target: RoomLookTarget, picture: RoomLookPicture, allowed: () -> Boolean): RoomLookSent =
-      send(RoomLookTicket(RoomLookGrant(RoomLookFixtures.at("12:00"), 0L, 0L), target), picture, allowed)
+  private fun RoomLookSender.send(target: RoomLookTarget, picture: RoomLookPicture, leftMs: () -> Long): RoomLookSent =
+      send(RoomLookTicket(RoomLookGrant(RoomLookFixtures.at("12:00"), 0L, 0L), target), picture, leftMs)
 
   private fun target(base: String) = checkNotNull(RoomLookTarget.of(base, HOOK))
 
@@ -240,16 +240,16 @@ class RoomLookSenderTest {
 
   @Test fun aPermissionThatEndedWhileWaitingSendsNothing() {
     val picture = picture()
-    assertEquals(RoomLookSent.NOT_ALLOWED, sender().send(target(https()), picture) { false })
+    assertEquals(RoomLookSent.NOT_ALLOWED, sender().send(target(https()), picture) { 0L })
     assertTrue(seen.isEmpty() && later.isEmpty() && owed.isEmpty())
     assertNull(picture.bytes())
   }
 
   @Test fun theRetryAsksAgain() {
-    var asked = 0
     val base = https { Thread.sleep(3_000) }
-    assertEquals(RoomLookSent.NOT_ALLOWED, sender(timeoutMs = 700L).send(target(base), picture()) { ++asked == 1 })
-    assertEquals(2, asked)
+    val untilTheRetry = { if (pauses.isEmpty()) Long.MAX_VALUE else 0L }
+    assertEquals(RoomLookSent.NOT_ALLOWED, sender(timeoutMs = 700L).send(target(base), picture(), untilTheRetry))
+    assertEquals(1, pauses.size)
     assertEquals("the first try may have arrived", RoomLookSender.CARD_AFTER_MS, later.single().first)
   }
 

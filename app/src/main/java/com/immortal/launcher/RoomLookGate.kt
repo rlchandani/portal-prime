@@ -153,6 +153,17 @@ internal class RoomLookGate(private val store: RoomLookRepository, private val o
     return if (same) null else RoomLookRefusal.REPLACED
   }
 
+  /**
+   * How much longer the request of [ticket] may go on: 0 when [check] refuses, else the time to the end of its
+   * permission, by whichever clock gets there first. For [RoomLookSender.send].
+   */
+  @Synchronized
+  fun leftMs(ticket: RoomLookTicket, now: RoomLookMoment, facts: RoomLookFacts): Long {
+    if (check(ticket, now, facts) != null) return 0L
+    val quiet = facts.quiet ?: return 0L
+    return minOf(ticket.grant.endElapsedMs - now.elapsedMs, RoomLookWindow.endsAt(ticket.grant, quiet, facts.zone) - now.wallMs)
+  }
+
   private fun refusal(now: RoomLookMoment, facts: RoomLookFacts): RoomLookRefusal? =
       if (forgetting) RoomLookRefusal.FORGETTING
       else RoomLookPolicy.refusal(store.state.pairing, grant, now, facts)?.let { ended(it, facts) }

@@ -32,6 +32,9 @@ import org.junit.Test
 /** The table in [RoomLookGate]'s comment, row by row, with the real gate, store and sender. Only the network is fake. */
 class RoomLookTransitionsTest {
   private val noon = RoomLookFixtures.at("12:00")
+  /** The clock and the Portal as the sender finds them. */
+  @Volatile private var now = noon
+  @Volatile private var facts = fine
   private val saved = RoomLookFixtures.MemoryStore()
   private val store = RoomLookFixtures.repository(saved)
   private val threads = Executors.newCachedThreadPool()
@@ -45,6 +48,7 @@ class RoomLookTransitionsTest {
   private val held = CountDownLatch(1)
 
   private val fakeHa = Interceptor { chain ->
+    if (chain.call().isCanceled()) throw IOException("Canceled") // as OkHttp does before it connects
     val request = chain.request()
     val body = Buffer().also { checkNotNull(request.body).writeTo(it) }.readUtf8()
     val post = "${request.url.host} ${if ("CARD" in body) "card" else "picture"}"
@@ -94,7 +98,7 @@ class RoomLookTransitionsTest {
   }
 
   private fun send(ticket: RoomLookTicket): RoomLookSent =
-      sender.send(ticket, checkNotNull(RoomLookPicture.of(jpeg("ROOM")))) { gate.check(ticket, noon, fine) == null }
+      sender.send(ticket, checkNotNull(RoomLookPicture.of(jpeg("ROOM")))) { gate.leftMs(ticket, now, facts) }
 
   /** Sends on another thread and returns once the picture is on its way and hangs there. */
   private fun hangingSend(ticket: RoomLookTicket): Future<RoomLookSent> {
@@ -173,6 +177,56 @@ class RoomLookTransitionsTest {
     later.removeFirst()()
     assertEquals(listOf("home.example picture", "home.example card"), posts)
     assertTrue(store.state.owedCards.isEmpty())
+  }
+
+  @Test fun aCallThatStartsDuringTheSendCancelsIt() {
+    val result = hangingSend(running())
+    facts = fine.copy(inCall = true) // nothing tells the gate: only asking again finds out
+    assertEquals(RoomLookSent.CANCELLED, result.soon())
+    assertEquals(listOf("home.example picture"), posts)
+    assertEquals(listOf(home), store.state.owedCards)
+  }
+
+  @Test fun aCheckThatFailsDuringTheSendCancelsIt() {
+    val ticket = running()
+    silent += "home.example picture"
+    var asked = 0
+    val picture = checkNotNull(RoomLookPicture.of(jpeg("ROOM")))
+    assertEquals(RoomLookSent.CANCELLED, sender.send(ticket, picture) { if (++asked == 1) 60_000L else error("broken") })
+  }
+
+  @Test fun aPostGetsNoMoreTimeThanThePermissionHasLeft() {
+    val ticket = running()
+    now = noon.plus(4 * RoomLookLimits.HOUR_MS - 300L)
+    assertEquals(300L, gate.leftMs(ticket, now, fine))
+    silent += "home.example picture"
+    val began = System.nanoTime()
+    assertEquals(RoomLookSent.TIMEOUT, send(ticket))
+    assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began) < RoomLookSender.TIMEOUT_MS)
+  }
+
+  @Test fun thePermissionEndingBetweenTheYesAndThePostStopsIt() {
+    val ticket = running()
+    val picture = checkNotNull(RoomLookPicture.of(jpeg("ROOM")))
+    val result = sender.send(ticket, picture) { gate.leftMs(ticket, now, facts).also { gate.stop() } }
+    assertEquals(RoomLookSent.CANCELLED, result)
+    assertTrue("nothing left the Portal", posts.isEmpty())
+    assertNull(picture.bytes())
+  }
+
+  @Test fun theTimeLeftEndsWithQuietHoursAndWithEitherClock() {
+    assertNull(pair())
+    val evening = RoomLookFixtures.at("21:00")
+    assertNull(allow(evening))
+    val ticket = begin(evening)
+    assertEquals(RoomLookLimits.HOUR_MS, gate.leftMs(ticket, evening, fine))
+    val earlier = fine.copy(quiet = RoomLookFixtures.nights.copy(startMin = 21 * 60 + 30))
+    assertEquals(RoomLookLimits.HOUR_MS / 2, gate.leftMs(ticket, evening, earlier))
+    val clockSetBack = evening.copy(wallMs = evening.wallMs - 60_000L, elapsedMs = evening.elapsedMs + 60_000L)
+    assertEquals(RoomLookLimits.HOUR_MS - 60_000L, gate.leftMs(ticket, clockSetBack, fine))
+    assertEquals(0L, gate.leftMs(ticket, evening, fine.copy(inCall = true)))
+    gate.stop()
+    assertEquals(0L, gate.leftMs(ticket, evening, fine))
   }
 
   // --- card owed --------------------------------------------------------------------------------------

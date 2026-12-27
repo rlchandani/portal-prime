@@ -13,6 +13,9 @@ import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.Proxy
 import java.net.UnknownHostException
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import javax.net.ssl.SSLHandshakeException
@@ -83,17 +86,23 @@ internal class RoomLookSender(
   /** [lastCards] waits for [io]: a card on its way stops and comes back on its schedule. */
   @Volatile private var hurry = false
 
+  /** Asks about the permission while a picture is on its way. */
+  private val watcher: ScheduledExecutorService by lazy {
+    Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "hearthpane-room-look-watch").apply { isDaemon = true } }
+  }
+
   private class Flight(val call: Call, val picture: Boolean) {
     @Volatile var cancelled = false
   }
 
   /**
-   * Sends the [picture] of [ticket] and wipes it, however this ends. [stillAllowed] ([RoomLookGate.check] for that
-   * same ticket says null) is asked right
-   * before every post of the picture, the retry included; a wait for another post can't outlast the permission.
+   * Sends the [picture] of [ticket] and wipes it, however this ends. [leftMs] is [RoomLookGate.leftMs] for that same
+   * ticket, with the Portal's facts read anew each time. It is asked right before every post of the picture, the retry
+   * included, and a post gets no more time than it says. It is also asked every [CHECK_EVERY_MS] during a post, on
+   * another thread: 0, or a failure to answer, stops the post, so a call that starts does too.
    */
-  fun send(ticket: RoomLookTicket, picture: RoomLookPicture, stillAllowed: () -> Boolean): RoomLookSent = try {
-    io.withLock { sendNow(ticket.target, picture, stillAllowed) }.also { log("room picture: ${it.code}") }
+  fun send(ticket: RoomLookTicket, picture: RoomLookPicture, leftMs: () -> Long): RoomLookSent = try {
+    io.withLock { sendNow(ticket.target, picture, leftMs) }.also { log("room picture: ${it.code}") }
   } finally {
     picture.wipe()
   }
@@ -146,7 +155,7 @@ internal class RoomLookSender(
     }
   }
 
-  private fun sendNow(target: RoomLookTarget, picture: RoomLookPicture, stillAllowed: () -> Boolean): RoomLookSent {
+  private fun sendNow(target: RoomLookTarget, picture: RoomLookPicture, leftMs: () -> Long): RoomLookSent {
     val url = target.url() ?: return RoomLookSent.BAD_ADDRESS
     val jpeg = picture.bytes() ?: return RoomLookSent.NO_PICTURE
     val owedBefore = target in store.state.owedCards
@@ -154,7 +163,7 @@ internal class RoomLookSender(
     if (!store.oweCard(target)) return RoomLookSent.NOT_STORED
     var mayHaveArrived = true // also when something unexpected is thrown
     try {
-      val delivery = deliver { post(Flight(call(url, jpeg), picture = true), timeoutMs, stillAllowed) }
+      val delivery = deliver { post(Flight(call(url, jpeg), picture = true), timeoutMs, leftMs) }
       mayHaveArrived = delivery.mayHaveArrived
       return delivery.result
     } finally {
@@ -214,17 +223,26 @@ internal class RoomLookSender(
   }
 
   /** The post is in [flight] before the question, so a permission that ends after a yes still cancels it. */
-  private fun post(mine: Flight, limitMs: Long, stillAllowed: () -> Boolean = { true }): RoomLookSent {
+  private fun post(mine: Flight, limitMs: Long, leftMs: () -> Long = { Long.MAX_VALUE }): RoomLookSent {
     flight = mine
+    var watch: ScheduledFuture<*>? = null
     try {
-      if (!stillAllowed()) return RoomLookSent.NOT_ALLOWED
+      val left = leftMs()
+      if (left <= 0) return RoomLookSent.NOT_ALLOWED
       if (!mine.picture && hurry) return RoomLookSent.TIMEOUT
-      val result = postOnce(mine.call, limitMs)
+      if (mine.picture) watch = watch(mine, leftMs)
+      val result = postOnce(mine.call, minOf(limitMs, left))
       return if (mine.cancelled && result != RoomLookSent.SENT) RoomLookSent.CANCELLED else result
     } finally {
+      watch?.cancel(false)
       flight = null
     }
   }
+
+  private fun watch(post: Flight, leftMs: () -> Long): ScheduledFuture<*> = watcher.scheduleWithFixedDelay({
+    val left = runCatching(leftMs).onFailure { log("room picture check failed: ${it.javaClass.simpleName}") }.getOrDefault(0L)
+    if (left <= 0) cancel(post)
+  }, CHECK_EVERY_MS, CHECK_EVERY_MS, TimeUnit.MILLISECONDS)
 
   private fun call(url: HttpUrl, jpeg: ByteArray): Call = http.newCall(Request.Builder().url(url).post(body(jpeg)).build())
 
@@ -266,6 +284,7 @@ internal class RoomLookSender(
     private val JPEG = "image/jpeg".toMediaType()
     const val TIMEOUT_MS = 15_000L
     const val RETRY_AFTER_MS = 1_000L
+    const val CHECK_EVERY_MS = 250L
     const val CARD_AFTER_MS = 2 * 60_000L
     const val CARD_AGAIN_MS = 60_000L
     const val CARD_ATTEMPTS = 30
