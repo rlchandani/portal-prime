@@ -32,6 +32,8 @@ import java.io.File
 internal class CallMessageRecorder(context: Context, private val testFrames: Boolean, private val events: Events) {
   interface Events {
     fun onCameraProblem()
+    /** The preview runs: whatever [onCameraProblem] said before is over. */
+    fun onCameraReady()
     /** Recording ended (stop, the 2:00 cap or an error). [ok] false: the take is unusable. */
     fun onRecorded(ok: Boolean, durationMs: Long)
   }
@@ -201,12 +203,17 @@ internal class CallMessageRecorder(context: Context, private val testFrames: Boo
     @Suppress("DEPRECATION")
     device.createCaptureSession(targets, object : CameraCaptureSession.StateCallback() {
       override fun onConfigured(s: CameraCaptureSession) {
-        if (released) { s.close(); return }
+        if (released || camera !== device) { // closed or taken meanwhile
+          s.close()
+          if (recorderSurface != null) events.onRecorded(false, 0)
+          return
+        }
         session = s
         val req = device.createCaptureRequest(if (recorderSurface != null) CameraDevice.TEMPLATE_RECORD else CameraDevice.TEMPLATE_PREVIEW)
         targets.forEach(req::addTarget)
         req.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
-        runCatching { s.setRepeatingRequest(req.build(), null, handler) }.onFailure { events.onCameraProblem() }
+        runCatching { s.setRepeatingRequest(req.build(), null, handler) }.onSuccess { events.onCameraReady() }
+            .onFailure { events.onCameraProblem() }
         then()
       }
       override fun onConfigureFailed(s: CameraCaptureSession) { events.onCameraProblem(); if (recorderSurface != null) events.onRecorded(false, 0) }

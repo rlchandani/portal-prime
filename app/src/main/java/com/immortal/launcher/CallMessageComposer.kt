@@ -30,6 +30,7 @@ internal class CallMessageComposer(context: Context, val peer: CallPeer, testFra
     private set
   val recorder = CallMessageRecorder(app, testFrames, object : CallMessageRecorder.Events {
     override fun onCameraProblem() = main.post { cameraProblem = true }.let { }
+    override fun onCameraReady() = main.post { cameraProblem = false }.let { }
     override fun onRecorded(ok: Boolean, durationMs: Long) = main.post { dispatch(ComposeEvent.Recorded(ok, durationMs)) }.let { }
   })
   private var released = false

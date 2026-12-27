@@ -150,6 +150,14 @@ class CameraOwnerTest {
     assertTrue("a start that fails", "if (capturer == null) dropLease()" in call)
   }
 
+  @Test fun aVideoMessagePreviewThatRunsTakesTheBusyNoteAway() {
+    // Its waiting is CameraWait (CameraOpenTest); this is only the wire to the screen.
+    val recorder = source("CallMessageRecorder.kt")
+    assertTrue(Regex("""setRepeatingRequest\([^\n]*\.onSuccess \{ events\.onCameraReady\(\) \}""").containsMatchIn(recorder))
+    assertTrue("off starts over", "wait.forget()" in recorder.substringAfter("fun camera(on: Boolean)").substringBefore("\n  }"))
+    assertTrue("onCameraReady() = main.post { cameraProblem = false }" in source("CallMessageComposer.kt"))
+  }
+
   @Test fun nothingAsksForARoomPictureYet() {
     val askers = sources.walkTopDown().filter { it.extension == "kt" && "CameraUser.ROOM_PICTURE" in it.readText() }.map { it.name }.toList()
     assertTrue("$askers", askers.isEmpty())
