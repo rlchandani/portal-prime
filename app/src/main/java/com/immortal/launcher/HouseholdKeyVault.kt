@@ -35,6 +35,8 @@ internal class HouseholdKeyVault(
     private val sealed: YtSecureStore,
     private val log: (String) -> Unit,
     private val retirePlaintext: Boolean = HouseholdKey.RETIRE_PLAINTEXT,
+    /** False on the main thread, which must not queue behind another thread's wait for the Keystore. */
+    private val mayWait: () -> Boolean = { true },
 ) {
   /** The legacy SharedPreferences entry. [write] and [remove] report whether the commit landed. */
   interface PlainSlot {
@@ -45,8 +47,11 @@ internal class HouseholdKeyVault(
 
   @Volatile private var cached: ByteArray? = null
 
+  /** While dual-writing the plain entry always decides, so without waiting it is the answer; sealing follows later. */
+  fun get(): ByteArray? = if (!retirePlaintext && !mayWait()) plainKey() else getSynced()
+
   @Synchronized
-  fun get(): ByteArray? = (if (retirePlaintext) getFinal() else getDual())?.copyOf()
+  private fun getSynced(): ByteArray? = (if (retirePlaintext) getFinal() else getDual())?.copyOf()
 
   /** Stores [key], replacing any previous one. False for invalid material or when it didn't land. */
   @Synchronized

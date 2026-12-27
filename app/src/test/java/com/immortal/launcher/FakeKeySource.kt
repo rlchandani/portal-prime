@@ -22,16 +22,22 @@ internal class FakeKeySource : KeySource {
   val misses = AtomicInteger()
   /** The service is out of reach: Android then says "no such key", and making one fails. */
   @Volatile var unreachable = false
+  /** How many of the next lookups throw, before any of [misses]. */
+  val failures = AtomicInteger()
+  /** How often it was tried out with a key made for that. */
+  val probes = AtomicInteger()
   /** Looking up a key of ours throws. */
   @Volatile var failing = false
 
   override fun find(alias: String): SecretKey? {
+    if (alias != SealingKeys.PROBE && failures.getAndUpdate { maxOf(0, it - 1) } > 0) throw KeyStoreException("secret detail")
     if (unreachable || (alias != SealingKeys.PROBE && misses.getAndUpdate { maxOf(0, it - 1) } > 0)) return null
     if (failing && alias != SealingKeys.PROBE) throw KeyStoreException("secret detail")
     return keys[alias]
   }
 
   override fun create(alias: String): SecretKey {
+    if (alias == SealingKeys.PROBE) probes.incrementAndGet()
     if (unreachable) throw IllegalStateException("secret detail")
     if (alias != SealingKeys.PROBE) created += alias
     val bytes = ByteArray(32).also(java.security.SecureRandom()::nextBytes)
@@ -44,6 +50,7 @@ internal class FakeKeySource : KeySource {
   /** Every look at the clock is a minute later, so no failure is remembered. */
   private var clock = 0L
 
-  fun sealingKeys(now: () -> Long = { clock += 60_000L; clock }, warn: (String) -> Unit = {}) =
-      SealingKeys(this, pause = { pauses++ }, nowMs = now, warn = warn)
+  fun sealingKeys(now: () -> Long = { clock += 60_000L; clock }, mayWait: () -> Boolean = { true },
+                  warn: (String) -> Unit = {}) =
+      SealingKeys(this, pause = { pauses++ }, nowMs = now, mayWait = mayWait, warn = warn)
 }

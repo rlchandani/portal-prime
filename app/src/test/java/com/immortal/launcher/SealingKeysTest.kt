@@ -8,6 +8,7 @@ package com.immortal.launcher
 
 import com.immortal.launcher.youtube.YtKeystoreSecureStore
 import java.io.File
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -99,6 +100,96 @@ class SealingKeysTest {
     assertThrows(SealingKeyLostException::class.java) { store.load() }
   }
 
+  // --- remembering, with a clock that stands still ---------------------------------------------------------
+
+  private fun still(mayWait: () -> Boolean = { true }) = source.sealingKeys(now = { 0L }, mayWait = mayWait)
+
+  @Test fun aLostKeyIsWaitedForOnce() {
+    written()
+    source.keys.clear()
+    val store = YtKeystoreSecureStore(file, ALIAS, keys = still())
+    repeat(5) { assertThrows(SealingKeyLostException::class.java) { store.load() } }
+    assertEquals(3, source.pauses)
+    assertEquals(1, source.probes.get())
+  }
+
+  @Test fun aDamagedKeyFailsAtOnce() {
+    written()
+    source.failing = true
+    val store = YtKeystoreSecureStore(file, ALIAS, keys = still())
+    repeat(5) {
+      assertThrows(SealingKeyUnavailableException::class.java) { store.load() }
+      assertThrows(SealingKeyUnavailableException::class.java) { store.save("new") }
+    }
+    assertEquals(0, source.pauses)
+    assertEquals(0, source.probes.get())
+  }
+
+  @Test fun whatIsRememberedIsAboutOneKeyOnly() {
+    val keys = still()
+    keys.toSeal("other") { false }
+    assertThrows(SealingKeyLostException::class.java) { keys.toOpen(ALIAS) }
+    source.misses.set(3)
+    keys.toOpen("other")
+  }
+
+  @Test fun makingOrDeletingTheKeyClearsWhatIsRemembered() {
+    val keys = still()
+    assertThrows(SealingKeyLostException::class.java) { keys.toOpen(ALIAS) }
+    keys.toSeal(ALIAS) { true }
+    source.misses.set(1)
+    keys.toOpen(ALIAS) // looked for again, not lost
+    source.keys.clear()
+    assertThrows(SealingKeyLostException::class.java) { keys.toOpen(ALIAS) }
+    keys.forget(ALIAS)
+    source.create(ALIAS)
+    source.misses.set(1)
+    keys.toOpen(ALIAS)
+  }
+
+  @Test fun oneEmptyAnswerAfterExceptionsIsNotALostKey() {
+    written()
+    source.failures.set(4)
+    source.misses.set(1)
+    assertThrows(SealingKeyUnavailableException::class.java) { YtKeystoreSecureStore(file, ALIAS, keys = still()).load() }
+    source.failures.set(0)
+    source.misses.set(0)
+    assertEquals("good", store().load())
+  }
+
+  @Test fun theMainThreadNeverWaitsAndLearnsOfALossFromAnother() {
+    written()
+    source.keys.clear()
+    var main = true
+    val store = YtKeystoreSecureStore(file, ALIAS, keys = still(mayWait = { !main }))
+    assertThrows(SealingKeyUnavailableException::class.java) { store.load() }
+    assertThrows(SealingKeyUnavailableException::class.java) { store.save("new") }
+    assertEquals(0, source.pauses)
+    assertEquals(0, source.probes.get())
+    main = false
+    assertThrows(SealingKeyLostException::class.java) { store.load() }
+    main = true
+    assertThrows(SealingKeyLostException::class.java) { store.load() }
+    assertEquals(3, source.pauses)
+  }
+
+  @Test fun theMainThreadDoesNotQueueBehindAWait() {
+    val waiting = CountDownLatch(1)
+    val go = CountDownLatch(1)
+    val main = Thread.currentThread()
+    val keys = SealingKeys(source, pause = { waiting.countDown(); go.await(10, TimeUnit.SECONDS) }, nowMs = { 0L },
+        mayWait = { Thread.currentThread() !== main }, warn = {})
+    val other = thread { runCatching { keys.toOpen(ALIAS) } }
+    try {
+      assertTrue(waiting.await(10, TimeUnit.SECONDS))
+      assertThrows(SealingKeyUnavailableException::class.java) { keys.toOpen(ALIAS) }
+      assertTrue("still waiting", other.isAlive)
+    } finally {
+      go.countDown()
+      other.join(60_000)
+    }
+  }
+
   // --- sealing -----------------------------------------------------------------------------------------
 
   @Test fun aShortFailureWhileWritingKeepsTheKeyAndTheFile() {
@@ -141,7 +232,7 @@ class SealingKeysTest {
     assertEquals("again", store().load())
     assertEquals(listOf(ALIAS), source.created)
     assertEquals(1, warnings.size)
-    assertFalse("the probe is cleaned up", SealingKeys.PROBE in source.keys)
+    assertFalse("the probe is cleaned up", source.keys.containsKey(SealingKeys.PROBE))
   }
 
   @Test fun twoFirstWritesShareOneKey() {

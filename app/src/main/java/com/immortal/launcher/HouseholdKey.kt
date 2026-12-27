@@ -76,7 +76,8 @@ internal object HouseholdKey {
     }
     // noBackupFilesDir is null only on a JVM test mock: no sealed home, so the plain entry stays (as before).
     val sealed = app.noBackupFilesDir?.let { YtKeystoreSecureStore(File(File(it, DIR), FILE), ALIAS) } ?: NoSealedStore
-    return HouseholdKeyVault(plain, sealed, log = { runCatching { Log.i(TAG, it) } })
+    return HouseholdKeyVault(plain, sealed, log = { runCatching { Log.i(TAG, it) } },
+        mayWait = { SealingKeys.offMainThread() })
   }
 
   /** A sealed home that is never available: every seal fails, so the vault keeps the plain entry. */

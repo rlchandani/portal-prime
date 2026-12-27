@@ -6,13 +6,16 @@
  */
 package com.immortal.launcher
 
+import android.os.Looper
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Log
 import com.immortal.launcher.youtube.YtSecureStore
 import java.io.IOException
 import java.security.KeyStore
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
 import javax.crypto.AEADBadTagException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -40,46 +43,78 @@ internal class SealedFileDamagedException(why: String) : IOException(why)
  * a new one then destroys the old one with every file it sealed. So opening a file never makes a key, and sealing one
  * does only when no file needs the old key, or when the Keystore was seen working without it. One lock for the process:
  * two first writes can't replace each other's key.
+ *
+ * Only a key that isn't found is waited for, and what came of it is remembered for a while: some callers ask for every
+ * packet. A look that throws (a damaged key) fails at once. Where [mayWait] is false (the main thread) nothing is ever
+ * waited for, so there a key is lost only when another thread found that out.
  */
 internal class SealingKeys(
     private val source: KeySource,
     private val pause: (Long) -> Unit = { Thread.sleep(it) },
     private val nowMs: () -> Long = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) },
+    val mayWait: () -> Boolean = { true },
     private val warn: (String) -> Unit = { Log.w(TAG, it) },
 ) {
-  /** Until when a Keystore that didn't answer isn't waited for again: some callers ask for every packet. */
-  private var awayUntilMs: Long? = null
+  private enum class Outcome { AWAY, LOST }
+  private class Remembered(val outcome: Outcome, val untilMs: Long)
+
+  private val lock = ReentrantLock()
+  /** By alias: how waiting for a key ended. Gone as soon as the key is there, or is made or deleted. */
+  private val remembered = ConcurrentHashMap<String, Remembered>()
 
   /** Throws [SealingKeyLostException] or [SealingKeyUnavailableException] when there is no key. */
   fun toOpen(alias: String): SecretKey =
-      lookQuietly(alias) ?: synchronized(this) { lookHard(alias) } ?: throw SealingKeyLostException()
+      existing(alias) { exclusively { existing(alias) { search(alias) } } } ?: throw SealingKeyLostException()
 
   /** [inUse]: whether any file sealed with [alias] exists, also one that belongs to somebody else. */
-  fun toSeal(alias: String, inUse: () -> Boolean): SecretKey = lookQuietly(alias) ?: synchronized(this) {
+  fun toSeal(alias: String, inUse: () -> Boolean): SecretKey = look(alias) ?: exclusively {
     val needed = inUse()
-    val found = if (needed) lookHard(alias) else look(alias)
+    val found = if (needed) existing(alias) { search(alias) } else look(alias)
     found ?: create(alias).also {
       if (needed) warn("the sealing key was lost; files sealed with it can't be opened any more")
     }
   }
 
   /** Deletes the key: nothing sealed with it can be opened again. */
-  @Synchronized
-  fun forget(alias: String) = source.delete(alias)
+  fun forget(alias: String) {
+    source.delete(alias)
+    remembered.remove(alias)
+  }
 
-  /** The key, or null only when the Keystore works and doesn't have it. */
-  private fun lookHard(alias: String): SecretKey? {
-    if (awayUntilMs?.let { nowMs() < it } == true) {
-      return lookQuietly(alias) ?: throw SealingKeyUnavailableException("no answer a moment ago")
+  /** The key if one look finds it, or what is remembered about it, or else what [otherwise] comes to. Null: lost. */
+  private fun existing(alias: String, otherwise: () -> SecretKey?): SecretKey? {
+    look(alias)?.let { return it }
+    return when (remembered[alias]?.takeIf { nowMs() < it.untilMs }?.outcome) {
+      Outcome.LOST -> null
+      Outcome.AWAY -> throw SealingKeyUnavailableException("no answer a moment ago")
+      null -> otherwise()
     }
+  }
+
+  /** After a look that found nothing. The key, or null only when looks before and after a good probe both found none. */
+  private fun search(alias: String): SecretKey? {
+    if (!mayWait()) throw SealingKeyUnavailableException("not waited for on this thread")
     repeat(TRIES) {
-      lookQuietly(alias)?.let { return it }
       pause(PAUSE_MS)
+      look(alias)?.let { return it }
     }
     val working = works()
-    awayUntilMs = if (working) null else nowMs() + AWAY_MS
+    if (working) look(alias)?.let { return it }
+    remembered[alias] = Remembered(if (working) Outcome.LOST else Outcome.AWAY, nowMs() + AWAY_MS)
     if (!working) throw SealingKeyUnavailableException("no answer")
-    return look(alias)
+    return null
+  }
+
+  private fun <T> exclusively(block: () -> T): T {
+    if (!lock.tryLock()) {
+      if (!mayWait()) throw SealingKeyUnavailableException("busy")
+      lock.lock()
+    }
+    try {
+      return block()
+    } finally {
+      lock.unlock()
+    }
   }
 
   /** Makes, finds and deletes a key of its own: a Keystore out of reach answers "no such key" to everything. */
@@ -88,17 +123,15 @@ internal class SealingKeys(
     (source.find(PROBE) != null).also { source.delete(PROBE) }
   }.getOrDefault(false)
 
-  private fun lookQuietly(alias: String): SecretKey? = runCatching { source.find(alias) }.getOrNull()
-
   // Only the kind of an exception goes on: its text isn't vetted.
   private fun look(alias: String): SecretKey? = try {
-    source.find(alias)
+    source.find(alias)?.also { remembered.remove(alias) }
   } catch (e: Exception) {
     throw SealingKeyUnavailableException(e.javaClass.simpleName)
   }
 
   private fun create(alias: String): SecretKey = try {
-    source.create(alias)
+    source.create(alias).also { remembered.remove(alias) }
   } catch (e: Exception) {
     throw SealingKeyUnavailableException(e.javaClass.simpleName)
   }
@@ -109,7 +142,12 @@ internal class SealingKeys(
     private const val TRIES = 3
     private const val PAUSE_MS = 100L
     private const val AWAY_MS = 5_000L
-    val android = SealingKeys(AndroidKeySource)
+    val android = SealingKeys(AndroidKeySource, mayWait = { offMainThread() })
+
+    /** True also in JVM tests, which have no main thread. */
+    fun offMainThread(): Boolean = runCatching {
+      Looper.getMainLooper()?.let { it != Looper.myLooper() } ?: true
+    }.getOrDefault(true)
 
     /** Whether what failed to open with [e] is lost for good, rather than out of reach. */
     fun isGone(e: Throwable): Boolean = e is SealingKeyLostException || e is AEADBadTagException || e is SealedFileDamagedException

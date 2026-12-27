@@ -39,7 +39,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
@@ -47,7 +49,16 @@ import java.util.Date
 @Composable
 internal fun CallMessagePlayScreen(m: CallMessage, onClose: () -> Unit) {
   val context = LocalContext.current
-  val player = remember(m.id) { runCatching { CallMessagePlayers.stored(context, m) }.getOrNull() }
+  var made by remember(m.id) { mutableStateOf(runCatching { CallMessagePlayers.stored(context, m) }.getOrNull()) }
+  val player = made
+  var looking by remember(m.id) { mutableStateOf(player == null) }
+  LaunchedEffect(m.id) {
+    if (!looking) return@LaunchedEffect
+    // The key may only need a moment, which the main thread doesn't give it; once found it is kept in memory.
+    withContext(Dispatchers.IO) { runCatching { CallMessageKeys.dataKey(CallMessageStore.dir(context)) } }
+    made = runCatching { CallMessagePlayers.stored(context, m) }.getOrNull()
+    looking = false
+  }
   var playing by remember { mutableStateOf(false) }
   var position by remember { mutableLongStateOf(0L) }
   var confirmDelete by remember { mutableStateOf(false) }
@@ -70,7 +81,7 @@ internal fun CallMessagePlayScreen(m: CallMessage, onClose: () -> Unit) {
       CallRingBackground(m.fromName, motion = playing)
       Box(Modifier.align(Alignment.Center)) { CallRipple(320.dp, motion = playing) { CallRoomAvatar(m.fromName, 240.dp) } }
     }
-    if (player == null) Box(Modifier.align(Alignment.Center).padding(top = 360.dp)) {
+    if (player == null && !looking) Box(Modifier.align(Alignment.Center).padding(top = 360.dp)) {
       CallChip("This message can’t be played on this Portal any more", "warn", CallChipTone.WARN)
     }
     Box(Modifier.align(Alignment.TopStart).padding(edge).size(88.dp).background(Color(0x73000000), CircleShape)

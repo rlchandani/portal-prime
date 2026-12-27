@@ -35,11 +35,13 @@ internal object CallMessageKeys {
  * this Portal). The wrapped blob lives inside the protected store directory. Unwrapped once per process.
  */
 internal class CallMessageKeyBox(private val keys: SealingKeys, private val warn: (String) -> Unit = { Log.w(TAG, it) }) {
-  private var cached: ByteArray? = null
+  @Volatile private var cached: ByteArray? = null
 
-  /** Never makes a key: a stored message has one already, or can't be opened. */
+  /** Never makes a key: a stored message has one already, or can't be opened. On the main thread it never waits. */
+  fun open(dir: File): ByteArray = cached ?: if (keys.mayWait()) openSynced(dir) else unwrap(File(dir, BLOB))
+
   @Synchronized
-  fun open(dir: File): ByteArray = cached ?: unwrap(File(dir, BLOB)).also { cached = it }
+  private fun openSynced(dir: File): ByteArray = cached ?: unwrap(File(dir, BLOB)).also { cached = it }
 
   /**
    * The same key, or a new one when there is none yet or the old one is lost for good (its messages are then lost
