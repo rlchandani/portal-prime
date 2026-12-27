@@ -51,10 +51,12 @@ internal class MemoryHandoff(
     synchronized(lock) { conversations = conversations.opened(id, access, nowMs) }
     val on = access as? MemoryAccess.On ?: return off(access as MemoryAccess.Off)
     recordUsage(on.scope, JARVIS_SURFACE)
-    val profile = runtime.profile(on.scope)
+    // One look for both: read by a second one, a paused profile would pass for a readable one that isn't paused.
+    val saved = runtime.snapshot(on.scope)
+    val profile = saved ?: runtime.profile(on.scope)
     val note = MemoryNote.build(MemoryNote.Inputs(access, profile, nowMs, zone(), screen))
     if (note.offeredTopics.isNotEmpty()) runtime.update(on.scope) { MemoryLearner.markShown(it, note.offeredTopics) }
-    val learning = !profile.paused && runtime.readable(on.scope)
+    val learning = saved?.paused == false
     return JSONObject()
         .put("learning", learning)
         .put("scope", if (on.scope is MemoryScope.Household) "household" else "person")

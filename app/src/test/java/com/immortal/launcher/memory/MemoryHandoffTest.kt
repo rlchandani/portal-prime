@@ -111,6 +111,12 @@ class MemoryHandoffTest {
     assertTrue(facts().isEmpty())
   }
 
+  @Test fun aPausedProfileReadOnlyAtTheSecondTryIsNotLearnedFrom() {
+    store.saved[MemoryScope.Household] = MemoryLearner.setPaused(MemoryProfile(MemoryScope.Household), true, NOW)
+    store.failingReads = 1
+    assertFalse(open("c1").getBoolean("learning"))
+  }
+
   @Test fun theDigestIsWrittenOnlyAsLearnedFactsDebounced() {
     conversation("c1", "Keep an eye on AMD.")
     assertTrue(store.saved.isEmpty())
