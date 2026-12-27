@@ -139,8 +139,11 @@ internal object CameraOwner {
   /** Lives as long as the app, so an answer that comes after its user's thread has ended still finds someone. */
   val answers: Handler by lazy { Handler(HandlerThread("hearthpane-camera-answers").apply { start() }.looper) }
 
-  /** For [CameraOpen]: runs the task on [answers]. */
-  fun later(delayMs: Long, task: () -> Unit) { answers.postDelayed({ task() }, delayMs) }
+  /** Not [answers]: closing a camera there can block, and a timer must still run then. */
+  private val timers: Handler by lazy { Handler(HandlerThread("hearthpane-camera-timers").apply { start() }.looper) }
+
+  /** For [CameraOpen]: runs the task on a thread that never opens or closes a camera. */
+  fun later(delayMs: Long, task: () -> Unit) { timers.postDelayed({ task() }, delayMs) }
 
   fun acquire(user: CameraUser, onLost: () -> Unit): CameraLease? = leases.acquire(user, onLost)
 }

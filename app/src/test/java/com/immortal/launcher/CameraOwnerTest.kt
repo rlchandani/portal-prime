@@ -157,6 +157,8 @@ class CameraOwnerTest {
       assertTrue(name, "= CameraAnswers(" in text)
     }
     assertTrue("if (!own.post { answer() }) camera.close()" in source("CameraOwner.kt"))
+    val later = source("CameraOwner.kt").substringAfter("fun later(").substringBefore("\n")
+    assertTrue("a close that hangs there must not hold up the timers", "timers.postDelayed" in later)
   }
 
   @Test fun waveComesBackUnderTheSameChecksAsItStarts() {
