@@ -80,6 +80,24 @@ class RoomLookPictureTest {
     assertTrue("hidden" in picture.toString())
   }
 
+  @Test fun whatTheEncoderMadeIsWipedToo() {
+    val made = mutableListOf<ByteArray>()
+    val picture = RoomLookPicture.from(frame) { _, _, _, q ->
+      jpegOf(if (q > 65) RoomLookPicture.MAX_BYTES + 1 else 500).also { made += it }
+    }
+    assertEquals(2, made.size)
+    assertTrue(made.all { jpeg -> jpeg.all { it == 0.toByte() } })
+    assertTrue("the picture itself is a copy", picture!!.bytes()!!.any { it != 0.toByte() })
+  }
+
+  @Test fun aTakenBufferIsBlank() {
+    val out = WipedStream(8)
+    out.write(bytes(1, 2, 3), 0, 3)
+    assertArrayEquals(bytes(1, 2, 3), out.take())
+    assertTrue(out.isBlank())
+    assertEquals(0, out.size())
+  }
+
   // --- packing --------------------------------------------------------------------------------------
 
   @Test fun paddedInterleavedPlanesBecomeTightNv21() {

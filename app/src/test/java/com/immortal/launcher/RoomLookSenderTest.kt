@@ -288,15 +288,11 @@ class RoomLookSenderTest {
     nothingLeft(picture)
   }
 
-  @Test fun aFailedPictureKeepsAnEarlierCardDue() {
-    val sender = sender()
-    val t = target(https())
-    sender.send(t, picture(), yes)
+  @Test fun anUnreachableHomeAssistantGetsNothing() {
+    val picture = picture()
     val closed = ServerSocket(0).use { it.localPort }
-    assertEquals(RoomLookSent.UNREACHABLE, sender.send(target("https://$HOST:$closed"), picture(), yes))
-    runLater()
-    assertTrue(CARD in seen[1].body)
-    assertTrue(owed.isEmpty())
+    assertEquals(RoomLookSent.UNREACHABLE, sender().send(target("https://$HOST:$closed"), picture, yes))
+    nothingLeft(picture)
   }
 
   private fun nothingLeft(picture: RoomLookPicture) {
@@ -398,14 +394,17 @@ class RoomLookSenderTest {
     }
 
     private fun make(san: String): KeyStore {
-      val file = File(Files.createTempDirectory("room-look").toFile(), "keys.p12")
+      val dir = Files.createTempDirectory("room-look").toFile()
+      val file = File(dir, "keys.p12")
+      val output = File(dir, "keytool.txt") // not a pipe: reading that would wait for the tool, without the limit below
       val tool = File(System.getProperty("java.home"), "bin/keytool").path
       val process = ProcessBuilder(tool, "-genkeypair", "-alias", ALIAS, "-keyalg", "RSA", "-keysize", "2048", "-validity", "2",
           "-dname", "CN=fixture", "-ext", "san=$san", "-storetype", "PKCS12", "-keystore", file.path, "-storepass", String(password))
-          .redirectErrorStream(true).start()
-      val output = process.inputStream.bufferedReader().readText()
-      check(process.waitFor(60, TimeUnit.SECONDS) && process.exitValue() == 0) { "keytool: $output" }
-      return KeyStore.getInstance("PKCS12").apply { file.inputStream().use { load(it, password) } }.also { file.delete() }
+          .redirectErrorStream(true).redirectOutput(output).start()
+      val ended = process.waitFor(60, TimeUnit.SECONDS)
+      if (!ended) process.destroyForcibly()
+      check(ended && process.exitValue() == 0) { "keytool: ${output.readText()}" }
+      return KeyStore.getInstance("PKCS12").apply { file.inputStream().use { load(it, password) } }.also { dir.deleteRecursively() }
     }
   }
 

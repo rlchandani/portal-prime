@@ -40,19 +40,25 @@ internal class RoomLookPicture private constructor(private var jpeg: ByteArray?)
     /** Best first; the first one that fits is sent. */
     val QUALITIES = listOf(80, 65, 50, 35)
 
-    /** Null when the frame can't be compressed to [MAX_BYTES]. The working copy of the frame is wiped. */
+    /** Null when the frame can't be compressed to [MAX_BYTES]. The working copy of the frame and every try are wiped. */
     fun from(frame: YuvFrame, encoder: RoomLookEncoder = RoomLookJpeg): RoomLookPicture? {
       val nv21 = nv21(frame)
       try {
-        return QUALITIES.firstNotNullOfOrNull { q -> encoder.encode(nv21, frame.width, frame.height, q)?.let(::of) }
+        return QUALITIES.firstNotNullOfOrNull { q -> encoder.encode(nv21, frame.width, frame.height, q)?.let { cleaned(it) } }
       } finally {
         nv21.fill(0)
       }
     }
 
     /** A picture from JPEG bytes, stripped of metadata; null when it is too big or not a JPEG. */
-    fun of(jpeg: ByteArray): RoomLookPicture? =
-        JpegMetadata.without(jpeg)?.takeIf { it.size <= MAX_BYTES }?.let { RoomLookPicture(it) }
+    fun of(jpeg: ByteArray): RoomLookPicture? {
+      val clean = JpegMetadata.without(jpeg) ?: return null
+      if (clean.size <= MAX_BYTES) return RoomLookPicture(clean)
+      clean.fill(0)
+      return null
+    }
+
+    private fun cleaned(encoded: ByteArray): RoomLookPicture? = try { of(encoded) } finally { encoded.fill(0) }
 
     /** The camera's three planes, with their padding, as tight NV21: all Y, then V and U in turns. */
     fun nv21(f: YuvFrame): ByteArray {
@@ -71,6 +77,19 @@ internal class RoomLookPicture private constructor(private var jpeg: ByteArray?)
   }
 }
 
+/** A buffer that can be wiped. Give it enough [size]: when it has to grow, the old array is left as it is. */
+internal class WipedStream(size: Int) : ByteArrayOutputStream(size) {
+  /** What was written, as a copy; the buffer itself is zeroes from now on. */
+  @Synchronized fun take(): ByteArray = toByteArray().also { wipe() }
+
+  @Synchronized fun wipe() {
+    buf.fill(0)
+    count = 0
+  }
+
+  internal fun isBlank(): Boolean = buf.all { it == 0.toByte() }
+}
+
 /** Removes everything a JPEG can carry besides the picture: EXIF, colour profiles, maker data, comments, a tail. Pure. */
 internal object JpegMetadata {
   private const val PREFIX = 0xFF
@@ -86,7 +105,11 @@ internal object JpegMetadata {
   /** The cleaned copy, or null when [jpeg] isn't a complete single-scan JPEG. */
   fun without(jpeg: ByteArray): ByteArray? {
     if (jpeg.size < 4 || at(jpeg, 0) != PREFIX || at(jpeg, 1) != START) return null
-    val out = ByteArrayOutputStream(jpeg.size)
+    val out = WipedStream(jpeg.size)
+    return try { copyWanted(jpeg, out) } finally { out.wipe() }
+  }
+
+  private fun copyWanted(jpeg: ByteArray, out: WipedStream): ByteArray? {
     out.write(jpeg, 0, 2)
     var i = 2
     while (i + 4 <= jpeg.size) {
@@ -115,9 +138,13 @@ internal object JpegMetadata {
 /** The Android compressor. */
 internal object RoomLookJpeg : RoomLookEncoder {
   override fun encode(nv21: ByteArray, width: Int, height: Int, quality: Int): ByteArray? {
-    val out = ByteArrayOutputStream()
-    val done = YuvImage(nv21, ImageFormat.NV21, width, height, null).compressToJpeg(Rect(0, 0, width, height), quality, out)
-    return if (done) out.toByteArray() else null
+    val out = WipedStream(nv21.size) // the raw frame's size: its JPEG is always smaller at these qualities
+    try {
+      val done = YuvImage(nv21, ImageFormat.NV21, width, height, null).compressToJpeg(Rect(0, 0, width, height), quality, out)
+      return if (done) out.take() else null
+    } finally {
+      out.wipe()
+    }
   }
 }
 

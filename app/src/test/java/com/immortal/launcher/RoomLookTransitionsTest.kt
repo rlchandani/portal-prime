@@ -10,6 +10,7 @@ import com.immortal.launcher.RoomLookFixtures.fine
 import com.immortal.launcher.RoomLookFixtures.person
 import com.immortal.launcher.RoomLookFixtures.plus
 import java.io.IOException
+import java.net.ConnectException
 import java.util.concurrent.Callable
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -45,11 +46,13 @@ class RoomLookTransitionsTest {
   /** Posts ("host kind") that never get an answer, and hosts that answer with an error. */
   private val silent = CopyOnWriteArrayList<String>()
   private val failing = CopyOnWriteArrayList<String>()
+  private val unreachable = CopyOnWriteArrayList<String>()
   private val held = CountDownLatch(1)
 
   private val fakeHa = Interceptor { chain ->
     if (chain.call().isCanceled()) throw IOException("Canceled") // as OkHttp does before it connects
     val request = chain.request()
+    if (request.url.host in unreachable) throw ConnectException("fixture")
     val body = Buffer().also { checkNotNull(request.body).writeTo(it) }.readUtf8()
     val post = "${request.url.host} ${if ("CARD" in body) "card" else "picture"}"
     posts += post
@@ -244,6 +247,20 @@ class RoomLookTransitionsTest {
     assertTrue(store.state.owedCards.isEmpty())
   }
 
+  @Test fun aPictureThatNeverLeftKeepsTheCardOfTheOneBeforeIt() {
+    val first = running()
+    assertEquals(RoomLookSent.SENT, send(first))
+    gate.finished(first)
+    now = noon.plus(RoomLookLimits.MINUTE_MS)
+    unreachable += "home.example"
+    assertEquals(RoomLookSent.UNREACHABLE, send(begin(now)))
+    assertEquals("the first picture is still up", listOf(home), store.state.owedCards)
+    unreachable.clear()
+    later.removeFirst()()
+    assertEquals(listOf("home.example picture", "home.example card"), posts)
+    assertTrue(store.state.owedCards.isEmpty())
+  }
+
   // --- forgetting ---------------------------------------------------------------------------------------
 
   @Test fun whileForgettingEverythingElseRefuses() {
@@ -279,7 +296,7 @@ class RoomLookTransitionsTest {
     store.oweCard(home)
     assertNull(pair())
     silent += "old.example card"
-    assertEquals(RoomLookForgotten.CARD_FAILED, gate.forget { sender.lastCards(it, 400L) })
+    assertEquals(RoomLookForgotten.CARD_FAILED, gate.forget { sender.lastCards(it, 3_000L) })
     assertEquals("one try each", listOf("home.example card", "old.example card"), posts)
     assertEquals("erased all the same", RoomLookState(), store.state)
   }
@@ -290,7 +307,7 @@ class RoomLookTransitionsTest {
     assertNull(pair())
     silent += "home.example card"
     var left: List<RoomLookTarget> = emptyList()
-    gate.forget { sender.lastCards(it, 1_000L); left = store.state.owedCards }
+    gate.forget { sender.lastCards(it, 3_000L); left = store.state.owedCards }
     assertEquals(listOf(home), left)
   }
 

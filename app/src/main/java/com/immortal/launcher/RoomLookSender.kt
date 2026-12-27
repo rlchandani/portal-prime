@@ -230,16 +230,16 @@ internal class RoomLookSender(
   /** The post is in [flight] before the question, so a permission that ends after a yes still cancels it. */
   private fun post(mine: Flight, limitMs: Long, leftMs: () -> Long = { Long.MAX_VALUE }): RoomLookSent {
     flight = mine
-    var watch: ScheduledFuture<*>? = null
+    var asking: ScheduledFuture<*>? = null
     try {
       val left = leftMs()
       if (left <= 0) return RoomLookSent.NOT_ALLOWED
       if (!mine.picture && hurry) return RoomLookSent.TIMEOUT
-      if (mine.picture) watch = watch(mine, leftMs)
+      if (mine.picture) asking = watch(mine, leftMs)
       val result = postOnce(mine.call, minOf(limitMs, left))
       return if (mine.cancelled && result != RoomLookSent.SENT) RoomLookSent.CANCELLED else result
     } finally {
-      watch?.cancel(false)
+      asking?.cancel(false)
       flight = null
     }
   }
