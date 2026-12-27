@@ -10,6 +10,8 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import kotlin.math.PI
 import kotlin.math.exp
@@ -97,6 +99,7 @@ internal object CallingRingtones {
 internal object CallRinger {
   private const val TAG = "HearthpaneCalling"
   private var track: AudioTrack? = null
+  private val main by lazy { Handler(Looper.getMainLooper()) }
 
   fun ring(context: Context) {
     val config = CallingConfig.load(context)
@@ -129,10 +132,14 @@ internal object CallRinger {
     runCatching { t.release() }
   }
 
+  /** How long a sound of [samples] played once keeps its track: its length, and time to leave the speaker. Pure. */
+  fun onceMs(samples: Int): Long = samples * MS_PER_S / CallingRingtones.SAMPLE_RATE + TAIL_MS
+
   private fun play(pcm: ShortArray, volumePct: Int, loop: Boolean,
       usage: Int = AudioAttributes.USAGE_NOTIFICATION_RINGTONE) {
     stop()
     if (volumePct <= 0) return
+    var built: AudioTrack? = null
     runCatching {
       val t = AudioTrack.Builder()
           .setAudioAttributes(AudioAttributes.Builder().setUsage(usage)
@@ -142,13 +149,21 @@ internal object CallRinger {
           .setTransferMode(AudioTrack.MODE_STATIC)
           .setBufferSizeInBytes(pcm.size * 2)
           .build()
+      built = t
       t.write(pcm, 0, pcm.size)
       if (loop) t.setLoopPoints(0, pcm.size, -1)
       t.setVolume(volumePct / PERCENT)
       t.play()
       track = t
-    }.onFailure { Log.w(TAG, "ring failed", it) }
+      // A static track never ends by itself: other apps would see it as still playing.
+      if (!loop) main.postDelayed({ if (track === t) stop() }, onceMs(pcm.size))
+    }.onFailure {
+      Log.w(TAG, "ring failed", it)
+      runCatching { built?.release() }
+    }
   }
 
   private const val PERCENT = 100f
+  private const val MS_PER_S = 1000L
+  private const val TAIL_MS = 500L
 }
