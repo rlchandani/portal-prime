@@ -68,7 +68,7 @@ internal object CallMessagePlayers {
   fun stored(context: Context, m: CallMessage): ExoPlayer? {
     val c = context.applicationContext
     val file = CallMessageStore.file(c, m.id)?.takeIf { it.exists() } ?: return null
-    val key = CallMessageCrypto.restKey(CallMessageKeys.dataKey(c, CallMessageStore.dir(c)), m.id)
+    val key = CallMessageCrypto.restKey(CallMessageKeys.dataKey(CallMessageStore.dir(c)), m.id)
     val factory = DataSource.Factory { CallMessageDataSource(file, key, m.id) }
     val source = ProgressiveMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(Uri.parse("hpvmsg://${m.id}")))
     return ExoPlayer.Builder(c).build().apply { setMediaSource(source); prepare() }

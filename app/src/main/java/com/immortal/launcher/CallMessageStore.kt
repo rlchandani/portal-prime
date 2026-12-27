@@ -92,7 +92,7 @@ internal object CallMessageStore {
     }
     val part = File(dir(c), put.id + PART)
     try {
-      val restKey = CallMessageCrypto.restKey(CallMessageKeys.dataKey(c, dir(c)), put.id)
+      val restKey = CallMessageCrypto.restKey(CallMessageKeys.dataKeyForNew(dir(c)), put.id)
       val transit = CallMessageCrypto.transitKey(requireNotNull(HouseholdKey.get(c)), put.id)
       FileOutputStream(part).use { fos ->
         val out = BufferedOutputStream(fos, CallMessageCrypto.SEALED_CHUNK)
@@ -138,7 +138,7 @@ internal object CallMessageStore {
     }
     val part = File(dir(c), id + PART)
     return try {
-      val restKey = CallMessageCrypto.restKey(CallMessageKeys.dataKey(c, dir(c)), id)
+      val restKey = CallMessageCrypto.restKey(CallMessageKeys.dataKeyForNew(dir(c)), id)
       FileOutputStream(part).use { fos ->
         val out = BufferedOutputStream(fos, CallMessageCrypto.SEALED_CHUNK)
         CallMessageCrypto.seal(restKey, id, java.io.BufferedInputStream(input, CallMessageLimits.CHUNK), plainBytes, out)

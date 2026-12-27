@@ -10,7 +10,6 @@ import android.content.Context
 import android.util.Log
 import com.immortal.launcher.youtube.YtKeystoreSecureStore
 import java.io.File
-import java.security.KeyStore
 import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -61,7 +60,8 @@ internal object WhosThereStore {
   /** Non-null when the saved people couldn't be read at start-up (shown in Settings › People). */
   val loadProblem: kotlinx.coroutines.flow.StateFlow<String?> = mutableLoadProblem
 
-  private fun secure(c: Context) = YtKeystoreSecureStore(File(dir(c), HOUSEHOLD_FILE), ALIAS)
+  private fun secure(c: Context) = YtKeystoreSecureStore(File(dir(c), HOUSEHOLD_FILE), ALIAS,
+      sharing = { listOf(File(dir(c), HOUSEHOLD_FILE), File(dir(c), UNREADABLE_FILE)) })
   private fun auditFile(c: Context) = File(dir(c), "audit.txt")
 
   private fun load(c: Context) {
@@ -139,7 +139,7 @@ internal object WhosThereStore {
   }
 
   private fun faces(c: Context) = WhosThereFaceFiles(secure(c), File(dir(c), UNREADABLE_FILE)) {
-    runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ALIAS) }
+    runCatching { SealingKeys.android.forget(ALIAS) }
         .onFailure { Log.w(TAG, "face key not deleted (${it.javaClass.simpleName})") }
   }
 }

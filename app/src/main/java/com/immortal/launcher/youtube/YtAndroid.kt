@@ -7,17 +7,14 @@
 package com.immortal.launcher.youtube
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import com.immortal.launcher.BuildConfig
 import com.immortal.launcher.Http
+import com.immortal.launcher.SealedFileDamagedException
+import com.immortal.launcher.SealingKeys
 import java.io.File
 import java.io.IOException
-import java.security.KeyStore
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -59,25 +56,33 @@ object YtAndroid {
 /**
  * AES-256-GCM file encrypted with a non-exportable Android Keystore key. Layout:
  * `[version][iv length][iv][ciphertext+tag]`. Writes go through a temp file + rename.
- * If the key is lost (app data cleared, Keystore reset) [load] throws and the store reads as
- * empty — the accounts simply sign in again.
+ *
+ * [load] throws when the file can't be opened: for good when the key is lost (app data cleared, Keystore reset), or just
+ * now when the Keystore doesn't answer. Use [com.immortal.launcher.readSealed] to tell them apart, and don't [save] over
+ * a file that may still be good. [sharing] lists every file sealed with [alias]; the key isn't replaced lightly while
+ * one exists.
  */
-class YtKeystoreSecureStore(private val file: File, private val alias: String = DEFAULT_ALIAS) : YtSecureStore {
+internal class YtKeystoreSecureStore(
+    private val file: File,
+    private val alias: String = DEFAULT_ALIAS,
+    private val sharing: () -> List<File> = { listOf(file) },
+    private val keys: SealingKeys = SealingKeys.android,
+) : YtSecureStore {
 
   override fun load(): String? {
     if (!file.isFile) return null
     val bytes = file.readBytes()
-    if (bytes.size < 2 || bytes[0] != VERSION) throw IOException("unsupported account file")
+    if (bytes.size < 2 || bytes[0] != VERSION) throw SealedFileDamagedException("unsupported account file")
     val ivLength = bytes[1].toInt()
-    if (ivLength <= 0 || bytes.size < 2 + ivLength) throw IOException("truncated account file")
+    if (ivLength <= 0 || bytes.size < 2 + ivLength) throw SealedFileDamagedException("truncated account file")
     val cipher = Cipher.getInstance(TRANSFORMATION)
-    cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, bytes, 2, ivLength))
+    cipher.init(Cipher.DECRYPT_MODE, keys.toOpen(alias), GCMParameterSpec(TAG_BITS, bytes, 2, ivLength))
     return String(cipher.doFinal(bytes, 2 + ivLength, bytes.size - 2 - ivLength), Charsets.UTF_8)
   }
 
   override fun save(text: String) {
     val cipher = Cipher.getInstance(TRANSFORMATION)
-    cipher.init(Cipher.ENCRYPT_MODE, key())
+    cipher.init(Cipher.ENCRYPT_MODE, keys.toSeal(alias) { sharing().any { it.isFile } })
     val iv = cipher.iv
     val sealed = cipher.doFinal(text.toByteArray(Charsets.UTF_8))
     val dir = file.parentFile
@@ -94,24 +99,10 @@ class YtKeystoreSecureStore(private val file: File, private val alias: String = 
     file.delete()
   }
 
-  private fun key(): SecretKey {
-    val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-    (keyStore.getKey(alias, null) as? SecretKey)?.let { return it }
-    val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-    generator.init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-        .setKeySize(KEY_BITS)
-        .build())
-    return generator.generateKey()
-  }
-
   private companion object {
     const val DEFAULT_ALIAS = "immortal.youtube.accounts"
-    const val ANDROID_KEYSTORE = "AndroidKeyStore"
     const val TRANSFORMATION = "AES/GCM/NoPadding"
     const val TAG_BITS = 128
-    const val KEY_BITS = 256
     const val VERSION: Byte = 1
   }
 }

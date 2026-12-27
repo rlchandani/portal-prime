@@ -91,11 +91,13 @@ internal class MemoryProfileStore(
     @Volatile private var instance: MemoryProfileStore? = null
 
     fun get(context: Context): MemoryProfileStore = instance ?: synchronized(this) {
-      instance ?: MemoryProfileStore(
-          File(context.applicationContext.noBackupFilesDir, DIR),
-          { file -> YtKeystoreSecureStore(file, ALIAS) },
-          { Log.i(TAG, it) },
-      ).also { instance = it }
+      instance ?: File(context.applicationContext.noBackupFilesDir, DIR).let { dir ->
+        MemoryProfileStore(dir, { file -> sealedFile(dir, file.name) }, { Log.i(TAG, it) })
+      }.also { instance = it }
     }
+
+    /** One file in [dir]. All of them (profiles, usage counts, chip feedback) share one key. */
+    fun sealedFile(dir: File, name: String): YtSecureStore =
+        YtKeystoreSecureStore(File(dir, name), ALIAS, sharing = { dir.listFiles().orEmpty().toList() })
   }
 }

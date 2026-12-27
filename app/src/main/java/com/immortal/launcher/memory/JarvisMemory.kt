@@ -17,7 +17,6 @@ import com.immortal.launcher.WhosThereRole
 import com.immortal.launcher.WhosThereStore
 import com.immortal.launcher.WhosThereView
 import com.immortal.launcher.jarvis.wake.JarvisWakeConfig
-import com.immortal.launcher.youtube.YtKeystoreSecureStore
 import java.io.File
 import java.time.ZoneId
 import java.util.concurrent.Executors
@@ -168,10 +167,9 @@ internal object JarvisMemory {
 
   private fun create(ctx: Context): Bound {
     val store = MemoryProfileStore.get(ctx)
-    val usageFile = File(File(ctx.noBackupFilesDir, MemoryProfileStore.DIR), USAGE_FILE)
-    val usageStore by lazy { YtKeystoreSecureStore(usageFile, MemoryProfileStore.ALIAS) }
-    val feedbackFile = File(File(ctx.noBackupFilesDir, MemoryProfileStore.DIR), FEEDBACK_FILE)
-    val feedbackStore by lazy { YtKeystoreSecureStore(feedbackFile, MemoryProfileStore.ALIAS) }
+    val dir = File(ctx.noBackupFilesDir, MemoryProfileStore.DIR)
+    val usageStore = MemoryProfileStore.sealedFile(dir, USAGE_FILE)
+    val feedbackStore = MemoryProfileStore.sealedFile(dir, FEEDBACK_FILE)
     val runtime = MemoryRuntime(
         load = store::load,
         save = store::save,

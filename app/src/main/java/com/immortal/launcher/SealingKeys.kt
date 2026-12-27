@@ -1,0 +1,150 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+package com.immortal.launcher
+
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Log
+import com.immortal.launcher.youtube.YtSecureStore
+import java.io.IOException
+import java.security.KeyStore
+import javax.crypto.AEADBadTagException
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+
+/** Where the keys of sealed files live: the Android Keystore, or a fake in tests. Any call may throw. */
+internal interface KeySource {
+  /** Null when there is no such key, and on Android also when the Keystore service can't be reached. */
+  fun find(alias: String): SecretKey?
+  /** Makes a new key. One that has this alias already is replaced, and everything sealed with it is lost. */
+  fun create(alias: String): SecretKey
+  fun delete(alias: String)
+}
+
+/** The Keystore doesn't answer properly right now. The file is as good as before and may open later. */
+internal class SealingKeyUnavailableException(why: String) : IOException("sealing key unavailable: $why")
+
+/** The Keystore works and doesn't have the key: what it sealed can never be opened again. */
+internal class SealingKeyLostException : IOException("sealing key lost")
+
+/** The file isn't one that was written here. */
+internal class SealedFileDamagedException(why: String) : IOException(why)
+
+/**
+ * The one way to a key for sealed files. A key that seems to be missing may only be out of reach for a moment, and making
+ * a new one then destroys the old one with every file it sealed. So opening a file never makes a key, and sealing one
+ * does only when no file needs the old key, or when the Keystore was seen working without it. One lock for the process:
+ * two first writes can't replace each other's key.
+ */
+internal class SealingKeys(
+    private val source: KeySource,
+    private val pause: (Long) -> Unit = { Thread.sleep(it) },
+    private val warn: (String) -> Unit = { Log.w(TAG, it) },
+) {
+  /** Throws [SealingKeyLostException] or [SealingKeyUnavailableException] when there is no key. */
+  fun toOpen(alias: String): SecretKey =
+      lookQuietly(alias) ?: synchronized(this) { lookHard(alias) } ?: throw SealingKeyLostException()
+
+  /** [inUse]: whether any file sealed with [alias] exists, also one that belongs to somebody else. */
+  fun toSeal(alias: String, inUse: () -> Boolean): SecretKey = lookQuietly(alias) ?: synchronized(this) {
+    val needed = inUse()
+    val found = if (needed) lookHard(alias) else look(alias)
+    found ?: create(alias).also {
+      if (needed) warn("the sealing key was lost; files sealed with it can't be opened any more")
+    }
+  }
+
+  /** Deletes the key: nothing sealed with it can be opened again. */
+  @Synchronized
+  fun forget(alias: String) = source.delete(alias)
+
+  /** The key, or null only when the Keystore works and doesn't have it. */
+  private fun lookHard(alias: String): SecretKey? {
+    repeat(TRIES) {
+      lookQuietly(alias)?.let { return it }
+      pause(PAUSE_MS)
+    }
+    if (!works()) throw SealingKeyUnavailableException("no answer")
+    return look(alias)
+  }
+
+  /** Makes, finds and deletes a key of its own: a Keystore out of reach answers "no such key" to everything. */
+  private fun works(): Boolean = runCatching {
+    source.create(PROBE)
+    (source.find(PROBE) != null).also { source.delete(PROBE) }
+  }.getOrDefault(false)
+
+  private fun lookQuietly(alias: String): SecretKey? = runCatching { source.find(alias) }.getOrNull()
+
+  // Only the kind of an exception goes on: its text isn't vetted.
+  private fun look(alias: String): SecretKey? = try {
+    source.find(alias)
+  } catch (e: Exception) {
+    throw SealingKeyUnavailableException(e.javaClass.simpleName)
+  }
+
+  private fun create(alias: String): SecretKey = try {
+    source.create(alias)
+  } catch (e: Exception) {
+    throw SealingKeyUnavailableException(e.javaClass.simpleName)
+  }
+
+  companion object {
+    private const val TAG = "HearthpaneKeys"
+    const val PROBE = "hearthpane.keystore.probe"
+    private const val TRIES = 3
+    private const val PAUSE_MS = 100L
+    val android = SealingKeys(AndroidKeySource)
+
+    /** Whether what failed to open with [e] is lost for good, rather than out of reach. */
+    fun isGone(e: Throwable): Boolean = e is SealingKeyLostException || e is AEADBadTagException || e is SealedFileDamagedException
+  }
+}
+
+private object AndroidKeySource : KeySource {
+  private const val KEYSTORE = "AndroidKeyStore"
+  private const val KEY_BITS = 256
+
+  private fun store(): KeyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+
+  override fun find(alias: String): SecretKey? = store().getKey(alias, null) as? SecretKey
+
+  override fun create(alias: String): SecretKey {
+    val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
+    generator.init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+        .setKeySize(KEY_BITS)
+        .build())
+    return generator.generateKey()
+  }
+
+  override fun delete(alias: String) = store().deleteEntry(alias)
+}
+
+/** What reading a sealed file came to. Whoever gets [Later] must not write over the file. */
+internal sealed interface SealedRead {
+  /** [text] is null when there is no file. */
+  class Text(val text: String?) : SealedRead
+  /** There is a file, but it can never be opened again. */
+  object Gone : SealedRead
+  /** It can't be read now and may be later. */
+  object Later : SealedRead
+}
+
+internal fun YtSecureStore.readSealed(): SealedRead = try {
+  SealedRead.Text(load())
+} catch (e: Exception) {
+  if (SealingKeys.isGone(e)) SealedRead.Gone else SealedRead.Later
+}
+
+/** What [decode] makes of the text (null for no file or one that is lost), or null when it can't be read now. */
+internal fun <T : Any> YtSecureStore.readSealedAs(decode: (String?) -> T): T? = when (val read = readSealed()) {
+  is SealedRead.Text -> decode(read.text)
+  SealedRead.Gone -> decode(null)
+  SealedRead.Later -> null
+}

@@ -111,7 +111,7 @@ internal object CallMessagePosters {
     val retriever = MediaMetadataRetriever()
     var source: SealedMessageSource? = null
     return try {
-      val key = CallMessageCrypto.restKey(CallMessageKeys.dataKey(c, CallMessageStore.dir(c)), m.id)
+      val key = CallMessageCrypto.restKey(CallMessageKeys.dataKey(CallMessageStore.dir(c)), m.id)
       source = SealedMessageSource(CallMessageCrypto.Reader(file, key, m.id))
       retriever.setDataSource(source)
       val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
