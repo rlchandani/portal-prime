@@ -33,10 +33,16 @@ class RoomLookScreenTest {
 
   // --- the pass ----------------------------------------------------------------------------------
 
-  @Test fun withoutAPassNothingOpens() = assertNull(RoomLookPass().take(1_000))
+  private val timers = mutableListOf<() -> Unit>()
+  private fun later(delayMs: Long, task: () -> Unit) {
+    assertEquals(RoomLookPass.VALID_MS, delayMs)
+    timers += task
+  }
+
+  @Test fun withoutAPassNothingOpens() = assertNull(RoomLookPass(::later).take(1_000))
 
   @Test fun aPassWorksOnce() {
-    val pass = RoomLookPass()
+    val pass = RoomLookPass(::later)
     val ask = Ask()
     pass.give(ask, 1_000)
     assertSame(ask, pass.take(1_000 + RoomLookPass.VALID_MS))
@@ -45,7 +51,7 @@ class RoomLookScreenTest {
   }
 
   @Test fun anUnusedPassEndsItsRequest() {
-    val pass = RoomLookPass()
+    val pass = RoomLookPass(::later)
     val late = Ask()
     pass.give(late, 1_000)
     assertNull(pass.take(1_001 + RoomLookPass.VALID_MS))
@@ -56,6 +62,30 @@ class RoomLookScreenTest {
     pass.drop()
     assertNull(pass.take(1_000))
     assertEquals(listOf(1, 1, 1), listOf(late.finished, replaced.finished, dropped.finished))
+  }
+
+  @Test fun aPassNobodyTakesEndsByItself() {
+    val noon = at("12:00")
+    val gate = RoomLookGate(repository())
+    assertNull(gate.pair(pairing, person))
+    assertNull(gate.allow(RoomLookTime.FOUR_HOURS, noon, person, fine))
+    val pass = RoomLookPass(::later)
+    pass.give(RoomLookRequest(gate, (gate.begin(noon, fine) as RoomLookStart.Go).ticket), 1_000)
+    timers.single()()
+    assertTrue("not already running", gate.begin(noon.plus(RoomLookLimits.HOUR_MS), fine) is RoomLookStart.Go)
+    assertNull(pass.take(1_000))
+  }
+
+  @Test fun anOlderTimerLeavesTheNextPassAlone() {
+    val pass = RoomLookPass(::later)
+    val ask = Ask()
+    pass.give(ask, 1_000)
+    assertSame(ask, pass.take(1_000))
+    pass.give(ask, 4_000)
+    timers.first()()
+    assertSame(ask, pass.take(6_000))
+    timers.last()()
+    assertEquals("a taken one is the screen's to finish", 0, ask.finished)
   }
 
   @Test fun aRequestIsCheckedByTheGateAndGivenBack() {

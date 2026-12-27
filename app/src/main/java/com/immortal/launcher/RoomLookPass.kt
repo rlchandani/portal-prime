@@ -32,10 +32,15 @@ internal class RoomLookRequest(private val gate: RoomLookGate, private val ticke
  * The only way into [RoomLookActivity]: one ask, taken once, in memory, within [VALID_MS]. Everything in this app runs
  * in one process, so "not exported" alone would let the fleet agent, the phone remote or a deep link open the screen by
  * its name. Without a pass it closes before it draws anything.
+ *
+ * A screen that never comes leaves its pass here, so [later] ends it after [VALID_MS]: the gate would otherwise wait for
+ * that request until the next restart.
  */
-internal class RoomLookPass {
+internal class RoomLookPass(private val later: (delayMs: Long, task: () -> Unit) -> Unit) {
   private var ask: RoomLookAsk? = null
   private var untilMs = 0L
+  /** Tells a timer whether its pass is still the one here; the same ask may come twice. */
+  private var given = 0
 
   /** Right before starting the screen. An older one that was never used is over. */
   @Synchronized
@@ -43,14 +48,21 @@ internal class RoomLookPass {
     drop()
     ask = next
     untilMs = nowMs + VALID_MS
+    val mine = ++given
+    later(VALID_MS) { expire(mine) }
+  }
+
+  @Synchronized
+  private fun expire(number: Int) {
+    if (number == given) drop()
   }
 
   @Synchronized
   fun take(nowMs: Long): RoomLookAsk? {
-    val given = ask ?: return null
+    val taken = ask ?: return null
     ask = null
-    if (nowMs <= untilMs) return given
-    given.finished()
+    if (nowMs <= untilMs) return taken
+    taken.finished()
     return null
   }
 
@@ -63,6 +75,6 @@ internal class RoomLookPass {
 
   companion object {
     const val VALID_MS = 5_000L
-    val shared = RoomLookPass()
+    val shared = RoomLookPass { delayMs, task -> CameraOwner.later(delayMs, task) }
   }
 }
