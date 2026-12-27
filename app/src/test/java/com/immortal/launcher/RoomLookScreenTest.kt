@@ -1,0 +1,144 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+package com.immortal.launcher
+
+import com.immortal.launcher.RoomLookFixtures.at
+import com.immortal.launcher.RoomLookFixtures.fine
+import com.immortal.launcher.RoomLookFixtures.pairing
+import com.immortal.launcher.RoomLookFixtures.person
+import com.immortal.launcher.RoomLookFixtures.plus
+import com.immortal.launcher.RoomLookFixtures.repository
+import com.immortal.launcher.RoomLookFixtures.zone
+import java.util.Locale
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** What the picture screen stands on: its pass, the turn of the picture, the brightness, the microphone, the words. */
+class RoomLookScreenTest {
+  private class Ask : RoomLookAsk {
+    var finished = 0
+    override val title = "ask"
+    override fun refusal(now: RoomLookMoment, facts: RoomLookFacts): RoomLookRefusal? = null
+    override fun finished() { finished++ }
+  }
+
+  // --- the pass ----------------------------------------------------------------------------------
+
+  @Test fun withoutAPassNothingOpens() = assertNull(RoomLookPass().take(1_000))
+
+  @Test fun aPassWorksOnce() {
+    val pass = RoomLookPass()
+    val ask = Ask()
+    pass.give(ask, 1_000)
+    assertSame(ask, pass.take(1_000 + RoomLookPass.VALID_MS))
+    assertNull(pass.take(1_000))
+    assertEquals("the screen finishes it", 0, ask.finished)
+  }
+
+  @Test fun anUnusedPassEndsItsRequest() {
+    val pass = RoomLookPass()
+    val late = Ask()
+    pass.give(late, 1_000)
+    assertNull(pass.take(1_001 + RoomLookPass.VALID_MS))
+    val replaced = Ask()
+    val dropped = Ask()
+    pass.give(replaced, 1_000)
+    pass.give(dropped, 1_000)
+    pass.drop()
+    assertNull(pass.take(1_000))
+    assertEquals(listOf(1, 1, 1), listOf(late.finished, replaced.finished, dropped.finished))
+  }
+
+  @Test fun aRequestIsCheckedByTheGateAndGivenBack() {
+    val noon = at("12:00")
+    val gate = RoomLookGate(repository())
+    assertNull(gate.pair(pairing, person))
+    assertNull(gate.allow(RoomLookTime.FOUR_HOURS, noon, person, fine))
+    val ask = RoomLookRequest(gate, (gate.begin(noon, fine) as RoomLookStart.Go).ticket)
+    assertNull(ask.refusal(noon, fine))
+    assertEquals(RoomLookRefusal.IN_CALL, ask.refusal(noon, fine.copy(inCall = true)))
+    val later = noon.plus(RoomLookLimits.HOUR_MS)
+    assertEquals(RoomLookStart.Refused(RoomLookRefusal.ALREADY_RUNNING), gate.begin(later, fine))
+    repeat(2) { ask.finished() }
+    assertTrue(gate.begin(later, fine) is RoomLookStart.Go)
+    assertEquals(RoomLookRefusal.NOT_RUNNING, ask.refusal(later, fine))
+  }
+
+  // --- upright -----------------------------------------------------------------------------------
+
+  /** 4x2 with two chroma pairs: Y rows abcd, efgh; then V1 U1 V2 U2. */
+  private val flat = "abcdefgh1a2b".toByteArray()
+
+  private fun turned(degrees: Int) = String(RoomLookTurn.nv21(flat, 4, 2, degrees))
+
+  @Test fun aPictureTurnsClockwise() {
+    assertEquals("abcdefgh1a2b", turned(0))
+    assertEquals("eafbgchd1a2b", turned(90))
+    assertEquals("hgfedcba2b1a", turned(180))
+    assertEquals("dhcgbfae2b1a", turned(270))
+  }
+
+  @Test fun aQuarterAndThreeQuartersIsTheSamePictureAgain() {
+    val src = ByteArray(8 * 6 * 3 / 2) { it.toByte() }
+    assertArrayEquals(src, RoomLookTurn.nv21(RoomLookTurn.nv21(src, 8, 6, 90), 6, 8, 270))
+  }
+
+  @Test fun onlyAnUprightMiniTurnsThePicture() {
+    (0..3).forEach { assertEquals(0, RoomLookTurn.picture(portrait = false, display = it)) }
+    assertEquals(listOf(270, 90, 270, 270), (0..3).map { RoomLookTurn.picture(portrait = true, display = it) })
+    assertEquals("mirrored, so the other way", listOf(90, 270, 90, 90), (0..3).map { RoomLookTurn.preview(portrait = true, display = it) })
+    assertEquals(0, RoomLookTurn.preview(portrait = false, display = 1))
+  }
+
+  // --- the facts --------------------------------------------------------------------------------
+
+  @Test fun theScreenIsBrightFromItsThreshold() {
+    val limit = RoomLookBrightness.BRIGHT_PERCENT
+    assertEquals(true, RoomLookBrightness.bright(-1f, limit))
+    assertEquals(false, RoomLookBrightness.bright(-1f, limit - 1))
+    assertNull(RoomLookBrightness.bright(-1f, null))
+    assertEquals("the window's own brightness wins", false, RoomLookBrightness.bright(0.05f, 100))
+    assertEquals(true, RoomLookBrightness.bright(1f, null))
+  }
+
+  @Test fun theWakeWordsOwnRecordingIsNotSomeoneTalking() {
+    val mic = RoomLookMicWatch()
+    assertTrue("a recording and no wake word", mic.busy(1, false, 0))
+    assertFalse(mic.busy(1, true, 1_000))
+    assertTrue(mic.busy(2, true, 1_000))
+    assertFalse("still closing", mic.busy(1, false, 1_000 + RoomLookMicWatch.GRACE_MS))
+    assertTrue(mic.busy(1, false, 1_001 + RoomLookMicWatch.GRACE_MS))
+    assertFalse(mic.busy(0, false, 99_000))
+  }
+
+  // --- the words --------------------------------------------------------------------------------
+
+  @Test fun theLineSaysWhenItEnds() {
+    val six = at("18:00").wallMs
+    assertEquals("Pictures allowed until 6:00 PM", RoomLookCopy.allowedUntil(six, zone, use24 = false, locale = Locale.US))
+    assertEquals("Pictures allowed until 18:00", RoomLookCopy.allowedUntil(six, zone, use24 = true, locale = Locale.US))
+  }
+
+  @Test fun theWordsAreTheAgreedOnes() {
+    assertEquals("Let Home Assistant ask for a picture", RoomLookCopy.SWITCH)
+    assertEquals("Off unless someone turns it on here. One picture at a time, never sound. Everyone in the room sees a countdown " +
+        "and can say no.", RoomLookCopy.HELP)
+    assertEquals(listOf("For 1 hour", "For 4 hours", "Until quiet hours (12 hours at most)"), RoomLookTime.entries.map(RoomLookCopy::time))
+    assertEquals("Home Assistant wants a picture of this room.", RoomLookCopy.HA_TITLE)
+    assertEquals("Camera covered or too dark", RoomLookCopy.end(RoomLookEnd.CoveredOrDark))
+  }
+
+  @Test fun everyEndThatStaysUpSaysWhy() {
+    val ends = listOf(RoomLookEnd.CoveredOrDark, RoomLookEnd.NoPicture) + RoomLookRefusal.entries.map { RoomLookEnd.Refused(it) }
+    ends.filter { !it.leavesAtOnce }.forEach { assertFalse(it.code, RoomLookCopy.end(it).isNullOrBlank()) }
+  }
+}

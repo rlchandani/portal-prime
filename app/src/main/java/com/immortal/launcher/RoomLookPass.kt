@@ -1,0 +1,68 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+package com.immortal.launcher
+
+/** Who a picture is for: what the screen says, what is checked while it runs, and what its end means. */
+internal interface RoomLookAsk {
+  val title: String
+  fun refusal(now: RoomLookMoment, facts: RoomLookFacts): RoomLookRefusal?
+  /** The screen is done with it, however it went. May be called more than once. */
+  fun finished()
+}
+
+/** "Try a picture here": nothing is asked of Home Assistant and the picture never leaves the Portal. */
+internal object RoomLookTryHere : RoomLookAsk {
+  override val title: String get() = RoomLookCopy.TRY_TITLE
+  override fun refusal(now: RoomLookMoment, facts: RoomLookFacts) = RoomLookPolicy.testRefusal(now, facts)
+  override fun finished() = Unit
+}
+
+/** A request [gate] said yes to. */
+internal class RoomLookRequest(private val gate: RoomLookGate, private val ticket: RoomLookTicket) : RoomLookAsk {
+  override val title: String get() = RoomLookCopy.HA_TITLE
+  override fun refusal(now: RoomLookMoment, facts: RoomLookFacts) = gate.check(ticket, now, facts)
+  override fun finished() = gate.finished(ticket)
+}
+
+/**
+ * The only way into [RoomLookActivity]: one ask, taken once, in memory, within [VALID_MS]. Everything in this app runs
+ * in one process, so "not exported" alone would let the fleet agent, the phone remote or a deep link open the screen by
+ * its name. Without a pass it closes before it draws anything.
+ */
+internal class RoomLookPass {
+  private var ask: RoomLookAsk? = null
+  private var untilMs = 0L
+
+  /** Right before starting the screen. An older one that was never used is over. */
+  @Synchronized
+  fun give(next: RoomLookAsk, nowMs: Long) {
+    drop()
+    ask = next
+    untilMs = nowMs + VALID_MS
+  }
+
+  @Synchronized
+  fun take(nowMs: Long): RoomLookAsk? {
+    val given = ask ?: return null
+    ask = null
+    if (nowMs <= untilMs) return given
+    given.finished()
+    return null
+  }
+
+  /** The screen couldn't be started. */
+  @Synchronized
+  fun drop() {
+    ask?.finished()
+    ask = null
+  }
+
+  companion object {
+    const val VALID_MS = 5_000L
+    val shared = RoomLookPass()
+  }
+}

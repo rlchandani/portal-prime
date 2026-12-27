@@ -32,7 +32,7 @@ internal object RoomLookFixtures {
 
   /** Everything as it must be for a picture. */
   val fine = RoomLookFacts(cameraGranted = true, inFront = true, screenAwake = true, screenBright = true, inCall = false,
-      jarvisTalking = false, kidsMode = false, guestMode = false, recognitionPaused = false, quiet = nights, haMark = mark,
+      jarvisTalking = false, alarm = false, kidsMode = false, guestMode = false, recognitionPaused = false, quiet = nights, haMark = mark,
       zone = zone)
 
   /** [broken]: neither reads nor writes. [unreadable]: writes still work, which is what makes it dangerous. */

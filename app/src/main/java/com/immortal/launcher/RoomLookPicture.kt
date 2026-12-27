@@ -37,16 +37,28 @@ internal class RoomLookPicture private constructor(private var jpeg: ByteArray?)
 
   companion object {
     const val MAX_BYTES = 200 * 1024
+    private const val HALF_TURN = 180
     /** Best first; the first one that fits is sent. */
     val QUALITIES = listOf(80, 65, 50, 35)
 
-    /** Null when the frame can't be compressed to [MAX_BYTES]. The working copy of the frame and every try are wiped. */
-    fun from(frame: YuvFrame, encoder: RoomLookEncoder = RoomLookJpeg): RoomLookPicture? {
-      val nv21 = nv21(frame)
+    /**
+     * Null when the frame can't be compressed to [MAX_BYTES]. [turn] is how far it must turn clockwise to be upright
+     * ([RoomLookTurn.picture]). The working copies of the frame and every try are wiped.
+     */
+    fun from(frame: YuvFrame, turn: Int = 0, encoder: RoomLookEncoder = RoomLookJpeg): RoomLookPicture? {
+      val raw = nv21(frame)
       try {
-        return QUALITIES.firstNotNullOfOrNull { q -> encoder.encode(nv21, frame.width, frame.height, q)?.let { cleaned(it) } }
+        val nv21 = RoomLookTurn.nv21(raw, frame.width, frame.height, turn)
+        try {
+          val sideways = turn % HALF_TURN != 0
+          val width = if (sideways) frame.height else frame.width
+          val height = if (sideways) frame.width else frame.height
+          return QUALITIES.firstNotNullOfOrNull { q -> encoder.encode(nv21, width, height, q)?.let { cleaned(it) } }
+        } finally {
+          nv21.fill(0)
+        }
       } finally {
-        nv21.fill(0)
+        raw.fill(0)
       }
     }
 

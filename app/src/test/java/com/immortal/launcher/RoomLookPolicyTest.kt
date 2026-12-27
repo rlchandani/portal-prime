@@ -57,6 +57,7 @@ class RoomLookPolicyTest {
         fine.copy(screenBright = false) to RoomLookRefusal.SCREEN_DIM,
         fine.copy(inCall = true) to RoomLookRefusal.IN_CALL,
         fine.copy(jarvisTalking = true) to RoomLookRefusal.JARVIS,
+        fine.copy(alarm = true) to RoomLookRefusal.ALARM,
         fine.copy(kidsMode = true) to RoomLookRefusal.KIDS_MODE,
         fine.copy(guestMode = true) to RoomLookRefusal.GUEST_MODE,
         fine.copy(recognitionPaused = true) to RoomLookRefusal.RECOGNITION_PAUSED)
@@ -71,11 +72,29 @@ class RoomLookPolicyTest {
         fine.copy(screenBright = null) to RoomLookRefusal.SCREEN_DIM,
         fine.copy(inCall = null) to RoomLookRefusal.IN_CALL,
         fine.copy(jarvisTalking = null) to RoomLookRefusal.JARVIS,
+        fine.copy(alarm = null) to RoomLookRefusal.ALARM,
         fine.copy(kidsMode = null) to RoomLookRefusal.KIDS_MODE,
         fine.copy(guestMode = null) to RoomLookRefusal.GUEST_MODE,
         fine.copy(recognitionPaused = null) to RoomLookRefusal.RECOGNITION_PAUSED,
         fine.copy(quiet = null) to RoomLookRefusal.QUIET_HOURS)
     cases.forEach { (facts, expected) -> assertEquals(expected, why(allowed().begin(noon, facts))) }
+  }
+
+  @Test fun aTestPictureNeedsNoPairingButTheSameRoom() {
+    assertNull(RoomLookPolicy.testRefusal(noon, fine.copy(haMark = null)))
+    assertEquals(RoomLookRefusal.QUIET_HOURS, RoomLookPolicy.testRefusal(at("23:00"), fine))
+    assertEquals(RoomLookRefusal.QUIET_HOURS, RoomLookPolicy.testRefusal(noon, fine.copy(quiet = null)))
+    assertEquals(RoomLookRefusal.SCREEN_DIM, RoomLookPolicy.testRefusal(noon, fine.copy(screenBright = false)))
+    assertEquals(RoomLookRefusal.IN_CALL, RoomLookPolicy.testRefusal(noon, fine.copy(inCall = true)))
+    assertEquals(RoomLookRefusal.ALARM, RoomLookPolicy.testRefusal(noon, fine.copy(alarm = true)))
+    assertEquals(RoomLookRefusal.RECOGNITION_PAUSED, RoomLookPolicy.testRefusal(noon, fine.copy(recognitionPaused = null)))
+  }
+
+  @Test fun aTestPictureNeedsATouchAtThePortalButNoHold() {
+    assertTrue(person.copy(held = false).here)
+    assertTrue(!person.copy(remoteQuiet = false).here)
+    assertTrue(!person.copy(appUpMs = CallInPerson.REMOTE_QUIET_MS - 1).here)
+    assertTrue(!person.copy(held = false).present)
   }
 
   @Test fun aPassingRefusalKeepsThePermission() {

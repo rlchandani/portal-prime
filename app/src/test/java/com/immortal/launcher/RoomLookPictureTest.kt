@@ -50,6 +50,19 @@ class RoomLookPictureTest {
 
   private fun jpegOf(size: Int) = start + table + scan + ByteArray(size - (start + table + scan + end).size) { 1 } + end
 
+  @Test fun aTurnedPictureIsTallAndItsFrameIsWiped() {
+    var copy = ByteArray(0)
+    val picture = RoomLookPicture.from(YuvFrame(4, 2, ByteArray(8) { 9 }, 4, ByteArray(2) { 9 }, ByteArray(2) { 9 }, 2, 1, 0L),
+        turn = 270) { nv21, w, h, _ ->
+      copy = nv21
+      assertEquals(2, w)
+      assertEquals(4, h)
+      plain.copyOf()
+    }
+    assertNotNull(picture)
+    assertTrue(copy.isNotEmpty() && copy.all { it == 0.toByte() })
+  }
+
   @Test fun theBestQualityThatFitsIsUsed() {
     val tried = mutableListOf<Int>()
     val picture = RoomLookPicture.from(frame) { _, w, h, q ->

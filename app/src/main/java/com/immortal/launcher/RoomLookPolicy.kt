@@ -26,6 +26,7 @@ internal enum class RoomLookRefusal(val code: String) {
   SCREEN_DIM("screen_dim"),
   IN_CALL("in_call"),
   JARVIS("jarvis"),
+  ALARM("alarm"),
   KIDS_MODE("kids_mode"),
   GUEST_MODE("guest_mode"),
   RECOGNITION_PAUSED("recognition_paused"),
@@ -55,6 +56,8 @@ internal data class RoomLookFacts(
     /** Any call: Hearthpane's (ringing included), Meta's or another app's. */
     val inCall: Boolean?,
     val jarvisTalking: Boolean?,
+    /** A ringing alarm, the sunrise light or a critical alert has the screen ([ScreenOwner.interrupting]). */
+    val alarm: Boolean?,
     val kidsMode: Boolean?,
     val guestMode: Boolean?,
     /** "Don't recognise me" is running for the household. */
@@ -73,7 +76,9 @@ internal data class RoomLookPerson(
     /** How long this process has run: the record of remote input is in memory, so a fresh start knows nothing. */
     val appUpMs: Long,
 ) {
-  val present: Boolean get() = held && remoteQuiet && appUpMs >= CallInPerson.REMOTE_QUIET_MS
+  /** The touch came from this Portal's own screen. Enough for a test picture, which leaves nothing on and goes nowhere. */
+  val here: Boolean get() = remoteQuiet && appUpMs >= CallInPerson.REMOTE_QUIET_MS
+  val present: Boolean get() = held && here
 }
 
 /** Whether a picture may be taken. Pure, so every refusal is tested on the JVM; [RoomLookGate] holds the state. */
@@ -85,6 +90,16 @@ internal object RoomLookPolicy {
   /** Everything but the limits: asked at the request, during the countdown and right before the picture leaves. */
   fun refusal(pairing: RoomLookPairing?, grant: RoomLookGrant?, now: RoomLookMoment, facts: RoomLookFacts): RoomLookRefusal? =
       permission(pairing, grant, now, facts) ?: screen(facts) ?: people(facts)
+
+  /**
+   * The same for "Try a picture here", whose picture stays on this Portal: every check on the room and the screen, but
+   * no pairing, permission or limit.
+   */
+  fun testRefusal(now: RoomLookMoment, facts: RoomLookFacts): RoomLookRefusal? {
+    val quiet = facts.quiet ?: return RoomLookRefusal.QUIET_HOURS
+    if (RoomLookWindow.quietAt(now.wallMs, quiet, facts.zone)) return RoomLookRefusal.QUIET_HOURS
+    return screen(facts) ?: people(facts)
+  }
 
   private fun permission(pairing: RoomLookPairing?, grant: RoomLookGrant?, now: RoomLookMoment,
                          facts: RoomLookFacts): RoomLookRefusal? = when {
@@ -105,6 +120,7 @@ internal object RoomLookPolicy {
   private fun people(f: RoomLookFacts): RoomLookRefusal? = when {
     f.inCall != false -> RoomLookRefusal.IN_CALL
     f.jarvisTalking != false -> RoomLookRefusal.JARVIS
+    f.alarm != false -> RoomLookRefusal.ALARM
     f.kidsMode != false -> RoomLookRefusal.KIDS_MODE
     f.guestMode != false -> RoomLookRefusal.GUEST_MODE
     f.recognitionPaused != false -> RoomLookRefusal.RECOGNITION_PAUSED
