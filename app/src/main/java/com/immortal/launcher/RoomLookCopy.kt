@@ -44,6 +44,17 @@ internal object RoomLookCopy {
       "Pictures allowed until " +
           DateTimeFormatter.ofPattern(if (use24) "H:mm" else "h:mm a", locale).format(Instant.ofEpochMilli(untilMs).atZone(zone))
 
+  /** What a screen reader says at [step], in one place that stays, so each change is spoken. */
+  fun spoken(title: String, step: RoomLookStep?): String = when (step) {
+    null -> title
+    is RoomLookStep.Countdown -> if (step.seconds == COUNT_FROM) "$title ${step.seconds}" else "${step.seconds}"
+    RoomLookStep.Taking, RoomLookStep.Keeping -> TAKING
+    RoomLookStep.Picture -> PICTURE
+    is RoomLookStep.Ended -> end(step.end).orEmpty()
+  }
+
+  private const val COUNT_FROM = 5
+
   /** The last line on the screen; null when it closes without one. */
   fun end(end: RoomLookEnd): String? = when (end) {
     RoomLookEnd.NotNow, RoomLookEnd.Closed -> null

@@ -13,6 +13,7 @@ import com.immortal.launcher.RoomLookFixtures.person
 import com.immortal.launcher.RoomLookFixtures.plus
 import com.immortal.launcher.RoomLookFixtures.repository
 import com.immortal.launcher.RoomLookFixtures.zone
+import java.io.File
 import java.util.Locale
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -174,6 +175,15 @@ class RoomLookScreenTest {
     assertEquals(listOf("For 1 hour", "For 4 hours", "Until quiet hours (12 hours at most)"), RoomLookTime.entries.map(RoomLookCopy::time))
     assertEquals("Home Assistant wants a picture of this room.", RoomLookCopy.HA_TITLE)
     assertEquals("Camera covered or too dark", RoomLookCopy.end(RoomLookEnd.CoveredOrDark))
+  }
+
+  @Test fun theCountdownAndThePictureAreSpoken() {
+    val spoken = ((5 downTo 1).map { RoomLookStep.Countdown(it) } + RoomLookStep.Taking).map { RoomLookCopy.spoken("A picture.", it) }
+    assertEquals(listOf("A picture. 5", "4", "3", "2", "1", "Taking picture"), spoken)
+    assertEquals("Camera covered or too dark", RoomLookCopy.spoken("A picture.", RoomLookStep.Ended(RoomLookEnd.CoveredOrDark)))
+    val screens = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher"))
+        .first { it.isDirectory }.let { File(it, "RoomLookScreens.kt").readText() }
+    assertTrue("liveRegion = LiveRegionMode.Polite; contentDescription = RoomLookCopy.spoken(title, step)" in screens)
   }
 
   @Test fun everyEndThatStaysUpSaysWhy() {

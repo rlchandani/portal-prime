@@ -35,6 +35,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -49,11 +54,13 @@ internal fun RoomLookScreen(title: String, session: RoomLookSession?, picture: B
   BackHandler(onBack = onLeave)
   val step = session?.step?.collectAsState()?.value
   CaptureFrame(onCancel = onLeave, cameraOn = step == RoomLookStep.Taking, cancelLabel = null, onLabel = RoomLookCopy.CAMERA_ON) {
+    Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = RoomLookCopy.spoken(title, step) })
     when (step) {
       null -> CaptureTitle(title)
       is RoomLookStep.Countdown -> {
         CaptureTitle(title)
-        Text("${step.seconds}", color = Color.White, fontSize = 160.sp, lineHeight = 190.sp, fontWeight = FontWeight.Bold)
+        Text("${step.seconds}", color = Color.White, fontSize = 160.sp, lineHeight = 190.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clearAndSetSemantics {}) // the line above says it
         BigButton(RoomLookCopy.NOT_NOW, onLeave)
       }
       RoomLookStep.Taking, RoomLookStep.Keeping -> {
