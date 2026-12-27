@@ -126,8 +126,9 @@ class YtAccountsTest {
 
   /** The accounts file with a Keystore in front of it. [failure] is what reading it throws. */
   private class Guarded(var text: String?, var failure: Exception?) : YtSecureStore {
+    var full = false
     override fun load(): String? { failure?.let { throw it }; return text }
-    override fun save(text: String) { this.text = text; failure = null }
+    override fun save(text: String) { if (full) throw java.io.IOException("full"); this.text = text; failure = null }
     override fun clear() { text = null }
   }
 
@@ -145,6 +146,33 @@ class YtAccountsTest {
     store.upsert(account("UC-C"), "RT-C")
     assertEquals(listOf("UC-A", "UC-B", "UC-C"), store.accounts.value.map { it.id })
     assertEquals(listOf("UC-A", "UC-B", "UC-C"), YtAccountStore(Guarded(file.text, null)).accounts.value.map { it.id })
+  }
+
+  @Test fun aFailedFirstReadIsRepeatedAndASignInMadeMeanwhileIsStored() = runBlocking {
+    val file = Guarded(storedAccounts("UC-A" to "RT-A"), java.io.IOException("away"))
+    val waiting = ArrayDeque<Pair<Long, suspend () -> Unit>>()
+    val store = YtAccountStore(file) { ms, task -> waiting += ms to task }
+    store.upsert(account("UC-B"), "RT-B")
+    repeat(12) { waiting.removeFirst().second() }
+    assertEquals("one try at a time, less and less often", YtAccountStore.RETRY_MAX_MS, waiting.single().first)
+    file.failure = null
+    waiting.removeFirst().second()
+    assertEquals(listOf("UC-A", "UC-B"), store.accounts.value.map { it.id })
+    assertEquals("UC-B", store.active.value?.id)
+    assertEquals(listOf("UC-A", "UC-B"), YtAccountStore(Guarded(file.text, null)).accounts.value.map { it.id })
+    assertTrue("and then it stops", waiting.isEmpty())
+  }
+
+  @Test fun aSignInThatCouldNotBeWrittenIsWrittenLater() = runBlocking {
+    val file = Guarded(null, null).apply { full = true }
+    val waiting = ArrayDeque<suspend () -> Unit>()
+    val store = YtAccountStore(file) { _, task -> waiting += task }
+    assertTrue(waiting.isEmpty())
+    store.upsert(account("UC-B"), "RT-B")
+    file.full = false
+    waiting.removeFirst()()
+    assertEquals(listOf("UC-B"), YtAccountStore(Guarded(file.text, null)).accounts.value.map { it.id })
+    assertTrue(waiting.isEmpty())
   }
 
   @Test fun afterARealKeyLossSigningInAgainIsStored() = runBlocking {

@@ -18,6 +18,11 @@ import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -32,6 +37,8 @@ object YtAndroid {
   private const val ACCOUNTS_FILE = "accounts.bin"
   private const val CACHE_DIR = "cache"
 
+  /** Lives as long as the process, like the library. */
+  private val retries = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   @Volatile private var instance: YouTubeMusicLibrary? = null
 
   /** The process-wide library (one token store, one search budget). */
@@ -49,6 +56,7 @@ object YtAndroid {
         secureStore = YtKeystoreSecureStore(File(root, ACCOUNTS_FILE)),
         cacheStore = YtFileCacheStore(File(root, CACHE_DIR)),
         clock = YtClock.SYSTEM,
+        later = { delayMs, task -> retries.launch { delay(delayMs); task() } },
     )
   }
 }

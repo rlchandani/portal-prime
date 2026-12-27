@@ -85,12 +85,20 @@ internal object YtAccountCodec {
  * Every change replaces the immutable snapshot, then persists it, then publishes it.
  *
  * Without a readable file there are no accounts. When it may only be out of reach, the next change reads it again first,
- * and it is never written over; when it is lost for good, signing in again starts a new one.
+ * and it is never written over; when it is lost for good, signing in again starts a new one. Until everything is read and
+ * stored it is also tried again by itself through [later] (a delay in ms and what to do then).
  */
-internal class YtAccountStore(private val secure: YtSecureStore) {
+internal class YtAccountStore(
+    private val secure: YtSecureStore,
+    private val later: (Long, suspend () -> Unit) -> Unit = { _, _ -> },
+) {
   private val mutex = Mutex()
   /** The file is there but couldn't be read when it was last needed. */
   @Volatile private var unread = false
+  /** The last write failed: the change is only in memory. */
+  private var unsaved = false
+  /** A next try is planned. This and [unsaved] are used under [mutex]. */
+  private var trying = false
   private val state = MutableStateFlow(read() ?: YtAccountsSnapshot.EMPTY)
 
   private val accountsState = MutableStateFlow(state.value.accounts.map { it.account })
@@ -99,6 +107,10 @@ internal class YtAccountStore(private val secure: YtSecureStore) {
   val snapshot: StateFlow<YtAccountsSnapshot> = state.asStateFlow()
   val accounts: StateFlow<List<YtAccount>> = accountsState.asStateFlow()
   val active: StateFlow<YtAccount?> = activeState.asStateFlow()
+
+  init {
+    planTry()
+  }
 
   fun refreshTokenFor(accountId: String): String? =
       state.value.accounts.firstOrNull { it.account.id == accountId }?.refreshToken
@@ -139,9 +151,37 @@ internal class YtAccountStore(private val secure: YtSecureStore) {
   private suspend fun update(change: (YtAccountsSnapshot) -> YtAccountsSnapshot) = mutex.withLock {
     val next = change(if (unread) withStored(state.value) else state.value)
     persist(next)
+    publish(next)
+    planTry()
+  }
+
+  private fun publish(next: YtAccountsSnapshot) {
     state.value = next
     accountsState.value = next.accounts.map { it.account }
     activeState.value = next.active?.account
+  }
+
+  private fun planTry() {
+    if (trying || !(unread || unsaved)) return
+    trying = true
+    tryLater(RETRY_FIRST_MS)
+  }
+
+  private fun tryLater(delayMs: Long): Unit = later(delayMs) {
+    if (!settle()) tryLater(minOf(delayMs * 2, RETRY_MAX_MS))
+  }
+
+  /** Reads what couldn't be read and stores what couldn't be stored. True when nothing is left to do. */
+  private suspend fun settle(): Boolean = mutex.withLock {
+    if (unread) {
+      val all = withStored(state.value)
+      if (!unread) {
+        persist(all)
+        publish(all)
+      }
+    } else if (unsaved) persist(state.value)
+    trying = unread || unsaved
+    !trying
   }
 
   /**
@@ -155,7 +195,9 @@ internal class YtAccountStore(private val secure: YtSecureStore) {
     }
     try {
       if (snapshot.accounts.isEmpty()) secure.clear() else secure.save(YtAccountCodec.encode(snapshot))
+      unsaved = false
     } catch (e: Exception) {
+      unsaved = true
       persistFailures++
     }
   }
@@ -180,5 +222,10 @@ internal class YtAccountStore(private val secure: YtSecureStore) {
     }
     unread = result == null
     return result
+  }
+
+  companion object {
+    const val RETRY_FIRST_MS = 6_000L // after a Keystore that was away is waited for again
+    const val RETRY_MAX_MS = 5 * 60_000L
   }
 }

@@ -48,10 +48,12 @@ class YouTubeMusicLibrary internal constructor(
     private val clock: YtClock,
     private val delay: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
     private val io: CoroutineContext = Dispatchers.IO,
+    /** Runs a repeated try at the accounts file after a delay in ms ([YtAccountStore]). */
+    later: (Long, suspend () -> Unit) -> Unit = { _, _ -> },
 ) {
   private val configured = client.isConfigured
   private val oauth = YtOAuthApi(transport, client)
-  private val store = YtAccountStore(secureStore)
+  private val store = YtAccountStore(secureStore, later)
   private val tokens = YtAccessTokens(store, oauth, clock)
   private val library = YtLibraryApi(YtApiClient(transport, tokens))
   private val cache = YtLibraryCache(cacheStore, clock)
