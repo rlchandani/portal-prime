@@ -206,7 +206,7 @@ internal class RoomLookRepository(private val secure: YtSecureStore, private val
   }
 }
 
-/** This Portal's store and clock. Nothing opens it yet: the settings page and the listener are later stages. */
+/** This Portal's store and clock. [RoomLookPortal] opens it; the listener is a later stage. */
 internal object RoomLookStore {
   private const val ALIAS = "hearthpane.room.look"
   private const val FILE = "look.bin"

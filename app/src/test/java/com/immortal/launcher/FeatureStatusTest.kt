@@ -72,6 +72,8 @@ class FeatureStatusTest {
     val pickable = HomeWidgetPicker.more(advanced = true, photoMemoryAllowed = true).mapNotNull(HomeWidgetPicker::status)
     val root = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher")).first { it.exists() }
     assertTrue("FeatureStatusNote(FeatureRegistry.WORLD_CLOCK_SEARCH" in File(root, "WorldClockSettingsContent.kt").readText())
-    assertEquals(FeatureRegistry.withoutSwitch, (pickable + FeatureRegistry.WORLD_CLOCK_SEARCH).toSet())
+    assertTrue("feature = FeatureRegistry.ROOM_PICTURE" in File(root, "RoomLookSettings.kt").readText())
+    assertEquals(FeatureRegistry.withoutSwitch,
+        (pickable + FeatureRegistry.WORLD_CLOCK_SEARCH + FeatureRegistry.ROOM_PICTURE).toSet())
   }
 }

@@ -107,12 +107,19 @@ object FeatureRegistry {
           note = "Not reliable yet: a Portal+ turned the camera off after about 7 seconds in our tests, and " +
               "\"Hey Jarvis\" can't listen while the camera is on.")
 
+  val ROOM_PICTURE =
+      FeatureStatus(
+          id = "room_picture",
+          title = "Pictures for Home Assistant",
+          stage = FeatureStage.EXPERIMENTAL,
+          note = "Not finished: Home Assistant can't be connected yet, and nobody has tried the picture screen on a Portal.")
+
   val all: List<FeatureStatus> =
       listOf(HOME_ASSISTANT_EXTRAS, WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK, SPOKEN_ANNOUNCEMENTS, SWIPE_PHOTOS,
-          PHOTO_DATE, LARGE_WEATHER, WAVE_PHOTO)
+          PHOTO_DATE, LARGE_WEATHER, WAVE_PHOTO, ROOM_PICTURE)
 
-  /** Opt-in without a switch (someone has to use or add them); their status is shown where they are found. */
-  val withoutSwitch: Set<FeatureStatus> = setOf(WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK)
+  /** Not a registered switch (someone has to use, add or allow them here); their status is shown where they are found. */
+  val withoutSwitch: Set<FeatureStatus> = setOf(WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK, ROOM_PICTURE)
 
   /** Why [entries] may not ship; empty when they are fine. */
   fun problems(entries: List<FeatureStatus>): List<String> = buildList {

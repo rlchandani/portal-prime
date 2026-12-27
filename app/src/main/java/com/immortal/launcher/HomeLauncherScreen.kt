@@ -674,6 +674,7 @@ internal fun LauncherScreen(
             }
             if (notePlacement == HomeNotePlacement.STRIP) HomeNoteStrip(shareHome, Modifier.fillMaxWidth().padding(top = 8.dp))
             SettingsSyncHomeCard(Modifier.padding(top = 8.dp))
+            RoomLookHomeLine(Modifier.padding(top = 8.dp))
             // "For you right now" (Jarvis personalization slice 2): only once a habit has formed, never in Customize.
             if (!editMode) HomeForYouRow(orderedApps, onLaunch, onOpenMusic,
                 Modifier.padding(top = if (homeLayout.compactLandscape) 8.dp else 16.dp))

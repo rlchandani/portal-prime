@@ -147,7 +147,8 @@ private val ID_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789"
 private fun newId(): String = SecureRandom().let { r -> String(CharArray(12) { ID_CHARS[r.nextInt(ID_CHARS.length)] }) }
 
 @Composable
-internal fun CaptureFrame(onCancel: () -> Unit, cameraOn: Boolean, cancelLabel: String = "Cancel", content: @Composable () -> Unit) {
+internal fun CaptureFrame(onCancel: () -> Unit, cameraOn: Boolean, cancelLabel: String? = "Cancel",
+                          onLabel: String = "Camera on for set-up · only a template of numbers is kept", content: @Composable () -> Unit) {
   Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0xFF1A1F2B), Color(0xFF0B0D12)))),
       contentAlignment = Alignment.TopCenter) {
     Column(Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -158,12 +159,14 @@ internal fun CaptureFrame(onCancel: () -> Unit, cameraOn: Boolean, cancelLabel: 
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
           if (cameraOn) Box(Modifier.size(14.dp).clip(CircleShape).background(Color(0xFF2BB673)))
           else WhosThereGlyph(WtGlyph.CAMERA_OFF, Color.White.copy(alpha = .8f), 24.dp)
-          Text(if (cameraOn) "Camera on for set-up · only a template of numbers is kept" else "Camera not in use",
+          Text(if (cameraOn) onLabel else "Camera not in use",
               color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
               overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
-        Spacer(Modifier.width(16.dp))
-        LightButton(cancelLabel, subtle = true, onClick = onCancel)
+        if (cancelLabel != null) {
+          Spacer(Modifier.width(16.dp))
+          LightButton(cancelLabel, subtle = true, onClick = onCancel)
+        }
       }
       Spacer(Modifier.height(48.dp))
       content()

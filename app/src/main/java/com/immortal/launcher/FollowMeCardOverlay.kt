@@ -54,6 +54,7 @@ internal object FollowMeCardOverlay {
   private var host: AccessibilityService? = null
   private var wm: WindowManager? = null
   private var view: View? = null
+  val showing: Boolean get() = view != null
   /**
    * The ask card or followed banner, kept through an accessibility unbind (uiautomator,
    * `adb install -r`, a system rebind): the process lives on, so the surface and its callbacks are

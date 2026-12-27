@@ -127,6 +127,7 @@ internal fun WhosTherePrivacyBlock() {
       WhosThereStore.updateSettings(context) { it.copy(hidePrivateNear = on) }
     }
   }
+  RoomLookSettingsBlock()
   SectionLabel("Always")
   Card {
     ALWAYS.forEachIndexed { i, (title, help) ->

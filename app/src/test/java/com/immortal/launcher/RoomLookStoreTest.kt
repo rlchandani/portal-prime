@@ -141,7 +141,8 @@ class RoomLookStoreTest {
   private fun kotlin(): List<File> = sources.walkTopDown().filter { it.extension == "kt" }.toList()
 
   /** Where the feature is named at all. A later stage adds its own screens here, never a network route. */
-  private val mayMention = setOf("FleetSecretPaths.kt")
+  private val mayMention = setOf("FleetSecretPaths.kt", "WhosThereSettingsBlocks.kt", "HomeLauncherScreen.kt",
+      "PhotoFramePreviewActivity.kt", "PhotoDreamService.kt")
 
   @Test fun nothingElseInTheAppReachesIt() {
     val named = Regex("RoomLook|room_look|room\\.look")
@@ -157,9 +158,13 @@ class RoomLookStoreTest {
     assertTrue("$found", found.isEmpty())
   }
 
-  @Test fun noManifestComponentAndNoSetting() {
+  @Test fun oneClosedScreenAndNoSetting() {
     val manifest = File(sources, "../../../../AndroidManifest.xml").canonicalFile.readText()
-    assertFalse("RoomLook" in manifest)
+    val screens = Regex("<(activity|activity-alias|service|receiver|provider)\\b[^>]*RoomLook[^>]*>").findAll(manifest).map { it.value }.toList()
+    assertEquals(1, screens.size)
+    val screen = screens.single()
+    assertTrue("android:name=\".RoomLookActivity\"" in screen && "android:exported=\"false\"" in screen)
+    assertTrue("no intent filter: nothing can link to it", screen.endsWith("/>"))
     val keys = (SettingsDomains.all + SettingsDomains.syncOnly).flatMap { d -> d.specs.map { "${d.id}.${it.key}" } } +
         SettingsSyncCatalog.household.keys
     val named = keys.filter { Regex("room_?(look|picture)", RegexOption.IGNORE_CASE).containsMatchIn(it) }
@@ -182,6 +187,34 @@ class RoomLookStoreTest {
     val mine = kotlin().filter { it.name.startsWith("RoomLook") }.joinToString("\n") { it.readText() }
     assertFalse("preferences are exported and synced", "getSharedPreferences" in mine)
     assertFalse(Regex("\\bSettingSpec\\b|\\bBoolSpec\\b|MqttPublisher|ServerSocket").containsMatchIn(mine))
+  }
+
+  @Test fun thePictureStaysOnThePortal() {
+    val calls = Regex("RoomLookSender\\(|\\.send\\(")
+    val callers = kotlin().filter { it.name.startsWith("RoomLook") && it.name != "RoomLookSender.kt" }
+        .filter { calls.containsMatchIn(it.readText()) }.map { it.name }
+    assertTrue("$callers", callers.isEmpty())
+    val screen = File(sources, "RoomLookActivity.kt").readText() + File(sources, "RoomLookScreens.kt").readText()
+    assertFalse(Regex("FileOutputStream|openFileOutput|cacheDir|filesDir|MediaStore|writeBytes|HttpURLConnection").containsMatchIn(screen))
+    assertTrue("FLAG_SECURE comes before anything is drawn",
+        screen.indexOf("FLAG_SECURE") in 0 until screen.indexOf("setContent {"))
+  }
+
+  @Test fun onlyTheSettingsPageStartsTheScreen() {
+    val starts = kotlin().filter { "RoomLookActivity::class" in it.readText() }.map { it.name }
+    assertEquals(listOf("RoomLookSettings.kt"), starts)
+    val gives = kotlin().filter { "RoomLookPass.shared.give(" in it.readText() }.map { it.name }
+    assertEquals(listOf("RoomLookPortal.kt"), gives)
+    val rows = File(sources, "SettingsBlocks.kt").readText()
+    assertFalse("search doesn't list it", "picture here" in rows || "ask for a picture" in rows)
+  }
+
+  @Test fun everyWayOutOfTheScreenFinishesTheRequest() {
+    val screen = File(sources, "RoomLookActivity.kt").readText()
+    assertTrue("ask?.finished()" in screen.substringAfter("override fun onDestroy()").substringBefore("\n  }"))
+    assertTrue("lostFront()" in screen.substringAfter("override fun onPause()").substringBefore("\n  }"))
+    assertTrue("else lostFront()" in screen.substringAfter("override fun onWindowFocusChanged(").substringBefore("\n  }"))
+    assertTrue("RoomLookSession(SystemClock.elapsedRealtime(), current::finished)" in screen)
   }
 
   @Test fun aPermissionIsNeverWrittenDown() {

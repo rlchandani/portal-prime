@@ -158,6 +158,7 @@ class PhotoFramePreviewActivity : ComponentActivity() {
     }
 
     setContentView(frame.view)
+    addContentView(RoomLookFrameLine.view(this), RoomLookFrameLine.layoutParams(this))
     // The "Hey Jarvis" listening indicator is the bottom-end tap-to-talk orb ([JarvisOrbView], shown here dimmed),
     // which breathes a ring while listening — so the frame no longer draws a separate ember dot.
     ImmortalDreamNavigation.attached(this)

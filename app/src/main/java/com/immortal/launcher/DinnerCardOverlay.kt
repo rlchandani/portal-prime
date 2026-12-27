@@ -74,6 +74,7 @@ internal object DinnerCardOverlay {
   private var host: AccessibilityService? = null
   private var wm: WindowManager? = null
   private var view: View? = null
+  val showing: Boolean get() = view != null
   /**
    * The card, kept through an accessibility unbind (uiautomator, `adb install -r`, a system rebind):
    * the process lives on, so the card and its [pendingReply] are held in memory ([OverlayHold]) and

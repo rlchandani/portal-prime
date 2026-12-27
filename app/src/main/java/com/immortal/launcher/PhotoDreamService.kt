@@ -133,6 +133,7 @@ class PhotoDreamService : DreamService() {
       true
     }
     setContentView(root)
+    addContentView(RoomLookFrameLine.view(this), RoomLookFrameLine.layoutParams(this))
     window?.let { FramePerformanceCapture.track(it, "PhotoDreamService") }
     DreamFrameCover.shown(this)
     frame.start()

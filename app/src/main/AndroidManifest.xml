@@ -251,6 +251,14 @@
             android:screenOrientation="unspecified"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:theme="@style/Theme.SampleApp.Navigation" />
+        <!-- One picture of this room, on the screen only. Closes unless Settings opened it (RoomLookPass). -->
+        <activity
+            android:name=".RoomLookActivity"
+            android:exported="false"
+            android:label="Picture of this room"
+            android:screenOrientation="unspecified"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:theme="@style/Theme.SampleApp.Navigation" />
         <activity
             android:name=".CountdownSettingsActivity"
             android:exported="false"
