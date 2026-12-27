@@ -60,6 +60,13 @@ internal object WhosThereStore {
   /** Non-null when the saved people couldn't be read at start-up (shown in Settings › People). */
   val loadProblem: kotlinx.coroutines.flow.StateFlow<String?> = mutableLoadProblem
 
+  private const val READ_TRIES = 3
+  private const val READ_PAUSE_MS = 500L
+  private const val LOST = "Faces saved on this Portal couldn't be read, so nobody is set up right now. " +
+      "Set people up again; recognition starts fresh."
+  private const val NOT_NOW = "Faces saved on this Portal can't be read at the moment. They are still here. " +
+      "Restart the Portal to try again."
+
   private fun secure(c: Context) = YtKeystoreSecureStore(File(dir(c), HOUSEHOLD_FILE), ALIAS,
       sharing = { listOf(File(dir(c), HOUSEHOLD_FILE), File(dir(c), UNREADABLE_FILE)) })
   private fun auditFile(c: Context) = File(dir(c), "audit.txt")
@@ -68,20 +75,43 @@ internal object WhosThereStore {
     val p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     settings.value = WhosThereSettings(p.getBoolean("enabled", false), p.getLong("paused_until", 0L),
         p.getBoolean("hide_private_near", true), p.getLong("consent_at", 0L))
-    people.loaded(runCatching { secure(c).load()?.let(WhosThereCodec::decode) }
-        .onFailure {
-          Log.w(TAG, "household file unreadable; starting empty (${it.javaClass.simpleName})")
-          // Move it aside instead of letting the next save overwrite it, and say so in Settings › People:
-          // an unreadable file silently became "nobody set up" and was then destroyed (found 2026-12-04).
-          val file = File(dir(c), HOUSEHOLD_FILE)
-          if (file.isFile && !file.renameTo(File(dir(c), UNREADABLE_FILE))) Log.w(TAG, "could not move the unreadable file aside")
-          mutableLoadProblem.value = "Faces saved on this Portal couldn't be read, so nobody is set up right now. " +
-              "Set people up again; recognition starts fresh."
-        }
-        .getOrNull() ?: WhosThereHousehold())
+    val saved = firstRead(c)
+    if (saved != null) people.loaded(saved) else {
+      Log.w(TAG, "household file out of reach; kept")
+      mutableLoadProblem.value = NOT_NOW
+      people.unread { readHousehold(c)?.also { if (mutableLoadProblem.value == NOT_NOW) mutableLoadProblem.value = null } }
+    }
     audit.value = runCatching { auditFile(c).takeIf { it.isFile }?.readText()?.let(WhosThereAudit::decode) }
         .getOrNull().orEmpty().let { WhosThereAudit.prune(it, System.currentTimeMillis()) }
     loadedFlow.value = true
+  }
+
+  /** The Keystore may need a moment right after a start. On [io], where waiting stops nobody. */
+  private fun firstRead(c: Context): WhosThereHousehold? {
+    repeat(READ_TRIES) {
+      readHousehold(c)?.let { return it }
+      Thread.sleep(READ_PAUSE_MS)
+    }
+    return readHousehold(c)
+  }
+
+  /** Null when the file can't be read now but may be later. One that is lost is moved aside, and nobody is set up. */
+  private fun readHousehold(c: Context): WhosThereHousehold? = when (val read = secure(c).readSealed()) {
+    is SealedRead.Text -> runCatching { read.text?.let(WhosThereCodec::decode) }
+        .onFailure { setAside(c, it.javaClass.simpleName) }.getOrNull() ?: WhosThereHousehold()
+    SealedRead.Gone -> WhosThereHousehold().also { setAside(c, "key lost or file damaged") }
+    SealedRead.Later -> null
+  }
+
+  /**
+   * Moves the file aside instead of letting the next save overwrite it, and says so in Settings › People: an unreadable
+   * file silently became "nobody set up" and was then destroyed (found 2026-12-04).
+   */
+  private fun setAside(c: Context, why: String) {
+    Log.w(TAG, "household file unreadable; starting empty ($why)")
+    val file = File(dir(c), HOUSEHOLD_FILE)
+    if (file.isFile && !file.renameTo(File(dir(c), UNREADABLE_FILE))) Log.w(TAG, "could not move the unreadable file aside")
+    mutableLoadProblem.value = LOST
   }
 
   fun updateSettings(c: Context, edit: (WhosThereSettings) -> WhosThereSettings) {

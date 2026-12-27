@@ -24,6 +24,10 @@ internal data class WhosThereHousehold(
   fun withTemplates(t: FaceTemplates): WhosThereHousehold =
       copy(templates = templates.filterNot { it.personId == t.personId } + t.copy(looks = t.looks.take(WhosThereLimits.MAX_LOOKS)))
 
+  /** Everybody here and in [newer], which wins for somebody in both. */
+  fun plus(newer: WhosThereHousehold): WhosThereHousehold =
+      newer.templates.fold(newer.people.fold(this, WhosThereHousehold::upsert), WhosThereHousehold::withTemplates)
+
   /** Delete-person: the person and every template of theirs. */
   fun without(id: String): WhosThereHousehold =
       copy(people = people.filterNot { it.id == id }, templates = templates.filterNot { it.personId == id })

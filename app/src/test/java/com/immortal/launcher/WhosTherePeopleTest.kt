@@ -125,6 +125,23 @@ class WhosTherePeopleTest {
     assertEquals(listOf(false), results); assertEquals(listOf("A"), disk.names())
   }
 
+  @Test fun aFileThatCouldNotBeReadAtTheStartIsNotWrittenOver() {
+    setUp("A", "B")
+    people.loaded(WhosThereHousehold()) // a new start, with the Keystore away
+    people.unread { runCatching { disk.load() }.getOrNull()?.let(WhosThereCodec::decode) }
+    disk.key = false
+    people.update(files, { it.upsert(person(id("C"), "C")) }) { results += it }
+    runDisk()
+    assertEquals("not stored", listOf(false), results)
+    assertEquals("still set up meanwhile", listOf("C"), page)
+    disk.key = true
+    assertEquals(listOf("A", "B"), disk.names())
+    people.update(files, { it }) { results += it }
+    runDisk()
+    assertEquals(listOf(false, true), results)
+    assertEquals(listOf("A", "B", "C"), page); assertEquals(listOf("A", "B", "C"), disk.names())
+  }
+
   @Test fun deletingEverythingDestroysTheKeyEvenWhenAFileStays() {
     setUp("A")
     disk.stuck = true

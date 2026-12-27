@@ -60,12 +60,29 @@ internal class WhosTherePeople(private val io: Executor) {
   private val household = MutableStateFlow(WhosThereHousehold())
   val state: StateFlow<WhosThereHousehold> = household.asStateFlow()
 
-  fun loaded(from: WhosThereHousehold) { household.value = from }
+  /** Reads the file once more; null while it still can't be read. Set only while nobody knows what is in it. */
+  @Volatile private var reread: (() -> WhosThereHousehold?)? = null
+
+  fun loaded(from: WhosThereHousehold) {
+    reread = null
+    household.value = from
+  }
+
+  /** The file couldn't be read, but may be later: [again] is tried before anything is written over it. */
+  fun unread(again: () -> WhosThereHousehold?) { reread = again }
+
+  /** Adds whoever is in the file to the people set up meanwhile. Throws while it can't be read, so nothing is written. */
+  private fun recover() {
+    val again = reread ?: return
+    val stored = checkNotNull(again()) { "the saved people can't be read yet" }
+    reread = null
+    household.update { now -> stored.plus(now) }
+  }
 
   fun update(files: WhosThereFaceFiles, edit: (WhosThereHousehold) -> WhosThereHousehold, onSaved: (Boolean) -> Unit) {
     household.update(edit)
     // The latest household, not this edit's: an older one could bring back a person deleted meanwhile ([delete]).
-    io.execute { onSaved(stored { files.save(household.value) }) }
+    io.execute { onSaved(stored { recover(); files.save(household.value) }) }
   }
 
   /**
@@ -73,7 +90,7 @@ internal class WhosTherePeople(private val io: Executor) {
    * otherwise nobody showed, and the faces came back at the next start.
    */
   fun delete(files: WhosThereFaceFiles, id: String, onDone: (Boolean) -> Unit) = io.execute {
-    val ok = stored { files.saveWithout(household.value.without(id)) }
+    val ok = stored { recover(); files.saveWithout(household.value.without(id)) }
     if (ok) household.update { it.without(id) }
     onDone(ok)
   }
