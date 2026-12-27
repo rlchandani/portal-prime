@@ -40,5 +40,10 @@ internal class FakeKeySource : KeySource {
 
   override fun delete(alias: String) { keys.remove(alias) }
 
-  fun sealingKeys(warn: (String) -> Unit = {}) = SealingKeys(this, pause = {}, warn = warn)
+  var pauses = 0
+  /** Every look at the clock is a minute later, so no failure is remembered. */
+  private var clock = 0L
+
+  fun sealingKeys(now: () -> Long = { clock += 60_000L; clock }, warn: (String) -> Unit = {}) =
+      SealingKeys(this, pause = { pauses++ }, nowMs = now, warn = warn)
 }

@@ -85,6 +85,20 @@ class SealingKeysTest {
     assertTrue(store().readSealed() === SealedRead.Gone)
   }
 
+  @Test fun aKeystoreThatIsAwayIsNotWaitedForOnEveryCall() {
+    written()
+    var now = 0L
+    val store = YtKeystoreSecureStore(file, ALIAS, keys = source.sealingKeys(now = { now }))
+    source.unreachable = true
+    repeat(5) { assertThrows(SealingKeyUnavailableException::class.java) { store.load() } }
+    assertEquals("waited for once", 3, source.pauses)
+    source.unreachable = false
+    assertEquals("but found as soon as it is back", "good", store.load())
+    source.keys.clear()
+    now += 10_000L
+    assertThrows(SealingKeyLostException::class.java) { store.load() }
+  }
+
   // --- sealing -----------------------------------------------------------------------------------------
 
   @Test fun aShortFailureWhileWritingKeepsTheKeyAndTheFile() {

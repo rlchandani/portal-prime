@@ -12,6 +12,7 @@ import android.util.Log
 import com.immortal.launcher.youtube.YtSecureStore
 import java.io.IOException
 import java.security.KeyStore
+import java.util.concurrent.TimeUnit
 import javax.crypto.AEADBadTagException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -43,8 +44,12 @@ internal class SealedFileDamagedException(why: String) : IOException(why)
 internal class SealingKeys(
     private val source: KeySource,
     private val pause: (Long) -> Unit = { Thread.sleep(it) },
+    private val nowMs: () -> Long = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) },
     private val warn: (String) -> Unit = { Log.w(TAG, it) },
 ) {
+  /** Until when a Keystore that didn't answer isn't waited for again: some callers ask for every packet. */
+  private var awayUntilMs: Long? = null
+
   /** Throws [SealingKeyLostException] or [SealingKeyUnavailableException] when there is no key. */
   fun toOpen(alias: String): SecretKey =
       lookQuietly(alias) ?: synchronized(this) { lookHard(alias) } ?: throw SealingKeyLostException()
@@ -64,11 +69,16 @@ internal class SealingKeys(
 
   /** The key, or null only when the Keystore works and doesn't have it. */
   private fun lookHard(alias: String): SecretKey? {
+    if (awayUntilMs?.let { nowMs() < it } == true) {
+      return lookQuietly(alias) ?: throw SealingKeyUnavailableException("no answer a moment ago")
+    }
     repeat(TRIES) {
       lookQuietly(alias)?.let { return it }
       pause(PAUSE_MS)
     }
-    if (!works()) throw SealingKeyUnavailableException("no answer")
+    val working = works()
+    awayUntilMs = if (working) null else nowMs() + AWAY_MS
+    if (!working) throw SealingKeyUnavailableException("no answer")
     return look(alias)
   }
 
@@ -98,6 +108,7 @@ internal class SealingKeys(
     const val PROBE = "hearthpane.keystore.probe"
     private const val TRIES = 3
     private const val PAUSE_MS = 100L
+    private const val AWAY_MS = 5_000L
     val android = SealingKeys(AndroidKeySource)
 
     /** Whether what failed to open with [e] is lost for good, rather than out of reach. */
