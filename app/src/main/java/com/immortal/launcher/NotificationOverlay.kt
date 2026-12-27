@@ -56,6 +56,7 @@ object NotificationOverlay {
   val ready: Boolean get() = host != null
   private var wm: WindowManager? = null
   private var view: View? = null
+  internal val onScreen: Boolean get() = view != null
   private var dismissAt: Long = 0
   private var onTapCallback: (() -> Unit)? = null
   internal val turns = NotifyTurns(object : NotifyTurns.Screen {

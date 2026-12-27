@@ -135,7 +135,7 @@ class RoomLookActivity : ComponentActivity() {
   }
 
   private fun look() {
-    front = resumed && hasWindowFocus() && !RoomLookCover.showing()
+    front = resumed && hasWindowFocus() && !RoomLookCover.household.showing()
     brightness = window.attributes.screenBrightness
   }
 
@@ -229,12 +229,6 @@ class RoomLookActivity : ComponentActivity() {
     /** Never came to the front: gone rather than starting whenever it does. */
     const val FOCUS_MS = 5_000L
   }
-}
-
-/** The household's full-screen cards are drawn over every screen without taking the focus. Main thread. */
-internal object RoomLookCover {
-  fun showing(): Boolean =
-      DoorbellCardOverlay.showing || DinnerCardOverlay.showing || TimerDoneOverlay.showing || FollowMeCardOverlay.showing
 }
 
 private fun YuvFrame.wipe() {

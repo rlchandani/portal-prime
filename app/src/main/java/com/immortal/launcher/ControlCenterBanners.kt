@@ -63,6 +63,7 @@ internal object ControlCenterBanners {
   private var wm: WindowManager? = null
   private var app: Context? = null
   private var view: View? = null
+  val onScreen: Boolean get() = view != null
   /** The window manager [view] was added to (the accessibility host's, or a preview's Control Center window). */
   private var viewWm: WindowManager? = null
   private var viewHost: CcBannerHost = CcBannerHost.NONE
