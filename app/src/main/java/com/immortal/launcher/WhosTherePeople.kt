@@ -68,6 +68,18 @@ internal class WhosTherePeople(private val io: Executor) {
     household.value = from
   }
 
+  /**
+   * Nobody is left: on the page now, and once more on [io] with [wipe]. A load or a change queued before this may bring
+   * people back in between.
+   */
+  fun deleteAll(wipe: () -> Unit) {
+    loaded(WhosThereHousehold())
+    io.execute {
+      loaded(WhosThereHousehold())
+      wipe()
+    }
+  }
+
   /** The file couldn't be read, but may be later: [again] is tried before anything is written over it. */
   fun unread(again: () -> WhosThereHousehold?) { reread = again }
 

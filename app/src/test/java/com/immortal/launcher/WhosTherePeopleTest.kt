@@ -142,6 +142,20 @@ class WhosTherePeopleTest {
     assertEquals(listOf("A", "B", "C"), page); assertEquals(listOf("A", "B", "C"), disk.names())
   }
 
+  @Test fun aLoadStillQueuedDoesNotBringFacesBackAfterDeletingEverything() {
+    setUp("A")
+    val saved = people.state.value
+    queued += Runnable { people.loaded(saved) }
+    people.deleteAll { results += files.wipe() }
+    assertTrue("at once", page.isEmpty())
+    runDisk()
+    assertTrue(page.isEmpty())
+    people.update(files, { it.upsert(person(id("B"), "B")) }) {}
+    runDisk()
+    assertEquals(listOf("B"), page); assertEquals(listOf("B"), disk.names())
+    assertEquals(listOf(true), results)
+  }
+
   @Test fun deletingEverythingDestroysTheKeyEvenWhenAFileStays() {
     setUp("A")
     disk.stuck = true
