@@ -8,6 +8,8 @@ package com.immortal.launcher.memory
 
 import android.content.Context
 import android.util.Log
+import com.immortal.launcher.SealedRead
+import com.immortal.launcher.readSealed
 import com.immortal.launcher.youtube.YtKeystoreSecureStore
 import com.immortal.launcher.youtube.YtSecureStore
 import java.io.File
@@ -19,8 +21,9 @@ import java.io.File
  * - `no_backup`: never in Android backup. It is also not among the sealed settings backup's data
  *   files ([com.immortal.launcher.FleetBackupArchive.DATA_FILES], owner decision D10: memory is
  *   rebuildable), and [com.immortal.launcher.FleetSecretPaths] blocks it from every fleet file route.
- * - An unreadable file (key lost, corrupt, another scope's file) loads as an empty profile and is
+ * - A file that is lost for good (key lost, corrupt, another scope's file) loads as an empty profile and is
  *   left in place until the next save or Forget; nothing here throws to the caller.
+ * - One that only can't be read now loads as null. [MemoryRuntime] then saves nothing over it before it was read.
  * - Nothing is logged but scope tokens and exception classes; profile content never is.
  *
  * Slice 0: load/save/forget only. No writer calls [save] yet; debouncing is the slice 1 writer's job.
@@ -30,15 +33,20 @@ internal class MemoryProfileStore(
     private val secureFor: (File) -> YtSecureStore,
     private val log: (String) -> Unit,
 ) {
-  /** The profile for [scope]; empty when there is none or it can't be read. */
+  /** The profile for [scope]; empty when there is none or it is lost, null when it can't be read now. */
   @Synchronized
-  fun load(scope: MemoryScope): MemoryProfile {
-    val text = try {
-      secure(scope).load()
-    } catch (e: Exception) {
-      log("memory ${scope.token}: unreadable (${e.javaClass.simpleName}); starting empty")
-      return MemoryProfile(scope)
-    } ?: return MemoryProfile(scope)
+  fun load(scope: MemoryScope): MemoryProfile? {
+    val text = when (val read = secure(scope).readSealed()) {
+      is SealedRead.Text -> read.text ?: return MemoryProfile(scope)
+      SealedRead.Gone -> {
+        log("memory ${scope.token}: lost; starting empty")
+        return MemoryProfile(scope)
+      }
+      SealedRead.Later -> {
+        log("memory ${scope.token}: can't be read now; kept")
+        return null
+      }
+    }
     return try {
       MemoryProfileCodec.decode(text, scope)
     } catch (e: MemoryProfileCodec.FormatException) {

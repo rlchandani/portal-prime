@@ -13,12 +13,13 @@ import java.io.IOException
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
  * [MemoryProfileStore] over a stand-in for the Keystore file store: one sealed file per scope,
- * nothing readable at rest, and every failure reads as an empty profile instead of throwing.
+ * nothing readable at rest, and no failure throws: what is lost reads as empty, what is out of reach as null.
  */
 class MemoryProfileStoreTest {
   private val root = File(Files.createTempDirectory("app").toFile(), "no_backup").apply { mkdirs() }
@@ -36,8 +37,8 @@ class MemoryProfileStoreTest {
     assertTrue(store.save(MemoryProfile(person, listOf(warriors))))
     assertTrue(store.save(MemoryProfile(MemoryScope.Household)))
 
-    assertEquals(listOf(warriors), store.load(person).facts)
-    assertTrue(store.load(MemoryScope.Household).facts.isEmpty())
+    assertEquals(listOf(warriors), store.load(person)!!.facts)
+    assertTrue(store.load(MemoryScope.Household)!!.facts.isEmpty())
     assertEquals(listOf(MemoryScope.Household, person), store.scopes())
     assertTrue(File(dir, "person-p1.bin").isFile && File(dir, "household.bin").isFile)
   }
@@ -53,21 +54,30 @@ class MemoryProfileStoreTest {
     assertEquals(MemoryProfile(person), store.load(person))
   }
 
-  @Test fun anUnreadableFileLoadsEmptyAndIsKept() {
+  @Test fun aFileOutOfReachIsNotAnEmptyOneAndIsKept() {
     store.save(MemoryProfile(person, listOf(warriors)))
     broken = true
 
-    assertEquals(MemoryProfile(person), store.load(person))
+    assertNull(store.load(person))
     assertTrue(File(dir, "person-p1.bin").isFile)
 
     broken = false
-    assertEquals(listOf(warriors), store.load(person).facts)
+    assertEquals(listOf(warriors), store.load(person)!!.facts)
+  }
+
+  @Test fun aFileWhoseKeyIsLostStartsEmpty() {
+    val lost = object : YtSecureStore {
+      override fun load(): String? = throw com.immortal.launcher.SealingKeyLostException()
+      override fun save(text: String) = Unit
+      override fun clear() = Unit
+    }
+    assertEquals(MemoryProfile(person), MemoryProfileStore(dir, { lost }, logged::add).load(person))
   }
 
   @Test fun anotherScopesFileLoadsEmpty() {
     store.save(MemoryProfile(person, listOf(warriors)))
     File(dir, "person-p1.bin").copyTo(File(dir, "person-p2.bin"))
-    assertTrue(store.load(MemoryScope.Person("p2")).facts.isEmpty())
+    assertTrue(store.load(MemoryScope.Person("p2"))!!.facts.isEmpty())
   }
 
   @Test fun aFailedSaveReportsFalseAndKeepsTheOldProfile() {
@@ -75,7 +85,7 @@ class MemoryProfileStoreTest {
     broken = true
     assertFalse(store.save(MemoryProfile(person)))
     broken = false
-    assertEquals(listOf(warriors), store.load(person).facts)
+    assertEquals(listOf(warriors), store.load(person)!!.facts)
   }
 
   @Test fun forgetRemovesOneScopeAndForgetAllRemovesEverything() {

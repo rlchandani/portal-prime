@@ -35,17 +35,19 @@ internal object MemoryFixtures {
     val scheduled = mutableListOf<() -> Unit>()
     var clock = NOW
     var signals = 0
+    /** The files are there but can't be read. */
+    var unreadable = false
 
     val runtime = MemoryRuntime(
-        load = { saved[it] ?: MemoryProfile(it) },
+        load = { if (unreadable) null else saved[it] ?: MemoryProfile(it) },
         save = { p -> saves++; if (failSaves) false else { saved[p.scope] = p; true } },
-        loadUsage = { usage },
+        loadUsage = { usage.takeUnless { unreadable } },
         saveUsage = { usage = it; true },
         remove = { saved.remove(it); true },
         wipe = { saved.clear(); usage = UsageCounts(); feedback = ForYouFeedback(); true },
         schedule = { _, task -> scheduled += task },
         now = { clock },
-        loadFeedback = { feedback },
+        loadFeedback = { feedback.takeUnless { unreadable } },
         saveFeedback = { feedback = it; true },
         profilesSaved = { signals++ },
     )

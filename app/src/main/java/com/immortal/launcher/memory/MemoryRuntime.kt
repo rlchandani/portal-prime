@@ -16,22 +16,30 @@ import kotlinx.coroutines.flow.asStateFlow
  * provider's binder threads and the "What Jarvis knows" screen can share it. Storage, the timer and the clock are
  * seams, so the debounce and Forget rules are JVM-tested. [profilesSaved] runs after a profile reaches disk, so the
  * other Portals hear of it ([MemorySync], slice 5).
+ *
+ * A load that returns null means "there is a file, but it can't be read now". It is tried again on every use, and
+ * nothing is written over the file before that worked: a profile's changes wait in memory and are merged in, and counts
+ * and chip feedback made meanwhile are dropped.
  */
 internal class MemoryRuntime(
-    private val load: (MemoryScope) -> MemoryProfile,
+    private val load: (MemoryScope) -> MemoryProfile?,
     private val save: (MemoryProfile) -> Boolean,
-    private val loadUsage: () -> UsageCounts,
+    private val loadUsage: () -> UsageCounts?,
     private val saveUsage: (UsageCounts) -> Boolean,
     private val remove: (MemoryScope) -> Boolean,
     private val wipe: () -> Boolean,
     private val schedule: (delayMs: Long, task: () -> Unit) -> Unit,
     private val now: () -> Long,
-    private val loadFeedback: () -> ForYouFeedback = { ForYouFeedback() },
+    private val loadFeedback: () -> ForYouFeedback? = { ForYouFeedback() },
     private val saveFeedback: (ForYouFeedback) -> Boolean = { true },
     private val profilesSaved: () -> Unit = {},
 ) {
   private val lock = Any()
   private var profiles: Map<MemoryScope, MemoryProfile> = emptyMap()
+  /** Scopes whose file couldn't be read yet; what [profiles] has for them is only what is new. */
+  private var unread: Set<MemoryScope> = emptySet()
+  /** Scopes forgotten while the counts or the feedback couldn't be read: dropped from them once they are. */
+  private var forgotten: Set<MemoryScope> = emptySet()
   private var usage: UsageCounts? = null
   private var dirty: Set<MemoryScope> = emptySet()
   private var usageDirty = false
@@ -64,7 +72,7 @@ internal class MemoryRuntime(
   /** Counts one open of [surface] for [scope]; written with the next debounced write. */
   fun recordUsage(change: (UsageCounts) -> UsageCounts) {
     synchronized(lock) {
-      usage = change(usage ?: loadUsage())
+      usage = change(knownUsage() ?: return)
       usageDirty = true
     }
     scheduleWrite()
@@ -72,18 +80,18 @@ internal class MemoryRuntime(
 
   /** The usage counts within their retention window (pruned on read, so a long quiet spell leaves nothing stale). */
   fun usage(): UsageCounts = synchronized(lock) {
-    (usage ?: loadUsage()).pruned(now(), java.time.ZoneId.systemDefault()).also { usage = it }
+    knownUsage()?.pruned(now(), java.time.ZoneId.systemDefault())?.also { usage = it } ?: UsageCounts()
   }
 
   /** What was done with the "For you right now" chips, within its retention (pruned on read). */
   fun feedback(): ForYouFeedback = synchronized(lock) {
-    (feedback ?: loadFeedback()).pruned(now()).also { feedback = it }
+    knownFeedback()?.pruned(now())?.also { feedback = it } ?: ForYouFeedback()
   }
 
   /** Applies [change] to the chip feedback; written with the next debounced write, or now when [immediate]. */
   fun recordFeedback(immediate: Boolean = false, change: (ForYouFeedback) -> ForYouFeedback) {
     synchronized(lock) {
-      feedback = change(feedback ?: loadFeedback())
+      feedback = change(knownFeedback() ?: return)
       feedbackDirty = true
     }
     revisions.value++
@@ -92,14 +100,19 @@ internal class MemoryRuntime(
 
   /** Writes everything changed since the last write. */
   fun flush() {
+    var waiting = false
     val (toSave, counts, chips) = synchronized(lock) {
       writePending = false
-      val out = Triple(dirty.mapNotNull { profiles[it] }, usage?.takeIf { usageDirty }, feedback?.takeIf { feedbackDirty })
-      dirty = emptySet()
+      dirty.forEach { cached(it) } // reads those still unread, and merges
+      val ready = dirty - unread
+      val out = Triple(ready.mapNotNull { profiles[it] }, usage?.takeIf { usageDirty }, feedback?.takeIf { feedbackDirty })
+      dirty = dirty - ready
+      waiting = dirty.isNotEmpty()
       usageDirty = false
       feedbackDirty = false
       out
     }
+    if (waiting) scheduleWrite() // until the file can be read
     val failed = toSave.filterNot(save).map { it.scope }.toSet()
     if (toSave.size > failed.size) profilesSaved()
     val usageFailed = counts != null && !saveUsage(counts)
@@ -122,14 +135,15 @@ internal class MemoryRuntime(
     val tombstone = MemoryLearner.forgotAll(scope, now())
     val (counts, chips) = synchronized(lock) {
       profiles = profiles + (scope to tombstone)
+      unread = unread - scope // whatever the file has is to go
       dirty = dirty - scope
       wipeCounts(scope)
     }
     revisions.value++
     val saved = save(tombstone)
     if (!saved) synchronized(lock) { dirty = dirty + scope }
-    val chipsSaved = saveFeedback(chips)
-    val usageSaved = saveUsage(counts)
+    val chipsSaved = chips != null && saveFeedback(chips)
+    val usageSaved = counts != null && saveUsage(counts)
     if (saved) profilesSaved()
     return usageSaved && chipsSaved && saved
   }
@@ -148,12 +162,13 @@ internal class MemoryRuntime(
         profiles = profiles + (scope to merged)
         dirty = dirty + scope
       }
-      val wiped = MemorySync.wipedBy(mine, merged)
+      // Against an unread profile anything looks new; [cached] compares once it is read.
+      val wiped = scope !in unread && MemorySync.wipedBy(mine, merged)
       Triple(merged, changed, if (wiped) wipeCounts(scope) else null)
     }
     if (wiped != null) {
-      saveFeedback(wiped.second)
-      saveUsage(wiped.first)
+      wiped.second?.let(saveFeedback)
+      wiped.first?.let(saveUsage)
     }
     if (changed) {
       revisions.value++
@@ -174,24 +189,40 @@ internal class MemoryRuntime(
       return
     }
     mergeIn(old.copy(scope = to).normalized())
-    synchronized(lock) {
+    val stored = synchronized(lock) {
       profiles = profiles - from
       dirty = dirty - from
+      to !in dirty
     }
-    remove(from)
+    if (stored) remove(from) // else the next start moves it again
   }
 
-  /** [scope]'s usage counts and chip feedback dropped in memory (under [lock]); the caller writes them. */
-  private fun wipeCounts(scope: MemoryScope): Pair<UsageCounts, ForYouFeedback> {
-    val counts = (usage ?: loadUsage()).without(scope).also { usage = it; usageDirty = false }
-    val chips = (feedback ?: loadFeedback()).without(scope).also { feedback = it; feedbackDirty = false }
+  /**
+   * [scope]'s usage counts and chip feedback dropped in memory (under [lock]); the caller writes them. Null for what
+   * can't be read now: [scope] then goes once it can.
+   */
+  private fun wipeCounts(scope: MemoryScope): Pair<UsageCounts?, ForYouFeedback?> {
+    val counts = knownUsage()?.without(scope)?.also { usage = it; usageDirty = false }
+    val chips = knownFeedback()?.without(scope)?.also { feedback = it; feedbackDirty = false }
+    if (counts == null || chips == null) forgotten = forgotten + scope
     return counts to chips
+  }
+
+  private fun knownUsage(): UsageCounts? = usage ?: loadUsage()?.let { stored ->
+    usageDirty = forgotten.isNotEmpty()
+    forgotten.fold(stored) { counts, scope -> counts.without(scope) }.also { usage = it }
+  }
+
+  private fun knownFeedback(): ForYouFeedback? = feedback ?: loadFeedback()?.let { stored ->
+    feedbackDirty = forgotten.isNotEmpty()
+    forgotten.fold(stored) { chips, scope -> chips.without(scope) }.also { feedback = it }
   }
 
   /** Forget all: every profile and every count, in memory and on disk, at once. True when nothing remains. */
   fun forgetAll(): Boolean {
     synchronized(lock) {
       profiles = emptyMap()
+      unread = emptySet()
       usage = UsageCounts()
       feedback = ForYouFeedback()
       dirty = emptySet()
@@ -202,8 +233,25 @@ internal class MemoryRuntime(
     return wipe()
   }
 
-  private fun cached(scope: MemoryScope): MemoryProfile =
-      profiles[scope] ?: load(scope).also { profiles = profiles + (scope to it) }
+  /** [scope]'s profile in memory, read on first use and again while that fails (under [lock]). */
+  private fun cached(scope: MemoryScope): MemoryProfile {
+    val known = profiles[scope]
+    if (known != null && scope !in unread) return known
+    val stored = load(scope)
+    if (stored == null) {
+      unread = unread + scope
+      return known ?: MemoryProfile(scope)
+    }
+    unread = unread - scope
+    val all = if (known == null) stored else MemorySync.merge(stored, known, now())
+    profiles = profiles + (scope to all)
+    if (known != null && MemorySync.wipedBy(stored, all)) {
+      wipeCounts(scope)
+      usageDirty = usage != null
+      feedbackDirty = feedback != null
+    }
+    return all
+  }
 
   private fun scheduleWrite() {
     val first = synchronized(lock) { (!writePending).also { writePending = true } }

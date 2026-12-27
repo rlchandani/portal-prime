@@ -17,6 +17,7 @@ import com.immortal.launcher.WhosThereRole
 import com.immortal.launcher.WhosThereStore
 import com.immortal.launcher.WhosThereView
 import com.immortal.launcher.jarvis.wake.JarvisWakeConfig
+import com.immortal.launcher.readSealedAs
 import java.io.File
 import java.time.ZoneId
 import java.util.concurrent.Executors
@@ -173,13 +174,13 @@ internal object JarvisMemory {
     val runtime = MemoryRuntime(
         load = store::load,
         save = store::save,
-        loadUsage = { UsageCounts.decode(runCatching { usageStore.load() }.getOrNull()) },
+        loadUsage = { usageStore.readSealedAs { UsageCounts.decode(it) } },
         saveUsage = { counts -> runCatching { usageStore.save(counts.encode()) }.isSuccess },
         remove = store::forget,
         wipe = store::forgetAll,
         schedule = { delay, task -> io.schedule({ runCatching(task) }, delay, TimeUnit.MILLISECONDS) },
         now = System::currentTimeMillis,
-        loadFeedback = { ForYouFeedback.decode(runCatching { feedbackStore.load() }.getOrNull()) },
+        loadFeedback = { feedbackStore.readSealedAs { ForYouFeedback.decode(it) } },
         saveFeedback = { log -> runCatching { feedbackStore.save(log.encode()) }.isSuccess },
         profilesSaved = { MemorySyncNet.signalSoon(ctx) },
     )

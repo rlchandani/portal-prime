@@ -76,6 +76,61 @@ class MemoryRuntimeTest {
     assertTrue(store.feedback.suppressed(house, "app:a"))
   }
 
+  // --- files that can't be read at first ---------------------------------------------------------------
+
+  private val gsw = "team:nba.gsw"
+
+  /** What an earlier run saved. */
+  private fun savedBefore() {
+    store.saved[house] = MemoryLearner.confirm(MemoryProfile(house), amd, Evidence.Source.EXPLICIT, null, "Kitchen", NOW)
+    store.usage = UsageCounts().record(house, "jarvis", NOW, ZoneOffset.UTC)
+    store.feedback = ForYouFeedback().with(house, "app:a", ForYouFeedback.Kind.NEVER, NOW)
+    store.unreadable = true
+  }
+
+  @Test fun nothingIsWrittenOverAFileThatCouldNotBeReadAndItsContentComesBack() {
+    savedBefore()
+    val before = store.saved[house]
+    assertTrue(store.runtime.profile(house).facts.isEmpty())
+    store.runtime.update(house) { MemoryLearner.forget(it, setOf(gsw), NOW) }
+    store.runtime.recordUsage { it.record(house, "music", NOW, ZoneOffset.UTC) }
+    store.runtime.recordFeedback(immediate = true) { it.with(house, "app:b", ForYouFeedback.Kind.NEVER, NOW) }
+    store.runTimers()
+    assertEquals(0, store.saves)
+    assertEquals(before, store.saved[house])
+    assertEquals(1, store.usage.buckets.size)
+    assertEquals(1, store.feedback.events.size)
+    store.unreadable = false
+    store.runTimers() // it kept trying by itself
+    val ids = store.saved.getValue(house).facts.map { it.id }.toSet()
+    assertEquals("both the old and the new", setOf(amd.factId, gsw), ids)
+    assertTrue(store.runtime.feedback().suppressed(house, "app:a"))
+  }
+
+  @Test fun forgetAllWhileTheCountsCannotBeReadIsNotReportedDoneAndFollowsLater() {
+    savedBefore()
+    assertEquals(false, store.runtime.forgetScope(house))
+    store.unreadable = false
+    assertTrue(store.runtime.usage().buckets.isEmpty())
+    assertTrue(store.runtime.feedback().events.isEmpty())
+    assertTrue("the profile itself was replaced", store.saved.getValue(house).facts.isEmpty())
+    store.runtime.flush()
+    assertTrue(store.usage.buckets.isEmpty() && store.feedback.events.isEmpty())
+  }
+
+  @Test fun aMovedProfileKeepsItsOldFileUntilTheNewOneIsStored() {
+    val local = MemoryScope.Person("local1")
+    val stable = MemoryScope.Person("stable1")
+    store.saved[local] = MemoryLearner.confirm(MemoryProfile(local), amd, Evidence.Source.EXPLICIT, null, "Kitchen", NOW)
+    store.failSaves = true
+    store.runtime.adopt(local, stable)
+    assertTrue(local in store.saved)
+    store.failSaves = false
+    store.runtime.adopt(local, stable)
+    store.runtime.flush()
+    assertTrue(stable in store.saved)
+  }
+
   @Test fun everyChangeBumpsTheRevision() {
     val before = store.runtime.revision.value
     remember()
