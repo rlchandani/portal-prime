@@ -122,16 +122,16 @@ class RoomLookPolicyTest {
 
   @Test fun turningItOffAlsoStopsARequestUnderWay() {
     val gate = allowed()
-    go(gate, noon)
-    assertNull(gate.check(noon, fine))
+    val ticket = go(gate, noon)
+    assertNull(gate.check(ticket, noon, fine))
     gate.stop()
-    assertEquals(RoomLookRefusal.NOT_ALLOWED, gate.check(noon, fine))
+    assertEquals(RoomLookRefusal.NOT_ALLOWED, gate.check(ticket, noon, fine))
   }
 
   @Test fun aCallThatStartsDuringTheCountdownStopsIt() {
     val gate = allowed()
-    go(gate, noon)
-    assertEquals(RoomLookRefusal.IN_CALL, gate.check(noon.plus(3_000), fine.copy(inCall = true)))
+    val ticket = go(gate, noon)
+    assertEquals(RoomLookRefusal.IN_CALL, gate.check(ticket, noon.plus(3_000), fine.copy(inCall = true)))
   }
 
   // --- the end of a permission ------------------------------------------------------------------
@@ -139,24 +139,24 @@ class RoomLookPolicyTest {
   @Test fun itEndsAtItsTime() {
     val gate = allowed(RoomLookTime.ONE_HOUR)
     assertEquals(noon.wallMs + hour, gate.allowedUntil(noon, nights, zone))
-    assertNull(gate.check(noon.plus(hour - 1), fine))
-    assertEquals(RoomLookRefusal.TIME_UP, gate.check(noon.plus(hour), fine))
-    assertEquals("over for good", RoomLookRefusal.NOT_ALLOWED, gate.check(noon.plus(1), fine))
+    go(gate, noon.plus(hour - 1))
+    assertEquals(RoomLookRefusal.TIME_UP, why(gate.begin(noon.plus(hour), fine)))
+    assertEquals("over for good", RoomLookRefusal.NOT_ALLOWED, why(gate.begin(noon.plus(1), fine)))
   }
 
   @Test fun quietHoursEndItEarly() {
     val evening = at("21:30")
     val gate = allowed(RoomLookTime.FOUR_HOURS, evening)
     assertEquals(at("22:00").wallMs, gate.allowedUntil(evening, nights, zone))
-    assertEquals(RoomLookRefusal.QUIET_HOURS, gate.check(evening.plus(30 * minute), fine))
-    assertEquals(RoomLookRefusal.NOT_ALLOWED, gate.check(evening.plus(30 * minute), fine.copy(quiet = nights.copy(on = false))))
+    assertEquals(RoomLookRefusal.QUIET_HOURS, why(gate.begin(evening.plus(30 * minute), fine)))
+    assertEquals(RoomLookRefusal.NOT_ALLOWED, why(gate.begin(evening.plus(30 * minute), fine.copy(quiet = nights.copy(on = false)))))
   }
 
   @Test fun quietHoursThatCameAndWentEndItToo() {
     val nap = RoomLookQuiet(on = true, startMin = 13 * 60, endMin = 13 * 60 + 30)
     val gate = allowed() // granted with the nightly quiet hours; moved to a nap afterwards
     assertEquals(at("13:00").wallMs, gate.allowedUntil(noon, nap, zone))
-    assertEquals(RoomLookRefusal.QUIET_HOURS, gate.check(noon.plus(2 * hour), fine.copy(quiet = nap)))
+    assertEquals(RoomLookRefusal.QUIET_HOURS, why(gate.begin(noon.plus(2 * hour), fine.copy(quiet = nap))))
   }
 
   @Test fun untilQuietHoursIsTwelveHoursAtMost() {
@@ -170,7 +170,7 @@ class RoomLookPolicyTest {
   @Test fun aRestartEndsIt() {
     val store = MemoryStore()
     val gate = allowed(store = store)
-    assertEquals(RoomLookRefusal.RESTARTED, gate.check(at("12:01", upMs = 1_000, boot = RoomLookFixtures.BOOT + 1), fine))
+    assertEquals(RoomLookRefusal.RESTARTED, why(gate.begin(at("12:01", upMs = 1_000, boot = RoomLookFixtures.BOOT + 1), fine)))
     // The app alone restarting: the pairing is still there, the permission is not.
     allowed(store = store)
     assertEquals(RoomLookRefusal.NOT_ALLOWED, why(RoomLookGate(repository(store)).begin(noon, fine)))
@@ -184,9 +184,9 @@ class RoomLookPolicyTest {
 
   @Test fun settingTheClockNeverAddsTime() {
     val back = noon.plus(hour).let { it.copy(wallMs = it.wallMs - 5 * hour) } // 08:00 again, an hour later
-    assertEquals(RoomLookRefusal.TIME_UP, allowed(RoomLookTime.ONE_HOUR).check(back, fine))
+    assertEquals(RoomLookRefusal.TIME_UP, why(allowed(RoomLookTime.ONE_HOUR).begin(back, fine)))
     val forward = noon.plus(minute).let { it.copy(wallMs = it.wallMs + 2 * hour) }
-    assertEquals(RoomLookRefusal.TIME_UP, allowed(RoomLookTime.ONE_HOUR).check(forward, fine))
+    assertEquals(RoomLookRefusal.TIME_UP, why(allowed(RoomLookTime.ONE_HOUR).begin(forward, fine)))
   }
 
   // --- Home Assistant changed ---------------------------------------------------------------------
@@ -195,8 +195,8 @@ class RoomLookPolicyTest {
     val store = MemoryStore()
     val gate = allowed(store = store)
     val other = RoomLookPairing.mark("https://other.example", "fixture-token")
-    assertEquals(RoomLookRefusal.HA_CHANGED, gate.check(noon, fine.copy(haMark = other)))
-    assertEquals(RoomLookRefusal.NOT_PAIRED, gate.check(noon, fine))
+    assertEquals(RoomLookRefusal.HA_CHANGED, why(gate.begin(noon, fine.copy(haMark = other))))
+    assertEquals(RoomLookRefusal.NOT_PAIRED, why(gate.begin(noon, fine)))
     assertNull(repository(store).state.pairing)
   }
 
@@ -209,8 +209,8 @@ class RoomLookPolicyTest {
   @Test fun noSavedConnectionEndsThePermissionButKeepsThePairing() {
     val store = MemoryStore()
     val gate = allowed(store = store)
-    assertEquals(RoomLookRefusal.HA_CHANGED, gate.check(noon, fine.copy(haMark = null)))
-    assertEquals(RoomLookRefusal.NOT_ALLOWED, gate.check(noon, fine))
+    assertEquals(RoomLookRefusal.HA_CHANGED, why(gate.begin(noon, fine.copy(haMark = null))))
+    assertEquals(RoomLookRefusal.NOT_ALLOWED, why(gate.begin(noon, fine)))
     assertNotNull(repository(store).state.pairing)
   }
 
@@ -218,7 +218,7 @@ class RoomLookPolicyTest {
     val store = MemoryStore()
     val gate = allowed(store = store)
     gate.finished(go(gate, noon))
-    assertEquals(RoomLookForgotten.DONE, gate.forget { true })
+    assertEquals(RoomLookForgotten.DONE, gate.forget { })
     assertNull(gate.pair(pairing, person))
     assertNull(gate.allow(RoomLookTime.ONE_HOUR, noon, person, fine))
     assertEquals(RoomLookRefusal.ONE_A_MINUTE, why(gate.begin(noon.plus(1), fine)))
@@ -233,15 +233,14 @@ class RoomLookPolicyTest {
     var secretsAtTheTry = 0
     assertEquals(RoomLookForgotten.CARD_FAILED, gateOverIt.forget {
       secretsAtTheTry = listOfNotNull(repo.state.pairing).size + repo.state.owedCards.size
-      false
     })
     assertEquals(2, secretsAtTheTry)
     assertEquals(RoomLookState(), RoomLookCodec.decode(store.text))
-    // A card that fails in an unexpected way changes nothing about the erasing, and a store that can't be written says so.
-    assertEquals(RoomLookForgotten.CARD_FAILED, gate.forget { error("broken") })
+    // An unexpected failure changes nothing about the erasing (no card was owed here); a store that can't be written says so.
+    assertEquals(RoomLookForgotten.DONE, gate.forget { error("broken") })
     assertNull(gate.pair(pairing, person))
     store.broken = true
-    assertEquals(RoomLookForgotten.NOT_ERASED, gate.forget { true })
+    assertEquals(RoomLookForgotten.NOT_ERASED, gate.forget { })
   }
 
   @Test fun everyEndOfAPermissionIsReportedOnce() {
@@ -252,13 +251,13 @@ class RoomLookPolicyTest {
     assertEquals(0, ends)
     again(); gate.stop(); gate.stop()
     assertEquals(1, ends)
-    again(); gate.check(noon.plus(hour), fine)
+    again(); gate.begin(noon.plus(hour), fine)
     assertEquals(2, ends)
     again(); gate.allowedUntil(noon.plus(hour), nights, zone)
     assertEquals(3, ends)
-    again(); gate.check(noon, fine.copy(inCall = true))
+    again(); gate.begin(noon, fine.copy(inCall = true))
     assertEquals("a call only refuses", 3, ends)
-    gate.forget { true }
+    gate.forget { }
     assertEquals(4, ends)
   }
 

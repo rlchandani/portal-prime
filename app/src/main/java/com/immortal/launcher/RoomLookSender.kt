@@ -78,54 +78,71 @@ internal class RoomLookSender(
   private val io = ReentrantLock()
   /** The scheduled card of each target, by identity. A newer picture there replaces it. */
   private var due: Map<RoomLookTarget, Any> = emptyMap()
-  /** The picture on its way, for [cancelPicture]. Never a card. */
+  /** The post on its way, for [cancelPicture] and [lastCards]. */
   @Volatile private var flight: Flight? = null
+  /** [lastCards] waits for [io]: a card on its way stops and comes back on its schedule. */
+  @Volatile private var hurry = false
 
-  private class Flight(val call: Call) {
+  private class Flight(val call: Call, val picture: Boolean) {
     @Volatile var cancelled = false
   }
 
   /**
-   * Sends [picture] and wipes it, however this ends. [stillAllowed] ([RoomLookGate.check] says null) is asked right
+   * Sends the [picture] of [ticket] and wipes it, however this ends. [stillAllowed] ([RoomLookGate.check] for that
+   * same ticket says null) is asked right
    * before every post of the picture, the retry included; a wait for another post can't outlast the permission.
    */
-  fun send(target: RoomLookTarget, picture: RoomLookPicture, stillAllowed: () -> Boolean): RoomLookSent = try {
-    io.withLock { sendNow(target, picture, stillAllowed) }.also { log("room picture: ${it.code}") }
+  fun send(ticket: RoomLookTicket, picture: RoomLookPicture, stillAllowed: () -> Boolean): RoomLookSent = try {
+    io.withLock { sendNow(ticket.target, picture, stillAllowed) }.also { log("room picture: ${it.code}") }
   } finally {
     picture.wipe()
   }
 
   /** The permission ended ([RoomLookGate]'s onEnded): stops a picture on its way. Never waits; cards go on. */
-  fun cancelPicture() {
-    flight?.let {
-      it.cancelled = true
-      it.call.cancel()
-    }
+  fun cancelPicture() = cancel(flight?.takeIf { it.picture })
+
+  private fun cancel(post: Flight?) {
+    if (post == null) return
+    post.cancelled = true
+    post.call.cancel()
   }
 
   /** After a restart: every Home Assistant that may still show the room gets its card now. */
   fun sendOwedCards() = io.withLock { store.state.owedCards.forEach { scheduleCard(it, 0L) } }
 
   /**
-   * The last try for every owed card before "Forget Home Assistant" erases where they go. True when no picture is left
-   * showing. Takes about [waitMs] at most, and calls off the scheduled cards.
+   * The last try for every owed card before "Forget Home Assistant" erases where they go: [current] first, one try
+   * each, and each at most an equal part of the time that is left, so one that doesn't answer can't use up the
+   * others'. Takes [waitMs] at most. A card that didn't arrive stays owed and scheduled; the gate decides what then.
    */
-  fun lastCards(waitMs: Long = LAST_CARDS_WAIT_MS): Boolean {
-    cancelPicture()
+  fun lastCards(current: RoomLookTarget?, waitMs: Long = LAST_CARDS_WAIT_MS) {
     val end = nowMs() + waitMs
-    val free = try { io.tryLock(waitMs, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) {
-      Thread.currentThread().interrupt()
-      false
-    }
-    if (!free) {
+    if (!lockInAHurry(waitMs)) {
       log("room picture last card: ${RoomLookSent.TIMEOUT.code}")
-      return false
+      return
     }
     try {
-      due = emptyMap()
-      return store.state.owedCards.map { postCard(it, "last card") { end - nowMs() } }.all { it == RoomLookSent.SENT }
+      val targets = store.state.owedCards.sortedByDescending { it == current } // stable: the others keep their order
+      targets.forEachIndexed { i, target ->
+        val share = (end - nowMs()) / (targets.size - i)
+        if (postLastCard(target, share) != RoomLookSent.SENT && target !in due) scheduleCard(target, CARD_AGAIN_MS)
+      }
     } finally {
       io.unlock()
+    }
+  }
+
+  /** Takes [io], stopping whatever post holds it. */
+  private fun lockInAHurry(waitMs: Long): Boolean {
+    hurry = true
+    try {
+      cancel(flight)
+      return io.tryLock(waitMs, TimeUnit.MILLISECONDS)
+    } catch (_: InterruptedException) {
+      Thread.currentThread().interrupt()
+      return false
+    } finally {
+      hurry = false
     }
   }
 
@@ -137,7 +154,7 @@ internal class RoomLookSender(
     if (!store.oweCard(target)) return RoomLookSent.NOT_STORED
     var mayHaveArrived = true // also when something unexpected is thrown
     try {
-      val delivery = deliver { postPicture(url, jpeg, stillAllowed) }
+      val delivery = deliver { post(Flight(call(url, jpeg), picture = true), timeoutMs, stillAllowed) }
       mayHaveArrived = delivery.mayHaveArrived
       return delivery.result
     } finally {
@@ -156,21 +173,34 @@ internal class RoomLookSender(
   private fun sendCard(target: RoomLookTarget, token: Any, attempt: Int) {
     io.withLock {
       if (due[target] !== token || target !in store.state.owedCards) return
-      if (postCard(target, "card") { timeoutMs } == RoomLookSent.SENT) {
-        due = due - target
-        return
-      }
+      if (postCard(target) == RoomLookSent.SENT) return
+      if (attempt == CARD_ATTEMPTS) due = due - target // stays owed: [sendOwedCards] at the next start
     }
     if (attempt < CARD_ATTEMPTS) later(CARD_AGAIN_MS) { sendCard(target, token, attempt + 1) }
   }
 
-  /** Needs no permission: it takes the room off the screen. */
-  private fun postCard(target: RoomLookTarget, what: String, limitMs: () -> Long): RoomLookSent {
-    val url = target.url()
-    val jpeg = card()?.let { RoomLookPicture.of(it) }?.bytes()
-    val result = if (url == null || jpeg == null) RoomLookSent.NO_PICTURE else deliver { postOnce(call(url, jpeg), limitMs()) }.result
+  /** Needs no permission: it takes the room off the screen. Under [io], as is [postLastCard]. */
+  private fun postCard(target: RoomLookTarget): RoomLookSent =
+      settle(target, "card", cardPost(target)?.let { make -> deliver { post(make(), timeoutMs) }.result })
+
+  private fun postLastCard(target: RoomLookTarget, limitMs: Long): RoomLookSent =
+      settle(target, "last card", cardPost(target)?.let { make -> post(make(), limitMs) })
+
+  /** Makes the post of [target]'s card, a new one for each try. */
+  private fun cardPost(target: RoomLookTarget): (() -> Flight)? {
+    val url = target.url() ?: return null
+    val jpeg = card()?.let { RoomLookPicture.of(it) }?.bytes() ?: return null
+    return { Flight(call(url, jpeg), picture = false) }
+  }
+
+  /** Only a card that was SENT leaves the store and the schedule. */
+  private fun settle(target: RoomLookTarget, what: String, sent: RoomLookSent?): RoomLookSent {
+    val result = sent ?: RoomLookSent.NO_PICTURE
     log("room picture $what: ${result.code}")
-    if (result == RoomLookSent.SENT) store.cardSettled(target)
+    if (result == RoomLookSent.SENT) {
+      due = due - target
+      store.cardSettled(target)
+    }
     return result
   }
 
@@ -178,18 +208,18 @@ internal class RoomLookSender(
 
   private fun deliver(post: () -> RoomLookSent): Delivery {
     val first = post()
-    if (!first.again || !paused()) return Delivery(first, first.mayHaveArrived)
+    if (!first.again || hurry || !paused()) return Delivery(first, first.mayHaveArrived)
     val second = post()
     return Delivery(second, first.mayHaveArrived || second.mayHaveArrived)
   }
 
-  /** The call is in [flight] before the question, so a permission that ends after a yes still cancels it. */
-  private fun postPicture(url: HttpUrl, jpeg: ByteArray, stillAllowed: () -> Boolean): RoomLookSent {
-    val mine = Flight(call(url, jpeg))
+  /** The post is in [flight] before the question, so a permission that ends after a yes still cancels it. */
+  private fun post(mine: Flight, limitMs: Long, stillAllowed: () -> Boolean = { true }): RoomLookSent {
     flight = mine
     try {
       if (!stillAllowed()) return RoomLookSent.NOT_ALLOWED
-      val result = postOnce(mine.call, timeoutMs)
+      if (!mine.picture && hurry) return RoomLookSent.TIMEOUT
+      val result = postOnce(mine.call, limitMs)
       return if (mine.cancelled && result != RoomLookSent.SENT) RoomLookSent.CANCELLED else result
     } finally {
       flight = null

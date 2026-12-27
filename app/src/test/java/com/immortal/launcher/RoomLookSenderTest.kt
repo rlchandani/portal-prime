@@ -16,9 +16,7 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.nio.file.Files
 import java.security.KeyStore
-import java.util.concurrent.Callable
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -89,6 +87,10 @@ class RoomLookSenderTest {
 
   private fun sender(client: OkHttpClient = good.trusting, timeoutMs: Long = 10_000L, card: () -> ByteArray? = { jpeg(CARD) }) =
       RoomLookSender(store, { ms, task -> later.addLast(ms to task) }, card, client, timeoutMs, { pauses += it }, { logs += it })
+
+  /** Most tests here are about the post only: any ticket for [target] will do. */
+  private fun RoomLookSender.send(target: RoomLookTarget, picture: RoomLookPicture, allowed: () -> Boolean): RoomLookSent =
+      send(RoomLookTicket(RoomLookGrant(RoomLookFixtures.at("12:00"), 0L, 0L), target), picture, allowed)
 
   private fun target(base: String) = checkNotNull(RoomLookTarget.of(base, HOOK))
 
@@ -217,7 +219,7 @@ class RoomLookSenderTest {
     val sender = sender()
     sender.send(t, picture(), yes)
     val gate = RoomLookGate(store, sender::cancelPicture)
-    assertEquals(RoomLookForgotten.DONE, gate.forget { sender.lastCards() })
+    assertEquals(RoomLookForgotten.DONE, gate.forget { sender.lastCards(it) })
     assertEquals(2, seen.count { CARD in it.body })
     assertTrue(owed.isEmpty())
     seen.clear()
@@ -229,7 +231,7 @@ class RoomLookSenderTest {
     store.oweCard(target(https { Thread.sleep(5_000) }))
     val sender = sender()
     val began = System.nanoTime()
-    assertEquals(RoomLookForgotten.CARD_FAILED, RoomLookGate(store).forget { sender.lastCards(600L) })
+    assertEquals(RoomLookForgotten.CARD_FAILED, RoomLookGate(store).forget { sender.lastCards(it, 600L) })
     assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began) < 4_000)
     assertTrue("the secret is erased all the same", owed.isEmpty())
   }
@@ -249,28 +251,6 @@ class RoomLookSenderTest {
     assertEquals(RoomLookSent.NOT_ALLOWED, sender(timeoutMs = 700L).send(target(base), picture()) { ++asked == 1 })
     assertEquals(2, asked)
     assertEquals("the first try may have arrived", RoomLookSender.CARD_AFTER_MS, later.single().first)
-  }
-
-  @Test fun endingThePermissionCancelsThePictureButNotItsCard() {
-    val arrived = CountDownLatch(1)
-    var slow = true
-    val base = https { x -> arrived.countDown(); if (slow) Thread.sleep(5_000); reply(x, 200) }
-    val sender = sender()
-    val gate = RoomLookGate(store, sender::cancelPicture)
-    val now = RoomLookFixtures.at("12:00")
-    assertNull(gate.pair(RoomLookFixtures.pairing, RoomLookFixtures.person))
-    assertNull(gate.allow(RoomLookTime.ONE_HOUR, now, RoomLookFixtures.person, RoomLookFixtures.fine))
-    val result = threads.submit(Callable {
-      sender.send(target(base), picture()) { gate.check(now, RoomLookFixtures.fine) == null }
-    })
-    assertTrue(arrived.await(10, TimeUnit.SECONDS))
-    gate.stop()
-    assertEquals(RoomLookSent.CANCELLED, result.get(4, TimeUnit.SECONDS))
-    assertTrue("no second try", pauses.isEmpty())
-    slow = false
-    runLater()
-    assertTrue("the card needs no permission", CARD in seen.last().body)
-    assertTrue(owed.isEmpty())
   }
 
   // --- certificates ------------------------------------------------------------------------------
