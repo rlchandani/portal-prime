@@ -47,10 +47,13 @@ internal class CallMessageRecorder(context: Context, private val testFrames: Boo
   private var frames: CallMessageTestFrames? = null
   private var startedAt = 0L
   private var wantCamera = false
-  /** Camera thread only. */
-  private var lease: CameraLease? = null
-  private var waiting = false
+  /** The current open; camera thread only, like everything below. */
+  private var current: CameraOpen<CameraDevice>? = null
+  private var unanswered = 0
+  private var tornDown = false
   @Volatile private var released = false
+  private val wait = CameraWait(CameraOwner.leases, { ms, task -> handler.postDelayed({ if (!released) task() }, ms) },
+      retry = { if (wantCamera) openCamera() }, giveUp = { if (wantCamera) events.onCameraProblem() })
   /** The take on disk while composing (deleted by [deleteTake]). */
   val take: File = File(CallMessageStore.outDir(app), "take-${SystemClock.elapsedRealtime()}.mp4")
 
@@ -64,7 +67,7 @@ internal class CallMessageRecorder(context: Context, private val testFrames: Boo
 
   fun camera(on: Boolean) = post {
     wantCamera = on
-    if (on) openCamera() else closeCamera()
+    if (on) openCamera() else { wait.forget(); closeCamera() }
   }
 
   fun start(cameraOn: Boolean) = post {
@@ -93,8 +96,14 @@ internal class CallMessageRecorder(context: Context, private val testFrames: Boo
       closeCamera()
       previewSurface?.release(); previewSurface = null
       take.delete()
+      tornDown = true
+      quitWhenAnswered()
     }
-    thread.quitSafely()
+  }
+
+  /** An open that hasn't answered yet still needs the thread: its device must be closed there. */
+  private fun quitWhenAnswered() {
+    if (tornDown && unanswered == 0) thread.quitSafely()
   }
 
   private fun post(block: () -> Unit) {
@@ -144,52 +153,43 @@ internal class CallMessageRecorder(context: Context, private val testFrames: Boo
 
   @SuppressLint("MissingPermission")
   private fun openCamera() {
-    if (camera != null || frames != null) return
+    if (current != null || frames != null) return // one that is still opening uses whatever preview there is by then
     val surface = previewSurface ?: return
     if (testFrames) { frames = CallMessageTestFrames(surface, handler).also { it.start() }; return }
     if (app.checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) { events.onCameraProblem(); return }
     val cm = app.getSystemService(CameraManager::class.java) ?: return events.onCameraProblem()
     val id = runCatching { cm.cameraIdList.firstOrNull { it == CallMedia.CAMERA_ID } ?: cm.cameraIdList.firstOrNull() }.getOrNull()
         ?: return events.onCameraProblem()
-    if (!holdCamera()) return waitForCamera()
+    val lease = CameraOwner.acquire(CameraUser.VIDEO_MESSAGE) { post(::cameraTaken) } ?: return wait.ask()
+    unanswered++
+    val mine = CameraOpen<CameraDevice>(lease, { it.close() }) { unanswered--; quitWhenAnswered() }
+    current = mine
     runCatching {
-      cm.openCamera(id, object : CameraDevice.StateCallback() {
-        override fun onOpened(device: CameraDevice) {
-          if (released || !wantCamera) { device.close(); return }
-          if (!holdCamera()) { device.close(); events.onCameraProblem(); return } // a call took it while it opened
-          camera = device
-          rebuildSession(null) {}
-        }
-        override fun onDisconnected(device: CameraDevice) { device.close(); camera = null; dropLease(); events.onCameraProblem() }
-        override fun onError(device: CameraDevice, error: Int) { device.close(); camera = null; dropLease(); events.onCameraProblem() }
-      }, handler)
-    }.onFailure { Log.w(TAG, "camera open failed", it); dropLease(); events.onCameraProblem() }
+      if (!mine.begin { cm.openCamera(id, answers(mine), handler) }) cameraTaken()
+    }.onFailure { Log.w(TAG, "camera open failed", it); lost(mine) }
   }
 
-  /** True with [CameraOwner]'s lease in hand, asking for it when needed. */
-  private fun holdCamera(): Boolean {
-    if (lease?.held != true) lease = CameraOwner.acquire(CameraUser.VIDEO_MESSAGE) { post(::cameraTaken) }
-    return lease != null
+  private fun answers(mine: CameraOpen<CameraDevice>) = object : CameraDevice.StateCallback() {
+    override fun onOpened(device: CameraDevice) {
+      if (!mine.opened(device)) return cameraTaken() // too late: switched off, released or taken
+      camera = device
+      rebuildSession(null) {}
+    }
+    override fun onDisconnected(device: CameraDevice) { mine.gone(device); lost(mine) }
+    override fun onError(device: CameraDevice, error: Int) { mine.gone(device); lost(mine) }
   }
 
-  /** Refused: opens as soon as the camera is free; after [CameraOwner.WAIT_MS] the screen says there is a problem. */
-  private fun waitForCamera() {
-    if (waiting) return
-    waiting = true
-    CameraOwner.whenFree { post { waiting = false; if (wantCamera) openCamera() } }
-    handler.postDelayed({ if (!released && waiting && wantCamera) events.onCameraProblem() }, CameraOwner.WAIT_MS)
-  }
-
-  /** A call (or a newer message) took the camera: the same as Android's own disconnect. */
-  private fun cameraTaken() {
-    if (lease?.held != false) return // closed, or asked for again, since
+  /** [mine] is over. Says so only while it is the current one. */
+  private fun lost(mine: CameraOpen<CameraDevice>) {
+    if (current !== mine) return
     closeCamera()
     events.onCameraProblem()
   }
 
-  private fun dropLease() {
-    lease?.release()
-    lease = null
+  /** A call (or a newer message) took the camera: the same as Android's own disconnect. */
+  private fun cameraTaken() {
+    val mine = current ?: return
+    if (!mine.lease.held) lost(mine)
   }
 
   /** Preview only (Ready) or preview + recorder (Recording); both always include the visible preview. */
@@ -216,8 +216,8 @@ internal class CallMessageRecorder(context: Context, private val testFrames: Boo
   private fun closeCamera() {
     frames?.stop(); frames = null
     runCatching { session?.close() }; session = null
-    runCatching { camera?.close() }; camera = null
-    dropLease()
+    camera = null
+    runCatching { current?.end() }; current = null
   }
 
   companion object {

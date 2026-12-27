@@ -47,98 +47,50 @@ class GestureCamera(
     private val context: Context,
     private val onWave: () -> Unit,
 ) {
-  private var thread: HandlerThread? = null
-  private var handler: Handler? = null
-  private var device: CameraDevice? = null
-  private var session: CameraCaptureSession? = null
-  private var reader: ImageReader? = null
+  /** One open of the camera with everything that belongs to it. Lives on its own [thread]. */
+  private class Look(val thread: HandlerThread, val handler: Handler, val open: CameraOpen<CameraDevice>) {
+    var session: CameraCaptureSession? = null
+    var reader: ImageReader? = null
+    var prev: IntArray? = null
+    @Volatile var running = true
+  }
 
-  private var prev: IntArray? = null
-  private var lastWaveAt = 0L
-  @Volatile private var running = false
-  /** Between [start] and [stop]: also while another user has the camera. */
-  private var wanted = false
-  private var lease: CameraLease? = null
-  /** Counts opens, so a late callback of a closed camera can't end the next one. */
-  @Volatile private var opening = 0
+  @Volatile private var lastWaveAt = 0L
   private val main by lazy { Handler(Looper.getMainLooper()) }
+  private val turns = WaveTurns<Look>(CameraOwner.leases, { task -> main.postDelayed(task, RESUME_AFTER_MS) }, ::create,
+      { look -> look.handler.post { open(look) } }, ::end)
 
   /** Begin watching for waves. Safe to call when unsupported/ungranted — it no-ops. */
-  @Synchronized
   fun start() {
-    if (running) return
     if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) !=
         PackageManager.PERMISSION_GRANTED) {
       Log.i(TAG, "no camera permission — gesture control disabled")
       return
     }
-    runCatching {
-      val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-      val cameraId = pickFrontCamera(manager) ?: run {
-        Log.i(TAG, "no front camera — gesture control disabled")
-        return
-      }
-      wanted = true
-      lease = CameraOwner.acquire(CameraUser.WAVE, ::giveWay) ?: return waitForCamera()
-      thread = HandlerThread("immortal-gesture").apply { start() }
-      handler = Handler(thread!!.looper)
-      reader = ImageReader.newInstance(W, H, ImageFormat.YUV_420_888, 2).apply {
-        setOnImageAvailableListener(onFrame, handler)
-      }
-      running = true
-      openCamera(manager, cameraId)
-    }.onFailure {
+    runCatching { turns.start() }.onFailure {
       Log.w(TAG, "gesture camera start failed", it)
       stop()
     }
   }
 
   /** Stop and release everything. Idempotent. */
-  @Synchronized
-  fun stop() {
-    wanted = false
-    close()
+  fun stop() = turns.stop()
+
+  private fun create(lease: CameraLease): Look {
+    val thread = HandlerThread("immortal-gesture").apply { start() }
+    return Look(thread, Handler(thread.looper), CameraOpen(lease, { it.close() }, { thread.quitSafely() }))
   }
 
-  /** Someone more important takes the camera. Runs on their thread. */
-  @Synchronized
-  private fun giveWay() {
-    Log.i(TAG, "camera needed elsewhere — wave pauses")
-    close()
-    waitForCamera()
-  }
-
-  private fun waitForCamera() {
-    if (!wanted) return
-    CameraOwner.whenFree { main.postDelayed(::resume, RESUME_AFTER_MS) }
-  }
-
-  @Synchronized
-  private fun resume() {
-    if (wanted) start()
-  }
-
-  /** A callback of open number [mine] says the camera is gone: the end, unless it is about an earlier one. */
-  @Synchronized
-  private fun ended(mine: Int) {
-    if (mine == opening) stop()
-  }
-
-  private fun close() {
-    running = false
-    opening++
-    runCatching { session?.close() }
-    runCatching { device?.close() }
-    runCatching { reader?.close() }
-    runCatching { thread?.quitSafely() }
-    session = null
-    device = null
-    reader = null
-    thread = null
-    handler = null
-    prev = null
-    lease?.release()
-    lease = null
+  /** Closes [look] on its own thread, so neither the frame nor a call that needs the camera waits for it. */
+  private fun end(look: Look) {
+    look.running = false
+    look.handler.post {
+      runCatching { look.session?.close() }
+      runCatching { look.open.end() }.onFailure { Log.w(TAG, "camera close failed", it) }
+      runCatching { look.reader?.close() }
+      look.session = null
+      look.reader = null
+    }
   }
 
   private fun pickFrontCamera(manager: CameraManager): String? =
@@ -147,55 +99,69 @@ class GestureCamera(
             CameraCharacteristics.LENS_FACING_FRONT
       } ?: manager.cameraIdList.firstOrNull()
 
-  @Suppress("MissingPermission") // checked in start()
-  private fun openCamera(manager: CameraManager, cameraId: String) {
-    val mine = opening
-    manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
-      override fun onOpened(camera: CameraDevice) = opened(camera, mine)
-      override fun onDisconnected(camera: CameraDevice) { camera.close(); ended(mine) }
-      override fun onError(camera: CameraDevice, error: Int) {
-        Log.w(TAG, "camera error $error")
-        camera.close()
-        ended(mine)
+  /** On [look]'s thread. When the camera was taken meanwhile nothing opens, and [turns] already knows. */
+  @Suppress("MissingPermission") // checked in start(); a later loss throws and ends the look
+  private fun open(look: Look) {
+    if (!look.running) return
+    runCatching {
+      val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+      val cameraId = pickFrontCamera(manager)
+      if (cameraId == null) {
+        Log.i(TAG, "no front camera — gesture control disabled")
+        turns.over(look)
+        return
       }
-    }, handler)
+      look.reader = ImageReader.newInstance(W, H, ImageFormat.YUV_420_888, 2).apply {
+        setOnImageAvailableListener({ onFrame(look, it) }, look.handler)
+      }
+      look.open.begin { manager.openCamera(cameraId, answers(look), look.handler) }
+    }.onFailure {
+      Log.w(TAG, "gesture camera start failed", it)
+      turns.over(look)
+    }
   }
 
-  @Synchronized
-  private fun opened(camera: CameraDevice, mine: Int) {
-    // An asynchronous open may finish after its owner suspended/replaced this instance, or gave the camera away.
-    if (!running || mine != opening) { camera.close(); return }
-    device = camera
-    runCatching { createSession(camera, mine) }.onFailure { Log.w(TAG, "session create failed", it); ended(mine) }
+  private fun answers(look: Look) = object : CameraDevice.StateCallback() {
+    override fun onOpened(camera: CameraDevice) {
+      // An asynchronous open may finish after its owner suspended/replaced this instance, or gave the camera away.
+      if (!look.open.opened(camera)) return
+      runCatching { createSession(look, camera) }.onFailure { Log.w(TAG, "session create failed", it); turns.over(look) }
+    }
+    override fun onDisconnected(camera: CameraDevice) { look.open.gone(camera); turns.over(look) }
+    override fun onError(camera: CameraDevice, error: Int) {
+      Log.w(TAG, "camera error $error")
+      look.open.gone(camera)
+      turns.over(look)
+    }
   }
 
-  private fun createSession(camera: CameraDevice, mine: Int) {
-    val surface = reader?.surface ?: return
+  private fun createSession(look: Look, camera: CameraDevice) {
+    val surface = look.reader?.surface ?: return
     @Suppress("DEPRECATION")
     camera.createCaptureSession(listOf(surface), object : CameraCaptureSession.StateCallback() {
       override fun onConfigured(s: CameraCaptureSession) {
-        if (!running || mine != opening) { runCatching { s.close() }; return }
-        session = s
+        if (!look.running) { runCatching { s.close() }; return }
+        look.session = s
         runCatching {
           val req = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
             addTarget(surface)
             set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
           }
-          s.setRepeatingRequest(req.build(), null, handler)
-        }.onFailure { Log.w(TAG, "repeating request failed", it); ended(mine) }
+          s.setRepeatingRequest(req.build(), null, look.handler)
+        }.onFailure { Log.w(TAG, "repeating request failed", it); turns.over(look) }
       }
       override fun onConfigureFailed(s: CameraCaptureSession) {
-        Log.w(TAG, "session configure failed"); ended(mine)
+        Log.w(TAG, "session configure failed"); turns.over(look)
       }
-    }, handler)
+    }, look.handler)
   }
 
   // Downsample the Y plane into a GRID×GRID block grid; a wave is a large jump in the
   // summed block-to-block difference, spread across many blocks (not a tiny local change).
-  private val onFrame = ImageReader.OnImageAvailableListener { r ->
-    val image = runCatching { r.acquireLatestImage() }.getOrNull() ?: return@OnImageAvailableListener
+  private fun onFrame(look: Look, r: ImageReader) {
+    val image = runCatching { r.acquireLatestImage() }.getOrNull() ?: return
     try {
-      if (!running) return@OnImageAvailableListener
+      if (!look.running) return
       val plane = image.planes[0]
       val buf = plane.buffer
       val rowStride = plane.rowStride
@@ -210,15 +176,15 @@ class GestureCamera(
           grid[gy * GRID + gx] = if (idx in 0 until buf.limit()) (buf.get(idx).toInt() and 0xFF) else 0
         }
       }
-      detect(grid)
+      detect(look, grid)
     } finally {
       runCatching { image.close() }
     }
   }
 
-  private fun detect(grid: IntArray) {
-    val p = prev
-    prev = grid
+  private fun detect(look: Look, grid: IntArray) {
+    val p = look.prev
+    look.prev = grid
     if (p == null) return
     var changedBlocks = 0
     var totalDelta = 0

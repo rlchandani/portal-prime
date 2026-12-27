@@ -29,6 +29,12 @@ internal class CameraLease internal constructor(
   val held: Boolean get() = leases.holds(this)
 
   fun release() = leases.release(this)
+
+  /**
+   * Runs [block], which opens the camera, unless the lease is lost; false then. Opens run one at a time, so an open
+   * that began before the camera was taken is over before the new user's, and can't cut that one off afterwards.
+   */
+  fun open(block: () -> Unit): Boolean = leases.open(this, block)
 }
 
 /**
@@ -38,11 +44,13 @@ internal class CameraLease internal constructor(
  * - a less important one holds it: that one is told ([CameraLease.onLost]) and closes; the newcomer has the lease;
  * - the same kind holds it: the newest wins, as Android does it (a new call may start while the last one still closes).
  *
- * Callbacks run on the caller's thread, outside the lock. They only close the camera or hand that on, and may arrive before [acquire] has
+ * Callbacks run on the caller's thread, outside the lock. They hand the closing to the loser's own thread, and may arrive before [acquire] has
  * returned to the user they are for. Pure, so every pair of users is tested on the JVM.
  */
 internal class CameraLeases(private val warn: (String) -> Unit) {
   private val lock = Any()
+  /** Held during an open only, never together with [lock] except to look at [holder]. */
+  private val opens = Any()
   private var holder: CameraLease? = null
   private var waiting: List<() -> Unit> = emptyList()
 
@@ -69,6 +77,10 @@ internal class CameraLeases(private val warn: (String) -> Unit) {
 
   internal fun holds(lease: CameraLease): Boolean = synchronized(lock) { holder === lease }
 
+  internal fun open(lease: CameraLease, block: () -> Unit): Boolean = synchronized(opens) {
+    if (holds(lease)) { block(); true } else false
+  }
+
   internal fun release(lease: CameraLease) {
     val next = synchronized(lock) {
       if (holder !== lease) return
@@ -92,9 +104,7 @@ internal object CameraOwner {
    * and a glance or a video message often starts exactly then.
    */
   const val WAIT_MS = 2_000L
-  private val leases = CameraLeases { Log.w(TAG, it) }
+  val leases = CameraLeases { Log.w(TAG, it) }
 
   fun acquire(user: CameraUser, onLost: () -> Unit): CameraLease? = leases.acquire(user, onLost)
-
-  fun whenFree(block: () -> Unit) = leases.whenFree(block)
 }

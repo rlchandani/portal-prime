@@ -7,6 +7,10 @@
 package com.immortal.launcher
 
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -72,38 +76,33 @@ class CameraOwnerTest {
     assertFalse(wave.held)
   }
 
-  // --- wave gives way and comes back --------------------------------------------------------------
-
-  /** What [GestureCamera] does with the lease, without the camera. */
-  private inner class Wave {
-    var lease: CameraLease? = null
-    var starts = 0
-
-    fun start() {
-      lease = leases.acquire(CameraUser.WAVE) { lease = null; leases.whenFree(::start) }
-      if (lease == null) leases.whenFree(::start) else starts++
-    }
-  }
-
-  @Test fun waveComesBackWhenTheCameraIsFreeAgain() {
-    val wave = Wave().apply { start() }
-    val picture = leases.acquire(CameraUser.ROOM_PICTURE) {}!!
-    assertNull(wave.lease)
-    picture.release()
-    assertTrue(wave.lease!!.held)
-    assertEquals(2, wave.starts)
-  }
-
-  @Test fun waveWaitsThroughAHandOverAndStartsOnce() {
+  @Test fun anOpenUnderALostLeaseDoesNotHappen() {
     val glance = leases.acquire(CameraUser.FACE_GLANCE) {}!!
-    val wave = Wave().apply { start() }
     val call = leases.acquire(CameraUser.CALL) {}!!
-    glance.release()
-    assertEquals(0, wave.starts)
-    call.release()
-    assertEquals(1, wave.starts)
-    assertTrue(wave.lease!!.held)
+    var opened = 0
+    assertFalse(glance.open { opened++ })
+    assertTrue(call.open { opened++ })
+    assertEquals(1, opened)
   }
+
+  @Test fun aNewUsersOpenWaitsForAnOpenAlreadyUnderWay() {
+    val order = CopyOnWriteArrayList<String>()
+    val inside = CountDownLatch(1)
+    val mayFinish = CountDownLatch(1)
+    val glance = leases.acquire(CameraUser.FACE_GLANCE) {}!!
+    val slow = thread { glance.open { inside.countDown(); mayFinish.await(10, TimeUnit.SECONDS); order += "glance" } }
+    assertTrue(inside.await(10, TimeUnit.SECONDS))
+    val call = leases.acquire(CameraUser.CALL) {}!! // taking the lease itself never waits
+    val next = thread { call.open { order += "call" } }
+    next.join(100)
+    assertTrue("the call's open must come last, or the glance's would cut it off", order.isEmpty())
+    mayFinish.countDown()
+    slow.join(10_000)
+    next.join(10_000)
+    assertEquals(listOf("glance", "call"), order)
+  }
+
+  // --- waiting ---------------------------------------------------------------------------------------
 
   @Test fun waitingForAFreeCameraRunsAtOnceAndOnlyOnce() {
     var runs = 0
@@ -127,15 +126,28 @@ class CameraOwnerTest {
   private val sources = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher"))
       .first { it.isDirectory }
 
-  @Test fun everyFileThatOpensACameraAsksFirstAndGivesTheLeaseBack() {
+  private fun source(name: String) = File(sources, name).readText()
+
+  @Test fun nobodyElseOpensACamera() {
     val opens = Regex("""\w\.openCamera\(|\.createCapturer\(|Camera\.open\(""")
-    val users = sources.walkTopDown().filter { it.extension == "kt" && opens.containsMatchIn(it.readText()) }.toList()
-    assertEquals(setOf("CallingMedia.kt", "CallMessageRecorder.kt", "GestureCamera.kt", "WhosThereCamera.kt"), users.map { it.name }.toSet())
-    users.forEach { f ->
-      val text = f.readText()
-      assertTrue("${f.name} must ask CameraOwner", "CameraOwner.acquire(" in text)
-      assertTrue("${f.name} must release its lease", "?.release()" in text)
+    val users = sources.walkTopDown().filter { it.extension == "kt" && opens.containsMatchIn(it.readText()) }.map { it.name }.toSet()
+    assertEquals(setOf("CallingMedia.kt", "CallMessageRecorder.kt", "GestureCamera.kt", "WhosThereCamera.kt"), users)
+  }
+
+  @Test fun everyOpenRunsUnderItsLeaseAndEveryEndGivesItBack() {
+    // CameraOpen releases the lease in end() (CameraOpenTest); here: each open is inside begin {}, and each teardown calls end().
+    val teardown = mapOf("WhosThereCamera.kt" to "private fun release(", "CallMessageRecorder.kt" to "private fun closeCamera(",
+        "GestureCamera.kt" to "private fun end(")
+    teardown.forEach { (name, function) ->
+      val text = source(name)
+      assertEquals(name, 1, Regex("""\w\.openCamera\(""").findAll(text).count())
+      assertTrue("$name opens inside begin", Regex("""\.begin \{ \w+\.openCamera\(""").containsMatchIn(text))
+      assertTrue("$name ends its open", ".end()" in text.substringAfter(function).substringBefore("\n  }"))
     }
+    val call = source("CallingMedia.kt")
+    assertTrue(Regex("""lease\?\.open \{ cam\.startCapture\(""").containsMatchIn(call))
+    assertTrue("dropLease()" in call.substringAfter("private fun stopCamera(").substringBefore("\n  }"))
+    assertTrue("a start that fails", "if (capturer == null) dropLease()" in call)
   }
 
   @Test fun nothingAsksForARoomPictureYet() {

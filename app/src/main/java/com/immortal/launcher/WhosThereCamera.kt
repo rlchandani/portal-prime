@@ -22,7 +22,6 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Camera 0 (Meta's virtual, AI-framed camera: the only one third-party apps can open) with a
@@ -50,9 +49,12 @@ internal class WhosThereCamera(
   private val handler = Handler(thread.looper)
   private val closed = AtomicBoolean(false)
   @Volatile private var reader: ImageReader? = null
-  @Volatile private var device: CameraDevice? = null
   @Volatile private var session: CameraCaptureSession? = null
-  private val lease = AtomicReference<CameraLease?>(null)
+  /** Guards [current] against a [close] that arrives while it is being made. */
+  private val lock = Any()
+  private var current: CameraOpen<CameraDevice>? = null
+  private val wait = CameraWait(CameraOwner.leases, { ms, task -> handler.postDelayed(task, ms) },
+      retry = { if (!closed.get()) openNow() }, giveUp = { fail("camera in use") })
   private var openedAt = 0L
 
   /** Opens on the camera thread: no binder calls or allocations on the UI thread mid-frame. */
@@ -66,29 +68,37 @@ internal class WhosThereCamera(
       fail("camera permission missing"); return
     }
     val manager = context.getSystemService(CameraManager::class.java) ?: return fail("no camera service")
-    lease.set(CameraOwner.acquire(user) { fail("camera taken by another user") } ?: return waitForCamera())
-    // Closed or taken over meanwhile: [release] may have run before there was a lease to give back.
-    if (closed.get()) return dropLease()
+    // The loss is handled on the camera thread, like every other answer.
+    val lease = CameraOwner.acquire(user) { handler.post { fail("camera taken by another user") } } ?: return wait.ask()
+    val mine = CameraOpen<CameraDevice>(lease, { it.close() }, { thread.quitSafely() })
+    val closedMeanwhile = synchronized(lock) {
+      if (!closed.get()) current = mine
+      closed.get()
+    }
+    if (closedMeanwhile) return lease.release()
     val t0 = SystemClock.elapsedRealtime()
-    val r = ImageReader.newInstance(WIDTH, HEIGHT, ImageFormat.YUV_420_888, 3)
-    reader = r
-    r.setOnImageAvailableListener({ onImage(it) }, handler)
     try {
-      manager.openCamera(CAMERA_ID, object : CameraDevice.StateCallback() {
-        override fun onOpened(camera: CameraDevice) {
-          if (closed.get()) { camera.close(); return }
-          device = camera
-          openedAt = SystemClock.elapsedRealtime()
-          listener.onOpened(openedAt - t0)
-          startSession(camera, r)
-        }
-        override fun onDisconnected(camera: CameraDevice) { camera.close(); fail("camera disconnected") }
-        override fun onError(camera: CameraDevice, error: Int) { camera.close(); fail("camera error $error") }
-      }, handler)
+      val r = ImageReader.newInstance(WIDTH, HEIGHT, ImageFormat.YUV_420_888, 3)
+      reader = r
+      r.setOnImageAvailableListener({ onImage(it) }, handler)
+      if (!mine.begin { manager.openCamera(CAMERA_ID, answers(mine, r, t0), handler) }) fail("camera taken by another user")
     } catch (e: Exception) {
       // CameraAccessException (in use, disabled by policy), SecurityException, IllegalArgumentException.
       fail("camera unavailable: ${e.javaClass.simpleName}")
+    } finally {
+      if (closed.get()) runCatching { reader?.close() } // [release] may have run before there was a reader
     }
+  }
+
+  private fun answers(mine: CameraOpen<CameraDevice>, r: ImageReader, t0: Long) = object : CameraDevice.StateCallback() {
+    override fun onOpened(camera: CameraDevice) {
+      if (!mine.opened(camera)) return fail("camera taken by another user") // says nothing when already closed
+      openedAt = SystemClock.elapsedRealtime()
+      listener.onOpened(openedAt - t0)
+      startSession(camera, r)
+    }
+    override fun onDisconnected(camera: CameraDevice) { mine.gone(camera); fail("camera disconnected") }
+    override fun onError(camera: CameraDevice, error: Int) { mine.gone(camera); fail("camera error $error") }
   }
 
   @Suppress("DEPRECATION") // createCaptureSession(List) is the API 24-compatible form
@@ -164,24 +174,13 @@ internal class WhosThereCamera(
     val t0 = SystemClock.elapsedRealtime()
     runCatching { session?.stopRepeating() }
     runCatching { session?.close() }
-    runCatching { device?.close() }
-    runCatching { reader?.close() }
     session = null
-    device = null
+    // The camera, then the lease and the thread; an open that hasn't answered yet keeps both until it has.
+    val mine = synchronized(lock) { current }
+    if (mine != null) runCatching { mine.end() } else thread.quitSafely()
+    runCatching { reader?.close() }
     reader = null
-    dropLease()
-    thread.quitSafely()
     return SystemClock.elapsedRealtime() - t0
-  }
-
-  /** Refused: opens as soon as the camera is free, or fails after [CameraOwner.WAIT_MS]. */
-  private fun waitForCamera() {
-    CameraOwner.whenFree { open() }
-    handler.postDelayed({ if (lease.get() == null) fail("camera in use") }, CameraOwner.WAIT_MS)
-  }
-
-  private fun dropLease() {
-    lease.getAndSet(null)?.release()
   }
 
   companion object {

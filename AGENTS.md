@@ -127,7 +127,7 @@ The Kotlin package is flat; files are grouped by name prefix:
 - **Multi-room audio / now playing:** `MultiRoom*`, `NowPlaying*`, `Snapcast*`, `Ma*`,
   `MediaSession*`, `MediaNotificationListenerService`
 - **Smart home (MQTT):** `Mqtt*`; every socket write goes through `MqttOutbox`, optional entities are `MqttExtra*`
-- **This Portal's own camera (camera 0):** whoever opens it holds a `CameraOwner` lease; `CameraUser` is the order (call, video message,
+- **This Portal's own camera (camera 0):** whoever opens it holds a `CameraOwner` lease and opens through `CameraOpen`; `CameraUser` is the order (call, video message,
   face set-up, face glance, room picture, wave). A second open of the same camera cuts off the first (`CameraOwnerTest`).
 - **One picture of this room for Home Assistant (unfinished: no screen, no listener, nothing calls it):** `RoomLookGate` says yes or no
   over `RoomLookPolicy`, `RoomLookWindow` (how long) and `RoomLookLimits`; `RoomLookStore` is sealed and on this Portal only; `RoomLookSender` posts a `RoomLookPicture`, HTTPS only. Never

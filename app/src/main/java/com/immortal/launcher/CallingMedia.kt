@@ -277,7 +277,12 @@ internal class CallMedia(
     val cam = enumerator.createCapturer(name, cameraEvents) ?: run { events.onCameraIssue(CameraIssue.BUSY); return }
     val helper = SurfaceTextureHelper.create("hearthpane-call-capture", egl.eglBaseContext)
     cam.initialize(helper, app, source.capturerObserver)
-    cam.startCapture(p.width, p.height, p.fps)
+    // WebRTC opens on its own thread and waits for that open before it stops. Ours only has to come after anyone else's.
+    if (lease?.open { cam.startCapture(p.width, p.height, p.fps) } != true) {
+      cam.dispose()
+      helper.dispose()
+      return
+    }
     capturer = cam
     captureHelper = helper
     shutter.reset()
