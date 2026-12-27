@@ -128,7 +128,7 @@ The Kotlin package is flat; files are grouped by name prefix:
   `MediaSession*`, `MediaNotificationListenerService`
 - **Smart home (MQTT):** `Mqtt*`; every socket write goes through `MqttOutbox`, optional entities are `MqttExtra*`
 - **One picture of this room for Home Assistant (unfinished: no screen, no listener, nothing calls it):** `RoomLookGate` says yes or no
-  over `RoomLookPolicy`, `RoomLookWindow` (how long) and `RoomLookLimits`; `RoomLookStore` is sealed and on this Portal only. Never
+  over `RoomLookPolicy`, `RoomLookWindow` (how long) and `RoomLookLimits`; `RoomLookStore` is sealed and on this Portal only; `RoomLookSender` posts a `RoomLookPicture`, HTTPS only. Never
   add a fleet action, remote route, MQTT entity or `SettingSpec` for it (`RoomLookStoreTest` fails if you do).
 - **Notifications and spoken announcements:** `NotifyDelivery` (pure) + `NotifyAndroid` serve both MQTT and the fleet
   agent's `/notify`; `NotifySources` limits where images and sounds come from; `AnnouncementQueue` (pure) +
