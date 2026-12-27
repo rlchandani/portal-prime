@@ -87,6 +87,22 @@ class CallAutoAnswerTest {
     assertEquals(AutoAnswerRules(), AutoAnswerRepository(Fake(AutoAnswerCodec.encode(on), broken = true)) {}.rules.value)
   }
 
+  @Test fun aFailedReadCostsNoRulesAndIsTriedAgain() {
+    val store = Fake(AutoAnswerCodec.encode(on), broken = true)
+    val before = store.text
+    val repo = AutoAnswerRepository(store) {}
+    assertFalse("also turning off: the file would turn it on again", repo.update(inPerson = true) { AutoAnswerEdits.grandma(it, false) })
+    store.broken = false
+    assertEquals(before, store.text)
+    assertEquals(on, repo.current())
+    assertEquals("the screens follow", on, repo.rules.value)
+    store.broken = true
+    val restarted = AutoAnswerRepository(store) {}
+    store.broken = false
+    assertTrue(restarted.update(inPerson = true) { AutoAnswerEdits.allow(it, alex, true) })
+    assertEquals(on.allowed + alex, AutoAnswerCodec.decode(store.text).allowed)
+  }
+
   @Test fun armingNeedsSomeoneAtThePortal() {
     val store = Fake()
     val repo = AutoAnswerRepository(store) {}

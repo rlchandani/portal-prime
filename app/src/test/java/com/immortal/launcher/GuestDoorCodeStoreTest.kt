@@ -88,6 +88,22 @@ class GuestDoorCodeStoreTest {
     assertFalse(legacy.dropped)
   }
 
+  @Test fun migrationDoesNotOverwriteACodeThatOnlyCannotBeReadNow() {
+    var away = true
+    var saved = "1111"
+    val store = GuestDoorCodeStore(object : YtSecureStore {
+      override fun load(): String { if (away) throw IOException("away"); return saved }
+      override fun save(text: String) { saved = text }
+      override fun clear() { saved = "" }
+    })
+    val legacy = Legacy("2222")
+    assertFalse(GuestSecretsMigration.moveDoorCode(legacy, store))
+    assertEquals("1111", saved)
+    away = false
+    assertTrue(GuestSecretsMigration.moveDoorCode(legacy, store))
+    assertEquals("1111", store.read())
+  }
+
   @Test fun blankOrMissingLegacyCodesAreJustDropped() {
     val blank = Legacy("  ")
     assertTrue(GuestSecretsMigration.moveDoorCode(blank, store))

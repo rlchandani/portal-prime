@@ -33,7 +33,13 @@ internal open class GuestSecret(private val secure: YtSecureStore, private val a
     }
   }
 
-  fun load(): Stored = runCatching { Stored.of(secure.load().orEmpty()) }.getOrDefault(Stored.Unreadable)
+  fun load(): Stored = when (val read = secure.readSealed()) {
+    is SealedRead.Text -> Stored.of(read.text.orEmpty())
+    SealedRead.Gone, SealedRead.Later -> Stored.Unreadable
+  }
+
+  /** Something may be stored that only can't be read just now. */
+  internal fun mayComeBack(): Boolean = secure.readSealed() === SealedRead.Later
 
   fun read(): String = (load() as? Stored.Value)?.text.orEmpty()
 
@@ -106,7 +112,9 @@ internal object GuestSecretsMigration {
   /** True when no plain copy remains. A newer secret always wins over the old value. */
   @Synchronized fun moveDoorCode(legacy: LegacySource, store: GuestSecret): Boolean {
     val old = legacy.read()?.trim() ?: return true
-    val keep = old.isNotEmpty() && GuestDoorCode.isStorable(old) && !store.isSet()
+    val wanted = old.isNotEmpty() && GuestDoorCode.isStorable(old)
+    if (wanted && store.mayComeBack()) return false // it may hold a newer code: try again later
+    val keep = wanted && !store.isSet()
     if (keep && !store.writeMigrated(old)) return false
     return legacy.drop()
   }

@@ -43,6 +43,13 @@ class GuestPasswordStoreTest {
     assertNull(fake.text)
   }
 
+  @Test fun aNetworkWhosePasswordCannotBeReadIsNeverShownAsOpen() {
+    fake.text = "correct horse"
+    fake.broken = true
+    val card = GuestConfig.Settings(ssid = "Fixture", security = GuestWifi.Security.WPA.wire)
+    assertEquals(WifiWidgetState.NeedsPassword, WifiWidgetState.from(card, store.read()))
+  }
+
   @Test fun anUnreadableStoreReadsAsNoPassword() {
     fake.broken = true
     assertEquals("", store.read())

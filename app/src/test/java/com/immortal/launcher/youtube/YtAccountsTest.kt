@@ -124,6 +124,37 @@ class YtAccountsTest {
     assertEquals("Bearer AT-for-RT-B", transport.requests.last().headers["Authorization"])
   }
 
+  /** The accounts file with a Keystore in front of it. [failure] is what reading it throws. */
+  private class Guarded(var text: String?, var failure: Exception?) : YtSecureStore {
+    override fun load(): String? { failure?.let { throw it }; return text }
+    override fun save(text: String) { this.text = text; failure = null }
+    override fun clear() { text = null }
+  }
+
+  private fun account(id: String) = YtAccount(id, id, null, false)
+
+  @Test fun aFailedReadAtTheStartDoesNotCostTheOtherAccounts() = runBlocking {
+    val file = Guarded(storedAccounts("UC-A" to "RT-A"), java.io.IOException("away"))
+    val before = file.text
+    val store = YtAccountStore(file)
+    assertTrue(store.accounts.value.isEmpty())
+    store.upsert(account("UC-B"), "RT-B")
+    assertEquals("not written over", before, file.text)
+    assertEquals("works meanwhile", "UC-B", store.active.value?.id)
+    file.failure = null
+    store.upsert(account("UC-C"), "RT-C")
+    assertEquals(listOf("UC-A", "UC-B", "UC-C"), store.accounts.value.map { it.id })
+    assertEquals(listOf("UC-A", "UC-B", "UC-C"), YtAccountStore(Guarded(file.text, null)).accounts.value.map { it.id })
+  }
+
+  @Test fun afterARealKeyLossSigningInAgainIsStored() = runBlocking {
+    val file = Guarded(storedAccounts("UC-A" to "RT-A"), com.immortal.launcher.SealingKeyLostException())
+    val store = YtAccountStore(file)
+    store.upsert(account("UC-B"), "RT-B")
+    assertEquals(0, store.persistFailures)
+    assertEquals(listOf("UC-B"), YtAccountStore(Guarded(file.text, null)).accounts.value.map { it.id })
+  }
+
   @Test fun corruptOrUnreadableStoreStartsEmptyInsteadOfThrowing() {
     val library = newLibrary(FakeTransport(), secure = MemorySecureStore("{not json"))
     assertTrue(library.accounts.value.isEmpty())

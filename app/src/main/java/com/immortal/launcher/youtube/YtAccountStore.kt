@@ -6,6 +6,8 @@
  */
 package com.immortal.launcher.youtube
 
+import com.immortal.launcher.SealedRead
+import com.immortal.launcher.readSealed
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -81,10 +83,15 @@ internal object YtAccountCodec {
 /**
  * Multi-account token store: one refresh token per account plus the persisted active account.
  * Every change replaces the immutable snapshot, then persists it, then publishes it.
+ *
+ * Without a readable file there are no accounts. When it may only be out of reach, the next change reads it again first,
+ * and it is never written over; when it is lost for good, signing in again starts a new one.
  */
 internal class YtAccountStore(private val secure: YtSecureStore) {
   private val mutex = Mutex()
-  private val state = MutableStateFlow(loadSafely())
+  /** The file is there but couldn't be read when it was last needed. */
+  @Volatile private var unread = false
+  private val state = MutableStateFlow(read() ?: YtAccountsSnapshot.EMPTY)
 
   private val accountsState = MutableStateFlow(state.value.accounts.map { it.account })
   private val activeState = MutableStateFlow(state.value.active?.account)
@@ -130,7 +137,7 @@ internal class YtAccountStore(private val secure: YtSecureStore) {
   }
 
   private suspend fun update(change: (YtAccountsSnapshot) -> YtAccountsSnapshot) = mutex.withLock {
-    val next = change(state.value)
+    val next = change(if (unread) withStored(state.value) else state.value)
     persist(next)
     state.value = next
     accountsState.value = next.accounts.map { it.account }
@@ -142,6 +149,10 @@ internal class YtAccountStore(private val secure: YtSecureStore) {
    * rather than crashing the player; the exception is dropped because its message is unvetted.
    */
   private fun persist(snapshot: YtAccountsSnapshot) {
+    if (unread) {
+      persistFailures++
+      return
+    }
     try {
       if (snapshot.accounts.isEmpty()) secure.clear() else secure.save(YtAccountCodec.encode(snapshot))
     } catch (e: Exception) {
@@ -153,11 +164,21 @@ internal class YtAccountStore(private val secure: YtSecureStore) {
   @Volatile var persistFailures = 0
     private set
 
-  /** A missing/corrupt/undecryptable file means "no accounts" — never a crash, never its contents in a message. */
-  private fun loadSafely(): YtAccountsSnapshot =
-      try {
-        secure.load()?.let(YtAccountCodec::decode) ?: YtAccountsSnapshot.EMPTY
-      } catch (e: Exception) {
-        YtAccountsSnapshot.EMPTY
-      }
+  /** [now] with the stored accounts it lacks, if the file can be read by now. */
+  private fun withStored(now: YtAccountsSnapshot): YtAccountsSnapshot {
+    val stored = read() ?: return now
+    val known = now.accounts.map { it.account.id }.toSet()
+    return YtAccountsSnapshot(stored.accounts.filterNot { it.account.id in known } + now.accounts, now.activeId ?: stored.activeId)
+  }
+
+  /** A missing, corrupt or lost file means "no accounts"; null when it can't be read just now ([unread]). */
+  private fun read(): YtAccountsSnapshot? {
+    val result = when (val file = secure.readSealed()) {
+      is SealedRead.Text -> file.text?.let(YtAccountCodec::decode) ?: YtAccountsSnapshot.EMPTY
+      SealedRead.Gone -> YtAccountsSnapshot.EMPTY
+      SealedRead.Later -> null
+    }
+    unread = result == null
+    return result
+  }
 }

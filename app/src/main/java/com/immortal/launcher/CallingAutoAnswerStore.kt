@@ -69,15 +69,28 @@ internal object AutoAnswerEdits {
  * Keeps the rules in an AES-GCM file sealed with a non-exportable Keystore key. The file lives in
  * `no_backup/` [AutoAnswerRepository.DIR], which [FleetSecretPaths] blocks from the fleet file
  * routes, outside SharedPreferences and the settings registry, so no phone, remote, fleet call or
- * other Portal can read or write it. Failures read as everything off.
+ * other Portal can read or write it. Failures read as everything off. While the file may only be out of reach it is read
+ * again on every use, and no change is taken: written over, the saved rules would be lost.
  */
 internal class AutoAnswerRepository(private val secure: YtSecureStore, private val warn: (String) -> Unit = { Log.w(TAG, it) }) {
-  private val mutable = MutableStateFlow(load())
+  /** The file is there but couldn't be read when it was last needed. */
+  private var unread = false
+  private val mutable = MutableStateFlow(read() ?: AutoAnswerRules())
   val rules: StateFlow<AutoAnswerRules> = mutable.asStateFlow()
 
-  private fun load(): AutoAnswerRules =
-      runCatching { AutoAnswerCodec.decode(secure.load()) }.onFailure { warn("rules unreadable, all off") }
-          .getOrDefault(AutoAnswerRules())
+  /** The rules as they are now, read again if that failed before. */
+  @Synchronized
+  fun current(): AutoAnswerRules {
+    if (unread) read()?.let { mutable.value = it }
+    return mutable.value
+  }
+
+  private fun read(): AutoAnswerRules? {
+    val rules = secure.readSealedAs(AutoAnswerCodec::decode)
+    if (rules == null && !unread) warn("rules unreadable for now, all off")
+    unread = rules == null
+    return rules
+  }
 
   /**
    * Applies [edit]. Arming changes (see [AutoAnswerEdits.arms]) need [inPerson]; disarming never
@@ -85,7 +98,8 @@ internal class AutoAnswerRepository(private val secure: YtSecureStore, private v
    */
   @Synchronized
   fun update(inPerson: Boolean, edit: (AutoAnswerRules) -> AutoAnswerRules): Boolean {
-    val before = mutable.value
+    val before = current()
+    if (unread) return false
     val after = edit(before)
     if (after == before) return true
     if (AutoAnswerEdits.arms(before, after) && !inPerson) return false
@@ -112,7 +126,7 @@ internal object CallAutoAnswerStore {
         .also { repo = it }
   }
 
-  fun rules(context: Context): AutoAnswerRules = repository(context).rules.value
+  fun rules(context: Context): AutoAnswerRules = repository(context).current()
 
   fun flow(context: Context): StateFlow<AutoAnswerRules> = repository(context).rules
 
