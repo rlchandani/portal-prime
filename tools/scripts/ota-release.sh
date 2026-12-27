@@ -2,7 +2,7 @@
 #
 # Publish a Hearthpane wireless (OTA) update as a GitHub Release.
 #
-#   tools/scripts/ota-release.sh [--dry-run] [--notes "One-line what's new"]
+#   tools/scripts/ota-release.sh [--dry-run] [--notes "One-line what's new"] [--github-build]
 #
 # Bump first with tools/scripts/bump-version.sh (gradle + version.json together); --notes
 # defaults to version.json's notes.
@@ -19,6 +19,10 @@
 #   5. `gh release create hearthpane-v<versionName> --latest` with hearthpane.apk + hearthpane-latest.json.
 #   6. Downloads both back through the public releases/latest/download/ URLs and re-verifies them.
 #
+# --github-build takes step 2 from GitHub: every check of this exact commit must have passed there, and the
+# APK comes from .github/workflows/release-build.yml. GitHub's signed build record must name this repository,
+# that workflow, main and this commit before the APK is signed here, so the key never leaves this machine.
+#
 # --dry-run does everything except creating the release (and its download-back check).
 # Never prints secrets: signing comes from the Gradle signing config; nothing here reads a password.
 set -euo pipefail
@@ -30,6 +34,8 @@ readonly TAG_PREFIX="hearthpane-v"
 readonly APK_ASSET="hearthpane.apk"
 readonly MANIFEST_ASSET="hearthpane-latest.json"
 readonly RELEASE_BRANCHES="feat/home-v2-refinements main"
+readonly BUILD_WORKFLOW=".github/workflows/release-build.yml"
+readonly REQUIRED_CHECKS="tests|Release guard|remote browser|release build"
 readonly MAX_NOTES=280
 readonly VERIFY_ATTEMPTS=18  # GitHub can take over a minute to point latest/ at a new release
 readonly VERIFY_DELAY_S=10
@@ -45,11 +51,13 @@ ok() { echo "  ✓ $*"; }
 
 dry_run=0
 notes=""
+github_build=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) dry_run=1 ;;
     --notes) [ $# -ge 2 ] || die "--notes needs a value"; notes="$2"; shift ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    --github-build) github_build=1 ;;
+    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
     *) die "unknown argument: $1 (see --help)" ;;
   esac
   shift
@@ -86,6 +94,13 @@ fi
 if [ "$dry_run" -eq 0 ]; then
   command -v gh >/dev/null || die "gh is required to publish"
   gh auth status >/dev/null 2>&1 || die "gh is not authenticated"
+fi
+
+# Older gh versions can't read today's build records; GH_VERIFY can point at a newer one.
+gh_verify="${GH_VERIFY:-gh}"
+if [ "$github_build" -eq 1 ]; then
+  verify_help="$("$gh_verify" attestation verify --help 2>/dev/null || true)"
+  case "$verify_help" in *--source-digest*) ;; *) die "--github-build needs a newer gh (set GH_VERIFY)" ;; esac
 fi
 
 # ---- guards ---------------------------------------------------------------------------------
@@ -130,6 +145,9 @@ ok "versionCode $version_code > published $published_code"
 if command -v gh >/dev/null && gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then
   die "release $tag already exists"
 fi
+# A tag left without a release would win over --target and point at another commit.
+remote_tag="$(git ls-remote --tags origin "refs/tags/$tag")" || die "couldn't read the tags on GitHub"
+[ -z "$remote_tag" ] || die "tag $tag already exists without a release"
 ok "tag $tag is free"
 
 remote_ok=0
@@ -139,20 +157,59 @@ elif [ "$dry_run" -eq 1 ]; then echo "  ! HEAD is not on origin/$branch yet; a r
 else die "push $branch first: the release tag must point at a commit on GitHub"; fi
 
 # ---- gate -----------------------------------------------------------------------------------
-step "Gate (unit tests, performance APK, lintVitalPerformance)"
-./gradlew "${GRADLE_GATE[@]}"
-ok "gate passed"
+apk="app/build/outputs/apk/performance/app-performance.apk"
+metadata="app/build/outputs/apk/performance/output-metadata.json"
+if [ "$github_build" -eq 0 ]; then
+  step "Gate (unit tests, performance APK, lintVitalPerformance)"
+  ./gradlew "${GRADLE_GATE[@]}"
+  ok "gate passed"
+else
+  step "Gate, run on GitHub"
+  runs="$(gh run list -R "$REPO" --commit "$head_sha" --branch main --event push --limit 50 \
+    --json databaseId,name,status,conclusion)" || die "couldn't read the checks on GitHub"
+  run_id="$(REQUIRED="$REQUIRED_CHECKS" python3 -I -c '
+import json, os, sys
+runs = json.load(sys.stdin)
+passed = {r["name"] for r in runs if r["status"] == "completed" and r["conclusion"] == "success"}
+missing = [n for n in os.environ["REQUIRED"].split("|") if n not in passed]
+bad = [r["name"] for r in runs if r["conclusion"] != "success"]
+if missing or bad:
+    sys.exit(f"not passed: {sorted(set(missing + bad))}")
+print(next(r["databaseId"] for r in runs if r["name"] == "release build"))' <<<"$runs")" \
+    || die "not every check of $head_sha has passed on GitHub"
+  ok "every check of this commit passed"
+
+  gh run download "$run_id" -R "$REPO" -n performance-apk -D "$work/github" || die "couldn't download the APK"
+  apk="$work/github/app-performance.apk"
+  [ -f "$apk" ] || die "GitHub's build has no APK"
+  "$gh_verify" attestation verify "$apk" --repo "$REPO" --signer-workflow "$REPO/$BUILD_WORKFLOW" \
+    --source-ref refs/heads/main --source-digest "$head_sha" --signer-digest "$head_sha" \
+    --deny-self-hosted-runners >/dev/null || die "GitHub's build record doesn't match this APK, main and $head_sha"
+  ok "GitHub built this APK from this commit"
+
+  # The performance build uses the Android debug key; these are its standard, public passwords.
+  "$apksigner" sign --ks "${ANDROID_DEBUG_KEYSTORE:-$HOME/.android/debug.keystore}" --ks-pass pass:android \
+    --ks-key-alias androiddebugkey --key-pass pass:android "$apk" || die "signing failed"
+  metadata=""
+  ok "signed here"
+fi
 
 # ---- APK checks -----------------------------------------------------------------------------
 step "APK checks"
-apk="app/build/outputs/apk/performance/app-performance.apk"
-metadata="app/build/outputs/apk/performance/output-metadata.json"
-[ -f "$apk" ] && [ -f "$metadata" ] || die "performance APK not found at $apk"
-read -r meta_pkg meta_code meta_name < <(python3 -I -c '
+[ -f "$apk" ] || die "performance APK not found at $apk"
+if [ -n "$metadata" ]; then
+  [ -f "$metadata" ] || die "no metadata at $metadata"
+  read -r meta_pkg meta_code meta_name < <(python3 -I -c '
 import json, sys
 m = json.load(open(sys.argv[1]))
 e = m["elements"][0]
 print(m["applicationId"], e["versionCode"], e["versionName"])' "$metadata")
+else
+  badging="$("$(dirname "$apksigner")/aapt2" dump badging "$apk" 2>/dev/null)" || die "couldn't read the APK"
+  read -r meta_pkg meta_code meta_name < <(sed -nE \
+    "1s/^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']+)'.*/\\1 \\2 \\3/p" <<<"$badging") \
+    || die "couldn't read the APK's version"
+fi
 [ "$meta_pkg" = "$PACKAGE" ] || die "APK package is $meta_pkg, expected $PACKAGE"
 [ "$meta_code" = "$version_code" ] && [ "$meta_name" = "$version_name" ] \
   || die "APK is $meta_name ($meta_code), expected $version_name ($version_code); stale build?"
