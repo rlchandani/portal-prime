@@ -72,6 +72,8 @@ internal class CallMedia(
   private var audioTrack: org.webrtc.AudioTrack? = null
   private var capturer: CameraVideoCapturer? = null
   private var captureHelper: SurfaceTextureHelper? = null
+  /** Media thread only. */
+  private var lease: CameraLease? = null
   private var generator: CallTestFrames? = null
   private var degraded = quality == CallQuality.LOW_MEMORY
   private var people = 2
@@ -263,6 +265,15 @@ internal class CallMedia(
     // Camera 0 is Meta's virtual, AI-framed camera; it's the only one third-party apps can open.
     val name = names.firstOrNull { it == CAMERA_ID } ?: names.firstOrNull { enumerator.isFrontFacing(it) } ?: names.firstOrNull()
     if (name == null) { events.onCameraIssue(CameraIssue.BUSY); return }
+    lease = CameraOwner.acquire(CameraUser.CALL, ::cameraTaken) ?: run { events.onCameraIssue(CameraIssue.BUSY); return }
+    try {
+      openCapturer(enumerator, name, source, p)
+    } finally {
+      if (capturer == null) dropLease() // it didn't start: nobody else should be kept from the camera
+    }
+  }
+
+  private fun openCapturer(enumerator: Camera2Enumerator, name: String, source: org.webrtc.VideoSource, p: SendProfile) {
     val cam = enumerator.createCapturer(name, cameraEvents) ?: run { events.onCameraIssue(CameraIssue.BUSY); return }
     val helper = SurfaceTextureHelper.create("hearthpane-call-capture", egl.eglBaseContext)
     cam.initialize(helper, app, source.capturerObserver)
@@ -285,6 +296,19 @@ internal class CallMedia(
     runCatching { cam.dispose() }
     runCatching { captureHelper?.dispose() }
     captureHelper = null
+    dropLease()
+  }
+
+  private fun dropLease() {
+    lease?.release()
+    lease = null
+  }
+
+  /** A newer call took the camera while this one was still closing: the same as Android's own disconnect. */
+  private fun cameraTaken() {
+    if (released) return // [release] is stopping it already
+    events.onCameraIssue(CameraIssue.BUSY)
+    post(::stopCamera)
   }
 
   private val cameraEvents = object : CameraVideoCapturer.CameraEventsHandler {
