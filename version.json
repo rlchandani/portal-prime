@@ -1,6 +1,6 @@
 {
-  "versionCode": 376,
-  "versionName": "1.383",
+  "versionCode": 377,
+  "versionName": "1.384",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Trying out a sunrise light no longer counts as a missed alarm, the sleep timer waits for an intercom call to end, one bad stock symbol no longer stops the others, and more settings explain themselves."
+  "notes": "Saved sign-ins, the guest password, saved faces, call settings and what Jarvis knows are now kept safe if the Portal's secure storage is briefly unavailable after a restart."
 }
