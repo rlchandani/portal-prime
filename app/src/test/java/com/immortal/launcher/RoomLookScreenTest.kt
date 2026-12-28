@@ -197,7 +197,7 @@ class RoomLookScreenTest {
 
   // --- where a press may land --------------------------------------------------------------------
 
-  @Test fun aPressCoversOnlyAFreeHomeAndThePhotoFrame() {
+  @Test fun aPressCoversOnlyAFreeHomeAndThePhotoScreen() {
     assertTrue(RoomLookFront.mayCover(HomeActivity::class.java) { true })
     assertFalse("something is open on Home", RoomLookFront.mayCover(HomeActivity::class.java) { false })
     assertTrue(RoomLookFront.mayCover(PhotoFramePreviewActivity::class.java) { false })
@@ -323,7 +323,8 @@ class RoomLookScreenTest {
   @Test fun theWordsAreTheAgreedOnes() {
     assertEquals("Let Home Assistant ask for a picture", RoomLookCopy.SWITCH)
     assertEquals("Off unless someone turns it on here. One picture at a time, never sound. Everyone in the room sees a countdown " +
-        "and can say no.", RoomLookCopy.HELP)
+        "and can say no. It works while Home is showing with nothing open. While the photos are on it may not: when the Portal’s own " +
+        "screensaver shows them, a press does nothing.", RoomLookCopy.HELP)
     assertEquals(listOf("For 1 hour", "For 4 hours", "Until quiet hours (12 hours at most)"), RoomLookTime.entries.map(RoomLookCopy::time))
     assertEquals("Home Assistant wants a picture of this room.", RoomLookCopy.HA_TITLE)
     assertEquals("Camera covered or too dark", RoomLookCopy.end(RoomLookEnd.CoveredOrDark))
@@ -356,6 +357,16 @@ class RoomLookScreenTest {
     assertFalse("the name can't break out of its line", Regex("[\"\\\\#:]").containsMatchIn(
         name(lines(portal = "a\"\nb: \\ #c")).substringAfter("name: \"").dropLast(1)))
     assertTrue(name(lines(portal = "\n")), Regex(" {4}name: \"Portal picture [0-9a-f]{4}\"").matches(name(lines(portal = "\n"))))
+  }
+
+  /** Said at the switch, when pairing and in the feature's note, for as long as a press over the screensaver is refused. */
+  @Test fun theTextsSayThatThePortalsScreensaverRefuses() {
+    listOf(RoomLookCopy.HELP, RoomLookCopy.CONNECT_HELP).forEach { assertTrue(it, it.endsWith(RoomLookCopy.WHERE)) }
+    assertTrue("own screensaver" in FeatureRegistry.ROOM_PICTURE.note && "does nothing" in FeatureRegistry.ROOM_PICTURE.note)
+    assertFalse(android.app.Activity::class.java.isAssignableFrom(PhotoDreamService::class.java))
+    val settings = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher"))
+        .first { it.isDirectory }.let { File(it, "RoomLookSettings.kt").readText() }
+    assertTrue("LocalApprovedSettingsHelp provides RoomLookCopy.HELP" in settings)
   }
 
   @Test fun settingsSaysWhoCanAsk() = listOf(RoomLookCopy.CONNECT_HELP, RoomLookCopy.NO_PEOPLE, RoomLookCopy.TOKEN_USER).forEach {

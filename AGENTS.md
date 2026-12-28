@@ -135,6 +135,7 @@ The Kotlin package is flat; files are grouped by name prefix:
   Portals use can't be chosen, because every Portal acts in Home Assistant as that user.
   `RoomLookListener` runs only while someone here allows pictures and knows a real press by `RoomLookPresses`; `RoomLookOnPress` asks the gate, never wakes the screen and
   covers only the screens in `RoomLookFront.MAY_COVER`, Home only with nothing open (`RoomLookHome`).
+  Photos in `PhotoFramePreviewActivity` can be covered; over the system screensaver (`PhotoDreamService`) a press is refused.
   `RoomLookActivity` shows countdown, preview and picture over `RoomLookSession`, and opens only with a `RoomLookPass`. Never
   add a fleet action, remote route, MQTT entity or `SettingSpec` for it (`RoomLookStoreTest` fails if you do).
 - **Notifications and spoken announcements:** `NotifyDelivery` (pure) + `NotifyAndroid` serve both MQTT and the fleet

@@ -23,7 +23,8 @@ internal data class RoomLookFront(val inFront: Boolean, val brightness: Float) {
   companion object {
     /**
      * The only screens a press may cover. Any other may hold something a picture would destroy, such as an unsent video
-     * message, so a new screen is refused until someone adds it here.
+     * message, so a new screen is refused until someone adds it here. The photos count only
+     * in [PhotoFramePreviewActivity]: over [PhotoDreamService], the system screensaver, a press is refused.
      */
     internal val MAY_COVER: Set<Class<out Activity>> = setOf(HomeActivity::class.java, PhotoFramePreviewActivity::class.java)
 

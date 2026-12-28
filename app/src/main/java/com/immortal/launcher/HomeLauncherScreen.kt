@@ -464,7 +464,7 @@ internal fun LauncherScreen(
     }
   }
   // Home Assistant may ask for a room picture only over a Home nobody is using. Anything new that opens here belongs in
-  // this list (RoomLookStoreTest). The photo frame counts as free, whichever tab lies under it.
+  // this list (RoomLookStoreTest). The photo preview drawn on Home (ssShown, not the system screensaver) counts as free, whichever tab lies under it.
   RoomLookHomeReport {
     (ssShown.value || selectedTab() == ApprovedLauncherTab.HOME) && !editMode && !showLibrary && !ccShown.value &&
         musicLayoutState.value == null && addFlow.pickerSlot == null && addFlow.draft == null && pending == null &&

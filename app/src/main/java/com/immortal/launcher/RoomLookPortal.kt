@@ -73,7 +73,7 @@ private class RoomLookParts(private val app: Context, private val onEnded: () ->
 internal object RoomLookPortal {
   @Volatile private var parts: RoomLookParts? = null
   private val allowedState = MutableStateFlow(false)
-  /** May pictures be asked for? So Home and the photo frame do nothing at all while this is off. */
+  /** May pictures be asked for? So Home, the photo screen and the screensaver do nothing at all while this is off. */
   val allowed: StateFlow<Boolean> = allowedState.asStateFlow()
 
   private fun parts(context: Context): RoomLookParts = parts ?: synchronized(this) {

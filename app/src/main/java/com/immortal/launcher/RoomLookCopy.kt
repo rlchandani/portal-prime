@@ -16,8 +16,11 @@ import java.util.Locale
 internal object RoomLookCopy {
   const val SECTION = "Home Assistant pictures"
   const val SWITCH = "Let Home Assistant ask for a picture"
+  /** Two things look like "the photos": Hearthpane's own frame screen, where it works, and the system screensaver, where it can't. */
+  const val WHERE = "It works while Home is showing with nothing open. While the photos are on it may not: when the Portal’s own " +
+      "screensaver shows them, a press does nothing."
   const val HELP = "Off unless someone turns it on here. One picture at a time, never sound. Everyone in the room sees a " +
-      "countdown and can say no."
+      "countdown and can say no. " + WHERE
   const val NOT_CONNECTED = "Home Assistant isn’t connected for pictures yet, so this stays off. You can still try a picture here."
   const val CONNECTED = "Home Assistant is connected and can’t ask for a picture until someone here allows it."
   const val CHANGED = "Home Assistant’s address or token changed. Connect it for pictures again."
@@ -29,7 +32,7 @@ internal object RoomLookCopy {
 
   const val CONNECT = "Connect Home Assistant for pictures"
   const val CONNECT_HELP = "Choose the button, who may press it, and where the picture goes. That person needs " +
-      "their own Home Assistant user, not the one the Portals sign in with. This doesn’t allow any picture yet."
+      "their own Home Assistant user, not the one the Portals sign in with. This doesn’t allow any picture yet. " + WHERE
   const val FINDING = "Asking Home Assistant…"
   const val PICK_BUTTON = "Which button asks for a picture?"
   const val PICK_BUTTON_HELP = "Best is a button helper made only for this: in Home Assistant, Settings › Devices & services › " +
