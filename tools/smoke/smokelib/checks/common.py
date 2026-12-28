@@ -38,6 +38,26 @@ def body(reply):
     return reply.body if isinstance(reply.body, dict) else {}
 
 
+def release_wait(ota):
+    """The wait of a Portal that is set to install a new release some days later, or None when it isn't waiting."""
+    wait = ota.get("wait")
+    left = wait.get("leftMs") if isinstance(wait, dict) else None
+    holding = isinstance(left, int) and not isinstance(left, bool) and left > 0
+    return wait if ota.get("waitingFor") == "release_wait" and holding else None
+
+
+def waiting_behind(ctx, device, installed_code):
+    """The wait that explains an installed version older than the release, or None. GET only."""
+    if not isinstance(installed_code, int) or installed_code >= ctx.release.version_code:
+        return None
+    reply = ctx.fleet.raw(device, "GET", "/update/ota")
+    return release_wait(body(reply).get("ota") or {}) if reply.ok else None
+
+
+def wait_note(wait):
+    return f"waiting ({wait.get('days')} day wait, {wait['leftMs'] / 3_600_000:.1f} h left)"
+
+
 DREAMING = "Dreaming"
 FRAME = "PhotoFramePreviewActivity"
 WAKE_STEPS = 3

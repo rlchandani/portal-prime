@@ -7,8 +7,8 @@ from datetime import datetime, timedelta, timezone
 
 from .. import PACKAGE, logscan
 from ..context import Facts
-from ..model import FAIL, PASS, WARN, Result, result
-from .common import body, logs
+from ..model import FAIL, PASS, WARN, Result, result, skip
+from .common import body, logs, wait_note, waiting_behind
 
 SHA_LINE = re.compile(r"^([0-9a-f]{64})\s")
 
@@ -46,14 +46,19 @@ def installed_version(ctx, device):
     app = ctx.facts(device).info.get("app") or {}
     rel = ctx.release
     ok = app.get("versionCode") == rel.version_code and app.get("versionName") == rel.version_name
-    return [result(device.name, "version.installed", ok,
-                   f"{app.get('versionName')} ({app.get('versionCode')}) vs release {rel.version_name} ({rel.version_code})")]
+    detail = f"{app.get('versionName')} ({app.get('versionCode')}) vs release {rel.version_name} ({rel.version_code})"
+    wait = None if ok else waiting_behind(ctx, device, app.get("versionCode"))
+    return [result(device.name, "version.installed", ok or wait is not None,
+                   f"{detail}; {wait_note(wait)}" if wait else detail)]
 
 
 def apk_sha(ctx, device):
     facts = ctx.facts(device)
     if not facts.apk_path:
         return [Result(device.name, "version.apk_sha", FAIL, "APK path unknown (diag failed)")]
+    wait = waiting_behind(ctx, device, (facts.info.get("app") or {}).get("versionCode"))
+    if wait:
+        return [skip(device.name, "version.apk_sha", f"{wait_note(wait)}; the manifest is for the newer release")]
     if facts.adb:
         _, out = ctx.adb.shell(device, f"sha256sum {facts.apk_path}", timeout=60)
         m = SHA_LINE.match(out.strip())

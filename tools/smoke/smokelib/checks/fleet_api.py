@@ -1,7 +1,7 @@
 """Read-only fleet routes: settings sync, OTA status, the rotation hook."""
 
 from ..model import FLEET, FAIL, Result, result, skip
-from .common import body
+from .common import body, release_wait, wait_note
 
 SANE_OTA = {"up_to_date", "idle"}
 
@@ -34,7 +34,8 @@ def settings_sync_route(ctx, device):
 
 
 def ota_status(ctx, device):
-    """GET /update/ota only (never a check or install): sane status, no error, no retry pending."""
+    """GET /update/ota only (never a check or install): sane status, no error, no retry pending.
+    A Portal in its set release wait may be behind: that is reported as waiting."""
     r = ctx.fleet.raw(device, "GET", "/update/ota")
     ota = body(r).get("ota") or {}
     installed = ota.get("installed") or {}
@@ -42,16 +43,19 @@ def ota_status(ctx, device):
     if not r.ok:
         return out + [Result(device.name, "ota.status", FAIL, "OTA status unreadable")]
     problems = []
-    if ota.get("status") not in SANE_OTA:
+    wait = release_wait(ota)
+    if ota.get("status") not in (SANE_OTA | {"available"} if wait else SANE_OTA):
         problems.append(f"status={ota.get('status')}")
-    for key in ("retry", "error", "waitingFor"):
+    for key in ("retry", "error") if wait else ("retry", "error", "waitingFor"):
         if ota.get(key) is not None:
             problems.append(f"{key}={ota.get(key)}")
     if ota.get("devMode") is not False:
         problems.append(f"devMode={ota.get('devMode')}")
-    if installed.get("versionCode") != ctx.release.version_code:
-        problems.append(f"installed {installed.get('versionCode')}")
-    detail = "; ".join(problems) or f"{ota.get('status')}, retry null, error null"
+    code = installed.get("versionCode")
+    behind = wait and isinstance(code, int) and code < ctx.release.version_code
+    if code != ctx.release.version_code and not behind:
+        problems.append(f"installed {code}")
+    detail = "; ".join(problems) or (wait_note(wait) if wait else "") or f"{ota.get('status')}, retry null, error null"
     return out + [result(device.name, "ota.status", not problems, detail)]
 
 
