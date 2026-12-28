@@ -7,27 +7,71 @@
 package com.immortal.launcher
 
 import android.util.Log
-import java.util.concurrent.ScheduledThreadPoolExecutor
-import java.util.concurrent.ThreadFactory
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.Condition
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * Where [RoomLookSender]'s later posts run: they block on the network, so not on a shared timer. The one thread starts
- * with the first task and ends when nothing is left to do.
+ * with the first task, sleeps until the next one is due or a new one comes, and ends when nothing is left to do. (An
+ * executor whose thread may end wakes it every few seconds for as long as a task waits.)
  */
-internal class RoomLookLater(private val warn: (String) -> Unit = { Log.w("HearthpaneRoomLook", it) }) {
-  private val worker = ScheduledThreadPoolExecutor(1, ThreadFactory { task -> Thread(task, THREAD).apply { isDaemon = true } }).apply {
-    setKeepAliveTime(IDLE_S, TimeUnit.SECONDS)
-    allowCoreThreadTimeOut(true)
-  }
+internal class RoomLookLater(
+    private val nowNs: () -> Long = System::nanoTime,
+    private val wait: (Condition, Long) -> Unit = { changed, ns -> changed.awaitNanos(ns) },
+    private val warn: (String) -> Unit = { Log.w("HearthpaneRoomLook", it) },
+) {
+  private class Task(val dueNs: Long, val work: () -> Unit)
+
+  private val lock = ReentrantLock()
+  private val changed = lock.newCondition()
+  /** The next one first. */
+  private var tasks: List<Task> = emptyList()
+  private var worker: Thread? = null
 
   fun run(delayMs: Long, task: () -> Unit) {
-    val guarded = Runnable { runCatching(task).onFailure { warn("room picture task failed: ${it.javaClass.simpleName}") } }
-    worker.schedule(guarded, delayMs, TimeUnit.MILLISECONDS)
+    lock.withLock {
+      tasks = (tasks + Task(nowNs() + TimeUnit.MILLISECONDS.toNanos(delayMs), task)).sortedBy { it.dueNs }
+      changed.signal()
+      if (worker != null) return
+      val started = Thread({ work() }, THREAD)
+      started.isDaemon = true
+      worker = started
+      started.start()
+    }
+  }
+
+  private fun work() {
+    var task = next()
+    while (task != null) {
+      runCatching(task).onFailure { warn("room picture task failed: ${it.javaClass.simpleName}") }
+      task = next()
+    }
+  }
+
+  /** Waits for the next task; null when there is none, and then this thread is done. */
+  private fun next(): (() -> Unit)? {
+    lock.lock()
+    try {
+      var first = tasks.firstOrNull()
+      while (first != null) {
+        val leftNs = first.dueNs - nowNs()
+        if (leftNs <= 0) {
+          tasks = tasks.drop(1)
+          return first.work
+        }
+        wait(changed, leftNs)
+        first = tasks.firstOrNull()
+      }
+      worker = null
+      return null
+    } finally {
+      lock.unlock()
+    }
   }
 
   companion object {
     const val THREAD = "hearthpane-room-look-later"
-    private const val IDLE_S = 5L
   }
 }

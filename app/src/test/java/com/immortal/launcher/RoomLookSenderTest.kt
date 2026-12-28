@@ -294,6 +294,17 @@ class RoomLookSenderTest {
     assertNull(picture.bytes())
   }
 
+  @Test fun theThreadThatAsksEndsWithThePost() {
+    fun asking() = Thread.getAllStackTraces().keys.count { it.name == RoomLookSender.WATCH_THREAD }
+    val during = CopyOnWriteArrayList<Int>()
+    val base = https { x -> during += asking(); reply(x, 200) }
+    repeat(2) { assertEquals(RoomLookSent.SENT, sender().send(target(base), picture(), yes)) }
+    assertTrue("$during", during.all { it >= 1 })
+    val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+    while (asking() > 0 && System.nanoTime() < end) Thread.sleep(20)
+    assertEquals(0, asking())
+  }
+
   @Test fun theRetryAsksAgain() {
     val base = https { Thread.sleep(3_000) }
     val untilTheRetry = { if (pauses.isEmpty()) Long.MAX_VALUE else 0L }

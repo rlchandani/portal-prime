@@ -15,7 +15,6 @@ import java.net.Proxy
 import java.net.UnknownHostException
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
-import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import javax.net.ssl.SSLHandshakeException
@@ -87,11 +86,6 @@ internal class RoomLookSender(
   @Volatile private var flight: Flight? = null
   /** [lastCards] waits for [io]: a card on its way stops and comes back on its schedule. */
   @Volatile private var hurry = false
-
-  /** Asks about the permission while a picture is on its way. */
-  private val watcher: ScheduledExecutorService by lazy {
-    Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "hearthpane-room-look-watch").apply { isDaemon = true } }
-  }
 
   /** [overdue]: its time has come already, so it may be tried at any moment. */
   private class Due(val overdue: Boolean)
@@ -245,7 +239,7 @@ internal class RoomLookSender(
   /** The post is in [flight] before the question, so a permission that ends after a yes still cancels it. */
   private fun post(mine: Flight, limitMs: Long, leftMs: () -> Long = { Long.MAX_VALUE }): RoomLookSent {
     flight = mine
-    var asking: ScheduledFuture<*>? = null
+    var asking: ScheduledExecutorService? = null
     try {
       val left = leftMs()
       if (left <= 0) return RoomLookSent.NOT_ALLOWED
@@ -254,15 +248,20 @@ internal class RoomLookSender(
       val result = postOnce(mine.call, minOf(limitMs, left))
       return if (mine.cancelled && result != RoomLookSent.SENT) RoomLookSent.CANCELLED else result
     } finally {
-      asking?.cancel(false)
+      asking?.shutdown() // its thread ends with the post
       flight = null
     }
   }
 
-  private fun watch(post: Flight, leftMs: () -> Long): ScheduledFuture<*> = watcher.scheduleWithFixedDelay({
-    val left = runCatching(leftMs).onFailure { log("room picture check failed: ${it.javaClass.simpleName}") }.getOrDefault(0L)
-    if (left <= 0) cancel(post)
-  }, CHECK_EVERY_MS, CHECK_EVERY_MS, TimeUnit.MILLISECONDS)
+  /** Asks about the permission while a picture is on its way, on a thread of its own. Shut it down after the post. */
+  private fun watch(post: Flight, leftMs: () -> Long): ScheduledExecutorService {
+    val watcher = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, WATCH_THREAD).apply { isDaemon = true } }
+    watcher.scheduleWithFixedDelay({
+      val left = runCatching(leftMs).onFailure { log("room picture check failed: ${it.javaClass.simpleName}") }.getOrDefault(0L)
+      if (left <= 0) cancel(post)
+    }, CHECK_EVERY_MS, CHECK_EVERY_MS, TimeUnit.MILLISECONDS)
+    return watcher
+  }
 
   private fun call(url: HttpUrl, jpeg: ByteArray): Call = http.newCall(Request.Builder().url(url).post(body(jpeg)).build())
 
@@ -302,6 +301,7 @@ internal class RoomLookSender(
     private const val FIELD = "image"
     private const val FILE_NAME = "room.jpg"
     private val JPEG = "image/jpeg".toMediaType()
+    const val WATCH_THREAD = "hearthpane-room-look-watch"
     const val TIMEOUT_MS = 15_000L
     const val RETRY_AFTER_MS = 1_000L
     const val CHECK_EVERY_MS = 250L
