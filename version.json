@@ -1,6 +1,6 @@
 {
-  "versionCode": 377,
-  "versionName": "1.384",
+  "versionCode": 378,
+  "versionName": "1.385",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
   "notes": "Saved sign-ins, the guest password, saved faces, call settings and what Jarvis knows are now kept safe if the Portal's secure storage is briefly unavailable after a restart."
 }
