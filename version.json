@@ -1,6 +1,6 @@
 {
-  "versionCode": 380,
-  "versionName": "1.387",
+  "versionCode": 381,
+  "versionName": "1.388",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Listening for Hey Jarvis takes less work for the Portal. When it opens stays exactly the same."
+  "notes": "Calls, the face check and the photo wave now take turns with the camera, so one never cuts off another. New to try in Settings, Privacy & Camera: take a picture on this Portal. It stays on the Portal."
 }
