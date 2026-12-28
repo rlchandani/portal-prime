@@ -122,7 +122,7 @@ class RoomLookScreenTest {
   @Test fun theTestPictureNeverLeaves() {
     assertFalse(RoomLookTryHere.leaves)
     val mine = picture()
-    assertEquals(RoomLookSent.NOT_ALLOWED, RoomLookTryHere.send(mine, { at("12:00") }, { fine }))
+    assertEquals(RoomLookDelivery(RoomLookSent.NOT_ALLOWED), RoomLookTryHere.send(mine, { at("12:00") }, { fine }))
     assertNull("wiped all the same", mine.bytes())
   }
 
@@ -145,10 +145,10 @@ class RoomLookScreenTest {
       facts = fine
       gate.stop() // the permission ends during the post
       left += leftMs() > 0
-      RoomLookSent.CANCELLED
+      RoomLookDelivery(RoomLookSent.CANCELLED)
     }
     assertTrue(ask.leaves)
-    assertEquals(RoomLookSent.CANCELLED, ask.send(picture(), { noon }, { facts }))
+    assertEquals(RoomLookSent.CANCELLED, ask.send(picture(), { noon }, { facts }).result)
     assertEquals(listOf(true, true, false, false), left)
   }
 
@@ -160,9 +160,9 @@ class RoomLookScreenTest {
     lateinit var ask: RoomLookRequest
     ask = RoomLookRequest(gate, (gate.begin(noon, fine) as RoomLookStart.Go).ticket) { _, _, leftMs ->
       ask.finished()
-      if (leftMs() == 0L) RoomLookSent.CANCELLED else RoomLookSent.SENT
+      RoomLookDelivery(if (leftMs() == 0L) RoomLookSent.CANCELLED else RoomLookSent.SENT)
     }
-    assertEquals(RoomLookSent.CANCELLED, ask.send(picture(), { noon }, { fine }))
+    assertEquals(RoomLookSent.CANCELLED, ask.send(picture(), { noon }, { fine }).result)
   }
 
   // --- a press ---------------------------------------------------------------------------------
@@ -383,7 +383,7 @@ class RoomLookScreenTest {
   }
 
   @Test fun everyEndThatStaysUpSaysWhy() {
-    val ends = listOf(RoomLookEnd.CoveredOrDark, RoomLookEnd.NoPicture, RoomLookEnd.Sent("3:42 PM"), RoomLookEnd.MaybeSent) + RoomLookRefusal.entries.map { RoomLookEnd.Refused(it) }
+    val ends = listOf(RoomLookEnd.CoveredOrDark, RoomLookEnd.NoPicture, RoomLookEnd.Sent("3:42 PM"), RoomLookEnd.MaybeSent, RoomLookEnd.NotSent) + RoomLookRefusal.entries.map { RoomLookEnd.Refused(it) }
     ends.filter { !it.leavesAtOnce }.forEach { assertFalse(it.code, RoomLookCopy.end(it).isNullOrBlank()) }
   }
 }

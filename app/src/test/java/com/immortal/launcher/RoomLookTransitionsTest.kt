@@ -102,7 +102,7 @@ class RoomLookTransitionsTest {
   }
 
   private fun send(ticket: RoomLookTicket): RoomLookSent =
-      sender.send(ticket, checkNotNull(RoomLookPicture.of(jpeg("ROOM")))) { gate.leftMs(ticket, now, facts) }
+      sender.send(ticket, checkNotNull(RoomLookPicture.of(jpeg("ROOM")))) { gate.leftMs(ticket, now, facts) }.result
 
   /** Sends on another thread and returns once the picture is on its way and hangs there. */
   private fun hangingSend(ticket: RoomLookTicket): Future<RoomLookSent> {
@@ -196,7 +196,7 @@ class RoomLookTransitionsTest {
     silent += "home.example picture"
     var asked = 0
     val picture = checkNotNull(RoomLookPicture.of(jpeg("ROOM")))
-    assertEquals(RoomLookSent.CANCELLED, sender.send(ticket, picture) { if (++asked == 1) 60_000L else error("broken") })
+    assertEquals(RoomLookSent.CANCELLED, sender.send(ticket, picture) { if (++asked == 1) 60_000L else error("broken") }.result)
   }
 
   @Test fun aPostGetsNoMoreTimeThanThePermissionHasLeft() {
@@ -212,7 +212,7 @@ class RoomLookTransitionsTest {
   @Test fun thePermissionEndingBetweenTheYesAndThePostStopsIt() {
     val ticket = running()
     val picture = checkNotNull(RoomLookPicture.of(jpeg("ROOM")))
-    val result = sender.send(ticket, picture) { gate.leftMs(ticket, now, facts).also { gate.stop() } }
+    val result = sender.send(ticket, picture) { gate.leftMs(ticket, now, facts).also { gate.stop() } }.result
     assertEquals(RoomLookSent.CANCELLED, result)
     assertTrue("nothing left the Portal", posts.isEmpty())
     assertNull(picture.bytes())

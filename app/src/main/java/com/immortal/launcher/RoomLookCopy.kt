@@ -61,6 +61,7 @@ internal object RoomLookCopy {
   const val NOT_NOW = "Not now"
   const val TAKING = "Taking picture"
   const val SENDING = "Sending the picture to Home Assistant"
+  const val NOT_SENT = "The picture was not sent."
   const val MAYBE_SENT = "Home Assistant didn’t confirm the picture. It may have arrived."
   const val CAMERA_ON = "Camera on · one picture, no sound"
   const val PICTURE = "This is the picture. It was not sent."
@@ -156,6 +157,7 @@ internal object RoomLookCopy {
     RoomLookEnd.CoveredOrDark -> COVERED_OR_DARK
     RoomLookEnd.NoPicture -> NO_PICTURE
     is RoomLookEnd.Sent -> "Sent to Home Assistant ${end.at}"
+    RoomLookEnd.NotSent -> NOT_SENT
     RoomLookEnd.MaybeSent -> MAYBE_SENT
     is RoomLookEnd.Refused -> refusal(end.why)
   }

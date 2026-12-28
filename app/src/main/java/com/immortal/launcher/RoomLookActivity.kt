@@ -221,7 +221,7 @@ class RoomLookActivity : ComponentActivity() {
     }
     if (!s.sending(SystemClock.elapsedRealtime())) return made.wipe()
     val result = runCatching { current.send(made, { RoomLookStore.now(this) }, { facts.read() }) }
-        .onFailure { Log.w(TAG, "room picture not sent: ${it.javaClass.simpleName}") }.getOrDefault(RoomLookSent.NETWORK)
+        .onFailure { Log.w(TAG, "room picture not sent: ${it.javaClass.simpleName}") }.getOrDefault(RoomLookDelivery(RoomLookSent.NETWORK))
     s.sent(result, RoomLookCopy.clock(System.currentTimeMillis(), ZoneId.systemDefault(), DateFormat.is24HourFormat(this)))
   }
 

@@ -58,6 +58,12 @@ internal enum class RoomLookSent(val code: String, val mayHaveArrived: Boolean, 
 }
 
 /**
+ * How sending a picture ended, over all its tries. [result] is the last one's; [mayHaveArrived] is false only when none
+ * of them can have reached Home Assistant.
+ */
+internal data class RoomLookDelivery(val result: RoomLookSent, val mayHaveArrived: Boolean = result.mayHaveArrived)
+
+/**
  * Posts one picture to Home Assistant's push camera: HTTPS only, the system's certificate check, no redirects, no
  * proxy, one retry; then wipes it. Two minutes later it posts a "No current picture" card, because Home Assistant
  * shows the last picture until another one arrives. Neither the address, the webhook id nor an exception's text (it
@@ -100,8 +106,8 @@ internal class RoomLookSender(
    * included, and a post gets no more time than it says. It is also asked every [CHECK_EVERY_MS] during a post, on
    * another thread: 0, or a failure to answer, stops the post, so a call that starts does too.
    */
-  fun send(ticket: RoomLookTicket, picture: RoomLookPicture, leftMs: () -> Long): RoomLookSent = try {
-    io.withLock { sendNow(ticket.target, picture, leftMs) }.also { log("room picture: ${it.code}") }
+  fun send(ticket: RoomLookTicket, picture: RoomLookPicture, leftMs: () -> Long): RoomLookDelivery = try {
+    io.withLock { sendNow(ticket.target, picture, leftMs) }.also { log("room picture: ${it.result.code}") }
   } finally {
     picture.wipe()
   }
@@ -165,17 +171,17 @@ internal class RoomLookSender(
     }
   }
 
-  private fun sendNow(target: RoomLookTarget, picture: RoomLookPicture, leftMs: () -> Long): RoomLookSent {
-    val url = target.url() ?: return RoomLookSent.BAD_ADDRESS
-    val jpeg = picture.bytes() ?: return RoomLookSent.NO_PICTURE
+  private fun sendNow(target: RoomLookTarget, picture: RoomLookPicture, leftMs: () -> Long): RoomLookDelivery {
+    val url = target.url() ?: return RoomLookDelivery(RoomLookSent.BAD_ADDRESS)
+    val jpeg = picture.bytes() ?: return RoomLookDelivery(RoomLookSent.NO_PICTURE)
     val owedBefore = target in store.state.owedCards
     // Before the post: a crash in between must not leave the picture up.
-    if (!store.oweCard(target)) return RoomLookSent.NOT_STORED
+    if (!store.oweCard(target)) return RoomLookDelivery(RoomLookSent.NOT_STORED)
     var mayHaveArrived = true // also when something unexpected is thrown
     try {
       val delivery = deliver { post(Flight(call(url, jpeg), picture = true), timeoutMs, leftMs) }
       mayHaveArrived = delivery.mayHaveArrived
-      return delivery.result
+      return delivery
     } finally {
       if (mayHaveArrived) scheduleCard(target, CARD_AFTER_MS, overdue = false)
       else if (!owedBefore) store.cardSettled(target) // an earlier picture there still needs its card
@@ -227,13 +233,11 @@ internal class RoomLookSender(
     return result
   }
 
-  private class Delivery(val result: RoomLookSent, val mayHaveArrived: Boolean)
-
-  private fun deliver(post: () -> RoomLookSent): Delivery {
+  private fun deliver(post: () -> RoomLookSent): RoomLookDelivery {
     val first = post()
-    if (!first.again || hurry || !paused()) return Delivery(first, first.mayHaveArrived)
+    if (!first.again || hurry || !paused()) return RoomLookDelivery(first)
     val second = post()
-    return Delivery(second, first.mayHaveArrived || second.mayHaveArrived)
+    return RoomLookDelivery(second, first.mayHaveArrived || second.mayHaveArrived)
   }
 
   /** The post is in [flight] before the question, so a permission that ends after a yes still cancels it. */

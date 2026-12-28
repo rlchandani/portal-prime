@@ -213,17 +213,21 @@ class RoomLookSessionTest {
     toSending()
     session.checked(now, RoomLookRefusal.JARVIS)
     assertEquals("the wake word is back", RoomLookStep.Sending, step)
-    session.sent(RoomLookSent.SENT, "3:42 PM")
+    session.sent(RoomLookDelivery(RoomLookSent.SENT), "3:42 PM")
     assertEnded(RoomLookEnd.Sent("3:42 PM"))
   }
 
-  @Test fun aFailedPostNeverSaysThatNothingArrived() {
-    RoomLookSent.entries.filter { it != RoomLookSent.SENT }.forEach {
-      again()
-      toSending()
-      session.sent(it, "3:42 PM")
-      assertEnded(RoomLookEnd.MaybeSent)
+  @Test fun aFailedPostSaysNotSentOnlyWhenNoTryCanHaveArrived() {
+    RoomLookSent.entries.filter { it != RoomLookSent.SENT }.forEach { last ->
+      listOf(last.mayHaveArrived, true).forEach { maybe ->
+        again()
+        toSending()
+        session.sent(RoomLookDelivery(last, maybe), "3:42 PM")
+        assertEnded(if (maybe) RoomLookEnd.MaybeSent else RoomLookEnd.NotSent)
+      }
     }
+    assertEquals("The picture was not sent.", RoomLookCopy.end(RoomLookEnd.NotSent))
+    assertFalse(RoomLookEnd.NotSent.leavesAtOnce)
   }
 
   @Test fun aPostWithoutAnAnswerEnds() {
@@ -242,7 +246,7 @@ class RoomLookSessionTest {
       again()
       toSending()
       way()
-      session.sent(RoomLookSent.SENT, "3:42 PM")
+      session.sent(RoomLookDelivery(RoomLookSent.SENT), "3:42 PM")
       assertEnded(RoomLookEnd.MaybeSent)
     }
     assertFalse("it stays up to be read", RoomLookEnd.MaybeSent.leavesAtOnce)

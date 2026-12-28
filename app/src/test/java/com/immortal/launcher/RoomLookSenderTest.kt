@@ -84,6 +84,9 @@ class RoomLookSenderTest {
 
   /** Most tests here are about the post only: any ticket for [target] will do. */
   private fun RoomLookSender.send(target: RoomLookTarget, picture: RoomLookPicture, leftMs: () -> Long): RoomLookSent =
+      sendAll(target, picture, leftMs).result
+
+  private fun RoomLookSender.sendAll(target: RoomLookTarget, picture: RoomLookPicture, leftMs: () -> Long): RoomLookDelivery =
       send(RoomLookTicket(RoomLookGrant(RoomLookFixtures.at("12:00"), 0L, 0L), target), picture, leftMs)
 
   private fun target(base: String) = checkNotNull(RoomLookTarget.of(base, HOOK))
@@ -303,6 +306,17 @@ class RoomLookSenderTest {
     val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
     while (asking() > 0 && System.nanoTime() < end) Thread.sleep(20)
     assertEquals(0, asking())
+  }
+
+  @Test fun onlyWhenNoTryCanHaveArrivedItIsCertain() {
+    assertEquals(RoomLookDelivery(RoomLookSent.CERTIFICATE, false), sender(OkHttpClient()).sendAll(target(https()), picture(), yes))
+    val closed = ServerSocket(0).use { it.localPort }
+    assertEquals(RoomLookDelivery(RoomLookSent.UNREACHABLE, false), sender().sendAll(target("https://$HOST:$closed"), picture(), yes))
+    pauses.clear()
+    val slow = target(https { Thread.sleep(3_000) })
+    val untilTheRetry = { if (pauses.isEmpty()) Long.MAX_VALUE else 0L }
+    assertEquals("the first try may have arrived", RoomLookDelivery(RoomLookSent.NOT_ALLOWED, true),
+        sender(timeoutMs = 700L).sendAll(slow, picture(), untilTheRetry))
   }
 
   @Test fun theRetryAsksAgain() {
