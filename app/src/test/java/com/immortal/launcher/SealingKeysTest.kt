@@ -191,7 +191,7 @@ class SealingKeysTest {
     }
   }
 
-  // --- deleting, and the removed ids ---------------------------------------------------------------------
+  // --- deleting, and the list of the removed ---------------------------------------------------------------------
 
   @Test fun aFailedDeleteIsReported() {
     store().clear() // nothing there is fine
@@ -200,12 +200,12 @@ class SealingKeysTest {
     assertThrows(IOException::class.java) { store().clear() }
   }
 
-  @Test fun removedIdsAreKeptWithoutAKeyAndLeaveNoFileBehind() {
-    assertTrue(store().loadRemoved().isEmpty())
-    store().saveRemoved(setOf("a", "b"))
-    assertEquals(setOf("a", "b"), store().loadRemoved())
+  @Test fun theListOfTheRemovedNeedsNoKeyAndLeavesNoFileBehind() {
+    assertNull(store().loadRemoved())
+    store().saveRemoved("list")
+    assertEquals("list", store().loadRemoved())
     assertTrue(source.created.isEmpty())
-    store().saveRemoved(emptySet())
+    store().saveRemoved(null)
     assertTrue(folder.root.list().isNullOrEmpty())
   }
 

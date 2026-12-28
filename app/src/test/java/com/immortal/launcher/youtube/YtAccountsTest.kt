@@ -130,7 +130,9 @@ class YtAccountsTest {
   /** The accounts file with a Keystore in front of it. [failure] is what reading it throws. */
   private class Guarded(var text: String?, var failure: Exception?) : YtSecureStore {
     var full = false
-    var removed: Set<String> = emptySet()
+    /** The list of removed accounts, and what reading it throws. */
+    var removed: String? = null
+    var removedFailure: Exception? = null
     var removedFull = false
     /** Runs once, while the accounts are on their way to the disk. */
     var whileSaving: (() -> Unit)? = null
@@ -142,8 +144,13 @@ class YtAccountsTest {
       failure = null
     }
     override fun clear() { if (full) throw java.io.IOException("full"); text = null }
-    override fun loadRemoved() = removed
-    override fun saveRemoved(ids: Set<String>) { if (removedFull) throw java.io.IOException("full"); removed = ids }
+    override fun loadRemoved(): String? { removedFailure?.let { throw it }; return removed }
+    override fun saveRemoved(text: String?) {
+      if (removedFull) throw java.io.IOException("full")
+      removed = text
+      removedFailure = null
+    }
+    fun removedIds() = YtRemovedCodec.decode(removed).keys
   }
 
   private fun account(id: String) = YtAccount(id, id, null, false)
@@ -207,29 +214,29 @@ class YtAccountsTest {
     val before = YtAccountStore(file)
     before.upsert(account("UC-A"), "RT-A2")
     before.remove("UC-A")
-    assertEquals(setOf("UC-A"), file.removed)
+    assertEquals(setOf("UC-A"), file.removedIds())
     val waiting = ArrayDeque<suspend () -> Unit>()
     val store = YtAccountStore(file) { _, task -> waiting += task } // restarted, and it is still away
     file.failure = null
     file.full = true
     waiting.removeFirst()()
     assertEquals(listOf("UC-B"), store.accounts.value.map { it.id })
-    assertEquals("kept until the accounts are stored", setOf("UC-A"), file.removed)
+    assertEquals("kept until the accounts are stored", setOf("UC-A"), file.removedIds())
     file.full = false
     waiting.removeFirst()()
     assertFalse(file.text!!.contains("RT-A"))
-    assertTrue(file.removed.isEmpty())
+    assertTrue(file.removed == null)
     assertTrue(waiting.isEmpty())
   }
 
   @Test fun afterARestartWithAReadableFileTheSignOutIsStoredByItself() = runBlocking {
-    val file = Guarded(storedAccounts("UC-A" to "RT-A"), null).apply { removed = setOf("UC-A") }
+    val file = Guarded(storedAccounts("UC-A" to "RT-A"), null).apply { removed = "t1 UC-A" }
     val waiting = ArrayDeque<suspend () -> Unit>()
     val store = YtAccountStore(file) { _, task -> waiting += task }
     assertTrue(store.accounts.value.isEmpty())
     waiting.removeFirst()()
     assertNull(file.text)
-    assertTrue(file.removed.isEmpty() && waiting.isEmpty())
+    assertTrue(file.removed == null && waiting.isEmpty())
   }
 
   @Test fun signingInAgainTakesTheAccountOffTheRemovedOnes() = runBlocking {
@@ -237,9 +244,9 @@ class YtAccountsTest {
     val store = YtAccountStore(file)
     store.upsert(account("UC-A"), "RT-A2")
     store.remove("UC-A")
-    assertEquals(setOf("UC-A"), file.removed)
+    assertEquals(setOf("UC-A"), file.removedIds())
     store.upsert(account("UC-A"), "RT-A3")
-    assertTrue(file.removed.isEmpty())
+    assertTrue(file.removed == null)
   }
 
   @Test fun removedOnesThatCouldNotBeWrittenAreWrittenLater() = runBlocking {
@@ -251,7 +258,78 @@ class YtAccountsTest {
     assertTrue(store.accounts.value.isEmpty())
     file.removedFull = false
     waiting.removeFirst()() // the accounts are still away
-    assertEquals(setOf("UC-A"), file.removed)
+    assertEquals(setOf("UC-A"), file.removedIds())
+  }
+
+  @Test fun aFailedDeleteOfTheLastAccountIsTriedAgain() = runBlocking {
+    val file = Guarded(storedAccounts("UC-A" to "RT-A"), null).apply { full = true }
+    val waiting = ArrayDeque<suspend () -> Unit>()
+    val store = YtAccountStore(file) { _, task -> waiting += task }
+    store.remove("UC-A")
+    assertTrue("not after a restart either", YtAccountStore(file).accounts.value.isEmpty())
+    file.full = false
+    waiting.removeFirst()()
+    assertNull(file.text)
+    assertTrue(file.removed == null && waiting.isEmpty())
+  }
+
+  @Test fun anOldListOfRemovedAccountsNeverDeletesALostOrDamagedFile() = runBlocking {
+    val lost = Guarded(storedAccounts("UC-B" to "RT-B"), com.immortal.launcher.SealingKeyLostException())
+    listOf(lost, Guarded("{not json", null)).forEach { file ->
+      file.removed = "t1 UC-A"
+      val before = file.text
+      val waiting = ArrayDeque<suspend () -> Unit>()
+      val store = YtAccountStore(file) { _, task -> waiting += task }
+      waiting.removeFirst()()
+      assertEquals(before, file.text)
+      assertTrue("nothing left to do", waiting.isEmpty())
+      store.upsert(account("UC-C"), "RT-C")
+      assertEquals(listOf("UC-C"), YtAccountStore(Guarded(file.text, null)).accounts.value.map { it.id })
+    }
+  }
+
+  @Test fun aListThatCannotBeReadOnceIsNotAnEmptyOne() = runBlocking {
+    val file = Guarded(storedAccounts("UC-A" to "RT-A", "UC-B" to "RT-B"), null)
+    file.removed = "t1 UC-A"
+    file.removedFailure = java.io.IOException("away")
+    val before = file.text
+    val waiting = ArrayDeque<suspend () -> Unit>()
+    val store = YtAccountStore(file) { _, task -> waiting += task }
+    assertTrue(store.accounts.value.isEmpty())
+    store.upsert(account("UC-C"), "RT-C")
+    assertEquals(before, file.text)
+    assertEquals(setOf("UC-A"), file.removedIds())
+    file.removedFailure = null
+    waiting.removeFirst()()
+    assertEquals(listOf("UC-B", "UC-C"), store.accounts.value.map { it.id })
+    assertEquals(listOf("UC-B", "UC-C"), YtAccountStore(Guarded(file.text, null)).accounts.value.map { it.id })
+    assertTrue(file.removed == null && waiting.isEmpty())
+  }
+
+  @Test fun aListThatStaysUnreadableDoesNotStopANewSignInForGood() = runBlocking {
+    val file = Guarded(storedAccounts("UC-A" to "RT-A"), null).apply { removedFailure = java.io.IOException("broken") }
+    val waiting = ArrayDeque<suspend () -> Unit>()
+    val store = YtAccountStore(file) { _, task -> waiting += task }
+    repeat(10) { waiting.removeFirst()() }
+    assertTrue("not without a sign-in", file.text!!.contains("RT-A"))
+    store.upsert(account("UC-B"), "RT-B")
+    repeat(YtAccountStore.LIST_TRIES) { waiting.removeFirstOrNull()?.invoke() }
+    assertTrue(waiting.isEmpty())
+    assertEquals(listOf("UC-B"), YtAccountStore(file).accounts.value.map { it.id })
+  }
+
+  @Test fun anAccountThatCouldNotBeTakenOffTheListStaysSignedIn() = runBlocking {
+    val file = Guarded(storedAccounts("UC-A" to "RT-A"), null).apply { removed = "t1 UC-A" }
+    val store = YtAccountStore(file)
+    file.removedFull = true
+    store.upsert(account("UC-A"), "RT-A2")
+    assertEquals("still on it", setOf("UC-A"), file.removedIds())
+    val restarted = YtAccountStore(file)
+    assertEquals("RT-A2", restarted.refreshTokenFor("UC-A"))
+    file.removedFull = false
+    file.full = true
+    restarted.remove("UC-A")
+    assertTrue("a later sign-out counts again", YtAccountStore(file).accounts.value.isEmpty())
   }
 
   @Test fun switchingToAnAccountThatIsBeingRemovedSaysNo() = runBlocking {

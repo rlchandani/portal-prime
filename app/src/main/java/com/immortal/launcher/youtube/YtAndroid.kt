@@ -68,7 +68,7 @@ object YtAndroid {
  * [load] throws when the file can't be opened: for good when the key is lost (app data cleared, Keystore reset), or just
  * now when the Keystore doesn't answer. Use [com.immortal.launcher.readSealed] to tell them apart, and don't [save] over
  * a file that may still be good. [sharing] lists every file sealed with [alias]; the key isn't replaced lightly while
- * one exists. The removed ids are plain text next to [file].
+ * one exists. The list of removed accounts is plain text next to [file].
  */
 internal class YtKeystoreSecureStore(
     private val file: File,
@@ -94,31 +94,15 @@ internal class YtKeystoreSecureStore(
     cipher.init(Cipher.ENCRYPT_MODE, keys.toSeal(alias) { sharing().any { it.isFile } })
     val iv = cipher.iv
     val sealed = cipher.doFinal(text.toByteArray(Charsets.UTF_8))
-    replace(file, byteArrayOf(VERSION, iv.size.toByte()) + iv + sealed)
+    file.replaceWith(byteArrayOf(VERSION, iv.size.toByte()) + iv + sealed)
   }
 
-  override fun clear() = delete(file)
+  override fun clear() = file.deleteOrThrow()
 
-  override fun loadRemoved(): Set<String> =
-      if (removedFile.isFile) removedFile.readLines().filter { it.isNotEmpty() }.toSet() else emptySet()
+  override fun loadRemoved(): String? = if (removedFile.exists()) removedFile.readText() else null
 
-  override fun saveRemoved(ids: Set<String>) =
-      if (ids.isEmpty()) delete(removedFile) else replace(removedFile, ids.joinToString("\n").toByteArray(Charsets.UTF_8))
-
-  private fun replace(target: File, bytes: ByteArray) {
-    val dir = target.parentFile
-    if (dir != null && !dir.isDirectory && !dir.mkdirs()) throw IOException("cannot create token directory")
-    val temp = File(dir, target.name + ".tmp")
-    temp.writeBytes(bytes)
-    if (!temp.renameTo(target)) {
-      temp.delete()
-      throw IOException("cannot replace token file")
-    }
-  }
-
-  private fun delete(target: File) {
-    if (!target.delete() && target.exists()) throw IOException("cannot delete token file")
-  }
+  override fun saveRemoved(text: String?) =
+      if (text == null) removedFile.deleteOrThrow() else removedFile.replaceWith(text.toByteArray(Charsets.UTF_8))
 
   private companion object {
     const val DEFAULT_ALIAS = "immortal.youtube.accounts"
@@ -126,6 +110,23 @@ internal class YtKeystoreSecureStore(
     const val TAG_BITS = 128
     const val VERSION: Byte = 1
   }
+}
+
+/** Writes [bytes] through a temp file, so there is always the old file or the new one. Throws when that fails. */
+internal fun File.replaceWith(bytes: ByteArray) {
+  val dir = parentFile
+  if (dir != null && !dir.isDirectory && !dir.mkdirs()) throw IOException("cannot create directory")
+  val temp = File(dir, "$name.tmp")
+  temp.writeBytes(bytes)
+  if (!temp.renameTo(this)) {
+    temp.delete()
+    throw IOException("cannot replace file")
+  }
+}
+
+/** Throws when the file is still there afterwards. */
+internal fun File.deleteOrThrow() {
+  if (!delete() && exists()) throw IOException("cannot delete file")
 }
 
 /**
