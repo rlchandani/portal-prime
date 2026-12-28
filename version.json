@@ -2,5 +2,5 @@
   "versionCode": 381,
   "versionName": "1.388",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Calls, the face check and the photo wave now take turns with the camera, so one never cuts off another. New to try in Settings, Privacy & Camera: take a picture on this Portal. It stays on the Portal."
+  "notes": "Calls come first when something else is using the camera; the photo wave steps aside and comes back. New to try in Settings, People, Privacy & Camera: take a picture on this Portal. It stays on the Portal."
 }

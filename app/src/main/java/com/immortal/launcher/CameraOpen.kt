@@ -55,8 +55,11 @@ internal class CameraOpen<D : Any>(
       if (wanted) device = camera
       wanted
     }
-    if (!keep) close(camera)
-    settle()
+    try {
+      if (!keep) close(camera)
+    } finally {
+      settle()
+    }
     return keep
   }
 
@@ -69,8 +72,11 @@ internal class CameraOpen<D : Any>(
       ended = true
       device.also { device = null }
     }
-    held?.let(close)
-    settle()
+    try {
+      held?.let(close)
+    } finally {
+      settle() // a close that throws must not keep the camera reserved
+    }
   }
 
   private fun giveUpWaiting() {
@@ -92,8 +98,11 @@ internal class CameraOpen<D : Any>(
       pending = false
       if (device === camera) device = null
     }
-    camera?.let(close)
-    settle()
+    try {
+      camera?.let(close)
+    } finally {
+      settle()
+    }
   }
 
   private fun settle() {
