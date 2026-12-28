@@ -32,6 +32,8 @@ internal object MemoryFixtures {
     var feedback = ForYouFeedback()
     var saves = 0
     var failSaves = false
+    /** Writing the counts and the chip feedback fails. */
+    var failCounts = false
     val scheduled = mutableListOf<() -> Unit>()
     var clock = NOW
     var signals = 0
@@ -46,13 +48,13 @@ internal object MemoryFixtures {
         load = { if (unreadable || failingReads-- > 0) null else saved[it] ?: MemoryProfile(it) },
         save = { p -> saves++; whileSaving?.also { whileSaving = null }?.invoke(); if (failSaves) false else { saved[p.scope] = p; true } },
         loadUsage = { usage.takeUnless { unreadable } },
-        saveUsage = { usage = it; true },
+        saveUsage = { if (!failCounts) usage = it; !failCounts },
         remove = { saved.remove(it); true },
         wipe = { saved.clear(); usage = UsageCounts(); feedback = ForYouFeedback(); true },
         schedule = { _, task -> scheduled += task },
         now = { clock },
         loadFeedback = { feedback.takeUnless { unreadable } },
-        saveFeedback = { feedback = it; true },
+        saveFeedback = { if (!failCounts) feedback = it; !failCounts },
         profilesSaved = { signals++ },
     )
 

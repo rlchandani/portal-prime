@@ -158,6 +158,27 @@ class MemoryRuntimeTest {
     assertTrue(store.usage.buckets.isEmpty() && store.feedback.events.isEmpty())
   }
 
+  @Test fun countsForgottenWhileUnreadableGoByThemselvesOnceTheyCanBeRead() {
+    savedBefore()
+    store.runtime.forgetScope(house)
+    store.runTimers()
+    store.unreadable = false
+    store.runTimers() // nobody asked for the counts in between
+    assertTrue(store.usage.buckets.isEmpty() && store.feedback.events.isEmpty())
+    store.runTimers()
+    assertTrue("and then it stops", store.scheduled.isEmpty())
+  }
+
+  @Test fun countsAnotherPortalForgotAreWrittenAgainAfterAFailure() {
+    savedBefore()
+    store.unreadable = false
+    store.failCounts = true
+    store.runtime.mergeIn(MemoryLearner.forgotAll(house, NOW + 1))
+    store.failCounts = false
+    store.runTimers()
+    assertTrue(store.usage.buckets.isEmpty() && store.feedback.events.isEmpty())
+  }
+
   @Test fun aMovedProfileKeepsItsOldFileUntilTheNewOneIsStored() {
     val local = MemoryScope.Person("local1")
     val stable = MemoryScope.Person("stable1")

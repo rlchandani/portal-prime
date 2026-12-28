@@ -95,6 +95,8 @@ internal class YtAccountStore(
   private val mutex = Mutex()
   /** The file is there but couldn't be read when it was last needed. */
   @Volatile private var unread = false
+  /** Signed out while the file couldn't be read: left out of it once it can. Used under [mutex]. */
+  private var removed: Set<String> = emptySet()
   /** The last write failed: the change is only in memory. */
   private var unsaved = false
   /** A next try is planned. This and [unsaved] are used under [mutex]. */
@@ -117,6 +119,7 @@ internal class YtAccountStore(
 
   /** Adds or replaces [account] (clearing needsSignIn) and makes it active. */
   suspend fun upsert(account: YtAccount, refreshToken: String) = update { current ->
+    removed = removed - account.id
     val stored = YtStoredAccount(account.copy(needsSignIn = false), refreshToken)
     val exists = current.accounts.any { it.account.id == account.id }
     val accounts = if (exists) current.accounts.map { if (it.account.id == account.id) stored else it }
@@ -139,13 +142,14 @@ internal class YtAccountStore(
 
   /** Removes [accountId]; the next remaining account (if any) becomes active. Returns the removed entry. */
   suspend fun remove(accountId: String): YtStoredAccount? {
-    val removed = state.value.accounts.firstOrNull { it.account.id == accountId } ?: return null
+    val entry = state.value.accounts.firstOrNull { it.account.id == accountId } ?: return null
     update { current ->
+      if (unread) removed = removed + accountId
       val remaining = current.accounts.filterNot { it.account.id == accountId }
       val active = current.activeId.takeIf { id -> remaining.any { it.account.id == id } }
       YtAccountsSnapshot(remaining, active ?: remaining.firstOrNull()?.account?.id)
     }
-    return removed
+    return entry
   }
 
   private suspend fun update(change: (YtAccountsSnapshot) -> YtAccountsSnapshot) = mutex.withLock {
@@ -208,11 +212,14 @@ internal class YtAccountStore(
   @Volatile var persistFailures = 0
     private set
 
-  /** [now] with the stored accounts it lacks, if the file can be read by now. */
+  /** [now] with the stored accounts it lacks, except those signed out since, if the file can be read by now. */
   private fun withStored(now: YtAccountsSnapshot): YtAccountsSnapshot {
     val stored = read() ?: return now
-    val known = now.accounts.map { it.account.id }.toSet()
-    return YtAccountsSnapshot(stored.accounts.filterNot { it.account.id in known } + now.accounts, now.activeId ?: stored.activeId)
+    val left = now.accounts.map { it.account.id }.toSet() + removed
+    removed = emptySet()
+    val all = stored.accounts.filterNot { it.account.id in left } + now.accounts
+    val active = (now.activeId ?: stored.activeId).takeIf { id -> all.any { it.account.id == id } }
+    return YtAccountsSnapshot(all, active ?: all.firstOrNull()?.account?.id)
   }
 
   /** A missing, corrupt or lost file means "no accounts"; null when it can't be read just now ([unread]). */

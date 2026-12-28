@@ -163,6 +163,31 @@ class YtAccountsTest {
     assertTrue("and then it stops", waiting.isEmpty())
   }
 
+  @Test fun anAccountSignedOutWhileTheFileCouldNotBeReadStaysOut() = runBlocking {
+    val file = Guarded(storedAccounts("UC-A" to "RT-A", "UC-B" to "RT-B"), java.io.IOException("away"))
+    val waiting = ArrayDeque<suspend () -> Unit>()
+    val store = YtAccountStore(file) { _, task -> waiting += task }
+    store.upsert(account("UC-A"), "RT-A2")
+    store.remove("UC-A")
+    file.failure = null
+    waiting.removeFirst()()
+    assertEquals(listOf("UC-B"), store.accounts.value.map { it.id })
+    assertEquals("UC-B", store.active.value?.id)
+    assertEquals(listOf("UC-B"), YtAccountStore(Guarded(file.text, null)).accounts.value.map { it.id })
+  }
+
+  @Test fun signingInAgainAfterThatSignOutCounts() = runBlocking {
+    val file = Guarded(storedAccounts("UC-A" to "RT-A"), java.io.IOException("away"))
+    val store = YtAccountStore(file)
+    store.upsert(account("UC-A"), "RT-A2")
+    store.remove("UC-A")
+    store.upsert(account("UC-A"), "RT-A3")
+    file.failure = null
+    store.markNeedsSignIn("UC-X") // any change reads the file again
+    assertEquals("RT-A3", store.refreshTokenFor("UC-A"))
+    assertEquals(1, YtAccountStore(Guarded(file.text, null)).accounts.value.size)
+  }
+
   @Test fun aRetryThatFindsTheKeyLostLeavesTheFileAlone() = runBlocking {
     val file = Guarded(storedAccounts("UC-A" to "RT-A"), java.io.IOException("away"))
     val before = file.text

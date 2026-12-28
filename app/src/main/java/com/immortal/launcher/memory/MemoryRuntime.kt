@@ -126,15 +126,16 @@ internal class MemoryRuntime(
     val (toSave, counts, chips) = synchronized(lock) {
       writePending = false
       dirty.forEach { cached(it) } // reads those still unread, and merges
+      if (forgotten.isNotEmpty() && knownUsage() != null && knownFeedback() != null) forgotten = emptySet()
       val ready = dirty - unread
       val out = Triple(ready.mapNotNull { profiles[it] }, usage?.takeIf { usageDirty }, feedback?.takeIf { feedbackDirty })
       dirty = dirty - ready
-      waiting = dirty.isNotEmpty()
+      waiting = dirty.isNotEmpty() || forgotten.isNotEmpty()
       usageDirty = false
       feedbackDirty = false
       out
     }
-    if (waiting) scheduleWrite() // until the file can be read
+    if (waiting) scheduleWrite() // until the files can be read
     val failed = toSave.filterNot(save).map { it.scope }.toSet()
     val usageFailed = counts != null && !saveUsage(counts)
     val feedbackFailed = chips != null && !saveFeedback(chips)
@@ -172,17 +173,24 @@ internal class MemoryRuntime(
       wipeCounts(scope)
     }
     val saved = save(tombstone)
-    val chipsSaved = chips != null && saveFeedback(chips)
-    val usageSaved = counts != null && saveUsage(counts)
-    if (!saved || !chipsSaved || !usageSaved) {
-      synchronized(lock) {
-        if (!saved) dirty = dirty + scope
-        usageDirty = usageDirty || (counts != null && !usageSaved)
-        feedbackDirty = feedbackDirty || (chips != null && !chipsSaved)
-      }
+    if (!saved) {
+      synchronized(lock) { dirty = dirty + scope }
       scheduleWrite()
     }
-    return saved to (chipsSaved && usageSaved)
+    return saved to storeWiped(counts, chips)
+  }
+
+  /** Under [writing]: stores what [wipeCounts] left. What fails, or couldn't be read, follows with a later write. */
+  private fun storeWiped(counts: UsageCounts?, chips: ForYouFeedback?): Boolean {
+    val chipsSaved = chips != null && saveFeedback(chips)
+    val usageSaved = counts != null && saveUsage(counts)
+    if (chipsSaved && usageSaved) return true
+    synchronized(lock) {
+      usageDirty = usageDirty || (counts != null && !usageSaved)
+      feedbackDirty = feedbackDirty || (chips != null && !chipsSaved)
+    }
+    scheduleWrite()
+    return false
   }
 
   /**
@@ -213,10 +221,7 @@ internal class MemoryRuntime(
       val wiped = scope !in unread && MemorySync.wipedBy(mine, merged)
       Triple(merged, changed, if (wiped) wipeCounts(scope) else null)
     }
-    if (wiped != null) {
-      wiped.second?.let(saveFeedback)
-      wiped.first?.let(saveUsage)
-    }
+    if (wiped != null) storeWiped(wiped.first, wiped.second)
     return merged to changed
   }
 
