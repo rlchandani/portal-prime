@@ -72,6 +72,10 @@ internal data class ForYouFeedback(val events: List<Event> = emptyList()) {
   /** Forget all for [scope]. */
   fun without(scope: MemoryScope): ForYouFeedback = ForYouFeedback(events.filter { it.scope != scope.token })
 
+  /** [without], but only what was done up to [atMs]. */
+  fun withoutUntil(scope: MemoryScope, atMs: Long): ForYouFeedback =
+      ForYouFeedback(events.filterNot { it.scope == scope.token && it.atMs <= atMs })
+
   fun encode(): String = JSONObject().put("v", VERSION).put("e", JSONArray().apply {
     events.forEach { put(JSONArray().put(it.scope).put(it.surface).put(it.kind.code).put(it.atMs)) }
   }).toString()

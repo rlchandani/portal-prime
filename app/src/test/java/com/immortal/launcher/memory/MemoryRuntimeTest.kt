@@ -7,6 +7,7 @@
 package com.immortal.launcher.memory
 
 import com.immortal.launcher.memory.MemoryFixtures.NOW
+import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
@@ -177,6 +178,93 @@ class MemoryRuntimeTest {
     store.failCounts = false
     store.runTimers()
     assertTrue(store.usage.buckets.isEmpty() && store.feedback.events.isEmpty())
+  }
+
+  // --- a Forget all that a restart interrupted ----------------------------------------------------------
+
+  private val alex = MemoryScope.Person("p1")
+  private val zone = ZoneId.systemDefault() // the runtime's
+
+  @Test fun countsForgottenWhileUnreadableStayForgottenAfterARestart() {
+    store.usage = UsageCounts().record(house, "jarvis", NOW, zone).record(alex, "jarvis", NOW, zone)
+    store.feedback = ForYouFeedback().with(house, "app:a", ForYouFeedback.Kind.NEVER, NOW)
+    store.unreadable = true
+    store.runtime.forgetScope(house)
+    store.restart()
+    store.unreadable = false
+    assertEquals(listOf(alex.token), store.runtime.usage().buckets.map { it.scope })
+    assertTrue(store.runtime.feedback().events.isEmpty())
+    assertEquals("one write for both", 1, store.scheduled.size)
+    store.runTimers()
+    assertEquals(listOf(alex.token), store.usage.buckets.map { it.scope })
+    assertTrue(store.feedback.events.isEmpty())
+  }
+
+  @Test fun whatWasMadeAfterTheForgetSurvivesARestart() {
+    val hour = ForYouFeedback.HOUR_MS
+    store.saved[house] = MemoryLearner.forgotAll(house, NOW)
+    store.usage = listOf(NOW - hour, NOW, NOW + hour).fold(UsageCounts()) { c, at -> c.record(house, "jarvis", at, zone) }
+    store.feedback = ForYouFeedback().with(house, "app:a", ForYouFeedback.Kind.NEVER, NOW)
+        .with(house, "app:b", ForYouFeedback.Kind.NEVER, NOW + 1)
+    store.clock = NOW + 2 * hour
+    val later = UsageCounts().record(house, "jarvis", NOW + hour, zone)
+    assertEquals("the hour of the forget goes, the next one stays", later, store.runtime.usage())
+    assertEquals(listOf("app:b"), store.runtime.feedback().events.map { it.surface })
+  }
+
+  @Test fun countsWaitForTheProfileThatTellsWhatWasForgotten() {
+    store.saved[house] = MemoryLearner.forgotAll(house, NOW)
+    store.usage = UsageCounts().record(house, "jarvis", NOW, zone)
+    val before = store.usage
+    store.failingReads = 1
+    assertTrue(store.runtime.usage().buckets.isEmpty())
+    store.runtime.flush()
+    assertEquals("not written over meanwhile", before, store.usage)
+    assertTrue(store.runtime.usage().buckets.isEmpty())
+    store.runTimers()
+    assertTrue(store.usage.buckets.isEmpty())
+  }
+
+  @Test fun forgettingEverythingIsTriedAgainAndNothingOldLoadsMeanwhile() {
+    remember()
+    store.runtime.recordUsage { it.record(house, "jarvis", NOW, zone) }
+    store.runTimers()
+    val before = store.saved[house]
+    store.failWipe = true
+    assertEquals(false, store.runtime.forgetAll())
+    assertTrue(store.runtime.profile(house).facts.isEmpty())
+    store.runtime.update(house) { MemoryLearner.forget(it, setOf(gsw), NOW) }
+    store.runTimers()
+    assertEquals("nothing new next to the old", before, store.saved[house])
+    store.failWipe = false
+    store.runTimers()
+    assertEquals(listOf(gsw), store.saved.getValue(house).facts.map { it.id })
+    assertTrue(store.usage.buckets.isEmpty())
+    assertTrue("and then it stops", store.scheduled.isEmpty())
+  }
+
+  @Test fun aFlushInBetweenDoesNotQueueASecondTimer() {
+    remember()
+    store.runtime.flush()
+    remember()
+    assertEquals(1, store.scheduled.size)
+    store.runTimers()
+    assertEquals(2, store.saves)
+    remember()
+    assertEquals("the next change has one again", 1, store.scheduled.size)
+  }
+
+  @Test fun theScreenDoesNotWaitWhileForgottenCountsAreRead() {
+    savedBefore()
+    store.runtime.forgetScope(house)
+    var waited = true
+    store.whileLoadingCounts = {
+      val screen = thread { store.runtime.profile(house) }
+      screen.join(2_000)
+      waited = screen.isAlive
+    }
+    store.runTimers()
+    assertEquals(false, waited)
   }
 
   @Test fun aMovedProfileKeepsItsOldFileUntilTheNewOneIsStored() {

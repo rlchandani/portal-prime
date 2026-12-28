@@ -56,6 +56,13 @@ internal data class UsageCounts(val buckets: List<Bucket> = emptyList()) {
   /** Forget [scope]'s counts (Forget all for a person, or the household). */
   fun without(scope: MemoryScope): UsageCounts = UsageCounts(buckets.filter { it.scope != scope.token })
 
+  /** [without], but only up to [atMs]. A bucket tells no more than its hour, so all of the hour [atMs] is in goes. */
+  fun withoutUntil(scope: MemoryScope, atMs: Long, zone: ZoneId): UsageCounts {
+    val at = Instant.ofEpochMilli(atMs).atZone(zone)
+    val day = at.toLocalDate().toEpochDay()
+    return UsageCounts(buckets.filterNot { it.scope == scope.token && (it.day < day || (it.day == day && it.hour <= at.hour)) })
+  }
+
   fun encode(): String = JSONObject().put("v", VERSION).put("b", JSONArray().apply {
     buckets.forEach { put(JSONArray().put(it.scope).put(it.surface).put(it.day).put(it.hour).put(it.count)) }
   }).toString()

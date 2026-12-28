@@ -34,6 +34,8 @@ internal object MemoryFixtures {
     var failSaves = false
     /** Writing the counts and the chip feedback fails. */
     var failCounts = false
+    /** Forget all can't delete the files. */
+    var failWipe = false
     val scheduled = mutableListOf<() -> Unit>()
     var clock = NOW
     var signals = 0
@@ -43,14 +45,25 @@ internal object MemoryFixtures {
     var whileSaving: (() -> Unit)? = null
     /** How many of the next profile reads fail. */
     var failingReads = 0
+    /** Runs once, while the counts are being read. */
+    var whileLoadingCounts: (() -> Unit)? = null
 
-    val runtime = MemoryRuntime(
+    var runtime = newRuntime()
+      private set
+
+    /** A new process over the same files; what was only in memory is gone, and so are the timers. */
+    fun restart() {
+      scheduled.clear()
+      runtime = newRuntime()
+    }
+
+    private fun newRuntime() = MemoryRuntime(
         load = { if (unreadable || failingReads-- > 0) null else saved[it] ?: MemoryProfile(it) },
         save = { p -> saves++; whileSaving?.also { whileSaving = null }?.invoke(); if (failSaves) false else { saved[p.scope] = p; true } },
-        loadUsage = { usage.takeUnless { unreadable } },
+        loadUsage = { whileLoadingCounts?.also { whileLoadingCounts = null }?.invoke(); usage.takeUnless { unreadable } },
         saveUsage = { if (!failCounts) usage = it; !failCounts },
         remove = { saved.remove(it); true },
-        wipe = { saved.clear(); usage = UsageCounts(); feedback = ForYouFeedback(); true },
+        wipe = { if (!failWipe) { saved.clear(); usage = UsageCounts(); feedback = ForYouFeedback() }; !failWipe },
         schedule = { _, task -> scheduled += task },
         now = { clock },
         loadFeedback = { feedback.takeUnless { unreadable } },
