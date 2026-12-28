@@ -2,5 +2,5 @@
   "versionCode": 383,
   "versionName": "1.390",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Pictures for Home Assistant (a trial, off until someone at the Portal allows them) can now also be asked for while the Portal's own screensaver shows your photos. Hearthpane's photos come up first, then the countdown. Not overnight or in an empty room."
+  "notes": "A trial, off until someone here allows it, not yet tried on a Portal: Home Assistant can now also ask for a picture while the Portal's own screensaver shows your photos. Hearthpane's photos come first, then the countdown. Not overnight or when the Portal reports nobody there."
 }

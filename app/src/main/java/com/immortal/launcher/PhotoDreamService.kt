@@ -97,11 +97,13 @@ class PhotoDreamService : DreamService() {
 
   /**
    * Hands the screen to the frame Activity for one press of the room picture's button ([RoomLookOverDream]); nothing else
-   * may ask. The photos stay up until that Activity has drawn, and for good if it never does. False when the dream stays.
+   * may ask. The dream ends on that Activity's first frame, which may be only its background colour: its first photo comes
+   * later, so a short blank can show. If it never draws, the photos here stay. False when the dream stays.
    */
   internal fun handOverForPress(): Boolean {
     if (frameStopped || !this::frame.isInitialized || handover?.running == true) return false
-    val next = DreamHandover(this, finishDream = { finish() }, fallBack = {})
+    val next = DreamHandover(this, finishDream = { finish() }, fallBack = {},
+        wakeBridgeMs = DreamHandoverTiming.PRESS_WAKE_BRIDGE_MS)
     val decision = next.decideForPress(pinnedOrigin)
     Log.i(TAG, "press: ${DreamHandoverPolicy.log(decision)}")
     if (decision != DreamHandoverPolicy.Decision.HandOver || !next.begin()) return false

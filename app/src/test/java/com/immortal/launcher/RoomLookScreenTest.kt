@@ -324,7 +324,8 @@ class RoomLookScreenTest {
     assertEquals("Let Home Assistant ask for a picture", RoomLookCopy.SWITCH)
     assertEquals("Off unless someone turns it on here. One picture at a time, never sound. Everyone in the room sees a countdown " +
         "and can say no. It works while Home is showing with nothing open, and over the photos. When the Portal’s own screensaver " +
-        "shows them, Hearthpane’s photos come first, which takes a few seconds. Overnight and in an empty room a press then does nothing.", RoomLookCopy.HELP)
+        "shows them, Hearthpane’s photos come first, which takes a few seconds. " +
+        "Overnight, or when the Portal reports nobody there, a press then does nothing.", RoomLookCopy.HELP)
     assertEquals(listOf("For 1 hour", "For 4 hours", "Until quiet hours (12 hours at most)"), RoomLookTime.entries.map(RoomLookCopy::time))
     assertEquals("Home Assistant wants a picture of this room.", RoomLookCopy.HA_TITLE)
     assertEquals("Camera covered or too dark", RoomLookCopy.end(RoomLookEnd.CoveredOrDark))
@@ -363,6 +364,9 @@ class RoomLookScreenTest {
   @Test fun theTextsSayWhatThePortalsScreensaverChanges() {
     listOf(RoomLookCopy.HELP, RoomLookCopy.CONNECT_HELP).forEach { assertTrue(it, it.endsWith(RoomLookCopy.WHERE)) }
     assertTrue("own screensaver" in FeatureRegistry.ROOM_PICTURE.note && "does nothing" in FeatureRegistry.ROOM_PICTURE.note)
+    listOf(RoomLookCopy.WHERE, FeatureRegistry.ROOM_PICTURE.note).forEach {
+      assertTrue("only what the Portal reports, not what the room is", "when the Portal reports nobody there" in it && "empty room" !in it)
+    }
     assertFalse(android.app.Activity::class.java.isAssignableFrom(PhotoDreamService::class.java))
     val settings = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher"))
         .first { it.isDirectory }.let { File(it, "RoomLookSettings.kt").readText() }

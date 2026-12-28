@@ -23,6 +23,8 @@ internal class DreamHandover(
     private val context: Context,
     private val finishDream: () -> Unit,
     private val fallBack: () -> Unit,
+    /** How long the lit screen is kept lit once the frame has drawn. Never lights a dark one. */
+    private val wakeBridgeMs: Long = DreamHandoverTiming.WAKE_BRIDGE_MS,
 ) {
   private val main = Handler(Looper.getMainLooper())
   private var active = false
@@ -91,7 +93,7 @@ internal class DreamHandover(
       context.getSystemService(PowerManager::class.java)
           ?.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, WAKE_TAG)
           ?.apply { setReferenceCounted(false) }
-          ?.acquire(DreamHandoverTiming.WAKE_BRIDGE_MS)
+          ?.acquire(wakeBridgeMs)
     }.onFailure { Log.w(TAG, "handover: no wake bridge", it) }
     Log.i(TAG, "handover: frame drawn; dream finishing (Hearthpane stays in front)")
     finishDream()

@@ -147,6 +147,33 @@ class RoomLookOverDreamTest {
     assertTrue("and holds nothing up", madeWay())
   }
 
+  // --- what counts as "clear" and "there" -------------------------------------------------------
+
+  private val there = RoomLookOverDream.View(dreamWindow = false, dreamReported = false,
+      screen = PhotoFramePreviewActivity::class.java, finishing = false, focused = true, owned = false, card = false)
+
+  @Test fun thePhotoScreenIsThereOnlyWhenEverythingHolds() {
+    assertTrue(RoomLookOverDream.arrived(there))
+    mapOf("the dream's window is up" to there.copy(dreamWindow = true),
+        "Android still reports the dream" to there.copy(dreamReported = true),
+        "nothing of ours is in front" to there.copy(screen = null),
+        "Home is in front" to there.copy(screen = HomeActivity::class.java),
+        "it is closing" to there.copy(finishing = true),
+        "it has no focus" to there.copy(focused = false),
+        "something else has the screen" to there.copy(owned = true),
+        "a card is over it" to there.copy(card = true)).forEach { (why, view) -> assertFalse(why, RoomLookOverDream.arrived(view)) }
+  }
+
+  @Test fun aHandoverNeedsAClearScreen() {
+    val dreaming = there.copy(dreamWindow = true, dreamReported = true, focused = false, screen = HomeActivity::class.java)
+    fun clear(view: RoomLookOverDream.View, homeFree: Boolean = true) = RoomLookOverDream.clear(view) { homeFree }
+    assertTrue("under a dream nothing has the focus", clear(dreaming))
+    assertFalse("something is open on Home", clear(dreaming, homeFree = false))
+    assertFalse(clear(dreaming.copy(screen = CallMessageActivity::class.java)))
+    assertFalse(clear(dreaming.copy(owned = true)))
+    assertFalse(clear(dreaming.copy(card = true)))
+  }
+
   /** The screen below stays resumed under a dream, and the photo screen would cover it. */
   @Test fun workBelowTheDreamIsNotCovered() {
     fun below(screen: Class<out android.app.Activity>?, homeFree: Boolean = true) = RoomLookOverDream.mayCoverBelow(screen) { homeFree }

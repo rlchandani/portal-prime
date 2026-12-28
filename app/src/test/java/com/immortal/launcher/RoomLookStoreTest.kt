@@ -300,9 +300,27 @@ class RoomLookStoreTest {
     val answer = File(sources, "RoomLookOnPress.kt").readText().substringAfter("private suspend fun answer() {").substringBefore("\n  }\n")
     assertTrue("today's path runs whole, afterwards", answer.trimStart().startsWith("if (!overDream.madeWay()) return\n"))
     assertTrue("begin(gate, RoomLookStore.now(app), facts," in answer)
+    val portal = File(sources, "RoomLookOverDream.kt").readText()
+    listOf("RoomLookOverDream.clear(view(), RoomLookHome::free)", "RoomLookOverDream.arrived(view())",
+        "dreamWindow = ImmortalDreamNavigation.showing() != null,", "dreamReported = HearthpaneWake.dreaming(),",
+        "screen = front?.javaClass,", "finishing = front?.isFinishing == true,", "focused = front?.hasWindowFocus() == true,",
+        "owned = ScreenOwner.ownsScreen(),", "card = RoomLookCover.household.showing())").forEach { assertTrue(it, it in portal) }
     // The start of the photo screen asks for no light either; the one lock there only keeps a lit screen lit.
     val handover = File(sources, "DreamHandover.kt").readText()
     assertFalse(Regex("ACQUIRE_CAUSES_WAKEUP|ScreenControl|TURN_SCREEN_ON").containsMatchIn(handover))
+  }
+
+  /** The photo screen may not hold the screen itself, so the handover does until the picture screen, which does. */
+  @Test fun aLitScreenStaysLitUntilThePictureScreenKeepsIt() {
+    assertTrue(DreamHandoverTiming.PRESS_WAKE_BRIDGE_MS >= RoomLookOverDream.WAIT_MS + RoomLookPass.VALID_MS)
+    assertTrue("no longer than a short screen timeout", DreamHandoverTiming.PRESS_WAKE_BRIDGE_MS <= 15_000L)
+    val dream = File(sources, "PhotoDreamService.kt").readText()
+    val press = dream.substringAfter("fun handOverForPress(").substringBefore("\n  }\n")
+    assertTrue("wakeBridgeMs = DreamHandoverTiming.PRESS_WAKE_BRIDGE_MS" in press)
+    assertEquals("for a press only", 1, Regex("PRESS_WAKE_BRIDGE_MS").findAll(dream).count())
+    assertTrue("?.acquire(wakeBridgeMs)" in File(sources, "DreamHandover.kt").readText())
+    val screen = File(sources, "RoomLookScreens.kt").readText().substringAfter("internal fun RoomLookScreen(")
+    assertTrue(screen.indexOf("KeepInteractiveScreenAwake()") in 0 until screen.indexOf("CaptureFrame("))
   }
 
   /** A new screen is refused until someone decides otherwise, here and in [RoomLookFront.MAY_COVER]. */

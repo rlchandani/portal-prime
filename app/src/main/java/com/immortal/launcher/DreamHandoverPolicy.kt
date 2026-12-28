@@ -96,4 +96,9 @@ internal object DreamHandoverTiming {
    * otherwise see nothing keeping the screen awake and sleep it. A brief screen wake lock bridges that instant.
    */
   const val WAKE_BRIDGE_MS = 3_000L
+  /**
+   * After a press the frame may not hold the screen at all. This lasts until the screen the press opens is up and holds it:
+   * the wait for the frame (3 s), the time that screen has to come (5 s), and the checks between them.
+   */
+  const val PRESS_WAKE_BRIDGE_MS = 10_000L
 }

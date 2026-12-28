@@ -40,6 +40,21 @@ internal class RoomLookOverDream(
     suspend fun giveUp()
   }
 
+  /** What the Portal shows, read at one moment. */
+  internal data class View(
+      val dreamWindow: Boolean,
+      /** Android's broadcast that a dream runs; its end comes a moment after the window is gone. */
+      val dreamReported: Boolean,
+      /** The resumed screen of ours; under a dream, the one below it. */
+      val screen: Class<out Activity>?,
+      val finishing: Boolean,
+      val focused: Boolean,
+      /** [ScreenOwner]: an alarm, a video, a routine or an install question. */
+      val owned: Boolean,
+      /** A household card lies over every screen. */
+      val card: Boolean,
+  )
+
   private val waiting = AtomicBoolean()
 
   /** True when the press may go on: no dream of ours was up, or it has made way. */
@@ -82,6 +97,14 @@ internal class RoomLookOverDream(
     const val STAYS = "screensaver_stays"
     const val TOO_LATE = "screensaver_too_late"
 
+    /** Before the handover: nothing else has the screen, and what lies under the dream may be covered. */
+    internal fun clear(view: View, homeFree: () -> Boolean): Boolean =
+        mayCoverBelow(view.screen, homeFree) && !view.owned && !view.card
+
+    /** After it: the dream is gone, also by Android's own word, and people see the photo screen with nothing over it. */
+    internal fun arrived(view: View): Boolean = !view.dreamWindow && !view.dreamReported &&
+        view.screen == PhotoFramePreviewActivity::class.java && !view.finishing && view.focused && !view.owned && !view.card
+
     /**
      * The screen of ours under the dream, which stays resumed there. The photo screen will cover it, so it must be one a
      * press may cover ([RoomLookFront.MAY_COVER]). None: another app is below, as in any handover.
@@ -100,9 +123,8 @@ internal class RoomLookDreamScreen(context: Context, private val gate: RoomLookG
   /** Every check of a press but two: that a dream is up, and that the photo screen isn't in front yet. */
   override suspend fun refusal(): RoomLookRefusal? {
     val (free, brightness) = withContext(Dispatchers.Main) {
-      val free = RoomLookOverDream.mayCoverBelow(OwnActivityResumes.front()?.javaClass, RoomLookHome::free) &&
-          !ScreenOwner.ownsScreen() && !RoomLookCover.household.showing()
-      free to (ImmortalDreamNavigation.showing()?.windowBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
+      RoomLookOverDream.clear(view(), RoomLookHome::free) to
+          (ImmortalDreamNavigation.showing()?.windowBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
     }
     val facts = RoomLookFactsReader(RoomLookUnderDream(RoomLookAndroidSource(app)), { free }, { brightness }).read()
     return RoomLookOnPress.wouldRefuse(gate, RoomLookStore.now(app), facts, CallInPerson.confirmed(System.currentTimeMillis()))
@@ -111,11 +133,19 @@ internal class RoomLookDreamScreen(context: Context, private val gate: RoomLookG
   override suspend fun handOver(): Boolean =
       withContext(Dispatchers.Main) { ImmortalDreamNavigation.showing()?.handOverForPress() == true }
 
-  override suspend fun ready(): Boolean = withContext(Dispatchers.Main) {
+  override suspend fun ready(): Boolean = withContext(Dispatchers.Main) { RoomLookOverDream.arrived(view()) }
+
+  /** Main thread. */
+  private fun view(): RoomLookOverDream.View {
     val front = OwnActivityResumes.front()
-    // Android's own word that the dream is over comes a moment after its window is gone.
-    ImmortalDreamNavigation.showing() == null && !HearthpaneWake.dreaming() && front is PhotoFramePreviewActivity &&
-        RoomLookFront.of(front).inFront
+    return RoomLookOverDream.View(
+        dreamWindow = ImmortalDreamNavigation.showing() != null,
+        dreamReported = HearthpaneWake.dreaming(),
+        screen = front?.javaClass,
+        finishing = front?.isFinishing == true,
+        focused = front?.hasWindowFocus() == true,
+        owned = ScreenOwner.ownsScreen(),
+        card = RoomLookCover.household.showing())
   }
 
   override suspend fun giveUp() {
