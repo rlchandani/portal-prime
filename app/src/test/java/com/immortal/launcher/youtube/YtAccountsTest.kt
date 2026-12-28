@@ -306,16 +306,32 @@ class YtAccountsTest {
     assertTrue(file.removed == null && waiting.isEmpty())
   }
 
-  @Test fun aListThatStaysUnreadableDoesNotStopANewSignInForGood() = runBlocking {
-    val file = Guarded(storedAccounts("UC-A" to "RT-A"), null).apply { removedFailure = java.io.IOException("broken") }
+  @Test fun aListThatStaysUnreadableCountsAsEmptyInTheEnd() = runBlocking {
+    val file = Guarded(storedAccounts("UC-A" to "RT-A", "UC-B" to "RT-B"), null)
+    file.removedFailure = java.io.IOException("broken")
+    file.removedFull = true // it can't be deleted either
     val waiting = ArrayDeque<suspend () -> Unit>()
     val store = YtAccountStore(file) { _, task -> waiting += task }
-    repeat(10) { waiting.removeFirst()() }
-    assertTrue("not without a sign-in", file.text!!.contains("RT-A"))
-    store.upsert(account("UC-B"), "RT-B")
-    repeat(YtAccountStore.LIST_TRIES) { waiting.removeFirstOrNull()?.invoke() }
+    repeat(YtAccountStore.LIST_TRIES - 1) { waiting.removeFirst()() }
+    assertTrue(store.accounts.value.isEmpty())
+    waiting.removeFirst()()
+    assertEquals(listOf("UC-A", "UC-B"), store.accounts.value.map { it.id })
     assertTrue(waiting.isEmpty())
-    assertEquals(listOf("UC-B"), YtAccountStore(file).accounts.value.map { it.id })
+  }
+
+  @Test fun aSignInWhileTheListStaysUnreadableCostsNoOtherAccount() = runBlocking {
+    val file = Guarded(storedAccounts("UC-A" to "RT-A"), null).apply { removedFailure = java.io.IOException("broken") }
+    val before = file.text
+    val waiting = ArrayDeque<suspend () -> Unit>()
+    val store = YtAccountStore(file) { _, task -> waiting += task }
+    store.upsert(account("UC-B"), "RT-B")
+    repeat(10) { store.markNeedsSignIn("UC-X") } // changes don't count as tries
+    assertEquals(before, file.text)
+    repeat(YtAccountStore.LIST_TRIES) { waiting.removeFirst()() }
+    assertEquals(listOf("UC-A", "UC-B"), store.accounts.value.map { it.id })
+    assertEquals("UC-B", store.active.value?.id)
+    assertEquals(listOf("UC-A", "UC-B"), YtAccountStore(file).accounts.value.map { it.id })
+    assertTrue(waiting.isEmpty())
   }
 
   @Test fun anAccountThatCouldNotBeTakenOffTheListStaysSignedIn() = runBlocking {

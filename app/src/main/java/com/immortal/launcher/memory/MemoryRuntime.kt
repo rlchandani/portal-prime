@@ -22,7 +22,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * and chip feedback made meanwhile are dropped.
  *
  * What was forgotten but isn't out of its file yet is noted in [MemoryRemovals], on disk too ([saveRemovals]), and is
- * applied to each file as that is read. Until those notes themselves could be read, every file counts as unread.
+ * applied to each file as that is read. Until those notes themselves could be read, every file counts as unread; after
+ * [REMOVALS_TRIES] timed tries they count as damaged, which is as if there were none.
  */
 internal class MemoryRuntime(
     private val load: (MemoryScope) -> MemoryProfile?,
@@ -39,6 +40,7 @@ internal class MemoryRuntime(
     private val profilesSaved: () -> Unit = {},
     private val loadRemovals: () -> MemoryRemovals? = { MemoryRemovals() },
     private val saveRemovals: (MemoryRemovals) -> Boolean = { true },
+    private val log: (String) -> Unit = {},
 ) {
   private val lock = Any()
   /**
@@ -54,6 +56,8 @@ internal class MemoryRuntime(
   private var removalsOnDisk: MemoryRemovals? = null
   /** [removals] has what was on disk. */
   private var removalsRead = false
+  /** How often a queued write tried to read them. */
+  private var removalsTries = 0
   private var usage: UsageCounts? = null
   private var dirty: Set<MemoryScope> = emptySet()
   private var usageDirty = false
@@ -61,8 +65,6 @@ internal class MemoryRuntime(
   private var feedbackDirty = false
   /** A write is queued with [schedule]. Only that write clears it, so there is never a second one. */
   private var writePending = false
-  /** The wait before what failed is tried again. Used under [writing]. */
-  private var retryMs = WRITE_DELAY_MS
   private val revisions = MutableStateFlow(0)
 
   /** Bumped after every change, so a screen showing a profile knows to read it again. */
@@ -137,7 +139,7 @@ internal class MemoryRuntime(
   /** Under [writing], so what it takes from memory is still the newest when it lands. True when a profile was stored. */
   private fun writeChanged(): Boolean {
     if (!synchronized(lock) { removalsKnown() }) {
-      retryLater(true)
+      scheduleWrite()
       return false
     }
     finishWipe()
@@ -164,14 +166,9 @@ internal class MemoryRuntime(
       feedbackDirty = feedbackDirty || (chips != null && !feedbackSaved)
       dirty.isNotEmpty() || usageDirty || feedbackDirty || !removals.isEmpty
     }
-    retryLater(!keepRemovals() || left)
+    // Not only with the next change: on the main thread a write doesn't wait for the Keystore.
+    if (!keepRemovals() || left) scheduleWrite()
     return saved.isNotEmpty()
-  }
-
-  /** Under [writing]. Not only with the next change: on the main thread a write doesn't wait for the Keystore. */
-  private fun retryLater(left: Boolean) {
-    if (!left) retryMs = WRITE_DELAY_MS
-    else if (scheduleWrite(retryMs)) retryMs = minOf(retryMs * 2, RETRY_MAX_MS)
   }
 
   /** Under [writing]: puts [removals] on disk if something else is there. False when that failed. */
@@ -185,11 +182,19 @@ internal class MemoryRuntime(
   /** Whether [removals] is complete, read now if not (under [lock]). */
   private fun removalsKnown(): Boolean {
     if (removalsRead) return true
-    val stored = loadRemovals() ?: return false
+    val stored = loadRemovals()
+    if (stored == null && removalsTries < REMOVALS_TRIES) {
+      scheduleWrite()
+      return false
+    }
+    if (stored == null) log("memory removals: still can't be read; starting empty")
     removalsRead = true
     removalsOnDisk = stored
-    removals = stored + removals
-    if (!stored.isEmpty) scheduleWrite()
+    if (stored != null && !stored.isEmpty) {
+      removals = stored + removals
+      scheduleWrite()
+    }
+    if (unread.isNotEmpty()) revisions.value++ // they can be read now
     return true
   }
 
@@ -366,19 +371,19 @@ internal class MemoryRuntime(
     return all
   }
 
-  /** False when a write is queued already. */
-  private fun scheduleWrite(delayMs: Long = WRITE_DELAY_MS): Boolean {
+  private fun scheduleWrite() {
     val first = synchronized(lock) { (!writePending).also { writePending = true } }
-    if (first) schedule(delayMs) {
-      synchronized(lock) { writePending = false } // first, so a change made during the write queues the next one
+    if (first) schedule(WRITE_DELAY_MS) {
+      synchronized(lock) {
+        writePending = false // first, so a change made during the write queues the next one
+        if (!removalsRead) removalsTries++
+      }
       flush()
     }
-    return first
   }
 
   companion object {
     const val WRITE_DELAY_MS = 30_000L
-    /** What keeps failing is tried less and less often. */
-    const val RETRY_MAX_MS = 5 * 60_000L
+    const val REMOVALS_TRIES = 5
   }
 }

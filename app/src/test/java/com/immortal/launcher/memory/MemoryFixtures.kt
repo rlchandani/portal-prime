@@ -51,6 +51,7 @@ internal object MemoryFixtures {
     var removalsUnreadable = false
     /** The delays asked for, in order. */
     val delays = mutableListOf<Long>()
+    val logged = mutableListOf<String>()
     /** Runs once, while the counts are being read. */
     var whileLoadingCounts: (() -> Unit)? = null
 
@@ -91,6 +92,7 @@ internal object MemoryFixtures {
         profilesSaved = { signals++ },
         loadRemovals = { removals.takeUnless { removalsUnreadable } },
         saveRemovals = { removals = it; true },
+        log = { logged += it },
     )
 
     fun runTimers() {

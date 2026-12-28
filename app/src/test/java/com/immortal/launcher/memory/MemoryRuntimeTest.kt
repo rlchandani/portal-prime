@@ -315,15 +315,31 @@ class MemoryRuntimeTest {
     assertTrue(store.usage.buckets.isEmpty() && store.removals.isEmpty)
   }
 
-  @Test fun whatKeepsFailingIsTriedLessAndLessOften() {
-    store.failSaves = true
-    remember()
-    repeat(5) { store.runTimers() }
-    assertEquals(listOf(30L, 30L, 60L, 120L, 240L, 300L), store.delays.map { it / 1000 })
-    store.failSaves = false
+  @Test fun aListOfWhatIsToGoThatStaysUnreadableIsGivenUp() {
+    savedBefore()
+    store.unreadable = false
+    store.removalsUnreadable = true
+    repeat(10) { assertTrue(store.runtime.profile(house).facts.isEmpty()) } // using it doesn't count as trying
+    store.runtime.update(house) { MemoryLearner.forget(it, setOf(gsw), NOW) }
+    repeat(MemoryRuntime.REMOVALS_TRIES - 1) { store.runTimers() }
+    assertEquals(0, store.saves)
+    assertTrue(store.logged.isEmpty())
     store.runTimers()
+    assertEquals(setOf(amd.factId, gsw), savedFacts().toSet())
+    assertEquals(1, store.runtime.usage().buckets.size)
+    assertEquals(1, store.logged.size)
+    assertTrue("and then it stops", store.scheduled.isEmpty())
+  }
+
+  @Test fun aChangeDuringALongFailureIsWrittenWithTheUsualTimer() {
+    store.broken = alex
+    store.runtime.update(alex) { MemoryLearner.forget(it, setOf(gsw), NOW) }
+    repeat(5) { store.runTimers() }
     remember()
-    assertEquals(30L, store.delays.last() / 1000)
+    assertEquals(1, store.scheduled.size)
+    store.runTimers()
+    assertEquals(listOf(amd.factId), savedFacts())
+    assertTrue(store.delays.all { it == MemoryRuntime.WRITE_DELAY_MS })
   }
 
   @Test fun aFlushInBetweenDoesNotQueueASecondTimer() {

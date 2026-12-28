@@ -186,6 +186,7 @@ internal object JarvisMemory {
         profilesSaved = { MemorySyncNet.signalSoon(ctx) },
         loadRemovals = store::loadRemovals,
         saveRemovals = store::saveRemovals,
+        log = { Log.w(TAG, it) },
     )
     val handoff = MemoryHandoff(
         runtime = runtime,

@@ -112,7 +112,7 @@ internal object YtRemovedCodec {
  * and it is never written over; when it is lost for good, signing in again starts a new one. Until everything is read and
  * stored it is also tried again by itself through [later] (a delay in ms and what to do then). Who was signed out before
  * that worked is on a small list of its own, so a restart doesn't bring them back. While that list can't be read, the
- * accounts file isn't used either; if it stays so, a new sign-in starts both again.
+ * accounts file isn't used either; if it stays so, it counts as empty: better one account too many than all of them lost.
  */
 internal class YtAccountStore(
     private val secure: YtSecureStore,
@@ -127,7 +127,8 @@ internal class YtAccountStore(
   private var removed: Map<String, String> = emptyMap()
   /** The list of them on disk; null while it couldn't be read. Used under [mutex]. */
   private var listed: Map<String, String>? = null
-  private var listFailures = 0
+  /** How often [settle] tried to read it. */
+  private var listTries = 0
   /** The last write failed: the change is only in memory. Or an earlier run left a sign-out to be stored. */
   private var unsaved = false
   /** A next try is planned. This and [unsaved] are used under [mutex]. */
@@ -212,6 +213,7 @@ internal class YtAccountStore(
   /** Reads what couldn't be read and stores what couldn't be stored. True when nothing is left to do. */
   private suspend fun settle(): Boolean = mutex.withLock {
     if (unread) {
+      if (listed == null) listTries++
       val all = withStored(state.value)
       if (!unread) {
         if (unsaved || all.accounts.isNotEmpty()) persist(all)
@@ -245,7 +247,7 @@ internal class YtAccountStore(
       unsaved = false
       lost = false
       removed = emptyMap() // the file no longer has them
-      keepRemoved(started = true)
+      keepRemoved()
     } catch (e: Exception) {
       unsaved = true
       persistFailures++
@@ -253,12 +255,9 @@ internal class YtAccountStore(
     }
   }
 
-  /**
-   * Puts [removed] on disk if something else is there. A failure is repeated with the next try. A list that couldn't be
-   * read is only replaced when the accounts were just stored without it ([started]).
-   */
-  private fun keepRemoved(started: Boolean = false) {
-    if (removed == listed || (listed == null && !started)) return
+  /** Puts [removed] on disk if something else is known to be there. A failure is repeated with the next try. */
+  private fun keepRemoved() {
+    if (listed == null || removed == listed) return
     try {
       secure.saveRemoved(YtRemovedCodec.encode(removed))
       listed = removed
@@ -274,8 +273,7 @@ internal class YtAccountStore(
   /** [now] with the stored accounts it lacks, except those signed out, if the file can be read by now. */
   private fun withStored(now: YtAccountsSnapshot): YtAccountsSnapshot {
     if (!readRemoved(now)) {
-      // Nobody can tell who was signed out. In the end what was signed in since is stored alone, over the old file.
-      unread = now.accounts.isEmpty() || ++listFailures < LIST_TRIES
+      unread = true
       return now
     }
     val stored = read() ?: return now
@@ -288,10 +286,13 @@ internal class YtAccountStore(
   /** Reads the list of removed accounts, once. Who is signed in [now] did that since. */
   private fun readRemoved(now: YtAccountsSnapshot): Boolean {
     if (listed != null) return true
-    val list = try {
+    val list: Map<String, String> = try {
       YtRemovedCodec.decode(secure.loadRemoved())
     } catch (e: Exception) {
-      return false
+      if (listTries < LIST_TRIES) return false
+      // Given up. Should it be readable one day, it must not sign out who is signed in by then.
+      runCatching { secure.saveRemoved(null) }
+      emptyMap()
     }
     listed = list
     removed = list - now.accounts.map { it.account.id }.toSet() + removed
@@ -319,7 +320,7 @@ internal class YtAccountStore(
   companion object {
     const val RETRY_FIRST_MS = 6_000L // after a Keystore that was away is waited for again
     const val RETRY_MAX_MS = 5 * 60_000L
-    /** How often the list of removed accounts may fail to be read after a sign-in before both files start again. */
+    /** How often the list of removed accounts is tried again before it counts as empty. */
     const val LIST_TRIES = 5
   }
 }
