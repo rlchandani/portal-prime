@@ -1,6 +1,6 @@
 {
-  "versionCode": 383,
-  "versionName": "1.390",
+  "versionCode": 384,
+  "versionName": "1.391",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "A trial, off until someone here allows it, not yet tried on a Portal: Home Assistant can now also ask for a picture while the Portal's own screensaver shows your photos. Hearthpane's photos come first, then the countdown. Not overnight or when the Portal reports nobody there."
+  "notes": "New in Settings, About & Health: this Portal can wait 1, 3 or 7 days before it installs a new version by itself, so another Portal can try it first. The default is no wait, as before. Update now never waits. Not yet tried on a Portal."
 }
