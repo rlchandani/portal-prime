@@ -50,7 +50,7 @@ internal object OtaConstants {
   /** Preferred automatic install window, minutes of the local day: 02:00 to 05:00. */
   const val WINDOW_START_MIN = 2 * 60
   const val WINDOW_END_MIN = 5 * 60
-  /** After this long pending, an idle Portal installs outside the preferred window too. */
+  /** After this long pending (counted from the end of a set wait), an idle Portal installs outside the window too. */
   const val WINDOW_GRACE_MS = 72 * HOUR_MS
   /** How long a fleet/phone "check" waits for the result before answering 202. */
   const val CHECK_WAIT_MS = 40_000L

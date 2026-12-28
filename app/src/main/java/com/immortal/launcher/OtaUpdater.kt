@@ -29,7 +29,8 @@ internal enum class OtaTrigger { SCHEDULED, CHECK, INSTALL }
 
 /**
  * Hearthpane's wireless updater (GitHub Releases feed, [OtaConstants.FEED_URL]). Checks at start and
- * every [OtaConstants.CHECK_INTERVAL_MS]; installs automatically only when [OtaIdlePolicy] allows.
+ * every [OtaConstants.CHECK_INTERVAL_MS]; installs automatically only when the wait set on this Portal
+ * is over ([OtaReleaseWait], none by default) and [OtaIdlePolicy] allows.
  * Every install, manual or not, passes the manifest, size, SHA-256, package, version and pinned
  * signer checks first. Developer mode pauses it entirely unless a fleet operator forces a run, so
  * a pushed build is never overwritten. One run at a time on a private worker thread.
@@ -72,11 +73,20 @@ internal object OtaUpdater {
   fun refresh(context: Context): OtaState {
     val installed = OtaDevice.installedVersion(context)
     val lastCheck = prefs(context).getLong(KEY_LAST_CHECK, 0L).takeIf { it > 0L }
+    val wait = releaseWait(context, installed.code)
     mutable.update {
       it.copy(installedVersionCode = installed.code, installedVersionName = installed.name,
-          devMode = DevMode.isEnabled(context), lastCheckAtMs = it.lastCheckAtMs ?: lastCheck)
+          devMode = DevMode.isEnabled(context), lastCheckAtMs = it.lastCheckAtMs ?: lastCheck,
+          releaseWait = wait, waitingFor = if (it.busy) it.waitingFor else OtaReleaseWait.reason(it.waitingFor, wait))
     }
     return mutable.value
+  }
+
+  /** Null without a wait: then the release log isn't even opened. */
+  private fun releaseWait(context: Context, installedVersionCode: Long): OtaReleaseWaitState? {
+    val days = OtaWaitConfig.load(context).days
+    if (days == OtaWaitConfig.NO_WAIT) return null
+    return OtaReleaseWait.state(days, OtaReleaseStore.read(context, installedVersionCode))
   }
 
   /** Starts a run, or returns null when one is already in progress. */
@@ -104,19 +114,36 @@ internal object OtaUpdater {
       return mutable.value
     }
     // Without the installed version every build would look newer; never guess.
-    if (mutable.value.installedVersionCode <= 0L) return fail(OtaError.INSTALL)
+    val installed = mutable.value.installedVersionCode
+    if (installed <= 0L) return fail(OtaError.INSTALL)
+    val waitDays = OtaWaitConfig.load(context).days
+    val waits = waitDays != OtaWaitConfig.NO_WAIT
+    if (waits) OtaReleaseStore.count(context, installed)
     // Manual runs always fetch; the 15-minute tick reuses the known manifest between fetches.
     val due = OtaSchedule.fetchDue(lastFetchElapsedMs, lastFetchFailed, SystemClock.elapsedRealtime())
     val manifest = (if (trigger != OtaTrigger.SCHEDULED || due) check(context) else mutable.value.available)
         ?: return mutable.value
+    val log = if (waits) OtaReleaseStore.sighted(context, installed, manifest) else OtaReleaseLog()
+    if (waits) refresh(context)
     if (trigger == OtaTrigger.CHECK) return mutable.value
-    if (trigger == OtaTrigger.SCHEDULED) {
-      if (autoInstallBlockedFor == manifest.versionCode) return mutable.value
-      if (!OtaRetryPolicy.due(confirmRetry, manifest.versionCode, SystemClock.elapsedRealtime())) return mutable.value
-      val wait = OtaIdlePolicy.waitReason(OtaDevice.signals(context, pendingFor(context, manifest)), manual = false)
-      mutable.update { it.copy(waitingFor = wait) }
-      if (wait != null) return mutable.value
+    // "Update now" and a fleet install take the newest release at once.
+    if (trigger == OtaTrigger.INSTALL) return install(context, manifest)
+    val choice = OtaReleaseWait.choose(waitDays, manifest, log)
+    if (choice == null) {
+      mutable.update { it.copy(waitingFor = OtaWait.RELEASE_WAIT) }
+      return mutable.value
     }
+    return installWhenIdle(context, choice)
+  }
+
+  private fun installWhenIdle(context: Context, choice: OtaChoice): OtaState {
+    val manifest = choice.manifest
+    if (autoInstallBlockedFor == manifest.versionCode) return mutable.value
+    if (!OtaRetryPolicy.due(confirmRetry, manifest.versionCode, SystemClock.elapsedRealtime())) return mutable.value
+    val pendingForMs = choice.overdueMs ?: pendingFor(context, manifest)
+    val wait = OtaIdlePolicy.waitReason(OtaDevice.signals(context, pendingForMs), manual = false)
+    mutable.update { it.copy(waitingFor = wait) }
+    if (wait != null) return mutable.value
     return install(context, manifest)
   }
 
@@ -142,6 +169,10 @@ internal object OtaUpdater {
       }
       is OtaManifestResult.Rejected -> null.also {
         val error = OtaIntegrity.errorFor(result.reason)
+        if (result.reason == OtaRejection.NOT_NEWER && OtaWaitConfig.load(context).days != OtaWaitConfig.NO_WAIT) {
+          OtaReleaseStore.clear(context)
+          mutable.update { it.copy(releaseWait = releaseWait(context, installed)) }
+        }
         if (error != null) Log.w(TAG, "manifest rejected: ${result.reason}")
         publish(if (error == null) OtaPhase.UP_TO_DATE else OtaPhase.FAILED, null, error, checkedAt)
       }
@@ -150,7 +181,7 @@ internal object OtaUpdater {
 
   private fun install(context: Context, manifest: OtaManifest): OtaState {
     if (InstallDaemon.installPaused(context)) return fail(OtaError.PAUSED)
-    mutable.update { it.copy(phase = OtaPhase.DOWNLOADING, error = null, waitingFor = null) }
+    mutable.update { it.copy(phase = OtaPhase.DOWNLOADING, error = null, waitingFor = null, installing = manifest) }
     val apk = File(File(context.filesDir, APK_DIR), APK_NAME)
     try {
       val downloaded = try {

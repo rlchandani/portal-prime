@@ -33,6 +33,10 @@ internal data class OtaState(
     val confirmFailures: Int = 0,
     /** Wall-clock time of the next confirmation retry, when one is scheduled. */
     val nextRetryAtMs: Long? = null,
+    /** What is being downloaded or installed; with a wait set it can be older than [available]. */
+    val installing: OtaManifest? = null,
+    /** The set wait and what it applies to; null without one. */
+    val releaseWait: OtaReleaseWaitState? = null,
 ) {
   val busy: Boolean
     get() = phase == OtaPhase.CHECKING || phase == OtaPhase.DOWNLOADING || phase == OtaPhase.INSTALLING
@@ -45,7 +49,8 @@ internal data class OtaRequest(val action: OtaAction, val force: Boolean)
 /**
  * Wire format shared by fleet `/update/ota` and paired-phone `/remote/ota`:
  * state `{installed:{versionCode,versionName}, status, available:{versionCode,versionName,notes,size}|null,
- * lastCheckAt|null, error:{code,message}|null, waitingFor|null, devMode}`; POST `{action: check|install, force?}`.
+ * lastCheckAt|null, error:{code,message}|null, waitingFor|null, devMode, wait:{days,next:{versionCode,versionName}|null,
+ * leftMs}|null}` (`wait` is null without a set wait; `leftMs` counts time switched on); POST `{action: check|install, force?}`.
  */
 internal object OtaWire {
   fun decode(body: JSONObject): OtaRequest? {
@@ -63,6 +68,13 @@ internal object OtaWire {
       .put("devMode", s.devMode)
       .put("retry", if (s.confirmFailures > 0) JSONObject().put("failures", s.confirmFailures)
           .put("nextAt", s.nextRetryAtMs ?: JSONObject.NULL) else JSONObject.NULL)
+      .put("wait", s.releaseWait?.let(::wait) ?: JSONObject.NULL)
+
+  private fun wait(w: OtaReleaseWaitState): JSONObject = JSONObject()
+      .put("days", w.days)
+      .put("next", w.next?.let { JSONObject().put("versionCode", it.versionCode).put("versionName", it.versionName) }
+          ?: JSONObject.NULL)
+      .put("leftMs", w.leftMs)
 
   private fun available(m: OtaManifest): JSONObject = JSONObject()
       .put("versionCode", m.versionCode)
@@ -83,18 +95,24 @@ internal object OtaCopy {
     val title = listOf(Brand.NAME, s.installedVersionName).filter { it.isNotBlank() }.joinToString(" ")
     if (s.devMode) return OtaRowCopy(title, OtaError.DEV_MODE.message, CHECK, enabled = false)
     val next = s.available?.let { "${Brand.NAME} ${it.versionName}" } ?: Brand.NAME
+    val working = s.installing?.let { "${Brand.NAME} ${it.versionName}" } ?: next
     val checked = checkedLabel?.let { "Checked $it" }
     val subtitle = when (s.phase) {
       OtaPhase.IDLE -> "Not checked yet"
       OtaPhase.CHECKING -> "Checking for updates…"
       OtaPhase.UP_TO_DATE -> join("Up to date", checked)
-      OtaPhase.AVAILABLE -> join("$next available", s.available?.notes)
-      OtaPhase.DOWNLOADING -> "Downloading $next…"
-      OtaPhase.INSTALLING -> "Installing $next. ${Brand.NAME} restarts when it's done."
+      OtaPhase.AVAILABLE -> join("$next available", waitNote(s), s.available?.notes)
+      OtaPhase.DOWNLOADING -> "Downloading $working…"
+      OtaPhase.INSTALLING -> "Installing $working. ${Brand.NAME} restarts when it's done."
       OtaPhase.FAILED -> join(s.error?.message ?: OtaError.INSTALL.message, checked)
     }
     val action = if (s.available != null && s.phase != OtaPhase.UP_TO_DATE) UPDATE_NOW else CHECK
     return OtaRowCopy(title, subtitle, action, enabled = !s.busy)
+  }
+
+  private fun waitNote(s: OtaState): String? {
+    val days = s.releaseWait?.takeIf { it.holding }?.days ?: return null
+    return "Waits ${if (days == 1) "1 day" else "$days days"} before it installs by itself"
   }
 
   private fun join(vararg parts: String?): String = parts.filterNot { it.isNullOrBlank() }.joinToString(SEPARATOR)

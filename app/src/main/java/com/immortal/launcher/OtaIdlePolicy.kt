@@ -17,7 +17,7 @@ internal data class OtaIdleSignals(
     val minuteOfDay: Int,
     /** Inside the user's quiet hours (Sounds settings). */
     val quietHours: Boolean,
-    /** How long this update has been available without installing. */
+    /** How long this update has been available without installing; with a wait set, since the wait ended. */
     val pendingForMs: Long,
     /** An alarm or the sunrise light is on, snoozed, or due within [OtaConstants.ALARM_GUARD_MS]. */
     val alarmNear: Boolean = false,
@@ -31,6 +31,8 @@ internal enum class OtaWait(val wire: String) {
   MUSIC("music"),
   RECENT_TOUCH("recent_touch"),
   INSTALL_WINDOW("install_window"),
+  /** The days this Portal leaves a new release alone ([OtaReleaseWait]). */
+  RELEASE_WAIT("release_wait"),
 }
 
 /**

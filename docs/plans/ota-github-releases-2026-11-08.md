@@ -54,6 +54,11 @@ these releases, marked "latest").
   music playing, no call, no routine on screen, not during the user's active use (no touch for 10 min),
   preferably inside quiet hours / 02:00–05:00. A "Check for updates / Update now" row in Settings
   (shows current version and the last check result) installs immediately.
+- Wait (per Portal, 0/1/3/7 days, default 0; Settings or fleet `POST /config {"set":{"updates.waitDays":3}}`): each
+  release waits on its own from when that Portal first saw it, counted in uptime; the newest one whose wait is over is
+  installed, even when newer ones still wait. The 72 h after which the night window no longer matters start when the
+  wait ends. "Update now" and a fleet install never wait. A bad release must be deleted on GitHub before its wait is
+  over, or the waiting Portal installs it although a fix is out.
 - Install with `HeadlessInstaller` (auto-confirm armed). After the update the app restarts itself;
   Home stays the default home app.
 - Fleet: `GET /update/ota` (state) and `POST /update/ota` (check now / install now) for fleetctl.

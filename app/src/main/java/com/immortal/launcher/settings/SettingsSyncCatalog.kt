@@ -139,6 +139,8 @@ internal class SettingsSyncCatalog(domains: List<SettingsDomain<*>>) {
         "mqtt.enabled", "mqtt.host", "mqtt.port", "mqtt.username", "mqtt.password", "mqtt.useTls", "mqtt.validateCert",
         "immortal.maPassword", "immortal.maApiToken", "immortal.maUsername", "immortal.maPlayerId",
         "calendar.url",
+        // One Portal takes a release first and another follows.
+        "updates.waitDays",
     )
 
     val household: SettingsSyncCatalog by lazy { SettingsSyncCatalog(SettingsDomains.all + SettingsDomains.syncOnly) }

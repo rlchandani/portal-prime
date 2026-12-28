@@ -41,6 +41,40 @@ class OtaWireTest {
     assertFalse(json.getBoolean("devMode"))
   }
 
+  @Test fun stateJsonSaysWhatTheSetWaitHolds() {
+    assertTrue(OtaWire.toJson(base).isNull("wait"))
+    val waiting = base.copy(phase = OtaPhase.AVAILABLE, available = available, waitingFor = OtaWait.RELEASE_WAIT,
+        releaseWait = OtaReleaseWaitState(3, available, 5_000L))
+    val json = OtaWire.toJson(waiting)
+    assertEquals("release_wait", json.getString("waitingFor"))
+    val wait = json.getJSONObject("wait")
+    assertEquals(3, wait.getInt("days"))
+    assertEquals(224L, wait.getJSONObject("next").getLong("versionCode"))
+    assertEquals("1.229", wait.getJSONObject("next").getString("versionName"))
+    assertEquals(5_000L, wait.getLong("leftMs"))
+    val nothing = OtaWire.toJson(base.copy(releaseWait = OtaReleaseWaitState(3, null, 0L))).getJSONObject("wait")
+    assertTrue(nothing.isNull("next"))
+  }
+
+  @Test fun settingsRowSaysAReleaseWaitsAndStillOffersIt() {
+    val waiting = base.copy(phase = OtaPhase.AVAILABLE, available = available, releaseWait = OtaReleaseWaitState(3, available, 1L))
+    val row = OtaCopy.row(waiting, null)
+    assertEquals("Hearthpane 1.229 available · Waits 3 days before it installs by itself · Wireless updates", row.subtitle)
+    assertEquals("Update now", row.action)
+    assertTrue(row.enabled)
+    val oneDay = OtaCopy.row(waiting.copy(releaseWait = OtaReleaseWaitState(1, available, 1L)), null)
+    assertTrue(oneDay.subtitle.contains("Waits 1 day before"))
+    val over = OtaCopy.row(waiting.copy(releaseWait = OtaReleaseWaitState(3, available, 0L)), null)
+    assertEquals("Hearthpane 1.229 available · Wireless updates", over.subtitle)
+  }
+
+  @Test fun settingsRowNamesTheReleaseBeingInstalled() {
+    val older = available.copy(versionCode = 223, versionName = "1.228")
+    val state = base.copy(phase = OtaPhase.DOWNLOADING, available = available, installing = older)
+    assertEquals("Downloading Hearthpane 1.228…", OtaCopy.row(state, null).subtitle)
+    assertTrue(OtaCopy.row(state.copy(phase = OtaPhase.INSTALLING), null).subtitle.startsWith("Installing Hearthpane 1.228."))
+  }
+
   @Test fun idleStateJsonHasNulls() {
     val json = OtaWire.toJson(base.copy(phase = OtaPhase.FAILED, error = OtaError.NETWORK))
     assertEquals("failed", json.getString("status"))

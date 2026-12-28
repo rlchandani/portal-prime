@@ -115,6 +115,10 @@ internal class FleetDeviceApi(
 
   fun config(req: FleetHttpServer.Request): FleetHttpServer.Response {
     val body = parseJson(req.bodyText()) ?: return json(400, err("bad_json"))
+    // A known setting is checked before anything is stored: a mistyped wait must not look accepted.
+    body.optJSONObject("set")?.opt(OtaWaitConfig.FLEET_KEY)?.let { days ->
+      if (OtaWaitConfig.parse(days.toString()) == null) return json(400, err("bad_value").put("key", OtaWaitConfig.FLEET_KEY))
+    }
     if (body.has("name")) settings.setName(body.getString("name"))
     body.optJSONObject("set")?.let { set ->
       for (k in set.keys()) settings.setConfigValue(k, set.get(k).toString())

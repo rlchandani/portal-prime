@@ -81,7 +81,8 @@ object SettingsPresentation {
       "doorbell.chime", "doorbell.cooldownSec", "doorbell.listen",
       "controlcenter.portalMode", "controlcenter.bannersListen", "controlcenter.sharedRoom",
       "controlcenter.bannersInfo", "controlcenter.criticalSoundAtNight", "controlcenter.askUnlock",
-      "controlcenter.askGarage", "controlcenter.mapPeople")
+      "controlcenter.askGarage", "controlcenter.mapPeople",
+      "updates.waitDays")
 
   fun isAdvanced(domainId: String, key: String): Boolean = "$domainId.$key" in advancedControls
   fun isAdvancedOption(domainId: String, key: String, value: String): Boolean =

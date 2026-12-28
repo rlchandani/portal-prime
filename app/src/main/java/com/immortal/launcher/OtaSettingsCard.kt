@@ -16,6 +16,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.immortal.launcher.settings.SettingsDomain
+import com.immortal.launcher.settings.UpdateSettings
 import java.text.DateFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -31,6 +33,12 @@ internal fun OtaSettingsCard() {
   val context = LocalContext.current.applicationContext
   val state by OtaUpdater.state.collectAsState()
   LaunchedEffect(context) { withContext(Dispatchers.IO) { OtaUpdater.refresh(context) } }
+  // The wait beside this card, changed here or from afar, shows at once.
+  LaunchedEffect(context) {
+    SettingsDomain.changes.collect { id ->
+      if (id == UpdateSettings.domain.id) withContext(Dispatchers.IO) { OtaUpdater.refresh(context) }
+    }
+  }
   val checked = state.lastCheckAtMs?.let {
     DateUtils.formatSameDayTime(it, System.currentTimeMillis(), DateFormat.MEDIUM, DateFormat.SHORT).toString()
   }

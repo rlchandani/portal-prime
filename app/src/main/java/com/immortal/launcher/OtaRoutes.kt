@@ -20,6 +20,7 @@ import org.json.JSONObject
  * GET → `{ok:true, ota:<state>}` ([OtaWire.toJson]). POST `{action:"check"|"install", force?}`:
  * check waits up to [OtaConstants.CHECK_WAIT_MS] → 200 `{ok:true, ota}` (202 `{ok:true, pending:true, ota}`
  * when still running); install starts in the background → 202 `{ok:true, status:"started", ota}`.
+ * The set wait ([OtaWaitConfig]) shows as `waitingFor:"release_wait"` and `wait`; it never delays these two actions.
  * Errors: 400 `bad_json|unknown_action`, 409 `busy|dev_mode` (with `ota`), 405 `method_not_allowed`.
  */
 internal object OtaRoutes : RemoteFeatureRoutes.Route {

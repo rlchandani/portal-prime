@@ -117,6 +117,17 @@ class FleetDeviceApiTest {
     assertEquals(200, api.config(FleetReq.post("/config", "{\"set\":5}")).status)
   }
 
+  @Test fun configTakesOnlyAnOfferedUpdateWait() {
+    fun push(days: Any) = api.config(FleetReq.post("/config",
+        JSONObject().put("name", "Den").put("set", JSONObject().put("wall", "north").put(OtaWaitConfig.FLEET_KEY, days))))
+    listOf(2, "3.0", "soon", true, JSONObject.NULL).forEach { assertEquals("$it", "400 bad_value", FleetReq.outcome(push(it))) }
+    assertTrue("nothing of a refused push is stored", host.config.isEmpty())
+    assertEquals(0, host.called("setName:Den"))
+    listOf<Any>(3, "7", 0).forEach {
+      assertEquals("$it", FleetReq.json(push(it)).getJSONObject("config").getString(OtaWaitConfig.FLEET_KEY))
+    }
+  }
+
   @Test fun calendarReadsAndAppliesThenReadsBack() {
     assertFalse(FleetReq.json(api.calendar(FleetReq.get("/calendar"))).getJSONObject("calendar").getBoolean("enabled"))
     val o = FleetReq.json(api.calendar(FleetReq.post("/calendar", JSONObject().put("url", "https://x/cal.ics"))))
