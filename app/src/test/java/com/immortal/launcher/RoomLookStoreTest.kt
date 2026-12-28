@@ -233,11 +233,11 @@ class RoomLookStoreTest {
     assertFalse(Regex("\\bSettingSpec\\b|\\bBoolSpec\\b|MqttPublisher|ServerSocket").containsMatchIn(mine))
   }
 
-  @Test fun thePictureStaysOnThePortal() {
+  @Test fun aPictureLeavesOnlyThroughItsRequest() {
     val calls = Regex("RoomLookSender\\(|\\.send\\(")
     val callers = kotlin().filter { it.name.startsWith("RoomLook") && it.name != "RoomLookSender.kt" }
         .filter { calls.containsMatchIn(it.readText()) }.map { it.name }
-    assertTrue("$callers", callers.isEmpty())
+    assertEquals("the picture screen, through its request", listOf("RoomLookActivity.kt"), callers)
     val screen = File(sources, "RoomLookActivity.kt").readText() + File(sources, "RoomLookScreens.kt").readText()
     assertFalse(Regex("FileOutputStream|openFileOutput|cacheDir|filesDir|MediaStore|writeBytes|HttpURLConnection").containsMatchIn(screen))
     assertTrue("FLAG_SECURE comes before anything is drawn",
@@ -246,7 +246,9 @@ class RoomLookStoreTest {
 
   @Test fun theChosenFrameIsWipedHoweverItsWorkEnds() {
     val keep = File(sources, "RoomLookActivity.kt").readText().substringAfter("private fun keep(").substringBefore("\n  }")
-    assertTrue("launchThenWipe(Dispatchers.Default, wipe = { frame.wipe() })" in keep)
+    assertTrue("launchThenWipe(Dispatchers.IO, wipe = { frame.wipe() })" in keep)
+    val compress = File(sources, "RoomLookActivity.kt").readText().substringAfter("private fun compress(").substringBefore("\n  }\n\n")
+    assertTrue("not kept during a post", "finally {\n    frame.wipe()" in compress)
   }
 
   @Test fun onlyTheSettingsPageStartsTheScreen() {

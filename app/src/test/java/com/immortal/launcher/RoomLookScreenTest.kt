@@ -32,6 +32,8 @@ class RoomLookScreenTest {
     override fun finished() { finished++ }
   }
 
+  private val notSent = { _: RoomLookTicket, _: RoomLookPicture, _: () -> Long -> error("not sent here") }
+
   // --- the pass ----------------------------------------------------------------------------------
 
   private val timers = mutableListOf<() -> Unit>()
@@ -71,7 +73,7 @@ class RoomLookScreenTest {
     assertNull(gate.pair(pairing, person))
     assertNull(gate.allow(RoomLookTime.FOUR_HOURS, noon, person, fine))
     val pass = RoomLookPass(::later)
-    pass.give(RoomLookRequest(gate, (gate.begin(noon, fine) as RoomLookStart.Go).ticket), 1_000)
+    pass.give(RoomLookRequest(gate, (gate.begin(noon, fine) as RoomLookStart.Go).ticket, notSent), 1_000)
     timers.single()()
     assertTrue("not already running", gate.begin(noon.plus(RoomLookLimits.HOUR_MS), fine) is RoomLookStart.Go)
     assertNull(pass.take(1_000))
@@ -103,7 +105,7 @@ class RoomLookScreenTest {
     val gate = RoomLookGate(repository())
     assertNull(gate.pair(pairing, person))
     assertNull(gate.allow(RoomLookTime.FOUR_HOURS, noon, person, fine))
-    val ask = RoomLookRequest(gate, (gate.begin(noon, fine) as RoomLookStart.Go).ticket)
+    val ask = RoomLookRequest(gate, (gate.begin(noon, fine) as RoomLookStart.Go).ticket, notSent)
     assertNull(ask.refusal(noon, fine))
     assertEquals(RoomLookRefusal.IN_CALL, ask.refusal(noon, fine.copy(inCall = true)))
     val later = noon.plus(RoomLookLimits.HOUR_MS)
@@ -111,6 +113,56 @@ class RoomLookScreenTest {
     repeat(2) { ask.finished() }
     assertTrue(gate.begin(later, fine) is RoomLookStart.Go)
     assertEquals(RoomLookRefusal.NOT_RUNNING, ask.refusal(later, fine))
+  }
+
+  // --- sending -----------------------------------------------------------------------------------
+
+  private fun picture() = checkNotNull(RoomLookPicture.of(byteArrayOf(-1, 0xD8.toByte(), -1, 0xDA.toByte(), 0, 3, 1, 7, -1, 0xD9.toByte())))
+
+  @Test fun theTestPictureNeverLeaves() {
+    assertFalse(RoomLookTryHere.leaves)
+    val mine = picture()
+    assertEquals(RoomLookSent.NOT_ALLOWED, RoomLookTryHere.send(mine, { at("12:00") }, { fine }))
+    assertNull("wiped all the same", mine.bytes())
+  }
+
+  /** What a post is told each time it asks, as the room changes under it. */
+  @Test fun aPostAsksAboutThisRequestAndTheRoomEachTime() {
+    val noon = at("12:00")
+    val gate = RoomLookGate(repository())
+    assertNull(gate.pair(pairing, person))
+    assertNull(gate.allow(RoomLookTime.ONE_HOUR, noon, person, fine))
+    val ticket = (gate.begin(noon, fine) as RoomLookStart.Go).ticket
+    var facts = fine
+    val left = mutableListOf<Boolean>()
+    val ask = RoomLookRequest(gate, ticket) { sentFor, _, leftMs ->
+      assertSame(ticket, sentFor)
+      left += leftMs() > 0
+      facts = fine.copy(jarvisTalking = true) // the wake word opens the microphone again
+      left += leftMs() > 0
+      facts = fine.copy(inCall = true)
+      left += leftMs() > 0
+      facts = fine
+      gate.stop() // the permission ends during the post
+      left += leftMs() > 0
+      RoomLookSent.CANCELLED
+    }
+    assertTrue(ask.leaves)
+    assertEquals(RoomLookSent.CANCELLED, ask.send(picture(), { noon }, { facts }))
+    assertEquals(listOf(true, true, false, false), left)
+  }
+
+  @Test fun leavingTheScreenStopsThePost() {
+    val noon = at("12:00")
+    val gate = RoomLookGate(repository())
+    assertNull(gate.pair(pairing, person))
+    assertNull(gate.allow(RoomLookTime.ONE_HOUR, noon, person, fine))
+    lateinit var ask: RoomLookRequest
+    ask = RoomLookRequest(gate, (gate.begin(noon, fine) as RoomLookStart.Go).ticket) { _, _, leftMs ->
+      ask.finished()
+      if (leftMs() == 0L) RoomLookSent.CANCELLED else RoomLookSent.SENT
+    }
+    assertEquals(RoomLookSent.CANCELLED, ask.send(picture(), { noon }, { fine }))
   }
 
   // --- upright -----------------------------------------------------------------------------------
@@ -175,6 +227,8 @@ class RoomLookScreenTest {
     assertEquals(listOf("For 1 hour", "For 4 hours", "Until quiet hours (12 hours at most)"), RoomLookTime.entries.map(RoomLookCopy::time))
     assertEquals("Home Assistant wants a picture of this room.", RoomLookCopy.HA_TITLE)
     assertEquals("Camera covered or too dark", RoomLookCopy.end(RoomLookEnd.CoveredOrDark))
+    assertEquals("Picture sent 3:42 PM", RoomLookCopy.end(RoomLookEnd.Sent(
+        RoomLookCopy.clock(at("15:42").wallMs, zone, use24 = false, locale = Locale.US))))
   }
 
   @Test fun aHomeAssistantWithoutHttpsIsToldPlainly() {
@@ -198,7 +252,8 @@ class RoomLookScreenTest {
   }
 
   @Test fun everyEndThatStaysUpSaysWhy() {
-    val ends = listOf(RoomLookEnd.CoveredOrDark, RoomLookEnd.NoPicture) + RoomLookRefusal.entries.map { RoomLookEnd.Refused(it) }
+    val ends = listOf(RoomLookEnd.CoveredOrDark, RoomLookEnd.NoPicture, RoomLookEnd.Sent("3:42 PM"), RoomLookEnd.NotSent(true),
+        RoomLookEnd.NotSent(false)) + RoomLookRefusal.entries.map { RoomLookEnd.Refused(it) }
     ends.filter { !it.leavesAtOnce }.forEach { assertFalse(it.code, RoomLookCopy.end(it).isNullOrBlank()) }
   }
 }

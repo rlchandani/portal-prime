@@ -13,6 +13,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
+import android.text.format.DateFormat
 import android.util.Log
 import android.view.Surface
 import android.view.WindowManager
@@ -24,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import com.immortal.launcher.ui.theme.PortalPrimeTheme
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -34,7 +36,8 @@ import kotlinx.coroutines.launch
  * Opens only with a [RoomLookPass]. [RoomLookSession] decides every step; this feeds it the camera, the clock, the
  * checks and the window, and closes the camera the moment the session leaves [RoomLookStep.Taking].
  *
- * The picture is held in memory while it is on the screen and wiped at the end. Nothing here sends or saves it.
+ * A test picture is held in memory while it is on the screen and wiped at the end. One for Home Assistant goes to
+ * [RoomLookAsk.send], which wipes it. Nothing here saves either.
  */
 class RoomLookActivity : ComponentActivity() {
   private var ask: RoomLookAsk? = null
@@ -190,16 +193,39 @@ class RoomLookActivity : ComponentActivity() {
   /** Off the camera thread, which has a camera to close. */
   private fun keep(frame: YuvFrame, s: RoomLookSession) {
     val current = ask ?: return frame.wipe()
-    lifecycleScope.launchThenWipe(Dispatchers.Default, wipe = { frame.wipe() }) {
+    // IO: a post to Home Assistant blocks.
+    lifecycleScope.launchThenWipe(Dispatchers.IO, wipe = { frame.wipe() }) {
       check(current, s) // once more, right before there is a picture
-      val made = if (s.running) develop(frame) else null
-      runOnUiThread { show(made, s) }
+      val made = if (s.running) compress(frame) else null
+      if (current.leaves) return@launchThenWipe send(made, current, s)
+      val shown = made?.let(::develop)
+      runOnUiThread { show(shown, s) }
     }
   }
 
-  private fun develop(frame: YuvFrame): Bitmap? {
-    val jpeg = runCatching { RoomLookPicture.from(frame, turn()) }
-        .onFailure { Log.w(TAG, "room picture not made: ${it.javaClass.simpleName}") }.getOrNull() ?: return null
+  /** The frame isn't needed any more after this, and a post can take a while. */
+  private fun compress(frame: YuvFrame): RoomLookPicture? = try {
+    RoomLookPicture.from(frame, turn())
+  } catch (e: RuntimeException) {
+    Log.w(TAG, "room picture not made: ${e.javaClass.simpleName}")
+    null
+  } finally {
+    frame.wipe()
+  }
+
+  /** Worker thread. Leaving the screen meanwhile ends the request, and with it the post. */
+  private fun send(made: RoomLookPicture?, current: RoomLookAsk, s: RoomLookSession) {
+    if (made == null) {
+      s.taken(false, SystemClock.elapsedRealtime())
+      return
+    }
+    if (!s.sending(SystemClock.elapsedRealtime())) return made.wipe()
+    val result = runCatching { current.send(made, { RoomLookStore.now(this) }, { facts.read() }) }
+        .onFailure { Log.w(TAG, "room picture not sent: ${it.javaClass.simpleName}") }.getOrDefault(RoomLookSent.NETWORK)
+    s.sent(result, RoomLookCopy.clock(System.currentTimeMillis(), ZoneId.systemDefault(), DateFormat.is24HourFormat(this)))
+  }
+
+  private fun develop(jpeg: RoomLookPicture): Bitmap? {
     try {
       val bytes = jpeg.bytes() ?: return null
       return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inMutable = true })

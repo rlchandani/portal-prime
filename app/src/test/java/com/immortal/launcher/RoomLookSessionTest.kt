@@ -202,6 +202,58 @@ class RoomLookSessionTest {
     assertEnded(RoomLookEnd.Refused(RoomLookRefusal.IN_CALL))
   }
 
+  private fun toSending() {
+    toTaking()
+    assertTrue(frames(bright))
+    assertTrue(session.sending(now))
+    assertEquals(RoomLookStep.Sending, step)
+  }
+
+  @Test fun aPictureForHomeAssistantIsSentAndSaysWhen() {
+    toSending()
+    session.checked(now, RoomLookRefusal.JARVIS)
+    assertEquals("the wake word is back", RoomLookStep.Sending, step)
+    session.sent(RoomLookSent.SENT, "3:42 PM")
+    assertEnded(RoomLookEnd.Sent("3:42 PM"))
+  }
+
+  @Test fun aFailedPostSaysWhetherThePictureMayHaveArrived() {
+    RoomLookSent.entries.filter { it != RoomLookSent.SENT }.forEach {
+      again()
+      toSending()
+      session.sent(it, "3:42 PM")
+      assertEnded(RoomLookEnd.NotSent(maybe = it.mayHaveArrived))
+    }
+  }
+
+  @Test fun aPostWithoutAnAnswerEnds() {
+    toSending()
+    pass(RoomLookSession.SEND_MS)
+    assertEnded(RoomLookEnd.NotSent(maybe = true))
+  }
+
+  @Test fun notNowAndACallEndAPost() {
+    listOf(RoomLookEnd.NotNow, RoomLookEnd.Refused(RoomLookRefusal.IN_CALL)).forEach { end ->
+      again()
+      toSending()
+      if (end is RoomLookEnd.Refused) session.checked(now, end.why) else session.stop(end)
+      session.sent(RoomLookSent.SENT, "3:42 PM")
+      assertEnded(end)
+    }
+  }
+
+  @Test fun onlyAChosenPictureIsSent() {
+    toTaking()
+    assertFalse(session.sending(now))
+    chooseAndShow()
+    assertFalse("it is on the screen", session.sending(now))
+  }
+
+  private fun chooseAndShow() {
+    assertTrue(frames(bright))
+    assertTrue(session.taken(true, now))
+  }
+
   @Test fun anUnattendedPictureGoesByItself() {
     toPicture()
     assertEquals(0, finished)

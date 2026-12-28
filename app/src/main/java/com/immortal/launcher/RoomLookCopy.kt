@@ -53,6 +53,9 @@ internal object RoomLookCopy {
   const val TRY_TITLE = "A test picture of this room. It is not sent."
   const val NOT_NOW = "Not now"
   const val TAKING = "Taking picture"
+  const val SENDING = "Sending the picture to Home Assistant"
+  const val NOT_SENT = "The picture was not sent."
+  const val MAYBE_SENT = "Home Assistant didn’t confirm the picture. It may have arrived."
   const val CAMERA_ON = "Camera on · one picture, no sound"
   const val PICTURE = "This is the picture. It was not sent."
   const val DELETE = "Delete and close"
@@ -103,8 +106,10 @@ internal object RoomLookCopy {
   }
 
   fun allowedUntil(untilMs: Long, zone: ZoneId, use24: Boolean, locale: Locale = Locale.getDefault()): String =
-      "Pictures allowed until " +
-          DateTimeFormatter.ofPattern(if (use24) "H:mm" else "h:mm a", locale).format(Instant.ofEpochMilli(untilMs).atZone(zone))
+      "Pictures allowed until " + clock(untilMs, zone, use24, locale)
+
+  fun clock(ms: Long, zone: ZoneId, use24: Boolean, locale: Locale = Locale.getDefault()): String =
+      DateTimeFormatter.ofPattern(if (use24) "H:mm" else "h:mm a", locale).format(Instant.ofEpochMilli(ms).atZone(zone))
 
   /** What a screen reader says at [step], in one place that stays, so each change is spoken. */
   fun spoken(title: String, step: RoomLookStep?): String = when (step) {
@@ -112,6 +117,7 @@ internal object RoomLookCopy {
     is RoomLookStep.Countdown -> if (step.seconds == COUNT_FROM) "$title ${step.seconds}" else "${step.seconds}"
     RoomLookStep.Taking, RoomLookStep.Keeping -> TAKING
     RoomLookStep.Picture -> PICTURE
+    RoomLookStep.Sending -> SENDING
     is RoomLookStep.Ended -> end(step.end).orEmpty()
   }
 
@@ -122,6 +128,8 @@ internal object RoomLookCopy {
     RoomLookEnd.NotNow, RoomLookEnd.Closed -> null
     RoomLookEnd.CoveredOrDark -> COVERED_OR_DARK
     RoomLookEnd.NoPicture -> NO_PICTURE
+    is RoomLookEnd.Sent -> "Picture sent ${end.at}"
+    is RoomLookEnd.NotSent -> if (end.maybe) MAYBE_SENT else NOT_SENT
     is RoomLookEnd.Refused -> refusal(end.why)
   }
 

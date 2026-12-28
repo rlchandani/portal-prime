@@ -10,6 +10,13 @@ package com.immortal.launcher
 internal interface RoomLookAsk {
   val title: String
   fun refusal(now: RoomLookMoment, facts: RoomLookFacts): RoomLookRefusal?
+  /** The picture is for Home Assistant and isn't shown; [send] posts it. */
+  val leaves: Boolean get() = false
+  /** Posts [picture] and wipes it. Blocks; [moment] and [facts] are read anew for every check meanwhile. */
+  fun send(picture: RoomLookPicture, moment: () -> RoomLookMoment, facts: () -> RoomLookFacts): RoomLookSent {
+    picture.wipe()
+    return RoomLookSent.NOT_ALLOWED
+  }
   /** The screen is done with it, however it went. May be called more than once. */
   fun finished()
 }
@@ -35,8 +42,15 @@ internal object RoomLookTryHere : RoomLookAsk {
   override fun finished() = Unit
 }
 
-/** A request [gate] said yes to. */
-internal class RoomLookRequest(private val gate: RoomLookGate, private val ticket: RoomLookTicket) : RoomLookAsk {
+/** A request [gate] said yes to. [post] is [RoomLookSender.send]. */
+internal class RoomLookRequest(private val gate: RoomLookGate, private val ticket: RoomLookTicket,
+                               private val post: (RoomLookTicket, RoomLookPicture, () -> Long) -> RoomLookSent) : RoomLookAsk {
+  override val leaves: Boolean get() = true
+
+  /** The camera is closed by now, so the wake word opens the microphone again: no reason to stop, as in [RoomLookSession.checked]. */
+  override fun send(picture: RoomLookPicture, moment: () -> RoomLookMoment, facts: () -> RoomLookFacts): RoomLookSent =
+      post(ticket, picture) { gate.leftMs(ticket, moment(), facts().copy(jarvisTalking = false)) }
+
   override val title: String get() = RoomLookCopy.HA_TITLE
   override fun refusal(now: RoomLookMoment, facts: RoomLookFacts) = gate.check(ticket, now, facts)
   override fun finished() = gate.finished(ticket)

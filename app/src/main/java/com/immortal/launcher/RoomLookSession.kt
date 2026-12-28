@@ -21,6 +21,10 @@ internal sealed interface RoomLookEnd {
   data object CoveredOrDark : RoomLookEnd { override val code = "covered_or_dark" }
   /** The camera didn't open, was taken by a call or a glance, or gave no usable frame. */
   data object NoPicture : RoomLookEnd { override val code = "no_picture" }
+  /** Home Assistant said yes. [at] is the clock time to show. */
+  data class Sent(val at: String) : RoomLookEnd { override val code = "sent" }
+  /** It didn't. [maybe]: the picture may have arrived all the same. */
+  data class NotSent(val maybe: Boolean) : RoomLookEnd { override val code = "not_sent" }
   data class Refused(val why: RoomLookRefusal) : RoomLookEnd { override val code get() = why.code }
 
   /** Nothing left to say, or no longer our screen to say it on. */
@@ -36,6 +40,8 @@ internal sealed interface RoomLookStep {
   /** A frame was chosen; the camera closes while it is made into a picture. */
   data object Keeping : RoomLookStep
   data object Picture : RoomLookStep
+  /** On its way to Home Assistant, instead of [Picture]. */
+  data object Sending : RoomLookStep
   data class Ended(val end: RoomLookEnd) : RoomLookStep
 }
 
@@ -51,6 +57,8 @@ internal sealed interface RoomLookStep {
  * | Taking    | [GOOD_FRAME_MS] without one, camera lost       | Ended     |
  * | Keeping   | the picture is made                            | Picture   |
  * | Picture   | [SHOW_MS]                                      | Ended     |
+ * | Keeping   | the picture is made and is for Home Assistant  | Sending   |
+ * | Sending   | an answer, or [SEND_MS] without one            | Ended     |
  * | any       | [stop], a refusing or missing check            | Ended     |
  *
  * Ended is final, and [onEnd] runs exactly once, on whichever thread ended it. Safe from any thread. Times are
@@ -82,6 +90,7 @@ internal class RoomLookSession(startedMs: Long, private val onEnd: () -> Unit) {
       RoomLookStep.Taking -> if (spent >= GOOD_FRAME_MS) end(if (dark) RoomLookEnd.CoveredOrDark else RoomLookEnd.NoPicture)
       RoomLookStep.Keeping -> if (spent >= KEEP_MS) end(RoomLookEnd.NoPicture)
       RoomLookStep.Picture -> if (spent >= SHOW_MS) end(RoomLookEnd.Closed)
+      RoomLookStep.Sending -> if (spent >= SEND_MS) end(RoomLookEnd.NotSent(maybe = true))
       is RoomLookStep.Ended -> Unit
     }
   }
@@ -99,7 +108,8 @@ internal class RoomLookSession(startedMs: Long, private val onEnd: () -> Unit) {
   fun checked(nowMs: Long, why: RoomLookRefusal?) {
     // The camera is closing or closed, so the wake word opens the microphone. That is no reason to lose the picture.
     val step = steps.value
-    val wakeWordBack = why == RoomLookRefusal.JARVIS && (step == RoomLookStep.Keeping || step == RoomLookStep.Picture)
+    val cameraDone = step == RoomLookStep.Keeping || step == RoomLookStep.Picture || step == RoomLookStep.Sending
+    val wakeWordBack = why == RoomLookRefusal.JARVIS && cameraDone
     if (why != null && !wakeWordBack) return end(RoomLookEnd.Refused(why))
     checkedMs = nowMs
   }
@@ -122,6 +132,21 @@ internal class RoomLookSession(startedMs: Long, private val onEnd: () -> Unit) {
     if (steps.value != RoomLookStep.Keeping) return false
     if (made) go(RoomLookStep.Picture, nowMs) else end(RoomLookEnd.NoPicture)
     return made
+  }
+
+  /** The picture was made and goes out now. False when it isn't wanted any more: wipe it. */
+  @Synchronized
+  fun sending(nowMs: Long): Boolean {
+    if (steps.value != RoomLookStep.Keeping) return false
+    go(RoomLookStep.Sending, nowMs)
+    return true
+  }
+
+  /** How the post ended, [at] a clock time to show. */
+  @Synchronized
+  fun sent(result: RoomLookSent, at: String) {
+    if (steps.value != RoomLookStep.Sending) return
+    end(if (result == RoomLookSent.SENT) RoomLookEnd.Sent(at) else RoomLookEnd.NotSent(result.mayHaveArrived))
   }
 
   /** The camera is gone. After the frame was chosen that no longer matters. */
@@ -155,6 +180,8 @@ internal class RoomLookSession(startedMs: Long, private val onEnd: () -> Unit) {
     const val CAMERA_LIMIT_MS = 7_000L
     /** The room doesn't stay on the screen when nobody closes the picture. */
     const val SHOW_MS = 60_000L
+    /** Longer than a post with its retry, also behind a card that is on its way: [RoomLookSender] has the real limits. */
+    const val SEND_MS = 65_000L
     const val STALE_MS = 2_000L
     /** How long the last line stays up. */
     const val RESULT_MS = 10_000L

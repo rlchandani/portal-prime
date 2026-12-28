@@ -80,6 +80,11 @@ internal fun RoomLookScreen(title: String, session: RoomLookSession?, picture: B
         Spacer(Modifier.height(GAP))
         BigButton(RoomLookCopy.DELETE, onLeave)
       }
+      RoomLookStep.Sending -> {
+        CaptureTitle(RoomLookCopy.SENDING)
+        Spacer(Modifier.height(GAP))
+        BigButton(RoomLookCopy.NOT_NOW, onLeave)
+      }
       is RoomLookStep.Ended -> {
         CaptureTitle(RoomLookCopy.end(step.end).orEmpty())
         Spacer(Modifier.height(GAP))
