@@ -27,17 +27,32 @@ internal object OtaReleaseCodec {
     return JSONObject().put(SEEN, seen).apply { log.countedAtMs?.let { put(COUNTED_AT, it) } }.toString()
   }
 
-  /** Leaves out what is installed by now or no longer passes. Throws [JSONException] when [text] isn't a log. */
-  fun decode(text: String, packageName: String, installedVersionCode: Long, sdkInt: Int): OtaReleaseLog {
+  /**
+   * Leaves out what is installed by now or no longer passes. A damaged part is reported to [damaged] and costs only
+   * itself. Throws [JSONException] when [text] isn't a log at all.
+   */
+  fun decode(text: String, packageName: String, installedVersionCode: Long, sdkInt: Int,
+             damaged: (JSONException) -> Unit = {}): OtaReleaseLog {
     val json = JSONObject(text)
     val seen = json.getJSONArray(SEEN)
     val releases = (0 until seen.length()).mapNotNull { index ->
-      val entry = seen.getJSONObject(index)
-      val checked = OtaManifestParser.parse(
-          entry.getJSONObject(RELEASE).toString(), packageName, installedVersionCode, sdkInt)
-      (checked as? OtaManifestResult.Valid)?.let { OtaSeen(it.manifest, entry.getLong(AGE).coerceAtLeast(0L)) }
+      readable(damaged) {
+        val entry = seen.getJSONObject(index)
+        val checked = OtaManifestParser.parse(
+            entry.getJSONObject(RELEASE).toString(), packageName, installedVersionCode, sdkInt)
+        (checked as? OtaManifestResult.Valid)?.let { OtaSeen(it.manifest, entry.getLong(AGE).coerceAtLeast(0L)) }
+      }
     }
-    return OtaReleaseLog(releases, if (json.has(COUNTED_AT)) json.getLong(COUNTED_AT) else null)
+    // Without it the ages stand and the count goes on from now.
+    val countedAt = if (json.has(COUNTED_AT)) readable(damaged) { json.getLong(COUNTED_AT) } else null
+    return OtaReleaseLog(releases, countedAt)
+  }
+
+  private fun <T> readable(damaged: (JSONException) -> Unit, read: () -> T?): T? = try {
+    read()
+  } catch (e: JSONException) {
+    damaged(e)
+    null
   }
 
   private fun release(m: OtaManifest): JSONObject = JSONObject()
@@ -74,14 +89,16 @@ internal object OtaReleaseStore {
   private fun load(context: Context, installedVersionCode: Long): OtaReleaseLog {
     val text = prefs(context).getString(KEY_LOG, null) ?: return OtaReleaseLog()
     return try {
-      OtaReleaseCodec.decode(text, context.packageName, installedVersionCode, Build.VERSION.SDK_INT)
+      OtaReleaseCodec.decode(text, context.packageName, installedVersionCode, Build.VERSION.SDK_INT) {
+        Log.w(TAG, "damaged part of the release log dropped: ${it.javaClass.simpleName}")
+      }
     } catch (e: JSONException) {
       Log.w(TAG, "release log unreadable; the wait starts again: ${e.javaClass.simpleName}")
       OtaReleaseLog()
     }
   }
 
-  private fun save(context: Context, log: OtaReleaseLog) =
+  fun save(context: Context, log: OtaReleaseLog) =
       prefs(context).edit().putString(KEY_LOG, OtaReleaseCodec.encode(log)).apply()
 
   private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

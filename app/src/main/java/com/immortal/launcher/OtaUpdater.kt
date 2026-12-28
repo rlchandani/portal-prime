@@ -55,6 +55,8 @@ internal object OtaUpdater {
   @Volatile private var lastFetchFailed = false
   /** A version whose install failed is retried automatically only after the next fetch. */
   @Volatile private var autoInstallBlockedFor: Long? = null
+  /** The feed's newest release when GitHub said its APK is gone; passed over until the next fetch. */
+  @Volatile private var missingLatest: Long? = null
   /** A version whose confirmation didn't go through is retried sooner, with backoff. */
   @Volatile private var confirmRetry: OtaConfirmRetry? = null
 
@@ -127,13 +129,36 @@ internal object OtaUpdater {
     if (waits) refresh(context)
     if (trigger == OtaTrigger.CHECK) return mutable.value
     // "Update now" and a fleet install take the newest release at once.
-    if (trigger == OtaTrigger.INSTALL) return install(context, manifest)
-    val choice = OtaReleaseWait.choose(waitDays, manifest, log)
-    if (choice == null) {
-      mutable.update { it.copy(waitingFor = OtaWait.RELEASE_WAIT) }
-      return mutable.value
+    if (trigger == OtaTrigger.INSTALL) return installNow(context, manifest)
+    return installWaited(context, waitDays, manifest, log)
+  }
+
+  private fun installNow(context: Context, manifest: OtaManifest): OtaState = try {
+    install(context, manifest)
+  } catch (e: OtaGoneException) {
+    Log.w(TAG, "download failed: ${e.message}")
+    fail(OtaError.DOWNLOAD)
+  }
+
+  /** The automatic install: the newest release whose wait is over, or without a wait simply [latest]. */
+  private fun installWaited(context: Context, days: Int, latest: OtaManifest, log: OtaReleaseLog): OtaState {
+    val outcome = OtaReleaseRun.run(days, latest, log, missingLatest,
+        gone = { missing ->
+          Log.w(TAG, "${missing.versionName} (${missing.versionCode}) is gone from GitHub")
+          // An older release that was taken back is no fault to show; the newest one missing is.
+          if (missing.versionCode == latest.versionCode) fail(OtaError.DOWNLOAD)
+          else mutable.update { it.copy(phase = OtaPhase.AVAILABLE, error = null) }
+        },
+        attempt = { installWhenIdle(context, it) })
+    missingLatest = outcome.missingLatest
+    if (outcome.log != log) {
+      OtaReleaseStore.save(context, outcome.log)
+      refresh(context)
     }
-    return installWhenIdle(context, choice)
+    if (outcome.waits) {
+      mutable.update { it.copy(waitingFor = OtaReleaseWait.reason(null, OtaReleaseWait.state(days, outcome.log))) }
+    }
+    return mutable.value
   }
 
   private fun installWhenIdle(context: Context, choice: OtaChoice): OtaState {
@@ -155,6 +180,7 @@ internal object OtaUpdater {
         .onFailure { Log.w(TAG, "manifest fetch failed: ${it.javaClass.simpleName}") }
     lastFetchElapsedMs = SystemClock.elapsedRealtime()
     autoInstallBlockedFor = null
+    missingLatest = null
     val checkedAt = System.currentTimeMillis()
     prefs(context).edit().putLong(KEY_LAST_CHECK, checkedAt).apply()
     val json = fetched.getOrNull()
@@ -179,6 +205,7 @@ internal object OtaUpdater {
     }
   }
 
+  /** Throws [OtaGoneException] when the release was deleted; every other failure ends in the returned state. */
   private fun install(context: Context, manifest: OtaManifest): OtaState {
     if (InstallDaemon.installPaused(context)) return fail(OtaError.PAUSED)
     mutable.update { it.copy(phase = OtaPhase.DOWNLOADING, error = null, waitingFor = null, installing = manifest) }
@@ -189,6 +216,8 @@ internal object OtaUpdater {
       } catch (e: OtaIntegrityException) {
         Log.w(TAG, "download rejected: ${e.message}")
         return blocked(manifest, OtaError.INTEGRITY)
+      } catch (e: OtaGoneException) {
+        throw e
       } catch (e: IOException) {
         Log.w(TAG, "download failed: ${e.javaClass.simpleName}")
         return fail(OtaError.DOWNLOAD)

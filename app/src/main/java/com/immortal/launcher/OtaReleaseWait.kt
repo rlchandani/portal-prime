@@ -53,10 +53,13 @@ internal object OtaReleaseWait {
     return now.copy(seen = older.take(MAX_SEEN - 1) + OtaSeen(latest, known?.ageMs ?: 0L))
   }
 
-  /** The release to install by itself now, or null while all of them wait. No wait: always [latest]. */
-  fun choose(days: Int, latest: OtaManifest, log: OtaReleaseLog): OtaChoice? {
+  /**
+   * The release to install by itself now, or null while all of them wait. No wait: always [latest]. [skip]: a version
+   * to leave out this time.
+   */
+  fun choose(days: Int, latest: OtaManifest, log: OtaReleaseLog, skip: Long? = null): OtaChoice? {
     if (days <= OtaWaitConfig.NO_WAIT) return OtaChoice(latest, overdueMs = null)
-    val over = log.seen.filter { it.ageMs >= waitMs(days) }
+    val over = log.seen.filter { it.ageMs >= waitMs(days) && it.manifest.versionCode != skip }
     val newest = over.maxByOrNull { it.manifest.versionCode } ?: return null
     // From the first wait that ended: with a release a day the newest one alone would never be pending for long.
     return OtaChoice(newest.manifest, over.maxOf { it.ageMs } - waitMs(days))

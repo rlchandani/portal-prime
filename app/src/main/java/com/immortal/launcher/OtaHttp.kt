@@ -17,6 +17,9 @@ import java.security.MessageDigest
 /** The body exceeded what the manifest promised; reported as an integrity failure, not a network one. */
 internal class OtaIntegrityException(message: String) : IOException(message)
 
+/** GitHub itself said that this release is no longer there. Anything less certain stays a plain [IOException]. */
+internal class OtaGoneException(code: Int) : IOException("HTTP $code")
+
 internal data class OtaDownloaded(val bytes: Long, val sha256: String)
 
 /**
@@ -27,6 +30,7 @@ internal object OtaHttp {
   private const val BUFFER_BYTES = 64 * 1024
   private const val HTTP_OK = 200
   private val REDIRECTS = 300..399
+  private val GONE = setOf(404, 410)
 
   fun fetchManifest(url: String = OtaConstants.FEED_URL): String {
     val connection = open(url)
@@ -79,6 +83,10 @@ internal object OtaHttp {
     return OtaDownloaded(total, OtaIntegrity.hex(digest.digest()))
   }
 
+  /** Only github.com's own answer for a release file is definite; an asset host may be catching up. */
+  fun refusal(url: String, code: Int): IOException =
+      if (code in GONE && OtaUrlPolicy.isAllowedApkUrl(url)) OtaGoneException(code) else IOException("HTTP $code")
+
   private fun open(start: String): HttpURLConnection {
     if (!OtaUrlPolicy.isAllowedHop(start)) throw IOException("update URL not allowed")
     var url = start
@@ -98,7 +106,7 @@ internal object OtaHttp {
       if (code == HTTP_OK) return connection
       val location = connection.getHeaderField("Location")
       connection.disconnect()
-      if (code !in REDIRECTS) throw IOException("HTTP $code")
+      if (code !in REDIRECTS) throw refusal(url, code)
       url = OtaUrlPolicy.nextHop(url, location) ?: throw IOException("redirect target not allowed")
     }
     throw IOException("too many redirects")

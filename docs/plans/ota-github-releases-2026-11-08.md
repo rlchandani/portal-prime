@@ -57,8 +57,8 @@ these releases, marked "latest").
 - Wait (per Portal, 0/1/3/7 days, default 0; Settings or fleet `POST /config {"set":{"updates.waitDays":3}}`): each
   release waits on its own from when that Portal first saw it, counted in uptime; the newest one whose wait is over is
   installed, even when newer ones still wait. The 72 h after which the night window no longer matters start when the
-  wait ends. "Update now" and a fleet install never wait. A bad release must be deleted on GitHub before its wait is
-  over, or the waiting Portal installs it although a fix is out.
+  wait ends. "Update now" and a fleet install never wait. A release GitHub answers 404/410 for is dropped and the next
+  one tried; any other failure drops nothing.
 - Install with `HeadlessInstaller` (auto-confirm armed). After the update the app restarts itself;
   Home stays the default home app.
 - Fleet: `GET /update/ota` (state) and `POST /update/ota` (check now / install now) for fleetctl.
@@ -87,6 +87,7 @@ equals the pinned digest, compute sha256/size, write manifest, `gh release creat
 1. Build OTA-capable versions, install by cable once (Pixel by USB, Family by USB, Living by fleet).
 2. Publish a test release with a higher version; confirm each device updates by itself.
 3. From then on: bump → `ota-release.sh` → devices update wirelessly.
+4. A bad release must be deleted on GitHub at once, or a waiting Portal installs it later.
 
 ## Key pinning (review note, 2026-11-08)
 

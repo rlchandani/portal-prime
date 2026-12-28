@@ -8,7 +8,12 @@ Immortal is hosted from its own GitHub repo. Two files drive what devices see.
     `tools/scripts/bump-version.sh <versionName> "<notes>"`, which moves `versionCode`,
     `versionName` and `version.json` together; `scripts/check-version-sync.sh` (the Release
     guard) defaults to this repo and `hearthpane.apk`. Run `tools/scripts/ci-local.sh` before
-    pushing. The `scripts/cut-release.sh` flow below is upstream's `immortal.apk` process.
+    pushing.
+
+    After publishing: a bad release must be deleted on GitHub at once, or a waiting Portal
+    installs it later (Settings › About & Health › Automatic updates), even when a fix is out.
+
+    The `scripts/cut-release.sh` flow below is upstream's `immortal.apk` process.
 
 ## Check local readiness without publishing
 

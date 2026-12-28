@@ -183,6 +183,27 @@ class OtaReleaseWaitTest {
     assertTrue(decode(json.toString()).seen.isEmpty())
   }
 
+  @Test fun aDamagedEntryCostsOnlyItself() {
+    val log = Watcher().sees(10).after(DAY).sees(11).after(DAY).sees(12).log
+    val damages = listOf<(JSONObject) -> Unit>(
+        { it.getJSONArray("seen").put(1, "scrap") },
+        { it.getJSONArray("seen").getJSONObject(1).remove("release") },
+        { it.getJSONArray("seen").getJSONObject(1).put("ageMs", "long ago") })
+    damages.forEach { damage ->
+      val json = JSONObject(OtaReleaseCodec.encode(log)).also(damage)
+      var reports = 0
+      val kept = OtaReleaseCodec.decode(json.toString(), PKG, 9, 29) { reports++ }
+      assertEquals(log.copy(seen = listOf(log.seen[0], log.seen[2])), kept)
+      assertEquals(1, reports)
+    }
+  }
+
+  @Test fun aDamagedCountKeepsTheAges() {
+    val log = Watcher().sees(10).after(DAY).log
+    val json = JSONObject(OtaReleaseCodec.encode(log)).put("countedAt", "noon")
+    assertEquals(OtaReleaseLog(log.seen, null), decode(json.toString()))
+  }
+
   @Test fun anUnreadableLogIsReportedNotGuessed() {
     assertThrows(JSONException::class.java) { decode("not json") }
     assertThrows(JSONException::class.java) { decode("{}") }
@@ -196,8 +217,8 @@ class OtaReleaseWaitTest {
     assertTrue("if (waits) OtaReleaseStore.sighted(" in text)
     assertTrue("if (days == OtaWaitConfig.NO_WAIT) return null\n    return OtaReleaseWait.state(" in text)
     assertTrue("choice.overdueMs ?: pendingFor(context, manifest)" in text)
-    assertTrue(text.indexOf("if (trigger == OtaTrigger.INSTALL) return install(context, manifest)") in
-        0 until text.indexOf("OtaReleaseWait.choose("))
+    assertTrue(text.indexOf("if (trigger == OtaTrigger.INSTALL) return installNow(context, manifest)") in
+        0 until text.indexOf("return installWaited("))
   }
 
   private fun source(name: String): String {
