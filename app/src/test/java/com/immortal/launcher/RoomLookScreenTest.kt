@@ -323,8 +323,8 @@ class RoomLookScreenTest {
   @Test fun theWordsAreTheAgreedOnes() {
     assertEquals("Let Home Assistant ask for a picture", RoomLookCopy.SWITCH)
     assertEquals("Off unless someone turns it on here. One picture at a time, never sound. Everyone in the room sees a countdown " +
-        "and can say no. It works while Home is showing with nothing open. While the photos are on it may not: when the Portal’s own " +
-        "screensaver shows them, a press does nothing.", RoomLookCopy.HELP)
+        "and can say no. It works while Home is showing with nothing open, and over the photos. When the Portal’s own screensaver " +
+        "shows them, Hearthpane’s photos come first, which takes a few seconds. Overnight and in an empty room a press then does nothing.", RoomLookCopy.HELP)
     assertEquals(listOf("For 1 hour", "For 4 hours", "Until quiet hours (12 hours at most)"), RoomLookTime.entries.map(RoomLookCopy::time))
     assertEquals("Home Assistant wants a picture of this room.", RoomLookCopy.HA_TITLE)
     assertEquals("Camera covered or too dark", RoomLookCopy.end(RoomLookEnd.CoveredOrDark))
@@ -359,8 +359,8 @@ class RoomLookScreenTest {
     assertTrue(name(lines(portal = "\n")), Regex(" {4}name: \"Portal picture [0-9a-f]{4}\"").matches(name(lines(portal = "\n"))))
   }
 
-  /** Said at the switch, when pairing and in the feature's note, for as long as a press over the screensaver is refused. */
-  @Test fun theTextsSayThatThePortalsScreensaverRefuses() {
+  /** Said at the switch, when pairing and in the feature's note, as a press over the screensaver takes longer and may be refused. */
+  @Test fun theTextsSayWhatThePortalsScreensaverChanges() {
     listOf(RoomLookCopy.HELP, RoomLookCopy.CONNECT_HELP).forEach { assertTrue(it, it.endsWith(RoomLookCopy.WHERE)) }
     assertTrue("own screensaver" in FeatureRegistry.ROOM_PICTURE.note && "does nothing" in FeatureRegistry.ROOM_PICTURE.note)
     assertFalse(android.app.Activity::class.java.isAssignableFrom(PhotoDreamService::class.java))

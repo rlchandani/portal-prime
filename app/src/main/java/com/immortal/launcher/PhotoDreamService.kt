@@ -91,6 +91,27 @@ class PhotoDreamService : DreamService() {
     startFrame()
   }
 
+  /** This window's own brightness, below 0 to follow the system's. */
+  internal val windowBrightness: Float
+    get() = window?.attributes?.screenBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+
+  /**
+   * Hands the screen to the frame Activity for one press of the room picture's button ([RoomLookOverDream]); nothing else
+   * may ask. The photos stay up until that Activity has drawn, and for good if it never does. False when the dream stays.
+   */
+  internal fun handOverForPress(): Boolean {
+    if (frameStopped || !this::frame.isInitialized || handover?.running == true) return false
+    val next = DreamHandover(this, finishDream = { finish() }, fallBack = {})
+    val decision = next.decideForPress(pinnedOrigin)
+    Log.i(TAG, "press: ${DreamHandoverPolicy.log(decision)}")
+    if (decision != DreamHandoverPolicy.Decision.HandOver || !next.begin()) return false
+    handover = next
+    return true
+  }
+
+  /** The press waited long enough: a frame that draws later no longer ends this dream. */
+  internal fun giveUpHandover() { handover?.cancel() }
+
   /** The dream shows the frame itself: no handover, or the handover's Activity never drew. */
   private fun startFrame() {
     if (frameStopped || this::frame.isInitialized) return
@@ -243,6 +264,9 @@ internal object ImmortalDreamNavigation {
 
   /** Called on main by navigation admission; only Immortal registers here. */
   fun hasOwnedSurface(): Boolean = active.get() != null || preview.get() != null || PinnedAppScreensaver.hasFrame()
+
+  /** Our own dream, while its window is there. Never another app's screensaver, nor the frame Activity. */
+  fun showing(): PhotoDreamService? = active.get()
 
   /** A tap ends the screensaver session, including a continuation retained under this Dream. */
   fun dismissContinuationForTap(service: PhotoDreamService): Boolean {

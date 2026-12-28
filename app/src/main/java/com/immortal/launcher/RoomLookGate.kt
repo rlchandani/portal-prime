@@ -141,12 +141,20 @@ internal class RoomLookGate(private val store: RoomLookRepository, private val o
     return grant != null && !forgetting
   }
 
+  /**
+   * What [begin] would answer, null for a yes. Counts and starts nothing. A permission that is over ends here as well, as in
+   * [stillAllowed].
+   */
+  @Synchronized
+  fun wouldRefuse(now: RoomLookMoment, facts: RoomLookFacts): RoomLookRefusal? {
+    val asked = store.state.asked
+    return refusal(now, facts) ?: RoomLookRefusal.ALREADY_RUNNING.takeIf { running != null } ?: RoomLookLimits.refusal(asked, now)
+  }
+
   /** A request arrived. [RoomLookStart.Go] has counted it against the limits; end it with [finished]. */
   @Synchronized
   fun begin(now: RoomLookMoment, facts: RoomLookFacts): RoomLookStart {
-    val asked = store.state.asked
-    val why = refusal(now, facts) ?: RoomLookRefusal.ALREADY_RUNNING.takeIf { running != null } ?: RoomLookLimits.refusal(asked, now)
-    if (why != null) return RoomLookStart.Refused(why)
+    wouldRefuse(now, facts)?.let { return RoomLookStart.Refused(it) }
     // Not counted means not taken: a store that can't be written must not lift the limits.
     if (!store.update { it.copy(asked = RoomLookLimits.record(it.asked, now)) }) return RoomLookStart.Refused(RoomLookRefusal.NOT_STORED)
     // Both are there: [refusal] just said so, under this lock.

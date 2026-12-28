@@ -62,6 +62,12 @@ internal object DreamHandoverPolicy {
     }
   }
 
+  /**
+   * For a request someone made while the dream shows (the room picture): every reason to stay holds, but that the frame
+   * wouldn't hold the screen. The dream or sleep then comes back with the next screen timeout.
+   */
+  fun decideForPress(f: Facts): Decision = decide(f.copy(frameHoldsScreen = true))
+
   /** The idle frame's own facts as the running dream sees them. */
   internal fun idleFacts(f: Facts) = IdleFramePolicy.Facts(
       screensaverEnabled = f.screensaverEnabled,

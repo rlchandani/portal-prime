@@ -79,8 +79,8 @@ internal fun RoomLookHomeLine(modifier: Modifier = Modifier) {
 
 /**
  * The line on the photos, over [PhotoFrameController]'s views, in [PhotoFramePreviewActivity] and in the system screensaver
- * ([PhotoDreamService]), where the permission runs on but a press is refused. It
- * follows [RoomLookPortal.allowed] while its window is there and drifts against burn-in.
+ * ([PhotoDreamService]), which a press first makes hand over to the former. It follows [RoomLookPortal.allowed] while its
+ * window is there and drifts against burn-in.
  */
 internal object RoomLookFrameLine {
   private const val TEXT_SP = 22f

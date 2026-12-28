@@ -290,6 +290,21 @@ class RoomLookStoreTest {
         "screenBrightness = |ACQUIRE_CAUSES_WAKEUP").containsMatchIn(mine))
   }
 
+  @Test fun onlyAPressMakesTheScreensaverHandOver() {
+    fun naming(call: String) = kotlin().filter { call in it.readText() }.map { it.name }.toSet()
+    assertEquals(setOf("PhotoDreamService.kt", "RoomLookOverDream.kt"), naming("handOverForPress("))
+    assertEquals(setOf("PhotoDreamService.kt", "RoomLookOverDream.kt"), naming("giveUpHandover("))
+    assertEquals(setOf("DreamHandover.kt", "DreamHandoverPolicy.kt", "PhotoDreamService.kt"), naming("decideForPress("))
+    assertEquals(setOf("RoomLookOverDream.kt", "RoomLookOnPress.kt"), naming("RoomLookDreamScreen("))
+    assertEquals(setOf("RoomLookOnPress.kt"), naming(".madeWay("))
+    val answer = File(sources, "RoomLookOnPress.kt").readText().substringAfter("private suspend fun answer() {").substringBefore("\n  }\n")
+    assertTrue("today's path runs whole, afterwards", answer.trimStart().startsWith("if (!overDream.madeWay()) return\n"))
+    assertTrue("begin(gate, RoomLookStore.now(app), facts," in answer)
+    // The start of the photo screen asks for no light either; the one lock there only keeps a lit screen lit.
+    val handover = File(sources, "DreamHandover.kt").readText()
+    assertFalse(Regex("ACQUIRE_CAUSES_WAKEUP|ScreenControl|TURN_SCREEN_ON").containsMatchIn(handover))
+  }
+
   /** A new screen is refused until someone decides otherwise, here and in [RoomLookFront.MAY_COVER]. */
   @Test fun aPressMayCoverTwoScreensOnly() {
     assertEquals(setOf("HomeActivity", "PhotoFramePreviewActivity"), RoomLookFront.MAY_COVER.map { it.simpleName }.toSet())

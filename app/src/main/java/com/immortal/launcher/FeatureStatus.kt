@@ -112,8 +112,9 @@ object FeatureRegistry {
           id = "room_picture",
           title = "Pictures for Home Assistant",
           stage = FeatureStage.EXPERIMENTAL,
-          note = "Not tried with a real Home Assistant yet, and nobody has checked it on a Portal. A press does nothing while the " +
-              "Portal’s own screensaver shows the photos.")
+          note = "Not tried with a real Home Assistant yet, and nobody has checked it on a Portal. Over the " +
+              "Portal’s own screensaver a press first switches to Hearthpane’s photos; overnight, in an empty room or over a " +
+              "pinned app it does nothing.")
 
   val all: List<FeatureStatus> =
       listOf(HOME_ASSISTANT_EXTRAS, WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK, SPOKEN_ANNOUNCEMENTS, SWIPE_PHOTOS,

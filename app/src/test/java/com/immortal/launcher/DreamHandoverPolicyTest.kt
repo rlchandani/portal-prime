@@ -79,6 +79,19 @@ class DreamHandoverPolicyTest {
     }
   }
 
+  /** A press passes over one reason only, whatever else is true. */
+  @Test fun aPressHandsOverAlsoWhenTheFrameWouldNotHoldTheScreen() {
+    assertEquals(Decision.HandOver, DreamHandoverPolicy.decideForPress(mainsDream.copy(frameHoldsScreen = false)))
+    for (bits in 0 until (1 shl 7)) {
+      fun bit(i: Int) = bits and (1 shl i) != 0
+      val f = mainsDream.copy(screensaverEnabled = bit(0), overnight = bit(1), roomEmpty = bit(2), screenInteractive = bit(3),
+          screenOwnedElsewhere = bit(4), pinned = bit(5), bridged = bit(6))
+      listOf(true, false).forEach {
+        assertEquals("facts $f", decide(f), DreamHandoverPolicy.decideForPress(f.copy(frameHoldsScreen = it)))
+      }
+    }
+  }
+
   @Test fun theRunningDreamFillsTheHomeOnlyFactsSoTheyNeverBlock() {
     val idle = DreamHandoverPolicy.idleFacts(mainsDream)
     assertTrue(idle.systemDreamIsOurs)

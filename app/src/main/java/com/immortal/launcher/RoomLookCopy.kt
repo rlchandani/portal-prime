@@ -16,9 +16,9 @@ import java.util.Locale
 internal object RoomLookCopy {
   const val SECTION = "Home Assistant pictures"
   const val SWITCH = "Let Home Assistant ask for a picture"
-  /** Two things look like "the photos": Hearthpane's own frame screen, where it works, and the system screensaver, where it can't. */
-  const val WHERE = "It works while Home is showing with nothing open. While the photos are on it may not: when the Portal’s own " +
-      "screensaver shows them, a press does nothing."
+  /** Two things look like "the photos": Hearthpane's own frame screen, where it works, and the system screensaver, which has to make way for it. */
+  const val WHERE = "It works while Home is showing with nothing open, and over the photos. When the Portal’s own screensaver shows " +
+      "them, Hearthpane’s photos come first, which takes a few seconds. Overnight and in an empty room a press then does nothing."
   const val HELP = "Off unless someone turns it on here. One picture at a time, never sound. Everyone in the room sees a " +
       "countdown and can say no. " + WHERE
   const val NOT_CONNECTED = "Home Assistant isn’t connected for pictures yet, so this stays off. You can still try a picture here."

@@ -24,7 +24,8 @@ internal data class RoomLookFront(val inFront: Boolean, val brightness: Float) {
     /**
      * The only screens a press may cover. Any other may hold something a picture would destroy, such as an unsent video
      * message, so a new screen is refused until someone adds it here. The photos count only
-     * in [PhotoFramePreviewActivity]: over [PhotoDreamService], the system screensaver, a press is refused.
+     * in [PhotoFramePreviewActivity]: [PhotoDreamService], the system screensaver, has to hand over to it first
+     * ([RoomLookOverDream]).
      */
     internal val MAY_COVER: Set<Class<out Activity>> = setOf(HomeActivity::class.java, PhotoFramePreviewActivity::class.java)
 
@@ -53,6 +54,7 @@ internal data class RoomLookFront(val inFront: Boolean, val brightness: Float) {
 internal class RoomLookOnPress(context: Context, private val gate: RoomLookGate, private val sender: RoomLookSender) {
   private val app = context.applicationContext
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+  private val overDream = RoomLookOverDream(RoomLookDreamScreen(app, gate)) { Log.i(TAG, "room picture request: $it") }
 
   /** Any thread; returns at once. */
   fun pressed() {
@@ -62,6 +64,7 @@ internal class RoomLookOnPress(context: Context, private val gate: RoomLookGate,
   }
 
   private suspend fun answer() {
+    if (!overDream.madeWay()) return
     val front = withContext(Dispatchers.Main) { RoomLookFront.of(OwnActivityResumes.front()) }
     val facts = RoomLookFactsReader(RoomLookAndroidSource(app), { front.inFront }, { front.brightness }).read()
     when (val start = begin(gate, RoomLookStore.now(app), facts, CallInPerson.confirmed(System.currentTimeMillis()))) {
@@ -95,5 +98,9 @@ internal class RoomLookOnPress(context: Context, private val gate: RoomLookGate,
      */
     internal fun begin(gate: RoomLookGate, now: RoomLookMoment, facts: RoomLookFacts, remoteQuiet: Boolean): RoomLookStart =
         if (remoteQuiet) gate.begin(now, facts) else RoomLookStart.Refused(RoomLookRefusal.NEEDS_PERSON)
+
+    /** What [begin] would answer, null for a yes; nothing is counted. */
+    internal fun wouldRefuse(gate: RoomLookGate, now: RoomLookMoment, facts: RoomLookFacts, remoteQuiet: Boolean): RoomLookRefusal? =
+        if (remoteQuiet) gate.wouldRefuse(now, facts) else RoomLookRefusal.NEEDS_PERSON
   }
 }

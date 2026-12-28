@@ -26,6 +26,8 @@ internal class DreamHandover(
 ) {
   private val main = Handler(Looper.getMainLooper())
   private var active = false
+  /** Waiting for the frame's first picture. */
+  val running: Boolean get() = active
   private val onDrawn: () -> Unit = { frameDrawn() }
   private val timeout = Runnable {
     if (!active) return@Runnable
@@ -34,9 +36,14 @@ internal class DreamHandover(
     fallBack()
   }
 
-  fun decide(pinnedOrigin: Boolean): DreamHandoverPolicy.Decision {
+  fun decide(pinnedOrigin: Boolean): DreamHandoverPolicy.Decision = DreamHandoverPolicy.decide(facts(pinnedOrigin))
+
+  fun decideForPress(pinnedOrigin: Boolean): DreamHandoverPolicy.Decision =
+      DreamHandoverPolicy.decideForPress(facts(pinnedOrigin))
+
+  private fun facts(pinnedOrigin: Boolean): DreamHandoverPolicy.Facts {
     val cfg = ScreensaverConfig.load(context)
-    return DreamHandoverPolicy.decide(DreamHandoverPolicy.Facts(
+    return DreamHandoverPolicy.Facts(
         screensaverEnabled = cfg.enabled,
         overnight = SleepScheduler.isOvernightNow(context),
         frameHoldsScreen = DreamPolicy.holdScreenOn(cfg.presenceMode, DreamPolicy.hasBattery(context),
@@ -47,7 +54,7 @@ internal class DreamHandover(
         pinned = pinnedOrigin || PinnedAppScreensaver.hasPin(),
         bridged = DreamHandoverPolicy.bridged(DreamPolicy.inStockHandoff,
             System.currentTimeMillis() - DreamPolicy.bridgeAt),
-    ))
+    )
   }
 
   /** Opens the frame Activity behind the dream. False when it could not be started (the dream shows the frame). */
