@@ -145,7 +145,7 @@ class RoomLookStoreTest {
       "PhotoFramePreviewActivity.kt", "PhotoDreamService.kt")
 
   @Test fun nothingElseInTheAppReachesIt() {
-    val named = Regex("RoomLook|room_look|room\\.look")
+    val named = Regex("RoomLook[A-Z]|room_look|room\\.look") // plain RoomLook is a colour choice in the floor-plan editor
     val found = kotlin().filter { !it.name.startsWith("RoomLook") && named.containsMatchIn(it.readText()) }.map { it.name }.toSet()
     assertEquals(mayMention, found)
   }

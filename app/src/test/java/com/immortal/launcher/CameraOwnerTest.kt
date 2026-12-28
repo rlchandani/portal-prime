@@ -174,8 +174,8 @@ class CameraOwnerTest {
     assertTrue("onCameraReady() = main.post { cameraProblem = false }" in source("CallMessageComposer.kt"))
   }
 
-  @Test fun nothingAsksForARoomPictureYet() {
-    val askers = sources.walkTopDown().filter { it.extension == "kt" && "CameraUser.ROOM_PICTURE" in it.readText() }.map { it.name }.toList()
-    assertTrue("$askers", askers.isEmpty())
+  @Test fun onlyThePictureScreenAsksForARoomPicture() {
+    val named = sources.walkTopDown().filter { it.extension == "kt" && "CameraUser.ROOM_PICTURE" in it.readText() }.map { it.name }.toSet()
+    assertEquals(setOf("RoomLookActivity.kt"), named)
   }
 }
