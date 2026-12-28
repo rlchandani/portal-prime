@@ -47,7 +47,10 @@ internal fun RoomLookSettingsBlock() {
   var choosing by remember { mutableStateOf(false) }
   var problem by remember { mutableStateOf<String?>(null) }
   val tap = remember { RoomLookTap() }
-  OnResumeAfterFirstComposition { tap.over() } // back from the picture screen
+  OnResumeAfterFirstComposition { // back from the picture screen, or from a changed Home Assistant
+    tap.over()
+    changes++
+  }
   SectionLabel(RoomLookCopy.SECTION)
   Card {
     CompositionLocalProvider(LocalApprovedSettingsHelp provides RoomLookCopy.HELP) {
@@ -94,6 +97,7 @@ internal fun RoomLookSettingsBlock() {
     choosing = false
     scope.launch {
       problem = withContext(Dispatchers.Default) { RoomLookPortal.allow(context, time, person) }?.let(RoomLookCopy::refusal)
+      changes++ // a changed Home Assistant was just found out: offer to connect again
     }
   }
 }

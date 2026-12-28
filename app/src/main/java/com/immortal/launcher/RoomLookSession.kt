@@ -23,8 +23,8 @@ internal sealed interface RoomLookEnd {
   data object NoPicture : RoomLookEnd { override val code = "no_picture" }
   /** Home Assistant said yes. [at] is the clock time to show. */
   data class Sent(val at: String) : RoomLookEnd { override val code = "sent" }
-  /** It didn't. [maybe]: the picture may have arrived all the same. */
-  data class NotSent(val maybe: Boolean) : RoomLookEnd { override val code = "not_sent" }
+  /** Every other end once the post began, whoever or whatever ended it: nobody can promise that nothing arrived. */
+  data object MaybeSent : RoomLookEnd { override val code = "maybe_sent" }
   data class Refused(val why: RoomLookRefusal) : RoomLookEnd { override val code get() = why.code }
 
   /** Nothing left to say, or no longer our screen to say it on. */
@@ -61,6 +61,8 @@ internal sealed interface RoomLookStep {
  * | Sending   | an answer, or [SEND_MS] without one            | Ended     |
  * | any       | [stop], a refusing or missing check            | Ended     |
  *
+ * Out of Sending there are two ends only: Sent and MaybeSent.
+ *
  * Ended is final, and [onEnd] runs exactly once, on whichever thread ended it. Safe from any thread. Times are
  * `elapsedRealtime`.
  */
@@ -90,7 +92,7 @@ internal class RoomLookSession(startedMs: Long, private val onEnd: () -> Unit) {
       RoomLookStep.Taking -> if (spent >= GOOD_FRAME_MS) end(if (dark) RoomLookEnd.CoveredOrDark else RoomLookEnd.NoPicture)
       RoomLookStep.Keeping -> if (spent >= KEEP_MS) end(RoomLookEnd.NoPicture)
       RoomLookStep.Picture -> if (spent >= SHOW_MS) end(RoomLookEnd.Closed)
-      RoomLookStep.Sending -> if (spent >= SEND_MS) end(RoomLookEnd.NotSent(maybe = true))
+      RoomLookStep.Sending -> if (spent >= SEND_MS) end(RoomLookEnd.MaybeSent)
       is RoomLookStep.Ended -> Unit
     }
   }
@@ -146,7 +148,7 @@ internal class RoomLookSession(startedMs: Long, private val onEnd: () -> Unit) {
   @Synchronized
   fun sent(result: RoomLookSent, at: String) {
     if (steps.value != RoomLookStep.Sending) return
-    end(if (result == RoomLookSent.SENT) RoomLookEnd.Sent(at) else RoomLookEnd.NotSent(result.mayHaveArrived))
+    end(if (result == RoomLookSent.SENT) RoomLookEnd.Sent(at) else RoomLookEnd.MaybeSent)
   }
 
   /** The camera is gone. After the frame was chosen that no longer matters. */
@@ -165,7 +167,8 @@ internal class RoomLookSession(startedMs: Long, private val onEnd: () -> Unit) {
 
   private fun end(why: RoomLookEnd) {
     if (!running) return
-    steps.value = RoomLookStep.Ended(why)
+    val unsure = steps.value == RoomLookStep.Sending && why !is RoomLookEnd.Sent
+    steps.value = RoomLookStep.Ended(if (unsure) RoomLookEnd.MaybeSent else why)
     onEnd()
   }
 

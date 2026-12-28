@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -27,7 +28,8 @@ internal object RoomLookCopy {
   const val TRY_HELP = "Countdown, camera and picture on this Portal only. Nothing is sent, and it is deleted when you close it."
 
   const val CONNECT = "Connect Home Assistant for pictures"
-  const val CONNECT_HELP = "Choose the button, who may press it, and where the picture goes. This doesn’t allow any picture yet."
+  const val CONNECT_HELP = "Choose the button, who may press it, and where the picture goes. That person needs " +
+      "their own Home Assistant user, not the one the Portals sign in with. This doesn’t allow any picture yet."
   const val FINDING = "Asking Home Assistant…"
   const val PICK_BUTTON = "Which button asks for a picture?"
   const val PICK_BUTTON_HELP = "Best is a button helper made only for this: in Home Assistant, Settings › Devices & services › " +
@@ -36,10 +38,12 @@ internal object RoomLookCopy {
   const val OTHER_BUTTONS = "Show the buttons of devices too"
   const val PICK_PERSON = "Who may press it?"
   const val PICK_PERSON_HELP = "Only this person’s own press counts. Automations and everyone else are ignored."
-  const val NO_PEOPLE = "Nobody can be chosen. In Home Assistant, add a person with their own sign-in, then come back."
-  const val TOKEN_USER = "Not listed: the person whose token the Portals use. A Portal could press the button in their name."
+  const val NO_PEOPLE = "Nobody can be chosen. In Home Assistant, add a person with their own user, not the one the Portals " +
+      "sign in with, then come back."
+  const val TOKEN_USER = "Not listed: the person whose Home Assistant user the Portals sign in with. A Portal could press the button " +
+      "in their name. To ask for pictures, they need a second user."
   const val CAMERA = "Add the camera to Home Assistant"
-  const val CAMERA_HELP = "Put these lines in configuration.yaml and restart Home Assistant. Scan the code to get them on your " +
+  const val CAMERA_HELP = "Put these lines in configuration.yaml, which may have only one “camera:” block, and restart Home Assistant. Scan the code to get them on your " +
       "phone. They are secret and shown only now."
   const val CAMERA_QR = "Code with the camera lines for Home Assistant"
   const val HOLD_CONNECT = "Hold for 2 seconds to connect"
@@ -54,7 +58,6 @@ internal object RoomLookCopy {
   const val NOT_NOW = "Not now"
   const val TAKING = "Taking picture"
   const val SENDING = "Sending the picture to Home Assistant"
-  const val NOT_SENT = "The picture was not sent."
   const val MAYBE_SENT = "Home Assistant didn’t confirm the picture. It may have arrived."
   const val CAMERA_ON = "Camera on · one picture, no sound"
   const val PICTURE = "This is the picture. It was not sent."
@@ -63,9 +66,29 @@ internal object RoomLookCopy {
   const val COVERED_OR_DARK = "Camera covered or too dark"
   const val NO_PICTURE = "The camera couldn’t take a picture. Nothing was sent."
 
-  /** What goes into Home Assistant's configuration.yaml for its push camera. */
-  fun cameraLines(webhookId: String): String =
-      "camera:\n  - platform: push\n    name: Portal picture\n    webhook_id: $webhookId"
+  const val CAMERA_ADD = "I already have a “camera:” block"
+  const val CAMERA_NEW = "I have no “camera:” block yet"
+  const val CAMERA_ADD_HELP = "Add these lines at the end of that block, as far in as the entries that are there."
+
+  /**
+   * What goes into Home Assistant's configuration.yaml for its push camera. [added]: the entry alone, for a `camera:` block
+   * that is there already, such as another Portal's; a second block would replace the first.
+   */
+  fun cameraLines(target: RoomLookTarget, portal: String, added: Boolean): String {
+    val entry = "  - platform: push\n    name: \"${cameraName(target, portal)}\"\n    webhook_id: ${target.webhookId}"
+    return if (added) entry else "camera:\n$entry"
+  }
+
+  /** Its own for every pairing, also when two Portals have the same name. The mark is a hash, so it tells nothing about the id. */
+  private fun cameraName(target: RoomLookTarget, portal: String): String {
+    val plain = portal.filter { it.isLetterOrDigit() || it in " -_.’'" }.trim().take(MAX_NAME)
+    val hash = MessageDigest.getInstance("SHA-256").digest(target.webhookId.toByteArray(Charsets.UTF_8))
+    val mark = RoomLookTarget.hex(hash).take(MARK_CHARS)
+    return listOf("Portal picture", plain, mark).filter { it.isNotEmpty() }.joinToString(" ")
+  }
+
+  private const val MAX_NAME = 40
+  private const val MARK_CHARS = 4
 
   fun problem(why: RoomLookProblem): String = when (why) {
     RoomLookProblem.NOT_CONNECTED -> "Connect Home Assistant to this Portal first (Settings › Home Assistant)."
@@ -81,6 +104,7 @@ internal object RoomLookCopy {
   /** What Settings says while nothing is allowed. */
   fun standing(setup: RoomLookSetup): String = when {
     !setup.readable -> LOST
+    setup.changed -> CHANGED
     !setup.paired -> NOT_CONNECTED
     else -> CONNECTED
   }
@@ -128,8 +152,8 @@ internal object RoomLookCopy {
     RoomLookEnd.NotNow, RoomLookEnd.Closed -> null
     RoomLookEnd.CoveredOrDark -> COVERED_OR_DARK
     RoomLookEnd.NoPicture -> NO_PICTURE
-    is RoomLookEnd.Sent -> "Picture sent ${end.at}"
-    is RoomLookEnd.NotSent -> if (end.maybe) MAYBE_SENT else NOT_SENT
+    is RoomLookEnd.Sent -> "Sent to Home Assistant ${end.at}"
+    RoomLookEnd.MaybeSent -> MAYBE_SENT
     is RoomLookEnd.Refused -> refusal(end.why)
   }
 

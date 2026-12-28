@@ -201,14 +201,31 @@ class RoomLookStoreTest {
   }
 
   @Test fun settingsOffersToForgetWhateverIsLeft() {
-    assertEquals(RoomLookSetup(paired = false, kept = false, readable = true), RoomLookSetup.of(repository()))
-    assertEquals(RoomLookSetup(paired = true, kept = true, readable = true), RoomLookSetup.of(repository(MemoryStore(RoomLookCodec.encode(full)))))
+    assertEquals(RoomLookSetup(paired = false, kept = false, readable = true), RoomLookSetup.of(repository(), mark))
+    assertEquals(RoomLookSetup(paired = true, kept = true, readable = true), RoomLookSetup.of(repository(MemoryStore(RoomLookCodec.encode(full))), mark))
     val owed = RoomLookCodec.encode(full.copy(pairing = null))
-    assertEquals(RoomLookSetup(paired = false, kept = true, readable = true), RoomLookSetup.of(repository(MemoryStore(owed))))
+    assertEquals(RoomLookSetup(paired = false, kept = true, readable = true), RoomLookSetup.of(repository(MemoryStore(owed)), mark))
     val lost = repository(MemoryStore(RoomLookCodec.encode(full), unreadable = true))
-    assertEquals(RoomLookSetup(paired = false, kept = true, readable = false), RoomLookSetup.of(lost))
+    assertEquals(RoomLookSetup(paired = false, kept = true, readable = false), RoomLookSetup.of(lost, mark))
     RoomLookGate(lost).forget { }
-    assertEquals(RoomLookSetup(paired = false, kept = false, readable = true), RoomLookSetup.of(lost))
+    assertEquals(RoomLookSetup(paired = false, kept = false, readable = true), RoomLookSetup.of(lost, mark))
+  }
+
+  /** Seen before any request found out and erased the pairing, and afterwards. */
+  @Test fun aChangedHomeAssistantIsNotCalledConnected() {
+    val store = repository(MemoryStore(RoomLookCodec.encode(full)))
+    listOf(RoomLookPairing.mark("https://new.example", "fixture-token"), null).forEach {
+      val setup = RoomLookSetup.of(store, it)
+      assertEquals(RoomLookSetup(paired = false, kept = true, readable = true, changed = true), setup)
+      assertEquals(RoomLookCopy.CHANGED, RoomLookCopy.standing(setup))
+    }
+    assertEquals(RoomLookCopy.CONNECTED, RoomLookCopy.standing(RoomLookSetup.of(store, mark)))
+    store.update { it.copy(pairing = null) }
+    assertEquals(RoomLookCopy.NOT_CONNECTED, RoomLookCopy.standing(RoomLookSetup.of(store, mark)))
+    val page = File(sources, "RoomLookSettings.kt").readText()
+    assertTrue("after a refused yes", "changes++" in page.substringAfter("RoomLookPortal.allow(").substringBefore("\n    }\n"))
+    assertTrue("back on the page", "changes++" in page.substringAfter("OnResumeAfterFirstComposition {").substringBefore("\n  }\n"))
+    assertTrue("setup?.paired == false" in page.substringBefore("NavRow(RoomLookCopy.CONNECT,"))
   }
 
   @Test fun pairingNeedsAPersonHoldingTheButtonHere() {
@@ -271,6 +288,32 @@ class RoomLookStoreTest {
     val mine = kotlin().filter { it.name.startsWith("RoomLook") }.joinToString("\n") { it.readText() }
     assertFalse(Regex("ScreenControl|WakeLock|setTurnScreenOn|setShowWhenLocked|FLAG_TURN_SCREEN_ON|FLAG_SHOW_WHEN_LOCKED|" +
         "screenBrightness = |ACQUIRE_CAUSES_WAKEUP").containsMatchIn(mine))
+  }
+
+  /** A new screen is refused until someone decides otherwise, here and in [RoomLookFront.MAY_COVER]. */
+  @Test fun aPressMayCoverTwoScreensOnly() {
+    assertEquals(setOf("HomeActivity", "PhotoFramePreviewActivity"), RoomLookFront.MAY_COVER.map { it.simpleName }.toSet())
+    val press = File(sources, "RoomLookOnPress.kt").readText()
+    assertTrue("val free = mayCover(activity.javaClass, RoomLookHome::free) &&" in press)
+    val open = press.substringAfter("private fun open(").substringBefore("\n  }\n")
+    assertTrue("looked at again before it opens", open.indexOf("!RoomLookFront.of(from).inFront") in 0 until open.indexOf(".give("))
+  }
+
+  /** Everything Home remembers is either looked at before a picture or known to leave nothing open. */
+  @Test fun homeTellsAboutEverythingThatOpensOnIt() {
+    val home = File(sources, "HomeLauncherScreen.kt").readText().substringAfter("fun LauncherScreen(").substringBefore("\n}\n")
+    val remembered = Regex("\\bva[lr] (\\w+)(?:: [^=\\n]+)? (?:=|by) [^\\n]*(?:mutable\\w*StateOf|HomeAddFlowState\\(|rememberSaveable)")
+        .findAll(home).map { it.groupValues[1] }.toSet()
+    val answer = home.substringAfter("RoomLookHomeReport {").substringBefore("\n  }\n")
+    val nothingOpen = setOf("musicCovered", "musicTabsCovered", "homeShownOverMusic", "musicClosing", "musicResume", // Music's own steps
+        "ccHomeRevealed", "ccClosing", "ssHomeRevealed", "ssClosing", "appsSearchRequest", "toolsLibraryRequest",
+        "searchApplyError", "search", // inside a dialog that is looked at
+        "settings", "welcome", "room", "use24", "assignments", "order",
+        "whoSheet") // a dialog window: Home loses the focus
+    val looked = remembered.filter { Regex("\\b$it\\b").containsMatchIn(answer) }.toSet()
+    assertEquals(setOf("editMode", "showLibrary", "addFlow", "musicLayoutState", "ccShown", "ssShown", "showSearch", "pendingSetting",
+        "showPair", "showSleep", "appMenu", "pending"), looked)
+    assertEquals("new on Home: does it open something?", nothingOpen, remembered - looked)
   }
 
   @Test fun onlySettingsAndAPressStartTheScreen() {

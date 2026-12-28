@@ -195,19 +195,74 @@ class RoomLookScreenTest {
     assertFalse(gate.stillAllowed(night, fine))
   }
 
+  // --- where a press may land --------------------------------------------------------------------
+
+  @Test fun aPressCoversOnlyAFreeHomeAndThePhotoFrame() {
+    assertTrue(RoomLookFront.mayCover(HomeActivity::class.java) { true })
+    assertFalse("something is open on Home", RoomLookFront.mayCover(HomeActivity::class.java) { false })
+    assertTrue(RoomLookFront.mayCover(PhotoFramePreviewActivity::class.java) { false })
+    listOf(CallMessageActivity::class.java, WhosThereEnrolActivity::class.java, BriefingActivity::class.java,
+        RoomLookActivity::class.java, android.app.Activity::class.java).forEach { assertFalse(it.simpleName, RoomLookFront.mayCover(it) { true }) }
+  }
+
+  @Test fun aHomeThatDoesNotAnswerIsNotFree() {
+    val old = { true }
+    val new = { true }
+    assertFalse(RoomLookHome.free())
+    RoomLookHome.shown(old)
+    RoomLookHome.shown(new)
+    RoomLookHome.gone(old)
+    assertTrue("the newer Home still answers", RoomLookHome.free())
+    RoomLookHome.gone(new)
+    assertFalse(RoomLookHome.free())
+    val broken: () -> Boolean = { error("broken") }
+    RoomLookHome.shown(broken)
+    assertFalse(RoomLookHome.free())
+    RoomLookHome.gone(broken)
+  }
+
+  // --- later --------------------------------------------------------------------------------------
+
+  private fun laterThreads() = Thread.getAllStackTraces().keys.count { it.name == RoomLookLater.THREAD }
+
+  private fun assertLaterThreadEnds() {
+    val end = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(20)
+    while (laterThreads() > 0 && System.nanoTime() < end) Thread.sleep(20)
+    assertEquals(0, laterThreads())
+  }
+
+  /** An owed card waits two minutes or more: nothing wakes the Portal in between, but an earlier task comes first. */
+  @Test fun laterWorkSleepsUntilTheNextTaskIsDue() {
+    val clock = java.util.concurrent.atomic.AtomicLong()
+    val waits = java.util.concurrent.CopyOnWriteArrayList<Long>()
+    val ran = java.util.concurrent.CopyOnWriteArrayList<String>()
+    val later = RoomLookLater(clock::get, { changed, ns ->
+      waits += java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(ns)
+      changed.awaitNanos(ns)
+    })
+    val first = java.util.concurrent.CountDownLatch(1)
+    val last = java.util.concurrent.CountDownLatch(1)
+    later.run(120_000) { ran += "card" }
+    later.run(0) { ran += "now"; first.countDown() }
+    assertTrue(first.await(10, java.util.concurrent.TimeUnit.SECONDS))
+    clock.set(java.util.concurrent.TimeUnit.SECONDS.toNanos(200))
+    later.run(0) { ran += "last"; last.countDown() }
+    assertTrue(last.await(10, java.util.concurrent.TimeUnit.SECONDS))
+    assertEquals(listOf("now", "card", "last"), ran)
+    assertTrue("$waits", waits.all { it == 120L })
+    assertLaterThreadEnds()
+  }
+
   @Test fun laterWorkRunsEvenAfterAFailedTaskAndItsThreadEnds() {
     val warned = java.util.concurrent.CopyOnWriteArrayList<String>()
     val later = RoomLookLater { warned += it }
     val done = java.util.concurrent.CountDownLatch(1)
-    fun threads() = Thread.getAllStackTraces().keys.count { it.name == RoomLookLater.THREAD }
-    assertEquals("no thread before the first task", 0, threads())
+    assertEquals("no thread before the first task", 0, laterThreads())
     later.run(0) { error("secret text") }
     later.run(10) { done.countDown() }
     assertTrue(done.await(10, java.util.concurrent.TimeUnit.SECONDS))
     assertEquals(listOf("room picture task failed: IllegalStateException"), warned)
-    val end = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(20)
-    while (threads() > 0 && System.nanoTime() < end) Thread.sleep(50)
-    assertEquals(0, threads())
+    assertLaterThreadEnds()
   }
 
   // --- upright -----------------------------------------------------------------------------------
@@ -272,7 +327,7 @@ class RoomLookScreenTest {
     assertEquals(listOf("For 1 hour", "For 4 hours", "Until quiet hours (12 hours at most)"), RoomLookTime.entries.map(RoomLookCopy::time))
     assertEquals("Home Assistant wants a picture of this room.", RoomLookCopy.HA_TITLE)
     assertEquals("Camera covered or too dark", RoomLookCopy.end(RoomLookEnd.CoveredOrDark))
-    assertEquals("Picture sent 3:42 PM", RoomLookCopy.end(RoomLookEnd.Sent(
+    assertEquals("Sent to Home Assistant 3:42 PM", RoomLookCopy.end(RoomLookEnd.Sent(
         RoomLookCopy.clock(at("15:42").wallMs, zone, use24 = false, locale = Locale.US))))
   }
 
@@ -283,9 +338,29 @@ class RoomLookScreenTest {
     assertEquals(RoomLookProblem.entries.size, RoomLookProblem.entries.map(RoomLookCopy::problem).toSet().size)
   }
 
-  @Test fun theCameraLinesAreWhatThePushCameraReads() = assertEquals(
-      "camera:\n  - platform: push\n    name: Portal picture\n    webhook_id: ${RoomLookFixtures.HOOK}",
-      RoomLookCopy.cameraLines(RoomLookFixtures.HOOK))
+  private fun lines(target: RoomLookTarget = RoomLookFixtures.target, portal: String = "Hall", added: Boolean = false) =
+      RoomLookCopy.cameraLines(target, portal, added)
+
+  @Test fun theCameraLinesAreWhatThePushCameraReads() {
+    val whole = Regex("camera:\n  - platform: push\n    name: \"Portal picture Hall [0-9a-f]{4}\"\n    webhook_id: ${RoomLookFixtures.HOOK}")
+    assertTrue(lines(), whole.matches(lines()))
+    assertEquals("the same entry, for a block that is there", lines(), "camera:\n" + lines(added = true))
+  }
+
+  @Test fun twoPortalsWithOneNameGetTwoCameras() {
+    fun name(of: String) = of.lines().single { "name:" in it }
+    val other = checkNotNull(RoomLookTarget.of("https://ha.example", "0".repeat(64)))
+    assertFalse(name(lines()) == name(lines(other)))
+    val mark = name(lines()).takeLast(5).dropLast(1)
+    assertFalse("nothing of the secret id", RoomLookFixtures.HOOK.startsWith(mark))
+    assertFalse("the name can't break out of its line", Regex("[\"\\\\#:]").containsMatchIn(
+        name(lines(portal = "a\"\nb: \\ #c")).substringAfter("name: \"").dropLast(1)))
+    assertTrue(name(lines(portal = "\n")), Regex(" {4}name: \"Portal picture [0-9a-f]{4}\"").matches(name(lines(portal = "\n"))))
+  }
+
+  @Test fun settingsSaysWhoCanAsk() = listOf(RoomLookCopy.CONNECT_HELP, RoomLookCopy.NO_PEOPLE, RoomLookCopy.TOKEN_USER).forEach {
+    assertTrue(it, "Portals " in it && "sign in with" in it && "user" in it)
+  }
 
   @Test fun theCountdownAndThePictureAreSpoken() {
     val spoken = ((5 downTo 1).map { RoomLookStep.Countdown(it) } + RoomLookStep.Taking).map { RoomLookCopy.spoken("A picture.", it) }
@@ -297,8 +372,7 @@ class RoomLookScreenTest {
   }
 
   @Test fun everyEndThatStaysUpSaysWhy() {
-    val ends = listOf(RoomLookEnd.CoveredOrDark, RoomLookEnd.NoPicture, RoomLookEnd.Sent("3:42 PM"), RoomLookEnd.NotSent(true),
-        RoomLookEnd.NotSent(false)) + RoomLookRefusal.entries.map { RoomLookEnd.Refused(it) }
+    val ends = listOf(RoomLookEnd.CoveredOrDark, RoomLookEnd.NoPicture, RoomLookEnd.Sent("3:42 PM"), RoomLookEnd.MaybeSent) + RoomLookRefusal.entries.map { RoomLookEnd.Refused(it) }
     ends.filter { !it.leavesAtOnce }.forEach { assertFalse(it.code, RoomLookCopy.end(it).isNullOrBlank()) }
   }
 }

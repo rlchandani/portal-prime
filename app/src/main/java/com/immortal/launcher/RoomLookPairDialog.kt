@@ -120,14 +120,18 @@ private fun ChoiceCard(choices: List<RoomLookChoice>, showId: Boolean, onPick: (
 
 @Composable
 private fun CameraStep(target: RoomLookTarget) {
-  val lines = remember(target) { RoomLookCopy.cameraLines(target.webhookId) }
+  val portal = FleetConfig.name(LocalContext.current)
+  var added by remember { mutableStateOf(false) }
+  val lines = remember(target, portal, added) { RoomLookCopy.cameraLines(target, portal, added) }
   val qr by produceState<Bitmap?>(null, lines) { value = withContext(Dispatchers.Default) { lanSetupQr(lines, QR_PX, QR_MARGIN) } }
   PairText(RoomLookCopy.CAMERA)
   PairHelp(RoomLookCopy.CAMERA_HELP)
+  if (added) PairHelp(RoomLookCopy.CAMERA_ADD_HELP)
   Box(Modifier.size(QR_SIZE).background(Color.White)) {
     qr?.let { Image(it.asImageBitmap(), contentDescription = RoomLookCopy.CAMERA_QR, modifier = Modifier.fillMaxSize()) }
   }
   Text(lines, color = IosSecondary, fontSize = 18.sp, lineHeight = 26.sp, fontFamily = FontFamily.Monospace)
+  ApprovedSettingsTextButton(if (added) RoomLookCopy.CAMERA_NEW else RoomLookCopy.CAMERA_ADD) { added = !added }
 }
 
 /** "Forget Home Assistant for pictures", with its question. [onDone] gets what to tell. */

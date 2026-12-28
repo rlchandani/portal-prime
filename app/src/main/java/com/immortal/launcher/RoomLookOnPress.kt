@@ -21,18 +21,27 @@ import kotlinx.coroutines.withContext
 /** The Hearthpane screen that is in front right now, for a request nobody at the Portal started. */
 internal data class RoomLookFront(val inFront: Boolean, val brightness: Float) {
   companion object {
+    /**
+     * The only screens a press may cover. Any other may hold something a picture would destroy, such as an unsent video
+     * message, so a new screen is refused until someone adds it here.
+     */
+    internal val MAY_COVER: Set<Class<out Activity>> = setOf(HomeActivity::class.java, PhotoFramePreviewActivity::class.java)
+
     private val NOBODY = RoomLookFront(false, WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
 
     /**
      * Main thread. A screen with a dialog over it isn't in front, nor is one under a household card. A video, a routine
-     * or an install question keeps the screen, and so does a picture that is already being taken.
+     * or an install question keeps the screen, and Home counts only with nothing open on it.
      */
     fun of(activity: Activity?): RoomLookFront {
       if (activity == null) return NOBODY
-      val free = activity !is RoomLookActivity && !activity.isFinishing && activity.hasWindowFocus() && !ScreenOwner.ownsScreen() &&
+      val free = mayCover(activity.javaClass, RoomLookHome::free) && !activity.isFinishing && activity.hasWindowFocus() && !ScreenOwner.ownsScreen() &&
           !RoomLookCover.household.showing()
       return RoomLookFront(free, activity.window.attributes.screenBrightness)
     }
+
+    internal fun mayCover(screen: Class<out Activity>, homeFree: () -> Boolean): Boolean =
+        screen in MAY_COVER && (screen != HomeActivity::class.java || homeFree())
   }
 }
 
@@ -60,9 +69,13 @@ internal class RoomLookOnPress(context: Context, private val gate: RoomLookGate,
     }
   }
 
-  /** Main thread. Whatever goes wrong, the request is given back. */
+  /** Main thread. Looks once more, as someone may have opened something meanwhile. Whatever goes wrong, the request is given back. */
   private fun open(ask: RoomLookAsk) {
-    val from = OwnActivityResumes.front() ?: return ask.finished()
+    val from = OwnActivityResumes.front()
+    if (from == null || !RoomLookFront.of(from).inFront) {
+      Log.i(TAG, "room picture request: ${RoomLookRefusal.NOT_IN_FRONT.code}")
+      return ask.finished()
+    }
     RoomLookPass.shared.give(ask, SystemClock.elapsedRealtime())
     try {
       from.startActivity(Intent(from, RoomLookActivity::class.java))

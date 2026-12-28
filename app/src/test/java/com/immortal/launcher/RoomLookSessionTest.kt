@@ -217,29 +217,36 @@ class RoomLookSessionTest {
     assertEnded(RoomLookEnd.Sent("3:42 PM"))
   }
 
-  @Test fun aFailedPostSaysWhetherThePictureMayHaveArrived() {
+  @Test fun aFailedPostNeverSaysThatNothingArrived() {
     RoomLookSent.entries.filter { it != RoomLookSent.SENT }.forEach {
       again()
       toSending()
       session.sent(it, "3:42 PM")
-      assertEnded(RoomLookEnd.NotSent(maybe = it.mayHaveArrived))
+      assertEnded(RoomLookEnd.MaybeSent)
     }
   }
 
   @Test fun aPostWithoutAnAnswerEnds() {
     toSending()
     pass(RoomLookSession.SEND_MS)
-    assertEnded(RoomLookEnd.NotSent(maybe = true))
+    assertEnded(RoomLookEnd.MaybeSent)
   }
 
-  @Test fun notNowAndACallEndAPost() {
-    listOf(RoomLookEnd.NotNow, RoomLookEnd.Refused(RoomLookRefusal.IN_CALL)).forEach { end ->
+  /** "Not now", another screen, time up, turned off, a call: the post stops, but it may have arrived. */
+  @Test fun whateverEndsAPostSaysItMayHaveArrived() {
+    val stops = listOf(RoomLookEnd.NotNow, RoomLookEnd.Closed, RoomLookEnd.Refused(RoomLookRefusal.NOT_IN_FRONT))
+    val checks = RoomLookRefusal.entries - RoomLookRefusal.JARVIS
+    val ways: List<() -> Unit> = stops.map { end -> { session.stop(end) } } + checks.map { why -> { session.checked(now, why) } } +
+        { session.tick(now + RoomLookSession.STALE_MS + 1) }
+    ways.forEach { way ->
       again()
       toSending()
-      if (end is RoomLookEnd.Refused) session.checked(now, end.why) else session.stop(end)
+      way()
       session.sent(RoomLookSent.SENT, "3:42 PM")
-      assertEnded(end)
+      assertEnded(RoomLookEnd.MaybeSent)
     }
+    assertFalse("it stays up to be read", RoomLookEnd.MaybeSent.leavesAtOnce)
+    assertEquals(RoomLookCopy.MAYBE_SENT, RoomLookCopy.end(RoomLookEnd.MaybeSent))
   }
 
   @Test fun onlyAChosenPictureIsSent() {

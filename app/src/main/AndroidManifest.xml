@@ -251,7 +251,8 @@
             android:screenOrientation="unspecified"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:theme="@style/Theme.SampleApp.Navigation" />
-        <!-- One picture of this room, on the screen only. Closes unless Settings opened it (RoomLookPass). -->
+        <!-- One picture of this room: a test from Settings, which stays on the screen, or one the paired Home Assistant button
+             asked for, which is sent there. Closes at once without a RoomLookPass. -->
         <activity
             android:name=".RoomLookActivity"
             android:exported="false"

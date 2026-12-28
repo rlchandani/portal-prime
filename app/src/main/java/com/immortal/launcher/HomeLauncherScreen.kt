@@ -463,6 +463,13 @@ internal fun LauncherScreen(
       }
     }
   }
+  // Home Assistant may ask for a room picture only over a Home nobody is using. Anything new that opens here belongs in
+  // this list (RoomLookStoreTest). The photo frame counts as free, whichever tab lies under it.
+  RoomLookHomeReport {
+    (ssShown.value || selectedTab() == ApprovedLauncherTab.HOME) && !editMode && !showLibrary && !ccShown.value &&
+        musicLayoutState.value == null && addFlow.pickerSlot == null && addFlow.draft == null && pending == null &&
+        !showSearch && pendingSetting == null && !showPair && !showSleep && appMenu == null
+  }
   val connected by rememberHomeConnected()
   // Always enabled: the launcher root consumes Back (Android 10 would finish it and show Meta's home).
   // Overlays composed below (widget picker, dialogs) register later and still close first.

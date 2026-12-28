@@ -19,13 +19,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** What Settings shows about the pairing. [kept]: there is something to forget. [readable]: false while the store can't be read. */
-internal data class RoomLookSetup(val paired: Boolean, val kept: Boolean, val readable: Boolean) {
+/**
+ * What Settings shows about the pairing. [kept]: there is something to forget. [readable]: false while the store can't be
+ * read. [changed]: a pairing is stored for another Home Assistant or token than the saved one, so it isn't [paired].
+ */
+internal data class RoomLookSetup(val paired: Boolean, val kept: Boolean, val readable: Boolean, val changed: Boolean = false) {
   companion object {
-    fun of(store: RoomLookRepository): RoomLookSetup {
+    /** [haMark] is [RoomLookPairing.mark] of what is saved now. */
+    fun of(store: RoomLookRepository, haMark: String?): RoomLookSetup {
       val state = store.state
       val readable = store.readable
-      return RoomLookSetup(state.pairing != null, !readable || state.pairing != null || state.owedCards.isNotEmpty(), readable)
+      val pairing = state.pairing
+      val changed = pairing != null && pairing.haMark != haMark
+      return RoomLookSetup(pairing != null && !changed, !readable || pairing != null || state.owedCards.isNotEmpty(), readable, changed)
     }
   }
 }
@@ -83,7 +89,8 @@ internal object RoomLookPortal {
     CoroutineScope(Dispatchers.IO).launch { parts(context).sender.sendOwedCards() }
   }
 
-  fun setup(context: Context): RoomLookSetup = RoomLookSetup.of(RoomLookStore.repository(context))
+  fun setup(context: Context): RoomLookSetup = RoomLookSetup.of(RoomLookStore.repository(context),
+      RoomLookPairing.mark(HaConfig.baseUrl(context), HaConfig.token(context)))
 
   /** What can be paired, from the Home Assistant this Portal is connected to. */
   fun find(context: Context): RoomLookFound = RoomLookFinder().find(HaConfig.baseUrl(context), HaConfig.token(context))
