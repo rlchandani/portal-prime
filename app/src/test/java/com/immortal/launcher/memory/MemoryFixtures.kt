@@ -45,11 +45,24 @@ internal object MemoryFixtures {
     var whileSaving: (() -> Unit)? = null
     /** How many of the next profile reads fail. */
     var failingReads = 0
+    /** This one's profile can never be read. */
+    var broken: MemoryScope? = null
+    var removals = MemoryRemovals()
+    var removalsUnreadable = false
+    /** The delays asked for, in order. */
+    val delays = mutableListOf<Long>()
     /** Runs once, while the counts are being read. */
     var whileLoadingCounts: (() -> Unit)? = null
 
     var runtime = newRuntime()
       private set
+
+    /** The Keystore is away (or back): nothing sealed can be read or written. */
+    fun keyAway(away: Boolean) {
+      unreadable = away
+      failSaves = away
+      failCounts = away
+    }
 
     /** A new process over the same files; what was only in memory is gone, and so are the timers. */
     fun restart() {
@@ -58,17 +71,26 @@ internal object MemoryFixtures {
     }
 
     private fun newRuntime() = MemoryRuntime(
-        load = { if (unreadable || failingReads-- > 0) null else saved[it] ?: MemoryProfile(it) },
+        load = { if (unreadable || it == broken || failingReads-- > 0) null else saved[it] ?: MemoryProfile(it) },
         save = { p -> saves++; whileSaving?.also { whileSaving = null }?.invoke(); if (failSaves) false else { saved[p.scope] = p; true } },
         loadUsage = { whileLoadingCounts?.also { whileLoadingCounts = null }?.invoke(); usage.takeUnless { unreadable } },
         saveUsage = { if (!failCounts) usage = it; !failCounts },
         remove = { saved.remove(it); true },
-        wipe = { if (!failWipe) { saved.clear(); usage = UsageCounts(); feedback = ForYouFeedback() }; !failWipe },
-        schedule = { _, task -> scheduled += task },
+        wipe = { keep ->
+          if (!failWipe) {
+            saved.keys.filter { it.token !in keep }.forEach { saved.remove(it) }
+            if (MemoryRemovals.USAGE !in keep) usage = UsageCounts()
+            if (MemoryRemovals.FEEDBACK !in keep) feedback = ForYouFeedback()
+          }
+          !failWipe
+        },
+        schedule = { ms, task -> delays += ms; scheduled += task },
         now = { clock },
         loadFeedback = { feedback.takeUnless { unreadable } },
         saveFeedback = { if (!failCounts) feedback = it; !failCounts },
         profilesSaved = { signals++ },
+        loadRemovals = { removals.takeUnless { removalsUnreadable } },
+        saveRemovals = { removals = it; true },
     )
 
     fun runTimers() {

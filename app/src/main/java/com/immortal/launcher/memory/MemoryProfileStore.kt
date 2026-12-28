@@ -12,7 +12,10 @@ import com.immortal.launcher.SealedRead
 import com.immortal.launcher.readSealed
 import com.immortal.launcher.youtube.YtKeystoreSecureStore
 import com.immortal.launcher.youtube.YtSecureStore
+import com.immortal.launcher.youtube.deleteOrThrow
+import com.immortal.launcher.youtube.replaceWith
 import java.io.File
+import java.io.IOException
 
 /**
  * Personalization profiles at rest: one file per scope, `no_backup/memory/<scope>.bin`, each sealed
@@ -72,11 +75,35 @@ internal class MemoryProfileStore(
     return !file(scope).exists()
   }
 
-  /** Forget all: every scope's profile, plus any stray file in the directory. True when it is empty. */
+  /**
+   * Forget all: every scope's profile, plus any stray file in the directory, except the files in [keep] (names without
+   * [SUFFIX]) and [REMOVALS]. True when nothing else is left.
+   */
   @Synchronized
-  fun forgetAll(): Boolean {
-    dir.listFiles().orEmpty().forEach { it.delete() }
-    return dir.listFiles().isNullOrEmpty()
+  fun forgetAll(keep: Set<String> = emptySet()): Boolean {
+    val kept = keep.map { it + SUFFIX } + REMOVALS
+    fun rest() = dir.listFiles().orEmpty().filter { it.name !in kept }
+    rest().forEach { it.delete() }
+    return rest().isEmpty()
+  }
+
+  /** What is still to be forgotten; nothing when there is no such file or it is damaged, null when it can't be read. */
+  fun loadRemovals(): MemoryRemovals? = try {
+    val file = File(dir, REMOVALS)
+    if (file.exists()) MemoryRemovals.decode(file.readText()) else MemoryRemovals()
+  } catch (e: IOException) {
+    log("memory removals: can't be read now; kept (${e.javaClass.simpleName})")
+    null
+  }
+
+  /** Stores [removals] in the clear: it must work while the Keystore doesn't. False when that failed. */
+  fun saveRemovals(removals: MemoryRemovals): Boolean = try {
+    val file = File(dir, REMOVALS)
+    if (removals.isEmpty) file.deleteOrThrow() else file.replaceWith(removals.encode().toByteArray(Charsets.UTF_8))
+    true
+  } catch (e: IOException) {
+    log("memory removals: not saved (${e.javaClass.simpleName})")
+    false
   }
 
   /** The scopes that have a profile on disk. */
@@ -93,7 +120,9 @@ internal class MemoryProfileStore(
   companion object {
     const val DIR = "memory"
     const val ALIAS = "hearthpane.memory"
-    private const val SUFFIX = ".bin"
+    const val SUFFIX = ".bin"
+    /** [MemoryRemovals], the one file here that isn't sealed. */
+    const val REMOVALS = "removals.json"
     private const val TAG = "HearthpaneMemory"
 
     @Volatile private var instance: MemoryProfileStore? = null
@@ -106,6 +135,8 @@ internal class MemoryProfileStore(
 
     /** One file in [dir]. All of them (profiles, usage counts, chip feedback) share one key. */
     fun sealedFile(dir: File, name: String): YtSecureStore =
-        YtKeystoreSecureStore(File(dir, name), ALIAS, sharing = { dir.listFiles().orEmpty().toList() })
+        YtKeystoreSecureStore(File(dir, name), ALIAS, sharing = {
+          dir.listFiles().orEmpty().filterNot { it.name.startsWith(REMOVALS) }
+        })
   }
 }

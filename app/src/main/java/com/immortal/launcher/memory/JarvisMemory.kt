@@ -31,8 +31,8 @@ import java.util.concurrent.TimeUnit
  */
 internal object JarvisMemory {
   private const val TAG = "HearthpaneMemory"
-  private const val USAGE_FILE = "usage.bin"
-  private const val FEEDBACK_FILE = "foryou.bin"
+  private const val USAGE_FILE = MemoryRemovals.USAGE + MemoryProfileStore.SUFFIX
+  private const val FEEDBACK_FILE = MemoryRemovals.FEEDBACK + MemoryProfileStore.SUFFIX
   private const val PORTAL_MAX = 40
 
   private val io = Executors.newSingleThreadScheduledExecutor { r ->
@@ -118,6 +118,7 @@ internal object JarvisMemory {
   fun warm(context: Context) {
     val ctx = context.applicationContext
     MemorySyncNet.install(ctx)
+    background { runtime(ctx).flush() } // what is still to be forgotten, also with the switch off
     if (!enabled(ctx)) return
     io.execute {
       runCatching {
@@ -183,6 +184,8 @@ internal object JarvisMemory {
         loadFeedback = { feedbackStore.readSealedAs { ForYouFeedback.decode(it) } },
         saveFeedback = { log -> runCatching { feedbackStore.save(log.encode()) }.isSuccess },
         profilesSaved = { MemorySyncNet.signalSoon(ctx) },
+        loadRemovals = store::loadRemovals,
+        saveRemovals = store::saveRemovals,
     )
     val handoff = MemoryHandoff(
         runtime = runtime,

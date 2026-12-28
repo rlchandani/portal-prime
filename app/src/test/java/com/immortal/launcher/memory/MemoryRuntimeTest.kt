@@ -200,47 +200,130 @@ class MemoryRuntimeTest {
     assertTrue(store.feedback.events.isEmpty())
   }
 
-  @Test fun whatWasMadeAfterTheForgetSurvivesARestart() {
-    val hour = ForYouFeedback.HOUR_MS
-    store.saved[house] = MemoryLearner.forgotAll(house, NOW)
-    store.usage = listOf(NOW - hour, NOW, NOW + hour).fold(UsageCounts()) { c, at -> c.record(house, "jarvis", at, zone) }
-    store.feedback = ForYouFeedback().with(house, "app:a", ForYouFeedback.Kind.NEVER, NOW)
-        .with(house, "app:b", ForYouFeedback.Kind.NEVER, NOW + 1)
-    store.clock = NOW + 2 * hour
-    val later = UsageCounts().record(house, "jarvis", NOW + hour, zone)
-    assertEquals("the hour of the forget goes, the next one stays", later, store.runtime.usage())
-    assertEquals(listOf("app:b"), store.runtime.feedback().events.map { it.surface })
-  }
+  private fun savedFacts() = store.saved.getValue(house).facts.map { it.id }
 
-  @Test fun countsWaitForTheProfileThatTellsWhatWasForgotten() {
-    store.saved[house] = MemoryLearner.forgotAll(house, NOW)
-    store.usage = UsageCounts().record(house, "jarvis", NOW, zone)
-    val before = store.usage
-    store.failingReads = 1
-    assertTrue(store.runtime.usage().buckets.isEmpty())
-    store.runtime.flush()
-    assertEquals("not written over meanwhile", before, store.usage)
-    assertTrue(store.runtime.usage().buckets.isEmpty())
+  @Test fun aForgetAllThatCouldNotBeSealedIsDoneAfterARestart() {
+    savedBefore()
+    store.keyAway(true)
+    assertEquals(false, store.runtime.forgetScope(house))
+    assertEquals("nothing could be written", listOf(amd.factId), savedFacts())
+    store.restart()
+    assertTrue(store.runtime.profile(house).facts.isEmpty())
+    store.keyAway(false)
+    assertTrue(store.runtime.profile(house).facts.isEmpty())
     store.runTimers()
-    assertTrue(store.usage.buckets.isEmpty())
+    assertEquals(MemoryProfile(house, pausedMs = NOW, forgotAllMs = NOW), store.saved[house])
+    assertTrue(store.usage.buckets.isEmpty() && store.feedback.events.isEmpty())
+    assertTrue("and then it stops", store.removals.isEmpty && store.scheduled.isEmpty())
   }
 
-  @Test fun forgettingEverythingIsTriedAgainAndNothingOldLoadsMeanwhile() {
+  @Test fun aFactForgottenWhileNothingCouldBeWrittenStaysForgottenAfterARestart() {
+    savedBefore()
+    store.unreadable = false
+    store.runtime.profile(house)
+    store.keyAway(true)
+    store.runtime.update(house, immediate = true) { MemoryLearner.forget(it, setOf(amd.factId), NOW) }
+    store.restart()
+    store.runtime.update(house) { MemoryLearner.setPaused(it, true, NOW) } // still away
+    store.runTimers()
+    store.keyAway(false)
+    store.runTimers()
+    assertEquals(MemoryFact.State.SUPPRESSED, store.saved.getValue(house).facts.single().state)
+    assertTrue(store.saved.getValue(house).paused && store.removals.isEmpty)
+  }
+
+  @Test fun aForgetTakenBackIsNotDoneAfterARestart() {
+    savedBefore()
+    store.unreadable = false
+    val before = checkNotNull(store.runtime.snapshot(house))
+    store.keyAway(true)
+    store.runtime.update(house, immediate = true) { MemoryLearner.forget(it, setOf(amd.factId), NOW) }
+    store.runtime.update(house, immediate = true) { before }
+    store.runtime.forgetScope(house)
+    store.runtime.update(house, immediate = true) { before }
+    store.restart()
+    store.keyAway(false)
+    assertEquals(before.facts.map { it.state }, store.runtime.profile(house).facts.map { it.state })
+  }
+
+  @Test fun aProfileThatCanNeverBeReadDoesNotHoldUpTheCountsOfOthers() {
+    store.saved[alex] = MemoryProfile(alex)
+    store.usage = UsageCounts().record(house, "jarvis", NOW, zone).record(alex, "jarvis", NOW, zone)
+    store.broken = alex
+    assertTrue(store.runtime.profile(alex).facts.isEmpty())
+    assertEquals(2, store.runtime.usage().buckets.size)
+    assertTrue(store.runtime.forgetScope(house))
+    assertEquals(listOf(alex.token), store.usage.buckets.map { it.scope })
+  }
+
+  @Test fun aForgetInTheFutureDoesNotDropNewerUseAtEveryStart() {
+    store.saved[house] = MemoryLearner.forgotAll(house, NOW + 100 * MemoryFixtures.DAY)
+    store.usage = UsageCounts().record(house, "jarvis", NOW, zone)
+    store.feedback = ForYouFeedback().with(house, "app:a", ForYouFeedback.Kind.NEVER, NOW)
+    store.restart()
+    assertEquals(1, store.runtime.usage().buckets.size)
+    assertEquals(1, store.runtime.feedback().events.size)
+  }
+
+  @Test fun useRightAfterTheForgetSurvivesARestart() {
+    store.usage = UsageCounts().record(house, "jarvis", NOW, zone)
+    assertTrue(store.runtime.forgetScope(house))
+    store.runtime.recordUsage { it.record(house, "music", NOW, zone) }
+    store.runTimers()
+    store.restart()
+    assertEquals(listOf("music"), store.runtime.usage().buckets.map { it.surface })
+  }
+
+  @Test fun forgettingEverythingIsTriedAgainAndHoldsUpNothingNew() {
     remember()
+    store.saved[alex] = MemoryLearner.confirm(MemoryProfile(alex), amd, Evidence.Source.EXPLICIT, null, "Kitchen", NOW)
     store.runtime.recordUsage { it.record(house, "jarvis", NOW, zone) }
     store.runTimers()
-    val before = store.saved[house]
     store.failWipe = true
     assertEquals(false, store.runtime.forgetAll())
     assertTrue(store.runtime.profile(house).facts.isEmpty())
     store.runtime.update(house) { MemoryLearner.forget(it, setOf(gsw), NOW) }
     store.runTimers()
-    assertEquals("nothing new next to the old", before, store.saved[house])
+    assertEquals("written although a file stays", listOf(gsw), savedFacts())
+    store.restart()
+    assertEquals(listOf(gsw), store.runtime.profile(house).facts.map { it.id })
+    assertTrue("nothing old", store.runtime.profile(alex).facts.isEmpty())
+    assertTrue(store.runtime.usage().buckets.isEmpty())
     store.failWipe = false
     store.runTimers()
-    assertEquals(listOf(gsw), store.saved.getValue(house).facts.map { it.id })
+    assertEquals("what is new stays", setOf<MemoryScope>(house), store.saved.keys.toSet())
+    assertEquals(listOf(gsw), savedFacts())
     assertTrue(store.usage.buckets.isEmpty())
-    assertTrue("and then it stops", store.scheduled.isEmpty())
+    assertTrue("and then it stops", store.removals.isEmpty && store.scheduled.isEmpty())
+  }
+
+  @Test fun nothingIsReadOrWrittenBeforeWhatIsToGoIsKnown() {
+    savedBefore()
+    store.unreadable = false
+    val before = store.saved[house]
+    val toGo = MemoryRemovals(profiles = mapOf(house to NOW), usage = setOf(house))
+    store.removals = toGo
+    store.removalsUnreadable = true
+    assertTrue(store.runtime.profile(house).facts.isEmpty())
+    assertTrue(store.runtime.usage().buckets.isEmpty())
+    store.runtime.update(house, immediate = true) { MemoryLearner.forget(it, setOf(gsw), NOW + 1) }
+    assertEquals(before, store.saved[house])
+    assertEquals(toGo, store.removals)
+    store.removalsUnreadable = false
+    store.runTimers()
+    assertEquals(listOf(gsw), savedFacts())
+    assertTrue(store.usage.buckets.isEmpty() && store.removals.isEmpty)
+  }
+
+  @Test fun whatKeepsFailingIsTriedLessAndLessOften() {
+    store.failSaves = true
+    remember()
+    repeat(5) { store.runTimers() }
+    assertEquals(listOf(30L, 30L, 60L, 120L, 240L, 300L), store.delays.map { it / 1000 })
+    store.failSaves = false
+    store.runTimers()
+    remember()
+    assertEquals(30L, store.delays.last() / 1000)
   }
 
   @Test fun aFlushInBetweenDoesNotQueueASecondTimer() {

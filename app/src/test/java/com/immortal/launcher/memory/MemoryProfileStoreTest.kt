@@ -101,6 +101,41 @@ class MemoryProfileStoreTest {
     assertTrue(dir.listFiles().isNullOrEmpty())
   }
 
+  private val toGo = MemoryRemovals(profiles = mapOf(person to 5L), facts = mapOf(MemoryScope.Household to mapOf("team:nba.gsw" to 6L)),
+      usage = setOf(person), feedback = setOf(MemoryScope.Household), wiped = setOf("usage"))
+
+  @Test fun whatIsToGoIsStoredWithoutTheKeystoreAndGoesWhenDone() {
+    broken = true
+    assertEquals(MemoryRemovals(), store.loadRemovals())
+    assertTrue(store.saveRemovals(toGo))
+    assertEquals(toGo, store.loadRemovals())
+    val file = File(dir, MemoryProfileStore.REMOVALS)
+    assertTrue(FleetSecretPaths.isBlocked(file))
+    assertTrue(store.saveRemovals(MemoryRemovals()))
+    assertFalse(file.exists())
+  }
+
+  @Test fun aDamagedListOfWhatIsToGoCostsNothing() {
+    store.save(MemoryProfile(person, listOf(warriors)))
+    File(dir, MemoryProfileStore.REMOVALS).writeText("{\"v\":1,\"profi")
+    assertEquals(MemoryRemovals(), store.loadRemovals())
+    assertEquals(listOf(warriors), store.load(person)!!.facts)
+  }
+
+  @Test fun aListOfWhatIsToGoThatCannotBeReadIsNotAnEmptyOne() {
+    File(dir, MemoryProfileStore.REMOVALS).mkdirs()
+    assertNull(store.loadRemovals())
+  }
+
+  @Test fun forgetAllKeepsWhatIsNewerAndTheListOfWhatIsToGo() {
+    store.save(MemoryProfile(person))
+    store.save(MemoryProfile(MemoryScope.Household))
+    store.saveRemovals(toGo)
+    assertTrue(store.forgetAll(setOf("household")))
+    assertEquals(listOf<MemoryScope>(MemoryScope.Household), store.scopes())
+    assertEquals(toGo, store.loadRemovals())
+  }
+
   @Test fun theStoreIsBlockedFromFleetFileRoutes() {
     store.save(MemoryProfile(person))
     assertTrue(FleetSecretPaths.isBlocked(File(dir, "person-p1.bin")))
