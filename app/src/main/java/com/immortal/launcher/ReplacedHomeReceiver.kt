@@ -16,6 +16,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -74,17 +75,23 @@ class ReplacedHomeReceiver : BroadcastReceiver() {
 /** Counts this process's resumed activities, for [ReplacedHomeReceiver]. Main thread callbacks. */
 internal object OwnActivityResumes : Application.ActivityLifecycleCallbacks {
   private val resumed = AtomicInteger()
+  private var latest: WeakReference<Activity>? = null
 
   fun install(application: Application) = application.registerActivityLifecycleCallbacks(this)
 
   fun any(): Boolean = resumed.get() > 0
 
+  /** The screen of ours that is in front, or null. Main thread. */
+  fun front(): Activity? = latest?.get()
+
   override fun onActivityResumed(activity: Activity) {
     resumed.incrementAndGet()
+    latest = WeakReference(activity)
   }
 
   override fun onActivityPaused(activity: Activity) {
     resumed.updateAndGet { (it - 1).coerceAtLeast(0) }
+    if (latest?.get() === activity) latest = null
   }
 
   override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit

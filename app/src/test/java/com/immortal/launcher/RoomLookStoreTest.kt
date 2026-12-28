@@ -154,7 +154,8 @@ class RoomLookStoreTest {
 
   /** Where the feature is named at all. A later stage adds its own screens here, never a network route. */
   private val mayMention = setOf("FleetSecretPaths.kt", "WhosThereSettingsBlocks.kt", "HomeLauncherScreen.kt",
-      "PhotoFramePreviewActivity.kt", "PhotoDreamService.kt")
+      "PhotoFramePreviewActivity.kt", "PhotoDreamService.kt",
+      "ImmortalApp.kt") // only the "No current picture" card that a restart left owed
 
   @Test fun nothingElseInTheAppReachesIt() {
     val named = Regex("RoomLook[A-Z]|room_look|room\\.look") // plain RoomLook is a colour choice in the floor-plan editor
@@ -184,11 +185,15 @@ class RoomLookStoreTest {
   }
 
   @Test fun onlySettingsPairsForgetsAndAllows() {
-    fun callers(call: String) = kotlin().filter { Regex(call).containsMatchIn(it.readText()) }.map { it.name }.toSet()
+    // Other features have a "gate" too; a file that doesn't name this one can't hold ours ([nothingElseInTheAppReachesIt]).
+    val mine = kotlin().filter { "RoomLook" in it.readText() }
+    fun callers(call: String) = mine.filter { Regex(call).containsMatchIn(it.readText()) }.map { it.name }.toSet()
     assertEquals(setOf("RoomLookPairDialog.kt"), callers("RoomLookPortal\\.(find|pair|forget)\\("))
     assertEquals(setOf("RoomLookSettings.kt"), callers("RoomLookPortal\\.allow\\("))
     assertEquals(setOf("RoomLookSettings.kt"), callers("RoomLookPairDialog\\((?!onDismiss: )"))
-    assertEquals("the gate itself", setOf("RoomLookPortal.kt"), callers("gate\\(context\\)\\.(pair|forget|allow)\\("))
+    assertEquals("the gate itself", setOf("RoomLookPortal.kt"), callers("\\bgate\\.(pair|forget|allow)\\b"))
+    assertEquals("a press only", setOf("RoomLookOnPress.kt"), callers("\\bgate\\.begin\\("))
+    assertEquals(setOf("RoomLookPortal.kt"), callers("(?<!class )RoomLook(Listener|OnPress|Sender|Later)\\("))
     val dialog = File(sources, "RoomLookPairDialog.kt").readText()
     assertTrue("it shows the webhook id", "ApprovedSettingsDialog(RoomLookCopy.CONNECT, onDismiss, secure = true)" in dialog)
     val hold = dialog.substringAfter("HoldToConfirm(").substringBefore("\n          }\n")
@@ -234,10 +239,10 @@ class RoomLookStoreTest {
   }
 
   @Test fun aPictureLeavesOnlyThroughItsRequest() {
-    val calls = Regex("RoomLookSender\\(|\\.send\\(")
+    val calls = Regex("(?<!socket\\?|webSocket)\\.send\\(|::send\\b")
     val callers = kotlin().filter { it.name.startsWith("RoomLook") && it.name != "RoomLookSender.kt" }
         .filter { calls.containsMatchIn(it.readText()) }.map { it.name }
-    assertEquals("the picture screen, through its request", listOf("RoomLookActivity.kt"), callers)
+    assertEquals("the picture screen, through its request", setOf("RoomLookActivity.kt", "RoomLookOnPress.kt"), callers.toSet())
     val screen = File(sources, "RoomLookActivity.kt").readText() + File(sources, "RoomLookScreens.kt").readText()
     assertFalse(Regex("FileOutputStream|openFileOutput|cacheDir|filesDir|MediaStore|writeBytes|HttpURLConnection").containsMatchIn(screen))
     assertTrue("FLAG_SECURE comes before anything is drawn",
@@ -251,11 +256,30 @@ class RoomLookStoreTest {
     assertTrue("not kept during a post", "finally {\n    frame.wipe()" in compress)
   }
 
-  @Test fun onlyTheSettingsPageStartsTheScreen() {
+  @Test fun anUnpairedPortalDoesNothingAtStart() {
+    val app = File(sources, "ImmortalApp.kt").readText()
+    assertEquals(listOf("RoomLookPortal.afterStart(this)"), Regex("RoomLook[A-Z]\\w*[^\\n}]*\\)").findAll(app).map { it.value }.toList())
+    val portal = File(sources, "RoomLookPortal.kt").readText()
+    val start = portal.substringAfter("fun afterStart(").substringBefore("\n  }")
+    assertTrue(start.indexOf("if (!RoomLookStore.exists(context)) return") in 0 until start.indexOf("parts(context)"))
+    assertEquals("listens only after the gate's yes", 1, Regex("\\.listen\\(\\)").findAll(portal).count())
+    val allow = portal.substringAfter("fun allow(").substringBefore("\n  }")
+    assertTrue(allow.indexOf("?.let { return it }") in 0 until allow.indexOf("p.listen()"))
+  }
+
+  @Test fun aPressNeverWakesOrBrightensThePortal() {
+    val mine = kotlin().filter { it.name.startsWith("RoomLook") }.joinToString("\n") { it.readText() }
+    assertFalse(Regex("ScreenControl|WakeLock|setTurnScreenOn|setShowWhenLocked|FLAG_TURN_SCREEN_ON|FLAG_SHOW_WHEN_LOCKED|" +
+        "screenBrightness = |ACQUIRE_CAUSES_WAKEUP").containsMatchIn(mine))
+  }
+
+  @Test fun onlySettingsAndAPressStartTheScreen() {
     val starts = kotlin().filter { "RoomLookActivity::class" in it.readText() }.map { it.name }
-    assertEquals(listOf("RoomLookSettings.kt"), starts)
+    assertEquals(setOf("RoomLookSettings.kt", "RoomLookOnPress.kt"), starts.toSet())
     val gives = kotlin().filter { "RoomLookPass.shared.give(" in it.readText() }.map { it.name }
-    assertEquals(listOf("RoomLookPortal.kt"), gives)
+    assertEquals(setOf("RoomLookPortal.kt", "RoomLookOnPress.kt"), gives.toSet())
+    val press = File(sources, "RoomLookOnPress.kt").readText()
+    assertTrue("only after the gate's yes", "is RoomLookStart.Go -> withContext(Dispatchers.Main) { open(" in press)
     val row = File(sources, "RoomLookSettings.kt").readText().substringAfter("NavRow(RoomLookCopy.TRY,").substringBefore("\n    }\n")
     assertTrue("one tap, one screen", row.indexOf("if (tap.starts(") in 0 until row.indexOf("tryHere("))
     val rows = File(sources, "SettingsBlocks.kt").readText()

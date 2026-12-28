@@ -165,6 +165,51 @@ class RoomLookScreenTest {
     assertEquals(RoomLookSent.CANCELLED, ask.send(picture(), { noon }, { fine }))
   }
 
+  // --- a press ---------------------------------------------------------------------------------
+
+  /** Everything the room may be doing: refused, and not counted against the limits. */
+  @Test fun aPressAtTheWrongMomentChangesNothing() {
+    val noon = at("12:00")
+    val gate = RoomLookGate(repository())
+    fun press(facts: RoomLookFacts = fine, remoteQuiet: Boolean = true) =
+        (RoomLookOnPress.begin(gate, noon, facts, remoteQuiet) as? RoomLookStart.Refused)?.why
+    assertEquals(RoomLookRefusal.NOT_PAIRED, press())
+    assertNull(gate.pair(pairing, person))
+    assertEquals(RoomLookRefusal.NOT_ALLOWED, press())
+    assertNull(gate.allow(RoomLookTime.ONE_HOUR, noon, person, fine))
+    assertEquals("the phone remote taps", RoomLookRefusal.NEEDS_PERSON, press(remoteQuiet = false))
+    mapOf(fine.copy(screenAwake = false) to RoomLookRefusal.SCREEN_NOT_AWAKE, fine.copy(screenBright = false) to RoomLookRefusal.SCREEN_DIM,
+        fine.copy(inFront = false) to RoomLookRefusal.NOT_IN_FRONT, fine.copy(inCall = true) to RoomLookRefusal.IN_CALL,
+        fine.copy(alarm = true) to RoomLookRefusal.ALARM, fine.copy(kidsMode = true) to RoomLookRefusal.KIDS_MODE,
+        fine.copy(guestMode = true) to RoomLookRefusal.GUEST_MODE).forEach { (facts, why) -> assertEquals(why, press(facts)) }
+    assertNull("still allowed, and the first one counted", press())
+    assertEquals(RoomLookRefusal.ALREADY_RUNNING, press())
+  }
+
+  @Test fun quietHoursEndThePermissionAtAPress() {
+    val gate = RoomLookGate(repository())
+    assertNull(gate.pair(pairing, person))
+    assertNull(gate.allow(RoomLookTime.FOUR_HOURS, at("21:00"), person, fine))
+    val night = at("22:00", upMs = RoomLookFixtures.UP + RoomLookLimits.HOUR_MS)
+    assertEquals(RoomLookStart.Refused(RoomLookRefusal.QUIET_HOURS), RoomLookOnPress.begin(gate, night, fine, true))
+    assertFalse(gate.stillAllowed(night, fine))
+  }
+
+  @Test fun laterWorkRunsEvenAfterAFailedTaskAndItsThreadEnds() {
+    val warned = java.util.concurrent.CopyOnWriteArrayList<String>()
+    val later = RoomLookLater { warned += it }
+    val done = java.util.concurrent.CountDownLatch(1)
+    fun threads() = Thread.getAllStackTraces().keys.count { it.name == RoomLookLater.THREAD }
+    assertEquals("no thread before the first task", 0, threads())
+    later.run(0) { error("secret text") }
+    later.run(10) { done.countDown() }
+    assertTrue(done.await(10, java.util.concurrent.TimeUnit.SECONDS))
+    assertEquals(listOf("room picture task failed: IllegalStateException"), warned)
+    val end = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(20)
+    while (threads() > 0 && System.nanoTime() < end) Thread.sleep(50)
+    assertEquals(0, threads())
+  }
+
   // --- upright -----------------------------------------------------------------------------------
 
   /** 4x2 with two chroma pairs: Y rows abcd, efgh; then V1 U1 V2 U2. */

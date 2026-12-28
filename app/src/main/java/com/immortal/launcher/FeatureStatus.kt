@@ -112,7 +112,7 @@ object FeatureRegistry {
           id = "room_picture",
           title = "Pictures for Home Assistant",
           stage = FeatureStage.EXPERIMENTAL,
-          note = "Not finished: Home Assistant can be connected but can't ask yet, and none of it was tried with a real one.")
+          note = "Not tried with a real Home Assistant yet, and nobody has checked it on a Portal.")
 
   val all: List<FeatureStatus> =
       listOf(HOME_ASSISTANT_EXTRAS, WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK, SPOKEN_ANNOUNCEMENTS, SWIPE_PHOTOS,

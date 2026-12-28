@@ -51,7 +51,7 @@ internal fun RoomLookSettingsBlock() {
   SectionLabel(RoomLookCopy.SECTION)
   Card {
     CompositionLocalProvider(LocalApprovedSettingsHelp provides RoomLookCopy.HELP) {
-      ToggleRow(RoomLookCopy.SWITCH, allowed, enabled = allowed, feature = FeatureRegistry.ROOM_PICTURE) { on ->
+      ToggleRow(RoomLookCopy.SWITCH, allowed, enabled = setup?.paired == true || allowed, feature = FeatureRegistry.ROOM_PICTURE) { on ->
         problem = null
         if (on) choosing = true else RoomLookPortal.stop()
       }

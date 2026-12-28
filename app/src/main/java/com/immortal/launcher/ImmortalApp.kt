@@ -139,6 +139,8 @@ class ImmortalApp : Application() {
       StartupStep("SharedTimers") { SharedTimersFeature.install(this) },
       StartupStep("Chores") { ChoresFeature.install(this) },
       StartupStep("Doorbell") { DoorbellFeature.install(this) },
+      // A Home Assistant that may still show the last room picture; nothing where none was ever paired.
+      StartupStep("RoomLook") { RoomLookPortal.afterStart(this) },
       // Home Control Center: background alert subscription for Portal-wide banners (if enabled).
       StartupStep("ControlCenter") { ControlCenter.install(this) },
       // Leak/smoke/CO/gas takeovers seen by another Portal show here too (deduped per alert).

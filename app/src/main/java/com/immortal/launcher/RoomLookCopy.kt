@@ -18,7 +18,7 @@ internal object RoomLookCopy {
   const val HELP = "Off unless someone turns it on here. One picture at a time, never sound. Everyone in the room sees a " +
       "countdown and can say no."
   const val NOT_CONNECTED = "Home Assistant isn’t connected for pictures yet, so this stays off. You can still try a picture here."
-  const val CONNECTED_ONLY = "Home Assistant is connected. It can’t ask for a picture in this version yet."
+  const val CONNECTED = "Home Assistant is connected and can’t ask for a picture until someone here allows it."
   const val CHANGED = "Home Assistant’s address or token changed. Connect it for pictures again."
   const val LOST = "What this Portal keeps about Home Assistant can’t be read. Try again later, or forget it and connect again."
   const val HOLD_TITLE = "Let Home Assistant ask for a picture?"
@@ -82,7 +82,7 @@ internal object RoomLookCopy {
   fun standing(setup: RoomLookSetup): String = when {
     !setup.readable -> LOST
     !setup.paired -> NOT_CONNECTED
-    else -> CONNECTED_ONLY
+    else -> CONNECTED
   }
 
   /** Why the pairing wasn't kept. */
@@ -137,7 +137,7 @@ internal object RoomLookCopy {
   fun refusal(why: RoomLookRefusal): String = when (why) {
     RoomLookRefusal.NEEDS_PERSON -> "Touch this Portal’s own screen to do this. It has to wait until 2 minutes after the phone " +
         "remote was used or Hearthpane started."
-    RoomLookRefusal.NO_CAMERA_PERMISSION -> "Hearthpane needs the camera permission for a picture."
+    RoomLookRefusal.NO_CAMERA_PERMISSION -> "Hearthpane needs the camera permission. “Try a picture here” asks for it."
     RoomLookRefusal.QUIET_HOURS -> "No pictures in quiet hours (Sounds › Chimes)."
     RoomLookRefusal.SCREEN_DIM -> "The screen is too dim. Make it brighter so everyone can see the countdown."
     RoomLookRefusal.IN_CALL -> "Not during a call."

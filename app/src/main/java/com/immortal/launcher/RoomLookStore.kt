@@ -217,16 +217,20 @@ internal class RoomLookRepository(private val secure: YtSecureStore, private val
   }
 }
 
-/** This Portal's store and clock. [RoomLookPortal] opens it; the listener is a later stage. */
+/** This Portal's store and clock. [RoomLookPortal] opens it. */
 internal object RoomLookStore {
   private const val ALIAS = "hearthpane.room.look"
   private const val FILE = "look.bin"
   @Volatile private var repo: RoomLookRepository? = null
 
   fun repository(context: Context): RoomLookRepository = repo ?: synchronized(this) {
-    repo ?: RoomLookRepository(YtKeystoreSecureStore(
-        File(File(context.applicationContext.noBackupFilesDir, RoomLookRepository.DIR), FILE), ALIAS)).also { repo = it }
+    repo ?: RoomLookRepository(YtKeystoreSecureStore(file(context), ALIAS)).also { repo = it }
   }
+
+  /** Was anything ever stored here? Opens nothing. */
+  fun exists(context: Context): Boolean = file(context).isFile
+
+  private fun file(context: Context) = File(File(context.applicationContext.noBackupFilesDir, RoomLookRepository.DIR), FILE)
 
   fun now(context: Context): RoomLookMoment = RoomLookMoment(System.currentTimeMillis(), SystemClock.elapsedRealtime(),
       Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1))
