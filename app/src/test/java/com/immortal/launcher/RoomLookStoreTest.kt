@@ -183,6 +183,38 @@ class RoomLookStoreTest {
     assertTrue("$named", named.isEmpty())
   }
 
+  @Test fun onlySettingsPairsForgetsAndAllows() {
+    fun callers(call: String) = kotlin().filter { Regex(call).containsMatchIn(it.readText()) }.map { it.name }.toSet()
+    assertEquals(setOf("RoomLookPairDialog.kt"), callers("RoomLookPortal\\.(find|pair|forget)\\("))
+    assertEquals(setOf("RoomLookSettings.kt"), callers("RoomLookPortal\\.allow\\("))
+    assertEquals(setOf("RoomLookSettings.kt"), callers("RoomLookPairDialog\\((?!onDismiss: )"))
+    assertEquals("the gate itself", setOf("RoomLookPortal.kt"), callers("gate\\(context\\)\\.(pair|forget|allow)\\("))
+    val dialog = File(sources, "RoomLookPairDialog.kt").readText()
+    assertTrue("it shows the webhook id", "ApprovedSettingsDialog(RoomLookCopy.CONNECT, onDismiss, secure = true)" in dialog)
+    val hold = dialog.substringAfter("HoldToConfirm(").substringBefore("\n          }\n")
+    assertTrue("held, and asked at that moment", hold.indexOf("person(held = true)") in 0 until hold.indexOf("pair(context,"))
+  }
+
+  @Test fun settingsOffersToForgetWhateverIsLeft() {
+    assertEquals(RoomLookSetup(paired = false, kept = false, readable = true), RoomLookSetup.of(repository()))
+    assertEquals(RoomLookSetup(paired = true, kept = true, readable = true), RoomLookSetup.of(repository(MemoryStore(RoomLookCodec.encode(full)))))
+    val owed = RoomLookCodec.encode(full.copy(pairing = null))
+    assertEquals(RoomLookSetup(paired = false, kept = true, readable = true), RoomLookSetup.of(repository(MemoryStore(owed))))
+    val lost = repository(MemoryStore(RoomLookCodec.encode(full), unreadable = true))
+    assertEquals(RoomLookSetup(paired = false, kept = true, readable = false), RoomLookSetup.of(lost))
+    RoomLookGate(lost).forget { }
+    assertEquals(RoomLookSetup(paired = false, kept = false, readable = true), RoomLookSetup.of(lost))
+  }
+
+  @Test fun pairingNeedsAPersonHoldingTheButtonHere() {
+    val person = RoomLookFixtures.person
+    listOf(person.copy(held = false), person.copy(remoteQuiet = false), person.copy(appUpMs = 0L)).forEach {
+      val store = MemoryStore()
+      assertEquals(RoomLookRefusal.NEEDS_PERSON, RoomLookGate(repository(store)).pair(pairing, it))
+      assertNull(store.text)
+    }
+  }
+
   @Test fun fleetFileRoutesRefuseTheStore() {
     val root = File(Files.createTempDirectory("app").toFile(), "no_backup")
     val dir = File(root, RoomLookRepository.DIR).apply { mkdirs() }

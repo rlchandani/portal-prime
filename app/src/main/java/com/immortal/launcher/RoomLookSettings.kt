@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -40,7 +41,9 @@ internal fun RoomLookSettingsBlock() {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val allowed by RoomLookPortal.allowed.collectAsState()
-  val paired by produceState(false) { value = withContext(Dispatchers.IO) { RoomLookPortal.paired(context) } }
+  var changes by remember { mutableIntStateOf(0) }
+  val setup by produceState<RoomLookSetup?>(null, changes, allowed) { value = withContext(Dispatchers.IO) { RoomLookPortal.setup(context) } }
+  var pairing by remember { mutableStateOf(false) }
   var choosing by remember { mutableStateOf(false) }
   var problem by remember { mutableStateOf<String?>(null) }
   val tap = remember { RoomLookTap() }
@@ -48,7 +51,7 @@ internal fun RoomLookSettingsBlock() {
   SectionLabel(RoomLookCopy.SECTION)
   Card {
     CompositionLocalProvider(LocalApprovedSettingsHelp provides RoomLookCopy.HELP) {
-      ToggleRow(RoomLookCopy.SWITCH, allowed, enabled = paired || allowed, feature = FeatureRegistry.ROOM_PICTURE) { on ->
+      ToggleRow(RoomLookCopy.SWITCH, allowed, enabled = allowed, feature = FeatureRegistry.ROOM_PICTURE) { on ->
         problem = null
         if (on) choosing = true else RoomLookPortal.stop()
       }
@@ -64,9 +67,28 @@ internal fun RoomLookSettingsBlock() {
         }
       }
     }
+    if (setup?.paired == false) {
+      Divider()
+      NavRow(RoomLookCopy.CONNECT, subLabel = RoomLookCopy.CONNECT_HELP) {
+        val here = RoomLookPortal.person(held = false).here
+        problem = if (here) null else RoomLookCopy.refusal(RoomLookRefusal.NEEDS_PERSON)
+        pairing = here
+      }
+    }
+    if (setup?.kept == true) {
+      Divider()
+      RoomLookForgetRow { result ->
+        problem = result
+        changes++
+      }
+    }
   }
-  val state = problem ?: rememberRoomLookLine() ?: RoomLookCopy.NOT_CONNECTED.takeIf { !paired }
+  val state = problem ?: rememberRoomLookLine() ?: setup?.let(RoomLookCopy::standing)
   if (state != null) FooterNote(state)
+  if (pairing) RoomLookPairDialog(onDismiss = { pairing = false }) {
+    pairing = false
+    changes++
+  }
   if (choosing) RoomLookAllowDialog(onDismiss = { choosing = false }) { time ->
     val person = RoomLookPortal.person(held = true)
     choosing = false

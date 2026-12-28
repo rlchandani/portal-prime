@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 
 internal val LocalApprovedRequestedControl = staticCompositionLocalOf<String?> { null }
 
@@ -157,16 +158,21 @@ internal fun ApprovedSettingsBackButton(label: String, modifier: Modifier = Modi
     }
 }
 
-/** Fixed, readable dialog pattern shared by enum pickers, numeric editors and consent. */
+/**
+ * Fixed, readable dialog pattern shared by enum pickers, numeric editors and consent. [secure]: it shows a secret, so
+ * no screenshot or screen share may have it.
+ */
 @Composable
 internal fun ApprovedSettingsDialog(
     title: String,
     onDismiss: () -> Unit,
     help: String? = null,
+    secure: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     if (!LocalApprovedLauncherPageActive.current) return
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) { ProvideHearthpaneTouchTargets {
+    val secrecy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = secrecy)) { ProvideHearthpaneTouchTargets {
         Surface(
             color = IosCard,
             shape = RoundedCornerShape(28.dp),

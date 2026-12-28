@@ -129,8 +129,10 @@ The Kotlin package is flat; files are grouped by name prefix:
 - **Smart home (MQTT):** `Mqtt*`; every socket write goes through `MqttOutbox`, optional entities are `MqttExtra*`
 - **This Portal's own camera (camera 0):** whoever opens it holds a `CameraOwner` lease and opens through `CameraOpen`; `CameraUser` is the order (call, video message,
   face set-up, face glance, room picture, wave). A second open of the same camera cuts off the first (`CameraOwnerTest`).
-- **One picture of this room for Home Assistant (unfinished: no pairing, no listener, nothing sends):** `RoomLookGate` says yes or no
+- **One picture of this room for Home Assistant (unfinished: can be paired, but no listener and nothing sends):** `RoomLookGate` says yes or no
   over `RoomLookPolicy`, `RoomLookWindow` (how long) and `RoomLookLimits`; `RoomLookStore` is sealed and on this Portal only; `RoomLookSender` posts a `RoomLookPicture`, HTTPS only.
+  `RoomLookPairDialog` pairs it (button, person, webhook) with what `RoomLookFinder` reads over `RoomLookHa`; the person whose token the
+  Portals use can't be chosen, because every Portal acts in Home Assistant as that user.
   `RoomLookActivity` shows countdown, preview and picture over `RoomLookSession`, and opens only with a `RoomLookPass`. Never
   add a fleet action, remote route, MQTT entity or `SettingSpec` for it (`RoomLookStoreTest` fails if you do).
 - **Notifications and spoken announcements:** `NotifyDelivery` (pure) + `NotifyAndroid` serve both MQTT and the fleet

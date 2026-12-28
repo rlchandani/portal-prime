@@ -16,9 +16,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/** What Settings shows about the pairing. [kept]: there is something to forget. [readable]: false while the store can't be read. */
+internal data class RoomLookSetup(val paired: Boolean, val kept: Boolean, val readable: Boolean) {
+  companion object {
+    fun of(store: RoomLookRepository): RoomLookSetup {
+      val state = store.state
+      val readable = store.readable
+      return RoomLookSetup(state.pairing != null, !readable || state.pairing != null || state.owedCards.isNotEmpty(), readable)
+    }
+  }
+}
+
 /**
- * This Portal's one [RoomLookGate], for the settings page and the "Pictures allowed until" line. Nothing can turn it on
- * yet, because no Home Assistant can be paired. The calls that read the store or the facts belong on a worker thread.
+ * This Portal's one [RoomLookGate], for the settings page and the "Pictures allowed until" line. The calls that read the
+ * store, the facts or Home Assistant belong on a worker thread.
  */
 internal object RoomLookPortal {
   @Volatile private var gate: RoomLookGate? = null
@@ -30,7 +41,21 @@ internal object RoomLookPortal {
     gate ?: RoomLookGate(RoomLookStore.repository(context)) { allowedState.value = false }.also { gate = it }
   }
 
-  fun paired(context: Context): Boolean = RoomLookStore.repository(context).state.pairing != null
+  fun setup(context: Context): RoomLookSetup = RoomLookSetup.of(RoomLookStore.repository(context))
+
+  /** What can be paired, from the Home Assistant this Portal is connected to. */
+  fun find(context: Context): RoomLookFound = RoomLookFinder().find(HaConfig.baseUrl(context), HaConfig.token(context))
+
+  /** Null when paired: [button], pressed by [user], may ask once pictures are allowed. */
+  fun pair(context: Context, found: RoomLookFound.Choices, button: RoomLookChoice, user: RoomLookChoice,
+           person: RoomLookPerson): RoomLookRefusal? {
+    if (RoomLookPairing.mark(HaConfig.baseUrl(context), HaConfig.token(context)) != found.haMark) return RoomLookRefusal.HA_CHANGED
+    val pairing = RoomLookPairing.of(found.target, user.id, found.haMark, button.id) ?: return RoomLookRefusal.NOT_PAIRED
+    return gate(context).pair(pairing, person)
+  }
+
+  /** Anyone may, also when the store's key is lost. */
+  fun forget(context: Context): RoomLookForgotten = gate(context).forget { }
 
   /** Who is touching the screen right now ([RoomLookPerson]). Ask at the touch, not later. */
   fun person(held: Boolean): RoomLookPerson = RoomLookPerson(held, CallInPerson.confirmed(System.currentTimeMillis()),

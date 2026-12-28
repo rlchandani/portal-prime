@@ -177,6 +177,17 @@ class RoomLookScreenTest {
     assertEquals("Camera covered or too dark", RoomLookCopy.end(RoomLookEnd.CoveredOrDark))
   }
 
+  @Test fun aHomeAssistantWithoutHttpsIsToldPlainly() {
+    val words = RoomLookCopy.problem(RoomLookProblem.NO_HTTPS)
+    assertTrue(words, "http://" in words && "isn’t encrypted" in words && "https://" in words)
+    assertTrue("certificate" in RoomLookCopy.problem(RoomLookProblem.CERTIFICATE))
+    assertEquals(RoomLookProblem.entries.size, RoomLookProblem.entries.map(RoomLookCopy::problem).toSet().size)
+  }
+
+  @Test fun theCameraLinesAreWhatThePushCameraReads() = assertEquals(
+      "camera:\n  - platform: push\n    name: Portal picture\n    webhook_id: ${RoomLookFixtures.HOOK}",
+      RoomLookCopy.cameraLines(RoomLookFixtures.HOOK))
+
   @Test fun theCountdownAndThePictureAreSpoken() {
     val spoken = ((5 downTo 1).map { RoomLookStep.Countdown(it) } + RoomLookStep.Taking).map { RoomLookCopy.spoken("A picture.", it) }
     assertEquals(listOf("A picture. 5", "4", "3", "2", "1", "Taking picture"), spoken)

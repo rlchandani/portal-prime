@@ -36,13 +36,17 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** The in-person button: a 2 s press-and-hold ([CallInPerson.HOLD_MS]) that fills as it is held. A tap does nothing. */
 @Composable
-internal fun HoldToConfirm(modifier: Modifier = Modifier, onHeld: () -> Unit) {
+internal fun HoldToConfirm(modifier: Modifier = Modifier, onHeld: () -> Unit) = HoldToConfirm(HOLD_LABEL, modifier, onHeld)
+
+/** The same button with its own words, for something that isn't turned on. */
+@Composable
+internal fun HoldToConfirm(label: String, modifier: Modifier = Modifier, onHeld: () -> Unit) {
   val p = LocalApprovedPalette.current
   val held by rememberUpdatedState(onHeld)
   var holding by remember { mutableStateOf(false) }
   val fill by animateFloatAsState(if (holding) 1f else 0f, tween(if (holding) CallInPerson.HOLD_MS.toInt() else RESET_MS), label = "hold")
   Box(modifier.height(Sizes.primaryTarget).background(p.surface2, RoundedCornerShape(50))
-      .semantics { role = Role.Button; contentDescription = HOLD_LABEL }
+      .semantics { role = Role.Button; contentDescription = label }
       .pointerInput(Unit) {
         detectTapGestures(onPress = {
           holding = true
@@ -52,7 +56,7 @@ internal fun HoldToConfirm(modifier: Modifier = Modifier, onHeld: () -> Unit) {
         })
       }) {
     Box(Modifier.fillMaxHeight().fillMaxWidth(fill).background(CallColors.Ok, RoundedCornerShape(50)))
-    Text(if (holding) "Keep holding…" else HOLD_LABEL, color = if (fill > HALF) Color.White else p.text,
+    Text(if (holding) "Keep holding…" else label, color = if (fill > HALF) Color.White else p.text,
         fontSize = Sizes.actionButton, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
   }
 }
