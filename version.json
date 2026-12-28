@@ -1,6 +1,6 @@
 {
-  "versionCode": 379,
-  "versionName": "1.386",
+  "versionCode": 380,
+  "versionName": "1.387",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "What you sign out of or tell Jarvis to forget now stays gone, even if the Portal restarts right after. Small fix to call chimes."
+  "notes": "Listening for Hey Jarvis takes less work for the Portal. When it opens stays exactly the same."
 }
