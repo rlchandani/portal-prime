@@ -1,6 +1,6 @@
 {
-  "versionCode": 382,
-  "versionName": "1.389",
+  "versionCode": 383,
+  "versionName": "1.390",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "New to try, off until someone at the Portal connects it: Home Assistant can ask for one picture of the room. Everyone sees a countdown and can say no. Needs an https address. In Settings, People, Privacy & Camera."
+  "notes": "Pictures for Home Assistant (a trial, off until someone at the Portal allows them) can now also be asked for while the Portal's own screensaver shows your photos. Hearthpane's photos come up first, then the countdown. Not overnight or in an empty room."
 }
