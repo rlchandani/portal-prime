@@ -131,6 +131,16 @@ internal class RoomLookGate(private val store: RoomLookRepository, private val o
     return null
   }
 
+  /**
+   * Is there still a permission? Ends one that is over, exactly as [begin] would, and also when the saved Home Assistant
+   * changed. For [RoomLookListener], which must not listen a moment longer.
+   */
+  @Synchronized
+  fun stillAllowed(now: RoomLookMoment, facts: RoomLookFacts): Boolean {
+    refusal(now, facts)
+    return grant != null && !forgetting
+  }
+
   /** A request arrived. [RoomLookStart.Go] has counted it against the limits; end it with [finished]. */
   @Synchronized
   fun begin(now: RoomLookMoment, facts: RoomLookFacts): RoomLookStart {
