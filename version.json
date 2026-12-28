@@ -1,6 +1,6 @@
 {
-  "versionCode": 381,
-  "versionName": "1.388",
+  "versionCode": 382,
+  "versionName": "1.389",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Calls come first when something else is using the camera; the photo wave steps aside and comes back. New to try in Settings, People, Privacy & Camera: take a picture on this Portal. It stays on the Portal."
+  "notes": "New to try, off until someone at the Portal connects it: Home Assistant can ask for one picture of the room. Everyone sees a countdown and can say no. Needs an https address. In Settings, People, Privacy & Camera."
 }
