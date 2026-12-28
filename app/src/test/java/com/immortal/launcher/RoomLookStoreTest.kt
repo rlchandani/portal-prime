@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import com.immortal.launcher.RoomLookFixtures.BUTTON
 import com.immortal.launcher.RoomLookFixtures.HOOK
 import com.immortal.launcher.RoomLookFixtures.MemoryStore
 import com.immortal.launcher.RoomLookFixtures.USER
@@ -41,6 +42,7 @@ class RoomLookStoreTest {
     val good = RoomLookCodec.encode(full)
     listOf(null, "", "not json", "[]", "{}", good.replace("\"v\":1", "\"v\":2"), good.replace("https:", "http:"),
         good.replace(HOOK, "short"), good.replace(USER, "someone"), good.replace(mark, "x"),
+        good.replace(BUTTON, "switch.lamp"), good.replace("\"button\"", "\"other\""),
         good.replace("https://old.example", "http://old.example"), good.replace(OLD_HOOK, "short"), good.replace("[[", "[7,["),
         """{"v":1,"cards":true,"asked":[]}""", """{"v":1,"asked":[]}""",
         """{"v":1,"cards":[],"asked":[],"pair":null}""", """{"v":1,"cards":[],"asked":[],"pair":"x"}""",
@@ -121,6 +123,16 @@ class RoomLookStoreTest {
         RoomLookTarget.of("https://ha.example:8123/ha/", HOOK)?.url().toString())
   }
 
+  @Test fun onlyAButtonAndAUserIdMakeAPairing() {
+    val target = RoomLookFixtures.target
+    assertNotNull(RoomLookPairing.of(target, USER, mark, "button.doorway_picture"))
+    listOf("", "button.", "switch.lamp", "button.A", "button.a/../b", "xinput_button.a").forEach {
+      assertNull(it, RoomLookPairing.of(target, USER, mark, it))
+    }
+    listOf("", "null", USER.uppercase(), USER.dropLast(1)).forEach { assertNull(it, RoomLookPairing.of(target, it, mark, BUTTON)) }
+    assertEquals("https://ha.example/api/states", target.api("api/states").toString())
+  }
+
   @Test fun aNewWebhookIdIsLongAndNeverTheSame() {
     val a = RoomLookTarget.newWebhookId()
     assertEquals(64, a.length)
@@ -130,7 +142,7 @@ class RoomLookStoreTest {
 
   @Test fun printingTheStateShowsNoSecret() {
     val text = "$full ${full.pairing} ${full.pairing?.target}"
-    listOf(HOOK, OLD_HOOK, USER, mark, "ha.example", "old.example").forEach { assertFalse(it, it in text) }
+    listOf(HOOK, OLD_HOOK, USER, mark, BUTTON, "ha.example", "old.example").forEach { assertFalse(it, it in text) }
   }
 
   // --- who can't reach it -------------------------------------------------------------------------

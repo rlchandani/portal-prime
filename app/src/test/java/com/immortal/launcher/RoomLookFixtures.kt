@@ -17,8 +17,9 @@ internal object RoomLookFixtures {
   val mark: String = checkNotNull(RoomLookPairing.mark("https://ha.example", "fixture-token"))
   const val HOOK = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
   const val USER = "aaaabbbbccccddddeeeeffff00001111"
+  const val BUTTON = "input_button.portal_picture"
   val target: RoomLookTarget = checkNotNull(RoomLookTarget.of("https://ha.example", HOOK))
-  val pairing: RoomLookPairing = checkNotNull(RoomLookPairing.of(target, USER, mark))
+  val pairing: RoomLookPairing = checkNotNull(RoomLookPairing.of(target, USER, mark, BUTTON))
   val person = RoomLookPerson(held = true, remoteQuiet = true, appUpMs = CallInPerson.REMOTE_QUIET_MS)
 
   const val BOOT = 7

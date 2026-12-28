@@ -25,7 +25,10 @@ import org.json.JSONObject
  * Home Assistant connection can be replaced from outside (`ha_adopt`). The webhook id is a secret; [toString] is redacted.
  */
 internal class RoomLookTarget private constructor(val base: String, val webhookId: String) {
-  fun url(): HttpUrl? = parse(base)?.newBuilder()?.addPathSegments(WEBHOOK_PATH)?.addPathSegment(webhookId)?.build()
+  fun url(): HttpUrl? = api(WEBHOOK_PATH)?.newBuilder()?.addPathSegment(webhookId)?.build()
+
+  /** Another address of the same Home Assistant, such as "api/states". */
+  fun api(path: String): HttpUrl? = parse(base)?.newBuilder()?.addPathSegments(path)?.build()
 
   override fun equals(other: Any?): Boolean = other is RoomLookTarget && other.base == base && other.webhookId == webhookId
   override fun hashCode(): Int = 31 * base.hashCode() + webhookId.hashCode()
@@ -50,16 +53,22 @@ internal class RoomLookTarget private constructor(val base: String, val webhookI
   }
 }
 
-/** The one Home Assistant user who may ask, and where the picture goes. [toString] is redacted. */
-internal data class RoomLookPairing(val target: RoomLookTarget, val userId: String, val haMark: String) {
+/** The one Home Assistant user who may ask, the [button] they press, and where the picture goes. [toString] is redacted. */
+internal data class RoomLookPairing(val target: RoomLookTarget, val userId: String, val haMark: String, val button: String) {
   override fun toString(): String = "RoomLookPairing(hidden)"
 
   companion object {
     private val USER = Regex("[0-9a-f]{32}")
     private val MARK = Regex("[0-9a-f]{64}")
+    private val BUTTON = Regex("(input_button|button)\\.[a-z0-9_]{1,128}")
 
-    fun of(target: RoomLookTarget?, userId: String, haMark: String): RoomLookPairing? =
-        if (target != null && USER.matches(userId) && MARK.matches(haMark)) RoomLookPairing(target, userId, haMark) else null
+    fun of(target: RoomLookTarget?, userId: String, haMark: String, button: String): RoomLookPairing? =
+        if (target != null && isUser(userId) && MARK.matches(haMark) && isButton(button)) RoomLookPairing(target, userId, haMark, button)
+        else null
+
+    fun isUser(id: String): Boolean = USER.matches(id)
+
+    fun isButton(id: String): Boolean = BUTTON.matches(id)
 
     /** A fingerprint of the saved connection: tells that it changed without keeping it. Null when there is none. */
     fun mark(url: String, token: String): String? {
@@ -89,7 +98,8 @@ internal object RoomLookCodec {
         .put("cards", JSONArray().also { a -> s.owedCards.forEach { t -> a.put(JSONArray().put(t.base).put(t.webhookId)) } })
         .put("asked", JSONArray().also { a -> s.asked.forEach { m -> a.put(JSONArray().put(m.wallMs).put(m.elapsedMs).put(m.boot)) } })
     s.pairing?.let { p ->
-      o.put("pair", JSONObject().put("base", p.target.base).put("hook", p.target.webhookId).put("user", p.userId).put("mark", p.haMark))
+      o.put("pair", JSONObject().put("base", p.target.base).put("hook", p.target.webhookId).put("user", p.userId).put("mark", p.haMark)
+          .put("button", p.button))
     }
     return o.toString()
   }
@@ -126,7 +136,8 @@ internal object RoomLookCodec {
 
   private fun pairing(o: JSONObject): RoomLookPairing? {
     val target = RoomLookTarget.of(o.opt("base") as? String ?: return null, o.opt("hook") as? String ?: return null)
-    return RoomLookPairing.of(target, o.opt("user") as? String ?: return null, o.opt("mark") as? String ?: return null)
+    return RoomLookPairing.of(target, o.opt("user") as? String ?: return null, o.opt("mark") as? String ?: return null,
+        o.opt("button") as? String ?: return null)
   }
 
   private fun whole(raw: Any?): Long? = when (raw) {

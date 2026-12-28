@@ -82,7 +82,8 @@ class RoomLookTransitionsTest {
   }
 
   private fun pair(target: RoomLookTarget = home) =
-      gate.pair(checkNotNull(RoomLookPairing.of(target, RoomLookFixtures.USER, RoomLookFixtures.mark)), person)
+      gate.pair(checkNotNull(RoomLookPairing.of(target, RoomLookFixtures.USER, RoomLookFixtures.mark,
+          RoomLookFixtures.BUTTON)), person)
 
   private fun allow(now: RoomLookMoment = noon) = gate.allow(RoomLookTime.FOUR_HOURS, now, person, fine)
 
