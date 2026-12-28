@@ -6,7 +6,7 @@
  */
 package com.immortal.launcher.settings
 
-import com.immortal.launcher.FleetKnownConfig
+import com.immortal.launcher.FleetConfigValues
 import com.immortal.launcher.OtaWaitConfig
 import com.immortal.launcher.PrefsPortal
 import com.immortal.launcher.SettingsPageIds
@@ -61,13 +61,13 @@ class UpdateSettingsTest {
   }
 
   @Test fun theFleetReadsAndWritesTheSameValue() {
-    assertEquals("0", FleetKnownConfig.values(context)[OtaWaitConfig.FLEET_KEY])
-    FleetKnownConfig.set(context, OtaWaitConfig.FLEET_KEY, "3")
+    assertEquals("0", FleetConfigValues.values(context)[OtaWaitConfig.FLEET_KEY])
+    FleetConfigValues.set(context, OtaWaitConfig.FLEET_KEY, "3")
     assertEquals(3, days())
     apply("7")
-    assertEquals("7", FleetKnownConfig.values(context)[OtaWaitConfig.FLEET_KEY])
-    FleetKnownConfig.set(context, "wall", "north")
-    assertEquals("north", FleetKnownConfig.values(context)["wall"])
+    assertEquals("7", FleetConfigValues.values(context)[OtaWaitConfig.FLEET_KEY])
+    FleetConfigValues.set(context, "wall", "north")
+    assertEquals("north", FleetConfigValues.values(context)["wall"])
     assertNull(OtaWaitConfig.parse("north"))
   }
 }

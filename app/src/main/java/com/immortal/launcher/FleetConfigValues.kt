@@ -11,7 +11,7 @@ import com.immortal.launcher.settings.UpdateSettings
 import org.json.JSONObject
 
 /** The fleet's `/config` values: free-form ones, plus the real settings it may change ([OtaWaitConfig.FLEET_KEY]). */
-internal object FleetKnownConfig {
+internal object FleetConfigValues {
   fun set(context: Context, key: String, value: String) {
     // Through the registry, so an open Settings page shows the change.
     if (key == OtaWaitConfig.FLEET_KEY) UpdateSettings.domain.apply(context, JSONObject().put(UpdateSettings.WAIT_DAYS, value))

@@ -89,8 +89,8 @@ internal class FleetAndroidHost(private val context: Context) :
   // --- FleetSettings ----------------------------------------------------------
 
   override fun setName(name: String) = FleetConfig.setName(context, name)
-  override fun setConfigValue(key: String, value: String) = FleetKnownConfig.set(context, key, value)
-  override fun configValues(): Map<String, String> = FleetKnownConfig.values(context)
+  override fun setConfigValue(key: String, value: String) = FleetConfigValues.set(context, key, value)
+  override fun configValues(): Map<String, String> = FleetConfigValues.values(context)
   override fun calendarJson(): JSONObject = FleetCalendar.toJson(ScreensaverConfig.load(context))
   override fun applyCalendar(body: JSONObject): List<String> = FleetCalendar.apply(context, body)
   override fun screensaverJson(): JSONObject = FleetScreensaver.toJson(ScreensaverConfig.load(context))
