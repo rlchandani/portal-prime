@@ -30,7 +30,7 @@ class WhosTherePeopleTest {
     var stuck = false
     override fun load(): String? = file?.also { if (!key) throw IOException("key gone") }
     override fun save(text: String) { if (stuck) throw IOException("disk"); key = true; file = text }
-    override fun clear() { if (!stuck) file = null }
+    override fun clear() { if (stuck) throw IOException("disk"); file = null }
     fun names() = load()?.let(WhosThereCodec::decode)?.people.orEmpty().map { it.name }
   }
 

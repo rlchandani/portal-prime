@@ -26,7 +26,12 @@ interface YtSecureStore {
   /** The stored plaintext, or null when nothing is stored. May throw if the key is gone. */
   fun load(): String?
   fun save(text: String)
+  /** Throws when what is stored couldn't be deleted. */
   fun clear()
+  /** The ids given to [saveRemoved], kept apart from the text and readable without a key. */
+  fun loadRemoved(): Set<String> = emptySet()
+  /** Remembers which accounts are gone although the stored text may still have them. Ids only, never a token. */
+  fun saveRemoved(ids: Set<String>) = Unit
 }
 
 /** An account plus its refresh token. [toString] is redacted. */
@@ -86,7 +91,8 @@ internal object YtAccountCodec {
  *
  * Without a readable file there are no accounts. When it may only be out of reach, the next change reads it again first,
  * and it is never written over; when it is lost for good, signing in again starts a new one. Until everything is read and
- * stored it is also tried again by itself through [later] (a delay in ms and what to do then).
+ * stored it is also tried again by itself through [later] (a delay in ms and what to do then). Who was signed out before
+ * that worked is remembered in a small file of its own, so a restart doesn't bring them back.
  */
 internal class YtAccountStore(
     private val secure: YtSecureStore,
@@ -95,13 +101,15 @@ internal class YtAccountStore(
   private val mutex = Mutex()
   /** The file is there but couldn't be read when it was last needed. */
   @Volatile private var unread = false
-  /** Signed out while the file couldn't be read: left out of it once it can. Used under [mutex]. */
-  private var removed: Set<String> = emptySet()
-  /** The last write failed: the change is only in memory. */
-  private var unsaved = false
+  /** The removed ids on disk; null when that isn't known. Used under [mutex]. */
+  private var removedOnDisk: Set<String>? = runCatching { secure.loadRemoved() }.getOrNull()
+  /** Signed out, but maybe still in the file: left out of it when it is read. Used under [mutex]. */
+  private var removed: Set<String> = removedOnDisk.orEmpty()
+  /** The last write failed: the change is only in memory. Or an earlier run left a sign-out to be stored. */
+  private var unsaved = removed.isNotEmpty()
   /** A next try is planned. This and [unsaved] are used under [mutex]. */
   private var trying = false
-  private val state = MutableStateFlow(read() ?: YtAccountsSnapshot.EMPTY)
+  private val state = MutableStateFlow(withStored(YtAccountsSnapshot.EMPTY))
 
   private val accountsState = MutableStateFlow(state.value.accounts.map { it.account })
   private val activeState = MutableStateFlow(state.value.active?.account)
@@ -120,6 +128,7 @@ internal class YtAccountStore(
   /** Adds or replaces [account] (clearing needsSignIn) and makes it active. */
   suspend fun upsert(account: YtAccount, refreshToken: String) = update { current ->
     removed = removed - account.id
+    keepRemoved() // before the account is stored: a restart in between must not drop it
     val stored = YtStoredAccount(account.copy(needsSignIn = false), refreshToken)
     val exists = current.accounts.any { it.account.id == account.id }
     val accounts = if (exists) current.accounts.map { if (it.account.id == account.id) stored else it }
@@ -134,17 +143,17 @@ internal class YtAccountStore(
   }
 
   /** Returns false when [accountId] is unknown. */
-  suspend fun setActive(accountId: String): Boolean {
-    if (state.value.accounts.none { it.account.id == accountId }) return false
-    update { current -> current.copy(activeId = accountId) }
-    return true
+  suspend fun setActive(accountId: String): Boolean = mutex.withLock {
+    if (state.value.accounts.none { it.account.id == accountId }) return@withLock false
+    change { current -> current.copy(activeId = accountId) }
+    true
   }
 
   /** Removes [accountId]; the next remaining account (if any) becomes active. Returns the removed entry. */
   suspend fun remove(accountId: String): YtStoredAccount? {
     val entry = state.value.accounts.firstOrNull { it.account.id == accountId } ?: return null
     update { current ->
-      if (unread) removed = removed + accountId
+      removed = removed + accountId
       val remaining = current.accounts.filterNot { it.account.id == accountId }
       val active = current.activeId.takeIf { id -> remaining.any { it.account.id == id } }
       YtAccountsSnapshot(remaining, active ?: remaining.firstOrNull()?.account?.id)
@@ -152,8 +161,11 @@ internal class YtAccountStore(
     return entry
   }
 
-  private suspend fun update(change: (YtAccountsSnapshot) -> YtAccountsSnapshot) = mutex.withLock {
-    val next = change(if (unread) withStored(state.value) else state.value)
+  private suspend fun update(edit: (YtAccountsSnapshot) -> YtAccountsSnapshot) = mutex.withLock { change(edit) }
+
+  /** Under [mutex]. */
+  private fun change(edit: (YtAccountsSnapshot) -> YtAccountsSnapshot) {
+    val next = edit(if (unread) withStored(state.value) else state.value)
     persist(next)
     publish(next)
     planTry()
@@ -183,7 +195,7 @@ internal class YtAccountStore(
         // With nothing to store the file stays, also one that is lost: only a change may delete it.
         if (unsaved || all.accounts.isNotEmpty()) persist(all)
         publish(all)
-      }
+      } else keepRemoved()
     } else if (unsaved) persist(state.value)
     trying = unread || unsaved
     !trying
@@ -197,14 +209,28 @@ internal class YtAccountStore(
     if (unread) {
       unsaved = true
       persistFailures++
+      keepRemoved()
       return
     }
     try {
       if (snapshot.accounts.isEmpty()) secure.clear() else secure.save(YtAccountCodec.encode(snapshot))
       unsaved = false
+      removed = emptySet() // the file no longer has them
     } catch (e: Exception) {
       unsaved = true
       persistFailures++
+    }
+    keepRemoved()
+  }
+
+  /** Puts [removed] on disk if something else is there. A failure is repeated with the next try. */
+  private fun keepRemoved() {
+    if (removed == removedOnDisk) return
+    try {
+      secure.saveRemoved(removed)
+      removedOnDisk = removed
+    } catch (e: Exception) {
+      unsaved = true
     }
   }
 
@@ -212,11 +238,10 @@ internal class YtAccountStore(
   @Volatile var persistFailures = 0
     private set
 
-  /** [now] with the stored accounts it lacks, except those signed out since, if the file can be read by now. */
+  /** [now] with the stored accounts it lacks, except those signed out, if the file can be read by now. */
   private fun withStored(now: YtAccountsSnapshot): YtAccountsSnapshot {
     val stored = read() ?: return now
     val left = now.accounts.map { it.account.id }.toSet() + removed
-    removed = emptySet()
     val all = stored.accounts.filterNot { it.account.id in left } + now.accounts
     val active = (now.activeId ?: stored.activeId).takeIf { id -> all.any { it.account.id == id } }
     return YtAccountsSnapshot(all, active ?: all.firstOrNull()?.account?.id)

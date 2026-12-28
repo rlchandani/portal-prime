@@ -45,7 +45,7 @@ internal class WhosThereFaceFiles(private val sealed: YtSecureStore, private val
   }
 
   private fun deleteFiles() {
-    sealed.clear()
+    runCatching { sealed.clear() } // whether it worked is asked of [gone]
     unreadable.delete()
   }
 

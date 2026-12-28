@@ -8,6 +8,7 @@ package com.immortal.launcher
 
 import com.immortal.launcher.youtube.YtKeystoreSecureStore
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.TimeUnit
@@ -188,6 +189,24 @@ class SealingKeysTest {
       go.countDown()
       other.join(60_000)
     }
+  }
+
+  // --- deleting, and the removed ids ---------------------------------------------------------------------
+
+  @Test fun aFailedDeleteIsReported() {
+    store().clear() // nothing there is fine
+    file.mkdirs()
+    File(file, "x").writeText("can't be deleted")
+    assertThrows(IOException::class.java) { store().clear() }
+  }
+
+  @Test fun removedIdsAreKeptWithoutAKeyAndLeaveNoFileBehind() {
+    assertTrue(store().loadRemoved().isEmpty())
+    store().saveRemoved(setOf("a", "b"))
+    assertEquals(setOf("a", "b"), store().loadRemoved())
+    assertTrue(source.created.isEmpty())
+    store().saveRemoved(emptySet())
+    assertTrue(folder.root.list().isNullOrEmpty())
   }
 
   // --- sealing -----------------------------------------------------------------------------------------

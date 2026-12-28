@@ -68,7 +68,7 @@ object YtAndroid {
  * [load] throws when the file can't be opened: for good when the key is lost (app data cleared, Keystore reset), or just
  * now when the Keystore doesn't answer. Use [com.immortal.launcher.readSealed] to tell them apart, and don't [save] over
  * a file that may still be good. [sharing] lists every file sealed with [alias]; the key isn't replaced lightly while
- * one exists.
+ * one exists. The removed ids are plain text next to [file].
  */
 internal class YtKeystoreSecureStore(
     private val file: File,
@@ -76,6 +76,7 @@ internal class YtKeystoreSecureStore(
     private val sharing: () -> List<File> = { listOf(file) },
     private val keys: SealingKeys = SealingKeys.android,
 ) : YtSecureStore {
+  private val removedFile = File(file.parentFile, file.name + ".removed")
 
   override fun load(): String? {
     if (!file.isFile) return null
@@ -93,18 +94,30 @@ internal class YtKeystoreSecureStore(
     cipher.init(Cipher.ENCRYPT_MODE, keys.toSeal(alias) { sharing().any { it.isFile } })
     val iv = cipher.iv
     val sealed = cipher.doFinal(text.toByteArray(Charsets.UTF_8))
-    val dir = file.parentFile
+    replace(file, byteArrayOf(VERSION, iv.size.toByte()) + iv + sealed)
+  }
+
+  override fun clear() = delete(file)
+
+  override fun loadRemoved(): Set<String> =
+      if (removedFile.isFile) removedFile.readLines().filter { it.isNotEmpty() }.toSet() else emptySet()
+
+  override fun saveRemoved(ids: Set<String>) =
+      if (ids.isEmpty()) delete(removedFile) else replace(removedFile, ids.joinToString("\n").toByteArray(Charsets.UTF_8))
+
+  private fun replace(target: File, bytes: ByteArray) {
+    val dir = target.parentFile
     if (dir != null && !dir.isDirectory && !dir.mkdirs()) throw IOException("cannot create token directory")
-    val temp = File(dir, file.name + ".tmp")
-    temp.writeBytes(byteArrayOf(VERSION, iv.size.toByte()) + iv + sealed)
-    if (!temp.renameTo(file)) {
+    val temp = File(dir, target.name + ".tmp")
+    temp.writeBytes(bytes)
+    if (!temp.renameTo(target)) {
       temp.delete()
       throw IOException("cannot replace token file")
     }
   }
 
-  override fun clear() {
-    file.delete()
+  private fun delete(target: File) {
+    if (!target.delete() && target.exists()) throw IOException("cannot delete token file")
   }
 
   private companion object {
