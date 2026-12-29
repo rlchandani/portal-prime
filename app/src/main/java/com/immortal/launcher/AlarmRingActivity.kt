@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -85,9 +86,11 @@ class AlarmRingActivity : ComponentActivity() {
 
     label = intent.getStringExtra(EXTRA_LABEL) ?: "Alarm"
     alarmId = intent.getIntExtra(AlarmRinging.EXTRA_ID, MoreAlarms.MAIN_ID)
-    val alarm = AlarmConfig.load(this)
+    // Only the preview shows the saved time; a ring must open whatever the settings say.
+    val alarm = runCatching { AlarmConfig.load(this) }
+        .onFailure { Log.w("ImmortalAlarm", "the main alarm can't be read", it) }.getOrNull()
     val use24 = ImmortalSettings.use24HourClock(this)
-    val previewTime = AlarmWords.time(alarm.hour, alarm.minute, use24)
+    val previewTime = AlarmWords.time(alarm?.hour ?: 7, alarm?.minute ?: 0, use24)
     setContent {
       PortalPrimeTheme(darkTheme = true) {
         CompositionLocalProvider(LocalApprovedPalette provides ApprovedToolsPalette) {

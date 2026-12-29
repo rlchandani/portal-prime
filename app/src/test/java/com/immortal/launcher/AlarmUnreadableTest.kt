@@ -161,6 +161,16 @@ class AlarmUnreadableTest {
     for (id in 0..2) assertEquals(first, alarm(id)!!.atMs)
   }
 
+  @Test fun anAppStartGoesOnThoughSettingsCantBeOpened() {
+    for (name in listOf(AlarmConfig.PREFS, MoreAlarms.PREFS)) AlarmTestDevice().use {
+      start()
+      failToOpen(name)
+      reboot()
+      AlarmScheduler.recover(context)
+      for (id in 0..2) assertEquals("$name $id", first, alarm(id)?.atMs)
+    }
+  }
+
   /** A change the disk is about to refuse is in memory for a moment; the ring must not take that for the truth. */
   @Test fun theRingReadsItsAlarmUnderTheLockItIsArmedWith() {
     for (id in listOf(main, 1)) AlarmTestDevice().use {

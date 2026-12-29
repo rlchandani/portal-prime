@@ -50,10 +50,14 @@ object AlarmScheduler {
   /** Read and armed under the lock its writes take, so an overlapping call can't arm an old time last. */
   private fun armMain(context: Context, lateSpec: String? = null,
       clock: () -> AlarmLedger.Moment = { AlarmLedgerStore.now(context) }): Unit = synchronized(AlarmConfig.lock) {
-    val cfg = runCatching { AlarmConfig.load(context) }.onFailure { Log.w(TAG, "the main alarm can't be read", it) }.getOrNull()
+    val cfg = readMain(context)
     val now = clock()
     if (!keptUnread(context, MoreAlarms.MAIN_ID, cfg, now)) arm(context, MoreAlarms.MAIN_ID, cfg, lateSpec, now)
   }
+
+  /** Null when it can't be read; [unreadable] then says so too. */
+  private fun readMain(context: Context): AlarmConfig.Config? = runCatching { AlarmConfig.load(context) }
+      .onFailure { Log.w(TAG, "the main alarm can't be read", it) }.getOrNull()
 
   /** Re-arms only the other alarms (each in its own slot); the main alarm and any snooze are left alone. */
   fun rescheduleMore(context: Context) = rescheduleMore(context, emptyMap()) { AlarmLedgerStore.now(context) }
@@ -292,7 +296,11 @@ object AlarmScheduler {
 
   internal fun recover(context: Context, clock: () -> AlarmLedger.Moment) {
     val sunrise = SunriseConfig.load(context)
-    val on = MoreAlarms.all(context).filter { it.config.enabled }.associate { it.id to AlarmLedger.spec(it.config) } +
+    // Read one by one, so one that can't be read doesn't hide the others. It must not stop the app from starting.
+    val main = readMain(context)?.let { MoreAlarms.Alarm(MoreAlarms.MAIN_ID, it) }
+    val more = runCatching { MoreAlarms.load(context) }
+        .onFailure { Log.w(TAG, "the other alarms can't be read", it) }.getOrDefault(emptyList())
+    val on = (listOfNotNull(main) + more).filter { it.config.enabled }.associate { it.id to AlarmLedger.spec(it.config) } +
         if (sunrise.enabled) mapOf(WakeLightState.LEDGER_ID to AlarmLedger.spec(sunrise)) else emptyMap()
     val now = clock()
     var recovery = AlarmLedger.Recovery(AlarmLedger(), emptyMap(), emptySet())
