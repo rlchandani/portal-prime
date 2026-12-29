@@ -479,15 +479,15 @@ internal object ToolsUxDeviceChecks {
                 .put("afterAdd", addedIds.size))
             checkWorkspace(tool("countdowns"))
             val fixtureRow: (AccessibilityNodeInfo) -> Boolean = { matches(it, "🎂 $countdownName") }
-            // Change and Remove are below the title and date lines of the row.
-            tapAssociated("Remove", fixtureRow, verticalMargin = dp(160), below = true)
+            // The Remove button is centered across the title AND date lines of the row.
+            tapAssociated("Remove", fixtureRow, verticalMargin = dp(32))
             waitLabel("Remove countdown?")
             demand("countdown_remove_confirmation_targets_owned_fixture",
                 has("Remove “$countdownName” from your countdowns?"))
             tap("Cancel"); checkWorkspace(tool("countdowns"))
             demand("countdown_remove_cancel_retains_exact_fixture",
                 countdownIds() == addedIds && ownedCountdownIds() == listOf(fixtureId))
-            tapAssociated("Remove", fixtureRow, verticalMargin = dp(160), below = true)
+            tapAssociated("Remove", fixtureRow, verticalMargin = dp(32))
             waitLabel("Remove countdown?")
             demand("countdown_confirm_remove_targets_owned_fixture",
                 has("Remove “$countdownName” from your countdowns?") &&
@@ -1106,7 +1106,6 @@ internal object ToolsUxDeviceChecks {
         /** Only a unique owned marker and its same-row action can be touched. */
         private fun tapAssociated(
             label: String, marker: (AccessibilityNodeInfo) -> Boolean, verticalMargin: Int = 0,
-            below: Boolean = false,
         ) {
             var chosen: Rect? = null
             seek {
@@ -1127,7 +1126,7 @@ internal object ToolsUxDeviceChecks {
                     if (markers.size == 1) {
                         val clock = markers.single()
                         val candidates = buttons.filter { button ->
-                            (if (below) button.top >= clock.bottom else button.left >= clock.right) &&
+                            button.left >= clock.right &&
                                 button.centerY() in (clock.top - verticalMargin)..(clock.bottom + verticalMargin)
                         }
                         if (candidates.size == 1) chosen = candidates.single()

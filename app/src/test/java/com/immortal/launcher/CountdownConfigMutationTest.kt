@@ -192,7 +192,8 @@ class CountdownConfigMutationTest {
       if (thread.state != Thread.State.BLOCKED) return false
       val frame = thread.stackTrace.firstOrNull() ?: return false
       return frame.className == CountdownConfig::class.java.name &&
-          frame.methodName in setOf("add", "remove", "change")
+          // An internal function's JVM name ends in its module: change$app.
+          frame.methodName.substringBefore('$') in setOf("add", "remove", "change")
     }
     try {
       val primary = executor.submit { first() }
