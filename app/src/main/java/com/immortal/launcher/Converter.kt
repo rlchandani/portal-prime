@@ -82,6 +82,13 @@ object Converter {
       listOf("EUR", "USD", "GBP", "RON", "PLN", "CHF", "SEK", "NOK", "DKK", "CAD", "AUD", "JPY", "CZK", "HUF",
           "INR")
 
+  const val CURRENCY = "Currency"
+
+  /** The names to pick from in a unit category or [CURRENCY]; null for an unknown category. */
+  fun unitsOf(category: String): List<String>? =
+      if (category == CURRENCY) CURRENCIES
+      else UNIT_CATEGORIES.firstOrNull { it.first == category }?.second?.keys?.toList()
+
   /** Convert [amount] [from]→[to] using cached/fetched ECB rates. Null if no rate is
    * available (offline with an empty cache). */
   fun convertCurrency(context: Context, from: String, to: String, amount: Double): Double? {

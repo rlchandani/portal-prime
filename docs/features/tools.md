@@ -19,7 +19,7 @@ network use free, keyless public endpoints.
 | **Alarm** | One main alarm and up to five others, once or on chosen days. With *Skip the next ring* on (Settings › Alarms & Wake, off by default, per Portal) a repeating alarm gets **Skip next**: it stays quiet once and then rings as usual; **Undo** brings the ring back. If in doubt it rings. A sunrise light is not skipped. |
 | **Timers** | Kitchen timers with a live countdown. |
 | **Leave a note** | A sticky note or a quick voice memo, left on the device for the next person. |
-| **Converter** | Units and currency. |
+| **Converter** | Units and currency. Opens on the last category and units used on this Portal. |
 | **ISS passes** | When the International Space Station next flies over your location. |
 | **Aurora outlook** | The northern-lights chance for your location. |
 | **Speed test** | Check your internet speed (via Cloudflare). The last finished result stays, with its day. |

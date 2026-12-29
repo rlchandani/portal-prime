@@ -519,14 +519,19 @@ internal fun ToolsConverterContent() {
   val context = LocalContext.current.applicationContext
   val owner = LocalLifecycleOwner.current
   val categories = remember { Converter.UNIT_CATEGORIES.map { it.first } + "Currency" }
-  var category by rememberSaveable { mutableStateOf("Length") }
-  var from by rememberSaveable { mutableStateOf("m") }
-  var to by rememberSaveable { mutableStateOf("ft") }
+  // Only the starting point: after a rotation the saveable state below wins.
+  val lastUsed = remember { ConverterStore.load(context) }
+  var category by rememberSaveable { mutableStateOf(lastUsed.category) }
+  var from by rememberSaveable { mutableStateOf(lastUsed.from) }
+  var to by rememberSaveable { mutableStateOf(lastUsed.to) }
   var input by rememberSaveable { mutableStateOf("1") }
-  val units = remember(category) {
-    if (category == "Currency") Converter.CURRENCIES
-    else Converter.UNIT_CATEGORIES.first { it.first == category }.second.keys.toList()
+  fun choose(next: ConverterChoice) {
+    category = next.category
+    from = next.from
+    to = next.to
+    ConverterStore.save(context, next)
   }
+  val units = remember(category) { Converter.unitsOf(category).orEmpty() }
   val amount = remember(input) { ApprovedToolsEverydayValidation.converterValue(input) }
   var rate by remember(from, to) { mutableStateOf<CurrencyRate?>(null) }
   var rateLoading by remember(from, to) { mutableStateOf(false) }
@@ -565,26 +570,17 @@ internal fun ToolsConverterContent() {
   ToolsTwoPane(left = {
     EverydayPanel("Convert") {
       ToolsChoice("Category", category, categories) { selected ->
-        if (selected == category) return@ToolsChoice
-        category = selected
-        val nextUnits = if (selected == "Currency") Converter.CURRENCIES
-        else Converter.UNIT_CATEGORIES.first { it.first == selected }.second.keys.toList()
-        from = nextUnits.first()
-        to = nextUnits.getOrElse(1) { nextUnits.first() }
+        if (selected != category) ConverterChoice.firstOf(selected)?.let { choose(it) }
       }
       Spacer(Modifier.height(24.dp))
       ToolsField("Value", input, { input = it }, numeric = true)
       Spacer(Modifier.height(24.dp))
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        Column(Modifier.weight(1f)) { ToolsChoice("From", from, units) { from = it } }
-        Column(Modifier.weight(1f)) { ToolsChoice("To", to, units) { to = it } }
+        Column(Modifier.weight(1f)) { ToolsChoice("From", from, units) { choose(ConverterChoice(category, it, to)) } }
+        Column(Modifier.weight(1f)) { ToolsChoice("To", to, units) { choose(ConverterChoice(category, from, it)) } }
       }
       EverydayActions {
-        ToolsButton("Swap units") {
-          val previousFrom = from
-          from = to
-          to = previousFrom
-        }
+        ToolsButton("Swap units") { choose(ConverterChoice(category, to, from)) }
       }
     }
   }, right = {
