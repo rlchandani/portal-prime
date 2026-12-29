@@ -6,8 +6,6 @@
  */
 package com.immortal.launcher
 
-import androidx.compose.runtime.saveable.Saver
-import androidx.compose.runtime.saveable.listSaver
 import java.util.Locale
 import java.util.TimeZone
 
@@ -88,9 +86,18 @@ internal data class ReminderSheetForm(
       }
     }
     val keepPrivate = private && mayBePrivate(existing, people)
-    val draft = if (existing != null && keepsOwner(existing)) ReminderDraft(title, existing.person, existing.personName, due, keepPrivate)
-        else owner(existing, people).let { ReminderDraft(title, it?.id, it?.name.orEmpty(), due, keepPrivate) }
-    return if (ReminderOps.validate(draft, nowMs, existing?.dueMs) == null) Save.Problem("Say what to remember") else Save.Ready(draft)
+    val owner = owner(existing, people)
+    val draft = if (existing != null && keepsOwner(existing))
+        ReminderDraft(title, existing.person, existing.personName.ifBlank { owner?.name.orEmpty() }, due, keepPrivate)
+        else ReminderDraft(title, owner?.id, owner?.name.orEmpty(), due, keepPrivate)
+    return if (ReminderOps.validate(draft, nowMs, existing?.dueMs) == null) Save.Problem(problem(draft)) else Save.Ready(draft)
+  }
+
+  /** Why [ReminderOps.validate] refused [draft]. */
+  private fun problem(draft: ReminderDraft): String = when {
+    ChoreText.clean(draft.title, ReminderLimits.TITLE_MAX) == null -> "Say what to remember"
+    draft.person != null && draft.personName.isBlank() -> "This reminder’s owner has no name here. Pick who it’s for."
+    else -> "That day is too far ahead. Pick another day."
   }
 
   companion object {
@@ -103,12 +110,5 @@ internal data class ReminderSheetForm(
         openedDay = ReminderDue.dayOf(nowMs, zone), savedDue = existing?.dueMs,
         openedOffset = ReminderDue.dayOffsetOf(existing?.dueMs, nowMs, zone),
         openedTime = existing?.dueMs?.let { ReminderDue.clock(it, zone, use24) }.orEmpty())
-
-    val Saver: Saver<ReminderSheetForm, Any> = listSaver<ReminderSheetForm, Any?>(
-        save = { listOf(it.title, it.ownerId, it.private, it.openedDay, it.savedDue, it.openedOffset, it.openedTime, it.dayOffset, it.time) },
-        restore = {
-          ReminderSheetForm(it[0] as String, it[1] as String?, it[2] as Boolean, it[3] as Long, it[4] as Long?, it[5] as Int?,
-              it[6] as String, it[7] as Int?, it[8] as String)
-        })
   }
 }

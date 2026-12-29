@@ -6,7 +6,6 @@
  */
 package com.immortal.launcher
 
-import androidx.compose.runtime.saveable.SaverScope
 import com.immortal.launcher.ReminderFixtures.NOW
 import com.immortal.launcher.ReminderFixtures.arjun
 import com.immortal.launcher.ReminderFixtures.leela
@@ -157,27 +156,45 @@ class ReminderSheetFormTest {
     assertEquals(form, home.withOwner("Nana", r, people))
   }
 
-  @Test fun theFormComesBackWholeAfterARestart() {
-    val scope = object : SaverScope { override fun canBeSaved(value: Any) = true }
-    val far = saved(NOW + 30 * day)
-    for (form in listOf(open(null), open(far), open(far).withDay("Tomorrow", uk).copy(title = "x", time = "7 pm"))) {
-      val stored = with(ReminderSheetForm.Saver) { scope.save(form) }!!
-      assertEquals(form, ReminderSheetForm.Saver.restore(stored))
-    }
-    val stored = with(ReminderSheetForm.Saver) { scope.save(open(far)) }!!
-    assertEquals(far.dueMs, ReminderSheetForm.Saver.restore(stored)!!.copy(title = "x").draft(far, now = NOW + 2 * day).dueMs)
+  @Test fun anOwnerSavedWithoutANameGetsTheEnrolledOneOrATrueMessage() {
+    val known = saved(NOW + hour).copy(personName = "")
+    assertEquals(maya.id, open(known).draft(known).person)
+    assertEquals("Maya", open(known).draft(known).personName)
+    val unknown = reminder("rowner002", "Bins out", nana).copy(personName = "")
+    assertEquals(ReminderSheetForm.Save.Problem("This reminder’s owner has no name here. Pick who it’s for."), open(unknown).result(unknown))
+    assertEquals(ReminderSheetForm.Save.Problem("Say what to remember"), open(unknown).copy(title = " ").result(unknown))
+    assertEquals(arjun.id, open(unknown).withOwner("Arjun", unknown, people).draft(unknown).person)
+  }
+
+  @Test fun aDayTooFarAheadIsCalledThat() {
+    val r = saved(NOW + 900 * day)
+    assertEquals(r.dueMs, open(r).draft(r).dueMs) // untouched: kept
+    assertEquals(ReminderSheetForm.Save.Problem("That day is too far ahead. Pick another day."), open(r).copy(time = "6 pm").result(r))
+  }
+
+  /**
+   * The sheet closes when Home is recreated (its callers only remember that it is open), so a form saved with the
+   * screen would be handed to whichever reminder is opened next, or to a new one.
+   */
+  @Test fun aFormNeverOutlivesItsSheetOrMovesToAnotherReminder() {
+    val sheet = source("ReminderEditSheet.kt")
+    assertTrue("key(existing?.id) { ReminderSheetContent(existing, forPerson, people, onDismiss) }" in sheet)
+    assertFalse("rememberSaveable" in sheet)
   }
 
   /** The sheet itself can't be drawn here; this pins that it saves what the form hands over and nothing of its own. */
   @Test fun theSheetSavesTheFormsDraft() {
-    val path = "src/main/java/com/immortal/launcher/ReminderEditSheet.kt"
-    val sheet = listOf(File(path), File("app/$path")).first { it.isFile }.readText()
+    val sheet = source("ReminderEditSheet.kt")
     assertTrue("form.save(existing, people, ReminderStore.clock(), TimeZone.getDefault())" in sheet)
-    assertTrue("rememberSaveable(stateSaver = ReminderSheetForm.Saver)" in sheet)
     assertTrue("RemindersFeature.add(context, draft," in sheet)
     assertTrue("RemindersFeature.edit(context, existing.id, draft)" in sheet)
     assertFalse("ReminderDraft(" in sheet)
     assertFalse("ownerId" in sheet)
     assertFalse("ReminderDue.dueOn" in sheet)
+  }
+
+  private fun source(name: String): String {
+    val path = "src/main/java/com/immortal/launcher/$name"
+    return listOf(File(path), File("app/$path")).first { it.isFile }.readText()
   }
 }

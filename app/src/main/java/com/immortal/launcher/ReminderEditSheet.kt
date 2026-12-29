@@ -16,10 +16,10 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,10 +41,18 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun ReminderEditSheet(existing: Reminder?, forPerson: WhosTherePerson?, people: List<WhosTherePerson>,
                                onDismiss: () -> Unit) {
+  key(existing?.id) { ReminderSheetContent(existing, forPerson, people, onDismiss) }
+}
+
+@Composable
+private fun ReminderSheetContent(existing: Reminder?, forPerson: WhosTherePerson?, people: List<WhosTherePerson>,
+                                 onDismiss: () -> Unit) {
   val context = LocalContext.current.applicationContext
   val scope = rememberCoroutineScope()
   val use24 = remember { ImmortalSettings.use24HourClock(context) }
-  var form by rememberSaveable(stateSaver = ReminderSheetForm.Saver) {
+  // Not saved with the screen: when Home is recreated the sheet closes, and a surviving form would open with the next
+  // reminder, or with a new one.
+  var form by remember {
     mutableStateOf(ReminderSheetForm.open(existing, forPerson, ReminderStore.clock(), TimeZone.getDefault(), use24))
   }
   var busy by remember { mutableStateOf(false) }
