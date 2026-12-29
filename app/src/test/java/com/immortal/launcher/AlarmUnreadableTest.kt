@@ -11,6 +11,7 @@ import java.util.Calendar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.Mockito
@@ -127,6 +128,37 @@ class AlarmUnreadableTest {
       AlarmScheduler.recover(context)
       if (minutesAgo == 3) assertTrue(alarm()!!.atMs <= System.currentTimeMillis()) else assertNull(alarm())
     }
+  }
+
+  @Test fun turningEverythingOffTurnsOffWhatCantBeRead() = device.use {
+    start(); damage("not json")
+    assertEquals(listOf(first, first, first), AlarmScheduler.turnOffUnreadable(context))
+    AlarmScheduler.recover(context)
+    for (id in 0..2) {
+      assertNull("$id", alarm(id))
+      deliver(id)
+      assertNull("$id", AlarmRinging.current())
+    }
+    assertTrue(ledger().armed.isEmpty())
+  }
+
+  @Test fun turningOffWhatCantBeReadLeavesReadableAlarmsAlone() = device.use {
+    assertTrue("nothing was ever saved", AlarmScheduler.turnOffUnreadable(context).isEmpty())
+    assertEquals(0, prefs(AlarmConfig.PREFS).writeCount + prefs(MoreAlarms.PREFS).writeCount)
+    start()
+    put(AlarmConfig.PREFS)
+    val writes = prefs(MoreAlarms.PREFS).writeCount
+    assertEquals(listOf(first), AlarmScheduler.turnOffUnreadable(context))
+    assertNull(alarm())
+    assertEquals(writes, prefs(MoreAlarms.PREFS).writeCount)
+    for (id in 1..2) assertEquals(first, alarm(id)!!.atMs)
+  }
+
+  @Test fun whatTheDiskRefusesToTurnOffStaysArmed() = device.use {
+    start(); damage()
+    prefs(AlarmConfig.PREFS).failCommits = true
+    assertThrows(AlarmNotSavedException::class.java) { AlarmScheduler.turnOffUnreadable(context) }
+    for (id in 0..2) assertEquals(first, alarm(id)!!.atMs)
   }
 
   /** A change the disk is about to refuse is in memory for a moment; the ring must not take that for the truth. */

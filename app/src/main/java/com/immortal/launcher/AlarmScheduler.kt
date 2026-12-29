@@ -83,6 +83,25 @@ object AlarmScheduler {
     return true
   }
 
+  /**
+   * The household turned every alarm off: also those [keptUnread] keeps. Each is saved as off before it is cancelled;
+   * refused by the disk it stays armed, with an [AlarmNotSavedException]. Returns when they would have rung.
+   */
+  internal fun turnOffUnreadable(context: Context): List<Long> {
+    val kept = AlarmLedgerStore.load(context).armed.values
+        .filter { it.id in MoreAlarms.MAIN_ID..MoreAlarms.MAX && unreadable(context, it.id) }
+    if (kept.any { it.id == MoreAlarms.MAIN_ID }) {
+      AlarmConfig.setEnabled(context, false)
+      armMain(context)
+    }
+    if (kept.any { it.id != MoreAlarms.MAIN_ID }) {
+      // A list that can't be read is saved as an empty one; one saved again meanwhile is not lost.
+      MoreAlarms.edit(context) { it }
+      rescheduleMore(context)
+    }
+    return kept.map { it.atMs }
+  }
+
   internal fun unreadable(context: Context, id: Int): Boolean =
       if (id == MoreAlarms.MAIN_ID) AlarmConfig.unreadable(context) else MoreAlarms.unreadable(context)
 

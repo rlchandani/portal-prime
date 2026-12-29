@@ -46,6 +46,13 @@ class HearthpaneAlarmsTest {
       alarms = if (id == MoreAlarms.MAIN_ID) alarms.map { if (it.id == id) it.copy(config = it.config.copy(enabled = false)) else it }
       else alarms.filterNot { it.id == id }
     }
+    /** When alarms whose settings can't be read would ring. */
+    var unreadable = emptyList<Long>()
+    var refusesUnreadable = false
+    override fun turnOffUnreadable(): List<Long> {
+      if (refusesUnreadable) throw com.immortal.launcher.AlarmNotSavedException()
+      return unreadable.also { unreadable = emptyList() }
+    }
     override fun ringing() = ring
     var snoozes = emptyList<com.immortal.launcher.AlarmLedger.Snooze>()
     var missedOnes = emptyList<com.immortal.launcher.AlarmLedger.Missed>()
@@ -161,6 +168,30 @@ class HearthpaneAlarmsTest {
     book.snoozes = listOf(snoozed(2, 4))
     call("action" to "cancel", "all" to true)
     assertTrue(book.snoozes.isEmpty() && book.enabled().isEmpty())
+  }
+
+  @Test fun turningEverythingOffIncludesAlarmsThatCantBeRead() {
+    val eight = now + 55 * 60_000L
+    book.unreadable = listOf(eight)
+    assertEquals("Turned off the alarm for 8 am.", call("action" to "cancel", "all" to true).getString("message"))
+    assertTrue(book.unreadable.isEmpty())
+    book.on(1, 9, 0)
+    book.unreadable = listOf(eight, eight)
+    book.snoozes = listOf(snoozed(2, 4))
+    assertEquals("Turned off all 3 alarms.", call("action" to "cancel", "all" to true).getString("message"))
+    assertTrue(book.unreadable.isEmpty() && book.enabled().isEmpty() && book.snoozes.isEmpty())
+    assertEquals("There's no alarm on.", call("action" to "cancel", "all" to true).getString("message"))
+  }
+
+  @Test fun alarmsThatCantBeReadStayWhenOneIsTurnedOffOrTheDiskRefuses() {
+    book.on(1, 9, 0)
+    book.unreadable = listOf(now + 55 * 60_000L)
+    assertTrue(call("action" to "cancel", "time" to "09:00").getBoolean("ok"))
+    assertEquals(1, book.unreadable.size)
+    book.snoozes = listOf(snoozed(2, 4))
+    book.refusesUnreadable = true
+    assertTrue(call("action" to "cancel", "all" to true).has("error"))
+    assertEquals(1, book.snoozes.size)
   }
 
   @Test fun theListMentionsSnoozedAndMissedAlarms() {
