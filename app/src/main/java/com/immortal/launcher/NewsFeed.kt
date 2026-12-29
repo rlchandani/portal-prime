@@ -29,6 +29,8 @@ object NewsFeed {
   // network use light while staying current enough.
   private const val TTL_MS = 15L * 60 * 1000
 
+  private val FEED_ROOTS = listOf("<rss", "<feed", "<rdf:RDF")
+
   /** Greatest number of headlines we keep per feed, to bound the widget. */
   const val MAX_HEADLINES = 8
 
@@ -39,15 +41,32 @@ object NewsFeed {
    * Fetch and parse headlines for a single feed [url]. Blocking — call from a background dispatcher.
    * Returns an empty list only when there's no cached data AND the network/parse fails.
    */
-  fun fetch(context: Context, url: String): List<Headline> {
+  fun fetch(context: Context, url: String): List<Headline> = read(context, url).orEmpty()
+
+  /** [fetch], but null when the feed could not be read and nothing is saved. Blocking. */
+  internal fun read(context: Context, url: String): List<Headline>? {
     val clean = url.trim()
-    if (clean.isBlank()) return emptyList()
+    if (clean.isBlank()) return null
     val body =
-        HttpCache.getOrFetch(context, "$CACHE_KEY:$clean", TTL_MS) {
+        HttpCache.getOrFetch(context, cacheKey(clean), TTL_MS) {
           Http.getString(clean, headers = mapOf("Accept" to "application/rss+xml, application/atom+xml, application/xml, text/xml, */*"))
-        } ?: return emptyList()
+              ?.takeIf { looksLikeFeed(it) }
+        } ?: return null
     return parse(body)
   }
+
+  /** The last saved headlines of [url], however old, without the network; null when there are none. Reads the disk. */
+  internal fun saved(context: Context, url: String): List<Headline>? =
+      HttpCache.get(context, cacheKey(url.trim()))?.let { parse(it) }?.takeIf { it.isNotEmpty() }
+
+  private fun cacheKey(cleanUrl: String) = "$CACHE_KEY:$cleanUrl"
+
+  /**
+   * False for a web page sent in place of the feed (a sign-in or error page with status 200): it must not replace
+   * the saved headlines. A feed without items is still a feed.
+   */
+  internal fun looksLikeFeed(body: String): Boolean =
+      FEED_ROOTS.any { body.contains(it, ignoreCase = true) } || parse(body).isNotEmpty()
 
   // --- parsing (pure; unit-tested) --------------------------------------------
 
