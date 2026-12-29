@@ -57,7 +57,7 @@ internal data class WidgetProviderEntry(
  */
 internal object ApprovedHomeInventory {
   val revision = MutableStateFlow(0L)
-  val apps = HomePresentationInventoryCache<AppEntry>()
+  val apps = HomePresentationInventoryCache<AppEntry> { HomeAppsStartupLog.shared.published(it.size) }
   val providers = HomePresentationInventoryCache<WidgetProviderEntry>()
   private var registered = false
 
@@ -144,7 +144,10 @@ private fun estimateWidgetSpan(minDp: Int, tileDp: Dp): Int {
   return HomeWidgetStore.normalizeSpan(((minDp + tile - 1f) / tile).toInt().coerceAtLeast(1))
 }
 
-internal fun loadApps(context: Context): List<AppEntry> {
+internal fun loadApps(context: Context): List<AppEntry> =
+    HomeAppsStartupLog.shared.timeLoad { scanApps(context) }
+
+private fun scanApps(context: Context): List<AppEntry> {
   val pm = context.packageManager
   val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
   val candidates = pm.queryIntentActivities(intent, 0).filter {

@@ -7,7 +7,10 @@
 package com.immortal.launcher
 
 /** One scan at a time; package broadcasts never wait for bitmap rendering or binder IO. */
-internal class HomePresentationInventoryCache<T> {
+internal class HomePresentationInventoryCache<T>(
+    /** Called on the loading thread, outside [lock], once per published snapshot. Must not throw. */
+    private val onPublished: (List<T>) -> Unit = {},
+) {
   private val lock = Any()
   private val loadingLock = Any()
   private var generation = 0L
@@ -43,12 +46,16 @@ internal class HomePresentationInventoryCache<T> {
         generation
       }
       val prepared = loader().toList()
-      synchronized(lock) {
+      val published = synchronized(lock) {
         if (generation == version) {
           snapshot?.let { return it }
           snapshot = prepared
-          return prepared
-        }
+          true
+        } else false
+      }
+      if (published) {
+        onPublished(prepared)
+        return prepared
       }
     }
   }
