@@ -177,6 +177,56 @@ class AlarmSkipSchedulingTest {
     assertRings(first + 10)
   }
 
+  @Test fun aRingArmedForNowSurvivesAWaitingRearmAndRingsOnce() = device.use {
+    start(); skip(1)
+    AlarmScheduler.undoSkip(context, 1, clock(first - 50, first + 2_000))
+    AlarmScheduler.rescheduleMore(context, emptyMap(), clock(first + 2_005))
+    assertRings(first + 2_005, 1)
+    AlarmLedgerStore.edit(context) { it.ringStarted(1, "Work", at(first + 2_006)) } // delivered
+    AlarmScheduler.rescheduleMore(context, emptyMap(), clock(first + 2_010))
+    assertRings(second, 1)
+  }
+
+  @Test fun aRingNeverDeliveredIsNotArmedForEver() = device.use {
+    start()
+    AlarmScheduler.rescheduleMore(context, emptyMap(), clock(first + AlarmLedger.LATE_MS))
+    assertRings(first + AlarmLedger.LATE_MS, 1)
+    AlarmScheduler.rescheduleMore(context, emptyMap(), clock(first + AlarmLedger.LATE_MS + 1))
+    assertRings(second, 1)
+  }
+
+  @Test fun aSecondCopyOfARingUnderWayIsDropped() = device.use {
+    start()
+    val due = System.currentTimeMillis() - 1
+    deliver(1, dueMs = due); deliver(main, dueMs = due) // the main alarm cuts in
+    val rung = effects.size
+    deliver(1, dueMs = due); deliver(main, dueMs = due)
+    assertEquals(rung, effects.size)
+    assertEquals(main, AlarmRinging.current()!!.id)
+    AlarmRinging.dismiss(context)
+    val answered = effects.size
+    deliver(1, dueMs = due)
+    assertTrue("only while it still rings", effects.size > answered)
+  }
+
+  @Test fun aSavedAlarmThatRangBeforeAnotherCutInDoesNotRingAgain() = device.use {
+    start(); skip()
+    AlarmScheduler.resaving(context, main, clock = clock(first - 50, first + 10), reschedule = {
+      AlarmLedgerStore.edit(context) { it.ringStarted(main, "Work", at(first + 1)).ringStarted(1, "Work", at(first + 2)) }
+    }) { forget -> forget() }
+    assertRings(second)
+  }
+
+  @Test fun aSkipSetByAClockThatRanAheadEndsWhenTheAlarmRings() = device.use {
+    start()
+    val ahead = at(System.currentTimeMillis() + 5 * 24 * 60 * 60_000L).copy(boot = boot + 7)
+    AlarmSkipStore.save(context, AlarmSkip.of(main, daily, first + 5 * 24 * 60 * 60_000L, ahead))
+    AlarmScheduler.reschedule(context)
+    assertTrue("kept while the clock is in doubt", main in stored())
+    deliver(main)
+    assertTrue(stored().isEmpty())
+  }
+
   // ----- restarts
 
   @Test fun aPowerCutThatLosesTheClockKeepsTheSkipForWhenItIsSet() = device.use {

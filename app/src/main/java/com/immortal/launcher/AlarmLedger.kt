@@ -46,6 +46,15 @@ internal data class AlarmLedger(
       // It rang after all (a delivery that reached a starting process a moment after the check).
       missed = missed.filterNot { it.id == id && now.wallMs - it.atMs in 0..LATE_MS })
 
+  /** Armed, due at most [LATE_MS] ago and not delivered yet: arming [id] again must not lose that ring. */
+  fun undelivered(id: Int, spec: String, now: Moment): Boolean =
+      armed[id]?.let { it.spec == spec && now.wallMs - it.atMs in 0..LATE_MS } == true
+
+  /** [id] began to ring at or after [atMs] and nobody has answered yet, also when another alarm cut in on it. */
+  fun ringingSince(id: Int, atMs: Long): Boolean = ringing?.let { r ->
+    (r.id == id && r.sinceMs >= atMs) || r.earlier.any { it.id == id && it.atMs >= atMs }
+  } == true
+
   fun ringAnswered() = copy(ringing = null)
 
   /** Nobody answered: the ring is over, and the household is told. */
