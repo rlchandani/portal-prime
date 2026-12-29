@@ -14,7 +14,8 @@ internal data class OtaReleaseOutcome(val log: OtaReleaseLog, val missingLatest:
  * ([OtaGoneException]) is dropped and the next one tried; any other failure ends the run and drops nothing.
  *
  * The feed's newest release is never dropped, only passed over until the next check ([OtaReleaseOutcome.missingLatest]):
- * the feed then either offers something else, or this one again with its wait still counted.
+ * the feed then either offers something else, or this one again with its wait still counted. `gone` gets each release
+ * that is gone, and whether the newest one is known to be missing.
  */
 internal object OtaReleaseRun {
   fun run(
@@ -22,7 +23,7 @@ internal object OtaReleaseRun {
       latest: OtaManifest,
       log: OtaReleaseLog,
       missingLatest: Long?,
-      gone: (OtaManifest) -> Unit,
+      gone: (release: OtaManifest, newestMissing: Boolean) -> Unit,
       attempt: (OtaChoice) -> Unit,
   ): OtaReleaseOutcome {
     var left = log
@@ -34,7 +35,7 @@ internal object OtaReleaseRun {
         attempt(choice)
         return OtaReleaseOutcome(left, missing, waits = false)
       } catch (_: OtaGoneException) {
-        gone(choice.manifest)
+        gone(choice.manifest, version == latest.versionCode || missing == latest.versionCode)
       }
       // Without a wait there is nothing else to try.
       if (days <= OtaWaitConfig.NO_WAIT) return OtaReleaseOutcome(left, missing, waits = false)

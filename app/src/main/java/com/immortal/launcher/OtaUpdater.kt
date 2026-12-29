@@ -143,10 +143,11 @@ internal object OtaUpdater {
   /** The automatic install: the newest release whose wait is over, or without a wait simply [latest]. */
   private fun installWaited(context: Context, days: Int, latest: OtaManifest, log: OtaReleaseLog): OtaState {
     val outcome = OtaReleaseRun.run(days, latest, log, missingLatest,
-        gone = { missing ->
+        gone = { missing, newestMissing ->
           Log.w(TAG, "${missing.versionName} (${missing.versionCode}) is gone from GitHub")
-          // An older release that was taken back is no fault to show; the newest one missing is.
-          if (missing.versionCode == latest.versionCode) fail(OtaError.DOWNLOAD)
+          // An older release that was taken back is no fault to show; the newest one missing is, and stays shown
+          // (trying the older one has cleared it).
+          if (newestMissing) fail(OtaError.DOWNLOAD)
           else mutable.update { it.copy(phase = OtaPhase.AVAILABLE, error = null) }
         },
         attempt = { installWhenIdle(context, it) })

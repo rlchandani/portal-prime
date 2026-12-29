@@ -28,10 +28,15 @@ class OtaReleaseRunTest {
   private inner class GitHub(private val answers: Map<Long, IOException>) {
     val tried = mutableListOf<Long>()
     val gone = mutableListOf<Long>()
+    /** The gone ones reported while the newest was known to be missing. */
+    val goneWithNewest = mutableListOf<Long>()
     var installed: Long? = null
 
     fun run(log: OtaReleaseLog, latest: Long, days: Int = 3, missing: Long? = null) =
-        OtaReleaseRun.run(days, release(latest), log, missing, gone = { gone += it.versionCode }) { choice ->
+        OtaReleaseRun.run(days, release(latest), log, missing, gone = { release, newestMissing ->
+          gone += release.versionCode
+          if (newestMissing) goneWithNewest += release.versionCode
+        }) { choice ->
           val code = choice.manifest.versionCode
           tried += code
           // As the updater does: only "gone" leaves the install, every other failure ends in its state.
@@ -52,6 +57,7 @@ class OtaReleaseRunTest {
       val outcome = github.run(log, latest = 13)
       assertEquals(listOf(12L, 11L), github.tried)
       assertEquals(listOf(12L), github.gone)
+      assertEquals("the newest one is fine", emptyList<Long>(), github.goneWithNewest)
       assertEquals(11L, github.installed)
       assertEquals(listOf(10L, 11L, 13L), codes(outcome.log))
       assertFalse(outcome.waits)
@@ -99,10 +105,23 @@ class OtaReleaseRunTest {
     assertEquals(12L, checked.installed)
   }
 
+  @Test fun anOlderGoneReleaseStillSaysTheNewestIsMissing() {
+    val upTo12 = log.copy(seen = log.seen.dropLast(1))
+    val sameRun = GitHub(mapOf(12L to answer(404), 11L to answer(404)))
+    sameRun.run(upTo12, latest = 12)
+    assertEquals(listOf(12L, 11L), sameRun.goneWithNewest)
+    assertEquals(10L, sameRun.installed)
+    // The newest was found missing in an earlier run and isn't asked for again before the next check.
+    val laterRun = GitHub(mapOf(11L to answer(404)))
+    laterRun.run(upTo12, latest = 12, missing = 12L)
+    assertEquals(listOf(11L), laterRun.goneWithNewest)
+  }
+
   @Test fun withoutAWaitAMissingReleaseIsTriedOnceAsBefore() {
     val github = GitHub(mapOf(13L to answer(404)))
     val outcome = github.run(OtaReleaseLog(), latest = 13, days = 0)
     assertEquals(listOf(13L), github.tried)
+    assertEquals(listOf(13L), github.goneWithNewest)
     assertEquals(OtaReleaseOutcome(OtaReleaseLog(), null, waits = false), outcome)
   }
 }
