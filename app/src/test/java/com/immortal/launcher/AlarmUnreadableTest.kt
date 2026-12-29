@@ -1,0 +1,226 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+package com.immortal.launcher
+
+import com.immortal.launcher.jarvis.AlarmDays
+import java.util.Calendar
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.mockito.Mockito
+
+/**
+ * Alarm settings that can't be read. Android gives an empty file for a damaged one, so an alarm that was on then reads
+ * as off or gone. In doubt it rings; one that was really turned off or removed does not.
+ */
+class AlarmUnreadableTest {
+  private val device = AlarmTestDevice()
+  private val main = MoreAlarms.MAIN_ID
+
+  /** Every day, three hours from now. */
+  private val daily = Calendar.getInstance().apply { add(Calendar.MINUTE, 180) }.let {
+    AlarmConfig.Config(true, it.get(Calendar.HOUR_OF_DAY), it.get(Calendar.MINUTE), "Work", AlarmDays.EVERY_DAY)
+  }
+  private val first = AlarmConfig.nextTrigger(daily)!!
+
+  /** The main alarm and others 1 and 2, all at the same time. */
+  private fun AlarmTestDevice.start() {
+    AlarmConfig.save(context, daily)
+    MoreAlarms.edit(context) { listOf(MoreAlarms.Alarm(1, daily), MoreAlarms.Alarm(2, daily)) }
+    AlarmScheduler.reschedule(context)
+  }
+
+  private fun AlarmTestDevice.damage(others: String? = null) {
+    put(AlarmConfig.PREFS)
+    if (others == null) put(MoreAlarms.PREFS) else put(MoreAlarms.PREFS, "alarms" to others)
+  }
+
+  /** Opening [name]'s settings fails. */
+  private fun AlarmTestDevice.failToOpen(name: String) {
+    Mockito.doAnswer { call ->
+      val opened = call.getArgument<String>(0)
+      check(opened != name) { "can't be opened" }
+      prefs(opened)
+    }.`when`(context).getSharedPreferences(Mockito.anyString(), Mockito.anyInt())
+  }
+
+  @Test fun aDeliveredAlarmRingsThoughItsSettingsAreDamaged() {
+    for (id in listOf(main, 1)) for (others in listOf(null, "", "not json")) AlarmTestDevice().use {
+      start(); damage(others)
+      deliver(id)
+      val ring = AlarmRinging.current()
+      assertNotNull("$id $others", ring)
+      assertEquals(id to "Work", ring!!.id to ring.label)
+    }
+  }
+
+  @Test fun aDeliveredAlarmRingsThoughItsSettingsCantBeOpened() {
+    for (id in listOf(main, 1)) AlarmTestDevice().use {
+      start()
+      failToOpen(if (id == main) AlarmConfig.PREFS else MoreAlarms.PREFS)
+      deliver(id)
+      assertEquals(id, AlarmRinging.current()?.id)
+    }
+  }
+
+  @Test fun anAlarmArmedByAVersionThatDidNotSayItsTimeRingsToo() = device.use {
+    start(); damage()
+    deliver(main, dueMs = 0L)
+    assertEquals(main, AlarmRinging.current()?.id)
+  }
+
+  @Test fun anAlarmReallyTurnedOffOrRemovedStaysSilent() = device.use {
+    start()
+    AlarmConfig.setEnabled(context, false)
+    MoreAlarms.edit(context) { listOf(MoreAlarms.Alarm(2, daily.copy(enabled = false))) }
+    // On their way already when they were turned off; the ledger still has them.
+    for (id in 0..2) {
+      deliver(id)
+      assertNull("$id", AlarmRinging.current())
+    }
+    MoreAlarms.edit(context) { emptyList() }
+    deliver(2)
+    assertNull(AlarmRinging.current())
+  }
+
+  @Test fun aRingWritesNothingOverDamagedSettingsAndTheOthersStayArmed() = device.use {
+    start(); damage("not json")
+    deliver(1)
+    assertEquals("not json", prefs(MoreAlarms.PREFS).getString("alarms", null))
+    assertEquals(0, prefs(MoreAlarms.PREFS).writeCount)
+    assertNull("it rang once; its next ring is not rebuilt from the ledger", alarm(1))
+    assertEquals(first, alarm(2)!!.atMs)
+  }
+
+  @Test fun damagedAlarmsStayArmedThroughAnAppStartAndAReboot() {
+    for (restart in listOf(false, true)) AlarmTestDevice().use {
+      start(); damage("not json")
+      if (restart) reboot()
+      AlarmScheduler.recover(context)
+      AlarmScheduler.reschedule(context)
+      for (id in 0..2) assertEquals("$restart $id", first, alarm(id)?.atMs)
+    }
+  }
+
+  @Test fun whatIsSavedAfterwardsCountsAgain() = device.use {
+    start(); damage()
+    AlarmConfig.setEnabled(context, false)
+    MoreAlarms.edit(context) { emptyList() }
+    AlarmScheduler.reschedule(context)
+    for (id in 0..2) assertNull("$id", alarm(id))
+    assertTrue(ledger().armed.isEmpty())
+  }
+
+  @Test fun aDamagedAlarmDueWhileThePortalWasOffRingsOnlyIfThatWasJustNow() {
+    for (minutesAgo in listOf(3, 30)) AlarmTestDevice().use {
+      val due = System.currentTimeMillis() - minutesAgo * 60_000L
+      AlarmLedgerStore.edit(context) {
+        it.armedFor(main, "Work", AlarmLedger.spec(daily), due, AlarmLedger.Moment(due - 1, 5L, boot))
+      }
+      reboot()
+      AlarmScheduler.recover(context)
+      if (minutesAgo == 3) {
+        assertTrue(alarm()!!.atMs <= System.currentTimeMillis())
+        assertTrue(ledger().missed.isEmpty())
+      } else {
+        assertNull(alarm())
+        AlarmScheduler.recover(context)
+        assertEquals("said once", listOf(AlarmLedger.Missed(main, "Work", due)), ledger().missed)
+        assertTrue(ledger().armed.isEmpty())
+      }
+    }
+  }
+
+  @Test fun anAlarmReallyRemovedIsNotCalledMissed() = device.use {
+    val due = System.currentTimeMillis() - 30 * 60_000L
+    AlarmConfig.save(context, daily.copy(enabled = false))
+    MoreAlarms.edit(context) { emptyList() }
+    AlarmLedgerStore.edit(context) {
+      val before = AlarmLedger.Moment(due - 1, 5L, boot)
+      it.armedFor(main, "Work", AlarmLedger.spec(daily), due, before).armedFor(1, "Work", AlarmLedger.spec(daily), due, before)
+    }
+    reboot()
+    AlarmScheduler.recover(context)
+    assertTrue(ledger().missed.isEmpty())
+  }
+
+  @Test fun turningEverythingOffTurnsOffWhatCantBeRead() = device.use {
+    start(); damage("not json")
+    assertEquals(listOf(first, first, first), AlarmScheduler.turnOffUnreadable(context))
+    AlarmScheduler.recover(context)
+    for (id in 0..2) {
+      assertNull("$id", alarm(id))
+      deliver(id)
+      assertNull("$id", AlarmRinging.current())
+    }
+    assertTrue(ledger().armed.isEmpty())
+  }
+
+  @Test fun turningOffWhatCantBeReadLeavesReadableAlarmsAlone() = device.use {
+    assertTrue("nothing was ever saved", AlarmScheduler.turnOffUnreadable(context).isEmpty())
+    assertEquals(0, prefs(AlarmConfig.PREFS).writeCount + prefs(MoreAlarms.PREFS).writeCount)
+    start()
+    put(AlarmConfig.PREFS)
+    val writes = prefs(MoreAlarms.PREFS).writeCount
+    assertEquals(listOf(first), AlarmScheduler.turnOffUnreadable(context))
+    assertNull(alarm())
+    assertEquals(writes, prefs(MoreAlarms.PREFS).writeCount)
+    for (id in 1..2) assertEquals(first, alarm(id)!!.atMs)
+  }
+
+  @Test fun whatTheDiskRefusesToTurnOffStaysArmed() = device.use {
+    start(); damage()
+    prefs(AlarmConfig.PREFS).failCommits = true
+    assertThrows(AlarmNotSavedException::class.java) { AlarmScheduler.turnOffUnreadable(context) }
+    for (id in 0..2) assertEquals(first, alarm(id)!!.atMs)
+  }
+
+  @Test fun anAppStartGoesOnThoughSettingsCantBeOpened() {
+    for (name in listOf(AlarmConfig.PREFS, MoreAlarms.PREFS)) AlarmTestDevice().use {
+      start()
+      failToOpen(name)
+      reboot()
+      AlarmScheduler.recover(context)
+      for (id in 0..2) assertEquals("$name $id", first, alarm(id)?.atMs)
+    }
+  }
+
+  @Test fun undoingTheSkipOfAnAlarmThatCantBeReadLeavesItArmed() = device.use {
+    AlarmSkipConfig.setEnabled(context, true)
+    start()
+    for (id in listOf(main, 1)) AlarmScheduler.skipNext(context, MoreAlarms.Alarm(id, daily), first)
+    val following = alarm()!!.atMs
+    assertTrue(following > first)
+    damage()
+    assertEquals(AlarmSkip.Undone.NOT_SKIPPED, AlarmScheduler.undoSkip(context, main))
+    AlarmSkipConfig.setEnabled(context, false)
+    AlarmScheduler.endSkips(context)
+    assertTrue(AlarmSkipStore.load(context).isEmpty())
+    for (id in listOf(main, 1)) assertEquals("$id", following, ledger().armed.getValue(id).atMs)
+    AlarmScheduler.recover(context)
+    for (id in listOf(main, 1)) assertEquals("$id", following, alarm(id)!!.atMs)
+  }
+
+  /** A change the disk is about to refuse is in memory for a moment; the ring must not take that for the truth. */
+  @Test fun theRingReadsItsAlarmUnderTheLockItIsArmedWith() {
+    for (id in listOf(main, 1)) AlarmTestDevice().use {
+      start()
+      var held: Boolean? = null
+      Mockito.doAnswer { call ->
+        val name = call.getArgument<String>(0)
+        if (held == null && name == (if (id == main) AlarmConfig.PREFS else MoreAlarms.PREFS))
+          held = Thread.holdsLock(if (id == main) AlarmConfig.lock else AlarmScheduler.moreLock)
+        prefs(name)
+      }.`when`(context).getSharedPreferences(Mockito.anyString(), Mockito.anyInt())
+      deliver(id)
+      assertEquals(true, held)
+    }
+  }
+}

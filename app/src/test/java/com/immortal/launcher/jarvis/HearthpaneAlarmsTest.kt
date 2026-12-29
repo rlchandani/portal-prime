@@ -39,9 +39,19 @@ class HearthpaneAlarmsTest {
         ?.let { (skipped, next) -> com.immortal.launcher.AlarmSkip.Upcoming(alarm, skipped, next) }
         ?: super.upcoming(alarm, nowMs, zone)
     override fun save(alarm: MoreAlarms.Alarm) { saved += alarm; alarms = MoreAlarms.put(alarms, alarm) }
+    /** The disk refuses to turn this alarm off. */
+    var refused: Int? = null
     override fun remove(id: Int) {
+      if (id == refused) throw com.immortal.launcher.AlarmNotSavedException()
       alarms = if (id == MoreAlarms.MAIN_ID) alarms.map { if (it.id == id) it.copy(config = it.config.copy(enabled = false)) else it }
       else alarms.filterNot { it.id == id }
+    }
+    /** When alarms whose settings can't be read would ring. */
+    var unreadable = emptyList<Long>()
+    var refusesUnreadable = false
+    override fun turnOffUnreadable(): List<Long> {
+      if (refusesUnreadable) throw com.immortal.launcher.AlarmNotSavedException()
+      return unreadable.also { unreadable = emptyList() }
     }
     override fun ringing() = ring
     var snoozes = emptyList<com.immortal.launcher.AlarmLedger.Snooze>()
@@ -138,11 +148,80 @@ class HearthpaneAlarmsTest {
     assertEquals(1, book.saved.last().id)
   }
 
+  @Test fun anAlarmTheDiskKeepsOnKeepsItsSnooze() {
+    for (args in listOf(arrayOf<Pair<String, Any>>("time" to "07:00"), arrayOf<Pair<String, Any>>("label" to "gym"),
+        arrayOf<Pair<String, Any>>("all" to true))) {
+      book.on(1, 7, 0, "Gym", AlarmDays.WEEKDAYS)
+      book.snoozes = listOf(snoozed(1, 4, "Gym"))
+      book.refused = 1
+      assertTrue(call("action" to "cancel", *args).has("error"))
+      assertEquals(listOf(1), book.enabled().map { it.id })
+      assertEquals("still to ring again", 1, book.snoozes.size)
+      book.refused = null
+      assertTrue(call("action" to "cancel", *args).getBoolean("ok"))
+      assertTrue(book.enabled().isEmpty() && book.snoozes.isEmpty())
+    }
+  }
+
   @Test fun turningEverythingOffIncludesSnoozes() {
     book.on(1, 9, 0)
     book.snoozes = listOf(snoozed(2, 4))
     call("action" to "cancel", "all" to true)
     assertTrue(book.snoozes.isEmpty() && book.enabled().isEmpty())
+  }
+
+  @Test fun turningEverythingOffStopsTheRingFirst() {
+    // A one-time alarm: its switch is off already while it rings.
+    book.ring = AlarmRinging.Ring(0, "Alarm", 0L)
+    assertEquals("Stopped the alarm.", call("action" to "cancel", "all" to true).getString("message"))
+    assertTrue(book.dismissed && book.ring == null)
+    assertEquals("not snoozed", null, book.snoozedFor)
+    book.ring = AlarmRinging.Ring(0, "Alarm", 0L)
+    book.on(1, 9, 0)
+    book.on(2, 10, 0)
+    book.snoozes = listOf(snoozed(3, 4))
+    assertEquals("Turned off all 2 alarms.", call("action" to "cancel", "all" to true).getString("message"))
+    assertTrue(book.ring == null && book.enabled().isEmpty() && book.snoozes.isEmpty())
+  }
+
+  @Test fun theRingStaysStoppedThoughTheDiskRefusesTheRest() {
+    book.ring = AlarmRinging.Ring(1, "Alarm", 0L)
+    book.on(1, 7, 0, days = AlarmDays.WEEKDAYS)
+    book.refused = 1
+    assertTrue(call("action" to "cancel", "all" to true).has("error"))
+    assertEquals(null, book.ring)
+    assertEquals(listOf(1), book.enabled().map { it.id })
+  }
+
+  @Test fun turningEverythingOffStopsNothingWhenNothingRings() {
+    assertEquals("There's no alarm on.", call("action" to "cancel", "all" to true).getString("message"))
+    book.on(1, 9, 0)
+    assertEquals("Turned off the alarm for 9 am.", call("action" to "cancel", "all" to true).getString("message"))
+    assertFalse(book.dismissed)
+  }
+
+  @Test fun turningEverythingOffIncludesAlarmsThatCantBeRead() {
+    val eight = now + 55 * 60_000L
+    book.unreadable = listOf(eight)
+    assertEquals("Turned off the alarm for 8 am.", call("action" to "cancel", "all" to true).getString("message"))
+    assertTrue(book.unreadable.isEmpty())
+    book.on(1, 9, 0)
+    book.unreadable = listOf(eight, eight)
+    book.snoozes = listOf(snoozed(2, 4))
+    assertEquals("Turned off all 3 alarms.", call("action" to "cancel", "all" to true).getString("message"))
+    assertTrue(book.unreadable.isEmpty() && book.enabled().isEmpty() && book.snoozes.isEmpty())
+    assertEquals("There's no alarm on.", call("action" to "cancel", "all" to true).getString("message"))
+  }
+
+  @Test fun alarmsThatCantBeReadStayWhenOneIsTurnedOffOrTheDiskRefuses() {
+    book.on(1, 9, 0)
+    book.unreadable = listOf(now + 55 * 60_000L)
+    assertTrue(call("action" to "cancel", "time" to "09:00").getBoolean("ok"))
+    assertEquals(1, book.unreadable.size)
+    book.snoozes = listOf(snoozed(2, 4))
+    book.refusesUnreadable = true
+    assertTrue(call("action" to "cancel", "all" to true).has("error"))
+    assertEquals(1, book.snoozes.size)
   }
 
   @Test fun theListMentionsSnoozedAndMissedAlarms() {

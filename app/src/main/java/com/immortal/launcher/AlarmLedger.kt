@@ -88,6 +88,11 @@ internal data class AlarmLedger(
     return copy(armed = armed + (id to Armed(id, label, atMs, spec, now.wallMs)))
   }
 
+  /** Alarms [ids] can't be read any more: those due more than [LATE_MS] ago were missed. A later one stays as it is. */
+  fun missedUnread(ids: Set<Int>, now: Moment): AlarmLedger =
+      armed.values.filter { it.id in ids && now.wallMs - it.atMs > LATE_MS }.sortedBy { it.atMs }
+          .fold(this) { l, a -> l.copy(armed = l.armed - a.id).withMissed(Missed(a.id, a.label, a.atMs)) }
+
   /**
    * After an app start, a boot or a clock change: which snoozes to arm again and for how long, and which alarms were
    * missed. An alarm that came due while the Portal was off, or that a clock change jumped over, still rings if that

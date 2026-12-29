@@ -16,6 +16,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
+import java.util.Calendar
 
 /** Fires at the alarm time: starts the chime, launches the full-screen ringing screen, then
  *  arms the next occurrence. */
@@ -26,9 +27,14 @@ class AlarmReceiver : BroadcastReceiver() {
     if (!snooze && intent.action != AlarmScheduler.ACTION_FIRE) return
     val id = intent.getIntExtra(AlarmRinging.EXTRA_ID, MoreAlarms.MAIN_ID)
     val main = id == MoreAlarms.MAIN_ID
-    val stored = if (main) AlarmConfig.load(context) else MoreAlarms.find(context, id)?.config
+    val stored = runCatching { AlarmScheduler.settledConfig(context, id) }
+        .onFailure { Log.w("ImmortalAlarm", "alarm $id can't be read", it) }.getOrNull()
+    // Only an armed alarm is delivered. One that reads as off or gone because its settings can't be read rings; one
+    // that was really turned off or removed doesn't.
+    val unread = !snooze && stored?.enabled != true && AlarmScheduler.unreadable(context, id)
     // A snoozed ring of an alarm deleted meanwhile still rings once, under its own label.
-    val cfg = stored ?: if (snooze) AlarmConfig.Config(false, 0, 0, "Alarm", emptySet()) else return
+    val cfg = if (unread) unreadConfig(context, id)
+        else stored ?: if (snooze) AlarmConfig.Config(false, 0, 0, "Alarm", emptySet()) else return
     if (!AlarmDeliveryPolicy.shouldRing(cfg.enabled, snooze)) return
     if (!snooze && AlarmLateness.tooLate(intent, cfg.hour, cfg.minute)) {
       // The clock jumped past it (often: set again after a power cut). Not now, and still on for its next time.
@@ -36,7 +42,8 @@ class AlarmReceiver : BroadcastReceiver() {
       AlarmScheduler.recover(context)
       return
     }
-    val rang = snooze || rangAsSaved(context, id, cfg)
+    // Nothing is written over settings that can't be read.
+    val rang = snooze || (!unread && rangAsSaved(context, id, cfg))
     val label = intent.getStringExtra(AlarmRingActivity.EXTRA_LABEL)?.takeIf { snooze } ?: cfg.label
     // Before anything touches the screen: an ending dream must already see that the alarm owns it.
     val ring = AlarmRinging.started(id, label)
@@ -60,6 +67,13 @@ class AlarmReceiver : BroadcastReceiver() {
     }
     // Re-arm the next matching weekday (a no-op for a now-disabled one-shot).
     if (main) AlarmScheduler.reschedule(context, cancelSnooze = false) else AlarmScheduler.rescheduleMore(context)
+  }
+
+  /** Stands in for alarm [id] whose settings can't be read: due now, once, under the name it was armed with. */
+  private fun unreadConfig(context: Context, id: Int): AlarmConfig.Config {
+    val now = Calendar.getInstance()
+    return AlarmConfig.Config(true, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE),
+        AlarmLedgerStore.load(context).armed[id]?.label ?: "Alarm", emptySet())
   }
 
   /** False when [saved] was saved while an older version's ring was on its way: the ledger then has another time. */

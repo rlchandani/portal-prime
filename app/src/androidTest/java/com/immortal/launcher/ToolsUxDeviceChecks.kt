@@ -479,15 +479,16 @@ internal object ToolsUxDeviceChecks {
                 .put("afterAdd", addedIds.size))
             checkWorkspace(tool("countdowns"))
             val fixtureRow: (AccessibilityNodeInfo) -> Boolean = { matches(it, "🎂 $countdownName") }
-            // The Remove button is centered across the title AND date lines of the row.
-            tapAssociated("Remove", fixtureRow, verticalMargin = dp(32))
+            // Beside the words, Remove is centered across the title AND date lines of the row. Where the row is too
+            // narrow (CountdownText.buttonsBeside), Change and Remove are a line of their own below the words.
+            tapAssociated("Remove", fixtureRow, verticalMargin = dp(32), stackedAfter = "Change")
             waitLabel("Remove countdown?")
             demand("countdown_remove_confirmation_targets_owned_fixture",
                 has("Remove “$countdownName” from your countdowns?"))
             tap("Cancel"); checkWorkspace(tool("countdowns"))
             demand("countdown_remove_cancel_retains_exact_fixture",
                 countdownIds() == addedIds && ownedCountdownIds() == listOf(fixtureId))
-            tapAssociated("Remove", fixtureRow, verticalMargin = dp(32))
+            tapAssociated("Remove", fixtureRow, verticalMargin = dp(32), stackedAfter = "Change")
             waitLabel("Remove countdown?")
             demand("countdown_confirm_remove_targets_owned_fixture",
                 has("Remove “$countdownName” from your countdowns?") &&
@@ -1103,15 +1104,21 @@ internal object ToolsUxDeviceChecks {
             tapBounds(checkNotNull(chosen))
         }
 
-        /** Only a unique owned marker and its same-row action can be touched. */
+        /**
+         * Only a unique owned marker and its same-row action can be touched. [stackedAfter] is the button before it
+         * when a narrow row puts its buttons below the words: it then starts at the marker's own left edge, which it
+         * never does beside the words. The nearest one below the marker is this row's; [label] follows on its line.
+         */
         private fun tapAssociated(
             label: String, marker: (AccessibilityNodeInfo) -> Boolean, verticalMargin: Int = 0,
+            stackedAfter: String? = null,
         ) {
             var chosen: Rect? = null
             seek {
                 withRoot { root ->
                     val markers = mutableSetOf<Rect>()
                     val buttons = mutableSetOf<Rect>()
+                    val before = mutableSetOf<Rect>()
                     walk(root) { node, ancestor, _ ->
                         if (!node.isVisibleToUser || node.isEditable) return@walk
                         if (marker(node)) {
@@ -1122,11 +1129,20 @@ internal object ToolsUxDeviceChecks {
                             val control = if (node.isClickable) node else ancestor ?: return@walk
                             if (control.isEnabled) buttons += Rect().also(control::getBoundsInScreen)
                         }
+                        if (stackedAfter != null && matches(node, stackedAfter)) {
+                            val control = if (node.isClickable) node else ancestor ?: return@walk
+                            before += Rect().also(control::getBoundsInScreen)
+                        }
                     }
                     if (markers.size == 1) {
                         val clock = markers.single()
+                        val stacked = before.filter {
+                            it.top >= clock.bottom && kotlin.math.abs(it.left - clock.left) <= dp(2)
+                        }.minByOrNull { it.top }
                         val candidates = buttons.filter { button ->
-                            button.left >= clock.right &&
+                            if (stacked != null) button.left >= stacked.right &&
+                                button.centerY() in stacked.top..stacked.bottom
+                            else button.left >= clock.right &&
                                 button.centerY() in (clock.top - verticalMargin)..(clock.bottom + verticalMargin)
                         }
                         if (candidates.size == 1) chosen = candidates.single()

@@ -108,6 +108,7 @@ internal object HearthpaneHouseholdTools {
         AlarmScheduler.cancelSnooze(ctx, id); AlarmScheduler.rescheduleMore(ctx)
       }
     }
+    override fun turnOffUnreadable() = AlarmScheduler.turnOffUnreadable(ctx)
     override fun ringing() = AlarmRinging.current()
     override fun snoozed() = AlarmLedgerStore.load(ctx).snoozes.values.sortedBy { it.atMs }
     override fun cancelSnooze(id: Int) = AlarmScheduler.cancelSnooze(ctx, id)

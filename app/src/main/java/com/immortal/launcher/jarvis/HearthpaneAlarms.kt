@@ -31,6 +31,8 @@ internal interface AlarmBook {
   fun save(alarm: MoreAlarms.Alarm)
   /** Turns the main alarm off, or deletes another one. */
   fun remove(id: Int)
+  /** Turns off the alarms that are armed though their settings can't be read; returns when they would have rung. */
+  fun turnOffUnreadable(): List<Long> = emptyList()
   fun ringing(): AlarmRinging.Ring?
   /** Alarms that will ring again after a snooze, soonest first; their own switch may already be off. */
   fun snoozed(): List<AlarmLedger.Snooze> = emptyList()
@@ -138,22 +140,32 @@ internal class HearthpaneAlarms(
       // "Turn off the alarm" just after a snooze means the one about to ring again, not next week's.
       if (book.snoozed().isNotEmpty()) return endSnoozes(book.snoozed())
     }
+    // The sound first, whatever the disk says to the rest.
+    val stopped = all && book.ringing() != null && book.dismiss() != null
     val snoozedHits = if (all) book.snoozed() else book.snoozed().filter { s -> matches(s, time, label) }
-    snoozedHits.forEach { book.cancelSnooze(it.id) }
     val on = book.all().filter { it.config.enabled }
-    if (on.isEmpty()) return if (snoozedHits.isNotEmpty()) snoozeOff(snoozedHits)
+    val unreadable = if (all) book.turnOffUnreadable() else emptyList()
+    if (on.isEmpty() && unreadable.isEmpty()) return if (snoozedHits.isNotEmpty()) endSnoozes(snoozedHits)
+        else if (stopped) stoppedReply()
         else JSONObject().put("ok", true).put("message", "There's no alarm on.")
+    // Saved as off first: when the disk refuses, the alarm is still on and what is armed still rings.
     if (all) {
       on.forEach { book.remove(it.id) }
-      return JSONObject().put("ok", true).put("message",
-          if (on.size == 1) "Turned off the alarm ${describe(on.single().config)}." else "Turned off all ${on.size} alarms.")
+      snoozedHits.forEach { book.cancelSnooze(it.id) }
+      val count = on.size + unreadable.size
+      return JSONObject().put("ok", true).put("message", when {
+        count > 1 -> "Turned off all $count alarms."
+        on.isEmpty() -> "Turned off the alarm for ${ReminderDue.clock(unreadable.single(), zone(), use24())}."
+        else -> "Turned off the alarm ${describe(on.single().config)}."
+      })
     }
     val gone = when (val picked = pick(on, time, label)) {
       is Pick.One -> listOf(picked.alarm)
       is Pick.Many -> if (time == null && label == null) return needsWhich(on, "Which alarm should go off?") else picked.alarms
-      is Pick.None -> return if (snoozedHits.isNotEmpty()) snoozeOff(snoozedHits) else picked.reply
+      is Pick.None -> return if (snoozedHits.isNotEmpty()) endSnoozes(snoozedHits) else picked.reply
     }
     gone.forEach { book.remove(it.id) }
+    snoozedHits.forEach { book.cancelSnooze(it.id) }
     return JSONObject().put("ok", true).put("message",
         if (gone.size == 1) "Turned off the alarm ${describe(gone.single().config)}."
         else "Turned off ${gone.size} alarms: ${HearthpaneLists.spoken(gone.map { short(it.config) })}.")
@@ -192,8 +204,10 @@ internal class HearthpaneAlarms(
 
   private fun stop(): JSONObject {
     book.dismiss() ?: return if (book.snoozed().isEmpty()) notRinging() else endSnoozes(book.snoozed())
-    return JSONObject().put("ok", true).put("message", "Stopped the alarm.")
+    return stoppedReply()
   }
+
+  private fun stoppedReply() = JSONObject().put("ok", true).put("message", "Stopped the alarm.")
 
   private fun notRinging() = JSONObject().put("ok", false).put("message", "No alarm is ringing right now.")
 

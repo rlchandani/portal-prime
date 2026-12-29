@@ -50,8 +50,14 @@ object AlarmScheduler {
   /** Read and armed under the lock its writes take, so an overlapping call can't arm an old time last. */
   private fun armMain(context: Context, lateSpec: String? = null,
       clock: () -> AlarmLedger.Moment = { AlarmLedgerStore.now(context) }): Unit = synchronized(AlarmConfig.lock) {
-    arm(context, MoreAlarms.MAIN_ID, AlarmConfig.load(context), lateSpec, clock())
+    val cfg = readMain(context)
+    val now = clock()
+    if (!keptUnread(context, MoreAlarms.MAIN_ID, cfg, now)) arm(context, MoreAlarms.MAIN_ID, cfg, lateSpec, now)
   }
+
+  /** Null when it can't be read; [unreadable] then says so too. */
+  private fun readMain(context: Context): AlarmConfig.Config? = runCatching { AlarmConfig.load(context) }
+      .onFailure { Log.w(TAG, "the main alarm can't be read", it) }.getOrNull()
 
   /** Re-arms only the other alarms (each in its own slot); the main alarm and any snooze are left alone. */
   fun rescheduleMore(context: Context) = rescheduleMore(context, emptyMap()) { AlarmLedgerStore.now(context) }
@@ -60,8 +66,51 @@ object AlarmScheduler {
   private fun rescheduleMore(context: Context, late: Map<Int, String>,
       clock: () -> AlarmLedger.Moment): Unit = synchronized(moreLock) {
     val more = runCatching { MoreAlarms.loadSettled(context) }.getOrDefault(emptyList())
-    for (id in 1..MoreAlarms.MAX) arm(context, id, more.firstOrNull { it.id == id }?.config, late[id], clock())
+    for (id in 1..MoreAlarms.MAX) {
+      val cfg = more.firstOrNull { it.id == id }?.config
+      val now = clock()
+      if (!keptUnread(context, id, cfg, now)) arm(context, id, cfg, late[id], now)
+    }
   }
+
+  /**
+   * True when [id] reads as off or gone only because its settings can't be read: in doubt it rings, so it is armed for
+   * the time the ledger has (which already leaves out a skipped ring), at once if that has just passed.
+   */
+  private fun keptUnread(context: Context, id: Int, cfg: AlarmConfig.Config?, now: AlarmLedger.Moment): Boolean {
+    if (cfg?.enabled == true) return false
+    val armed = AlarmLedgerStore.load(context).armed[id] ?: return false
+    if (now.wallMs - armed.atMs > AlarmLedger.LATE_MS || !unreadable(context, id)) return false
+    Log.w(TAG, "alarm $id can't be read; it stays armed")
+    val p = pi(context, armed.atMs, create = true, id = id) ?: return false
+    WakeAlarmClock.set(context, armed.atMs, p, AlarmSettingsActivity::class.java)
+    return true
+  }
+
+  /**
+   * The household turned every alarm off: also those [keptUnread] keeps. Each is saved as off before it is cancelled;
+   * refused by the disk it stays armed, with an [AlarmNotSavedException]. Returns when they would have rung.
+   */
+  internal fun turnOffUnreadable(context: Context): List<Long> {
+    val kept = AlarmLedgerStore.load(context).armed.values
+        .filter { it.id in MoreAlarms.MAIN_ID..MoreAlarms.MAX && unreadable(context, it.id) }
+    if (kept.any { it.id == MoreAlarms.MAIN_ID }) {
+      AlarmConfig.setEnabled(context, false)
+      armMain(context)
+    }
+    if (kept.any { it.id != MoreAlarms.MAIN_ID }) {
+      // A list that can't be read is saved as an empty one; one saved again meanwhile is not lost.
+      MoreAlarms.edit(context) { it }
+      rescheduleMore(context)
+    }
+    return kept.map { it.atMs }
+  }
+
+  internal fun unreadable(context: Context, id: Int): Boolean =
+      if (id == MoreAlarms.MAIN_ID) AlarmConfig.unreadable(context) else MoreAlarms.unreadable(context)
+
+  /** [id] as saved, once no save of it is under way: a change the disk is about to refuse is in memory for a moment. */
+  internal fun settledConfig(context: Context, id: Int): AlarmConfig.Config? = locked(id) { savedConfig(context, id) }
 
   /**
    * Skips the ring at [atMs] of the repeating [alarm], both as the household saw them, and arms the following one now.
@@ -116,11 +165,14 @@ object AlarmScheduler {
     val asked = AlarmSkipStore.load(context)[id] ?: return AlarmSkip.Undone.NOT_SKIPPED
     val tapped = clock()
     return locked(id) {
-      val cfg = savedConfig(context, id)
+      val cfg = runCatching { savedConfig(context, id) }.onFailure { Log.w(TAG, "alarm $id can't be read", it) }.getOrNull()
       val owedMs = owed(asked, cfg, tapped)
       val counted = owedMs != null || (cfg != null && asked.undecided(cfg, tapped))
       val removed = runCatching { AlarmSkipStore.remove(context, id) }
       removed.onFailure { Log.w(TAG, "alarm $id: skip not removed from the disk", it) }
+      // Kept only by its ledger entry ([keptUnread]), so that must stay.
+      if (cfg?.enabled != true && unreadable(context, id))
+        return@locked if (tapped.wallMs >= asked.atMs) AlarmSkip.Undone.TOO_LATE else AlarmSkip.Undone.NOT_SKIPPED
       AlarmLedgerStore.edit(context) { it.withoutComing(id, tapped) }
       arm(context, id, cfg, now = clock(), owedMs = owedMs)
       if (counted) removed.onFailure { throw SkipNotForgottenException(it) }
@@ -247,12 +299,20 @@ object AlarmScheduler {
 
   internal fun recover(context: Context, clock: () -> AlarmLedger.Moment) {
     val sunrise = SunriseConfig.load(context)
-    val on = MoreAlarms.all(context).filter { it.config.enabled }.associate { it.id to AlarmLedger.spec(it.config) } +
+    // Read one by one, so one that can't be read doesn't hide the others. It must not stop the app from starting.
+    val main = readMain(context)?.let { MoreAlarms.Alarm(MoreAlarms.MAIN_ID, it) }
+    val more = runCatching { MoreAlarms.load(context) }
+        .onFailure { Log.w(TAG, "the other alarms can't be read", it) }.getOrDefault(emptyList())
+    val on = (listOfNotNull(main) + more).filter { it.config.enabled }.associate { it.id to AlarmLedger.spec(it.config) } +
         if (sunrise.enabled) mapOf(WakeLightState.LEDGER_ID to AlarmLedger.spec(sunrise)) else emptyMap()
     val now = clock()
     var recovery = AlarmLedger.Recovery(AlarmLedger(), emptyMap(), emptySet())
     val before = AlarmLedgerStore.load(context)
-    AlarmLedgerStore.edit(context) { ledger -> ledger.recovered(now, on, ringLive = AlarmRinging.current() != null).also { recovery = it }.ledger }
+    // Only the old ones: [keptUnread] rings one that was due a moment ago.
+    val unread = before.armed.keys.filter { it in MoreAlarms.MAIN_ID..MoreAlarms.MAX && it !in on && unreadable(context, it) }.toSet()
+    AlarmLedgerStore.edit(context) { ledger ->
+      ledger.missedUnread(unread, now).recovered(now, on, ringLive = AlarmRinging.current() != null).also { recovery = it }.ledger
+    }
     recovery.snoozeDelays.forEach { (id, delay) ->
       armSnooze(context, id, recovery.ledger.snoozes[id]?.label ?: "Alarm", delay)
     }
