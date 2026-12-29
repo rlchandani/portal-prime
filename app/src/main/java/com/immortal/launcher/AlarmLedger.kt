@@ -55,6 +55,10 @@ internal data class AlarmLedger(
   /** [id] was delivered, whatever came of it: it can't be missed any more. */
   fun delivered(id: Int) = copy(armed = armed - id)
 
+  /** [id]'s coming ring was skipped or given back, so it is not the one to miss. One already due stays for [recovered]. */
+  fun withoutComing(id: Int, now: Moment): AlarmLedger =
+      if ((armed[id]?.atMs ?: now.wallMs) > now.wallMs) copy(armed = armed - id) else this
+
   fun snoozed(id: Int, label: String, minutes: Int, now: Moment): AlarmLedger {
     val ms = minutes * MINUTE_MS
     return copy(ringing = null, snoozes = snoozes + (id to
