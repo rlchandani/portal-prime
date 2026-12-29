@@ -8,6 +8,7 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -38,10 +39,13 @@ object Weather {
 
   private const val PREFS = "immortal_weather"
   private val solarLocationRevision = AtomicLong()
-  private val solarDays = GoldenHourSolarCache()
+  /** The age clock of every cache here: it runs on in deep sleep, so an answer from before a sleep is old. Tests replace it. */
+  @Volatile internal var elapsedMs: () -> Long = { SystemClock.elapsedRealtime() }
+  private val solarDays = GoldenHourSolarCache { elapsedMs() }
   // Re-resolve the IP geolocation after this long, so a bad first fix (IP geo can land on the ISP's
   // datacenter city) or a relocated Portal self-corrects instead of being wrong forever.
-  private const val DAY_MS = 24L * 60 * 60 * 1000
+  private const val HOUR_MS = 60L * 60 * 1000
+  private const val DAY_MS = 24 * HOUR_MS
   private const val LOCATION_TTL_MS = 7L * 24 * 60 * 60 * 1000 // 7 days
 
   /** Moves when the chosen place changes, here or from another Portal: composables that show weather key on it. */
@@ -62,7 +66,7 @@ object Weather {
   /** [feelsLike] is Open-Meteo's apparent temperature; null when the response omits it. */
   internal data class Conditions(val temp: Int, val code: Int, val feelsLike: Int? = null)
   // Independent header/card/frame readers share brief current conditions, never failures.
-  private val currentConditions = SingleFlightValueCache<String, Conditions>(30_000L, 4)
+  private val currentConditions = SingleFlightValueCache<String, Conditions>(30_000L, 4, { elapsedMs() })
 
   private fun conditions(context: Context, at: Location): Conditions {
     val url = currentUrl(at.lat, at.lon, ImmortalSettings.useFahrenheit(context))
@@ -87,7 +91,7 @@ object Weather {
    * [endsAt] is that location's midnight, when they stop being today's.
    */
   data class Today(val temp: Int, val code: Int, val hi: Int?, val lo: Int?, val endsAt: Long?)
-  private val todayConditions = SingleFlightValueCache<String, Today>(30_000L, 4)
+  private val todayConditions = SingleFlightValueCache<String, Today>(30_000L, 4, { elapsedMs() })
 
   internal fun todayUrl(lat: Double, lon: Double, fahrenheit: Boolean): String {
     val unit = if (fahrenheit) "fahrenheit" else "celsius"
@@ -101,12 +105,15 @@ object Weather {
     val current = parseCurrent(json)
     val daily = root.optJSONObject("daily")
     fun first(name: String): Int? = daily?.optJSONArray(name)?.optDouble(0)?.takeUnless { it.isNaN() }?.roundToInt()
-    val endsAt = daily?.optJSONArray("time")?.optString(0)?.let { day ->
-      val format = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = responseZone(root); isLenient = false }
-      runCatching { format.parse(day)!!.time + DAY_MS }.getOrNull()
-    }
-    return Today(current.temp, current.code, first("temperature_2m_max"), first("temperature_2m_min"), endsAt)
+    return Today(current.temp, current.code, first("temperature_2m_max"), first("temperature_2m_min"), firstDayEnd(root))
   }
+
+  /** The location's midnight at the end of the response's first day, or null when that day can't be read. */
+  private fun firstDayEnd(root: JSONObject): Long? =
+      root.optJSONObject("daily")?.optJSONArray("time")?.optString(0)?.let { day ->
+        val format = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = responseZone(root); isLenient = false }
+        runCatching { format.parse(day)!!.time + DAY_MS }.getOrNull()
+      }
 
   /** Null if it can't be fetched (caller can retry). */
   internal fun fetchToday(context: Context): Today? = runCatching {
@@ -295,8 +302,17 @@ object Weather {
   )
 
   /** A combined forecast: both views are fetched in one call so the home-screen
-   * widget can switch between hourly and 7-day without re-hitting the network. */
-  data class Forecast(val days: List<DayForecast>, val hours: List<HourForecast>) {
+   * widget can switch between hourly and 7-day without re-hitting the network.
+   * [endsAt] is the location's midnight, when "Today" stops being today; null when unknown. */
+  data class Forecast(val days: List<DayForecast>, val hours: List<HourForecast>, val endsAt: Long? = null) {
+    /** How long "Today" is still today, or null when unknown. */
+    internal fun leftMs(nowMillis: Long = System.currentTimeMillis()): Long? = endsAt?.let { it - nowMillis }
+
+    /** This forecast without the hours that have passed, so that "Now" is the hour it is at [nowMillis]. */
+    internal fun startingAt(nowMillis: Long): Forecast = copy(hours = hours
+        .filter { hour -> hour.instantMillis?.let { it + HOUR_MS > nowMillis } ?: true }
+        .mapIndexed { index, hour -> if (index == 0) hour.copy(label = "Now") else hour })
+
     /** Presentation of retained hourly data; does not fetch or replace the forecast. */
     fun hourLabels(use24Hour: Boolean): List<String> {
       val format = SimpleDateFormat(if (use24Hour) "HH" else "h a", Locale.getDefault())
@@ -320,17 +336,20 @@ object Weather {
    * can't be fetched (caller can retry). `timezone=auto` makes Open-Meteo return
    * local times, which we parse using the response's fixed UTC offset.
    */
-  fun fetchForecast(context: Context): Forecast? =
+  fun fetchForecast(context: Context): Forecast? = fetchForecast(context) { httpGet(it) }
+
+  /** [fetchForecast] over [get], which returns the body or throws. */
+  internal fun fetchForecast(context: Context, get: (String) -> String): Forecast? =
       runCatching {
             val (lat, lon) = coordinates(context) ?: return null
             // °F or °C per the user's setting (default: follow the device locale).
             val url = forecastUrl(lat, lon, ImmortalSettings.useFahrenheit(context))
-            sharedForecast(url, ImmortalSettings.use24HourClock(context)) { httpGet(it) }
+            sharedForecast(url, ImmortalSettings.use24HourClock(context), get)
           }
           .getOrNull()
 
   // Home's Weather and Today cards ask at the same moment: they share one download, never a failure.
-  private val forecasts = SingleFlightValueCache<Pair<String, Boolean>, Forecast>(30_000L, 4)
+  private val forecasts = SingleFlightValueCache<Pair<String, Boolean>, Forecast>(30_000L, 4, { elapsedMs() })
 
   /** The forecast at [url], read with [get] unless another reader has just done so. Throws when it can't be read. */
   internal fun sharedForecast(url: String, use24Hour: Boolean, get: (String) -> String): Forecast =
@@ -352,7 +371,8 @@ object Weather {
    * hourly logic is deterministic under test. */
   internal fun parseForecast(json: String, nowMillis: Long, use24Hour: Boolean = false): Forecast {
     val root = JSONObject(json)
-    return Forecast(days = parseDays(root), hours = parseHours(root, nowMillis, use24Hour))
+    return Forecast(days = parseDays(root), hours = parseHours(root, nowMillis, use24Hour),
+        endsAt = firstDayEnd(root))
   }
 
   private fun parseDays(root: JSONObject): List<DayForecast> {
