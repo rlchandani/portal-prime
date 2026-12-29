@@ -12,6 +12,7 @@ from . import PACKAGE
 MANIFEST_ASSET = "hearthpane-latest.json"
 TAG_PREFIX = "hearthpane-v"
 LIST_LIMIT = 200
+NOT_FOUND = "release not found"  # gh's whole message for a tag without a release
 VERSION = re.compile(r"^\d+(\.\d+)*$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
@@ -28,11 +29,17 @@ class ReleaseError(Exception):
     pass
 
 
+class ReleaseMissing(ReleaseError):
+    """GitHub answered, and has no such release (deleted, or never published)."""
+
+
 def _gh(args, timeout=60):
     try:
         p = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise ReleaseError(f"gh failed: {type(e).__name__}") from None
+    if p.returncode != 0 and p.stderr.strip() == NOT_FOUND:
+        raise ReleaseMissing(NOT_FOUND)
     if p.returncode != 0:
         raise ReleaseError(f"gh {args[0]} {args[1]} failed (rc {p.returncode})")
     return p.stdout
@@ -88,5 +95,5 @@ class Published:
         return self._dates[min(newer)] if newer else None
 
     def manifest(self, version_name):
-        """The release of that one version. Raises ReleaseError when GitHub doesn't have it (any more)."""
+        """The release of that one version. Raises ReleaseMissing when GitHub doesn't have it (any more)."""
         return _manifest(self._repo, TAG_PREFIX + version_name)

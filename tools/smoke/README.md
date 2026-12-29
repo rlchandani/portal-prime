@@ -22,7 +22,7 @@ no release) gives `3`.
 
 | Check | How | Needs |
 |---|---|---|
-| `version.installed`, `version.apk_sha` | `/info` vs the latest official release's `hearthpane-latest.json`; the installed `base.apk` hashed and compared with the manifest of the installed version (adb `sha256sum`, or streamed through `fleetctl pull`) | fleet |
+| `version.installed`, `version.apk_sha` | `/info` vs the latest official release's `hearthpane-latest.json`; the installed `base.apk` hashed and compared with the manifest of the installed version, skipped if that release was deleted on GitHub (adb `sha256sum`, or streamed through `fleetctl pull`) | fleet |
 | `health.fleet`, `health.dev_mode` | `fleetctl health` reports Good; `/info` devMode false | fleet |
 | `health.crashes` | no FATAL EXCEPTION / ANR for Hearthpane in logcat since install (dropbox too with adb). WARN if the log window starts after the install on a fleet-only Portal | fleet |
 | `api.*` | golden read-only routes: `/info`, `/diag`, `GET /update/ota`, `settings_sync status` | fleet |

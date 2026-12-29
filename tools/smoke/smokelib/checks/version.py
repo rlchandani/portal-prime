@@ -7,7 +7,8 @@ from datetime import datetime, timedelta, timezone
 
 from .. import PACKAGE, logscan
 from ..context import Facts
-from ..model import FAIL, PASS, WARN, Result, result
+from ..model import FAIL, PASS, WARN, Result, result, skip
+from ..release import ReleaseMissing
 from .common import body, logs, wait_note, waiting_behind
 
 SHA_LINE = re.compile(r"^([0-9a-f]{64})\s")
@@ -59,7 +60,13 @@ def apk_sha(ctx, device):
     app = facts.info.get("app") or {}
     code = app.get("versionCode")
     # Whether an older version is all right is version.installed's question; here it only has to be the real one.
-    own = ctx.release if code == ctx.release.version_code else ctx.published.manifest(str(app.get("versionName")))
+    if not isinstance(code, int):
+        return [Result(device.name, "version.apk_sha", FAIL, "installed version unknown (info failed)")]
+    try:
+        own = ctx.release if code == ctx.release.version_code else ctx.published.manifest(str(app.get("versionName")))
+    except ReleaseMissing:
+        return [skip(device.name, "version.apk_sha",
+                     f"release {app.get('versionName')} is no longer on GitHub; nothing to compare the APK with")]
     if own.version_code != code:
         return [Result(device.name, "version.apk_sha", FAIL, f"installed {code}, but its manifest says {own.version_code}")]
     if facts.adb:

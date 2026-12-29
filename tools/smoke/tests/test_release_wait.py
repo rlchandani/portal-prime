@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from smokelib import release  # noqa: E402
 from smokelib.checks import fleet_api, version  # noqa: E402
-from smokelib.model import FAIL, PASS  # noqa: E402
+from smokelib.model import FAIL, PASS, SKIP  # noqa: E402
 
 PORTAL = SimpleNamespace(name="A")
 NEW, OLD = 384, 383
@@ -80,6 +80,18 @@ class ReleaseWaitTest(unittest.TestCase):
             with self.subTest(other):
                 self.assertEqual(FAIL, version.apk_sha(context(state(), **other), PORTAL)[0].status)
 
+    def test_an_apk_whose_release_was_deleted_is_skipped(self):
+        def outcome(error, **portal):
+            ctx = context(state(), **portal)
+            ctx.published.manifest = mock.Mock(side_effect=error)
+            return version.apk_sha(ctx, PORTAL)[0]
+        got = outcome(release.ReleaseMissing("gone"))
+        self.assertEqual(SKIP, got.status)
+        self.assertIn("no longer on GitHub", got.detail)
+        with self.assertRaises(release.ReleaseError, msg="run_check makes this a FAIL"):
+            outcome(release.ReleaseError("gh failed"))
+        self.assertEqual(FAIL, outcome(release.ReleaseMissing("gone"), installed=None).status, "/info wasn't readable")
+
     def test_the_newest_apk_is_compared_with_the_newest_manifest(self):
         self.assertEqual(FAIL, version.apk_sha(context(state(), installed=NEW), PORTAL)[0].status)
 
@@ -115,6 +127,16 @@ class PublishedTest(unittest.TestCase):
             got = release.Published("o/r").manifest("1.390")
         self.assertEqual((383, "cd" * 32), (got.version_code, got.sha256))
         self.assertIn("hearthpane-v1.390", gh.call_args.args[0])
+
+    def test_only_release_not_found_means_deleted(self):
+        for stderr, deleted in (("release not found\n", True), ("no assets match the file pattern\n", False),
+                                ("HTTP 502: Bad Gateway\n", False), ("", False)):
+            with self.subTest(stderr):
+                done = SimpleNamespace(returncode=1, stdout="", stderr=stderr)
+                with mock.patch.object(release.subprocess, "run", return_value=done):
+                    with self.assertRaises(release.ReleaseError) as raised:
+                        release.Published("o/r").manifest("1.390")
+                self.assertEqual(deleted, isinstance(raised.exception, release.ReleaseMissing))
 
     def test_none_when_nothing_is_newer_or_the_version_is_unreadable(self):
         for name in ("1.391", "None", ""):
