@@ -9,6 +9,7 @@ package com.immortal.launcher
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import java.util.Calendar
 
 /**
@@ -19,6 +20,7 @@ import java.util.Calendar
 object AlarmConfig {
 
   internal const val PREFS = "immortal_alarm"
+  private const val TAG = "ImmortalAlarm"
 
   /**
    * Held for every write here and while [AlarmScheduler] reads and arms the main alarm. Alarm locks are taken in this
@@ -47,6 +49,11 @@ object AlarmConfig {
         days = days,
     )
   }
+
+  /** [load] for a screen: settings that can't be opened show as off instead of closing the app. Never arm or save from it. */
+  internal fun loadForScreen(context: Context): Config = runCatching { load(context) }
+      .onFailure { Log.w(TAG, "the main alarm can't be shown", it) }
+      .getOrDefault(Config(enabled = false, hour = 7, minute = 0, label = "Alarm", days = emptySet()))
 
   /**
    * Whether the saved alarm can't be told: reading fails, or nothing says on or off. Android gives an empty file for a
@@ -96,10 +103,15 @@ object AlarmConfig {
 
   private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-  /** Observe only this editor's saved fields; disposal retains and unregisters its listener. */
-  internal fun observeSnapshot(context: Context, changed: () -> Unit): () -> Unit =
-      observeSettingsPreferenceChanges(prefs(context),
-          setOf("enabled", "hour", "minute", "label", "days"), changed)
+  /**
+   * Observe only this editor's saved fields; disposal retains and unregisters its listener. Settings that can't be
+   * opened are not observed.
+   */
+  internal fun observeSnapshot(context: Context, changed: () -> Unit): () -> Unit {
+    val store = runCatching { prefs(context) }
+        .onFailure { Log.w(TAG, "the main alarm can't be observed", it) }.getOrNull() ?: return {}
+    return observeSettingsPreferenceChanges(store, setOf("enabled", "hour", "minute", "label", "days"), changed)
+  }
 
   /** Next fire time (epoch millis) at/after now for [c], or null if disabled. Pure +
    * testable: pass [from] to compute deterministically. */

@@ -165,7 +165,7 @@ private suspend fun toggleMainAlarm(context: Context, on: Boolean): AlarmConfig.
     } catch (e: Exception) {
       Log.w("ImmortalAlarmWidget", "couldn't save the alarm switch", e)
       Toast.makeText(context, "Couldn’t save the alarm. Try again.", Toast.LENGTH_SHORT).show()
-      withContext(Dispatchers.IO) { AlarmConfig.load(context) }
+      withContext(Dispatchers.IO) { AlarmConfig.loadForScreen(context) }
     }
 
 /**
@@ -176,21 +176,21 @@ private suspend fun toggleMainAlarm(context: Context, on: Boolean): AlarmConfig.
 @Composable
 internal fun ImmortalAlarmWidget(modifier: Modifier = Modifier) {
   val context = androidx.compose.ui.platform.LocalContext.current
-  var cfg by remember { mutableStateOf(AlarmConfig.load(context)) }
-  var more by remember { mutableStateOf(MoreAlarms.load(context)) }
+  var cfg by remember { mutableStateOf(AlarmConfig.loadForScreen(context)) }
+  var more by remember { mutableStateOf(MoreAlarms.loadForScreen(context)) }
   var use24 by remember { mutableStateOf(ImmortalSettings.use24HourClock(context)) }
   OnResume {
-    cfg = AlarmConfig.load(context)
-    more = MoreAlarms.load(context)
+    cfg = AlarmConfig.loadForScreen(context)
+    more = MoreAlarms.loadForScreen(context)
     use24 = ImmortalSettings.use24HourClock(context)
   }
   val active = LocalApprovedLauncherPageActive.current
   DisposableEffect(context, active) {
-    val stopMain = if (active) AlarmConfig.observeSnapshot(context) { cfg = AlarmConfig.load(context) } else null
-    val stopMore = if (active) MoreAlarms.observe(context) { more = MoreAlarms.load(context) } else null
+    val stopMain = if (active) AlarmConfig.observeSnapshot(context) { cfg = AlarmConfig.loadForScreen(context) } else null
+    val stopMore = if (active) MoreAlarms.observe(context) { more = MoreAlarms.loadForScreen(context) } else null
     if (active) {
-      cfg = AlarmConfig.load(context)
-      more = MoreAlarms.load(context)
+      cfg = AlarmConfig.loadForScreen(context)
+      more = MoreAlarms.loadForScreen(context)
     }
     onDispose { stopMain?.invoke(); stopMore?.invoke() }
   }

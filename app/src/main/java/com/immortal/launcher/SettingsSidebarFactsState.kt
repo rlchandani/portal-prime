@@ -8,6 +8,7 @@ package com.immortal.launcher
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -24,11 +25,16 @@ private const val SCREENSAVER_ENABLED_DEFAULT = true
 internal fun loadSettingsSidebarFacts(context: Context): SettingsSidebarFacts {
     val frameOn = context.getSharedPreferences(ScreensaverConfig.PREFS, Context.MODE_PRIVATE)
         .getBoolean(SCREENSAVER_ENABLED_KEY, SCREENSAVER_ENABLED_DEFAULT)
-    val alarms = AlarmWords.facts(context)
-    val next = AlarmWords.nextMinuteOfDay(alarms)
+    val alarms = alarmFactsOrNull(context)
+    val next = alarms?.let(AlarmWords::nextMinuteOfDay)
     val wallpaper = wallpaperHintLabel(WallpaperConfig.load(context).mode, WallpaperChoices)
-    return SettingsSidebarFacts(frameOn, next != null, next ?: 0, wallpaper, alarms.use24)
+    return SettingsSidebarFacts(frameOn, alarms?.let { next != null }, next ?: 0, wallpaper,
+        alarms?.use24 ?: ImmortalSettings.use24HourClock(context))
 }
+
+/** Null when the alarm settings can't be opened: the sidebar then says nothing about alarms, rather than "off". */
+internal fun alarmFactsOrNull(context: Context): AlarmWords.Facts? = runCatching { AlarmWords.facts(context) }
+    .onFailure { Log.w("ImmortalAlarm", "alarms can't be shown in the sidebar", it) }.getOrNull()
 
 /**
  * Sidebar status facts, read after the first frame (Settings opens without waiting on them) and
@@ -45,7 +51,10 @@ internal fun rememberSettingsSidebarFacts(): State<SettingsSidebarFacts> {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
             facts.value = loadSettingsSidebarFacts(context)
         }
-        val prefs = SidebarFactPrefs.map { context.getSharedPreferences(it, Context.MODE_PRIVATE) }
+        val prefs = SidebarFactPrefs.mapNotNull { name ->
+            runCatching { context.getSharedPreferences(name, Context.MODE_PRIVATE) }
+                .onFailure { Log.w("ImmortalAlarm", "$name can't be observed", it) }.getOrNull()
+        }
         prefs.forEach { it.registerOnSharedPreferenceChangeListener(listener) }
         try {
             // Anything that changed between the first composition and registering the listener.

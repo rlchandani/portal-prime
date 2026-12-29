@@ -11,6 +11,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import java.util.Calendar
 
 /** Arms the next sunrise-alarm fire via AlarmManager; [SunriseReceiver] launches the
@@ -31,10 +32,14 @@ object SunriseScheduler {
   /** Cancel any pending alarm and arm the next one per the saved config. */
   fun reschedule(context: Context) = arm(context, late = false)
 
-  /** As [reschedule], or now when [late]: it came due moments ago while the Portal was off ([AlarmScheduler.recover]). */
+  /**
+   * As [reschedule], or now when [late]: it came due moments ago while the Portal was off ([AlarmScheduler.recover]).
+   * Settings that can't be opened leave whatever is armed.
+   */
   internal fun arm(context: Context, late: Boolean) {
+    val cfg = runCatching { SunriseConfig.load(context) }
+        .onFailure { Log.w("ImmortalSunrise", "the sunrise light can't be read; what is armed stays", it) }.getOrNull() ?: return
     pi(context, 0L, create = false)?.let { alarms(context).cancel(it); it.cancel() }
-    val cfg = SunriseConfig.load(context)
     val now = AlarmLedgerStore.now(context)
     val at = SunriseConfig.nextTrigger(cfg, Calendar.getInstance().apply { timeInMillis = now.wallMs })
         ?.let { if (late) now.wallMs else it }

@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -21,6 +22,7 @@ internal object MoreAlarms {
   const val MAX = 5
   internal const val PREFS = "immortal_alarms_more"
   private const val KEY = "alarms"
+  private const val TAG = "ImmortalAlarm"
   private val lock = Any()
 
   /** One alarm with its slot id ([MAIN_ID] for the main alarm). */
@@ -93,6 +95,10 @@ internal object MoreAlarms {
   fun load(context: Context): List<Alarm> =
       decode(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
 
+  /** [load] for a screen: a list that can't be opened shows as empty instead of closing the app. Never arm or save from it. */
+  internal fun loadForScreen(context: Context): List<Alarm> = runCatching { load(context) }
+      .onFailure { Log.w(TAG, "the other alarms can't be shown", it) }.getOrDefault(emptyList())
+
   /** [load] once no [edit] is under way, so a list the disk is about to refuse is never armed. */
   internal fun loadSettled(context: Context): List<Alarm> = synchronized(lock) { load(context) }
 
@@ -118,7 +124,10 @@ internal object MoreAlarms {
   /** The main alarm then the others, as one list. */
   fun all(context: Context): List<Alarm> = listOf(Alarm(MAIN_ID, AlarmConfig.load(context))) + load(context)
 
-  /** Observes the others' saved list; disposal unregisters the listener. */
-  fun observe(context: Context, changed: () -> Unit): () -> Unit = observeSettingsPreferenceChanges(
-      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE), setOf(KEY), changed)
+  /** Observes the others' saved list; disposal unregisters the listener. A list that can't be opened is not observed. */
+  fun observe(context: Context, changed: () -> Unit): () -> Unit {
+    val store = runCatching { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+        .onFailure { Log.w(TAG, "the other alarms can't be observed", it) }.getOrNull() ?: return {}
+    return observeSettingsPreferenceChanges(store, setOf(KEY), changed)
+  }
 }
