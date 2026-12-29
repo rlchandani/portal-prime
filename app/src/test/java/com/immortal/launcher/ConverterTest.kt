@@ -88,6 +88,14 @@ class ConverterTest {
   }
 
   @Test
+  fun `three teaspoons make a tablespoon and sixteen tablespoons a cup`() {
+    assertEquals(1.0, Converter.convert("Volume", "tsp (US)", "tbsp (US)", 3.0), 1e-12)
+    assertEquals(1.0, Converter.convert("Volume", "tbsp (US)", "cup (US)", 16.0), 1e-12)
+    assertEquals(14.78676478125, Converter.convert("Volume", "tbsp (US)", "mL", 1.0), 1e-9)
+    assertEquals(4.92892159375, Converter.convert("Volume", "tsp (US)", "mL", 1.0), 1e-9)
+  }
+
+  @Test
   fun `same unit is identity`() {
     assertEquals(5.0, Converter.convert("Volume", "L", "L", 5.0), 1e-9)
   }

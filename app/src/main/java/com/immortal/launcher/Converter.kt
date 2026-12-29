@@ -36,7 +36,8 @@ object Converter {
   val VOLUME =
       linkedMapOf(
           "L" to 1.0, "mL" to 0.001, "gal (US)" to 3.785411784, "qt (US)" to 0.946352946,
-          "cup (US)" to 0.2365882365, "fl oz (US)" to 0.0295735295625)
+          "cup (US)" to 0.2365882365, "fl oz (US)" to 0.0295735295625,
+          "tbsp (US)" to 0.01478676478125, "tsp (US)" to 0.00492892159375)
   val SPEED =
       linkedMapOf("km/h" to 1.0, "m/s" to 3.6, "mph" to 1.609344, "kn" to 1.852)
 
