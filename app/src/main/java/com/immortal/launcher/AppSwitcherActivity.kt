@@ -156,8 +156,11 @@ private fun ApprovedAppsContent(
     prepared.shortcuts.values.forEach { it.prepareToDraw() }
   }
   var badges by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
-  var query by remember { mutableStateOf("") }
-  var searching by remember { mutableStateOf(initiallySearching) }
+  val audience = rememberAppsAudience()
+  val search = remember { AppsSearch(audience, initiallySearching, searchHandoff?.waiting) }
+  search.showFor(audience)
+  val query = search.query
+  val searching = search.open
   var recent by remember { mutableStateOf(initiallyRecent) }
   var menuFor by remember { mutableStateOf<AppItem?>(null) }
   var folder by remember { mutableStateOf<String?>(null) }
@@ -192,6 +195,7 @@ private fun ApprovedAppsContent(
   // AppsDialog already removes its window on this same visibility boundary.
   LaunchedEffect(pageActive) {
     if (!pageActive) {
+      search.leave()
       menuFor = null
       moveApp = null
       editFavorites = false
@@ -206,7 +210,9 @@ private fun ApprovedAppsContent(
   val failure = if (showingRecents) recentsFailure else appsFailure
   val displayReady = if (showingRecents) recents != null else allApps != null
   DisposableEffect(owner) {
-    val observer = LifecycleEventObserver { _, _ ->
+    val observer = LifecycleEventObserver { _, event ->
+      // A stopped window draws no frames, so pageActive alone could miss a short visit to another app.
+      if (event == Lifecycle.Event.ON_STOP) search.leave()
       resumed = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
     }
     owner.lifecycle.addObserver(observer)
@@ -214,31 +220,24 @@ private fun ApprovedAppsContent(
   }
   // The inventory owner invalidates before publishing its revision. This also covers
   // shortcut configuration changes, and changes while this retained page is hidden.
-  fun closeSearch() {
-    searching = false
-    query = ""
-  }
-  fun toggleSearch() {
-    if (searching) closeSearch() else searching = true
-  }
   fun showAllApps() {
     recent = false
     folder = null
-    closeSearch()
+    search.close()
   }
   fun openFolder(name: String) {
     recent = false
     folder = name
-    closeSearch()
+    search.close()
   }
   LaunchedEffect(searchRequest) {
-    if (searchRequest > 0) toggleSearch()
+    if (searchRequest > 0) search.toggle()
   }
   LaunchedEffect(openSearchRequest) {
     if (openSearchRequest > 0) {
       recent = false
       folder = null
-      searching = true
+      search.show()
     }
   }
   val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
@@ -246,8 +245,7 @@ private fun ApprovedAppsContent(
     searchHandoff?.collect { word ->
       recent = false
       folder = null
-      query = word
-      searching = true
+      search.hand(word)
       // The page keeps its place; the search field and the matches are at the top.
       gridState.requestScrollToItem(0)
     }
@@ -344,7 +342,7 @@ private fun ApprovedAppsContent(
         builtins.map { AppsTileEntry(it.second, builtin = it.first) }
   }
   BackHandler {
-    when { menuFor != null -> menuFor = null; folder != null -> folder = null; recent && !initiallyRecent -> recent = false; searching -> closeSearch(); else -> onExit() }
+    when { menuFor != null -> menuFor = null; folder != null -> folder = null; recent && !initiallyRecent -> recent = false; searching -> search.close(); else -> onExit() }
   }
   val appsLayout = currentLayoutClass()
   val appsColumns = AppsGridMetrics.columns(appsLayout, androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp -
@@ -370,7 +368,7 @@ private fun ApprovedAppsContent(
               ApprovedAppsButton("All apps", modifier = m, onClick = ::showAllApps)
             } else ApprovedAppsButton("All apps", modifier = m, onClick = ::showAllApps)
           }
-          if (searching) ApprovedAppsSearch(query, { query = it }, "Search apps and folders", Modifier.padding(top = 24.dp))
+          if (searching) ApprovedAppsSearch(query, search::type, "Search apps and folders", Modifier.padding(top = 24.dp))
           if (failure != null) {
             Text(failure!!, color = IosSecondary, fontSize = 24.sp, modifier = Modifier.padding(top = 24.dp))
             ApprovedAppsButton("Try again", modifier = Modifier.padding(top = 20.dp)) { refresh++ }
@@ -407,7 +405,7 @@ private fun ApprovedAppsContent(
       }
     }
   }
-  if (embedded) content() else ApprovedAppsShell("apps", onExit, onSearch = ::toggleSearch) { content() }
+  if (embedded) content() else ApprovedAppsShell("apps", onExit, onSearch = search::toggle) { content() }
   menuFor?.let { app ->
     val isFavorite = app.component.flattenToString() in favoriteKeys
     AppsDialog(app.label, { menuFor = null }) {

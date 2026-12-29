@@ -11,7 +11,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -19,10 +18,8 @@ import org.junit.Test
 class AppsSearchHandoffTest {
   @Test fun theWordArrivesTrimmed() = assertEquals("photo frame", appsSearchWord("  photo frame "))
 
-  @Test fun nothingTypedHandsNothingOver() {
-    assertNull(appsSearchWord(""))
-    assertNull(appsSearchWord("   "))
-    assertNull(appsSearchWord("\u0000\n\t\u007f"))
+  @Test fun nothingUsableTypedIsAnEmptyWord() {
+    listOf("", "   ", "\u0000\n\t\u007f").forEach { assertEquals("", appsSearchWord(it)) }
   }
 
   @Test fun controlCharactersNeverReachApps() = assertEquals("a b c", appsSearchWord("a\nb\u0000c\u0085"))
@@ -53,12 +50,12 @@ class AppsSearchHandoffTest {
     }
   }
 
-  @Test fun theSameWordCanBeHandedOverAgainAndAnEmptyOneChangesNothing() {
+  @Test fun theSameWordCanBeHandedOverAgainAndAnEmptyOneArrivesToo() {
     val handoff = AppsSearchHandoff()
     val taken = mutableListOf<String>()
     HomeComposition().run({ LaunchedEffect(handoff) { handoff.collect { taken += it } } }) { settle ->
       listOf("photo", "", "photo").forEach { handoff.offer(it); settle() }
-      assertEquals(listOf("photo", "photo"), taken)
+      assertEquals(listOf("photo", "", "photo"), taken)
     }
   }
 }

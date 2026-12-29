@@ -919,7 +919,7 @@ internal fun LauncherScreen(
         results.take(6).forEach { app ->
           ApprovedHomeTextButton(app.label, Modifier.fillMaxWidth()) { showSearch = false; onLaunch(app.component) }
         }
-        // The typed word goes along; with nothing typed the Apps tab opens as it was left.
+        // The typed word goes along; with nothing typed the Apps tab opens unfiltered.
         if (results.size > 6) ApprovedHomeTextButton("Browse all apps") {
           showSearch = false
           appsSearchHandoff.offer(search)
