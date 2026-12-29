@@ -8,6 +8,8 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.os.SystemClock
+import android.util.Log
 
 /**
  * Keyless news headlines from public RSS 2.0 / Atom feeds — the "paste a public URL" model, like
@@ -29,7 +31,17 @@ object NewsFeed {
   // network use light while staying current enough.
   private const val TTL_MS = 15L * 60 * 1000
 
-  private val FEED_ROOTS = listOf("<rss", "<feed", "<rdf:RDF")
+  private const val TAG = "NewsFeed"
+  /** Root elements of RSS 2.0, Atom and RSS 1.0, without a namespace prefix. */
+  private val FEED_ROOTS = listOf("rss", "feed", "RDF")
+
+  private val reader = NewsFeedReader(
+      download = { url ->
+        Http.getString(url, headers = mapOf("Accept" to "application/rss+xml, application/atom+xml, application/xml, text/xml, */*"))
+      },
+      elapsedMs = { SystemClock.elapsedRealtime() },
+      onRefused = { Log.w(TAG, "a feed address answered with something that is not a feed") },
+      ttlMs = TTL_MS)
 
   /** Greatest number of headlines we keep per feed, to bound the widget. */
   const val MAX_HEADLINES = 8
@@ -44,29 +56,53 @@ object NewsFeed {
   fun fetch(context: Context, url: String): List<Headline> = read(context, url).orEmpty()
 
   /** [fetch], but null when the feed could not be read and nothing is saved. Blocking. */
-  internal fun read(context: Context, url: String): List<Headline>? {
-    val clean = url.trim()
-    if (clean.isBlank()) return null
-    val body =
-        HttpCache.getOrFetch(context, cacheKey(clean), TTL_MS) {
-          Http.getString(clean, headers = mapOf("Accept" to "application/rss+xml, application/atom+xml, application/xml, text/xml, */*"))
-              ?.takeIf { looksLikeFeed(it) }
-        } ?: return null
-    return parse(body)
-  }
+  internal fun read(context: Context, url: String): List<Headline>? = reader.read(context, url)
 
   /** The last saved headlines of [url], however old, without the network; null when there are none. Reads the disk. */
   internal fun saved(context: Context, url: String): List<Headline>? =
       HttpCache.get(context, cacheKey(url.trim()))?.let { parse(it) }?.takeIf { it.isNotEmpty() }
 
-  private fun cacheKey(cleanUrl: String) = "$CACHE_KEY:$cleanUrl"
+  internal fun cacheKey(cleanUrl: String) = "$CACHE_KEY:$cleanUrl"
 
   /**
    * False for a web page sent in place of the feed (a sign-in or error page with status 200): it must not replace
-   * the saved headlines. A feed without items is still a feed.
+   * the saved headlines. A feed is a document whose root is RSS, Atom or RDF (even without items), or anything
+   * [parse] finds a headline in.
    */
-  internal fun looksLikeFeed(body: String): Boolean =
-      FEED_ROOTS.any { body.contains(it, ignoreCase = true) } || parse(body).isNotEmpty()
+  internal fun looksLikeFeed(body: String): Boolean {
+    val root = rootElement(body)?.substringAfterLast(':')
+    return FEED_ROOTS.any { it.equals(root, ignoreCase = true) } || parse(body).isNotEmpty()
+  }
+
+  /** The name of the first element after any BOM, declaration, comments and DOCTYPE; null when there is none. */
+  private fun rootElement(body: String): String? {
+    var at = 0
+    while (true) {
+      while (at < body.length && (body[at].isWhitespace() || body[at] == '\uFEFF')) at++
+      at = when {
+        body.startsWith("<?", at) -> endOf(body, "?>", at + 2)
+        body.startsWith("<!--", at) -> endOf(body, "-->", at + 4)
+        body.startsWith("<!DOCTYPE", at, ignoreCase = true) -> endOfDoctype(body, at)
+        body.startsWith("<", at) -> {
+          val end = (at + 1 until body.length).firstOrNull { body[it].isWhitespace() || body[it] == '>' || body[it] == '/' }
+          return body.substring(at + 1, end ?: body.length)
+        }
+        else -> return null
+      } ?: return null
+    }
+  }
+
+  /** The index just after the next [mark] from [from], or null. */
+  private fun endOf(body: String, mark: String, from: Int): Int? =
+      body.indexOf(mark, from).takeIf { it >= 0 }?.let { it + mark.length }
+
+  /** A DOCTYPE may hold its own declarations in [ ]; their '>' does not end it. */
+  private fun endOfDoctype(body: String, from: Int): Int? {
+    val end = endOf(body, ">", from) ?: return null
+    val subset = body.indexOf('[', from)
+    if (subset < 0 || subset >= end) return end
+    return endOf(body, "]", subset)?.let { endOf(body, ">", it) }
+  }
 
   // --- parsing (pure; unit-tested) --------------------------------------------
 
@@ -216,5 +252,50 @@ object NewsFeed {
             .replace("&apos;", "'")
             .replace("&#x27;", "'")
     return s.replace(Regex("\\s+"), " ").trim()
+  }
+}
+
+/**
+ * Reads one feed through [HttpCache]. An answer that is not a feed never replaces the saved copy, and its address
+ * is left alone for [ttlMs], as a good answer would be: Home retries every minute while it has no headlines.
+ * Refusals are kept in memory only, by address, on the [elapsedMs] clock; a failed download is not one.
+ */
+internal class NewsFeedReader(
+    private val download: (String) -> String?,
+    private val elapsedMs: () -> Long,
+    private val onRefused: () -> Unit,
+    private val ttlMs: Long,
+) {
+  /** Address to the time of its last refusal, oldest first. Replaced, never edited; guarded by this. */
+  private var refused: Map<String, Long> = emptyMap()
+
+  /** The headlines, or null when the feed could not be read and nothing is saved. Blocking. */
+  fun read(context: Context, url: String): List<NewsFeed.Headline>? {
+    val clean = url.trim()
+    if (clean.isBlank()) return null
+    val body = HttpCache.getOrFetch(context, NewsFeed.cacheKey(clean), ttlMs) {
+      if (isRefused(clean)) null else download(clean)?.takeIf { accept(clean, it) }
+    } ?: return null
+    return NewsFeed.parse(body)
+  }
+
+  private fun accept(url: String, body: String): Boolean {
+    if (NewsFeed.looksLikeFeed(body)) return true
+    remember(url)
+    onRefused()
+    return false
+  }
+
+  @Synchronized
+  private fun isRefused(url: String): Boolean = refused[url]?.let { elapsedMs() - it < ttlMs } ?: false
+
+  @Synchronized
+  private fun remember(url: String) {
+    refused = ((refused - url).toList() + (url to elapsedMs())).takeLast(MAX_REFUSED).toMap()
+  }
+
+  companion object {
+    /** More addresses than a household adds. */
+    const val MAX_REFUSED = 32
   }
 }

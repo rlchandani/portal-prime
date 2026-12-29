@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -17,6 +18,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.ArgumentMatchers.anyInt
+import org.mockito.ArgumentMatchers.anyString
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.`when`
 
 /** [NewsLoader] with a fake fetcher on a virtual clock: no network, no sleeping. */
 class NewsLoaderTest {
@@ -193,7 +198,88 @@ class NewsLoaderTest {
     assertTrue("Readable without its root", NewsFeed.looksLikeFeed("<item><title>One</title></item>"))
   }
 
+  @Test fun onlyTheRootElementMakesAFeed() {
+    listOf(
+        "\uFEFF<?xml version=\"1.0\"?>\n<!-- made by <html> -->\n<rss version=\"2.0\"/>",
+        "<!DOCTYPE rss [<!ENTITY nbsp \"&#160;\">]><rss></rss>",
+        "<!DOCTYPE rdf:RDF PUBLIC \"x\" \"y\">\n<rdf:RDF></rdf:RDF>",
+        "<r:RDF></r:RDF>", "<atom:feed></atom:feed>", "<RSS></RSS>",
+    ).forEach { assertTrue(it, NewsFeed.looksLikeFeed(it)) }
+    listOf(
+        "<feedback></feedback>",
+        "<html><script>var a = \"<rss>\"</script></html>",
+        "<!DOCTYPE html><html><feed></feed></html>",
+        "<!-- <rss> --><html></html>",
+        "<!-- <rss>", "<?xml", "<!DOCTYPE rss", "<", "rss",
+    ).forEach { assertFalse(it, NewsFeed.looksLikeFeed(it)) }
+  }
+
+  /** A [NewsFeedReader] on a real [HttpCache] over fake preferences; [answers] is what each address sends. */
+  private class Site(var answers: Map<String, String?>) {
+    // Made first: it stubs a mock of its own, which can't happen inside another stubbing.
+    private val prefs = ScreensaverTestPrefs()
+    val context: Context = mock(Context::class.java).also {
+      `when`(it.getSharedPreferences(anyString(), anyInt())).thenReturn(prefs)
+    }
+    val downloads = ArrayList<String>()
+    var elapsed = 5_000L
+    var refusals = 0
+    private val reader = NewsFeedReader(
+        download = { url -> downloads += url; answers[url] },
+        elapsedMs = { elapsed },
+        onRefused = { refusals++ },
+        ttlMs = TTL)
+
+    fun read(url: String) = reader.read(context, url)?.map { it.title }
+  }
+
+  @Test fun aWebPageDoesNotReplaceTheSavedHeadlines() {
+    val site = Site(mapOf("a" to PAGE))
+    HttpCache.put(site.context, NewsFeed.cacheKey("a"), rss("Old"), now = 1L)
+    assertEquals(listOf("Old"), site.read("a"))
+    assertEquals(listOf("a"), site.downloads)
+    assertEquals(listOf(headline("Old")), NewsFeed.saved(site.context, "a"))
+  }
+
+  @Test fun aRefusedPageIsNotDownloadedAgainUntilItsTimeIsOver() {
+    val site = Site(mapOf("a" to PAGE))
+    assertNull(site.read("a"))
+    site.elapsed += TTL - 1
+    assertNull(site.read("a"))
+    assertEquals(1, site.downloads.size)
+    assertEquals("Logged once per page", 1, site.refusals)
+    site.answers = mapOf("a" to rss("Real"))
+    site.elapsed += 1
+    assertEquals(listOf("Real"), site.read("a"))
+    assertEquals(2, site.downloads.size)
+  }
+
+  @Test fun anotherAddressDoesNotInheritARefusalAndAFailedDownloadIsNotOne() {
+    val site = Site(mapOf("a" to PAGE, "b" to rss("B"), "down" to null))
+    site.read("a")
+    assertEquals(listOf("B"), site.read("b"))
+    site.read("down")
+    site.read("down")
+    assertEquals(listOf("a", "b", "down", "down"), site.downloads)
+    assertEquals(1, site.refusals)
+  }
+
+  @Test fun onlyTheLatestRefusalsAreRemembered() {
+    val urls = (0..NewsFeedReader.MAX_REFUSED).map { "u$it" }
+    val site = Site(urls.associateWith { PAGE })
+    urls.forEach { site.read(it) }
+    site.downloads.clear()
+    site.read(urls.last())
+    site.read(urls[1])
+    assertEquals(emptyList<String>(), site.downloads)
+    site.read(urls.first())
+    assertEquals(listOf(urls.first()), site.downloads)
+  }
+
   private companion object {
+    const val TTL = 900_000L
+    const val PAGE = "<!DOCTYPE html><html><head><title>Sign in</title></head></html>"
+    fun rss(title: String) = "<rss><channel><item><title>$title</title></item></channel></rss>"
     fun headline(title: String) = NewsFeed.Headline(title, null)
     fun feeds(vararg urls: String) = urls.mapIndexed { i, url -> NewsConfig.Feed(i.toLong(), "", url) }
     fun titles(feeds: List<NewsConfig.Feed>, news: NewsByFeed?) =
