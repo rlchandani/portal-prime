@@ -203,12 +203,13 @@ internal fun ImmortalAlarmWidget(modifier: Modifier = Modifier) {
       delay(homeAlarmWidgetRefreshDelayMs(now))
     }
   }
+  val facts by rememberAlarmFacts(active)
   // The tick invalidates the caption; use current wall time on edits and visibility changes too.
-  val shown = remember(cfg, more, minuteTick, active) {
-    HomeAlarmSummary.shown(listOf(MoreAlarms.Alarm(MoreAlarms.MAIN_ID, cfg)) + more, System.currentTimeMillis())
+  val shown = remember(cfg, more, minuteTick, active, facts) {
+    val now = System.currentTimeMillis()
+    HomeAlarmSummary.shown(AlarmWords.upcoming(listOf(MoreAlarms.Alarm(MoreAlarms.MAIN_ID, cfg)) + more, facts, now), now)
   }
   val armed = shown.remainingMinutes != null
-  val facts by rememberAlarmFacts(active)
   val scope = rememberCoroutineScope()
   val open: () -> Unit = { context.openApprovedHomeSettings("alarm") }
   // Preserve the editable alarm time and inline enabled control within the approved card.

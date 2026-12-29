@@ -118,7 +118,9 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
   // Countdowns and alarms are prefs JSON: read them on IO (both rows start hidden, so the first frame is unchanged).
   var resumes by remember { mutableStateOf(0) }
   OnResume { resumes++ }
-  LaunchedEffect(resumes, use24) {
+  // Also when an alarm is armed for another time, e.g. after its next ring is skipped.
+  val alarmLedger by AlarmLedgerStore.ledger.collectAsState()
+  LaunchedEffect(resumes, use24, alarmLedger?.armed) {
     val (nextCountdown, nextAlarm) = withContext(Dispatchers.IO) { readTodayLines(context, use24) }
     countdown = nextCountdown
     alarmLine = nextAlarm
@@ -179,8 +181,11 @@ private fun readTodayLines(context: android.content.Context, use24: Boolean): Pa
     null
   }
   val alarm = try {
-    HomeAlarmSummary.soonest(MoreAlarms.all(context), System.currentTimeMillis())?.let { (cfg, next) ->
-      val fmt = SimpleDateFormat(if (use24) "EEE HH:mm" else "EEE h:mm a", Locale.getDefault())
+    val now = System.currentTimeMillis()
+    val upcoming = AlarmScheduler.upcoming(context, nowMs = now)
+    HomeAlarmSummary.soonest(upcoming)?.let { (cfg, next) ->
+      val dated = upcoming.any { it.nextMs == next && it.needsDate(now, java.util.TimeZone.getDefault()) }
+      val fmt = SimpleDateFormat((if (dated) "EEE d MMM " else "EEE ") + if (use24) "HH:mm" else "h:mm a", Locale.getDefault())
       HomeAlarmSummary.label(cfg) to fmt.format(java.util.Date(next))
     }
   } catch (e: Exception) {

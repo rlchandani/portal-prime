@@ -60,4 +60,57 @@ class AlarmWordsTest {
     assertEquals("10:00 PM", clockLabel(22 * 60, use24 = false))
     assertEquals("22:00", clockLabel(22 * 60))
   }
+
+  // ----- a skipped ring
+
+  private val daily = alarm(0, true, 7, days = (1..7).toSet())
+  private fun at(day: Int, hour: Int, minute: Int = 0) =
+      Calendar.getInstance(zone).apply { clear(); set(2027, 0, day, hour, minute, 0) }.timeInMillis
+  private val skipping = AlarmSkip.Upcoming(daily, skippedMs = at(5, 7), nextMs = at(6, 7))
+  private fun light(hour: Int, minute: Int, days: Set<Int> = (1..7).toSet(), on: Boolean = true) =
+      SunriseConfig.Config(on, hour, minute, 20, true, days)
+
+  @Test fun everyLineNamesTheRingAfterASkippedOne() {
+    val f = facts(daily).copy(upcoming = listOf(skipping))
+    assertEquals("Next: Wed 6 Jan, 07:00", AlarmWords.next(f))
+    assertEquals("07:00 · Repeating", AlarmWords.tile(f))
+    assertEquals("Skipped Tue 07:00", AlarmWords.skipped(f, skipping))
+    assertEquals("Skipped Tue 7:00 AM", AlarmWords.skipped(f.copy(use24 = false), skipping))
+    assertNull(AlarmWords.skipped(f, AlarmSkip.plain(daily, now, zone)))
+  }
+
+  @Test fun theSunriseLightIsNamedOnlyWhenItBelongsToTheSkippedRing() {
+    fun line(sunrise: SunriseConfig.Config?, alarm: AlarmSkip.Upcoming = skipping) =
+        AlarmWords.sunriseStays(facts(daily).copy(sunrise = sunrise), alarm)
+    assertEquals("The sunrise light still comes on at 06:40", line(light(6, 40)))
+    assertEquals("The sunrise light still comes on at 06:00", line(light(6, 0)))
+    assertEquals("The sunrise light still comes on at 07:00", line(light(7, 0)))
+    assertNull("started already", line(light(4, 50)))
+    assertNull("too early to be for this ring", line(light(5, 59)))
+    assertNull("after it", line(light(7, 1)))
+    assertNull("not on Tuesdays", line(light(6, 40, days = setOf(Calendar.WEDNESDAY))))
+    assertNull(line(light(6, 40, on = false)))
+    assertNull(line(null))
+    assertNull(line(light(6, 40), AlarmSkip.plain(daily, now, zone)))
+    val friday = AlarmSkip.Upcoming(daily, skippedMs = at(8, 7), nextMs = at(15, 7))
+    assertEquals("The sunrise light still comes on at 06:40", line(light(6, 40), friday))
+    assertNull("a one-time light comes on today, not on Friday", line(light(6, 40, days = emptySet()), friday))
+  }
+
+  @Test fun aScreenUsesASkipOnlyForTheAlarmItWasReadWithAndUntilItsTime() {
+    val f = facts(daily).copy(upcoming = listOf(skipping))
+    assertEquals(skipping, AlarmWords.upcoming(listOf(daily), f, now).single())
+    val edited = daily.copy(config = daily.config.copy(minute = 30))
+    assertNull(AlarmWords.upcoming(listOf(edited), f, now).single().skippedMs)
+    assertNull(AlarmWords.upcoming(listOf(daily), f, at(5, 7)).single().skippedMs)
+    assertNull(AlarmWords.upcoming(listOf(daily), null, now).single().skippedMs)
+  }
+
+  @Test fun aWeekdayAloneIsNotEnoughAWeekAway() {
+    fun needs(skippedMs: Long?, nextMs: Long?) = AlarmSkip.Upcoming(daily, skippedMs, nextMs).needsDate(now, zone)
+    assertEquals(true, needs(at(5, 7), at(12, 7)))
+    assertEquals(false, needs(at(5, 7), at(11, 7)))
+    assertEquals("as before when nothing is skipped", false, needs(null, at(12, 7)))
+    assertEquals(false, needs(at(5, 7), null))
+  }
 }

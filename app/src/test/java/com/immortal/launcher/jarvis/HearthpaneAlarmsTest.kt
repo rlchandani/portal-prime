@@ -33,6 +33,11 @@ class HearthpaneAlarmsTest {
     var dismissed = false
 
     override fun all() = alarms
+    /** Alarm id to the ring it skips and the one after. */
+    var skips = emptyMap<Int, Pair<Long, Long>>()
+    override fun upcoming(alarm: MoreAlarms.Alarm, nowMs: Long, zone: TimeZone) = skips[alarm.id]
+        ?.let { (skipped, next) -> com.immortal.launcher.AlarmSkip.Upcoming(alarm, skipped, next) }
+        ?: super.upcoming(alarm, nowMs, zone)
     override fun save(alarm: MoreAlarms.Alarm) { saved += alarm; alarms = MoreAlarms.put(alarms, alarm) }
     override fun remove(id: Int) {
       alarms = if (id == MoreAlarms.MAIN_ID) alarms.map { if (it.id == id) it.copy(config = it.config.copy(enabled = false)) else it }
@@ -67,6 +72,24 @@ class HearthpaneAlarmsTest {
         call("action" to "set", "time" to "18:00", "repeat" to "weekdays", "label" to "Pickup").getString("message"))
     assertEquals("Pickup", book.saved.last().config.label)
     assertEquals(AlarmDays.WEEKDAYS, book.saved.last().config.days)
+  }
+
+  @Test fun theNextAlarmIsTheOneAfterASkippedRing() {
+    val hour = 60 * 60_000L
+    val sixPm = now + 10 * hour + 55 * 60_000L
+    book.on(0, 18, 0, days = AlarmDays.EVERY_DAY)
+    book.skips = mapOf(0 to (sixPm to sixPm + 24 * hour))
+    assertEquals("tomorrow at 6 pm", tool.nextSpoken())
+    assertTrue(call("action" to "list").getString("message").endsWith("Next one: tomorrow at 6 pm."))
+    book.on(1, 20, 0, label = "Pills")
+    assertEquals("today at 8 pm", tool.nextSpoken())
+  }
+
+  @Test fun aSkippedWeeklyAlarmSaysTheDateOfTheNextOne() {
+    val sixPm = now + (10 * 60 + 55) * 60_000L
+    book.on(0, 18, 0, days = setOf(Calendar.TUESDAY))
+    book.skips = mapOf(0 to (sixPm to sixPm + 7 * 24 * 60 * 60_000L))
+    assertEquals("Tuesday 24 November at 6 pm", tool.nextSpoken())
   }
 
   private fun snoozed(id: Int, minutes: Int, label: String = "Alarm") =

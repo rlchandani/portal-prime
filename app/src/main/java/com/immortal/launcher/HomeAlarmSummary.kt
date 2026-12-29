@@ -6,35 +6,22 @@
  */
 package com.immortal.launcher
 
-import java.util.Calendar
-import java.util.TimeZone
-
 /**
  * Which alarm Home talks about: the soonest armed one of every alarm (the main one and the ones
- * Jarvis added), the same pick the Today widget makes. With none armed, the main alarm is shown off.
+ * Jarvis added), a skipped ring left out, the same pick the Today widget makes. With none armed, the main alarm is shown off.
  */
 internal object HomeAlarmSummary {
   data class Shown(val config: AlarmConfig.Config, val remainingMinutes: Long?)
 
   fun label(config: AlarmConfig.Config): String = config.label.trim().ifEmpty { "Alarm" }
 
-  /** The soonest armed alarm and its trigger time, or null when none is armed. */
-  fun soonest(
-      alarms: List<MoreAlarms.Alarm>,
-      nowMs: Long,
-      timeZone: TimeZone = TimeZone.getDefault(),
-  ): Pair<AlarmConfig.Config, Long>? {
-    val from = Calendar.getInstance(timeZone)
-    return alarms.mapNotNull { alarm ->
-      from.timeInMillis = nowMs
-      AlarmConfig.nextTrigger(alarm.config, from)?.let { alarm.config to it }
-    }.minByOrNull { it.second }
-  }
+  /** The soonest alarm that will be heard and when it rings, or null when none is armed. */
+  fun soonest(upcoming: List<AlarmSkip.Upcoming>): Pair<AlarmConfig.Config, Long>? =
+      upcoming.mapNotNull { u -> u.nextMs?.let { u.alarm.config to it } }.minByOrNull { it.second }
 
-  fun shown(alarms: List<MoreAlarms.Alarm>, nowMs: Long, timeZone: TimeZone = TimeZone.getDefault()): Shown {
-    val next = soonest(alarms, nowMs, timeZone)
-        ?: return Shown(main(alarms), null)
-    return Shown(next.first, homeAlarmRemainingMinutes(next.first, nowMs, timeZone))
+  fun shown(upcoming: List<AlarmSkip.Upcoming>, nowMs: Long): Shown {
+    val (config, at) = soonest(upcoming) ?: return Shown(main(upcoming.map { it.alarm }), null)
+    return Shown(config, homeAlarmRemainingMinutes(config, nowMs, next = at))
   }
 
   /** "Wake up · in 1 hr 30 min", or "No alarm set". */

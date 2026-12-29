@@ -52,7 +52,8 @@ internal fun rememberAlarmFacts(active: Boolean = true): State<AlarmWords.Facts?
   DisposableEffect(context, active) {
     val stopMain = if (active) AlarmConfig.observeSnapshot(context) { revision++ } else null
     val stopMore = if (active) MoreAlarms.observe(context) { revision++ } else null
-    onDispose { stopMain?.invoke(); stopMore?.invoke() }
+    val stopSkips = if (active) AlarmSkipConfig.observe(context) { revision++ } else null
+    onDispose { stopMain?.invoke(); stopMore?.invoke(); stopSkips?.invoke() }
   }
   return produceState<AlarmWords.Facts?>(null, active, revision, ledger, ClockChangeAlarms.revision) {
     while (active) {

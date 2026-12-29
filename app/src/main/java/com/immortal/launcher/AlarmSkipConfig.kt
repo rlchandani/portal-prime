@@ -26,6 +26,14 @@ internal object AlarmSkipConfig {
 
   fun setEnabled(c: Context, on: Boolean) = prefs(c).edit().putBoolean(KEY_ENABLED, on).apply()
 
+  /** [changed] after every skip, undo or flip of the switch, until the returned function is called. */
+  fun observe(c: Context, changed: () -> Unit): () -> Unit {
+    val stopSwitch = observeSettingsPreferenceChanges(prefs(c), setOf(KEY_ENABLED), changed)
+    val stopSkips = observeSettingsPreferenceChanges(
+        c.getSharedPreferences(AlarmSkipStore.PREFS, Context.MODE_PRIVATE), setOf(AlarmSkipStore.KEY), changed)
+    return { stopSwitch(); stopSkips() }
+  }
+
   /** Switched off: no skip counts from here on, and each skipped alarm is armed again. Off the caller's thread. */
   fun settingsChanged(c: Context) {
     if (load(c).enabled) return

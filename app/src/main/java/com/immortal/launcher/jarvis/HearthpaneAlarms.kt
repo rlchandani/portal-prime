@@ -9,11 +9,13 @@ package com.immortal.launcher.jarvis
 import com.immortal.launcher.AlarmConfig
 import com.immortal.launcher.AlarmLedger
 import com.immortal.launcher.AlarmRinging
+import com.immortal.launcher.AlarmSkip
 import com.immortal.launcher.AlarmSnooze
 import com.immortal.launcher.MoreAlarms
 import com.immortal.launcher.ReminderDue
 import com.immortal.launcher.ReminderTimeText
 import java.util.Calendar
+import java.util.Locale
 import java.util.TimeZone
 import org.json.JSONArray
 import org.json.JSONException
@@ -23,6 +25,8 @@ import org.json.JSONObject
 internal interface AlarmBook {
   /** The main alarm (id [MoreAlarms.MAIN_ID]) first, then the others. */
   fun all(): List<MoreAlarms.Alarm>
+  /** When [alarm] rings next; one that skips a ring overrides this with the following one. */
+  fun upcoming(alarm: MoreAlarms.Alarm, nowMs: Long, zone: TimeZone): AlarmSkip.Upcoming = AlarmSkip.plain(alarm, nowMs, zone)
   /** Saves [alarm] in its slot and re-arms it. */
   fun save(alarm: MoreAlarms.Alarm)
   /** Turns the main alarm off, or deletes another one. */
@@ -89,7 +93,7 @@ internal class HearthpaneAlarms(
         label ?: target.config.label.takeIf { slot != null || target.id == MoreAlarms.MAIN_ID }?.ifEmpty { null } ?: DEFAULT_LABEL,
         days))
     book.save(wanted)
-    val next = nextText(wanted.config) ?: return error("couldn't schedule that alarm")
+    val next = nextText(wanted) ?: return error("couldn't schedule that alarm")
     val count = book.all().count { it.config.enabled }
     return JSONObject().put("ok", true).put("message", "Alarm set ${describe(wanted.config)}. Next one: $next." +
         if (count > 1) " You have $count alarms on." else "")
@@ -119,7 +123,7 @@ internal class HearthpaneAlarms(
         .joinToString("") { " $it" }
     if (on.isEmpty()) return JSONObject().put("ok", true).put("set", book.snoozed().isNotEmpty())
         .put("message", if (extra.isEmpty()) "No alarm is on." else extra.trim())
-    val next = nextText(on.first().config)?.let { " Next one: $it." }.orEmpty()
+    val next = nextText(on.first())?.let { " Next one: $it." }.orEmpty()
     val message = if (on.size == 1) "The alarm is on ${describe(on.single().config)}.$next"
     else "You have ${on.size} alarms on: ${HearthpaneLists.spoken(on.map { short(it.config) })}.$next"
     return JSONObject().put("ok", true).put("set", true).put("message", message + extra).put("alarms", json(on))
@@ -181,7 +185,7 @@ internal class HearthpaneAlarms(
 
   private fun snoozeOff(ended: List<AlarmLedger.Snooze>): JSONObject {
     val times = HearthpaneLists.spoken(ended.map { ReminderDue.clock(it.atMs, zone(), use24()) })
-    val on = sorted(book.all().filter { it.config.enabled }).firstOrNull()?.let { nextText(it.config) }
+    val on = sorted(book.all().filter { it.config.enabled }).firstOrNull()?.let { nextText(it) }
     return JSONObject().put("ok", true).put("message", "Turned off the alarm snoozed until $times." +
         if (on == null) "" else " The next alarm is $on.")
   }
@@ -221,10 +225,8 @@ internal class HearthpaneAlarms(
       .put("message", "$question The alarms on are ${HearthpaneLists.spoken(sorted(on).map { short(it.config) })}. " +
           "Ask the user, then call again with from (the old time) or label.")
 
-  private fun sorted(alarms: List<MoreAlarms.Alarm>): List<MoreAlarms.Alarm> {
-    val from = Calendar.getInstance(zone()).apply { timeInMillis = now() }
-    return alarms.sortedBy { AlarmConfig.nextTrigger(it.config, from) ?: Long.MAX_VALUE }
-  }
+  private fun sorted(alarms: List<MoreAlarms.Alarm>): List<MoreAlarms.Alarm> =
+      alarms.map { it to (book.upcoming(it, now(), zone()).nextMs ?: Long.MAX_VALUE) }.sortedBy { it.second }.map { it.first }
 
   private fun json(alarms: List<MoreAlarms.Alarm>) = JSONArray().apply {
     alarms.forEach { a ->
@@ -235,7 +237,7 @@ internal class HearthpaneAlarms(
 
   /** When the next alarm rings ("tomorrow at 7 am"), null when none is on; for the Good night routine. */
   fun nextSpoken(): String? = runCatching {
-    sorted(book.all().filter { it.config.enabled }).firstOrNull()?.let { nextText(it.config) }
+    sorted(book.all().filter { it.config.enabled }).firstOrNull()?.let { nextText(it) }
   }.getOrNull()
 
   /** "for 7 am on weekdays", "for 6:30 am" (one-off). */
@@ -258,18 +260,23 @@ internal class HearthpaneAlarms(
     return ReminderDue.clock(cal.timeInMillis, zone(), use24())
   }
 
-  /** "today at 6 pm", "tomorrow at 7 am", "Friday at 7 am". */
-  private fun nextText(c: AlarmConfig.Config): String? {
+  /** "today at 6 pm", "tomorrow at 7 am", "Friday at 7 am", or "Friday 15 January at 7 am" past a skipped Friday. */
+  private fun nextText(alarm: MoreAlarms.Alarm): String? {
     val from = Calendar.getInstance(zone()).apply { timeInMillis = now() }
-    val at = AlarmConfig.nextTrigger(c, from) ?: return null
+    val upcoming = book.upcoming(alarm, from.timeInMillis, zone())
+    val at = upcoming.nextMs ?: return null
     val atCal = Calendar.getInstance(zone()).apply { timeInMillis = at }
     val clock = ReminderDue.clock(at, zone(), use24())
     return when (daysBetween(from, atCal)) {
       0 -> "today at $clock"
       1 -> "tomorrow at $clock"
-      else -> "${AlarmDays.name(atCal.get(Calendar.DAY_OF_WEEK))} at $clock"
+      else -> AlarmDays.name(atCal.get(Calendar.DAY_OF_WEEK)) +
+          (if (upcoming.needsDate(from.timeInMillis, zone())) dateText(atCal) else "") + " at $clock"
     }
   }
+
+  private fun dateText(day: Calendar) =
+      " ${day.get(Calendar.DAY_OF_MONTH)} ${day.getDisplayName(Calendar.MONTH, Calendar.LONG, Locale.US)}"
 
   private fun daysBetween(a: Calendar, b: Calendar): Int {
     fun midnight(c: Calendar) = (c.clone() as Calendar).apply {

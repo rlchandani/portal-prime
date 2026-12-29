@@ -188,11 +188,13 @@ object AlarmScheduler {
     stored
   }
 
-  /** For every alarm, the main one first: the ring it skips, if any, and the next one that will be heard. */
-  internal fun upcoming(context: Context): List<AlarmSkip.Upcoming> {
+  /** For each of [alarms]: the ring it skips, if any, and the next one that will be heard. */
+  internal fun upcoming(context: Context, alarms: List<MoreAlarms.Alarm> = MoreAlarms.all(context),
+      nowMs: Long = System.currentTimeMillis()): List<AlarmSkip.Upcoming> {
     val skips = if (AlarmSkipConfig.load(context).enabled) AlarmSkipStore.load(context) else emptyMap()
+    if (skips.isEmpty()) return alarms.map { AlarmSkip.plain(it, nowMs) }
     val now = AlarmLedgerStore.now(context)
-    return MoreAlarms.all(context).map { AlarmSkip.upcoming(it, skips[it.id], now) }
+    return alarms.map { AlarmSkip.upcoming(it, skips[it.id], now) }
   }
 
   /** Under the lock [id] is armed with, so a skip and a re-arm never overlap. */

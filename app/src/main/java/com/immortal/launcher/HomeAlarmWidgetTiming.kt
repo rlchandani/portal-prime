@@ -9,15 +9,14 @@ package com.immortal.launcher
 import java.util.Calendar
 import java.util.TimeZone
 
-/** Recompute the scheduler's next occurrence and round any partial minute up. */
+/** Whole minutes until [next], [config]'s own next occurrence unless told otherwise, rounding any partial minute up. */
 internal fun homeAlarmRemainingMinutes(
     config: AlarmConfig.Config,
     nowMs: Long,
     timeZone: TimeZone = TimeZone.getDefault(),
+    next: Long? = AlarmConfig.nextTrigger(config, Calendar.getInstance(timeZone).apply { timeInMillis = nowMs }),
 ): Long? {
-  if (!config.enabled) return null
-  val from = Calendar.getInstance(timeZone).apply { timeInMillis = nowMs }
-  val next = AlarmConfig.nextTrigger(config, from) ?: return null
+  if (!config.enabled || next == null) return null
   val remainingMs = next - nowMs
   return remainingMs / 60_000L + if (remainingMs % 60_000L == 0L) 0L else 1L
 }

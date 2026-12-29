@@ -239,6 +239,7 @@ class ApprovedToolsSummariesTest {
       // The alarm card reads every alarm, a pending snooze and the household's clock format.
       `when`(context.getSharedPreferences("immortal_alarms_more", Context.MODE_PRIVATE)).thenReturn(empty)
       `when`(context.getSharedPreferences("immortal_alarm_ledger", Context.MODE_PRIVATE)).thenReturn(empty)
+      `when`(context.getSharedPreferences("immortal_alarm_skip_setting", Context.MODE_PRIVATE)).thenReturn(empty)
       `when`(context.getSharedPreferences("immortal_settings", Context.MODE_PRIVATE))
           .thenReturn(clock24)
       `when`(context.getSharedPreferences("immortal_timers", Context.MODE_PRIVATE)).thenReturn(timers)

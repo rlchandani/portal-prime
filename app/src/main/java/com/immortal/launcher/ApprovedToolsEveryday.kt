@@ -180,8 +180,9 @@ internal fun ToolsAlarmContent() {
             AlarmWords.time(alarm.hour, alarm.minute, use24),
             size = if (use24) 168 else 128, centered = true,
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp))
-        val next = remember(alarm, paneActive, ClockChangeAlarms.revision) {
-          if (paneActive) AlarmConfig.nextTrigger(alarm) else null
+        val next = remember(alarm, paneActive, facts, ClockChangeAlarms.revision) {
+          if (paneActive) AlarmWords.upcoming(listOf(MoreAlarms.Alarm(MoreAlarms.MAIN_ID, alarm)), facts,
+              System.currentTimeMillis()).single().nextMs else null
         }
         // Formatted once per change of the next trigger, not on every recomposition.
         val nextText = remember(next) {

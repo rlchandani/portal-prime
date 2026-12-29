@@ -90,6 +90,8 @@ internal object HearthpaneHouseholdTools {
   /** The Portal's alarms: the main one in [AlarmConfig], the others in [MoreAlarms]; ring actions on the main thread. */
   private fun alarmBook(ctx: Context) = object : AlarmBook {
     override fun all() = MoreAlarms.all(ctx)
+    override fun upcoming(alarm: MoreAlarms.Alarm, nowMs: Long, zone: java.util.TimeZone) =
+        AlarmScheduler.upcoming(ctx, listOf(alarm), nowMs).single()
     override fun save(alarm: MoreAlarms.Alarm) {
       val main = alarm.id == MoreAlarms.MAIN_ID
       AlarmScheduler.resaving<Unit>(ctx, alarm.id,

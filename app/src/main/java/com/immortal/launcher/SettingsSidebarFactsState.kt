@@ -17,7 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.awaitCancellation
 
 private val SidebarFactPrefs = listOf(ScreensaverConfig.PREFS, AlarmConfig.PREFS, MoreAlarms.PREFS,
-    AlarmLedgerStore.PREFS, WallpaperConfig.PREFS)
+    AlarmLedgerStore.PREFS, AlarmSkipStore.PREFS, AlarmSkipConfig.PREFS, WallpaperConfig.PREFS)
 private const val SCREENSAVER_ENABLED_KEY = "enabled"
 private const val SCREENSAVER_ENABLED_DEFAULT = true
 

@@ -39,7 +39,18 @@ internal data class AlarmSkip(val id: Int, val atMs: Long, val spec: String, val
   }
 
   /** What to tell the household about [alarm]: the ring it skips, if any, and the next one it will hear. */
-  data class Upcoming(val alarm: MoreAlarms.Alarm, val skippedMs: Long?, val nextMs: Long?)
+  data class Upcoming(val alarm: MoreAlarms.Alarm, val skippedMs: Long?, val nextMs: Long?) {
+    /** The skip moved the next ring a week or more away, so its weekday alone could be taken for the skipped one. */
+    fun needsDate(nowMs: Long, zone: TimeZone): Boolean {
+      if (skippedMs == null || nextMs == null) return false
+      val inAWeek = Calendar.getInstance(zone).apply {
+        timeInMillis = nowMs
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        add(Calendar.DAY_OF_YEAR, 7)
+      }
+      return nextMs >= inAWeek.timeInMillis
+    }
+  }
 
   /** True while [atMs] is exactly the next ring of [config], which is still on and unchanged. */
   fun isNext(config: AlarmConfig.Config, now: AlarmLedger.Moment, zone: TimeZone = TimeZone.getDefault()): Boolean =
@@ -97,6 +108,10 @@ internal data class AlarmSkip(val id: Int, val atMs: Long, val spec: String, val
         zone: TimeZone = TimeZone.getDefault()) = Upcoming(alarm,
         skippedMs = skip?.takeIf { it.isNext(alarm.config, now, zone) }?.atMs,
         nextMs = nextRing(alarm.config, skip, now, zone))
+
+    /** [alarm] with nothing skipped. */
+    fun plain(alarm: MoreAlarms.Alarm, nowMs: Long, zone: TimeZone = TimeZone.getDefault()) =
+        Upcoming(alarm, null, AlarmConfig.nextTrigger(alarm.config, calendar(nowMs, zone)))
 
     private fun calendar(ms: Long, zone: TimeZone) = Calendar.getInstance(zone).apply { timeInMillis = ms }
   }

@@ -14,9 +14,17 @@ import java.util.TimeZone
 
 /** The alarm sentences Settings, Tools and Home share, so no two screens disagree about what will ring. Pure. */
 internal object AlarmWords {
-  /** Everything that decides what the household is told, read in one go. */
+  /**
+   * Everything that decides what the household is told, read in one go. [upcoming] is each alarm's next ring with skips
+   * counted; [skipOn] is the switch in Settings; [sunrise] is read only while something is skipped.
+   */
   data class Facts(val alarms: List<MoreAlarms.Alarm>, val ledger: AlarmLedger, val nowMs: Long, val use24: Boolean,
-      val zone: TimeZone = TimeZone.getDefault(), val locale: Locale = Locale.getDefault())
+      val zone: TimeZone = TimeZone.getDefault(), val locale: Locale = Locale.getDefault(),
+      val upcoming: List<AlarmSkip.Upcoming> = alarms.map { AlarmSkip.plain(it, nowMs, zone) },
+      val skipOn: Boolean = false, val sunrise: SunriseConfig.Config? = null)
+
+  /** A light this long before a skipped ring, or less, belongs to it. */
+  private const val SUNRISE_LEAD_MS = 60 * 60_000L
 
   fun time(atMs: Long, use24: Boolean, zone: TimeZone, locale: Locale = Locale.getDefault()): String =
       format(if (use24) "HH:mm" else "h:mm a", atMs, zone, locale)
@@ -39,7 +47,7 @@ internal object AlarmWords {
 
   /** "Next: Wed 3 Jan, 07:00", naming the alarm when it isn't the main one; "No alarm is on." only when true. */
   fun next(f: Facts): String {
-    val (config, at) = HomeAlarmSummary.soonest(f.alarms, f.nowMs, f.zone) ?: return "No alarm is on."
+    val (config, at) = HomeAlarmSummary.soonest(f.upcoming) ?: return "No alarm is on."
     val main = f.alarms.firstOrNull { it.id == MoreAlarms.MAIN_ID }?.config
     val label = HomeAlarmSummary.label(config)
     val whose = if (config == main || label == "Alarm") "" else " · $label"
@@ -52,6 +60,31 @@ internal object AlarmWords {
       ?.joinToString(", ", prefix = "Also on: ", postfix = ". Change them in Tools › Alarm.") {
         time(it.config.hour, it.config.minute, f.use24) + " " + com.immortal.launcher.jarvis.AlarmDays.spoken(it.config.days).ifEmpty { "once" }
       }
+
+  /** "Skipped Wed 07:00"; null when [alarm] skips nothing. */
+  fun skipped(f: Facts, alarm: AlarmSkip.Upcoming): String? = alarm.skippedMs?.let {
+    "Skipped " + format("EEE ", it, f.zone, f.locale) + time(it, f.use24, f.zone, f.locale)
+  }
+
+  /** "The sunrise light still comes on at 06:40", when it belongs to the ring [alarm] skips and hasn't started. */
+  fun sunriseStays(f: Facts, alarm: AlarmSkip.Upcoming): String? {
+    val skippedMs = alarm.skippedMs ?: return null
+    val light = f.sunrise ?: return null
+    // A one-time light comes on at its very next time, not on the skipped day. The search excludes its own start.
+    val fromMs = if (light.days.isEmpty()) f.nowMs else maxOf(f.nowMs, skippedMs - SUNRISE_LEAD_MS - 1)
+    val at = SunriseConfig.nextTrigger(light, Calendar.getInstance(f.zone).apply { timeInMillis = fromMs }) ?: return null
+    if (at > skippedMs || skippedMs - at > SUNRISE_LEAD_MS) return null
+    return "The sunrise light still comes on at ${time(at, f.use24, f.zone, f.locale)}"
+  }
+
+  /**
+   * [alarms] as a screen has them right now, with the skips of [f], which is read in the background and may be a moment
+   * behind: a skip is used only for the very alarm it was read with and until its time.
+   */
+  fun upcoming(alarms: List<MoreAlarms.Alarm>, f: Facts?, nowMs: Long): List<AlarmSkip.Upcoming> = alarms.map { alarm ->
+    f?.upcoming?.firstOrNull { it.alarm == alarm && it.skippedMs != null && it.skippedMs > nowMs }
+        ?: AlarmSkip.plain(alarm, nowMs)
+  }
 
   /** "Snoozed until 07:09"; null when nothing is snoozed. */
   fun snoozed(f: Facts): String? = f.ledger.snoozes.values.minByOrNull { it.atMs }
@@ -66,19 +99,24 @@ internal object AlarmWords {
 
   /** The next thing to ring as a minute of the day, a snooze included; null when nothing will. */
   fun nextMinuteOfDay(f: Facts): Int? = listOfNotNull(f.ledger.snoozes.values.minOfOrNull { it.atMs },
-      HomeAlarmSummary.soonest(f.alarms, f.nowMs, f.zone)?.second).minOrNull()?.let { at ->
+      HomeAlarmSummary.soonest(f.upcoming)?.second).minOrNull()?.let { at ->
     Calendar.getInstance(f.zone).apply { timeInMillis = at }.let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }
   }
 
   /** The Tools tile: "Snoozed until 07:09", "06:00 · Repeating", "Off". */
   fun tile(f: Facts): String {
     snoozed(f)?.let { return it }
-    val (config, _) = HomeAlarmSummary.soonest(f.alarms, f.nowMs, f.zone) ?: return "Off"
+    val (config, _) = HomeAlarmSummary.soonest(f.upcoming) ?: return "Off"
     return "${time(config.hour, config.minute, f.use24)} · ${if (config.days.isEmpty()) "Once" else "Repeating"}"
   }
 
-  fun facts(context: android.content.Context, nowMs: Long = System.currentTimeMillis()) = Facts(MoreAlarms.all(context),
-      AlarmLedgerStore.load(context), nowMs, ImmortalSettings.use24HourClock(context))
+  fun facts(context: android.content.Context, nowMs: Long = System.currentTimeMillis()): Facts {
+    val alarms = MoreAlarms.all(context)
+    val upcoming = AlarmScheduler.upcoming(context, alarms, nowMs)
+    return Facts(alarms, AlarmLedgerStore.load(context), nowMs, ImmortalSettings.use24HourClock(context),
+        upcoming = upcoming, skipOn = AlarmSkipConfig.load(context).enabled,
+        sunrise = if (upcoming.any { it.skippedMs != null }) SunriseConfig.load(context) else null)
+  }
 
   private fun format(pattern: String, atMs: Long, zone: TimeZone, locale: Locale) =
       SimpleDateFormat(pattern, locale).apply { timeZone = zone }.format(Date(atMs))
