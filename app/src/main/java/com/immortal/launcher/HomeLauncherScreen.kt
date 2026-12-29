@@ -289,6 +289,7 @@ internal fun LauncherScreen(
   }
   var showSearch by remember { mutableStateOf(false) }
   var appsSearchRequest by remember { mutableStateOf(0) }
+  val appsSearchHandoff = remember { AppsSearchHandoff() }
   var toolsLibraryRequest by rememberSaveable { mutableStateOf(0) }
   var pendingSetting by remember { mutableStateOf<ApprovedSettingsSearchResult?>(null) }
   var searchApplyError by remember { mutableStateOf<String?>(null) }
@@ -743,6 +744,7 @@ internal fun LauncherScreen(
               onExit = { onSelectTab(ApprovedLauncherTab.HOME) }, embedded = true,
               searchRequest = appsSearchRequest,
               openSearchRequest = appsSearchOpenRequest,
+              searchHandoff = appsSearchHandoff,
               onOpenMusic = onOpenMusic,
               // Flag on: the Apps-tab "Home Control" tile opens the in-window layer; null keeps startActivity.
               onOpenControlCenter = if (BuildConfig.PORTAL_INWINDOW_SURFACES) openControlCenterLayer else null,
@@ -917,9 +919,10 @@ internal fun LauncherScreen(
         results.take(6).forEach { app ->
           ApprovedHomeTextButton(app.label, Modifier.fillMaxWidth()) { showSearch = false; onLaunch(app.component) }
         }
-        // The Apps tab opens unfiltered, so say so (it read like "all matching apps").
+        // The typed word goes along; with nothing typed the Apps tab opens as it was left.
         if (results.size > 6) ApprovedHomeTextButton("Browse all apps") {
           showSearch = false
+          appsSearchHandoff.offer(search)
           onSelectTab(ApprovedLauncherTab.APPS)
         }
         val index by rememberHomeSettingsIndex()

@@ -93,7 +93,7 @@ private fun appInventory(context: Context, entries: List<AppEntry>): ApprovedApp
 /**
  * Native installed-app page; an embedding Home host supplies its theme, header and dock.
  * [searchRequest] toggles search; [openSearchRequest] opens it for an incoming Home route.
- * [onSelectTab] routes embedded Tools to Home.
+ * [searchHandoff] brings the word typed in Home's search. [onSelectTab] routes embedded Tools to Home.
  */
 @Composable
 internal fun ApprovedAppsScreen(
@@ -104,12 +104,13 @@ internal fun ApprovedAppsScreen(
     initiallySearching: Boolean = false,
     searchRequest: Int = 0,
     openSearchRequest: Int = 0,
+    searchHandoff: AppsSearchHandoff? = null,
     onSelectTab: ((String) -> Unit)? = null,
     onOpenMusic: (() -> Unit)? = null,
     onOpenControlCenter: (() -> Unit)? = null,
 ) {
   val content: @Composable () -> Unit = {
-    ApprovedAppsContent(onExit, modifier, embedded, initiallyRecent, initiallySearching, searchRequest, openSearchRequest, onSelectTab, onOpenMusic, onOpenControlCenter)
+    ApprovedAppsContent(onExit, modifier, embedded, initiallyRecent, initiallySearching, searchRequest, openSearchRequest, searchHandoff, onSelectTab, onOpenMusic, onOpenControlCenter)
   }
   if (embedded) content() else PortalPrimeTheme(darkTheme = false) { content() }
 }
@@ -123,6 +124,7 @@ private fun ApprovedAppsContent(
     initiallySearching: Boolean,
     searchRequest: Int,
     openSearchRequest: Int,
+    searchHandoff: AppsSearchHandoff?,
     onSelectTab: ((String) -> Unit)?,
     onOpenMusic: (() -> Unit)?,
     onOpenControlCenter: (() -> Unit)? = null,
@@ -239,6 +241,17 @@ private fun ApprovedAppsContent(
       searching = true
     }
   }
+  val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+  LaunchedEffect(searchHandoff) {
+    searchHandoff?.collect { word ->
+      recent = false
+      folder = null
+      query = word
+      searching = true
+      // The page keeps its place; the search field and the matches are at the top.
+      gridState.requestScrollToItem(0)
+    }
+  }
   // Badge retrieval refreshes independently so a slow Binder read cannot delay app preparation.
   LaunchedEffect(resume, refresh, pageActive, resumed) {
     if (!pageActive || !resumed) return@LaunchedEffect
@@ -338,7 +351,7 @@ private fun ApprovedAppsContent(
       2 * (if (embedded) LauncherEdge.value.toInt() else 56))
   val appsGap = if (appsLayout.compact) AppsGridMetrics.COMPACT_GAP_DP.dp else 32.dp
   val content: @Composable () -> Unit = {
-    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(appsColumns), horizontalArrangement = Arrangement.spacedBy(appsGap), verticalArrangement = Arrangement.spacedBy(appsGap), modifier = modifier.fillMaxSize().padding(horizontal = if (embedded) LauncherEdge else 56.dp), contentPadding = PaddingValues(top = if (appsLayout.compactPortrait) 24.dp else 36.dp, bottom = 24.dp)) {
+    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(state = gridState, columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(appsColumns), horizontalArrangement = Arrangement.spacedBy(appsGap), verticalArrangement = Arrangement.spacedBy(appsGap), modifier = modifier.fillMaxSize().padding(horizontal = if (embedded) LauncherEdge else 56.dp), contentPadding = PaddingValues(top = if (appsLayout.compactPortrait) 24.dp else 36.dp, bottom = 24.dp)) {
       item(key = "heading", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
         Column(Modifier.fillMaxWidth()) {
           ApprovedAppsHeading(if (folder != null) folder!! else if (recent) "Recent apps" else "Your apps",
