@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 from .. import PACKAGE, logscan
 from ..context import Facts
-from ..model import FAIL, PASS, WARN, Result, result, skip
+from ..model import FAIL, PASS, WARN, Result, result
 from .common import body, logs, wait_note, waiting_behind
 
 SHA_LINE = re.compile(r"^([0-9a-f]{64})\s")
@@ -56,9 +56,12 @@ def apk_sha(ctx, device):
     facts = ctx.facts(device)
     if not facts.apk_path:
         return [Result(device.name, "version.apk_sha", FAIL, "APK path unknown (diag failed)")]
-    wait = waiting_behind(ctx, device, facts.info.get("app") or {})
-    if wait:
-        return [skip(device.name, "version.apk_sha", f"{wait_note(wait)}; the manifest is for the newer release")]
+    app = facts.info.get("app") or {}
+    code = app.get("versionCode")
+    # Whether an older version is all right is version.installed's question; here it only has to be the real one.
+    own = ctx.release if code == ctx.release.version_code else ctx.published.manifest(str(app.get("versionName")))
+    if own.version_code != code:
+        return [Result(device.name, "version.apk_sha", FAIL, f"installed {code}, but its manifest says {own.version_code}")]
     if facts.adb:
         _, out = ctx.adb.shell(device, f"sha256sum {facts.apk_path}", timeout=60)
         m = SHA_LINE.match(out.strip())
@@ -66,7 +69,7 @@ def apk_sha(ctx, device):
     else:
         sha, _ = ctx.fleet.sha256_of(device, facts.apk_path)
         via = "fleet pull"
-    want = ctx.release.sha256
+    want = own.sha256
     return [result(device.name, "version.apk_sha", sha == want,
                    f"{(sha or 'unreadable')[:12]}… {'==' if sha == want else '!='} manifest {want[:12]}… ({via})")]
 

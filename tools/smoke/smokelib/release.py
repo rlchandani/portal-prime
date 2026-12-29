@@ -43,6 +43,10 @@ def latest(repo):
     if meta.get("isPrerelease") or meta.get("isDraft"):
         raise ReleaseError("the latest release is not an official release")
     tag = meta["tagName"]
+    return _manifest(repo, tag)
+
+
+def _manifest(repo, tag):
     return parse_manifest(tag, _gh(["release", "download", tag, "--repo", repo, "-p", MANIFEST_ASSET, "-O", "-"]))
 
 
@@ -82,3 +86,7 @@ class Published:
         installed = _order(version_name)
         newer = [order for order in self._dates if installed and order > installed]
         return self._dates[min(newer)] if newer else None
+
+    def manifest(self, version_name):
+        """The release of that one version. Raises ReleaseError when GitHub doesn't have it (any more)."""
+        return _manifest(self._repo, TAG_PREFIX + version_name)
