@@ -21,7 +21,7 @@ network use free, keyless public endpoints.
 | **Converter** | Units and currency. |
 | **ISS passes** | When the International Space Station next flies over your location. |
 | **Aurora outlook** | The northern-lights chance for your location. |
-| **Speed test** | Check your internet speed (via Cloudflare). |
+| **Speed test** | Check your internet speed (via Cloudflare). The last finished result stays, with its day. |
 
 ## Where things are configured
 

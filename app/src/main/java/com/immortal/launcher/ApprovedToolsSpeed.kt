@@ -12,13 +12,16 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val speedResultSaver = listSaver<SpeedTest.Result, Any>(
     save = { listOf(it.server, it.pingMs, it.jitterMs, it.downMbps, it.upMbps) },
@@ -32,9 +35,11 @@ internal fun ToolsSpeedContent() {
     val owner = LocalLifecycleOwner.current
     val active = LocalApprovedLauncherPageActive.current
     val scope = rememberCoroutineScope()
+    val store = ToolsSpeedStore.of(LocalContext.current)
     var result by rememberSaveable(stateSaver = speedResultSaver) { mutableStateOf(SpeedTest.Result()) }
     var started by rememberSaveable { mutableStateOf(false) }
     var completed by rememberSaveable { mutableStateOf(false) }
+    var completedAt by rememberSaveable { mutableLongStateOf(0L) }
     var incompleteMask by rememberSaveable { mutableIntStateOf(0) }
     var stopped by rememberSaveable { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
@@ -75,7 +80,10 @@ internal fun ToolsSpeedContent() {
                 if (request != generation) return@launch
                 incompleteMask = SpeedTestPresentation.effectiveMissingMask(missing, next.speedValues())
                 completed = incompleteMask == 0
-                if (completed) ToolsSpeedCache.record(next.downMbps, next.upMbps)
+                if (completed) {
+                    completedAt = System.currentTimeMillis()
+                    SavedSpeedTest.ofFinished(next.speedValues(), incompleteMask, completedAt)?.let(store::record)
+                }
                 if (!completed) error = SpeedTestPresentation.failureText(incompleteMask)
             } catch (cancelled: CancellationException) {
                 if (request == generation) {
@@ -118,17 +126,43 @@ internal fun ToolsSpeedContent() {
             stopped || error == null -> SpeedTestDisplayStatus.STOPPED
             else -> SpeedTestDisplayStatus.INCOMPLETE
         }
-        ToolsSpeedResults(result.speedValues(), outcome, incompleteMask)
+        if (outcome == SpeedTestDisplayStatus.READY) ToolsKeptSpeedResults(store, active)
+        else ToolsSpeedResults(result.speedValues(), outcome, incompleteMask,
+            if (outcome == SpeedTestDisplayStatus.COMPLETE) finishedCaption(completedAt, active) else null)
     })
+}
+
+/** Before a test is started: the last good result with its day, or the empty rows. Only reads. */
+@Composable
+private fun ToolsKeptSpeedResults(store: ToolsSpeedRepository, active: Boolean) {
+    // The library has usually read it already, so the first frame shows it; if not, the read is on IO.
+    val kept by produceState(store.peek(), store) { value = withContext(Dispatchers.IO) { store.current() } }
+    val saved = kept
+    if (saved == null) ToolsSpeedResults(SpeedTestValues(), SpeedTestDisplayStatus.READY, 0)
+    else ToolsSpeedResults(saved.values, SpeedTestDisplayStatus.COMPLETE, 0,
+        SpeedTestPresentation.keptCaption(rememberSpeedTestDay(saved.atMillis, active)))
+}
+
+/** A finished test can stay on this page for days: it gets its day once that is no longer today. */
+@Composable
+private fun finishedCaption(completedAt: Long, active: Boolean): String? =
+    rememberSpeedTestDay(completedAt, active).takeIf { it != SpeedTestDay.Today }?.let(SpeedTestPresentation::keptCaption)
+
+/** The day is worked out again each time the page is shown or the screen comes back. */
+@Composable
+private fun rememberSpeedTestDay(atMillis: Long, active: Boolean): SpeedTestDay {
+    val resume = rememberApprovedResume()
+    return remember(atMillis, active, resume) { SpeedTestDay.of(atMillis, System.currentTimeMillis()) }
 }
 
 private fun SpeedTest.Result.speedValues() = SpeedTestValues(pingMs, jitterMs, downMbps, upMbps)
 
 /** The same production result panel is used by the actual tool and public UI fixtures. */
 @Composable
-internal fun ToolsSpeedResults(values: SpeedTestValues, outcome: SpeedTestDisplayStatus, missingMask: Int) {
+internal fun ToolsSpeedResults(values: SpeedTestValues, outcome: SpeedTestDisplayStatus, missingMask: Int,
+    keptCaption: String? = null) {
     ToolsPanel("Results") {
-        SpeedTestPresentation.caption(outcome)?.let { ToolsText(it, true) }
+        (keptCaption ?: SpeedTestPresentation.caption(outcome))?.let { ToolsText(it, true) }
         SpeedTestPresentation.rows(values, outcome, missingMask).forEach { row ->
             ToolsMetric(row.label, row.value)
         }

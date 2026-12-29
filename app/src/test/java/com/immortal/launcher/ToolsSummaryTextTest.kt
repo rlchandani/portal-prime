@@ -43,9 +43,18 @@ class ToolsSummaryTextTest {
   }
 
   @Test fun speedShowsTheLastCompletedTestOrNotRunYet() {
-    assertEquals("Not run yet", ToolsSummaryText.speed(null))
-    assertEquals("Last: 212 down · 18 up Mbps", ToolsSummaryText.speed(ToolsSpeedCache.Last(212.4, 17.6)))
-    assertEquals("Last: 4.2 down · 0.8 up Mbps", ToolsSummaryText.speed(ToolsSpeedCache.Last(4.24, 0.81)))
+    fun saved(down: Double, up: Double) = SavedSpeedTest(SpeedTestValues(12.0, 1.0, down, up), now)
+    assertEquals("Not run yet", ToolsSummaryText.speed(null, now))
+    assertEquals("Last: 212 down · 18 up Mbps", ToolsSummaryText.speed(saved(212.4, 17.6), now))
+    assertEquals("Last: 4.2 down · 0.8 up Mbps", ToolsSummaryText.speed(saved(4.24, 0.81), now))
+  }
+
+  @Test fun speedFromAnotherDaySaysSo() {
+    fun saved(at: Long) = SavedSpeedTest(SpeedTestValues(12.0, 1.0, 212.4, 17.6), at)
+    val day = 86_400_000L
+    assertEquals("Yesterday: 212 down · 18 up Mbps", ToolsSummaryText.speed(saved(now - day), now))
+    assertTrue(ToolsSummaryText.speed(saved(now - 40 * day), now).startsWith("Dec "))
+    assertEquals("Earlier: 212 down · 18 up Mbps", ToolsSummaryText.speed(saved(now + 3 * day), now))
   }
 
   @Test fun aDotOnlyWhereAGlanceMatters() {

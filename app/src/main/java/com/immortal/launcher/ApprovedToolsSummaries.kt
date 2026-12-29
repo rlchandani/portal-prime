@@ -53,7 +53,7 @@ internal object ApprovedToolsSummaries {
                 ToolsSummaryText.iss(ToolsDiscoveryCache.passes.orEmpty().filter { it.endMillis > nowMillis })
             },
             "aurora" to summary { ToolsSummaryText.aurora(ToolsDiscoveryCache.aurora) },
-            "speed" to summary { ToolsSummaryText.speed(ToolsSpeedCache.last) },
+            "speed" to summary { ToolsSummaryText.speed(ToolsSpeedStore.of(context).current(), nowMillis) },
         )
 
     /** A failed feature never discards its neighbours or turns into an editable empty default. */
@@ -63,18 +63,6 @@ internal object ApprovedToolsSummaries {
         throw cancelled
     } catch (_: Exception) {
         "Unavailable"
-    }
-}
-
-/** The last completed speed test of this process, for the library card (nothing is persisted). */
-internal object ToolsSpeedCache {
-    data class Last(val downMbps: Double, val upMbps: Double)
-
-    @Volatile var last: Last? = null
-        private set
-
-    fun record(downMbps: Double, upMbps: Double) {
-        if (downMbps.isFinite() && upMbps.isFinite() && downMbps > 0 && upMbps > 0) last = Last(downMbps, upMbps)
     }
 }
 
@@ -126,8 +114,16 @@ internal object ToolsSummaryText {
         else -> null
     }
 
-    fun speed(last: ToolsSpeedCache.Last?): String =
-        if (last == null) "Not run yet" else "Last: ${mbps(last.downMbps)} down · ${mbps(last.upMbps)} up Mbps"
+    fun speed(last: SavedSpeedTest?, nowMs: Long): String {
+        if (last == null) return "Not run yet"
+        val lead = when (val day = SpeedTestDay.of(last.atMillis, nowMs)) {
+            SpeedTestDay.Today -> "Last"
+            SpeedTestDay.Yesterday -> "Yesterday"
+            is SpeedTestDay.On -> day.date
+            SpeedTestDay.Unknown -> "Earlier"
+        }
+        return "$lead: ${mbps(last.values.downMbps)} down · ${mbps(last.values.upMbps)} up Mbps"
+    }
 
     private fun mbps(value: Double): String =
         if (value < 10) String.format(Locale.US, "%.1f", value) else value.roundToLong().toString()

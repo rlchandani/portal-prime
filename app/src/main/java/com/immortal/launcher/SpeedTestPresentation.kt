@@ -46,6 +46,14 @@ internal object SpeedTestPresentation {
     SpeedTestDisplayStatus.INCOMPLETE -> "Some measurements are unavailable. Completed results are shown."
   }
 
+  /** Above a result that was not measured just now, so an old number never passes as a new one. */
+  fun keptCaption(day: SpeedTestDay): String = when (day) {
+    SpeedTestDay.Today -> "From the last test, today."
+    SpeedTestDay.Yesterday -> "From the last test, yesterday."
+    is SpeedTestDay.On -> "From the last test, ${day.date}."
+    SpeedTestDay.Unknown -> "From an earlier test. Its date isn’t known."
+  }
+
   fun rows(values: SpeedTestValues, outcome: SpeedTestDisplayStatus, missingMask: Int,
       locale: Locale = Locale.getDefault()): List<SpeedTestMetric> {
     fun metric(value: Double, unit: String, phase: Int, valid: Boolean): String {
