@@ -47,7 +47,7 @@ def installed_version(ctx, device):
     rel = ctx.release
     ok = app.get("versionCode") == rel.version_code and app.get("versionName") == rel.version_name
     detail = f"{app.get('versionName')} ({app.get('versionCode')}) vs release {rel.version_name} ({rel.version_code})"
-    wait = None if ok else waiting_behind(ctx, device, app.get("versionCode"))
+    wait = None if ok else waiting_behind(ctx, device, app)
     return [result(device.name, "version.installed", ok or wait is not None,
                    f"{detail}; {wait_note(wait)}" if wait else detail)]
 
@@ -56,7 +56,7 @@ def apk_sha(ctx, device):
     facts = ctx.facts(device)
     if not facts.apk_path:
         return [Result(device.name, "version.apk_sha", FAIL, "APK path unknown (diag failed)")]
-    wait = waiting_behind(ctx, device, (facts.info.get("app") or {}).get("versionCode"))
+    wait = waiting_behind(ctx, device, facts.info.get("app") or {})
     if wait:
         return [skip(device.name, "version.apk_sha", f"{wait_note(wait)}; the manifest is for the newer release")]
     if facts.adb:

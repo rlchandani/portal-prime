@@ -78,7 +78,8 @@ def run(options, fleetctl, report_root, wanted, release_repo):
         redactor.add(d.host)
     chosen = registry.select(all_devices, wanted)
     rel = release_mod.latest(release_repo)
-    ctx = Context(options, Fleet(fleetctl, locks, redactor), adb_mod.Adb(locks, redactor), redactor, rel)
+    ctx = Context(options, Fleet(fleetctl, locks, redactor), adb_mod.Adb(locks, redactor), redactor, rel,
+                  release_mod.Published(release_repo))
     results, lock_report = [], {}
     held = []
     for d in chosen:

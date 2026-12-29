@@ -35,12 +35,13 @@ class Facts:
 
 
 class Context:
-    def __init__(self, options, fleet, adb, redactor, release):
+    def __init__(self, options, fleet, adb, redactor, release, published):
         self.options = options
         self.fleet = fleet
         self.adb = adb
         self.redactor = redactor
         self.release = release
+        self.published = published
         self.devices = ()  # the Portals whose lock this run holds
         self._facts = {}
         self._cleanups = ()

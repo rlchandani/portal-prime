@@ -2,12 +2,15 @@
 
 import dataclasses
 import time
+from datetime import datetime, timedelta, timezone
 
 from .. import logscan
 
 FULL_LOG_LINES = 20000
 MARK_LOG_LINES = 20
 POLL_S = 1.0
+# A Portal looks for a release every 6 h, so its wait starts that much after the release came out.
+SEEN_WITHIN = timedelta(hours=12)
 
 
 def logs(ctx, device, lines=FULL_LOG_LINES):
@@ -46,12 +49,28 @@ def release_wait(ota):
     return wait if ota.get("waitingFor") == "release_wait" and holding else None
 
 
-def waiting_behind(ctx, device, installed_code):
+def is_behind(ctx, app):
+    code = app.get("versionCode")
+    return isinstance(code, int) and code < ctx.release.version_code
+
+
+def wait_explains(ctx, ota, app):
+    """The running wait in [ota] if it is why [app] is older than the release, or None. It is only while the first
+    release the Portal doesn't have is younger than the wait: an older one should have been installed by now."""
+    wait = release_wait(ota)
+    if not wait or not is_behind(ctx, app) or not isinstance(wait.get("days"), int):
+        return None
+    missed = ctx.published.first_after(str(app.get("versionName")))
+    due = timedelta(days=wait["days"]) + SEEN_WITHIN
+    return wait if missed and datetime.now(timezone.utc) - missed <= due else None
+
+
+def waiting_behind(ctx, device, app):
     """The wait that explains an installed version older than the release, or None. GET only."""
-    if not isinstance(installed_code, int) or installed_code >= ctx.release.version_code:
+    if not is_behind(ctx, app):
         return None
     reply = ctx.fleet.raw(device, "GET", "/update/ota")
-    return release_wait(body(reply).get("ota") or {}) if reply.ok else None
+    return wait_explains(ctx, body(reply).get("ota") or {}, app) if reply.ok else None
 
 
 def wait_note(wait):

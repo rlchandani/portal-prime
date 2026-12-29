@@ -1,7 +1,7 @@
 """Read-only fleet routes: settings sync, OTA status, the rotation hook."""
 
 from ..model import FLEET, FAIL, Result, result, skip
-from .common import body, release_wait, wait_note
+from .common import body, release_wait, wait_explains, wait_note
 
 SANE_OTA = {"up_to_date", "idle"}
 
@@ -52,8 +52,7 @@ def ota_status(ctx, device):
     if ota.get("devMode") is not False:
         problems.append(f"devMode={ota.get('devMode')}")
     code = installed.get("versionCode")
-    behind = wait and isinstance(code, int) and code < ctx.release.version_code
-    if code != ctx.release.version_code and not behind:
+    if code != ctx.release.version_code and not wait_explains(ctx, ota, installed):
         problems.append(f"installed {code}")
     detail = "; ".join(problems) or (wait_note(wait) if wait else "") or f"{ota.get('status')}, retry null, error null"
     return out + [result(device.name, "ota.status", not problems, detail)]
