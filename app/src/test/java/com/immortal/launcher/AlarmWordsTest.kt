@@ -67,8 +67,9 @@ class AlarmWordsTest {
   private fun at(day: Int, hour: Int, minute: Int = 0) =
       Calendar.getInstance(zone).apply { clear(); set(2027, 0, day, hour, minute, 0) }.timeInMillis
   private val skipping = AlarmSkip.Upcoming(daily, skippedMs = at(5, 7), nextMs = at(6, 7))
-  private fun light(hour: Int, minute: Int, days: Set<Int> = (1..7).toSet(), on: Boolean = true) =
-      SunriseConfig.Config(on, hour, minute, 20, true, days)
+  private fun light(hour: Int, minute: Int, days: Set<Int> = (1..7).toSet(), on: Boolean = true,
+      chime: Boolean = false) =
+      SunriseConfig.Config(on, hour, minute, 20, chime, days)
 
   @Test fun everyLineNamesTheRingAfterASkippedOne() {
     val f = facts(daily).copy(upcoming = listOf(skipping))
@@ -83,6 +84,7 @@ class AlarmWordsTest {
     fun line(sunrise: SunriseConfig.Config?, alarm: AlarmSkip.Upcoming = skipping) =
         AlarmWords.sunriseStays(facts(daily).copy(sunrise = sunrise), alarm)
     assertEquals("The sunrise light still comes on at 06:40", line(light(6, 40)))
+    assertEquals("The sunrise light still comes on at 06:40, with a chime at the end", line(light(6, 40, chime = true)))
     assertEquals("The sunrise light still comes on at 06:00", line(light(6, 0)))
     assertEquals("The sunrise light still comes on at 07:00", line(light(7, 0)))
     assertNull("started already", line(light(4, 50)))

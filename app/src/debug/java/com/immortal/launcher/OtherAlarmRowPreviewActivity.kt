@@ -47,7 +47,7 @@ class OtherAlarmRowPreviewActivity : ComponentActivity() {
     // As with "Skip the next ring" on: 3 can be skipped, 4 is.
     val skips = mapOf(3 to AlarmSkipChoice(alarms[2], atMs = 0L, skipped = null, sunrise = null),
         4 to AlarmSkipChoice(alarms[3], atMs = null, skipped = "Skipped Wed 10:30 AM",
-            sunrise = "The sunrise light still comes on at 10:10 AM"))
+            sunrise = "The sunrise light still comes on at 10:10 AM, with a chime at the end"))
     setContent {
       PortalPrimeTheme {
         val density = LocalDensity.current.density

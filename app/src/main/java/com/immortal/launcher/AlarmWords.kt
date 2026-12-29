@@ -66,7 +66,10 @@ internal object AlarmWords {
     "Skipped " + format("EEE ", it, f.zone, f.locale) + time(it, f.use24, f.zone, f.locale)
   }
 
-  /** "The sunrise light still comes on at 06:40", when it belongs to the ring [alarm] skips and hasn't started. */
+  /**
+   * "The sunrise light still comes on at 06:40, with a chime at the end" (if it has one), when it belongs to the ring
+   * [alarm] skips and hasn't started.
+   */
   fun sunriseStays(f: Facts, alarm: AlarmSkip.Upcoming): String? {
     val skippedMs = alarm.skippedMs ?: return null
     val light = f.sunrise ?: return null
@@ -74,7 +77,8 @@ internal object AlarmWords {
     val fromMs = if (light.days.isEmpty()) f.nowMs else maxOf(f.nowMs, skippedMs - SUNRISE_LEAD_MS - 1)
     val at = SunriseConfig.nextTrigger(light, Calendar.getInstance(f.zone).apply { timeInMillis = fromMs }) ?: return null
     if (at > skippedMs || skippedMs - at > SUNRISE_LEAD_MS) return null
-    return "The sunrise light still comes on at ${time(at, f.use24, f.zone, f.locale)}"
+    return "The sunrise light still comes on at ${time(at, f.use24, f.zone, f.locale)}" +
+        if (light.chime) ", with a chime at the end" else ""
   }
 
   /**
