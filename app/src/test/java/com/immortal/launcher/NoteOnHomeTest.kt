@@ -9,7 +9,9 @@ package com.immortal.launcher
 import com.immortal.launcher.settings.BoolSpec
 import com.immortal.launcher.settings.NoteOnHomeSettings
 import com.immortal.launcher.settings.SettingsPresentation
+import com.immortal.launcher.settings.SettingsSyncCatalog
 import com.immortal.launcher.settings.effectiveScope
+import java.io.File
 import java.time.LocalDateTime
 import java.time.ZoneId
 import org.json.JSONObject
@@ -136,6 +138,16 @@ class NoteOnHomeTest {
     assertTrue(onHome().isEmpty())
   }
 
+  private fun source(name: String): String =
+      File(listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher"))
+          .first { it.exists() }, name).readText()
+
+  @Test fun saveAndClearInToolsBothReachHomeAfterTheTextIsStored() {
+    val tools = source("ApprovedToolsAudio.kt")
+    assertTrue(Regex("""NotesConfig\.saveText\(context, text\)\s+NoteOnHome\.saved\(context, text\)""").containsMatchIn(tools))
+    assertTrue(Regex("""NotesConfig\.clearText\(context\)\s+NoteOnHome\.saved\(context, ""\)""").containsMatchIn(tools))
+  }
+
   @Test fun guestsSeeNeitherToolsNotesNorTheNotesOnHome() {
     val before = GuestMode.state.value
     try {
@@ -144,6 +156,9 @@ class NoteOnHomeTest {
     } finally {
       GuestMode.set(before)
     }
+    val home = source("ShareHomeNotes.kt")
+    assertTrue("val guestsHideNotes = rememberGuestHides(GuestContent.SHARED_PHOTO_NOTES)" in home)
+    assertTrue("ShareHomeState(notes.newest.takeUnless { guestsHideNotes }" in home)
   }
 
   @Test fun theSwitchIsExperimentalOnThisPortalOnlyAndExplainsItself() {
@@ -151,6 +166,7 @@ class NoteOnHomeTest {
     assertSame(FeatureRegistry.NOTE_ON_HOME, spec.feature)
     assertEquals(FeatureStage.EXPERIMENTAL, FeatureRegistry.NOTE_ON_HOME.stage)
     assertFalse(spec.effectiveScope.synced)
+    assertTrue("noteonhome.enabled" in SettingsSyncCatalog.NEVER_SYNC)
     assertEquals(SettingsPageIds.HOME, settingsControlHome("noteonhome.enabled"))
     assertTrue("4:00 AM" in spec.help!!)
     assertEquals(spec.help, SettingsPresentation.conciseHelp("noteonhome", spec.key, spec.help))

@@ -10,7 +10,7 @@ import android.content.Context
 
 /** Settings › Home Screen › Show the note from Tools on Home. Off by default and per Portal. */
 internal object NoteOnHomeConfig {
-  private const val PREFS = "immortal_note_on_home"
+  internal const val PREFS = "immortal_note_on_home"
   private const val KEY_ENABLED = "enabled"
 
   data class Settings(val enabled: Boolean = false)

@@ -143,6 +143,8 @@ internal class SettingsSyncCatalog(domains: List<SettingsDomain<*>>) {
         "updates.waitDays",
         // Off means every alarm in this room rings; another room must not change that.
         "alarmskip.enabled",
+        // Whether this room's Home shows the note left in this room.
+        "noteonhome.enabled",
     )
 
     val household: SettingsSyncCatalog by lazy { SettingsSyncCatalog(SettingsDomains.all + SettingsDomains.syncOnly) }
