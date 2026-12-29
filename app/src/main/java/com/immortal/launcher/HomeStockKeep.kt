@@ -71,7 +71,6 @@ internal data class HomeStockKeep(
     const val REFRESH_MS = 30L * 60 * 1000
     /** An ordinary refresh takes a moment; the time must not flash up for it. */
     private const val GRACE_MS = 60_000L
-    private val RETRY_MINUTES = listOf(1L, 2L, 5L, 15L, 30L)
 
     /**
      * What to keep once a request for [symbols] ended with [answer]. An answer replaces everything, even when it has no
@@ -97,11 +96,17 @@ internal data class HomeStockKeep(
     fun waitMs(answer: StockAnswer, misses: Int, kept: HomeStockKeep, nowMs: Long): Long {
       val pace =
           if (misses == 0 || answer is StockAnswer.Refused) REFRESH_MS
-          else RETRY_MINUTES[minOf(misses, RETRY_MINUTES.size) - 1] * 60_000L
+          else pricesRetryMs(misses)
       return if (kept.quotes.isEmpty()) pace else minOf(pace, kept.readAtMs + KEEP_MS - nowMs)
     }
   }
 }
+
+private val RETRY_MINUTES = listOf(1L, 2L, 5L, 15L, 30L)
+
+/** Time to the next request after [misses] (1 or more) in a row without prices: slower with every one. */
+internal fun pricesRetryMs(misses: Int): Long =
+    RETRY_MINUTES[misses.coerceIn(1, RETRY_MINUTES.size) - 1] * 60_000L
 
 /** The longest time between two drawings of older prices, so a clock that was set is noticed. */
 internal const val PRICES_REDRAW_MS = 15L * 60 * 1000

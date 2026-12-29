@@ -258,19 +258,10 @@ internal fun LearnedStocksWidget(snap: InterestWidgetsHome.Snapshot, stocks: Hom
  * prices is that of the configured coins only, so beside learned ones it names them.
  */
 @Composable
-internal fun LearnedCryptoWidget(snap: InterestWidgetsHome.Snapshot, modifier: Modifier, maxRows: Int) {
+internal fun LearnedCryptoWidget(snap: InterestWidgetsHome.Snapshot, crypto: HomeCrypto, modifier: Modifier, maxRows: Int) {
   val context = LocalContext.current
-  var coins by remember { mutableStateOf(CryptoConfig.load(context)) }
-  // First read happens in the remember init above; only re-read on later resumes.
-  OnResumeAfterFirstComposition { coins = CryptoConfig.load(context) }
   val hiding = rememberLearnedHiding(snap.scope)
-  val rows = InterestWidgets.coins(coins, snap.picks.coins.filterNot { it.surface in hiding.hidden })
-  val own by produceHomeState<CryptoLoad>(initialValue = CryptoLoad.Loading, coins) {
-    while (true) {
-      value = withContext(Dispatchers.IO) { CryptoFeed.load(context, coins) }
-      homeRefreshDelay(CryptoWidgetStatus.nextRefreshMs(value))
-    }
-  }
+  val rows = InterestWidgets.coins(crypto.coins, snap.picks.coins.filterNot { it.surface in hiding.hidden })
   val learnedCoins = rows.filter { it.learned != null }.map { it.value }
   val learnedQuotes by produceHomeState<List<CryptoFeed.Quote>?>(initialValue = null, learnedCoins) {
     while (true) {
@@ -278,9 +269,9 @@ internal fun LearnedCryptoWidget(snap: InterestWidgetsHome.Snapshot, modifier: M
       homeRefreshDelay(if (value.isNullOrEmpty()) 60_000L else 5L * 60 * 1000)
     }
   }
-  val mine = own.quotes
+  val mine = crypto.load.quotes
   val theirs = rows.mapNotNull { r -> r.learned?.let { item -> learnedQuotes?.firstOrNull { it.id == r.value.id }?.let { item to it } } }
-  val asOf = CryptoWidgetStatus.asOf(own, rememberCryptoTime(own), maxRows, alone = theirs.isEmpty())
+  val asOf = CryptoWidgetStatus.asOf(crypto.load, crypto.time, maxRows, alone = theirs.isEmpty())
   val open: () -> Unit = { context.openApprovedHomeSettings("crypto") }
   ImmortalWidgetShell(title = "Crypto", openPage = "crypto", modifier = modifier.tvFocusableRow { open() },
       scrollContent = false, provenance = InterestWidgets.provenance(InterestWidgets.Kind.CRYPTO, snap.household),
@@ -304,7 +295,7 @@ internal fun LearnedCryptoWidget(snap: InterestWidgetsHome.Snapshot, modifier: M
         val hidden = if (fit.more) minOf(total, maxRows) - visible else 0
         if (hidden > 0) Text("$hidden more ${if (hidden == 1) "coin" else "coins"}", color = ApprovedHomePalette.Secondary,
             fontSize = 18.sp, lineHeight = 24.sp, maxLines = 1)
-        if (total == 0) CryptoWidgetStatus.message(coins.size, own)?.let { ApprovedHomeWidgetMessage(it) }
+        if (total == 0) CryptoWidgetStatus.message(crypto.coins.size, crypto.load)?.let { ApprovedHomeWidgetMessage(it) }
       }
     }
   }

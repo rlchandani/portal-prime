@@ -61,35 +61,27 @@ import kotlinx.coroutines.withContext
 
 /**
  * Crypto price widget: a compact list of the user's tracked coins (symbol · price · 24h change),
- * refreshed from CoinGecko on the standard 30-min success / 1-min retry cadence. Tapping opens the
+ * refreshed from CoinGecko every 30 min, and after failures in the steps of Stocks. Tapping opens the
  * coin editor. Change is green/red like the stock convention. Re-reads the coin list on resume so
  * an edit applies on return home. After a failed refresh the saved prices stay, with their time.
  */
 @Composable
 internal fun ImmortalCryptoWidget(modifier: Modifier = Modifier, maxRows: Int = 5) {
+  val crypto = rememberHomeCrypto()
   // Jarvis personalization (off by default): learned coins follow the household's own; nothing changes without them.
+  // Who is there decides this and can change often, so the prices above are shared and survive the switch.
   val interests = rememberInterestWidgets()
   if (interests != null && interests.picks.coins.isNotEmpty()) {
-    LearnedCryptoWidget(interests, modifier, maxRows)
+    LearnedCryptoWidget(interests, crypto, modifier, maxRows)
     return
   }
   val context = androidx.compose.ui.platform.LocalContext.current
-  var coins by remember { mutableStateOf(CryptoConfig.load(context)) }
-  // First read happens in the remember init above; only re-read on later resumes (an edit on return).
-  OnResumeAfterFirstComposition { coins = CryptoConfig.load(context) }
-  val load by
-      produceHomeState<CryptoLoad>(initialValue = CryptoLoad.Loading, coins) {
-        while (true) {
-          value = withContext(Dispatchers.IO) { CryptoFeed.load(context, coins) }
-          homeRefreshDelay(CryptoWidgetStatus.nextRefreshMs(value))
-        }
-      }
   val open: () -> Unit = { context.openApprovedHomeSettings("crypto") }
-  val asOf = CryptoWidgetStatus.asOf(load, rememberCryptoTime(load), maxRows, alone = true)
+  val asOf = CryptoWidgetStatus.asOf(crypto.load, crypto.time, maxRows, alone = true)
   ImmortalWidgetShell(title = "Crypto", openPage = "crypto", modifier = modifier.tvFocusableRow { open() },
       scrollContent = false, asOf = asOf) {
-    val rows = load.quotes
-    val message = CryptoWidgetStatus.message(coins.size, load)
+    val rows = crypto.load.quotes
+    val message = CryptoWidgetStatus.message(crypto.coins.size, crypto.load)
     when {
       message != null -> ApprovedHomeWidgetMessage(message)
       // Fit whole rows to the card (it shrinks when a shared note shows on Home) and say how
@@ -110,6 +102,37 @@ internal fun ImmortalCryptoWidget(modifier: Modifier = Modifier, maxRows: Int = 
       }
     }
   }
+}
+
+/**
+ * The household's own part of the Crypto card, the same with and without learned coins. [time] is when the prices are
+ * from, null while they are from the latest refresh.
+ */
+internal data class HomeCrypto(val coins: List<CryptoConfig.Coin>, val load: CryptoLoad, val time: String?)
+
+@Composable
+internal fun rememberHomeCrypto(): HomeCrypto {
+  val context = LocalContext.current
+  var coins by remember { mutableStateOf(CryptoConfig.load(context)) }
+  // First read happens in the remember init above; only re-read on later resumes (an edit on return).
+  OnResumeAfterFirstComposition { coins = CryptoConfig.load(context) }
+  val load = keptCryptoPrices(coins) { withContext(Dispatchers.IO) { CryptoFeed.load(context, coins) } }
+  return HomeCrypto(coins, load, rememberCryptoTime(load))
+}
+
+/** The latest prices of [coins]. Failures in a row are counted over a pause, so showing the page starts no new burst. */
+@Composable
+internal fun keptCryptoPrices(coins: List<CryptoConfig.Coin>, load: suspend () -> CryptoLoad): CryptoLoad {
+  val misses = remember(coins) { mutableIntStateOf(0) }
+  val prices by produceHomeState<CryptoLoad>(initialValue = CryptoLoad.Loading, coins) {
+    while (true) {
+      val read = load()
+      value = read
+      misses.intValue = CryptoWidgetStatus.misses(misses.intValue, read)
+      homeRefreshDelay(CryptoWidgetStatus.nextRefreshMs(misses.intValue))
+    }
+  }
+  return prices
 }
 
 /**

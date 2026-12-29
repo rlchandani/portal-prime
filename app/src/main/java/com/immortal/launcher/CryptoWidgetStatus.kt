@@ -47,7 +47,6 @@ internal data class CryptoFit(val rows: Int, val more: Boolean = true, val price
 
 /** What the Home crypto widget says instead of or above its rows, which rows fit, and how soon it asks again. */
 internal object CryptoWidgetStatus {
-  private const val RETRY_MS = 60_000L
   private const val REFRESH_MS = 30L * 60 * 1000
   /** An ordinary refresh takes a moment, and a clock is corrected by seconds; the time must not flash up for that. */
   private const val GRACE_MS = 60_000L
@@ -67,9 +66,12 @@ internal object CryptoWidgetStatus {
     else -> null
   }
 
-  fun nextRefreshMs(load: CryptoLoad): Long = if (load.quotes.isEmpty() || failed(load)) RETRY_MS else REFRESH_MS
+  /** Requests in a row without new prices, [before] this [load]. */
+  fun misses(before: Int, load: CryptoLoad): Int =
+      if (load is CryptoLoad.Loaded && load.quotes.isNotEmpty() && !load.failed) 0 else before + 1
 
-  private fun failed(load: CryptoLoad): Boolean = load is CryptoLoad.Loaded && load.failed
+  /** Time to the next request after [misses] in a row, with the steps of Stocks. */
+  fun nextRefreshMs(misses: Int): Long = if (misses == 0) REFRESH_MS else pricesRetryMs(misses)
 
   /**
    * Whether the prices need their time: their refresh failed, or is overdue because Home was not in front. Told from
