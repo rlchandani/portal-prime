@@ -23,6 +23,7 @@ object AlarmScheduler {
   private const val RC = 0x5A1C
   /** The other alarms ([MoreAlarms]) use `MORE_RC + id`, clear of [RC] and [SNOOZE_RC]. */
   private const val MORE_RC = 0x5A30
+  internal val moreLock = Any()
 
   private fun alarms(c: Context) = c.getSystemService(AlarmManager::class.java)
 
@@ -49,7 +50,8 @@ object AlarmScheduler {
   /** Re-arms only the other alarms (each in its own slot); the main alarm and any snooze are left alone. */
   fun rescheduleMore(context: Context) = rescheduleMore(context, emptySet())
 
-  private fun rescheduleMore(context: Context, late: Set<Int>) {
+  /** Read and armed under one lock: an overlapping call with an older list can't arm an old time last. */
+  private fun rescheduleMore(context: Context, late: Set<Int>): Unit = synchronized(moreLock) {
     val more = runCatching { MoreAlarms.load(context) }.getOrDefault(emptyList())
     for (id in 1..MoreAlarms.MAX) arm(context, id, more.firstOrNull { it.id == id }?.config, id in late)
   }

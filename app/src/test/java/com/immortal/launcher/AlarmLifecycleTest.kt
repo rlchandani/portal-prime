@@ -319,4 +319,23 @@ class AlarmLifecycleTest {
     assertFalse(MoreAlarms.find(context, 2)!!.config.enabled)
     assertNull(alarm(2))
   }
+
+  /** Overlapping calls then arm one after the other, and the last one has read the newest list. */
+  @Test fun theOtherAlarmsAreReadAndArmedUnderOneLock() = device.use {
+    val alarms = context.getSystemService(android.app.AlarmManager::class.java)
+    MoreAlarms.edit(context) { listOf(MoreAlarms.Alarm(2, once(120))) }
+    val read = mutableListOf<Boolean>()
+    val armed = mutableListOf<Boolean>()
+    org.mockito.Mockito.doAnswer { call ->
+      val name = call.getArgument<String>(0)
+      if (name == MoreAlarms.PREFS) read += Thread.holdsLock(AlarmScheduler.moreLock)
+      prefs(name)
+    }.`when`(context).getSharedPreferences(org.mockito.Mockito.anyString(), org.mockito.Mockito.anyInt())
+    org.mockito.Mockito.doAnswer { armed += Thread.holdsLock(AlarmScheduler.moreLock); alarms }
+        .`when`(context).getSystemService(android.app.AlarmManager::class.java)
+    AlarmScheduler.rescheduleMore(context)
+    assertNotNull(alarm(2))
+    assertEquals(listOf(true), read)
+    assertTrue(armed.isNotEmpty() && armed.all { it })
+  }
 }
