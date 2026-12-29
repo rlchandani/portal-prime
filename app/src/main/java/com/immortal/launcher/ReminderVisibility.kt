@@ -49,25 +49,34 @@ internal object ReminderVisibility {
     return HomeCard(rows, rows.count { it.redacted }, mine.any { it.private }, mine.size + household.size)
   }
 
-  /** An open sheet follows its row: gone with it, and as soon as it would be [Row.redacted]. */
-  fun sheetMayStay(r: Reminder, card: HomeCard): Boolean = card.rows.any { it.reminder.id == r.id && !it.redacted }
-
   /**
-   * The "New reminder" sheet of a personal Home. What is being typed may be private (the default there), so a sheet
-   * opened while its owner was alone closes once private items hide; one opened with others near was their choice.
+   * The sheet open over a personal Home: a new reminder ([reminder] null; it may be private, the default there) or one
+   * being edited. [othersNear] and [unsure] ("Is this you?"): already so when it was opened, and ever since.
    */
-  enum class AddSheet {
-    CLOSED, ALONE, WITH_OTHERS;
-
-    fun under(hidePrivate: Boolean): AddSheet = when {
-      this == CLOSED -> CLOSED
-      !hidePrivate -> ALONE
-      this == ALONE -> CLOSED
-      else -> WITH_OTHERS
+  data class OpenSheet(val reminder: Reminder?, val othersNear: Boolean, val unsure: Boolean) {
+    /**
+     * This sheet under [view], or null when it must close: its reminder is no longer open here, or it may be private
+     * and others arrived or the owner is in doubt. Private items hiding again by themselves ("Show" ending, a call)
+     * is no reason: the same people are there, and the owner would lose what they typed.
+     */
+    fun under(view: WhosThereView, hidePrivate: Boolean, s: ReminderState, person: WhosTherePerson,
+        people: List<WhosTherePerson>): OpenSheet? {
+      // From the store, not the card: an earlier reminder can push this one off the visible rows.
+      val now = reminder?.let { r ->
+        s.reminders[r.id]?.takeIf { it.open && (it.household || belongsTo(it, person, people)) } ?: return null
+      }
+      val maybePrivate = !person.role.parentManaged && (now == null || now.private)
+      val newcomer = !othersNear && beside(view)
+      val newDoubt = !unsure && inDoubt(view)
+      if (maybePrivate && hidePrivate && (newcomer || newDoubt)) return null
+      return copy(othersNear = othersNear && beside(view), unsure = unsure && inDoubt(view))
     }
 
     companion object {
-      fun open(hidePrivate: Boolean): AddSheet = if (hidePrivate) WITH_OTHERS else ALONE
+      fun over(reminder: Reminder?, view: WhosThereView) = OpenSheet(reminder, beside(view), inDoubt(view))
+
+      private fun beside(view: WhosThereView) = view !is WhosThereView.Personal || view.othersNear
+      private fun inDoubt(view: WhosThereView) = view is WhosThereView.Personal && view.confirm
     }
   }
 

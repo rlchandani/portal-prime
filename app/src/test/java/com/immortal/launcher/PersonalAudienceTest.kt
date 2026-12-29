@@ -26,11 +26,12 @@ class PersonalAudienceTest {
   private val sam = WhosTherePerson("b", "Sam", WhosThereRole.ADULT, 1, 1L)
 
   private fun audience(view: WhosThereView, guests: Boolean = false, people: List<WhosTherePerson> = listOf(alex, sam),
-      kids: Boolean = false) = WhosThereHomeView.of(view, people, guests, kids)
+      kids: Boolean = false, learning: Boolean = true) = WhosThereHomeView.of(view, people, guests, kids, learning)
 
   private val shared = audience(WhosThereView.Shared)
   private val guests = audience(WhosThereView.Shared, guests = true)
   private val kids = audience(WhosThereView.Shared, kids = true)
+  private val learningOff = audience(WhosThereView.Shared, learning = false)
   private val alone = audience(WhosThereView.Personal("a", othersNear = false))
   private val joined = audience(WhosThereView.Personal("a", othersNear = true))
   private val other = audience(WhosThereView.Personal("b", othersNear = false))
@@ -39,7 +40,7 @@ class PersonalAudienceTest {
 
   @Test fun everyChangeOfWhoMaySeeItIsAnotherAudience() {
     val both = audience(WhosThereView.Family(listOf("a", "b")))
-    val all = listOf(shared, guests, kids, alone, joined, other, both)
+    val all = listOf(shared, guests, kids, learningOff, alone, joined, other, both)
     assertEquals(all.size, all.distinct().size)
     assertNotEquals("now a teen", alone,
         audience(WhosThereView.Personal("a", othersNear = false), people = listOf(alex.copy(role = WhosThereRole.TEEN), sam)))
@@ -81,6 +82,11 @@ class PersonalAudienceTest {
   @Test fun kidsModeClearsThem() {
     assertNull(leftAfter(shared, kids))
     assertNull(leftAfter(alone, audience(WhosThereView.Personal("a", othersNear = false), kids = true)))
+  }
+
+  @Test fun learningSwitchedOffClearsThem() {
+    assertNull(leftAfter(shared, learningOff))
+    assertNull(leftAfter(alone, audience(WhosThereView.Personal("a", othersNear = false), learning = false)))
   }
 
   @Test fun notReadYetIsNotTheSameAsNothing() {

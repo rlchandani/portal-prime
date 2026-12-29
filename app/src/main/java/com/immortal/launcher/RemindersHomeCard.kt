@@ -60,12 +60,11 @@ internal fun PersonalRemindersCard(ui: WhosThereUi, p: WhosTherePerson, modifier
   val state by ReminderStore.state.collectAsState()
   val card = remember(state, p, ui.people, ui.hidePrivate) { ReminderVisibility.homeCard(state, p, ui.people, ui.hidePrivate) }
   // An open sheet belongs to its person: the card stays in place when the next person's Home comes up.
-  var editing by remember(p.id) { mutableStateOf<Reminder?>(null) }
-  var adding by remember(p.id) { mutableStateOf(ReminderVisibility.AddSheet.CLOSED) }
+  var sheet by remember(p.id) { mutableStateOf<ReminderVisibility.OpenSheet?>(null) }
   val clock = rememberReminderScreenClock(state)
   PersonalCardFrame(modifier, "Reminders", {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      AddChip { adding = ReminderVisibility.AddSheet.open(ui.hidePrivate) }
+      AddChip { sheet = ReminderVisibility.OpenSheet.over(null, ui.view) }
       if (card.hasPrivate) OwnerChip(null, "Just you", lock = true) else OwnerChip(p)
     }
   }) {
@@ -76,7 +75,9 @@ internal fun PersonalRemindersCard(ui: WhosThereUi, p: WhosTherePerson, modifier
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
       card.rows.forEach { row ->
         androidx.compose.runtime.key(row.reminder.id) {
-          ReminderRow(row, ReminderDue.homeTag(row, clock.nowMs, clock.zone, clock.use24), onEdit = { editing = row.reminder })
+          ReminderRow(row, ReminderDue.homeTag(row, clock.nowMs, clock.zone, clock.use24), onEdit = {
+            sheet = ReminderVisibility.OpenSheet.over(row.reminder, ui.view)
+          })
         }
       }
     }
@@ -86,14 +87,9 @@ internal fun PersonalRemindersCard(ui: WhosThereUi, p: WhosTherePerson, modifier
     }
   }
   // Decided while drawing, so a private sheet is gone in the same picture as its row.
-  val add = adding.under(ui.hidePrivate)
-  val edit = editing?.takeIf { ReminderVisibility.sheetMayStay(it, card) }
-  SideEffect {
-    if (adding != add) adding = add
-    if (editing != edit) editing = edit
-  }
-  if (add != ReminderVisibility.AddSheet.CLOSED) ReminderEditSheet(null, p, ui.people) { adding = ReminderVisibility.AddSheet.CLOSED }
-  if (edit != null) ReminderEditSheet(edit, p, ui.people) { editing = null }
+  val shown = sheet?.under(ui.view, ui.hidePrivate, state, p, ui.people)
+  SideEffect { if (sheet != shown) sheet = shown }
+  if (shown != null) ReminderEditSheet(shown.reminder, p, ui.people) { sheet = null }
 }
 
 @Composable

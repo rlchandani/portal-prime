@@ -30,25 +30,48 @@ class ReminderPolicyTest {
 
   // ---- visibility ----
 
-  @Test fun anOpenSheetFollowsItsRow() {
-    val alone = ReminderVisibility.homeCard(state, maya, people, hidePrivate = false)
-    val near = ReminderVisibility.homeCard(state, maya, people, hidePrivate = true)
-    assertTrue(ReminderVisibility.sheetMayStay(clinic, alone))
-    assertFalse("a private one, someone joined", ReminderVisibility.sheetMayStay(clinic, near))
-    assertTrue("their own, not private", ReminderVisibility.sheetMayStay(ReminderFixtures.milk, near))
-    assertTrue("the household's", ReminderVisibility.sheetMayStay(ReminderFixtures.bins, near))
-    assertFalse("no row", ReminderVisibility.sheetMayStay(ReminderFixtures.bill, alone))
+  private val alone = WhosThereView.Personal(maya.id, othersNear = false)
+  private val near = alone.copy(othersNear = true)
+  private val unsure = alone.copy(confirm = true)
+
+  private fun sheet(r: Reminder?, view: WhosThereView = alone) = ReminderVisibility.OpenSheet.over(r, view)
+
+  private fun ReminderVisibility.OpenSheet.then(view: WhosThereView, hidePrivate: Boolean, s: ReminderState = state) =
+      under(view, hidePrivate, s, maya, people)
+
+  @Test fun aPrivateSheetClosesWhenOthersArriveOrTheOwnerIsInDoubt() {
+    listOf(sheet(null), sheet(clinic)).forEach { open ->
+      assertNull("someone joined", open.then(near, hidePrivate = true))
+      assertNull("is this you?", open.then(unsure, hidePrivate = true))
+      assertEquals("a call started", open, open.then(alone, hidePrivate = true))
+      assertEquals("others may see private items here", open, open.then(near, hidePrivate = false))
+    }
+    listOf(ReminderFixtures.milk, bins).forEach { r ->
+      assertEquals("not private", sheet(r), sheet(r).then(near, hidePrivate = true))
+    }
   }
 
-  @Test fun aNewReminderSheetClosesWhenSomeoneJoinsButCanBeOpenedBesideThem() {
-    val closed = ReminderVisibility.AddSheet.CLOSED
-    val alone = ReminderVisibility.AddSheet.open(hidePrivate = false)
-    assertEquals(alone, alone.under(hidePrivate = false))
-    assertEquals(closed, alone.under(hidePrivate = true))
-    val beside = ReminderVisibility.AddSheet.open(hidePrivate = true)
-    assertEquals(beside, beside.under(hidePrivate = true))
-    assertEquals("alone in between", closed, beside.under(hidePrivate = false).under(hidePrivate = true))
-    assertEquals(closed, closed.under(hidePrivate = false))
+  @Test fun aSheetOpenedBesideOthersStaysWhenShowEndsButNotForTheNextArrival() {
+    listOf(sheet(null, near), sheet(clinic, near)).forEach { open ->
+      assertEquals("Show ended", open, open.then(near, hidePrivate = false)?.then(near, hidePrivate = true))
+      assertNull("they left, then someone came", open.then(alone, hidePrivate = false)?.then(near, hidePrivate = true))
+    }
+  }
+
+  @Test fun someoneArrivingWhileShowRunsClosesItWhenPrivateItemsHideAgain() =
+      assertNull(sheet(clinic).then(near, hidePrivate = false)?.then(near, hidePrivate = true))
+
+  @Test fun anEditSheetFollowsItsReminderNotTheVisibleRows() {
+    val earlier = (1..ReminderVisibility.HOME_ROWS).map { reminder("rearly000$it", "Earlier $it", maya, due = NOW + it) }
+    val crowded = ReminderState(state.reminders + earlier.associateBy { it.id })
+    assertTrue(ReminderVisibility.homeCard(crowded, maya, people, false).rows.none { it.reminder.id == clinic.id })
+    assertEquals("pushed off the card", sheet(clinic), sheet(clinic).then(alone, hidePrivate = false, s = crowded))
+    fun with(r: Reminder) = ReminderState(state.reminders + (r.id to r))
+    assertNull("done", sheet(clinic).then(alone, false, with(clinic.copy(done = true))))
+    assertNull("deleted", sheet(clinic).then(alone, false, with(clinic.copy(deleted = true))))
+    assertNull("someone else's now", sheet(clinic).then(alone, false, with(clinic.copy(person = arjun.id, personName = arjun.name))))
+    assertNull("made private while others are coming in", sheet(ReminderFixtures.milk)
+        .then(near, true, with(ReminderFixtures.milk.copy(private = true))))
   }
 
   @Test fun aReminderBelongsByIdOrByNameWhenThisPortalDoesntKnowTheId() {

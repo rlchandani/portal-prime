@@ -48,7 +48,7 @@ internal data class WhosThereUi(
 /**
  * The coarse part Home itself reads: whether a personal/Family Home is up, and for whom. It is also the audience that
  * personal content is loaded for: everything that decides whose interests may show ([people] by id and role, others
- * nearby, guests, Kids mode) is in it, so a card keyed on it can't keep content of the audience before.
+ * nearby, guests, Kids mode, the learning switch) is in it, so a card keyed on it can't keep content of the audience before.
  */
 internal data class WhosThereHomeView(
     val personal: Boolean = false,
@@ -57,13 +57,16 @@ internal data class WhosThereHomeView(
     val othersNear: Boolean = false,
     val guests: Boolean = false,
     val kids: Boolean = false,
+    val learning: Boolean = false,
 ) {
   companion object {
-    fun of(view: WhosThereView, people: List<WhosTherePerson>, guests: Boolean, kids: Boolean): WhosThereHomeView {
+    fun of(view: WhosThereView, people: List<WhosTherePerson>, guests: Boolean, kids: Boolean,
+        learning: Boolean): WhosThereHomeView {
       val shown = WhosThereViewPolicy.people(view).map { id -> id to people.firstOrNull { it.id == id } }
       return WhosThereHomeView(view != WhosThereView.Shared, shown.mapNotNull { (_, person) -> person?.name },
           shown.map { (id, person) -> id to person?.role },
-          othersNear = view is WhosThereView.Family || (view as? WhosThereView.Personal)?.othersNear == true, guests, kids)
+          othersNear = view is WhosThereView.Family || (view as? WhosThereView.Personal)?.othersNear == true,
+          guests, kids, learning)
     }
   }
 }
@@ -123,8 +126,8 @@ internal object WhosThere {
     WhosThereStore.init(c)
     PresenceHub.addListener { s -> main.post { onPresence(s) } }
     // Quiet hours changed from a phone while Home is in front: the pill says so now, not at the next clock edge. Kids
-    // mode, from Control Center over Home or from a phone, is another audience just as soon.
-    scope.launch { com.immortal.launcher.settings.SettingsDomain.changes.collect { if (it == "chime" || it == KIDS_DOMAIN) publish() } }
+    // mode and the learning switch, from Control Center over Home or from a phone, are another audience just as soon.
+    scope.launch { com.immortal.launcher.settings.SettingsDomain.changes.collect { if (it in PUBLISH_DOMAINS) publish() } }
     scope.launch {
       combine(WhosThereStore.settingsState, WhosThereStore.householdState, Calling.state) { _, _, _ -> }.collect {
         ensureModelsIfNeeded()
@@ -461,7 +464,8 @@ internal object WhosThere {
         previewWanted = pendingTrigger != null || glance != null, greetedAtMs = greetedAtMs)
     // Unreadable counts as on, as in JarvisMemory.accessNow.
     val kids = runCatching { ControlCenterConfig.load(c).kids }.getOrDefault(true)
-    home.value = WhosThereHomeView.of(view, h.people, GuestMode.isOn(now), kids)
+    val learning = runCatching { com.immortal.launcher.memory.JarvisMemory.enabled(c) }.getOrDefault(false)
+    home.value = WhosThereHomeView.of(view, h.people, GuestMode.isOn(now), kids, learning)
     // Re-publish when the pill would next change by the clock (quiet-hours edge, a pause ending).
     main.removeCallbacks(clockRefresh)
     WhosThereRefresh.next(now, chime?.quietHoursOn == true, chime?.quietStartMin ?: 0, chime?.quietEndMin ?: 0,
@@ -473,8 +477,8 @@ internal object WhosThere {
   private val clockRefresh = Runnable { publish() }
   private val retryTap = Runnable { requestGlance(GlanceTrigger.MANUAL) }
   private const val CLOCK_REFRESH_SLACK_MS = 1_000L
-  /** The settings domain Kids mode is written through, by every writer. */
-  private const val KIDS_DOMAIN = "controlcenter"
+  /** Settings domains [publish] reads: quiet hours, Kids mode and the learning switch, whoever writes them. */
+  private val PUBLISH_DOMAINS = setOf("chime", "controlcenter", "jarvis")
 
   /** Expected rotations to make faces upright: none in landscape; the Mini upright tries both turns. */
   private fun rotations(c: Context): List<Int> =
