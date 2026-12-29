@@ -44,7 +44,15 @@ internal class SplitGlancePanel(private val context: Context) {
     val m = context.resources.displayMetrics
     return ScreensaverLayout.faceScale(cls, m.widthPixels, m.heightPixels, density)
   }
-  val view = LinearLayout(context).apply {
+  /** What this panel really draws, for the fleet; null while stopped. */
+  private var drawn: FeatureEvidence.Screen? = null
+  val view: LinearLayout = object : LinearLayout(context) {
+    // The panel isn't told when its host is covered; its window is.
+    override fun onWindowVisibilityChanged(visibility: Int) {
+      super.onWindowVisibilityChanged(visibility)
+      if (visibility == View.VISIBLE) drawn?.resume() else drawn?.leave()
+    }
+  }.apply {
     orientation = LinearLayout.VERTICAL
     gravity = Gravity.CENTER_VERTICAL or Gravity.START
     visibility = View.GONE
@@ -144,10 +152,23 @@ internal class SplitGlancePanel(private val context: Context) {
     if (running) return
     running = true
     view.visibility = View.VISIBLE
+    drawn = FeatureEvidence.shared.open(::lookAtPanel).also { it.resume() }
     tick.run()
   }
 
+  /**
+   * Reads the panel's views when the fleet asks, and once as the panel goes away. Its weather keeps its one size, so
+   * "Larger weather" only adds the high and low here, and no photo's date is written on it.
+   */
+  private fun lookAtPanel(leaving: Boolean): DrawnFace? = when {
+    !DrawnViews.windowUp(view, leaving) -> null
+    !DrawnViews.shown(view) -> DrawnFace(FeatureEvidence.HIDDEN)
+    else -> DrawnFace(FeatureEvidence.SPLIT, highLow = DrawnViews.text(weatherRange))
+  }
+
   fun stop() {
+    drawn?.leave()
+    drawn = null
     running = false
     ui.removeCallbacks(tick)
     accentFade?.cancel()

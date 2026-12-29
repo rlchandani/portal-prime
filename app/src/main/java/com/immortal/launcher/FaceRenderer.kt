@@ -276,11 +276,15 @@ class FaceRenderer(
   private var captionPlace: TextView? = null
   private var captionDate: TextView? = null
 
+  /** What this overlay really draws, for the fleet; null until [start]. */
+  private var drawn: FeatureEvidence.Screen? = null
+
   fun start(face: Face) {
     if (!work.start()) return
     this.face = face
     antiBurnInOn = ScreensaverConfig.load(context).antiBurnIn
     buildOverlay()
+    drawn = FeatureEvidence.shared.open(::lookAtOverlay)
     if (work.isActive) resumeHostWork()
   }
 
@@ -302,6 +306,7 @@ class FaceRenderer(
 
   private fun resumeHostWork() {
     val token = work.token() ?: return
+    drawn?.resume()
     clockFace?.setHostActive(true)
     tick.run()
     refreshWeather.run()
@@ -324,7 +329,28 @@ class FaceRenderer(
     }
   }
 
+  /** Reads the overlay's views when the fleet asks, and once as the overlay goes away. */
+  private fun lookAtOverlay(leaving: Boolean): DrawnFace? {
+    if (!DrawnViews.windowUp(view, leaving)) return null
+    if (!DrawnViews.shown(view)) return DrawnFace(FeatureEvidence.HIDDEN)
+    val large = weatherView?.takeIf { largeWeather && DrawnViews.text(it) }
+    return DrawnFace(
+        face = FeatureEvidence.kind(face.id),
+        largeWeatherSp = large?.let { DrawnViews.sp(it, context.resources.displayMetrics.scaledDensity) },
+        highLow = DrawnViews.text(weatherRangeView),
+        photoDate = DrawnViews.text(captionDate))
+  }
+
+  /** The caption now stands for another photo: count it when its date is on screen. */
+  private fun notePhotoDate() {
+    val screen = drawn ?: return
+    val date = captionDate
+    val hasDate = date != null && date.visibility == View.VISIBLE && captionPanel?.visibility == View.VISIBLE
+    screen.photo(if (hasDate) work.isActive && DrawnViews.shown(date) else null)
+  }
+
   private fun suspendHostWork() {
+    drawn?.leave()
     val oldBatteryReceiver = batteryReceiver
     batteryReceiver = null
     batteryStatus = -1 to false
@@ -936,8 +962,10 @@ class FaceRenderer(
    * above the place when non-null. No-op when the caption isn't built (disabled, or a full-bleed
    * face).
    */
-  fun setCaption(place: String?, date: String?, memory: String? = null, fresh: String? = null) =
-      showCaption(CaptionLines.resolve(captionMetadata, place, date, memory, fresh))
+  fun setCaption(place: String?, date: String?, memory: String? = null, fresh: String? = null) {
+    showCaption(CaptionLines.resolve(captionMetadata, place, date, memory, fresh))
+    notePhotoDate()
+  }
 
   /**
    * "Photo date": the capture [day], whatever the face's caption setting; null shows none. The [place] keeps following
@@ -948,6 +976,8 @@ class FaceRenderer(
     val date = captionDate
     showCaption(if (lines?.badge == null || date == null) lines
         else CaptionLines.fitted(lines, date.paint.measureText(lines.date.orEmpty()), captionWidthPx()))
+    // The place follows in a second call for the same photo.
+    if (place == null) notePhotoDate()
   }
 
   /** The width the caption's corner leaves for a line. */
