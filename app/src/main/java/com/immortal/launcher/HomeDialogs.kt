@@ -12,6 +12,7 @@ import com.immortal.launcher.ui.theme.ProvideHearthpaneTouchTargets
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.view.Gravity
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,22 +41,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogWindowProvider
 import java.text.BreakIterator
 import java.util.Locale
 
 /**
  * A Home dialog card. [actions] stay put below the scrolling [content]; without them everything scrolls together.
  * [onBackOrOutside] answers Back and a tap beside the card; the Close button always calls [onDismiss].
+ * [atTop] moves the card to the top edge, out of the keyboard's way.
  */
 @Composable
 internal fun ApprovedHomeDialog(
     title: String,
     onDismiss: () -> Unit,
     onBackOrOutside: () -> Unit = onDismiss,
+    atTop: Boolean = false,
     actions: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -62,6 +68,7 @@ internal fun ApprovedHomeDialog(
   androidx.compose.ui.window.Dialog(onDismissRequest = onBackOrOutside,
       properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) { ProvideHearthpaneTouchTargets {
     ReportHomeDialogTouches()
+    HomeDialogPlace(atTop)
     CompositionLocalProvider(LocalApprovedHomePopup provides true) {
     // Compact (the Mini): the shared 24 dp side margin instead of 80%, so content gets 752 dp, not 640.
     val frame = if (currentLayoutClass().compact) compactDialogFrame(880, 1096)
@@ -85,6 +92,21 @@ internal fun ApprovedHomeDialog(
     }
     }
   }}
+}
+
+/** Where the dialog's window sits: in the middle, or just below the top edge. */
+@Composable
+private fun HomeDialogPlace(atTop: Boolean) {
+  val view = LocalView.current
+  DisposableEffect(view, atTop) {
+    (view.parent as? DialogWindowProvider)?.window?.let { window ->
+      window.attributes = window.attributes.apply {
+        gravity = if (atTop) Gravity.TOP or Gravity.CENTER_HORIZONTAL else Gravity.CENTER
+        y = if (atTop) (16 * view.resources.displayMetrics.density).toInt() else 0
+      }
+    }
+    onDispose { }
+  }
 }
 
 @Composable
@@ -113,9 +135,9 @@ internal object HomeTimerName {
  * A custom timer: ±steppers (remote/touch friendly) and an optional name. Nothing here asks for focus,
  * so the keyboard only opens for somebody who goes to the name.
  *
- * Android centres this dialog above the keyboard but does not make it shorter, and a hidden status bar
- * (`policy_control`) stops keyboard insets on Android 10. So the card itself has to be short: on the Mini
- * turned the name sits beside the minutes, about 325 dp in all.
+ * A hidden status bar (`policy_control`) stops keyboard insets on Android 10: the window neither moves nor
+ * shrinks for the keyboard. So the card goes to the top while the name is typed, and it has to be short: on the
+ * Mini turned the name sits beside the minutes, about 325 dp in all.
  */
 @Composable
 internal fun CustomTimerDialog(onStart: (name: String, durationMs: Long) -> Unit, onDismiss: () -> Unit) {
@@ -127,7 +149,7 @@ internal fun CustomTimerDialog(onStart: (name: String, durationMs: Long) -> Unit
   ApprovedHomeDialog("Custom timer", onDismiss, onBackOrOutside = {
     val end = endTyping
     if (end != null) end() else onDismiss()
-  }, actions = {
+  }, atTop = endTyping != null, actions = {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
       TimerChip("Cancel") { onDismiss() }
       TimerChip("Start ${minutes}:%02d".format(seconds), enabled = minutes > 0 || seconds > 0) {

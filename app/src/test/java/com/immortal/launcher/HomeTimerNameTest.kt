@@ -63,6 +63,13 @@ class HomeTimerNameTest {
     listOf("requestFocus", "FocusRequester", "SoftwareKeyboardController").forEach { assertFalse(it, text.contains(it)) }
   }
 
+  /** Nothing moves the card for the keyboard on a Portal (hidden status bar), so typing itself has to. */
+  @Test fun theCardGoesToTheTopWhileTheNameIsTyped() {
+    val text = source("HomeDialogs.kt")
+    assertEquals(1, Regex("""atTop = endTyping != null""").findAll(text).count())
+    assertEquals(1, Regex("""HomeDialogPlace\(atTop\)""").findAll(text).count())
+  }
+
   private fun source(name: String): String =
       File(listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher")).first { it.exists() }, name).readText()
 }
