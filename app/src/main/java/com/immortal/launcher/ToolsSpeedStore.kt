@@ -138,12 +138,11 @@ internal sealed class SpeedTestDay {
   object Unknown : SpeedTestDay()
 
   companion object {
-    private const val DAY_MS = 86_400_000L
     /** 1 January 2026 UTC, before this was built: an earlier time is an unset clock. */
     private const val EARLIEST_MILLIS = 1_767_225_600_000L
 
     fun of(atMillis: Long, nowMillis: Long, zone: TimeZone = TimeZone.getDefault()): SpeedTestDay {
-      val days = dayIndex(nowMillis, zone) - dayIndex(atMillis, zone)
+      val days = WallClockDay.index(nowMillis, zone) - WallClockDay.index(atMillis, zone)
       return when {
         atMillis < EARLIEST_MILLIS || days < 0 -> Unknown
         days == 0L -> Today
@@ -152,8 +151,6 @@ internal sealed class SpeedTestDay {
         else -> On(CcDateFormats.format("MMM d, yyyy", atMillis, zone))
       }
     }
-
-    private fun dayIndex(ms: Long, zone: TimeZone): Long = Math.floorDiv(ms + zone.getOffset(ms), DAY_MS)
 
     private fun year(ms: Long, zone: TimeZone): Int =
         Calendar.getInstance(zone).apply { timeInMillis = ms }.get(Calendar.YEAR)

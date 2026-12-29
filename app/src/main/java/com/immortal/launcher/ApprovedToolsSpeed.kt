@@ -146,13 +146,23 @@ private fun ToolsKeptSpeedResults(store: ToolsSpeedRepository, active: Boolean) 
 /** A finished test can stay on this page for days: it gets its day once that is no longer today. */
 @Composable
 private fun finishedCaption(completedAt: Long, active: Boolean): String? =
-    rememberSpeedTestDay(completedAt, active).takeIf { it != SpeedTestDay.Today }?.let(SpeedTestPresentation::keptCaption)
+    SpeedTestPresentation.finishedCaption(rememberSpeedTestDay(completedAt, active))
 
-/** The day is worked out again each time the page is shown or the screen comes back. */
+/**
+ * Checked on every wall-clock minute, so it stays right behind the screensaver, where neither [active] nor resume
+ * changes. Only a different day recomposes the caller.
+ */
 @Composable
 private fun rememberSpeedTestDay(atMillis: Long, active: Boolean): SpeedTestDay {
-    val resume = rememberApprovedResume()
-    return remember(atMillis, active, resume) { SpeedTestDay.of(atMillis, System.currentTimeMillis()) }
+    val minute = rememberWallClockMinute(running = active)
+    val day by remember(atMillis, minute) {
+        derivedStateOf {
+            // The tick only says "look again": its own time can be up to a minute older than a test that just finished.
+            minute.value
+            SpeedTestDay.of(atMillis, System.currentTimeMillis())
+        }
+    }
+    return day
 }
 
 private fun SpeedTest.Result.speedValues() = SpeedTestValues(pingMs, jitterMs, downMbps, upMbps)

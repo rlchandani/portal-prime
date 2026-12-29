@@ -54,6 +54,12 @@ internal object SpeedTestPresentation {
     SpeedTestDay.Unknown -> "From an earlier test. Its date isn’t known."
   }
 
+  /** For a test finished on this page: nothing on its own day, or when the clock can't tell the day. */
+  fun finishedCaption(day: SpeedTestDay): String? = when (day) {
+    SpeedTestDay.Today, SpeedTestDay.Unknown -> null
+    SpeedTestDay.Yesterday, is SpeedTestDay.On -> keptCaption(day)
+  }
+
   fun rows(values: SpeedTestValues, outcome: SpeedTestDisplayStatus, missingMask: Int,
       locale: Locale = Locale.getDefault()): List<SpeedTestMetric> {
     fun metric(value: Double, unit: String, phase: Int, valid: Boolean): String {

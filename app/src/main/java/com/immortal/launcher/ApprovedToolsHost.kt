@@ -420,7 +420,9 @@ private fun ToolsLibrary(grid: LazyGridState, advanced: Boolean, edge: Dp, onOpe
     val resume = rememberApprovedResume()
     // A library composed ahead of its first visit reads its summaries once while hidden, so the
     // first visible frame already shows them and activation's re-read publishes an equal map.
-    val summaries by produceState<Map<String, String>>(emptyMap(), active, resume) {
+    // Behind the screensaver neither of those changes, so a new day reads them again ("Last:" becomes "Yesterday:").
+    val day by rememberWallClockDay(running = active)
+    val summaries by produceState<Map<String, String>>(emptyMap(), active, resume, day) {
         if (active || value.isEmpty()) value = withContext(Dispatchers.IO) {
             ApprovedToolsSummaries.load(context)
         }

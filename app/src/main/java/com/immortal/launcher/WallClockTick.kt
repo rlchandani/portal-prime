@@ -13,11 +13,13 @@ import android.content.IntentFilter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import java.util.Date
+import java.util.TimeZone
 
 /**
  * A minute-resolution wall clock backed by the system's [Intent.ACTION_TIME_TICK] (plus explicit time/zone changes),
@@ -56,4 +58,22 @@ internal fun rememberWallClockMinute(running: Boolean = true): State<Date> {
     onDispose { runCatching { context.unregisterReceiver(receiver) } }
   }
   return now
+}
+
+/** A local calendar day: days since the epoch in [zoneId]. */
+internal data class WallClockDay(val index: Long, val zoneId: String) {
+  companion object {
+    private const val DAY_MS = 86_400_000L
+
+    fun of(ms: Long, zone: TimeZone = TimeZone.getDefault()) = WallClockDay(index(ms, zone), zone.id)
+
+    fun index(ms: Long, zone: TimeZone): Long = Math.floorDiv(ms + zone.getOffset(ms), DAY_MS)
+  }
+}
+
+/** [rememberWallClockMinute] for words that change only with the day or zone: a reader recomposes only then. */
+@Composable
+internal fun rememberWallClockDay(running: Boolean = true): State<WallClockDay> {
+  val minute = rememberWallClockMinute(running)
+  return remember(minute) { derivedStateOf { WallClockDay.of(minute.value.time) } }
 }

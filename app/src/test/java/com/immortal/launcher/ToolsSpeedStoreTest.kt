@@ -31,8 +31,8 @@ class ToolsSpeedStoreTest {
 
   @After fun cleanUp() { directory.deleteRecursively() }
 
-  private fun at(year: Int, month: Int, day: Int, hour: Int): Long = Calendar.getInstance(zone).apply {
-    clear(); set(year, month, day, hour, 0, 0)
+  private fun at(year: Int, month: Int, day: Int, hour: Int, minute: Int = 0): Long = Calendar.getInstance(zone).apply {
+    clear(); set(year, month, day, hour, minute, 0)
   }.timeInMillis
 
   /** A new repository is a restarted app: it knows only what is in the file. */
@@ -140,6 +140,40 @@ class ToolsSpeedStoreTest {
     val newYear = at(2027, Calendar.JANUARY, 1, 9)
     assertEquals(SpeedTestDay.Yesterday, day(at(2026, Calendar.DECEMBER, 31, 22), newYear))
     assertEquals(SpeedTestDay.On("Dec 22, 2026"), day(at(2026, Calendar.DECEMBER, 22, 9), newYear))
+  }
+
+  @Test fun theDayChangesExactlyAtMidnight() {
+    val midnight = at(2026, Calendar.DECEMBER, 29, 0)
+    assertEquals(SpeedTestDay.Today, SpeedTestDay.of(midnight - 2, midnight - 1, zone))
+    assertEquals(SpeedTestDay.Yesterday, SpeedTestDay.of(midnight - 1, midnight, zone))
+    assertEquals(SpeedTestDay.Today, SpeedTestDay.of(midnight, midnight, zone))
+  }
+
+  @Test fun daylightSavingDaysAreWholeDays() {
+    // 1 November 2026 lasts 25 hours, 8 March 2026 lasts 23.
+    val longDay = at(2026, Calendar.NOVEMBER, 1, 0, 10)
+    assertEquals(SpeedTestDay.Today, SpeedTestDay.of(longDay, at(2026, Calendar.NOVEMBER, 1, 23, 50), zone))
+    assertEquals(SpeedTestDay.Yesterday, SpeedTestDay.of(longDay, at(2026, Calendar.NOVEMBER, 2, 0), zone))
+    val beforeShortDay = at(2026, Calendar.MARCH, 7, 23, 50)
+    assertEquals(SpeedTestDay.Yesterday, SpeedTestDay.of(beforeShortDay, at(2026, Calendar.MARCH, 8, 23, 50), zone))
+    assertEquals(SpeedTestDay.On("Mar 7"), SpeedTestDay.of(beforeShortDay, at(2026, Calendar.MARCH, 9, 0), zone))
+  }
+
+  @Test fun aChangedTimeZoneNamesTheDayWhereThePortalIsNow() {
+    val late = at(2026, Calendar.DECEMBER, 29, 22)
+    val newYork = TimeZone.getTimeZone("America/New_York")
+    assertEquals(SpeedTestDay.Today, SpeedTestDay.of(noon, late, zone))
+    assertEquals(SpeedTestDay.Yesterday, SpeedTestDay.of(noon, late, newYork))
+    // The library reads its cards again when either the day or the zone is different.
+    assertEquals(WallClockDay.of(noon, zone), WallClockDay.of(late, zone))
+    assertFalse(WallClockDay.of(noon, zone) == WallClockDay.of(noon, newYork))
+  }
+
+  @Test fun aTestFinishedOnThePageGetsADayOnlyWhenThatIsKnownAndPast() {
+    assertNull(SpeedTestPresentation.finishedCaption(SpeedTestDay.Today))
+    assertNull(SpeedTestPresentation.finishedCaption(SpeedTestDay.Unknown))
+    assertEquals("From the last test, yesterday.", SpeedTestPresentation.finishedCaption(SpeedTestDay.Yesterday))
+    assertEquals("From the last test, Dec 22.", SpeedTestPresentation.finishedCaption(SpeedTestDay.On("Dec 22")))
   }
 
   @Test fun aWrongClockNeverInventsADate() {
