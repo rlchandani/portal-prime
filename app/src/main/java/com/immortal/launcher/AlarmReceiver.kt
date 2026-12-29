@@ -36,7 +36,6 @@ class AlarmReceiver : BroadcastReceiver() {
       AlarmScheduler.recover(context)
       return
     }
-    if (!snooze && alreadyRinging(context, id, intent)) return
     val rang = snooze || rangAsSaved(context, id, cfg)
     val label = intent.getStringExtra(AlarmRingActivity.EXTRA_LABEL)?.takeIf { snooze } ?: cfg.label
     // Before anything touches the screen: an ending dream must already see that the alarm owns it.
@@ -61,12 +60,6 @@ class AlarmReceiver : BroadcastReceiver() {
     }
     // Re-arm the next matching weekday (a no-op for a now-disabled one-shot).
     if (main) AlarmScheduler.reschedule(context, cancelSnooze = false) else AlarmScheduler.rescheduleMore(context)
-  }
-
-  /** A second copy of the ring under way, armed again just before the first was delivered. */
-  private fun alreadyRinging(context: Context, id: Int, intent: Intent): Boolean {
-    val due = intent.getLongExtra(AlarmLateness.EXTRA_DUE, 0L)
-    return due > 0L && AlarmRinging.current() != null && AlarmLedgerStore.load(context).ringingSince(id, due)
   }
 
   /** False when [saved] was saved while an older version's ring was on its way: the ledger then has another time. */

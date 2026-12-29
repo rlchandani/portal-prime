@@ -57,7 +57,7 @@ object AlarmScheduler {
   fun rescheduleMore(context: Context) = rescheduleMore(context, emptyMap()) { AlarmLedgerStore.now(context) }
 
   /** Read and armed under one lock: an overlapping call with an older list can't arm an old time last. */
-  internal fun rescheduleMore(context: Context, late: Map<Int, String>,
+  private fun rescheduleMore(context: Context, late: Map<Int, String>,
       clock: () -> AlarmLedger.Moment): Unit = synchronized(moreLock) {
     val more = runCatching { MoreAlarms.loadSettled(context) }.getOrDefault(emptyList())
     for (id in 1..MoreAlarms.MAX) arm(context, id, more.firstOrNull { it.id == id }?.config, late[id], clock())
@@ -104,6 +104,9 @@ object AlarmScheduler {
   /**
    * [id]'s skipped ring rings after all, at once if its time came after this was called. If the disk refuses it is armed
    * all the same, and [SkipNotForgottenException] warns that a restart may bring the skip back.
+   *
+   * Known limit: undone in the last moment before its time, the ring may be armed for "now". If another call re-arms
+   * this alarm in the milliseconds before Android delivers it, that ring is lost and the following one is armed.
    */
   internal fun undoSkip(context: Context, id: Int,
       clock: () -> AlarmLedger.Moment = { AlarmLedgerStore.now(context) }): AlarmSkip.Undone {
@@ -163,8 +166,8 @@ object AlarmScheduler {
     locked(id) {
       val cfg = savedConfig(context, id)
       val owedMs = owed(asked, cfg, started)
-      val ledger = AlarmLedgerStore.load(context)
-      if (owedMs != null && ledger.armed[id]?.atMs != owedMs && !ledger.ringingSince(id, owedMs))
+      val armedMs = AlarmLedgerStore.load(context).armed[id]?.atMs
+      if (owedMs != null && armedMs != owedMs && AlarmRinging.current()?.id != id)
         arm(context, id, cfg, now = clock(), owedMs = owedMs)
     }
   }
@@ -270,16 +273,13 @@ object AlarmScheduler {
 
   /**
    * Arms [id]'s next time that isn't skipped, or at once when it is still the alarm that was late ([lateSpec]). [owedMs]
-   * is a skipped ring given back: armed for its time, or at once if that has just passed. A ring that is due but not
-   * delivered yet is armed at once again ([AlarmReceiver] drops the second copy). A null or disabled [cfg] only
+   * is a skipped ring given back: armed for its time, or at once if that has just passed. A null or disabled [cfg] only
    * cancels it.
    */
   private fun arm(context: Context, id: Int, cfg: AlarmConfig.Config?, lateSpec: String? = null,
       now: AlarmLedger.Moment, owedMs: Long? = null) {
     cancelArmed(context, id)
-    val late = cfg != null && AlarmLedger.spec(cfg).let {
-      it == lateSpec || AlarmLedgerStore.load(context).undelivered(id, it, now)
-    }
+    val late = cfg != null && lateSpec == AlarmLedger.spec(cfg)
     val skip = settledSkip(context, id, cfg, now)
     val at = cfg?.let { AlarmSkip.nextRing(it, skip, now) }
         ?.let { if (late) now.wallMs else owedMs?.coerceAtLeast(now.wallMs) ?: it }
