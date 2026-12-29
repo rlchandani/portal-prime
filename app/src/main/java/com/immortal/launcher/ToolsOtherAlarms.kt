@@ -38,6 +38,7 @@ import kotlinx.coroutines.withContext
 private const val SAVE_ERROR = "Couldn’t save the alarm. Try again."
 private const val FULL = "You have ${MoreAlarms.MAX} other alarms. Remove one to add another."
 private const val GONE = "This alarm is gone."
+private const val DIFFERENT = "This alarm was changed. Check the list."
 private const val MAX_LABEL = 40
 
 /** The Add and Change alarm sheets' draft: what was typed and tapped, kept across recomposition until Save or Cancel. */
@@ -78,16 +79,39 @@ private val OtherAlarmDraftSaver = listSaver<OtherAlarmDraft, String>(
     save = { it.parts() }, restore = { OtherAlarmDraft.ofParts(it) })
 
 /**
- * Saves [config] over the alarm that was [opened] and re-arms the other alarms; its snooze stays. False, with nothing
- * changed or re-armed, when that alarm is gone ([MoreAlarms.changed]).
+ * Saves [config] over the alarm that was [opened] and re-arms the other alarms; its snooze stays. Nothing is changed or
+ * re-armed when that alarm is gone or no longer the same ([MoreAlarms.changed]).
  */
-internal fun saveChangedAlarm(context: Context, opened: MoreAlarms.Alarm, config: AlarmConfig.Config): Boolean {
-  var found = false
+internal fun saveChangedAlarm(context: Context, opened: MoreAlarms.Alarm, config: AlarmConfig.Config): MoreAlarms.Change {
+  var result: MoreAlarms.Change = MoreAlarms.Change.Gone
   MoreAlarms.edit(context) { all ->
-    MoreAlarms.changed(all, opened.id, config, opened.config)?.also { found = true } ?: all
+    val change = MoreAlarms.changed(all, opened.id, config, opened.config)
+    result = change
+    if (change is MoreAlarms.Change.Saved) change.alarms else all
   }
-  if (found) AlarmScheduler.rescheduleMore(context)
-  return found
+  if (result is MoreAlarms.Change.Saved) AlarmScheduler.rescheduleMore(context)
+  return result
+}
+
+/** Why a change was not saved; null when it was. Pure. */
+internal fun changeError(change: MoreAlarms.Change): String? = when (change) {
+  is MoreAlarms.Change.Saved -> null
+  MoreAlarms.Change.Gone -> GONE
+  MoreAlarms.Change.Different -> DIFFERENT
+}
+
+/** The Change sheet's line for an alarm that was off when it opened. Pure. */
+internal fun changeNote(opened: AlarmConfig.Config): String? =
+    if (opened.enabled) null else "This alarm is off. Saving won’t turn it on."
+
+/**
+ * The alarm a hidden Change sheet was opened on, when [tapped] is still that alarm and its draft can be kept; null for a
+ * fresh draft. On if it was on then or is now: a ring hides the sheet and turns a one-time alarm off. Pure.
+ */
+internal fun keptOpened(held: MoreAlarms.Alarm?, tapped: MoreAlarms.Alarm): MoreAlarms.Alarm? {
+  if (held == null) return null
+  val on = held.config.enabled || tapped.config.enabled
+  return held.copy(config = held.config.copy(enabled = on)).takeIf { it == tapped.copy(config = tapped.config.copy(enabled = on)) }
 }
 
 /** "On weekdays · Gym", "Once": the repeat, then the label when it isn't the default. Pure. */
@@ -135,11 +159,9 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
 
   fun openChange(alarm: MoreAlarms.Alarm) {
     // Reopened after the sheet was only hidden, the same alarm keeps what was typed.
-    val json = MoreAlarms.encode(listOf(alarm))
-    if (json != openedJson) {
-      openedJson = json
-      changeDraft = OtherAlarmDraft.of(alarm.config)
-    }
+    val kept = keptOpened(opened, alarm)
+    if (kept == null) changeDraft = OtherAlarmDraft.of(alarm.config)
+    openedJson = MoreAlarms.encode(listOf(kept ?: alarm))
     operations.error = null
     changing = true
   }
@@ -153,7 +175,11 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
       if (index > 0) EverydayDivider()
       OtherAlarmRow(alarm, enabled = !operations.busy, use24 = use24,
           onChange = { openChange(alarm) },
-          onToggle = { change(alarm.id.takeIf { alarm.config.enabled }) { all -> all.map { if (it.id == alarm.id) it.copy(config = it.config.copy(enabled = !it.config.enabled)) else it } } },
+          onToggle = {
+            // Turned off by hand: a hidden Change sheet must not remember it as on.
+            if (opened?.id == alarm.id) openedJson = null
+            change(alarm.id.takeIf { alarm.config.enabled }) { all -> all.map { if (it.id == alarm.id) it.copy(config = it.config.copy(enabled = !it.config.enabled)) else it } }
+          },
           onRemove = { removeId = alarm.id })
     }
     val full = alarms != null && list.size >= MoreAlarms.MAX
@@ -184,16 +210,19 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
   if (changing && opened != null) {
     fun close(forget: Boolean) {
       changing = false
-      // Nothing is left to change, so neither the message nor the draft is kept.
-      val gone = operations.error == GONE
-      if (gone) operations.error = null
-      if (gone || forget) openedJson = null
+      // That alarm is not there to change any more, so neither the message nor the draft is kept.
+      val refused = operations.error == GONE || operations.error == DIFFERENT
+      if (refused) operations.error = null
+      if (refused || forget) openedJson = null
     }
     OtherAlarmSheet("Change alarm", changeDraft, operations, onEdit = { edit -> changeDraft = edit(changeDraft) },
-        onDismiss = { close(forget = false) }, onCancel = { close(forget = true) }) {
+        onDismiss = { close(forget = false) }, onCancel = { close(forget = true) },
+        note = changeNote(opened.config)) {
       changeDraft.changed(opened.config)?.let { config ->
-        operations.run(SAVE_ERROR, task = { saveChangedAlarm(context, opened, config) }) { saved ->
-          if (saved) close(forget = true) else { operations.error = GONE }
+        operations.run(SAVE_ERROR, task = { saveChangedAlarm(context, opened, config) }) { result ->
+          val refused = changeError(result)
+          if (refused == null) close(forget = true)
+          operations.error = refused
           revision++
         }
       }
@@ -212,15 +241,20 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
   }
 }
 
-/** The Add and Change alarm sheet; [onEdit] applies one edit to the current draft. */
+/** The Add and Change alarm sheet, with an optional [note] on top; [onEdit] applies one edit to the current draft. */
 @Composable
 private fun OtherAlarmSheet(title: String, draft: OtherAlarmDraft, operations: EverydayOperations,
-    onEdit: ((OtherAlarmDraft) -> OtherAlarmDraft) -> Unit, onDismiss: () -> Unit, onCancel: () -> Unit, onSave: () -> Unit) {
+    onEdit: ((OtherAlarmDraft) -> OtherAlarmDraft) -> Unit, onDismiss: () -> Unit, onCancel: () -> Unit,
+    note: String? = null, onSave: () -> Unit) {
   val enabled = !operations.busy
   EverydaySheet(title, onDismiss = { if (!operations.busy) onDismiss() }, actions = {
     ToolsButton("Cancel", enabled = enabled, onClick = onCancel)
     ToolsButton("Save", primary = true, enabled = enabled && draft.config() != null, onClick = onSave)
   }) {
+    if (note != null) {
+      ToolsText(note, secondary = true)
+      Spacer(Modifier.height(24.dp))
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
       Column(Modifier.weight(1f)) {
         EverydayNumberField("Hour", draft.hour, 0, 23, 7, wrap = true, enabled = enabled) { text -> onEdit { it.copy(hour = text) } }

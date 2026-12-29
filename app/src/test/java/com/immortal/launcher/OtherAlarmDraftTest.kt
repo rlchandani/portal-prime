@@ -131,7 +131,7 @@ class ChangeOtherAlarmArmingTest {
     start(first, second)
     val main = alarm()
     val other = alarm(2)!!.atMs
-    assertTrue(saveChangedAlarm(context, first, wanted))
+    assertTrue(saveChangedAlarm(context, first, wanted) is MoreAlarms.Change.Saved)
     assertEquals(7 to 30, clock(alarm(1)!!.atMs))
     assertEquals(clock(other), clock(alarm(2)!!.atMs))
     assertSame("the main alarm is not armed again", main, alarm())
@@ -141,7 +141,7 @@ class ChangeOtherAlarmArmingTest {
   @Test fun anAlarmThatIsOffStaysOffAndUnarmed() = device.use {
     val off = first.copy(config = first.config.copy(enabled = false))
     start(off, second)
-    assertTrue(saveChangedAlarm(context, off, wanted))
+    assertTrue(saveChangedAlarm(context, off, wanted) is MoreAlarms.Change.Saved)
     assertNull(alarm(1))
     assertEquals(wanted.copy(enabled = false), MoreAlarms.find(context, 1)!!.config)
   }
@@ -151,7 +151,7 @@ class ChangeOtherAlarmArmingTest {
     AlarmScheduler.snooze(context, 1, "Gym", 9)
     val snoozed = snooze(1)
     assertNotNull(snoozed)
-    assertTrue(saveChangedAlarm(context, first, wanted))
+    assertTrue(saveChangedAlarm(context, first, wanted) is MoreAlarms.Change.Saved)
     assertSame(snoozed, snooze(1))
     assertTrue(1 in ledger().snoozes)
   }
@@ -161,15 +161,63 @@ class ChangeOtherAlarmArmingTest {
     val jarvis = MoreAlarms.Alarm(1, AlarmConfig.Config(true, 4, 15, "Airport", emptySet()))
     start(jarvis)
     val armed = alarm(1)
-    assertFalse(saveChangedAlarm(context, off, wanted))
+    assertEquals(MoreAlarms.Change.Different, saveChangedAlarm(context, off, wanted))
     assertSame(armed, alarm(1))
     assertEquals(listOf(jarvis), MoreAlarms.load(context))
   }
 
   @Test fun aRemovedAlarmIsNotSavedAgain() = device.use {
     start(second)
-    assertFalse(saveChangedAlarm(context, first, wanted))
+    assertEquals(MoreAlarms.Change.Gone, saveChangedAlarm(context, first, wanted))
     assertNull(alarm(1))
     assertEquals(listOf(second), MoreAlarms.load(context))
+  }
+
+  @Test fun aOneTimeAlarmThatRangWhileItsSheetWasOpenIsOnAtTheNewTime() = device.use {
+    val (opened, later) = oneTime()
+    MoreAlarms.edit(context) { listOf(opened) }
+    deliver(1)
+    assertFalse("used up by its ring", MoreAlarms.find(context, 1)!!.config.enabled)
+    assertTrue(saveChangedAlarm(context, opened, later) is MoreAlarms.Change.Saved)
+    assertEquals(later, MoreAlarms.find(context, 1)!!.config)
+    assertEquals(later.hour to later.minute, clock(alarm(1)!!.atMs))
+  }
+
+  /** A one-time alarm due this minute, and the same alarm two hours later. */
+  private fun oneTime(): Pair<MoreAlarms.Alarm, AlarmConfig.Config> {
+    val c = Calendar.getInstance()
+    val due = AlarmConfig.Config(true, c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), "Gym", emptySet())
+    c.add(Calendar.HOUR_OF_DAY, 2)
+    return MoreAlarms.Alarm(1, due) to due.copy(hour = c.get(Calendar.HOUR_OF_DAY), minute = c.get(Calendar.MINUTE))
+  }
+}
+
+/** What the Change sheet says, and what it remembers when it was only hidden. */
+class ChangeAlarmSheetTest {
+  private val on = MoreAlarms.Alarm(1, AlarmConfig.Config(true, 7, 0, "Gym", emptySet()))
+  private val off = on.copy(config = on.config.copy(enabled = false))
+
+  @Test fun onlyAnAlarmOpenedWhileOffSaysThatItStaysOff() {
+    assertEquals("This alarm is off. Saving won’t turn it on.", changeNote(off.config))
+    assertNull(changeNote(on.config))
+  }
+
+  @Test fun aRefusedSaveSaysWhy() {
+    assertNull(changeError(MoreAlarms.Change.Saved(listOf(on))))
+    assertEquals("This alarm is gone.", changeError(MoreAlarms.Change.Gone))
+    assertEquals("This alarm was changed. Check the list.", changeError(MoreAlarms.Change.Different))
+  }
+
+  @Test fun aSheetHiddenByTheRingComesBackAsOpenedWhileOn() {
+    assertEquals(on, keptOpened(held = on, tapped = off))
+    assertEquals(on, keptOpened(held = on, tapped = on))
+    assertEquals("turned on meanwhile", on, keptOpened(held = off, tapped = on))
+    assertEquals(off, keptOpened(held = off, tapped = off))
+  }
+
+  @Test fun anotherOrAMovedAlarmStartsAFreshDraft() {
+    assertNull(keptOpened(held = null, tapped = on))
+    assertNull(keptOpened(held = on, tapped = on.copy(id = 2)))
+    assertNull(keptOpened(held = on, tapped = on.copy(config = on.config.copy(hour = 8))))
   }
 }

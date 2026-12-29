@@ -100,43 +100,51 @@ class ChangeOtherAlarmTest {
   private fun config(hour: Int, on: Boolean = true) = AlarmConfig.Config(on, hour, 0, "Gym", setOf(Calendar.MONDAY))
   private fun alarm(id: Int, hour: Int, on: Boolean = true) = MoreAlarms.Alarm(id, config(hour, on))
   private val wanted = AlarmConfig.Config(true, 9, 45, "Swim", saturday)
+  private fun saved(change: MoreAlarms.Change): List<MoreAlarms.Alarm> = (change as MoreAlarms.Change.Saved).alarms
 
   @Test fun onlyTheOpenedAlarmChangesAndKeepsItsId() {
     val before = listOf(alarm(1, 6), alarm(3, 7), alarm(4, 8, on = false))
-    val after = MoreAlarms.changed(before, 3, wanted, opened = config(7))
+    val after = saved(MoreAlarms.changed(before, 3, wanted, opened = config(7)))
     assertEquals(listOf(before[0], MoreAlarms.Alarm(3, wanted), before[2]), after)
     assertEquals("the given list is untouched", config(7), before[1].config)
   }
 
   @Test fun anAlarmRemovedMeanwhileIsNotBroughtBack() {
-    assertNull(MoreAlarms.changed(listOf(alarm(1, 6)), 2, wanted, opened = config(7)))
-    assertNull(MoreAlarms.changed(emptyList(), 1, wanted, opened = config(6)))
-    assertNull("the main alarm is not in this list", MoreAlarms.changed(listOf(alarm(1, 6)), MoreAlarms.MAIN_ID, wanted, config(6)))
+    val gone = MoreAlarms.Change.Gone
+    assertEquals(gone, MoreAlarms.changed(listOf(alarm(1, 6)), 2, wanted, opened = config(7)))
+    assertEquals(gone, MoreAlarms.changed(emptyList(), 1, wanted, opened = config(6)))
+    assertEquals("the main alarm is not in this list", gone,
+        MoreAlarms.changed(listOf(alarm(1, 6)), MoreAlarms.MAIN_ID, wanted, opened = config(6)))
   }
 
-  @Test fun anotherAlarmThatTookTheSlotMeanwhileIsNotOverwritten() {
-    // Jarvis reuses the slot of a turned-off alarm: the new one must keep ringing.
-    assertNull(MoreAlarms.changed(listOf(alarm(2, 5)), 2, wanted, opened = config(7, on = false)))
+  @Test fun anAlarmThatIsNoLongerTheOpenedOneIsNotOverwritten() {
+    // Jarvis moves alarms, and reuses the slot of a turned-off one: what it saved must keep ringing.
+    val opened = config(7)
+    for (now in listOf(opened.copy(hour = 5), opened.copy(minute = 1), opened.copy(days = saturday), opened.copy(label = "Run"))) {
+      assertEquals(MoreAlarms.Change.Different, MoreAlarms.changed(listOf(MoreAlarms.Alarm(2, now)), 2, wanted, opened))
+      assertEquals(MoreAlarms.Change.Different,
+          MoreAlarms.changed(listOf(MoreAlarms.Alarm(2, now)), 2, wanted, opened.copy(enabled = false)))
+    }
   }
 
-  @Test fun onOrOffIsTheOneSavedNow() {
-    val off = MoreAlarms.changed(listOf(alarm(2, 7, on = false)), 2, wanted, opened = config(7, on = false))
-    assertEquals(wanted.copy(enabled = false), off!!.single().config)
-    val turnedOffMeanwhile = MoreAlarms.changed(listOf(alarm(2, 7, on = false)), 2, wanted, opened = config(7))
-    assertEquals(false, turnedOffMeanwhile!!.single().config.enabled)
-    val turnedOnMeanwhile = MoreAlarms.changed(listOf(alarm(2, 7)), 2, wanted.copy(enabled = false), opened = config(7, on = false))
-    assertEquals(true, turnedOnMeanwhile!!.single().config.enabled)
+  @Test fun itIsOnWhenItWasOnAtOpeningOrIsOnNow() {
+    fun on(opened: Boolean, now: Boolean) = saved(MoreAlarms.changed(listOf(alarm(2, 7, on = now)), 2,
+        wanted.copy(enabled = opened), opened = config(7, on = opened))).single().config.enabled
+    assertEquals(true, on(opened = true, now = true))
+    assertEquals("it rang once while the sheet was open", true, on(opened = true, now = false))
+    assertEquals("turned on meanwhile", true, on(opened = false, now = true))
+    assertEquals("off stays off", false, on(opened = false, now = false))
   }
 
   @Test fun savingTheSameChangeAgainIsNotAnError() {
     // The first try was saved but arming failed, or the screen turned while it saved.
-    val once = MoreAlarms.changed(listOf(alarm(2, 7)), 2, wanted, opened = config(7))!!
-    assertEquals(once, MoreAlarms.changed(once, 2, wanted, opened = config(7)))
+    val once = saved(MoreAlarms.changed(listOf(alarm(2, 7)), 2, wanted, opened = config(7)))
+    assertEquals(once, saved(MoreAlarms.changed(once, 2, wanted, opened = config(7))))
   }
 
   @Test fun worksWhenEverySlotIsKept() {
     val full = (1..MoreAlarms.MAX).map { alarm(it, 5 + it) }
-    val after = MoreAlarms.changed(full, MoreAlarms.MAX, wanted, opened = config(5 + MoreAlarms.MAX))!!
+    val after = saved(MoreAlarms.changed(full, MoreAlarms.MAX, wanted, opened = config(5 + MoreAlarms.MAX)))
     assertEquals(full.dropLast(1) + MoreAlarms.Alarm(MoreAlarms.MAX, wanted), after)
   }
 }
