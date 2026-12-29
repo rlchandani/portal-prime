@@ -922,11 +922,11 @@ internal fun LauncherScreen(
           showSearch = false
           onSelectTab(ApprovedLauncherTab.APPS)
         }
-        val index = remember { approvedSettingsSearchIndex() }
-        val settingsResults = remember(index, search) { approvedSettingsSearch(index, search) }
+        val index by rememberHomeSettingsIndex()
+        val settingsResults = remember(index, search) { homeSettingsResults(index, search) }
         val advanced = LocalAdvancedSettings.current
         Text("Settings", color = ApprovedHomePalette.Secondary, fontSize = 22.sp)
-        settingsResults.forEach { result ->
+        settingsResults.orEmpty().forEach { result ->
           ApprovedHomeTextButton(if (result.advanced) "Advanced · ${result.title}" else result.title,
               Modifier.fillMaxWidth()) {
             showSearch = false
@@ -934,7 +934,8 @@ internal fun LauncherScreen(
             else openSettingResult(context, result.page, result.id)
           }
         }
-        if (search.isBlank()) ApprovedHomeTextButton("All settings") {
+        // Until the index is ready "All settings" stays, then the results take its place: never an empty list.
+        if (settingsResults == null || search.isBlank()) ApprovedHomeTextButton("All settings") {
           showSearch = false
           context.launchSafely(ImmortalSettingsActivity::class.java)
         }
