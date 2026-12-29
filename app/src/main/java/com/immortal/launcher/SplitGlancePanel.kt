@@ -29,7 +29,11 @@ import java.util.Locale
  * card (below it in portrait) and redraws only at the minute, when the weather or agenda
  * changes, or when the accent cross-fades with a new photo.
  */
-internal class SplitGlancePanel(private val context: Context) {
+internal class SplitGlancePanel(
+    private val context: Context,
+    /** Something of the host's own is in front of the whole panel. Only [drawn] asks. */
+    private val covered: () -> Boolean = { false },
+) {
   private val density = context.resources.displayMetrics.density
   /**
    * Type scale from the panel's short side (0.72 on a Portal Mini), times the mock unit on a
@@ -163,7 +167,7 @@ internal class SplitGlancePanel(private val context: Context) {
    */
   private fun lookAtPanel(leaving: Boolean): DrawnFace? = when {
     !DrawnViews.windowUp(view, leaving) -> null
-    !DrawnViews.shown(view) -> DrawnFace(FeatureEvidence.HIDDEN)
+    covered() || !DrawnViews.shown(view) -> DrawnFace(FeatureEvidence.HIDDEN)
     else -> DrawnFace(FeatureEvidence.SPLIT, highLow = DrawnViews.text(weatherRange))
   }
 

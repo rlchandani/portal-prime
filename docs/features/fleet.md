@@ -106,7 +106,8 @@ the number of offline voices, and how the last announcement ended (`spoken`, `fa
 
 `state` is `now`, `earlier` (the photo screen is covered or gone; `ageSeconds` says how long ago this was seen) or
 `unknown` (no photo screen since Hearthpane started, or none seen since the current face started), which comes alone.
-`face` is a built-in face's id, `none`, `flip-night`, `split-glance`, `hidden` (photos with the face hidden, as under the night photo) or `other`.
+`face` is a built-in face's id, `none`, `flip-night`, `split-glance`, `hidden` (the face is hidden or behind the night photo, a web page or the ambient dashboard) or `other`.
+The see-through welcome greeting is not counted as covering it.
 `largeWeatherSp` is null when the large weather isn't drawn. Split glance keeps its weather at one size, so there
 "Larger weather" shows as `highLow` only. `photosWithDate` counts the photos shown with a date since the face started; a photo that comes
 round again counts again, and so does the date an ordinary caption shows with "Photo date" off.

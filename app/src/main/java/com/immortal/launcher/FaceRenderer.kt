@@ -278,6 +278,8 @@ class FaceRenderer(
 
   /** What this overlay really draws, for the fleet; null until [start]. */
   private var drawn: FeatureEvidence.Screen? = null
+  /** Something of the host's own is in front of the whole overlay. Only [drawn] asks. */
+  var covered: () -> Boolean = { false }
 
   fun start(face: Face) {
     if (!work.start()) return
@@ -332,7 +334,7 @@ class FaceRenderer(
   /** Reads the overlay's views when the fleet asks, and once as the overlay goes away. */
   private fun lookAtOverlay(leaving: Boolean): DrawnFace? {
     if (!DrawnViews.windowUp(view, leaving)) return null
-    if (!DrawnViews.shown(view)) return DrawnFace(FeatureEvidence.HIDDEN)
+    if (covered() || !DrawnViews.shown(view)) return DrawnFace(FeatureEvidence.HIDDEN)
     val large = weatherView?.takeIf { largeWeather && DrawnViews.text(it) }
     return DrawnFace(
         face = FeatureEvidence.kind(face.id),
@@ -346,7 +348,7 @@ class FaceRenderer(
     val screen = drawn ?: return
     val date = captionDate
     val hasDate = date != null && date.visibility == View.VISIBLE && captionPanel?.visibility == View.VISIBLE
-    screen.photo(if (hasDate) work.isActive && DrawnViews.shown(date) else null)
+    screen.photo(if (hasDate) work.isActive && !covered() && DrawnViews.shown(date) else null)
   }
 
   private fun suspendHostWork() {

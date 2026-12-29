@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import android.os.SystemClock
+import android.util.Log
 import android.view.View
 import android.widget.TextView
 import org.json.JSONObject
@@ -27,7 +28,11 @@ internal data class DrawnFace(
  * The views are looked at when someone asks and once as the screen goes away, never while it draws. Kept in memory
  * only. [open], [Screen] and the look itself belong to the main thread; [read] may be called from any other.
  */
-internal class FeatureEvidence(private val elapsedMs: () -> Long) {
+internal class FeatureEvidence(
+    /** A look that failed as its screen went away; it must never reach the screensaver. */
+    private val onLookFailed: (Exception) -> Unit = {},
+    private val elapsedMs: () -> Long,
+) {
   private data class Seen(val drawn: DrawnFace, val datedPhotos: Int, val atMs: Long)
 
   @Volatile private var seen: Seen? = null
@@ -50,8 +55,12 @@ internal class FeatureEvidence(private val elapsedMs: () -> Long) {
     /** The screen is about to be covered or closed: one last look. Later calls do nothing. */
     fun leave() {
       if (live !== this) return
-      lookNow(leaving = true)
       live = null
+      try {
+        lookNow(leaving = true)
+      } catch (error: Exception) {
+        onLookFailed(error)
+      }
     }
 
     /** The caption was set for another photo. [dateDrawn] false means the date is there but covered, null means none. */
@@ -91,12 +100,14 @@ internal class FeatureEvidence(private val elapsedMs: () -> Long) {
 
   companion object {
     /** The app's one record. */
-    val shared = FeatureEvidence { SystemClock.elapsedRealtime() }
+    val shared = FeatureEvidence(
+        onLookFailed = { Log.w("ImmortalFleet", "could not take the photo screen's last look", it) },
+        elapsedMs = { SystemClock.elapsedRealtime() })
 
     private const val STATE = "state"
     /** Split glance's own panel, which replaces the face. */
     const val SPLIT = "split-glance"
-    /** The photo screen is up with its face hidden, as under the night photo. */
+    /** The photo screen is up with its face hidden or behind something: the night photo, a web page, the dashboard. */
     const val HIDDEN = "hidden"
     private const val OTHER = "other"
     private val FACES = FaceCatalog.entries.map { it.id }.toSet() + setOf("none", "flip-night")

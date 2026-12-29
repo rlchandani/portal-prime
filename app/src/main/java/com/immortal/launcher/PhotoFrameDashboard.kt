@@ -43,6 +43,8 @@ internal class PhotoFrameDashboard(
   private lateinit var dashEvent: TextView
   private lateinit var dashAlmanac: TextView
   private var visible = false
+  /** The card is up, over nearly everything else. */
+  val covers: Boolean get() = visible
   /** Weather line for the card. The Face overlay fetches its own; this keeps the card self-contained. */
   @Volatile var weatherText: String = ""
 

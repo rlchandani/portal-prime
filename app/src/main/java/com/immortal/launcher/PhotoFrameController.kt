@@ -258,9 +258,12 @@ class PhotoFrameController(
     FaceRenderer(context, weatherRefreshMs).also {
       it.onTopStackChanged = { calendar.relayout() }
       it.reservedTop = { calendar.shownBottom() }
+      it.covered = ::faceCovered
     }
   }
   private val faceRenderer get() = faceRendererDelegate.value
+  /** A web page fills the frame, or the dashboard card is up: the clock face is still built, but behind it. */
+  private fun faceCovered(): Boolean = webPageActive || dashboard.covers
 
   // New modes: Split glance's clock panel and the Night photo veil + clock; null until used.
   private var splitPanel: SplitGlancePanel? = null
@@ -1880,7 +1883,7 @@ class PhotoFrameController(
   private fun startSplitGlance(root: FrameLayout) {
     faceRendererDelegate.value.view.visibility = View.GONE
     calendar.hide()
-    val panel = splitPanel ?: SplitGlancePanel(context).also { splitPanel = it }
+    val panel = splitPanel ?: SplitGlancePanel(context, ::faceCovered).also { splitPanel = it }
     if (panel.view.parent == null) root.addView(panel.view, FrameLayout.LayoutParams(WRAP, WRAP))
     panel.setOrbitEnabled(settings.antiBurnIn)
     placeSplitPanel(root.width, root.height)

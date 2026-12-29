@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.DisplayMetrics
+import android.util.Log
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -80,6 +81,22 @@ class FeatureEvidenceTest {
     assertEquals("earlier", state(o))
     assertEquals(60L, o.getLong("ageSeconds"))
     assertEquals("one look as it went, none after", listOf(true), looks)
+  }
+
+  @Test fun aLastLookThatFailsStaysHereAndIsLogged() {
+    val failures = ArrayList<Exception>()
+    val careful = FeatureEvidence({ failures += it }) { now }
+    var broken = false
+    val screen = careful.open { if (broken) error("view gone") else everything }
+    screen.resume()
+    careful.read { it() }
+    broken = true
+    now = 2_000L
+    screen.leave()
+    assertEquals(listOf("view gone"), failures.map { it.message })
+    val o = careful.read { it() }
+    assertEquals("earlier", state(o))
+    assertEquals("the look before it stands", 2L, o.getLong("ageSeconds"))
   }
 
   @Test fun aBusyMainThreadOrAWindowThatIsNotUpNeverReadsAsNow() {
@@ -186,6 +203,45 @@ class FeatureEvidenceTest {
     assertEquals(DrawnFace("hidden"), f.look())
   }
 
+  @Test fun aFaceBehindAWebPageOrTheDashboardIsHiddenAndItsPhotosWait() = overlay { f ->
+    var covered = true
+    f.renderer.covered = { covered }
+    f.set("captionPanel", Mockito.mock(LinearLayout::class.java))
+    f.set("captionDate", label("day"))
+    assertEquals(DrawnFace("hidden"), f.look())
+    val screen = evidence.open { f.look(it) }
+    f.set("drawn", screen)
+    f.work.start()
+    screen.resume()
+    f.renderer.setPhotoDate("day")
+    assertEquals(0, read().getInt("photosWithDate"))
+    covered = false
+    assertEquals(1, read().getInt("photosWithDate"))
+    assertEquals(DrawnFace("immortal-classic", photoDate = true), f.look())
+  }
+
+  @Test fun theFrameKnowsWhenAWebPageOrTheDashboardIsInFront() {
+    val rig = PhotoFrameGoldenRig(mapOf("mode" to ScreensaverConfig.MODE_CLASSIC, "interval_sec" to 30,
+        "ambient_dashboard" to true))
+    try {
+      val frame = rig.create()
+      rig.buildQuietly()
+      rig.start()
+      fun field(name: String) = PhotoFrameController::class.java.getDeclaredField(name).apply { isAccessible = true }
+      fun covered() = PhotoFrameController::class.java.getDeclaredMethod("faceCovered")
+          .apply { isAccessible = true }.invoke(frame) as Boolean
+      assertFalse(covered())
+      field("webPageActive").setBoolean(frame, true)
+      assertTrue(covered())
+      field("webPageActive").setBoolean(frame, false)
+      val dashboard = field("dashboard").get(frame) as PhotoFrameDashboard
+      dashboard.cycle.run()
+      assertTrue(covered())
+      rig.advance(PhotoFrameDashboard.SHOW_MS)
+      assertFalse(covered())
+    } finally { rig.close() }
+  }
+
   @Test fun anOverlayWithoutAVisibleWindowSaysNothingUnlessItIsLeaving() = overlay { f ->
     Mockito.`when`(f.root.windowVisibility).thenReturn(View.GONE)
     assertEquals(null, f.look())
@@ -258,6 +314,18 @@ class FeatureEvidenceTest {
     } finally { rig.close() }
   }
 
+  @Test fun aSplitPanelBehindAWebPageIsHidden() = splitPanel { panel ->
+    splitCovered = true
+    panel.setHostActive(true)
+    panel.start()
+    assertEquals("hidden", readShared().getString("face"))
+    assertFalse(readShared().getBoolean("highLow"))
+    splitCovered = false
+    assertEquals("split-glance", readShared().getString("face"))
+    assertTrue(readShared().getBoolean("highLow"))
+  }
+
+  private var splitCovered = false
   private fun readShared() = FeatureEvidence.shared.read { it() }
 
   /** The real panel's start, stop and cover handling over mocked views: its constructor needs real ones. */
@@ -273,6 +341,7 @@ class FeatureEvidenceTest {
         Mockito.`when`(v.windowVisibility).thenReturn(View.VISIBLE)
       }
     }
+    set("covered") { { splitCovered } }
     set("weatherRange") { label("range") }
     set("ui") { Mockito.mock(Handler::class.java) }
     set("tick") { Mockito.mock(it) }
@@ -281,6 +350,33 @@ class FeatureEvidenceTest {
         panel.stop()
         // The app-wide record: leave it as a fresh start for the other suites.
         FeatureEvidence.shared.open { null }
+      }
+    }
+  }
+
+  // --- the wait for the main thread --------------------------------------------------------------
+
+  @Test fun aMainThreadThatIsGoneBusyOrFailingAnswersNo() {
+    val context = Mockito.mock(Context::class.java)
+    var post: (Runnable) -> Boolean = { it.run(); true }
+    Mockito.mockStatic(Log::class.java).use {
+      Mockito.mockStatic(Looper::class.java).use {
+        Mockito.mockConstruction(Handler::class.java) { h, _ ->
+          Mockito.`when`(h.post(Mockito.any(Runnable::class.java))).thenAnswer { call -> post(call.getArgument(0)) }
+        }.use { handlers ->
+          val host = FleetAndroidHost(context)
+          val wait = FleetAndroidHost::class.java.getDeclaredMethod("onMainSoon", Function0::class.java)
+              .apply { isAccessible = true }
+          fun ask(look: () -> Boolean) = wait.invoke(host, look) as Boolean
+          assertTrue(ask { true })
+          assertFalse(ask { false })
+          assertFalse("a look that throws", ask { error("view gone") })
+          post = { false }
+          assertFalse("no main thread", ask { true })
+          post = { true }
+          assertFalse("never ran", ask { true })
+          Mockito.verify(handlers.constructed().single()).removeCallbacks(Mockito.any(Runnable::class.java))
+        }
       }
     }
   }
