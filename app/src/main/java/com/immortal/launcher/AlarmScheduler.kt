@@ -20,6 +20,7 @@ object AlarmScheduler {
   internal const val ACTION_SNOOZE = "com.immortal.launcher.ALARM_SNOOZE"
   internal const val SNOOZE_RC = 0x5A1D
   private const val RC = 0x5A1C
+  private const val TAG = "ImmortalAlarm"
   /** The other alarms ([MoreAlarms]) use `MORE_RC + id`, clear of [RC] and [SNOOZE_RC]. */
   private const val MORE_RC = 0x5A30
   internal val moreLock = Any()
@@ -47,48 +48,132 @@ object AlarmScheduler {
   }
 
   /** Read and armed under the lock its writes take, so an overlapping call can't arm an old time last. */
-  private fun armMain(context: Context, lateSpec: String? = null): Unit = synchronized(AlarmConfig.lock) {
-    arm(context, MoreAlarms.MAIN_ID, AlarmConfig.load(context), lateSpec)
+  private fun armMain(context: Context, lateSpec: String? = null,
+      clock: () -> AlarmLedger.Moment = { AlarmLedgerStore.now(context) }): Unit = synchronized(AlarmConfig.lock) {
+    arm(context, MoreAlarms.MAIN_ID, AlarmConfig.load(context), lateSpec, clock())
   }
 
   /** Re-arms only the other alarms (each in its own slot); the main alarm and any snooze are left alone. */
-  fun rescheduleMore(context: Context) = rescheduleMore(context, emptyMap())
+  fun rescheduleMore(context: Context) = rescheduleMore(context, emptyMap()) { AlarmLedgerStore.now(context) }
 
   /** Read and armed under one lock: an overlapping call with an older list can't arm an old time last. */
-  private fun rescheduleMore(context: Context, late: Map<Int, String>): Unit = synchronized(moreLock) {
+  private fun rescheduleMore(context: Context, late: Map<Int, String>,
+      clock: () -> AlarmLedger.Moment): Unit = synchronized(moreLock) {
     val more = runCatching { MoreAlarms.loadSettled(context) }.getOrDefault(emptyList())
-    for (id in 1..MoreAlarms.MAX) arm(context, id, more.firstOrNull { it.id == id }?.config, late[id])
+    for (id in 1..MoreAlarms.MAX) arm(context, id, more.firstOrNull { it.id == id }?.config, late[id], clock())
   }
 
   /**
    * Skips the ring at [atMs] of the repeating [alarm], both as the household saw them, and arms the following one now.
    * A pending snooze stays. If the disk refuses, nothing has changed and [AlarmNotSavedException] is thrown.
    */
-  internal fun skipNext(context: Context, alarm: MoreAlarms.Alarm, atMs: Long): AlarmSkip.Outcome = locked(alarm.id) {
+  internal fun skipNext(context: Context, alarm: MoreAlarms.Alarm, atMs: Long,
+      clock: () -> AlarmLedger.Moment = { AlarmLedgerStore.now(context) }): AlarmSkip.Outcome = locked(alarm.id) {
     val saved = savedConfig(context, alarm.id)
-    val now = AlarmLedgerStore.now(context)
+    val now = clock()
     val refusal = AlarmSkip.refusal(saved, alarm.config, atMs, now)
-    if (refusal != null) AlarmSkip.Outcome.Refused(refusal) else {
-      val skip = AlarmSkip.of(alarm.id, alarm.config, atMs, now)
-      AlarmSkipStore.save(context, skip)
-      // Until this is written a restart still rings: [settledSkip] believes the ledger.
-      AlarmLedgerStore.edit(context) { it.withoutComing(alarm.id, now) }
-      arm(context, alarm.id, saved)
-      AlarmSkip.Outcome.Skipped(atMs, AlarmSkip.nextRing(alarm.config, skip, now))
+    when {
+      refusal != null -> AlarmSkip.Outcome.Refused(refusal)
+      // Skipped already: there is one ring to skip, and the following one is armed.
+      settledSkip(context, alarm.id, saved, now) != null -> AlarmSkip.Outcome.Skipped(atMs, following(alarm, atMs, now))
+      else -> skipRing(context, alarm, atMs, now, clock)
     }
   }
 
-  /** [id]'s skipped ring rings after all. Armed even if the disk refuses; then [AlarmNotSavedException] says so. */
-  fun undoSkip(context: Context, id: Int): Unit = locked(id) {
-    val removed = runCatching { AlarmSkipStore.remove(context, id) }
-    AlarmLedgerStore.edit(context) { it.withoutComing(id, AlarmLedgerStore.now(context)) }
-    arm(context, id, savedConfig(context, id))
-    removed.getOrThrow()
+  /** Under [alarm]'s lock. Says Skipped only when the ring was cancelled before its time. */
+  private fun skipRing(context: Context, alarm: MoreAlarms.Alarm, atMs: Long, now: AlarmLedger.Moment,
+      clock: () -> AlarmLedger.Moment): AlarmSkip.Outcome {
+    AlarmSkipStore.save(context, AlarmSkip.of(alarm.id, alarm.config, atMs, now))
+    val intact = clock().wallMs >= atMs
+    if (!intact) cancelArmed(context, alarm.id)
+    if (intact || clock().wallMs >= atMs) {
+      AlarmSkipStore.settle(context, alarm.id, null)
+      // Its time came while it was being cancelled, so nobody knows whether it was delivered: ring now.
+      if (!intact) arm(context, alarm.id, alarm.config, now = clock(), owedMs = atMs)
+      return AlarmSkip.Outcome.Refused(AlarmSkip.Refusal.TOO_LATE)
+    }
+    // Until this is written a restart still rings: [settledSkip] believes the ledger.
+    AlarmLedgerStore.edit(context) { it.withoutComing(alarm.id, now) }
+    arm(context, alarm.id, alarm.config, now = clock())
+    return AlarmSkip.Outcome.Skipped(atMs, following(alarm, atMs, now))
   }
 
-  /** [id] was saved again, perhaps with the same time: whoever did that expects it to ring. Call before re-arming it. */
-  fun forgetSkip(context: Context, id: Int) {
-    locked(id) { if (id in AlarmSkipStore.load(context)) AlarmSkipStore.settle(context, id, null) else Unit }
+  private fun following(alarm: MoreAlarms.Alarm, atMs: Long, now: AlarmLedger.Moment): Long? =
+      AlarmSkip.nextRing(alarm.config, AlarmSkip.of(alarm.id, alarm.config, atMs, now), now)
+
+  /**
+   * [id]'s skipped ring rings after all, at once if its time came after this was called. If the disk refuses it is armed
+   * all the same, and [SkipNotForgottenException] warns that a restart may bring the skip back.
+   */
+  internal fun undoSkip(context: Context, id: Int,
+      clock: () -> AlarmLedger.Moment = { AlarmLedgerStore.now(context) }): AlarmSkip.Undone {
+    // Both before the lock: waiting for it must not cost the ring, even if another call drops the skip meanwhile.
+    val asked = AlarmSkipStore.load(context)[id] ?: return AlarmSkip.Undone.NOT_SKIPPED
+    val tapped = clock()
+    return locked(id) {
+      val cfg = savedConfig(context, id)
+      val owedMs = owed(asked, cfg, tapped)
+      val counted = owedMs != null || (cfg != null && asked.undecided(cfg, tapped))
+      val removed = runCatching { AlarmSkipStore.remove(context, id) }
+      removed.onFailure { Log.w(TAG, "alarm $id: skip not removed from the disk", it) }
+      AlarmLedgerStore.edit(context) { it.withoutComing(id, tapped) }
+      arm(context, id, cfg, now = clock(), owedMs = owedMs)
+      if (counted) removed.onFailure { throw SkipNotForgottenException(it) }
+      when {
+        counted -> AlarmSkip.Undone.RINGS
+        tapped.wallMs >= asked.atMs -> AlarmSkip.Undone.TOO_LATE
+        else -> AlarmSkip.Undone.NOT_SKIPPED
+      }
+    }
+  }
+
+  /** The time [asked] kept quiet, when it was still [cfg]'s next ring at [then]. */
+  private fun owed(asked: AlarmSkip?, cfg: AlarmConfig.Config?, then: AlarmLedger.Moment): Long? =
+      asked?.takeIf { cfg != null && it.isNext(cfg, then) }?.atMs
+
+  /**
+   * Every save of alarm [id] by the household goes through here: whoever saves it expects it to ring, even at the same
+   * time as before. [save] calls the function it is given just before it writes, so a power cut in between rings. If the
+   * save is refused the skip is gone all the same and the old alarm rings. [reschedule] runs after the lock; null when
+   * nothing changed, and then only a skipped ring is armed again.
+   */
+  internal fun <T> resaving(context: Context, id: Int, reschedule: (() -> Unit)?,
+      clock: () -> AlarmLedger.Moment = { AlarmLedgerStore.now(context) }, save: (forgetSkip: () -> Unit) -> T): T {
+    val asked = AlarmSkipStore.load(context)[id]
+    val started = clock()
+    var forgotten = false
+    val saved = locked(id) {
+      val result = runCatching { save { forgotten = forgetSkip(context, id) || asked != null || forgotten } }
+      if (forgotten && (result.isFailure || reschedule == null)) {
+        val cfg = savedConfig(context, id)
+        arm(context, id, cfg, now = clock(), owedMs = owed(asked, cfg, started))
+      }
+      result
+    }.getOrThrow()
+    if (reschedule != null) {
+      reschedule()
+      if (forgotten) ringIfPassedOver(context, id, asked, started, clock)
+    }
+    return saved
+  }
+
+  /** The ring's time came between the save and the arming, which then armed the following one: ring now. */
+  private fun ringIfPassedOver(context: Context, id: Int, asked: AlarmSkip?, started: AlarmLedger.Moment,
+      clock: () -> AlarmLedger.Moment) {
+    locked(id) {
+      val cfg = savedConfig(context, id)
+      val owedMs = owed(asked, cfg, started)
+      val armedMs = AlarmLedgerStore.load(context).armed[id]?.atMs
+      if (owedMs != null && armedMs != owedMs && AlarmRinging.current()?.id != id)
+        arm(context, id, cfg, now = clock(), owedMs = owedMs)
+    }
+  }
+
+  /** True when there was one. */
+  private fun forgetSkip(context: Context, id: Int): Boolean = locked(id) {
+    val stored = id in AlarmSkipStore.load(context)
+    if (stored) AlarmSkipStore.settle(context, id, null)
+    stored
   }
 
   /** For every alarm, the main one first: the ring it skips, if any, and the next one that will be heard. */
@@ -107,12 +192,15 @@ object AlarmScheduler {
       else MoreAlarms.loadSettled(context).firstOrNull { it.id == id }?.config
 
   /**
-   * [id]'s skip if it still counts; one that doesn't is deleted here. When the ledger says the skipped ring itself was
+   * [id]'s skip if it still counts; one that doesn't is deleted here, except while the clock isn't set
+   * ([AlarmSkip.undecided]): that one is kept but the alarm rings. When the ledger says the skipped ring itself was
    * armed, the skip was never finished or its undo didn't reach the disk: it doesn't count.
    */
   private fun settledSkip(context: Context, id: Int, cfg: AlarmConfig.Config?, now: AlarmLedger.Moment): AlarmSkip? {
+    AlarmSkipStore.retry(context)
     val stored = AlarmSkipStore.load(context)[id] ?: return null
     val armedAnyway = AlarmLedgerStore.load(context).armed[id]?.let { it.atMs == stored.atMs && it.spec == stored.spec } == true
+    if (cfg != null && !armedAnyway && stored.undecided(cfg, now)) return null
     val kept = if (cfg != null && !armedAnyway && stored.isNext(cfg, now)) stored.anchored(now) else null
     if (kept != stored) AlarmSkipStore.settle(context, id, kept)
     return kept
@@ -140,11 +228,13 @@ object AlarmScheduler {
    * App start, boot or a clock change: brings back pending snoozes, rings what was jumped over a moment ago, reports
    * what was missed while the Portal was off, and arms every alarm's next time.
    */
-  fun recover(context: Context) {
+  fun recover(context: Context): Unit = recover(context) { AlarmLedgerStore.now(context) }
+
+  internal fun recover(context: Context, clock: () -> AlarmLedger.Moment) {
     val sunrise = SunriseConfig.load(context)
     val on = MoreAlarms.all(context).filter { it.config.enabled }.associate { it.id to AlarmLedger.spec(it.config) } +
         if (sunrise.enabled) mapOf(WakeLightState.LEDGER_ID to AlarmLedger.spec(sunrise)) else emptyMap()
-    val now = AlarmLedgerStore.now(context)
+    val now = clock()
     var recovery = AlarmLedger.Recovery(AlarmLedger(), emptyMap(), emptySet())
     val before = AlarmLedgerStore.load(context)
     AlarmLedgerStore.edit(context) { ledger -> ledger.recovered(now, on, ringLive = AlarmRinging.current() != null).also { recovery = it }.ledger }
@@ -153,8 +243,8 @@ object AlarmScheduler {
     }
     // With the time and days that were late: one saved again since then gets its new time instead.
     val late = on.filterKeys { it in recovery.late }
-    armMain(context, late[MoreAlarms.MAIN_ID])
-    rescheduleMore(context, late)
+    armMain(context, late[MoreAlarms.MAIN_ID], clock)
+    rescheduleMore(context, late, clock)
     SunriseScheduler.arm(context, late = WakeLightState.LEDGER_ID in recovery.late)
     if (recovery.ledger.missed.any { it !in before.missed }) MissedAlarms.notify(context, recovery.ledger)
   }
@@ -174,14 +264,22 @@ object AlarmScheduler {
         delayMs = delayMs)
   }
 
-  /** Arms [id]'s next time that isn't skipped, or at once when it is still the alarm that was late ([lateSpec]); a null or disabled [cfg] only cancels it. */
-  private fun arm(context: Context, id: Int, cfg: AlarmConfig.Config?, lateSpec: String? = null) {
+  private fun cancelArmed(context: Context, id: Int) {
     pi(context, 0L, create = false, id = id)?.let { alarms(context).cancel(it); it.cancel() }
-    val now = AlarmLedgerStore.now(context)
+  }
+
+  /**
+   * Arms [id]'s next time that isn't skipped, or at once when it is still the alarm that was late ([lateSpec]). [owedMs]
+   * is a skipped ring given back: armed for its time, or at once if that has just passed. A null or disabled [cfg] only
+   * cancels it.
+   */
+  private fun arm(context: Context, id: Int, cfg: AlarmConfig.Config?, lateSpec: String? = null,
+      now: AlarmLedger.Moment, owedMs: Long? = null) {
+    cancelArmed(context, id)
     val late = cfg != null && lateSpec == AlarmLedger.spec(cfg)
     val skip = settledSkip(context, id, cfg, now)
     val at = cfg?.let { AlarmSkip.nextRing(it, skip, now) }
-        ?.let { if (late) now.wallMs else it }
+        ?.let { if (late) now.wallMs else owedMs?.coerceAtLeast(now.wallMs) ?: it }
     AlarmLedgerStore.edit(context) {
       it.armedFor(id, cfg?.label.orEmpty(), cfg?.let(AlarmLedger::spec).orEmpty(), at, now)
     }

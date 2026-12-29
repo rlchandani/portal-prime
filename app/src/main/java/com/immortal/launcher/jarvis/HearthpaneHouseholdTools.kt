@@ -91,11 +91,11 @@ internal object HearthpaneHouseholdTools {
   private fun alarmBook(ctx: Context) = object : AlarmBook {
     override fun all() = MoreAlarms.all(ctx)
     override fun save(alarm: MoreAlarms.Alarm) {
-      if (alarm.id == MoreAlarms.MAIN_ID) {
-        AlarmConfig.save(ctx, alarm.config); AlarmScheduler.forgetSkip(ctx, alarm.id); AlarmScheduler.reschedule(ctx)
-      } else {
-        MoreAlarms.edit(ctx) { MoreAlarms.put(it, alarm) }
-        AlarmScheduler.forgetSkip(ctx, alarm.id); AlarmScheduler.rescheduleMore(ctx)
+      val main = alarm.id == MoreAlarms.MAIN_ID
+      AlarmScheduler.resaving<Unit>(ctx, alarm.id,
+          reschedule = { if (main) AlarmScheduler.reschedule(ctx) else AlarmScheduler.rescheduleMore(ctx) }) { forgetSkip ->
+        forgetSkip()
+        if (main) AlarmConfig.save(ctx, alarm.config) else MoreAlarms.edit(ctx) { MoreAlarms.put(it, alarm) }
       }
     }
     override fun remove(id: Int) {

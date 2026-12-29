@@ -41,7 +41,8 @@ internal data class AlarmLedger(
           earlier = ringing?.takeIf { it.id != id }?.let { it.earlier + Missed(it.id, it.label, it.sinceMs) }
               ?: ringing?.earlier.orEmpty()),
       snoozes = snoozes - id,
-      armed = armed - id,
+      // A snooze that rings doesn't use up the alarm's own next time, which nothing arms again after it.
+      armed = if (id in snoozes && (armed[id]?.atMs ?: 0L) > now.wallMs) armed else armed - id,
       // It rang after all (a delivery that reached a starting process a moment after the check).
       missed = missed.filterNot { it.id == id && now.wallMs - it.atMs in 0..LATE_MS })
 
@@ -142,7 +143,8 @@ internal data class AlarmLedger(
     /** Missed alarms stay on screen this long unless dismissed. */
     const val MISSED_SHOWN_MS = 24 * 60 * 60_000L
     const val MAX_MISSED = 5
-    private const val CLOCK_BEHIND_MS = 60 * 60_000L
+    /** More than this before a time already seen, the clock has not been set since a power cut. */
+    const val CLOCK_BEHIND_MS = 60 * 60_000L
     private const val MINUTE_MS = 60_000L
 
     fun spec(c: AlarmConfig.Config): String = spec(c.hour, c.minute, c.days)

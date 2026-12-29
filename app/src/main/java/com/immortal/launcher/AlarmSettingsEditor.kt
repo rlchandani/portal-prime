@@ -16,6 +16,10 @@ internal interface AlarmSettingsEditorBackend {
   fun setTime(hour: Int, minute: Int)
   fun setDays(value: Set<Int>)
   fun reschedule()
+  /** Runs [change], which writes, then re-arms. */
+  fun saving(change: () -> Unit) { change(); reschedule() }
+  /** The household saved the time the alarm already has: nothing to write, but it expects a ring. */
+  fun savedUnchanged() {}
   /** The alarm was turned off: its pending snooze goes too. Any other edit keeps the snooze. */
   fun cancelSnooze() {}
 }
@@ -42,6 +46,7 @@ internal class AlarmSettingsEditor(private val backend: AlarmSettingsEditorBacke
     val latest = backend.read()
     if (latest.hour == hour && latest.minute == minute) {
       snapshot = latest
+      backend.savedUnchanged()
       return latest
     }
     return edit { backend.setTime(hour, minute) }
@@ -52,8 +57,7 @@ internal class AlarmSettingsEditor(private val backend: AlarmSettingsEditorBacke
   }
 
   private fun edit(change: () -> Unit): AlarmConfig.Config {
-    change()
-    backend.reschedule()
+    backend.saving(change)
     return refresh()
   }
 }
@@ -69,5 +73,9 @@ internal fun alarmSettingsEditor(
       override fun setTime(hour: Int, minute: Int) = AlarmConfig.setTime(context, hour, minute)
       override fun setDays(value: Set<Int>) = AlarmConfig.setDays(context, value)
       override fun reschedule() = onReschedule()
+      override fun saving(change: () -> Unit) =
+          AlarmScheduler.resaving(context, MoreAlarms.MAIN_ID, reschedule = { reschedule() }) { forgetSkip -> forgetSkip(); change() }
+      override fun savedUnchanged() =
+          AlarmScheduler.resaving(context, MoreAlarms.MAIN_ID, reschedule = null) { forgetSkip -> forgetSkip() }
       override fun cancelSnooze() = AlarmScheduler.cancelSnooze(context, MoreAlarms.MAIN_ID)
     })

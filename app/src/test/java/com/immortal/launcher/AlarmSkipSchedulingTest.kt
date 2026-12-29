@@ -43,6 +43,14 @@ class AlarmSkipSchedulingTest {
   private fun AlarmTestDevice.stored() = AlarmSkipStore.load(context)
   private fun AlarmTestDevice.assertRings(atMs: Long, id: Int = main) = assertEquals(atMs, alarm(id)!!.atMs)
 
+  private fun AlarmTestDevice.at(wallMs: Long) = AlarmLedger.Moment(wallMs, elapsedMs, boot)
+
+  /** Says each of [wallMs] in turn, then stays at the last: time that goes by inside one call. */
+  private fun AlarmTestDevice.clock(vararg wallMs: Long): () -> AlarmLedger.Moment {
+    val left = wallMs.toMutableList()
+    return { at(if (left.size > 1) left.removeAt(0) else left[0]) }
+  }
+
   // ----- nothing changes until somebody skips
 
   @Test fun withoutASkipEveryAlarmIsArmedAsBeforeAndNothingIsWritten() = device.use {
@@ -107,7 +115,82 @@ class AlarmSkipSchedulingTest {
     assertTrue(main in ledger().snoozes)
   }
 
+  // ----- the last moment
+
+  @Test fun anUndoTappedJustBeforeTheRingRingsAtOnce() {
+    for (id in listOf(main, 1)) AlarmTestDevice().use {
+      start(); skip(id)
+      assertEquals(AlarmSkip.Undone.RINGS, AlarmScheduler.undoSkip(context, id, clock(first - 50, first + 2_000)))
+      assertRings(first + 2_000, id)
+      assertEquals(first + 2_000, ledger().armed.getValue(id).atMs)
+    }
+  }
+
+  @Test fun anUndoThatWaitedWhileAnotherCallDroppedTheSkipStillRings() = device.use {
+    start(); skip()
+    var dropped = false
+    val clock = {
+      if (dropped) at(first + 10) else {
+        dropped = true
+        AlarmScheduler.recover(context) { at(first + 5) }
+        at(first - 50)
+      }
+    }
+    assertEquals(AlarmSkip.Undone.RINGS, AlarmScheduler.undoSkip(context, main, clock))
+    assertRings(first + 10)
+  }
+
+  @Test fun anUndoAfterTheRingsTimeSaysSo() = device.use {
+    start(); skip()
+    assertEquals(AlarmSkip.Undone.TOO_LATE, AlarmScheduler.undoSkip(context, main, clock(first + 1)))
+    assertRings(second)
+  }
+
+  @Test fun anUndoWithoutASkipLeavesTheAlarmAlone() = device.use {
+    start()
+    val armed = alarm()
+    assertEquals(AlarmSkip.Undone.NOT_SKIPPED, AlarmScheduler.undoSkip(context, main))
+    assertSame(armed, alarm())
+  }
+
+  @Test fun aSkipOvertakenByTheRingSaysSoAndLeavesItArmed() = device.use {
+    start()
+    val armed = alarm()
+    assertEquals(AlarmSkip.Outcome.Refused(AlarmSkip.Refusal.TOO_LATE),
+        AlarmScheduler.skipNext(context, MoreAlarms.Alarm(main, daily), first, clock(first - 50, first + 10)))
+    assertSame(armed, alarm())
+    assertTrue(stored().isEmpty())
+  }
+
+  @Test fun aRingDueWhileItWasBeingCancelledRingsAtOnce() = device.use {
+    start()
+    assertEquals(AlarmSkip.Outcome.Refused(AlarmSkip.Refusal.TOO_LATE),
+        AlarmScheduler.skipNext(context, MoreAlarms.Alarm(main, daily), first, clock(first - 50, first - 1, first + 10)))
+    assertRings(first + 10)
+    assertTrue(stored().isEmpty())
+  }
+
+  @Test fun aSaveTheRingOvertakesRingsAtOnce() = device.use {
+    start(); skip()
+    AlarmScheduler.resaving(context, main, reschedule = { AlarmScheduler.recover(context) { at(first + 5) } },
+        clock = clock(first - 50, first + 10)) { forget -> forget(); AlarmConfig.save(context, daily) }
+    assertRings(first + 10)
+  }
+
   // ----- restarts
+
+  @Test fun aPowerCutThatLosesTheClockKeepsTheSkipForWhenItIsSet() = device.use {
+    start(); skip()
+    reboot()
+    AlarmScheduler.recover(context) { at(60_000L) } // 1970
+    assertRings(AlarmConfig.nextTrigger(daily, Calendar.getInstance().apply { timeInMillis = 60_000L })!!)
+    assertTrue(main in stored())
+    assertNull("not promised while in doubt",
+        AlarmSkip.upcoming(MoreAlarms.Alarm(main, daily), stored()[main], at(60_000L)).skippedMs)
+    AlarmScheduler.recover(context) // the network set the clock
+    assertRings(second)
+    assertTrue(ledger().missed.isEmpty())
+  }
 
   @Test fun itHoldsThroughARebootAndAnAppUpdate() = device.use {
     start(); skip(); skip(2)
@@ -159,9 +242,38 @@ class AlarmSkipSchedulingTest {
     saveChangedAlarm(context, MoreAlarms.Alarm(1, daily), daily)
     assertRings(first, 1)
     assertRings(second)
-    AlarmScheduler.forgetSkip(context, main) // as Jarvis does after "set an alarm for 7"
-    AlarmScheduler.reschedule(context)
+    ToolsAlarmEdits.setTime(context, daily.hour, daily.minute)
     assertRings(first)
+    skip()
+    ToolsAlarmEdits.setEnabled(context, true)
+    assertRings(first)
+    assertTrue(stored().isEmpty())
+  }
+
+  @Test fun theSkipIsForgottenBeforeTheAlarmIsWritten() = device.use {
+    start(); skip()
+    val order = mutableListOf<Boolean>()
+    AlarmScheduler.resaving(context, main, reschedule = null) { forget -> forget(); order += main in stored() }
+    assertEquals(listOf(false), order)
+    assertRings(first)
+  }
+
+  @Test fun aSaveTheDiskRefusesRingsTheOldAlarm() = device.use {
+    start(); skip(); skip(1)
+    prefs(AlarmConfig.PREFS).failCommits = true
+    prefs(MoreAlarms.PREFS).failCommits = true
+    assertThrows(AlarmNotSavedException::class.java) { ToolsAlarmEdits.setTime(context, otherHour, daily.minute) }
+    assertThrows(AlarmNotSavedException::class.java) {
+      saveChangedAlarm(context, MoreAlarms.Alarm(1, daily), daily.copy(hour = otherHour))
+    }
+    assertRings(first); assertRings(first, 1)
+  }
+
+  @Test fun aChangeOfAnAlarmThatIsNoLongerThereLeavesTheSkip() = device.use {
+    start(); skip(1)
+    val gone = daily.copy(hour = otherHour, label = "Gone")
+    assertEquals(MoreAlarms.Change.Different, saveChangedAlarm(context, MoreAlarms.Alarm(1, gone), gone.copy(minute = 1)))
+    assertRings(second, 1)
   }
 
   @Test fun anotherTimeZoneEndsIt() {
@@ -205,13 +317,34 @@ class AlarmSkipSchedulingTest {
     start(); skip()
     val onDisk = prefs(AlarmSkipStore.PREFS).getString(AlarmSkipStore.KEY, null)
     prefs(AlarmSkipStore.PREFS).failCommits = true
-    assertThrows(AlarmNotSavedException::class.java) { AlarmScheduler.undoSkip(context, main) }
+    assertThrows(SkipNotForgottenException::class.java) { AlarmScheduler.undoSkip(context, main) }
     assertRings(first)
+    // Its snooze rings before the restart; the ledger must still know what was armed.
+    AlarmScheduler.snooze(context, main, "Work", 9)
+    deliver(main, AlarmScheduler.ACTION_SNOOZE)
+    AlarmRinging.dismiss(context)
     put(AlarmSkipStore.PREFS, AlarmSkipStore.KEY to onDisk)
     reboot()
     AlarmScheduler.recover(context)
     assertRings(first)
     assertTrue(stored().isEmpty())
+  }
+
+  @Test fun anUndoBothStoresRefuseRingsAndIsWrittenAtTheNextArming() = device.use {
+    start(); skip()
+    val skips = prefs(AlarmSkipStore.PREFS)
+    skips.failCommits = true
+    prefs(AlarmLedgerStore.PREFS).failCommits = true
+    val told = assertThrows(SkipNotForgottenException::class.java) { AlarmScheduler.undoSkip(context, main) }
+    assertTrue(told.message!!.contains("restart"))
+    assertRings(first)
+    skips.failCommits = false
+    prefs(AlarmLedgerStore.PREFS).failCommits = false
+    val commits = skips.commitCount
+    AlarmScheduler.reschedule(context)
+    assertEquals("written once, then left alone", commits + 1, skips.commitCount)
+    assertTrue(stored().isEmpty())
+    assertRings(first)
   }
 
   @Test fun aPowerCutHalfWayThroughASkipRings() = device.use {

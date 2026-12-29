@@ -136,6 +136,28 @@ class AlarmSkipTest {
     assertFalse(again.isNext(seven, moment(tuesday - hour, 30_000L + 11 * hour, 2), pacific))
   }
 
+  @Test fun aClockLostInAPowerCutKeepsItButRingsUntilTheClockIsSet() {
+    val s = skipped(seven, evening)
+    val unset = moment(60_000L, elapsed = 20_000L, boot = 2) // 1970
+    assertFalse(s.isNext(seven, unset, pacific))
+    assertTrue(s.undecided(seven, unset))
+    assertEquals(plain(seven, unset.wallMs), next(seven, s, unset))
+    assertFalse("edited meanwhile", s.undecided(seven.copy(hour = 8), unset))
+    val set = moment(evening + hour, elapsed = 50_000L, boot = 2)
+    assertFalse(s.undecided(seven, set))
+    assertEquals(wednesday, next(seven, s, set))
+  }
+
+  @Test fun aClockHoursBehindThatIsNeverSetRingsAtTheSkippedTime() {
+    val s = skipped(seven, evening)
+    // This boot seems to have begun at 18:00, two hours before the skip: impossible, however long it has run.
+    for (up in listOf(1 * hour, 12 * hour)) {
+      val now = moment(tuesday - 13 * hour + up, elapsed = up, boot = 2)
+      assertTrue(s.undecided(seven, now))
+      assertEquals(tuesday, next(seven, s, now))
+    }
+  }
+
   @Test fun nothingIsMeasuredAgainWhileTheClocksAgree() {
     val s = skipped(seven, evening)
     assertSame(s, s.anchored(moment(evening + hour, 1_000_000L + hour)))
@@ -193,6 +215,12 @@ class AlarmSkipTest {
     }
     assertEquals(setOf(0), l.recovered(moment(wednesday + 5 * minute, 30_000L, 2), on).late)
     assertEquals(wednesday, l.recovered(moment(wednesday + 2 * hour, 30_000L, 2), on).ledger.missed.single().atMs)
+  }
+
+  @Test fun aSnoozeThatRingsLeavesTheAlarmsOwnNextTime() {
+    val l = AlarmLedger().armedFor(0, "Work", "7:0:", tuesday, moment(evening)).snoozed(0, "Work", 9, moment(evening))
+    assertEquals(tuesday, l.ringStarted(0, "Work", moment(evening + 9 * minute)).armed.getValue(0).atMs)
+    assertTrue("the alarm itself is used up", l.ringStarted(0, "Work", moment(tuesday)).armed.isEmpty())
   }
 
   @Test fun aRingAlreadyDueIsNotForgotten() {

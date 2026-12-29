@@ -84,14 +84,16 @@ private val OtherAlarmDraftSaver = listSaver<OtherAlarmDraft, String>(
  */
 internal fun saveChangedAlarm(context: Context, opened: MoreAlarms.Alarm, config: AlarmConfig.Config): MoreAlarms.Change {
   var result: MoreAlarms.Change = MoreAlarms.Change.Gone
-  MoreAlarms.edit(context) { all ->
-    val change = MoreAlarms.changed(all, opened.id, config, opened.config)
-    result = change
-    if (change is MoreAlarms.Change.Saved) change.alarms else all
-  }
-  if (result is MoreAlarms.Change.Saved) {
-    AlarmScheduler.forgetSkip(context, opened.id)
-    AlarmScheduler.rescheduleMore(context)
+  AlarmScheduler.resaving(context, opened.id,
+      reschedule = { if (result is MoreAlarms.Change.Saved) AlarmScheduler.rescheduleMore(context) }) { forgetSkip ->
+    MoreAlarms.edit(context) { all ->
+      val change = MoreAlarms.changed(all, opened.id, config, opened.config)
+      result = change
+      if (change is MoreAlarms.Change.Saved) {
+        forgetSkip()
+        change.alarms
+      } else all
+    }
   }
   return result
 }
