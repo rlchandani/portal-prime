@@ -7,6 +7,7 @@
 
 package com.immortal.launcher
 
+import android.content.Context
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -16,6 +17,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.mockito.Mockito
 
 /**
  * Open-Meteo forecast parsing + URL building (no device/network needed).
@@ -288,5 +290,41 @@ class WeatherTest {
     assertEquals(null, days[1].rainChance)
     assertEquals(100, days[3].rainChance)
     assertTrue(Weather.forecastUrl(1.5, -2.25, fahrenheit = false).contains("precipitation_probability_max"))
+  }
+
+  // --- one forecast download for every card ---
+
+  @Test
+  fun `two forecast readers share one request`() {
+    var requests = 0
+    val url = Weather.forecastUrl(11.5, -2.25, fahrenheit = true)
+    val first = Weather.sharedForecast(url, use24Hour = false) { requests++; sample }
+    val second = Weather.sharedForecast(url, use24Hour = false) { requests++; sample }
+    assertEquals(1, requests)
+    assertEquals(first, second)
+    assertEquals(70, second.days.first().hi)
+
+    Weather.sharedForecast(Weather.forecastUrl(11.5, -2.25, fahrenheit = false), use24Hour = false) { requests++; sample }
+    assertEquals("the other unit is its own request", 2, requests)
+  }
+
+  @Test
+  fun `a failed or unreadable forecast is not kept`() {
+    val url = Weather.forecastUrl(12.5, -2.25, fahrenheit = true)
+    assertTrue(runCatching { Weather.sharedForecast(url, use24Hour = false) { error("offline") } }.isFailure)
+    assertTrue(runCatching { Weather.sharedForecast(url, use24Hour = false) { "<html>sign in</html>" } }.isFailure)
+    assertEquals(7, Weather.sharedForecast(url, use24Hour = false) { sample }.days.size)
+  }
+
+  @Test
+  fun `another place forgets the shared forecast`() {
+    var requests = 0
+    val url = Weather.forecastUrl(13.5, -2.25, fahrenheit = true)
+    Weather.sharedForecast(url, use24Hour = false) { requests++; sample }
+    val prefs = ScreensaverTestPrefs()
+    Mockito.`when`(prefs.context.getSharedPreferences("immortal_weather", Context.MODE_PRIVATE)).thenReturn(prefs)
+    Weather.onPlaceChanged(prefs.context)
+    Weather.sharedForecast(url, use24Hour = false) { requests++; sample }
+    assertEquals(2, requests)
   }
 }
