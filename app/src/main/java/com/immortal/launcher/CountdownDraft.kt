@@ -51,6 +51,24 @@ internal data class CountdownDraft(
     )
   }
 
+  /**
+   * Yearly or once. Once keeps a year that is still ahead; otherwise it offers the next time this date comes, as seen
+   * from [today]: next year when it has passed, the next leap year for 29 February.
+   */
+  fun repeating(yearly: Boolean, today: Calendar): CountdownDraft {
+    if (yearly || comesIn(year.toIntOrNull(), today)) return copy(yearly = yearly)
+    val thisYear = today.get(Calendar.YEAR)
+    // At most eight years between two leap years, across a century without one.
+    val next = (thisYear..thisYear + 8).firstOrNull { comesIn(it, today) } ?: thisYear
+    return copy(yearly = false, year = next.coerceIn(2000, 2100).toString())
+  }
+
+  private fun comesIn(year: Int?, today: Calendar): Boolean {
+    if (year == null || year <= 0) return false
+    val days = CountdownDates.daysUntil(month.toIntOrNull() ?: return false, day.toIntOrNull() ?: return false, year, today)
+    return days != null && days >= 0
+  }
+
   private fun keepsDateOf(opened: CountdownConfig.Event?): Boolean =
       opened != null && CountdownDates.isRealDate(opened.month, opened.day, opened.year) &&
           month == opened.month.toString() && day == opened.day.toString() &&
@@ -62,17 +80,15 @@ internal data class CountdownDraft(
   companion object {
     /** The Add form as it first opens: a birthday, today, every year. */
     fun blank(today: Calendar) = CountdownDraft("", "🎂", (today.get(Calendar.MONTH) + 1).toString(),
-        today.get(Calendar.DAY_OF_MONTH).toString(), yearOf(today), yearly = true)
+        today.get(Calendar.DAY_OF_MONTH).toString(), year = "", yearly = true)
 
-    /** The Change form filled in from [saved]; a yearly one offers this year if it is made to happen once. */
-    fun of(saved: CountdownConfig.Event, today: Calendar) = CountdownDraft(saved.label, saved.emoji,
+    /** The Change form filled in from [saved]. A yearly one has no year until it is made to happen once ([repeating]). */
+    fun of(saved: CountdownConfig.Event) = CountdownDraft(saved.label, saved.emoji,
         saved.month.toString(), saved.day.toString(),
-        if (saved.year > 0) saved.year.toString() else yearOf(today), yearly = saved.year <= 0)
+        if (saved.year > 0) saved.year.toString() else "", yearly = saved.year <= 0)
 
     fun ofParts(parts: List<String>): CountdownDraft? = if (parts.size != 6) null
         else CountdownDraft(parts[0], parts[1], parts[2], parts[3], parts[4], parts[5].toBoolean())
-
-    private fun yearOf(today: Calendar) = today.get(Calendar.YEAR).coerceIn(2000, 2100).toString()
   }
 }
 

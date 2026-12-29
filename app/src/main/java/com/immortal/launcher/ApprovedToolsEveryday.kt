@@ -302,7 +302,7 @@ internal fun ToolsCountdownsContent() {
     // Reopened after the sheet was only closed, the same countdown keeps what was typed.
     if (event != opened) {
       opened = event
-      changeDraft = CountdownDraft.of(event, today)
+      changeDraft = CountdownDraft.of(event)
     }
     operations.error = null
     submitted = false
@@ -456,7 +456,7 @@ private fun CountdownSheet(
     Row(
         Modifier.fillMaxWidth().heightIn(min = 68.dp)
             .toggleable(value = draft.yearly, role = Role.Checkbox,
-                onValueChange = { yearly -> onEdit { it.copy(yearly = yearly) } }),
+                onValueChange = { yearly -> onEdit { it.repeating(yearly, Calendar.getInstance()) } }),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {

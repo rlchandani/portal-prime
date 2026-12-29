@@ -61,7 +61,7 @@ internal fun CountdownSettingsContent() {
         // Reopened after the dialog was only closed, the same countdown keeps what was typed.
         if (event != opened) {
             opened = event
-            changeDraft = CountdownDraft.of(event, initialDate)
+            changeDraft = CountdownDraft.of(event)
         }
         changeError = null
         changing = true
@@ -154,5 +154,5 @@ private fun CountdownFields(
     Divider()
     NavRow("Icon", value = draft.emoji, onClick = onIcon)
     Divider()
-    ToggleRow("Repeats every year", draft.yearly, onChange = { yearly -> onEdit { it.copy(yearly = yearly) } })
+    ToggleRow("Repeats every year", draft.yearly, onChange = { yearly -> onEdit { it.repeating(yearly, Calendar.getInstance()) } })
 }

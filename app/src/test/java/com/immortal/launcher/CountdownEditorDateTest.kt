@@ -8,8 +8,6 @@ package com.immortal.launcher
 
 import android.content.Context
 import android.content.SharedPreferences
-import java.util.Calendar
-import java.util.GregorianCalendar
 import org.junit.Assert.*
 import org.junit.Test
 import org.mockito.Mockito
@@ -32,7 +30,7 @@ class CountdownEditorDateTest {
     val fixture = Fixture()
     val existing = CountdownConfig.load(fixture.context)
     val opened = existing[1]
-    val draft = CountdownDraft.of(opened, today)
+    val draft = CountdownDraft.of(opened)
     assertEquals("Choose a valid date for this month and year.", saveSettingsCountdown(fixture.context, draft, opened))
     assertEquals(0, fixture.writes)
     assertNull(saveSettingsCountdown(fixture.context, draft.copy(day = "30"), opened))
@@ -43,7 +41,7 @@ class CountdownEditorDateTest {
   @Test fun changingACountdownThatIsGoneOrDifferentSaysSoAndSavesNothing() {
     val fixture = Fixture()
     val opened = CountdownConfig.load(fixture.context)[0]
-    val draft = CountdownDraft.of(opened, today).copy(name = "Mine")
+    val draft = CountdownDraft.of(opened).copy(name = "Mine")
     CountdownConfig.change(fixture.context, opened, opened.copy(day = 30))
     val changed = fixture.raw
     assertEquals(CountdownSave.CHANGED.message, saveSettingsCountdown(fixture.context, draft, opened))
@@ -78,8 +76,6 @@ class CountdownEditorDateTest {
     assertEquals(CountdownConfig.Event(added.id, name, "🎂", month, day,
         if (yearly) 0 else year), added)
   }
-
-  private val today = GregorianCalendar(2026, Calendar.DECEMBER, 29)
 
   private fun draft(month: Int, day: Int, year: Int, yearly: Boolean, name: String) =
       CountdownDraft(name, "🎂", month.toString(), day.toString(), year.toString(), yearly)

@@ -26,7 +26,7 @@ class CountdownDraftTest {
         birthday.copy(month = 2, day = 29),
         trip.copy(year = 1999), trip.copy(year = 2101), trip.copy(emoji = ""))
     odd.forEach { saved ->
-      val draft = CountdownDraft.of(saved, today)
+      val draft = CountdownDraft.of(saved)
       assertNull(saved.toString(), draft.error(saved))
       assertEquals(saved, draft.event(saved))
       assertEquals(saved, draft.event(saved, tidyName = false))
@@ -34,18 +34,42 @@ class CountdownDraftTest {
   }
 
   @Test fun nameDateAndRepeatCanBeChangedAndTheIdStays() {
-    val edited = CountdownDraft.of(birthday, today)
+    val edited = CountdownDraft.of(birthday)
         .copy(name = " Grandpa ", month = "5", day = "6", yearly = false, year = "2027")
     assertEquals(CountdownConfig.Event(7L, "Grandpa", "🎂", 5, 6, 2027), edited.event(birthday))
-    assertEquals(trip.copy(year = 0), CountdownDraft.of(trip, today).copy(yearly = true).event(trip))
+    assertEquals(trip.copy(year = 0), CountdownDraft.of(trip).copy(yearly = true).event(trip))
   }
 
-  @Test fun aYearlyCountdownMadeOneOffStartsAtThisYear() {
-    assertEquals(birthday.copy(year = 2026), CountdownDraft.of(birthday, today).copy(yearly = false).event(birthday))
+  @Test fun aYearlyCountdownMadeOneOffOffersItsNextOccurrence() {
+    fun once(month: Int, day: Int) = CountdownDraft.of(birthday)
+        .copy(month = month.toString(), day = day.toString()).repeating(false, today).year
+    assertEquals(birthday.copy(year = 2027), CountdownDraft.of(birthday).repeating(false, today).event(birthday))
+    assertEquals("today still counts", "2026", once(12, 29))
+    assertEquals("2026", once(12, 31))
+    assertEquals("2027", once(12, 28))
+    assertEquals("the next leap year", "2028", once(2, 29))
+    assertEquals("a date that never comes keeps this year", "2026", once(2, 30))
+    assertEquals("2027", CountdownDraft.blank(today).copy(month = "3", day = "4").repeating(false, today).year)
+    assertEquals("2026", CountdownDraft.blank(today).copy(month = "").repeating(false, today).year)
+  }
+
+  @Test fun february29AfterItsDayInALeapYearWaitsForTheNextOne() {
+    val leap = CountdownDraft.of(birthday.copy(month = 2, day = 29))
+    assertEquals("2028", leap.repeating(false, GregorianCalendar(2028, Calendar.FEBRUARY, 29)).year)
+    assertEquals("2032", leap.repeating(false, GregorianCalendar(2028, Calendar.MARCH, 1)).year)
+  }
+
+  @Test fun aYearStillAheadSurvivesSwitchingRepeatOnAndOff() {
+    val later = trip.copy(year = 2030)
+    val draft = CountdownDraft.of(later)
+    assertEquals(draft, draft.repeating(true, today).repeating(false, today))
+    val past = CountdownDraft.of(trip.copy(year = 2020))
+    assertEquals("2020", past.year)
+    assertEquals("2027", past.repeating(true, today).repeating(false, today).year)
   }
 
   @Test fun february29NeedsALeapYearOnlyWhenItHappensOnce() {
-    val leap = CountdownDraft.of(birthday, today).copy(month = "2", day = "29")
+    val leap = CountdownDraft.of(birthday).copy(month = "2", day = "29")
     assertNull(leap.error(birthday))
     assertEquals("Choose a valid date for this month and year.", leap.copy(yearly = false, year = "2027").error(birthday))
     assertNull(leap.copy(yearly = false, year = "2028").error(birthday))
@@ -53,18 +77,18 @@ class CountdownDraftTest {
 
   @Test fun aSavedDateThatDoesNotExistHasToBeCorrected() {
     val saved = trip.copy(month = 4, day = 31)
-    val draft = CountdownDraft.of(saved, today)
+    val draft = CountdownDraft.of(saved)
     assertEquals("Choose a valid date for this month and year.", draft.error(saved))
     assertNull(draft.event(saved))
     assertEquals(saved.copy(day = 30), draft.copy(day = "30").event(saved))
     val broken = CountdownConfig.Event(9L, "Broken", "", 15, -2, -10)
-    assertNotNull(CountdownDraft.of(broken, today).error(broken))
+    assertNotNull(CountdownDraft.of(broken).error(broken))
   }
 
   @Test fun anOldYearIsAcceptedOnlyWhileTheDateIsUntouched() {
     val old = trip.copy(year = 1999)
-    assertEquals(old.copy(label = "Old trip"), CountdownDraft.of(old, today).copy(name = "Old trip").event(old))
-    assertEquals("Enter a year from 2000 to 2100.", CountdownDraft.of(old, today).copy(day = "21").error(old))
+    assertEquals(old.copy(label = "Old trip"), CountdownDraft.of(old).copy(name = "Old trip").event(old))
+    assertEquals("Enter a year from 2000 to 2100.", CountdownDraft.of(old).copy(day = "21").error(old))
   }
 
   @Test fun toolsLimitsANewNameAndSettingsDoesNot() {
@@ -72,8 +96,8 @@ class CountdownDraftTest {
     assertEquals("Use a name with 80 characters or fewer.", long.error())
     assertEquals("y".repeat(81), long.event(tidyName = false)?.label)
     assertEquals("Use a name with 80 characters or fewer.",
-        CountdownDraft.of(birthday, today).copy(name = "y".repeat(81)).error(birthday))
-    assertEquals("Enter a name.", CountdownDraft.of(birthday, today).copy(name = "  ").error(birthday, tidyName = false))
+        CountdownDraft.of(birthday).copy(name = "y".repeat(81)).error(birthday))
+    assertEquals("Enter a name.", CountdownDraft.of(birthday).copy(name = "  ").error(birthday, tidyName = false))
   }
 
   @Test fun incompleteNumbersAreADraftNotACountdown() {
@@ -84,11 +108,11 @@ class CountdownDraftTest {
   }
 
   @Test fun theAddFormStartsWithTodayEveryYear() {
-    assertEquals(CountdownDraft("", "🎂", "12", "29", "2026", true), CountdownDraft.blank(today))
+    assertEquals(CountdownDraft("", "🎂", "12", "29", "", true), CountdownDraft.blank(today))
   }
 
   @Test fun rotationKeepsTheDraftAndTheOpenedCountdown() {
-    val draft = CountdownDraft.of(trip, today).copy(name = "", month = "", yearly = true)
+    val draft = CountdownDraft.of(trip).copy(name = "", month = "", yearly = true)
     assertEquals(draft, CountdownDraft.ofParts(draft.parts()))
     listOf(null, birthday, trip, CountdownConfig.Event(Long.MIN_VALUE, "", "", 15, -2, -10)).forEach {
       assertEquals(it, countdownOfParts(countdownParts(it)))
