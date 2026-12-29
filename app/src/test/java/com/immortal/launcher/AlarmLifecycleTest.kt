@@ -266,4 +266,57 @@ class AlarmLifecycleTest {
     assertNotNull(WakeLightState.current())
     assertEquals(listOf("wake", "activity"), effects)
   }
+
+  /** [minutes] from now, once. */
+  private fun once(minutes: Int): AlarmConfig.Config {
+    val c = Calendar.getInstance().apply { add(Calendar.MINUTE, minutes) }
+    return AlarmConfig.Config(true, c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), "Work", emptySet())
+  }
+
+  /** Runs [save] in the middle of the next delivery, after the receiver read the alarm. */
+  private fun AlarmTestDevice.duringTheRing(save: () -> Unit) {
+    org.mockito.Mockito.doAnswer { save(); null }.`when`(context)
+        .startActivity(org.mockito.Mockito.any(android.content.Intent::class.java))
+  }
+
+  @Test fun anotherAlarmSavedDuringItsRingStaysOnAndArmed() = device.use {
+    MoreAlarms.edit(context) { listOf(MoreAlarms.Alarm(2, once(0))) }
+    duringTheRing { MoreAlarms.edit(context) { listOf(MoreAlarms.Alarm(2, once(120))) } }
+    deliver(2)
+    assertTrue(MoreAlarms.find(context, 2)!!.config.enabled)
+    assertTrue(alarm(2)!!.atMs > System.currentTimeMillis() + 60 * 60_000L)
+  }
+
+  @Test fun theMainAlarmSavedDuringItsRingStaysOnAndArmed() = device.use {
+    AlarmConfig.save(context, once(0))
+    duringTheRing { AlarmConfig.save(context, once(120)) }
+    deliver()
+    assertTrue(AlarmConfig.load(context).enabled)
+    assertTrue(alarm()!!.atMs > System.currentTimeMillis() + 60 * 60_000L)
+  }
+
+  @Test fun anAlarmSavedJustBeforeItsOldRingArrivesStaysOnAndArmed() {
+    for (armedAgain in listOf(false, true)) AlarmTestDevice().use {
+      val due = System.currentTimeMillis()
+      AlarmLedgerStore.edit(context) {
+        it.armedFor(2, "Work", AlarmLedger.spec(once(0)), due, AlarmLedger.Moment(due - 1, 5L, boot))
+      }
+      MoreAlarms.edit(context) { listOf(MoreAlarms.Alarm(2, once(120))) }
+      if (armedAgain) AlarmScheduler.rescheduleMore(context)
+      deliver(2, dueMs = due)
+      assertTrue("armed again: $armedAgain", MoreAlarms.find(context, 2)!!.config.enabled)
+      assertTrue(alarm(2)!!.atMs > System.currentTimeMillis() + 60 * 60_000L)
+    }
+  }
+
+  @Test fun aOneTimeAlarmLeftAloneIsUsedUpByItsRing() = device.use {
+    val due = System.currentTimeMillis()
+    MoreAlarms.edit(context) { listOf(MoreAlarms.Alarm(2, once(0))) }
+    AlarmLedgerStore.edit(context) {
+      it.armedFor(2, "Work", AlarmLedger.spec(once(0)), due, AlarmLedger.Moment(due - 1, 5L, boot))
+    }
+    deliver(2, dueMs = due)
+    assertFalse(MoreAlarms.find(context, 2)!!.config.enabled)
+    assertNull(alarm(2))
+  }
 }

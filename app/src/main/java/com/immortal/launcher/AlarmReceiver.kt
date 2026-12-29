@@ -36,6 +36,7 @@ class AlarmReceiver : BroadcastReceiver() {
       AlarmScheduler.recover(context)
       return
     }
+    val rang = snooze || rangAsSaved(context, id, cfg)
     val label = intent.getStringExtra(AlarmRingActivity.EXTRA_LABEL)?.takeIf { snooze } ?: cfg.label
     // Before anything touches the screen: an ending dream must already see that the alarm owns it.
     val ring = AlarmRinging.started(id, label)
@@ -46,14 +47,21 @@ class AlarmReceiver : BroadcastReceiver() {
     ScreenOwner.makeWay(context)
     showAlert(context, ring)
     if (!AlarmDeliveryPolicy.shouldAdvanceSchedule(snooze)) return
-    if (cfg.days.isEmpty()) {
+    if (cfg.days.isEmpty() && rang) {
       // One-shot alarm (no repeat days): turn it off after firing so it doesn't re-arm for the
       // same time tomorrow. Disabling makes nextTrigger return null, so no new alarm is scheduled.
-      if (main) AlarmConfig.setEnabled(context, false)
-      else MoreAlarms.edit(context) { all -> all.map { if (it.id == id) it.copy(config = it.config.copy(enabled = false)) else it } }
+      // One that was saved again meanwhile has yet to ring, so it stays on.
+      if (main) { if (AlarmConfig.load(context) == cfg) AlarmConfig.setEnabled(context, false) }
+      else MoreAlarms.edit(context) { all -> all.map { if (it.id == id && it.config == cfg) it.copy(config = it.config.copy(enabled = false)) else it } }
     }
     // Re-arm the next matching weekday (a no-op for a now-disabled one-shot).
     if (main) AlarmScheduler.reschedule(context, cancelSnooze = false) else AlarmScheduler.rescheduleMore(context)
+  }
+
+  /** False when [saved] was saved while an older version's ring was on its way: the ledger then has another time. */
+  private fun rangAsSaved(context: Context, id: Int, saved: AlarmConfig.Config): Boolean {
+    val armed = AlarmLedgerStore.load(context).armed[id] ?: return true
+    return armed.spec == AlarmLedger.spec(saved) && armed.atMs <= System.currentTimeMillis() + EARLY_MS
   }
 
   /**
@@ -99,6 +107,7 @@ class AlarmReceiver : BroadcastReceiver() {
   companion object {
     private const val CHANNEL = "immortal_alarm"
     private const val NOTIF_ID = 42102
+    private const val EARLY_MS = 60_000L
 
     internal fun clearNotification(context: Context) {
       context.getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
