@@ -10,6 +10,7 @@ import android.content.Context
 import android.util.Log
 import com.immortal.launcher.CryptoConfig
 import com.immortal.launcher.CryptoFeed
+import com.immortal.launcher.CryptoWidgetStatus
 import com.immortal.launcher.Http
 import com.immortal.launcher.ImmortalSettings
 import com.immortal.launcher.NewsFeed
@@ -54,16 +55,24 @@ internal object InterestWidgetsHome {
 
   @Volatile private var coinCache: Coins? = null
 
-  /** CoinGecko prices for the learned coins, in RAM only (the ids are personal). */
-  fun coins(coins: List<CryptoConfig.Coin>): List<CryptoFeed.Quote> {
+  /**
+   * CoinGecko prices for the learned coins, in RAM only (the ids are personal). After a failure the last ones serve only
+   * while they are fresh: the card's "As of" line does not speak for them, so older ones would look current.
+   */
+  fun coins(
+      coins: List<CryptoConfig.Coin>,
+      nowMs: Long = System.currentTimeMillis(),
+      fetch: (String) -> String? = {
+        Http.getString(it, connectTimeoutMs = COINS_BUDGET_MS, readTimeoutMs = COINS_BUDGET_MS)
+      },
+  ): List<CryptoFeed.Quote> {
     if (coins.isEmpty()) return emptyList()
     val ids = coins.joinToString(",") { it.id }
-    val nowMs = System.currentTimeMillis()
     coinCache?.takeIf { it.ids == ids && nowMs - it.atMs < COINS_TTL_MS }?.let { return it.quotes }
-    val body = Http.getString(CryptoFeed.url(ids), connectTimeoutMs = COINS_BUDGET_MS, readTimeoutMs = COINS_BUDGET_MS)
+    val body = fetch(CryptoFeed.url(ids))
     val quotes = body?.let { CryptoFeed.parse(it, coins) }.orEmpty()
     if (quotes.isNotEmpty()) coinCache = Coins(ids, quotes, nowMs)
-    return quotes.ifEmpty { coinCache?.takeIf { it.ids == ids }?.quotes.orEmpty() }
+    return quotes.ifEmpty { coinCache?.takeIf { it.ids == ids && nowMs - it.atMs in 0..CryptoWidgetStatus.FRESH_MS }?.quotes.orEmpty() }
   }
 
   /** The learned topics' Google News searches (plan D5), dated, through the chips' RAM-only cache. */

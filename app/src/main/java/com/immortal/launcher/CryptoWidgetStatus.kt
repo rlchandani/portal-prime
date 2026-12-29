@@ -52,7 +52,7 @@ internal object CryptoWidgetStatus {
   /** An ordinary refresh takes a moment, and a clock is corrected by seconds; the time must not flash up for that. */
   private const val GRACE_MS = 60_000L
   /** Prices may come from the cache at the end of its time and then wait a whole refresh: up to here they are not old. */
-  private const val FRESH_MS = CryptoFeed.TTL_MS + REFRESH_MS + GRACE_MS
+  internal const val FRESH_MS = CryptoFeed.TTL_MS + REFRESH_MS + GRACE_MS
   /** For old prices whose time is unknown, or ahead of a clock that was set back. */
   private const val UNKNOWN_TIME = "As of earlier"
   private const val PRICE_LINE_SP = 35f
