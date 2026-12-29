@@ -6,7 +6,6 @@
  */
 package com.immortal.launcher
 
-import android.text.format.DateFormat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -26,7 +25,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,14 +40,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val TICK_SETTLE_MS = 420L
-private const val TAG_REFRESH_MS = 60_000L
 
 /**
  * The personal Home's Reminders card (the mock's "Reminders · 🔒 Just you"): the person's own
@@ -64,10 +60,7 @@ internal fun PersonalRemindersCard(ui: WhosThereUi, p: WhosTherePerson, modifier
   val card = remember(state, p, ui.people, ui.hidePrivate) { ReminderVisibility.homeCard(state, p, ui.people, ui.hidePrivate) }
   var editing by remember { mutableStateOf<Reminder?>(null) }
   var adding by remember { mutableStateOf(false) }
-  var now by remember { mutableLongStateOf(ReminderStore.clock()) }
-  LaunchedEffect(Unit) { while (true) { delay(TAG_REFRESH_MS); now = ReminderStore.clock() } }
-  val use24 = remember { DateFormat.is24HourFormat(context) }
-  val zone = remember { TimeZone.getDefault() }
+  val clock = rememberReminderScreenClock(state)
   PersonalCardFrame(modifier, "Reminders", {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
       AddChip { adding = true }
@@ -81,7 +74,7 @@ internal fun PersonalRemindersCard(ui: WhosThereUi, p: WhosTherePerson, modifier
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
       card.rows.forEach { row ->
         androidx.compose.runtime.key(row.reminder.id) {
-          ReminderRow(row, ReminderDue.tag(row.reminder.dueMs, now, zone, use24), onEdit = { editing = row.reminder })
+          ReminderRow(row, ReminderDue.homeTag(row, clock.nowMs, clock.zone, clock.use24), onEdit = { editing = row.reminder })
         }
       }
     }
@@ -122,8 +115,7 @@ private fun ReminderRow(row: ReminderVisibility.Row, tag: String?, onEdit: () ->
         modifier = Modifier.padding(start = 6.dp).weight(1f).redacted(row.redacted, bar)
             .tvFocusable(RoundedCornerShape(10.dp), focusScale = 1f, ringColor = ApprovedHomePalette.Accent,
                 enabled = !row.redacted, onClick = onEdit))
-    val label = if (!row.mine) "Home" else tag
-    if (label != null) Tag(label, home = !row.mine, hidden = row.redacted)
+    if (tag != null) Tag(tag, home = !row.mine, hidden = row.redacted)
   }
 }
 

@@ -42,21 +42,54 @@ internal object ReminderDue {
   /** The next future due time, for the alarm, or null. */
   fun nextDue(s: ReminderState, nowMs: Long): Long? = s.live.mapNotNull { r -> r.dueMs?.takeIf { r.open && it > nowMs } }.minOrNull()
 
+  /** Past its due time and still to do; the same rule as the Tools card's "1 overdue". */
+  fun isOverdue(r: Reminder, nowMs: Long): Boolean = r.open && r.dueMs != null && r.dueMs < nowMs
+
   /**
-   * The mock's small tag: "6 pm" / "18:00" today, "Tomorrow", "3 days", or a date; "Overdue" for
-   * an earlier day; null without a due time.
+   * What a list on screen says about [r]: "Overdue" as soon as its time has passed, else [tag]. A done one is
+   * never overdue: it keeps its time, or its date when that was an earlier day. Null without a due time.
+   */
+  fun screenTag(r: Reminder, nowMs: Long, zone: TimeZone, use24: Boolean, locale: Locale = Locale.getDefault()): String? {
+    val due = r.dueMs ?: return null
+    return when {
+      isOverdue(r, nowMs) -> OVERDUE
+      dayOf(due, zone) < dayOf(nowMs, zone) -> date(due, zone, locale)
+      else -> tag(due, nowMs, zone, use24, locale)
+    }
+  }
+
+  /** The tag on a personal Home: a household reminder says "Home" until it is overdue. */
+  fun homeTag(row: ReminderVisibility.Row, nowMs: Long, zone: TimeZone, use24: Boolean, locale: Locale = Locale.getDefault()): String? =
+      if (row.mine || isOverdue(row.reminder, nowMs)) screenTag(row.reminder, nowMs, zone, use24, locale) else "Home"
+
+  /** The alert banner's time: the clock time during the minute it is due, "Overdue" after that. */
+  fun bannerTime(r: Reminder, nowMs: Long, zone: TimeZone, use24: Boolean, locale: Locale = Locale.getDefault()): String? {
+    val due = r.dueMs ?: return null
+    return if (nowMs - due < MINUTE_MS) clock(due, zone, use24, locale) else OVERDUE
+  }
+
+  /** The time a reminder gets when only a day is picked, as the sheet names it. */
+  fun defaultTime(use24: Boolean): String = if (use24) "$DEFAULT_HOUR:00" else "$DEFAULT_HOUR am"
+
+  /**
+   * "6 pm" / "18:00" for any time today, passed or not, "Tomorrow", "3 days", or a date; "Overdue" for an
+   * earlier day; null without a due time. Jarvis builds its spoken words on this (it compares the tag with
+   * [clock]), so it stays as it is; screens use [screenTag].
    */
   fun tag(dueMs: Long?, nowMs: Long, zone: TimeZone, use24: Boolean, locale: Locale = Locale.getDefault()): String? {
     val due = dueMs ?: return null
     val days = dayOf(due, zone) - dayOf(nowMs, zone)
     return when {
-      days < 0 -> "Overdue"
+      days < 0 -> OVERDUE
       days == 0L -> clock(due, zone, use24, locale)
       days == 1L -> "Tomorrow"
       days < 7 -> "$days days"
-      else -> java.text.SimpleDateFormat("d MMM", locale).apply { timeZone = zone }.format(java.util.Date(due))
+      else -> date(due, zone, locale)
     }
   }
+
+  private fun date(ms: Long, zone: TimeZone, locale: Locale): String =
+      java.text.SimpleDateFormat("d MMM", locale).apply { timeZone = zone }.format(java.util.Date(ms))
 
   /** "6 pm", "6:30 pm" or "18:30". */
   fun clock(ms: Long, zone: TimeZone, use24: Boolean, locale: Locale = Locale.getDefault()): String {
@@ -115,6 +148,8 @@ internal object ReminderDue {
       Calendar.getInstance(zone).apply { timeInMillis = nowMs; add(Calendar.DAY_OF_YEAR, n) }.timeInMillis
 
   private const val DEFAULT_HOUR = 9
+  private const val OVERDUE = "Overdue"
+  private const val MINUTE_MS = 60_000L
 
   /** Local epoch day. */
   private fun dayOf(ms: Long, zone: TimeZone): Long = Math.floorDiv(ms + zone.getOffset(ms), DAY_MS)

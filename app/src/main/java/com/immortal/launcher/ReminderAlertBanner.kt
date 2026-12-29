@@ -6,7 +6,6 @@
  */
 package com.immortal.launcher
 
-import android.text.format.DateFormat
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -33,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -53,7 +51,7 @@ internal fun ReminderAlertBanner(modifier: Modifier = Modifier) {
   val r = state.reminders[a.reminderId]?.takeIf { it.open } ?: return
   val showTitle = ReminderAlerts.showsTitle(r, ui)
   val owner = ReminderVisibility.ownerLabel(r, ui.people)
-  val use24 = remember { DateFormat.is24HourFormat(context) }
+  val clock = rememberReminderScreenClock(state)
   val scope = androidx.compose.runtime.rememberCoroutineScope()
   val enter = remember(a.reminderId) { Animatable(0f) }
   LaunchedEffect(a.reminderId) { enter.animateTo(1f, tween(360)) }
@@ -66,7 +64,7 @@ internal fun ReminderAlertBanner(modifier: Modifier = Modifier) {
         else WhosThereGlyph(WtGlyph.LOCK, ApprovedHomePalette.Accent, 34.dp)
       }
       Column(Modifier.weight(1f, fill = false)) {
-        val time = r.dueMs?.let { ReminderDue.clock(it, TimeZone.getDefault(), use24) }
+        val time = ReminderDue.bannerTime(r, clock.nowMs, clock.zone, clock.use24)
         Text(listOfNotNull("Reminder", if (r.household) null else "for $owner", time).joinToString(" · "),
             color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp, maxLines = 1)
         Text(if (showTitle) r.title else "A private reminder for $owner", color = ApprovedHomePalette.Text,

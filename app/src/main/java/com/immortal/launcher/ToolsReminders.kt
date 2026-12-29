@@ -6,7 +6,6 @@
  */
 package com.immortal.launcher
 
-import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -27,10 +27,31 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.immortal.launcher.ui.components.OnResumeAfterFirstComposition
 import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** What the reminder screens tell the time with. */
+internal data class ReminderScreenClock(val nowMs: Long, val zone: TimeZone, val use24: Boolean)
+
+/**
+ * The time, zone and 12/24-hour choice (Display & Brightness › Time format) for reminders on screen. Read again on
+ * every wall-clock minute, clock or zone change, return to the screen, and whenever [state] or the choice changes;
+ * never by counting elapsed time, which can stand still while the Portal sleeps. A hidden page doesn't tick.
+ */
+@Composable
+internal fun rememberReminderScreenClock(state: ReminderState): ReminderScreenClock {
+  val context = LocalContext.current.applicationContext
+  val minute by rememberWallClockMinute(running = LocalApprovedLauncherPageActive.current)
+  val format by rememberPreferenceSnapshot(ImmortalSettings.PREFS) { ImmortalSettings.load(it).clockFormat }
+  var resumes by remember { mutableIntStateOf(0) }
+  OnResumeAfterFirstComposition { resumes++ }
+  return remember(state, minute, format, resumes) {
+    ReminderScreenClock(ReminderStore.clock(), TimeZone.getDefault(), ImmortalSettings.use24HourClock(context))
+  }
+}
 
 /**
  * Tools › Reminders: the household's list. It's a shared screen, so it shows household and
@@ -45,9 +66,7 @@ internal fun ToolsRemindersContent() {
   val household by WhosThereStore.householdState.collectAsState()
   val people = household.people
   val shared = remember(state, people) { ReminderVisibility.shared(state, people) }
-  val use24 = remember { DateFormat.is24HourFormat(context) }
-  val zone = remember { TimeZone.getDefault() }
-  val now = remember(state) { ReminderStore.clock() }
+  val clock = rememberReminderScreenClock(state)
   var adding by remember { mutableStateOf(false) }
   var editing by remember { mutableStateOf<Reminder?>(null) }
 
@@ -64,7 +83,7 @@ internal fun ToolsRemindersContent() {
               Column(Modifier.weight(1f).tvFocusable(RoundedCornerShape(14.dp), focusScale = 1f) { editing = r },
                   verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 EverydayTitle(if (r.done) "✓ ${r.title}" else r.title)
-                val due = ReminderDue.tag(r.dueMs, now, zone, use24)
+                val due = ReminderDue.screenTag(r, clock.nowMs, clock.zone, clock.use24)
                 ToolsText(listOfNotNull("For ${ReminderVisibility.ownerLabel(r, people)}", due,
                     r.createdBy.takeIf { it.isNotBlank() }?.let { "by $it" }).joinToString(" · "), secondary = true)
               }

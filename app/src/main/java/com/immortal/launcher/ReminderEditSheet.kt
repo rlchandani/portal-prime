@@ -6,7 +6,6 @@
  */
 package com.immortal.launcher
 
-import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,7 +47,7 @@ internal fun ReminderEditSheet(existing: Reminder?, forPerson: WhosTherePerson?,
   val scope = rememberCoroutineScope()
   val zone = remember { TimeZone.getDefault() }
   val now = remember { ReminderStore.clock() }
-  val use24 = remember { DateFormat.is24HourFormat(context) }
+  val use24 = remember { ImmortalSettings.use24HourClock(context) }
   val days = remember(now) { ReminderDue.dayOptions(now, zone) }
   val initialOwner = existing?.let { ReminderVisibility.ownerOf(it, people) } ?: forPerson.takeIf { existing == null }
   var title by rememberSaveable { mutableStateOf(existing?.title.orEmpty()) }
@@ -113,7 +112,7 @@ internal fun ReminderEditSheet(existing: Reminder?, forPerson: WhosTherePerson?,
     ToolsChoice("When", days.firstOrNull { it.second == dayOffset }?.first ?: "No time", days.map { it.first }) { picked ->
       dayOffset = days.firstOrNull { it.first == picked }?.second
     }
-    if (dayOffset != null) ToolsField("Time (blank for 9 am)", time, { time = it.take(12) }, enabled = !busy)
+    if (dayOffset != null) ToolsField("Time (blank for ${ReminderDue.defaultTime(use24)})", time, { time = it.take(12) }, enabled = !busy)
     val privateAllowed = ReminderVisibility.canBePrivate(owner) || (keepRemoteOwner && ownerId == existing?.person)
     if (privateAllowed) PrivateRow(private, owner?.name ?: existing?.personName.orEmpty()) { private = it }
     else if (owner != null) ToolsText("${owner.name}’s reminders are never private. Parents can see everything.", secondary = true)
