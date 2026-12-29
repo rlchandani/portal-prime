@@ -408,27 +408,49 @@ internal fun ToolsCountdownsContent() {
   }
 }
 
-/** A saved countdown, laid out like an extra alarm: the words first, Change and Remove below them, wrapping when narrow. */
+/** A saved countdown: Change and Remove beside the words, or below them where they don't fit. */
 @Composable
 private fun CountdownRow(
     event: CountdownConfig.Event, days: Int?, enabled: Boolean, onChange: () -> Unit, onRemove: () -> Unit,
 ) {
-  Column(Modifier.fillMaxWidth().heightIn(min = 100.dp).padding(vertical = 20.dp)) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-      EverydayTitle("${event.emoji} ${event.label}")
-      val phrase = when (days) {
-        null -> "Check this saved date"
-        0 -> "Today"
-        1 -> "Tomorrow"
-        else -> if (days > 0) "$days days to go" else "${-days} days ago"
+  val fontScale = LocalConfiguration.current.fontScale
+  BoxWithConstraints(Modifier.fillMaxWidth()) {
+    if (CountdownText.buttonsBeside(maxWidth.value, fontScale)) {
+      Row(
+          Modifier.fillMaxWidth().heightIn(min = 100.dp).padding(vertical = 20.dp),
+          horizontalArrangement = Arrangement.spacedBy(24.dp),
+          verticalAlignment = Alignment.CenterVertically,
+      ) {
+        CountdownWords(event, days, Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { CountdownButtons(enabled, onChange, onRemove) }
       }
-      ToolsText("$phrase · ${CountdownText.date(event.month, event.day, event.year)}", secondary = true)
-    }
-    EverydayActions {
-      ToolsButton("Change", enabled = enabled, onClick = onChange)
-      ToolsButton("Remove", enabled = enabled, onClick = onRemove)
+    } else {
+      Column(Modifier.fillMaxWidth().padding(vertical = 20.dp)) {
+        CountdownWords(event, days, Modifier.fillMaxWidth())
+        EverydayActions { CountdownButtons(enabled, onChange, onRemove) }
+      }
     }
   }
+}
+
+@Composable
+private fun CountdownWords(event: CountdownConfig.Event, days: Int?, modifier: Modifier) {
+  Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    EverydayTitle("${event.emoji} ${event.label}")
+    val phrase = when (days) {
+      null -> "Check this saved date"
+      0 -> "Today"
+      1 -> "Tomorrow"
+      else -> if (days > 0) "$days days to go" else "${-days} days ago"
+    }
+    ToolsText("$phrase · ${CountdownText.date(event.month, event.day, event.year)}", secondary = true)
+  }
+}
+
+@Composable
+private fun CountdownButtons(enabled: Boolean, onChange: () -> Unit, onRemove: () -> Unit) {
+  ToolsButton("Change", enabled = enabled, onClick = onChange)
+  ToolsButton("Remove", enabled = enabled, onClick = onRemove)
 }
 
 /** The Add and Change countdown sheet; [onEdit] applies one edit to the current draft. */
