@@ -238,7 +238,8 @@ class ReminderPolicyTest {
     assertEquals(NOW + 23 * hour, ReminderDue.dueFrom(1, null, NOW, zone)) // tomorrow 9:00
     assertNull(ReminderDue.dueFrom(null, ReminderTimeText.Clock(8, 0), NOW, zone))
     assertEquals(1, ReminderDue.dayOffsetOf(NOW + 23 * hour, NOW, zone))
-    assertNull(ReminderDue.dayOffsetOf(NOW + 30 * 24 * hour, NOW, zone))
+    assertEquals(30, ReminderDue.dayOffsetOf(NOW + 30 * 24 * hour, NOW, zone))
+    assertEquals(-1, ReminderDue.dayOffsetOf(NOW - 24 * hour, NOW, zone))
     assertNull(ReminderDue.dayOffsetOf(null, NOW, zone))
     assertEquals(NOW + 8 * hour, ReminderDue.at(2027, 1, 15, 18, 0, zone))
     assertNull(ReminderDue.at(2027, 2, 30, 18, 0, zone))

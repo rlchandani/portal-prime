@@ -45,33 +45,21 @@ internal fun ReminderEditSheet(existing: Reminder?, forPerson: WhosTherePerson?,
                                onDismiss: () -> Unit) {
   val context = LocalContext.current.applicationContext
   val scope = rememberCoroutineScope()
-  val zone = remember { TimeZone.getDefault() }
-  val now = remember { ReminderStore.clock() }
   val use24 = remember { ImmortalSettings.use24HourClock(context) }
-  // The day the choices below are for. Saved with the choice, so "Tomorrow" stays the same date after midnight.
-  val openedDay = rememberSaveable { ReminderDue.dayOf(now, zone) }
-  val days = remember(openedDay) { ReminderDue.dayOptions(openedDay) }
-  val initialOwner = existing?.let { ReminderVisibility.ownerOf(it, people) } ?: forPerson.takeIf { existing == null }
-  var title by rememberSaveable { mutableStateOf(existing?.title.orEmpty()) }
-  var ownerId by rememberSaveable { mutableStateOf(initialOwner?.id) }
-  var dayOffset by rememberSaveable { mutableStateOf(ReminderDue.dayOffsetOf(existing?.dueMs, now, zone)) }
-  var time by rememberSaveable { mutableStateOf(existing?.dueMs?.let { ReminderDue.clock(it, zone, use24) }.orEmpty()) }
-  var private by rememberSaveable { mutableStateOf(existing?.private ?: ReminderVisibility.defaultPrivate(initialOwner)) }
+  var form by rememberSaveable(stateSaver = ReminderSheetForm.Saver) {
+    mutableStateOf(ReminderSheetForm.open(existing, forPerson, people, ReminderStore.clock(), TimeZone.getDefault(), use24))
+  }
   var busy by remember { mutableStateOf(false) }
   var error by remember { mutableStateOf<String?>(null) }
-  val owner = people.firstOrNull { it.id == ownerId }
+  val owner = people.firstOrNull { it.id == form.ownerId }
   // An owner that lives only on another Portal keeps its id and name when edited here.
-  val keepRemoteOwner = existing != null && existing.person != null && initialOwner == null
+  val keepRemoteOwner = existing != null && existing.person != null && ReminderVisibility.ownerOf(existing, people) == null
 
   fun save() {
-    val clock = time.takeIf { it.isNotBlank() }?.let { ReminderTimeText.parse(it) ?: return run { error = "Type a time like 18:30 or 6:30 pm" } }
-    val due = ReminderDue.dueOn(openedDay, dayOffset, clock, ReminderStore.clock(), TimeZone.getDefault())
-    if (dayOffset != null && due == null) { error = "That time has passed. Pick a later time or another day."; return }
-    val draft = when {
-      keepRemoteOwner && ownerId == existing?.person -> ReminderDraft(title, existing?.person, existing?.personName.orEmpty(), due, private)
-      else -> ReminderDraft(title, owner?.id, owner?.name.orEmpty(), due, private && ReminderVisibility.canBePrivate(owner))
+    val draft = when (val save = form.save(existing, people, ReminderStore.clock(), TimeZone.getDefault())) {
+      is ReminderSheetForm.Save.Problem -> { error = save.message; return }
+      is ReminderSheetForm.Save.Ready -> save.draft
     }
-    if (ReminderOps.validate(draft, ReminderStore.clock(), existing?.dueMs) == null) { error = "Say what to remember"; return }
     busy = true
     error = null
     scope.launch {
@@ -98,25 +86,26 @@ internal fun ReminderEditSheet(existing: Reminder?, forPerson: WhosTherePerson?,
     ToolsButton("Cancel", enabled = !busy) { onDismiss() }
     ToolsButton(if (existing == null) "Add reminder" else "Save", primary = true, enabled = !busy) { save() }
   }) {
-    ToolsField("What to remember", title, { title = it.take(ReminderLimits.TITLE_MAX * 2) }, enabled = !busy)
+    ToolsField("What to remember", form.title, { form = form.copy(title = it.take(ReminderLimits.TITLE_MAX * 2)) }, enabled = !busy)
     val names = listOf(HOME_LABEL) + people.map { it.name } +
         listOfNotNull(existing?.personName?.takeIf { keepRemoteOwner && it.isNotBlank() })
-    val current = owner?.name ?: if (keepRemoteOwner && ownerId == existing?.person) existing?.personName.orEmpty() else HOME_LABEL
+    val current = owner?.name ?: if (keepRemoteOwner && form.ownerId == existing?.person) existing?.personName.orEmpty() else HOME_LABEL
     ToolsChoice("For", current, names) { picked ->
       val next = people.firstOrNull { it.name == picked }
-      ownerId = when {
-        next != null -> next.id
-        keepRemoteOwner && picked == existing?.personName -> existing.person
-        else -> null
-      }
-      private = if (next != null) ReminderVisibility.defaultPrivate(next) else keepRemoteOwner && picked == existing?.personName && private
+      form = form.copy(
+          ownerId = when {
+            next != null -> next.id
+            keepRemoteOwner && picked == existing?.personName -> existing.person
+            else -> null
+          },
+          private = if (next != null) ReminderVisibility.defaultPrivate(next)
+              else keepRemoteOwner && picked == existing?.personName && form.private)
     }
-    ToolsChoice("When", days.firstOrNull { it.second == dayOffset }?.first ?: "No time", days.map { it.first }) { picked ->
-      dayOffset = days.firstOrNull { it.first == picked }?.second
-    }
-    if (dayOffset != null) ToolsField("Time (blank for ${ReminderDue.defaultTime(use24)})", time, { time = it.take(12) }, enabled = !busy)
-    val privateAllowed = ReminderVisibility.canBePrivate(owner) || (keepRemoteOwner && ownerId == existing?.person)
-    if (privateAllowed) PrivateRow(private, owner?.name ?: existing?.personName.orEmpty()) { private = it }
+    ToolsChoice("When", form.dayLabel(), form.dayOptions().map { it.first }) { form = form.withDay(it) }
+    if (form.dayOffset != null) ToolsField("Time (blank for ${ReminderDue.defaultTime(use24)})", form.time,
+        { form = form.copy(time = it.take(12)) }, enabled = !busy)
+    val privateAllowed = ReminderVisibility.canBePrivate(owner) || (keepRemoteOwner && form.ownerId == existing?.person)
+    if (privateAllowed) PrivateRow(form.private, owner?.name ?: existing?.personName.orEmpty()) { form = form.copy(private = it) }
     else if (owner != null) ToolsText("${owner.name}’s reminders are never private. Parents can see everything.", secondary = true)
     EverydayError(error)
   }

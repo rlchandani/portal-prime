@@ -1,0 +1,125 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+package com.immortal.launcher
+
+import androidx.compose.runtime.saveable.SaverScope
+import com.immortal.launcher.ReminderFixtures.NOW
+import com.immortal.launcher.ReminderFixtures.maya
+import com.immortal.launcher.ReminderFixtures.people
+import com.immortal.launcher.ReminderFixtures.reminder
+import com.immortal.launcher.ReminderFixtures.zone
+import java.io.File
+import java.util.Locale
+import java.util.TimeZone
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** What the reminder sheet shows for a saved reminder, and what it hands over to be saved. NOW is Friday 15 January, 10:00. */
+class ReminderSheetFormTest {
+  private val uk = Locale.UK
+  private val hour = 3_600_000L
+  private val day = 24 * hour
+
+  private fun saved(due: Long?) = reminder("rsheet001", "Bins out", maya, due = due)
+  private fun open(r: Reminder?, now: Long = NOW, use24: Boolean = false) = ReminderSheetForm.open(r, null, people, now, zone, use24)
+  private fun ReminderSheetForm.result(r: Reminder?, now: Long = NOW, tz: TimeZone = zone) = save(r, people, now, tz)
+  private fun ReminderSheetForm.draft(r: Reminder?, now: Long = NOW, tz: TimeZone = zone): ReminderDraft =
+      (result(r, now, tz) as ReminderSheetForm.Save.Ready).draft
+
+  @Test fun changingOnlyTheTitleKeepsAnyDueTimeExactly() {
+    val odd = 12_345L // seconds the sheet doesn't show
+    for (due in listOf(null, NOW - 400 * day, NOW - day + odd, NOW - hour + odd, NOW + odd, NOW + 6 * day + odd,
+        NOW + 7 * day + odd, NOW + 300 * day)) for (use24 in listOf(false, true)) {
+      val r = saved(due)
+      val draft = open(r, use24 = use24).copy(title = "Bins and glass").draft(r)
+      assertEquals("$due", due, draft.dueMs)
+      // Through the store's own edit: the same due moment, so it doesn't ring again, and an overdue one stays overdue.
+      val next = (ReminderOps.edit(ReminderState(mapOf(r.id to r)), r.id, draft, "kitchen", NOW) as ReminderResult.Ok).reminder
+      assertEquals("Bins and glass", next.title)
+      assertEquals(ReminderDue.key(r), ReminderDue.key(next))
+      assertEquals(ReminderDue.isOverdue(r, NOW), ReminderDue.isOverdue(next, NOW))
+    }
+  }
+
+  @Test fun anUntouchedDueTimeSurvivesMidnightAndAZoneChange() {
+    val r = saved(NOW + 9 * day)
+    val tokyo = TimeZone.getTimeZone("Asia/Tokyo")
+    assertEquals(r.dueMs, open(r).copy(title = "x").draft(r, now = NOW + day, tz = tokyo).dueMs)
+  }
+
+  @Test fun theSheetShowsTheRealDay() {
+    fun label(due: Long?) = open(saved(due)).dayLabel(uk)
+    assertEquals("No time", label(null))
+    assertEquals("Today", label(NOW - hour))
+    assertEquals("Tomorrow", label(NOW + day))
+    assertEquals("Thursday", label(NOW + 6 * day))
+    assertEquals("22 Jan", label(NOW + 7 * day))
+    assertEquals("14 Jan", label(NOW - day))
+    assertEquals("10 am", open(saved(NOW + 7 * day)).openedTime)
+    assertEquals("10:00", open(saved(NOW + 7 * day), use24 = true).openedTime)
+    // The date is one extra choice, only when the usual ones don't have it.
+    assertEquals(8, open(null).dayOptions(uk).size)
+    assertEquals(8, open(saved(NOW + 6 * day)).dayOptions(uk).size)
+    assertEquals("22 Jan" to 7, open(saved(NOW + 7 * day)).dayOptions(uk).last())
+  }
+
+  @Test fun onlyAPersonsChoiceChangesOrClearsIt() {
+    val r = saved(NOW + 7 * day)
+    val form = open(r)
+    assertNull(form.withDay("No time", uk).draft(r).dueMs)
+    assertEquals(NOW + day, form.withDay("Tomorrow", uk).draft(r).dueMs)
+    assertEquals("another time on the same date", NOW + 7 * day + 8 * hour, form.copy(time = "6 pm").draft(r).dueMs)
+    assertEquals("back to what it was", r.dueMs, form.withDay("No time", uk).withDay("22 Jan", uk).draft(r).dueMs)
+    assertEquals(form, form.withDay("Someday", uk))
+  }
+
+  @Test fun aChangedTimeMustStillLieAhead() {
+    val passed = ReminderSheetForm.Save.Problem("That time has passed. Pick a later time or another day.")
+    val old = saved(NOW - day)
+    assertEquals(passed, open(old).copy(time = "11 am").result(old))
+    val morning = saved(NOW - hour)
+    assertEquals(passed, open(morning).copy(time = "8 am").result(morning))
+    assertEquals(NOW + 8 * hour, open(morning).copy(time = "6 pm").draft(morning).dueMs)
+    assertEquals(ReminderSheetForm.Save.Problem("Type a time like 18:30 or 6:30 pm"), open(morning).copy(time = "soon").result(morning))
+    assertEquals(ReminderSheetForm.Save.Problem("Say what to remember"), open(morning).copy(title = " ").result(morning))
+  }
+
+  @Test fun aNewReminderLeftOpenPastMidnightHandsOverTheDayOnScreen() {
+    val opened = ReminderDue.at(2027, 1, 15, 23, 58, zone)!!
+    val now = ReminderDue.at(2027, 1, 16, 0, 5, zone)!!
+    val form = open(null, now = opened).copy(title = "Bins out", time = "18:00")
+    assertEquals(ReminderDue.at(2027, 1, 16, 18, 0, zone), form.withDay("Tomorrow", uk).draft(null, now).dueMs)
+    assertEquals(ReminderDue.at(2027, 1, 18, 18, 0, zone), form.withDay("Monday", uk).draft(null, now).dueMs)
+    assertTrue(form.withDay("Today", uk).result(null, now) is ReminderSheetForm.Save.Problem)
+  }
+
+  @Test fun theFormComesBackWholeAfterARestart() {
+    val scope = object : SaverScope { override fun canBeSaved(value: Any) = true }
+    val far = saved(NOW + 30 * day)
+    for (form in listOf(open(null), open(far), open(far).withDay("Tomorrow", uk).copy(title = "x", time = "7 pm"))) {
+      val stored = with(ReminderSheetForm.Saver) { scope.save(form) }!!
+      assertEquals(form, ReminderSheetForm.Saver.restore(stored))
+    }
+    val stored = with(ReminderSheetForm.Saver) { scope.save(open(far)) }!!
+    assertEquals(far.dueMs, ReminderSheetForm.Saver.restore(stored)!!.copy(title = "x").draft(far, now = NOW + 2 * day).dueMs)
+  }
+
+  /** The sheet itself can't be drawn here; this pins that it saves what the form hands over and nothing of its own. */
+  @Test fun theSheetSavesTheFormsDraft() {
+    val path = "src/main/java/com/immortal/launcher/ReminderEditSheet.kt"
+    val sheet = listOf(File(path), File("app/$path")).first { it.isFile }.readText()
+    assertTrue("form.save(existing, people, ReminderStore.clock(), TimeZone.getDefault())" in sheet)
+    assertTrue("rememberSaveable(stateSaver = ReminderSheetForm.Saver)" in sheet)
+    assertTrue("RemindersFeature.add(context, draft," in sheet)
+    assertTrue("RemindersFeature.edit(context, existing.id, draft)" in sheet)
+    assertFalse("ReminderDraft(" in sheet)
+    assertFalse("ReminderDue.dueOn" in sheet)
+  }
+}

@@ -119,11 +119,15 @@ internal object ReminderDue {
     return runCatching { c.timeInMillis }.getOrNull()
   }
 
-  /** The sheet's day choices: "No time", "Today", "Tomorrow", then the next five weekday names, for the day [today] ([dayOf]). */
-  fun dayOptions(today: Long, locale: Locale = Locale.getDefault()): List<Pair<String, Int?>> {
+  /**
+   * The sheet's day choices for the day [today] ([dayOf]): "No time", "Today", "Tomorrow", then the next five weekday
+   * names; and the date of [saved], a day counted from [today], when it is none of these.
+   */
+  fun dayOptions(today: Long, locale: Locale = Locale.getDefault(), saved: Int? = null): List<Pair<String, Int?>> {
     val fmt = java.text.SimpleDateFormat("EEEE", locale).apply { timeZone = UTC }
     return listOf<Pair<String, Int?>>("No time" to null, "Today" to 0, "Tomorrow" to 1) +
-        (2..6).map { n -> fmt.format(java.util.Date((today + n) * DAY_MS)) to n }
+        (2..6).map { n -> fmt.format(java.util.Date((today + n) * DAY_MS)) to n } +
+        listOfNotNull(saved?.takeIf { it !in 0..6 }?.let { n -> date((today + n) * DAY_MS, UTC, locale) to n })
   }
 
   /**
@@ -156,9 +160,9 @@ internal object ReminderDue {
     return c.timeInMillis.takeIf { it > nowMs }
   }
 
-  /** Which day option a saved due time falls on (for editing), or null when none fits. */
+  /** The day of a saved due time, counted from today (negative for an earlier day); null without one. */
   fun dayOffsetOf(dueMs: Long?, nowMs: Long, zone: TimeZone): Int? =
-      dueMs?.let { (dayOf(it, zone) - dayOf(nowMs, zone)).toInt() }?.takeIf { it in 0..6 }
+      dueMs?.let { (dayOf(it, zone) - dayOf(nowMs, zone)).toInt() }
 
   private fun plusDays(nowMs: Long, n: Int, zone: TimeZone): Long =
       Calendar.getInstance(zone).apply { timeInMillis = nowMs; add(Calendar.DAY_OF_YEAR, n) }.timeInMillis
