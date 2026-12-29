@@ -49,11 +49,6 @@ class AlpacaClientTest {
     assertEquals("AAPL", quotes[0].symbol)
   }
 
-  @Test
-  fun `malformed stock json is empty, never throws`() {
-    assertTrue(AlpacaClient.parseStockQuotes("nope", listOf("AAPL")).isEmpty())
-  }
-
   private val optionsBody =
       """
       {

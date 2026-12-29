@@ -8,6 +8,9 @@
 package com.immortal.launcher
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 
 /**
  * Shared Alpaca Market Data API credentials, used by BOTH the stocks quote widget and the options
@@ -42,8 +45,16 @@ object AlpacaConfig {
 
   fun keySecret(context: Context): String = prefs(context).getString(KEY_SECRET, "").orEmpty()
 
+  /** Moves when the saved keys change, so a card can drop prices read with other keys without holding any key. */
+  internal var revision by mutableIntStateOf(0)
+    private set
+
   fun setCredentials(context: Context, keyId: String, keySecret: String) {
-    prefs(context).edit().putString(KEY_ID, keyId.trim()).putString(KEY_SECRET, keySecret.trim()).apply()
+    val id = keyId.trim()
+    val secret = keySecret.trim()
+    val changed = id != keyId(context) || secret != keySecret(context)
+    prefs(context).edit().putString(KEY_ID, id).putString(KEY_SECRET, secret).apply()
+    if (changed) revision++
   }
 
   /** True once both key and secret are present — the widgets show a "connect" prompt until then. */

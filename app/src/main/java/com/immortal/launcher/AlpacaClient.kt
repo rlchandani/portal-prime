@@ -8,7 +8,11 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.util.Log
+import java.net.HttpURLConnection.HTTP_FORBIDDEN
+import java.net.HttpURLConnection.HTTP_UNAUTHORIZED
 import java.net.URLEncoder
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -24,6 +28,8 @@ import org.json.JSONObject
  *  - Options: `GET /v1beta1/options/snapshots/{underlying}?feed=indicative&type=…&expiration_date_*=…`
  */
 object AlpacaClient {
+
+  private const val TAG = "AlpacaClient"
 
   /** A stock quote for the widget: symbol, last price, and daily change (absolute + percent). */
   data class StockQuote(
@@ -48,39 +54,66 @@ object AlpacaClient {
 
   // --- stocks -----------------------------------------------------------------
 
+  /** How a request for stock prices ended, for a caller that keeps earlier prices. */
+  internal sealed interface StockAnswer {
+    /** Alpaca answered. Symbols it has no price for are left out, so [quotes] may be empty. */
+    data class Quotes(val quotes: List<StockQuote>) : StockAnswer
+
+    /** There are no keys, or Alpaca does not accept them. */
+    data object Refused : StockAnswer
+
+    /** No usable answer: offline, too slow, a server error or something that is not Alpaca's JSON. */
+    data object Failed : StockAnswer
+  }
+
   /**
    * Fetch snapshots for [symbols] and reduce to display quotes. Daily change is computed as
    * `dailyBar.c - prevDailyBar.c` (Alpaca has no change field). Blocking — call off the main thread.
    * Returns an empty list if unconfigured or on failure; symbols the API omits are dropped.
    */
-  fun fetchStockQuotes(context: Context, symbols: List<String>): List<StockQuote> {
-    if (symbols.isEmpty() || !AlpacaConfig.isConfigured(context)) return emptyList()
+  fun fetchStockQuotes(context: Context, symbols: List<String>): List<StockQuote> =
+      (readStockQuotes(context, symbols) as? StockAnswer.Quotes)?.quotes.orEmpty()
+
+  /** [fetchStockQuotes], but tells a failure and refused keys from an answer without prices. Blocking. */
+  internal fun readStockQuotes(context: Context, symbols: List<String>): StockAnswer {
     val list = symbols.joinToString(",") { it.trim().uppercase() }.trim(',')
-    if (list.isBlank()) return emptyList()
+    if (list.isBlank()) return StockAnswer.Quotes(emptyList())
+    val headers = AlpacaConfig.authHeaders(context)
+    if (headers.isEmpty()) return StockAnswer.Refused
     val url = "${AlpacaConfig.DATA_HOST}/v2/stocks/snapshots?symbols=$list&feed=${AlpacaConfig.FEED}"
-    val body = Http.getString(url, headers = AlpacaConfig.authHeaders(context)) ?: return emptyList()
-    return parseStockQuotes(body, symbols)
+    return stockAnswer(Http.getForOutcome(url, headers), symbols)
   }
 
-  /** Pure parse of the stocks/snapshots response into ordered [StockQuote]s. */
-  internal fun parseStockQuotes(body: String, symbols: List<String>): List<StockQuote> =
-      runCatching {
-            val json = JSONObject(body)
-            symbols.mapNotNull { raw ->
-              val sym = raw.trim().uppercase()
-              val snap = json.optJSONObject(sym) ?: return@mapNotNull null
-              val last =
-                  snap.optJSONObject("latestTrade")?.optDouble("p")?.takeUnless { it.isNaN() }
-                      ?: snap.optJSONObject("dailyBar")?.optDouble("c")
-                      ?: return@mapNotNull null
-              if (last.isNaN()) return@mapNotNull null
-              val prevClose = snap.optJSONObject("prevDailyBar")?.optDouble("c")
-              val change = if (prevClose != null && !prevClose.isNaN() && prevClose != 0.0) last - prevClose else 0.0
-              val pct = if (prevClose != null && !prevClose.isNaN() && prevClose != 0.0) change / prevClose * 100.0 else 0.0
-              StockQuote(sym, last, change, pct)
-            }
-          }
-          .getOrDefault(emptyList())
+  /** Pure reading of the stocks/snapshots [reply]. */
+  internal fun stockAnswer(reply: Http.Outcome<String>, symbols: List<String>): StockAnswer {
+    if (reply.code == HTTP_UNAUTHORIZED || reply.code == HTTP_FORBIDDEN) return StockAnswer.Refused
+    val body = reply.value ?: return StockAnswer.Failed
+    return try {
+      StockAnswer.Quotes(parseStockQuotes(body, symbols))
+    } catch (e: JSONException) {
+      // The message quotes the body, which may be some login page's: only the kind of error is logged.
+      Log.w(TAG, "stock prices could not be read: ${e.javaClass.simpleName}")
+      StockAnswer.Failed
+    }
+  }
+
+  /** Pure parse of the stocks/snapshots response into ordered [StockQuote]s. Throws [JSONException] if it is not JSON. */
+  internal fun parseStockQuotes(body: String, symbols: List<String>): List<StockQuote> {
+    val json = JSONObject(body)
+    return symbols.mapNotNull { raw ->
+      val sym = raw.trim().uppercase()
+      val snap = json.optJSONObject(sym) ?: return@mapNotNull null
+      val last =
+          snap.optJSONObject("latestTrade")?.optDouble("p")?.takeUnless { it.isNaN() }
+              ?: snap.optJSONObject("dailyBar")?.optDouble("c")
+              ?: return@mapNotNull null
+      if (last.isNaN()) return@mapNotNull null
+      val prevClose = snap.optJSONObject("prevDailyBar")?.optDouble("c")
+      val change = if (prevClose != null && !prevClose.isNaN() && prevClose != 0.0) last - prevClose else 0.0
+      val pct = if (prevClose != null && !prevClose.isNaN() && prevClose != 0.0) change / prevClose * 100.0 else 0.0
+      StockQuote(sym, last, change, pct)
+    }
+  }
 
   // --- options ----------------------------------------------------------------
 

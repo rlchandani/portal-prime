@@ -138,6 +138,12 @@ object Http {
   /** [Outcome.code] when no HTTP response arrived at all. */
   const val NO_RESPONSE = 0
 
+  /** GET like [getString], but keeps the status code (see [Outcome]). */
+  fun getForOutcome(url: String, headers: Map<String, String> = emptyMap()): Outcome<String> =
+      requestWithStatus("GET", url, headers, DEFAULT_CONNECT_MS, DEFAULT_READ_MS, DEFAULT_UA) {
+        it.inputStream.use { s -> s.readBytes().toString(Charsets.UTF_8) }
+      }
+
   /** POST like [postString], but keeps the status code (see [Outcome]). */
   fun postForOutcome(
       url: String,
