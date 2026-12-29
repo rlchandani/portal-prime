@@ -8,12 +8,18 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.text.format.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -30,6 +36,8 @@ class WeatherTest {
 
   private lateinit var savedTz: TimeZone
   private lateinit var savedLocale: Locale
+  private lateinit var savedClock: () -> Long
+  @Volatile private var elapsed = 0L
 
   @Before
   fun pinZoneAndLocale() {
@@ -37,12 +45,15 @@ class WeatherTest {
     savedLocale = Locale.getDefault()
     TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
     Locale.setDefault(Locale.US)
+    savedClock = Weather.elapsedMs
+    Weather.elapsedMs = { elapsed }
   }
 
   @After
   fun restore() {
     TimeZone.setDefault(savedTz)
     Locale.setDefault(savedLocale)
+    Weather.elapsedMs = savedClock
   }
 
   /** Epoch millis for a UTC wall-clock time like "2026-06-07T13:30". */
@@ -326,5 +337,96 @@ class WeatherTest {
     Weather.onPlaceChanged(prefs.context)
     Weather.sharedForecast(url, use24Hour = false) { requests++; sample }
     assertEquals(2, requests)
+  }
+
+  @Test
+  fun `forecast readers at the same moment share one request`() {
+    val url = Weather.forecastUrl(14.5, -2.25, fahrenheit = true)
+    val readers = Executors.newFixedThreadPool(4)
+    val entered = CountDownLatch(4)
+    val release = CountDownLatch(1)
+    val requests = AtomicInteger()
+    try {
+      val answers = (0 until 4).map {
+        readers.submit<Weather.Forecast> {
+          entered.countDown()
+          Weather.sharedForecast(url, use24Hour = false) {
+            requests.incrementAndGet()
+            check(release.await(5, TimeUnit.SECONDS))
+            sample
+          }
+        }
+      }
+      assertTrue(entered.await(5, TimeUnit.SECONDS))
+      release.countDown()
+      answers.forEach { assertEquals(7, it.get(5, TimeUnit.SECONDS).days.size) }
+      assertEquals(1, requests.get())
+    } finally {
+      release.countDown()
+      readers.shutdownNow()
+    }
+  }
+
+  /** A Portal with a chosen place and unit, so that nothing is looked up. */
+  private fun portal(lat: Double): Context {
+    val prefs = ScreensaverTestPrefs(mapOf("chosen_place" to "$lat,-2.25,Testville", "weather_unit" to "f"))
+    listOf("immortal_weather", "immortal_settings").forEach {
+      Mockito.`when`(prefs.context.getSharedPreferences(it, Context.MODE_PRIVATE)).thenReturn(prefs)
+    }
+    return prefs.context
+  }
+
+  @Test
+  fun `the cards' own forecast call uses the shared answer until it is 30 seconds old, sleep included`() {
+    val context = portal(15.5)
+    val asked = mutableListOf<String>()
+    Mockito.mockStatic(DateFormat::class.java).use {
+      fun read() = Weather.fetchForecast(context) { url -> asked += url; sample }
+      assertEquals(7, read()?.days?.size)
+      elapsed += 29_999L
+      assertEquals(7, read()?.days?.size)
+      assertEquals(listOf(Weather.forecastUrl(15.5, -2.25, fahrenheit = true)), asked)
+      // Elapsed time runs on in deep sleep, so hours asleep make the answer old.
+      elapsed += 5 * 60 * 60 * 1000L
+      read()
+      assertEquals(2, asked.size)
+    }
+  }
+
+  @Test
+  fun `the cards' own forecast call does not keep a failure`() {
+    val context = portal(16.5)
+    Mockito.mockStatic(DateFormat::class.java).use {
+      assertNull(Weather.fetchForecast(context) { error("offline") })
+      assertEquals(7, Weather.fetchForecast(context) { sample }?.days?.size)
+    }
+  }
+
+  // --- a forecast that is kept for a while ---
+
+  @Test
+  fun `a forecast ends at its location's midnight`() {
+    val now = utc("2026-06-07T13:30")
+    assertEquals(utc("2026-06-08T00:00"), Weather.parseForecast(sample, now).endsAt)
+    val west = sample.replace("\"daily\": {", "\"utc_offset_seconds\": -25200, \"daily\": {")
+    val forecast = Weather.parseForecast(west, now)
+    assertEquals(utc("2026-06-08T07:00"), forecast.endsAt)
+    assertEquals(60_000L, forecast.leftMs(utc("2026-06-08T06:59")))
+    assertEquals(0L, forecast.leftMs(utc("2026-06-08T07:00")))
+  }
+
+  @Test
+  fun `a kept hourly forecast starts at the hour it is now`() {
+    val read = Weather.parseForecast(sample, utc("2026-06-07T13:30"))
+    assertEquals(read, read.startingAt(utc("2026-06-07T13:59")))
+
+    val later = read.startingAt(utc("2026-06-07T15:00"))
+    assertEquals(10, later.hours.size)
+    assertEquals("Now", later.hours.first().label)
+    assertEquals("15:00, not 13:00", 63, later.hours.first().temp)
+    assertEquals(listOf("Now", "4 PM", "5 PM"), later.hourLabels(false).take(3))
+    assertEquals(read.days, later.days)
+
+    assertTrue(read.startingAt(utc("2026-06-08T01:00")).hours.isEmpty())
   }
 }

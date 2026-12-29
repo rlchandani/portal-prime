@@ -18,8 +18,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
@@ -65,6 +67,14 @@ class HomeWeatherKeepTest {
     assertNull(HomeWeatherKeep.after<String>(null, null, MINUTE))
   }
 
+  @Test fun aForecastIsKeptOnlyUntilItsDayEnds() {
+    val good = HomeWeatherKeep.after(null, "H: 72", nowMs = HOUR, leftMs = 40 * MINUTE)
+    assertEquals("H: 72", HomeWeatherKeep.after(good, null, HOUR + 39 * MINUTE)?.shown(HOUR + 39 * MINUTE))
+    assertNull(HomeWeatherKeep.after(good, null, HOUR + 40 * MINUTE))
+    val morning = HomeWeatherKeep.after(null, "H: 72", nowMs = HOUR, leftMs = 20 * HOUR)
+    assertNull("three hours stay the limit", morning?.shown(4 * HOUR))
+  }
+
   // --- the refresh loop ---
 
   private class Run(val waits: List<Long>, val shownAt: Map<Long, String?>)
@@ -73,13 +83,18 @@ class HomeWeatherKeepTest {
    * Runs the loop on a clock that only the waits move. [answer] gets the time of each request; requests from [untilMs]
    * on never answer. [Run.shownAt] is what the card shows while each request is out.
    */
-  private fun refreshes(untilMs: Long, once: Boolean = false, answer: (Long) -> String?): Run = runBlocking {
+  private fun refreshes(
+      untilMs: Long,
+      once: Boolean = false,
+      leftMs: (Long) -> Long? = { null },
+      answer: (Long) -> String?,
+  ): Run = runBlocking {
     var now = 0L
     val waits = mutableListOf<Long>()
     val shownAt = linkedMapOf<Long, String?>()
     val state = mutableStateOf<HomeWeatherKeep<String>?>(null)
     val job = launch(start = CoroutineStart.UNDISPATCHED) {
-      state.keepHomeWeather(once, nowMs = { now }, wait = { waits += it; now += it }) {
+      state.keepHomeWeather(once, nowMs = { now }, wait = { waits += it; now += it }, leftMs = { leftMs(now) }) {
         shownAt[now] = state.value?.reading
         if (now >= untilMs) awaitCancellation()
         answer(now)
@@ -116,6 +131,25 @@ class HomeWeatherKeepTest {
     val run = refreshes(untilMs = 61 * MINUTE) { at -> if (at == 0L) "72" else if (at < 31 * MINUTE) null else "65" }
     assertEquals(listOf(30 * MINUTE, MINUTE, 30 * MINUTE), run.waits)
     assertEquals("65", run.shownAt.getValue(61 * MINUTE))
+  }
+
+  @Test fun aNewForecastIsAskedForWhenTheDayEnds() {
+    // Read 10 minutes before midnight; at midnight the server still has the old day once, then the new one.
+    val midnight = 10 * MINUTE
+    val run = refreshes(untilMs = 41 * MINUTE,
+        leftMs = { at -> if (at <= midnight) midnight - at else 24 * HOUR + midnight - at }) { at ->
+      if (at <= midnight) "yesterday" else "today"
+    }
+    assertEquals(listOf(10 * MINUTE, MINUTE, 30 * MINUTE), run.waits)
+    assertEquals(mapOf(0L to null, midnight to null, 11 * MINUTE to null, 41 * MINUTE to "today"), run.shownAt)
+  }
+
+  @Test fun theHourlyStripMovesOnAtEveryQuarter() {
+    assertEquals(45 * MINUTE, HomeWeatherHour.quarter(59 * MINUTE + 59_999L))
+    assertEquals(HOUR, HomeWeatherHour.quarter(HOUR))
+    assertEquals(MINUTE, HomeWeatherHour.nextCheckMs(46 * MINUTE))
+    assertEquals(1L, HomeWeatherHour.nextCheckMs(HOUR - 1L))
+    assertEquals(MINUTE, HomeWeatherHour.nextCheckMs(HOUR))
   }
 
   @Test fun aOncePerVisitReadingRetriesOnlyUntilItSucceeds() {
@@ -179,6 +213,39 @@ class HomeWeatherKeepTest {
       unit = "celsius"
       settle()
       assertNull(shown)
+    }
+  }
+
+  @Test fun aUnitChangedElsewhereNeverLeavesTheOldUnitBesideTheNew() {
+    var saved = false // celsius; the change arrives without this screen being resumed
+    var forecastOnline = true
+    val pairs = mutableListOf<Pair<String?, String?>>()
+    var active by mutableStateOf(true)
+    composed({
+      CompositionLocalProvider(LocalApprovedLauncherPageActive provides active) {
+        var fahrenheit by remember { mutableStateOf(false) }
+        val unit = fahrenheit
+        fun name() = if (saved) "F" else "C"
+        val now = keptHomeWeather<String>(unit) {
+          readInUnit(unit, { saved }, { fahrenheit = it }, EmptyCoroutineContext) { name() }
+        }
+        val forecast = keptHomeWeather<String>(unit) {
+          readInUnit(unit, { saved }, { fahrenheit = it }, EmptyCoroutineContext) { if (forecastOnline) name() else null }
+        }
+        pairs += now to forecast
+      }
+    }) { settle ->
+      settle()
+      assertEquals("C" to "C", pairs.last())
+      saved = true
+      forecastOnline = false
+      active = false
+      settle()
+      elapsed = HOUR // both refreshes are due
+      active = true
+      settle()
+      assertEquals("F" to null, pairs.last())
+      assertTrue(pairs.toString(), pairs.none { (now, forecast) -> now != null && forecast != null && now != forecast })
     }
   }
 
