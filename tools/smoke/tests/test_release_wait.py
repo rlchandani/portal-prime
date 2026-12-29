@@ -11,7 +11,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from smokelib import release  # noqa: E402
-from smokelib.checks import fleet_api, version  # noqa: E402
+from smokelib.checks import common, fleet_api, version  # noqa: E402
 from smokelib.model import FAIL, PASS, SKIP  # noqa: E402
 
 PORTAL = SimpleNamespace(name="A")
@@ -25,16 +25,18 @@ def state(**changes):
     return {**ota, **changes}
 
 
-def context(ota, installed=OLD, missed=timedelta(days=1), own_sha="cd" * 32, own_code=None):
+def context(ota, installed=OLD, missed=timedelta(days=1), own_sha="cd" * 32, own_code=None,
+            offset_h=0, clock_known=True):
     """[missed]: how long ago the first release this Portal doesn't have came out; None when there is none.
     [own_sha], [own_code]: what the manifest of the installed version says. The APK on the Portal is cdcd..."""
     reply = SimpleNamespace(ok=True, text="", body={"ok": True, "ota": ota})
-    facts = SimpleNamespace(info={"app": {"versionCode": installed, "versionName": "x"}}, apk_path="/a/base.apk", adb=False)
+    facts = SimpleNamespace(info={"app": {"versionCode": installed, "versionName": "x"}}, apk_path="/a/base.apk", adb=False,
+                            utc_offset_s=offset_h * 3600, clock_known=clock_known)
     return SimpleNamespace(
         release=SimpleNamespace(version_code=NEW, version_name="1.391", sha256="ab" * 32),
         published=SimpleNamespace(
             manifest=lambda name: SimpleNamespace(version_code=own_code or installed, version_name=name, sha256=own_sha),
-            first_after=lambda name: None if missed is None else datetime.now(timezone.utc) - missed),
+            first_after=lambda name: None if missed is None else common.utc_now() - missed),
         facts=lambda device: facts,
         fleet=SimpleNamespace(raw=lambda device, method, path: reply, sha256_of=lambda device, path: ("cd" * 32, 1)))
 
@@ -105,6 +107,66 @@ class ReleaseWaitTest(unittest.TestCase):
     def test_a_version_newer_than_the_release_is_never_a_wait(self):
         got = version.installed_version(context(state(), installed=NEW + 1), PORTAL)[0]
         self.assertEqual(FAIL, got.status)
+
+
+def ended(**changes):
+    """The wait is over; the Portal is waiting for a moment to install."""
+    return state(**{"waitingFor": "install_window", "wait": {**state()["wait"], "leftMs": 0}, **changes})
+
+
+def utc(day, hour, minute=0):
+    return datetime(2026, 12, day, hour, minute, tzinfo=timezone.utc)
+
+
+class WaitOverTest(unittest.TestCase):
+    """[wait_end] is the latest end: the release came out 3 days (the wait) and 12 h (to notice it) before."""
+
+    def check(self, now, wait_end, want, ota=None, **portal):
+        ota = ota or ended()
+        with mock.patch.object(common, "utc_now", return_value=now):
+            missed = now - (wait_end - timedelta(days=3, hours=12))
+            self.assertEqual(want, ota_status(ota, missed=missed, **portal).status)
+            got = version.installed_version(context(ota, missed=missed, **portal), PORTAL)[0]
+            self.assertEqual(want, got.status)
+        return got
+
+    def test_accepted_until_the_first_window_after_the_wait_and_its_margin(self):
+        for name, wait_end, last in (
+                ("just before the window", utc(20, 1, 50), utc(20, 5, 30)),
+                ("inside it", utc(20, 3), utc(20, 5, 30)),
+                ("inside it, two ticks left", utc(20, 4, 30), utc(20, 5, 30)),
+                ("inside it, too late to use it", utc(20, 4, 31), utc(21, 5, 30)),
+                ("after it", utc(20, 5, 10), utc(21, 5, 30)),
+                ("before midnight", utc(20, 23, 50), utc(21, 5, 30))):
+            with self.subTest(name):
+                self.check(wait_end, wait_end, PASS)
+                self.check(last, wait_end, PASS)
+                self.check(last + timedelta(minutes=1), wait_end, FAIL)
+
+    def test_the_window_is_in_the_portals_own_time(self):
+        # 02:00-05:00 is 10:00-13:00 UTC at -8 h, and 21:00-00:00 UTC, over midnight, at +5 h.
+        for offset_h, last in ((-8, utc(20, 13, 30)), (5, utc(21, 0, 30))):
+            with self.subTest(offset_h):
+                self.check(last, utc(20, 6), PASS, offset_h=offset_h)
+                self.check(last + timedelta(minutes=1), utc(20, 6), FAIL, offset_h=offset_h)
+
+    def test_this_macs_time_stands_in_for_an_unknown_portal_clock(self):
+        with mock.patch.object(common, "mac_offset", return_value=timedelta(hours=-8)):
+            self.check(utc(20, 13, 30), utc(20, 6), PASS, clock_known=False)
+            self.check(utc(20, 13, 31), utc(20, 6), FAIL, clock_known=False)
+
+    def test_what_holds_an_install_back_is_accepted_and_said(self):
+        for ota in (ended(waitingFor="music"), ended(waitingFor="recent_touch"), ended(waitingFor=None),
+                    ended(waitingFor=None, status="downloading")):
+            with self.subTest(ota):
+                self.assertIn("3 day wait over", self.check(utc(20, 12), utc(20, 11), PASS, ota).detail)
+
+    def test_a_portal_that_does_not_simply_wait_fails(self):
+        for bad in ({"error": {"code": "download"}}, {"retry": {"failures": 1}}, {"status": "failed"},
+                    {"waitingFor": "release_wait"}, {"wait": {"days": 3, "next": None, "leftMs": 0}},
+                    {"wait": {**state()["wait"], "leftMs": False}}):
+            with self.subTest(bad):
+                self.check(utc(20, 12), utc(20, 11), FAIL, ended(**bad))
 
 
 class PublishedTest(unittest.TestCase):

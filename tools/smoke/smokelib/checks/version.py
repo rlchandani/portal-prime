@@ -30,7 +30,8 @@ def gather_facts(ctx, device, adb_serials):
         install_local = logscan.local_ts(install_ms, offset)
     has_adb = device.serial in adb_serials
     facts = Facts(info=info, apk_path=apk, install_ms=install_ms, install_local=install_local, adb=has_adb,
-                  utc_offset_s=int(offset.total_seconds()) if offset is not None else 0)
+                  utc_offset_s=int(offset.total_seconds()) if offset is not None else 0,
+                  clock_known=offset is not None)
     ctx.set_facts(device, facts)
     if has_adb:
         ctx.set_facts(device, dataclasses.replace(facts, pid=ctx.adb.pid(device)))

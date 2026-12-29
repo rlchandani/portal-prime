@@ -11,6 +11,14 @@ MARK_LOG_LINES = 20
 POLL_S = 1.0
 # A Portal looks for a release every 6 h, so its wait starts that much after the release came out.
 SEEN_WITHIN = timedelta(hours=12)
+# OtaConstants.WINDOW_END_MIN: automatic installs run 02:00-05:00 Portal time (or in its quiet hours, which can only
+# make them earlier). It tries every 15 min, so a window needs two tries' time left to count, and a try just before
+# 05:00 gets as long to download, install and restart.
+WINDOW_END = timedelta(hours=5)
+WINDOW_MARGIN = timedelta(minutes=30)
+# What /update/ota says while an install waits for a free moment (OtaWait without release_wait), or is under way.
+INSTALL_HOLDS = {None, "install_window", "recent_touch", "music", "phone_screen", "routine", "alarm", "call"}
+UPDATING = {"available", "checking", "downloading", "installing"}
 
 
 def logs(ctx, device, lines=FULL_LOG_LINES):
@@ -49,20 +57,53 @@ def release_wait(ota):
     return wait if ota.get("waitingFor") == "release_wait" and holding else None
 
 
+def wait_over(ota):
+    """The wait of a Portal whose wait has ended and that only needs a free moment to install, or None."""
+    wait = ota.get("wait")
+    if not isinstance(wait, dict) or not wait.get("next") or type(wait.get("leftMs")) is not int or wait["leftMs"] != 0:
+        return None
+    healthy = ota.get("status") in UPDATING and ota.get("error") is None and ota.get("retry") is None
+    return wait if healthy and ota.get("waitingFor") in INSTALL_HOLDS else None
+
+
 def is_behind(ctx, app):
     code = app.get("versionCode")
     return isinstance(code, int) and code < ctx.release.version_code
 
 
-def wait_explains(ctx, ota, app):
-    """The running wait in [ota] if it is why [app] is older than the release, or None. It is only while the first
-    release the Portal doesn't have is younger than the wait: an older one should have been installed by now."""
-    wait = release_wait(ota)
+def utc_now():
+    return datetime.now(timezone.utc)
+
+
+def mac_offset():
+    return datetime.now().astimezone().utcoffset()
+
+
+def install_by(wait_end, offset):
+    """When a Portal at [offset] from UTC must have installed: the end of the first window it could use, + the margin."""
+    local = wait_end + offset
+    window_end = local.replace(hour=0, minute=0, second=0, microsecond=0) + WINDOW_END
+    if local > window_end - WINDOW_MARGIN:
+        window_end += timedelta(days=1)
+    return window_end + WINDOW_MARGIN - offset
+
+
+def wait_explains(ctx, device, ota, app):
+    """The wait in [ota] if it is why [app] is older than the release, or None. While it runs, the first release the
+    Portal doesn't have must be younger than the wait; once it is over, the first install window after it counts."""
+    running = release_wait(ota)
+    wait = running or wait_over(ota)
     if not wait or not is_behind(ctx, app) or not isinstance(wait.get("days"), int):
         return None
     missed = ctx.published.first_after(str(app.get("versionName")))
-    due = timedelta(days=wait["days"]) + SEEN_WITHIN
-    return wait if missed and datetime.now(timezone.utc) - missed <= due else None
+    if not missed:
+        return None
+    wait_end = missed + timedelta(days=wait["days"]) + SEEN_WITHIN
+    if running:
+        return wait if utc_now() <= wait_end else None
+    facts = ctx.facts(device)
+    offset = timedelta(seconds=facts.utc_offset_s) if facts.clock_known else mac_offset()
+    return wait if utc_now() <= install_by(wait_end, offset) else None
 
 
 def waiting_behind(ctx, device, app):
@@ -70,10 +111,12 @@ def waiting_behind(ctx, device, app):
     if not is_behind(ctx, app):
         return None
     reply = ctx.fleet.raw(device, "GET", "/update/ota")
-    return wait_explains(ctx, body(reply).get("ota") or {}, app) if reply.ok else None
+    return wait_explains(ctx, device, body(reply).get("ota") or {}, app) if reply.ok else None
 
 
 def wait_note(wait):
+    if not wait["leftMs"]:
+        return f"waiting ({wait.get('days')} day wait over, installs by the end of the next window)"
     return f"waiting ({wait.get('days')} day wait, {wait['leftMs'] / 3_600_000:.1f} h left)"
 
 

@@ -33,7 +33,7 @@ no release) gives `3`.
 | `jarvis.version`, `jarvis.provider` | same Jarvis versionCode everywhere; a shell-uid `content call` to the tool provider is refused and logged | fleet / adb |
 | `screensaver.test_source` | on `--screensaver-device` (default Family Area): generated scenes + one pinned mode for 15 s, expected log lines, no crash, same pid, test source off, Home back | fleet (+adb) |
 | `reminders.sync` | a phone test session adds an undated shared reminder, it reaches the other Portals, is deleted, the delete arrives; the session is revoked by its own id | fleet |
-| `ota.status` | status sane, retry/error/waitingFor null, never a check or install. A Portal in its set release wait (`release_wait`, `leftMs` > 0) passes as "waiting" while the first release it lacks is younger than the wait (+12 h to notice it), also in `version.installed` | fleet |
+| `ota.status` | status sane, retry/error/waitingFor null, never a check or install. A Portal in its set release wait (`release_wait`, `leftMs` > 0) passes as "waiting" while the first release it lacks is younger than the wait (+12 h to notice it), and after that until 05:30 Portal time of the first 02:00-05:00 install window, also in `version.installed` | fleet |
 | `rotation.hook` | `orientation` with no request (report only, forces nothing) | fleet |
 | `restore.state` | after all undo steps: dry run/test plan/HA-unreachable off, dev mode off, no overlay, the front screen as found | fleet (+adb) |
 

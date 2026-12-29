@@ -31,6 +31,7 @@ class Facts:
     adb: bool = False
     pid: str = ""
     utc_offset_s: int = 0
+    clock_known: bool = False  # whether utc_offset_s was read from the Portal
     ui_initial: str = ""  # "home" | "frame" | "Dreaming" once a UI check prepared the Portal
 
 
