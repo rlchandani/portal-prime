@@ -136,6 +136,22 @@ object CountdownConfig {
     save(context, load(context) + e)
   }
 
+  /**
+   * Saves [wanted] over the countdown that was [opened], under its id and in its place. The list is read at this moment:
+   * when that countdown is gone, or is no longer as it was opened, nothing is saved.
+   */
+  @Synchronized
+  internal fun change(context: Context, opened: Event, wanted: Event): CountdownSave {
+    val all = load(context)
+    val now = all.firstOrNull { it.id == opened.id } ?: return CountdownSave.GONE
+    val next = wanted.copy(id = opened.id)
+    // Already as wanted: the same save a second time, e.g. after the screen was turned while saving.
+    if (now == next) return CountdownSave.SAVED
+    if (now != opened) return CountdownSave.CHANGED
+    save(context, all.map { if (it.id == opened.id) next else it })
+    return CountdownSave.SAVED
+  }
+
   @Synchronized
   fun remove(context: Context, id: Long) {
     save(context, load(context).filterNot { it.id == id })

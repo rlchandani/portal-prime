@@ -95,6 +95,74 @@ class CountdownConfigMutationTest {
     assertEquals(1, fixture.writes.get())
   }
 
+  @Test fun changeKeepsTheIdThePlaceAndEveryNeighbour() {
+    val fixture = Fixture(SAVED_EVENTS)
+    val existing = CountdownConfig.load(fixture.context)
+    val wanted = CountdownConfig.Event(0L, "Renamed", "🎉", 2, 29, 2028)
+    assertEquals(CountdownSave.SAVED, CountdownConfig.change(fixture.context, existing[1], wanted))
+    assertEquals(listOf(existing[0], wanted.copy(id = 13L), existing[2]), CountdownConfig.load(fixture.context))
+    assertEquals(1, fixture.writes.get())
+  }
+
+  @Test fun changingARemovedCountdownSavesNothing() {
+    val fixture = Fixture(SAVED_EVENTS)
+    val opened = CountdownConfig.load(fixture.context)[1]
+    CountdownConfig.remove(fixture.context, opened.id)
+    val left = fixture.raw.get()
+    assertEquals(CountdownSave.GONE, CountdownConfig.change(fixture.context, opened, opened.copy(label = "Back")))
+    assertEquals(left, fixture.raw.get())
+    assertEquals(1, fixture.writes.get())
+  }
+
+  @Test fun changingACountdownEditedElsewhereSavesNothing() {
+    val fixture = Fixture(SAVED_EVENTS)
+    val opened = CountdownConfig.load(fixture.context)[1]
+    CountdownConfig.change(fixture.context, opened, opened.copy(day = 28))
+    val elsewhere = fixture.raw.get()
+    assertEquals(CountdownSave.CHANGED, CountdownConfig.change(fixture.context, opened, opened.copy(label = "Mine")))
+    assertEquals(elsewhere, fixture.raw.get())
+    assertEquals(1, fixture.writes.get())
+  }
+
+  @Test fun savingTheSameChangeTwiceIsFine() {
+    val fixture = Fixture(SAVED_EVENTS)
+    val opened = CountdownConfig.load(fixture.context)[1]
+    repeat(2) {
+      assertEquals(CountdownSave.SAVED, CountdownConfig.change(fixture.context, opened, opened.copy(label = "Mine")))
+    }
+    assertEquals(1, fixture.writes.get())
+  }
+
+  @Test fun changeRacingAddKeepsBoth() {
+    val fixture = Fixture(SAVED_EVENTS)
+    val existing = CountdownConfig.load(fixture.context)
+    race(fixture,
+        first = { CountdownConfig.add(fixture.context, "New", "N", 10, 11, 2030) },
+        second = { CountdownConfig.change(fixture.context, existing[1], existing[1].copy(label = "Mine")) })
+    val saved = CountdownConfig.load(fixture.context)
+    assertEquals(listOf(existing[0], existing[1].copy(label = "Mine"), existing[2]), saved.dropLast(1))
+    assertEquals("New", saved.last().label)
+    assertEquals(2, fixture.writes.get())
+  }
+
+  @Test fun changeRacingRemovalCannotBringTheCountdownBack() {
+    val fixture = Fixture(SAVED_EVENTS)
+    val existing = CountdownConfig.load(fixture.context)
+    race(fixture,
+        first = { CountdownConfig.remove(fixture.context, 13L) },
+        second = { CountdownConfig.change(fixture.context, existing[1], existing[1].copy(label = "Mine")) })
+    assertEquals(listOf(existing[0], existing[2]), CountdownConfig.load(fixture.context))
+    assertEquals(1, fixture.writes.get())
+  }
+
+  @Test fun anOldCountdownWithoutAnIdCanBeChanged() {
+    val fixture = Fixture("""[{"label":"Old","emoji":"O","month":3,"day":4},{"id":5,"label":"Next","emoji":"N","month":1,"day":2}]""")
+    val existing = CountdownConfig.load(fixture.context)
+    assertEquals(CountdownSave.SAVED,
+        CountdownConfig.change(fixture.context, existing[0], existing[0].copy(label = "Older")))
+    assertEquals(listOf(existing[0].copy(label = "Older"), existing[1]), CountdownConfig.load(fixture.context))
+  }
+
   @Test fun repeatedReadOnlyLoadsPreserveExactStoredBytes() {
     val fixture = Fixture(SAVED_EVENTS)
     val initial = fixture.raw.get()
@@ -124,7 +192,7 @@ class CountdownConfigMutationTest {
       if (thread.state != Thread.State.BLOCKED) return false
       val frame = thread.stackTrace.firstOrNull() ?: return false
       return frame.className == CountdownConfig::class.java.name &&
-          frame.methodName in setOf("add", "remove")
+          frame.methodName in setOf("add", "remove", "change")
     }
     try {
       val primary = executor.submit { first() }

@@ -1,0 +1,105 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+package com.immortal.launcher
+
+import android.content.Context
+import androidx.compose.runtime.saveable.listSaver
+import java.util.Calendar
+
+/** How saving a countdown ended; [message] is what to tell the household when nothing was saved. */
+internal enum class CountdownSave(val message: String?) {
+  SAVED(null),
+  GONE("This countdown is gone. Nothing was saved."),
+  CHANGED("This countdown was changed somewhere else. Nothing was saved. Close this and open it again."),
+}
+
+/** What is typed and tapped for one countdown, in Tools and in Settings, until it is saved or cancelled. */
+internal data class CountdownDraft(
+    val name: String,
+    val emoji: String,
+    val month: String,
+    val day: String,
+    val year: String,
+    val yearly: Boolean,
+) {
+  /**
+   * Why this can't be saved, or null. What is untouched since it was [opened] is accepted as it is saved, so an old
+   * countdown with a long name or a year outside today's range can still be changed. [tidyName] is Tools' name rule
+   * (trimmed, at most 80 characters); Settings keeps a name as typed.
+   */
+  fun error(opened: CountdownConfig.Event? = null, tidyName: Boolean = true): String? {
+    if (name.isBlank()) return "Enter a name."
+    val checkedName = if (tidyName && name != opened?.label) name else "Kept"
+    return if (keepsDateOf(opened)) ApprovedToolsEverydayValidation.countdownError(checkedName, 1, 1, 0)
+    else ApprovedToolsEverydayValidation.countdownDraftError(checkedName, month, day, year, yearly)
+  }
+
+  /** The countdown to save, or null while there is an [error]. A new one gets its id when it is added. */
+  fun event(opened: CountdownConfig.Event? = null, tidyName: Boolean = true): CountdownConfig.Event? {
+    if (error(opened, tidyName) != null) return null
+    return CountdownConfig.Event(
+        id = opened?.id ?: 0L,
+        label = if (tidyName && name != opened?.label) name.trim() else name,
+        emoji = emoji,
+        month = month.toIntOrNull() ?: return null,
+        day = day.toIntOrNull() ?: return null,
+        year = if (yearly) 0 else year.toIntOrNull() ?: return null,
+    )
+  }
+
+  private fun keepsDateOf(opened: CountdownConfig.Event?): Boolean =
+      opened != null && CountdownDates.isRealDate(opened.month, opened.day, opened.year) &&
+          month == opened.month.toString() && day == opened.day.toString() &&
+          if (yearly) opened.year == 0 else year == opened.year.toString()
+
+  /** Saved across rotation as plain text; [ofParts] reads it back. */
+  fun parts(): List<String> = listOf(name, emoji, month, day, year, yearly.toString())
+
+  companion object {
+    /** The Add form as it first opens: a birthday, today, every year. */
+    fun blank(today: Calendar) = CountdownDraft("", "🎂", (today.get(Calendar.MONTH) + 1).toString(),
+        today.get(Calendar.DAY_OF_MONTH).toString(), yearOf(today), yearly = true)
+
+    /** The Change form filled in from [saved]; a yearly one offers this year if it is made to happen once. */
+    fun of(saved: CountdownConfig.Event, today: Calendar) = CountdownDraft(saved.label, saved.emoji,
+        saved.month.toString(), saved.day.toString(),
+        if (saved.year > 0) saved.year.toString() else yearOf(today), yearly = saved.year <= 0)
+
+    fun ofParts(parts: List<String>): CountdownDraft? = if (parts.size != 6) null
+        else CountdownDraft(parts[0], parts[1], parts[2], parts[3], parts[4], parts[5].toBoolean())
+
+    private fun yearOf(today: Calendar) = today.get(Calendar.YEAR).coerceIn(2000, 2100).toString()
+  }
+}
+
+/** Adds [wanted], or saves it over the countdown that was [opened]. */
+internal fun saveCountdown(
+    context: Context, wanted: CountdownConfig.Event, opened: CountdownConfig.Event?,
+): CountdownSave {
+  if (opened != null) return CountdownConfig.change(context, opened, wanted)
+  CountdownConfig.add(context, wanted.label, wanted.emoji, wanted.month, wanted.day, wanted.year)
+  return CountdownSave.SAVED
+}
+
+/** The countdown a Change form was opened with, as plain text; an empty list is none. */
+internal fun countdownParts(event: CountdownConfig.Event?): List<String> =
+    if (event == null) emptyList()
+    else listOf(event.id.toString(), event.label, event.emoji, event.month.toString(), event.day.toString(), event.year.toString())
+
+internal fun countdownOfParts(parts: List<String>): CountdownConfig.Event? {
+  if (parts.size != 6) return null
+  return CountdownConfig.Event(
+      id = parts[0].toLongOrNull() ?: return null, label = parts[1], emoji = parts[2],
+      month = parts[3].toIntOrNull() ?: return null, day = parts[4].toIntOrNull() ?: return null,
+      year = parts[5].toIntOrNull() ?: return null)
+}
+
+internal val CountdownDraftSaver = listSaver<CountdownDraft, String>(
+    save = { it.parts() }, restore = { CountdownDraft.ofParts(it) })
+
+internal val OpenedCountdownSaver = listSaver<CountdownConfig.Event?, String>(
+    save = { countdownParts(it) }, restore = { countdownOfParts(it) })
