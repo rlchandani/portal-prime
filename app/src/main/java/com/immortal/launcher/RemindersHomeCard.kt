@@ -58,8 +58,9 @@ internal fun PersonalRemindersCard(ui: WhosThereUi, p: WhosTherePerson, modifier
   LaunchedEffect(Unit) { withContext(Dispatchers.IO) { ReminderStore.ensureLoaded(context) } }
   val state by ReminderStore.state.collectAsState()
   val card = remember(state, p, ui.people, ui.hidePrivate) { ReminderVisibility.homeCard(state, p, ui.people, ui.hidePrivate) }
-  var editing by remember { mutableStateOf<Reminder?>(null) }
-  var adding by remember { mutableStateOf(false) }
+  // An open sheet belongs to its person: the card stays in place when the next person's Home comes up.
+  var editing by remember(p.id) { mutableStateOf<Reminder?>(null) }
+  var adding by remember(p.id) { mutableStateOf(false) }
   val clock = rememberReminderScreenClock(state)
   PersonalCardFrame(modifier, "Reminders", {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -82,9 +83,12 @@ internal fun HomeForYouRow(
   val active = LocalApprovedLauncherPageActive.current
   val who by WhosThere.homeView.collectAsState()
   var tick by remember { mutableStateOf(0) }
-  val snapshot by produceState<ForYouHome.Snapshot?>(null, active, who, tick) {
-    if (active) value = withContext(Dispatchers.IO) { runCatching { ForYouHome.load(context) }.getOrNull() }
-  }
+  // Another audience starts from nothing: produceState would keep the last one's chips until the new ones are read.
+  val snapshot = key(who) {
+    produceState<ForYouHome.Snapshot?>(null, active, tick) {
+      if (active) value = withContext(Dispatchers.IO) { runCatching { ForYouHome.load(context) }.getOrNull() }
+    }
+  }.value
   // Every 10 minutes; every 30 s while a followed team's score is live, and at kick-off (ForYouInterests.refreshMs).
   val refreshMs = snapshot?.refreshMs ?: com.immortal.launcher.memory.ForYouInterests.REFRESH_MS
   LaunchedEffect(active, tick, refreshMs) { if (active) { delay(refreshMs); tick++ } }

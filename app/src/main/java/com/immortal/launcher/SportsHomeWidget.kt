@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,16 +57,8 @@ internal fun SportsHomeWidget(modifier: Modifier = Modifier) {
   val context = LocalContext.current
   val snap = rememberInterestWidgets()
   val teams = snap?.picks?.teams.orEmpty()
-  val read by produceHomeState<InterestWidgetsHome.SportsRead?>(initialValue = null, snap?.scope, teams.map { it.id }) {
-    val s = snap ?: return@produceHomeState
-    if (s.picks.teams.isEmpty()) return@produceHomeState
-    while (true) {
-      val next = withContext(Dispatchers.IO) { runCatching { InterestWidgetsHome.sports(context, s) }.getOrNull() }
-      if (next != null) value = next
-      val at = System.currentTimeMillis()
-      val games = value?.let { SportsCard.games(it.teams, it.atMs, at, ZoneId.systemDefault(), false) }.orEmpty()
-      homeRefreshDelay(if (next == null) SportsCard.LIVE_REFRESH_MS else SportsCard.refreshMs(games, at))
-    }
+  val read = sportsReadOf(snap) { s ->
+    withContext(Dispatchers.IO) { runCatching { InterestWidgetsHome.sports(context, s) }.getOrNull() }
   }
   // Re-check staleness between reads: a live score is never shown once its read is a minute old.
   // Only while Home is in front; it catches up as soon as Home is shown again.
@@ -101,6 +94,30 @@ internal fun SportsHomeWidget(modifier: Modifier = Modifier) {
       }
     }
   }
+}
+
+/** The last read of [snap]'s teams, kept while a refresh fails. Another scope starts from nothing, at once. */
+@Composable
+internal fun sportsReadOf(
+    snap: InterestWidgetsHome.Snapshot?,
+    load: suspend (InterestWidgetsHome.Snapshot) -> InterestWidgetsHome.SportsRead?,
+): InterestWidgetsHome.SportsRead? {
+  val teams = snap?.picks?.teams.orEmpty()
+  // produceState keeps its value when only a key changes: one person's teams would stay up for the next.
+  val read = key(snap?.scope) {
+    produceHomeState<InterestWidgetsHome.SportsRead?>(initialValue = null, teams.map { it.id }) {
+      val s = snap ?: return@produceHomeState
+      if (s.picks.teams.isEmpty()) return@produceHomeState
+      while (true) {
+        val next = load(s)
+        if (next != null) value = next
+        val at = System.currentTimeMillis()
+        val games = value?.let { SportsCard.games(it.teams, it.atMs, at, ZoneId.systemDefault(), false) }.orEmpty()
+        homeRefreshDelay(if (next == null) SportsCard.LIVE_REFRESH_MS else SportsCard.refreshMs(games, at))
+      }
+    }
+  }
+  return read.value
 }
 
 private const val STALE_CHECK_MS = 15_000L

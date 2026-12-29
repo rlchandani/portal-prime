@@ -7,20 +7,12 @@
 package com.immortal.launcher
 
 import android.content.Context
-import android.os.SystemClock
-import android.os.Trace
-import android.util.Log
-import androidx.compose.runtime.AbstractApplier
-import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Composition
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
 import com.immortal.launcher.AlpacaClient.StockAnswer
 import com.immortal.launcher.AlpacaClient.StockQuote
 import java.time.Instant
@@ -30,8 +22,6 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -237,48 +227,11 @@ class HomeStockKeepTest {
 
   // --- on the card ---
 
-  private object NoNodes : AbstractApplier<Unit>(Unit) {
-    override fun insertTopDown(index: Int, instance: Unit) = Unit
-    override fun insertBottomUp(index: Int, instance: Unit) = Unit
-    override fun remove(index: Int, count: Int) = Unit
-    override fun move(from: Int, to: Int, count: Int) = Unit
-    override fun onClear() = Unit
-  }
-
-  private var elapsed = 0L
+  private val home = HomeComposition()
+  private var elapsed by home::elapsed
   private var online = true
 
-  /** Composes [content] on this thread with [elapsed] as Android's clock; [test] gets "let everything settle". */
-  private fun composed(content: @Composable () -> Unit, test: suspend (suspend () -> Unit) -> Unit) {
-    Mockito.mockStatic(SystemClock::class.java).use { clock ->
-      clock.`when`<Long> { SystemClock.elapsedRealtime() }.thenAnswer { elapsed }
-      Mockito.mockStatic(Trace::class.java).use { Mockito.mockStatic(Log::class.java).use {
-        runBlocking {
-          val frames = BroadcastFrameClock()
-          withContext(frames) {
-            val recomposer = Recomposer(coroutineContext)
-            val runner = launch(start = CoroutineStart.UNDISPATCHED) { recomposer.runRecomposeAndApplyChanges() }
-            val composition = Composition(NoNodes, recomposer)
-            try {
-              composition.setContent(content)
-              test {
-                repeat(20) {
-                  Snapshot.sendApplyNotifications()
-                  yield()
-                  frames.sendFrame(0L)
-                  yield()
-                }
-              }
-            } finally {
-              composition.dispose()
-              recomposer.cancel()
-              runner.cancel()
-            }
-          }
-        }
-      } }
-    }
-  }
+  private fun composed(content: @Composable () -> Unit, test: suspend (suspend () -> Unit) -> Unit) = home.run(content, test)
 
   @Test fun otherKeysDropThePricesAtOnceEvenWhenTheirOwnRequestFails() {
     val prefs = ScreensaverTestPrefs(mapOf("key_id" to "generated-id", "key_secret" to "generated-secret"))

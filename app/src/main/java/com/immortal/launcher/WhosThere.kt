@@ -45,8 +45,27 @@ internal data class WhosThereUi(
   val owner: WhosTherePerson? get() = (view as? WhosThereView.Personal)?.let { person(it.personId) }
 }
 
-/** The coarse part Home itself reads: whether a personal/Family Home is up, and for whom. */
-internal data class WhosThereHomeView(val personal: Boolean = false, val names: List<String> = emptyList())
+/**
+ * The coarse part Home itself reads: whether a personal/Family Home is up, and for whom. It is also the audience that
+ * personal content is loaded for: everything that decides whose interests may show ([people] by id and role, others
+ * nearby, guests) is in it, so a card keyed on it can't keep content of the audience before.
+ */
+internal data class WhosThereHomeView(
+    val personal: Boolean = false,
+    val names: List<String> = emptyList(),
+    val people: List<Pair<String, WhosThereRole?>> = emptyList(),
+    val othersNear: Boolean = false,
+    val guests: Boolean = false,
+) {
+  companion object {
+    fun of(view: WhosThereView, people: List<WhosTherePerson>, guests: Boolean): WhosThereHomeView {
+      val shown = WhosThereViewPolicy.people(view).map { id -> id to people.firstOrNull { it.id == id } }
+      return WhosThereHomeView(view != WhosThereView.Shared, shown.mapNotNull { (_, person) -> person?.name },
+          shown.map { (id, person) -> id to person?.role },
+          othersNear = view is WhosThereView.Family || (view as? WhosThereView.Personal)?.othersNear == true, guests)
+    }
+  }
+}
 
 /**
  * The Who's there? runtime. Main-thread state machine around the pure policies: listens to
@@ -66,7 +85,7 @@ internal object WhosThere {
   private val ui = MutableStateFlow(WhosThereUi())
   val state: StateFlow<WhosThereUi> = ui.asStateFlow()
   private val home = MutableStateFlow(WhosThereHomeView())
-  /** Changes only when whose Home is showing changes (StateFlow drops equal values). */
+  /** Changes only when whose Home is showing, or who is near it, changes (StateFlow drops equal values). */
   val homeView: StateFlow<WhosThereHomeView> = home.asStateFlow()
 
   @Volatile private var app: Context? = null
@@ -438,8 +457,7 @@ internal object WhosThere {
     val p = privacy(c)
     ui.value = WhosThereUi(indicator, view, h.people, WhosTherePrivacy.hidePrivate(p), WhosTherePrivacy.canReveal(p),
         previewWanted = pendingTrigger != null || glance != null, greetedAtMs = greetedAtMs)
-    home.value = WhosThereHomeView(view != WhosThereView.Shared,
-        WhosThereViewPolicy.people(view).mapNotNull { id -> h.person(id)?.name })
+    home.value = WhosThereHomeView.of(view, h.people, GuestMode.isOn(now))
     // Re-publish when the pill would next change by the clock (quiet-hours edge, a pause ending).
     main.removeCallbacks(clockRefresh)
     WhosThereRefresh.next(now, chime?.quietHoursOn == true, chime?.quietStartMin ?: 0, chime?.quietEndMin ?: 0,

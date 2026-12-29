@@ -195,14 +195,17 @@ internal data class DayData(val events: List<PersonalEvent>, val source: String?
 @Composable
 private fun rememberPersonEvents(person: WhosTherePerson?, people: List<WhosTherePerson>): DayData {
   val context = LocalContext.current
-  val key = people.joinToString { it.id + it.name + it.calendarUrl }
-  val data by produceHomeState(DayData(emptyList(), null, false), person?.id, key) {
-    while (true) {
-      value = withContext(Dispatchers.IO) { loadWhosThereDay(context, person, people) }
-      homeRefreshDelay(CALENDAR_REFRESH_MS)
+  val calendars = people.joinToString { it.id + it.name + it.calendarUrl }
+  // Someone else's day starts from nothing: produceState would keep the last person's events until theirs are read.
+  val data = androidx.compose.runtime.key(person?.id, calendars) {
+    produceHomeState(DayData(emptyList(), null, false)) {
+      while (true) {
+        value = withContext(Dispatchers.IO) { loadWhosThereDay(context, person, people) }
+        homeRefreshDelay(CALENDAR_REFRESH_MS)
+      }
     }
   }
-  return data
+  return data.value
 }
 
 /** Network: call off the main thread. The person's own feed, else the shared one filtered to them. */
