@@ -6,12 +6,14 @@
  */
 package com.immortal.launcher
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -45,53 +47,57 @@ internal fun CountdownSettingsContent() {
     val pageActive = LocalApprovedLauncherPageActive.current
     LaunchedEffect(pageActive) { if (pageActive) events = CountdownConfig.loadSorted(context) }
     OnResumeAfterFirstComposition { events = CountdownConfig.loadSorted(context) }
-    var label by remember { mutableStateOf("") }
-    var emoji by remember { mutableStateOf("🎂") }
     val initialDate = remember { Calendar.getInstance() }
-    var month by remember { mutableIntStateOf(initialDate.get(Calendar.MONTH) + 1) }
-    var day by remember { mutableIntStateOf(initialDate.get(Calendar.DAY_OF_MONTH)) }
-    var year by remember { mutableIntStateOf(initialDate.get(Calendar.YEAR)) }
-    var yearly by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var addDraft by rememberSaveable(stateSaver = CountdownDraftSaver) { mutableStateOf(CountdownDraft.blank(initialDate)) }
+    var addError by remember { mutableStateOf<String?>(null) }
+    // Change has its own draft, so nothing typed there turns up in Add. The countdown is kept as it was when opened.
+    var changing by rememberSaveable { mutableStateOf(false) }
+    var opened by rememberSaveable(stateSaver = OpenedCountdownSaver) { mutableStateOf<CountdownConfig.Event?>(null) }
+    var changeDraft by rememberSaveable(stateSaver = CountdownDraftSaver) { mutableStateOf(CountdownDraft.blank(initialDate)) }
+    var changeError by remember { mutableStateOf<String?>(null) }
     var removal by remember { mutableStateOf<CountdownConfig.Event?>(null) }
-    var iconPicker by remember { mutableStateOf<String?>(null) }
-    fun reset() {
-        label = ""; emoji = "🎂"; yearly = true; error = null
-        month = initialDate.get(Calendar.MONTH) + 1
-        day = initialDate.get(Calendar.DAY_OF_MONTH)
-        year = initialDate.get(Calendar.YEAR)
+    var iconPicker by remember { mutableStateOf<CountdownForm?>(null) }
+    fun openChange(event: CountdownConfig.Event) {
+        // Reopened after the dialog was only closed, the same countdown keeps what was typed.
+        if (event != opened) {
+            opened = event
+            changeDraft = CountdownDraft.of(event, initialDate)
+        }
+        changeError = null
+        changing = true
     }
     Column {
         ApprovedEditorsCollection("Your countdowns", events, key = { it.id }) { event ->
             ApprovedEditorsCollectionRow("${event.emoji}  ${event.label}",
-                "%02d.%02d".format(event.day, event.month) +
-                    (if (event.year > 0) ".${event.year}" else " · yearly") + " · ${event.phrase()}",
-                onRemove = { removal = event })
+                "${CountdownText.date(event.month, event.day, event.year)} · ${event.phrase()}",
+                onRemove = { removal = event }, action = "Change", onAction = { openChange(event) })
         }
         ApprovedEditorsForm(actions = {
-            ApprovedEditorsActions(error = error, onCancel = { reset(); onBack() }) {
-                if (label.isBlank()) error = "Enter a name."
-                else if (!ApprovedToolsEverydayValidation.isRealCountdownDate(month, day, if (yearly) 0 else year))
-                    error = "Choose a valid date for this month and year."
-                else {
-                    CountdownConfig.add(context, label, emoji, month, day, if (yearly) 0 else year)
-                    label = ""; error = null; events = CountdownConfig.loadSorted(context)
+            ApprovedEditorsActions(error = addError, onCancel = {
+                addDraft = CountdownDraft.blank(initialDate); addError = null; onBack()
+            }) {
+                addError = saveSettingsCountdown(context, addDraft)
+                if (addError == null) {
+                    addDraft = addDraft.copy(name = "")
+                    events = CountdownConfig.loadSorted(context)
                 }
             }
         }) {
-            ApprovedEditorsField("Name", label, { label = it; error = null })
-            Divider()
-            if (!yearly) {
-                ApprovedEditorsNumber("Year", year, 2000, 2100, { year = it })
-                Divider()
+            CountdownFields(addDraft, onIcon = { iconPicker = CountdownForm.ADD }) { edit -> addDraft = edit(addDraft); addError = null }
+        }
+    }
+    opened?.takeIf { changing }?.let { original ->
+        ApprovedSettingsDialog("Change countdown", onDismiss = { changing = false }) {
+            Column {
+                CountdownFields(changeDraft, onIcon = { iconPicker = CountdownForm.CHANGE }) { edit ->
+                    changeDraft = edit(changeDraft); changeError = null
+                }
+                ApprovedEditorsActions("Save", error = changeError, onCancel = { changing = false; opened = null }) {
+                    changeError = saveSettingsCountdown(context, changeDraft, original)
+                    events = CountdownConfig.loadSorted(context)
+                    if (changeError == null) { changing = false; opened = null }
+                }
             }
-            ApprovedEditorsNumber("Month", month, 1, 12, { month = it }, wrap = true)
-            Divider()
-            ApprovedEditorsNumber("Day", day, 1, 31, { day = it }, wrap = true)
-            Divider()
-            NavRow("Icon", value = emoji) { iconPicker = emoji }
-            Divider()
-            ToggleRow("Repeats every year", yearly, onChange = { yearly = it })
         }
     }
     removal?.let { event ->
@@ -100,13 +106,16 @@ internal fun CountdownSettingsContent() {
             events = CountdownConfig.loadSorted(context)
         }
     }
-    iconPicker?.let { selected ->
+    iconPicker?.let { form ->
+        val selected = if (form == CountdownForm.ADD) addDraft.emoji else changeDraft.emoji
         ApprovedSettingsDialog("Icon", onDismiss = { iconPicker = null }) {
             EMOJI_PALETTE.chunked(6).forEach { icons ->
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     icons.forEach { icon ->
                         ApprovedEditorsButton(if (icon == selected) "$icon ✓" else icon) {
-                            emoji = icon; iconPicker = null
+                            if (form == CountdownForm.ADD) addDraft = addDraft.copy(emoji = icon)
+                            else changeDraft = changeDraft.copy(emoji = icon)
+                            iconPicker = null
                         }
                     }
                 }
@@ -115,4 +124,35 @@ internal fun CountdownSettingsContent() {
             ApprovedEditorsButton("Cancel") { iconPicker = null }
         }
     }
+}
+
+private enum class CountdownForm { ADD, CHANGE }
+
+/** Saves the Add form, or the Change form of the countdown that was [opened]. Returns the message to show, or null when saved. */
+internal fun saveSettingsCountdown(
+    context: Context, draft: CountdownDraft, opened: CountdownConfig.Event? = null,
+): String? {
+    draft.error(opened, tidyName = false)?.let { return it }
+    val wanted = checkNotNull(draft.event(opened, tidyName = false)) { "a draft without an error is a countdown" }
+    return saveCountdown(context, wanted, opened).message
+}
+
+/** The fields of the Add form and of the Change dialog; [onEdit] applies one edit to the current draft. */
+@Composable
+private fun CountdownFields(
+    draft: CountdownDraft, onIcon: () -> Unit, onEdit: ((CountdownDraft) -> CountdownDraft) -> Unit,
+) {
+    ApprovedEditorsField("Name", draft.name, { text -> onEdit { it.copy(name = text) } })
+    Divider()
+    if (!draft.yearly) {
+        ApprovedEditorsNumber("Year", draft.year.toIntOrNull() ?: 2000, 2000, 2100, { year -> onEdit { it.copy(year = year.toString()) } })
+        Divider()
+    }
+    ApprovedEditorsNumber("Month", draft.month.toIntOrNull() ?: 1, 1, 12, { month -> onEdit { it.copy(month = month.toString()) } }, wrap = true)
+    Divider()
+    ApprovedEditorsNumber("Day", draft.day.toIntOrNull() ?: 1, 1, 31, { day -> onEdit { it.copy(day = day.toString()) } }, wrap = true)
+    Divider()
+    NavRow("Icon", value = draft.emoji, onClick = onIcon)
+    Divider()
+    ToggleRow("Repeats every year", draft.yearly, onChange = { yearly -> onEdit { it.copy(yearly = yearly) } })
 }

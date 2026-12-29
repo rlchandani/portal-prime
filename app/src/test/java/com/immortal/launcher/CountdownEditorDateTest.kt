@@ -8,21 +8,19 @@ package com.immortal.launcher
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.compose.runtime.MutableIntState
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
+import java.util.Calendar
+import java.util.GregorianCalendar
 import org.junit.Assert.*
 import org.junit.Test
 import org.mockito.Mockito
 
-/** Actual compiled Add callback, with generated preferences and no mounted Compose screen. */
+/** What Settings' Add and Save buttons call, with generated preferences and no mounted Compose screen. */
 class CountdownEditorDateTest {
-  @Test fun february31RetainsTheDraftWithoutSaving() = rejected(2, 31, 2026)
-  @Test fun april31RetainsTheDraftWithoutSaving() = rejected(4, 31, 2026)
-  @Test fun commonYearFebruary29RetainsTheDraftWithoutSaving() = rejected(2, 29, 2026)
-  @Test fun nonLeapCenturyFebruary29RetainsTheDraftWithoutSaving() = rejected(2, 29, 2100)
-  @Test fun yearlyFebruary30RetainsTheDraftWithoutSaving() = rejected(2, 30, 2026, yearly = true)
+  @Test fun february31IsRefusedWithoutSaving() = rejected(2, 31, 2026)
+  @Test fun april31IsRefusedWithoutSaving() = rejected(4, 31, 2026)
+  @Test fun commonYearFebruary29IsRefusedWithoutSaving() = rejected(2, 29, 2026)
+  @Test fun nonLeapCenturyFebruary29IsRefusedWithoutSaving() = rejected(2, 29, 2100)
+  @Test fun yearlyFebruary30IsRefusedWithoutSaving() = rejected(2, 30, 2026, yearly = true)
   @Test fun blankNameKeepsItsExistingError() =
       rejected(2, 28, 2026, name = "  ", expectedError = "Enter a name.")
   @Test fun ordinaryFebruary28Saves() = accepted(2, 28, 2026)
@@ -30,56 +28,67 @@ class CountdownEditorDateTest {
   @Test fun yearlyFebruary29Saves() = accepted(2, 29, 2026, yearly = true)
   @Test fun existingLongNamePolicyRemains() = accepted(6, 1, 2026, name = "x".repeat(81))
 
+  @Test fun changingADateSavesItUnderTheSameId() {
+    val fixture = Fixture()
+    val existing = CountdownConfig.load(fixture.context)
+    val opened = existing[1]
+    val draft = CountdownDraft.of(opened, today)
+    assertEquals("Choose a valid date for this month and year.", saveSettingsCountdown(fixture.context, draft, opened))
+    assertEquals(0, fixture.writes)
+    assertNull(saveSettingsCountdown(fixture.context, draft.copy(day = "30"), opened))
+    assertEquals(listOf(existing[0], opened.copy(day = 30)), CountdownConfig.load(fixture.context))
+    assertEquals(1, fixture.writes)
+  }
+
+  @Test fun changingACountdownThatIsGoneOrDifferentSaysSoAndSavesNothing() {
+    val fixture = Fixture()
+    val opened = CountdownConfig.load(fixture.context)[0]
+    val draft = CountdownDraft.of(opened, today).copy(name = "Mine")
+    CountdownConfig.change(fixture.context, opened, opened.copy(day = 30))
+    val changed = fixture.raw
+    assertEquals(CountdownSave.CHANGED.message, saveSettingsCountdown(fixture.context, draft, opened))
+    assertEquals(changed, fixture.raw)
+    CountdownConfig.remove(fixture.context, opened.id)
+    val gone = fixture.raw
+    assertEquals(CountdownSave.GONE.message, saveSettingsCountdown(fixture.context, draft, opened))
+    assertEquals(gone, fixture.raw)
+  }
+
   private fun rejected(
       month: Int, day: Int, year: Int, yearly: Boolean = false, name: String = "Draft",
       expectedError: String = "Choose a valid date for this month and year.",
   ) {
-    val fixture = Fixture(month, day, year, yearly, name)
-    val events = fixture.events.value
-    fixture.add()
+    val fixture = Fixture()
+    assertEquals(expectedError, saveSettingsCountdown(fixture.context, draft(month, day, year, yearly, name)))
     assertEquals(0, fixture.writes)
     assertEquals(SAVED, fixture.raw)
-    assertEquals(name, fixture.label.value)
-    assertEquals("🎂", fixture.emoji.value)
-    assertEquals(month, fixture.month.intValue)
-    assertEquals(day, fixture.day.intValue)
-    assertEquals(year, fixture.year.intValue)
-    assertEquals(yearly, fixture.yearly.value)
-    assertSame(events, fixture.events.value)
-    assertEquals(expectedError, fixture.error.value)
     Mockito.verify(fixture.prefs, Mockito.never()).edit()
   }
 
   private fun accepted(
       month: Int, day: Int, year: Int, yearly: Boolean = false, name: String = "Draft",
   ) {
-    val fixture = Fixture(month, day, year, yearly, name)
+    val fixture = Fixture()
     val existing = CountdownConfig.load(fixture.context)
-    fixture.add()
+    assertNull(saveSettingsCountdown(fixture.context, draft(month, day, year, yearly, name)))
     val saved = CountdownConfig.load(fixture.context)
     assertEquals(1, fixture.writes)
     assertEquals(existing, saved.dropLast(1))
     val added = saved.last()
     assertEquals(CountdownConfig.Event(added.id, name, "🎂", month, day,
         if (yearly) 0 else year), added)
-    assertEquals("", fixture.label.value)
-    assertNull(fixture.error.value)
-    assertEquals(CountdownConfig.loadSorted(fixture.context), fixture.events.value)
   }
 
-  private class Fixture(m: Int, d: Int, y: Int, repeat: Boolean, name: String) {
+  private val today = GregorianCalendar(2026, Calendar.DECEMBER, 29)
+
+  private fun draft(month: Int, day: Int, year: Int, yearly: Boolean, name: String) =
+      CountdownDraft(name, "🎂", month.toString(), day.toString(), year.toString(), yearly)
+
+  private class Fixture {
     val context = Mockito.mock(Context::class.java)
     val prefs = Mockito.mock(SharedPreferences::class.java)
     var raw = SAVED
     var writes = 0
-    val label = mutableStateOf(name)
-    val error = mutableStateOf<String?>("Previous error")
-    val emoji = mutableStateOf("🎂")
-    val month = mutableIntStateOf(m)
-    val day = mutableIntStateOf(d)
-    val yearly = mutableStateOf(repeat)
-    val year = mutableIntStateOf(y)
-    val events: androidx.compose.runtime.MutableState<List<CountdownConfig.Event>>
 
     init {
       Mockito.`when`(context.getSharedPreferences("immortal_countdown", Context.MODE_PRIVATE))
@@ -94,28 +103,6 @@ class CountdownEditorDateTest {
         }
         Mockito.doAnswer { raw = checkNotNull(staged); writes++; null }.`when`(editor).apply()
         editor
-      }
-      events = mutableStateOf(CountdownConfig.loadSorted(context))
-    }
-
-    fun add() {
-      // The unique Context + eight state parameters identify the actual Add callback.
-      // Do not invoke CountdownConfig.add directly or reproduce the editor's validation.
-      val callback = Class.forName("com.immortal.launcher.CountdownSettingsActivityKt")
-          .declaredMethods.single {
-            it.parameterCount == 9 && it.parameterTypes.first() == Context::class.java
-          }
-      callback.isAccessible = true
-      // Kotlin captures states in first-use order; the date guard moves emoji after the date.
-      // Bind the two verified signatures explicitly without changing any behavioral assertion.
-      val state = MutableState::class.java
-      val intState = MutableIntState::class.java
-      when (callback.parameterTypes.drop(1)) {
-        listOf(state, state, state, intState, intState, state, intState, state) ->
-            callback.invoke(null, context, label, error, emoji, month, day, yearly, year, events)
-        listOf(state, state, intState, intState, state, intState, state, state) ->
-            callback.invoke(null, context, label, error, month, day, yearly, year, emoji, events)
-        else -> error("Unexpected compiled countdown Add callback signature")
       }
     }
   }

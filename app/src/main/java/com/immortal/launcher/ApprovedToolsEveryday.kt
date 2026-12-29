@@ -275,17 +275,13 @@ internal fun ToolsCountdownsContent() {
   val operations = rememberEverydayOperations()
   val initialDate = remember { Calendar.getInstance() }
   var adding by rememberSaveable { mutableStateOf(false) }
-  var name by rememberSaveable { mutableStateOf("") }
-  var emoji by rememberSaveable { mutableStateOf("🎂") }
-  var month by rememberSaveable(stateSaver = EverydayNumberTextSaver) { mutableStateOf((initialDate.get(Calendar.MONTH) + 1).toString()) }
-  var day by rememberSaveable(stateSaver = EverydayNumberTextSaver) { mutableStateOf(initialDate.get(Calendar.DAY_OF_MONTH).toString()) }
-  var year by rememberSaveable(stateSaver = EverydayNumberTextSaver) { mutableStateOf(initialDate.get(Calendar.YEAR).coerceIn(2000, 2100).toString()) }
-  var yearly by rememberSaveable { mutableStateOf(true) }
+  var addDraft by rememberSaveable(stateSaver = CountdownDraftSaver) { mutableStateOf(CountdownDraft.blank(initialDate)) }
+  // Change has its own draft, so nothing typed there turns up in Add. The countdown is kept as it was when opened.
+  var changing by rememberSaveable { mutableStateOf(false) }
+  var opened by rememberSaveable(stateSaver = OpenedCountdownSaver) { mutableStateOf<CountdownConfig.Event?>(null) }
+  var changeDraft by rememberSaveable(stateSaver = CountdownDraftSaver) { mutableStateOf(CountdownDraft.blank(initialDate)) }
   var removeId by rememberSaveable { mutableStateOf<Long?>(null) }
   var submitted by rememberSaveable { mutableStateOf(false) }
-  val dateError = remember(name, month, day, year, yearly) {
-    ApprovedToolsEverydayValidation.countdownDraftError(name, month, day, year, yearly)
-  }
   val resume = rememberApprovedResume()
   val today = remember(resume) { Calendar.getInstance() }
   val savedEvents = load.value
@@ -302,6 +298,17 @@ internal fun ToolsCountdownsContent() {
   }
   val events = derivedEvents.orEmpty()
 
+  fun openChange(event: CountdownConfig.Event) {
+    // Reopened after the sheet was only closed, the same countdown keeps what was typed.
+    if (event != opened) {
+      opened = event
+      changeDraft = CountdownDraft.of(event, today)
+    }
+    operations.error = null
+    submitted = false
+    changing = true
+  }
+
   EverydayCollectionPanes(left = {
     EverydayPanel("Dates to look forward to") {
       EverydayLoadStatus(load)
@@ -313,33 +320,14 @@ internal fun ToolsCountdownsContent() {
         else -> EverydayCollection {
           itemsIndexed(events, key = { _, item -> item.first.id }) { index, (event, days) ->
             if (index > 0) EverydayDivider()
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 100.dp).padding(vertical = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                EverydayTitle("${event.emoji} ${event.label}")
-                val phrase = when (days) {
-                  null -> "Check this saved date"
-                  0 -> "Today"
-                  1 -> "Tomorrow"
-                  else -> if (days > 0) "$days days to go" else "${-days} days ago"
-                }
-                val date = if (event.year == 0)
-                  String.format(Locale.ROOT, "%02d-%02d · Every year", event.month, event.day)
-                else String.format(Locale.ROOT, "%04d-%02d-%02d · Once", event.year, event.month, event.day)
-                ToolsText("$phrase · $date", secondary = true)
-              }
-              ToolsButton("Remove", enabled = !operations.busy) {
-                operations.error = null
-                removeId = event.id
-              }
+            CountdownRow(event, days, enabled = !operations.busy, onChange = { openChange(event) }) {
+              operations.error = null
+              removeId = event.id
             }
           }
         }
       }
-      EverydayError(operations.error.takeUnless { adding })
+      EverydayError(operations.error.takeUnless { adding || changing })
     }
   }, right = {
     EverydayPanel("Add a countdown") {
@@ -357,68 +345,43 @@ internal fun ToolsCountdownsContent() {
   })
 
   if (adding) {
-    EverydaySheet("Add countdown", onDismiss = { if (!operations.busy) adding = false }, actions = {
-      ToolsButton("Cancel", enabled = !operations.busy) { adding = false }
-      ToolsButton("Add countdown", primary = true, enabled = !operations.busy) {
-        submitted = true
-        if (dateError == null) {
-          val savedName = name.trim()
-          val savedEmoji = emoji
-          val savedMonth = checkNotNull(ApprovedToolsEverydayValidation.number(month, 1, 12))
-          val savedDay = checkNotNull(ApprovedToolsEverydayValidation.number(day, 1, 31))
-          val savedYear = if (yearly) 0 else checkNotNull(ApprovedToolsEverydayValidation.number(year, 2000, 2100))
-          operations.run("Couldn’t add the countdown. Try again.", task = {
-            CountdownConfig.add(context, savedName, savedEmoji, savedMonth, savedDay, savedYear)
-            CountdownConfig.load(context)
-          }) { saved ->
-            load.value = saved
-            adding = false
-            name = ""
+    CountdownSheet("Add countdown", "Add countdown", addDraft, addDraft.error(), submitted, initialDate, operations,
+        onEdit = { edit -> addDraft = edit(addDraft) },
+        onDismiss = { adding = false }, onCancel = { adding = false }) {
+      submitted = true
+      addDraft.event()?.let { wanted ->
+        operations.run("Couldn’t add the countdown. Try again.", task = {
+          saveCountdown(context, wanted, opened = null)
+          CountdownConfig.load(context)
+        }) { saved ->
+          load.value = saved
+          adding = false
+          addDraft = addDraft.copy(name = "")
+          submitted = false
+        }
+      }
+    }
+  }
+  opened?.takeIf { changing }?.let { original ->
+    CountdownSheet("Change countdown", "Save", changeDraft, changeDraft.error(original), submitted, initialDate, operations,
+        onEdit = { edit -> changeDraft = edit(changeDraft) },
+        onDismiss = { changing = false; operations.error = null },
+        onCancel = { changing = false; opened = null; operations.error = null }) {
+      submitted = true
+      changeDraft.event(original)?.let { wanted ->
+        operations.run("Couldn’t save the countdown. Try again.", task = {
+          saveCountdown(context, wanted, original) to CountdownConfig.load(context)
+        }) { (outcome, saved) ->
+          load.value = saved
+          if (outcome == CountdownSave.SAVED) {
+            changing = false
+            opened = null
             submitted = false
+          } else {
+            operations.error = outcome.message
           }
         }
       }
-    }) {
-      ToolsField("Name", name, { name = it })
-      Spacer(Modifier.height(24.dp))
-      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        Column(Modifier.weight(1f)) {
-          EverydayNumberField("Month", month, 1, 12, initialDate.get(Calendar.MONTH) + 1,
-              wrap = true, enabled = !operations.busy) { month = it }
-        }
-        Column(Modifier.weight(1f)) {
-          EverydayNumberField("Day", day, 1, 31, initialDate.get(Calendar.DAY_OF_MONTH),
-              wrap = true, enabled = !operations.busy) { day = it }
-        }
-      }
-      Spacer(Modifier.height(20.dp))
-      Row(
-          Modifier.fillMaxWidth().heightIn(min = 68.dp)
-              .toggleable(value = yearly, role = Role.Checkbox, onValueChange = { yearly = it }),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(16.dp),
-      ) {
-        Checkbox(
-            checked = yearly, onCheckedChange = null,
-            colors = CheckboxDefaults.colors(
-                checkedColor = EverydayAccent, checkmarkColor = EverydayAccentInk,
-                uncheckedColor = EverydaySecondary),
-            modifier = Modifier.size(68.dp))
-        ToolsText("Repeat every year")
-      }
-      if (!yearly) {
-        Spacer(Modifier.height(20.dp))
-        EverydayNumberField("Year", year, 2000, 2100, initialDate.get(Calendar.YEAR).coerceIn(2000, 2100),
-            enabled = !operations.busy) { year = it }
-      }
-      Spacer(Modifier.height(24.dp))
-      ToolsChoice("Icon", emoji, EverydayIcons) { emoji = it }
-      if (ApprovedToolsEverydayValidation.number(month, 1, 12) == 2 &&
-          ApprovedToolsEverydayValidation.number(day, 1, 31) == 29 && yearly) {
-        Spacer(Modifier.height(20.dp))
-        ToolsText("February 29 repeats in leap years.", secondary = true)
-      }
-      EverydayError(if (submitted) dateError ?: operations.error else operations.error)
     }
   }
   removeId?.let { id ->
@@ -439,6 +402,85 @@ internal fun ToolsCountdownsContent() {
           }
         },
     )
+  }
+}
+
+/** A saved countdown, laid out like an extra alarm: the words first, Change and Remove below them, wrapping when narrow. */
+@Composable
+private fun CountdownRow(
+    event: CountdownConfig.Event, days: Int?, enabled: Boolean, onChange: () -> Unit, onRemove: () -> Unit,
+) {
+  Column(Modifier.fillMaxWidth().heightIn(min = 100.dp).padding(vertical = 20.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      EverydayTitle("${event.emoji} ${event.label}")
+      val phrase = when (days) {
+        null -> "Check this saved date"
+        0 -> "Today"
+        1 -> "Tomorrow"
+        else -> if (days > 0) "$days days to go" else "${-days} days ago"
+      }
+      ToolsText("$phrase · ${CountdownText.date(event.month, event.day, event.year)}", secondary = true)
+    }
+    EverydayActions {
+      ToolsButton("Change", enabled = enabled, onClick = onChange)
+      ToolsButton("Remove", enabled = enabled, onClick = onRemove)
+    }
+  }
+}
+
+/** The Add and Change countdown sheet; [onEdit] applies one edit to the current draft. */
+@Composable
+private fun CountdownSheet(
+    title: String, saveLabel: String, draft: CountdownDraft, draftError: String?, submitted: Boolean,
+    initialDate: Calendar, operations: EverydayOperations, onEdit: ((CountdownDraft) -> CountdownDraft) -> Unit,
+    onDismiss: () -> Unit, onCancel: () -> Unit, onSave: () -> Unit,
+) {
+  val enabled = !operations.busy
+  EverydaySheet(title, onDismiss = { if (!operations.busy) onDismiss() }, actions = {
+    ToolsButton("Cancel", enabled = enabled, onClick = onCancel)
+    ToolsButton(saveLabel, primary = true, enabled = enabled, onClick = onSave)
+  }) {
+    ToolsField("Name", draft.name, { text -> onEdit { it.copy(name = text) } })
+    Spacer(Modifier.height(24.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+      Column(Modifier.weight(1f)) {
+        EverydayNumberField("Month", draft.month, 1, 12, initialDate.get(Calendar.MONTH) + 1,
+            wrap = true, enabled = enabled) { text -> onEdit { it.copy(month = text) } }
+      }
+      Column(Modifier.weight(1f)) {
+        EverydayNumberField("Day", draft.day, 1, 31, initialDate.get(Calendar.DAY_OF_MONTH),
+            wrap = true, enabled = enabled) { text -> onEdit { it.copy(day = text) } }
+      }
+    }
+    Spacer(Modifier.height(20.dp))
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 68.dp)
+            .toggleable(value = draft.yearly, role = Role.Checkbox,
+                onValueChange = { yearly -> onEdit { it.copy(yearly = yearly) } }),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+      Checkbox(
+          checked = draft.yearly, onCheckedChange = null,
+          colors = CheckboxDefaults.colors(
+              checkedColor = EverydayAccent, checkmarkColor = EverydayAccentInk,
+              uncheckedColor = EverydaySecondary),
+          modifier = Modifier.size(68.dp))
+      ToolsText("Repeat every year")
+    }
+    if (!draft.yearly) {
+      Spacer(Modifier.height(20.dp))
+      EverydayNumberField("Year", draft.year, 2000, 2100, initialDate.get(Calendar.YEAR).coerceIn(2000, 2100),
+          enabled = enabled) { text -> onEdit { it.copy(year = text) } }
+    }
+    Spacer(Modifier.height(24.dp))
+    ToolsChoice("Icon", draft.emoji, EverydayIcons) { icon -> onEdit { it.copy(emoji = icon) } }
+    if (draft.yearly && ApprovedToolsEverydayValidation.number(draft.month, 1, 12) == 2 &&
+        ApprovedToolsEverydayValidation.number(draft.day, 1, 31) == 29) {
+      Spacer(Modifier.height(20.dp))
+      ToolsText("February 29 repeats in leap years.", secondary = true)
+    }
+    EverydayError(if (submitted) draftError ?: operations.error else operations.error)
   }
 }
 
