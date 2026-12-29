@@ -40,7 +40,8 @@ internal object WhosThereViewPolicy {
     val active = people.filter { it.recognisableAt(nowMs) }.associateBy { it.id }
     val recognised = outcome.recognised.filter { it in active }
     return when {
-      recognised.size >= 2 -> WhosThereView.Family(recognised)
+      // Sorted, so the same people are the same view however the look listed them.
+      recognised.size >= 2 -> WhosThereView.Family(recognised.sorted())
       recognised.size == 1 -> WhosThereView.Personal(recognised.single(), othersNear = outcome.faceCount > 1)
       outcome.unsure != null && outcome.unsure in active && outcome.faceCount == 1 ->
         WhosThereView.Personal(outcome.unsure, othersNear = false, confirm = true)
@@ -64,6 +65,21 @@ internal object WhosThereViewPolicy {
       fresh == WhosThereView.Shared && outcome.faceCount >= 2 && !current.confirm -> current.copy(othersNear = true)
       else -> fresh
     }
+  }
+
+  /**
+   * [update] for a look that still runs. It may have seen one face of several, so whoever already had others near keeps
+   * them: only the finished look says they are alone, or private items would show and be covered again.
+   */
+  fun early(current: WhosThereView, outcome: GlanceOutcome, people: List<WhosTherePerson>, nowMs: Long): WhosThereView {
+    val next = update(current, outcome, people, nowMs)
+    if (next !is WhosThereView.Personal) return next
+    val hadOthers = when (current) {
+      is WhosThereView.Personal -> current.personId == next.personId && current.othersNear
+      is WhosThereView.Family -> next.personId in current.personIds
+      WhosThereView.Shared -> false
+    }
+    return next.copy(othersNear = next.othersNear || hadOthers)
   }
 
   /**

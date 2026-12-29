@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,11 +61,11 @@ internal fun PersonalRemindersCard(ui: WhosThereUi, p: WhosTherePerson, modifier
   val card = remember(state, p, ui.people, ui.hidePrivate) { ReminderVisibility.homeCard(state, p, ui.people, ui.hidePrivate) }
   // An open sheet belongs to its person: the card stays in place when the next person's Home comes up.
   var editing by remember(p.id) { mutableStateOf<Reminder?>(null) }
-  var adding by remember(p.id) { mutableStateOf(false) }
+  var adding by remember(p.id) { mutableStateOf(ReminderVisibility.AddSheet.CLOSED) }
   val clock = rememberReminderScreenClock(state)
   PersonalCardFrame(modifier, "Reminders", {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      AddChip { adding = true }
+      AddChip { adding = ReminderVisibility.AddSheet.open(ui.hidePrivate) }
       if (card.hasPrivate) OwnerChip(null, "Just you", lock = true) else OwnerChip(p)
     }
   }) {
@@ -84,8 +85,15 @@ internal fun PersonalRemindersCard(ui: WhosThereUi, p: WhosTherePerson, modifier
       PrivatePill(card.privateHidden, ui.canReveal)
     }
   }
-  if (adding) ReminderEditSheet(null, p, ui.people) { adding = false }
-  editing?.let { r -> ReminderEditSheet(r, p, ui.people) { editing = null } }
+  // Decided while drawing, so a private sheet is gone in the same picture as its row.
+  val add = adding.under(ui.hidePrivate)
+  val edit = editing?.takeIf { ReminderVisibility.sheetMayStay(it, card) }
+  SideEffect {
+    if (adding != add) adding = add
+    if (editing != edit) editing = edit
+  }
+  if (add != ReminderVisibility.AddSheet.CLOSED) ReminderEditSheet(null, p, ui.people) { adding = ReminderVisibility.AddSheet.CLOSED }
+  if (edit != null) ReminderEditSheet(edit, p, ui.people) { editing = null }
 }
 
 @Composable

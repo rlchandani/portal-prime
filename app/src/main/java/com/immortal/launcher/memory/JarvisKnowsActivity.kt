@@ -55,7 +55,6 @@ import com.immortal.launcher.ApprovedHomePillButton
 import com.immortal.launcher.ApprovedHomeTextButton
 import com.immortal.launcher.ApprovedSettingsSwitch
 import com.immortal.launcher.DinnerCall
-import com.immortal.launcher.GuestMode
 import com.immortal.launcher.R
 import com.immortal.launcher.WhosThere
 import com.immortal.launcher.currentLayoutClass
@@ -103,14 +102,13 @@ private fun KnowsScreen(onClose: () -> Unit) {
   BackHandler(onBack = onClose)
   val context = LocalContext.current.applicationContext
   val palette = LocalApprovedPalette.current
-  val who by WhosThere.state.collectAsState()
+  val audience by WhosThere.homeView.collectAsState()
   val runtime = remember { JarvisMemory.runtime(context) }
   val revision by runtime.revision.collectAsState()
-  // Guest mode from the shared Home leaves [who] as it was, so it is read on its own.
-  val guests by GuestMode.state.collectAsState()
-  val access = remember(who, guests, revision) { JarvisMemory.accessNow(context) }
+  val access = remember(audience, revision) { JarvisMemory.accessNow(context) }
   var category by remember { mutableStateOf(KnowsRows.Category.EVERYTHING) }
-  var toast by remember { mutableStateOf<Undoable?>(null) }
+  // It names what was forgotten, so it goes with its audience.
+  var toast by remember(audience) { mutableStateOf<Undoable?>(null) }
   LaunchedEffect(toast) { if (toast != null) { kotlinx.coroutines.delay(UNDO_MS); toast = null } }
   Box(Modifier.fillMaxSize().background(palette.background)) {
     when (val a = access) {

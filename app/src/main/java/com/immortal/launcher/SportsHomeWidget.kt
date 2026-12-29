@@ -55,7 +55,8 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun SportsHomeWidget(modifier: Modifier = Modifier) {
   val context = LocalContext.current
-  val snap = rememberInterestWidgets()
+  val interests = rememberInterests()
+  val snap = interests.value
   val teams = snap?.picks?.teams.orEmpty()
   val read = sportsReadOf(snap) { s ->
     withContext(Dispatchers.IO) { runCatching { InterestWidgetsHome.sports(context, s) }.getOrNull() }
@@ -71,6 +72,7 @@ internal fun SportsHomeWidget(modifier: Modifier = Modifier) {
       onOpen = { triggerJarvis(context) }) {
     val r = read
     when {
+      interests.loading -> ApprovedHomeWidgetMessage("Loading…")
       snap == null -> SportsMessage("Scores for the teams people here follow show up on their own Home.")
       teams.isEmpty() -> SportsMessage(if (snap.household) "Teams people here talk about with Jarvis show up here."
           else "Teams you talk about with Jarvis show up here.")

@@ -25,11 +25,12 @@ class PersonalAudienceTest {
   private val alex = WhosTherePerson("a", "Alex", WhosThereRole.ADULT, 0, 1L)
   private val sam = WhosTherePerson("b", "Sam", WhosThereRole.ADULT, 1, 1L)
 
-  private fun audience(view: WhosThereView, guests: Boolean = false, people: List<WhosTherePerson> = listOf(alex, sam)) =
-      WhosThereHomeView.of(view, people, guests)
+  private fun audience(view: WhosThereView, guests: Boolean = false, people: List<WhosTherePerson> = listOf(alex, sam),
+      kids: Boolean = false) = WhosThereHomeView.of(view, people, guests, kids)
 
   private val shared = audience(WhosThereView.Shared)
   private val guests = audience(WhosThereView.Shared, guests = true)
+  private val kids = audience(WhosThereView.Shared, kids = true)
   private val alone = audience(WhosThereView.Personal("a", othersNear = false))
   private val joined = audience(WhosThereView.Personal("a", othersNear = true))
   private val other = audience(WhosThereView.Personal("b", othersNear = false))
@@ -38,7 +39,7 @@ class PersonalAudienceTest {
 
   @Test fun everyChangeOfWhoMaySeeItIsAnotherAudience() {
     val both = audience(WhosThereView.Family(listOf("a", "b")))
-    val all = listOf(shared, guests, alone, joined, other, both)
+    val all = listOf(shared, guests, kids, alone, joined, other, both)
     assertEquals(all.size, all.distinct().size)
     assertNotEquals("now a teen", alone,
         audience(WhosThereView.Personal("a", othersNear = false), people = listOf(alex.copy(role = WhosThereRole.TEEN), sam)))
@@ -61,7 +62,7 @@ class PersonalAudienceTest {
     var who by mutableStateOf(before)
     var answers = true
     var shown: String? = null
-    HomeComposition().run({ shown = interestsOf(who, 0) { if (answers) "learned" else awaitCancellation() } }) { settle ->
+    HomeComposition().run({ shown = interestsOf(who, 0) { if (answers) "learned" else awaitCancellation() }.value }) { settle ->
       settle()
       assertEquals("learned", shown)
       answers = false
@@ -77,12 +78,32 @@ class PersonalAudienceTest {
 
   @Test fun guestModeFromTheSharedHomeClearsThem() = assertNull(leftAfter(shared, guests))
 
+  @Test fun kidsModeClearsThem() {
+    assertNull(leftAfter(shared, kids))
+    assertNull(leftAfter(alone, audience(WhosThereView.Personal("a", othersNear = false), kids = true)))
+  }
+
+  @Test fun notReadYetIsNotTheSameAsNothing() {
+    var who by mutableStateOf(shared)
+    var shown: Interests<String>? = null
+    HomeComposition().run({
+      val now = who
+      shown = interestsOf<String>(now, 0) { if (now.guests) awaitCancellation() else null }
+    }) { settle ->
+      settle()
+      assertEquals(Interests<String>(loading = false, value = null), shown)
+      who = guests
+      settle()
+      assertEquals(Interests<String>(loading = true, value = null), shown)
+    }
+  }
+
   @Test fun theirOwnerComingBackAfterGuestsGetsThemAgain() {
     var who by mutableStateOf(alone)
     var shown: String? = null
     HomeComposition().run({
       val now = who
-      shown = interestsOf(now, 0) { if (now.guests) null else now.names.single() }
+      shown = interestsOf(now, 0) { if (now.guests) null else now.names.single() }.value
     }) { settle ->
       settle()
       who = guests
@@ -98,7 +119,7 @@ class PersonalAudienceTest {
     var who by mutableStateOf(alone)
     var loads = 0
     val seen = mutableListOf<String?>()
-    HomeComposition().run({ seen += interestsOf(who, 0) { loads++; "learned" } }) { settle ->
+    HomeComposition().run({ seen += interestsOf(who, 0) { loads++; "learned" }.value }) { settle ->
       settle()
       seen.clear()
       who = audience(WhosThereView.Personal("a", othersNear = false, confirm = true))

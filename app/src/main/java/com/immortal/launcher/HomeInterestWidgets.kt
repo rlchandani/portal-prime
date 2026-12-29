@@ -78,7 +78,11 @@ private const val UNDO_MS = 4_000L
  * default), for guests, children and teens. Re-read on resume, when Who's there changes and every 5 minutes.
  */
 @Composable
-internal fun rememberInterestWidgets(): InterestWidgetsHome.Snapshot? {
+internal fun rememberInterestWidgets(): InterestWidgetsHome.Snapshot? = rememberInterests().value
+
+/** [rememberInterestWidgets] for a card that must tell "not read yet" from "nothing to add". */
+@Composable
+internal fun rememberInterests(): Interests<InterestWidgetsHome.Snapshot> {
   val context = LocalContext.current.applicationContext
   val who by WhosThere.homeView.collectAsState()
   val changed by interestWidgetsChanged.collectAsState()
@@ -90,14 +94,17 @@ internal fun rememberInterestWidgets(): InterestWidgetsHome.Snapshot? {
   }
 }
 
+/** One read of an audience's interests; [value] is null while [loading] and when there is nothing for them. */
+internal data class Interests<out T : Any>(val loading: Boolean, val value: T?)
+
 /** What [load] says for [who], again when [again] changes. Another person starts from nothing, at once. */
 @Composable
-internal fun <T : Any> interestsOf(who: Any, vararg again: Any, load: suspend () -> T?): T? {
+internal fun <T : Any> interestsOf(who: Any, vararg again: Any, load: suspend () -> T?): Interests<T> {
   // produceState keeps its value when only a key changes: one person's interests would stay up for the next.
   val loaded = key(who) {
-    produceHomeState<T?>(null, *again) {
+    produceHomeState(Interests<T>(loading = true, value = null), *again) {
       while (true) {
-        value = load()
+        value = Interests(loading = false, value = load())
         homeRefreshDelay(INTEREST_WIDGETS_REFRESH_MS)
       }
     }

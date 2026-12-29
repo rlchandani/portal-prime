@@ -30,6 +30,27 @@ class ReminderPolicyTest {
 
   // ---- visibility ----
 
+  @Test fun anOpenSheetFollowsItsRow() {
+    val alone = ReminderVisibility.homeCard(state, maya, people, hidePrivate = false)
+    val near = ReminderVisibility.homeCard(state, maya, people, hidePrivate = true)
+    assertTrue(ReminderVisibility.sheetMayStay(clinic, alone))
+    assertFalse("a private one, someone joined", ReminderVisibility.sheetMayStay(clinic, near))
+    assertTrue("their own, not private", ReminderVisibility.sheetMayStay(ReminderFixtures.milk, near))
+    assertTrue("the household's", ReminderVisibility.sheetMayStay(ReminderFixtures.bins, near))
+    assertFalse("no row", ReminderVisibility.sheetMayStay(ReminderFixtures.bill, alone))
+  }
+
+  @Test fun aNewReminderSheetClosesWhenSomeoneJoinsButCanBeOpenedBesideThem() {
+    val closed = ReminderVisibility.AddSheet.CLOSED
+    val alone = ReminderVisibility.AddSheet.open(hidePrivate = false)
+    assertEquals(alone, alone.under(hidePrivate = false))
+    assertEquals(closed, alone.under(hidePrivate = true))
+    val beside = ReminderVisibility.AddSheet.open(hidePrivate = true)
+    assertEquals(beside, beside.under(hidePrivate = true))
+    assertEquals("alone in between", closed, beside.under(hidePrivate = false).under(hidePrivate = true))
+    assertEquals(closed, closed.under(hidePrivate = false))
+  }
+
   @Test fun aReminderBelongsByIdOrByNameWhenThisPortalDoesntKnowTheId() {
     assertTrue(ReminderVisibility.belongsTo(clinic, maya, people))
     assertFalse(ReminderVisibility.belongsTo(clinic, arjun, people))

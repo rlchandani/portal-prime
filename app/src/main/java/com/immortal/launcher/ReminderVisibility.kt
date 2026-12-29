@@ -49,6 +49,28 @@ internal object ReminderVisibility {
     return HomeCard(rows, rows.count { it.redacted }, mine.any { it.private }, mine.size + household.size)
   }
 
+  /** An open sheet follows its row: gone with it, and as soon as it would be [Row.redacted]. */
+  fun sheetMayStay(r: Reminder, card: HomeCard): Boolean = card.rows.any { it.reminder.id == r.id && !it.redacted }
+
+  /**
+   * The "New reminder" sheet of a personal Home. What is being typed may be private (the default there), so a sheet
+   * opened while its owner was alone closes once private items hide; one opened with others near was their choice.
+   */
+  enum class AddSheet {
+    CLOSED, ALONE, WITH_OTHERS;
+
+    fun under(hidePrivate: Boolean): AddSheet = when {
+      this == CLOSED -> CLOSED
+      !hidePrivate -> ALONE
+      this == ALONE -> CLOSED
+      else -> WITH_OTHERS
+    }
+
+    companion object {
+      fun open(hidePrivate: Boolean): AddSheet = if (hidePrivate) WITH_OTHERS else ALONE
+    }
+  }
+
   /**
    * The personal briefing's reminders: the person's own open ones, soonest first. The briefing hides
    * (and never speaks) all of them unless the person is alone, as the mock says.

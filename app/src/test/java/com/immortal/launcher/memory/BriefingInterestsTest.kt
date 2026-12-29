@@ -67,5 +67,8 @@ class BriefingInterestsTest {
     assertEquals(BriefingInterests.HEADING, section.heading)
     assertEquals(lines, section.lines)
     assertEquals(plain.sections, withLine.sections - section)
+    val near = BriefingPersonalBuilder.build(inputs,
+        BriefingPersonalInputs("Alex", hidePrivate = true, BriefingPart.Ready(null), interests = lines))
+    assertTrue("someone joined", near.sections.none { it.kind == BriefingSectionKind.INTERESTS })
   }
 }

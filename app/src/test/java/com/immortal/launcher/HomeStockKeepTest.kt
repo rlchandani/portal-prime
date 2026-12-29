@@ -292,7 +292,7 @@ class HomeStockKeepTest {
     var who by mutableStateOf("one")
     var answers = true
     var shown: String? = "nothing composed"
-    composed({ val person = who; shown = interestsOf(person, 0) { if (answers) person else awaitCancellation() } }) { settle ->
+    composed({ val person = who; shown = interestsOf(person, 0) { if (answers) person else awaitCancellation() }.value }) { settle ->
       settle()
       assertEquals("one", shown)
       answers = false

@@ -160,8 +160,25 @@ class WhosTherePolicyTest {
   @Test fun someoneElseNearBlurs() =
       assertEquals(WhosThereView.Personal("mayaaaaa", othersNear = true), WhosThereViewPolicy.select(out(listOf("mayaaaaa"), faces = 2), people, now))
 
-  @Test fun twoOrMoreIsFamily() =
-      assertEquals(WhosThereView.Family(listOf("mayaaaaa", "arjunnnn")), WhosThereViewPolicy.select(out(listOf("mayaaaaa", "arjunnnn")), people, now))
+  @Test fun twoOrMoreIsFamilyInOneOrderHoweverTheyWereSeen() {
+    val both = WhosThereView.Family(listOf("arjunnnn", "mayaaaaa"))
+    assertEquals(both, WhosThereViewPolicy.select(out(listOf("mayaaaaa", "arjunnnn")), people, now))
+    assertEquals(both, WhosThereViewPolicy.select(out(listOf("arjunnnn", "mayaaaaa")), people, now))
+  }
+
+  @Test fun anEarlyVerdictNeverSaysTheOthersLeft() {
+    val alone = WhosThereView.Personal("mayaaaaa", othersNear = false)
+    val near = alone.copy(othersNear = true)
+    val one = out(listOf("mayaaaaa"))
+    assertEquals(near, WhosThereViewPolicy.early(near, one, people, now))
+    assertEquals("their own face matched", near, WhosThereViewPolicy.early(near.copy(picked = true), one, people, now))
+    assertEquals(near, WhosThereViewPolicy.early(WhosThereView.Family(listOf("arjunnnn", "mayaaaaa")), one, people, now))
+    assertEquals("the finished look does", alone, WhosThereViewPolicy.update(near, one, people, now))
+    assertEquals(alone, WhosThereViewPolicy.early(alone, one, people, now))
+    assertEquals(alone, WhosThereViewPolicy.early(WhosThereView.Shared, one, people, now))
+    assertEquals(WhosThereView.Personal("arjunnnn", othersNear = false),
+        WhosThereViewPolicy.early(near, out(listOf("arjunnnn")), people, now))
+  }
 
   @Test fun unknownIsShared() {
     assertEquals(WhosThereView.Shared, WhosThereViewPolicy.select(out(emptyList(), faces = 1), people, now))
@@ -190,7 +207,7 @@ class WhosTherePolicyTest {
     val cur = WhosThereView.Personal("mayaaaaa", othersNear = false)
     assertEquals(cur.copy(othersNear = true), WhosThereViewPolicy.update(cur, out(listOf("mayaaaaa"), faces = 2), people, now))
     assertEquals(cur.copy(othersNear = true), WhosThereViewPolicy.update(cur, out(emptyList(), faces = 2), people, now))
-    assertEquals(WhosThereView.Family(listOf("mayaaaaa", "arjunnnn")),
+    assertEquals(WhosThereView.Family(listOf("arjunnnn", "mayaaaaa")),
         WhosThereViewPolicy.update(cur, out(listOf("mayaaaaa", "arjunnnn")), people, now))
     // The owner left and someone else is alone at the Portal: their Home (or shared), not Maya's.
     assertEquals(WhosThereView.Personal("arjunnnn", othersNear = false), WhosThereViewPolicy.update(cur, out(listOf("arjunnnn")), people, now))

@@ -60,9 +60,9 @@ internal object BriefingPersonalBuilder {
     })
   }
 
-  /** The followed teams and markets, only when there is something to say. */
+  /** The followed teams and markets, only when there is something to say and nobody else to see it. */
   private fun interestsSection(p: BriefingPersonalInputs): BriefingSection? =
-      p.interests.takeIf { it.isNotEmpty() }?.let {
+      p.interests.takeIf { it.isNotEmpty() && !p.hidePrivate }?.let {
         BriefingSection(BriefingSectionKind.INTERESTS, com.immortal.launcher.memory.BriefingInterests.HEADING, it)
       }
 
