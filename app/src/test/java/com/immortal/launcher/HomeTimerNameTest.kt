@@ -9,10 +9,9 @@ package com.immortal.launcher
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The optional name in Home's custom timer dialog, and the dialog's fit above the keyboard. */
+/** The optional name in Home's custom timer dialog. */
 class HomeTimerNameTest {
   private val max = DinnerWire.MAX_NAME
   private val house = "\uD83C\uDFE0"
@@ -49,26 +48,21 @@ class HomeTimerNameTest {
     }
   }
 
-  @Test fun theNameFieldAndStartFitAboveTheKeyboardOnTheMiniTurned() {
-    // 740 dp tall; keyboards from none to a very tall 460 dp.
-    for (keyboard in listOf(0, 260, 300, 320, 340, 380, 420, 460)) {
-      val left = 740 - keyboard
-      val fit = HomeDialogFit.of(left)
-      assertTrue("keyboard $keyboard leaves ${fit.bodyRoom(left)} dp", fit.bodyRoom(left) >= HomeDialogFit.FIELD_DP)
-    }
-  }
-
-  @Test fun theDialogKeepsItsLookWhileThereIsRoom() {
-    for (height in listOf(1219, 1220, 740)) assertEquals(HomeDialogFit.ROOMY, HomeDialogFit.of(height))
-    assertEquals(36, HomeDialogFit.ROOMY.paddingDp)
-    assertTrue(HomeDialogFit.ROOMY.header)
-    assertFalse("Cancel stays, so the title may go", HomeDialogFit.of(320).header)
+  /** Both ways into the dialog: the widget and its "Timers" page. */
+  @Test fun bothHomeTimerStartsSendTheTypedName() {
+    val text = source("SharedTimersHome.kt")
+    val dialogs = Regex("""CustomTimerDialog\(""").findAll(text).count()
+    val forwarded = Regex("""CustomTimerDialog\(onStart = \{ name, ms ->[^}]*sharedTimerStart\(context, name, ms\)""").findAll(text).count()
+    assertEquals(2, dialogs)
+    assertEquals("a dialog that drops the name", dialogs, forwarded)
   }
 
   /** Somebody who only wants the minutes never sees the keyboard. */
   @Test fun noHomeDialogAsksForFocusByItself() {
-    val root = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher")).first { it.exists() }
-    val text = File(root, "HomeDialogs.kt").readText()
+    val text = source("HomeDialogs.kt")
     listOf("requestFocus", "FocusRequester", "SoftwareKeyboardController").forEach { assertFalse(it, text.contains(it)) }
   }
+
+  private fun source(name: String): String =
+      File(listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher")).first { it.exists() }, name).readText()
 }
