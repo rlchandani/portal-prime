@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.time.ZoneId
+import java.util.UUID
 
 /**
  * Process-wide owner of shared notes (persisted, survives restarts). Compose collects [notes];
@@ -55,6 +56,9 @@ internal object HomeNoteStore {
   fun dismiss(context: Context, id: String) = change(context) { it.dismiss(id, clock()) }
   fun retract(context: Context, id: String) = change(context) { it.retract(id, clock()) }
   fun undo(context: Context, id: String) = change(context) { it.undo(id) }
+  /** [text] becomes the one note from Tools; blank text takes it from Home. */
+  fun replaceLocal(context: Context, text: String) =
+      change(context) { it.replaceLocal(HomeNote.local(text, clock(), UUID.randomUUID().toString())) }
   fun link(context: Context, id: String, linkState: String) = change(context) { it.withLink(id, linkState) }
 
   /** Applies the 4:00 AM clear when enabled. Called on Home resume and before each read-out. */

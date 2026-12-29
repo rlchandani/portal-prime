@@ -27,7 +27,9 @@ internal object ShareFeature {
   private const val TAG = "ImmortalShare"
   const val ROUTE = "/remote/share"
   const val BUS_NOTE = "share_note"
-  private val main = Handler(Looper.getMainLooper())
+  private val main by lazy { Handler(Looper.getMainLooper()) }
+  /** Tells the household's other Portals; injectable for tests. */
+  @Volatile internal var tellPortals: (Context, JSONObject) -> Unit = { context, body -> HouseholdBus.send(context, BUS_NOTE, body) }
 
   fun install(context: Context) {
     val app = context.applicationContext
@@ -102,15 +104,18 @@ internal object ShareFeature {
   }
 
   // ----- Home actions (called by the note composables) -----------------------------------------
+  // The note from Tools is on this Portal only, so the others are told nothing about it.
 
   fun dismiss(context: Context, id: String) {
     HomeNoteStore.dismiss(context, id)
-    HouseholdBus.send(context, BUS_NOTE, JSONObject().put("id", id).put("op", "gone").put("why", HomeNotes.DISMISSED))
+    if (HomeNote.isLocalId(id)) return
+    tellPortals(context, JSONObject().put("id", id).put("op", "gone").put("why", HomeNotes.DISMISSED))
   }
 
   fun undo(context: Context, id: String) {
     HomeNoteStore.undo(context, id)
-    HouseholdBus.send(context, BUS_NOTE, JSONObject().put("id", id).put("op", "back"))
+    if (HomeNote.isLocalId(id)) return
+    tellPortals(context, JSONObject().put("id", id).put("op", "back"))
   }
 
   fun linkFinished(context: Context, id: String, opened: Boolean) =

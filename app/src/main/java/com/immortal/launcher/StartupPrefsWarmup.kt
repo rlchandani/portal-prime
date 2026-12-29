@@ -43,6 +43,8 @@ internal object StartupPrefsWarmup {
       // Also read inside Home's first frame; unwarmed they cost ~47 ms of main-thread waits there.
       "immortal_display", "immortal_share_fresh", "immortal_countdown", "immortal_todos", "immortal_crypto",
       "immortal_home_dashboard",
+      // Not read by Home itself: the first "Save note" in Tools reads it on the main thread.
+      "immortal_note_on_home",
   )
 
   @Volatile private var started = false

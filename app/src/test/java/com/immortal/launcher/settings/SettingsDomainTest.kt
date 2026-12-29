@@ -616,6 +616,8 @@ class SettingsDomainTest {
             "AnnounceConfig",
             // AlarmSkipSettings.domain (Settings › Alarms & Wake › Skip the next ring).
             "AlarmSkipConfig",
+            // NoteOnHomeSettings.domain (Settings › Home Screen › Show the note from Tools on Home).
+            "NoteOnHomeConfig",
             // BriefingSettings.domain (Settings › Alarms & Wake › Morning briefing).
             "BriefingConfig",
             // DoorbellSettings.domain (Settings › Home Assistant › Doorbell).

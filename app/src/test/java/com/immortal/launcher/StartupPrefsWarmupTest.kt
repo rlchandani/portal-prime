@@ -54,6 +54,8 @@ class StartupPrefsWarmupTest {
     assertTrue(AlarmSkipConfig.PREFS in StartupPrefsWarmup.FILES)
   }
 
+  @Test fun theSwitchReadWhenANoteIsSavedIsWarmed() = assertTrue(NoteOnHomeConfig.PREFS in StartupPrefsWarmup.FILES)
+
   @Test fun theListStartsWithApplicationSetup() {
     assertTrue(StartupPrefsWarmup.FILES.indexOf("immortal_routines") < StartupPrefsWarmup.FILES.indexOf("immortal_welcome"))
   }
