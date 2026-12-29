@@ -118,6 +118,9 @@
     {"name": "remote: routed before the bearer gate", "method": "GET", "path": "/remote/nope", "auth": "none", "expect": {"status": 404, "json": {"ok": false, "error": "not_found"}}},
     {"name": "action: digital_clock_preview without opening", "method": "POST", "path": "/action", "body": "{\"action\":\"digital_clock_preview\",\"open\":false}", "expect": {"status": 200, "json": {"face": "classic", "previousFace": {"color": "white", "style": "classic", "glow": "soft", "font": "light"}, "action": "digital_clock_preview", "ok": true}}},
     {"name": "action: cc_debug fakeState needs a slug", "method": "POST", "path": "/action", "body": "{\"action\":\"cc_debug\",\"fakeState\":{}}", "expect": {"status": 400, "json": {"ok": false, "error": "bad_fakeState"}}},
-    {"name": "action: phone_test_session revoke with none", "method": "POST", "path": "/action", "body": "{\"action\":\"phone_test_session\",\"op\":\"revoke\"}", "expect": {"status": 200, "json": {"action": "phone_test_session", "ok": true, "revoked": 0}}}
+    {"name": "action: phone_test_session revoke with none", "method": "POST", "path": "/action", "body": "{\"action\":\"phone_test_session\",\"op\":\"revoke\"}", "expect": {"status": 200, "json": {"action": "phone_test_session", "ok": true, "revoked": 0}}},
+    {"name": "screensaver drawn: unknown before any photo screen", "method": "GET", "path": "/screensaver/drawn", "expect": {"status": 200, "json": {"ok": true, "drawn": {"state": "unknown"}}}},
+    {"name": "screensaver drawn: needs the token", "method": "GET", "path": "/screensaver/drawn", "auth": "none", "expect": {"status": 401, "json": {"ok": false, "error": "unauthorized"}}},
+    {"name": "method: POST /screensaver/drawn", "method": "POST", "path": "/screensaver/drawn", "expect": {"status": 405, "json": {"ok": false, "error": "method_not_allowed"}}}
   ]
 }

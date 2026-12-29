@@ -39,6 +39,8 @@ internal interface FleetDevice {
   fun memoryHealth(fresh: Boolean): JSONObject
   fun diagSnapshot(): JSONObject
   fun logcat(lines: Int): String
+  /** What the photo screen really draws ([FeatureEvidence.read]). */
+  fun screensaverDrawn(): JSONObject
 }
 
 /** Fleet config and the screensaver/calendar settings (preferences). */

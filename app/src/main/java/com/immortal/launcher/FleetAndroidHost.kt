@@ -19,6 +19,10 @@ import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.Collections
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import org.json.JSONObject
 
 /**
@@ -85,6 +89,26 @@ internal class FleetAndroidHost(private val context: Context) :
 
   override fun diagSnapshot(): JSONObject = FleetDiag.snapshot(context)
   override fun logcat(lines: Int): String = FleetDiag.logcat(lines)
+  override fun screensaverDrawn(): JSONObject = FeatureEvidence.shared.read(::onMainSoon)
+
+  /** [look]'s answer from the main thread, or false when it failed or the main thread was busy too long. */
+  private fun onMainSoon(look: () -> Boolean): Boolean {
+    val task = FutureTask<Boolean> { look() }
+    if (!main.post(task)) return false
+    return try {
+      task.get(MAIN_LOOK_MS, TimeUnit.MILLISECONDS)
+    } catch (_: TimeoutException) {
+      main.removeCallbacks(task)
+      false
+    } catch (_: InterruptedException) {
+      main.removeCallbacks(task)
+      Thread.currentThread().interrupt()
+      false
+    } catch (error: ExecutionException) {
+      Log.w("ImmortalFleet", "could not look at the photo screen", error)
+      false
+    }
+  }
 
   // --- FleetSettings ----------------------------------------------------------
 
@@ -271,6 +295,7 @@ internal class FleetAndroidHost(private val context: Context) :
 
   private companion object {
     const val FRAME_REOPEN_DELAY_MS = 800L
+    const val MAIN_LOOK_MS = 1_000L
 
     /** [FleetActionApi.SCREENS], each to its Activity. */
     val SCREEN_ACTIVITIES: Map<String, Class<*>> = mapOf(
