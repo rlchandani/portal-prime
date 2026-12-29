@@ -93,3 +93,50 @@ class AddOtherAlarmTest {
     assertEquals("Alarm", OtherAlarmDraft().config()!!.label)
   }
 }
+
+/** Tools › Alarm's Change: only the opened alarm changes, and only while it is still the one that was opened. */
+class ChangeOtherAlarmTest {
+  private val saturday = setOf(Calendar.SATURDAY)
+  private fun config(hour: Int, on: Boolean = true) = AlarmConfig.Config(on, hour, 0, "Gym", setOf(Calendar.MONDAY))
+  private fun alarm(id: Int, hour: Int, on: Boolean = true) = MoreAlarms.Alarm(id, config(hour, on))
+  private val wanted = AlarmConfig.Config(true, 9, 45, "Swim", saturday)
+
+  @Test fun onlyTheOpenedAlarmChangesAndKeepsItsId() {
+    val before = listOf(alarm(1, 6), alarm(3, 7), alarm(4, 8, on = false))
+    val after = MoreAlarms.changed(before, 3, wanted, opened = config(7))
+    assertEquals(listOf(before[0], MoreAlarms.Alarm(3, wanted), before[2]), after)
+    assertEquals("the given list is untouched", config(7), before[1].config)
+  }
+
+  @Test fun anAlarmRemovedMeanwhileIsNotBroughtBack() {
+    assertNull(MoreAlarms.changed(listOf(alarm(1, 6)), 2, wanted, opened = config(7)))
+    assertNull(MoreAlarms.changed(emptyList(), 1, wanted, opened = config(6)))
+    assertNull("the main alarm is not in this list", MoreAlarms.changed(listOf(alarm(1, 6)), MoreAlarms.MAIN_ID, wanted, config(6)))
+  }
+
+  @Test fun anotherAlarmThatTookTheSlotMeanwhileIsNotOverwritten() {
+    // Jarvis reuses the slot of a turned-off alarm: the new one must keep ringing.
+    assertNull(MoreAlarms.changed(listOf(alarm(2, 5)), 2, wanted, opened = config(7, on = false)))
+  }
+
+  @Test fun onOrOffIsTheOneSavedNow() {
+    val off = MoreAlarms.changed(listOf(alarm(2, 7, on = false)), 2, wanted, opened = config(7, on = false))
+    assertEquals(wanted.copy(enabled = false), off!!.single().config)
+    val turnedOffMeanwhile = MoreAlarms.changed(listOf(alarm(2, 7, on = false)), 2, wanted, opened = config(7))
+    assertEquals(false, turnedOffMeanwhile!!.single().config.enabled)
+    val turnedOnMeanwhile = MoreAlarms.changed(listOf(alarm(2, 7)), 2, wanted.copy(enabled = false), opened = config(7, on = false))
+    assertEquals(true, turnedOnMeanwhile!!.single().config.enabled)
+  }
+
+  @Test fun savingTheSameChangeAgainIsNotAnError() {
+    // The first try was saved but arming failed, or the screen turned while it saved.
+    val once = MoreAlarms.changed(listOf(alarm(2, 7)), 2, wanted, opened = config(7))!!
+    assertEquals(once, MoreAlarms.changed(once, 2, wanted, opened = config(7)))
+  }
+
+  @Test fun worksWhenEverySlotIsKept() {
+    val full = (1..MoreAlarms.MAX).map { alarm(it, 5 + it) }
+    val after = MoreAlarms.changed(full, MoreAlarms.MAX, wanted, opened = config(5 + MoreAlarms.MAX))!!
+    assertEquals(full.dropLast(1) + MoreAlarms.Alarm(MoreAlarms.MAX, wanted), after)
+  }
+}

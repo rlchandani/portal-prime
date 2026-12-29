@@ -67,6 +67,18 @@ internal object MoreAlarms {
     return put(alarms, Alarm(id, config.copy(enabled = true, label = config.label.trim().ifEmpty { "Alarm" })))
   }
 
+  /**
+   * [alarms] with alarm [id] set to [config], keeping its id and whether it is on now (Tools › Alarm's Change). Null
+   * when the alarm that was [opened] is no longer there: removed, or its slot now holds another one, which Jarvis does
+   * with a turned-off alarm's slot and which must keep ringing. Saving the same change twice is fine.
+   */
+  fun changed(alarms: List<Alarm>, id: Int, config: AlarmConfig.Config, opened: AlarmConfig.Config): List<Alarm>? {
+    val saved = alarms.firstOrNull { it.id == id }?.config ?: return null
+    val wanted = config.copy(enabled = saved.enabled)
+    if (saved != opened.copy(enabled = saved.enabled) && saved != wanted) return null
+    return put(alarms, Alarm(id, wanted))
+  }
+
   /** [alarms] with [alarm] put in its slot (added or replaced). */
   fun put(alarms: List<Alarm>, alarm: Alarm): List<Alarm> =
       (alarms.filterNot { it.id == alarm.id } + alarm).sortedBy { it.id }
