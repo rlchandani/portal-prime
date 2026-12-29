@@ -139,21 +139,23 @@ internal class HearthpaneAlarms(
       if (book.snoozed().isNotEmpty()) return endSnoozes(book.snoozed())
     }
     val snoozedHits = if (all) book.snoozed() else book.snoozed().filter { s -> matches(s, time, label) }
-    snoozedHits.forEach { book.cancelSnooze(it.id) }
     val on = book.all().filter { it.config.enabled }
-    if (on.isEmpty()) return if (snoozedHits.isNotEmpty()) snoozeOff(snoozedHits)
+    if (on.isEmpty()) return if (snoozedHits.isNotEmpty()) endSnoozes(snoozedHits)
         else JSONObject().put("ok", true).put("message", "There's no alarm on.")
+    // Saved as off first: when the disk refuses, the alarm is still on and what is armed still rings.
     if (all) {
       on.forEach { book.remove(it.id) }
+      snoozedHits.forEach { book.cancelSnooze(it.id) }
       return JSONObject().put("ok", true).put("message",
           if (on.size == 1) "Turned off the alarm ${describe(on.single().config)}." else "Turned off all ${on.size} alarms.")
     }
     val gone = when (val picked = pick(on, time, label)) {
       is Pick.One -> listOf(picked.alarm)
       is Pick.Many -> if (time == null && label == null) return needsWhich(on, "Which alarm should go off?") else picked.alarms
-      is Pick.None -> return if (snoozedHits.isNotEmpty()) snoozeOff(snoozedHits) else picked.reply
+      is Pick.None -> return if (snoozedHits.isNotEmpty()) endSnoozes(snoozedHits) else picked.reply
     }
     gone.forEach { book.remove(it.id) }
+    snoozedHits.forEach { book.cancelSnooze(it.id) }
     return JSONObject().put("ok", true).put("message",
         if (gone.size == 1) "Turned off the alarm ${describe(gone.single().config)}."
         else "Turned off ${gone.size} alarms: ${HearthpaneLists.spoken(gone.map { short(it.config) })}.")

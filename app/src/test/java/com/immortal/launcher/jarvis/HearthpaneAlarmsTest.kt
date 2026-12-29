@@ -39,7 +39,10 @@ class HearthpaneAlarmsTest {
         ?.let { (skipped, next) -> com.immortal.launcher.AlarmSkip.Upcoming(alarm, skipped, next) }
         ?: super.upcoming(alarm, nowMs, zone)
     override fun save(alarm: MoreAlarms.Alarm) { saved += alarm; alarms = MoreAlarms.put(alarms, alarm) }
+    /** The disk refuses to turn this alarm off. */
+    var refused: Int? = null
     override fun remove(id: Int) {
+      if (id == refused) throw com.immortal.launcher.AlarmNotSavedException()
       alarms = if (id == MoreAlarms.MAIN_ID) alarms.map { if (it.id == id) it.copy(config = it.config.copy(enabled = false)) else it }
       else alarms.filterNot { it.id == id }
     }
@@ -136,6 +139,21 @@ class HearthpaneAlarmsTest {
     book.ring = AlarmRinging.Ring(0, "Alarm", 0L)
     call("action" to "set", "time" to "08:30")
     assertEquals(1, book.saved.last().id)
+  }
+
+  @Test fun anAlarmTheDiskKeepsOnKeepsItsSnooze() {
+    for (args in listOf(arrayOf<Pair<String, Any>>("time" to "07:00"), arrayOf<Pair<String, Any>>("label" to "gym"),
+        arrayOf<Pair<String, Any>>("all" to true))) {
+      book.on(1, 7, 0, "Gym", AlarmDays.WEEKDAYS)
+      book.snoozes = listOf(snoozed(1, 4, "Gym"))
+      book.refused = 1
+      assertTrue(call("action" to "cancel", *args).has("error"))
+      assertEquals(listOf(1), book.enabled().map { it.id })
+      assertEquals("still to ring again", 1, book.snoozes.size)
+      book.refused = null
+      assertTrue(call("action" to "cancel", *args).getBoolean("ok"))
+      assertTrue(book.enabled().isEmpty() && book.snoozes.isEmpty())
+    }
   }
 
   @Test fun turningEverythingOffIncludesSnoozes() {
