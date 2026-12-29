@@ -185,6 +185,7 @@ object Weather {
     solarDays.clear()
     currentConditions.clear()
     todayConditions.clear()
+    forecasts.clear()
     if (WeatherPlaceConfig.chosen(context) == null)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("resolved_at").apply()
     ToolsDiscoveryCache.clear()
@@ -323,10 +324,17 @@ object Weather {
       runCatching {
             val (lat, lon) = coordinates(context) ?: return null
             // °F or °C per the user's setting (default: follow the device locale).
-            val json = httpGet(forecastUrl(lat, lon, ImmortalSettings.useFahrenheit(context)))
-            parseForecast(json, System.currentTimeMillis(), ImmortalSettings.use24HourClock(context))
+            val url = forecastUrl(lat, lon, ImmortalSettings.useFahrenheit(context))
+            sharedForecast(url, ImmortalSettings.use24HourClock(context)) { httpGet(it) }
           }
           .getOrNull()
+
+  // Home's Weather and Today cards ask at the same moment: they share one download, never a failure.
+  private val forecasts = SingleFlightValueCache<Pair<String, Boolean>, Forecast>(30_000L, 4)
+
+  /** The forecast at [url], read with [get] unless another reader has just done so. Throws when it can't be read. */
+  internal fun sharedForecast(url: String, use24Hour: Boolean, get: (String) -> String): Forecast =
+      forecasts.get(url to use24Hour) { parseForecast(get(url), System.currentTimeMillis(), use24Hour) }
 
   /** The Open-Meteo request for [fetchForecast]; split out so the unit choice can be
    * verified in tests. `timezone=auto` makes the response use the location's local
