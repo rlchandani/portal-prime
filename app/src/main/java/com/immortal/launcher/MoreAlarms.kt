@@ -93,12 +93,15 @@ internal object MoreAlarms {
   fun load(context: Context): List<Alarm> =
       decode(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
 
+  /** [load] once no [edit] is under way, so a list the disk is about to refuse is never armed. */
+  internal fun loadSettled(context: Context): List<Alarm> = synchronized(lock) { load(context) }
+
   fun find(context: Context, id: Int): Alarm? = load(context).firstOrNull { it.id == id }
 
-  /** Applies [change] to the saved list under a lock; returns the saved list. */
+  /** Applies [change] to the saved list under a lock; returns it. Refused by the disk: unchanged, [AlarmNotSavedException]. */
   fun edit(context: Context, change: (List<Alarm>) -> List<Alarm>): List<Alarm> = synchronized(lock) {
     val next = change(load(context))
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, encode(next)).commit()
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).saveAlarm { putString(KEY, encode(next)) }
     next
   }
 

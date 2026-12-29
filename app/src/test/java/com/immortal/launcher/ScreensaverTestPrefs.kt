@@ -16,6 +16,8 @@ internal class ScreensaverTestPrefs(initial: Map<String, Any?> = emptyMap()) : S
     private val values = initial.toMutableMap()
     var writeCount = 0
         private set
+    /** A full or broken disk: as on Android, commit() says false though memory has the new values. */
+    var failCommits = false
     /** Writes that waited for the disk. */
     var commitCount = 0
         private set
@@ -51,7 +53,7 @@ internal class ScreensaverTestPrefs(initial: Map<String, Any?> = emptyMap()) : S
         override fun commit(): Boolean {
             apply()
             commitCount++
-            return true
+            return !failCommits
         }
         override fun apply() {
             if (clear) values.clear()

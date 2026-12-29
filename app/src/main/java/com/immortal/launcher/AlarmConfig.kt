@@ -82,8 +82,9 @@ object AlarmConfig {
 
   fun setDays(c: Context, days: Set<Int>) = write(c) { putStringSet("days", days.map { it.toString() }.toSet()) }
 
+  /** On the disk when it returns; else unchanged, with an [AlarmNotSavedException]. */
   private fun write(c: Context, change: SharedPreferences.Editor.() -> Unit): Unit = synchronized(lock) {
-    prefs(c).edit().apply(change).apply()
+    prefs(c).saveAlarm(change)
   }
 
   private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

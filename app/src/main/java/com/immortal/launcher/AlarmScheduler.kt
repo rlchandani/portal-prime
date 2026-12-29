@@ -57,7 +57,7 @@ object AlarmScheduler {
 
   /** Read and armed under one lock: an overlapping call with an older list can't arm an old time last. */
   private fun rescheduleMore(context: Context, late: Map<Int, String>): Unit = synchronized(moreLock) {
-    val more = runCatching { MoreAlarms.load(context) }.getOrDefault(emptyList())
+    val more = runCatching { MoreAlarms.loadSettled(context) }.getOrDefault(emptyList())
     for (id in 1..MoreAlarms.MAX) arm(context, id, more.firstOrNull { it.id == id }?.config, late[id])
   }
 

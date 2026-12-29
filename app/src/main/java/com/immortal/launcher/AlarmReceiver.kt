@@ -51,8 +51,11 @@ class AlarmReceiver : BroadcastReceiver() {
       // One-shot alarm (no repeat days): turn it off after firing so it doesn't re-arm for the
       // same time tomorrow. Disabling makes nextTrigger return null, so no new alarm is scheduled.
       // One that was saved again meanwhile has yet to ring, so it stays on.
-      if (main) AlarmConfig.turnOffIfStill(context, cfg)
-      else MoreAlarms.edit(context) { all -> all.map { if (it.id == id && it.config == cfg) it.copy(config = it.config.copy(enabled = false)) else it } }
+      // If the disk refuses, it is still on everywhere and is armed for its next time.
+      runCatching {
+        if (main) AlarmConfig.turnOffIfStill(context, cfg)
+        else MoreAlarms.edit(context) { all -> all.map { if (it.id == id && it.config == cfg) it.copy(config = it.config.copy(enabled = false)) else it } }
+      }.onFailure { Log.w("ImmortalAlarm", "alarm $id not switched off after its ring", it) }
     }
     // Re-arm the next matching weekday (a no-op for a now-disabled one-shot).
     if (main) AlarmScheduler.reschedule(context, cancelSnooze = false) else AlarmScheduler.rescheduleMore(context)
