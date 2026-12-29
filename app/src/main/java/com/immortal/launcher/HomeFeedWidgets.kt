@@ -208,20 +208,16 @@ internal fun ImmortalNewsWidget(modifier: Modifier = Modifier, maxRows: Int = 5)
   var feeds by remember { mutableStateOf(NewsConfig.load(context)) }
   // First read happens in the remember init above; only re-read on later resumes (an edit on return).
   OnResumeAfterFirstComposition { feeds = NewsConfig.load(context) }
-  val headlines by
-      produceHomeState<List<NewsFeed.Headline>?>(initialValue = null, feeds) {
+  val loader = remember(context) { NewsLoader.of(context) }
+  val news by
+      produceHomeState<NewsByFeed>(initialValue = emptyMap(), feeds) {
         while (true) {
-          value =
-              withContext(Dispatchers.IO) {
-                // Interleave feeds so no single source dominates the (short) list.
-                feeds.map {
-                  kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                  NewsFeed.fetch(context, it.url)
-                }.let(::interleave)
-              }
-          homeRefreshDelay(if (value.isNullOrEmpty()) 60_000L else 30L * 60 * 1000)
+          val read = loader.load(feeds, value) { value = it }
+          homeRefreshDelay(if (read.values.all { it.isEmpty() }) 60_000L else 30L * 60 * 1000)
         }
       }
+  // Interleave feeds so no single source dominates the (short) list.
+  val headlines = remember(feeds, news) { newsLists(feeds, news)?.let(::interleave) }
   val openEditor: () -> Unit = { context.openApprovedHomeSettings("news") }
   val openArticle: (String?) -> Unit = { link ->
     if (link.isNullOrBlank()) openEditor()

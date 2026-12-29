@@ -302,12 +302,14 @@ internal fun LearnedNewsWidget(snap: InterestWidgetsHome.Snapshot, modifier: Mod
   OnResumeAfterFirstComposition { feeds = NewsConfig.load(context) }
   val hiding = rememberLearnedHiding(snap.scope)
   val topics = snap.picks.topics.filterNot { it.surface in hiding.hidden }
-  val own by produceHomeState<List<List<NewsFeed.Headline>>?>(initialValue = null, feeds) {
+  val loader = remember(context) { NewsLoader.of(context) }
+  val news by produceHomeState<NewsByFeed>(initialValue = emptyMap(), feeds) {
     while (true) {
-      value = withContext(Dispatchers.IO) { feeds.map { NewsFeed.fetch(context, it.url) } }
-      homeRefreshDelay(if (value.isNullOrEmpty()) 60_000L else 30L * 60 * 1000)
+      val read = loader.load(feeds, value) { value = it }
+      homeRefreshDelay(if (read.isEmpty()) 60_000L else 30L * 60 * 1000)
     }
   }
+  val own = remember(feeds, news) { newsLists(feeds, news) }
   val learned by produceHomeState<List<Pair<InterestWidgets.Item, List<InterestWidgets.Dated>>>?>(initialValue = null, topics) {
     while (true) {
       value = withContext(Dispatchers.IO) { runCatching { InterestWidgetsHome.topics(topics) }.getOrDefault(emptyList()) }
