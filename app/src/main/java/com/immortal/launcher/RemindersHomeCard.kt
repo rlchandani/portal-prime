@@ -64,7 +64,7 @@ internal fun PersonalRemindersCard(ui: WhosThereUi, p: WhosTherePerson, modifier
   val clock = rememberReminderScreenClock(state)
   PersonalCardFrame(modifier, "Reminders", {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      AddChip { sheet = ReminderVisibility.OpenSheet.over(null, ui.view) }
+      AddChip { sheet = ReminderVisibility.OpenSheet(null, openedHidden = ui.hidePrivate) }
       if (card.hasPrivate) OwnerChip(null, "Just you", lock = true) else OwnerChip(p)
     }
   }) {
@@ -76,7 +76,7 @@ internal fun PersonalRemindersCard(ui: WhosThereUi, p: WhosTherePerson, modifier
       card.rows.forEach { row ->
         androidx.compose.runtime.key(row.reminder.id) {
           ReminderRow(row, ReminderDue.homeTag(row, clock.nowMs, clock.zone, clock.use24), onEdit = {
-            sheet = ReminderVisibility.OpenSheet.over(row.reminder, ui.view)
+            sheet = ReminderVisibility.OpenSheet(row.reminder, openedHidden = ui.hidePrivate)
           })
         }
       }
@@ -86,10 +86,13 @@ internal fun PersonalRemindersCard(ui: WhosThereUi, p: WhosTherePerson, modifier
       PrivatePill(card.privateHidden, ui.canReveal)
     }
   }
-  // Decided while drawing, so a private sheet is gone in the same picture as its row.
-  val shown = sheet?.under(ui.view, ui.hidePrivate, state, p, ui.people)
+  // Decided while drawing, so a private sheet is covered in the same picture as its row.
+  val shown = sheet?.under(ui.hidePrivate, state, p, ui.people)
   SideEffect { if (sheet != shown) sheet = shown }
-  if (shown != null) ReminderEditSheet(shown.reminder, p, ui.people) { sheet = null }
+  if (shown != null) {
+    val cover = ReminderSheetCover(whosThereLabel(ui), ui.canReveal) { shown.covered(ui.hidePrivate, state, it) }
+    ReminderEditSheet(shown.reminder, p, ui.people, cover) { sheet = null }
+  }
 }
 
 @Composable

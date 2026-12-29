@@ -50,34 +50,24 @@ internal object ReminderVisibility {
   }
 
   /**
-   * The sheet open over a personal Home: a new reminder ([reminder] null; it may be private, the default there) or one
-   * being edited. [othersNear] and [unsure] ("Is this you?"): already so when it was opened, and ever since.
+   * The sheet open over a personal Home: a new reminder ([reminder] null) or one being edited. [openedHidden]: private
+   * items were hidden when it was opened, the person's own choice, and have been ever since.
    */
-  data class OpenSheet(val reminder: Reminder?, val othersNear: Boolean, val unsure: Boolean) {
-    /**
-     * This sheet under [view], or null when it must close: its reminder is no longer open here, or it may be private
-     * and others arrived or the owner is in doubt. Private items hiding again by themselves ("Show" ending, a call)
-     * is no reason: the same people are there, and the owner would lose what they typed.
-     */
-    fun under(view: WhosThereView, hidePrivate: Boolean, s: ReminderState, person: WhosTherePerson,
-        people: List<WhosTherePerson>): OpenSheet? {
+  data class OpenSheet(val reminder: Reminder?, val openedHidden: Boolean) {
+    /** This sheet now, or null when it must close: its reminder is no longer open here. */
+    fun under(hidePrivate: Boolean, s: ReminderState, person: WhosTherePerson, people: List<WhosTherePerson>): OpenSheet? {
       // From the store, not the card: an earlier reminder can push this one off the visible rows.
-      val now = reminder?.let { r ->
-        s.reminders[r.id]?.takeIf { it.open && (it.household || belongsTo(it, person, people)) } ?: return null
-      }
-      val maybePrivate = !person.role.parentManaged && (now == null || now.private)
-      val newcomer = !othersNear && beside(view)
-      val newDoubt = !unsure && inDoubt(view)
-      if (maybePrivate && hidePrivate && (newcomer || newDoubt)) return null
-      return copy(othersNear = othersNear && beside(view), unsure = unsure && inDoubt(view))
+      val here = reminder == null ||
+          s.reminders[reminder.id]?.let { it.open && (it.household || belongsTo(it, person, people)) } == true
+      return if (here) copy(openedHidden = openedHidden && hidePrivate) else null
     }
 
-    companion object {
-      fun over(reminder: Reminder?, view: WhosThereView) = OpenSheet(reminder, beside(view), inDoubt(view))
-
-      private fun beside(view: WhosThereView) = view !is WhosThereView.Personal || view.othersNear
-      private fun inDoubt(view: WhosThereView) = view is WhosThereView.Personal && view.confirm
-    }
+    /**
+     * Must it be covered, its draft kept? While private items hide, when it may be private: the form says so
+     * ([draftPrivate]), or what is saved does, until the change is saved too. A new one may always be: it began private.
+     */
+    fun covered(hidePrivate: Boolean, s: ReminderState, draftPrivate: Boolean): Boolean =
+        hidePrivate && !openedHidden && (draftPrivate || reminder == null || s.reminders[reminder.id]?.private == true)
   }
 
   /**

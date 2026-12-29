@@ -15,6 +15,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.immortal.launcher.ui.theme.LocalApprovedPalette
@@ -36,17 +38,23 @@ import kotlinx.coroutines.withContext
 /**
  * Add or edit a reminder on the Portal: what, who it's for (an enrolled person or the household),
  * an optional day and time, and Private (on by default for adults and teens; never for kids or
- * the household). [existing] null adds; [forPerson] preselects the owner.
+ * the household). [existing] null adds; [forPerson] preselects the owner. A personal Home gives a [cover].
  */
 @Composable
 internal fun ReminderEditSheet(existing: Reminder?, forPerson: WhosTherePerson?, people: List<WhosTherePerson>,
-                               onDismiss: () -> Unit) {
-  key(existing?.id) { ReminderSheetContent(existing, forPerson, people, onDismiss) }
+                               cover: ReminderSheetCover? = null, onDismiss: () -> Unit) {
+  key(existing?.id) { ReminderSheetContent(existing, forPerson, people, cover, onDismiss) }
 }
+
+/**
+ * What hides the sheet from others: [why], whether the owner may tap Show, and whether it [hides] a draft whose Private
+ * switch is on or off.
+ */
+internal class ReminderSheetCover(val why: String, val canReveal: Boolean, val hides: (draftPrivate: Boolean) -> Boolean)
 
 @Composable
 private fun ReminderSheetContent(existing: Reminder?, forPerson: WhosTherePerson?, people: List<WhosTherePerson>,
-                                 onDismiss: () -> Unit) {
+                                 cover: ReminderSheetCover?, onDismiss: () -> Unit) {
   val context = LocalContext.current.applicationContext
   val scope = rememberCoroutineScope()
   val use24 = remember { ImmortalSettings.use24HourClock(context) }
@@ -57,7 +65,6 @@ private fun ReminderSheetContent(existing: Reminder?, forPerson: WhosTherePerson
   }
   var busy by remember { mutableStateOf(false) }
   var error by remember { mutableStateOf<String?>(null) }
-  val owner = form.owner(existing, people)
 
   fun save() {
     val draft = when (val save = form.save(existing, people, ReminderStore.clock(), TimeZone.getDefault())) {
@@ -78,7 +85,14 @@ private fun ReminderSheetContent(existing: Reminder?, forPerson: WhosTherePerson
     }
   }
 
+  // Covered, the form isn't drawn at all: nothing to read, also not for a screen reader. The draft stays in [form].
+  val covering = cover?.takeIf { it.hides(form.private) }
   ToolsSheet(if (existing == null) "New reminder" else "Edit reminder", { if (!busy) onDismiss() }, actions = {
+    if (covering != null) {
+      ToolsButton("Close", enabled = !busy) { onDismiss() }
+      if (covering.canReveal) ToolsButton("Show", primary = true) { WhosThere.reveal() }
+      return@ToolsSheet
+    }
     if (existing != null) ToolsButton("Delete", destructive = true, enabled = !busy) {
       busy = true
       scope.launch {
@@ -90,17 +104,38 @@ private fun ReminderSheetContent(existing: Reminder?, forPerson: WhosTherePerson
     ToolsButton("Cancel", enabled = !busy) { onDismiss() }
     ToolsButton(if (existing == null) "Add reminder" else "Save", primary = true, enabled = !busy) { save() }
   }) {
-    ToolsField("What to remember", form.title, { form = form.copy(title = it.take(ReminderLimits.TITLE_MAX * 2)) }, enabled = !busy)
-    ToolsChoice("For", form.ownerLabel(existing, people), form.ownerOptions(existing, people)) {
-      form = form.withOwner(it, existing, people)
+    if (covering != null) CoveredReminder(covering.why)
+    else {
+      ReminderFields(form, existing, people, use24, enabled = !busy) { form = it }
+      EverydayError(error)
     }
-    ToolsChoice("When", form.dayLabel(), form.dayOptions().map { it.first }) { form = form.withDay(it) }
-    if (form.dayOffset != null) ToolsField("Time (blank for ${ReminderDue.defaultTime(use24)})", form.time,
-        { form = form.copy(time = it.take(12)) }, enabled = !busy)
-    if (form.mayBePrivate(existing, people)) PrivateRow(form.private, form.ownerLabel(existing, people)) { form = form.copy(private = it) }
-    else if (owner != null) ToolsText("${owner.name}’s reminders are never private. Parents can see everything.", secondary = true)
-    EverydayError(error)
   }
+}
+
+@Composable
+private fun CoveredReminder(why: String) {
+  val keyboard = LocalSoftwareKeyboardController.current
+  LaunchedEffect(keyboard) { keyboard?.hide() }
+  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    WhosThereGlyph(WtGlyph.LOCK, LocalApprovedPalette.current.secondary)
+    ToolsText(why, secondary = true)
+  }
+}
+
+@Composable
+private fun ReminderFields(form: ReminderSheetForm, existing: Reminder?, people: List<WhosTherePerson>, use24: Boolean,
+                           enabled: Boolean, onChange: (ReminderSheetForm) -> Unit) {
+  val owner = form.owner(existing, people)
+  ToolsField("What to remember", form.title, { onChange(form.copy(title = it.take(ReminderLimits.TITLE_MAX * 2))) }, enabled = enabled)
+  ToolsChoice("For", form.ownerLabel(existing, people), form.ownerOptions(existing, people)) {
+    onChange(form.withOwner(it, existing, people))
+  }
+  ToolsChoice("When", form.dayLabel(), form.dayOptions().map { it.first }) { onChange(form.withDay(it)) }
+  if (form.dayOffset != null) ToolsField("Time (blank for ${ReminderDue.defaultTime(use24)})", form.time,
+      { onChange(form.copy(time = it.take(12))) }, enabled = enabled)
+  if (form.mayBePrivate(existing, people))
+    PrivateRow(form.private, form.ownerLabel(existing, people)) { onChange(form.copy(private = it)) }
+  else if (owner != null) ToolsText("${owner.name}’s reminders are never private. Parents can see everything.", secondary = true)
 }
 
 @Composable

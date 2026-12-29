@@ -30,48 +30,52 @@ class ReminderPolicyTest {
 
   // ---- visibility ----
 
-  private val alone = WhosThereView.Personal(maya.id, othersNear = false)
-  private val near = alone.copy(othersNear = true)
-  private val unsure = alone.copy(confirm = true)
+  private fun sheet(r: Reminder?, hidden: Boolean = false) = ReminderVisibility.OpenSheet(r, openedHidden = hidden)
 
-  private fun sheet(r: Reminder?, view: WhosThereView = alone) = ReminderVisibility.OpenSheet.over(r, view)
+  private fun ReminderVisibility.OpenSheet.then(hidePrivate: Boolean, s: ReminderState = state) = under(hidePrivate, s, maya, people)
 
-  private fun ReminderVisibility.OpenSheet.then(view: WhosThereView, hidePrivate: Boolean, s: ReminderState = state) =
-      under(view, hidePrivate, s, maya, people)
+  private fun stateWith(r: Reminder) = ReminderState(state.reminders + (r.id to r))
 
-  @Test fun aPrivateSheetClosesWhenOthersArriveOrTheOwnerIsInDoubt() {
+  @Test fun aSheetThatMayBePrivateIsCoveredExactlyWhilePrivateItemsHide() {
     listOf(sheet(null), sheet(clinic)).forEach { open ->
-      assertNull("someone joined", open.then(near, hidePrivate = true))
-      assertNull("is this you?", open.then(unsure, hidePrivate = true))
-      assertEquals("a call started", open, open.then(alone, hidePrivate = true))
-      assertEquals("others may see private items here", open, open.then(near, hidePrivate = false))
+      assertFalse(open.covered(hidePrivate = false, state, draftPrivate = true))
+      assertTrue("someone came, a call, Show ended", open.covered(hidePrivate = true, state, draftPrivate = true))
+      assertEquals("and stays open", open, open.then(hidePrivate = true))
     }
     listOf(ReminderFixtures.milk, bins).forEach { r ->
-      assertEquals("not private", sheet(r), sheet(r).then(near, hidePrivate = true))
+      assertFalse("not private", sheet(r).covered(hidePrivate = true, state, draftPrivate = false))
     }
   }
 
-  @Test fun aSheetOpenedBesideOthersStaysWhenShowEndsButNotForTheNextArrival() {
-    listOf(sheet(null, near), sheet(clinic, near)).forEach { open ->
-      assertEquals("Show ended", open, open.then(near, hidePrivate = false)?.then(near, hidePrivate = true))
-      assertNull("they left, then someone came", open.then(alone, hidePrivate = false)?.then(near, hidePrivate = true))
-    }
+  @Test fun thePrivateSwitchInTheFormCountsAndSoDoesWhatIsSaved() {
+    assertTrue("switched to private", sheet(bins).covered(hidePrivate = true, state, draftPrivate = true))
+    assertTrue("switched off, not saved yet", sheet(clinic).covered(hidePrivate = true, state, draftPrivate = false))
+    assertTrue("a new one, switched off", sheet(null).covered(hidePrivate = true, state, draftPrivate = false))
+    assertTrue("made private on another Portal", sheet(ReminderFixtures.milk)
+        .covered(hidePrivate = true, stateWith(ReminderFixtures.milk.copy(private = true)), draftPrivate = false))
   }
 
-  @Test fun someoneArrivingWhileShowRunsClosesItWhenPrivateItemsHideAgain() =
-      assertNull(sheet(clinic).then(near, hidePrivate = false)?.then(near, hidePrivate = true))
+  @Test fun aSheetOpenedWhilePrivateItemsWereHiddenIsUsableUntilTheyHaveShownOnce() {
+    val open = sheet(null, hidden = true)
+    assertEquals(open, open.then(hidePrivate = true))
+    assertFalse("their own choice", open.covered(hidePrivate = true, state, draftPrivate = true))
+    val shown = requireNotNull(open.then(hidePrivate = false))
+    assertFalse(shown.covered(hidePrivate = false, state, draftPrivate = true))
+    assertEquals(shown, shown.then(hidePrivate = true))
+    assertTrue(shown.covered(hidePrivate = true, state, draftPrivate = true))
+  }
 
   @Test fun anEditSheetFollowsItsReminderNotTheVisibleRows() {
     val earlier = (1..ReminderVisibility.HOME_ROWS).map { reminder("rearly000$it", "Earlier $it", maya, due = NOW + it) }
     val crowded = ReminderState(state.reminders + earlier.associateBy { it.id })
     assertTrue(ReminderVisibility.homeCard(crowded, maya, people, false).rows.none { it.reminder.id == clinic.id })
-    assertEquals("pushed off the card", sheet(clinic), sheet(clinic).then(alone, hidePrivate = false, s = crowded))
-    fun with(r: Reminder) = ReminderState(state.reminders + (r.id to r))
-    assertNull("done", sheet(clinic).then(alone, false, with(clinic.copy(done = true))))
-    assertNull("deleted", sheet(clinic).then(alone, false, with(clinic.copy(deleted = true))))
-    assertNull("someone else's now", sheet(clinic).then(alone, false, with(clinic.copy(person = arjun.id, personName = arjun.name))))
-    assertNull("made private while others are coming in", sheet(ReminderFixtures.milk)
-        .then(near, true, with(ReminderFixtures.milk.copy(private = true))))
+    assertEquals("pushed off the card", sheet(clinic), sheet(clinic).then(hidePrivate = false, s = crowded))
+    listOf(false, true).forEach { hide ->
+      assertNull("done", sheet(clinic).then(hide, stateWith(clinic.copy(done = true))))
+      assertNull("deleted", sheet(clinic).then(hide, stateWith(clinic.copy(deleted = true))))
+      assertNull("someone else's now",
+          sheet(clinic).then(hide, stateWith(clinic.copy(person = arjun.id, personName = arjun.name))))
+    }
   }
 
   @Test fun aReminderBelongsByIdOrByNameWhenThisPortalDoesntKnowTheId() {

@@ -135,21 +135,25 @@ private fun Card(card: PersonalCard, ui: WhosThereUi, use24: Boolean, modifier: 
   is PersonalCard.ShowMine -> ShowMineCard(card.people, modifier)
 }
 
+/** Whose Home this is, or why private items are hidden on it. */
+internal fun whosThereLabel(ui: WhosThereUi): String {
+  val names = WhosThereViewPolicy.people(ui.view).mapNotNull { ui.person(it)?.name }
+  return when {
+    ui.view is WhosThereView.Family -> "Shared things only while you’re all here"
+    (ui.view as? WhosThereView.Personal)?.confirm == true -> "Is this you, ${names.firstOrNull()}? Private items stay hidden until you say so"
+    (ui.view as? WhosThereView.Personal)?.picked == true ->
+      "Private items stay hidden until the camera recognises ${names.firstOrNull().orEmpty()}"
+    ui.hidePrivate && ui.canReveal -> "Someone else is here, so private items are hidden"
+    else -> "Just for ${names.firstOrNull().orEmpty()}"
+  }
+}
+
 /** "For Maya · Not you?" — the correction is always one tap away. */
 @Composable
 private fun NotYouRow(ui: WhosThereUi, onNotYou: () -> Unit) {
   // 72 dp so the pills keep the 64 dp touch floor (the 56 dp row squeezed them to 48).
   Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-    val names = WhosThereViewPolicy.people(ui.view).mapNotNull { ui.person(it)?.name }
-    val label = when {
-      ui.view is WhosThereView.Family -> "Shared things only while you’re all here"
-      (ui.view as? WhosThereView.Personal)?.confirm == true -> "Is this you, ${names.firstOrNull()}? Private items stay hidden until you say so"
-      (ui.view as? WhosThereView.Personal)?.picked == true ->
-        "Private items stay hidden until the camera recognises ${names.firstOrNull().orEmpty()}"
-      ui.hidePrivate && ui.canReveal -> "Someone else is here, so private items are hidden"
-      else -> "Just for ${names.firstOrNull().orEmpty()}"
-    }
-    Text(label, color = ApprovedHomePalette.Secondary, fontSize = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    Text(whosThereLabel(ui), color = ApprovedHomePalette.Secondary, fontSize = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f))
     if ((ui.view as? WhosThereView.Personal)?.confirm == true) ApprovedHomePillButton("Yes, it’s me") { WhosThere.confirm() }
     Spacer(Modifier.width(12.dp))
