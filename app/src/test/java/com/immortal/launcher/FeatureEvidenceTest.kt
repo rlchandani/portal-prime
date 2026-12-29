@@ -7,9 +7,11 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.res.Resources
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.View
 import android.widget.FrameLayout
@@ -198,7 +200,11 @@ class FeatureEvidenceTest {
     f.set("captionPanel", Mockito.mock(LinearLayout::class.java))
     f.set("captionDate", label("day"))
     f.work.start()
-    screen.resume()
+    // The real way there: covered, then uncovered.
+    f.renderer.setHostActive(false)
+    assertEquals("unknown", state(read()))
+    f.renderer.setHostActive(true)
+    assertEquals("now", state(read()))
     f.renderer.setPhotoDate("day")
     f.renderer.setPhotoDate("day", place = "place")
     assertEquals(1, read().getInt("photosWithDate"))
@@ -210,6 +216,73 @@ class FeatureEvidenceTest {
     val o = read()
     assertEquals("earlier", state(o))
     assertEquals(1L, o.getLong("ageSeconds"))
+    f.renderer.setHostActive(true)
+    assertEquals("now", state(read()))
+  }
+
+  // --- split glance ------------------------------------------------------------------------------
+
+  @Test fun aSplitPanelUnderADreamIsNotOnScreenAndComesBackAfterIt() = splitPanel { panel ->
+    panel.setHostActive(true)
+    panel.start()
+    assertEquals("now", state(readShared()))
+    assertEquals("split-glance", readShared().getString("face"))
+    // Its window stays visible all along: only the host's word tells.
+    panel.setHostActive(false)
+    assertEquals("earlier", state(readShared()))
+    panel.setHostActive(true)
+    assertEquals("now", state(readShared()))
+    panel.stop()
+    assertEquals("earlier", state(readShared()))
+    panel.setHostActive(true)
+    assertEquals("a stopped panel stays gone", "earlier", state(readShared()))
+  }
+
+  @Test fun aSplitPanelStartedWhileCoveredWaits() = splitPanel { panel ->
+    panel.setHostActive(false)
+    panel.start()
+    assertEquals("unknown", state(readShared()))
+    panel.setHostActive(true)
+    assertEquals("now", state(readShared()))
+  }
+
+  @Test fun theFrameTellsTheSplitPanelWhenItIsCovered() {
+    val rig = PhotoFrameGoldenRig(mapOf("mode" to ScreensaverConfig.MODE_SPLIT_GLANCE, "interval_sec" to 17))
+    try {
+      rig.create(); rig.buildQuietly(); rig.start()
+      rig.hostActive(false)
+      rig.hostActive(true)
+      val told = rig.out.filter { it.startsWith("SplitGlancePanel1.setHostActive") || it == "SplitGlancePanel1.start()" }
+      assertEquals(listOf("SplitGlancePanel1.setHostActive(true)", "SplitGlancePanel1.start()",
+          "SplitGlancePanel1.setHostActive(false)", "SplitGlancePanel1.setHostActive(true)"), told)
+    } finally { rig.close() }
+  }
+
+  private fun readShared() = FeatureEvidence.shared.read { it() }
+
+  /** The real panel's start, stop and cover handling over mocked views: its constructor needs real ones. */
+  private fun splitPanel(test: (SplitGlancePanel) -> Unit) {
+    val panel = Mockito.mock(SplitGlancePanel::class.java, Mockito.CALLS_REAL_METHODS)
+    fun set(name: String, make: (Class<*>) -> Any) = SplitGlancePanel::class.java.getDeclaredField(name)
+        .apply { isAccessible = true }.let { it.set(panel, make(it.type)) }
+    set("view") {
+      Mockito.mock(LinearLayout::class.java).also { v ->
+        Mockito.`when`(v.isAttachedToWindow).thenReturn(true)
+        Mockito.`when`(v.isShown).thenReturn(true)
+        Mockito.`when`(v.alpha).thenReturn(1f)
+        Mockito.`when`(v.windowVisibility).thenReturn(View.VISIBLE)
+      }
+    }
+    set("weatherRange") { label("range") }
+    set("ui") { Mockito.mock(Handler::class.java) }
+    set("tick") { Mockito.mock(it) }
+    Mockito.mockStatic(SystemClock::class.java).use {
+      try { test(panel) } finally {
+        panel.stop()
+        // The app-wide record: leave it as a fresh start for the other suites.
+        FeatureEvidence.shared.open { null }
+      }
+    }
   }
 
   /** The look runs from the fleet's read and as a screen leaves: never from a tick, a frame or a layout. */
@@ -253,6 +326,9 @@ class FeatureEvidenceTest {
     val metrics = Mockito.mock(DisplayMetrics::class.java).apply { density = 1.5f; scaledDensity = 1.5f }
     Mockito.`when`(context.resources).thenReturn(resources)
     Mockito.`when`(resources.displayMetrics).thenReturn(metrics)
+    // The renderer's tick reads the kitchen timer.
+    val prefs = Mockito.mock(SharedPreferences::class.java)
+    Mockito.`when`(context.getSharedPreferences(Mockito.anyString(), Mockito.anyInt())).thenReturn(prefs)
     Mockito.mockStatic(Looper::class.java).use { loops ->
       loops.`when`<Looper> { Looper.getMainLooper() }.thenReturn(Mockito.mock(Looper::class.java))
       Mockito.mockConstruction(Handler::class.java).use {

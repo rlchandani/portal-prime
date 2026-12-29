@@ -46,11 +46,12 @@ internal class SplitGlancePanel(private val context: Context) {
   }
   /** What this panel really draws, for the fleet; null while stopped. */
   private var drawn: FeatureEvidence.Screen? = null
+  /** False while something covers the frame, such as a dream over Home, whose window stays visible. */
+  private var hostActive = true
   val view: LinearLayout = object : LinearLayout(context) {
-    // The panel isn't told when its host is covered; its window is.
     override fun onWindowVisibilityChanged(visibility: Int) {
       super.onWindowVisibilityChanged(visibility)
-      if (visibility == View.VISIBLE) drawn?.resume() else drawn?.leave()
+      if (visibility == View.VISIBLE && hostActive) drawn?.resume() else drawn?.leave()
     }
   }.apply {
     orientation = LinearLayout.VERTICAL
@@ -152,7 +153,7 @@ internal class SplitGlancePanel(private val context: Context) {
     if (running) return
     running = true
     view.visibility = View.VISIBLE
-    drawn = FeatureEvidence.shared.open(::lookAtPanel).also { it.resume() }
+    drawn = FeatureEvidence.shared.open(::lookAtPanel).also { if (hostActive) it.resume() }
     tick.run()
   }
 
@@ -164,6 +165,12 @@ internal class SplitGlancePanel(private val context: Context) {
     !DrawnViews.windowUp(view, leaving) -> null
     !DrawnViews.shown(view) -> DrawnFace(FeatureEvidence.HIDDEN)
     else -> DrawnFace(FeatureEvidence.SPLIT, highLow = DrawnViews.text(weatherRange))
+  }
+
+  /** Whether this panel is the one on screen. Only [drawn] follows it: nothing shown changes. */
+  fun setHostActive(active: Boolean) {
+    hostActive = active
+    if (active) drawn?.resume() else drawn?.leave()
   }
 
   fun stop() {
