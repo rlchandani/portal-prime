@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,9 +35,10 @@ import kotlinx.coroutines.withContext
 
 private const val SAVE_ERROR = "Couldn’t save the alarm. Try again."
 private const val FULL = "You have ${MoreAlarms.MAX} other alarms. Remove one to add another."
+private const val GONE = "This alarm is gone."
 private const val MAX_LABEL = 40
 
-/** The Add alarm sheet's draft: what was typed and tapped, kept across recomposition until Save or Cancel. */
+/** The Add and Change alarm sheets' draft: what was typed and tapped, kept across recomposition until Save or Cancel. */
 internal data class OtherAlarmDraft(val hour: String = "7", val minute: String = "0", val days: Set<Int> = emptySet(),
     val label: String = "") {
   /** The alarm to add, or null while the hour or minute isn't a valid number. Pure. */
@@ -45,7 +48,44 @@ internal data class OtherAlarmDraft(val hour: String = "7", val minute: String =
     return AlarmConfig.Config(true, h, m, label.trim().take(MAX_LABEL).ifEmpty { "Alarm" }, days)
   }
 
+  /**
+   * [opened] with this draft's edits, still on or off as it was; null while the time isn't valid. A label too long for
+   * the field is kept whole unless it was edited. Pure.
+   */
+  fun changed(opened: AlarmConfig.Config): AlarmConfig.Config? {
+    val edited = config() ?: return null
+    return edited.copy(enabled = opened.enabled, label = if (label == of(opened).label) opened.label else edited.label)
+  }
+
   fun toggled(day: Int) = copy(days = if (day in days) days - day else days + day)
+
+  /** Saved across rotation as plain text; [ofParts] reads it back. */
+  fun parts(): List<String> = listOf(hour, minute, label) + days.sorted().map { it.toString() }
+
+  companion object {
+    /** The Change sheet filled in from [saved]; the default label is an empty field, as in Add. */
+    fun of(saved: AlarmConfig.Config) = OtherAlarmDraft(saved.hour.toString(), saved.minute.toString(), saved.days,
+        if (saved.label == "Alarm") "" else saved.label.take(MAX_LABEL))
+
+    fun ofParts(parts: List<String>): OtherAlarmDraft? = if (parts.size < 3) null
+        else OtherAlarmDraft(parts[0], parts[1], parts.drop(3).mapNotNull { it.toIntOrNull() }.toSet(), parts[2])
+  }
+}
+
+private val OtherAlarmDraftSaver = listSaver<OtherAlarmDraft, String>(
+    save = { it.parts() }, restore = { OtherAlarmDraft.ofParts(it) })
+
+/**
+ * Saves [config] over the alarm that was [opened] and re-arms the other alarms; its snooze stays. False, with nothing
+ * changed or re-armed, when that alarm is gone ([MoreAlarms.changed]).
+ */
+internal fun saveChangedAlarm(context: Context, opened: MoreAlarms.Alarm, config: AlarmConfig.Config): Boolean {
+  var found = false
+  MoreAlarms.edit(context) { all ->
+    MoreAlarms.changed(all, opened.id, config, opened.config)?.also { found = true } ?: all
+  }
+  if (found) AlarmScheduler.rescheduleMore(context)
+  return found
 }
 
 /** "On weekdays · Gym", "Once": the repeat, then the label when it isn't the default. Pure. */
@@ -56,7 +96,7 @@ internal fun otherAlarmSubtitle(c: AlarmConfig.Config): String {
 
 /**
  * Tools › Alarm's "Other alarms": the alarms beyond the main one ([MoreAlarms], added by Jarvis), each with its time,
- * repeat and label, Turn on/off and Remove (asks first). Laid out like Tools › Timers' running list; it stacks under
+ * repeat and label, Change, Turn on/off and Remove (asks first). Laid out like Tools › Timers' running list; it stacks under
  * Repeat in a narrow pane, so it fits the Portal+ and the Mini either way up. Saved edits re-arm only these alarms.
  */
 @Composable
@@ -74,11 +114,12 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
   }
   var removeId by rememberSaveable { mutableStateOf<Int?>(null) }
   var adding by rememberSaveable { mutableStateOf(false) }
-  var draftHour by rememberSaveable { mutableStateOf("7") }
-  var draftMinute by rememberSaveable { mutableStateOf("0") }
-  var draftDays by rememberSaveable { mutableStateOf(emptyList<Int>()) }
-  var draftLabel by rememberSaveable { mutableStateOf("") }
-  val draft = OtherAlarmDraft(draftHour, draftMinute, draftDays.toSet(), draftLabel)
+  var addDraft by rememberSaveable(stateSaver = OtherAlarmDraftSaver) { mutableStateOf(OtherAlarmDraft()) }
+  // Change has its own draft, so nothing typed there turns up in Add. The alarm is kept as it was when opened.
+  var changing by rememberSaveable { mutableStateOf(false) }
+  var openedJson by rememberSaveable { mutableStateOf<String?>(null) }
+  var changeDraft by rememberSaveable(stateSaver = OtherAlarmDraftSaver) { mutableStateOf(OtherAlarmDraft()) }
+  val opened = remember(openedJson) { MoreAlarms.decode(openedJson).firstOrNull() }
 
   fun change(turnedOff: Int?, edit: (List<MoreAlarms.Alarm>) -> List<MoreAlarms.Alarm>) {
     operations.run(SAVE_ERROR, task = {
@@ -90,6 +131,17 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
     }
   }
 
+  fun openChange(alarm: MoreAlarms.Alarm) {
+    // Reopened after the sheet was only hidden, the same alarm keeps what was typed.
+    val json = MoreAlarms.encode(listOf(alarm))
+    if (json != openedJson) {
+      openedJson = json
+      changeDraft = OtherAlarmDraft.of(alarm.config)
+    }
+    operations.error = null
+    changing = true
+  }
+
   EverydayPanel("Other alarms", modifier, fill = fill, scroll = fill) {
     val list = alarms.orEmpty()
     if (list.isEmpty()) {
@@ -98,6 +150,7 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
     list.forEachIndexed { index, alarm ->
       if (index > 0) EverydayDivider()
       OtherAlarmRow(alarm, enabled = !operations.busy, use24 = use24,
+          onChange = { openChange(alarm) },
           onToggle = { change(alarm.id.takeIf { alarm.config.enabled }) { all -> all.map { if (it.id == alarm.id) it.copy(config = it.config.copy(enabled = !it.config.enabled)) else it } } },
           onRemove = { removeId = alarm.id })
     }
@@ -109,43 +162,39 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
       }
     }
     if (full) ToolsText(FULL, secondary = true)
-    EverydayError(operations.error.takeUnless { removeId != null || adding })
+    EverydayError(operations.error.takeUnless { removeId != null || adding || changing })
   }
 
   if (adding) {
-    val config = draft.config()
-    fun close() {
-      adding = false
-      draftHour = "7"; draftMinute = "0"; draftDays = emptyList(); draftLabel = ""
+    OtherAlarmSheet("Add alarm", addDraft, operations, onEdit = { edit -> addDraft = edit(addDraft) },
+        onDismiss = { adding = false }, onCancel = { adding = false; addDraft = OtherAlarmDraft() }) {
+      addDraft.config()?.let { config ->
+        operations.run(SAVE_ERROR, task = {
+          var added = false
+          MoreAlarms.edit(context) { all -> MoreAlarms.add(all, config)?.also { added = true } ?: all }
+          check(added) { "no free alarm slot" }
+          AlarmScheduler.rescheduleMore(context)
+        }) { revision++; adding = false; addDraft = OtherAlarmDraft() }
+      }
     }
-    EverydaySheet("Add alarm", onDismiss = { if (!operations.busy) adding = false }, actions = {
-      ToolsButton("Cancel", enabled = !operations.busy) { close() }
-      ToolsButton("Save", primary = true, enabled = !operations.busy && config != null) {
-        if (config != null) {
-          operations.run(SAVE_ERROR, task = {
-            var added = false
-            MoreAlarms.edit(context) { all -> MoreAlarms.add(all, config)?.also { added = true } ?: all }
-            check(added) { "no free alarm slot" }
-            AlarmScheduler.rescheduleMore(context)
-          }) { revision++; close() }
+  }
+
+  if (changing && opened != null) {
+    fun close(forget: Boolean) {
+      changing = false
+      // Nothing is left to change, so neither the message nor the draft is kept.
+      val gone = operations.error == GONE
+      if (gone) operations.error = null
+      if (gone || forget) openedJson = null
+    }
+    OtherAlarmSheet("Change alarm", changeDraft, operations, onEdit = { edit -> changeDraft = edit(changeDraft) },
+        onDismiss = { close(forget = false) }, onCancel = { close(forget = true) }) {
+      changeDraft.changed(opened.config)?.let { config ->
+        operations.run(SAVE_ERROR, task = { saveChangedAlarm(context, opened, config) }) { saved ->
+          revision++
+          if (saved) close(forget = true) else operations.error = GONE
         }
       }
-    }) {
-      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        Column(Modifier.weight(1f)) {
-          EverydayNumberField("Hour", draftHour, 0, 23, 7, wrap = true, enabled = !operations.busy) { draftHour = it }
-        }
-        Column(Modifier.weight(1f)) {
-          EverydayNumberField("Minute", draftMinute, 0, 59, 0, wrap = true, enabled = !operations.busy) { draftMinute = it }
-        }
-      }
-      Spacer(Modifier.height(24.dp))
-      ToolsText("Repeat: choose days, or leave all off for a one-time alarm.", secondary = true)
-      Spacer(Modifier.height(12.dp))
-      EverydayDayChips(draft.days, enabled = !operations.busy) { day -> draftDays = draft.toggled(day).days.sorted() }
-      Spacer(Modifier.height(24.dp))
-      ToolsField("Label (optional)", draftLabel, { draftLabel = it.take(MAX_LABEL) }, enabled = !operations.busy)
-      EverydayError(operations.error)
     }
   }
 
@@ -153,7 +202,7 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
     val selected = alarms?.firstOrNull { it.id == id }
     ToolsConfirm(
         "Remove this alarm?",
-        selected?.let { "Remove the ${clockText(it.config, use24)} alarm? Your other alarms stay on." } ?: "This alarm is gone.",
+        selected?.let { "Remove the ${clockText(it.config, use24)} alarm? Your other alarms stay on." } ?: GONE,
         confirmLabel = "Remove alarm",
         onDismiss = { removeId = null },
         onConfirm = { removeId = null; if (selected != null) change(id) { all -> all.filterNot { it.id == id } } },
@@ -161,10 +210,38 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
   }
 }
 
+/** The Add and Change alarm sheet; [onEdit] applies one edit to the current draft. */
+@Composable
+private fun OtherAlarmSheet(title: String, draft: OtherAlarmDraft, operations: EverydayOperations,
+    onEdit: ((OtherAlarmDraft) -> OtherAlarmDraft) -> Unit, onDismiss: () -> Unit, onCancel: () -> Unit, onSave: () -> Unit) {
+  val enabled = !operations.busy
+  EverydaySheet(title, onDismiss = { if (!operations.busy) onDismiss() }, actions = {
+    ToolsButton("Cancel", enabled = enabled, onClick = onCancel)
+    ToolsButton("Save", primary = true, enabled = enabled && draft.config() != null, onClick = onSave)
+  }) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+      Column(Modifier.weight(1f)) {
+        EverydayNumberField("Hour", draft.hour, 0, 23, 7, wrap = true, enabled = enabled) { text -> onEdit { it.copy(hour = text) } }
+      }
+      Column(Modifier.weight(1f)) {
+        EverydayNumberField("Minute", draft.minute, 0, 59, 0, wrap = true, enabled = enabled) { text -> onEdit { it.copy(minute = text) } }
+      }
+    }
+    Spacer(Modifier.height(24.dp))
+    ToolsText("Repeat: choose days, or leave all off for a one-time alarm.", secondary = true)
+    Spacer(Modifier.height(12.dp))
+    EverydayDayChips(draft.days, enabled = enabled) { day -> onEdit { it.toggled(day) } }
+    Spacer(Modifier.height(24.dp))
+    ToolsField("Label (optional)", draft.label, { text -> onEdit { it.copy(label = text.take(MAX_LABEL)) } }, enabled = enabled)
+    EverydayError(operations.error)
+  }
+}
+
 private fun clockText(c: AlarmConfig.Config, use24: Boolean) = AlarmWords.time(c.hour, c.minute, use24)
 
 @Composable
-private fun OtherAlarmRow(alarm: MoreAlarms.Alarm, enabled: Boolean, use24: Boolean, onToggle: () -> Unit, onRemove: () -> Unit) {
+private fun OtherAlarmRow(alarm: MoreAlarms.Alarm, enabled: Boolean, use24: Boolean, onChange: () -> Unit,
+    onToggle: () -> Unit, onRemove: () -> Unit) {
   val c = alarm.config
   Column(Modifier.fillMaxWidth().heightIn(min = 100.dp).padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -175,6 +252,7 @@ private fun OtherAlarmRow(alarm: MoreAlarms.Alarm, enabled: Boolean, use24: Bool
       EverydayValue(clockText(c, use24), size = 56)
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+      ToolsButton("Change", enabled = enabled, onClick = onChange)
       ToolsButton(if (c.enabled) "Turn off" else "Turn on", enabled = enabled, onClick = onToggle)
       ToolsButton("Remove", destructive = true, enabled = enabled, onClick = onRemove)
     }

@@ -7,9 +7,12 @@
 package com.immortal.launcher
 
 import com.immortal.launcher.jarvis.AlarmDays
+import java.util.Calendar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -64,5 +67,109 @@ class OtherAlarmDraftTest {
     assertEquals("Every day", subtitle(AlarmDays.EVERY_DAY, ""))
     assertEquals("On weekdays · Gym", subtitle(AlarmDays.WEEKDAYS, "Gym"))
     assertFalse("the default label is never shown", subtitle(emptySet(), "Alarm").contains("·"))
+  }
+
+  private val long = "Take the blue bins out to the street before the lorry comes"
+  private fun saved(on: Boolean = true, label: String = "Gym", days: Set<Int> = AlarmDays.WEEKDAYS) =
+      AlarmConfig.Config(on, hour = 6, minute = 5, label = label, days = days)
+
+  @Test fun aSavedAlarmOpenedAndSavedUntouchedIsTheSameAlarm() {
+    for (alarm in listOf(saved(), saved(on = false), saved(days = emptySet()), saved(label = "Alarm"), saved(label = long),
+        saved(label = ""))) {
+      assertEquals(alarm, OtherAlarmDraft.of(alarm).changed(alarm))
+    }
+  }
+
+  @Test fun theSheetIsFilledInFromTheAlarm() {
+    assertEquals(OtherAlarmDraft("6", "5", AlarmDays.WEEKDAYS, "Gym"), OtherAlarmDraft.of(saved()))
+    assertEquals("the default label stays an empty field, as in Add", "", OtherAlarmDraft.of(saved(label = "Alarm")).label)
+    assertEquals(long.take(40), OtherAlarmDraft.of(saved(label = long)).label)
+  }
+
+  @Test fun changesReplaceTimeDaysAndLabelButNeverTurnTheAlarmOn() {
+    val off = saved(on = false)
+    val changed = OtherAlarmDraft.of(off).copy(hour = "23", minute = "59", days = emptySet(), label = " Swim ").changed(off)
+    assertEquals(AlarmConfig.Config(false, 23, 59, "Swim", emptySet()), changed)
+    assertNull("a half-typed time is not saved", OtherAlarmDraft.of(off).copy(hour = "").changed(off))
+  }
+
+  @Test fun aCutOffLongLabelIsSavedOnlyWhenEdited() {
+    val alarm = saved(label = long)
+    assertEquals(long, OtherAlarmDraft.of(alarm).copy(hour = "8").changed(alarm)!!.label)
+    assertEquals("Bins", OtherAlarmDraft.of(alarm).copy(label = "Bins").changed(alarm)!!.label)
+  }
+
+  @Test fun clearingTheLabelGivesTheDefault() {
+    assertEquals("Alarm", OtherAlarmDraft.of(saved()).copy(label = "  ").changed(saved())!!.label)
+  }
+
+  @Test fun theDraftSurvivesRotation() {
+    for (draft in listOf(OtherAlarmDraft(), OtherAlarmDraft("", "7x", setOf(7, 1), "Gym, early"))) {
+      assertEquals(draft, OtherAlarmDraft.ofParts(draft.parts()))
+    }
+    assertNull(OtherAlarmDraft.ofParts(listOf("7")))
+  }
+}
+
+/** Saving a change re-arms the other alarms only, on a Portal with a fake AlarmManager. */
+class ChangeOtherAlarmArmingTest {
+  private val device = AlarmTestDevice()
+  private val first = MoreAlarms.Alarm(1, AlarmConfig.Config(true, 6, 0, "Gym", AlarmDays.EVERY_DAY))
+  private val second = MoreAlarms.Alarm(2, AlarmConfig.Config(true, 9, 0, "Swim", AlarmDays.EVERY_DAY))
+  private val wanted = AlarmConfig.Config(true, 7, 30, "Gym", AlarmDays.EVERY_DAY)
+
+  private fun AlarmTestDevice.start(vararg alarms: MoreAlarms.Alarm) {
+    put(AlarmConfig.PREFS, "enabled" to true, "hour" to 5, "minute" to 0)
+    MoreAlarms.edit(context) { alarms.toList() }
+    AlarmScheduler.reschedule(context)
+  }
+
+  private fun clock(atMs: Long): Pair<Int, Int> = Calendar.getInstance().apply { timeInMillis = atMs }
+      .let { it.get(Calendar.HOUR_OF_DAY) to it.get(Calendar.MINUTE) }
+
+  @Test fun theNewTimeIsArmedAndTheOthersKeepTheirs() = device.use {
+    start(first, second)
+    val main = alarm()
+    val other = alarm(2)!!.atMs
+    assertTrue(saveChangedAlarm(context, first, wanted))
+    assertEquals(7 to 30, clock(alarm(1)!!.atMs))
+    assertEquals(clock(other), clock(alarm(2)!!.atMs))
+    assertSame("the main alarm is not armed again", main, alarm())
+    assertEquals(listOf(first.copy(config = wanted), second), MoreAlarms.load(context))
+  }
+
+  @Test fun anAlarmThatIsOffStaysOffAndUnarmed() = device.use {
+    val off = first.copy(config = first.config.copy(enabled = false))
+    start(off, second)
+    assertTrue(saveChangedAlarm(context, off, wanted))
+    assertNull(alarm(1))
+    assertEquals(wanted.copy(enabled = false), MoreAlarms.find(context, 1)!!.config)
+  }
+
+  @Test fun aPendingSnoozeStays() = device.use {
+    start(first)
+    AlarmScheduler.snooze(context, 1, "Gym", 9)
+    val snoozed = snooze(1)
+    assertNotNull(snoozed)
+    assertTrue(saveChangedAlarm(context, first, wanted))
+    assertSame(snoozed, snooze(1))
+    assertTrue(1 in ledger().snoozes)
+  }
+
+  @Test fun aSlotTakenByAnotherAlarmKeepsThatAlarmArmed() = device.use {
+    val off = first.copy(config = first.config.copy(enabled = false))
+    val jarvis = MoreAlarms.Alarm(1, AlarmConfig.Config(true, 4, 15, "Airport", emptySet()))
+    start(jarvis)
+    val armed = alarm(1)
+    assertFalse(saveChangedAlarm(context, off, wanted))
+    assertSame(armed, alarm(1))
+    assertEquals(listOf(jarvis), MoreAlarms.load(context))
+  }
+
+  @Test fun aRemovedAlarmIsNotSavedAgain() = device.use {
+    start(second)
+    assertFalse(saveChangedAlarm(context, first, wanted))
+    assertNull(alarm(1))
+    assertEquals(listOf(second), MoreAlarms.load(context))
   }
 }
