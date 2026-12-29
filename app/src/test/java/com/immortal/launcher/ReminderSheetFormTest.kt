@@ -178,7 +178,7 @@ class ReminderSheetFormTest {
    */
   @Test fun aFormNeverOutlivesItsSheetOrMovesToAnotherReminder() {
     val sheet = source("ReminderEditSheet.kt")
-    assertTrue("key(existing?.id) { ReminderSheetContent(existing, forPerson, people, onDismiss) }" in sheet)
+    assertTrue("key(existing?.id) { ReminderSheetContent(existing, forPerson, people, cover, onDismiss) }" in sheet)
     assertFalse("rememberSaveable" in sheet)
   }
 

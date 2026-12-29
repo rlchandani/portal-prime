@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -64,7 +65,7 @@ internal fun PersonalRemindersCard(ui: WhosThereUi, p: WhosTherePerson, modifier
   val clock = rememberReminderScreenClock(state)
   PersonalCardFrame(modifier, "Reminders", {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      AddChip { sheet = ReminderVisibility.OpenSheet(null, openedHidden = ui.hidePrivate) }
+      AddChip { sheet = ReminderVisibility.OpenSheet.over(null, ui) }
       if (card.hasPrivate) OwnerChip(null, "Just you", lock = true) else OwnerChip(p)
     }
   }) {
@@ -76,7 +77,7 @@ internal fun PersonalRemindersCard(ui: WhosThereUi, p: WhosTherePerson, modifier
       card.rows.forEach { row ->
         androidx.compose.runtime.key(row.reminder.id) {
           ReminderRow(row, ReminderDue.homeTag(row, clock.nowMs, clock.zone, clock.use24), onEdit = {
-            sheet = ReminderVisibility.OpenSheet(row.reminder, openedHidden = ui.hidePrivate)
+            sheet = ReminderVisibility.OpenSheet.over(row.reminder, ui)
           })
         }
       }
@@ -87,10 +88,10 @@ internal fun PersonalRemindersCard(ui: WhosThereUi, p: WhosTherePerson, modifier
     }
   }
   // Decided while drawing, so a private sheet is covered in the same picture as its row.
-  val shown = sheet?.under(ui.hidePrivate, state, p, ui.people)
+  val shown = sheet?.under(ui, state, p)
   SideEffect { if (sheet != shown) sheet = shown }
   if (shown != null) {
-    val cover = ReminderSheetCover(whosThereLabel(ui), ui.canReveal) { shown.covered(ui.hidePrivate, state, it) }
+    val cover = ReminderSheetCover(whosThereLabel(ui), ui.canReveal) { shown.covered(ui, state, p, it) }
     ReminderEditSheet(shown.reminder, p, ui.people, cover) { sheet = null }
   }
 }
@@ -103,7 +104,9 @@ private fun ReminderRow(row: ReminderVisibility.Row, tag: String?, onEdit: () ->
   val fade by animateFloatAsState(if (ticked) 0.45f else 1f, tween(TICK_SETTLE_MS.toInt()), label = "tick")
   val r = row.reminder
   val bar = ApprovedHomePalette.Chrome
-  Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).graphicsLayer { alpha = fade }, verticalAlignment = Alignment.CenterVertically) {
+  // The bars only cover what is drawn: a screen reader must not get the title or the time either.
+  val covered = if (row.redacted) Modifier.clearAndSetSemantics { contentDescription = "Private reminder" } else Modifier
+  Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).graphicsLayer { alpha = fade }.then(covered), verticalAlignment = Alignment.CenterVertically) {
     val box = RoundedCornerShape(8.dp)
     Box(Modifier.size(52.dp).tvFocusable(RoundedCornerShape(14.dp), focusScale = 1f, ringColor = ApprovedHomePalette.Accent,
         enabled = !row.redacted && !ticked) {
@@ -112,7 +115,7 @@ private fun ReminderRow(row: ReminderVisibility.Row, tag: String?, onEdit: () ->
         delay(TICK_SETTLE_MS)
         withContext(Dispatchers.IO) { runCatching { RemindersFeature.setDone(context, r.id, true) } }
       }
-    }.semantics { contentDescription = if (row.redacted) "Private reminder" else "Mark ${r.title} done" },
+    }.semantics { contentDescription = "Mark ${r.title} done" },
         contentAlignment = Alignment.Center) {
       Box(Modifier.size(26.dp).clip(box).background(if (ticked) ApprovedHomePalette.Accent else androidx.compose.ui.graphics.Color.Transparent)
           .approvedOutline(box), contentAlignment = Alignment.Center) {

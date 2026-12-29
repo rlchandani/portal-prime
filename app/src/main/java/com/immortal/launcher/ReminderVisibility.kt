@@ -49,25 +49,43 @@ internal object ReminderVisibility {
     return HomeCard(rows, rows.count { it.redacted }, mine.any { it.private }, mine.size + household.size)
   }
 
+  /** Why private items hide on a personal Home. */
+  enum class HideReason { OTHERS_NEAR, IN_DOUBT, CALL }
+
+  private fun hideReasons(ui: WhosThereUi): Set<HideReason> {
+    val home = ui.view as? WhosThereView.Personal
+    return setOfNotNull(HideReason.OTHERS_NEAR.takeIf { home == null || home.othersNear },
+        HideReason.IN_DOUBT.takeIf { home != null && (home.confirm || home.picked) }, HideReason.CALL.takeIf { ui.inCall })
+  }
+
   /**
-   * The sheet open over a personal Home: a new reminder ([reminder] null) or one being edited. [openedHidden]: private
-   * items were hidden when it was opened, the person's own choice, and have been ever since.
+   * The sheet open over a personal Home: a new reminder ([reminder] null) or one being edited. [accepted]: why private
+   * items were hidden when it was opened, the person's own choice; null when they weren't, or once that no longer counts.
    */
-  data class OpenSheet(val reminder: Reminder?, val openedHidden: Boolean) {
+  data class OpenSheet(val reminder: Reminder?, val accepted: Set<HideReason>?) {
     /** This sheet now, or null when it must close: its reminder is no longer open here. */
-    fun under(hidePrivate: Boolean, s: ReminderState, person: WhosTherePerson, people: List<WhosTherePerson>): OpenSheet? {
+    fun under(ui: WhosThereUi, s: ReminderState, person: WhosTherePerson): OpenSheet? {
       // From the store, not the card: an earlier reminder can push this one off the visible rows.
       val here = reminder == null ||
-          s.reminders[reminder.id]?.let { it.open && (it.household || belongsTo(it, person, people)) } == true
-      return if (here) copy(openedHidden = openedHidden && hidePrivate) else null
+          s.reminders[reminder.id]?.let { it.open && (it.household || belongsTo(it, person, ui.people)) } == true
+      if (!here) return null
+      // A reason that ended is a new one when it comes back: somebody else may have come.
+      val now = hideReasons(ui)
+      return copy(accepted = now.takeIf { ui.hidePrivate && accepted?.containsAll(it) == true })
     }
 
     /**
      * Must it be covered, its draft kept? While private items hide, when it may be private: the form says so
      * ([draftPrivate]), or what is saved does, until the change is saved too. A new one may always be: it began private.
+     * Kids have nothing private.
      */
-    fun covered(hidePrivate: Boolean, s: ReminderState, draftPrivate: Boolean): Boolean =
-        hidePrivate && !openedHidden && (draftPrivate || reminder == null || s.reminders[reminder.id]?.private == true)
+    fun covered(ui: WhosThereUi, s: ReminderState, person: WhosTherePerson, draftPrivate: Boolean): Boolean =
+        ui.hidePrivate && accepted == null && !person.role.parentManaged &&
+            (draftPrivate || reminder == null || s.reminders[reminder.id]?.private == true)
+
+    companion object {
+      fun over(reminder: Reminder?, ui: WhosThereUi) = OpenSheet(reminder, if (ui.hidePrivate) hideReasons(ui) else null)
+    }
   }
 
   /**

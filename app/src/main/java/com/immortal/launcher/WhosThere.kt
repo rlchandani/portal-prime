@@ -40,6 +40,7 @@ internal data class WhosThereUi(
     val previewWanted: Boolean = false,
     /** When the latest personal view began (drives the "Hi Maya" chip). */
     val greetedAtMs: Long = 0L,
+    val inCall: Boolean = false,
 ) {
   fun person(id: String): WhosTherePerson? = people.firstOrNull { it.id == id }
   val owner: WhosTherePerson? get() = (view as? WhosThereView.Personal)?.let { person(it.personId) }
@@ -461,7 +462,7 @@ internal object WhosThere {
         lastGlanceDark = lastDark, lastGlanceCovered = lastCovered, nowMs = now))
     val p = privacy(c)
     ui.value = WhosThereUi(indicator, view, h.people, WhosTherePrivacy.hidePrivate(p), WhosTherePrivacy.canReveal(p),
-        previewWanted = pendingTrigger != null || glance != null, greetedAtMs = greetedAtMs)
+        previewWanted = pendingTrigger != null || glance != null, greetedAtMs = greetedAtMs, inCall = p.inCall)
     // Unreadable counts as on, as in JarvisMemory.accessNow.
     val kids = runCatching { ControlCenterConfig.load(c).kids }.getOrDefault(true)
     val learning = runCatching { com.immortal.launcher.memory.JarvisMemory.enabled(c) }.getOrDefault(false)
