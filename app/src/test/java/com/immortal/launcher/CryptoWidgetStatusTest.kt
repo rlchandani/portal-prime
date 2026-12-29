@@ -34,6 +34,11 @@ class CryptoWidgetStatusTest {
     assertEquals(30L * 60 * 1000, CryptoWidgetStatus.nextRefreshMs(CryptoLoad.Loaded(listOf(btc))))
   }
 
+  @Test fun savedPricesAfterAFailureRetrySoonToo() {
+    assertEquals(60_000L, CryptoWidgetStatus.nextRefreshMs(CryptoLoad.Loaded(listOf(btc), atMs = 1L, failed = true)))
+    assertNull("they stay visible", CryptoWidgetStatus.message(1, CryptoLoad.Loaded(listOf(btc), atMs = 1L, failed = true)))
+  }
+
   @Test fun quotesOfALoadAreEmptyUnlessLoaded() {
     assertEquals(emptyList<CryptoFeed.Quote>(), CryptoLoad.Failed.quotes)
     assertEquals(listOf(btc), CryptoLoad.Loaded(listOf(btc)).quotes)
