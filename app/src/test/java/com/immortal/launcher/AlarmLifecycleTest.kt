@@ -385,4 +385,50 @@ class AlarmLifecycleTest {
     assertTrue(alarm()!!.atMs > System.currentTimeMillis() + 60 * 60_000L)
     assertTrue("the other alarm is still late", alarm(2)!!.atMs <= System.currentTimeMillis())
   }
+
+  @Test fun theMainAlarmIsReadAndArmedUnderItsLock() = device.use {
+    AlarmConfig.save(context, once(120))
+    val alarms = context.getSystemService(android.app.AlarmManager::class.java)
+    var read = false
+    val mainArmed = mutableListOf<Boolean>()
+    beforeRead(AlarmConfig.PREFS, nth = 1) { read = Thread.holdsLock(AlarmConfig.lock) }
+    org.mockito.Mockito.doAnswer {
+      // The other alarms follow under their own lock, never under both.
+      if (Thread.holdsLock(AlarmScheduler.moreLock)) assertFalse(Thread.holdsLock(AlarmConfig.lock))
+      else mainArmed += Thread.holdsLock(AlarmConfig.lock)
+      alarms
+    }.`when`(context).getSystemService(android.app.AlarmManager::class.java)
+    AlarmScheduler.reschedule(context)
+    assertTrue(read)
+    assertNotNull(alarm())
+    assertTrue(mainArmed.isNotEmpty() && mainArmed.all { it })
+  }
+
+  @Test fun aSaveFromAnotherThreadWaitsForTheSwitchOff() {
+    val prefs = ScreensaverTestPrefs()
+    val rang = AlarmConfig.Config(true, 7, 0, "Work", emptySet())
+    val later = rang.copy(hour = 8)
+    var saving: Thread? = null
+    var opened = 0
+    org.mockito.Mockito.`when`(prefs.context.getSharedPreferences(AlarmConfig.PREFS, android.content.Context.MODE_PRIVATE)).thenAnswer {
+      // Opened twice by the switch-off: to compare, then to write. The save arrives in between.
+      if (saving == null && ++opened == 2) {
+        saving = Thread { AlarmConfig.save(prefs.context, later) }.also { it.start(); it.join(200L) }
+      }
+      prefs
+    }
+    prefs.edit().putBoolean("enabled", true).putInt("hour", 7).putInt("minute", 0).putString("label", "Work").apply()
+    AlarmConfig.turnOffIfStill(prefs.context, rang)
+    saving!!.join(5_000L)
+    assertEquals(later, AlarmConfig.load(prefs.context))
+  }
+
+  @Test fun noAlarmLockIsHeldWhileTheRingOpens() = device.use {
+    AlarmConfig.save(context, once(0))
+    var held: Boolean? = null
+    duringTheRing { held = Thread.holdsLock(AlarmConfig.lock) || Thread.holdsLock(AlarmScheduler.moreLock) }
+    deliver()
+    assertEquals(false, held)
+    assertFalse("used up", AlarmConfig.load(context).enabled)
+  }
 }

@@ -43,8 +43,13 @@ object AlarmScheduler {
   /** Re-arm regular occurrences. Every pending snooze stays unless [cancelSnooze] ends the main alarm's. */
   fun reschedule(context: Context, cancelSnooze: Boolean = false) {
     if (cancelSnooze) cancelSnooze(context, MoreAlarms.MAIN_ID)
-    arm(context, MoreAlarms.MAIN_ID, AlarmConfig.load(context))
+    armMain(context)
     rescheduleMore(context)
+  }
+
+  /** Read and armed under the lock its writes take, so an overlapping call can't arm an old time last. */
+  private fun armMain(context: Context, lateSpec: String? = null): Unit = synchronized(AlarmConfig.lock) {
+    arm(context, MoreAlarms.MAIN_ID, AlarmConfig.load(context), lateSpec)
   }
 
   /** Re-arms only the other alarms (each in its own slot); the main alarm and any snooze are left alone. */
@@ -91,7 +96,7 @@ object AlarmScheduler {
     }
     // With the time and days that were late: one saved again since then gets its new time instead.
     val late = on.filterKeys { it in recovery.late }
-    arm(context, MoreAlarms.MAIN_ID, AlarmConfig.load(context), late[MoreAlarms.MAIN_ID])
+    armMain(context, late[MoreAlarms.MAIN_ID])
     rescheduleMore(context, late)
     SunriseScheduler.arm(context, late = WakeLightState.LEDGER_ID in recovery.late)
     if (recovery.ledger.missed.any { it !in before.missed }) MissedAlarms.notify(context, recovery.ledger)

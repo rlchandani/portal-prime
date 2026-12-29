@@ -8,6 +8,7 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.content.SharedPreferences
 import java.util.Calendar
 
 /**
@@ -18,6 +19,13 @@ import java.util.Calendar
 object AlarmConfig {
 
   internal const val PREFS = "immortal_alarm"
+
+  /**
+   * Held for every write here and while [AlarmScheduler] reads and arms the main alarm. Alarm locks are taken in this
+   * order only: this one or [AlarmScheduler.moreLock] (never both), then [MoreAlarms]' own, then [AlarmLedgerStore]'s.
+   * Never held while a sound starts, a screen opens or anything is waited for except a settings write.
+   */
+  internal val lock = Any()
 
   data class Config(
       val enabled: Boolean,
@@ -40,41 +48,43 @@ object AlarmConfig {
     )
   }
 
-  fun save(context: Context, c: Config) {
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-        .putBoolean("enabled", c.enabled)
-        .putInt("hour", c.hour)
-        .putInt("minute", c.minute)
-        .putString("label", c.label)
-        .putStringSet("days", c.days.map { it.toString() }.toSet())
-        .apply()
+  fun save(context: Context, c: Config) = write(context) {
+    putBoolean("enabled", c.enabled)
+    putInt("hour", c.hour)
+    putInt("minute", c.minute)
+    putString("label", c.label)
+    putStringSet("days", c.days.map { it.toString() }.toSet())
   }
 
   // Per-field setters for the registry: clamping, side-effect-free, (Context, value) signature.
   // The `days` Set<Int> has no scalar setter — it's managed by a bespoke day-picker
   // (the registry models scalars, not sets).
 
-  fun setEnabled(c: Context, on: Boolean) =
-      prefs(c).edit().putBoolean("enabled", on).apply()
+  fun setEnabled(c: Context, on: Boolean) = write(c) { putBoolean("enabled", on) }
 
-  fun setHour(c: Context, h: Int) =
-      prefs(c).edit().putInt("hour", h.coerceIn(0, 23)).apply()
+  /** Turns the alarm off only while it is still [rang]: one saved again meanwhile has yet to ring. */
+  internal fun turnOffIfStill(context: Context, rang: Config): Unit = synchronized(lock) {
+    if (load(context) == rang) setEnabled(context, false)
+  }
 
-  fun setMinute(c: Context, m: Int) =
-      prefs(c).edit().putInt("minute", m.coerceIn(0, 59)).apply()
+  fun setHour(c: Context, h: Int) = write(c) { putInt("hour", h.coerceIn(0, 23)) }
+
+  fun setMinute(c: Context, m: Int) = write(c) { putInt("minute", m.coerceIn(0, 59)) }
 
   /** Save the validated time pair together without replaying other alarm fields. */
   fun setTime(c: Context, hour: Int, minute: Int) {
     require(hour in 0..23) { "Hour must be between 0 and 23" }
     require(minute in 0..59) { "Minute must be between 0 and 59" }
-    prefs(c).edit().putInt("hour", hour).putInt("minute", minute).apply()
+    write(c) { putInt("hour", hour); putInt("minute", minute) }
   }
 
-  fun setLabel(c: Context, label: String) =
-      prefs(c).edit().putString("label", label).apply()
+  fun setLabel(c: Context, label: String) = write(c) { putString("label", label) }
 
-  fun setDays(c: Context, days: Set<Int>) =
-      prefs(c).edit().putStringSet("days", days.map { it.toString() }.toSet()).apply()
+  fun setDays(c: Context, days: Set<Int>) = write(c) { putStringSet("days", days.map { it.toString() }.toSet()) }
+
+  private fun write(c: Context, change: SharedPreferences.Editor.() -> Unit): Unit = synchronized(lock) {
+    prefs(c).edit().apply(change).apply()
+  }
 
   private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 

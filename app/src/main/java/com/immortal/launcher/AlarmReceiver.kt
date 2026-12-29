@@ -51,7 +51,7 @@ class AlarmReceiver : BroadcastReceiver() {
       // One-shot alarm (no repeat days): turn it off after firing so it doesn't re-arm for the
       // same time tomorrow. Disabling makes nextTrigger return null, so no new alarm is scheduled.
       // One that was saved again meanwhile has yet to ring, so it stays on.
-      if (main) { if (AlarmConfig.load(context) == cfg) AlarmConfig.setEnabled(context, false) }
+      if (main) AlarmConfig.turnOffIfStill(context, cfg)
       else MoreAlarms.edit(context) { all -> all.map { if (it.id == id && it.config == cfg) it.copy(config = it.config.copy(enabled = false)) else it } }
     }
     // Re-arm the next matching weekday (a no-op for a now-disabled one-shot).
