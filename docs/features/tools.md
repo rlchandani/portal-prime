@@ -16,6 +16,7 @@ network use free, keyless public endpoints.
 | **Lamp** | Turns the panel into a full-screen warm-white light — a nightlight, reading light, or fill light. Brightness and warmth sliders, plus a red night-light mode; the screen is forced bright and kept awake. (`LampActivity`) |
 | **Bedtime story** | Public-domain children's tales in large, calm text, read aloud with Android's text-to-speech. No network. (`BedtimeStoryActivity`) |
 | **Intercom** | Talk to another Portal on your Wi-Fi — one-way sound from one room to another, streamed directly between devices with no server. If the connection drops it says so, sounds an alert and reconnects. Not a safety device: do not rely on it to watch over anyone. Needs microphone permission the first time. (`IntercomActivity`) |
+| **Alarm** | One main alarm and up to five others, once or on chosen days. With *Skip the next ring* on (Settings › Alarms & Wake, off by default, per Portal) a repeating alarm gets **Skip next**: it stays quiet once and then rings as usual; **Undo** brings the ring back. If in doubt it rings. A sunrise light is not skipped. |
 | **Timers** | Kitchen timers with a live countdown. |
 | **Leave a note** | A sticky note or a quick voice memo, left on the device for the next person. |
 | **Converter** | Units and currency. |

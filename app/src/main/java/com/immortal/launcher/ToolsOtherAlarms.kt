@@ -129,9 +129,10 @@ internal fun otherAlarmSubtitle(c: AlarmConfig.Config): String {
  * Tools › Alarm's "Other alarms": the alarms beyond the main one ([MoreAlarms], added by Jarvis), each with its time,
  * repeat and label, Change, Turn on/off and Remove (asks first). Laid out like Tools › Timers' running list; it stacks under
  * Repeat in a narrow pane, so it fits the Portal+ and the Mini either way up. Saved edits re-arm only these alarms.
+ * [facts] says which of them can skip a ring, or do.
  */
 @Composable
-internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean = false) {
+internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean = false, facts: AlarmWords.Facts? = null) {
   val context = LocalContext.current.applicationContext
   val operations = rememberEverydayOperations()
   val use24 = remember { ImmortalSettings.use24HourClock(context) }
@@ -185,7 +186,10 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
             if (opened?.id == alarm.id) openedJson = null
             change(alarm.id.takeIf { alarm.config.enabled }) { all -> all.map { if (it.id == alarm.id) it.copy(config = it.config.copy(enabled = !it.config.enabled)) else it } }
           },
-          onRemove = { removeId = alarm.id })
+          onRemove = { removeId = alarm.id },
+          skip = AlarmSkipChoice.of(facts, alarm),
+          onSkip = { atMs -> operations.skipNext(context, alarm, atMs) },
+          onUndoSkip = { operations.undoSkip(context, alarm.id) })
     }
     val full = alarms != null && list.size >= MoreAlarms.MAX
     EverydayActions {
@@ -283,7 +287,8 @@ private fun clockText(c: AlarmConfig.Config, use24: Boolean) = AlarmWords.time(c
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun OtherAlarmRow(alarm: MoreAlarms.Alarm, enabled: Boolean, use24: Boolean, onChange: () -> Unit,
-    onToggle: () -> Unit, onRemove: () -> Unit) {
+    onToggle: () -> Unit, onRemove: () -> Unit, skip: AlarmSkipChoice? = null, onSkip: (Long) -> Unit = {},
+    onUndoSkip: () -> Unit = {}) {
   val c = alarm.config
   Column(Modifier.fillMaxWidth().heightIn(min = 100.dp).padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -293,11 +298,13 @@ internal fun OtherAlarmRow(alarm: MoreAlarms.Alarm, enabled: Boolean, use24: Boo
       }
       EverydayValue(clockText(c, use24), size = 56)
     }
+    SkippedRing(skip, enabled = enabled, onUndo = onUndoSkip)
     // On one line where they fit. The turned Mini's right column is too narrow for three: Remove goes below.
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
       ToolsButton("Change", enabled = enabled, onClick = onChange)
       ToolsButton(if (c.enabled) "Turn off" else "Turn on", enabled = enabled, onClick = onToggle)
+      SkipNextButton(skip, enabled = enabled, onSkip = onSkip)
       ToolsButton("Remove", destructive = true, enabled = enabled, onClick = onRemove)
     }
   }
