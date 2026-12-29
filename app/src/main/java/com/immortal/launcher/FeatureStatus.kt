@@ -130,9 +130,17 @@ object FeatureRegistry {
           stage = FeatureStage.EXPERIMENTAL,
           note = "Automated tests cover it; nobody has slept through a skipped ring on a Portal yet.")
 
+  val NOTE_ON_HOME =
+      FeatureStatus(
+          id = "note_on_home",
+          title = "Show the note from Tools on Home",
+          stage = FeatureStage.EXPERIMENTAL,
+          note = "Automated tests cover it; nobody has left a note this way on a Portal yet.")
+
   val all: List<FeatureStatus> =
       listOf(HOME_ASSISTANT_EXTRAS, WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK, SPOKEN_ANNOUNCEMENTS, SWIPE_PHOTOS,
-          PHOTO_DATE, LARGE_WEATHER, RAIN_CHANCE, WAVE_PHOTO, ROOM_PICTURE, SKIP_NEXT_RING)
+          PHOTO_DATE, LARGE_WEATHER, RAIN_CHANCE, WAVE_PHOTO, ROOM_PICTURE, SKIP_NEXT_RING,
+          NOTE_ON_HOME)
 
   /** Not a registered switch (someone has to use, add or allow them here); their status is shown where they are found. */
   val withoutSwitch: Set<FeatureStatus> = setOf(WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK, ROOM_PICTURE)

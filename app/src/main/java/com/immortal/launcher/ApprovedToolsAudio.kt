@@ -228,6 +228,7 @@ internal fun ToolsNotesContent() {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     ToolsButton("Save note", primary = true, modifier = Modifier.weight(1f)) {
                         NotesConfig.saveText(context, text)
+                        NoteOnHome.saved(context, text)
                         savedText = text
                         savedNotice = true
                     }
@@ -331,6 +332,7 @@ internal fun ToolsNotesContent() {
         ToolsConfirm("Clear this note?", "Clear the saved note and the message in this editor?",
             "Clear note", { clearText = false }) {
             NotesConfig.clearText(context)
+            NoteOnHome.saved(context, "")
             text = ""
             savedText = ""
             savedNotice = true
