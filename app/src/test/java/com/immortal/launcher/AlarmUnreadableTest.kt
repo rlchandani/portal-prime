@@ -192,6 +192,22 @@ class AlarmUnreadableTest {
     }
   }
 
+  @Test fun undoingTheSkipOfAnAlarmThatCantBeReadLeavesItArmed() = device.use {
+    AlarmSkipConfig.setEnabled(context, true)
+    start()
+    for (id in listOf(main, 1)) AlarmScheduler.skipNext(context, MoreAlarms.Alarm(id, daily), first)
+    val following = alarm()!!.atMs
+    assertTrue(following > first)
+    damage()
+    assertEquals(AlarmSkip.Undone.NOT_SKIPPED, AlarmScheduler.undoSkip(context, main))
+    AlarmSkipConfig.setEnabled(context, false)
+    AlarmScheduler.endSkips(context)
+    assertTrue(AlarmSkipStore.load(context).isEmpty())
+    for (id in listOf(main, 1)) assertEquals("$id", following, ledger().armed.getValue(id).atMs)
+    AlarmScheduler.recover(context)
+    for (id in listOf(main, 1)) assertEquals("$id", following, alarm(id)!!.atMs)
+  }
+
   /** A change the disk is about to refuse is in memory for a moment; the ring must not take that for the truth. */
   @Test fun theRingReadsItsAlarmUnderTheLockItIsArmedWith() {
     for (id in listOf(main, 1)) AlarmTestDevice().use {

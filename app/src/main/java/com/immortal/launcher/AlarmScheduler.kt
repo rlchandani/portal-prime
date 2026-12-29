@@ -165,11 +165,14 @@ object AlarmScheduler {
     val asked = AlarmSkipStore.load(context)[id] ?: return AlarmSkip.Undone.NOT_SKIPPED
     val tapped = clock()
     return locked(id) {
-      val cfg = savedConfig(context, id)
+      val cfg = runCatching { savedConfig(context, id) }.onFailure { Log.w(TAG, "alarm $id can't be read", it) }.getOrNull()
       val owedMs = owed(asked, cfg, tapped)
       val counted = owedMs != null || (cfg != null && asked.undecided(cfg, tapped))
       val removed = runCatching { AlarmSkipStore.remove(context, id) }
       removed.onFailure { Log.w(TAG, "alarm $id: skip not removed from the disk", it) }
+      // Kept only by its ledger entry ([keptUnread]), so that must stay.
+      if (cfg?.enabled != true && unreadable(context, id))
+        return@locked if (tapped.wallMs >= asked.atMs) AlarmSkip.Undone.TOO_LATE else AlarmSkip.Undone.NOT_SKIPPED
       AlarmLedgerStore.edit(context) { it.withoutComing(id, tapped) }
       arm(context, id, cfg, now = clock(), owedMs = owedMs)
       if (counted) removed.onFailure { throw SkipNotForgottenException(it) }
