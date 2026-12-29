@@ -305,7 +305,11 @@ object AlarmScheduler {
     val now = clock()
     var recovery = AlarmLedger.Recovery(AlarmLedger(), emptyMap(), emptySet())
     val before = AlarmLedgerStore.load(context)
-    AlarmLedgerStore.edit(context) { ledger -> ledger.recovered(now, on, ringLive = AlarmRinging.current() != null).also { recovery = it }.ledger }
+    // Only the old ones: [keptUnread] rings one that was due a moment ago.
+    val unread = before.armed.keys.filter { it in MoreAlarms.MAIN_ID..MoreAlarms.MAX && it !in on && unreadable(context, it) }.toSet()
+    AlarmLedgerStore.edit(context) { ledger ->
+      ledger.missedUnread(unread, now).recovered(now, on, ringLive = AlarmRinging.current() != null).also { recovery = it }.ledger
+    }
     recovery.snoozeDelays.forEach { (id, delay) ->
       armSnooze(context, id, recovery.ledger.snoozes[id]?.label ?: "Alarm", delay)
     }

@@ -126,8 +126,29 @@ class AlarmUnreadableTest {
       }
       reboot()
       AlarmScheduler.recover(context)
-      if (minutesAgo == 3) assertTrue(alarm()!!.atMs <= System.currentTimeMillis()) else assertNull(alarm())
+      if (minutesAgo == 3) {
+        assertTrue(alarm()!!.atMs <= System.currentTimeMillis())
+        assertTrue(ledger().missed.isEmpty())
+      } else {
+        assertNull(alarm())
+        AlarmScheduler.recover(context)
+        assertEquals("said once", listOf(AlarmLedger.Missed(main, "Work", due)), ledger().missed)
+        assertTrue(ledger().armed.isEmpty())
+      }
     }
+  }
+
+  @Test fun anAlarmReallyRemovedIsNotCalledMissed() = device.use {
+    val due = System.currentTimeMillis() - 30 * 60_000L
+    AlarmConfig.save(context, daily.copy(enabled = false))
+    MoreAlarms.edit(context) { emptyList() }
+    AlarmLedgerStore.edit(context) {
+      val before = AlarmLedger.Moment(due - 1, 5L, boot)
+      it.armedFor(main, "Work", AlarmLedger.spec(daily), due, before).armedFor(1, "Work", AlarmLedger.spec(daily), due, before)
+    }
+    reboot()
+    AlarmScheduler.recover(context)
+    assertTrue(ledger().missed.isEmpty())
   }
 
   @Test fun turningEverythingOffTurnsOffWhatCantBeRead() = device.use {
