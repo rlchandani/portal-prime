@@ -9,6 +9,8 @@ package com.immortal.launcher
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -191,8 +193,8 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
         onDismiss = { close(forget = false) }, onCancel = { close(forget = true) }) {
       changeDraft.changed(opened.config)?.let { config ->
         operations.run(SAVE_ERROR, task = { saveChangedAlarm(context, opened, config) }) { saved ->
+          if (saved) close(forget = true) else { operations.error = GONE }
           revision++
-          if (saved) close(forget = true) else operations.error = GONE
         }
       }
     }
@@ -239,8 +241,9 @@ private fun OtherAlarmSheet(title: String, draft: OtherAlarmDraft, operations: E
 
 private fun clockText(c: AlarmConfig.Config, use24: Boolean) = AlarmWords.time(c.hour, c.minute, use24)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OtherAlarmRow(alarm: MoreAlarms.Alarm, enabled: Boolean, use24: Boolean, onChange: () -> Unit,
+internal fun OtherAlarmRow(alarm: MoreAlarms.Alarm, enabled: Boolean, use24: Boolean, onChange: () -> Unit,
     onToggle: () -> Unit, onRemove: () -> Unit) {
   val c = alarm.config
   Column(Modifier.fillMaxWidth().heightIn(min = 100.dp).padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -251,7 +254,9 @@ private fun OtherAlarmRow(alarm: MoreAlarms.Alarm, enabled: Boolean, use24: Bool
       }
       EverydayValue(clockText(c, use24), size = 56)
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    // On one line where they fit. The turned Mini's right column is too narrow for three: Remove goes below.
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
       ToolsButton("Change", enabled = enabled, onClick = onChange)
       ToolsButton(if (c.enabled) "Turn off" else "Turn on", enabled = enabled, onClick = onToggle)
       ToolsButton("Remove", destructive = true, enabled = enabled, onClick = onRemove)
