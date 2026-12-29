@@ -87,4 +87,62 @@ class HomeNotesTest {
     assertEquals(notes, HomeNotes.fromJson(notes.toJson()))
     assertEquals(HomeNotes(), HomeNotes.fromJson("garbage"))
   }
+
+  private fun left(text: String, key: String, at: Long = at(7, 19, 30)) = HomeNote.local(text, at, key)!!
+
+  @Test fun theNoteFromToolsReplacesTheEarlierOneAndLeavesPhoneNotesAlone() {
+    val second = left("Dinner is in the fridge", "b")
+    val notes = HomeNotes().add(note).replaceLocal(left("Dinner is in the oven", "a")).replaceLocal(second)
+    assertEquals(listOf(note, second), notes.active)
+    assertTrue(notes.gone.isEmpty())
+    assertEquals(HomeNotes().add(note), notes.replaceLocal(null))
+  }
+
+  @Test fun savingAgainAfterADismissShowsTheNoteAgain() {
+    val first = left("Dinner", "a")
+    val dismissed = HomeNotes().replaceLocal(first).dismiss(first.id, at(7, 20))
+    assertEquals(listOf(first), dismissed.undo(first.id).active)
+    val again = left("Dinner", "b", at(7, 21))
+    assertEquals(listOf(again), dismissed.replaceLocal(again).active)
+    assertTrue("the dismissed one can't come back beside it", dismissed.replaceLocal(again).gone.isEmpty())
+    assertEquals("cleared in Tools, Undo has nothing to bring back", HomeNotes(), dismissed.replaceLocal(null).undo(first.id))
+  }
+
+  @Test fun theNoteFromToolsNeverPushesAPhoneNoteOut() {
+    var phones = HomeNotes()
+    repeat(HomeNotes.MAX_GONE) { phones = phones.add(note.copy(id = "g$it")).dismiss("g$it", note.at) }
+    repeat(HomeNotes.MAX_ACTIVE) { phones = phones.add(note.copy(id = "a$it", at = note.at + it)) }
+    val mine = left("Dinner", "a")
+    val both = phones.replaceLocal(mine)
+    assertEquals(phones.active + mine, both.active)
+    assertEquals(phones.active, both.dismiss(mine.id, at(7, 20)).active)
+    assertEquals(phones.gone, both.dismiss(mine.id, at(7, 20)).gone.drop(1))
+    val seventh = both.add(note.copy(id = "a6", at = at(7, 22)))
+    assertEquals(listOf("a1", "a2", "a3", "a4", "a5", mine.id, "a6"), seventh.active.map { it.id })
+  }
+
+  @Test fun thePhoneIsNeverToldAboutTheNoteFromTools() {
+    val mine = left("Dinner", "a")
+    val notes = HomeNotes().add(note).replaceLocal(mine)
+    assertEquals(listOf("n1" to "shown"), notes.recent())
+    assertEquals(listOf("n1" to "shown"), notes.dismiss(mine.id, at(7, 20)).recent())
+    assertNull("a phone can't name it either", SharePayloads.parse(org.json.JSONObject().put("type", "retract").put("id", mine.id)))
+  }
+
+  @Test fun theNoteFromToolsSaysItWasLeftHereAndClearsAtFourToo() {
+    val mine = left("  Dinner\n", "a")
+    assertEquals("Dinner", mine.text)
+    assertEquals("Left here · 7:30 PM", HomeNoteTime.byline(mine, zone))
+    val notes = HomeNotes().replaceLocal(mine)
+    assertEquals(notes, HomeNotes.fromJson(notes.toJson()))
+    assertEquals(notes, notes.clearOvernight(at(8, 3, 59), zone))
+    assertTrue(notes.clearOvernight(at(8, 4), zone).active.isEmpty())
+  }
+
+  @Test fun blankTextIsNoNoteAndLongTextIsCutWithoutHalfACharacter() {
+    assertNull(HomeNote.local(" \n ", 0, "a"))
+    val filler = "x".repeat(SharePayloads.MAX_TEXT - 1)
+    assertEquals(filler + "y", left(filler + "yz", "a").text)
+    assertEquals(filler, left(filler + "\uD83C\uDF72", "a").text)
+  }
 }

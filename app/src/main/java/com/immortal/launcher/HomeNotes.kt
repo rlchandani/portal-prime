@@ -13,7 +13,10 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** A note (or a link held as a note) shared from a phone. [from] is the phone's pairing name. */
+/**
+ * A note (or a link held as a note) shared from a phone; [from] is the phone's pairing name. Or, when [isLocal], the
+ * note left in this Portal's Tools › Notes ([NoteOnHome]): it has no sender and no other device ever hears of it.
+ */
 internal data class HomeNote(
     val id: String,
     val from: String,
@@ -21,7 +24,22 @@ internal data class HomeNote(
     val text: String? = null,
     val url: String? = null,
     val title: String? = null,
-)
+) {
+  val isLocal: Boolean get() = isLocalId(id)
+
+  companion object {
+    /** A phone or another Portal can't send or name such an id: theirs hold no colon ([SharePayloads]). */
+    private const val LOCAL_PREFIX = "tools:"
+
+    fun isLocalId(id: String): Boolean = id.startsWith(LOCAL_PREFIX)
+
+    /** The Tools note as Home shows it, or null when [text] is blank. [key] must be new for every save. */
+    fun local(text: String, at: Long, key: String): HomeNote? {
+      val shown = text.trim().take(SharePayloads.MAX_TEXT).let { if (it.lastOrNull()?.isHighSurrogate() == true) it.dropLast(1) else it }
+      return if (shown.isEmpty()) null else HomeNote(LOCAL_PREFIX + key, from = "", at = at, text = shown)
+    }
+  }
+}
 
 /** A note that left Home: dismissed here or on the other Portal, cleared overnight, or taken back. */
 internal data class GoneNote(val note: HomeNote, val why: String, val at: Long)
@@ -38,7 +56,13 @@ internal data class HomeNotes(
   /** Idempotent: a re-sent note keeps one copy, and a note already gone stays gone. */
   fun add(note: HomeNote): HomeNotes {
     if (active.any { it.id == note.id } || gone.any { it.note.id == note.id }) return this
-    return copy(active = (active + note).sortedBy { it.at }.takeLast(MAX_ACTIVE))
+    return copy(active = newestActive(active + note))
+  }
+
+  /** The one note from Tools, shown now: an earlier one goes, dismissed or not. Null only takes it away. */
+  fun replaceLocal(note: HomeNote?): HomeNotes {
+    val phones = copy(active = active.filterNot { it.isLocal }, gone = gone.filterNot { it.note.isLocal })
+    return if (note == null) phones else phones.add(note)
   }
 
   fun dismiss(id: String, now: Long) = leave(id, DISMISSED, now)
@@ -47,13 +71,13 @@ internal data class HomeNotes(
   private fun leave(id: String, why: String, now: Long): HomeNotes {
     val note = active.firstOrNull { it.id == id } ?: return this
     return copy(active = active.filterNot { it.id == id },
-        gone = (listOf(GoneNote(note, why, now)) + gone).take(MAX_GONE))
+        gone = newestGone(listOf(GoneNote(note, why, now)) + gone))
   }
 
   /** Undo after Dismiss, and "Put back on Home" from Tools. */
   fun undo(id: String): HomeNotes {
     val back = gone.firstOrNull { it.note.id == id } ?: return this
-    return copy(active = (active + back.note).sortedBy { it.at }.takeLast(MAX_ACTIVE), gone = gone.filterNot { it.note.id == id })
+    return copy(active = newestActive(active + back.note), gone = gone.filterNot { it.note.id == id })
   }
 
   /** Clears every note whose 4:00 AM has passed; the clear time is that 4:00 AM, not "now". */
@@ -70,9 +94,10 @@ internal data class HomeNotes(
     else -> gone.firstOrNull { it.note.id == id }?.why ?: links[id]
   }
 
-  /** Recent share ids and their state, newest first, for the phone's `GET /remote/share`. */
+  /** Recent share ids and their state, newest first, for the phone's `GET /remote/share`. Never the note from Tools. */
   fun recent(): List<Pair<String, String>> =
-      active.map { it.id to SHOWN } + gone.map { it.note.id to it.why } + links.map { it.key to it.value }
+      (active.map { it.id to SHOWN } + gone.map { it.note.id to it.why }).filterNot { (id, _) -> HomeNote.isLocalId(id) } +
+          links.map { it.key to it.value }
 
   fun toJson(): String = JSONObject()
       .put("active", JSONArray(active.map(::noteJson)))
@@ -86,6 +111,17 @@ internal data class HomeNotes(
     const val DISMISSED = "dismissed"
     const val CLEARED = "cleared"
     const val RETRACTED = "retracted"
+
+    /** The limits count phone notes only, so the note from Tools never pushes one out. */
+    private fun newestActive(notes: List<HomeNote>): List<HomeNote> {
+      val tooMany = notes.filterNot { it.isLocal }.sortedBy { it.at }.dropLast(MAX_ACTIVE)
+      return notes.sortedBy { it.at }.filterNot { it in tooMany }
+    }
+
+    private fun newestGone(notes: List<GoneNote>): List<GoneNote> {
+      val tooMany = notes.filterNot { it.note.isLocal }.drop(MAX_GONE)
+      return notes.filterNot { it in tooMany }
+    }
 
     private fun noteJson(n: HomeNote) = JSONObject().put("id", n.id).put("from", n.from).put("at", n.at)
         .put("text", n.text ?: JSONObject.NULL).put("url", n.url ?: JSONObject.NULL).put("title", n.title ?: JSONObject.NULL)
@@ -120,7 +156,8 @@ internal object HomeNoteTime {
 
   fun clock(at: Long, zone: ZoneId): String = Instant.ofEpochMilli(at).atZone(zone).format(clock)
 
-  fun byline(note: HomeNote, zone: ZoneId): String = "From ${note.from} · ${clock(note.at, zone)}"
+  fun byline(note: HomeNote, zone: ZoneId): String =
+      (if (note.isLocal) "Left here" else "From ${note.from}") + " · ${clock(note.at, zone)}"
 }
 
 internal enum class HomeNotePlacement { SLOT, STRIP, HIDDEN }
