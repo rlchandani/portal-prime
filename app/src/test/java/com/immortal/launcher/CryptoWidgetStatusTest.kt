@@ -28,10 +28,16 @@ class CryptoWidgetStatusTest {
     assertNull(CryptoWidgetStatus.message(1, CryptoLoad.Loaded(listOf(btc))))
   }
 
-  @Test fun failuresAndEmptyResultsRetrySoonPricedResultsWaitLong() {
-    assertEquals(60_000L, CryptoWidgetStatus.nextRefreshMs(CryptoLoad.Failed))
-    assertEquals(60_000L, CryptoWidgetStatus.nextRefreshMs(CryptoLoad.Loaded(emptyList())))
-    assertEquals(30L * 60 * 1000, CryptoWidgetStatus.nextRefreshMs(CryptoLoad.Loaded(listOf(btc))))
+  @Test fun failuresSlowDownInTheStepsOfStocksAndNewPricesStartThemAgain() {
+    val saved = CryptoLoad.Loaded(listOf(btc), atMs = 1L, failed = true)
+    var misses = 0
+    val waits = listOf(CryptoLoad.Failed, saved, CryptoLoad.Loaded(emptyList()), saved, saved, saved,
+        CryptoLoad.Loaded(listOf(btc)), saved).map { load ->
+      misses = CryptoWidgetStatus.misses(misses, load)
+      CryptoWidgetStatus.nextRefreshMs(misses) / 60_000L
+    }
+    assertEquals(listOf(1L, 2L, 5L, 15L, 30L, 30L, 30L, 1L), waits)
+    assertNull("saved prices stay visible", CryptoWidgetStatus.message(1, saved))
   }
 
   @Test fun quotesOfALoadAreEmptyUnlessLoaded() {

@@ -43,7 +43,7 @@ class CryptoCachePublicationTest {
       val output = log.readText()
       System.out.println(output)
       assertEquals(output, 0, process.exitValue())
-      assertTrue(output, output.contains("CRYPTO_CASES tests=10 failures=0"))
+      assertTrue(output, output.contains("CRYPTO_CASES tests=15 failures=0"))
     } finally {
       if (process.isAlive) {
         process.destroyForcibly()
@@ -205,6 +205,50 @@ class CryptoCachePublicationTest {
         Mockito.verify(connection).disconnect()
       }
     }
+
+    fun failedRefreshSaysWhenThePricesAreFrom() {
+      val prefs = prefs()
+      response(null) { _, _ ->
+        assertEquals(CryptoLoad.Loaded(listOf(oldQuote), atMs = 1L, failed = true), CryptoFeed.load(prefs.context, coins))
+      }
+      response("""{"error":"Generated rate limit"}""") { _, _ ->
+        assertEquals(CryptoLoad.Loaded(listOf(oldQuote), atMs = 1L, failed = true), CryptoFeed.load(prefs.context, coins))
+      }
+    }
+
+    fun savedPricesInsideTheirTimeAreNoFailure() {
+      val stamp = System.currentTimeMillis() - 60_000L
+      val prefs = prefs(stamp = stamp)
+      response(null) { _, requests ->
+        assertEquals(CryptoLoad.Loaded(listOf(oldQuote), atMs = stamp, failed = false), CryptoFeed.load(prefs.context, coins))
+        assertTrue(requests.isEmpty())
+      }
+    }
+
+    fun failureWithNothingSavedIsFailed() {
+      val prefs = prefs(body = null)
+      response(null) { _, _ -> assertEquals(CryptoLoad.Failed, CryptoFeed.load(prefs.context, coins)) }
+    }
+
+    fun backOnlineTheNewPricesAreNotOld() {
+      val prefs = prefs()
+      response(null) { _, _ -> CryptoFeed.load(prefs.context, coins) }
+      response("""[{"id":"bitcoin","symbol":"btc","current_price":456.0}]""") { _, _ ->
+        val load = CryptoFeed.load(prefs.context, coins) as CryptoLoad.Loaded
+        assertEquals(456.0, load.quotes.single().usd, 0.0)
+        assertEquals(false, load.failed)
+        assertEquals(prefs.getLong("t:$key", 0L), load.atMs)
+      }
+    }
+
+    fun savedPricesFromAheadOfTheClockAreAskedForAgain() {
+      val stamp = System.currentTimeMillis() + 60L * 60 * 1000
+      val prefs = prefs(stamp = stamp)
+      response(null) { _, requests ->
+        assertEquals(CryptoLoad.Loaded(listOf(oldQuote), atMs = stamp, failed = true), CryptoFeed.load(prefs.context, coins))
+        assertEquals(1, requests.size)
+      }
+    }
   }
 
 }
@@ -236,7 +280,12 @@ object CryptoCachePublicationProcess {
         "validEmptyArrayReplacesOldPrices",
         "validArrayOmittingConfiguredCoinReplacesOldPrices",
         "freshCacheSkipsTransportAndPublication",
-        "ordinaryOfflineFetchPreservesExpiredCache")
+        "ordinaryOfflineFetchPreservesExpiredCache",
+        "failedRefreshSaysWhenThePricesAreFrom",
+        "savedPricesInsideTheirTimeAreNoFailure",
+        "failureWithNothingSavedIsFailed",
+        "backOnlineTheNewPricesAreNotOld",
+        "savedPricesFromAheadOfTheClockAreAskedForAgain")
     var failures = 0
     names.forEach { name ->
       try {

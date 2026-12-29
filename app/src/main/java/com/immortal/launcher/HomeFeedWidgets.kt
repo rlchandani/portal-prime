@@ -27,7 +27,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,6 +42,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,50 +55,46 @@ import kotlin.math.abs
 import com.immortal.launcher.ui.components.OnResume
 import com.immortal.launcher.ui.components.OnResumeAfterFirstComposition
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
  * Crypto price widget: a compact list of the user's tracked coins (symbol · price · 24h change),
- * refreshed from CoinGecko on the standard 30-min success / 1-min retry cadence. Tapping opens the
+ * refreshed from CoinGecko every 30 min, and after failures in the steps of Stocks. Tapping opens the
  * coin editor. Change is green/red like the stock convention. Re-reads the coin list on resume so
- * an edit applies on return home.
+ * an edit applies on return home. After a failed refresh the saved prices stay, with their time.
  */
 @Composable
 internal fun ImmortalCryptoWidget(modifier: Modifier = Modifier, maxRows: Int = 5) {
+  val crypto = rememberHomeCrypto()
   // Jarvis personalization (off by default): learned coins follow the household's own; nothing changes without them.
+  // Who is there decides this and can change often, so the prices above are shared and survive the switch.
   val interests = rememberInterestWidgets()
   if (interests != null && interests.picks.coins.isNotEmpty()) {
-    LearnedCryptoWidget(interests, modifier, maxRows)
+    LearnedCryptoWidget(interests, crypto, modifier, maxRows)
     return
   }
   val context = androidx.compose.ui.platform.LocalContext.current
-  var coins by remember { mutableStateOf(CryptoConfig.load(context)) }
-  // First read happens in the remember init above; only re-read on later resumes (an edit on return).
-  OnResumeAfterFirstComposition { coins = CryptoConfig.load(context) }
-  val load by
-      produceHomeState<CryptoLoad>(initialValue = CryptoLoad.Loading, coins) {
-        while (true) {
-          value = withContext(Dispatchers.IO) { CryptoFeed.load(context, coins) }
-          homeRefreshDelay(CryptoWidgetStatus.nextRefreshMs(value))
-        }
-      }
   val open: () -> Unit = { context.openApprovedHomeSettings("crypto") }
+  val asOf = CryptoWidgetStatus.asOf(crypto.load, crypto.time, maxRows, alone = true)
   ImmortalWidgetShell(title = "Crypto", openPage = "crypto", modifier = modifier.tvFocusableRow { open() },
-      scrollContent = false) {
-    val rows = load.quotes
-    val message = CryptoWidgetStatus.message(coins.size, load)
+      scrollContent = false, asOf = asOf) {
+    val rows = crypto.load.quotes
+    val message = CryptoWidgetStatus.message(crypto.coins.size, crypto.load)
     when {
       message != null -> ApprovedHomeWidgetMessage(message)
       // Fit whole rows to the card (it shrinks when a shared note shows on Home) and say how
       // many coins are hidden, instead of clipping the last row mid-line.
       else -> BoxWithConstraints(Modifier.fillMaxSize()) {
-        val visible = remember(rows.size, maxHeight, maxRows) {
-          homeRowsVisibleCount(rows.size, maxHeight.value, CRYPTO_ROW_DP, CRYPTO_GAP_DP, CRYPTO_FOOTER_DP, maxRows)
+        val fontScale = LocalDensity.current.fontScale
+        val fit = remember(rows.size, maxHeight, maxRows, asOf != null, fontScale) {
+          CryptoWidgetStatus.fit(rows.size, maxHeight.value, maxRows, older = asOf != null, fontScale = fontScale)
         }
+        val visible = fit.rows
         Column(verticalArrangement = Arrangement.spacedBy(CRYPTO_GAP_DP.dp)) {
-          rows.take(visible).forEach { q -> CryptoRow(q) }
-          val hidden = minOf(rows.size, maxRows) - visible
+          rows.take(visible).forEach { q -> CryptoRow(q, fit.priceOnly) }
+          val hidden = if (fit.more) minOf(rows.size, maxRows) - visible else 0
           if (hidden > 0) Text(if (visible == 0) "$hidden ${if (hidden == 1) "coin" else "coins"}"
               else "$hidden more ${if (hidden == 1) "coin" else "coins"}",
               color = ApprovedHomePalette.Secondary, fontSize = 18.sp, lineHeight = 24.sp, maxLines = 1)
@@ -105,14 +104,66 @@ internal fun ImmortalCryptoWidget(modifier: Modifier = Modifier, maxRows: Int = 
   }
 }
 
+/**
+ * The household's own part of the Crypto card, the same with and without learned coins. [time] is when the prices are
+ * from, null while they are from the latest refresh.
+ */
+internal data class HomeCrypto(val coins: List<CryptoConfig.Coin>, val load: CryptoLoad, val time: String?)
+
+@Composable
+internal fun rememberHomeCrypto(): HomeCrypto {
+  val context = LocalContext.current
+  var coins by remember { mutableStateOf(CryptoConfig.load(context)) }
+  // First read happens in the remember init above; only re-read on later resumes (an edit on return).
+  OnResumeAfterFirstComposition { coins = CryptoConfig.load(context) }
+  val load = keptCryptoPrices(coins) { withContext(Dispatchers.IO) { CryptoFeed.load(context, coins) } }
+  return HomeCrypto(coins, load, rememberCryptoTime(load))
+}
+
+/** The latest prices of [coins]. Failures in a row are counted over a pause, so showing the page starts no new burst. */
+@Composable
+internal fun keptCryptoPrices(coins: List<CryptoConfig.Coin>, load: suspend () -> CryptoLoad): CryptoLoad {
+  val misses = remember(coins) { mutableIntStateOf(0) }
+  val prices by produceHomeState<CryptoLoad>(initialValue = CryptoLoad.Loading, coins) {
+    while (true) {
+      val read = load()
+      value = read
+      misses.intValue = CryptoWidgetStatus.misses(misses.intValue, read)
+      homeRefreshDelay(CryptoWidgetStatus.nextRefreshMs(misses.intValue))
+    }
+  }
+  return prices
+}
+
+/**
+ * When the prices of [load] are from, null while they are from the latest refresh ([CryptoWidgetStatus.timeText]). Told
+ * again on resume, when they become overdue and when a new day begins, also while the page is hidden: a slide back shows
+ * the card before it counts as active, and the time must already be there.
+ */
+@Composable
+internal fun rememberCryptoTime(load: CryptoLoad): String? {
+  val context = LocalContext.current
+  var use24 by remember { mutableStateOf(ImmortalSettings.use24HourClock(context)) }
+  var drawings by remember { mutableIntStateOf(0) }
+  OnResumeAfterFirstComposition {
+    use24 = ImmortalSettings.use24HourClock(context)
+    drawings++
+  }
+  LaunchedEffect(load, drawings) {
+    delay(CryptoWidgetStatus.redrawInMs(load, System.currentTimeMillis()) ?: return@LaunchedEffect)
+    drawings++
+  }
+  return CryptoWidgetStatus.timeText(load, System.currentTimeMillis(), use24)
+}
+
 // Crypto row budget: 35sp price line + 8dp + 32dp pill row; 16dp between rows; 24sp footer.
 internal const val CRYPTO_ROW_DP = 76f
 internal const val CRYPTO_GAP_DP = 16f
 internal const val CRYPTO_FOOTER_DP = 24f
 
-/** One coin line: symbol · 7d sparkline · price · tinted change pill (Dusk Aurora). */
+/** One coin line: symbol · 7d sparkline · price · tinted change pill (Dusk Aurora); [priceOnly] is its first line. */
 @Composable
-internal fun CryptoRow(q: CryptoFeed.Quote) {
+internal fun CryptoRow(q: CryptoFeed.Quote, priceOnly: Boolean = false) {
   Column(Modifier.fillMaxWidth()) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -122,7 +173,7 @@ internal fun CryptoRow(q: CryptoFeed.Quote) {
       Text(formatUsd(q.usd), color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 35.sp,
           maxLines = 1)
     }
-    if (q.spark.size >= 2 || q.change24h != null) {
+    if (!priceOnly && (q.spark.size >= 2 || q.change24h != null)) {
       Row(Modifier.fillMaxWidth().padding(top = 8.dp),
           horizontalArrangement = Arrangement.spacedBy(12.dp),
           verticalAlignment = Alignment.CenterVertically) {
