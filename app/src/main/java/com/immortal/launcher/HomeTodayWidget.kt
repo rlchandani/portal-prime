@@ -65,21 +65,16 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
         use24 = ImmortalSettings.use24HourClock(context)
         fahrenheit = ImmortalSettings.useFahrenheit(context)
   }
-  val current by
-      produceHomeWeather<Weather.Current>(fahrenheit) {
-        while (true) {
-          value = withContext(Dispatchers.IO) { Weather.fetchCurrent(context) }
-          homeRefreshDelay(if (value == null) 60_000L else 30L * 60 * 1000)
-        }
-      }
-  val forecast by
-      produceHomeWeather<Weather.Forecast>(fahrenheit) {
-        value = withContext(Dispatchers.IO) { Weather.fetchForecast(context) }
-      }
-  val sun by
-      produceHomeWeather<Weather.SunTimes> {
-        value = withContext(Dispatchers.IO) { Weather.fetchSunTimes(context) }
-      }
+  val current = keptHomeWeather<Weather.Current>(fahrenheit) {
+    withContext(Dispatchers.IO) { Weather.fetchCurrent(context) }
+  }
+  // Read once per visit; a failed read tries again after a minute.
+  val forecast = keptHomeWeather<Weather.Forecast>(fahrenheit, once = true) {
+    withContext(Dispatchers.IO) { Weather.fetchForecast(context) }
+  }
+  val sun = keptHomeWeather<Weather.SunTimes>(unit = null, once = true) {
+    withContext(Dispatchers.IO) { Weather.fetchSunTimes(context) }
+  }
   var calendarUrl by remember { mutableStateOf(ScreensaverConfig.load(context).calendarUrl) }
   OnResume { calendarUrl = ScreensaverConfig.load(context).calendarUrl }
   val calendarRefresh = remember { TodayCalendarRefreshGate() }

@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -32,17 +33,11 @@ internal fun ApprovedHomeWeather(modifier: Modifier = Modifier) {
     mode = ImmortalSettings.load(context).weatherWidget
     use24Hour = ImmortalSettings.use24HourClock(context)
   }
-  val current by produceHomeWeather<Weather.Current>(fahrenheit) {
-    while (true) {
-      value = withContext(Dispatchers.IO) { Weather.fetchCurrent(context) }
-      homeRefreshDelay(if (value == null) 60_000L else 30L * 60 * 1000)
-    }
+  val current = keptHomeWeather<Weather.Current>(fahrenheit) {
+    withContext(Dispatchers.IO) { Weather.fetchCurrent(context) }
   }
-  val forecast by produceHomeWeather<Weather.Forecast>(fahrenheit) {
-    while (true) {
-      value = withContext(Dispatchers.IO) { Weather.fetchForecast(context) }
-      homeRefreshDelay(if (value == null) 60_000L else 30L * 60 * 1000)
-    }
+  val forecast = keptHomeWeather<Weather.Forecast>(fahrenheit) {
+    withContext(Dispatchers.IO) { Weather.fetchForecast(context) }
   }
   // The picker's Weather preview shows this card's last reading instead of fetching its own.
   LaunchedEffect(current, forecast) { HomeWidgetSnapshots.publishWeather(current, forecast?.days?.firstOrNull()) }
@@ -73,6 +68,21 @@ internal fun ApprovedHomeWeather(modifier: Modifier = Modifier) {
       }
     }
   }
+}
+
+/**
+ * What a Home card shows of one weather request: the last good answer, kept through failed refreshes for at most
+ * [HomeWeatherKeep.KEEP_MS]. Another place ([produceHomeWeather]) or another [unit] starts from nothing.
+ */
+@Composable
+internal fun <T : Any> keptHomeWeather(unit: Any?, once: Boolean = false, load: suspend () -> T?): T? {
+  // produceState keeps its value when only a key changes, so the unit also needs its own state.
+  val kept = key(unit) {
+    produceHomeWeather<HomeWeatherKeep<T>>(unit) {
+      keepHomeWeather(once, nowMs = { SystemClock.elapsedRealtime() }, wait = { homeRefreshDelay(it) }, load = load)
+    }
+  }
+  return kept.value?.reading
 }
 
 /** The card's headline: temperature and sky, the place, and today's high and low. */
