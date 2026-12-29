@@ -75,9 +75,9 @@ internal fun SharedTimersWidget(modifier: Modifier = Modifier) {
           fontSize = 20.sp, lineHeight = 28.sp, modifier = Modifier.padding(top = 12.dp))
     }
   }
-  if (showCustom) CustomTimerDialog(onStart = { ms ->
+  if (showCustom) CustomTimerDialog(onStart = { name, ms ->
     showCustom = false
-    if (ms > 0L) scope.launch { sharedTimerStart(context, SharedTimer.DEFAULT_NAME, ms) }
+    if (ms > 0L) scope.launch { sharedTimerStart(context, name, ms) }
   }, onDismiss = { showCustom = false })
   if (showAll) ApprovedHomeTimersPage { showAll = false }
 }
@@ -91,9 +91,9 @@ internal fun ApprovedHomeTimerEditor(onDismiss: () -> Unit) {
   val scope = rememberCoroutineScope()
   var showCustom by remember { mutableStateOf(false) }
   if (showCustom) {
-    CustomTimerDialog(onStart = { ms ->
+    CustomTimerDialog(onStart = { name, ms ->
       showCustom = false
-      if (ms > 0L) scope.launch { sharedTimerStart(context, SharedTimer.DEFAULT_NAME, ms) }
+      if (ms > 0L) scope.launch { sharedTimerStart(context, name, ms) }
     }, onDismiss = { showCustom = false })
     return
   }
