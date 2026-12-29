@@ -6,6 +6,10 @@
  */
 package com.immortal.launcher.memory
 
+import com.immortal.launcher.WhosTherePerson
+import com.immortal.launcher.WhosThereRole
+import com.immortal.launcher.WhosThereUi
+import com.immortal.launcher.WhosThereView
 import com.immortal.launcher.memory.MemoryAccess.Reason
 import com.immortal.launcher.memory.MemoryAccess.Role
 import com.immortal.launcher.memory.MemoryAccess.Seen
@@ -44,6 +48,14 @@ class MemoryAccessTest {
   @Test fun nobodyOrSeveralAdultsIsTheHousehold() {
     assertEquals(MemoryAccess.On(MemoryScope.Household, null, false), decide(Seen.Nobody))
     assertEquals(MemoryAccess.On(MemoryScope.Household, null, true), decide(Seen.Several(listOf(Role.ADULT, Role.ADULT))))
+  }
+
+  @Test fun isThisYouCountsAsOthersNear() {
+    fun othersNear(view: WhosThereView) = (JarvisMemory.seen(WhosThereUi(view = view,
+        people = listOf(WhosTherePerson("a", "Alex", WhosThereRole.ADULT, 0, 1L)))) as Seen.One).othersNear
+    val alone = WhosThereView.Personal("a", othersNear = false)
+    assertEquals(listOf(false, true, true),
+        listOf(alone, alone.copy(othersNear = true), alone.copy(confirm = true)).map(::othersNear))
   }
 
   @Test fun anOddPersonIdFallsBackToTheHousehold() =

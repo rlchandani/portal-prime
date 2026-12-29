@@ -49,4 +49,6 @@ internal data class BriefingPersonalInputs(
      * switch off, nothing followed, or others near.
      */
     val interests: List<String> = emptyList(),
+    /** Kids mode is why private items hide. */
+    val kidsMode: Boolean = false,
 )

@@ -52,6 +52,18 @@ internal object ReminderVisibility {
   /** Why private items hide on a personal Home. */
   enum class HideReason { OTHERS_NEAR, IN_DOUBT, CALL, KIDS_MODE }
 
+  /** The reason to name for it; null when nothing hides them (a running "Show" isn't looked at). */
+  fun whyHidden(ui: WhosThereUi): HideReason? {
+    val home = ui.view as? WhosThereView.Personal ?: return HideReason.OTHERS_NEAR
+    return when {
+      ui.kids -> HideReason.KIDS_MODE
+      home.confirm || home.picked -> HideReason.IN_DOUBT
+      home.othersNear && ui.hidesNearOthers -> HideReason.OTHERS_NEAR
+      ui.inCall -> HideReason.CALL
+      else -> null
+    }
+  }
+
   private fun hideReasons(ui: WhosThereUi): Set<HideReason> {
     val home = ui.view as? WhosThereView.Personal
     return setOfNotNull(HideReason.OTHERS_NEAR.takeIf { home == null || home.othersNear },

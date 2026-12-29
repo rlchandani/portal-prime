@@ -84,7 +84,7 @@ internal fun PersonalRemindersCard(ui: WhosThereUi, p: WhosTherePerson, modifier
     }
     if (ui.hidePrivate && card.privateHidden > 0) {
       Spacer(Modifier.weight(1f))
-      PrivatePill(card.privateHidden, if (ui.kids) "Kids mode" else "someone’s here", ui.canReveal)
+      PrivatePill(card.privateHidden, privatePillReason(ui), ui.canReveal)
     }
   }
   // Decided while drawing, so a private sheet is covered in the same picture as its row.
@@ -148,6 +148,14 @@ private fun AddChip(onClick: () -> Unit) {
       .semantics { contentDescription = "Add a reminder" }, contentAlignment = Alignment.Center) {
     Text("+", color = ApprovedHomePalette.Secondary, fontSize = 26.sp, fontWeight = FontWeight.Medium)
   }
+}
+
+/** Why the lock pill hides them, in its few words. */
+internal fun privatePillReason(ui: WhosThereUi): String = when (ReminderVisibility.whyHidden(ui)) {
+  ReminderVisibility.HideReason.KIDS_MODE -> "Kids mode"
+  ReminderVisibility.HideReason.IN_DOUBT -> "not sure it’s you"
+  ReminderVisibility.HideReason.CALL -> "you’re in a call"
+  ReminderVisibility.HideReason.OTHERS_NEAR, null -> "someone’s here"
 }
 
 /** The mock's lock pill: "3 private — someone’s here · Show" (Show only for the owner). */

@@ -43,6 +43,8 @@ internal data class WhosThereUi(
     val inCall: Boolean = false,
     /** Kids mode is on for this Portal. */
     val kids: Boolean = false,
+    /** The "Hide private items when others are near" setting. */
+    val hidesNearOthers: Boolean = true,
 ) {
   fun person(id: String): WhosTherePerson? = people.firstOrNull { it.id == id }
   val owner: WhosTherePerson? get() = (view as? WhosThereView.Personal)?.let { person(it.personId) }
@@ -51,7 +53,8 @@ internal data class WhosThereUi(
 /**
  * The coarse part Home itself reads: whether a personal/Family Home is up, and for whom. It is also the audience that
  * personal content is loaded for: everything that decides whose interests may show ([people] by id and role, others
- * nearby, guests, Kids mode, the learning switch) is in it, so a card keyed on it can't keep content of the audience before.
+ * nearby, doubt about who it is, guests, Kids mode, the learning switch) is in it, so a card keyed on it can't keep
+ * content of the audience before.
  */
 internal data class WhosThereHomeView(
     val personal: Boolean = false,
@@ -61,6 +64,8 @@ internal data class WhosThereHomeView(
     val guests: Boolean = false,
     val kids: Boolean = false,
     val learning: Boolean = false,
+    /** "Is this you?" is up. */
+    val inDoubt: Boolean = false,
 ) {
   companion object {
     fun of(view: WhosThereView, people: List<WhosTherePerson>, guests: Boolean, kids: Boolean,
@@ -69,7 +74,7 @@ internal data class WhosThereHomeView(
       return WhosThereHomeView(view != WhosThereView.Shared, shown.mapNotNull { (_, person) -> person?.name },
           shown.map { (id, person) -> id to person?.role },
           othersNear = view is WhosThereView.Family || (view as? WhosThereView.Personal)?.othersNear == true,
-          guests, kids, learning)
+          guests, kids, learning, inDoubt = (view as? WhosThereView.Personal)?.confirm == true)
     }
   }
 }
@@ -466,7 +471,8 @@ internal object WhosThere {
         lastGlanceDark = lastDark, lastGlanceCovered = lastCovered, nowMs = now))
     val p = privacy(c)
     ui.value = WhosThereUi(indicator, view, h.people, WhosTherePrivacy.hidePrivate(p), WhosTherePrivacy.canReveal(p),
-        previewWanted = pendingTrigger != null || glance != null, greetedAtMs = greetedAtMs, inCall = p.inCall, kids = p.kids)
+        previewWanted = pendingTrigger != null || glance != null, greetedAtMs = greetedAtMs, inCall = p.inCall, kids = p.kids,
+        hidesNearOthers = p.hidePrivateWhenOthersNear)
     val learning = runCatching { com.immortal.launcher.memory.JarvisMemory.enabled(c) }.getOrDefault(false)
     home.value = WhosThereHomeView.of(view, h.people, GuestMode.isOn(now), p.kids, learning)
     // Re-publish when the pill would next change by the clock (quiet-hours edge, a pause ending).

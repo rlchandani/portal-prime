@@ -6,7 +6,9 @@
  */
 package com.immortal.launcher.memory
 
-import com.immortal.launcher.WhosThereView
+import com.immortal.launcher.ReminderVisibility
+import com.immortal.launcher.ReminderVisibility.HideReason
+import com.immortal.launcher.WhosThereUi
 
 /**
  * The "What Jarvis knows" screen's words, as the mock has them (mocks/jarvis-personalization-20261122): from slice 5
@@ -25,20 +27,23 @@ internal object KnowsText {
   }
 
   /**
-   * Title and text in place of a person's own rows while they aren't surely alone; null when the rows may show. What
-   * is learned in the household's name is everyone's.
+   * Title and text in place of a person's own rows while Home would hide private items; null when the rows may show. A
+   * "Show" tapped on Home is for Home's items, not for these. What is learned in the household's name is everyone's.
    */
-  fun hiddenNow(access: MemoryAccess.On, view: WhosThereView): Pair<String, String>? {
+  fun hiddenNow(access: MemoryAccess.On, ui: WhosThereUi): Pair<String, String>? {
     if (access.scope !is MemoryScope.Person) return null
-    val home = view as? WhosThereView.Personal
-    return when {
-      home == null || home.othersNear && !home.picked -> HIDDEN_TITLE to "Someone else is here, so private items are hidden"
-      home.confirm || home.picked -> HIDDEN_TITLE to "Private items stay hidden until this Portal is sure it's you"
-      else -> null
+    val why = when (ReminderVisibility.whyHidden(ui) ?: return null) {
+      HideReason.OTHERS_NEAR -> "Someone else is here, so private items are hidden. $AFTER_A_LOOK"
+      HideReason.IN_DOUBT -> "Private items stay hidden until this Portal is sure it's you. $AFTER_A_LOOK"
+      HideReason.CALL -> "You’re in a call, so private items are hidden. They come back when it ends."
+      HideReason.KIDS_MODE -> "Kids mode on this Portal hides private items"
     }
+    return HIDDEN_TITLE to why
   }
 
-  private const val HIDDEN_TITLE = "Only while you're alone"
+  private const val HIDDEN_TITLE = "Hidden for now"
+  /** Only Home looks who is there, never this screen. */
+  private const val AFTER_A_LOOK = "They come back once Home has looked again."
 
   const val EMPTY_TITLE = "Nothing here yet"
   const val EMPTY = "Jarvis learns as you talk and use your Portals. There's nothing to set up."

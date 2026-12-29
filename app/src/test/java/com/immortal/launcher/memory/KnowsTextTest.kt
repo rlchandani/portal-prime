@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher.memory
 
+import com.immortal.launcher.WhosThereUi
 import com.immortal.launcher.WhosThereView
 import com.immortal.launcher.memory.MemoryFixtures.DAY
 import com.immortal.launcher.memory.MemoryFixtures.NOW
@@ -41,24 +42,37 @@ class KnowsTextTest {
   }
 
   @Test fun aPersonsRowsShowOnlyWhileTheyAreSurelyAlone() {
-    val alone = WhosThereView.Personal("alex", othersNear = false)
-    val own = MemoryAccess.On(MemoryScope.Person("alex"), "Alex", othersNear = false)
-    assertNull(KnowsText.hiddenNow(own, alone))
-    val beside = KnowsText.hiddenNow(own, alone.copy(othersNear = true))
-    val doubt = KnowsText.hiddenNow(own, alone.copy(confirm = true))
-    assertEquals("Someone else is here, so private items are hidden", beside?.second)
+    assertNull(KnowsText.hiddenNow(own, ui(alone)))
+    val beside = KnowsText.hiddenNow(own, ui(alone.copy(othersNear = true)))
+    val doubt = KnowsText.hiddenNow(own, ui(alone.copy(confirm = true)))
+    assertEquals("Someone else is here, so private items are hidden. They come back once Home has looked again.", beside?.second)
     assertNotNull(doubt)
     assertNotEquals(beside, doubt)
-    assertEquals("picked by a tap", doubt, KnowsText.hiddenNow(own, alone.copy(picked = true)))
-    assertNotNull("their Home just went", KnowsText.hiddenNow(own, WhosThereView.Shared))
-    assertNull("they left again", KnowsText.hiddenNow(own, alone))
+    assertEquals("picked by a tap", doubt, KnowsText.hiddenNow(own, ui(alone.copy(othersNear = true, picked = true))))
+    assertNotNull("their Home just went", KnowsText.hiddenNow(own, ui(WhosThereView.Shared)))
+    assertNull("they left again", KnowsText.hiddenNow(own, ui(alone)))
   }
+
+  @Test fun aCallHidesAPersonsRows() {
+    val call = "You’re in a call, so private items are hidden. They come back when it ends."
+    assertEquals(call, KnowsText.hiddenNow(own, ui(alone).copy(inCall = true))?.second)
+    assertEquals("others don't matter here, the call does", call,
+        KnowsText.hiddenNow(own, ui(alone.copy(othersNear = true)).copy(inCall = true, hidesNearOthers = false))?.second)
+  }
+
+  @Test fun theHideWhenOthersAreNearSettingCountsHereToo() =
+      assertNull(KnowsText.hiddenNow(own, ui(alone.copy(othersNear = true)).copy(hidesNearOthers = false)))
 
   @Test fun theHouseholdsRowsAreForEveryone() {
     val household = MemoryAccess.On(MemoryScope.Household, null, othersNear = true)
-    assertNull(KnowsText.hiddenNow(household, WhosThereView.Shared))
-    assertNull(KnowsText.hiddenNow(household, WhosThereView.Family(listOf("alex", "sam"))))
+    assertNull(KnowsText.hiddenNow(household, ui(WhosThereView.Shared).copy(inCall = true)))
+    assertNull(KnowsText.hiddenNow(household, ui(WhosThereView.Family(listOf("alex", "sam")))))
   }
+
+  private val alone = WhosThereView.Personal("alex", othersNear = false)
+  private val own = MemoryAccess.On(MemoryScope.Person("alex"), "Alex", othersNear = false)
+
+  private fun ui(view: WhosThereView) = WhosThereUi(view = view)
 
   @Test fun aFactLastSeenOnAnotherPortalSaysWhere() {
     val scope = MemoryScope.Person(HouseholdPersonId.of("Alex")!!)

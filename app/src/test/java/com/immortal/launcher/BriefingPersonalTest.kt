@@ -91,6 +91,11 @@ class BriefingPersonalTest {
     assertTrue(spoken, "starting with something private at 8:30" in spoken)
   }
 
+  @Test fun inKidsModeTheBriefingSaysSo() {
+    val b = BriefingBuilder.build(inputs(personal(hide = true).copy(kidsMode = true)))
+    assertEquals(listOf("3 reminders, private", "Hidden in Kids mode"), b.section(BriefingSectionKind.REMINDERS)!!.lines)
+  }
+
   @Test fun loadingAndEmptyStatesAreTheirs() {
     val loading = BriefingBuilder.build(inputs(personal(events = BriefingPart.Loading)))
     assertEquals(listOf("Checking your calendar…"), loading.section(BriefingSectionKind.CALENDAR)!!.lines)

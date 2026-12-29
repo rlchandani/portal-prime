@@ -271,6 +271,19 @@ class WhosTherePolicyTest {
     assertEquals("nothing of theirs is private", "Just for ${leela.name}", label(WhosThereView.Personal(leela.id, false), leela))
   }
 
+  @Test fun theReasonGivenIsTheRealOne() {
+    val alone = WhosThereUi(view = WhosThereView.Personal(maya.id, othersNear = false), people = listOf(maya), canReveal = true)
+    val near = alone.copy(view = WhosThereView.Personal(maya.id, othersNear = true))
+    val doubt = alone.copy(view = WhosThereView.Personal(maya.id, othersNear = false, confirm = true))
+    val call = "You’re in a call, so private items are hidden"
+    assertEquals(call, whosThereLabel(alone.copy(inCall = true)))
+    assertEquals("Someone else is here, so private items are hidden", whosThereLabel(near.copy(inCall = true)))
+    assertEquals("others near hide nothing here", call, whosThereLabel(near.copy(inCall = true, hidesNearOthers = false)))
+    assertEquals(listOf("you’re in a call", "someone’s here", "you’re in a call", "not sure it’s you", "Kids mode"),
+        listOf(alone.copy(inCall = true), near.copy(inCall = true), near.copy(inCall = true, hidesNearOthers = false), doubt,
+            near.copy(kids = true)).map(::privatePillReason))
+  }
+
   @Test fun callsKeepPrivateHidden() =
       assertTrue(WhosTherePrivacy.hidePrivate(priv(WhosThereView.Personal("mayaaaaa", false), inCall = true)))
 

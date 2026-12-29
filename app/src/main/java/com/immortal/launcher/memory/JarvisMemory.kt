@@ -15,6 +15,7 @@ import com.immortal.launcher.WhosThere
 import com.immortal.launcher.WhosTherePerson
 import com.immortal.launcher.WhosThereRole
 import com.immortal.launcher.WhosThereStore
+import com.immortal.launcher.WhosThereUi
 import com.immortal.launcher.WhosThereView
 import com.immortal.launcher.jarvis.wake.JarvisWakeConfig
 import com.immortal.launcher.readSealedAs
@@ -55,20 +56,24 @@ internal object JarvisMemory {
    * their household-stable id ([HouseholdPersonId]), so it is the same profile on every Portal.
    */
   fun accessNow(context: Context): MemoryAccess {
-    val ui = WhosThere.state.value
+    val seen = seen(WhosThere.state.value)
+    val kids = runCatching { ControlCenterConfig.load(context).kids }.getOrDefault(true)
+    return MemoryAccess.decide(MemoryAccess.Inputs(enabled(context), GuestMode.isOn(), kids, seen))
+  }
+
+  /** [ui] as memory needs it. "Is this you?" counts as others near: it may be somebody else. */
+  fun seen(ui: WhosThereUi): MemoryAccess.Seen {
     fun role(id: String) = when (ui.person(id)?.role) {
       WhosThereRole.ADULT -> MemoryAccess.Role.ADULT
       WhosThereRole.TEEN -> MemoryAccess.Role.TEEN
       WhosThereRole.KID, null -> MemoryAccess.Role.KID // unknown id: treat as the most protected
     }
-    val seen = when (val view = ui.view) {
+    return when (val view = ui.view) {
       WhosThereView.Shared -> MemoryAccess.Seen.Nobody
       is WhosThereView.Personal -> MemoryAccess.Seen.One(stableId(ui.people, view.personId).orEmpty(),
-          ui.person(view.personId)?.name, role(view.personId), view.othersNear)
+          ui.person(view.personId)?.name, role(view.personId), view.othersNear || view.confirm)
       is WhosThereView.Family -> MemoryAccess.Seen.Several(view.personIds.map(::role))
     }
-    val kids = runCatching { ControlCenterConfig.load(context).kids }.getOrDefault(true)
-    return MemoryAccess.decide(MemoryAccess.Inputs(enabled(context), GuestMode.isOn(), kids, seen))
   }
 
   /** The household-stable scope for this Portal's person [localId], if they have one. */

@@ -171,6 +171,7 @@ private fun rememberBriefingPersonal(personId: String?, hold: StateFlow<Boolean>
     val day = withContext(Dispatchers.IO) { loadWhosThereDay(context.applicationContext, owner, ui.people) }
     events = BriefingPart.Ready(day.events.takeIf { day.source != null })
   }
-  return BriefingPersonalInputs(owner.name, BriefingPersonalPolicy.hidePrivate(ui, holdOver), events, reminders, interests)
+  return BriefingPersonalInputs(owner.name, BriefingPersonalPolicy.hidePrivate(ui, holdOver), events, reminders, interests,
+      kidsMode = ui.kids)
 }
 

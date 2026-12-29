@@ -72,7 +72,7 @@ internal object BriefingPersonalBuilder {
     if (items.isEmpty()) return BriefingSection(BriefingSectionKind.REMINDERS, heading, listOf("Nothing on your list"), muted = true)
     val count = BriefingCopy.plural(items.size, "reminder")
     if (p.hidePrivate) return BriefingSection(BriefingSectionKind.REMINDERS, heading,
-        listOf("$count, private", BriefingCopy.PRIVATE_HIDDEN), muted = true)
+        listOf("$count, private", if (p.kidsMode) BriefingCopy.PRIVATE_HIDDEN_KIDS else BriefingCopy.PRIVATE_HIDDEN), muted = true)
     val shown = items.take(BriefingBuilder.MAX_LIST_NAMES)
     val more = items.size - shown.size
     return BriefingSection(BriefingSectionKind.REMINDERS, heading, buildList {

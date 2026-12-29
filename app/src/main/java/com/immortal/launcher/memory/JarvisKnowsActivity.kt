@@ -72,7 +72,7 @@ import org.json.JSONObject
  * learned items, each with where it came from and how sure Jarvis is; dashed rows are still being learned (tick to
  * keep, bin to forget, both with a 4 s Undo). Learning on/off and Forget all. No add form, nothing to set up. Shows
  * only the scope of whoever is in front right now (the recognised adult, or the household), never anyone else's,
- * and nothing for guests and children. A person's own rows hide while others are near or it isn't sure who it is.
+ * and nothing for guests and children. A person's own rows hide when Home's private items do.
  */
 class JarvisKnowsActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -105,10 +105,10 @@ private fun KnowsScreen(onClose: () -> Unit) {
   val audience by WhosThere.homeView.collectAsState()
   val runtime = remember { JarvisMemory.runtime(context) }
   val revision by runtime.revision.collectAsState()
-  // Doubt about who it is doesn't change [audience], and hides the rows too.
-  val view = WhosThere.state.collectAsState().value.view
-  val access = remember(audience, view, revision) { JarvisMemory.accessNow(context) }
-  val hidden = (access as? MemoryAccess.On)?.let { KnowsText.hiddenNow(it, view) }
+  // A call starting or a name picked by a tap doesn't change [audience], and hides the rows too.
+  val ui by WhosThere.state.collectAsState()
+  val access = remember(audience, ui.view, revision) { JarvisMemory.accessNow(context) }
+  val hidden = (access as? MemoryAccess.On)?.let { KnowsText.hiddenNow(it, ui) }
   var category by remember { mutableStateOf(KnowsRows.Category.EVERYTHING) }
   // It names what was forgotten, so it goes with its audience.
   var toast by remember(audience) { mutableStateOf<Undoable?>(null) }

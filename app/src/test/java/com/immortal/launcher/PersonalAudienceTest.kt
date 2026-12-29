@@ -33,6 +33,7 @@ class PersonalAudienceTest {
   private val kids = audience(WhosThereView.Shared, kids = true)
   private val learningOff = audience(WhosThereView.Shared, learning = false)
   private val alone = audience(WhosThereView.Personal("a", othersNear = false))
+  private val inDoubt = audience(WhosThereView.Personal("a", othersNear = false, confirm = true))
   private val joined = audience(WhosThereView.Personal("a", othersNear = true))
   private val other = audience(WhosThereView.Personal("b", othersNear = false))
 
@@ -40,14 +41,13 @@ class PersonalAudienceTest {
 
   @Test fun everyChangeOfWhoMaySeeItIsAnotherAudience() {
     val both = audience(WhosThereView.Family(listOf("a", "b")))
-    val all = listOf(shared, guests, kids, learningOff, alone, joined, other, both)
+    val all = listOf(shared, guests, kids, learningOff, alone, inDoubt, joined, other, both)
     assertEquals(all.size, all.distinct().size)
     assertNotEquals("now a teen", alone,
         audience(WhosThereView.Personal("a", othersNear = false), people = listOf(alex.copy(role = WhosThereRole.TEEN), sam)))
   }
 
   @Test fun whatDoesNotChangeTheAudienceIsTheSame() {
-    assertEquals(alone, audience(WhosThereView.Personal("a", othersNear = false, confirm = true)))
     assertEquals(alone, audience(WhosThereView.Personal("a", othersNear = false), people = listOf(alex.copy(colorIndex = 4), sam)))
   }
 
@@ -76,6 +76,8 @@ class PersonalAudienceTest {
   @Test fun anotherPersonClearsThem() = assertNull(leftAfter(alone, other))
 
   @Test fun someoneJoiningClearsThem() = assertNull(leftAfter(alone, joined))
+
+  @Test fun isThisYouClearsThem() = assertNull(leftAfter(alone, inDoubt))
 
   @Test fun guestModeFromTheSharedHomeClearsThem() = assertNull(leftAfter(shared, guests))
 
@@ -128,7 +130,7 @@ class PersonalAudienceTest {
     HomeComposition().run({ seen += interestsOf(who, 0) { loads++; "learned" }.value }) { settle ->
       settle()
       seen.clear()
-      who = audience(WhosThereView.Personal("a", othersNear = false, confirm = true))
+      who = audience(WhosThereView.Personal("a", othersNear = false), people = listOf(alex.copy(colorIndex = 4), sam))
       settle()
       assertEquals(1, loads)
       assertEquals(emptyList<String?>(), seen.filter { it == null })

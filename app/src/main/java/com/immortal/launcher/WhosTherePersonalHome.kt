@@ -146,7 +146,7 @@ internal fun whosThereLabel(ui: WhosThereUi): String {
     kidsMode != null -> kidsMode
     (ui.view as? WhosThereView.Personal)?.picked == true ->
       "Private items stay hidden until the camera recognises ${names.firstOrNull().orEmpty()}"
-    ui.hidePrivate && ui.inCall && !ui.kids && (ui.view as? WhosThereView.Personal)?.othersNear == false -> "You’re in a call, so private items are hidden"
+    ui.hidePrivate && ReminderVisibility.whyHidden(ui) == ReminderVisibility.HideReason.CALL -> "You’re in a call, so private items are hidden"
     ui.hidePrivate && ui.canReveal -> "Someone else is here, so private items are hidden"
     else -> "Just for ${names.firstOrNull().orEmpty()}"
   }
