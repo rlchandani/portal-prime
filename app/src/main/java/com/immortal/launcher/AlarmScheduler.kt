@@ -48,12 +48,12 @@ object AlarmScheduler {
   }
 
   /** Re-arms only the other alarms (each in its own slot); the main alarm and any snooze are left alone. */
-  fun rescheduleMore(context: Context) = rescheduleMore(context, emptySet())
+  fun rescheduleMore(context: Context) = rescheduleMore(context, emptyMap())
 
   /** Read and armed under one lock: an overlapping call with an older list can't arm an old time last. */
-  private fun rescheduleMore(context: Context, late: Set<Int>): Unit = synchronized(moreLock) {
+  private fun rescheduleMore(context: Context, late: Map<Int, String>): Unit = synchronized(moreLock) {
     val more = runCatching { MoreAlarms.load(context) }.getOrDefault(emptyList())
-    for (id in 1..MoreAlarms.MAX) arm(context, id, more.firstOrNull { it.id == id }?.config, id in late)
+    for (id in 1..MoreAlarms.MAX) arm(context, id, more.firstOrNull { it.id == id }?.config, late[id])
   }
 
   /** Ends [id]'s snooze: it was turned off, or removed. */
@@ -89,8 +89,10 @@ object AlarmScheduler {
     recovery.snoozeDelays.forEach { (id, delay) ->
       armSnooze(context, id, recovery.ledger.snoozes[id]?.label ?: "Alarm", delay)
     }
-    arm(context, MoreAlarms.MAIN_ID, AlarmConfig.load(context), MoreAlarms.MAIN_ID in recovery.late)
-    rescheduleMore(context, recovery.late)
+    // With the time and days that were late: one saved again since then gets its new time instead.
+    val late = on.filterKeys { it in recovery.late }
+    arm(context, MoreAlarms.MAIN_ID, AlarmConfig.load(context), late[MoreAlarms.MAIN_ID])
+    rescheduleMore(context, late)
     SunriseScheduler.arm(context, late = WakeLightState.LEDGER_ID in recovery.late)
     if (recovery.ledger.missed.any { it !in before.missed }) MissedAlarms.notify(context, recovery.ledger)
   }
@@ -110,10 +112,11 @@ object AlarmScheduler {
         delayMs = delayMs)
   }
 
-  /** Arms [id]'s next time, or at once when [late]; a null or disabled [cfg] only cancels it. */
-  private fun arm(context: Context, id: Int, cfg: AlarmConfig.Config?, late: Boolean = false) {
+  /** Arms [id]'s next time, or at once when it is still the alarm that was late ([lateSpec]); a null or disabled [cfg] only cancels it. */
+  private fun arm(context: Context, id: Int, cfg: AlarmConfig.Config?, lateSpec: String? = null) {
     pi(context, 0L, create = false, id = id)?.let { alarms(context).cancel(it); it.cancel() }
     val now = AlarmLedgerStore.now(context)
+    val late = cfg != null && lateSpec == AlarmLedger.spec(cfg)
     val at = cfg?.let { AlarmConfig.nextTrigger(it, Calendar.getInstance().apply { timeInMillis = now.wallMs }) }
         ?.let { if (late) now.wallMs else it }
     AlarmLedgerStore.edit(context) {

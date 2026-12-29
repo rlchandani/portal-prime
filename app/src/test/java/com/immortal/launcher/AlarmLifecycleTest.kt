@@ -338,4 +338,51 @@ class AlarmLifecycleTest {
     assertEquals(listOf(true), read)
     assertTrue(armed.isNotEmpty() && armed.all { it })
   }
+
+  /** Runs [save] just before [name]'s settings are opened for the [nth] time from now. */
+  private fun AlarmTestDevice.beforeRead(name: String, nth: Int, save: () -> Unit) {
+    val left = java.util.concurrent.atomic.AtomicInteger(nth)
+    org.mockito.Mockito.doAnswer { call ->
+      val opened = call.getArgument<String>(0)
+      if (opened == name && left.decrementAndGet() == 0) save()
+      prefs(opened)
+    }.`when`(context).getSharedPreferences(org.mockito.Mockito.anyString(), org.mockito.Mockito.anyInt())
+  }
+
+  /** Both alarms were due three minutes ago, while the Portal was off. */
+  private fun AlarmTestDevice.bothWereDue() {
+    val due = System.currentTimeMillis() - 3 * 60_000L
+    val late = once(-3)
+    AlarmConfig.save(context, late)
+    MoreAlarms.edit(context) { listOf(MoreAlarms.Alarm(2, late)) }
+    val before = AlarmLedger.Moment(due - 1, 5L, boot)
+    AlarmLedgerStore.edit(context) {
+      it.armedFor(0, "Work", AlarmLedger.spec(late), due, before).armedFor(2, "Work", AlarmLedger.spec(late), due, before)
+    }
+    reboot()
+  }
+
+  @Test fun lateAlarmsLeftAloneStillRingAtOnce() = device.use {
+    bothWereDue()
+    AlarmScheduler.recover(context)
+    assertTrue(alarm()!!.atMs <= System.currentTimeMillis())
+    assertTrue(alarm(2)!!.atMs <= System.currentTimeMillis())
+  }
+
+  @Test fun anotherAlarmSavedWhileItsLateRingIsRecoveredGetsItsNewTime() = device.use {
+    bothWereDue()
+    // The first read decides what is late, the second one arms.
+    beforeRead(MoreAlarms.PREFS, nth = 2) { MoreAlarms.edit(context) { listOf(MoreAlarms.Alarm(2, once(120))) } }
+    AlarmScheduler.recover(context)
+    assertTrue(alarm(2)!!.atMs > System.currentTimeMillis() + 60 * 60_000L)
+    assertTrue("the main alarm is still late", alarm()!!.atMs <= System.currentTimeMillis())
+  }
+
+  @Test fun theMainAlarmSavedWhileItsLateRingIsRecoveredGetsItsNewTime() = device.use {
+    bothWereDue()
+    beforeRead(AlarmConfig.PREFS, nth = 2) { AlarmConfig.save(context, once(120)) }
+    AlarmScheduler.recover(context)
+    assertTrue(alarm()!!.atMs > System.currentTimeMillis() + 60 * 60_000L)
+    assertTrue("the other alarm is still late", alarm(2)!!.atMs <= System.currentTimeMillis())
+  }
 }
