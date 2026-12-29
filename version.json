@@ -1,6 +1,6 @@
 {
-  "versionCode": 386,
-  "versionName": "1.393",
+  "versionCode": 387,
+  "versionName": "1.394",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Tools: change an extra alarm or a countdown instead of deleting it, and name a custom timer from Home. Countdown dates are in words. Reminders past due say Overdue, and editing one keeps its time and its person. Alarms are saved more safely."
+  "notes": "Personal news, stocks and private reminders leave the screen as soon as someone joins, or Guest or Kids mode starts. Stock prices stay, with their time, when a refresh fails. The speed test remembers its last result. New, off at first: chance of rain on the weather card."
 }
