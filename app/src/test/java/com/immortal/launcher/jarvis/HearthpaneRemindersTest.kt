@@ -158,4 +158,17 @@ class HearthpaneRemindersTest {
     assertTrue(call("action" to "add", "title" to "f", "day" to "today", "time" to "08:00").has("error"))
     assertTrue(call("action" to "add", "title" to "g", "day" to "someday").has("error"))
   }
+
+  /** The screens say "Overdue"; Jarvis's words stay as they were. */
+  @Test fun aPassedTimeTodayIsStillSpokenAsItsTime() {
+    fun due(ms: Long): String {
+      s = ReminderState(listOf(ReminderFixtures.bins.copy(dueMs = ms)).associateBy { it.id })
+      return call("action" to "list", "for" to "household").getJSONArray("reminders").getJSONObject(0).getString("due")
+    }
+    assertEquals("at 9 am today", due(NOW - 3_600_000))
+    assertEquals("at 12 pm today", due(NOW + 2 * 3_600_000))
+    assertEquals("tomorrow at 10 am", due(NOW + 24 * 3_600_000))
+    assertEquals("on 3 days at 10 am", due(NOW + 72 * 3_600_000))
+    assertEquals("on Overdue at 10 am", due(NOW - 24 * 3_600_000))
+  }
 }

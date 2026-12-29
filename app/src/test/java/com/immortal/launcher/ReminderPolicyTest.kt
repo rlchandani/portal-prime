@@ -17,6 +17,7 @@ import com.immortal.launcher.ReminderFixtures.reminder
 import com.immortal.launcher.ReminderFixtures.state
 import com.immortal.launcher.ReminderFixtures.zone
 import java.util.Locale
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -124,6 +125,109 @@ class ReminderPolicyTest {
     assertEquals("Overdue", tag(NOW - 24 * hour))
     assertEquals("12 am", ReminderDue.clock(NOW + 14 * hour, zone, false, Locale.UK))
     assertEquals("12 pm", ReminderDue.clock(NOW + 2 * hour, zone, false, Locale.UK))
+  }
+
+  // ---- what the screens say ----
+
+  private fun screen(due: Long?, now: Long = NOW, use24: Boolean = false, done: Boolean = false, zone: TimeZone = ReminderFixtures.zone) =
+      ReminderDue.screenTag(reminder("rscreen01", "Bins out", due = due, done = done), now, zone, use24, Locale.UK)
+
+  @Test fun screensSayOverdueAsSoonAsTheTimeHasPassed() {
+    val minute = 60_000L
+    for (use24 in listOf(false, true)) {
+      assertEquals("Overdue", screen(NOW - minute, use24 = use24))
+      assertEquals("Overdue", screen(NOW - 1, use24 = use24))
+      assertEquals("Overdue", screen(NOW - hour, use24 = use24)) // 9 this morning
+      assertEquals("Overdue", screen(NOW - 24 * hour, use24 = use24))
+      assertNull(screen(null, use24 = use24))
+    }
+    assertEquals("10 am", screen(NOW))
+    assertEquals("10:00", screen(NOW, use24 = true))
+    assertEquals("6:30 pm", screen(NOW + 8 * hour + 30 * minute))
+    assertEquals("18:30", screen(NOW + 8 * hour + 30 * minute, use24 = true))
+    assertEquals("Tomorrow", screen(NOW + 24 * hour))
+    assertEquals("3 days", screen(NOW + 72 * hour))
+    assertEquals("22 Jan", screen(NOW + 7 * 24 * hour))
+  }
+
+  @Test fun theListAgreesWithTheToolsCardAboutWhatIsOverdue() {
+    for (due in listOf(NOW - 1, NOW, NOW + 1)) {
+      val card = ToolsSummaryText.reminders(listOf(due), NOW).contains("overdue")
+      assertEquals("due $due", card, screen(due) == "Overdue")
+    }
+  }
+
+  @Test fun aReminderMovesOnAtMidnight() {
+    val midnight = ReminderDue.at(2027, 1, 16, 0, 0, zone)!!
+    assertEquals("Tomorrow", screen(midnight, now = midnight - 1))
+    assertEquals("12 am", screen(midnight, now = midnight))
+    assertEquals("0:00", screen(midnight, now = midnight, use24 = true))
+    assertEquals("Overdue", screen(midnight, now = midnight + 1))
+    assertEquals("Overdue", screen(midnight - 60_000, now = midnight))
+    assertEquals("9 am", screen(midnight + 9 * hour, now = midnight))
+  }
+
+  @Test fun clockAndZoneChangesNeverHideOrInventAnOverdueOne() {
+    // The night the clocks go forward: 3 am is one and a half hours after 0:30.
+    val spring = ReminderDue.at(2027, 3, 28, 3, 0, zone)!!
+    val halfPast = ReminderDue.at(2027, 3, 28, 0, 30, zone)!!
+    assertEquals(hour + 30 * 60_000, spring - halfPast)
+    assertEquals("3 am", screen(spring, now = halfPast))
+    assertEquals("Overdue", screen(spring, now = spring + 1))
+    // The night they go back: due at the first 1:30, and it is now the second 1:10.
+    val first = ReminderDue.at(2027, 10, 31, 0, 30, zone)!! + hour
+    assertEquals("1:30 am", ReminderDue.clock(first, zone, false, Locale.UK))
+    assertEquals("1:10 am", ReminderDue.clock(first + 40 * 60_000, zone, false, Locale.UK))
+    assertEquals("Overdue", screen(first, now = first + 40 * 60_000))
+    // Another zone changes the words, not what is overdue.
+    val newYork = TimeZone.getTimeZone("America/New_York")
+    assertEquals("12 pm", screen(NOW + 2 * hour))
+    assertEquals("7 am", screen(NOW + 2 * hour, zone = newYork))
+    assertEquals("Overdue", screen(NOW - 1, zone = newYork))
+    // A clock set back again takes "Overdue" away.
+    assertEquals("10 am", screen(NOW, now = NOW - hour))
+  }
+
+  @Test fun aDoneReminderIsNeverOverdue() {
+    assertEquals("9 am", screen(NOW - hour, done = true))
+    assertEquals("9:00", screen(NOW - hour, use24 = true, done = true))
+    assertEquals("14 Jan", screen(NOW - 24 * hour, done = true))
+    assertEquals("Tomorrow", screen(NOW + 24 * hour, done = true))
+    assertNull(screen(null, done = true))
+  }
+
+  @Test fun homeKeepsItsHouseholdTagUntilTheReminderIsOverdue() {
+    fun tag(due: Long?, mine: Boolean) = ReminderDue.homeTag(
+        ReminderVisibility.Row(reminder("rhome0001", "Bins out", due = due), redacted = false, mine = mine), NOW, zone, false, Locale.UK)
+    assertEquals("Home", tag(NOW + hour, mine = false))
+    assertEquals("Home", tag(null, mine = false))
+    assertEquals("Overdue", tag(NOW - 60_000, mine = false))
+    assertEquals("11 am", tag(NOW + hour, mine = true))
+    assertEquals("Overdue", tag(NOW - 60_000, mine = true))
+    assertNull(tag(null, mine = true))
+  }
+
+  @Test fun theBannerGivesTheTimeWhileItIsThatMinuteThenOverdue() {
+    fun banner(due: Long?, use24: Boolean = false) =
+        ReminderDue.bannerTime(reminder("rbanner01", "Bins out", due = due), NOW, zone, use24, Locale.UK)
+    assertEquals("10 am", banner(NOW))
+    assertEquals("9:59 am", banner(NOW - 59_999))
+    assertEquals("9:59", banner(NOW - 59_999, use24 = true))
+    assertEquals("Overdue", banner(NOW - 60_000))
+    assertEquals("Overdue", banner(NOW - 5 * hour))
+    assertEquals("11 am", banner(NOW + hour)) // the clock was set back while it shows
+    assertNull(banner(null))
+  }
+
+  @Test fun theSheetNamesItsDefaultTimeInTheChosenClock() {
+    assertEquals("9 am", ReminderDue.defaultTime(use24 = false))
+    assertEquals("9:00", ReminderDue.defaultTime(use24 = true))
+    for (use24 in listOf(false, true)) {
+      assertEquals(ReminderTimeText.Clock(9, 0), ReminderTimeText.parse(ReminderDue.defaultTime(use24)))
+      // What the sheet fills in for a saved time reads back as that time.
+      val saved = ReminderDue.clock(NOW + 8 * hour + 30 * 60_000, zone, use24, Locale.UK)
+      assertEquals(ReminderTimeText.Clock(18, 30), ReminderTimeText.parse(saved))
+    }
   }
 
   @Test fun timesResolveToTheNextOccurrenceOrAPickedDay() {
