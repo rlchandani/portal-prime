@@ -1,6 +1,6 @@
 {
-  "versionCode": 387,
-  "versionName": "1.394",
+  "versionCode": 388,
+  "versionName": "1.395",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Personal news, stocks and private reminders leave Home as soon as the Portal sees someone join, or when Guest or Kids mode starts. Stock prices stay, with their time, when a refresh fails. The speed test remembers its last result. New, off at first: chance of rain."
+  "notes": "Search from Home: settings results are prepared in the background, and \"Browse all apps\" keeps the word you typed. That word is cleared when you leave Apps or someone else comes. Alarms: groundwork for skipping a single ring, not visible yet."
 }
