@@ -63,11 +63,13 @@ object AlarmConfig {
       runCatching { load(context); !prefs(context).contains("enabled") }.getOrDefault(true)
 
   /**
-   * Saves [c] in place of a damaged alarm. False, and nothing written, when anything at all is saved: that counts.
+   * Saves [c] in place of a damaged alarm. False, and nothing written, when anything at all is saved (that counts) or
+   * without [AlarmRepairProof].
    * Settings that can't be opened throw; a disk that refuses leaves them as they were, with an [AlarmNotSavedException].
    */
   internal fun repair(context: Context, c: Config): Boolean = synchronized(lock) {
-    val damaged = prefs(context).all.isEmpty()
+    val damaged = prefs(context).all.isEmpty() &&
+        AlarmRepairProof.holds(context, PREFS, MoreAlarms.MAIN_ID..MoreAlarms.MAIN_ID)
     if (damaged) save(context, c)
     damaged
   }

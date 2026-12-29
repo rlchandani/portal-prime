@@ -113,14 +113,15 @@ internal object MoreAlarms {
   }.getOrDefault(true)
 
   /**
-   * Saves [alarms] in place of a damaged list. False, and nothing written, when there is a list, an empty one included:
-   * that counts. Settings that can't be opened throw; a disk that refuses leaves them as they were, with an
-   * [AlarmNotSavedException].
+   * Saves [alarms] in place of a damaged list. False, and nothing written, when there is a list, an empty one included
+   * (that counts), or without [AlarmRepairProof]. Settings that can't be opened throw; a disk that refuses leaves them
+   * as they were, with an [AlarmNotSavedException].
    */
   internal fun repair(context: Context, alarms: List<Alarm>): Boolean = synchronized(lock) {
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     val raw = prefs.getString(KEY, null)
-    val damaged = raw == null || runCatching { JSONArray(raw) }.isFailure
+    val list = raw?.let { runCatching { JSONArray(it) }.getOrNull() }
+    val damaged = list == null && AlarmRepairProof.holds(context, PREFS, 1..MAX, textDamaged = raw != null)
     if (damaged) prefs.saveAlarm { putString(KEY, encode(alarms.sortedBy { it.id })) }
     damaged
   }

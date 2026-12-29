@@ -222,6 +222,15 @@ class AlarmLedgerTest {
       assertNull(damaged, back(damaged))
   }
 
+  @Test fun aDoubtedAlarmIsNotGivenBackUntilItIsArmedAgain() {
+    val now = moment(seven - 60 * minute)
+    val l = armedAt(seven, now).armedFor(1, "Gym", spec, seven, now).doubted(0..0)
+    assertEquals(l, AlarmLedgerCodec.decode(AlarmLedgerCodec.encode(l)))
+    assertNull(AlarmLedger.config(l.armed.getValue(0)))
+    assertEquals("Gym", AlarmLedger.config(l.armed.getValue(1))!!.label)
+    assertEquals("Work", AlarmLedger.config(l.armedFor(0, "Work", spec, seven, now).armed.getValue(0))!!.label)
+  }
+
   // ----- updates keep away from alarms
 
   @Test fun anUpdateWaitsForAnythingWithinAQuarterHour() {

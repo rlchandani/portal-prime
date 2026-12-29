@@ -7,9 +7,12 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import com.immortal.launcher.jarvis.wake.WakeHereCopy
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,6 +27,9 @@ internal object AlarmLedgerStore {
   private val lock = Any()
   private val state = MutableStateFlow<AlarmLedger?>(null)
 
+  /** The settings first read by this process, and when their file was last written before that. */
+  private var firstRead: Pair<SharedPreferences, Long>? = null
+
   /** Null until the first [load]. */
   val ledger: StateFlow<AlarmLedger?> = state.asStateFlow()
 
@@ -31,8 +37,22 @@ internal object AlarmLedgerStore {
       runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0) }.getOrDefault(0))
 
   fun load(context: Context): AlarmLedger = synchronized(lock) {
-    AlarmLedgerCodec.decode(prefs(context).getString(KEY, null)).also { state.value = it }
+    val prefs = prefs(context)
+    val raw = prefs.getString(KEY, null)
+    // Once read: Android has then put back its older copy if a write was cut off, and nothing is written before a read.
+    if (firstRead?.first !== prefs) firstRead = prefs to fileTime(context)
+    AlarmLedgerCodec.decode(raw).also { state.value = it }
   }
+
+  /** When the ledger this process started with was written; 0 when that can't be told. Later writes don't count. */
+  fun writtenBeforeThisStart(context: Context): Long = synchronized(lock) {
+    load(context)
+    firstRead?.second ?: 0L
+  }
+
+  private fun fileTime(context: Context): Long = runCatching {
+    WakeHereCopy.prefsFile(context, PREFS)?.takeUnless { File(it.path + ".bak").exists() }?.lastModified()
+  }.getOrNull() ?: 0L
 
   fun edit(context: Context, change: (AlarmLedger) -> AlarmLedger): AlarmLedger = synchronized(lock) {
     val before = load(context)
@@ -49,7 +69,7 @@ internal object AlarmLedgerStore {
 internal object AlarmLedgerCodec {
   fun encode(l: AlarmLedger): String = JSONObject()
       .put("armed", array(l.armed.values) { JSONObject().put("id", it.id).put("label", it.label).put("at", it.atMs)
-          .put("spec", it.spec).put("setAt", it.setAtMs) })
+          .put("spec", it.spec).put("setAt", it.setAtMs).apply { if (it.doubted) put("doubted", true) } })
       .put("snoozes", array(l.snoozes.values) { JSONObject().put("id", it.id).put("label", it.label)
           .put("minutes", it.minutes).put("at", it.atMs).put("elapsedAt", it.elapsedAtMs)
           .put("elapsedSet", it.elapsedSetMs).put("boot", it.boot).put("unsure", it.clockUnsure) })
@@ -62,7 +82,7 @@ internal object AlarmLedgerCodec {
     val o = runCatching { JSONObject(raw ?: return AlarmLedger()) }.getOrNull() ?: return AlarmLedger()
     return AlarmLedger(
         armed = items(o.optJSONArray("armed")) { AlarmLedger.Armed(it.getInt("id"), it.getString("label"),
-            it.getLong("at"), it.getString("spec"), it.getLong("setAt")) }.associateBy { it.id },
+            it.getLong("at"), it.getString("spec"), it.getLong("setAt"), it.optBoolean("doubted")) }.associateBy { it.id },
         snoozes = items(o.optJSONArray("snoozes")) { AlarmLedger.Snooze(it.getInt("id"), it.getString("label"),
             it.getInt("minutes"), it.getLong("at"), it.getLong("elapsedAt"), it.getLong("elapsedSet"),
             it.getInt("boot"), it.optBoolean("unsure")) }.associateBy { it.id },

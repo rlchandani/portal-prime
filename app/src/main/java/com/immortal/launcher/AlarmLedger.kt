@@ -22,8 +22,12 @@ internal data class AlarmLedger(
   /** One reading of both clocks. [boot] counts the device's boots; [elapsedMs] restarts at each. */
   data class Moment(val wallMs: Long, val elapsedMs: Long, val boot: Int)
 
-  /** An alarm handed to AlarmManager. [spec] is its time and days, so an edited alarm is never called missed. */
-  data class Armed(val id: Int, val label: String, val atMs: Long, val spec: String, val setAtMs: Long)
+  /**
+   * An alarm handed to AlarmManager. [spec] is its time and days, so an edited alarm is never called missed. [doubted]:
+   * its settings were damaged after a change this may not know, so it rings once but is never saved again from here.
+   */
+  data class Armed(val id: Int, val label: String, val atMs: Long, val spec: String, val setAtMs: Long,
+      val doubted: Boolean = false)
 
   /** [clockUnsure]: the clock was not set yet after a boot, so [atMs] still has to be compared once it is. */
   data class Snooze(val id: Int, val label: String, val minutes: Int, val atMs: Long, val elapsedAtMs: Long,
@@ -86,9 +90,13 @@ internal data class AlarmLedger(
     // Due already and not delivered: [recovered] decides whether it still rings; re-arming must not hide it.
     if (old != null && old.spec == spec && old.atMs <= now.wallMs) return this
     // Unchanged: nothing to save (every edit re-arms all six slots).
-    if (old != null && old.atMs == atMs && old.spec == spec && old.label == label) return this
+    if (old != null && old.atMs == atMs && old.spec == spec && old.label == label && !old.doubted) return this
     return copy(armed = armed + (id to Armed(id, label, atMs, spec, now.wallMs)))
   }
+
+  /** Until they are armed again from settings that can be read, alarms [ids] aren't sure ([Armed.doubted]). */
+  fun doubted(ids: IntRange): AlarmLedger =
+      copy(armed = armed.mapValues { (id, a) -> if (id in ids) a.copy(doubted = true) else a })
 
   /** Alarms [ids] can't be read any more: those due more than [LATE_MS] ago were missed. A later one stays as it is. */
   fun missedUnread(ids: Set<Int>, now: Moment): AlarmLedger =
@@ -157,8 +165,9 @@ internal data class AlarmLedger(
     fun spec(c: AlarmConfig.Config): String = spec(c.hour, c.minute, c.days)
     fun spec(c: SunriseConfig.Config): String = spec(c.hour, c.minute, c.days)
 
-    /** The alarm [armed] was armed for, turned on. Null unless its spec is exactly what [spec] writes. */
+    /** The alarm [armed] was armed for, turned on. Null when it is doubted or its spec isn't exactly what [spec] writes. */
     fun config(armed: Armed): AlarmConfig.Config? {
+      if (armed.doubted) return null
       val parts = armed.spec.split(":")
       if (parts.size != 3) return null
       val hour = parts[0].toIntOrNull()?.takeIf { it in 0..23 } ?: return null
