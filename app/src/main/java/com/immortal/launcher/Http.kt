@@ -194,7 +194,8 @@ object Http {
     } catch (e: Throwable) {
       ToolsWork.checkpoint()
       if (ToolsWork.ownsCurrentRequest() && e is CancellationException) throw e
-      Log.w(TAG, "$method ${logSafeUrl(url)} -> ${e.javaClass.simpleName}: ${logSafeMessage(e.message, url)}")
+      // Only the type: a message can quote the URL or a header value, and so a key.
+      Log.w(TAG, "$method ${logSafeUrl(url)} -> ${e.javaClass.simpleName}")
       Outcome(NO_RESPONSE, null)
     } finally {
       runCatching { connection?.let(ToolsWork::disconnect) }
@@ -234,8 +235,4 @@ object Http {
     val rest = listOf(parsed.rawPath?.trimStart('/'), parsed.rawQuery, parsed.rawFragment).any { !it.isNullOrEmpty() }
     return "$scheme://$host$port${if (rest) "/…" else ""}"
   }
-
-  /** An exception [message] with any echo of [url] (e.g. FileNotFoundException) redacted. */
-  internal fun logSafeMessage(message: String?, url: String): String =
-      message?.replace(url, logSafeUrl(url)) ?: "null"
 }

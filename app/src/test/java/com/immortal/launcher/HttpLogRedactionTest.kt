@@ -7,8 +7,11 @@
 
 package com.immortal.launcher
 
+import android.util.Log
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
+import org.mockito.Mockito
 
 /**
  * Fleet logcat showed ImmortalHttp warnings carrying whole request URLs: a household's latitude
@@ -34,12 +37,13 @@ class HttpLogRedactionTest {
     assertEquals("<url>", Http.logSafeUrl("not a url with private-0123abcd"))
   }
 
-  @Test fun exceptionTextLosesAnEchoedUrl() {
-    val url = "https://photos.example.invalid/album/SECRET123?key=abc"
-    assertEquals("https://photos.example.invalid/…",
-        Http.logSafeMessage("$url", url))
-    assertEquals("Unable to resolve host \"photos.example.invalid\"",
-        Http.logSafeMessage("Unable to resolve host \"photos.example.invalid\"", url))
-    assertEquals("null", Http.logSafeMessage(null, url))
+  /** Java's own message for an illegal header character quotes the whole header value. */
+  @Test fun aKeyWithAnIllegalCharacterNeverReachesTheLog() {
+    val lines = mutableListOf<String>()
+    Mockito.mockStatic(Log::class.java).use { log ->
+      log.`when`<Int> { Log.w(Mockito.anyString(), Mockito.anyString()) }.thenAnswer { lines += it.getArgument<String>(1); 0 }
+      assertNull(Http.getString("http://127.0.0.1:1/generated", headers = mapOf("X-Key" to "generated\nsecret")))
+    }
+    assertEquals(listOf("GET http://127.0.0.1:1/… -> IllegalArgumentException"), lines)
   }
 }
