@@ -123,7 +123,8 @@ The Kotlin package is flat; files are grouped by name prefix:
 - **App store / install:** `StoreActivity`, `StoreCatalog`, `UpdateManager`, `InstallDaemon`,
   `HeadlessInstaller`, `ApkInstallActivity`, `ApkBrowserActivity`, `InstallConfirmService`
 - **Fleet agent (on-device HTTP API):** `FleetAgentService`, `FleetHttpServer`, `FleetRoutes`,
-  `FleetConfig`, `FleetFs`, `FleetDiag`, `FleetCalendar`, `FleetScreensaver`
+  `FleetConfig`, `FleetFs`, `FleetDiag`, `FleetCalendar`, `FleetScreensaver`;
+  `FeatureEvidence` (what the photo screen really draws, `/screensaver/drawn`: yes, no and sizes, never content)
 - **Multi-room audio / now playing:** `MultiRoom*`, `NowPlaying*`, `Snapcast*`, `Ma*`,
   `MediaSession*`, `MediaNotificationListenerService`
 - **Smart home (MQTT):** `Mqtt*`; every socket write goes through `MqttOutbox`, optional entities are `MqttExtra*`

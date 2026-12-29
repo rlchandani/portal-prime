@@ -91,6 +91,30 @@ is then `"shown":false,"waiting":true` with `shownProblem` `critical_alert_on_sc
 `GET /notify` reports `speech.state` (`ready`, `no_engine`, `no_voice`, `engine_not_answering`, `engine_paused`), the engine's package,
 the number of offline voices, and how the last announcement ended (`spoken`, `failed`, `stopped`, `timed_out`).
 
+## What the photo screen really shows
+
+`GET /screensaver` says what is switched on. `GET /screensaver/drawn` says what is on the screen:
+
+```bash
+./fleetctl raw GET /screensaver/drawn --device Kitchen
+```
+
+```json
+{"ok":true,"drawn":{"state":"now","ageSeconds":0,"face":"immortal-classic","largeWeather":true,"largeWeatherSp":36,
+ "highLow":true,"photoDate":true,"photosWithDate":4}}
+```
+
+`state` is `now`, `earlier` (the photo screen is covered or gone; `ageSeconds` says how long ago this was seen) or
+`unknown` (no photo screen since Hearthpane started, or none seen since the current face started), which comes alone.
+`face` is a built-in face's id, `none`, `flip-night`, `split-glance`, `hidden` (the face is hidden or behind the night photo, a web page or the ambient dashboard) or `other`.
+The see-through welcome greeting is not counted as covering it.
+`largeWeatherSp` is null when the large weather isn't drawn. Split glance keeps its weather at one size, so there
+"Larger weather" shows as `highLow` only. `photosWithDate` counts the photos shown with a date since the face started; a photo that comes
+round again counts again, and so does the date an ordinary caption shows with "Photo date" off.
+
+It never returns the photo, its file name, its date or place, or a temperature. The screen is looked at only when asked
+and once as it goes away, and nothing is stored.
+
 ## Memory health
 
 Hearthpane samples memory every 15 minutes and reports `memoryHealth {status, reasons, values}`

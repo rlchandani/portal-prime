@@ -58,6 +58,7 @@ internal object FleetPaths {
   const val CONFIG = "/config"
   const val CALENDAR = "/calendar"
   const val SCREENSAVER = "/screensaver"
+  const val SCREENSAVER_DRAWN = "/screensaver/drawn"
   const val ACTION = "/action"
   const val NOTIFY = "/notify"
   const val FS_LIST = "/fs/list"
@@ -102,6 +103,7 @@ internal object FleetRouteTable {
         FleetPaths.CONFIG to post(device::config),
         FleetPaths.CALENDAR to device::calendar,
         FleetPaths.SCREENSAVER to device::screensaver,
+        FleetPaths.SCREENSAVER_DRAWN to get { device.screensaverDrawn() },
         FleetPaths.ACTION to post(actions::handle),
         FleetPaths.NOTIFY to notify::handle,
         FleetPaths.FS_LIST to get(files::list),

@@ -258,9 +258,12 @@ class PhotoFrameController(
     FaceRenderer(context, weatherRefreshMs).also {
       it.onTopStackChanged = { calendar.relayout() }
       it.reservedTop = { calendar.shownBottom() }
+      it.covered = ::faceCovered
     }
   }
   private val faceRenderer get() = faceRendererDelegate.value
+  /** A web page fills the frame, or the dashboard card is up: the clock face is still built, but behind it. */
+  private fun faceCovered(): Boolean = webPageActive || dashboard.covers
 
   // New modes: Split glance's clock panel and the Night photo veil + clock; null until used.
   private var splitPanel: SplitGlancePanel? = null
@@ -1449,6 +1452,7 @@ class PhotoFrameController(
       nativeFilmstrip?.setHostActive(false)
       hybridFilmstrip?.setHostActive(false)
       faceRenderer.setHostActive(false)
+      splitPanel?.setHostActive(false)
       runCatching { gestureCamera?.stop() }
       gestureCamera = null
       cancelVideoPrefetchTransport()
@@ -1469,6 +1473,7 @@ class PhotoFrameController(
       hybridFilmstrip?.setHostActive(true)
       kenBurns?.resume(); kenBurnsBack?.resume(); photoFade?.resume()
       faceRenderer.setHostActive(true)
+      splitPanel?.setHostActive(true)
       if (videoView.visibility == View.VISIBLE) {
         // A retained player resumes directly; SlideshowVideoView owns surface-loss recovery.
         retainedVideoPosition = 0
@@ -1878,11 +1883,12 @@ class PhotoFrameController(
   private fun startSplitGlance(root: FrameLayout) {
     faceRendererDelegate.value.view.visibility = View.GONE
     calendar.hide()
-    val panel = splitPanel ?: SplitGlancePanel(context).also { splitPanel = it }
+    val panel = splitPanel ?: SplitGlancePanel(context, ::faceCovered).also { splitPanel = it }
     if (panel.view.parent == null) root.addView(panel.view, FrameLayout.LayoutParams(WRAP, WRAP))
     panel.setOrbitEnabled(settings.antiBurnIn)
     placeSplitPanel(root.width, root.height)
     root.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> v.post { placeSplitPanel(v.width, v.height) } }
+    panel.setHostActive(hostActive)
     panel.start()
     renderCalendar()
     refreshSplitWeather()

@@ -49,6 +49,8 @@ internal class FleetTestHost : FleetDevice, FleetSettings, FleetPackages, FleetA
   override fun canReadLogs() = canReadLogs
   override fun memoryHealth(fresh: Boolean) = JSONObject().put("fresh", fresh)
   override fun diagSnapshot() = JSONObject().put("ok", true).put("uptimeSec", 5)
+  val evidence = FeatureEvidence { 0L }
+  override fun screensaverDrawn() = evidence.read { it() }
   override fun logcat(lines: Int): String { note("logcat:$lines"); return logText }
 
   // --- FleetSettings

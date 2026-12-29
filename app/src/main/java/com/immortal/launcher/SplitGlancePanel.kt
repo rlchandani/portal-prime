@@ -29,7 +29,11 @@ import java.util.Locale
  * card (below it in portrait) and redraws only at the minute, when the weather or agenda
  * changes, or when the accent cross-fades with a new photo.
  */
-internal class SplitGlancePanel(private val context: Context) {
+internal class SplitGlancePanel(
+    private val context: Context,
+    /** Something of the host's own is in front of the whole panel. Only [drawn] asks. */
+    private val covered: () -> Boolean = { false },
+) {
   private val density = context.resources.displayMetrics.density
   /**
    * Type scale from the panel's short side (0.72 on a Portal Mini), times the mock unit on a
@@ -44,7 +48,16 @@ internal class SplitGlancePanel(private val context: Context) {
     val m = context.resources.displayMetrics
     return ScreensaverLayout.faceScale(cls, m.widthPixels, m.heightPixels, density)
   }
-  val view = LinearLayout(context).apply {
+  /** What this panel really draws, for the fleet; null while stopped. */
+  private var drawn: FeatureEvidence.Screen? = null
+  /** False while something covers the frame, such as a dream over Home, whose window stays visible. */
+  private var hostActive = true
+  val view: LinearLayout = object : LinearLayout(context) {
+    override fun onWindowVisibilityChanged(visibility: Int) {
+      super.onWindowVisibilityChanged(visibility)
+      if (visibility == View.VISIBLE && hostActive) drawn?.resume() else drawn?.leave()
+    }
+  }.apply {
     orientation = LinearLayout.VERTICAL
     gravity = Gravity.CENTER_VERTICAL or Gravity.START
     visibility = View.GONE
@@ -144,10 +157,29 @@ internal class SplitGlancePanel(private val context: Context) {
     if (running) return
     running = true
     view.visibility = View.VISIBLE
+    drawn = FeatureEvidence.shared.open(::lookAtPanel).also { if (hostActive) it.resume() }
     tick.run()
   }
 
+  /**
+   * Reads the panel's views when the fleet asks, and once as the panel goes away. Its weather keeps its one size, so
+   * "Larger weather" only adds the high and low here, and no photo's date is written on it.
+   */
+  private fun lookAtPanel(leaving: Boolean): DrawnFace? = when {
+    !DrawnViews.windowUp(view, leaving) -> null
+    covered() || !DrawnViews.shown(view) -> DrawnFace(FeatureEvidence.HIDDEN)
+    else -> DrawnFace(FeatureEvidence.SPLIT, highLow = DrawnViews.text(weatherRange))
+  }
+
+  /** Whether this panel is the one on screen. Only [drawn] follows it: nothing shown changes. */
+  fun setHostActive(active: Boolean) {
+    hostActive = active
+    if (active) drawn?.resume() else drawn?.leave()
+  }
+
   fun stop() {
+    drawn?.leave()
+    drawn = null
     running = false
     ui.removeCallbacks(tick)
     accentFade?.cancel()

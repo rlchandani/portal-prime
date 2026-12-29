@@ -19,7 +19,8 @@ internal class FleetCatalog {
 }
 
 /**
- * Device routes: `/info`, `/dev`, `/config`, `/calendar`, `/screensaver`, `/diag` and `/logcat`.
+ * Device routes: `/info`, `/dev`, `/config`, `/calendar`, `/screensaver`,
+ * `/screensaver/drawn`, `/diag` and `/logcat`.
  * Pure: everything Android comes in through [FleetDevice], [FleetSettings] and [FleetPackages].
  */
 internal class FleetDeviceApi(
@@ -147,6 +148,9 @@ internal class FleetDeviceApi(
    */
   fun screensaver(req: FleetHttpServer.Request): FleetHttpServer.Response =
       readOrApply(req, "screensaver", settings::screensaverJson, settings::applyScreensaver)
+
+  /** What is really on the photo screen, where [screensaver] says what is switched on. Yes, no and sizes only. */
+  fun screensaverDrawn(): FleetHttpServer.Response = json(200, ok().put("drawn", device.screensaverDrawn()))
 
   private fun readOrApply(
       req: FleetHttpServer.Request,
