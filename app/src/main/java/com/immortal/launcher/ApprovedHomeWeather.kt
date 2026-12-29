@@ -19,8 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.immortal.launcher.ui.components.OnResume
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun ApprovedHomeWeather(modifier: Modifier = Modifier) {
@@ -33,12 +32,21 @@ internal fun ApprovedHomeWeather(modifier: Modifier = Modifier) {
     mode = ImmortalSettings.load(context).weatherWidget
     use24Hour = ImmortalSettings.use24HourClock(context)
   }
-  val current = keptHomeWeather<Weather.Current>(fahrenheit) {
-    withContext(Dispatchers.IO) { Weather.fetchCurrent(context) }
+  val unit = fahrenheit
+  val current = keptHomeWeather<Weather.Current>(unit) {
+    readInUnit(unit, { ImmortalSettings.useFahrenheit(context) }, { fahrenheit = it }) { Weather.fetchCurrent(context) }
   }
-  val forecast = keptHomeWeather<Weather.Forecast>(fahrenheit) {
-    withContext(Dispatchers.IO) { Weather.fetchForecast(context) }
+  val kept = keptHomeWeather<Weather.Forecast>(unit, leftMs = { it.leftMs() }) {
+    readInUnit(unit, { ImmortalSettings.useFahrenheit(context) }, { fahrenheit = it }) { Weather.fetchForecast(context) }
   }
+  val quarter by produceHomeState(HomeWeatherHour.quarter(System.currentTimeMillis())) {
+    while (true) {
+      val now = System.currentTimeMillis()
+      value = HomeWeatherHour.quarter(now)
+      delay(HomeWeatherHour.nextCheckMs(now))
+    }
+  }
+  val forecast = remember(kept, quarter) { kept?.startingAt(quarter) }
   // The picker's Weather preview shows this card's last reading instead of fetching its own.
   LaunchedEffect(current, forecast) { HomeWidgetSnapshots.publishWeather(current, forecast?.days?.firstOrNull()) }
   val hourLabels = remember(forecast, use24Hour) { forecast?.hourLabels(use24Hour).orEmpty() }
@@ -75,11 +83,17 @@ internal fun ApprovedHomeWeather(modifier: Modifier = Modifier) {
  * [HomeWeatherKeep.KEEP_MS]. Another place ([produceHomeWeather]) or another [unit] starts from nothing.
  */
 @Composable
-internal fun <T : Any> keptHomeWeather(unit: Any?, once: Boolean = false, load: suspend () -> T?): T? {
+internal fun <T : Any> keptHomeWeather(
+    unit: Any?,
+    once: Boolean = false,
+    leftMs: (T) -> Long? = { null },
+    load: suspend () -> T?,
+): T? {
   // produceState keeps its value when only a key changes, so the unit also needs its own state.
   val kept = key(unit) {
     produceHomeWeather<HomeWeatherKeep<T>>(unit) {
-      keepHomeWeather(once, nowMs = { SystemClock.elapsedRealtime() }, wait = { homeRefreshDelay(it) }, load = load)
+      keepHomeWeather(once, nowMs = { SystemClock.elapsedRealtime() }, wait = { homeRefreshDelay(it) },
+          leftMs = leftMs, load = load)
     }
   }
   return kept.value?.reading

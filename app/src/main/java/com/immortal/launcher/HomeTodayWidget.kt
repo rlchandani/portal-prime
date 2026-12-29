@@ -65,12 +65,13 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
         use24 = ImmortalSettings.use24HourClock(context)
         fahrenheit = ImmortalSettings.useFahrenheit(context)
   }
-  val current = keptHomeWeather<Weather.Current>(fahrenheit) {
-    withContext(Dispatchers.IO) { Weather.fetchCurrent(context) }
+  val unit = fahrenheit
+  val current = keptHomeWeather<Weather.Current>(unit) {
+    readInUnit(unit, { ImmortalSettings.useFahrenheit(context) }, { fahrenheit = it }) { Weather.fetchCurrent(context) }
   }
   // Read once per visit; a failed read tries again after a minute.
-  val forecast = keptHomeWeather<Weather.Forecast>(fahrenheit, once = true) {
-    withContext(Dispatchers.IO) { Weather.fetchForecast(context) }
+  val forecast = keptHomeWeather<Weather.Forecast>(unit, once = true, leftMs = { it.leftMs() }) {
+    readInUnit(unit, { ImmortalSettings.useFahrenheit(context) }, { fahrenheit = it }) { Weather.fetchForecast(context) }
   }
   val sun = keptHomeWeather<Weather.SunTimes>(unit = null, once = true) {
     withContext(Dispatchers.IO) { Weather.fetchSunTimes(context) }

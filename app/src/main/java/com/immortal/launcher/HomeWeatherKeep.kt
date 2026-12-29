@@ -7,52 +7,97 @@
 package com.immortal.launcher
 
 import androidx.compose.runtime.MutableState
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withContext
 
 /**
- * The last good weather [reading] and when it was read. Times are elapsed time (since boot), so a clock that is set or
- * jumps changes nothing. In memory only.
+ * The last good weather [reading], when it was read and when it stops passing as current. Times are elapsed time (since
+ * boot), so a clock that is set or jumps changes nothing. In memory only.
  */
-internal data class HomeWeatherKeep<out T : Any>(val reading: T, val readAtMs: Long) {
+internal data class HomeWeatherKeep<out T : Any>(
+    val reading: T,
+    val readAtMs: Long,
+    val expiresAtMs: Long = readAtMs + KEEP_MS,
+) {
   /** The reading while it may still pass as current, else null. */
-  fun shown(nowMs: Long): T? = reading.takeIf { nowMs - readAtMs < KEEP_MS }
+  fun shown(nowMs: Long): T? = reading.takeIf { nowMs < expiresAtMs }
 
   companion object {
     const val KEEP_MS = 3L * 60 * 60 * 1000
     const val REFRESH_MS = 30L * 60 * 1000
     const val RETRY_MS = 60_000L
 
-    /** What to keep once a request answered [result]: null is a failure, which leaves [previous] and its age alone. */
-    fun <T : Any> after(previous: HomeWeatherKeep<T>?, result: T?, nowMs: Long): HomeWeatherKeep<T>? =
-        if (result != null) HomeWeatherKeep(result, nowMs) else previous?.takeIf { it.shown(nowMs) != null }
+    /**
+     * What to keep once a request answered [result]: null is a failure, which leaves [previous] and its age alone.
+     * [leftMs] is how long the result itself stays true (a forecast's day ends at midnight), null when it has no end.
+     */
+    fun <T : Any> after(
+        previous: HomeWeatherKeep<T>?, result: T?, nowMs: Long, leftMs: Long? = null,
+    ): HomeWeatherKeep<T>? =
+        if (result != null) HomeWeatherKeep(result, nowMs, nowMs + minOf(KEEP_MS, leftMs ?: KEEP_MS))
+        else previous?.takeIf { it.shown(nowMs) != null }
 
-    /** Time to the next request. It follows the request's [result], not what is shown, and ends early when [kept] runs out. */
-    fun waitMs(result: Any?, kept: HomeWeatherKeep<*>?, nowMs: Long): Long = when {
-      result != null -> REFRESH_MS
-      kept == null -> RETRY_MS
-      else -> minOf(RETRY_MS, kept.readAtMs + KEEP_MS - nowMs)
+    /** Time to the next request. It follows the request's [result], not what is shown, and ends when [kept] runs out. */
+    fun waitMs(result: Any?, kept: HomeWeatherKeep<*>?, nowMs: Long): Long {
+      val pace = if (result != null) REFRESH_MS else RETRY_MS
+      return if (kept == null) pace else minOf(pace, kept.expiresAtMs - nowMs)
     }
   }
 }
 
 /**
  * Keeps this state up to date with [load] (null = failed) until cancelled. With [once], the first success is the last
- * request of this visit; its [wait] still tells the next visit when a new one is due.
+ * request of this visit; its [wait] still tells the next visit when a new one is due. [leftMs] as in
+ * [HomeWeatherKeep.after]; an answer that is already over counts as failed.
  */
 internal suspend fun <T : Any> MutableState<HomeWeatherKeep<T>?>.keepHomeWeather(
     once: Boolean,
     nowMs: () -> Long,
     wait: suspend (Long) -> Unit,
+    leftMs: (T) -> Long? = { null },
     load: suspend () -> T?,
 ) {
   while (true) {
     // Before the request, which can take a while: an outdated reading must not stay up during it.
     value = value?.takeIf { it.shown(nowMs()) != null }
-    val result = load()
+    val answer = load()
     val now = nowMs()
-    val kept = HomeWeatherKeep.after(value, result, now)
+    val left = answer?.let(leftMs)
+    val result = answer?.takeIf { left == null || left > 0 }
+    val kept = HomeWeatherKeep.after(value, result, now, left)
     value = kept
     wait(HomeWeatherKeep.waitMs(result, kept, now))
     if (once && result != null) awaitCancellation()
   }
+}
+
+/**
+ * What [read] answers on [io], or null when the saved unit ([unitNow]) is no longer [unit]. Another Portal can change it
+ * while Home is open: [changed] then moves the whole card to the new unit, and the answer of either unit is dropped.
+ */
+internal suspend fun <T : Any> readInUnit(
+    unit: Boolean,
+    unitNow: () -> Boolean,
+    changed: (Boolean) -> Unit,
+    io: CoroutineContext = Dispatchers.IO,
+    read: () -> T?,
+): T? {
+  // The unit is read after the answer, so a change during the request is seen too.
+  val (answer, saved) = withContext(io) { read() to unitNow() }
+  if (saved == unit) return answer
+  changed(saved)
+  return null
+}
+
+/** When the hourly strip looks at the clock: hours start on a quarter of UTC in every time zone. */
+internal object HomeWeatherHour {
+  private const val QUARTER_MS = 15L * 60 * 1000
+  private const val CHECK_MS = 60_000L
+
+  fun quarter(nowMs: Long): Long = nowMs - Math.floorMod(nowMs, QUARTER_MS)
+
+  /** At the next quarter, but within a minute, so a clock that was set or slept is noticed. */
+  fun nextCheckMs(nowMs: Long): Long = minOf(CHECK_MS, quarter(nowMs) + QUARTER_MS - nowMs)
 }
