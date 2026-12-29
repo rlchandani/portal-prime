@@ -122,6 +122,8 @@ internal fun ImmortalWidgetShell(
     duplicatesBodyAction: Boolean = false,
     /** The ✦ line for learned rows (Jarvis personalization); null draws the card exactly as before. */
     provenance: String? = null,
+    /** The time of older values in the card. Outside the scroll, so they are never seen without it; null takes no space. */
+    asOf: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
   val context = androidx.compose.ui.platform.LocalContext.current
@@ -144,7 +146,9 @@ internal fun ImmortalWidgetShell(
       if (onOpen != null) onOpen() else context.openApprovedHomeSettings(openPage)
     }
     if (provenance != null) LearnedProvenance(provenance, Modifier.padding(top = 10.dp))
-    Spacer(Modifier.height(if (provenance != null) 14.dp else 22.dp))
+    if (asOf != null) Text(asOf, color = ApprovedHomePalette.Secondary, fontSize = 18.sp, lineHeight = 24.sp,
+        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
+    Spacer(Modifier.height(if (provenance != null || asOf != null) 14.dp else 22.dp))
     Column(Modifier.weight(1f).fillMaxWidth().then(
         if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)) { content() }
   }

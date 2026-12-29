@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import com.immortal.launcher.AlpacaClient.StockAnswer
 import com.immortal.launcher.AlpacaClient.StockQuote
@@ -16,8 +17,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * The last good stock prices ([quotes]) and when they were read. [checkedAtMs] is null while they come from the latest
- * refresh; otherwise it is the last time they were found to be older, and the card must show their time ([timeText]).
+ * The last good stock prices ([quotes]) and when they were read. [failed] is true when the latest request failed.
  * [symbols] are the ones last asked for. Times are elapsed time (since boot), so a clock that is set or jumps changes
  * nothing. In memory only, and without the keys.
  */
@@ -25,7 +25,7 @@ internal data class HomeStockKeep(
     val symbols: List<String>,
     val quotes: List<StockQuote> = emptyList(),
     val readAtMs: Long = 0L,
-    val checkedAtMs: Long? = null,
+    val failed: Boolean = false,
 ) {
   /** Prices of [tickers] in their order, so a removed one is gone at once. Null while a new list is still unread. */
   fun shown(tickers: List<String>): List<StockQuote>? {
@@ -33,16 +33,15 @@ internal data class HomeStockKeep(
     return rows.takeIf { it.isNotEmpty() || symbols == tickers }
   }
 
+  /** This, or null once its prices are too old to show. */
+  fun current(nowMs: Long): HomeStockKeep? = takeIf { quotes.isEmpty() || nowMs < readAtMs + KEEP_MS }
+
   /**
-   * What may stay up while a request is out: null once too old. Prices whose refresh is overdue (Home was not in front)
-   * get their time already here, because the request can take a while.
+   * Whether the prices need their time: their refresh failed, or is overdue because Home was not in front. Told from
+   * the clock, so it is right in the first picture after a return, before any request.
    */
-  fun beforeRequest(nowMs: Long): HomeStockKeep? = when {
-    quotes.isEmpty() -> this
-    nowMs >= readAtMs + KEEP_MS -> null
-    checkedAtMs != null || nowMs > readAtMs + REFRESH_MS + RETRY_MS -> copy(checkedAtMs = nowMs)
-    else -> this
-  }
+  private fun older(nowMs: Long): Boolean =
+      quotes.isNotEmpty() && (failed || nowMs > readAtMs + REFRESH_MS + GRACE_MS)
 
   /** "As of 9:41 AM", with the weekday when that was not today; null while the prices are from the latest refresh. */
   fun timeText(
@@ -52,7 +51,7 @@ internal data class HomeStockKeep(
       zone: TimeZone = TimeZone.getDefault(),
       locale: Locale = Locale.getDefault(),
   ): String? {
-    if (checkedAtMs == null) return null
+    if (!older(elapsedMs)) return null
     val readWallMs = wallMs - (elapsedMs - readAtMs)
     val clock = if (use24) "HH:mm" else "h:mm a"
     val pattern = if (dayOf(readWallMs, zone) == dayOf(wallMs, zone)) clock else "EEE $clock"
@@ -66,7 +65,9 @@ internal data class HomeStockKeep(
      */
     const val KEEP_MS = 4L * 24 * 60 * 60 * 1000
     const val REFRESH_MS = 30L * 60 * 1000
-    const val RETRY_MS = 60_000L
+    /** An ordinary refresh takes a moment; the time must not flash up for it. */
+    private const val GRACE_MS = 60_000L
+    private val RETRY_MINUTES = listOf(1L, 2L, 5L, 15L, 30L)
 
     /**
      * What to keep once a request for [symbols] ended with [answer]. An answer replaces everything, even when it has no
@@ -78,12 +79,21 @@ internal data class HomeStockKeep(
           StockAnswer.Refused -> HomeStockKeep(symbols)
           StockAnswer.Failed ->
               previous?.takeIf { it.quotes.isNotEmpty() && nowMs < it.readAtMs + KEEP_MS }
-                  ?.copy(symbols = symbols, checkedAtMs = nowMs) ?: HomeStockKeep(symbols)
+                  ?.copy(symbols = symbols, failed = true) ?: HomeStockKeep(symbols, failed = true)
         }
 
-    /** Time to the next request. It follows the [answer], not what is shown, and ends when [kept] runs out. */
-    fun waitMs(answer: StockAnswer, kept: HomeStockKeep, nowMs: Long): Long {
-      val pace = if (answer is StockAnswer.Quotes && answer.quotes.isNotEmpty()) REFRESH_MS else RETRY_MS
+    /** Requests in a row without prices, [before] this [answer]. */
+    fun misses(before: Int, answer: StockAnswer): Int =
+        if (answer is StockAnswer.Quotes && answer.quotes.isNotEmpty()) 0 else before + 1
+
+    /**
+     * Time to the next request: slower with every one of [misses], and at once slow for refused keys, which only an
+     * edit can put right. It follows the [answer], not what is shown, and ends when [kept] runs out.
+     */
+    fun waitMs(answer: StockAnswer, misses: Int, kept: HomeStockKeep, nowMs: Long): Long {
+      val pace =
+          if (misses == 0 || answer is StockAnswer.Refused) REFRESH_MS
+          else RETRY_MINUTES[minOf(misses, RETRY_MINUTES.size) - 1] * 60_000L
       return if (kept.quotes.isEmpty()) pace else minOf(pace, kept.readAtMs + KEEP_MS - nowMs)
     }
 
@@ -95,19 +105,36 @@ internal data class HomeStockKeep(
   }
 }
 
-/** Keeps this state up to date with the prices of [symbols] from [load] until cancelled. */
+/** Keeps this state up to date with the prices of [symbols] from [load] until cancelled; [misses] outlives a pause. */
 internal suspend fun MutableState<HomeStockKeep?>.keepStockPrices(
     symbols: List<String>,
+    misses: MutableIntState,
     nowMs: () -> Long,
     wait: suspend (Long) -> Unit,
     load: suspend () -> StockAnswer,
 ) {
   while (true) {
-    value = value?.beforeRequest(nowMs())
+    value = value?.current(nowMs())
     val answer = load()
     val now = nowMs()
     val kept = HomeStockKeep.after(value, answer, symbols, now)
     value = kept
-    wait(HomeStockKeep.waitMs(answer, kept, now))
+    misses.intValue = HomeStockKeep.misses(misses.intValue, answer)
+    wait(HomeStockKeep.waitMs(answer, misses.intValue, kept, now))
+  }
+}
+
+/** Returns once the network is back after it was seen gone. [offline] remembers that over a pause. */
+internal suspend fun awaitNetworkReturn(
+    offline: MutableState<Boolean>,
+    online: suspend () -> Boolean,
+    wait: suspend (Long) -> Unit,
+) {
+  while (true) {
+    val connected = online()
+    val returned = connected && offline.value
+    offline.value = !connected
+    if (returned) return
+    wait(HomeConnectivity.RECHECK_MS)
   }
 }

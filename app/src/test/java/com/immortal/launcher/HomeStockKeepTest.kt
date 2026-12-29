@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composition
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
@@ -54,15 +55,18 @@ class HomeStockKeepTest {
   private fun after(previous: HomeStockKeep?, answer: StockAnswer, nowMs: Long, symbols: List<String> = BOTH) =
       HomeStockKeep.after(previous, answer, symbols, nowMs)
 
+  private fun time(kept: HomeStockKeep?, nowMs: Long) =
+      kept?.timeText(nowMs, nowMs, use24 = true, TimeZone.getTimeZone("UTC"), Locale.US)
+
   // --- the rule ---
 
   @Test fun aFailureKeepsThePricesAndTheirTime() {
     val good = after(null, GOOD, 5 * MINUTE)
-    assertNull("the latest prices need no time", good.checkedAtMs)
+    assertNull("the latest prices need no time", time(good, 6 * MINUTE))
     val failed = after(good, StockAnswer.Failed, 35 * MINUTE)
     assertEquals(listOf(AAPL, MSFT), failed.shown(BOTH))
     assertEquals("a failure must not make the prices younger", 5 * MINUTE, failed.readAtMs)
-    assertNotNull(failed.checkedAtMs)
+    assertNotNull(time(failed, 35 * MINUTE))
   }
 
   @Test fun newPricesTakeTheTimeAwayAgain() {
@@ -88,7 +92,8 @@ class HomeStockKeepTest {
     val good = after(null, GOOD, MINUTE)
     assertEquals(2, after(good, StockAnswer.Failed, MINUTE + 4 * DAY - 1).quotes.size)
     assertTrue(after(good, StockAnswer.Failed, MINUTE + 4 * DAY).quotes.isEmpty())
-    assertNull(good.beforeRequest(MINUTE + 4 * DAY))
+    assertNotNull(good.current(MINUTE + 4 * DAY - 1))
+    assertNull(good.current(MINUTE + 4 * DAY))
   }
 
   // --- the ticker list ---
@@ -105,7 +110,7 @@ class HomeStockKeepTest {
     assertEquals(listOf(AAPL, MSFT), good.shown(more))
     val failed = after(good, StockAnswer.Failed, MINUTE, more)
     assertEquals(listOf(AAPL, MSFT), failed.shown(more))
-    assertNotNull(failed.checkedAtMs)
+    assertNotNull(time(failed, MINUTE))
   }
 
   @Test fun aWhollyNewListIsLoadingUntilItWasAskedFor() {
@@ -116,9 +121,9 @@ class HomeStockKeepTest {
 
   @Test fun withoutKeysThereAreNoRows() {
     val kept = after(null, GOOD, 0L)
-    assertEquals(emptyList<StockQuote>(), HomeStocks(BOTH, configured = false, use24 = false, kept = kept).rows)
-    assertEquals(GOOD.quotes, HomeStocks(BOTH, configured = true, use24 = false, kept = kept).rows)
-    assertNull(HomeStocks(BOTH, configured = true, use24 = false, kept = null).rows)
+    assertEquals(emptyList<StockQuote>(), HomeStocks(BOTH, configured = false, kept = kept).rows)
+    assertEquals(GOOD.quotes, HomeStocks(BOTH, configured = true, kept = kept).rows)
+    assertNull(HomeStocks(BOTH, configured = true, kept = null).rows)
   }
 
   // --- the time ---
@@ -145,7 +150,22 @@ class HomeStockKeepTest {
   }
 
   @Test fun theLatestPricesShowNoTime() {
-    assertNull(after(null, GOOD, 0L).timeText(MINUTE, MINUTE, use24 = false))
+    val good = after(null, GOOD, 0L)
+    assertNull(time(good, MINUTE))
+    assertNull("an ordinary refresh does not flash the time", time(good, 30 * MINUTE + 20_000L))
+  }
+
+  @Test fun overduePricesShowTheirTimeFromTheClockAlone() {
+    assertEquals("As of 00:00", time(after(null, GOOD, 0L), 9 * HOUR))
+  }
+
+  @Test fun theTimeNamesItsRowsOnlyBesideOtherPrices() {
+    val stocks = HomeStocks(BOTH, configured = true, kept = after(null, GOOD, 0L), time = "As of 21:41")
+    assertEquals("As of 21:41", stocks.asOf(maxRows = 5))
+    assertEquals("As of 21:41: AAPL, MSFT", stocks.asOf(maxRows = 5, alone = false))
+    assertEquals("As of 21:41: AAPL", stocks.asOf(maxRows = 1, alone = false))
+    assertNull("fresh prices", stocks.copy(time = null).asOf(maxRows = 5, alone = false))
+    assertNull("no rows", stocks.copy(tickers = listOf("NVDA")).asOf(maxRows = 5))
   }
 
   // --- the refresh loop ---
@@ -160,7 +180,7 @@ class HomeStockKeepTest {
         val shownAt = linkedMapOf<Long, HomeStockKeep?>()
         val state = mutableStateOf(before)
         val job = launch(start = CoroutineStart.UNDISPATCHED) {
-          state.keepStockPrices(BOTH, nowMs = { now }, wait = { waits += it; now += it }) {
+          state.keepStockPrices(BOTH, mutableIntStateOf(0), nowMs = { now }, wait = { waits += it; now += it }) {
             shownAt[now] = state.value
             if (now >= untilMs) awaitCancellation()
             answer(now)
@@ -170,29 +190,34 @@ class HomeStockKeepTest {
         Run(waits.toList(), shownAt.toMap())
       }
 
-  @Test fun aFailedRefreshIsRetriedAfterAMinuteAlthoughPricesAreShown() {
-    val run = refreshes(untilMs = 62 * MINUTE) { at -> if (at in 30 * MINUTE..31 * MINUTE) StockAnswer.Failed else GOOD }
-    assertEquals(listOf(30 * MINUTE, MINUTE, MINUTE, 30 * MINUTE), run.waits)
-    assertNull("an ordinary refresh does not flash the time", run.shownAt.getValue(30 * MINUTE)?.checkedAtMs)
-    assertNotNull(run.shownAt.getValue(31 * MINUTE)?.checkedAtMs)
-    assertNull(run.shownAt.getValue(62 * MINUTE)?.checkedAtMs)
+  @Test fun failedRefreshesAreRetriedMoreAndMoreSlowlyAlthoughPricesAreShown() {
+    val run = refreshes(untilMs = 113 * MINUTE) { at -> if (at == 0L) GOOD else StockAnswer.Failed }
+    assertEquals(listOf(30L, 1L, 2L, 5L, 15L, 30L, 30L).map { it * MINUTE }, run.waits)
+    assertTrue(run.shownAt.filterKeys { it > 0L }.values.all { it?.quotes == GOOD.quotes })
   }
 
-  @Test fun anEmptyAnswerAndRefusedKeysAreAlsoAskedAgainAfterAMinute() {
-    for (answer in listOf(EMPTY, StockAnswer.Refused))
-      assertEquals(listOf(MINUTE), refreshes(untilMs = MINUTE) { answer }.waits)
+  @Test fun pricesStartTheStepsAgain() {
+    val run = refreshes(untilMs = 34 * MINUTE) { at -> if (at == 3 * MINUTE) GOOD else StockAnswer.Failed }
+    assertEquals(listOf(1L, 2L, 30L, 1L).map { it * MINUTE }, run.waits)
+  }
+
+  @Test fun anEmptyAnswerSlowsDownTooAndRefusedKeysWaitHalfAnHourAtOnce() {
+    assertEquals(listOf(MINUTE, 2 * MINUTE, 5 * MINUTE), refreshes(untilMs = 8 * MINUTE) { EMPTY }.waits)
+    assertEquals(listOf(30 * MINUTE), refreshes(untilMs = 30 * MINUTE) { StockAnswer.Refused }.waits)
   }
 
   @Test fun theWaitEndsWhenThePricesRunOut() {
-    val failed = after(after(null, GOOD, 0L), StockAnswer.Failed, 4 * DAY - 20_000L)
-    assertEquals(20_000L, HomeStockKeep.waitMs(StockAnswer.Failed, failed, 4 * DAY - 20_000L))
+    val now = 4 * DAY - 20_000L
+    val failed = after(after(null, GOOD, 0L), StockAnswer.Failed, now)
+    assertEquals(20_000L, HomeStockKeep.waitMs(StockAnswer.Failed, misses = 9, kept = failed, nowMs = now))
   }
 
-  @Test fun overduePricesShowTheirTimeWhileTheRequestIsOut() {
-    val run = refreshes(untilMs = 0L, before = after(null, GOOD, 0L), fromMs = 9 * HOUR) { GOOD }
-    val shown = run.shownAt.getValue(9 * HOUR)
-    assertEquals(GOOD.quotes, shown?.quotes)
-    assertNotNull(shown?.checkedAtMs)
+  @Test fun aNetworkCountsAsBackOnlyAfterItWasGone() = runBlocking {
+    val answers = ArrayDeque(listOf(true, true, false, false, true))
+    var waits = 0
+    awaitNetworkReturn(mutableStateOf(false), online = { answers.removeFirst() }, wait = { waits++ })
+    assertTrue(answers.isEmpty())
+    assertEquals(4, waits)
   }
 
   // --- on the card ---
@@ -206,6 +231,7 @@ class HomeStockKeepTest {
   }
 
   private var elapsed = 0L
+  private var online = true
 
   /** Composes [content] on this thread with [elapsed] as Android's clock; [test] gets "let everything settle". */
   private fun composed(content: @Composable () -> Unit, test: suspend (suspend () -> Unit) -> Unit) {
@@ -244,13 +270,13 @@ class HomeStockKeepTest {
     Mockito.`when`(prefs.context.getSharedPreferences("immortal_alpaca", Context.MODE_PRIVATE)).thenReturn(prefs)
     var answer: StockAnswer = GOOD
     var kept: HomeStockKeep? = null
-    composed({ kept = keptStockPrices(BOTH, configured = true) { answer } }) { settle ->
+    composed({ kept = keptStockPrices(BOTH, configured = true, online = { online }) { answer } }) { settle ->
       settle()
       assertEquals(GOOD.quotes, kept?.quotes)
       answer = StockAnswer.Failed
       AlpacaConfig.setCredentials(prefs.context, "another-id", "another-secret")
       settle()
-      assertEquals(HomeStockKeep(BOTH), kept)
+      assertEquals(HomeStockKeep(BOTH, failed = true), kept)
     }
   }
 
@@ -258,36 +284,53 @@ class HomeStockKeepTest {
     var tickers by mutableStateOf(BOTH)
     var answer: StockAnswer = GOOD
     var kept: HomeStockKeep? = null
-    composed({ kept = keptStockPrices(tickers, configured = true) { answer } }) { settle ->
+    composed({ kept = keptStockPrices(tickers, configured = true, online = { online }) { answer } }) { settle ->
       settle()
       answer = StockAnswer.Failed
       elapsed = MINUTE
       tickers = listOf("MSFT", "NVDA")
       settle()
       assertEquals(listOf(MSFT), kept?.shown(tickers))
-      assertEquals(MINUTE, kept?.checkedAtMs)
+      assertNotNull(time(kept, elapsed))
     }
   }
 
-  @Test fun comingBackToHomeShowsYesterdaysPricesWithTheirTimeWhileAsking() {
+  @Test fun theNetworkComingBackEndsALongWait() {
     var active by mutableStateOf(true)
-    var online = true
-    var kept: HomeStockKeep? = null
+    var requests = 0
+    online = false
     composed({
       CompositionLocalProvider(LocalApprovedLauncherPageActive provides active) {
-        kept = keptStockPrices(BOTH, configured = true) { if (online) GOOD else awaitCancellation() }
+        keptStockPrices(BOTH, configured = true, online = { online }) { requests++; StockAnswer.Failed }
       }
     }) { settle ->
       settle()
-      assertNull(kept?.checkedAtMs)
-      online = false
+      assertEquals(1, requests)
       active = false
       settle()
-      elapsed = 14 * HOUR
       active = true
       settle()
-      assertEquals(GOOD.quotes, kept?.quotes)
-      assertEquals(14 * HOUR, kept?.checkedAtMs)
+      assertEquals("still offline, so the wait goes on", 1, requests)
+      active = false
+      settle()
+      online = true
+      active = true
+      settle()
+      assertEquals(2, requests)
+    }
+  }
+
+  @Test fun anotherPersonNeverSeesTheInterestsOfTheOneBefore() {
+    var who by mutableStateOf("one")
+    var answers = true
+    var shown: String? = "nothing composed"
+    composed({ val person = who; shown = interestsOf(person, 0) { if (answers) person else awaitCancellation() } }) { settle ->
+      settle()
+      assertEquals("one", shown)
+      answers = false
+      who = "two"
+      settle()
+      assertNull(shown)
     }
   }
 }

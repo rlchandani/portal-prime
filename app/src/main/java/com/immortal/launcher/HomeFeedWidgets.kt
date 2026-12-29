@@ -278,7 +278,8 @@ internal fun ImmortalStocksWidget(modifier: Modifier = Modifier, maxRows: Int = 
   }
   val context = androidx.compose.ui.platform.LocalContext.current
   val open: () -> Unit = { context.openApprovedHomeSettings("stocks") }
-  ImmortalWidgetShell(title = "Stocks", openPage = "stocks", modifier = modifier.tvFocusableRow { open() }) {
+  ImmortalWidgetShell(title = "Stocks", openPage = "stocks", modifier = modifier.tvFocusableRow { open() },
+      asOf = stocks.asOf(maxRows)) {
     val rows = stocks.rows
     when {
       !stocks.configured -> ApprovedHomeWidgetMessage("Tap to connect Alpaca")
@@ -287,7 +288,6 @@ internal fun ImmortalStocksWidget(modifier: Modifier = Modifier, maxRows: Int = 
       rows.isEmpty() -> ApprovedHomeWidgetMessage("No quotes")
       else ->
           Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            StockPriceTime(stocks)
             rows.take(maxRows).forEach { q -> StockRow(q) }
           }
     }

@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -83,14 +84,25 @@ internal fun rememberInterestWidgets(): InterestWidgetsHome.Snapshot? {
   val changed by interestWidgetsChanged.collectAsState()
   var resumed by remember { mutableStateOf(0) }
   OnResume { resumed++ }
-  val snapshot by produceHomeState<InterestWidgetsHome.Snapshot?>(null, who, changed, resumed) {
+  return interestsOf(who, changed, resumed) {
     if (changed > 0) delay(INTEREST_WIDGETS_SETTLE_MS)
-    while (true) {
-      value = withContext(Dispatchers.IO) { runCatching { InterestWidgetsHome.load(context) }.getOrNull() }
-      homeRefreshDelay(INTEREST_WIDGETS_REFRESH_MS)
+    withContext(Dispatchers.IO) { runCatching { InterestWidgetsHome.load(context) }.getOrNull() }
+  }
+}
+
+/** What [load] says for [who], again when [again] changes. Another person starts from nothing, at once. */
+@Composable
+internal fun <T : Any> interestsOf(who: Any, vararg again: Any, load: suspend () -> T?): T? {
+  // produceState keeps its value when only a key changes: one person's interests would stay up for the next.
+  val loaded = key(who) {
+    produceHomeState<T?>(null, *again) {
+      while (true) {
+        value = load()
+        homeRefreshDelay(INTEREST_WIDGETS_REFRESH_MS)
+      }
     }
   }
-  return snapshot
+  return loaded.value
 }
 
 /** Learned items taken off a widget here, and the last one (for Undo). */
@@ -212,16 +224,16 @@ internal fun LearnedStocksWidget(snap: InterestWidgetsHome.Snapshot, stocks: Hom
       homeRefreshDelay(if (value.isNullOrEmpty()) 60_000L else 5L * 60 * 1000)
     }
   }
+  val mine = stocks.rows.orEmpty().take(maxRows)
+  val learned = rows.filter { it.learned != null }.take((maxRows - mine.size).coerceAtLeast(0))
   val open: () -> Unit = { context.openApprovedHomeSettings("stocks") }
   ImmortalWidgetShell(title = "Stocks", openPage = "stocks", modifier = modifier.tvFocusableRow { open() },
-      provenance = InterestWidgets.provenance(InterestWidgets.Kind.TICKER, snap.household)) {
+      provenance = InterestWidgets.provenance(InterestWidgets.Kind.TICKER, snap.household),
+      asOf = stocks.asOf(maxRows, alone = learned.isEmpty())) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-      val mine = stocks.rows.orEmpty().take(maxRows)
-      if (mine.isNotEmpty()) StockPriceTime(stocks)
       mine.forEach { q -> StockRow(q) }
       if (stocks.tickers.isNotEmpty() && !stocks.configured) ApprovedHomeWidgetMessage("Tap to connect Alpaca")
       LearnedUndoRow(hiding)
-      val learned = rows.filter { it.learned != null }.take((maxRows - mine.size).coerceAtLeast(0))
       if (learned.isNotEmpty() && (mine.isNotEmpty() || stocks.tickers.isNotEmpty())) LearnedDivider()
       learned.forEach { row ->
         val item = row.learned ?: return@forEach
