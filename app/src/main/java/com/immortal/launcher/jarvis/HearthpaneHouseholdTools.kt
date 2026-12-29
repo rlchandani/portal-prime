@@ -92,9 +92,10 @@ internal object HearthpaneHouseholdTools {
     override fun all() = MoreAlarms.all(ctx)
     override fun save(alarm: MoreAlarms.Alarm) {
       if (alarm.id == MoreAlarms.MAIN_ID) {
-        AlarmConfig.save(ctx, alarm.config); AlarmScheduler.reschedule(ctx)
+        AlarmConfig.save(ctx, alarm.config); AlarmScheduler.forgetSkip(ctx, alarm.id); AlarmScheduler.reschedule(ctx)
       } else {
-        MoreAlarms.edit(ctx) { MoreAlarms.put(it, alarm) }; AlarmScheduler.rescheduleMore(ctx)
+        MoreAlarms.edit(ctx) { MoreAlarms.put(it, alarm) }
+        AlarmScheduler.forgetSkip(ctx, alarm.id); AlarmScheduler.rescheduleMore(ctx)
       }
     }
     override fun remove(id: Int) {

@@ -89,7 +89,10 @@ internal fun saveChangedAlarm(context: Context, opened: MoreAlarms.Alarm, config
     result = change
     if (change is MoreAlarms.Change.Saved) change.alarms else all
   }
-  if (result is MoreAlarms.Change.Saved) AlarmScheduler.rescheduleMore(context)
+  if (result is MoreAlarms.Change.Saved) {
+    AlarmScheduler.forgetSkip(context, opened.id)
+    AlarmScheduler.rescheduleMore(context)
+  }
   return result
 }
 
