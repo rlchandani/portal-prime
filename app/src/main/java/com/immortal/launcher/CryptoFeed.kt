@@ -31,7 +31,7 @@ object CryptoFeed {
   private const val CACHE_KEY = "crypto_markets"
   // Fresh window for the cache — CoinGecko's free tier is rate-limited, and prices at a glance
   // don't need sub-5-minute precision on a wall display.
-  private const val TTL_MS = 5L * 60 * 1000
+  internal const val TTL_MS = 5L * 60 * 1000
   // Downsample the ~168-point 7d sparkline to this many points — plenty for a 50dp-wide chart.
   private const val SPARK_POINTS = 24
 
@@ -51,18 +51,27 @@ object CryptoFeed {
    * Fetch quotes for [coins], preserving their order. Blocking — call from a background dispatcher.
    * Failed requests or malformed responses serve cached (possibly stale) prices when available; with
    * nothing cached the result is [CryptoLoad.Failed]. A valid empty markets array replaces old prices.
-   * Coins the API doesn't return are dropped.
+   * Coins the API doesn't return are dropped. The result says when its prices were read, and whether a request was made
+   * now and failed; saved prices still inside their time need no request and are no failure.
    */
   internal fun load(context: Context, coins: List<CryptoConfig.Coin>): CryptoLoad {
     if (coins.isEmpty()) return CryptoLoad.Loaded(emptyList())
     val ids = coins.joinToString(",") { it.id }
     val url = url(ids)
+    val key = "$CACHE_KEY:$ids"
+    val nowMs = System.currentTimeMillis()
+    val savedAtMs = HttpCache.updatedAt(context, key)
+    // After the clock was set back, saved prices would count as just read until it catches up.
+    val ttlMs = if (savedAtMs != null && savedAtMs > nowMs) 0L else TTL_MS
+    var asked = false
+    var answered = false
     val body =
-        HttpCache.getOrFetch(context, "$CACHE_KEY:$ids", TTL_MS) {
+        HttpCache.getOrFetch(context, key, ttlMs, nowMs) {
+          asked = true
           // Admit the response before publication so an error page cannot replace usable prices.
-          Http.getString(url)?.takeIf { decode(it, coins) != null }
+          Http.getString(url)?.takeIf { decode(it, coins) != null }?.also { answered = true }
         }
-    return CryptoLoad.from(body, coins)
+    return CryptoLoad.from(body, coins, atMs = if (answered) nowMs else savedAtMs, failed = asked && !answered)
   }
 
   /** [load]'s quotes; a failure reads as no quotes. */

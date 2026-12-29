@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -252,7 +253,10 @@ internal fun LearnedStocksWidget(snap: InterestWidgetsHome.Snapshot, stocks: Hom
   }
 }
 
-/** Crypto with learned coins after the configured ones; whole rows fit the card as in the plain widget. */
+/**
+ * Crypto with learned coins after the configured ones; whole rows fit the card as in the plain widget. The time of older
+ * prices is that of the configured coins only, so beside learned ones it names them.
+ */
 @Composable
 internal fun LearnedCryptoWidget(snap: InterestWidgetsHome.Snapshot, modifier: Modifier, maxRows: Int) {
   val context = LocalContext.current
@@ -274,16 +278,20 @@ internal fun LearnedCryptoWidget(snap: InterestWidgetsHome.Snapshot, modifier: M
       homeRefreshDelay(if (value.isNullOrEmpty()) 60_000L else 5L * 60 * 1000)
     }
   }
+  val mine = own.quotes
+  val theirs = rows.mapNotNull { r -> r.learned?.let { item -> learnedQuotes?.firstOrNull { it.id == r.value.id }?.let { item to it } } }
+  val asOf = CryptoWidgetStatus.asOf(own, rememberCryptoTime(own), maxRows, alone = theirs.isEmpty())
   val open: () -> Unit = { context.openApprovedHomeSettings("crypto") }
   ImmortalWidgetShell(title = "Crypto", openPage = "crypto", modifier = modifier.tvFocusableRow { open() },
-      scrollContent = false, provenance = InterestWidgets.provenance(InterestWidgets.Kind.CRYPTO, snap.household)) {
+      scrollContent = false, provenance = InterestWidgets.provenance(InterestWidgets.Kind.CRYPTO, snap.household),
+      asOf = asOf) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-      val mine = own.quotes
-      val theirs = rows.mapNotNull { r -> r.learned?.let { item -> learnedQuotes?.firstOrNull { it.id == r.value.id }?.let { item to it } } }
       val total = mine.size + theirs.size + if (hiding.last != null) 1 else 0
-      val visible = homeRowsVisibleCount(total, maxHeight.value, CRYPTO_ROW_DP, CRYPTO_GAP_DP, CRYPTO_FOOTER_DP, maxRows)
+      val fit = CryptoWidgetStatus.fit(total, maxHeight.value, maxRows, older = asOf != null,
+          fontScale = LocalDensity.current.fontScale)
+      val visible = fit.rows
       Column(verticalArrangement = Arrangement.spacedBy(CRYPTO_GAP_DP.dp)) {
-        mine.take(visible).forEach { CryptoRow(it) }
+        mine.take(visible).forEach { CryptoRow(it, fit.priceOnly) }
         var left = visible - minOf(visible, mine.size)
         if (hiding.last != null && left > 0) { LearnedUndoRow(hiding); left-- }
         theirs.take(left).forEach { (item, q) ->
@@ -293,7 +301,7 @@ internal fun LearnedCryptoWidget(snap: InterestWidgetsHome.Snapshot, modifier: M
             LearnedRemoveButton("Remove ${item.label} from Crypto") { hiding.remove(context, item) }
           }
         }
-        val hidden = minOf(total, maxRows) - visible
+        val hidden = if (fit.more) minOf(total, maxRows) - visible else 0
         if (hidden > 0) Text("$hidden more ${if (hidden == 1) "coin" else "coins"}", color = ApprovedHomePalette.Secondary,
             fontSize = 18.sp, lineHeight = 24.sp, maxLines = 1)
         if (total == 0) CryptoWidgetStatus.message(coins.size, own)?.let { ApprovedHomeWidgetMessage(it) }
