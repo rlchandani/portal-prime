@@ -243,9 +243,41 @@ class ReminderPolicyTest {
     assertEquals(NOW + 8 * hour, ReminderDue.at(2027, 1, 15, 18, 0, zone))
     assertNull(ReminderDue.at(2027, 2, 30, 18, 0, zone))
     assertNull(ReminderDue.at(2027, 13, 1, 18, 0, zone))
-    val days = ReminderDue.dayOptions(NOW, zone, Locale.UK)
+    val days = ReminderDue.dayOptions(ReminderDue.dayOf(NOW, zone), Locale.UK)
     assertEquals(listOf("No time", "Today", "Tomorrow", "Sunday"), days.take(4).map { it.first })
     assertEquals(listOf(null, 0, 1, 2, 3, 4, 5, 6), days.map { it.second })
+  }
+
+  @Test fun aSheetLeftOpenPastMidnightSavesTheDayOnScreen() {
+    // Opened Friday 15 January at 23:58, saved Saturday at 0:05.
+    val opened = ReminderDue.dayOf(ReminderDue.at(2027, 1, 15, 23, 58, zone)!!, zone)
+    val now = ReminderDue.at(2027, 1, 16, 0, 5, zone)!!
+    val six = ReminderTimeText.Clock(18, 0)
+    fun due(offset: Int?, clock: ReminderTimeText.Clock? = six) = ReminderDue.dueOn(opened, offset, clock, now, zone)
+    assertNull("Today is Friday, which has passed", due(0))
+    assertEquals(ReminderDue.at(2027, 1, 16, 18, 0, zone), due(1))
+    assertEquals(ReminderDue.at(2027, 1, 16, 9, 0, zone), due(1, clock = null))
+    assertNull("passed by the current time", due(1, ReminderTimeText.Clock(0, 5)))
+    assertEquals(ReminderDue.at(2027, 1, 16, 0, 6, zone), due(1, ReminderTimeText.Clock(0, 6)))
+    assertNull(due(null))
+    // Every weekday name on screen is the weekday that is saved.
+    val names = java.text.SimpleDateFormat("EEEE", Locale.UK).apply { timeZone = ReminderFixtures.zone }
+    val weekdays = ReminderDue.dayOptions(opened, Locale.UK).drop(3)
+    assertEquals(listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"), weekdays.map { it.first })
+    weekdays.forEach { (label, offset) -> assertEquals(label, names.format(java.util.Date(due(offset)!!))) }
+  }
+
+  @Test fun theSheetsDaySurvivesZoneAndClockChanges() {
+    // Opened in London on Friday at 23:30, when it is Saturday in Tokyo; the zone changes while it is open.
+    val at = ReminderDue.at(2027, 1, 15, 23, 30, zone)!!
+    val opened = ReminderDue.dayOf(at, zone)
+    val tokyo = TimeZone.getTimeZone("Asia/Tokyo")
+    val nine = ReminderTimeText.Clock(9, 0)
+    assertEquals(ReminderDue.at(2027, 1, 16, 9, 0, tokyo), ReminderDue.dueOn(opened, 1, nine, at, tokyo))
+    assertNull(ReminderDue.dueOn(opened, 0, nine, at, tokyo))
+    // Over the night the clocks go forward, 9:00 is still 9:00.
+    val march = ReminderDue.dayOf(ReminderDue.at(2027, 3, 27, 12, 0, zone)!!, zone)
+    assertEquals(ReminderDue.at(2027, 3, 28, 9, 0, zone), ReminderDue.dueOn(march, 1, nine, at, zone))
   }
 
   @Test fun typedAndSpokenTimesParse() {

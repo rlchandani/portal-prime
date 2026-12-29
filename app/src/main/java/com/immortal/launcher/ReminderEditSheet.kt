@@ -48,7 +48,9 @@ internal fun ReminderEditSheet(existing: Reminder?, forPerson: WhosTherePerson?,
   val zone = remember { TimeZone.getDefault() }
   val now = remember { ReminderStore.clock() }
   val use24 = remember { ImmortalSettings.use24HourClock(context) }
-  val days = remember(now) { ReminderDue.dayOptions(now, zone) }
+  // The day the choices below are for. Saved with the choice, so "Tomorrow" stays the same date after midnight.
+  val openedDay = rememberSaveable { ReminderDue.dayOf(now, zone) }
+  val days = remember(openedDay) { ReminderDue.dayOptions(openedDay) }
   val initialOwner = existing?.let { ReminderVisibility.ownerOf(it, people) } ?: forPerson.takeIf { existing == null }
   var title by rememberSaveable { mutableStateOf(existing?.title.orEmpty()) }
   var ownerId by rememberSaveable { mutableStateOf(initialOwner?.id) }
@@ -63,7 +65,7 @@ internal fun ReminderEditSheet(existing: Reminder?, forPerson: WhosTherePerson?,
 
   fun save() {
     val clock = time.takeIf { it.isNotBlank() }?.let { ReminderTimeText.parse(it) ?: return run { error = "Type a time like 18:30 or 6:30 pm" } }
-    val due = ReminderDue.dueFrom(dayOffset, clock, ReminderStore.clock(), zone)
+    val due = ReminderDue.dueOn(openedDay, dayOffset, clock, ReminderStore.clock(), TimeZone.getDefault())
     if (dayOffset != null && due == null) { error = "That time has passed. Pick a later time or another day."; return }
     val draft = when {
       keepRemoteOwner && ownerId == existing?.person -> ReminderDraft(title, existing?.person, existing?.personName.orEmpty(), due, private)

@@ -119,11 +119,27 @@ internal object ReminderDue {
     return runCatching { c.timeInMillis }.getOrNull()
   }
 
-  /** The sheet's day choices: "No time", "Today", "Tomorrow", then the next five weekday names. */
-  fun dayOptions(nowMs: Long, zone: TimeZone, locale: Locale = Locale.getDefault()): List<Pair<String, Int?>> {
-    val fmt = java.text.SimpleDateFormat("EEEE", locale).apply { timeZone = zone }
+  /** The sheet's day choices: "No time", "Today", "Tomorrow", then the next five weekday names, for the day [today] ([dayOf]). */
+  fun dayOptions(today: Long, locale: Locale = Locale.getDefault()): List<Pair<String, Int?>> {
+    val fmt = java.text.SimpleDateFormat("EEEE", locale).apply { timeZone = UTC }
     return listOf<Pair<String, Int?>>("No time" to null, "Today" to 0, "Tomorrow" to 1) +
-        (2..6).map { n -> fmt.format(java.util.Date(plusDays(nowMs, n, zone))) to n }
+        (2..6).map { n -> fmt.format(java.util.Date((today + n) * DAY_MS)) to n }
+  }
+
+  /**
+   * The due time for the sheet's choice [dayOffset], counted from [today]: the [dayOf] its choices were made for,
+   * not the current day, so the day on screen is the day saved, also after midnight. 9:00 when only a day is
+   * picked. Null for "No time", or when that moment has passed at [nowMs].
+   */
+  fun dueOn(today: Long, dayOffset: Int?, clock: ReminderTimeText.Clock?, nowMs: Long, zone: TimeZone): Long? {
+    if (dayOffset == null) return null
+    val day = Calendar.getInstance(UTC).apply { timeInMillis = (today + dayOffset) * DAY_MS }
+    val due = Calendar.getInstance(zone).apply {
+      clear()
+      set(day.get(Calendar.YEAR), day.get(Calendar.MONTH), day.get(Calendar.DAY_OF_MONTH),
+          clock?.hour ?: DEFAULT_HOUR, clock?.minute ?: 0, 0)
+    }.timeInMillis
+    return due.takeIf { it > nowMs }
   }
 
   /**
@@ -152,7 +168,8 @@ internal object ReminderDue {
   private const val MINUTE_MS = 60_000L
 
   /** Local epoch day. */
-  private fun dayOf(ms: Long, zone: TimeZone): Long = Math.floorDiv(ms + zone.getOffset(ms), DAY_MS)
+  fun dayOf(ms: Long, zone: TimeZone): Long = Math.floorDiv(ms + zone.getOffset(ms), DAY_MS)
 
   private const val DAY_MS = 86_400_000L
+  private val UTC: TimeZone = TimeZone.getTimeZone("UTC")
 }
