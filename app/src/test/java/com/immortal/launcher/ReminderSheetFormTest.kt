@@ -8,6 +8,8 @@ package com.immortal.launcher
 
 import androidx.compose.runtime.saveable.SaverScope
 import com.immortal.launcher.ReminderFixtures.NOW
+import com.immortal.launcher.ReminderFixtures.arjun
+import com.immortal.launcher.ReminderFixtures.leela
 import com.immortal.launcher.ReminderFixtures.maya
 import com.immortal.launcher.ReminderFixtures.people
 import com.immortal.launcher.ReminderFixtures.reminder
@@ -28,7 +30,7 @@ class ReminderSheetFormTest {
   private val day = 24 * hour
 
   private fun saved(due: Long?) = reminder("rsheet001", "Bins out", maya, due = due)
-  private fun open(r: Reminder?, now: Long = NOW, use24: Boolean = false) = ReminderSheetForm.open(r, null, people, now, zone, use24)
+  private fun open(r: Reminder?, now: Long = NOW, use24: Boolean = false) = ReminderSheetForm.open(r, null, now, zone, use24)
   private fun ReminderSheetForm.result(r: Reminder?, now: Long = NOW, tz: TimeZone = zone) = save(r, people, now, tz)
   private fun ReminderSheetForm.draft(r: Reminder?, now: Long = NOW, tz: TimeZone = zone): ReminderDraft =
       (result(r, now, tz) as ReminderSheetForm.Save.Ready).draft
@@ -100,6 +102,61 @@ class ReminderSheetFormTest {
     assertTrue(form.withDay("Today", uk).result(null, now) is ReminderSheetForm.Save.Problem)
   }
 
+  /** Enrolled on another Portal only. */
+  private val nana = WhosTherePerson("nanaid000001", "Nana", WhosThereRole.ADULT, 4, 1L)
+
+  @Test fun anUntouchedOwnerIsKeptExactlyWhereverTheyAreEnrolled() {
+    val mayaElsewhere = maya.copy(id = "mayaid000009", name = "maya") // the same person, enrolled on another Portal too
+    for (owner in listOf(null, maya, leela, nana, mayaElsewhere)) for (hidden in listOf(false, true)) {
+      if (hidden && (owner == null || owner == leela)) continue // these never have private ones
+      val r = reminder("rowner001", "Bins out", owner, private = hidden, due = NOW + hour)
+      val draft = open(r).copy(title = "Bins and glass").draft(r)
+      assertEquals(r.person, draft.person)
+      assertEquals(r.personName, draft.personName)
+      assertEquals("$owner", hidden, draft.private)
+      val next = (ReminderOps.edit(ReminderState(mapOf(r.id to r)), r.id, draft, "kitchen", NOW) as ReminderResult.Ok).reminder
+      assertEquals(r.copy(title = "Bins and glass", seq = r.seq + 1), next)
+    }
+  }
+
+  @Test fun anOwnerWhoIsUnenrolledWhileTheSheetIsOpenIsKept() {
+    val r = saved(NOW + hour)
+    val saved = open(r).copy(title = "x").save(r, people - maya, NOW, zone) as ReminderSheetForm.Save.Ready
+    assertEquals(maya.id, saved.draft.person)
+    assertEquals("Maya", saved.draft.personName)
+  }
+
+  @Test fun theSheetNamesTheOwnerJustAsTheListDoes() {
+    val unnamed = reminder("rowner002", "Bins out", nana).copy(personName = "")
+    for (r in listOf(reminder("rowner001", "Bins out", nana), unnamed, saved(null))) {
+      assertEquals(ReminderVisibility.ownerLabel(r, people), open(r).ownerLabel(r, people))
+      assertTrue(open(r).ownerLabel(r, people) in open(r).ownerOptions(r, people))
+    }
+    assertEquals("Someone", open(unnamed).ownerLabel(unnamed, people))
+    val household = reminder("rowner003", "Bins out")
+    assertEquals("Home (everyone)", open(household).ownerLabel(household, people))
+    assertEquals(listOf("Home (everyone)", "Maya", "Arjun", "Leela"), open(household).ownerOptions(household, people))
+    assertEquals("Home (everyone)", open(null).ownerLabel(null, people))
+    assertEquals("Maya", ReminderSheetForm.open(null, maya, NOW, zone, false).ownerLabel(null, people))
+  }
+
+  @Test fun onlyAPersonsChoiceChangesTheOwner() {
+    val r = reminder("rowner001", "Bins out", nana)
+    val form = open(r)
+    assertEquals("picking the same one again changes nothing", form, form.withOwner("Nana", r, people))
+    val home = form.withOwner("Home (everyone)", r, people)
+    assertNull(home.draft(r).person)
+    assertEquals("", home.draft(r).personName)
+    assertFalse(home.draft(r).private)
+    val his = form.withOwner("Arjun", r, people)
+    assertEquals(arjun.id, his.draft(r).person)
+    assertEquals("Arjun", his.draft(r).personName)
+    assertTrue("private by default, as for a new one", his.draft(r).private)
+    assertFalse(form.withOwner("Leela", r, people).draft(r).private)
+    assertEquals("back to what it was", form, his.withOwner("Nana", r, people))
+    assertEquals(form, home.withOwner("Nana", r, people))
+  }
+
   @Test fun theFormComesBackWholeAfterARestart() {
     val scope = object : SaverScope { override fun canBeSaved(value: Any) = true }
     val far = saved(NOW + 30 * day)
@@ -120,6 +177,7 @@ class ReminderSheetFormTest {
     assertTrue("RemindersFeature.add(context, draft," in sheet)
     assertTrue("RemindersFeature.edit(context, existing.id, draft)" in sheet)
     assertFalse("ReminderDraft(" in sheet)
+    assertFalse("ownerId" in sheet)
     assertFalse("ReminderDue.dueOn" in sheet)
   }
 }

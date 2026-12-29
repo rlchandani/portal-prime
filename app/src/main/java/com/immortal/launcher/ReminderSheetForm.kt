@@ -14,10 +14,12 @@ import java.util.TimeZone
 /**
  * What [ReminderEditSheet] holds while it is open, and what it hands over to be saved. Pure.
  * The day and time it opened with are kept beside the current ones: while a person has changed neither, the saved due
- * time is handed back exactly, also when it has passed or lies beyond the day choices.
+ * time is handed back exactly, also when it has passed or lies beyond the day choices. The same goes for the owner, who
+ * may be enrolled on another Portal only.
  */
 internal data class ReminderSheetForm(
     val title: String,
+    /** The owner's id, enrolled here or not; null for the household. */
     val ownerId: String?,
     val private: Boolean,
     /** The local day ([ReminderDue.dayOf]) the day choices are for, so "Tomorrow" stays one date after midnight. */
@@ -43,6 +45,35 @@ internal data class ReminderSheetForm(
   fun withDay(label: String, locale: Locale = Locale.getDefault()): ReminderSheetForm =
       dayOptions(locale).firstOrNull { it.first == label }?.let { copy(dayOffset = it.second) } ?: this
 
+  private fun keepsOwner(existing: Reminder?): Boolean = existing != null && ownerId == existing.person
+
+  /** The chosen owner, when enrolled on this Portal. */
+  fun owner(existing: Reminder?, people: List<WhosTherePerson>): WhosTherePerson? =
+      if (existing != null && ownerId == existing.person) ReminderVisibility.ownerOf(existing, people)
+      else people.firstOrNull { it.id == ownerId }
+
+  /** Who it is for, named as the lists name them ([ReminderVisibility.ownerLabel]). */
+  fun ownerLabel(existing: Reminder?, people: List<WhosTherePerson>): String =
+      if (existing?.person != null && keepsOwner(existing)) ReminderVisibility.ownerLabel(existing, people)
+      else owner(existing, people)?.name ?: HOUSEHOLD
+
+  /** The household, everyone enrolled here, and the saved owner when they are not. */
+  fun ownerOptions(existing: Reminder?, people: List<WhosTherePerson>): List<String> =
+      (listOf(HOUSEHOLD) + people.map { it.name } +
+          listOfNotNull(existing?.takeIf { it.person != null }?.let { ReminderVisibility.ownerLabel(it, people) })).distinct()
+
+  /** A person's choice of owner. The one it has now changes nothing; the saved one comes back as it was. */
+  fun withOwner(label: String, existing: Reminder?, people: List<WhosTherePerson>): ReminderSheetForm {
+    if (label == ownerLabel(existing, people)) return this
+    if (existing?.person != null && label == ReminderVisibility.ownerLabel(existing, people))
+      return copy(ownerId = existing.person, private = existing.private)
+    val next = people.firstOrNull { it.name == label }
+    return copy(ownerId = next?.id, private = ReminderVisibility.defaultPrivate(next))
+  }
+
+  fun mayBePrivate(existing: Reminder?, people: List<WhosTherePerson>): Boolean =
+      owner(existing, people)?.let { ReminderVisibility.canBePrivate(it) } ?: (ownerId != null && keepsOwner(existing))
+
   /** The draft for [existing] (null adds), or what to tell the person. */
   fun save(existing: Reminder?, people: List<WhosTherePerson>, nowMs: Long, zone: TimeZone): Save {
     val untouched = dayOffset == openedOffset && time.trim() == openedTime
@@ -56,24 +87,22 @@ internal data class ReminderSheetForm(
             ?: return Save.Problem("That time has passed. Pick a later time or another day.")
       }
     }
-    val owner = people.firstOrNull { it.id == ownerId }
-    val remoteOwner = existing?.takeIf { it.person != null && it.person == ownerId && ReminderVisibility.ownerOf(it, people) == null }
-    val draft = if (remoteOwner != null) ReminderDraft(title, remoteOwner.person, remoteOwner.personName, due, private)
-        else ReminderDraft(title, owner?.id, owner?.name.orEmpty(), due, private && ReminderVisibility.canBePrivate(owner))
+    val keepPrivate = private && mayBePrivate(existing, people)
+    val draft = if (existing != null && keepsOwner(existing)) ReminderDraft(title, existing.person, existing.personName, due, keepPrivate)
+        else owner(existing, people).let { ReminderDraft(title, it?.id, it?.name.orEmpty(), due, keepPrivate) }
     return if (ReminderOps.validate(draft, nowMs, existing?.dueMs) == null) Save.Problem("Say what to remember") else Save.Ready(draft)
   }
 
   companion object {
-    fun open(existing: Reminder?, forPerson: WhosTherePerson?, people: List<WhosTherePerson>, nowMs: Long, zone: TimeZone,
-             use24: Boolean): ReminderSheetForm {
-      val owner = if (existing == null) forPerson else ReminderVisibility.ownerOf(existing, people)
-      return ReminderSheetForm(
-          title = existing?.title.orEmpty(), ownerId = owner?.id,
-          private = existing?.private ?: ReminderVisibility.defaultPrivate(owner),
-          openedDay = ReminderDue.dayOf(nowMs, zone), savedDue = existing?.dueMs,
-          openedOffset = ReminderDue.dayOffsetOf(existing?.dueMs, nowMs, zone),
-          openedTime = existing?.dueMs?.let { ReminderDue.clock(it, zone, use24) }.orEmpty())
-    }
+    private const val HOUSEHOLD = "Home (everyone)"
+
+    fun open(existing: Reminder?, forPerson: WhosTherePerson?, nowMs: Long, zone: TimeZone,
+             use24: Boolean): ReminderSheetForm = ReminderSheetForm(
+        title = existing?.title.orEmpty(), ownerId = if (existing != null) existing.person else forPerson?.id,
+        private = existing?.private ?: ReminderVisibility.defaultPrivate(forPerson),
+        openedDay = ReminderDue.dayOf(nowMs, zone), savedDue = existing?.dueMs,
+        openedOffset = ReminderDue.dayOffsetOf(existing?.dueMs, nowMs, zone),
+        openedTime = existing?.dueMs?.let { ReminderDue.clock(it, zone, use24) }.orEmpty())
 
     val Saver: Saver<ReminderSheetForm, Any> = listSaver<ReminderSheetForm, Any?>(
         save = { listOf(it.title, it.ownerId, it.private, it.openedDay, it.savedDue, it.openedOffset, it.openedTime, it.dayOffset, it.time) },

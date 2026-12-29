@@ -33,8 +33,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val HOME_LABEL = "Home (everyone)"
-
 /**
  * Add or edit a reminder on the Portal: what, who it's for (an enrolled person or the household),
  * an optional day and time, and Private (on by default for adults and teens; never for kids or
@@ -47,13 +45,11 @@ internal fun ReminderEditSheet(existing: Reminder?, forPerson: WhosTherePerson?,
   val scope = rememberCoroutineScope()
   val use24 = remember { ImmortalSettings.use24HourClock(context) }
   var form by rememberSaveable(stateSaver = ReminderSheetForm.Saver) {
-    mutableStateOf(ReminderSheetForm.open(existing, forPerson, people, ReminderStore.clock(), TimeZone.getDefault(), use24))
+    mutableStateOf(ReminderSheetForm.open(existing, forPerson, ReminderStore.clock(), TimeZone.getDefault(), use24))
   }
   var busy by remember { mutableStateOf(false) }
   var error by remember { mutableStateOf<String?>(null) }
-  val owner = people.firstOrNull { it.id == form.ownerId }
-  // An owner that lives only on another Portal keeps its id and name when edited here.
-  val keepRemoteOwner = existing != null && existing.person != null && ReminderVisibility.ownerOf(existing, people) == null
+  val owner = form.owner(existing, people)
 
   fun save() {
     val draft = when (val save = form.save(existing, people, ReminderStore.clock(), TimeZone.getDefault())) {
@@ -87,25 +83,13 @@ internal fun ReminderEditSheet(existing: Reminder?, forPerson: WhosTherePerson?,
     ToolsButton(if (existing == null) "Add reminder" else "Save", primary = true, enabled = !busy) { save() }
   }) {
     ToolsField("What to remember", form.title, { form = form.copy(title = it.take(ReminderLimits.TITLE_MAX * 2)) }, enabled = !busy)
-    val names = listOf(HOME_LABEL) + people.map { it.name } +
-        listOfNotNull(existing?.personName?.takeIf { keepRemoteOwner && it.isNotBlank() })
-    val current = owner?.name ?: if (keepRemoteOwner && form.ownerId == existing?.person) existing?.personName.orEmpty() else HOME_LABEL
-    ToolsChoice("For", current, names) { picked ->
-      val next = people.firstOrNull { it.name == picked }
-      form = form.copy(
-          ownerId = when {
-            next != null -> next.id
-            keepRemoteOwner && picked == existing?.personName -> existing.person
-            else -> null
-          },
-          private = if (next != null) ReminderVisibility.defaultPrivate(next)
-              else keepRemoteOwner && picked == existing?.personName && form.private)
+    ToolsChoice("For", form.ownerLabel(existing, people), form.ownerOptions(existing, people)) {
+      form = form.withOwner(it, existing, people)
     }
     ToolsChoice("When", form.dayLabel(), form.dayOptions().map { it.first }) { form = form.withDay(it) }
     if (form.dayOffset != null) ToolsField("Time (blank for ${ReminderDue.defaultTime(use24)})", form.time,
         { form = form.copy(time = it.take(12)) }, enabled = !busy)
-    val privateAllowed = ReminderVisibility.canBePrivate(owner) || (keepRemoteOwner && form.ownerId == existing?.person)
-    if (privateAllowed) PrivateRow(form.private, owner?.name ?: existing?.personName.orEmpty()) { form = form.copy(private = it) }
+    if (form.mayBePrivate(existing, people)) PrivateRow(form.private, form.ownerLabel(existing, people)) { form = form.copy(private = it) }
     else if (owner != null) ToolsText("${owner.name}’s reminders are never private. Parents can see everything.", secondary = true)
     EverydayError(error)
   }
