@@ -72,7 +72,7 @@ import org.json.JSONObject
  * learned items, each with where it came from and how sure Jarvis is; dashed rows are still being learned (tick to
  * keep, bin to forget, both with a 4 s Undo). Learning on/off and Forget all. No add form, nothing to set up. Shows
  * only the scope of whoever is in front right now (the recognised adult, or the household), never anyone else's,
- * and nothing for guests and children.
+ * and nothing for guests and children. A person's own rows hide while others are near or it isn't sure who it is.
  */
 class JarvisKnowsActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -105,15 +105,18 @@ private fun KnowsScreen(onClose: () -> Unit) {
   val audience by WhosThere.homeView.collectAsState()
   val runtime = remember { JarvisMemory.runtime(context) }
   val revision by runtime.revision.collectAsState()
-  val access = remember(audience, revision) { JarvisMemory.accessNow(context) }
+  // Doubt about who it is doesn't change [audience], and hides the rows too.
+  val view = WhosThere.state.collectAsState().value.view
+  val access = remember(audience, view, revision) { JarvisMemory.accessNow(context) }
+  val hidden = (access as? MemoryAccess.On)?.let { KnowsText.hiddenNow(it, view) }
   var category by remember { mutableStateOf(KnowsRows.Category.EVERYTHING) }
   // It names what was forgotten, so it goes with its audience.
   var toast by remember(audience) { mutableStateOf<Undoable?>(null) }
   LaunchedEffect(toast) { if (toast != null) { kotlinx.coroutines.delay(UNDO_MS); toast = null } }
   Box(Modifier.fillMaxSize().background(palette.background)) {
     when (val a = access) {
-      is MemoryAccess.Off -> KnowsLocked(a.reason, onClose)
-      is MemoryAccess.On -> {
+      is MemoryAccess.Off -> KnowsLocked(lockedText(a.reason), onClose)
+      is MemoryAccess.On -> if (hidden != null) KnowsLocked(hidden, onClose) else {
         val profile = remember(a.scope, revision) { runtime.profile(a.scope) }
         // The main thread doesn't wait for the Keystore; [revision] tells when the profile could be read after all.
         LaunchedEffect(a.scope) { JarvisMemory.background { runtime.readable(a.scope) } }
@@ -132,7 +135,7 @@ private fun KnowsScreen(onClose: () -> Unit) {
         }
       }
     }
-    toast?.let { t -> KnowsToast(t, Modifier.align(Alignment.BottomCenter).padding(32.dp)) { toast = null } }
+    toast?.takeIf { hidden == null }?.let { t -> KnowsToast(t, Modifier.align(Alignment.BottomCenter).padding(32.dp)) { toast = null } }
   }
 }
 
@@ -300,18 +303,19 @@ private fun KnowsBanner(text: String) {
   }
 }
 
+private fun lockedText(reason: MemoryAccess.Reason): Pair<String, String> = when (reason) {
+  MemoryAccess.Reason.DISABLED -> "Learning is off" to
+      "Turn on \"Jarvis learns from conversations\" in Settings, Jarvis. Nothing is learned until then."
+  MemoryAccess.Reason.GUEST -> "Nothing is kept for guests" to "Guest mode is on, so chats aren't remembered."
+  MemoryAccess.Reason.CHILD -> "Nothing is kept for children" to "Children are never profiled."
+  MemoryAccess.Reason.TEEN -> "Nothing is kept for teens" to "Teens aren't profiled yet."
+}
+
 @Composable
-private fun KnowsLocked(reason: MemoryAccess.Reason, onClose: () -> Unit) {
-  val (title, body) = when (reason) {
-    MemoryAccess.Reason.DISABLED -> "Learning is off" to
-        "Turn on \"Jarvis learns from conversations\" in Settings, Jarvis. Nothing is learned until then."
-    MemoryAccess.Reason.GUEST -> "Nothing is kept for guests" to "Guest mode is on, so chats aren't remembered."
-    MemoryAccess.Reason.CHILD -> "Nothing is kept for children" to "Children are never profiled."
-    MemoryAccess.Reason.TEEN -> "Nothing is kept for teens" to "Teens aren't profiled yet."
-  }
+private fun KnowsLocked(text: Pair<String, String>, onClose: () -> Unit) {
   Column(Modifier.fillMaxSize().padding(32.dp)) {
     RoundButton("chevronleft", "Back", onClose)
-    KnowsEmpty(title, body)
+    KnowsEmpty(text.first, text.second)
   }
 }
 

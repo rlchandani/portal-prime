@@ -228,8 +228,8 @@ class WhosTherePolicyTest {
   // ---- privacy ----
 
   private fun priv(view: WhosThereView, owner: WhosTherePerson? = maya, inCall: Boolean = false, setting: Boolean = true,
-                   reveal: Long = 0L, shownBy: String = "mayaaaaa") =
-      WhosTherePrivacy.Context(view, owner, inCall, setting, WhosTherePrivacy.Reveal(shownBy, reveal), now)
+                   reveal: Long = 0L, shownBy: String = "mayaaaaa", kids: Boolean = false) =
+      WhosTherePrivacy.Context(view, owner, inCall, setting, WhosTherePrivacy.Reveal(shownBy, reveal), now, kids)
 
   @Test fun aShowCountsOnlyForThePersonWhoTappedIt() {
     val arjunNear = WhosThereView.Personal("arjunnnn", othersNear = true)
@@ -249,6 +249,26 @@ class WhosTherePolicyTest {
   @Test fun kidsHaveNoPrivateItems() {
     assertTrue(WhosTherePrivacy.hidePrivate(priv(WhosThereView.Personal("leelaaaa", false), owner = leela)))
     assertFalse(WhosTherePrivacy.canReveal(priv(WhosThereView.Personal("leelaaaa", false), owner = leela)))
+  }
+
+  @Test fun kidsModeHidesAGrownUpsPrivateItemsAlsoOverShow() {
+    listOf(false, true).forEach { near ->
+      val view = WhosThereView.Personal("mayaaaaa", near)
+      assertTrue(WhosTherePrivacy.hidePrivate(priv(view, kids = true)))
+      assertTrue("Show runs", WhosTherePrivacy.hidePrivate(priv(view, reveal = now + 30_000, kids = true)))
+      assertTrue("nothing hides for others here", WhosTherePrivacy.hidePrivate(priv(view, setting = false, kids = true)))
+      assertFalse(WhosTherePrivacy.canReveal(priv(view, kids = true)))
+    }
+  }
+
+  @Test fun kidsModeIsNamedAsTheReason() {
+    fun label(view: WhosThereView, owner: WhosTherePerson = maya) =
+        whosThereLabel(WhosThereUi(view = view, people = listOf(owner), hidePrivate = true, kids = true, inCall = true))
+    val alone = WhosThereView.Personal(maya.id, othersNear = false)
+    val why = "Kids mode on this Portal hides private items"
+    listOf(alone, alone.copy(othersNear = true), alone.copy(picked = true)).forEach { assertEquals(why, label(it)) }
+    assertEquals("Is this you, ${maya.name}? $why", label(alone.copy(confirm = true)))
+    assertEquals("nothing of theirs is private", "Just for ${leela.name}", label(WhosThereView.Personal(leela.id, false), leela))
   }
 
   @Test fun callsKeepPrivateHidden() =

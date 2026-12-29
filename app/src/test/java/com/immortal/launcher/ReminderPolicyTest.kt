@@ -35,6 +35,8 @@ class ReminderPolicyTest {
   private val inDoubt = alone.copy(view = WhosThereView.Personal(maya.id, othersNear = false, confirm = true), hidePrivate = true)
   private val inCall = alone.copy(hidePrivate = true, inCall = true)
 
+  private val kidsMode = alone.copy(hidePrivate = true, kids = true)
+
   private fun sheet(r: Reminder?, ui: WhosThereUi = alone) = ReminderVisibility.OpenSheet.over(r, ui)
 
   private fun ReminderVisibility.OpenSheet.then(ui: WhosThereUi, s: ReminderState = state) = under(ui, s, maya)
@@ -48,7 +50,7 @@ class ReminderPolicyTest {
     listOf(sheet(null), sheet(clinic)).forEach { open ->
       assertFalse(open.covered(alone))
       assertFalse("others may see private items here", open.covered(joined.copy(hidePrivate = false)))
-      listOf(joined, inDoubt, inCall).forEach { assertTrue("$it", open.covered(it)) }
+      listOf(joined, inDoubt, inCall, kidsMode).forEach { assertTrue("$it", open.covered(it)) }
     }
     listOf(ReminderFixtures.milk, bins).forEach { r ->
       assertFalse("not private", sheet(r).covered(joined, draftPrivate = false))
@@ -64,7 +66,7 @@ class ReminderPolicyTest {
   }
 
   @Test fun aSheetOpenedWhilePrivateItemsWereHiddenIsUsableUntilTheyHaveShownOnce() {
-    listOf(joined, inDoubt, inCall).forEach { ui ->
+    listOf(joined, inDoubt, inCall, kidsMode).forEach { ui ->
       assertFalse("nothing new", sheet(null, ui).covered(ui))
       val shown = requireNotNull(sheet(null, ui).then(ui.copy(hidePrivate = false)))
       assertTrue("$ui", shown.covered(ui))
@@ -75,6 +77,7 @@ class ReminderPolicyTest {
     assertTrue("in doubt, then others near", sheet(null, inDoubt).covered(joined))
     assertTrue("beside others, then in doubt", sheet(null, joined).covered(inDoubt))
     assertTrue("beside others, then a call", sheet(null, joined).covered(joined.copy(inCall = true)))
+    assertTrue("beside others, then Kids mode", sheet(null, joined).covered(joined.copy(kids = true)))
     val left = requireNotNull(sheet(null, joined.copy(inCall = true)).then(inCall))
     assertFalse("they left", left.covered(inCall))
     assertTrue("someone came again", left.covered(joined.copy(inCall = true)))

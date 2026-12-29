@@ -41,6 +41,8 @@ internal data class WhosThereUi(
     /** When the latest personal view began (drives the "Hi Maya" chip). */
     val greetedAtMs: Long = 0L,
     val inCall: Boolean = false,
+    /** Kids mode is on for this Portal. */
+    val kids: Boolean = false,
 ) {
   fun person(id: String): WhosTherePerson? = people.firstOrNull { it.id == id }
   val owner: WhosTherePerson? get() = (view as? WhosThereView.Personal)?.let { person(it.personId) }
@@ -443,8 +445,10 @@ internal object WhosThere {
   private fun privacy(c: Context): WhosTherePrivacy.Context {
     val h = WhosThereStore.householdState.value
     val owner = (view as? WhosThereView.Personal)?.let { h.person(it.personId) }
+    // Unreadable counts as on, as in JarvisMemory.accessNow.
+    val kids = runCatching { ControlCenterConfig.load(c).kids }.getOrDefault(true)
     return WhosTherePrivacy.Context(view, owner, inCall(), WhosThereStore.settingsState.value.hidePrivateNear,
-        reveal, System.currentTimeMillis())
+        reveal, System.currentTimeMillis(), kids)
   }
 
   private fun publish() {
@@ -462,11 +466,9 @@ internal object WhosThere {
         lastGlanceDark = lastDark, lastGlanceCovered = lastCovered, nowMs = now))
     val p = privacy(c)
     ui.value = WhosThereUi(indicator, view, h.people, WhosTherePrivacy.hidePrivate(p), WhosTherePrivacy.canReveal(p),
-        previewWanted = pendingTrigger != null || glance != null, greetedAtMs = greetedAtMs, inCall = p.inCall)
-    // Unreadable counts as on, as in JarvisMemory.accessNow.
-    val kids = runCatching { ControlCenterConfig.load(c).kids }.getOrDefault(true)
+        previewWanted = pendingTrigger != null || glance != null, greetedAtMs = greetedAtMs, inCall = p.inCall, kids = p.kids)
     val learning = runCatching { com.immortal.launcher.memory.JarvisMemory.enabled(c) }.getOrDefault(false)
-    home.value = WhosThereHomeView.of(view, h.people, GuestMode.isOn(now), kids, learning)
+    home.value = WhosThereHomeView.of(view, h.people, GuestMode.isOn(now), p.kids, learning)
     // Re-publish when the pill would next change by the clock (quiet-hours edge, a pause ending).
     main.removeCallbacks(clockRefresh)
     WhosThereRefresh.next(now, chime?.quietHoursOn == true, chime?.quietStartMin ?: 0, chime?.quietEndMin ?: 0,

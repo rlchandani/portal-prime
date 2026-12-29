@@ -9,7 +9,7 @@ package com.immortal.launcher
 /**
  * Who may see which reminder, everywhere it is shown. Pure; the one place the privacy rules live:
  * - a private reminder shows only on its owner's own Home, and its title only while
- *   [WhosThereUi.hidePrivate] is false (the owner alone, confirmed, not in a call);
+ *   [WhosThereUi.hidePrivate] is false (the owner alone, confirmed, not in a call or Kids mode);
  * - shared surfaces (Tools, the phone, Jarvis) never carry a private title, only a count;
  * - kids (parent-managed) never have private reminders.
  */
@@ -50,12 +50,13 @@ internal object ReminderVisibility {
   }
 
   /** Why private items hide on a personal Home. */
-  enum class HideReason { OTHERS_NEAR, IN_DOUBT, CALL }
+  enum class HideReason { OTHERS_NEAR, IN_DOUBT, CALL, KIDS_MODE }
 
   private fun hideReasons(ui: WhosThereUi): Set<HideReason> {
     val home = ui.view as? WhosThereView.Personal
     return setOfNotNull(HideReason.OTHERS_NEAR.takeIf { home == null || home.othersNear },
-        HideReason.IN_DOUBT.takeIf { home != null && (home.confirm || home.picked) }, HideReason.CALL.takeIf { ui.inCall })
+        HideReason.IN_DOUBT.takeIf { home != null && (home.confirm || home.picked) }, HideReason.CALL.takeIf { ui.inCall },
+        HideReason.KIDS_MODE.takeIf { ui.kids })
   }
 
   /**

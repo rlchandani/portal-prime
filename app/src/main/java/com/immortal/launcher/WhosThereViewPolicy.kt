@@ -118,6 +118,8 @@ internal object WhosTherePrivacy {
       /** The last "Show", or null; it counts only for the person who tapped it. */
       val reveal: Reveal?,
       val nowMs: Long,
+      /** Kids mode is on for this Portal: a grown-up's private items are not for whoever uses it, "Show" or not. */
+      val kids: Boolean,
   )
 
   /** [personId]'s Home may show their private items until [untilMs]. Never anybody else's. */
@@ -126,6 +128,7 @@ internal object WhosTherePrivacy {
   /** True when the personal view's private items (reminders, private events) must be hidden. */
   fun hidePrivate(c: Context): Boolean {
     val view = c.view
+    if (c.kids) return true
     if (view !is WhosThereView.Personal) return true // shared and family views never show private items
     if (c.owner == null || c.owner.role.parentManaged) return true // kids have no private items
     if (view.confirm || view.picked) return true
@@ -135,10 +138,10 @@ internal object WhosTherePrivacy {
     return view.othersNear && c.hidePrivateWhenOthersNear
   }
 
-  /** Only the Home's owner (alone or with others near) may reveal; never in Family view. */
+  /** Only the Home's owner (alone or with others near) may reveal; never in Family view or Kids mode. */
   fun canReveal(c: Context): Boolean {
     val view = c.view
-    return view is WhosThereView.Personal && !view.confirm && !view.picked && c.owner != null &&
+    return !c.kids && view is WhosThereView.Personal && !view.confirm && !view.picked && c.owner != null &&
         !c.owner.role.parentManaged
   }
 }

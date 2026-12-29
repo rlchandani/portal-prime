@@ -84,7 +84,7 @@ internal fun PersonalRemindersCard(ui: WhosThereUi, p: WhosTherePerson, modifier
     }
     if (ui.hidePrivate && card.privateHidden > 0) {
       Spacer(Modifier.weight(1f))
-      PrivatePill(card.privateHidden, ui.canReveal)
+      PrivatePill(card.privateHidden, if (ui.kids) "Kids mode" else "someone’s here", ui.canReveal)
     }
   }
   // Decided while drawing, so a private sheet is covered in the same picture as its row.
@@ -152,11 +152,11 @@ private fun AddChip(onClick: () -> Unit) {
 
 /** The mock's lock pill: "3 private — someone’s here · Show" (Show only for the owner). */
 @Composable
-private fun PrivatePill(count: Int, canReveal: Boolean) {
+private fun PrivatePill(count: Int, why: String, canReveal: Boolean) {
   Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ApprovedHomePalette.Chrome)
       .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
     WhosThereGlyph(WtGlyph.LOCK, ApprovedHomePalette.Secondary, 24.dp)
-    Text("$count private — someone’s here", color = ApprovedHomePalette.Secondary, fontSize = 19.sp,
+    Text("$count private — $why", color = ApprovedHomePalette.Secondary, fontSize = 19.sp,
         modifier = Modifier.padding(start = 10.dp).weight(1f), maxLines = 1)
     if (canReveal) ApprovedHomeTextButton("Show") { WhosThere.reveal() }
   }

@@ -138,12 +138,15 @@ private fun Card(card: PersonalCard, ui: WhosThereUi, use24: Boolean, modifier: 
 /** Whose Home this is, or why private items are hidden on it. */
 internal fun whosThereLabel(ui: WhosThereUi): String {
   val names = WhosThereViewPolicy.people(ui.view).mapNotNull { ui.person(it)?.name }
+  val kidsMode = "Kids mode on this Portal hides private items".takeIf { ui.kids && ui.owner?.role?.parentManaged != true }
   return when {
     ui.view is WhosThereView.Family -> "Shared things only while you’re all here"
-    (ui.view as? WhosThereView.Personal)?.confirm == true -> "Is this you, ${names.firstOrNull()}? Private items stay hidden until you say so"
+    (ui.view as? WhosThereView.Personal)?.confirm == true ->
+      "Is this you, ${names.firstOrNull()}? ${kidsMode ?: "Private items stay hidden until you say so"}"
+    kidsMode != null -> kidsMode
     (ui.view as? WhosThereView.Personal)?.picked == true ->
       "Private items stay hidden until the camera recognises ${names.firstOrNull().orEmpty()}"
-    ui.hidePrivate && ui.inCall && (ui.view as? WhosThereView.Personal)?.othersNear == false -> "You’re in a call, so private items are hidden"
+    ui.hidePrivate && ui.inCall && !ui.kids && (ui.view as? WhosThereView.Personal)?.othersNear == false -> "You’re in a call, so private items are hidden"
     ui.hidePrivate && ui.canReveal -> "Someone else is here, so private items are hidden"
     else -> "Just for ${names.firstOrNull().orEmpty()}"
   }
