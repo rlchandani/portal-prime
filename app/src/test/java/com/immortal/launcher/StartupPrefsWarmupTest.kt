@@ -49,6 +49,10 @@ class StartupPrefsWarmupTest {
     assertEquals(emptyList<String>(), firstFrame.filterNot { it in StartupPrefsWarmup.FILES })
   }
 
+  @Test fun theSkippedRingsReadWhileArmingAreWarmed() {
+    assertTrue(AlarmSkipStore.PREFS in StartupPrefsWarmup.FILES)
+  }
+
   @Test fun theListStartsWithApplicationSetup() {
     assertTrue(StartupPrefsWarmup.FILES.indexOf("immortal_routines") < StartupPrefsWarmup.FILES.indexOf("immortal_welcome"))
   }

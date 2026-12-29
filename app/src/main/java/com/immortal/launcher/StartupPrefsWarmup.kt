@@ -35,7 +35,7 @@ internal object StartupPrefsWarmup {
       // Application.onCreate, before the first frame.
       "immortal_routines", "immortal_guest_mode", "hearthpane_rotation", "dream_bridge",
       "hearthpane_wake_here", "hearthpane_jarvis_wake", "immortal_settings", "immortal_screensaver", "immortal_chime",
-      "immortal_sunrise", "immortal_alarm", "immortal_timers", "immortal_share",
+      "immortal_sunrise", "immortal_alarm", "immortal_alarm_skips", "immortal_timers", "immortal_share",
       // HomeActivity.onCreate and Home's first composition (default widgets included).
       "immortal_help", "immortal_wallpaper", "immortal_welcome", "fleet_agent", "immortal_layout",
       "immortal_home_widgets", "immortal_ha", "hearthpane_control_center", "immortal_share_notes",
