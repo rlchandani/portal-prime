@@ -264,40 +264,30 @@ private fun interleave(lists: List<List<NewsFeed.Headline>>): List<NewsFeed.Head
  * Stocks quote widget ([StocksConfig] + [AlpacaConfig]). Lists tracked tickers with last price and
  * daily change (green/red) on the 30-min/1-min cadence. Requires Alpaca credentials — shows a
  * "connect" prompt until configured. Tapping opens the editor. Data is IEX real-time (free tier).
+ * A failed refresh keeps the last prices, with their time ([HomeStockKeep]).
  */
 @Composable
 internal fun ImmortalStocksWidget(modifier: Modifier = Modifier, maxRows: Int = 5) {
+  val stocks = rememberHomeStocks()
   // Jarvis personalization (off by default): learned tickers follow the household's own; nothing changes without them.
+  // Who is there decides this and can change often, so the prices above are shared and survive the switch.
   val interests = rememberInterestWidgets()
   if (interests != null && interests.picks.tickers.isNotEmpty()) {
-    LearnedStocksWidget(interests, modifier, maxRows)
+    LearnedStocksWidget(interests, stocks, modifier, maxRows)
     return
   }
   val context = androidx.compose.ui.platform.LocalContext.current
-  var tickers by remember { mutableStateOf(StocksConfig.load(context)) }
-  var configured by remember { mutableStateOf(AlpacaConfig.isConfigured(context)) }
-  // First read happens in the remember inits above; only re-read on later resumes (an edit on return).
-  OnResumeAfterFirstComposition {
-        tickers = StocksConfig.load(context)
-        configured = AlpacaConfig.isConfigured(context)
-  }
-  val quotes by
-      produceHomeState<List<AlpacaClient.StockQuote>?>(initialValue = null, tickers, configured) {
-        while (true) {
-          value = withContext(Dispatchers.IO) { AlpacaClient.fetchStockQuotes(context, tickers) }
-          homeRefreshDelay(if (value.isNullOrEmpty()) 60_000L else 30L * 60 * 1000)
-        }
-      }
   val open: () -> Unit = { context.openApprovedHomeSettings("stocks") }
   ImmortalWidgetShell(title = "Stocks", openPage = "stocks", modifier = modifier.tvFocusableRow { open() }) {
-    val rows = quotes
+    val rows = stocks.rows
     when {
-      !configured -> ApprovedHomeWidgetMessage("Tap to connect Alpaca")
-      tickers.isEmpty() -> ApprovedHomeWidgetMessage("Add tickers to track")
+      !stocks.configured -> ApprovedHomeWidgetMessage("Tap to connect Alpaca")
+      stocks.tickers.isEmpty() -> ApprovedHomeWidgetMessage("Add tickers to track")
       rows == null -> ApprovedHomeWidgetMessage("Loading…")
       rows.isEmpty() -> ApprovedHomeWidgetMessage("No quotes")
       else ->
           Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            StockPriceTime(stocks)
             rows.take(maxRows).forEach { q -> StockRow(q) }
           }
     }

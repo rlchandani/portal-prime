@@ -201,21 +201,10 @@ internal fun LearnedStockRow(item: InterestWidgets.Item, quote: com.immortal.lau
 
 /** Stocks with learned tickers: the configured list exactly as the plain widget shows it, then the learned rows. */
 @Composable
-internal fun LearnedStocksWidget(snap: InterestWidgetsHome.Snapshot, modifier: Modifier, maxRows: Int) {
+internal fun LearnedStocksWidget(snap: InterestWidgetsHome.Snapshot, stocks: HomeStocks, modifier: Modifier, maxRows: Int) {
   val context = LocalContext.current
-  var tickers by remember { mutableStateOf(StocksConfig.load(context)) }
-  var configured by remember { mutableStateOf(AlpacaConfig.isConfigured(context)) }
-  // First read happens in the remember inits above; only re-read on later resumes.
-  OnResumeAfterFirstComposition { tickers = StocksConfig.load(context); configured = AlpacaConfig.isConfigured(context) }
   val hiding = rememberLearnedHiding(snap.scope)
-  val rows = InterestWidgets.tickers(tickers, snap.picks.tickers.filterNot { it.surface in hiding.hidden })
-  val own by produceHomeState<List<AlpacaClient.StockQuote>?>(initialValue = null, tickers, configured) {
-    while (true) {
-      value = if (!configured || tickers.isEmpty()) emptyList()
-          else withContext(Dispatchers.IO) { AlpacaClient.fetchStockQuotes(context, tickers) }
-      homeRefreshDelay(if (value.isNullOrEmpty()) 60_000L else 30L * 60 * 1000)
-    }
-  }
+  val rows = InterestWidgets.tickers(stocks.tickers, snap.picks.tickers.filterNot { it.surface in hiding.hidden })
   val symbols = rows.mapNotNull { it.learned?.key }
   val learnedQuotes by produceHomeState<List<com.immortal.launcher.jarvis.StockQuotes.Quote>?>(initialValue = null, symbols) {
     while (true) {
@@ -227,12 +216,13 @@ internal fun LearnedStocksWidget(snap: InterestWidgetsHome.Snapshot, modifier: M
   ImmortalWidgetShell(title = "Stocks", openPage = "stocks", modifier = modifier.tvFocusableRow { open() },
       provenance = InterestWidgets.provenance(InterestWidgets.Kind.TICKER, snap.household)) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-      val mine = own.orEmpty().take(maxRows)
+      val mine = stocks.rows.orEmpty().take(maxRows)
+      if (mine.isNotEmpty()) StockPriceTime(stocks)
       mine.forEach { q -> StockRow(q) }
-      if (tickers.isNotEmpty() && !configured) ApprovedHomeWidgetMessage("Tap to connect Alpaca")
+      if (stocks.tickers.isNotEmpty() && !stocks.configured) ApprovedHomeWidgetMessage("Tap to connect Alpaca")
       LearnedUndoRow(hiding)
       val learned = rows.filter { it.learned != null }.take((maxRows - mine.size).coerceAtLeast(0))
-      if (learned.isNotEmpty() && (mine.isNotEmpty() || tickers.isNotEmpty())) LearnedDivider()
+      if (learned.isNotEmpty() && (mine.isNotEmpty() || stocks.tickers.isNotEmpty())) LearnedDivider()
       learned.forEach { row ->
         val item = row.learned ?: return@forEach
         LearnedStockRow(item, learnedQuotes?.firstOrNull { it.symbol.equals(item.key, ignoreCase = true) }) {
