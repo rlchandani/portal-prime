@@ -141,6 +141,8 @@ internal class SettingsSyncCatalog(domains: List<SettingsDomain<*>>) {
         "calendar.url",
         // One Portal takes a release first and another follows.
         "updates.waitDays",
+        // Off means every alarm in this room rings; another room must not change that.
+        "alarmskip.enabled",
     )
 
     val household: SettingsSyncCatalog by lazy { SettingsSyncCatalog(SettingsDomains.all + SettingsDomains.syncOnly) }

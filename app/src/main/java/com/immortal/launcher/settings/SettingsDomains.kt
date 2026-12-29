@@ -1569,7 +1569,7 @@ object SettingsDomains {
           com.immortal.launcher.ShareSettings.domain, HouseholdListSettings.domain, GuestSettings.domain,
           MusicSettings.domain, FollowMeSettings.domain, BriefingSettings.domain, DoorbellSettings.domain,
           ControlCenterSettings.domain, CallingSettings.domain, JarvisSettings.domain, AnnounceSettings.domain,
-          UpdateSettings.domain)
+          UpdateSettings.domain, AlarmSkipSettings.domain)
 
   /**
    * Domains that exist only so household sync can carry settings edited on their own picker

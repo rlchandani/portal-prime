@@ -51,6 +51,7 @@ class StartupPrefsWarmupTest {
 
   @Test fun theSkippedRingsReadWhileArmingAreWarmed() {
     assertTrue(AlarmSkipStore.PREFS in StartupPrefsWarmup.FILES)
+    assertTrue(AlarmSkipConfig.PREFS in StartupPrefsWarmup.FILES)
   }
 
   @Test fun theListStartsWithApplicationSetup() {

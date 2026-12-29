@@ -71,7 +71,9 @@ object AlarmScheduler {
       clock: () -> AlarmLedger.Moment = { AlarmLedgerStore.now(context) }): AlarmSkip.Outcome = locked(alarm.id) {
     val saved = savedConfig(context, alarm.id)
     val now = clock()
-    val refusal = AlarmSkip.refusal(saved, alarm.config, atMs, now)
+    // Read under the lock: [endSkips] takes it after the switch goes off, so it finds every skip saved before that.
+    val refusal = if (AlarmSkipConfig.load(context).enabled) AlarmSkip.refusal(saved, alarm.config, atMs, now)
+        else AlarmSkip.Refusal.SWITCHED_OFF
     when {
       refusal != null -> AlarmSkip.Outcome.Refused(refusal)
       // Skipped already: there is one ring to skip, and the following one is armed.
@@ -130,6 +132,13 @@ object AlarmScheduler {
     }
   }
 
+  /** The household switched skipping off: every skipped ring is armed again. One failure doesn't stop the others. */
+  internal fun endSkips(context: Context) {
+    for (id in MoreAlarms.MAIN_ID..MoreAlarms.MAX) runCatching {
+      if (locked(id) { id in AlarmSkipStore.load(context) }) undoSkip(context, id)
+    }.onFailure { Log.w(TAG, "alarm $id: skip not ended cleanly; it no longer counts", it) }
+  }
+
   /** The time [asked] kept quiet, when it was still [cfg]'s next ring at [then]. */
   private fun owed(asked: AlarmSkip?, cfg: AlarmConfig.Config?, then: AlarmLedger.Moment): Long? =
       asked?.takeIf { cfg != null && it.isNext(cfg, then) }?.atMs
@@ -181,7 +190,7 @@ object AlarmScheduler {
 
   /** For every alarm, the main one first: the ring it skips, if any, and the next one that will be heard. */
   internal fun upcoming(context: Context): List<AlarmSkip.Upcoming> {
-    val skips = AlarmSkipStore.load(context)
+    val skips = if (AlarmSkipConfig.load(context).enabled) AlarmSkipStore.load(context) else emptyMap()
     val now = AlarmLedgerStore.now(context)
     return MoreAlarms.all(context).map { AlarmSkip.upcoming(it, skips[it.id], now) }
   }
@@ -195,7 +204,7 @@ object AlarmScheduler {
       else MoreAlarms.loadSettled(context).firstOrNull { it.id == id }?.config
 
   /**
-   * [id]'s skip if it still counts; one that doesn't is deleted here, except while the clock isn't set
+   * [id]'s skip if it still counts (never with [AlarmSkipConfig] off); one that doesn't is deleted here, except while the clock isn't set
    * ([AlarmSkip.undecided]): that one is kept but the alarm rings. When the ledger says the skipped ring itself was
    * armed, the skip was never finished or its undo didn't reach the disk: it doesn't count.
    */
@@ -203,8 +212,9 @@ object AlarmScheduler {
     AlarmSkipStore.retry(context)
     val stored = AlarmSkipStore.load(context)[id] ?: return null
     val armedAnyway = AlarmLedgerStore.load(context).armed[id]?.let { it.atMs == stored.atMs && it.spec == stored.spec } == true
-    if (cfg != null && !armedAnyway && stored.undecided(cfg, now)) return null
-    val kept = if (cfg != null && !armedAnyway && stored.isNext(cfg, now)) stored.anchored(now) else null
+    val mayCount = !armedAnyway && AlarmSkipConfig.load(context).enabled
+    if (cfg != null && mayCount && stored.undecided(cfg, now)) return null
+    val kept = if (cfg != null && mayCount && stored.isNext(cfg, now)) stored.anchored(now) else null
     if (kept != stored) AlarmSkipStore.settle(context, id, kept)
     return kept
   }

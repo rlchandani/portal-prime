@@ -614,6 +614,8 @@ class SettingsDomainTest {
             "FollowMeConfig",
             // AnnounceSettings.domain (Settings › Sounds › Announcements).
             "AnnounceConfig",
+            // AlarmSkipSettings.domain (Settings › Alarms & Wake › Skip the next ring).
+            "AlarmSkipConfig",
             // BriefingSettings.domain (Settings › Alarms & Wake › Morning briefing).
             "BriefingConfig",
             // DoorbellSettings.domain (Settings › Home Assistant › Doorbell).

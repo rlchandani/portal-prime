@@ -26,8 +26,8 @@ internal data class AlarmSkip(val id: Int, val atMs: Long, val spec: String, val
     val elapsedSetMs: Long, val boot: Int, val setAtMs: Long) {
 
   /** Why a skip was refused. [CHANGED]: the alarm or its next ring is not the one the household was looking at.
-   *  [TOO_LATE]: its time came while the skip was being saved, so it rings. */
-  enum class Refusal { ONE_TIME, OFF, CHANGED, TOO_LATE }
+   *  [TOO_LATE]: its time came while the skip was being saved, so it rings. [SWITCHED_OFF]: [AlarmSkipConfig] is off. */
+  enum class Refusal { ONE_TIME, OFF, CHANGED, TOO_LATE, SWITCHED_OFF }
 
   /** What an undo did. [RINGS]: the skipped ring is armed again. [TOO_LATE]: its time had passed. [NOT_SKIPPED]: no skip counted. */
   enum class Undone { RINGS, TOO_LATE, NOT_SKIPPED }

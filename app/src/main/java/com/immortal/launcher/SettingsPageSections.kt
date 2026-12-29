@@ -62,6 +62,7 @@ internal object SettingsPageSections {
         ),
         P.ALARMS to listOf(
             section(null, block(B.ALARM)),
+            section(null, rows("alarmskip", "enabled")),
             section(null, block(B.SUNRISE)),
             section("Morning briefing", rows(BRIEFING, "enabled", "trigger", "speak"),
                 footer = "Quiet hours and the voice are set in Sounds."),

@@ -32,6 +32,7 @@ class AlarmSkipSchedulingTest {
 
   /** The main alarm and others 1 and 2, all at the same time. */
   private fun AlarmTestDevice.start() {
+    AlarmSkipConfig.setEnabled(context, true)
     AlarmConfig.save(context, daily)
     MoreAlarms.edit(context) { listOf(MoreAlarms.Alarm(1, daily), MoreAlarms.Alarm(2, daily)) }
     AlarmScheduler.reschedule(context)
@@ -92,6 +93,7 @@ class AlarmSkipSchedulingTest {
   }
 
   @Test fun aRefusedSkipChangesNothing() = device.use {
+    AlarmSkipConfig.setEnabled(context, true)
     val once = daily.copy(days = emptySet())
     AlarmConfig.save(context, once)
     AlarmScheduler.reschedule(context)
@@ -113,6 +115,48 @@ class AlarmSkipSchedulingTest {
     assertNotNull(snoozed)
     assertSame(snoozed, snooze())
     assertTrue(main in ledger().snoozes)
+  }
+
+  // ----- the switch in Settings
+
+  @Test fun withTheSwitchOffNothingCanBeSkipped() = device.use {
+    start()
+    AlarmSkipConfig.setEnabled(context, false)
+    assertEquals(AlarmSkip.Outcome.Refused(AlarmSkip.Refusal.SWITCHED_OFF), skip())
+    assertRings(first)
+    assertEquals(0, prefs(AlarmSkipStore.PREFS).writeCount)
+  }
+
+  @Test fun switchingItOffArmsEverySkippedRingAgain() = device.use {
+    start(); skip(); skip(1)
+    AlarmSkipConfig.setEnabled(context, false)
+    AlarmScheduler.endSkips(context)
+    for (id in 0..2) assertRings(first, id)
+    assertTrue(stored().isEmpty())
+  }
+
+  @Test fun aRefusingDiskStillGivesBackEveryRing() = device.use {
+    start(); skip(); skip(1)
+    prefs(AlarmSkipStore.PREFS).failCommits = true
+    AlarmSkipConfig.setEnabled(context, false)
+    AlarmScheduler.endSkips(context)
+    for (id in 0..2) assertRings(first, id)
+  }
+
+  @Test fun offAtOnceMeansNothingIsSaidToBeSkippedAndARestartRings() = device.use {
+    start(); skip()
+    AlarmSkipConfig.setEnabled(context, false)
+    assertEquals(null to first, AlarmScheduler.upcoming(context).first().let { it.skippedMs to it.nextMs })
+    AlarmScheduler.recover(context)
+    assertRings(first)
+    assertTrue(stored().isEmpty())
+  }
+
+  @Test fun aDamagedSwitchMeansOff() = device.use {
+    start(); skip()
+    put(AlarmSkipConfig.PREFS, "enabled" to "yes")
+    AlarmScheduler.recover(context)
+    assertRings(first)
   }
 
   // ----- the last moment
