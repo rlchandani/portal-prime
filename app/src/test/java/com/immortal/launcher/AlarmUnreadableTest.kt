@@ -118,8 +118,10 @@ class AlarmUnreadableTest {
     assertTrue(ledger().armed.isEmpty())
   }
 
+  /** Not repaired ([AlarmRepairTest]), because the disk refuses. */
   @Test fun aDamagedAlarmDueWhileThePortalWasOffRingsOnlyIfThatWasJustNow() {
     for (minutesAgo in listOf(3, 30)) AlarmTestDevice().use {
+      prefs(AlarmConfig.PREFS).failCommits = true
       val due = System.currentTimeMillis() - minutesAgo * 60_000L
       AlarmLedgerStore.edit(context) {
         it.armedFor(main, "Work", AlarmLedger.spec(daily), due, AlarmLedger.Moment(due - 1, 5L, boot))
@@ -204,8 +206,41 @@ class AlarmUnreadableTest {
     AlarmScheduler.endSkips(context)
     assertTrue(AlarmSkipStore.load(context).isEmpty())
     for (id in listOf(main, 1)) assertEquals("$id", following, ledger().armed.getValue(id).atMs)
+    // Saved again at the next app start: with nothing skipped any more, the ring is back.
     AlarmScheduler.recover(context)
-    for (id in listOf(main, 1)) assertEquals("$id", following, alarm(id)!!.atMs)
+    for (id in listOf(main, 1)) assertEquals("$id", first, alarm(id)!!.atMs)
+  }
+
+  @Test fun settingsThatCantBeOpenedCloseNoScreen() {
+    for (name in listOf(AlarmConfig.PREFS, MoreAlarms.PREFS)) AlarmTestDevice().use {
+      start()
+      assertEquals(daily, AlarmConfig.loadForScreen(context))
+      assertEquals(listOf(1, 2), MoreAlarms.loadForScreen(context).map { it.id })
+      failToOpen(name)
+      assertEquals(name != AlarmConfig.PREFS, AlarmConfig.loadForScreen(context).enabled)
+      assertEquals(name == MoreAlarms.PREFS, MoreAlarms.loadForScreen(context).isEmpty())
+      AlarmConfig.observeSnapshot(context) {}.invoke()
+      MoreAlarms.observe(context) {}.invoke()
+      assertNull("not said to be off", alarmFactsOrNull(context))
+      assertTrue("an update waits", AlarmWatch.near(context, System.currentTimeMillis(), 1L))
+    }
+  }
+
+  @Test fun aSunriseThatCantBeOpenedStopsNoAlarmAndStaysArmed() = device.use {
+    start()
+    put("immortal_sunrise", "enabled" to true, "hour" to daily.hour, "minute" to daily.minute,
+        "days" to setOf("1", "2", "3", "4", "5", "6", "7"))
+    SunriseScheduler.reschedule(context)
+    val light = armed[SUNRISE_RC]
+    assertNotNull(light)
+    failToOpen("immortal_sunrise")
+    SunriseScheduler.reschedule(context)
+    AlarmScheduler.recover(context)
+    assertEquals(light, armed[SUNRISE_RC])
+    assertTrue(WakeLightState.LEDGER_ID in ledger().armed)
+    reboot()
+    AlarmScheduler.recover(context)
+    for (id in 0..2) assertEquals("$id", first, alarm(id)!!.atMs)
   }
 
   /** A change the disk is about to refuse is in memory for a moment; the ring must not take that for the truth. */
@@ -222,5 +257,10 @@ class AlarmUnreadableTest {
       deliver(id)
       assertEquals(true, held)
     }
+  }
+
+  private companion object {
+    /** SunriseScheduler's request code. */
+    const val SUNRISE_RC = 0x5A1B
   }
 }

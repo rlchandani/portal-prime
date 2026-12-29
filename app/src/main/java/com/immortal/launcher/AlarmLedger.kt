@@ -6,6 +6,8 @@
  */
 package com.immortal.launcher
 
+import java.util.Calendar
+
 /**
  * What the alarms need to remember outside AlarmManager, which forgets everything at a reboot and can't be asked
  * anything: when each alarm is due, each pending snooze, the ring under way, and the alarms that were missed.
@@ -154,6 +156,17 @@ internal data class AlarmLedger(
 
     fun spec(c: AlarmConfig.Config): String = spec(c.hour, c.minute, c.days)
     fun spec(c: SunriseConfig.Config): String = spec(c.hour, c.minute, c.days)
+
+    /** The alarm [armed] was armed for, turned on. Null unless its spec is exactly what [spec] writes. */
+    fun config(armed: Armed): AlarmConfig.Config? {
+      val parts = armed.spec.split(":")
+      if (parts.size != 3) return null
+      val hour = parts[0].toIntOrNull()?.takeIf { it in 0..23 } ?: return null
+      val minute = parts[1].toIntOrNull()?.takeIf { it in 0..59 } ?: return null
+      val days = if (parts[2].isEmpty()) emptySet<Int>() else parts[2].split(",")
+          .map { day -> day.toIntOrNull()?.takeIf { it in Calendar.SUNDAY..Calendar.SATURDAY } ?: return null }.toSet()
+      return AlarmConfig.Config(true, hour, minute, armed.label, days).takeIf { spec(it) == armed.spec }
+    }
 
     private fun spec(hour: Int, minute: Int, days: Set<Int>) = "$hour:$minute:" + days.sorted().joinToString(",")
   }

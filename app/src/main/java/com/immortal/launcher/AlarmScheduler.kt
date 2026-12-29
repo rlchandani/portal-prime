@@ -292,8 +292,8 @@ object AlarmScheduler {
   }
 
   /**
-   * App start, boot or a clock change: brings back pending snoozes, rings what was jumped over a moment ago, reports
-   * what was missed while the Portal was off, and arms every alarm's next time.
+   * App start, boot or a clock change: saves damaged alarms again ([repairDamaged]), brings back pending snoozes, rings
+   * what was jumped over a moment ago, reports what was missed while the Portal was off, and arms every alarm's next time.
    */
   fun recover(context: Context): Unit = recover(context) { AlarmLedgerStore.now(context) }
 
@@ -301,11 +301,8 @@ object AlarmScheduler {
     // It must not stop the alarms from being armed; [SunriseScheduler.arm] leaves an unreadable light as it is.
     val sunrise = runCatching { SunriseConfig.load(context) }
         .onFailure { Log.w(TAG, "the sunrise light can't be read", it) }.getOrNull()
-    // Read one by one, so one that can't be read doesn't hide the others. It must not stop the app from starting.
-    val main = readMain(context)?.let { MoreAlarms.Alarm(MoreAlarms.MAIN_ID, it) }
-    val more = runCatching { MoreAlarms.load(context) }
-        .onFailure { Log.w(TAG, "the other alarms can't be read", it) }.getOrDefault(emptyList())
-    val on = (listOfNotNull(main) + more).filter { it.config.enabled }.associate { it.id to AlarmLedger.spec(it.config) } +
+    val read = specsOn(context)
+    val on = (if (repairDamaged(context, read.keys)) specsOn(context) else read) +
         sunrise?.takeIf { it.enabled }?.let { mapOf(WakeLightState.LEDGER_ID to AlarmLedger.spec(it)) }.orEmpty()
     val now = clock()
     var recovery = AlarmLedger.Recovery(AlarmLedger(), emptyMap(), emptySet())
@@ -325,6 +322,44 @@ object AlarmScheduler {
     SunriseScheduler.arm(context, late = WakeLightState.LEDGER_ID in recovery.late)
     if (recovery.ledger.missed.any { it !in before.missed }) MissedAlarms.notify(context, recovery.ledger)
   }
+
+  /** Every alarm that is on, by id. Read one by one, so one that can't be read doesn't hide the others or stop the app. */
+  private fun specsOn(context: Context): Map<Int, String> {
+    val main = readMain(context)?.let { MoreAlarms.Alarm(MoreAlarms.MAIN_ID, it) }
+    val more = runCatching { MoreAlarms.load(context) }
+        .onFailure { Log.w(TAG, "the other alarms can't be read", it) }.getOrDefault(emptyList())
+    return (listOfNotNull(main) + more).filter { it.config.enabled }.associate { it.id to AlarmLedger.spec(it.config) }
+  }
+
+  /**
+   * Alarms the ledger has armed but that aren't among those [on]: if that is because their settings are damaged, they
+   * are saved again from the ledger, and from then on are alarms like any other. Settings that can be read always win.
+   * Only here, because a file is found damaged when the app starts. True when something was saved.
+   */
+  private fun repairDamaged(context: Context, on: Set<Int>): Boolean {
+    val off = AlarmLedgerStore.load(context).armed.keys.filter { it in MoreAlarms.MAIN_ID..MoreAlarms.MAX && it !in on }
+    val main = MoreAlarms.MAIN_ID in off && repaired(context, MoreAlarms.MAIN_ID..MoreAlarms.MAIN_ID)
+    val more = off.any { it != MoreAlarms.MAIN_ID } && repaired(context, 1..MoreAlarms.MAX)
+    return main || more
+  }
+
+  /**
+   * [ids] are the alarms of one settings file, saved again together or not at all: a list saved without one of them would
+   * turn that one off. False when they aren't damaged, or can't be saved or told from the ledger; then [keptUnread] keeps
+   * what is armed.
+   */
+  private fun repaired(context: Context, ids: IntRange): Boolean = runCatching {
+    locked(ids.first) {
+      val armed = AlarmLedgerStore.load(context).armed.values.filter { it.id in ids }
+      val alarms = armed.mapNotNull { a -> AlarmLedger.config(a)?.let { MoreAlarms.Alarm(a.id, it) } }
+      when {
+        alarms.isEmpty() || alarms.size != armed.size -> false
+        ids.first == MoreAlarms.MAIN_ID -> AlarmConfig.repair(context, alarms.single().config)
+        else -> MoreAlarms.repair(context, alarms)
+      }
+    }
+  }.onSuccess { if (it) Log.w(TAG, "damaged alarms $ids saved again from the ledger") }
+      .onFailure { Log.w(TAG, "damaged alarms $ids not saved again; what is armed stays", it) }.getOrDefault(false)
 
   private fun snoozePi(context: Context, id: Int, label: String, create: Boolean): PendingIntent? =
       PendingIntent.getBroadcast(context, snoozeRequestCode(id),

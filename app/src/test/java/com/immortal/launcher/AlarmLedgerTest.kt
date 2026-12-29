@@ -212,6 +212,16 @@ class AlarmLedgerTest {
     assertEquals(setOf(2), AlarmLedgerCodec.decode(damaged).snoozes.keys)
   }
 
+  @Test fun anArmedEntryGivesBackExactlyItsAlarmOrNothing() {
+    fun back(spec: String) = AlarmLedger.config(AlarmLedger.Armed(1, "Gym", seven, spec, seven - minute))
+    for (days in listOf(emptySet(), setOf(1), setOf(2, 3, 4, 5, 6), setOf(1, 2, 3, 4, 5, 6, 7))) for (time in listOf(0 to 0, 23 to 59)) {
+      val alarm = AlarmConfig.Config(true, time.first, time.second, "Gym", days)
+      assertEquals(alarm, back(AlarmLedger.spec(alarm)))
+    }
+    for (damaged in listOf("", "7:0", "x:0:", "24:0:", "-1:0:", "7:60:", "07:0:", "7:0:0", "7:0:8", "7:0:2,", "7:0:3,2", "7:0:2,2", "7:0:2:3"))
+      assertNull(damaged, back(damaged))
+  }
+
   // ----- updates keep away from alarms
 
   @Test fun anUpdateWaitsForAnythingWithinAQuarterHour() {
