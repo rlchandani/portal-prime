@@ -52,23 +52,14 @@ internal data class HomeStockKeep(
       locale: Locale = Locale.getDefault(),
   ): String? {
     if (!older(elapsedMs)) return null
-    val readWallMs = wallMs - (elapsedMs - readAtMs)
-    val clock = if (use24) "HH:mm" else "h:mm a"
-    val pattern = if (dayOf(readWallMs, zone) == dayOf(wallMs, zone)) clock else "EEE $clock"
-    return "As of " + SimpleDateFormat(pattern, locale).apply { timeZone = zone }.format(Date(readWallMs))
+    return pricesAsOf(wallMs - (elapsedMs - readAtMs), wallMs, use24, zone, locale)
   }
 
   /** Time until the card must be drawn again: when the prices become overdue, or a new day adds the weekday. */
   fun redrawInMs(elapsedMs: Long, wallMs: Long, zone: TimeZone = TimeZone.getDefault()): Long? {
     if (quotes.isEmpty()) return null
     if (!older(elapsedMs)) return readAtMs + REFRESH_MS + GRACE_MS + 1 - elapsedMs
-    val midnight = Calendar.getInstance(zone).run {
-      timeInMillis = wallMs
-      add(Calendar.DAY_OF_YEAR, 1)
-      listOf(Calendar.HOUR_OF_DAY, Calendar.MINUTE, Calendar.SECOND, Calendar.MILLISECOND).forEach { set(it, 0) }
-      timeInMillis
-    }
-    return (midnight - wallMs).coerceIn(1L, REDRAW_MS)
+    return olderPricesRedrawMs(wallMs, zone)
   }
 
   companion object {
@@ -80,8 +71,6 @@ internal data class HomeStockKeep(
     const val REFRESH_MS = 30L * 60 * 1000
     /** An ordinary refresh takes a moment; the time must not flash up for it. */
     private const val GRACE_MS = 60_000L
-    /** The longest time between two drawings of older prices, so a clock that was set is noticed. */
-    private const val REDRAW_MS = 15L * 60 * 1000
     private val RETRY_MINUTES = listOf(1L, 2L, 5L, 15L, 30L)
 
     /**
@@ -111,14 +100,44 @@ internal data class HomeStockKeep(
           else RETRY_MINUTES[minOf(misses, RETRY_MINUTES.size) - 1] * 60_000L
       return if (kept.quotes.isEmpty()) pace else minOf(pace, kept.readAtMs + KEEP_MS - nowMs)
     }
-
-    private fun dayOf(ms: Long, zone: TimeZone): Pair<Int, Int> =
-        Calendar.getInstance(zone).run {
-          timeInMillis = ms
-          get(Calendar.YEAR) to get(Calendar.DAY_OF_YEAR)
-        }
   }
 }
+
+/** The longest time between two drawings of older prices, so a clock that was set is noticed. */
+internal const val PRICES_REDRAW_MS = 15L * 60 * 1000
+/** From here on a weekday could mean two days, so the date is named. */
+private const val WEEKDAY_NAMES_ONE_DAY_MS = 6L * 24 * 60 * 60 * 1000
+
+/**
+ * "As of 9:41 AM" for prices read at [readWallMs]: with the weekday when that was not today, and with the date when it
+ * is about a week ago or more. The one wording of the Stocks and Crypto cards.
+ */
+internal fun pricesAsOf(readWallMs: Long, wallMs: Long, use24: Boolean, zone: TimeZone, locale: Locale): String {
+  val clock = if (use24) "HH:mm" else "h:mm a"
+  val pattern = when {
+    dayOf(readWallMs, zone) == dayOf(wallMs, zone) -> clock
+    wallMs - readWallMs < WEEKDAY_NAMES_ONE_DAY_MS -> "EEE $clock"
+    else -> "MMM d, $clock"
+  }
+  return "As of " + SimpleDateFormat(pattern, locale).apply { timeZone = zone }.format(Date(readWallMs))
+}
+
+/** Time until older prices must be drawn again: when a new day changes the wording, or sooner. */
+internal fun olderPricesRedrawMs(wallMs: Long, zone: TimeZone): Long {
+  val midnight = Calendar.getInstance(zone).run {
+    timeInMillis = wallMs
+    add(Calendar.DAY_OF_YEAR, 1)
+    listOf(Calendar.HOUR_OF_DAY, Calendar.MINUTE, Calendar.SECOND, Calendar.MILLISECOND).forEach { set(it, 0) }
+    timeInMillis
+  }
+  return (midnight - wallMs).coerceIn(1L, PRICES_REDRAW_MS)
+}
+
+private fun dayOf(ms: Long, zone: TimeZone): Pair<Int, Int> =
+    Calendar.getInstance(zone).run {
+      timeInMillis = ms
+      get(Calendar.YEAR) to get(Calendar.DAY_OF_YEAR)
+    }
 
 /** Keeps this state up to date with the prices of [symbols] from [load] until cancelled; [misses] outlives a pause. */
 internal suspend fun MutableState<HomeStockKeep?>.keepStockPrices(
