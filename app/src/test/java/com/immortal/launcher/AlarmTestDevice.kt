@@ -22,13 +22,16 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import java.io.File
+import java.nio.file.Files
 import org.mockito.Mockito
 import org.mockito.Mockito.`when`
 import org.mockito.stubbing.Answer
 
 /**
  * A Portal for alarm tests: real receivers, schedulers and saved settings over a fake AlarmManager that keeps one entry
- * per PendingIntent, as Android does. [reboot] forgets them all; preferences stay.
+ * per PendingIntent, as Android does. [reboot] forgets them all; preferences stay. Each settings write leaves a file in
+ * [data], one second newer than the write before.
  */
 internal class AlarmTestDevice {
   data class Entry(val action: String, val type: Int, val atMs: Long, val intent: Intent)
@@ -40,6 +43,8 @@ internal class AlarmTestDevice {
   var interactive = true
   val prefs = mutableMapOf<String, ScreensaverTestPrefs>()
   val context: Context = Mockito.mock(Context::class.java)
+  private val data: File = Files.createTempDirectory("alarm-device").toFile().also { it.deleteOnExit() }
+  private var fileTime = 1_700_000_000_000L
   private val clockTimes = java.util.IdentityHashMap<AlarmManager.AlarmClockInfo, Long>()
   private val live = mutableMapOf<Int, PendingIntent>()
   private val codes = java.util.IdentityHashMap<PendingIntent, Pair<Int, Intent>>()
@@ -50,6 +55,7 @@ internal class AlarmTestDevice {
     val lock = Mockito.mock(PowerManager.WakeLock::class.java)
     val admin = Mockito.mock(DevicePolicyManager::class.java)
     `when`(context.applicationContext).thenReturn(context)
+    `when`(context.dataDir).thenReturn(data)
     `when`(context.packageName).thenReturn("com.immortal.launcher")
     `when`(context.contentResolver).thenReturn(Mockito.mock(ContentResolver::class.java))
     `when`(context.getSharedPreferences(Mockito.anyString(), Mockito.anyInt())).thenAnswer { prefs(it.getArgument(0)) }
@@ -76,10 +82,31 @@ internal class AlarmTestDevice {
     }.`when`(alarms).cancel(Mockito.any(PendingIntent::class.java))
   }
 
-  fun prefs(name: String): ScreensaverTestPrefs = prefs.getOrPut(name) { ScreensaverTestPrefs() }
+  fun prefs(name: String): ScreensaverTestPrefs = prefs.getOrPut(name) { opened(name) }
 
+  /** What Android has read of [name]. Its file stays as it is, so nothing here means: read as empty. */
   fun put(name: String, vararg values: Pair<String, Any?>) {
-    prefs[name] = ScreensaverTestPrefs(values.toMap())
+    prefs[name] = opened(name, values.toMap())
+  }
+
+  private fun opened(name: String, values: Map<String, Any?> = emptyMap()) = ScreensaverTestPrefs(values) {
+    file(name).parentFile!!.mkdirs()
+    file(name).writeText("<map>\n</map>\n")
+    fileTime += 1_000L
+    check(file(name).setLastModified(fileTime))
+  }
+
+  fun file(name: String) = File(data, "shared_prefs/$name.xml")
+
+  /** [name]'s file, if there is one, is damaged: [text] is left of it. Its time stays, and Android reads it as empty. */
+  fun damageFile(name: String, text: String = "") {
+    val file = file(name)
+    if (file.exists()) {
+      val time = file.lastModified()
+      file.writeText(text)
+      check(file.setLastModified(time))
+    }
+    put(name)
   }
 
   private fun set(type: Int, atMs: Long, p: PendingIntent) {
@@ -91,6 +118,8 @@ internal class AlarmTestDevice {
   fun reboot() {
     armed.clear(); live.clear(); boot++; elapsedMs = 20_000L
     AlarmRinging.dismissForTest(); WakeLightState.ended()
+    // Opened anew by the next process, which then looks at its file again.
+    prefs[AlarmLedgerStore.PREFS] = opened(AlarmLedgerStore.PREFS, prefs(AlarmLedgerStore.PREFS).all.toMap())
   }
 
   fun snooze(id: Int = MoreAlarms.MAIN_ID): Entry? = armed[AlarmScheduler.snoozeRequestCode(id)]
@@ -123,6 +152,7 @@ internal class AlarmTestDevice {
           Mockito.mockStatic(Settings.Secure::class.java).use {
             Mockito.mockStatic(Looper::class.java).use { mocks { try { self.block() } finally {
               AlarmRinging.dismissForTest(); WakeLightState.ended()
+              data.deleteRecursively()
             } } }
           }
         }

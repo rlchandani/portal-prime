@@ -46,8 +46,8 @@ class AlarmRepairTest {
 
   /** Android gives an empty file for a damaged one. [list] is what is left of the others' list. */
   private fun AlarmTestDevice.damage(list: String? = null) {
-    put(AlarmConfig.PREFS)
-    if (list == null) put(MoreAlarms.PREFS) else put(MoreAlarms.PREFS, "alarms" to list)
+    damageFile(AlarmConfig.PREFS)
+    if (list == null) damageFile(MoreAlarms.PREFS) else put(MoreAlarms.PREFS, "alarms" to list)
   }
 
   private fun AlarmTestDevice.restart() {
@@ -57,11 +57,20 @@ class AlarmRepairTest {
 
   private fun AlarmTestDevice.writes() = listOf(AlarmConfig.PREFS, MoreAlarms.PREFS).map { prefs(it).writeCount }
 
-  /** The ledger as it is after [config] was armed for [due] and the Portal then went off. */
+  /** [config] was saved and armed for [due]; then the Portal went off and its settings were damaged. */
   private fun AlarmTestDevice.wasArmed(id: Int, config: AlarmConfig.Config, due: Long) {
+    if (id == main) AlarmConfig.save(context, config) else MoreAlarms.edit(context) { listOf(MoreAlarms.Alarm(id, config)) }
     AlarmLedgerStore.edit(context) {
       it.armedFor(id, config.label, AlarmLedger.spec(config), due, AlarmLedger.Moment(due - 1, 5L, boot))
     }
+    damage()
+  }
+
+  /** Nothing was saved again, and every alarm the ledger has rings once, as before. */
+  private fun AlarmTestDevice.assertOnlyKeptArmed() {
+    assertEquals(listOf(0, 0), writes())
+    for (id in 0..1) assertEquals("$id", first, alarm(id)?.atMs)
+    assertNotNull(alarm(2))
   }
 
   // ----- what comes back
@@ -80,7 +89,7 @@ class AlarmRepairTest {
 
   @Test fun onlyTheDamagedFileIsWritten() = device.use {
     start()
-    put(AlarmConfig.PREFS)
+    damageFile(AlarmConfig.PREFS)
     val before = writes()
     restart()
     assertEquals(daily, AlarmConfig.load(context))
@@ -246,6 +255,109 @@ class AlarmRepairTest {
     assertEquals(0, prefs(MoreAlarms.PREFS).writeCount)
     assertNull(alarm(1))
     assertNotNull(alarm(2))
+  }
+
+  // ----- without proof of damage nothing is written
+
+  @Test fun aGoodFileReadAsEmptyIsNotOverwritten() {
+    for (text in listOf("<?xml version='1.0' ?>\n<map>\n<int name=\"hour\" value=\"7\" />\n</map>\n", "<map />", "<map/>")) AlarmTestDevice().use {
+      start()
+      for (name in listOf(AlarmConfig.PREFS, MoreAlarms.PREFS)) damageFile(name, text)
+      restart()
+      assertOnlyKeptArmed()
+      assertEquals(text, file(MoreAlarms.PREFS).readText())
+    }
+  }
+
+  @Test fun aMissingFileIsNoProof() = device.use {
+    start(); damage()
+    for (name in listOf(AlarmConfig.PREFS, MoreAlarms.PREFS)) assertTrue(file(name).delete())
+    restart()
+    assertOnlyKeptArmed()
+  }
+
+  /** A folder in its place: it is there, and reading it fails. */
+  @Test fun aFileThatCantBeReadNowIsNoProof() = device.use {
+    start(); damage()
+    for (name in listOf(AlarmConfig.PREFS, MoreAlarms.PREFS)) {
+      val time = file(name).lastModified()
+      assertTrue(file(name).delete() && file(name).mkdir() && file(name).setLastModified(time))
+    }
+    restart()
+    assertOnlyKeptArmed()
+  }
+
+  /** Android puts the copy it keeps during a write back when it opens the settings; one still there may be the good one. */
+  @Test fun aCopyLeftFromAWriteIsNoProof() = device.use {
+    start(); damage()
+    for (name in listOf(AlarmConfig.PREFS, MoreAlarms.PREFS)) java.io.File(file(name).path + ".bak").writeText("<map />")
+    restart()
+    assertOnlyKeptArmed()
+  }
+
+  @Test fun anEmptyOrCutOffFileIsRepaired() {
+    for (text in listOf("", "\u0000\u0000\u0000", "<?xml version='1.0' ?>\n<map>\n<int name=\"ho")) AlarmTestDevice().use {
+      start()
+      for (name in listOf(AlarmConfig.PREFS, MoreAlarms.PREFS)) damageFile(name, text)
+      restart()
+      assertEquals(daily, AlarmConfig.load(context))
+      assertEquals(others, MoreAlarms.load(context))
+    }
+  }
+
+  // ----- a ledger older than the damaged settings may not know what was last saved
+
+  @Test fun whatWasTurnedOffWithoutTheLedgerKnowingRingsOnceAndNeverComesBack() {
+    for (list in listOf(null, "not json")) AlarmTestDevice().use {
+      start()
+      AlarmConfig.setEnabled(context, false)
+      MoreAlarms.edit(context) { emptyList() }
+      damage(list) // the power went before the ledger was told
+      restart()
+      assertOnlyKeptArmed()
+      // The ledger is written for something else, so its file is newer from now on.
+      AlarmLedgerStore.edit(context) { it.withMissed(AlarmLedger.Missed(5, "Other", 1L)) }
+      restart()
+      assertOnlyKeptArmed()
+      for (id in 0..2) {
+        deliver(id)
+        assertEquals(id, AlarmRinging.current()!!.id)
+        AlarmRinging.dismiss(context)
+      }
+      restart()
+      assertEquals(listOf(0, 0), writes())
+      for (id in 0..2) assertNull("$id", alarm(id))
+    }
+  }
+
+  @Test fun aNewTimeTheLedgerDoesNotKnowIsNotReplacedByTheOldOne() = device.use {
+    start()
+    val later = daily.copy(hour = (daily.hour + 5) % 24)
+    AlarmConfig.save(context, later)
+    MoreAlarms.edit(context) { listOf(MoreAlarms.Alarm(1, later), others[1]) }
+    damage(); restart()
+    assertOnlyKeptArmed()
+  }
+
+  /** The sunrise light is armed first at an app start, which can write the ledger. */
+  @Test fun aLedgerWrittenByThisStartIsStillTheOldOne() = device.use {
+    start()
+    AlarmConfig.setEnabled(context, false)
+    damageFile(AlarmConfig.PREFS)
+    reboot()
+    AlarmLedgerStore.edit(context) { it.withMissed(AlarmLedger.Missed(5, "Other", 1L)) }
+    AlarmScheduler.recover(context)
+    assertEquals(0, prefs(AlarmConfig.PREFS).writeCount)
+    assertEquals(first, alarm()!!.atMs)
+  }
+
+  @Test fun aLedgerAsOldAsTheSettingsIsBelieved() = device.use {
+    start(); damage()
+    val ledger = file(AlarmLedgerStore.PREFS)
+    for (name in listOf(AlarmConfig.PREFS, MoreAlarms.PREFS)) assertTrue(file(name).setLastModified(ledger.lastModified()))
+    restart()
+    assertEquals(daily, AlarmConfig.load(context))
+    assertEquals(others, MoreAlarms.load(context))
   }
 
   // ----- what can't be repaired rings as before

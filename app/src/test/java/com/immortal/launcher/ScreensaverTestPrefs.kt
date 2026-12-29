@@ -12,7 +12,11 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
 
 /** Exercises the real config load/setters without Android storage or Dream side effects. */
-internal class ScreensaverTestPrefs(initial: Map<String, Any?> = emptyMap()) : SharedPreferences {
+internal class ScreensaverTestPrefs(
+    initial: Map<String, Any?> = emptyMap(),
+    /** After each write that reached the disk. */
+    private val written: () -> Unit = {},
+) : SharedPreferences {
     private val values = initial.toMutableMap()
     var writeCount = 0
         private set
@@ -51,11 +55,16 @@ internal class ScreensaverTestPrefs(initial: Map<String, Any?> = emptyMap()) : S
         override fun remove(key: String) = apply { pending[key] = null }
         override fun clear() = apply { clear = true }
         override fun commit(): Boolean {
-            apply()
+            keep()
             commitCount++
+            if (!failCommits) written()
             return !failCommits
         }
         override fun apply() {
+            keep()
+            if (!failCommits) written()
+        }
+        private fun keep() {
             if (clear) values.clear()
             pending.forEach { (key, value) ->
                 if (value == null) values.remove(key) else values[key] = value

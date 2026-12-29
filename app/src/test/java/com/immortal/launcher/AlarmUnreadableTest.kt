@@ -38,8 +38,8 @@ class AlarmUnreadableTest {
   }
 
   private fun AlarmTestDevice.damage(others: String? = null) {
-    put(AlarmConfig.PREFS)
-    if (others == null) put(MoreAlarms.PREFS) else put(MoreAlarms.PREFS, "alarms" to others)
+    damageFile(AlarmConfig.PREFS)
+    if (others == null) damageFile(MoreAlarms.PREFS) else put(MoreAlarms.PREFS, "alarms" to others)
   }
 
   /** Opening [name]'s settings fails. */
@@ -118,7 +118,7 @@ class AlarmUnreadableTest {
     assertTrue(ledger().armed.isEmpty())
   }
 
-  /** Not repaired ([AlarmRepairTest]), because the disk refuses. */
+  /** Not repaired ([AlarmRepairTest]): there is no file, and the disk refuses. */
   @Test fun aDamagedAlarmDueWhileThePortalWasOffRingsOnlyIfThatWasJustNow() {
     for (minutesAgo in listOf(3, 30)) AlarmTestDevice().use {
       prefs(AlarmConfig.PREFS).failCommits = true
@@ -207,6 +207,7 @@ class AlarmUnreadableTest {
     assertTrue(AlarmSkipStore.load(context).isEmpty())
     for (id in listOf(main, 1)) assertEquals("$id", following, ledger().armed.getValue(id).atMs)
     // Saved again at the next app start: with nothing skipped any more, the ring is back.
+    reboot()
     AlarmScheduler.recover(context)
     for (id in listOf(main, 1)) assertEquals("$id", first, alarm(id)!!.atMs)
   }
