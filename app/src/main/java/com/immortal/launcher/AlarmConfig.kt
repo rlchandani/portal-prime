@@ -48,6 +48,13 @@ object AlarmConfig {
     )
   }
 
+  /**
+   * Whether the saved alarm can't be told: reading fails, or nothing says on or off. Android gives an empty file for a
+   * damaged one, and every save that turns the alarm on or off writes "enabled". Also true before the first such save.
+   */
+  internal fun unreadable(context: Context): Boolean =
+      runCatching { load(context); !prefs(context).contains("enabled") }.getOrDefault(true)
+
   fun save(context: Context, c: Config) = write(context) {
     putBoolean("enabled", c.enabled)
     putInt("hour", c.hour)

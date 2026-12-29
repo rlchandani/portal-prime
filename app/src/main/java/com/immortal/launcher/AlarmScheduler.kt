@@ -50,7 +50,9 @@ object AlarmScheduler {
   /** Read and armed under the lock its writes take, so an overlapping call can't arm an old time last. */
   private fun armMain(context: Context, lateSpec: String? = null,
       clock: () -> AlarmLedger.Moment = { AlarmLedgerStore.now(context) }): Unit = synchronized(AlarmConfig.lock) {
-    arm(context, MoreAlarms.MAIN_ID, AlarmConfig.load(context), lateSpec, clock())
+    val cfg = runCatching { AlarmConfig.load(context) }.onFailure { Log.w(TAG, "the main alarm can't be read", it) }.getOrNull()
+    val now = clock()
+    if (!keptUnread(context, MoreAlarms.MAIN_ID, cfg, now)) arm(context, MoreAlarms.MAIN_ID, cfg, lateSpec, now)
   }
 
   /** Re-arms only the other alarms (each in its own slot); the main alarm and any snooze are left alone. */
@@ -60,8 +62,32 @@ object AlarmScheduler {
   private fun rescheduleMore(context: Context, late: Map<Int, String>,
       clock: () -> AlarmLedger.Moment): Unit = synchronized(moreLock) {
     val more = runCatching { MoreAlarms.loadSettled(context) }.getOrDefault(emptyList())
-    for (id in 1..MoreAlarms.MAX) arm(context, id, more.firstOrNull { it.id == id }?.config, late[id], clock())
+    for (id in 1..MoreAlarms.MAX) {
+      val cfg = more.firstOrNull { it.id == id }?.config
+      val now = clock()
+      if (!keptUnread(context, id, cfg, now)) arm(context, id, cfg, late[id], now)
+    }
   }
+
+  /**
+   * True when [id] reads as off or gone only because its settings can't be read: in doubt it rings, so it is armed for
+   * the time the ledger has (which already leaves out a skipped ring), at once if that has just passed.
+   */
+  private fun keptUnread(context: Context, id: Int, cfg: AlarmConfig.Config?, now: AlarmLedger.Moment): Boolean {
+    if (cfg?.enabled == true) return false
+    val armed = AlarmLedgerStore.load(context).armed[id] ?: return false
+    if (now.wallMs - armed.atMs > AlarmLedger.LATE_MS || !unreadable(context, id)) return false
+    Log.w(TAG, "alarm $id can't be read; it stays armed")
+    val p = pi(context, armed.atMs, create = true, id = id) ?: return false
+    WakeAlarmClock.set(context, armed.atMs, p, AlarmSettingsActivity::class.java)
+    return true
+  }
+
+  internal fun unreadable(context: Context, id: Int): Boolean =
+      if (id == MoreAlarms.MAIN_ID) AlarmConfig.unreadable(context) else MoreAlarms.unreadable(context)
+
+  /** [id] as saved, once no save of it is under way: a change the disk is about to refuse is in memory for a moment. */
+  internal fun settledConfig(context: Context, id: Int): AlarmConfig.Config? = locked(id) { savedConfig(context, id) }
 
   /**
    * Skips the ring at [atMs] of the repeating [alarm], both as the household saw them, and arms the following one now.

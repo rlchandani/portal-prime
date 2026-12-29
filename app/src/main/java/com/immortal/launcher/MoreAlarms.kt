@@ -96,6 +96,16 @@ internal object MoreAlarms {
   /** [load] once no [edit] is under way, so a list the disk is about to refuse is never armed. */
   internal fun loadSettled(context: Context): List<Alarm> = synchronized(lock) { load(context) }
 
+  /**
+   * Whether the saved list can't be told: reading fails, or there is no list. Android gives an empty file for a damaged
+   * one, and removing the last alarm saves an empty list. Also true before the first alarm is saved.
+   */
+  internal fun unreadable(context: Context): Boolean = runCatching {
+    val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
+    if (raw != null) JSONArray(raw)
+    raw == null
+  }.getOrDefault(true)
+
   fun find(context: Context, id: Int): Alarm? = load(context).firstOrNull { it.id == id }
 
   /** Applies [change] to the saved list under a lock; returns it. Refused by the disk: unchanged, [AlarmNotSavedException]. */
