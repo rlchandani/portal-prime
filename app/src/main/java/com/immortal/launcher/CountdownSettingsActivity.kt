@@ -145,12 +145,12 @@ private fun CountdownFields(
     ApprovedEditorsField("Name", draft.name, { text -> onEdit { it.copy(name = text) } })
     Divider()
     if (!draft.yearly) {
-        ApprovedEditorsNumber("Year", draft.year.toIntOrNull() ?: 2000, 2000, 2100, { year -> onEdit { it.copy(year = year.toString()) } })
+        ApprovedEditorsNumber("Year", draft.year.toIntOrNull() ?: 2000, 2000, 2100, { year -> onEdit { it.withYear(year.toString()) } })
         Divider()
     }
-    ApprovedEditorsNumber("Month", draft.month.toIntOrNull() ?: 1, 1, 12, { month -> onEdit { it.copy(month = month.toString()) } }, wrap = true)
+    ApprovedEditorsNumber("Month", draft.month.toIntOrNull() ?: 1, 1, 12, { month -> onEdit { it.dated(month = month.toString(), today = Calendar.getInstance()) } }, wrap = true)
     Divider()
-    ApprovedEditorsNumber("Day", draft.day.toIntOrNull() ?: 1, 1, 31, { day -> onEdit { it.copy(day = day.toString()) } }, wrap = true)
+    ApprovedEditorsNumber("Day", draft.day.toIntOrNull() ?: 1, 1, 31, { day -> onEdit { it.dated(day = day.toString(), today = Calendar.getInstance()) } }, wrap = true)
     Divider()
     NavRow("Icon", value = draft.emoji, onClick = onIcon)
     Divider()

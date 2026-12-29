@@ -475,11 +475,11 @@ private fun CountdownSheet(
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
       Column(Modifier.weight(1f)) {
         EverydayNumberField("Month", draft.month, 1, 12, initialDate.get(Calendar.MONTH) + 1,
-            wrap = true, enabled = enabled) { text -> onEdit { it.copy(month = text) } }
+            wrap = true, enabled = enabled) { text -> onEdit { it.dated(month = text, today = Calendar.getInstance()) } }
       }
       Column(Modifier.weight(1f)) {
         EverydayNumberField("Day", draft.day, 1, 31, initialDate.get(Calendar.DAY_OF_MONTH),
-            wrap = true, enabled = enabled) { text -> onEdit { it.copy(day = text) } }
+            wrap = true, enabled = enabled) { text -> onEdit { it.dated(day = text, today = Calendar.getInstance()) } }
       }
     }
     Spacer(Modifier.height(20.dp))
@@ -501,7 +501,7 @@ private fun CountdownSheet(
     if (!draft.yearly) {
       Spacer(Modifier.height(20.dp))
       EverydayNumberField("Year", draft.year, 2000, 2100, initialDate.get(Calendar.YEAR).coerceIn(2000, 2100),
-          enabled = enabled) { text -> onEdit { it.copy(year = text) } }
+          enabled = enabled) { text -> onEdit { it.withYear(text) } }
     }
     Spacer(Modifier.height(24.dp))
     ToolsChoice("Icon", draft.emoji, EverydayIcons) { icon -> onEdit { it.copy(emoji = icon) } }

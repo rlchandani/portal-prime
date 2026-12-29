@@ -26,6 +26,8 @@ internal data class CountdownDraft(
     val day: String,
     val year: String,
     val yearly: Boolean,
+    /** The year as saved or typed. [year] differs from it only while the edited date does not come in that year. */
+    val chosenYear: String = year,
 ) {
   /**
    * Why this can't be saved, or null. What is untouched since it was [opened] is accepted as it is saved, so an old
@@ -53,15 +55,32 @@ internal data class CountdownDraft(
   }
 
   /**
-   * Yearly or once. Once keeps a year that is still ahead; otherwise it offers the next time this date comes, as seen
-   * from [today]: next year when it has passed, the next leap year for 29 February.
+   * Yearly or once. Once keeps a chosen year that is still ahead; otherwise it offers the next time this date comes, as
+   * seen from [today]: next year when it has passed, the next leap year for 29 February.
    */
   fun repeating(yearly: Boolean, today: Calendar): CountdownDraft {
-    if (yearly || comesIn(year.toIntOrNull(), today)) return copy(yearly = yearly)
+    if (yearly) return copy(yearly = true)
+    return copy(yearly = false, year = comingYear(today) ?: today.get(Calendar.YEAR).coerceIn(2000, 2100).toString())
+  }
+
+  /**
+   * The month or day edited. A one-time date that is then over, or not in that year (29 February), moves to the next
+   * time it comes, by the rule of [repeating]. Half typed or impossible, it keeps its year for now.
+   */
+  fun dated(month: String = this.month, day: String = this.day, today: Calendar): CountdownDraft {
+    val edited = copy(month = month, day = day)
+    return if (yearly || edited == this) edited else edited.copy(year = edited.comingYear(today) ?: year)
+  }
+
+  /** The year typed by hand. */
+  fun withYear(year: String): CountdownDraft = copy(year = year, chosenYear = year)
+
+  /** [chosenYear] while the date is still ahead in it, else the year it comes next; null for a date that never comes. */
+  private fun comingYear(today: Calendar): String? {
+    if (comesIn(chosenYear.toIntOrNull(), today)) return chosenYear
     val thisYear = today.get(Calendar.YEAR)
     // At most eight years between two leap years, across a century without one.
-    val next = (thisYear..thisYear + 8).firstOrNull { comesIn(it, today) } ?: thisYear
-    return copy(yearly = false, year = next.coerceIn(2000, 2100).toString())
+    return (thisYear..thisYear + 8).firstOrNull { comesIn(it, today) }?.coerceIn(2000, 2100)?.toString()
   }
 
   private fun comesIn(year: Int?, today: Calendar): Boolean {
@@ -76,7 +95,7 @@ internal data class CountdownDraft(
           if (yearly) opened.year == 0 else year == opened.year.toString()
 
   /** Saved across rotation as plain text; [ofParts] reads it back. */
-  fun parts(): List<String> = listOf(name, emoji, month, day, year, yearly.toString())
+  fun parts(): List<String> = listOf(name, emoji, month, day, year, yearly.toString(), chosenYear)
 
   companion object {
     /** The Add form as it first opens: a birthday, today, every year. */
@@ -88,8 +107,8 @@ internal data class CountdownDraft(
         saved.month.toString(), saved.day.toString(),
         if (saved.year > 0) saved.year.toString() else "", yearly = saved.year <= 0)
 
-    fun ofParts(parts: List<String>): CountdownDraft? = if (parts.size != 6) null
-        else CountdownDraft(parts[0], parts[1], parts[2], parts[3], parts[4], parts[5].toBoolean())
+    fun ofParts(parts: List<String>): CountdownDraft? = if (parts.size != 7) null
+        else CountdownDraft(parts[0], parts[1], parts[2], parts[3], parts[4], parts[5].toBoolean(), parts[6])
   }
 }
 

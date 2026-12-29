@@ -68,6 +68,53 @@ class CountdownDraftTest {
     assertEquals("2027", past.repeating(true, today).repeating(false, today).year)
   }
 
+  @Test fun editingTheDateOfAOneTimeCountdownMovesItToItsNextTime() {
+    val once = CountdownDraft.of(birthday).copy(month = "12", day = "31").repeating(false, today)
+    assertEquals("2026", once.year)
+    assertEquals("31 March 2026 is over", "2027", once.dated(month = "3", today = today).year)
+    assertEquals("today still counts", "2026", once.dated(day = "29", today = today).year)
+    assertEquals("2027", once.dated(day = "28", today = today).year)
+    val past = CountdownDraft.of(trip.copy(year = 2020))
+    assertEquals(trip.copy(day = 21, year = 2027), past.dated(day = "21", today = today).event(trip.copy(year = 2020)))
+    assertEquals("the next leap year", "2028", past.dated(month = "2", day = "29", today = today).year)
+  }
+
+  @Test fun aSavedPastDateStaysUntilItsMonthOrDayIsEdited() {
+    val saved = trip.copy(year = 2020)
+    val draft = CountdownDraft.of(saved)
+    assertEquals(draft, draft.dated(month = "6", day = "20", today = today))
+    assertEquals(saved.copy(label = "Old trip"), draft.copy(name = "Old trip").event(saved))
+  }
+
+  @Test fun aChosenYearSurvivesTheDatesPassedOnTheWay() {
+    // The month goes 3, 2, 1 with the minus button; 29 February is not in 2027, 31 February in no year.
+    val march29 = CountdownDraft.of(trip.copy(month = 3, day = 29))
+    val february = march29.dated(month = "2", today = today)
+    assertEquals("2028", february.year)
+    assertEquals("2027", february.dated(month = "1", today = today).year)
+    val march31 = CountdownDraft.of(trip.copy(month = 3, day = 31, year = 2030))
+    assertEquals("2030", march31.dated(month = "2", today = today).year)
+    assertEquals("2030", march31.dated(month = "2", today = today).dated(month = "1", today = today).year)
+    // Typed: "1", then "12". An empty field changes nothing yet.
+    val typed = CountdownDraft.of(birthday).copy(day = "31").repeating(false, today)
+        .dated(month = "", today = today).dated(month = "1", today = today)
+    assertEquals("2027", typed.year)
+    assertEquals("2026", typed.dated(month = "12", today = today).year)
+  }
+
+  @Test fun aYearTypedByHandIsKeptWhileItIsAhead() {
+    val typed = CountdownDraft.of(trip).withYear("2031")
+    assertEquals("2031", typed.year)
+    assertEquals("2031", typed.dated(month = "7", today = today).year)
+    assertEquals("2020", typed.withYear("2020").year)
+    assertEquals("2027", typed.withYear("2020").dated(month = "7", today = today).year)
+    assertEquals(typed, CountdownDraft.ofParts(typed.parts()))
+  }
+
+  @Test fun aYearlyCountdownGetsNoYearFromAnEditedDate() {
+    assertEquals("", CountdownDraft.of(birthday).dated(month = "5", today = today).year)
+  }
+
   @Test fun february29NeedsALeapYearOnlyWhenItHappensOnce() {
     val leap = CountdownDraft.of(birthday).copy(month = "2", day = "29")
     assertNull(leap.error(birthday))
