@@ -138,7 +138,9 @@ class ApprovedToolsSummariesTest {
 
     val countdowns = Fixture(populated = true)
     `when`(countdowns.countdowns.getString("events", null)).thenReturn("not-json")
-    assertEquals(POPULATED_SUMMARIES + ("countdowns" to "Add a date"), load(countdowns))
+    org.mockito.Mockito.mockStatic(android.util.Log::class.java).use {
+      assertEquals(POPULATED_SUMMARIES + ("countdowns" to "Add a date"), load(countdowns))
+    }
 
     val cameras = Fixture(populated = true)
     `when`(cameras.cameras.getString("cameras", null)).thenReturn("not-json")

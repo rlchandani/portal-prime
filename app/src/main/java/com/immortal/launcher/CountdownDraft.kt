@@ -15,6 +15,7 @@ internal enum class CountdownSave(val message: String?) {
   SAVED(null),
   GONE("This countdown is gone. Nothing was saved."),
   CHANGED("This countdown was changed somewhere else. Nothing was saved. Close this and open it again."),
+  UNREADABLE("Your saved countdowns can’t be read. Nothing was saved, so they are not overwritten."),
 }
 
 /** What is typed and tapped for one countdown, in Tools and in Settings, until it is saved or cancelled. */
@@ -95,11 +96,9 @@ internal data class CountdownDraft(
 /** Adds [wanted], or saves it over the countdown that was [opened]. */
 internal fun saveCountdown(
     context: Context, wanted: CountdownConfig.Event, opened: CountdownConfig.Event?,
-): CountdownSave {
-  if (opened != null) return CountdownConfig.change(context, opened, wanted)
-  CountdownConfig.add(context, wanted.label, wanted.emoji, wanted.month, wanted.day, wanted.year)
-  return CountdownSave.SAVED
-}
+): CountdownSave =
+    if (opened != null) CountdownConfig.change(context, opened, wanted)
+    else CountdownConfig.add(context, wanted.label, wanted.emoji, wanted.month, wanted.day, wanted.year)
 
 /** The countdown a Change form was opened with, as plain text; an empty list is none. */
 internal fun countdownParts(event: CountdownConfig.Event?): List<String> =

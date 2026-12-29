@@ -9,6 +9,7 @@ package com.immortal.launcher
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -19,6 +20,7 @@ import org.mockito.ArgumentMatchers.anyString
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.Mockito.doAnswer
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.mockStatic
 import org.mockito.Mockito.never
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
@@ -236,15 +238,56 @@ class CountdownIdentityTest {
   }
 
   @Test
-  fun `missing empty malformed and nonobject collections retain empty load fallback`() {
+  fun `a damaged entry is skipped and logged without its text and the rest stays`() {
+    val store = stored("""["SECRET",{"id":173,"label":"first"},null,{"id":179,"label":"last"},42]""")
+    val raw = store.content.get()
+    mockStatic(Log::class.java).use { log ->
+      assertEquals(listOf("first", "last"), CountdownConfig.load(store.context).map { it.label })
+      log.verify { Log.w("Countdowns", "skipped 3 damaged of 5 saved countdowns") }
+      log.verifyNoMoreInteractions()
+      assertEquals(raw, store.content.get())
+      assertEquals(CountdownSave.SAVED, CountdownConfig.add(store.context, "new", "N", 3, 4, 0))
+      assertEquals(listOf("first", "last", "new"), CountdownConfig.load(store.context).map { it.label })
+      assertEquals(listOf(173L, 179L), CountdownConfig.load(store.context).take(2).map { it.id })
+    }
+  }
+
+  @Test
+  fun `a list that cannot be read is never overwritten`() {
+    val event = CountdownConfig.Event(1L, "Mine", "M", 3, 4, 0)
+    listOf("not json", "[{", "{}", "null", "42").forEach { raw ->
+      val store = stored(raw)
+      mockStatic(Log::class.java).use { log ->
+        assertEquals(raw, CountdownSave.UNREADABLE, CountdownConfig.add(store.context, "new", "N", 3, 4, 0))
+        assertEquals(raw, CountdownSave.UNREADABLE, CountdownConfig.change(store.context, event, event.copy(day = 5)))
+        assertEquals(raw, CountdownSave.UNREADABLE, CountdownConfig.remove(store.context, 1L))
+        log.verify({ Log.w("Countdowns", "the saved countdowns can't be read (JSONException)") }, times(3))
+      }
+      assertEquals(raw, store.content.get())
+      verify(store.prefs, never()).edit()
+    }
+  }
+
+  @Test
+  fun `the first countdown is added to a missing or blank list`() {
+    listOf(null, "", "   ", "[]").forEach { raw ->
+      val store = stored(raw)
+      assertEquals(CountdownSave.SAVED, CountdownConfig.add(store.context, "new", "N", 3, 4, 0))
+      assertEquals("new", CountdownConfig.load(store.context).single().label)
+    }
+  }
+
+  @Test
+  fun `missing empty malformed and nonobject collections load empty and stay as saved`() {
     val fixtures = listOf(
         null, "", "   ", "[]", "not json", "[{", "{}", "null", "42",
         "[null]", "[42]", "[true]", "[\"row\"]", "[[]]",
-        """[{"id":173,"label":"valid before nonobject"},null]""",
     )
     fixtures.forEach { raw ->
       val store = stored(raw)
-      repeat(3) { assertTrue("Existing empty fallback for: $raw", CountdownConfig.load(store.context).isEmpty()) }
+      mockStatic(Log::class.java).use {
+        repeat(3) { assertTrue("Existing empty fallback for: $raw", CountdownConfig.load(store.context).isEmpty()) }
+      }
       assertEquals(raw, store.content.get())
       verify(store.prefs, never()).edit()
       verifyNoInteractions(store.editor)

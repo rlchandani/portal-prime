@@ -102,7 +102,7 @@ internal fun CountdownSettingsContent() {
     }
     removal?.let { event ->
         ApprovedEditorsRemoveDialog(event.label, onCancel = { removal = null }) {
-            CountdownConfig.remove(context, event.id); removal = null
+            addError = CountdownConfig.remove(context, event.id).message; removal = null
             events = CountdownConfig.loadSorted(context)
         }
     }

@@ -8,8 +8,10 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.util.Log
 import java.util.Calendar
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -21,6 +23,7 @@ object CountdownConfig {
 
   private const val PREFS = "immortal_countdown"
   private const val KEY = "events"
+  private const val TAG = "Countdowns"
 
   data class Event(
       val id: Long,
@@ -69,11 +72,21 @@ object CountdownConfig {
 
   private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-  fun load(context: Context): List<Event> {
-    val raw = prefs(context).getString(KEY, null) ?: return emptyList()
-    return runCatching {
+  fun load(context: Context): List<Event> = read(context).orEmpty()
+
+  /**
+   * The saved countdowns, or null when the list as a whole can't be read; a caller must not save over that. A damaged
+   * entry is left out and the others stay. The log never has what was saved.
+   */
+  private fun read(context: Context): List<Event>? {
+    val raw = prefs(context).getString(KEY, null)
+    if (raw.isNullOrBlank()) return emptyList()
+    return try {
       val arr = JSONArray(raw)
-      val rows = (0 until arr.length()).map { arr.getJSONObject(it) }
+      val rows = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+      if (rows.size < arr.length()) {
+        Log.w(TAG, "skipped ${arr.length() - rows.size} damaged of ${arr.length()} saved countdowns")
+      }
       // Two distinct fallbacks distinguish missing/invalid IDs while preserving optLong's
       // existing coercion, including valid IDs at either Long extreme.
       val savedIds = rows.map { row ->
@@ -101,7 +114,11 @@ object CountdownConfig {
             year = o.optInt("year", 0),
         )
       }
-    }.getOrDefault(emptyList())
+    } catch (e: JSONException) {
+      // Not the message: it quotes the saved text.
+      Log.w(TAG, "the saved countdowns can't be read (${e.javaClass.simpleName})")
+      null
+    }
   }
 
   /** Soonest first; one-off events that are over come last, the latest of them first. */
@@ -130,10 +147,12 @@ object CountdownConfig {
 
   /** Tools IO and Settings UI share this read/modify/write boundary. */
   @Synchronized
-  fun add(context: Context, label: String, emoji: String, month: Int, day: Int, year: Int) {
+  internal fun add(context: Context, label: String, emoji: String, month: Int, day: Int, year: Int): CountdownSave {
+    val all = read(context) ?: return CountdownSave.UNREADABLE
     val e = Event(System.currentTimeMillis(), label.ifBlank { "Event" }, emoji,
         month.coerceIn(1, 12), day.coerceIn(1, 31), if (year < 0) 0 else year)
-    save(context, load(context) + e)
+    save(context, all + e)
+    return CountdownSave.SAVED
   }
 
   /**
@@ -142,7 +161,7 @@ object CountdownConfig {
    */
   @Synchronized
   internal fun change(context: Context, opened: Event, wanted: Event): CountdownSave {
-    val all = load(context)
+    val all = read(context) ?: return CountdownSave.UNREADABLE
     val now = all.firstOrNull { it.id == opened.id } ?: return CountdownSave.GONE
     val next = wanted.copy(id = opened.id)
     // Already as wanted: the same save a second time, e.g. after the screen was turned while saving.
@@ -153,7 +172,9 @@ object CountdownConfig {
   }
 
   @Synchronized
-  fun remove(context: Context, id: Long) {
-    save(context, load(context).filterNot { it.id == id })
+  internal fun remove(context: Context, id: Long): CountdownSave {
+    val all = read(context) ?: return CountdownSave.UNREADABLE
+    save(context, all.filterNot { it.id == id })
+    return CountdownSave.SAVED
   }
 }

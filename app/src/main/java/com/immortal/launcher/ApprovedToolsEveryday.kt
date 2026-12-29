@@ -351,13 +351,16 @@ internal fun ToolsCountdownsContent() {
       submitted = true
       addDraft.event()?.let { wanted ->
         operations.run("Couldn’t add the countdown. Try again.", task = {
-          saveCountdown(context, wanted, opened = null)
-          CountdownConfig.load(context)
-        }) { saved ->
+          saveCountdown(context, wanted, opened = null) to CountdownConfig.load(context)
+        }) { (outcome, saved) ->
           load.value = saved
-          adding = false
-          addDraft = addDraft.copy(name = "")
-          submitted = false
+          if (outcome == CountdownSave.SAVED) {
+            adding = false
+            addDraft = addDraft.copy(name = "")
+            submitted = false
+          } else {
+            operations.error = outcome.message
+          }
         }
       }
     }
@@ -394,10 +397,10 @@ internal fun ToolsCountdownsContent() {
         onConfirm = {
           removeId = null
           operations.run("Couldn’t remove the countdown. Try again.", task = {
-            CountdownConfig.remove(context, id)
-            CountdownConfig.load(context)
-          }) { saved ->
+            CountdownConfig.remove(context, id) to CountdownConfig.load(context)
+          }) { (outcome, saved) ->
             load.value = saved
+            operations.error = outcome.message
             removeId = null
           }
         },
