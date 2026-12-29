@@ -18,9 +18,9 @@ class SettingsSnapshotObservationTest {
     val f = Fixture(); var app = 0; var calendar = 0
     val stopApp = ImmortalSettings.observeSnapshot(f.context) { app++ }
     val stopCalendar = ScreensaverConfig.observeCalendarSnapshot(f.context) { calendar++ }
-    listOf("settings_theme", "weather_unit", "weather_widget", "tile_size",
+    listOf("settings_theme", "weather_unit", "weather_widget", "weather_rain_chance", "tile_size",
         "clock_format", "show_mini_player", "hide_status_bar").forEach { f.notify(f.app, it) }
-    assertEquals(7, app); assertEquals(0, calendar)
+    assertEquals(8, app); assertEquals(0, calendar)
     stopApp(); stopCalendar()
   }
   @Test fun everyCalendarSavedKeyRefreshesOnlyTheCalendarDomain() {

@@ -81,6 +81,8 @@ object ImmortalSettings {
       // Fade + lift when a tool opens or closes (owner-approved motion). Off by default: on the
       // Portal it measured ~1 stuttering frame per close (2026-12-04), so it is the owner's choice.
       val toolsMotion: Boolean = false,
+      // Today's chance of rain beside the high and low on Home's Weather card.
+      val weatherRainChance: Boolean = false,
   )
 
   private fun prefs(c: Context) = processPrefs(c, PREFS)
@@ -106,6 +108,7 @@ object ImmortalSettings {
         maPlayerId = p.getString("ma_player_id", "") ?: "",
         stayInStartupApp = p.getBoolean("stay_in_startup_app", false),
         toolsMotion = p.getBoolean(TOOLS_MOTION_KEY, false),
+        weatherRainChance = p.getBoolean("weather_rain_chance", false),
     )
   }
 
@@ -151,7 +154,7 @@ object ImmortalSettings {
   /** Saved scalar rows in App appearance and Weather; unrelated connection fields stay ignored. */
   fun observeSnapshot(c: Context, changed: () -> Unit): () -> Unit =
       observeSettingsPreferenceChanges(prefs(c), setOf(
-          "settings_theme", "weather_unit", "weather_widget", "tile_size",
+          "settings_theme", "weather_unit", "weather_widget", "weather_rain_chance", "tile_size",
           "clock_format", "show_mini_player", "hide_status_bar", "stay_in_startup_app",
       ), changed)
 
@@ -204,6 +207,9 @@ object ImmortalSettings {
 
   fun setWeatherWidget(c: Context, mode: String) =
       prefs(c).edit().putString("weather_widget", mode).apply()
+
+  fun setWeatherRainChance(c: Context, on: Boolean) =
+      prefs(c).edit().putBoolean("weather_rain_chance", on).apply()
 
   fun setClockFormat(c: Context, fmt: String) =
       prefs(c).edit().putString("clock_format", fmt).apply()

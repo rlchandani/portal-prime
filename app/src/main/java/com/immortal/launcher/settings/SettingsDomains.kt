@@ -770,6 +770,15 @@ object SettingsDomains {
                       coerce = oneOf(ImmortalSettings.WIDGET_OFF, ImmortalSettings.WIDGET_HOURLY, ImmortalSettings.WIDGET_DAILY),
                       help = "Show a forecast below your apps. Off by default.",
                       scope = SettingScope.HOUSEHOLD),
+                  BoolSpec(
+                      "weatherRainChance",
+                      FeatureRegistry.RAIN_CHANCE.title,
+                      get = { it.weatherRainChance },
+                      set = ImmortalSettings::setWeatherRainChance,
+                      help = "Today's highest chance of rain, beside the high and low on Home's Weather card. A card " +
+                          "too small for it, or a forecast without one, shows none.",
+                      scope = SettingScope.DEVICE,
+                      feature = FeatureRegistry.RAIN_CHANCE),
                   EnumSpec(
                       "clockFormat",
                       "Clock",
@@ -876,6 +885,7 @@ object SettingsDomains {
               mapOf(
                   "weatherUnit" to "Weather",
                   "weatherWidget" to "Weather",
+                  "weatherRainChance" to "Weather",
                   "tileSize" to "Home screen",
                   "showMiniPlayer" to "Home screen",
                   "hideStatusBar" to "Home screen",

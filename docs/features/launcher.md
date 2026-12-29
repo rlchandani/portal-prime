@@ -21,6 +21,9 @@ and is fully navigable by remote on the [Portal TV](portal-tv.md).
   wrong, search for your city under **Settings → Widgets → Weather → Location** (also keyless). The
   choice is shared by the household's Portals and also drives sunrise and sunset, ISS passes, auroras
   and prayer times.
+- **Chance of rain** (**Settings → Widgets → Weather**, off by default, Experimental) adds today's highest chance of
+  rain beside the high and low on the Weather card, from the forecast it already has. It is set per Portal, and a card
+  too small for it shows none.
 - **Now-playing mini-player** — a compact cover-art + play/pause control that appears whenever
   something is playing on the device, sourced from the device's own media session
   (`NowPlayingHub`). It stays out of the way when nothing's playing. See

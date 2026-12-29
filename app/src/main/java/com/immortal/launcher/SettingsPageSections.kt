@@ -91,7 +91,7 @@ internal object SettingsPageSections {
             section("Advanced", link("Options scanner", P.OPTIONS), advanced = true),
         ),
         P.WEATHER to listOf(
-            section(null, rows(IMMORTAL, "weatherUnit", "weatherWidget")),
+            section(null, rows(IMMORTAL, "weatherUnit", "weatherWidget", "weatherRainChance")),
             section("Location", block(B.WEATHER_LOCATION),
                 footer = "Automatic can be off by a city or more. The location is also used for sunrise and sunset, " +
                     "ISS passes, auroras and prayer times."),

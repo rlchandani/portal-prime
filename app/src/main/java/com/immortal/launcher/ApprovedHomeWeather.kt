@@ -10,15 +10,22 @@ import android.os.SystemClock
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.immortal.launcher.ui.components.OnResume
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 @Composable
@@ -27,6 +34,8 @@ internal fun ApprovedHomeWeather(modifier: Modifier = Modifier) {
   var fahrenheit by remember { mutableStateOf(ImmortalSettings.useFahrenheit(context)) }
   var mode by remember { mutableStateOf(ImmortalSettings.load(context).weatherWidget) }
   var use24Hour by remember { mutableStateOf(ImmortalSettings.use24HourClock(context)) }
+  // Followed live: it can be switched from the phone or another Portal while Home is open.
+  val showRain by rememberPreferenceSnapshot(ImmortalSettings.PREFS) { ImmortalSettings.load(it).weatherRainChance }
   OnResume {
     fahrenheit = ImmortalSettings.useFahrenheit(context)
     mode = ImmortalSettings.load(context).weatherWidget
@@ -50,11 +59,14 @@ internal fun ApprovedHomeWeather(modifier: Modifier = Modifier) {
   // The picker's Weather preview shows this card's last reading instead of fetching its own.
   LaunchedEffect(current, forecast) { HomeWidgetSnapshots.publishWeather(current, forecast?.days?.firstOrNull()) }
   val hourLabels = remember(forecast, use24Hour) { forecast?.hourLabels(use24Hour).orEmpty() }
+  val rain = if (showRain) RainChance.today(forecast, quarter) else null
+  val scroll = rememberScrollState()
   Column(modifier.padding(30.dp)) {
     ApprovedHomeWidgetHeading("Weather", "weather") { context.openApprovedHomeSettings("weather") }
     Spacer(Modifier.height(22.dp))
-    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-      ApprovedWeatherNow(current, forecast?.days?.firstOrNull(), missingCity = "Weather unavailable")
+    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
+      ApprovedWeatherNow(current, forecast?.days?.firstOrNull(), missingCity = "Weather unavailable",
+          rain = rain, viewportPx = { scroll.viewportSize })
       if (mode != ImmortalSettings.WIDGET_OFF) {
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -99,9 +111,18 @@ internal fun <T : Any> keptHomeWeather(
   return kept.value?.reading
 }
 
-/** The card's headline: temperature and sky, the place, and today's high and low. */
+/**
+ * The card's headline: temperature and sky, the place, and today's high and low, with the chance of [rain] beside them
+ * when there is one and it can be seen whole in the [viewportPx] of the scrolling part around it.
+ */
 @Composable
-internal fun ApprovedWeatherNow(current: Weather.Current?, today: Weather.DayForecast?, missingCity: String) {
+internal fun ApprovedWeatherNow(
+    current: Weather.Current?,
+    today: Weather.DayForecast?,
+    missingCity: String,
+    rain: Int? = null,
+    viewportPx: () -> Int = { 0 },
+) {
   Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Text(current?.let { "${it.temp}°" } ?: "—", color = ApprovedHomePalette.Text,
         fontSize = 94.sp, lineHeight = 100.sp, fontWeight = FontWeight.Normal,
@@ -116,7 +137,31 @@ internal fun ApprovedWeatherNow(current: Weather.Current?, today: Weather.DayFor
       color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 34.sp,
       modifier = Modifier.padding(top = 18.dp))
   today?.let {
-    Text("H: ${it.hi}° · L: ${it.lo}°", color = ApprovedHomePalette.Secondary,
-        fontSize = 22.sp, lineHeight = 30.sp, modifier = Modifier.padding(top = 8.dp))
+    val range = "H: ${it.hi}° · L: ${it.lo}°"
+    if (rain == null) WeatherRange(range) else WeatherRangeWithRain(range, rain, viewportPx)
   }
 }
+
+@Composable
+private fun WeatherRange(text: String, modifier: Modifier = Modifier) {
+  Text(text, color = ApprovedHomePalette.Secondary,
+      fontSize = RANGE_SIZE, lineHeight = 30.sp, modifier = modifier.padding(top = 8.dp))
+}
+
+/** [range] with the chance of rain on the same line, or [range] alone where that would wrap or be cut off. */
+@Composable
+private fun WeatherRangeWithRain(range: String, rain: Int, viewportPx: () -> Int) {
+  val full = RainChance.line(range, rain)
+  val measurer = rememberTextMeasurer()
+  val style = LocalTextStyle.current
+  val density = LocalDensity.current
+  val textPx = remember(full, measurer, style, density) {
+    measurer.measure(full, style.merge(TextStyle(fontSize = RANGE_SIZE)), softWrap = false, maxLines = 1).size.width
+  }
+  var room by remember { mutableStateOf<RainChance.Room?>(null) }
+  WeatherRange(if (RainChance.fits(textPx, room, viewportPx())) full else range, Modifier.fillMaxWidth().onPlaced {
+    room = RainChance.Room(widthPx = it.size.width, bottomPx = it.positionInParent().y.roundToInt() + it.size.height)
+  })
+}
+
+private val RANGE_SIZE = 22.sp
