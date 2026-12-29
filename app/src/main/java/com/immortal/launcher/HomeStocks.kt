@@ -66,23 +66,17 @@ internal fun rememberHomeStocks(): HomeStocks {
   val kept = keptStockPrices(tickers, configured, online = { HomeConnectivity.isConnected(context) }) {
     withContext(Dispatchers.IO) { AlpacaClient.readStockQuotes(context, tickers) }
   }
-  // Reading the page's state here draws the card again when it comes back, with the clock of that moment.
-  val active = LocalApprovedLauncherPageActive.current
   val nowMs = maxOf(drawnAtMs, SystemClock.elapsedRealtime())
   val shown = kept?.current(nowMs)
   val time = shown?.timeText(nowMs, System.currentTimeMillis(), use24)
-  // Requests can be half an hour apart: the weekday must still appear after midnight.
-  val redraw = time != null && active
-  LaunchedEffect(redraw) {
-    while (redraw) {
-      delay(REDRAW_MS)
-      drawnAtMs = SystemClock.elapsedRealtime()
-    }
+  // Also while the page is hidden: a slide back shows it before it counts as active, and the time must already be there.
+  LaunchedEffect(kept, drawnAtMs) {
+    val wait = kept?.redrawInMs(SystemClock.elapsedRealtime(), System.currentTimeMillis()) ?: return@LaunchedEffect
+    delay(wait)
+    drawnAtMs = SystemClock.elapsedRealtime()
   }
   return HomeStocks(tickers, configured, shown, time)
 }
-
-private const val REDRAW_MS = 60_000L
 
 /**
  * The last good prices, kept through failed refreshes. Other keys start from nothing, at once. Other tickers, and a

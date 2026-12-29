@@ -159,6 +159,21 @@ class HomeStockKeepTest {
     assertEquals("As of 00:00", time(after(null, GOOD, 0L), 9 * HOUR))
   }
 
+  @Test fun theCardIsDrawnAgainAtTheMomentThePricesBecomeOverdue() {
+    val good = after(null, GOOD, 0L)
+    val wait = good.redrawInMs(10 * MINUTE, wallMs = 0L)!!
+    assertNull(time(good, 10 * MINUTE + wait - 1))
+    assertNotNull(time(good, 10 * MINUTE + wait))
+    assertNull("nothing to draw", HomeStockKeep(BOTH, failed = true).redrawInMs(0L, wallMs = 0L))
+  }
+
+  @Test fun olderPricesAreDrawnAgainWhenANewDayBegins() {
+    val failed = after(after(null, GOOD, 0L), StockAnswer.Failed, 30 * MINUTE)
+    val utc = TimeZone.getTimeZone("UTC")
+    assertEquals(2 * MINUTE, failed.redrawInMs(30 * MINUTE, wallMs = DAY - 2 * MINUTE, zone = utc))
+    assertEquals("a set clock is noticed", 15 * MINUTE, failed.redrawInMs(30 * MINUTE, wallMs = 9 * HOUR, zone = utc))
+  }
+
   @Test fun theTimeNamesItsRowsOnlyBesideOtherPrices() {
     val stocks = HomeStocks(BOTH, configured = true, kept = after(null, GOOD, 0L), time = "As of 21:41")
     assertEquals("As of 21:41", stocks.asOf(maxRows = 5))

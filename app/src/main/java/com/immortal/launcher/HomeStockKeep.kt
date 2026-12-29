@@ -58,6 +58,19 @@ internal data class HomeStockKeep(
     return "As of " + SimpleDateFormat(pattern, locale).apply { timeZone = zone }.format(Date(readWallMs))
   }
 
+  /** Time until the card must be drawn again: when the prices become overdue, or a new day adds the weekday. */
+  fun redrawInMs(elapsedMs: Long, wallMs: Long, zone: TimeZone = TimeZone.getDefault()): Long? {
+    if (quotes.isEmpty()) return null
+    if (!older(elapsedMs)) return readAtMs + REFRESH_MS + GRACE_MS + 1 - elapsedMs
+    val midnight = Calendar.getInstance(zone).run {
+      timeInMillis = wallMs
+      add(Calendar.DAY_OF_YEAR, 1)
+      listOf(Calendar.HOUR_OF_DAY, Calendar.MINUTE, Calendar.SECOND, Calendar.MILLISECOND).forEach { set(it, 0) }
+      timeInMillis
+    }
+    return (midnight - wallMs).coerceIn(1L, REDRAW_MS)
+  }
+
   companion object {
     /**
      * Four days. The last price of a Friday stays the last one until Monday, or Tuesday after a holiday, so a shorter
@@ -67,6 +80,8 @@ internal data class HomeStockKeep(
     const val REFRESH_MS = 30L * 60 * 1000
     /** An ordinary refresh takes a moment; the time must not flash up for it. */
     private const val GRACE_MS = 60_000L
+    /** The longest time between two drawings of older prices, so a clock that was set is noticed. */
+    private const val REDRAW_MS = 15L * 60 * 1000
     private val RETRY_MINUTES = listOf(1L, 2L, 5L, 15L, 30L)
 
     /**

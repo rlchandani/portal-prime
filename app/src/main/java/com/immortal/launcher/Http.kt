@@ -30,7 +30,8 @@ import java.util.concurrent.CancellationException
  *  - **Defaultable User-Agent / timeouts**: most callers want `Immortal/1.0` + 8s/12s; installers
  *    (APK downloads) want longer reads; Immich sets no UA. `userAgent = null` sends none.
  *  - **Error stream logged**: a rejected request's body is the one diagnostic a user report can
- *    carry, so failures log the server's own words (truncated). Owned Tools cancellation propagates.
+ *    carry, so failures log the server's own words (truncated), but only the status when the request
+ *    carried a key. Owned Tools cancellation propagates.
  *
  * NOT covered here (intentionally — see docs/superpowers/plans/2026-07-30-advanced-widgets-feasibility.md):
  * SpeedTest's throughput measurement, DavSource's custom `PROPFIND`, and streaming-to-file APK/video
@@ -188,7 +189,10 @@ object Http {
       val code = c.responseCode
       val result =
           if (code in 200..299) read(c)
-          else null.also { logFailure(method, url, c) }
+          else null.also {
+            if (headers.keys.any(::isPrivateHeader)) Log.w(TAG, "$method ${logSafeUrl(url)} -> HTTP $code")
+            else logFailure(method, url, c)
+          }
       ToolsWork.checkpoint()
       Outcome(code, result)
     } catch (e: Throwable) {
@@ -202,7 +206,12 @@ object Http {
     }
   }
 
-  /** Keep the server's own rejection words — the one clue a user report can carry. */
+  /** Headers known to say nothing about the household. Any other may hold a key, which the server's text could echo. */
+  private val PLAIN_HEADERS = setOf("accept", "accept-language", "content-type")
+
+  private fun isPrivateHeader(name: String): Boolean = name.lowercase(java.util.Locale.ROOT) !in PLAIN_HEADERS
+
+  /** Keep the server's own rejection words — the one clue a user report can carry. Never for a request with a key. */
   private fun logFailure(method: String, url: String, c: HttpURLConnection) {
     val detail =
         runCatching {

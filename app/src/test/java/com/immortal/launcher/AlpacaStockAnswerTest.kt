@@ -78,8 +78,19 @@ class AlpacaStockAnswerTest {
     assertEquals(Http.Outcome<String>(403, null), served("403 Forbidden"))
   }
 
-  /** One GET answered by a server in this process. */
-  private fun served(status: String): Http.Outcome<String> =
+  @Test fun theServersTextIsLoggedOnlyForARequestWithoutAKey() {
+    fun logged(headers: Map<String, String>) =
+        mutableListOf<String>().also { served("403 Forbidden", headers, it) }.map { it.substringAfter("-> ") }
+    assertEquals(listOf("HTTP 403"), logged(mapOf("APCA-API-SECRET-KEY" to "generated-secret")))
+    assertEquals(listOf("HTTP 403"), logged(mapOf("Accept" to "*/*", "Authorization" to "Bearer generated")))
+    assertEquals(listOf("HTTP 403: {}"), logged(mapOf("Accept" to "*/*")))
+    assertEquals(listOf("HTTP 403: {}"), logged(emptyMap()))
+  }
+
+  /** One GET answered by a server in this process; [lines] gets what was logged. */
+  private fun served(
+      status: String, headers: Map<String, String> = emptyMap(), lines: MutableList<String> = mutableListOf(),
+  ): Http.Outcome<String> =
       ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
         server.soTimeout = 5_000
         val serving = thread(isDaemon = true) {
@@ -90,8 +101,9 @@ class AlpacaStockAnswerTest {
                 "HTTP/1.1 $status\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".toByteArray())
           }
         }
-        val outcome = Mockito.mockStatic(Log::class.java).use {
-          Http.getForOutcome("http://127.0.0.1:${server.localPort}/generated")
+        val outcome = Mockito.mockStatic(Log::class.java).use { log ->
+          log.`when`<Int> { Log.w(Mockito.anyString(), Mockito.anyString()) }.thenAnswer { lines += it.getArgument<String>(1); 0 }
+          Http.getForOutcome("http://127.0.0.1:${server.localPort}/generated", headers)
         }
         serving.join(5_000)
         outcome
