@@ -1,6 +1,6 @@
 {
-  "versionCode": 385,
-  "versionName": "1.392",
+  "versionCode": 386,
+  "versionName": "1.393",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Home: when the internet drops, the weather stays for up to 3 hours instead of going blank. The News card shows saved headlines at once and loads new ones behind them; one slow site no longer holds up the rest. Clearer messages when an update can't be downloaded."
+  "notes": "Tools: change an extra alarm or a countdown instead of deleting it, and name a custom timer from Home. Countdown dates are in words. Reminders past due say Overdue, and editing one keeps its time and its person. Alarms are saved more safely."
 }
