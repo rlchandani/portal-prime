@@ -95,7 +95,7 @@ class AlarmUnreadableTest {
     deliver(1)
     assertEquals("not json", prefs(MoreAlarms.PREFS).getString("alarms", null))
     assertEquals(0, prefs(MoreAlarms.PREFS).writeCount)
-    assertNull("it rang, and nobody knows its days any more", alarm(1))
+    assertNull("it rang once; its next ring is not rebuilt from the ledger", alarm(1))
     assertEquals(first, alarm(2)!!.atMs)
   }
 
