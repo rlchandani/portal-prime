@@ -63,6 +63,8 @@ object StoreCatalog {
   private val catalogIo = Executors.newSingleThreadExecutor()
   private val catalogSnapshots = CatalogSnapshotDelivery<CatalogApp>()
   private val updateIo = Executors.newSingleThreadExecutor()
+  // One scan at a time on updateIo, so this limit holds for all version requests together.
+  private val versionRequests = storeVersionThreads()
   private val updateRequests = CatalogRequestDelivery<CatalogUpdateRequest, Pair<String, Long>>()
   // Lazy so touching the pure helpers (parse/resolveApkUrl) in a unit test doesn't
   // eagerly construct a main-looper Handler (unavailable off-device).
@@ -200,7 +202,7 @@ object StoreCatalog {
         updates = catalogUpdates(requestKey, appContext.packageName, { pkg ->
           StoreLoadingDiagnostics.updateRead()
           installedVersionCode(appContext, pkg)
-        }, { latestVersionCode(it) })
+        }, { latestVersionCode(it) }, versionRequests)
       } catch (error: Throwable) {
         android.util.Log.w(TAG, "update scan failed", error)
       } finally {
