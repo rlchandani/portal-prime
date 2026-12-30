@@ -43,12 +43,17 @@ private const val GONE = "This alarm is gone."
 private const val DIFFERENT = "This alarm was changed. Check the list."
 private const val MAX_LABEL = 40
 
-/** The Add and Change alarm sheets' draft: what was typed and tapped, kept across recomposition until Save or Cancel. */
+/**
+ * The Add and Change alarm sheets' draft: what was typed and tapped, kept across recomposition until Save or Cancel.
+ * [pm] says how [hour] is read ([AlarmHourDraft]).
+ */
 internal data class OtherAlarmDraft(val hour: String = "7", val minute: String = "0", val days: Set<Int> = emptySet(),
-    val label: String = "") {
+    val label: String = "", val pm: Boolean? = null) {
+  val typedHour: AlarmHourDraft get() = AlarmHourDraft(hour, pm)
+
   /** The alarm to add, or null while the hour or minute isn't a valid number. Pure. */
   fun config(): AlarmConfig.Config? {
-    val h = ApprovedToolsEverydayValidation.number(hour, 0, 23) ?: return null
+    val h = typedHour.hour() ?: return null
     val m = ApprovedToolsEverydayValidation.number(minute, 0, 59) ?: return null
     return AlarmConfig.Config(true, h, m, label.trim().take(MAX_LABEL).ifEmpty { "Alarm" }, days)
   }
@@ -62,18 +67,26 @@ internal data class OtherAlarmDraft(val hour: String = "7", val minute: String =
     return edited.copy(enabled = opened.enabled, label = if (label == of(opened).label) opened.label else edited.label)
   }
 
+  fun editHour(edit: (AlarmHourDraft) -> AlarmHourDraft): OtherAlarmDraft =
+      edit(typedHour).let { copy(hour = it.text, pm = it.pm) }
+
   fun toggled(day: Int) = copy(days = if (day in days) days - day else days + day)
 
   /** Saved across rotation as plain text; [ofParts] reads it back. */
-  fun parts(): List<String> = listOf(hour, minute, label) + days.sorted().map { it.toString() }
+  fun parts(): List<String> = listOf(hour, minute, label) + days.sorted().map { it.toString() } +
+      listOfNotNull(pm?.let { if (it) PM else AM })
 
   companion object {
+    private const val AM = "AM"
+    private const val PM = "PM"
+
     /** The Change sheet filled in from [saved]; the default label is an empty field, as in Add. */
     fun of(saved: AlarmConfig.Config) = OtherAlarmDraft(saved.hour.toString(), saved.minute.toString(), saved.days,
         if (saved.label == "Alarm") "" else saved.label.take(MAX_LABEL))
 
     fun ofParts(parts: List<String>): OtherAlarmDraft? = if (parts.size < 3) null
-        else OtherAlarmDraft(parts[0], parts[1], parts.drop(3).mapNotNull { it.toIntOrNull() }.toSet(), parts[2])
+        else OtherAlarmDraft(parts[0], parts[1], parts.drop(3).mapNotNull { it.toIntOrNull() }.toSet(), parts[2],
+            pm = when (parts.drop(3).lastOrNull()) { AM -> false; PM -> true; else -> null })
   }
 }
 
@@ -137,7 +150,7 @@ internal fun otherAlarmSubtitle(c: AlarmConfig.Config): String {
 internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean = false, facts: AlarmWords.Facts? = null) {
   val context = LocalContext.current.applicationContext
   val operations = rememberEverydayOperations()
-  val use24 = remember { ImmortalSettings.use24HourClock(context) }
+  val use24 = facts?.use24 ?: remember { ImmortalSettings.use24HourClock(context) }
   var revision by remember { mutableStateOf(0) }
   DisposableEffect(context) {
     val stop = MoreAlarms.observe(context) { revision++ }
@@ -205,7 +218,7 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
   }
 
   if (adding) {
-    OtherAlarmSheet("Add alarm", addDraft, operations, onEdit = { edit -> addDraft = edit(addDraft) },
+    OtherAlarmSheet("Add alarm", addDraft, use24, operations, onEdit = { edit -> addDraft = edit(addDraft) },
         onDismiss = { adding = false }, onCancel = { adding = false; addDraft = OtherAlarmDraft() }) {
       addDraft.config()?.let { config ->
         operations.run(SAVE_ERROR, task = {
@@ -226,7 +239,7 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
       if (refused) operations.error = null
       if (refused || forget) openedJson = null
     }
-    OtherAlarmSheet("Change alarm", changeDraft, operations, onEdit = { edit -> changeDraft = edit(changeDraft) },
+    OtherAlarmSheet("Change alarm", changeDraft, use24, operations, onEdit = { edit -> changeDraft = edit(changeDraft) },
         onDismiss = { close(forget = false) }, onCancel = { close(forget = true) },
         note = changeNote(opened.config)) {
       changeDraft.changed(opened.config)?.let { config ->
@@ -254,7 +267,7 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
 
 /** The Add and Change alarm sheet, with an optional [note] on top; [onEdit] applies one edit to the current draft. */
 @Composable
-private fun OtherAlarmSheet(title: String, draft: OtherAlarmDraft, operations: EverydayOperations,
+private fun OtherAlarmSheet(title: String, draft: OtherAlarmDraft, use24: Boolean, operations: EverydayOperations,
     onEdit: ((OtherAlarmDraft) -> OtherAlarmDraft) -> Unit, onDismiss: () -> Unit, onCancel: () -> Unit,
     note: String? = null, onSave: () -> Unit) {
   val enabled = !operations.busy
@@ -266,14 +279,8 @@ private fun OtherAlarmSheet(title: String, draft: OtherAlarmDraft, operations: E
       ToolsText(note, secondary = true)
       Spacer(Modifier.height(24.dp))
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-      Column(Modifier.weight(1f)) {
-        EverydayNumberField("Hour", draft.hour, 0, 23, 7, wrap = true, enabled = enabled) { text -> onEdit { it.copy(hour = text) } }
-      }
-      Column(Modifier.weight(1f)) {
-        EverydayNumberField("Minute", draft.minute, 0, 59, 0, wrap = true, enabled = enabled) { text -> onEdit { it.copy(minute = text) } }
-      }
-    }
+    AlarmTimeFields(draft.typedHour, draft.minute, use24, enabled = enabled, fallbackHour = 7, fallbackMinute = 0,
+        onHour = { edit -> onEdit { it.editHour(edit) } }, onMinute = { text -> onEdit { it.copy(minute = text) } })
     Spacer(Modifier.height(24.dp))
     ToolsText("Repeat: choose days, or leave all off for a one-time alarm.", secondary = true)
     Spacer(Modifier.height(12.dp))
