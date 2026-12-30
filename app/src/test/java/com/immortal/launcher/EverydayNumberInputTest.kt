@@ -170,19 +170,4 @@ class EverydayNumberInputTest {
     assertNotNull(ApprovedToolsEverydayValidation.countdownDraftError(
         "x".repeat(81), "1", "1", "ignored", true))
   }
-
-  @Test fun numberTextSaverConvertsLegacyIntegerDraftsToStrings() {
-    listOf(0, 7, 59, 12, 31, 2026).forEach { value ->
-      assertEquals(value.toString(), EverydayNumberTextSaver.restore(value))
-    }
-  }
-
-  @Test fun numberTextSaverPreservesExactStringDraftsAndRejectsUnsupportedTypes() {
-    listOf("", " ", "0007", " 07 ", "-1", "1.5", "not a number").forEach { value ->
-      assertEquals(value, value, EverydayNumberTextSaver.restore(value))
-    }
-    listOf<Any>(true, false, 0L, 2026L).forEach { value ->
-      assertNull(value.toString(), EverydayNumberTextSaver.restore(value))
-    }
-  }
 }

@@ -48,7 +48,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -91,16 +90,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-
-/** Accept integer drafts saved by earlier APKs as well as current text drafts. */
-internal val EverydayNumberTextSaver = Saver<String, Any>(
-    save = { it },
-    restore = { saved -> when (saved) {
-      is String -> saved
-      is Int -> saved.toString()
-      else -> null
-    } },
-)
 
 private val EverydayInk: Color
   @Composable get() = LocalApprovedPalette.current.text
@@ -149,9 +138,8 @@ internal fun ToolsAlarmContent() {
   val operations = rememberEverydayOperations()
   val paneActive = LocalApprovedLauncherPageActive.current
   var editing by rememberSaveable { mutableStateOf(false) }
-  var draftStarted by rememberSaveable { mutableStateOf(false) }
-  var draftHour by rememberSaveable(stateSaver = EverydayNumberTextSaver) { mutableStateOf("7") }
-  var draftMinute by rememberSaveable(stateSaver = EverydayNumberTextSaver) { mutableStateOf("0") }
+  // Null until Change time is tapped, and again after Cancel or Save.
+  var timeDraft by rememberSaveable(stateSaver = AlarmTimeDraftSaver) { mutableStateOf<AlarmTimeDraft?>(null) }
   val alarm = load.value
   val facts by rememberAlarmFacts(paneActive)
   val use24 = facts?.use24 ?: remember { ImmortalSettings.use24HourClock(appContext) }
@@ -165,7 +153,7 @@ internal fun ToolsAlarmContent() {
       load.value = saved
       if (closeEditor) {
         editing = false
-        draftStarted = false
+        timeDraft = null
       }
     }
   }
@@ -215,11 +203,7 @@ internal fun ToolsAlarmContent() {
         }
         EverydayActions {
           ToolsButton("Change time", primary = true, enabled = !operations.busy) {
-            if (!draftStarted) {
-              draftHour = alarm.hour.toString()
-              draftMinute = alarm.minute.toString()
-              draftStarted = true
-            }
+            timeDraft = AlarmTimeDraft.opened(timeDraft, alarm)
             operations.error = null
             editing = true
           }
@@ -239,9 +223,10 @@ internal fun ToolsAlarmContent() {
     ToolsOtherAlarmsPanel(toolsFillWeight(), fill = true, facts = facts)
   })
 
-  if (editing && alarm != null) {
-    val hour = ApprovedToolsEverydayValidation.number(draftHour, 0, 23)
-    val minute = ApprovedToolsEverydayValidation.number(draftMinute, 0, 59)
+  val draft = timeDraft
+  if (editing && alarm != null && draft != null) {
+    val hour = draft.hour.hour()
+    val minute = draft.minuteOfHour()
     EverydaySheet("Change alarm time", onDismiss = {
       // ToolsSheet also dismisses on lifecycle hiding. Preserve the valid draft until
       // explicit Cancel or a successful Save, so reopening cannot overwrite it.
@@ -249,7 +234,7 @@ internal fun ToolsAlarmContent() {
     }, actions = {
       ToolsButton("Cancel", enabled = !operations.busy) {
         editing = false
-        draftStarted = false
+        timeDraft = null
       }
       ToolsButton("Save", primary = true, enabled = !operations.busy && hour != null && minute != null) {
         if (hour != null && minute != null) {
@@ -257,17 +242,10 @@ internal fun ToolsAlarmContent() {
         }
       }
     }) {
-      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        Column(Modifier.weight(1f)) {
-          EverydayNumberField("Hour", draftHour, 0, 23, alarm.hour, wrap = true,
-              enabled = !operations.busy) { draftHour = it }
-        }
-        Column(Modifier.weight(1f)) {
-          // Exact minute offsets remain editable without rounding or a second sheet.
-          EverydayNumberField("Minute", draftMinute, 0, 59, alarm.minute, wrap = true,
-              enabled = !operations.busy) { draftMinute = it }
-        }
-      }
+      AlarmTimeFields(draft.hour, draft.minute, use24, enabled = !operations.busy,
+          fallbackHour = alarm.hour, fallbackMinute = alarm.minute,
+          onHour = { edit -> timeDraft = timeDraft?.editHour(edit) },
+          onMinute = { text -> timeDraft = timeDraft?.copy(minute = text) })
       EverydayError(operations.error)
     }
   }
@@ -659,9 +637,21 @@ internal fun EverydayDayChips(selected: Set<Int>, enabled: Boolean, onToggle: (I
 @Composable
 internal fun EverydayNumberField(
     title: String, value: String, min: Int, max: Int, fallback: Int,
-    wrap: Boolean = false, enabled: Boolean = true, onChange: (String) -> Unit,
+    wrap: Boolean = false, enabled: Boolean = true,
+    /** Replaces the plain step of − (false) and + (true). */
+    onStep: ((Boolean) -> Unit)? = null,
+    /** The error right under the field, where the keyboard hides it least, instead of below − and +. */
+    errorAtField: Boolean = false,
+    onChange: (String) -> Unit,
 ) {
+  fun step(increase: Boolean) {
+    if (onStep != null) onStep(increase)
+    else onChange(ApprovedToolsEverydayValidation.stepNumber(value, fallback, min, max, increase = increase, wrap = wrap))
+  }
   ToolsField(title, value, onChange, numeric = true, integer = true, enabled = enabled)
+  val error = if (ApprovedToolsEverydayValidation.number(value, min, max) == null)
+      "Enter a whole number from $min to $max." else null
+  if (errorAtField) EverydayError(error)
   Spacer(Modifier.height(16.dp))
   Row(
       Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -669,16 +659,15 @@ internal fun EverydayNumberField(
   ) {
     ToolsButton("−", enabled = enabled,
         modifier = Modifier.semantics { contentDescription = "Decrease $title" }) {
-      onChange(ApprovedToolsEverydayValidation.stepNumber(value, fallback, min, max, increase = false, wrap = wrap))
+      step(increase = false)
     }
     ToolsText("$min–$max", secondary = true, modifier = Modifier.weight(1f))
     ToolsButton("+", enabled = enabled,
         modifier = Modifier.semantics { contentDescription = "Increase $title" }) {
-      onChange(ApprovedToolsEverydayValidation.stepNumber(value, fallback, min, max, increase = true, wrap = wrap))
+      step(increase = true)
     }
   }
-  EverydayError(if (ApprovedToolsEverydayValidation.number(value, min, max) == null)
-      "Enter a whole number from $min to $max." else null)
+  if (!errorAtField) EverydayError(error)
 }
 
 /** Capture the finite workspace height before ToolsTwoPane's scroll introduces infinity. */
