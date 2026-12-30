@@ -416,6 +416,22 @@ class WeatherTest {
   }
 
   @Test
+  fun `sun times end at their location's midnight`() {
+    val west = Weather.parseSunTimes(solar(-25200, "2026-06-07T06:30", "2026-06-07T20:30"))
+    assertEquals(60_000L, west.leftMs(utc("2026-06-08T06:59")))
+    assertEquals(0L, west.leftMs(utc("2026-06-08T07:00")))
+    // A sunrise that is still the day before in UTC.
+    val east = Weather.parseSunTimes(solar(20700, "2026-06-07T05:30", "2026-06-07T19:30"))
+    assertEquals(0L, east.leftMs(utc("2026-06-07T18:15")))
+  }
+
+  @Test
+  fun `sun times without a real day have no end`() {
+    val polar = Weather.parseSunTimes(solar(3600, "1970-01-01T01:00", "1970-01-01T01:00"))
+    assertNull(polar.leftMs(utc("2026-12-30T12:00")))
+  }
+
+  @Test
   fun `a kept hourly forecast starts at the hour it is now`() {
     val read = Weather.parseForecast(sample, utc("2026-06-07T13:30"))
     assertEquals(read, read.startingAt(utc("2026-06-07T13:59")))

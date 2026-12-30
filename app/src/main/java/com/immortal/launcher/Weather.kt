@@ -215,6 +215,16 @@ object Weather {
       return fmt.format(java.util.Date(sunriseMillis)) to fmt.format(java.util.Date(sunsetMillis))
     }
 
+    /**
+     * How long these are still today's: until the location's midnight. Null when the times name no real day (a place
+     * without a sunrise can answer with 1970), which would otherwise be asked for again every minute.
+     */
+    internal fun leftMs(nowMillis: Long = System.currentTimeMillis()): Long? {
+      if (sunriseMillis < 2 * DAY_MS) return null
+      val offsetMs = utcOffsetSeconds * 1000L
+      return (Math.floorDiv(sunriseMillis + offsetMs, DAY_MS) + 1) * DAY_MS - offsetMs - nowMillis
+    }
+
     /** Sky phase and its solar boundaries must use the same location clock. */
     fun minuteOfDay(millis: Long): Int = Calendar.getInstance(locationZone).run {
       timeInMillis = millis

@@ -10,6 +10,7 @@ import androidx.compose.runtime.MutableState
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -28,6 +29,7 @@ internal data class HomeWeatherKeep<out T : Any>(
     const val KEEP_MS = 3L * 60 * 60 * 1000
     const val REFRESH_MS = 30L * 60 * 1000
     const val RETRY_MS = 60_000L
+    const val DAY_CHECK_MS = 60_000L
 
     /**
      * What to keep once a request answered [result]: null is a failure, which leaves [previous] and its age alone.
@@ -49,14 +51,16 @@ internal data class HomeWeatherKeep<out T : Any>(
 
 /**
  * Keeps this state up to date with [load] (null = failed) until cancelled. With [once], the first success is the last
- * request of this visit; its [wait] still tells the next visit when a new one is due. [leftMs] as in
- * [HomeWeatherKeep.after]; an answer that is already over counts as failed.
+ * request of this visit until that answer is over, e.g. at midnight with Home left open; its [wait] still tells the next
+ * visit when a new one is due, [pause] does not. [leftMs] as in [HomeWeatherKeep.after]; an answer that is already over
+ * counts as failed.
  */
 internal suspend fun <T : Any> MutableState<HomeWeatherKeep<T>?>.keepHomeWeather(
     once: Boolean,
     nowMs: () -> Long,
     wait: suspend (Long) -> Unit,
     leftMs: (T) -> Long? = { null },
+    pause: suspend (Long) -> Unit = { delay(it) },
     load: suspend () -> T?,
 ) {
   while (true) {
@@ -69,7 +73,19 @@ internal suspend fun <T : Any> MutableState<HomeWeatherKeep<T>?>.keepHomeWeather
     val kept = HomeWeatherKeep.after(value, result, now, left)
     value = kept
     wait(HomeWeatherKeep.waitMs(result, kept, now))
-    if (once && result != null) awaitCancellation()
+    if (once && result != null) {
+      awaitEnd(pause) { leftMs(result) }
+      value = null
+    }
+  }
+}
+
+/** Until [leftMs] runs out; never when it is null. Looks every minute, so a clock that was set is noticed. */
+private suspend fun awaitEnd(pause: suspend (Long) -> Unit, leftMs: () -> Long?) {
+  while (true) {
+    val left = leftMs() ?: awaitCancellation()
+    if (left <= 0) return
+    pause(minOf(left, HomeWeatherKeep.DAY_CHECK_MS))
   }
 }
 

@@ -94,7 +94,8 @@ class HomeWeatherKeepTest {
     val shownAt = linkedMapOf<Long, String?>()
     val state = mutableStateOf<HomeWeatherKeep<String>?>(null)
     val job = launch(start = CoroutineStart.UNDISPATCHED) {
-      state.keepHomeWeather(once, nowMs = { now }, wait = { waits += it; now += it }, leftMs = { leftMs(now) }) {
+      state.keepHomeWeather(once, nowMs = { now }, wait = { waits += it; now += it }, leftMs = { leftMs(now) },
+          pause = { now += it }) {
         shownAt[now] = state.value?.reading
         if (now >= untilMs) awaitCancellation()
         answer(now)
@@ -156,6 +157,25 @@ class HomeWeatherKeepTest {
     val run = refreshes(untilMs = 5 * HOUR, once = true) { at -> if (at < 2 * MINUTE) null else "6:12" }
     assertEquals(listOf(MINUTE, MINUTE, 30 * MINUTE), run.waits)
     assertEquals(setOf(0L, MINUTE, 2 * MINUTE), run.shownAt.keys)
+  }
+
+  @Test fun aOncePerVisitReadingIsReadAgainWhenItsDayEndsWithHomeLeftOpen() {
+    val midnight = 100 * MINUTE + 20_000L
+    val run = refreshes(untilMs = 24 * HOUR, once = true,
+        leftMs = { at -> if (at <= midnight) midnight - at else 24 * HOUR + midnight - at }) { at ->
+      if (at <= midnight) "yesterday" else "today"
+    }
+    // One request, nothing more until midnight; the server still had the old day then, and the new one a minute later.
+    assertEquals(listOf(30 * MINUTE, MINUTE, 30 * MINUTE), run.waits)
+    assertEquals(mapOf(0L to null, midnight to null, midnight + MINUTE to null, midnight + 24 * HOUR to null), run.shownAt)
+  }
+
+  @Test fun withTheNetworkOffYesterdaysReadingGoesAtMidnight() {
+    val midnight = 50 * MINUTE
+    val run = refreshes(untilMs = 52 * MINUTE, once = true, leftMs = { at -> midnight - at }) { at ->
+      if (at < midnight) "6:12" else null
+    }
+    assertEquals(mapOf(0L to null, midnight to null, 51 * MINUTE to null, 52 * MINUTE to null), run.shownAt)
   }
 
   // --- on the card ---
