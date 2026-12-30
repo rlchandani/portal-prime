@@ -29,6 +29,16 @@ internal class WebAppCrashPolicy {
     return true
   }
 
+  /** What opening an address does to this screen, which may already show one. */
+  enum class Opening { NOTHING, LOAD, NEW_VIEW }
+
+  /** The page is opened again from outside, at an [otherAddress] or the same. A stopped page needs a new view for either. */
+  fun opened(otherAddress: Boolean): Opening = when {
+    askAgain() -> Opening.NEW_VIEW
+    otherAddress -> Opening.LOAD
+    else -> Opening.NOTHING
+  }
+
   /** Whether a new view may be made now: once for each request, and only on the screen. */
   fun tryRestart(foreground: Boolean): Boolean {
     if (!asked || !foreground) return false

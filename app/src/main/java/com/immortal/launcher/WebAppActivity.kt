@@ -245,6 +245,8 @@ class WebAppActivity : ComponentActivity() {
         }
         // Unhandled, Android ends the whole app with the page's process, and this app is Home.
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail?): Boolean {
+          val crashed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) detail?.didCrash() else null
+          Log.w(TAG, "the page's render process is gone (crash=$crashed)") // false: Android took its memory
           pageStopped(view)
           return true
         }
@@ -307,7 +309,6 @@ class WebAppActivity : ComponentActivity() {
 
   /** [view]'s render process is gone: nothing may be asked of it any more, not even its address. Also comes after onDestroy. */
   private fun pageStopped(view: WebView) {
-    Log.w(TAG, "the page's render process is gone")
     val tell = crash.viewGone(current = view === web, closing = isFinishing || isDestroyed)
     if (view === web) web = null
     (view.parent as? ViewGroup)?.removeView(view)
@@ -321,7 +322,7 @@ class WebAppActivity : ComponentActivity() {
     if (isFinishing || isDestroyed) return
     val view = web
     if (view == null) {
-      reopenStoppedPage()
+      if (crash.askAgain()) openNewView()
       return
     }
     // Force a fresh readiness attempt even when Chromium retains the failed URL.
@@ -333,8 +334,7 @@ class WebAppActivity : ComponentActivity() {
   }
 
   /** A new view for [entryUrl] in place of the dead one, as soon as this screen is in front. */
-  private fun reopenStoppedPage() {
-    if (!crash.askAgain()) return
+  private fun openNewView() {
     showLoading() // Hide the buttons synchronously, as for a failed page.
     root.post(createWeb)
   }
@@ -356,15 +356,19 @@ class WebAppActivity : ComponentActivity() {
     setIntent(intent)
     val url = intent.getStringExtra(EXTRA_URL) ?: URL_YT_MUSIC
     // Compare the requested entry, not the current page after redirects/navigation.
-    if (entry.request(url)) {
-      entryUrl = url
-      if (web == null) reopenStoppedPage()
-      web?.let {
-        loads++
-        if (contentReveal.request(url, it.url, force = failedUrl != null)) showLoading()
-        WebAppOpeningDiagnostics.loadRequested()
-        it.loadUrl(url)
-      }
+    val next = crash.opened(otherAddress = entry.request(url))
+    if (next == WebAppCrashPolicy.Opening.NOTHING) return
+    entryUrl = url
+    if (next == WebAppCrashPolicy.Opening.NEW_VIEW) {
+      openNewView()
+      return
+    }
+    // Without a view yet, the one being made takes the latest address.
+    web?.let {
+      loads++
+      if (contentReveal.request(url, it.url, force = failedUrl != null)) showLoading()
+      WebAppOpeningDiagnostics.loadRequested()
+      it.loadUrl(url)
     }
   }
 

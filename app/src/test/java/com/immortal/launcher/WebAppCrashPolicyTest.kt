@@ -61,6 +61,33 @@ class WebAppCrashPolicyTest {
     }
   }
 
+  @Test fun openingAStoppedPageAgainMakesANewViewForEitherAddress() {
+    for (other in listOf(false, true)) {
+      val crash = WebAppCrashPolicy()
+      crash.viewGone(current = true, closing = false)
+      assertEquals(WebAppCrashPolicy.Opening.NEW_VIEW, crash.opened(otherAddress = other))
+      assertTrue("without another tap", crash.tryRestart(foreground = true))
+      assertFalse("only once", crash.tryRestart(foreground = true))
+    }
+  }
+
+  @Test fun openingAPageThatRunsLoadsOnlyAnotherAddress() {
+    val crash = WebAppCrashPolicy()
+    assertEquals(WebAppCrashPolicy.Opening.NOTHING, crash.opened(otherAddress = false))
+    assertEquals(WebAppCrashPolicy.Opening.LOAD, crash.opened(otherAddress = true))
+    assertFalse(crash.tryRestart(foreground = true))
+  }
+
+  @Test fun openedTwiceBeforeTheNewViewIsThereItIsMadeOnce() {
+    val crash = WebAppCrashPolicy()
+    crash.viewGone(current = true, closing = false)
+    crash.opened(otherAddress = false)
+    assertEquals(WebAppCrashPolicy.Opening.NOTHING, crash.opened(otherAddress = false))
+    assertEquals("the waiting view takes the new address", WebAppCrashPolicy.Opening.LOAD, crash.opened(otherAddress = true))
+    assertTrue(crash.tryRestart(foreground = true))
+    assertFalse(crash.tryRestart(foreground = true))
+  }
+
   // --- what is on the screen ---
 
   @Test fun aPageThatDiesWhileLoadingCanNotBeRevealedAnyMore() {
