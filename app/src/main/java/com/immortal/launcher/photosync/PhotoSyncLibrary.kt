@@ -157,6 +157,9 @@ internal class PhotoSyncLibrary(
   /** True when a photo with [hash] is held here. */
   @Synchronized fun holds(hash: String): Boolean { load(); return hash in known }
 
+  /** True when each of [wanted] is held here: an exchange that asked for them did all it could. */
+  fun arrived(wanted: List<Entry>): Boolean = wanted.all { holds(it.hash) }
+
   /** The file holding [hash], for serving it to a peer; null when it is not (or no longer) here. */
   @Synchronized fun fileFor(hash: String): File? {
     load()

@@ -227,6 +227,18 @@ class PhotoSyncLibraryTest {
     }
   }
 
+  @Test fun anExchangeIsOnlyDoneWhenEveryWantedPhotoArrived() {
+    val album = tmp.newFolder("album")
+    val lib = library(album)
+    lib.scan(1_000, false)
+    val wanted = listOf("a.jpg", "b.jpg").map { PhotoSyncIndex.Entry(PhotoSyncLibrary.sha256((jpeg + it.toByteArray()).inputStream()), it, 9, 1_000) }
+    assertTrue(lib.arrived(emptyList()))
+    lib.receiving { lib.receive("a.jpg") }
+    assertFalse(lib.arrived(wanted))
+    lib.receiving { lib.receive("b.jpg") }
+    assertTrue(lib.arrived(wanted))
+  }
+
   @Test fun anExchangeWithoutNewPhotosWritesNothing() {
     val album = tmp.newFolder("album")
     val state = File(tmp.root, "quiet.json")

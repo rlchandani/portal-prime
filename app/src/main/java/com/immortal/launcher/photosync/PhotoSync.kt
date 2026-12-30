@@ -145,23 +145,23 @@ internal object PhotoSync {
       val startMs = SystemClock.elapsedRealtime()
       if (!pace.due(peer.id, state, startMs)) return@execute
       val done = runCatching { exchange(context, peer) }.onFailure { fail("exchange with ${peer.host}", it) }
-      pace.tried(peer.id, state, startMs, completed = done.isSuccess)
+      pace.tried(peer.id, state, startMs, completed = done.getOrDefault(false))
     }
   }
 
   // ---- Exchange --------------------------------------------------------------------------------
 
-  /** Our side of an exchange we started: send our index, act on theirs. */
-  private fun exchange(context: Context, peer: Peer) {
-    val key = HouseholdKey.get(context) ?: return
-    val lib = lib(context) ?: return
+  /** Our side of an exchange we started: send our index, act on theirs. True as [act]. */
+  private fun exchange(context: Context, peer: Peer): Boolean {
+    val key = HouseholdKey.get(context) ?: return false
+    val lib = lib(context) ?: return false
     val self = RemoteCompanionStore.id(context)
-    val host = HouseholdListSync.lanAddress() ?: return
+    val host = HouseholdListSync.lanAddress() ?: return false
     scan(context, lib) // send the album as it is now
     val nonce = PhotoSyncWire.newNonce(random)
     val plain = exchangeBody(context, lib, host)
     val body = JSONObject().put("sealed", PhotoSyncWire.SEAL.seal(key, nonce, com.immortal.launcher.HouseholdSeal.REQUEST, plain.toString())).toString()
-    val header = PhotoSyncWire.requestHeader(key, PhotoSyncWire.EXCHANGE_TYPE, self, nonce, System.currentTimeMillis(), body) ?: return
+    val header = PhotoSyncWire.requestHeader(key, PhotoSyncWire.EXCHANGE_TYPE, self, nonce, System.currentTimeMillis(), body) ?: return false
     val conn = open(peer, PhotoSyncWire.EXCHANGE_PATH, header, body)
     try {
       if (conn.responseCode != 200) throw IOException("exchange HTTP ${conn.responseCode}")
@@ -170,7 +170,7 @@ internal object PhotoSync {
       if (!PhotoSyncWire.verifyReply(key, nonce, payload, envelope.optString("sig"))) throw IOException("bad reply signature")
       val opened = PhotoSyncWire.SEAL.open(key, nonce, com.immortal.launcher.HouseholdSeal.RESPONSE, JSONObject(payload).optString("sealed"))
           ?: throw IOException("bad reply seal")
-      act(context, peer.copy(name = JSONObject(opened).optString("name").take(64)), JSONObject(opened))
+      return act(context, peer.copy(name = JSONObject(opened).optString("name").take(64)), JSONObject(opened))
     } finally { conn.disconnect() }
   }
 
@@ -197,9 +197,9 @@ internal object PhotoSync {
       PhotoSyncIndex.body(lib.index()).put("name", FleetConfig.name(context).take(64)).put("h", host)
           .put("p", FleetConfig.port(context))
 
-  /** Applies a peer's index: keep its shared deletions, trash what they cover (if on), fetch what we lack. */
-  private fun act(context: Context, peer: Peer, theirsJson: JSONObject) {
-    val lib = lib(context) ?: return
+  /** Applies a peer's index: keep its shared deletions, trash what they cover (if on), fetch what we lack. True when all of that came. */
+  private fun act(context: Context, peer: Peer, theirsJson: JSONObject): Boolean {
+    val lib = lib(context) ?: return false
     val theirs = PhotoSyncIndex.received(theirsJson, System.currentTimeMillis()) ?: throw IOException("bad index from ${peer.host}")
     if (!PhotoSyncIndex.judged(theirsJson.opt(PhotoSyncIndex.MARK)) && notBelieved.add(peer.id)) {
       Log.i(TAG, "a Portal has an older version: its deletions are not followed")
@@ -217,7 +217,8 @@ internal object PhotoSync {
       Log.i(TAG, "shared deletion from ${peer.name.ifBlank { peer.host }}: moved $moved photo(s) to the trash")
       publish { it.copy(trashed = it.trashed + moved) }
     }
-    val wanted = PhotoSyncIndex.toFetch(lib.index(), theirs, self, now).filter { inFlight.add(it.hash) }
+    val lacking = PhotoSyncIndex.toFetch(lib.index(), theirs, self, now)
+    val wanted = lacking.filter { inFlight.add(it.hash) }
     publish { it.copy(pending = it.pending + wanted.size) }
     lib.receiving {
       for (entry in wanted) {
@@ -227,6 +228,7 @@ internal object PhotoSync {
       }
     }
     publish { it.copy(lastSyncAt = System.currentTimeMillis(), photos = lib.index().entries.size, lastError = null) }
+    return lib.arrived(lacking)
   }
 
   // ---- Fetch -----------------------------------------------------------------------------------
