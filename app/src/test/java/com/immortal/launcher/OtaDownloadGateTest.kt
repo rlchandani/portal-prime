@@ -101,6 +101,14 @@ class OtaDownloadGateTest {
     assertEquals(listOf(15 * minute, 30 * minute, hour, 6 * hour, 6 * hour), List(5) { breaksOff() })
   }
 
+  @Test fun aNightOfPoorWifiDoesNotCostTheNextNight() {
+    repeat(3) { breaksOff() }
+    pass(6 * hour)
+    assertEquals("six hours after the last pause it still counts", 6 * hour, breaksOff())
+    pass(6 * hour + minute)
+    assertEquals(listOf(15 * minute, 30 * minute), List(2) { breaksOff() })
+  }
+
   @Test fun anotherVersionStartsOver() {
     repeat(3) { breaksOff() }
     gate.failed(251, size, manual = false)

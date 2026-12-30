@@ -81,8 +81,10 @@ internal class OtaDownloadGate(
   fun failed(versionCode: Long, sizeBytes: Long, manual: Boolean): OtaError {
     if (!fits(sizeBytes)) return OtaError.NO_SPACE
     if (!manual) {
-      val failures = 1 + (retry?.takeIf { it.versionCode == versionCode }?.failures ?: 0)
-      retry = OtaDownloadRetry(versionCode, failures, elapsedMs() + pauseMs(failures))
+      val now = elapsedMs()
+      val previous = retry?.takeIf { it.versionCode == versionCode && now - it.nextAtElapsedMs <= FORGET_MS }
+      val failures = 1 + (previous?.failures ?: 0)
+      retry = OtaDownloadRetry(versionCode, failures, now + pauseMs(failures))
     }
     return OtaError.DOWNLOAD
   }
@@ -93,6 +95,8 @@ internal class OtaDownloadGate(
 
   companion object {
     private const val MINUTE_MS = 60_000L
+    /** So long after the last pause a broken download is the first again: one bad night doesn't cost the next. */
+    private const val FORGET_MS = 6 * 60 * MINUTE_MS
     private val PAUSE_MS = listOf(15 * MINUTE_MS, 30 * MINUTE_MS, 60 * MINUTE_MS, 6 * 60 * MINUTE_MS)
 
     fun pauseMs(failures: Int): Long = PAUSE_MS[(failures - 1).coerceIn(0, PAUSE_MS.lastIndex)]
