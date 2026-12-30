@@ -6,6 +6,8 @@
  */
 package com.immortal.launcher
 
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.TimeUnit
@@ -43,6 +45,8 @@ internal class SettingsSyncCore(
   var joinerPushedAt: Map<String, Long> = emptyMap()
   @Volatile var started = false
     private set
+  /** [ledger] is the stored one, not yet the empty one from before [start] (worker only). */
+  private var loaded = false
   private val counters = AtomicReference<Map<String, Long>>(emptyMap())
   val wellFormed: (String, Any?) -> Any? = { k, v -> settings.wellFormed(k, v) }
 
@@ -65,11 +69,40 @@ internal class SettingsSyncCore(
   /** Install: load the ledger, then apply what this build can now apply, then join silently if nothing to choose. */
   fun start() = worker.execute {
     ledger = host.loadLedger(wellFormed) ?: SyncLedger()
+    loaded = true
+    host.restoringLedger()?.let { settleRestored(it) } // the app was killed during a restore
     if (ledger.lastKnown.isEmpty()) ledger = ledger.copy(lastKnown = settings.read())
     persist()
     reconcile()
     holdRelayed()
     autoAdoptIfNothingToChoose()
+  }
+
+  /**
+   * Runs [write], which restores this Portal's settings, on the worker: nothing compares, sends or takes a setting in
+   * between. Then the ledger is made to fit them ([SettingsSyncEngine.restored]), so they are no changes made here; if
+   * the app is killed first, the next [start] does it. Also when [write] fails, as some may have stayed.
+   * [backupLedger]: the ledger in the backup, null without one. Waits; throws what [write] throws.
+   */
+  fun <T> restoring(backupLedger: String?, write: () -> T): T {
+    val done = worker.submit(Callable<T> {
+      if (loaded) detect() // a change made here just before is newer than the backup
+      host.markRestoring(backupLedger.orEmpty())
+      try {
+        write()
+      } finally {
+        if (loaded) {
+          settleRestored(backupLedger.orEmpty())
+          signal()
+        }
+      }
+    })
+    return try { done.get() } catch (e: ExecutionException) { throw e.cause ?: e }
+  }
+
+  private fun settleRestored(backupLedger: String) {
+    ledger = SettingsSyncEngine.restored(ledger, SettingsSyncStore.decode(backupLedger, wellFormed), settings.read())
+    persist()
   }
 
   /**

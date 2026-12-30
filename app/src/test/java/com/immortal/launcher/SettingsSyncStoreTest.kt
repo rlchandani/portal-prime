@@ -69,6 +69,21 @@ class SettingsSyncStoreTest {
   }
 
   @Test
+  fun aRestoreIsMarkedOnDiskUntilTheNextLedgerIsSaved() {
+    val prefs = ScreensaverTestPrefs(mapOf("ledger" to "{}"))
+    val context = Mockito.mock(Context::class.java)
+    Mockito.`when`(context.getSharedPreferences("immortal_settings_sync", Context.MODE_PRIVATE)).thenReturn(prefs)
+    assertNull(SettingsSyncStore.restoringLedger(context))
+    SettingsSyncStore.markRestoring(context, "")
+    assertEquals("waited for the disk", 1, prefs.commitCount)
+    assertEquals("a backup without a ledger is marked too", "", SettingsSyncStore.restoringLedger(context))
+    SettingsSyncStore.save(context, SyncLedger())
+    assertNull(SettingsSyncStore.restoringLedger(context))
+    prefs.failCommits = true
+    assertTrue(runCatching { SettingsSyncStore.markRestoring(context, "{}") }.isFailure)
+  }
+
+  @Test
   fun anUnreadableLedgerStartsOver() {
     assertNull(SettingsSyncStore.decode("{", wellFormed))
     assertEquals(SyncPhase.JOINING, SettingsSyncStore.decode("{}", wellFormed)!!.phase)

@@ -64,6 +64,8 @@ internal class FleetBackupRoutes(
     fun selfId(c: Context): String? = ChoresFeature.selfId(c)
     fun householdWellFormed(key: String, value: Any?): Any?
     fun applyHousehold(c: Context, values: Map<String, Any>): Set<String>
+    /** Runs [write], which restores settings, so that the household sync takes none for a change made here. [ledger]: the backup's. */
+    fun <T> restoringSettings(c: Context, ledger: String?, write: () -> T): T = write()
     /** What was saved about past announcements is the backup's now, so what is due already must not ring. */
     fun announcementsRestored(c: Context) = ReminderAlerts.onChanged(c, ReminderStore.Source.RESTORE)
   }
@@ -91,6 +93,7 @@ internal class FleetBackupRoutes(
         throw t
       }
     }
+    override fun <T> restoringSettings(c: Context, ledger: String?, write: () -> T): T = SettingsSync.restoring(c, ledger, write)
     override fun household(c: Context): Map<String, Any> = SettingsSyncCatalog.household.read(c)
     override fun householdWellFormed(key: String, value: Any?): Any? = SettingsSyncCatalog.household.wellFormed(key, value)
     override fun applyHousehold(c: Context, values: Map<String, Any>): Set<String> = SettingsSyncCatalog.household.apply(c, values)
@@ -369,6 +372,11 @@ internal class FleetBackupRoutes(
    * is then put back, the last first. A part that can't be is told apart: `restore_incomplete`, and not just failed.
    */
   internal fun write(plan: FleetBackupArchive.Plan, stores: Map<String, Step>): Written {
+    val ledger = plan.prefs[SettingsSyncStore.PREFS]?.get(SettingsSyncStore.KEY) as? PrefValue.Str
+    return platform.restoringSettings(context, ledger?.v) { writeOrUndo(plan, stores) }
+  }
+
+  private fun writeOrUndo(plan: FleetBackupArchive.Plan, stores: Map<String, Step>): Written {
     val undo = ArrayList<() -> Unit>()
     try {
       return write(plan, stores, undo)
@@ -401,6 +409,11 @@ internal class FleetBackupRoutes(
     plan.prefs.forEach { (name, values) ->
       // Saved alarms are never empty: that backup was made while they couldn't be read. The ones here stay.
       if (values.isEmpty() && name in listOf(AlarmConfig.PREFS, MoreAlarms.PREFS, SunriseConfig.PREFS)) return@forEach
+      // The settings sync keeps its ledger in memory and fits it to the restored settings itself.
+      if (name == SettingsSyncStore.PREFS) {
+        prefFiles++
+        return@forEach
+      }
       // Through the SharedPreferences API, so the in-memory copy the app reads changes with the
       // file and a later commit elsewhere can't write the old values back.
       val before = prefsNow(name)

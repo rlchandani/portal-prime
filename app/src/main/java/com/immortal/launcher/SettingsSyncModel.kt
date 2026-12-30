@@ -204,6 +204,31 @@ internal object SettingsSyncEngine {
   fun noteWritten(ledger: SyncLedger, readBack: Map<String, Any>): SyncLedger =
       ledger.copy(lastKnown = ledger.lastKnown + readBack)
 
+  /**
+   * The ledger after a restore wrote old settings, now [current]: none of them may count as a change made here. [live] is
+   * the ledger from before, [backup] the restored one (null if there was none). A restored value keeps the version it
+   * had in the backup, or none, so whatever another Portal has newer wins; without one it stays. What the restore left
+   * alone keeps its record. The clock never goes back, or the next change here could reuse a version already sent.
+   */
+  fun restored(live: SyncLedger, backup: SyncLedger?, current: Map<String, Any>): SyncLedger {
+    val old = backup?.takeIf { it.phase == SyncPhase.SYNCED }
+    val clock = maxOf(live.clock, backup?.clock ?: 0L)
+    if (live.phase != SyncPhase.SYNCED && old == null) return live.copy(clock = clock, lastKnown = current)
+    val saved = old?.records.orEmpty()
+    val records = (live.records.keys + saved.keys).mapNotNull { key ->
+      val mine = live.records[key]
+      val theirs = saved[key]
+      val value = current[key]
+      when {
+        value == null -> listOfNotNull(mine, theirs).maxByOrNull { it.version } // only passed on ([SettingsSyncRelay])
+        mine != null && (mine.value == value || live.lastKnown[key] == value) -> mine
+        else -> theirs?.takeIf { it.value == value }
+      }
+    }
+    return live.copy(phase = SyncPhase.SYNCED, clock = clock, records = records.associateBy { it.key }, lastKnown = current,
+        pending = null, adoptedFrom = live.adoptedFrom ?: old?.adoptedFrom)
+  }
+
   fun notePeer(ledger: SyncLedger, id: String, name: String?, now: Long, synced: Boolean): SyncLedger {
     val old = ledger.peers[id]
     val peer = SyncPeer(id, name?.takeIf { it.isNotBlank() } ?: old?.name ?: "Portal", now,

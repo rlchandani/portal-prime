@@ -101,6 +101,14 @@ internal object SettingsSync {
   /** Debug/fleet hook: forget the ledger and rejoin as if new (settings themselves are untouched). */
   fun rejoin() { core?.rejoin() }
 
+  /**
+   * Restores this Portal's settings with [write], so that old ones never win over newer ones elsewhere
+   * ([SettingsSyncCore.restoring]). Not on the main thread: it waits for the ledger thread.
+   */
+  fun <T> restoring(context: Context, backupLedger: String?, write: () -> T): T = core(context).restoring(backupLedger) {
+    write().also { WaveCameraSettle.run(context) } // reads the backup's ledger, which is gone afterwards
+  }
+
   fun statusJson(): JSONObject = core?.statusJson() ?: SettingsSyncCore.statusJson(_status.value, SyncLedger(), null, emptyMap())
 
   /** This Portal's household values (no secrets or device-local keys exist in the catalog). */

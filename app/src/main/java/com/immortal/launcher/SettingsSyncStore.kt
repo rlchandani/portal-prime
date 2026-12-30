@@ -19,6 +19,8 @@ import org.json.JSONObject
 internal object SettingsSyncStore {
   internal const val PREFS = "immortal_settings_sync"
   internal const val KEY = "ledger"
+  /** The backup's ledger while a restore writes settings. In one file with [KEY], so both change together. */
+  internal const val RESTORING = "restoring"
 
   /** Once per start; a damaged ledger is kept aside before anything is saved over it ([SavedRows]). */
   fun load(context: Context, wellFormed: (String, Any?) -> Any?): SyncLedger? {
@@ -28,8 +30,18 @@ internal object SettingsSyncStore {
   }
 
   fun save(context: Context, ledger: SyncLedger) {
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, encode(ledger).toString()).apply()
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        .putString(KEY, encode(ledger).toString()).remove(RESTORING).apply()
   }
+
+  /** On disk when this returns: the app may be killed at any time after it. */
+  fun markRestoring(context: Context, backupLedger: String) {
+    val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(RESTORING, backupLedger).commit()
+    if (!stored) throw IllegalStateException("settings ledger not stored")
+  }
+
+  fun restoringLedger(context: Context): String? =
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(RESTORING, null)
 
   private const val ADOPT_CARD_DISMISSED = "adopt_card_dismissed"
 
@@ -43,7 +55,7 @@ internal object SettingsSyncStore {
 
   fun clear(context: Context) {
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    prefs.edit().remove(KEY).apply()
+    prefs.edit().remove(KEY).remove(RESTORING).apply()
     SavedRows.dropKept(prefs, KEY)
   }
 

@@ -34,6 +34,8 @@ internal class AndroidSyncHost(private val c: Context) : SyncHost {
   override fun loadLedger(wellFormed: (String, Any?) -> Any?) = SettingsSyncStore.load(c, wellFormed)
   override fun saveLedger(ledger: SyncLedger) = SettingsSyncStore.save(c, ledger)
   override fun clearLedger() = SettingsSyncStore.clear(c)
+  override fun markRestoring(backupLedger: String) = SettingsSyncStore.markRestoring(c, backupLedger)
+  override fun restoringLedger() = SettingsSyncStore.restoringLedger(c)
   override fun adoptCardDismissed() = SettingsSyncStore.adoptCardDismissed(c)
   override fun setAdoptCardDismissed(on: Boolean) = SettingsSyncStore.setAdoptCardDismissed(c, on)
 }

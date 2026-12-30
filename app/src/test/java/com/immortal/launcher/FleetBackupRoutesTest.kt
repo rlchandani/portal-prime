@@ -45,6 +45,9 @@ class FleetBackupRoutesTest {
 
   private var announcementsRestored = 0
   private var householdFails = false // once
+  /** The backup's ledger and one setting, before and after each restore as the settings sync sees it. */
+  private val restoring = ArrayList<Pair<String?, Int?>>()
+  private fun lux(): Int? = prefs["immortal_screensaver"]?.getInt("dark_room_lux", 0)
 
   private val platform = object : FleetBackupRoutes.Platform {
     override fun androidId(c: Context) = androidId
@@ -60,6 +63,10 @@ class FleetBackupRoutesTest {
       return values.keys
     }
     override fun announcementsRestored(c: Context) { announcementsRestored++ }
+    override fun <T> restoringSettings(c: Context, ledger: String?, write: () -> T): T {
+      restoring += ledger to lux()
+      return try { write() } finally { restoring += ledger to lux() }
+    }
   }
 
   private val context: Context = mock(Context::class.java).also { c ->
@@ -251,6 +258,33 @@ class FleetBackupRoutesTest {
     assertEquals("fresh-token", prefs.getValue("fleet_agent").getString("token", null))
     assertEquals(MILK, savedList())
     assertTrue(appliedHousehold.isEmpty())
+  }
+
+  /** Old settings with a ledger that knows the newer ones look like changes made here, and win everywhere. */
+  @Test fun theSettingsSyncSeesTheWholeRestoreAndKeepsItsOwnLedger() {
+    seedPortal()
+    seedPrefs("immortal_settings_sync", mapOf("ledger" to "old"))
+    enrolAndConfirm()
+    val backup = call("POST", "/backup/export").second.getJSONObject("backup")
+    prefs.getValue("immortal_screensaver").edit().putInt("dark_room_lux", 12).commit()
+    prefs.getValue("immortal_settings_sync").edit().putString("ledger", "new").commit()
+    assertEquals(200, call("POST", "/backup/import", importBody(backup, dryRun = true)).first)
+    assertTrue("a dry run restores nothing", restoring.isEmpty())
+    val (status, body) = call("POST", "/backup/import", importBody(backup))
+    assertEquals(body.toString(), 200, status)
+    assertEquals(listOf<Pair<String?, Int?>>("old" to 12, "old" to 7), restoring)
+    assertEquals("new", prefs.getValue("immortal_settings_sync").getString("ledger", null))
+  }
+
+  @Test fun aFailedRestoreIsPutBackBeforeTheSettingsSyncGoesOn() {
+    seedPortal()
+    enrolAndConfirm()
+    val archive = FleetBackupArchive.decode(exportAndOpen().second, platform::householdWellFormed)
+    prefs.getValue("immortal_screensaver").edit().putInt("dark_room_lux", 12).commit()
+    householdFails = true
+    val plan = FleetBackupArchive.Plan(archive.prefs, emptyMap(), archive.household, emptyList())
+    assertTrue(onDisk { runCatching { routes.write(plan, emptyMap()) } }.isFailure)
+    assertEquals("no ledger in that backup", listOf<Pair<String?, Int?>>(null to 12, null to 12), restoring)
   }
 
   @Test fun aRestoredListShowsAtOnceAndTheNextChangeKeepsIt() {
