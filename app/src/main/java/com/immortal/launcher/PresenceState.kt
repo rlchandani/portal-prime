@@ -220,6 +220,16 @@ object PresenceHub {
       set(Presence.PRESENT, ScreenState.INTERACTIVE, confident = isConfident(c), context = c)
 
   /**
+   * Every touch on Home, the photo frame and Control Center. It only corrects the camera's "nobody": automations may
+   * switch the lights off on it.
+   */
+  fun onTouched(c: Context) {
+    if (!cameraSaysNobody(current)) return // asked on every touch: nothing to read or lock
+    val confident = isConfident(c)
+    update(c) { presenceAfterTouch(it, confident) }
+  }
+
+  /**
    * Result of a dream-stop, after [DreamPolicy] has classified and acted on it. The hub records
    * the presence consequence and republishes for the companion.
    */

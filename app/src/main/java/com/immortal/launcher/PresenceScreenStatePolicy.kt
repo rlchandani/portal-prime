@@ -22,9 +22,12 @@ internal fun initialPresenceScreen(interactive: Boolean?, fallback: ScreenState)
 internal fun cameraSaysNobody(state: PresenceState): Boolean =
     state.presence == Presence.ABSENT && state.source == PresenceSource.PORTAL
 
-/** The dream or the screen changed and only hints at [presence]: that doesn't outweigh the camera's "nobody". */
+/**
+ * The dream or the screen changed and only hints at [presence]. That doesn't outweigh the camera's "nobody", but a hint
+ * that somebody is here makes it unsure.
+ */
 internal fun presenceAfterGuess(previous: PresenceState, presence: Presence, screen: ScreenState, confident: Boolean): PresenceState =
-    if (cameraSaysNobody(previous)) previous.copy(screen = screen, confident = confident)
+    if (cameraSaysNobody(previous)) previous.copy(screen = screen, confident = confident && presence != Presence.PRESENT)
     else previous.copy(presence = presence, screen = screen, confident = confident, source = PresenceSource.PROXY)
 
 /**
@@ -35,12 +38,20 @@ internal fun presenceAfterDreamStarted(previous: PresenceState, confident: Boole
     if (confident) previous.copy(presence = Presence.PRESENT, screen = ScreenState.DREAMING, confident = true, source = PresenceSource.PROXY)
     else presenceAfterGuess(previous, Presence.PRESENT, ScreenState.DREAMING, confident = false)
 
-/** Whether the dream and sleep events can be trusted has changed: without that only the camera's "nobody" still counts. */
+/**
+ * Whether the dream and sleep events can be trusted has changed: without that only the camera's "nobody" still counts.
+ * One that has become unsure isn't made sure again by this.
+ */
 internal fun presenceAfterConfidence(previous: PresenceState, confident: Boolean): PresenceState =
     previous.copy(
         presence = if (confident || cameraSaysNobody(previous)) previous.presence else Presence.UNKNOWN,
-        confident = confident,
+        confident = confident && (previous.confident || !cameraSaysNobody(previous)),
     )
+
+/** Somebody touched the screen though the camera says nobody is here. The touch is right; the screen stays as it is. */
+internal fun presenceAfterTouch(previous: PresenceState, confident: Boolean): PresenceState =
+    if (!cameraSaysNobody(previous)) previous
+    else previous.copy(presence = Presence.PRESENT, confident = confident, source = PresenceSource.PROXY)
 
 /** Screen-on is not occupancy evidence; the runtime owner sets the transition timestamp. */
 internal fun presenceAfterScreenOn(previous: PresenceState, confident: Boolean): PresenceState =

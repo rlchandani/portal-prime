@@ -11,7 +11,7 @@ honour:
 
 | Entity | Direction | Notes |
 | --- | --- | --- |
-| Presence | state | The `source` attribute says who answered: `portal` (Meta's own detector, which uses the camera), `proxy` (inferred from dream, sleep and touch) or `screen` (only "is the panel on"). Hearthpane opens no camera for it. See [limitations](../limitations.md). |
+| Presence | state | The `source` attribute says who answered: `portal` (Meta's own detector, which uses the camera), `proxy` (inferred from dream, sleep and touch) or `screen` (only "is the panel on"). Hearthpane opens no camera for it. It reads **unknown** (Home Assistant 2022.3 or newer) when the camera last saw nobody but that is no longer sure, so switch lights off on `off`, not on "not `on`". See [limitations](../limitations.md). |
 | Screen on/off | **state + control** | Wake or sleep the display from an automation (uses the screen-off device admin). |
 | Now-playing media | state | The device's current track — see [now-playing](../features/multi-room-audio.md). |
 | Battery | state | On models that have one (Portal Go). |

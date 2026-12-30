@@ -181,6 +181,7 @@ object SleepScheduler {
    * whose USER_PRESENT lands just after the dream-stop.
    */
   fun onInteraction(context: Context) {
+    PresenceHub.onTouched(context)
     lastUserWakeAt = SleepElapsedTiming.clockTime()
     if (nightSessionActive) {
       main.removeCallbacks(nightSessionElapsed)

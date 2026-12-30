@@ -52,15 +52,19 @@ internal fun mqttPresenceSource(st: PresenceState): String =
       else -> "proxy"
     }
 
+/** What Home Assistant's MQTT binary sensor reads as "unknown" (since 2022.3; older versions keep the last state). */
+internal const val MQTT_UNKNOWN = "None"
+
 /**
  * The presence entity's state. Until something is known (just after boot) [screenOn] is asked instead, a coarse "panel
- * in use", so the entity is never just "unavailable". The `confident` attribute says how far to trust it.
+ * in use", so the entity is never just "unavailable". A "nobody" that is no longer sure is unknown, never OFF: an
+ * automation would switch the lights off on somebody sitting there.
  */
-internal fun mqttPresenceOn(presence: Presence, screenOn: () -> Boolean): Boolean =
-    when (presence) {
-      Presence.PRESENT -> true
-      Presence.ABSENT -> false
-      Presence.UNKNOWN -> screenOn()
+internal fun mqttPresencePayload(st: PresenceState, screenOn: () -> Boolean): String =
+    when (st.presence) {
+      Presence.PRESENT -> "ON"
+      Presence.ABSENT -> if (st.confident) "OFF" else MQTT_UNKNOWN
+      Presence.UNKNOWN -> if (screenOn()) "ON" else "OFF"
     }
 
 /**
@@ -475,8 +479,7 @@ class MqttPublisher(private val appContext: Context) {
 
   private fun publishPresence(st: PresenceState) {
     val c = client ?: return
-    val on = mqttPresenceOn(st.presence) { isScreenOn() }
-    c.publish("$base/presence/state", if (on) "ON" else "OFF", retain = true)
+    c.publish("$base/presence/state", mqttPresencePayload(st) { isScreenOn() }, retain = true)
     c.publish(
         "$base/presence/attributes",
         JSONObject()
