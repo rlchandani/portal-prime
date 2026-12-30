@@ -40,7 +40,8 @@ class SettingScopeTest {
         "newssource.enabled",
         "calendarweek.enabled",
         "tomorrowcard.enabled",
-        "reminderlater.enabled")
+        "reminderlater.enabled",
+        "briefingdue.enabled")
     val scopes = all.toMap()
     local.forEach { key ->
       val spec = scopes[key] ?: return@forEach fail("$key is not registered any more; update this test")

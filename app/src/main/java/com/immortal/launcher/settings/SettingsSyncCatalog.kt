@@ -155,6 +155,8 @@ internal class SettingsSyncCatalog(domains: List<SettingsDomain<*>>) {
         "tomorrowcard.enabled",
         // Whether this room's banner has the two buttons; the time they set is the household's.
         "reminderlater.enabled",
+        // Whether this room's morning page names the household's reminders and countdowns.
+        "briefingdue.enabled",
     )
 
     val household: SettingsSyncCatalog by lazy { SettingsSyncCatalog(SettingsDomains.all + SettingsDomains.syncOnly) }
