@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -17,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
@@ -48,21 +50,26 @@ internal fun HouseholdListWidget(modifier: Modifier = Modifier) {
     display = HouseholdListConfig.load(context)
     onDispose { stop() }
   }
-  val open = { HouseholdListActivity.open(context) }
+  val guard = remember { HouseholdListTapGuard() }
+  val open = { if (guard.allows(SystemClock.elapsedRealtime())) HouseholdListActivity.open(context) }
   BoxWithConstraints(modifier.tvFocusableRow { open() }) {
     val density = LocalDensity.current
-    val fit = remember(maxWidth, maxHeight, density.fontScale) {
-      HouseholdListCardLayout.fit(maxWidth.value, maxHeight.value, density.fontScale)
+    // 64 dp of the real screen in this card's dp: the small Portal draws its cards denser.
+    val touch = LocalViewConfiguration.current.minimumTouchTargetSize.height.value
+        .coerceAtLeast(HouseholdListCardLayout.TOUCH_DP)
+    val fit = remember(maxWidth, maxHeight, density.fontScale, touch) {
+      HouseholdListCardLayout.fit(maxWidth.value, maxHeight.value, density.fontScale, touch)
     }
     Column(Modifier.fillMaxSize().padding(HouseholdListCardLayout.PADDING_DP.dp)
         .semantics { contentDescription = "Open the household list" }) {
-      ApprovedHomeWidgetHeading("Household list", "todo") { HouseholdListActivity.open(context, settings = true) }
+      ApprovedHomeWidgetHeading(HouseholdListCardLayout.title(view.list.open().size, fit), "todo",
+          spokenTitle = "Household list") { HouseholdListActivity.open(context, settings = true) }
       Spacer(Modifier.height(HouseholdListCardLayout.HEADING_GAP_DP.dp))
       val scaled = remember(density, fit.scale) { Density(density.density * fit.scale, density.fontScale) }
       CompositionLocalProvider(LocalDensity provides scaled) {
         ProvideHearthpaneTouchTargets {
           // The weight makes the last line measure first: whatever the list needs, it keeps its height.
-          Column(Modifier.weight(1f).fillMaxWidth()) { WidgetBody(view, toast, display.widgetShowsDone, fit, open) }
+          Column(Modifier.weight(1f).fillMaxWidth()) { WidgetBody(view, toast, guard, display.widgetShowsDone, fit, open) }
           WidgetFooter(view, toast)
         }
       }
@@ -71,7 +78,8 @@ internal fun HouseholdListWidget(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ColumnScope.WidgetBody(view: HouseholdListView, toast: HouseholdListToast, showDone: Boolean,
+private fun ColumnScope.WidgetBody(view: HouseholdListView, toast: HouseholdListToast,
+                                   guard: HouseholdListTapGuard, showDone: Boolean,
                                    fit: HouseholdListCardLayout.Fit, onOpen: () -> Unit) {
   val palette = LocalApprovedPalette.current
   val status = view.status
@@ -89,8 +97,9 @@ private fun ColumnScope.WidgetBody(view: HouseholdListView, toast: HouseholdList
     else -> {
       val shown = HouseholdListCardLayout.shown(openItems.size, doneItems.size, showDone, fit)
       WidgetCount(openItems.size, fit.count)
-      openItems.take(shown.open).forEach { item -> key(item.id) { WidgetRow(item, view, toast, rowHeight, fit.scale) } }
-      doneItems.take(shown.done).forEach { item -> key(item.id) { WidgetRow(item, view, toast, rowHeight, fit.scale) } }
+      val box = (fit.touchDp / fit.scale).dp
+      openItems.take(shown.open).forEach { item -> key(item.id) { WidgetRow(item, view, toast, guard, rowHeight, box) } }
+      doneItems.take(shown.done).forEach { item -> key(item.id) { WidgetRow(item, view, toast, guard, rowHeight, box) } }
       if (shown.more > 0) {
         Spacer(Modifier.height(HouseholdListCardLayout.MORE_GAP_DP.dp))
         Text("and ${shown.more} more", color = palette.secondary, fontSize = 20.sp, lineHeight = 26.sp, maxLines = 1)
@@ -99,7 +108,7 @@ private fun ColumnScope.WidgetBody(view: HouseholdListView, toast: HouseholdList
   }
 }
 
-/** "6 to get": the number large where the card has room, else one plain line. */
+/** "6 to get": the number large where the card has room, else one plain line, else in the heading. */
 @Composable
 private fun WidgetCount(open: Int, count: HouseholdListCardLayout.Count) {
   val palette = LocalApprovedPalette.current
@@ -111,13 +120,14 @@ private fun WidgetCount(open: Int, count: HouseholdListCardLayout.Count) {
       }
     HouseholdListCardLayout.Count.SMALL ->
       Text("$open to get", color = palette.secondary, fontSize = 22.sp, lineHeight = count.lineSp.sp, maxLines = 1)
-    HouseholdListCardLayout.Count.NONE -> return
+    HouseholdListCardLayout.Count.TITLE -> return
   }
   Spacer(Modifier.height(count.gapDp.dp))
 }
 
 @Composable
-private fun WidgetRow(item: HouseholdItem, view: HouseholdListView, toast: HouseholdListToast, height: Dp, scale: Float) {
+private fun WidgetRow(item: HouseholdItem, view: HouseholdListView, toast: HouseholdListToast,
+                      guard: HouseholdListTapGuard, height: Dp, box: Dp) {
   val context = LocalContext.current
   val palette = LocalApprovedPalette.current
   val fresh = view.sync.arrivalLine(item, view.now, view.use24)
@@ -126,8 +136,10 @@ private fun WidgetRow(item: HouseholdItem, view: HouseholdListView, toast: House
   Row(Modifier.fillMaxWidth().height(height)
       .then(if (fresh != null) Modifier.border(3.dp, HouseholdListColors.Green, shape).padding(horizontal = 12.dp) else Modifier),
       verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-    Box(Modifier.size((HouseholdListCardLayout.TOUCH_DP / scale).dp).clip(shape)
-        .tvFocusableRow { context.runListCommand(toast) { c, s, now -> c.toggle(s, item.id, now) } }
+    Box(Modifier.size(box).clip(shape)
+        .tvFocusableRow {
+          if (guard.tick(SystemClock.elapsedRealtime())) context.runListCommand(toast) { c, s, now -> c.toggle(s, item.id, now) }
+        }
         .semantics { contentDescription = "${if (item.done.value) "Untick" else "Tick"} ${item.text.value}" },
         contentAlignment = Alignment.Center) { HouseholdCheckbox(item.done.value, fresh != null) }
     Column(Modifier.weight(1f)) {
@@ -188,6 +200,21 @@ private fun SkeletonRow(height: Dp) {
     Box(Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(palette.surface2))
     Box(Modifier.height(22.dp).fillMaxWidth(0.6f).clip(RoundedCornerShape(8.dp)).background(palette.surface2))
   }
+}
+
+/**
+ * A tick takes its row away and the next item slides under the finger, so for [HOLD_MS] after a tick
+ * the card takes no other tap: a double tap ticks one item. Undo is not held back. Times are uptime.
+ */
+internal class HouseholdListTapGuard {
+  private var tickedAt: Long? = null
+
+  fun allows(nowMs: Long): Boolean = tickedAt.let { it == null || nowMs - it >= HOLD_MS }
+
+  /** True when this tap may tick; an ignored tap doesn't make the wait longer. */
+  fun tick(nowMs: Long): Boolean = allows(nowMs).also { if (it) tickedAt = nowMs }
+
+  companion object { const val HOLD_MS = 400L }
 }
 
 /** Widget kind id the integrator adds to [HomeWidgetStore] (sizes: 1×2 Tall default, 1×1 Small). */
