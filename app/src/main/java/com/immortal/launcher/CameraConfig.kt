@@ -21,6 +21,7 @@ object CameraConfig {
 
   private const val PREFS = "immortal_cameras"
   private const val KEY = "cameras"
+  private const val TAG = "CameraConfig"
 
   data class Camera(val id: Long, val name: String, val url: String)
 
@@ -29,27 +30,26 @@ object CameraConfig {
   /** Blocking storage API; Tools dispatches reads and mutations to its own IO worker. */
   @Synchronized
   fun load(context: Context): List<Camera> {
-    val raw = prefs(context).getString(KEY, null) ?: return emptyList()
-    return runCatching {
-      val arr = JSONArray(raw)
-      val rows = (0 until arr.length()).map { arr.getJSONObject(it) }
-          .filter { it.optString("url", "").isNotBlank() }
-      val storedIds = rows.map(::storedId)
-      // Reserve later rows too: repairing a duplicate must not take an existing camera's ID.
-      val reserved = storedIds.filterNotNull().toHashSet()
-      val used = HashSet<Long>()
-      var replacement = 0L
-      rows.mapIndexed { index, o ->
-        val original = storedIds[index]
-        val id = if (original != null && original !in used) original else {
-          while (replacement in reserved || replacement in used) replacement = nextId(replacement)
-          replacement
-        }
-        used.add(id)
-        Camera(id, o.optString("name", "Camera"), o.optString("url", ""))
+    val rows = SavedRows.read(prefs(context).getString(KEY, null), ::row).rows
+        .filter { it.optString("url", "").isNotBlank() }
+    val storedIds = rows.map(::storedId)
+    // Reserve later rows too: repairing a duplicate must not take an existing camera's ID.
+    val reserved = storedIds.filterNotNull().toHashSet()
+    val used = HashSet<Long>()
+    var replacement = 0L
+    return rows.mapIndexed { index, o ->
+      val original = storedIds[index]
+      val id = if (original != null && original !in used) original else {
+        while (replacement in reserved || replacement in used) replacement = nextId(replacement)
+        replacement
       }
-    }.getOrDefault(emptyList())
+      used.add(id)
+      Camera(id, o.optString("name", "Camera"), o.optString("url", ""))
+    }
   }
+
+  /** An entry without an address says no more than its name; it isn't dropped silently ([SavedRows.keepDamaged]). */
+  private fun row(o: JSONObject): JSONObject? = o.takeIf { it.has("url") }
 
   private fun storedId(o: JSONObject): Long? {
     val id = o.optLong("id", Long.MIN_VALUE)
@@ -60,6 +60,7 @@ object CameraConfig {
   private fun nextId(id: Long): Long = if (id == Long.MAX_VALUE) Long.MIN_VALUE else id + 1
 
   private fun save(context: Context, cams: List<Camera>) {
+    SavedRows.keepDamaged(prefs(context), KEY, TAG, ::row)
     val arr = JSONArray()
     cams.forEach { c -> arr.put(JSONObject().put("id", c.id).put("name", c.name).put("url", c.url)) }
     prefs(context).edit().putString(KEY, arr.toString()).apply()

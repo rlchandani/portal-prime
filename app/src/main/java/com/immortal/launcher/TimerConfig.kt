@@ -28,6 +28,7 @@ object TimerConfig {
 
   private const val PREFS = "immortal_timers"
   private const val KEY = "timers"
+  private const val TAG = "KitchenTimers"
 
   /** One running (or just-elapsed) timer. [endAtMillis] is wall-clock RTC. */
   data class Timer(
@@ -41,23 +42,21 @@ object TimerConfig {
 
   private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-  @Synchronized fun load(context: Context): List<Timer> {
-    val raw = prefs(context).getString(KEY, null) ?: return emptyList()
-    return runCatching {
-      val arr = JSONArray(raw)
-      (0 until arr.length()).map { i ->
-        val o = arr.getJSONObject(i)
-        Timer(
-            id = o.getString("id"),
-            label = o.optString("label", "Timer"),
-            durationMs = o.optLong("dur", 0L),
-            endAtMillis = o.getLong("end"),
-        )
-      }
-    }.getOrDefault(emptyList())
-  }
+  /** Every timer that can be read; a damaged entry never costs the others. Only reads: Tools asks for this often. */
+  @Synchronized fun load(context: Context): List<Timer> =
+      SavedRows.read(prefs(context).getString(KEY, null), ::timer).rows
+
+  private fun timer(o: JSONObject): Timer = Timer(
+      id = o.getString("id"),
+      label = o.optString("label", "Timer"),
+      durationMs = o.optLong("dur", 0L),
+      endAtMillis = o.getLong("end"),
+  )
+
+  private fun keepDamaged(context: Context) = SavedRows.keepDamaged(prefs(context), KEY, TAG, ::timer)
 
   private fun save(context: Context, timers: List<Timer>) {
+    keepDamaged(context)
     val arr = JSONArray()
     timers.forEach { t ->
       arr.put(JSONObject().apply {
@@ -122,6 +121,7 @@ object TimerConfig {
   /** Boot drops missed timers. Process startup also re-arms due timers: it may be starting
    *  to deliver that very alarm, and the receiver must still be able to claim it once. */
   @Synchronized fun rearmAll(context: Context, dropExpired: Boolean = true) {
+    keepDamaged(context) // also when nothing is saved below, so the log tells of it from the first start on
     val timers = load(context)
     val retained = if (dropExpired) {
       val now = System.currentTimeMillis()

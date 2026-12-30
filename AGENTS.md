@@ -102,7 +102,7 @@ The Kotlin package is flat; files are grouped by name prefix:
 - **Photo sources:** `LocalMedia`, `ImmichSource`, `SmbSource`, `DavSource`, `RemoteAlbum`,
   `Weather`, `CalendarFeed`
 - **Tools screen:** `ToolsActivity`, `HomeToolOverlays`, `CameraViewerActivity` / `CameraConfig`,
-  `LampActivity`, `BedtimeStoryActivity` / `Stories`, `IntercomActivity` / `LanAudio`,
+  `LampActivity`, `ToolsStoriesContent` / `Stories`, `IntercomActivity` / `LanAudio`,
   `CountdownSettingsActivity` / `CountdownConfig`, plus the keyless helpers `Converter`, `IssPasses`,
   `Aurora`, `PrayerTimes`
 - **Ambient & sound:** `LowerOthers` lowers other apps under alarms, timers and critical pings (never under a chime)

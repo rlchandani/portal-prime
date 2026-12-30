@@ -1,0 +1,151 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+package com.immortal.launcher
+
+import android.content.Context
+import android.util.Log
+import org.json.JSONArray
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.mockito.Mockito
+import org.mockito.stubbing.Answer
+
+/** The real stores over in-memory preferences: a damaged list loses only what can't be read, and never silently. */
+class SavedRowsTest {
+  private fun ids(raw: String?) = SavedRows.read(raw) { it.getString("id") }
+
+  @Test fun `a sound list is read whole and is not damaged`() {
+    assertEquals(SavedRows.Read(listOf("a", "b"), false), ids("""[{"id":"a"},{"id":"b"}]"""))
+    for (nothing in listOf(null, "", "[]")) assertEquals(SavedRows.Read(emptyList<String>(), false), ids(nothing))
+  }
+
+  @Test fun `an entry that can't be used costs only itself`() {
+    assertEquals(SavedRows.Read(listOf("a", "b"), true), ids("""[{"id":"a"},7,null,{"no":"id"},{"id":"b"}]"""))
+  }
+
+  @Test fun `what stands before a break still counts`() {
+    for (rest in listOf("", ",", ",{", ",{\"id\":\"b", ",{\"id\":}]"))
+      assertEquals(rest, SavedRows.Read(listOf("a"), true), ids("""[{"id":"a"}$rest"""))
+    for (junk in listOf("not-json", "{", "[")) assertEquals(junk, SavedRows.Read(emptyList<String>(), true), ids(junk))
+  }
+
+  @Test fun `a damaged timer list keeps its readable timers and the old text`() {
+    val raw = """[{"id":"one","label":"Secret soup","dur":1000,"end":5},{"id":"bad","label":"Secret tea"},""" +
+        """{"id":"two","label":"Secret pie","dur":1000,"end":6}]"""
+    val store = Store("immortal_timers", "timers", raw)
+    store.logged { log ->
+      assertEquals(listOf("one", "two"), TimerConfig.load(store.context).map { it.id })
+      assertEquals("Reading writes nothing", 0, store.prefs.writeCount)
+
+      TimerConfig.forget(store.context, "one")
+      assertEquals(listOf("two"), TimerConfig.load(store.context).map { it.id })
+      assertEquals(raw, store.aside())
+      TimerConfig.forget(store.context, "two")
+      assertEquals("[]", store.saved())
+      assertEquals("A sound list later doesn't replace it", raw, store.aside())
+      assertEquals(1, log.size)
+      assertFalse(log.single(), log.single().contains("Secret"))
+    }
+  }
+
+  @Test fun `a start with an unreadable timer list keeps the text and logs it once`() {
+    val store = Store("immortal_timers", "timers", "not-json")
+    store.logged { log ->
+      repeat(3) { TimerConfig.rearmAll(store.context, dropExpired = false) }
+      assertEquals("not-json", store.aside())
+      assertEquals("not-json", store.saved())
+      assertEquals(1, log.size)
+      assertEquals(1, store.prefs.writeCount)
+    }
+  }
+
+  @Test fun `a sound timer list leaves nothing aside`() {
+    val store = Store("immortal_timers", "timers", """[{"id":"one","label":"Soup","dur":1000,"end":5}]""")
+    store.logged { log ->
+      TimerConfig.forget(store.context, "one")
+      assertNull(store.aside())
+      assertTrue(log.isEmpty())
+    }
+  }
+
+  @Test fun `a damaged camera list keeps the other cameras, and the log has no address`() {
+    val raw = """[{"id":1,"name":"Door","url":"rtsp://user:secret@door.example/live"},"broken",""" +
+        """{"id":2,"name":"Yard","url":"rtsp://yard.example/live"}]"""
+    val store = Store("immortal_cameras", "cameras", raw)
+    store.logged { log ->
+      assertEquals(listOf(1L, 2L), CameraConfig.load(store.context).map { it.id })
+      assertEquals("Reading writes nothing", 0, store.prefs.writeCount)
+      CameraConfig.add(store.context, "Gate", "rtsp://gate.example/live")
+      assertEquals(listOf("Door", "Yard", "Gate"), CameraConfig.load(store.context).map { it.name })
+      assertEquals(raw, store.aside())
+      assertEquals(1, log.size)
+      for (told in listOf("rtsp", "secret", "Door")) assertFalse(log.single(), log.single().contains(told))
+    }
+  }
+
+  @Test fun `an unreadable camera list is kept before the next camera is saved over it`() {
+    val store = Store("immortal_cameras", "cameras", "not-json")
+    store.logged {
+      CameraConfig.add(store.context, "Gate", "rtsp://gate.example/live")
+      assertEquals(listOf("Gate"), CameraConfig.load(store.context).map { it.name })
+      assertEquals("not-json", store.aside())
+    }
+  }
+
+  @Test fun `a damaged feed list keeps the other feeds and the old text`() {
+    val raw = """[{"id":1,"name":"One","url":"https://one.example/rss"},{"id":2,"name":"Two"},""" +
+        """{"id":3,"name":"Three","url":"https://three.example/rss"},{"id":"""
+    val store = Store("immortal_news", "feeds", raw)
+    store.logged { log ->
+      assertEquals(listOf(1L, 3L), NewsConfig.load(store.context).map { it.id })
+      assertEquals("Reading writes nothing", 0, store.prefs.writeCount)
+      NewsConfig.remove(store.context, 1L)
+      assertEquals(listOf(3L), NewsConfig.load(store.context).map { it.id })
+      assertEquals(raw, store.aside())
+      assertEquals(1, log.size)
+      assertFalse(log.single(), log.single().contains("example"))
+    }
+  }
+
+  @Test fun `damaged Home Assistant tiles keep the other tiles and the old text`() {
+    val raw = """[{"id":"light.example","name":"Lamp"},null,{"id":"lock.example","name":"Lock"}]"""
+    val store = Store("immortal_ha", "entities", raw)
+    store.logged { log ->
+      assertEquals(listOf("light.example", "lock.example"), HaConfig.entities(store.context).map { it.entityId })
+      assertEquals("Reading writes nothing", 0, store.prefs.writeCount)
+      HaConfig.addEntity(store.context, "fan.example", "Fan")
+      assertEquals(listOf("Lamp", "Lock", "Fan"), HaConfig.entities(store.context).map { it.name })
+      assertEquals(raw, store.aside())
+      assertEquals(1, log.size)
+      assertFalse(log.single(), log.single().contains("example"))
+    }
+  }
+
+  private class Store(file: String, private val key: String, raw: String) {
+    val prefs = ScreensaverTestPrefs(mapOf(key to raw))
+    val context: Context = Mockito.mock(Context::class.java)
+
+    init {
+      Mockito.`when`(context.getSharedPreferences(file, Context.MODE_PRIVATE)).thenReturn(prefs)
+    }
+
+    fun saved(): String? = prefs.getString(key, null)
+    fun aside(): String? = prefs.getString(key + "_damaged", null)
+
+    fun logged(block: (List<String>) -> Unit) {
+      val lines = mutableListOf<String>()
+      Mockito.mockStatic(Log::class.java, Answer<Any?> { call ->
+        lines += call.arguments.joinToString(" ")
+        0
+      }).use { block(lines) }
+    }
+  }
+}
