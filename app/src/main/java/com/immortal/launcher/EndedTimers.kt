@@ -25,8 +25,13 @@ import org.json.JSONObject
  * with one is read from there each time, so somebody's Stop takes the line away whenever it is heard.
  */
 internal object EndedTimers {
-  /** [seq] is the running timer's; [by] is this Portal, which settles it alone. [seen]: somebody tapped OK. */
-  data class Ended(val id: String, val name: String, val endAtMs: Long, val seq: Long, val by: String, val seen: Boolean = false)
+  /** [timer] as it ran; [by] is this Portal, which settles it alone. [seen]: somebody tapped OK. */
+  data class Ended(val timer: SharedTimer, val by: String, val seen: Boolean = false) {
+    val id: String get() = timer.id
+    val name: String get() = timer.name
+    val endAtMs: Long get() = timer.endAtMs
+    val seq: Long get() = timer.seq
+  }
 
   /** [sinceElapsedMs]: when this Portal started, or its clock was set after that. */
   data class Known(val timers: List<Ended>, val sinceElapsedMs: Long)
@@ -60,7 +65,7 @@ internal object EndedTimers {
     synchronized(lock) {
       val saved = load(context)
       val kept = keep(saved)
-      val new = due.filter { t -> kept.none { it.id == t.id && it.seq == t.seq } }.map { Ended(it.id, it.name, it.endAtMs, it.seq, self) }
+      val new = due.filter { t -> kept.none { it.id == t.id && it.seq == t.seq } }.map { Ended(it, self) }
       val next = (kept + new).filterNot(::rangHere).takeLast(MAX)
       if (next != saved) save(context, next)
       mutable.value = Known(next, elapsedMs)
@@ -96,6 +101,17 @@ internal object EndedTimers {
     }
   }
 
+  fun saved(context: Context): List<Ended> = synchronized(lock) { load(context) }
+
+  /**
+   * [timers] with those running again that were ended here by a clock ahead of the time: by the right one, [nowMs], their
+   * time is still to come. Not one that somebody changed since.
+   */
+  fun putBack(ended: List<Ended>, timers: List<SharedTimer>, nowMs: Long): List<SharedTimer> {
+    val back = ended.filter { e -> e.endAtMs > nowMs && nobodyKnew(e, timers.firstOrNull { it.id == e.id }) }.associate { it.id to it.timer }
+    return timers.filterNot { it.id in back } + back.values
+  }
+
   /** How much longer Home waits before it says anything. */
   fun waitMs(known: Known, elapsedMs: Long): Long = (WAIT_MS - (elapsedMs - known.sinceElapsedMs)).coerceIn(0L, WAIT_MS)
 
@@ -128,14 +144,14 @@ internal object EndedTimers {
   private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
   private fun load(context: Context): List<Ended> = SavedRows.read(prefs(context).getString(KEY, null)) { o ->
-    Ended(o.getString("i"), o.getString("n"), o.getLong("end"), o.getLong("q"), o.getString("by"), o.optBoolean("seen"))
+    SharedTimerWire.decodeStore(o.getString("t")).singleOrNull()?.let { Ended(it, o.getString("by"), o.optBoolean("seen")) }
   }.rows
 
   /** At once: the power may go again. */
   private fun save(context: Context, ended: List<Ended>) {
     val rows = JSONArray()
     ended.forEach {
-      rows.put(JSONObject().put("i", it.id).put("n", it.name).put("end", it.endAtMs).put("q", it.seq).put("by", it.by).put("seen", it.seen))
+      rows.put(JSONObject().put("t", SharedTimerWire.encodeStore(listOf(it.timer))).put("by", it.by).put("seen", it.seen))
     }
     prefs(context).edit().putString(KEY, rows.toString()).commit()
   }

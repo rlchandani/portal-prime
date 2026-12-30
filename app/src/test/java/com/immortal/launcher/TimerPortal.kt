@@ -6,8 +6,11 @@
  */
 package com.immortal.launcher
 
+import android.app.AlarmManager
+import android.content.Intent
 import android.net.Uri
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.mockito.ArgumentCaptor
 import org.mockito.Mockito
 
 /**
@@ -39,6 +42,9 @@ internal class TimerPortal(var nowMs: Long) {
     field<MutableStateFlow<List<SharedTimer>>>(SharedTimers::class.java, "mutable").value = emptyList()
     SharedTimers::class.java.getDeclaredField("loaded").apply { isAccessible = true }.set(null, false)
     field<MutableStateFlow<EndedTimers.Known?>>(EndedTimers::class.java, "mutable").value = null
+    ClockTrust::class.java.getDeclaredField("waiting").apply { isAccessible = true }.set(null, false)
+    ClockTrust::class.java.getDeclaredField("jump").apply { isAccessible = true }.set(null, null)
+    field<MutableSet<String>>(TimerConfig::class.java, "measuredHere").clear()
     field<OwnerMemo>(RemoteCompanionStore::class.java, "knownId").remember(context, SELF)
   }
 
@@ -46,6 +52,50 @@ internal class TimerPortal(var nowMs: Long) {
   fun running(id: String, name: String, endAtMs: Long): SharedTimer {
     val timer = SharedTimerOps.create(id, name, "Kitchen", SELF, 10 * 60_000L, endAtMs - 10 * 60_000L, SELF)!!
     return checkNotNull(SharedTimers.commit(context, timer, SharedTimerWire.SET, broadcast = false))
+  }
+
+  /** The app starts, [sinceBootMs] after the power came back, with the clock at [atMs]. */
+  fun boot(atMs: Long, sinceBootMs: Long = 40_000L) {
+    nowMs = atMs
+    device.reboot()
+    device.elapsedMs = sinceBootMs
+    forget()
+    ClockTrust.start(context)
+    TimerConfig.rearmAll(context, dropExpired = false)
+    SharedTimerStartup.reconcile(context)
+  }
+
+  /** The network sets the clock. */
+  fun setClock(toMs: Long) {
+    nowMs = toMs
+    val intent = Mockito.mock(Intent::class.java)
+    Mockito.`when`(intent.action).thenReturn(Intent.ACTION_TIME_CHANGED)
+    ClockChangeReceiver().onReceive(context, intent)
+  }
+
+  /** Two minutes went by and nothing set the clock. */
+  fun nobodySetsTheClock() {
+    val over = ArgumentCaptor.forClass(AlarmManager.OnAlarmListener::class.java)
+    Mockito.verify(context.getSystemService(AlarmManager::class.java), Mockito.atLeastOnce()).setExact(
+        Mockito.eq(AlarmManager.ELAPSED_REALTIME_WAKEUP), Mockito.eq(ClockTrust.WAIT_MS), Mockito.anyString(), over.capture(), Mockito.any())
+    nowMs += ClockTrust.WAIT_MS - device.elapsedMs
+    device.elapsedMs = ClockTrust.WAIT_MS
+    over.value.onAlarm()
+  }
+
+  private fun code(id: String) = (id.hashCode() and 0x7FFFFFFF) or 1
+
+  /** When [id]'s alarm is set for. */
+  fun armedAt(id: String): Long? = device.armed[code(id)]?.atMs
+
+  /** Android delivers [id]'s alarm, if there is one and its time has come. */
+  fun deliver(id: String) {
+    if ((armedAt(id) ?: return) > nowMs) return
+    device.armed.remove(code(id))
+    val intent = Mockito.mock(Intent::class.java)
+    Mockito.`when`(intent.action).thenReturn(TimerScheduler.ACTION_FIRE)
+    Mockito.`when`(intent.getStringExtra(TimerScheduler.EXTRA_ID)).thenReturn(id)
+    TimerReceiver().onReceive(context, intent)
   }
 
   fun timer(id: String): SharedTimer? = SharedTimers.snapshot(context).firstOrNull { it.id == id }
