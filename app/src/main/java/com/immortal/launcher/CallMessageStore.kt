@@ -7,8 +7,6 @@
 package com.immortal.launcher
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import android.util.AtomicFile
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,7 +18,9 @@ import java.io.FileOutputStream
 import java.io.OutputStream
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 
 /**
@@ -67,12 +67,10 @@ internal object CallMessageStore {
       sweepOutgoing(c)
     }
     runCatching { CallPhoneOutbox.prune(context) }
-    Handler(Looper.getMainLooper()).postDelayed(object : Runnable {
-      override fun run() {
-        app?.let { prune(it); CallPhoneOutbox.prune(it) }
-        Handler(Looper.getMainLooper()).postDelayed(this, PRUNE_EVERY_MS)
-      }
-    }, PRUNE_EVERY_MS)
+    // On a worker: it writes and syncs. The stores' own locks keep it apart from a save or a delete.
+    val c = context.applicationContext
+    CallMessageUpkeep.start(CoroutineScope(SupervisorJob() + Dispatchers.IO), PRUNE_EVERY_MS,
+        { Log.w(TAG, "messages not cleaned up: ${it.javaClass.simpleName}") }, { prune(c) }, { CallPhoneOutbox.prune(c) })
   }
 
   fun prune(context: Context, nowMs: Long = Calling.now()) = synchronized(lock) { pruneLocked(context.applicationContext, nowMs) }
