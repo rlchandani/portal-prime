@@ -92,6 +92,20 @@ class ControlCenterHouseOpeningTest {
     assertTrue(CcRemoteSlices.scenesJson(s).getJSONObject(0).getBoolean("sensitive"))
   }
 
+  @Test fun aMemberMissingFromTheMapIsLookedUpInTheRegistryElseItAsks() {
+    val blind = cover("blind", "blind", "Blind")
+    fun refused(member: String, classes: Map<String, String>): String? {
+      val run = CcEntity("scene.quiet", "x", mapOf("friendly_name" to "Quiet", "entity_id" to listOf("light.a", member)))
+      return ccSendRefusal(state(run).copy(registry = CcRegistry(entityClass = classes)), CcCalls.run(run), confirmed = false) { emptySet() }
+    }
+    val asked = "needs confirm first"
+    assertEquals("a hidden door", asked, refused(door.id, mapOf(door.id to "door")))
+    assertEquals("nobody knows it", asked, refused(door.id, emptyMap()))
+    assertEquals(asked, refused("group.downstairs", emptyMap()))
+    assertNull("a hidden blind", refused(blind.id, mapOf(blind.id to "blind")))
+    assertNull("no cover", refused("light.b", emptyMap()))
+  }
+
   @Test fun theScenePreviewCallsItADoorAndSaysItAsksEveryTime() {
     val blind = cover("blind", "blind", "Blind")
     val all = listOf(door, blind).associateBy { it.id }

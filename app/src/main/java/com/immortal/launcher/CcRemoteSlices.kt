@@ -105,7 +105,7 @@ internal object CcRemoteSlices {
     return JSONArray(ordered.take(MAX_SCENES).map { e ->
       val tone = CcSideLogic.tone(e)
       JSONObject().put("id", e.id).put("name", e.name).put("tone", tone.name.lowercase()).put("icon", CcSideLogic.icon(tone))
-          .put("sensitive", CcPolicy.sensitive(e, s.entities))
+          .put("sensitive", CcPolicy.sensitive(e, s.sceneMembers))
     })
   }
 

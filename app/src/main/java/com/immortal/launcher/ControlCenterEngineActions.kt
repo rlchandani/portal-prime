@@ -134,7 +134,7 @@ private const val CHARGE_WEEK = "charge_week"
 
 /** [CcPolicy.refusal] for [call] against the current state (pure; what [ControlCenter.send] checks). */
 internal fun ccSendRefusal(s: CcUiState, call: CcCall, confirmed: Boolean, scenesSeen: () -> Set<String>): String? =
-    CcPolicy.refusal(call.entityId?.let(s::entity), call, s.settings, confirmed, s.entities, scenesSeen)
+    CcPolicy.refusal(call.entityId?.let(s::entity), call, s.settings, confirmed, s.sceneMembers, scenesSeen)
 
 /** The phone lease ran out unless renewed meanwhile; then back to whatever this Portal needs. */
 internal fun CcEngine.scheduleRemoteExpiry() {

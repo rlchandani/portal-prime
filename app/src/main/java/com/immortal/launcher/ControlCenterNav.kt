@@ -134,7 +134,7 @@ internal class CcUi(val context: Context, private val navState: MutableState<CcN
     val s = stateOf()
     if (CcPolicy.hidden(e, s.settings) || CcPolicy.readOnly(e, s.settings)) return
     if (call.guard != CcGuard.NONE && s.settings.kids) return
-    when (val ask = CcPolicy.ask(e, call, s.settings, ControlCenterConfig.scenesSeen(context), s.entities)) {
+    when (val ask = CcPolicy.ask(e, call, s.settings, ControlCenterConfig.scenesSeen(context), s.sceneMembers)) {
       CcPolicy.Ask.NONE -> if (e.domain == "scene" || e.domain == "script") ControlCenter.runScene(context, e)
           else if (!ControlCenter.send(context, call, undoable = onResult == null, onResult = onResult)) onResult?.invoke(false, null)
       else -> askModal(e, call, ask, s)
@@ -152,7 +152,7 @@ internal class CcUi(val context: Context, private val navState: MutableState<CcN
     val s = stateOf()
     if (CcPolicy.hidden(e, s.settings) || CcPolicy.readOnly(e, s.settings)) return
     if (call.guard != CcGuard.NONE && s.settings.kids) return
-    val ask = CcPolicy.ask(e, call, s.settings, ControlCenterConfig.scenesSeen(context), s.entities)
+    val ask = CcPolicy.ask(e, call, s.settings, ControlCenterConfig.scenesSeen(context), s.sceneMembers)
     if (ask != CcPolicy.Ask.NONE) askModal(e, call, ask, s)
   }
 

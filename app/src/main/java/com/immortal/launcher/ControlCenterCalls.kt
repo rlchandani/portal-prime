@@ -213,7 +213,7 @@ internal object CcPolicy {
   /** The kind whose rules and control page [e] gets: every [houseOpening] is treated as the garage. */
   fun controlKind(e: CcEntity): CcKind = if (houseOpening(e)) CcKind.GARAGE else CcKind.of(e)
 
-  /** [entities] is where a scene's members are looked up; without it only their ids are known. */
+  /** [entities] is where a scene's members are looked up ([CcUiState.sceneMembers]); a cover it lacks may be a door. */
   fun ask(e: CcEntity, call: CcCall, s: ControlCenterConfig.Settings, scenesSeen: Set<String> = emptySet(),
           entities: Map<String, CcEntity> = emptyMap()): Ask = when {
     // Unlocking the car and opening its frunk, trunk or charge port always ask, whatever the house settings say.
@@ -277,12 +277,13 @@ internal object CcPolicy {
 
   /**
    * Names or members that mark a scene/script as touching security (alarm, locks, garage, doors, water). A cover among
-   * the members is judged by [houseOpening], as [entities] has it.
+   * the members is judged by [houseOpening], as [entities] has it; one that isn't there could be a door, and a group
+   * could hold one, so those count too (as on the Home Assistant page).
    */
   fun sensitive(e: CcEntity, entities: Map<String, CcEntity> = emptyMap()): Boolean {
     val words = "${e.id} ${e.name}".lowercase().split(NON_LETTERS).toSet()
     return words.any { it in SENSITIVE_WORDS } || e.members.any { m ->
-      SENSITIVE_DOMAINS.any { m.startsWith(it) } || houseOpening(entities[m] ?: CcEntity(m, ""))
+      SENSITIVE_DOMAINS.any { m.startsWith(it) } || m.startsWith("cover.") && entities[m]?.let(::houseOpening) != false
     }
   }
 
@@ -292,7 +293,7 @@ internal object CcPolicy {
   private val NON_LETTERS = Regex("[^a-z]+")
   private val SENSITIVE_WORDS = setOf("arm", "arming", "armed", "disarm", "alarm", "lock", "unlock", "garage", "gate", "valve",
       "security", "away")
-  private val SENSITIVE_DOMAINS = listOf("lock.", "alarm_control_panel.", "valve.")
+  private val SENSITIVE_DOMAINS = listOf("lock.", "alarm_control_panel.", "valve.", "group.")
 
   /** A scene touching this many entities is "whole house" and gets a first-run preview. */
   const val WHOLE_HOUSE = 6

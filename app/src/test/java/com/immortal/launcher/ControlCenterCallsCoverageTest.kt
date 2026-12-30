@@ -88,7 +88,8 @@ class ControlCenterCallsCoverageTest {
     assertTrue(CcPolicy.sensitive(e("script.away_mode", "off")))
     assertTrue(CcPolicy.sensitive(e("scene.x", "x", "entity_id" to listOf("cover.garage_door"))))
     assertTrue(CcPolicy.sensitive(e("scene.x", "x", "entity_id" to listOf("valve.main"))))
-    assertFalse(CcPolicy.sensitive(e("scene.x", "x", "entity_id" to listOf("cover.blinds"))))
+    val blinds = e("cover.blinds", "open", "device_class" to "blind")
+    assertFalse(CcPolicy.sensitive(e("scene.x", "x", "entity_id" to listOf(blinds.id)), mapOf(blinds.id to blinds)))
     assertFalse("words, not substrings", CcPolicy.sensitive(e("scene.farm_charm", "x", "friendly_name" to "Charming")))
   }
 
