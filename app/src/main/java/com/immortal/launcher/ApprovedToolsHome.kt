@@ -46,6 +46,9 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
@@ -202,6 +205,25 @@ internal fun toolsCameraAddressError(address: String): String? {
     } else null
 }
 
+/**
+ * Calls [onLeave] when another tool or tab is shown, when this one is closed, and when [host] stops. The last at the event
+ * itself: a stopped page may not be composed again before it is back.
+ */
+@Composable
+internal fun WhenToolIsLeft(host: LifecycleOwner?, onLeave: () -> Unit) {
+    val leave by rememberUpdatedState(onLeave)
+    val active = LocalApprovedLauncherPageActive.current
+    LaunchedEffect(active) { if (!active) leave() }
+    DisposableEffect(host) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) leave() }
+        host?.lifecycle?.addObserver(observer)
+        onDispose {
+            host?.lifecycle?.removeObserver(observer)
+            leave()
+        }
+    }
+}
+
 /** Selected only by the Tools host: no preview player, scan, network work or idle polling. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -221,6 +243,7 @@ internal fun ToolsCamerasContent() {
     LaunchedEffect(draft, resume, active) {
         if (active) draft.refresh(appContext)
     }
+    WhenToolIsLeft(context.toolsActivity() as? LifecycleOwner, draft::dismissAdd)
     val cameras = draft.cameras
     val labels = remember(cameras) { CameraAddress.labels(cameras.orEmpty()) }
     val listState = rememberLazyListState()

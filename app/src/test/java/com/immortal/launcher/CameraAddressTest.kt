@@ -6,11 +6,17 @@
  */
 package com.immortal.launcher
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -188,6 +194,36 @@ class CameraAddressTest {
     for (part in listOf("user:", "secret", "door.example", "abc")) assertFalse(error, part in error)
   }
 
+  /** The form with its unsaved address is cleared then. */
+  @Test fun aToolIsLeftWhenAnotherIsShownWhenTheScreenGoesAndWhenItCloses() {
+    val screen = object : LifecycleOwner {
+      val registry = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
+      override val lifecycle: Lifecycle get() = registry
+    }
+    var active by mutableStateOf(true)
+    var left = 0
+    HomeComposition().run({
+      CompositionLocalProvider(LocalApprovedLauncherPageActive provides active) { WhenToolIsLeft(screen) { left++ } }
+    }) { settle ->
+      settle()
+      assertEquals("in use", 0, left)
+      active = false
+      settle()
+      assertEquals("another tool", 1, left)
+      active = true
+      settle()
+      assertEquals("back", 1, left)
+      screen.registry.currentState = Lifecycle.State.STARTED
+      assertEquals("a dialog in front", 1, left)
+      screen.registry.currentState = Lifecycle.State.CREATED
+      assertEquals("the screen is gone, without composing again", 2, left)
+      screen.registry.currentState = Lifecycle.State.RESUMED
+      settle()
+    }
+    assertEquals("closed", 3, left)
+    assertEquals("nobody listens any more", 0, screen.registry.observerCount)
+  }
+
   /** No Compose here: that both pages use the above can only be read. */
   @Test fun bothPagesHideTheAddress() {
     fun source(name: String): String = File("src/main/java/com/immortal/launcher/$name").readText()
@@ -199,6 +235,7 @@ class CameraAddressTest {
     assertFalse("camera.url" in tools)
     assertFalse("a name that two cameras can have", "\${camera.name}" in tools || "ToolsText(camera.name)" in tools)
     assertFalse("a name that two cameras can have", "ToolsDisplayHeader(\"‹ Cameras\", camera.name" in direct)
+    assertTrue("WhenToolIsLeft(context.toolsActivity() as? LifecycleOwner, draft::dismissAdd)" in tools)
     assertTrue(Regex("ToolsField\\(\"Stream address\"[^\\n]*\\n?[^\\n]*cameraAddress = true\\)").containsMatchIn(tools))
   }
 }
