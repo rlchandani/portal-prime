@@ -68,6 +68,7 @@ internal fun ApprovedHomeCalendar(modifier: Modifier = Modifier, onEnterEdit: ((
   val state by produceHomeCalendar(HomeCalendarState(), url, zoneId, refreshRequest,
       none = { requestPending = false; HomeCalendarState(url = it) },
       reading = { held, source -> (if (held.url == source) held else HomeCalendarState(url = source)).copy(refreshing = true) },
+      failed = { it.unavailable },
   ) { source, first ->
     val forceRefresh = requestPending && first
     val read = withContext(Dispatchers.IO) {

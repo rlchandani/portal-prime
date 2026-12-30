@@ -155,7 +155,8 @@ class HomeAfterMidnightTest {
     val reads = mutableListOf<String>()
     var shown = ""
     HomeComposition().run({
-      shown = produceHomeCalendar("", URL, rememberZoneId(clock), 0, none = { "none" }, reading = { held, _ -> held }) { _, first ->
+      shown = produceHomeCalendar("", URL, rememberZoneId(clock), 0, none = { "none" }, reading = { held, _ -> held },
+          failed = { false }) { _, first ->
         "${TimeZone.getDefault().id} $first".also { reads.add(it) }
       }.value
     }) { settle ->
