@@ -30,7 +30,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,7 +60,7 @@ internal data class ApprovedLampState(
     val brightness: Float = .9f, val warmth: Float = .6f, val red: Boolean = false,
 )
 
-/** Ephemeral lamp controls and real panel preview; the window override is released on exit. */
+/** Lamp controls and real panel preview, both as last left ([LampStore]); the window override is released on exit. */
 class LampActivity : ComponentActivity() {
     private var state by mutableStateOf(ApprovedLampState())
     private var preview = false
@@ -81,7 +80,8 @@ class LampActivity : ComponentActivity() {
         if (preview) applyToolsDisplayBars(this)
         setContent {
             PortalPrimeTheme(darkTheme = preview) {
-                if (preview) LampPreview(state, onChange = { state = it }, onBack = ::finishPreview)
+                if (preview) LampPreview(state, onChange = { state = it },
+                    onChangeFinished = { LampStore.save(this@LampActivity, state) }, onBack = ::finishPreview)
                 else SettingsScaffold(title = "Lamp", onBack = { finish() }) {
                     LampControlsContent()
                 }
@@ -125,6 +125,7 @@ class LampActivity : ComponentActivity() {
         if (!originallyKeptAwake) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
     private fun finishPreview() {
+        LampStore.save(this, state) // Back in the middle of a slide ends that change
         setResult(RESULT_OK, Intent().withLampState(state))
         panelActive = false
         restoreWindow()
@@ -138,22 +139,15 @@ internal fun Intent.lampState() = ApprovedLampState(
 internal fun Intent.withLampState(state: ApprovedLampState): Intent =
     putExtra(LAMP_BRIGHTNESS, state.brightness).putExtra(LAMP_WARMTH, state.warmth).putExtra(LAMP_RED, state.red)
 
-internal val ApprovedLampStateSaver = listSaver<ApprovedLampState, Any>(
-    save = { listOf(it.brightness, it.warmth, it.red) },
-    restore = { ApprovedLampState(it[0] as Float, it[1] as Float, it[2] as Boolean) },
-)
-
-/** Ephemeral controls stay in their host; only Preview takes ownership of panel brightness. */
+/** Only Preview takes ownership of panel brightness. */
 @Composable
 internal fun LampControlsContent() {
     val context = LocalContext.current
-    var state by rememberSaveable(stateSaver = ApprovedLampStateSaver) {
-        mutableStateOf((context as? android.app.Activity)?.intent?.lampState() ?: ApprovedLampState())
-    }
+    var state by rememberKeptLampState()
     val previewLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) result.data?.let { state = it.lampState() }
     }
-    LampSettings(state, onChange = { state = it }, onPreview = {
+    LampSettings(state, onChange = { state = it }, onChangeFinished = { LampStore.save(context, state) }, onPreview = {
         previewLauncher.launch(Intent(context, LampActivity::class.java)
             .putExtra(LAMP_PREVIEW, true).withLampState(state))
     })
@@ -164,11 +158,13 @@ internal enum class ApprovedLampControl(val title: String, val min: Int) {
 }
 
 @Composable
-private fun LampSettings(state: ApprovedLampState, onChange: (ApprovedLampState) -> Unit, onPreview: () -> Unit) {
+private fun LampSettings(
+    state: ApprovedLampState, onChange: (ApprovedLampState) -> Unit, onChangeFinished: () -> Unit, onPreview: () -> Unit,
+) {
     var editor by remember { mutableStateOf<ApprovedLampControl?>(null) }
     Column {
         SectionLabel("Options")
-        Card { LampRows(state, onChange, preview = false, onEdit = { editor = it }) }
+        Card { LampRows(state, onChange, onChangeFinished, preview = false, onEdit = { editor = it }) }
         Spacer(Modifier.height(34.dp))
         Card {
             Row(Modifier.fillMaxWidth().padding(28.dp), verticalAlignment = Alignment.CenterVertically,
@@ -182,6 +178,7 @@ private fun LampSettings(state: ApprovedLampState, onChange: (ApprovedLampState)
         LampControlDialog(control, state, onCancel = { editor = null }) { value ->
             onChange(if (control == ApprovedLampControl.BRIGHTNESS) state.copy(brightness = value)
                 else state.copy(warmth = value))
+            onChangeFinished()
             editor = null
         }
     }
@@ -196,7 +193,9 @@ internal fun toolsLampColor(state: ApprovedLampState): Color {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LampPreview(state: ApprovedLampState, onChange: (ApprovedLampState) -> Unit, onBack: () -> Unit) {
+private fun LampPreview(
+    state: ApprovedLampState, onChange: (ApprovedLampState) -> Unit, onChangeFinished: () -> Unit, onBack: () -> Unit,
+) {
     // Preview controls stay dark against every lamp color, regardless of settings appearance.
     CompositionLocalProvider(LocalApprovedPalette provides ApprovedToolsPalette) {
         val context = LocalContext.current
@@ -217,14 +216,14 @@ private fun LampPreview(state: ApprovedLampState, onChange: (ApprovedLampState) 
                             .heightIn(max = (maxHeight - 64.dp).coerceAtLeast(68.dp))) {
                         Column(Modifier.verticalScroll(rememberScrollState()).padding(32.dp),
                             verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                            ToolsLampSliders(state, onChange, onEdit = { editor = it })
+                            ToolsLampSliders(state, onChange, onChangeFinished, onEdit = { editor = it })
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 ToolsButton(if (state.red) "Red light: On" else "Red light: Off",
                                     modifier = Modifier.semantics {
                                         contentDescription = "Red night light"
                                         stateDescription = if (state.red) "On" else "Off"
-                                    }) { onChange(state.copy(red = !state.red)) }
+                                    }) { onChange(state.copy(red = !state.red)); onChangeFinished() }
                                 ToolsButton("Sleep") { ScreenControl.sleep(context) }
                             }
                         }
@@ -236,6 +235,7 @@ private fun LampPreview(state: ApprovedLampState, onChange: (ApprovedLampState) 
             ToolsLampNumberSheet(control, state, onDismiss = { editor = null }) { value ->
                 onChange(if (control == ApprovedLampControl.BRIGHTNESS) state.copy(brightness = value)
                     else state.copy(warmth = value))
+                onChangeFinished()
                 editor = null
             }
         }
@@ -244,19 +244,21 @@ private fun LampPreview(state: ApprovedLampState, onChange: (ApprovedLampState) 
 
 @Composable
 private fun LampRows(
-    state: ApprovedLampState, onChange: (ApprovedLampState) -> Unit,
+    state: ApprovedLampState, onChange: (ApprovedLampState) -> Unit, onChangeFinished: () -> Unit,
     preview: Boolean, onEdit: (ApprovedLampControl) -> Unit,
 ) {
     LampSliderRow("Brightness", state.brightness, .05f..1f, preview,
-        onEdit = { onEdit(ApprovedLampControl.BRIGHTNESS) }, onChange = { onChange(state.copy(brightness = it)) })
+        onEdit = { onEdit(ApprovedLampControl.BRIGHTNESS) }, onChange = { onChange(state.copy(brightness = it)) },
+        onChangeFinished = onChangeFinished)
     Divider()
     if (!state.red) {
         LampSliderRow("Warmth", state.warmth, 0f..1f, preview,
-            onEdit = { onEdit(ApprovedLampControl.WARMTH) }, onChange = { onChange(state.copy(warmth = it)) })
+            onEdit = { onEdit(ApprovedLampControl.WARMTH) }, onChange = { onChange(state.copy(warmth = it)) },
+            onChangeFinished = onChangeFinished)
         Divider()
     }
     Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 100.dp)
-        .tvFocusableRow(focusFill = IosFocusTint) { onChange(state.copy(red = !state.red)) }
+        .tvFocusableRow(focusFill = IosFocusTint) { onChange(state.copy(red = !state.red)); onChangeFinished() }
         .padding(horizontal = 28.dp, vertical = 22.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Red night light", color = if (preview) Color.White else IosLabel,
             fontSize = 26.sp, lineHeight = 34.sp, modifier = Modifier.weight(1f))
@@ -268,7 +270,7 @@ private fun LampRows(
 @Composable
 private fun LampSliderRow(
     label: String, value: Float, range: ClosedFloatingPointRange<Float>, preview: Boolean,
-    onEdit: () -> Unit, onChange: (Float) -> Unit,
+    onEdit: () -> Unit, onChange: (Float) -> Unit, onChangeFinished: () -> Unit,
 ) {
     val palette = LocalApprovedPalette.current
     Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 100.dp)
@@ -278,7 +280,7 @@ private fun LampSliderRow(
         Text(label, color = if (preview) Color.White else palette.text,
             fontSize = 26.sp, lineHeight = 34.sp, modifier = Modifier.weight(1f))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            Slider(value = value, onValueChange = onChange, valueRange = range,
+            Slider(value = value, onValueChange = onChange, onValueChangeFinished = onChangeFinished, valueRange = range,
                 modifier = Modifier.width(300.dp).height(68.dp).semantics { contentDescription = label },
                 thumb = { Box(Modifier.size(16.dp).background(palette.accent, CircleShape)) },
                 track = {

@@ -45,6 +45,8 @@ internal object StartupPrefsWarmup {
       "immortal_home_dashboard",
       // Not read by Home itself: the first "Save note" in Tools reads it on the main thread.
       "immortal_note_on_home",
+      // Nor this one: the lamp controls in Tools and Settings read it before their first frame.
+      "immortal_lamp",
   )
 
   @Volatile private var started = false

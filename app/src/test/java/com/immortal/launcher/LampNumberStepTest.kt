@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import androidx.compose.runtime.MutableState
+import java.lang.reflect.Method
 import java.lang.reflect.InvocationTargetException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -53,11 +54,9 @@ class LampNumberStepTest {
   private fun step(control: ApprovedLampControl, input: String, plus: Boolean, expected: String) {
     val draft = TrackingState(input)
     val error = TrackingState<String?>("Previous validation error")
-    // These two verified compiled names bind to the actual private minus/plus click callbacks.
+    // The actual private minus/plus click callbacks.
     // Never call stepSettingNumber directly or copy the dialog arithmetic into this fixture.
-    val name = if (plus) PLUS_CALLBACK else MINUS_CALLBACK
-    val callback = Class.forName("com.immortal.launcher.LampActivityKt").getDeclaredMethod(
-        name, ApprovedLampControl::class.java, MutableState::class.java, MutableState::class.java)
+    val callback = stepCallbacks()[if (plus) 1 else 0]
     callback.isAccessible = true
     try {
       callback.invoke(null, control, draft, error)
@@ -84,10 +83,17 @@ class LampNumberStepTest {
     override fun component2(): (T) -> Unit = { value = it }
   }
 
-  private companion object {
-    const val MINUS_CALLBACK =
-        "LampControlDialog\$lambda\$107\$lambda\$106\$lambda\$105\$lambda\$104\$lambda\$100\$lambda\$97\$lambda\$96"
-    const val PLUS_CALLBACK =
-        "LampControlDialog\$lambda\$107\$lambda\$106\$lambda\$105\$lambda\$104\$lambda\$100\$lambda\$99\$lambda\$98"
+  /**
+   * Minus, then plus: the dialog's only two click callbacks that capture just the control, the draft and the
+   * error. The compiler numbers lambdas across the whole file, so their full names change with any edit above them.
+   */
+  private fun stepCallbacks(): List<Method> {
+    val parameters = listOf(ApprovedLampControl::class.java, MutableState::class.java, MutableState::class.java)
+    val found = Class.forName("com.immortal.launcher.LampActivityKt").declaredMethods
+        .filter { it.name.startsWith("LampControlDialog\$lambda\$") && it.parameterTypes.toList() == parameters }
+        .filter { it.returnType == Unit::class.java || it.returnType == Void.TYPE }
+        .sortedBy { it.name.substringAfterLast('$').toInt() }
+    assertEquals("Minus and plus callbacks: ${found.map { it.name }}", 2, found.size)
+    return found
   }
 }

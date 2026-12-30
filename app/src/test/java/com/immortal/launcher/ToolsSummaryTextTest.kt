@@ -30,6 +30,10 @@ class ToolsSummaryTextTest {
 
   @Test fun lampCamerasAndPortals() {
     assertEquals("90% · warm", ToolsSummaryText.lamp(ApprovedLampState()))
+    // Rounded like the percentage in the controls, for typed values and for a slider between two of them.
+    for (percent in 5..100)
+      assertEquals("$percent% · cool", ToolsSummaryText.lamp(ApprovedLampState(brightness = percent / 100f, warmth = 0f)))
+    assertEquals("73% · warm", ToolsSummaryText.lamp(ApprovedLampState(brightness = .729f)))
     assertEquals("Red night light", ToolsSummaryText.lamp(ApprovedLampState(red = true)))
     assertEquals("No cameras yet", ToolsSummaryText.cameras(0))
     assertEquals("2 cameras", ToolsSummaryText.cameras(2))
