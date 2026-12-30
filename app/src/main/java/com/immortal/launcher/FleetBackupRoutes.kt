@@ -34,7 +34,8 @@ import org.json.JSONObject
  * - `POST /backup/import {"op":"begin"}` — a one-time import key (RSA-3072, memory only, 5 min).
  *   `{"op":"apply","session","backup","crossDevice"?,"sameSerial"?,"dryRun"?}` — the archive's
  *   envelope with the data key re-wrapped to that one-time key. Opened, validated in full and
- *   scoped ([FleetBackupArchive.plan]) before anything is written.
+ *   scoped ([FleetBackupArchive.plan]) before anything is written. When a part can't be stored,
+ *   the parts before it are put back ([write]).
  *
  * The device binding guards against restoring one room's secrets onto another by mistake. It is
  * not a boundary against the fleet token, which could seal an archive of its own anyway.
@@ -254,17 +255,71 @@ internal class FleetBackupRoutes(
     val confirmed = body.opt("sameSerial") == true
     if (crossDevice && confirmed) return resp(400, err("bad_scope"))
     val plan = FleetBackupArchive.plan(archive, here, crossDevice, operatorConfirmed = confirmed)
+    val stores = storesOf(plan.files, archive.createdAt)
     val result = ok().put("sameDevice", archive.device == here).put("plan", plan.summary())
     if (body.opt("dryRun") == true) return resp(200, result.put("dryRun", true))
-    val written = write(plan)
+    val written = write(plan, stores)
     platform.log("backup imported: ${plan.prefs.size} preference files, ${plan.files.size} data files, " +
         "${plan.household.size} household settings (sameDevice=${archive.device == here})")
     return resp(200, result.put("dryRun", false).put("applied", written).put("rebootRecommended", true))
   }
 
-  /** Writes [plan]. Every input is already validated, so a failure here is a storage failure. */
-  private fun write(plan: FleetBackupArchive.Plan): JSONObject {
+  /**
+   * How to restore those of [files] a store keeps in memory: through the store, or it would go on showing its old
+   * entries and save them over the file. Each step returns what undoes it. All are read here, so one that can't be is
+   * refused before anything is written.
+   */
+  private fun storesOf(files: Map<String, ByteArray>, madeMs: Long): Map<String, () -> (() -> Unit)> {
+    val steps = LinkedHashMap<String, () -> (() -> Unit)>()
+    for (path in FleetBackupArchive.DATA_FILES) {
+      val bytes = files[path] ?: continue
+      val found: (() -> (() -> Unit))? = try {
+        when (path) {
+          CHORES -> step(ChoreStore.fromBackup(bytes), ChoreStore::restore)
+          REMINDERS -> step(ReminderStore.fromBackup(bytes), ReminderStore::restore)
+          LIST -> step(HouseholdListStore.fromBackup(bytes, madeMs), HouseholdListStore::restore)
+          else -> null
+        }
+      } catch (_: Exception) {
+        throw FleetBackupArchive.ArchiveException("bad_data_file")
+      }
+      if (found != null) steps[path] = found
+    }
+    return steps
+  }
+
+  private fun <S> step(saved: S, restore: (Context, S) -> S): () -> (() -> Unit) = {
+    val before = restore(context, saved)
+    val undo: () -> Unit = { restore(context, before) }
+    undo
+  }
+
+  /**
+   * Writes [plan]. Every input is already validated, so a failure here is a storage failure; what was written before it
+   * is then put back, the last first.
+   */
+  private fun write(plan: FleetBackupArchive.Plan, stores: Map<String, () -> (() -> Unit)>): JSONObject {
+    val undo = ArrayList<() -> Unit>()
+    try {
+      return write(plan, stores, undo)
+    } catch (t: Throwable) {
+      undo.asReversed().forEach { back ->
+        runCatching(back).onFailure { platform.log("backup import: a part couldn't be put back (${it.javaClass.simpleName})") }
+      }
+      throw t
+    }
+  }
+
+  private fun write(plan: FleetBackupArchive.Plan, stores: Map<String, () -> (() -> Unit)>, undo: MutableList<() -> Unit>): JSONObject {
     var prefFiles = 0
+    val ledger = prefsNow(AlarmLedgerStore.PREFS)
+    undo.add {
+      putPrefs(AlarmLedgerStore.PREFS, ledger)
+      AlarmLedgerStore.load(context)
+    }
+    val key = if (HouseholdKey.PREFS in plan.prefs) HouseholdKey.get(context) else null
+    var adopted = false
+    undo.add { if (adopted) putKeyBack(key) }
     // One restored as on must not stay off because of something this Portal remembers. Before the files: the archive's own
     // ledger, if it has one, knows what was off when the backup was made.
     for ((name, id) in listOf(AlarmConfig.PREFS to MoreAlarms.MAIN_ID, SunriseConfig.PREFS to WakeLightState.LEDGER_ID))
@@ -276,33 +331,69 @@ internal class FleetBackupRoutes(
       if (values.isEmpty() && name in listOf(AlarmConfig.PREFS, MoreAlarms.PREFS, SunriseConfig.PREFS)) return@forEach
       // Through the SharedPreferences API, so the in-memory copy the app reads changes with the
       // file and a later commit elsewhere can't write the old values back.
-      val editor = context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()
-      values.forEach { (key, value) ->
-        when (value) {
-          is PrefValue.Str -> editor.putString(key, value.v)
-          is PrefValue.IntV -> editor.putInt(key, value.v)
-          is PrefValue.LongV -> editor.putLong(key, value.v)
-          is PrefValue.FloatV -> editor.putFloat(key, value.v)
-          is PrefValue.Bool -> editor.putBoolean(key, value.v)
-          is PrefValue.StrSet -> editor.putStringSet(key, value.v)
-        }
-      }
-      if (!editor.commit()) throw IllegalStateException("preference file not stored")
+      val before = prefsNow(name)
+      undo.add { putPrefs(name, before) }
+      putPrefs(name, values)
       prefFiles++
     }
     // The household key lives sealed outside prefs; take over (or drop) whatever the restore put there.
-    if (HouseholdKey.PREFS in plan.prefs) HouseholdKey.adoptRestored(context)
-    var dataFiles = 0
+    if (HouseholdKey.PREFS in plan.prefs) {
+      adopted = true
+      HouseholdKey.adoptRestored(context)
+    }
     // Under the companion store's lock, so no reader can re-memoize its identity mid-replacement.
     synchronized(RemoteCompanionStore.mutationLock) {
-      plan.files.forEach { (path, bytes) ->
-        platform.write(dataFile(path), bytes)
-        dataFiles++
+      plan.files.filterKeys { it !in stores }.forEach { (path, bytes) ->
+        val file = dataFile(path)
+        val before = platform.read(file)
+        undo.add { putFileBack(file, before) }
+        platform.write(file, bytes)
       }
       RemoteCompanionStore.forgetCachedId()
     }
+    // Last: these are on screen, and on their way to the other Portals, at once.
+    stores.values.forEach { undo.add(it()) }
+    if (plan.household.isNotEmpty()) {
+      val before = platform.household(context).filterKeys { it in plan.household }
+      undo.add { platform.applyHousehold(context, before) }
+    }
     val settings = if (plan.household.isEmpty()) 0 else platform.applyHousehold(context, plan.household).size
-    return JSONObject().put("prefFiles", prefFiles).put("dataFiles", dataFiles).put("householdSettings", settings)
+    return JSONObject().put("prefFiles", prefFiles).put("dataFiles", plan.files.size).put("householdSettings", settings)
+  }
+
+  private fun prefsNow(name: String): Map<String, PrefValue> {
+    val out = LinkedHashMap<String, PrefValue>()
+    context.getSharedPreferences(name, Context.MODE_PRIVATE).all.forEach { (key, raw) ->
+      FleetBackupArchive.prefValue(raw)?.let { out[key] = it }
+    }
+    return out
+  }
+
+  /** The preferences [name] hold just [values] afterwards. */
+  private fun putPrefs(name: String, values: Map<String, PrefValue>) {
+    val editor = context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()
+    values.forEach { (key, value) ->
+      when (value) {
+        is PrefValue.Str -> editor.putString(key, value.v)
+        is PrefValue.IntV -> editor.putInt(key, value.v)
+        is PrefValue.LongV -> editor.putLong(key, value.v)
+        is PrefValue.FloatV -> editor.putFloat(key, value.v)
+        is PrefValue.Bool -> editor.putBoolean(key, value.v)
+        is PrefValue.StrSet -> editor.putStringSet(key, value.v)
+      }
+    }
+    if (!editor.commit()) throw IllegalStateException("preference file not stored")
+  }
+
+  /** Runs after the old preferences are back. */
+  private fun putKeyBack(key: ByteArray?) {
+    if (key == null) HouseholdKey.adoptRestored(context)
+    else if (!HouseholdKey.set(context, key)) throw IllegalStateException("household key not stored")
+  }
+
+  private fun putFileBack(file: File, before: ByteArray?) = synchronized(RemoteCompanionStore.mutationLock) {
+    if (before == null) file.delete() else platform.write(file, before)
+    RemoteCompanionStore.forgetCachedId()
   }
 
   // --- helpers ----------------------------------------------------------------------------
@@ -346,6 +437,9 @@ internal class FleetBackupRoutes(
     const val EXPORT_PATH = "/backup/export"
     const val IMPORT_PATH = "/backup/import"
     val PATHS = setOf(KEY_PATH, EXPORT_PATH, IMPORT_PATH)
+    private const val CHORES = "files/household_chores.json"
+    private const val REMINDERS = "files/household_reminders.json"
+    private const val LIST = "files/household_list.json"
     private const val SMALL_BODY = 16 * 1024
     const val MAX_IMPORT_BODY = 12 * 1024 * 1024
     private const val MAX_SEALED_BYTES = FleetBackupArchive.MAX_PLAIN_BYTES + 64 * 1024

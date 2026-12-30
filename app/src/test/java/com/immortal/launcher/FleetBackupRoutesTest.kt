@@ -21,9 +21,11 @@ import javax.crypto.spec.OAEPParameterSpec
 import javax.crypto.spec.PSource
 import java.security.spec.MGF1ParameterSpec
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.anyString
@@ -56,12 +58,22 @@ class FleetBackupRoutesTest {
     val info = mock(ApplicationInfo::class.java)
     info.dataDir = dataDir.absolutePath
     `when`(c.applicationInfo).thenReturn(info)
+    `when`(c.applicationContext).thenReturn(c)
     `when`(c.filesDir).thenReturn(File(dataDir, "files"))
     `when`(c.noBackupFilesDir).thenReturn(File(dataDir, "no_backup"))
     `when`(c.getSharedPreferences(anyString(), anyInt())).thenAnswer { call ->
       prefs.getOrPut(call.getArgument(0)) { ScreensaverTestPrefs() }
     }
   }
+
+  /** The name of a file the disk has no room for. */
+  private var noRoomFor: String? = null
+
+  @Before fun start() = StoresOnDisk.restart()
+
+  @After fun stop() = StoresOnDisk.restart()
+
+  private fun <T> onDisk(block: () -> T): T = StoresOnDisk.use(refused = { it.name == noRoomFor }, block = block)
 
   private val routes = FleetBackupRoutes(context, clock = { now }, platform = platform)
 
@@ -75,7 +87,7 @@ class FleetBackupRoutesTest {
     now += advanceMs // past the per-route minimum gap
     val bytes = body?.toString()?.toByteArray() ?: ByteArray(0)
     val req = FleetHttpServer.Request(method, path, "", emptyMap(), ByteArrayInputStream(bytes), bytes.size)
-    val response = routes.handle(req)
+    val response = onDisk { routes.handle(req) }
     return response.status to JSONObject(String(response.jsonBytes!!))
   }
 
@@ -95,7 +107,20 @@ class FleetBackupRoutesTest {
     seedPrefs("remote_pairing", mapOf("sessions" to setOf("phone-session-token")))
     seedPrefs("fleet_agent", mapOf("token" to "fleet-token-must-stay"))
     File(dataDir, "files").mkdirs()
-    File(dataDir, "files/household_list.json").writeText("{\"items\":[\"milk\"]}")
+    listFile.writeText(json(MILK))
+  }
+
+  private val listFile get() = File(dataDir, "files/household_list.json")
+  private val choresFile get() = File(dataDir, "files/household_chores.json")
+
+  private fun json(s: HouseholdListState): String = HouseholdListCodec.encodeState(s).toString()
+  private fun json(s: ChoreState): String = ChoreCodec.encodeState(s).toString()
+
+  private fun list(): HouseholdListState = onDisk { HouseholdListStore.current(context) }
+  private fun chores(): ChoreState = onDisk { ChoreStore.current(context) }
+  private fun savedList(): HouseholdListState? {
+    StoresOnDisk.saved()
+    return HouseholdListCodec.decodeState(JSONObject(listFile.readText()), nowMs = 0L)
   }
 
   /** Export, then open the archive as the Mac would. */
@@ -197,7 +222,7 @@ class FleetBackupRoutesTest {
     val backup = call("POST", "/backup/export").second.getJSONObject("backup")
     prefs.getValue("immortal_screensaver").edit().putInt("dark_room_lux", 12).putString("extra", "x").commit()
     prefs.getValue("fleet_agent").edit().putString("token", "fresh-token").commit()
-    File(dataDir, "files/household_list.json").writeText("{}")
+    listFile.writeText(json(HouseholdListState()))
     val (status, body) = call("POST", "/backup/import", importBody(backup))
     assertEquals(body.toString(), 200, status)
     assertTrue(body.getBoolean("sameDevice"))
@@ -208,8 +233,81 @@ class FleetBackupRoutesTest {
     assertEquals(0.5f, screensaver.getFloat("scale", 0f))
     assertEquals(setOf("a", "b"), screensaver.getStringSet("tags", null))
     assertEquals("fresh-token", prefs.getValue("fleet_agent").getString("token", null))
-    assertEquals("{\"items\":[\"milk\"]}", File(dataDir, "files/household_list.json").readText())
+    assertEquals(MILK, savedList())
     assertTrue(appliedHousehold.isEmpty())
+  }
+
+  @Test fun aRestoredListShowsAtOnceAndTheNextChangeKeepsIt() {
+    seedPortal()
+    enrolAndConfirm()
+    val backup = call("POST", "/backup/export").second.getJSONObject("backup")
+    val milk = MILK.items.keys.single()
+    onDisk { HouseholdListStore.edit(context) { HouseholdListOps.remove(it, milk, "Kitchen", 2_000L) } }
+    assertTrue(list().live().isEmpty())
+    val (status, body) = call("POST", "/backup/import", importBody(backup))
+    assertEquals(body.toString(), 200, status)
+    assertEquals(1, body.getJSONObject("applied").getInt("dataFiles"))
+    assertEquals(MILK, list())
+    onDisk { HouseholdListStore.edit(context) { HouseholdListOps.add(it, "Bread", "Kitchen", 3_000L) } }
+    assertEquals(setOf("Milk", "Bread"), savedList()!!.live().map { it.text.value }.toSet())
+  }
+
+  @Test fun aBackupWithAListThatCannotBeReadChangesNothing() {
+    seedPortal()
+    listFile.writeText("{\"items\":[\"milk\"]}")
+    enrolAndConfirm()
+    val backup = call("POST", "/backup/export").second.getJSONObject("backup")
+    listFile.writeText(json(MILK))
+    prefs.getValue("immortal_screensaver").edit().putInt("dark_room_lux", 12).commit()
+    for (dryRun in listOf(true, false)) {
+      val (status, body) = call("POST", "/backup/import", importBody(backup, dryRun = dryRun))
+      assertEquals(400, status)
+      assertEquals("bad_data_file", body.getString("error"))
+    }
+    assertEquals(12, prefs.getValue("immortal_screensaver").getInt("dark_room_lux", 0))
+    assertEquals(MILK, list())
+    assertEquals(MILK, savedList())
+  }
+
+  /** The chores are restored first, then the list finds no room: everything before it is put back. */
+  @Test fun aRestoreThatFailsHalfwayLeavesEverythingAsItWas() {
+    seedPortal()
+    seedPrefs(AlarmConfig.PREFS, mapOf("enabled" to true, "hour" to 6))
+    choresFile.writeText(json(ChoreFixtures.state))
+    val companion = File(dataDir, "no_backup/remote-companion.json").apply { parentFile!!.mkdirs(); writeText("{\"was\":1}") }
+    enrolAndConfirm()
+    val backup = call("POST", "/backup/export").second.getJSONObject("backup")
+
+    val fewer = ChoreFixtures.ok(ChoreOps.deleteChore(ChoreFixtures.state, "chbed", ChoreFixtures.LIVING))
+    onDisk { ChoreStore.update(context, ChoreStore.Source.LOCAL) { fewer to Unit } }
+    onDisk { HouseholdListStore.edit(context) { HouseholdListOps.add(it, "Bread", "Kitchen", 3_000L) } }
+    val longer = list()
+    companion.writeText("{\"is\":2}")
+    prefs.getValue("immortal_screensaver").edit().putInt("dark_room_lux", 12).putString("extra", "x").commit()
+    assertTrue(HouseholdKey.set(context, ByteArray(32) { 0x11 }))
+    AlarmLedgerStore.edit(context) { it.turnedOff(MoreAlarms.MAIN_ID) }
+
+    noRoomFor = "household_list.json"
+    val request = importBody(backup)
+    val told = ArrayList<ChoreState>()
+    ChoreStore.setListener { _, _, after, _ -> told += after }
+    val (status, body) = call("POST", "/backup/import", request)
+    noRoomFor = null
+    assertEquals(500, status)
+    assertEquals("backup_failed", body.getString("error"))
+    assertEquals("The chores were restored and put back", listOf(ChoreFixtures.state, fewer), told)
+
+    val screensaver = prefs.getValue("immortal_screensaver")
+    assertEquals(12, screensaver.getInt("dark_room_lux", 0))
+    assertEquals("x", screensaver.getString("extra", null))
+    assertEquals("11".repeat(32), HouseholdKey.get(context)?.let(HouseholdKey::toHex))
+    assertFalse("Turned off since", AlarmConfig.load(context).enabled)
+    assertEquals("{\"is\":2}", companion.readText())
+    assertEquals(fewer, chores())
+    assertEquals(longer, list())
+    assertEquals(longer, savedList())
+    StoresOnDisk.saved()
+    assertEquals(fewer, ChoreCodec.decodeState(JSONObject(choresFile.readText())))
   }
 
   @Test fun aBackupMadeWhileTheAlarmsCouldNotBeReadErasesNone() {
@@ -381,6 +479,7 @@ class FleetBackupRoutesTest {
   private fun b64(bytes: ByteArray) = Base64.getEncoder().encodeToString(bytes)
 
   companion object {
+    private val MILK: HouseholdListState = HouseholdListOps.add(HouseholdListState(), "Milk", "Kitchen", 1_000L).state
     private val MAC: KeyPair = KeyPairGenerator.getInstance("RSA").apply { initialize(3072) }.generateKeyPair()
     private val OTHER: KeyPair = KeyPairGenerator.getInstance("RSA").apply { initialize(3072) }.generateKeyPair()
   }

@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 import java.io.File
 import java.util.TimeZone
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 
 /**
@@ -93,6 +94,39 @@ internal object ChoreStore {
         }
       }
 
+  /** The chores in a backup of this file. Throws when it holds none; a damaged entry is left out whole. */
+  fun fromBackup(bytes: ByteArray): ChoreState {
+    val json = JSONObject(String(bytes, Charsets.UTF_8))
+    val state = ChoreCodec.decodeState(json) ?: error("chores in the backup failed validation")
+    if (ChoreCodec.hasDamage(json, state)) Log.w(TAG, "some chores in the backup are damaged and left out")
+    return state
+  }
+
+  /**
+   * Puts [saved] ([fromBackup]) in place of what is here, on disk and on screen, and returns what was here; given back
+   * to this, that undoes it. Throws when it can't be saved: then everything is as it was.
+   *
+   * Other Portals: a restore replaces this Portal's copy only. The entries keep the versions they were saved with, so
+   * what another Portal has that is newer, a deletion too, wins at the next exchange: a restore here brings nothing back
+   * that was deleted there. The price: a deletion made here that the others have heard of comes back from them as well.
+   */
+  fun restore(context: Context, saved: ChoreState): ChoreState {
+    ensureLoaded(context)
+    val app = context.applicationContext
+    val (before, after) = synchronized(lock) {
+      val before = flow.value
+      val after = ChoreOps.prune(saved, today())
+      persistNow(app, after)
+      flow.value = after
+      before to after
+    }
+    // PEER: no chime. And told as no difference, so restored stars are no goal just reached: no banner either. The
+    // listener needs the difference for nothing else.
+    if (before != after) runCatching { listener?.onChanged(app, after, after, Source.PEER) }
+        .onFailure { Log.w(TAG, "chores change listener failed", it) }
+    return before
+  }
+
   private fun file(context: Context) = AtomicFile(File(context.filesDir, FILE))
 
   private fun read(context: Context): ChoreState? {
@@ -110,12 +144,32 @@ internal object ChoreStore {
   }
 
   private fun persist(context: Context, s: ChoreState) {
-    val bytes = ChoreCodec.encodeState(s).toString().toByteArray(Charsets.UTF_8)
-    writer.execute {
-      val f = file(context)
-      val out = runCatching { f.startWrite() }.getOrElse { Log.w(TAG, "couldn't save chores", it); return@execute }
-      runCatching { out.write(bytes); f.finishWrite(out) }
-          .onFailure { f.failWrite(out); Log.w(TAG, "couldn't save chores", it) }
+    val f = file(context)
+    val bytes = encode(s)
+    writer.execute { runCatching { write(f, bytes) }.onFailure { Log.w(TAG, "couldn't save chores", it) } }
+  }
+
+  /** As [persist], but returns once it is saved, after any save still waiting. Throws when it couldn't be. */
+  private fun persistNow(context: Context, s: ChoreState) {
+    val f = file(context)
+    val bytes = encode(s)
+    try {
+      writer.submit(Runnable { write(f, bytes) }).get()
+    } catch (e: ExecutionException) {
+      throw e.cause ?: e
+    }
+  }
+
+  private fun encode(s: ChoreState): ByteArray = ChoreCodec.encodeState(s).toString().toByteArray(Charsets.UTF_8)
+
+  private fun write(f: AtomicFile, bytes: ByteArray) {
+    val out = f.startWrite()
+    try {
+      out.write(bytes)
+      f.finishWrite(out)
+    } catch (e: Exception) {
+      f.failWrite(out)
+      throw e
     }
   }
 }
