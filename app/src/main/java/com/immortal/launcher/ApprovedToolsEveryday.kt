@@ -503,6 +503,12 @@ private fun CountdownSheet(
       EverydayNumberField("Year", draft.year, 2000, 2100, initialDate.get(Calendar.YEAR).coerceIn(2000, 2100),
           enabled = enabled) { text -> onEdit { it.withYear(text) } }
     }
+    draft.nextIfOver(Calendar.getInstance())?.let { next ->
+      Spacer(Modifier.height(20.dp))
+      ToolsText(CountdownText.OVER, secondary = true)
+      Spacer(Modifier.height(12.dp))
+      ToolsButton(CountdownText.use(next), enabled = enabled) { onEdit { it.nextIfOver(Calendar.getInstance()) ?: it } }
+    }
     Spacer(Modifier.height(24.dp))
     ToolsChoice("Icon", draft.emoji, EverydayIcons) { icon -> onEdit { it.copy(emoji = icon) } }
     if (draft.yearly && ApprovedToolsEverydayValidation.number(draft.month, 1, 12) == 2 &&
