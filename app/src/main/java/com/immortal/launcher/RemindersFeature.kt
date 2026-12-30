@@ -7,7 +7,6 @@
 package com.immortal.launcher
 
 import android.content.Context
-import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,7 +20,6 @@ import kotlinx.coroutines.launch
  * main: they write the store).
  */
 internal object RemindersFeature {
-  private const val TAG = "HearthpaneReminders"
   @Volatile private var installed = false
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -35,9 +33,11 @@ internal object RemindersFeature {
     }
     RemoteFeatureRoutes.register(RemindersRoute.PATH, RemindersRoute)
     HouseholdBus.register(ReminderPeerAuth.SIGNAL_TYPE) { ctx, message -> ReminderSync.onSignal(ctx, message) }
-    runCatching { ReminderStore.ensureLoaded(app) }.onFailure { Log.w(TAG, "could not load reminders", it) }
-    ReminderSync.signal(app)
-    ReminderAlerts.start(app)
+    // Alerts first, so nothing about the network can hold them back; their first check also finds what came due meanwhile.
+    StartupLoad().run("Reminders", load = { ReminderStore.ensureLoaded(app) }, after = {
+      ReminderAlerts.start(app)
+      ReminderSync.signal(app)
+    })
     scope.launch { WhosThere.state.collect { ReminderAlerts.onWhoChanged(it) } }
   }
 
@@ -48,9 +48,18 @@ internal object RemindersFeature {
     }
   }
 
-  fun edit(context: Context, id: String, draft: ReminderDraft): ReminderResult {
+  /** Saves what [draft] changes about [opened] ([ReminderOps.editChanged]). */
+  fun edit(context: Context, opened: Reminder, draft: ReminderDraft): ReminderResult {
     val by = ChoresFeature.selfId(context) ?: return ReminderResult.Refused("companion_storage_unavailable")
-    return ReminderStore.apply(context, ReminderStore.Source.LOCAL) { s -> ReminderOps.edit(s, id, draft, by, ReminderStore.clock()) }
+    return ReminderStore.apply(context, ReminderStore.Source.LOCAL) { s -> ReminderOps.editChanged(s, opened, draft, by, ReminderStore.clock()) }
+  }
+
+  /** Puts off the reminder due at [due], for every Portal and the phone. */
+  fun later(context: Context, due: ReminderMoment, delayMs: Long): ReminderResult {
+    val by = ChoresFeature.selfId(context) ?: return ReminderResult.Refused("companion_storage_unavailable")
+    return ReminderStore.apply(context, ReminderStore.Source.LOCAL) { s ->
+      ReminderOps.later(s, due.id, due.dueMs, delayMs, by, ReminderStore.clock())
+    }
   }
 
   fun setDone(context: Context, id: String, done: Boolean, source: ReminderStore.Source = ReminderStore.Source.LOCAL): ReminderResult {

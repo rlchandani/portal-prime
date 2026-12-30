@@ -92,18 +92,27 @@ internal fun keptStockPrices(
     // produceState keeps its value when only a key changes, so other Alpaca keys also need their own state.
     key(AlpacaConfig.revision) {
       var returns by remember { mutableIntStateOf(0) }
-      val offline = remember { mutableStateOf(false) }
       val misses = remember(tickers, configured, returns) { mutableIntStateOf(0) }
       val kept by produceHomeState<HomeStockKeep?>(initialValue = null, tickers, configured, returns) {
         keepStockPrices(tickers, misses, nowMs = { SystemClock.elapsedRealtime() }, wait = { homeRefreshDelay(it) },
             load = load)
       }
-      val watch = kept?.failed == true && LocalApprovedLauncherPageActive.current
-      LaunchedEffect(watch, returns) {
-        if (watch) {
-          awaitNetworkReturn(offline, online, wait = { delay(it) })
-          returns++
-        }
-      }
+      OnNetworkReturn(failed = kept?.failed == true, returns, online) { returns++ }
       kept
     }
+
+/**
+ * Calls [onReturn] when the network comes back after a refresh [failed], also when it went over a pause. [returns] is
+ * how often it did, so the next return counts too.
+ */
+@Composable
+internal fun OnNetworkReturn(failed: Boolean, returns: Int, online: suspend () -> Boolean, onReturn: () -> Unit) {
+  val offline = remember { mutableStateOf(false) }
+  val watch = failed && LocalApprovedLauncherPageActive.current
+  LaunchedEffect(watch, returns) {
+    if (watch) {
+      awaitNetworkReturn(offline, online, wait = { delay(it) })
+      onReturn()
+    }
+  }
+}

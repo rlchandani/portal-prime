@@ -90,7 +90,7 @@ internal fun AlarmContent() {
       } catch (e: Exception) {
         Log.w("ImmortalAlarm", "couldn't save the alarm", e)
         Toast.makeText(application, "Couldn’t save the alarm. Try again.", Toast.LENGTH_SHORT).show()
-        withContext(Dispatchers.IO) { AlarmConfig.load(application) }
+        withContext(Dispatchers.IO) { AlarmConfig.loadForScreen(application) }
       }
     }
   }
@@ -181,6 +181,7 @@ private fun AlarmStatusLines(pageActive: Boolean) {
     Spacer(Modifier.height(16.dp))
     Card { NavRow(text, value = "OK") { scope.markMissedSeen(context) } }
   }
+  AlarmWords.refusals(f).forEach { SettingsStatusLine(it) }
   SettingsStatusLine(AlarmWords.next(f))
   AlarmWords.others(f)?.let { SettingsStatusLine(it) }
 }

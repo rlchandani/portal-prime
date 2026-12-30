@@ -83,7 +83,7 @@ object AlarmScheduler {
     if (now.wallMs - armed.atMs > AlarmLedger.LATE_MS || !unreadable(context, id)) return false
     Log.w(TAG, "alarm $id can't be read; it stays armed")
     val p = pi(context, armed.atMs, create = true, id = id) ?: return false
-    WakeAlarmClock.set(context, armed.atMs, p, AlarmSettingsActivity::class.java)
+    AlarmRefusals.record(id, WakeAlarmClock.set(context, armed.atMs, p, AlarmSettingsActivity::class.java))
     return true
   }
 
@@ -395,24 +395,29 @@ object AlarmScheduler {
     AlarmLedgerStore.edit(context) {
       it.armedFor(id, cfg?.label.orEmpty(), cfg?.let(AlarmLedger::spec).orEmpty(), at, now)
     }
-    if (at == null) return
+    if (at == null) return AlarmRefusals.record(id, null)
     val p = pi(context, at, create = true, id = id) ?: return
-    WakeAlarmClock.set(context, at, p, AlarmSettingsActivity::class.java)
+    AlarmRefusals.record(id, WakeAlarmClock.set(context, at, p, AlarmSettingsActivity::class.java))
   }
 }
 
 /** The system's alarm-clock alarm: on time even on an unplugged Portal in deep sleep, unlike the "while idle" kinds. */
 internal object WakeAlarmClock {
-  fun set(context: Context, atMs: Long, fire: PendingIntent, settings: Class<*>) {
+  /** Says how far Android took it, so that nothing is shown as on that won't ring. */
+  fun set(context: Context, atMs: Long, fire: PendingIntent, settings: Class<*>): AlarmArmed {
     val am = context.getSystemService(AlarmManager::class.java)
-    runCatching {
+    return runCatching {
       val show = PendingIntent.getActivity(context, 0, Intent(context, settings), PendingIntent.FLAG_IMMUTABLE)
       am.setAlarmClock(AlarmManager.AlarmClockInfo(atMs, show), fire)
+      AlarmArmed.ON_TIME
     }.recoverCatching {
       Log.w(TAG, "alarm clock refused; using an exact alarm", it)
       am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, fire)
-    }.recoverCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, fire) }
-        .onFailure { Log.w(TAG, "alarm not armed", it) }
+      AlarmArmed.ON_TIME
+    }.recoverCatching {
+      am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, fire)
+      AlarmArmed.MAYBE_LATE
+    }.onFailure { Log.w(TAG, "alarm not armed", it) }.getOrDefault(AlarmArmed.REFUSED)
   }
 
   private const val TAG = "ImmortalAlarm"

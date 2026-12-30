@@ -117,7 +117,7 @@ internal class AlarmTestDevice {
   /** AlarmManager is empty after a reboot, and so is this process's memory. */
   fun reboot() {
     armed.clear(); live.clear(); boot++; elapsedMs = 20_000L
-    AlarmRinging.dismissForTest(); WakeLightState.ended()
+    AlarmRinging.dismissForTest(); WakeLightState.ended(); AlarmRefusals.clearForTest()
     // Opened anew by the next process, which then looks at its file again.
     prefs[AlarmLedgerStore.PREFS] = opened(AlarmLedgerStore.PREFS, prefs(AlarmLedgerStore.PREFS).all.toMap())
   }
@@ -140,7 +140,7 @@ internal class AlarmTestDevice {
   }
 
   fun use(block: AlarmTestDevice.() -> Unit) {
-    AlarmRinging.dismissForTest(); WakeLightState.ended(); PinnedAppScreensaver.release()
+    AlarmRinging.dismissForTest(); WakeLightState.ended(); PinnedAppScreensaver.release(); AlarmRefusals.clearForTest()
     val self = this
     Mockito.mockStatic(Log::class.java).use {
       Mockito.mockStatic(SystemClock::class.java, Answer<Any?> { c ->
@@ -151,7 +151,7 @@ internal class AlarmTestDevice {
         }).use {
           Mockito.mockStatic(Settings.Secure::class.java).use {
             Mockito.mockStatic(Looper::class.java).use { mocks { try { self.block() } finally {
-              AlarmRinging.dismissForTest(); WakeLightState.ended()
+              AlarmRinging.dismissForTest(); WakeLightState.ended(); AlarmRefusals.clearForTest()
               data.deleteRecursively()
             } } }
           }

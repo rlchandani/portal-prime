@@ -204,7 +204,8 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
           onRemove = { removeId = alarm.id },
           skip = AlarmSkipChoice.of(facts, alarm),
           onSkip = { atMs -> operations.skipNext(context, alarm, atMs) },
-          onUndoSkip = { operations.undoSkip(context, alarm.id) })
+          onUndoSkip = { operations.undoSkip(context, alarm.id) },
+          refused = AlarmWords.refused(facts, alarm))
     }
     val full = alarms != null && list.size >= MoreAlarms.MAX
     EverydayActions {
@@ -297,22 +298,23 @@ private fun clockText(c: AlarmConfig.Config, use24: Boolean) = AlarmWords.time(c
 @Composable
 internal fun OtherAlarmRow(alarm: MoreAlarms.Alarm, enabled: Boolean, use24: Boolean, onChange: () -> Unit,
     onToggle: () -> Unit, onRemove: () -> Unit, skip: AlarmSkipChoice? = null, onSkip: (Long) -> Unit = {},
-    onUndoSkip: () -> Unit = {}) {
+    onUndoSkip: () -> Unit = {}, refused: String? = null) {
   val c = alarm.config
   Column(Modifier.fillMaxWidth().heightIn(min = 100.dp).padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
       if (otherAlarmTimeBeside(maxWidth.value, LocalDensity.current.fontScale)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-          OtherAlarmWords(c, Modifier.weight(1f))
+          OtherAlarmWords(c, refused != null, Modifier.weight(1f))
           EverydayValue(clockText(c, use24), size = 56)
         }
       } else {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
           EverydayValue(clockText(c, use24), size = 56)
-          OtherAlarmWords(c, Modifier.fillMaxWidth())
+          OtherAlarmWords(c, refused != null, Modifier.fillMaxWidth())
         }
       }
     }
+    refused?.let { ToolsText(it) }
     SkippedRing(skip, enabled = enabled, onUndo = onUndoSkip)
     // On one line where they fit. The turned Mini's right column is too narrow for three: Remove goes below.
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -326,10 +328,14 @@ internal fun OtherAlarmRow(alarm: MoreAlarms.Alarm, enabled: Boolean, use24: Boo
 }
 
 @Composable
-private fun OtherAlarmWords(config: AlarmConfig.Config, modifier: Modifier) {
+private fun OtherAlarmWords(config: AlarmConfig.Config, refused: Boolean, modifier: Modifier) {
   Column(modifier) {
     EverydayTitle(otherAlarmSubtitle(config))
-    ToolsStatus(if (config.enabled) "Alarm enabled" else "Alarm off", active = config.enabled)
+    ToolsStatus(when {
+      !config.enabled -> "Alarm off"
+      refused -> "Alarm needs attention"
+      else -> "Alarm enabled"
+    }, active = config.enabled && !refused)
   }
 }
 

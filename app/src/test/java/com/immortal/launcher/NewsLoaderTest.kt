@@ -7,12 +7,15 @@
 package com.immortal.launcher
 
 import android.content.Context
+import java.io.File
+import java.nio.file.Files
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -214,12 +217,18 @@ class NewsLoaderTest {
     ).forEach { assertFalse(it, NewsFeed.looksLikeFeed(it)) }
   }
 
-  /** A [NewsFeedReader] on a real [HttpCache] over fake preferences; [answers] is what each address sends. */
-  private class Site(var answers: Map<String, String?>) {
+  private val folders = ArrayList<File>()
+
+  @After fun removeFolders() = folders.forEach { it.deleteRecursively() }
+
+  /** A [NewsFeedReader] on a real [HttpCache] in a folder of its own; [answers] is what each address sends. */
+  private inner class Site(var answers: Map<String, String?>) {
     // Made first: it stubs a mock of its own, which can't happen inside another stubbing.
     private val prefs = ScreensaverTestPrefs()
+    private val folder = Files.createTempDirectory("news-loader-test").toFile().also { folders += it }
     val context: Context = mock(Context::class.java).also {
       `when`(it.getSharedPreferences(anyString(), anyInt())).thenReturn(prefs)
+      `when`(it.noBackupFilesDir).thenReturn(folder)
     }
     val downloads = ArrayList<String>()
     var elapsed = 5_000L
