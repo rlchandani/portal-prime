@@ -127,7 +127,8 @@ internal object HaDashboardGuard {
     val e = CcEntity(action.id, "", mapOf("friendly_name" to action.name, "entity_id" to ids.orEmpty()))
     val call = CcCalls.run(e)
     val clear = ids != null || action.id in r.approved
-    if (clear && asking.isEmpty() && CcPolicy.ask(e, call, r.settings, r.scenesSeen) == CcPolicy.Ask.NONE)
+    if (clear && asking.isEmpty() &&
+        CcPolicy.ask(e, call, r.settings, r.scenesSeen, known.mapValues { entity(it.value) }) == CcPolicy.Ask.NONE)
       return Verdict.Send(now)
     if (r.settings.kids) return Verdict.Refuse(KIDS)
     val plain = question(now, e, call, CcPolicy.Ask.CONFIRM, r.car)
@@ -164,18 +165,7 @@ internal object HaDashboardGuard {
 
   /** The tile as Control Center's rules read it. */
   fun entity(d: HaDashboardApi.Detail): CcEntity = CcEntity(d.entityId, d.state,
-      mapOf("friendly_name" to d.friendlyName, "device_class" to doorClass(d)))
-
-  /**
-   * The class the rules go by. A cover that is a door counts as a garage, and so does one Home Assistant gave no class
-   * but somebody called a garage ("Garagentor" too) or a gate.
-   */
-  private fun doorClass(d: HaDashboardApi.Detail): String? {
-    if (d.domain != "cover") return d.deviceClass
-    if (d.deviceClass != null) return if (d.deviceClass == "door") "garage" else d.deviceClass
-    val text = "${d.entityId} ${d.friendlyName}".lowercase()
-    return if ("garage" in text || "gate" in text.split(NOT_LETTERS)) "garage" else null
-  }
+      mapOf("friendly_name" to d.friendlyName, "device_class" to d.deviceClass))
 
   /** [s] on [d] as the rules read it, with Control Center's guard when it is the car's. */
   private fun deviceCall(d: HaDashboardApi.Detail, s: Service, car: CcTeslaIds): CcCall {
@@ -211,7 +201,6 @@ internal object HaDashboardGuard {
   private const val KIDS = "Not available in kids mode"
   /** So many things are named in a scene's question. */
   private const val NAMED = 3
-  private val NOT_LETTERS = Regex("[^a-z]+")
   /** Whole words, with "_" between words as in ids: never "card" or "cargo". */
   private val CAR_WORDS = Regex("(?<![a-z0-9])(car|vehicle|tesla|model[ _-]?[3ysx])(?![a-z0-9])")
   private val CAR_COVERS = listOf("frunk" to CcCarRole.FRUNK, "trunk" to CcCarRole.TRUNK, "charge_port" to CcCarRole.CHARGE_PORT)

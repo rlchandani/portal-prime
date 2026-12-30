@@ -31,30 +31,30 @@ class ControlCenterTeslaPolicyTest {
     assertEquals(CcPolicy.Ask.CONFIRM, CcPolicy.ask(frunk, CcTeslaCalls.cover(frunk, true, "Frunk"), s))
     assertEquals(CcPolicy.Ask.CONFIRM, CcPolicy.ask(trunk, CcTeslaCalls.cover(trunk, true, "Trunk"), s))
     assertEquals(CcPolicy.Ask.CONFIRM, CcPolicy.ask(port, CcTeslaCalls.cover(port, true, "Charge port"), s))
-    assertEquals("needs confirm first", CcPolicy.refusal(lock, CcTeslaCalls.unlock(lock), relaxed, false, none))
-    assertNull(CcPolicy.refusal(lock, CcTeslaCalls.unlock(lock), s, true, none))
+    assertEquals("needs confirm first", CcPolicy.refusal(lock, CcTeslaCalls.unlock(lock), relaxed, false, scenesSeen = none))
+    assertNull(CcPolicy.refusal(lock, CcTeslaCalls.unlock(lock), s, true, scenesSeen = none))
     // An unknown entity can't sneak a confirm-first call through either.
-    assertNotNull(CcPolicy.refusal(null, CcTeslaCalls.press(horn, "x").copy(guard = CcGuard.CONFIRM), s, false, none))
+    assertNotNull(CcPolicy.refusal(null, CcTeslaCalls.press(horn, "x").copy(guard = CcGuard.CONFIRM), s, false, scenesSeen = none))
   }
 
   @Test fun everydayCommands_goStraightThrough() {
     assertEquals(CcPolicy.Ask.NONE, CcPolicy.ask(lock, CcTeslaCalls.lock(lock), s))
     assertEquals(CcPolicy.Ask.NONE, CcPolicy.ask(trunk, CcTeslaCalls.cover(trunk, false, "Trunk"), s))
-    assertNull(CcPolicy.refusal(charge, CcTeslaCalls.charge(charge, true), s, false, none))
-    assertNull(CcPolicy.refusal(limit, CcTeslaCalls.limit(limit, 85), s, false, none))
-    assertNull(CcPolicy.refusal(horn, CcTeslaCalls.press(horn, "Horn honked"), s, false, none))
-    assertNull(CcPolicy.refusal(null, CcTeslaCalls.press(horn, "Horn honked"), s, false, none))
+    assertNull(CcPolicy.refusal(charge, CcTeslaCalls.charge(charge, true), s, false, scenesSeen = none))
+    assertNull(CcPolicy.refusal(limit, CcTeslaCalls.limit(limit, 85), s, false, scenesSeen = none))
+    assertNull(CcPolicy.refusal(horn, CcTeslaCalls.press(horn, "Horn honked"), s, false, scenesSeen = none))
+    assertNull(CcPolicy.refusal(null, CcTeslaCalls.press(horn, "Horn honked"), s, false, scenesSeen = none))
   }
 
   @Test fun kidsMode_neverSendsCarCommands_evenConfirmed() {
     val unlocked = s.copy(portalMode = ControlCenterConfig.MODE_KIDS, kidsHideLocks = false)
     listOf(CcTeslaCalls.charge(charge, true), CcTeslaCalls.limit(limit, 90), CcTeslaCalls.press(horn, "Horn"),
         CcTeslaCalls.lock(lock), CcTeslaCalls.unlock(lock)).forEach { call ->
-      assertEquals("kids mode · car is look only", CcPolicy.refusal(call.entityId?.let { CcEntity(it, "x") }, call, unlocked, true, none))
+      assertEquals("kids mode · car is look only", CcPolicy.refusal(call.entityId?.let { CcEntity(it, "x") }, call, unlocked, true, scenesSeen = none))
     }
-    assertTrue(CcPolicy.refusal(charge, CcTeslaCalls.charge(charge, true), kids, false, none) != null)
+    assertTrue(CcPolicy.refusal(charge, CcTeslaCalls.charge(charge, true), kids, false, scenesSeen = none) != null)
     // The house's own switches are unaffected.
-    assertNull(CcPolicy.refusal(CcEntity("switch.fan", "off"), CcCalls.power(CcEntity("switch.fan", "off"), true), kids, false, none))
+    assertNull(CcPolicy.refusal(CcEntity("switch.fan", "off"), CcCalls.power(CcEntity("switch.fan", "off"), true), kids, false, scenesSeen = none))
   }
 
   @Test fun carCommands_haveNoUndo() {

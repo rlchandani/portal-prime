@@ -107,6 +107,9 @@ class HaDashboardGuardTest {
     assertEquals("Open the frunk?", title(tap(haDetail("cover.car_frunk", state = "closed"), relaxed)))
     assertEquals("Open the trunk?", title(tap(trunk, relaxed)))
     sends(trunk.copy(state = "open"), tap(trunk.copy(state = "open"), relaxed))
+    // Home Assistant files the car's trunk as a door: the house's question isn't asked for it.
+    val filed = haDetail("cover.car_trunk", state = "open", cls = "door")
+    sends(filed, tap(filed))
     assertTrue(tap(trunk, kids) is Verdict.Refuse)
   }
 
@@ -182,6 +185,8 @@ class HaDashboardGuardTest {
     assertEquals("This also opens or closes Big door and controls the water.", about("cover.big_door", "switch.water_main"))
     assertEquals("This also opens or closes Porch.", about("cover.porch"))
     assertEquals("Open Porch?", title(tap(door.copy(state = "closed"))))
+    sends(door, tap(door, asks.copy(askGarage = false)))
+    assertTrue(tap(door, kids) is Verdict.Refuse)
     assertEquals("This also changes the alarm.", about("alarm_control_panel.home"))
     // In no room: known by its id alone.
     assertEquals("This also controls the water.", text(decide(scene("Quiet", "switch.water_main"), haHouse(), asks, seen)))
@@ -195,6 +200,9 @@ class HaDashboardGuardTest {
     val shade = scene("Quiet", "cover.blind")
     assertEquals("This also opens or closes Blind.", text(decide(shade, haHouse(), asks, seen)))
     assertEquals(Verdict.Send(shade), decide(shade, haHouse(haArea("hall", blind("open"))), asks, seen))
+    val garageBlind = scene("Quiet", "cover.garage_blind")
+    val garage = haHouse(haArea("garage", haDetail("cover.garage_blind", state = "open", cls = "blind")))
+    assertEquals(Verdict.Send(garageBlind), decide(garageBlind, garage, asks, seen))
   }
 
   @Test fun `a scene with the car's lock asks with the unlock question off`() {

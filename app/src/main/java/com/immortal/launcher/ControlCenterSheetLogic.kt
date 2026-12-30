@@ -88,10 +88,13 @@ internal object CcSheetLogic {
     return if (sensors.any { it.isOn }) "Motion now" to true else "No one here" to false
   }
 
+  /** A camera named like a garage may stand in for [e]'s own; it doesn't show a house door somewhere else. */
+  fun garageCameraFits(e: CcEntity): Boolean = e.deviceClass != "door"
+
   /** The garage camera: one in the same plan room, else a camera named like a garage. */
   fun garageCamera(s: CcUiState, e: CcEntity): String? {
     val inRoom = s.plan?.roomOf(e.id)?.devices?.map { it.entityId }?.firstOrNull { it.startsWith("camera.") }
-    return (inRoom ?: s.entities.keys.firstOrNull { it.startsWith("camera.") && "garage" in it })
+    return (inRoom ?: s.entities.keys.firstOrNull { garageCameraFits(e) && it.startsWith("camera.") && "garage" in it })
         ?.takeIf { id -> s.entity(id)?.let { !CcPolicy.hidden(it, s.settings) } != false }
   }
 
