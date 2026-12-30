@@ -355,6 +355,32 @@ class CalendarFeedDiskTest {
     assertEquals(feed, disk.get(url))
   }
 
+  @Test fun aFileThatIsFarTooLongIsNotReadButGoes() {
+    start().put(url, feed)
+    val file = saved().single()
+    java.io.RandomAccessFile(file, "rw").use { it.setLength(CalendarFeedDisk.MAX_BYTES * 2L) }
+    var loads = 0
+    val disk = CalendarFeedDisk({ dir }, { used }, { warnings += it }, { nowMs }, storeOf = { target, sharing ->
+      object : YtSecureStore by storeOf(target, sharing) {
+        override fun load(): String? {
+          loads++
+          return null
+        }
+      }
+    })
+    assertNull(disk.get(url))
+    assertEquals(0, loads)
+    assertEquals(emptyList<File>(), saved())
+  }
+
+  @Test fun aCalendarOfTheFullSizeThatDoesNotCompressIsStillRead() {
+    val random = java.util.Random(1)
+    val noise = String(CharArray(CalendarFeedDisk.MAX_BYTES) { (random.nextInt(95) + 32).toChar() })
+    val disk = start()
+    disk.put(url, noise)
+    assertTrue(noise == disk.get(url))
+  }
+
   @Test fun aSealedTextOfAnotherKindCountsAsNone() {
     start().put(url, feed)
     for (text in listOf("", "calendar", "$nowMs\n5\nnot base64!", "$nowMs\n9\n", "$nowMs\n-1\n", "\n\n")) {
