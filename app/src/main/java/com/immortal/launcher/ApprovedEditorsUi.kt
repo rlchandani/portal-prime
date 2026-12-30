@@ -52,7 +52,10 @@ internal fun ApprovedEditorsField(
     label: String, value: String, onChange: (String) -> Unit,
     placeholder: String = label, secret: Boolean = false, numeric: Boolean = false,
     enabled: Boolean = true,
+    /** Dots for the password in it, and a "Show password" that ends when the page is left. */
+    cameraAddress: Boolean = false,
 ) {
+    val password = if (cameraAddress) rememberCameraPasswordShown(value) else null
     var revealed by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val doneEndsTyping = LocalDoneEndsTyping.current
@@ -68,14 +71,17 @@ internal fun ApprovedEditorsField(
                     enabled = enabled, singleLine = true,
                     textStyle = TextStyle(color = IosLabel, fontSize = 26.sp, lineHeight = 36.sp),
                     keyboardOptions = KeyboardOptions(keyboardType = when {
-                        secret -> KeyboardType.Password
+                        secret || cameraAddress -> KeyboardType.Password
                         numeric -> KeyboardType.Number
                         else -> KeyboardType.Text
                     }),
                     keyboardActions = if (doneEndsTyping) KeyboardActions(onDone = { focus.clearFocus() })
                         else KeyboardActions.Default,
-                    visualTransformation = if (secret && !revealed) PasswordVisualTransformation()
-                        else VisualTransformation.None,
+                    visualTransformation = when {
+                        secret && !revealed -> PasswordVisualTransformation()
+                        password != null && !password.shown -> CameraAddressDots
+                        else -> VisualTransformation.None
+                    },
                     cursorBrush = SolidColor(IosBlue),
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 78.dp)
                         .semantics { contentDescription = label }
@@ -88,6 +94,12 @@ internal fun ApprovedEditorsField(
             }
             if (secret) ApprovedEditorsButton(if (revealed) "Hide" else "Show",
                 enabled = enabled) { revealed = !revealed }
+        }
+        // Below the field, which needs the whole width of a narrow column.
+        if (password != null) {
+            Spacer(Modifier.height(14.dp))
+            ApprovedEditorsButton(if (password.shown) "Hide password" else "Show password",
+                enabled = enabled && CameraAddress.hasSecret(value), onClick = password::toggle)
         }
     }
 }

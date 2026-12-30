@@ -15,7 +15,7 @@ import org.json.JSONObject
  * Saved RTSP camera streams for the camera viewer (kitchen Portal showing the
  * driveway/door cam). Stored as a JSON array in SharedPrefs. URLs are plain
  * `rtsp://user:pass@host:554/path` strings, played by Android's built-in MediaPlayer
- * (which supports RTSP natively — no extra library or GMS needed).
+ * (which supports RTSP natively — no extra library or GMS needed). On the screen only as [CameraAddress] gives them.
  */
 object CameraConfig {
 
@@ -23,7 +23,10 @@ object CameraConfig {
   private const val KEY = "cameras"
   private const val TAG = "CameraConfig"
 
-  data class Camera(val id: Long, val name: String, val url: String)
+  data class Camera(val id: Long, val name: String, val url: String) {
+    /** For logs and error texts: the address may have a password in it. */
+    override fun toString(): String = "Camera(id=$id)"
+  }
 
   private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 

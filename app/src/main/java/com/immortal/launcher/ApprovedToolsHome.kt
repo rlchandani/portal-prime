@@ -275,7 +275,8 @@ internal fun ToolsCamerasContent() {
             primary = true, enabled = !draft.busy) { draft.add(appContext) }
     }) {
         ToolsField("Camera name (optional)", draft.name, { draft.name = it; draft.error = null })
-        ToolsField("Stream address", draft.url, { draft.url = it; draft.error = null })
+        ToolsField("Stream address", draft.url, { draft.url = it; draft.error = null },
+            cameraAddress = true)
         ToolsText("Use a compatible RTSP stream from your camera. The stream connects only when you choose View camera.",
             secondary = true)
         draft.error?.let { ToolsHomeError(it) }

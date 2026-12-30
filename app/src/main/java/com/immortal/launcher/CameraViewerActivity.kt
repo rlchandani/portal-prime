@@ -151,7 +151,7 @@ internal fun CameraControlsContent(onDismiss: () -> Unit) {
     var removal by remember { mutableStateOf<CameraConfig.Camera?>(null) }
     Column {
         ApprovedEditorsCollection("Your cameras", cameras, key = { it.id }) { camera ->
-            ApprovedEditorsCollectionRow(camera.name, camera.url,
+            ApprovedEditorsCollectionRow(camera.name, CameraAddress.host(camera.url),
                 onRemove = { removal = camera }, action = "View", onAction = {
                     context.startActivity(cameraStreamIntent(context, camera.id))
                 })
@@ -173,7 +173,7 @@ internal fun CameraControlsContent(onDismiss: () -> Unit) {
         }) {
             ApprovedEditorsField("Name (optional)", name, { name = it; error = null })
             Divider()
-            ApprovedEditorsField("RTSP URL", url, { url = it; error = null })
+            ApprovedEditorsField("RTSP URL", url, { url = it; error = null }, cameraAddress = true)
         }
     }
     removal?.let { camera ->
