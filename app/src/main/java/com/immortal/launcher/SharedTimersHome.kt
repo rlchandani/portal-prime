@@ -34,12 +34,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.ceil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -48,12 +51,14 @@ private val WidgetPresetMinutes = listOf(1, 5, 10)
 private val DialogPresetMinutes = listOf(1, 5, 10, 15, 30)
 private const val MINUTE_MS = 60_000L
 private val ChipMinHeight = 64.dp
+private val MoreTimersLine = 28.sp
+private val MoreTimersGap = 12.dp
 
 /**
  * Home "Timers" widget: the household timers (started here, in another room or on the phone).
- * Shows the next one to end with Pause/Resume and +1 min (Stop while it rings), how many more are
- * running, and quick 1/5/10 minute starts when none is, behind the timers used often here if that is
- * switched on ([TimerFavouritesConfig]). The header opens [ApprovedHomeTimerEditor].
+ * Shows the next one to end with Pause/Resume and +1 min (Stop while it rings), as many of the others
+ * as fit whole and how many are left. When none runs: quick 1/5/10 minute starts, behind the timers used
+ * often here if that is switched on ([TimerFavouritesConfig]). The header opens [ApprovedHomeTimerEditor].
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -73,15 +78,9 @@ internal fun SharedTimersWidget(modifier: Modifier = Modifier) {
             onOften = { scope.launch { startOften(context, it) } }, onRemove = { scope.launch { removeOften(context, it) } },
             onCustom = { showCustom = true })
       } else {
-        SharedTimerClockText(first, view.clock, 48)
-        Text("${first.name} · ${sharedTimerSubtitle(first)}", color = ApprovedHomePalette.Secondary, fontSize = 22.sp,
-            lineHeight = 30.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          SharedTimerControls(first) { action -> scope.launch { sharedTimerAct(context, action, first.id) } }
+        TimerCardRunning(first, view.timers.drop(1), view.clock, room) { action ->
+          scope.launch { sharedTimerAct(context, action, first.id) }
         }
-        val more = view.timers.size - 1
-        if (more > 0) Text(if (more == 1) "1 more timer" else "$more more timers", color = ApprovedHomePalette.Secondary,
-            fontSize = 20.sp, lineHeight = 28.sp, modifier = Modifier.padding(top = 12.dp))
       }
     }
   }
@@ -147,6 +146,63 @@ private fun TimerCardStarts(
       }
     }
   }
+}
+
+private enum class RunningPart { FIRST, OTHERS, MORE }
+
+/** The next timer to end with its controls, then a line for each of the [others] that fits whole, then how many are left. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TimerCardRunning(
+    first: SharedTimer, others: List<SharedTimer>, clock: State<Long>, room: Int, onAct: (SharedTimerAction) -> Unit,
+) {
+  SubcomposeLayout(Modifier.fillMaxWidth()) { constraints ->
+    val width = Constraints(maxWidth = constraints.maxWidth)
+    val top = subcompose(RunningPart.FIRST) {
+      Column(Modifier.fillMaxWidth()) {
+        SharedTimerClockText(first, clock, 48)
+        Text("${first.name} · ${sharedTimerSubtitle(first)}", color = ApprovedHomePalette.Secondary, fontSize = 22.sp,
+            lineHeight = 30.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          SharedTimerControls(first, onAct = onAct)
+        }
+      }
+    }.map { it.measure(width) }
+    val lines = subcompose(RunningPart.OTHERS) { others.forEach { key(it.id) { OtherTimerLine(it, clock) } } }.map { it.measure(width) }
+    val topHeight = top.sumOf { it.height }
+    // One line of text is never taller than its line height.
+    val moreHeight = MoreTimersGap.roundToPx() + ceil(MoreTimersLine.toPx()).toInt()
+    val shown = TimerCardFit.others(lines.map { it.height }, moreHeight, room - topHeight)
+    val more = if (shown == lines.size) emptyList()
+        else subcompose(RunningPart.MORE) { MoreTimers(lines.size - shown) }.map { it.measure(width) }
+    val parts = top + lines.take(shown) + more
+    layout(constraints.maxWidth, parts.sumOf { it.height }) {
+      var y = 0
+      parts.forEach { part ->
+        part.placeRelative(0, y)
+        y += part.height
+      }
+    }
+  }
+}
+
+/** "Pasta · Kitchen   04:12" */
+@Composable
+private fun OtherTimerLine(timer: SharedTimer, clock: State<Long>) {
+  Row(Modifier.fillMaxWidth().padding(top = 12.dp).semantics(mergeDescendants = true) { },
+      verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Text("${timer.name} · ${timer.room}", color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp,
+        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    // Outside the shortened text: a clock that stands still must say why.
+    if (timer.paused) Text("Paused", color = ApprovedHomePalette.Secondary, fontSize = 20.sp, lineHeight = 28.sp, maxLines = 1)
+    SharedTimerClockText(timer, clock, 26)
+  }
+}
+
+@Composable
+private fun MoreTimers(count: Int) {
+  Text(if (count == 1) "1 more timer" else "$count more timers", color = ApprovedHomePalette.Secondary, fontSize = 20.sp,
+      lineHeight = MoreTimersLine, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = MoreTimersGap))
 }
 
 /** Every household timer with its controls, plus starts (Home widget header, widget Settings). */

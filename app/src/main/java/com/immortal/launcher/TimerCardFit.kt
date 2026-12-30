@@ -31,4 +31,14 @@ internal object TimerCardFit {
       (often.size downTo 1).firstOrNull { count ->
         linesHeight(lines(often.take(count) + fixed, gap, maxWidth).size, lineHeight, gap) <= room
       } ?: 0
+
+  /**
+   * How many of the other timers ([heights], in order) get a whole line in [room]. When not all do, the line that
+   * says how many are left ([more] high) keeps its place too.
+   */
+  fun others(heights: List<Int>, more: Int, room: Int): Int {
+    if (heights.sum() <= room) return heights.size
+    var left = room - more
+    return heights.takeWhile { height -> left -= height; left >= 0 }.size
+  }
 }
