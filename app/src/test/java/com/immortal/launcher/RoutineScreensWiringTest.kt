@@ -34,4 +34,8 @@ class RoutineScreensWiringTest {
         "if (!upright) screen.chime?.let { ChimeBubble(it, screen.quiet, Modifier.align(Alignment.TopCenter).padding(top = 150.dp)) }")
     assertEquals("one bubble per layout", 2, Regex("ChimeBubble\\(").findAll(takeover).count())
   }
+
+  @Test fun theCardsPictureKeepsToTheSizeThatClearsTheTickCircle() =
+      assertHas(function(source("RoutineTakeoverScreen.kt"), "PictureCard"),
+          "RoutineTakeoverLayout.pictureMaxDp(grid, c.label, label, fontScale).dp", "sizeIn(maxWidth = pictureMax, maxHeight = pictureMax)")
 }

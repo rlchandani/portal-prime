@@ -114,10 +114,25 @@ internal object RoutineTakeoverLayout {
 
   /** The picture's side once [type] has taken its lines, dp. */
   fun pictureDp(grid: Grid, text: String, type: Type, fontScale: Float): Float {
-    val lines = lines(text, type.sp, fontScale, grid.cardWidthDp - 2 * grid.padXDp).coerceAtMost(type.maxLines)
-    val room = grid.cardHeightDp - 2 * grid.padYDp - grid.gapDp - lines * type.lineSp * fontScale
-    return room.coerceIn(0f, grid.pictureMaxDp)
+    val room = grid.cardHeightDp - 2 * grid.padYDp - grid.gapDp - labelHeightDp(grid, text, type, fontScale)
+    return room.coerceIn(0f, pictureMaxDp(grid, text, type, fontScale))
   }
+
+  /**
+   * The largest picture over this label. A single upright row is high enough for the full size, but a tall label pushes
+   * the picture up to the tick circle: then it stays below the circle, or gets small enough to stand beside it.
+   */
+  fun pictureMaxDp(grid: Grid, text: String, type: Type, fontScale: Float): Float {
+    if (!grid.upright || grid.rows.size > 1) return grid.pictureMaxDp
+    val circle = grid.checkPadDp + grid.checkDp
+    val beside = grid.cardWidthDp - 2 * circle
+    // Picture and label stand in the middle of the card, so what is free above the picture is free below the label too.
+    val below = grid.cardHeightDp - 2 * circle - grid.gapDp - labelHeightDp(grid, text, type, fontScale)
+    return maxOf(beside, below).coerceIn(0f, grid.pictureMaxDp)
+  }
+
+  private fun labelHeightDp(grid: Grid, text: String, type: Type, fontScale: Float): Float =
+      lines(text, type.sp, fontScale, grid.cardWidthDp - 2 * grid.padXDp).coerceAtMost(type.maxLines) * type.lineSp * fontScale
 
   /** The width kept for the clock, the same at every hour, so the name beside it never wraps anew. */
   fun clockWidthDp(fontScale: Float): Float = widthDp(WIDEST_CLOCK, CLOCK_SP, fontScale)

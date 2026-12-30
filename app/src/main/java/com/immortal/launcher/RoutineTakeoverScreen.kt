@@ -228,6 +228,7 @@ private fun PictureCard(c: RoutineCard, done: Boolean, fresh: Boolean, grid: Rou
   val shape = RoundedCornerShape(grid.cornerDp.dp)
   val fontScale = LocalDensity.current.fontScale
   val label = remember(grid, c.label, fontScale) { RoutineTakeoverLayout.label(grid, c.label, fontScale) }
+  val pictureMax = remember(grid, c.label, label, fontScale) { RoutineTakeoverLayout.pictureMaxDp(grid, c.label, label, fontScale).dp }
   val picScale by animateFloatAsState(if (done) 0.9f else 1f, tween(300), label = "pic")
   val pop = remember(c.id) { Animatable(1f) }
   LaunchedEffect(done, fresh) { if (done && fresh) { pop.snapTo(0.6f); pop.animateTo(1f, tween(350)) } }
@@ -238,7 +239,7 @@ private fun PictureCard(c: RoutineCard, done: Boolean, fresh: Boolean, grid: Rou
     Column(Modifier.fillMaxSize().padding(horizontal = grid.padXDp.dp, vertical = grid.padYDp.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(grid.gapDp.dp, Alignment.CenterVertically)) {
       Image(painterResource(RoutinePictureRes.pic(c.pic)), null,
-          Modifier.weight(1f, fill = false).sizeIn(maxWidth = grid.pictureMaxDp.dp, maxHeight = grid.pictureMaxDp.dp).aspectRatio(1f).scale(picScale),
+          Modifier.weight(1f, fill = false).sizeIn(maxWidth = pictureMax, maxHeight = pictureMax).aspectRatio(1f).scale(picScale),
           alpha = if (done) 0.5f else 1f)
       // Labels stay 64 sp (PM: readable from 3 m) and wrap or ellipsize; only the upright Mini may go smaller.
       Text(c.label, color = if (done) RoutineColors.Muted else RoutineColors.Text, fontSize = label.sp.sp, lineHeight = label.lineSp.sp,
