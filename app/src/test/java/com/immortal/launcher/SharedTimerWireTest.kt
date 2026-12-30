@@ -62,6 +62,25 @@ class SharedTimerWireTest {
     assertNull("long forgotten", SharedTimerWire.decode(JSONObject(body.toString()).put("age", SharedTimer.TOMBSTONE_MS), 9_000_000L))
   }
 
+  @Test fun onlyAnEndingThatSaysWhenItWasIsTakenAsSomebodysDoing() {
+    val rung = SharedTimerOps.ring(pasta, sentAt, kitchen)!!
+    val stopped = SharedTimerWire.encode(SharedTimerOps.stop(rung, sentAt, kitchen)!!, sentAt)
+    assertFalse(SharedTimerWire.decode(stopped, 0L)!!.settled)
+    fun fromOlder(body: JSONObject) = SharedTimerWire.decode(JSONObject(body.toString()).apply { remove("age") }, 0L)!!
+    assertTrue(fromOlder(stopped).settled)
+    val cancelled = SharedTimerWire.encode(SharedTimerOps.cancel(pasta, sentAt, kitchen)!!, sentAt)
+    assertFalse("nobody cancels by himself", fromOlder(cancelled).settled)
+  }
+
+  @Test fun theStoreRemembersWhoEndedIt() {
+    val rung = SharedTimerOps.ring(pasta, sentAt, kitchen)!!
+    val both = listOf(SharedTimerOps.stop(rung, sentAt, kitchen)!!, SharedTimerOps.settle(rung.copy(id = "bbbbbbbb"), sentAt, kitchen)!!)
+    val text = SharedTimerWire.encodeStore(both)
+    assertEquals(both, SharedTimerWire.decodeStore(text))
+    val older = org.json.JSONArray(text).apply { getJSONObject(0).remove("z") }.toString()
+    assertTrue("an older version didn't say", SharedTimerWire.decodeStore(older).first().settled)
+  }
+
   @Test fun longestTimerFitsOneSignedDatagram() {
     val long = pasta.copy(name = "N".repeat(DinnerWire.MAX_NAME), room = "R".repeat(DinnerWire.MAX_NAME),
         origin = "o".repeat(64), by = "b".repeat(64), seq = Long.MAX_VALUE / 4, durationMs = SharedTimer.MAX_DURATION_MS)

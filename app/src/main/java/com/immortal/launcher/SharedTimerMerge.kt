@@ -10,14 +10,15 @@ package com.immortal.launcher
  * Household convergence rules for [SharedTimer]s, pure so every device (and the tests) agree.
  * Last writer wins by ([SharedTimer.seq], state rank, [SharedTimer.by]); an identical version is a
  * duplicate (a repeat datagram or a second relay) and changes nothing — in particular it does not
- * re-anchor a running countdown.
+ * re-anchor a running countdown. A [SharedTimer.settled] ending is the exception: it loses to a change made without
+ * knowing of it.
  */
 internal object SharedTimerMerge {
   enum class Outcome { APPLIED, DUPLICATE, STALE, REJECTED }
 
   data class Result(val timers: List<SharedTimer>, val outcome: Outcome, val before: SharedTimer?, val after: SharedTimer?)
 
-  private val order = compareBy<SharedTimer>({ it.seq }, { it.state.rank }, { it.by })
+  private val order = compareBy<SharedTimer>({ it.seq }, { it.state.rank }, { !it.settled }, { it.by })
 
   /** Positive when [a] should replace [b]. */
   fun compare(a: SharedTimer, b: SharedTimer): Int = order.compare(a, b)
@@ -33,6 +34,9 @@ internal object SharedTimerMerge {
     }
     val c = compare(incoming, local)
     return when {
+      givesWay(local, incoming) -> Result(timers.map { if (it.id == incoming.id) incoming else it }, Outcome.APPLIED, local, incoming)
+      // No answer: the sender would only repeat itself.
+      givesWay(incoming, local) -> Result(timers, Outcome.DUPLICATE, local, local)
       c > 0 -> {
         // The same ring, heard from another room: it goes on from when it began here, or it would never time out.
         val sameRing = local.seq == incoming.seq && local.state == SharedTimerState.RINGING && incoming.state == SharedTimerState.RINGING
@@ -43,6 +47,14 @@ internal object SharedTimerMerge {
       else -> Result(timers, Outcome.STALE, local, local)
     }
   }
+
+  /**
+   * Whether [ending], settled by a device alone, stands for less than [change]. It took two steps, the ring and its
+   * end, from the timer both rooms knew; a pause since then is one step from there and a resume two. The copies from
+   * before are further behind, so a timer that is really over doesn't come back.
+   */
+  private fun givesWay(ending: SharedTimer, change: SharedTimer): Boolean = ending.settled && change.seq >= ending.seq - 1 &&
+      (change.state == SharedTimerState.PAUSED || change.state == SharedTimerState.RUNNING)
 
   /**
    * Drops tombstones older than [SharedTimer.TOMBSTONE_MS] (and any from a clock jump backwards), and the oldest past
@@ -59,10 +71,10 @@ internal object SharedTimerMerge {
 
   /**
    * What another Portal should hear when one of the two was away: live timers, and the endings it may have missed. Not
-   * one that is due this moment or has rung out: each room settles those by itself.
+   * one that is due this moment, has rung out or was settled here: each room does that by itself.
    */
   fun toTell(timers: List<SharedTimer>, nowMs: Long): List<SharedTimer> = prune(timers, nowMs).filterNot {
-    it.state == SharedTimerState.RUNNING && it.remaining(nowMs) == 0L
+    it.settled || it.state == SharedTimerState.RUNNING && it.remaining(nowMs) == 0L
   } - unanswered(timers, nowMs).toSet()
 
   /** Ringing timers nobody stopped within [SharedTimer.RING_TIMEOUT_MS]. */

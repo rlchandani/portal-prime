@@ -79,7 +79,9 @@ class SharedTimerRulesTest {
     val missed = SharedTimerOps.create("bbbbbbbb", "Tea", "Kitchen", self, 60_000L, now - 120_000L, self)!!
     val plan = SharedTimerStartup.plan(listOf(future, missed), emptyList(), now, self, "Kitchen")
     assertEquals(listOf(future), plan.arm)
-    assertEquals(SharedTimerState.DONE, plan.timers.first { it.id == missed.id }.state)
+    val over = plan.timers.first { it.id == missed.id }
+    assertEquals(SharedTimerState.DONE, over.state)
+    assertTrue("nobody stopped it", over.settled)
     assertTrue(plan.reshow.isEmpty())
   }
 
@@ -89,7 +91,9 @@ class SharedTimerRulesTest {
     val stale = SharedTimerOps.ring(base.copy(id = "bbbbbbbb"), now - SharedTimer.RING_TIMEOUT_MS, self)!!
     val plan = SharedTimerStartup.plan(listOf(fresh, stale), emptyList(), now, self, "Kitchen")
     assertEquals(listOf(fresh.id), plan.reshow.map { it.id })
-    assertEquals(SharedTimerState.DONE, plan.timers.first { it.id == stale.id }.state)
+    val over = plan.timers.first { it.id == stale.id }
+    assertEquals(SharedTimerState.DONE, over.state)
+    assertTrue("nobody stopped it", over.settled)
   }
 
   @Test fun kitchenTimersFromBeforeSharedTimersJoinTheHousehold() {
