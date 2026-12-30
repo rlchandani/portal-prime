@@ -7,7 +7,6 @@
 package com.immortal.launcher
 
 import android.content.Context
-import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,7 +20,6 @@ import kotlinx.coroutines.launch
  * main: they write the store).
  */
 internal object RemindersFeature {
-  private const val TAG = "HearthpaneReminders"
   @Volatile private var installed = false
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -35,9 +33,11 @@ internal object RemindersFeature {
     }
     RemoteFeatureRoutes.register(RemindersRoute.PATH, RemindersRoute)
     HouseholdBus.register(ReminderPeerAuth.SIGNAL_TYPE) { ctx, message -> ReminderSync.onSignal(ctx, message) }
-    runCatching { ReminderStore.ensureLoaded(app) }.onFailure { Log.w(TAG, "could not load reminders", it) }
-    ReminderSync.signal(app)
-    ReminderAlerts.start(app)
+    // Alerts first, so nothing about the network can hold them back; their first check also finds what came due meanwhile.
+    StartupLoad().run("Reminders", load = { ReminderStore.ensureLoaded(app) }, after = {
+      ReminderAlerts.start(app)
+      ReminderSync.signal(app)
+    })
     scope.launch { WhosThere.state.collect { ReminderAlerts.onWhoChanged(it) } }
   }
 
