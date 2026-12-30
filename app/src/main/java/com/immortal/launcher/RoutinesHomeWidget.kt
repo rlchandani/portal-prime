@@ -72,8 +72,11 @@ internal fun RoutinesHomeWidget(modifier: Modifier = Modifier) {
       ApprovedHomeWidgetMessage(empty.second)
     } else BoxWithConstraints(Modifier.fillMaxWidth()) {
       val rows = list.map { r -> r to RoutineSchedule.widgetStatus(r, runs, now, use24) }
-      val statusSp = RoutinesCardText.statusSp(rows.map { statusText(it.second) }, maxWidth.value, LocalDensity.current.fontScale)
-      Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { rows.forEach { (r, status) -> WidgetRow(r, status, statusSp) } }
+      val fitted = RoutinesCardText.fit(rows.map { statusText(it.second) },
+          maxWidth.value - RoutinesCardText.PICTURE_DP - RoutinesCardText.GAP_DP, LocalDensity.current.fontScale)
+      Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        rows.forEachIndexed { i, (r, status) -> WidgetRow(r, status.tone, fitted.lines[i], fitted.sp) }
+      }
     }
   }
   if (sheet) RoutinesSheet(read.doc ?: RoutineDoc(0, emptyList(), emptyList()), runs, now, use24, unreadable = read.doc == null) {
@@ -85,13 +88,13 @@ private fun statusText(status: RoutineSchedule.Status) =
     (if (status.tone == RoutineSchedule.Tone.DONE) "✓ " else "") + status.text
 
 @Composable
-private fun WidgetRow(r: Routine, status: RoutineSchedule.Status, statusSp: Int) {
+private fun WidgetRow(r: Routine, tone: RoutineSchedule.Tone, status: String, statusSp: Int) {
   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(RoutinesCardText.GAP_DP.dp)) {
     Image(painterResource(RoutinePictureRes.pic(r.cards.firstOrNull()?.pic ?: "shirt")), null, Modifier.size(RoutinesCardText.PICTURE_DP.dp))
     Column(Modifier.weight(1f)) {
       Text(r.name, color = ApprovedHomePalette.Text, fontSize = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      Text(statusText(status), fontSize = statusSp.sp, maxLines = 1,
-          overflow = TextOverflow.Ellipsis, color = when (status.tone) {
+      Text(status, fontSize = statusSp.sp, maxLines = 2,
+          overflow = TextOverflow.Ellipsis, color = when (tone) {
             RoutineSchedule.Tone.LIVE, RoutineSchedule.Tone.DONE -> RoutineColors.Green
             RoutineSchedule.Tone.NORMAL -> ApprovedHomePalette.Secondary
           })
@@ -148,7 +151,10 @@ private fun SheetHeading(stacked: Boolean, onClose: () -> Unit) {
   if (stacked) hint(Modifier.padding(top = 8.dp))
 }
 
-/** One routine: pictures, name and times, Start now. Stacked, the pictures go under the rest and the name may wrap. */
+/**
+ * One routine: pictures, name and times, Start now. Stacked, the pictures go under the rest and the name may wrap;
+ * with large text Start now goes last, so the name has the whole width.
+ */
 @Composable
 private fun SheetRow(r: Routine, status: String, use24: Boolean, layout: RoutinesListLayout, canStart: Boolean,
     onStart: () -> Unit) {
@@ -163,9 +169,12 @@ private fun SheetRow(r: Routine, status: String, use24: Boolean, layout: Routine
         Text("${RoutineSchedule.daysText(r.days)}, ${RoutineDates.clock(r.start, use24)} to " +
             "${RoutineDates.clock(r.end, use24)}. $status", color = RoutineColors.Muted, fontSize = 22.sp)
       }
-      SheetButton("Start now", solid = true, enabled = canStart, onClick = onStart)
+      if (!layout.buttonBelow) SheetButton("Start now", solid = true, enabled = canStart, onClick = onStart)
     }
     if (layout.stacked) SheetPictures(r, layout.pictures)
+    if (layout.buttonBelow) Box(Modifier.align(Alignment.End)) {
+      SheetButton("Start now", solid = true, enabled = canStart, onClick = onStart)
+    }
   }
 }
 

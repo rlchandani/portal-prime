@@ -41,6 +41,13 @@ internal object RoutineTakeoverLayout {
   private const val WIDEST_CLOCK = "12:45"
   private const val CARD_WIDTH_DP = 380 // one or two cards don't stretch across the room
   private const val LOW_CARD_DP = 200
+
+  const val CHEER_GAP_DP = 22
+  private const val CHEER_PICTURE_DP = 150f
+  private const val MIN_CHEER_PICTURE_DP = 120f
+  private const val CHEER_TITLE_SP = 150
+  private const val MIN_CHEER_TITLE_SP = 60
+
   private const val DOES_NOT_FIT = Int.MAX_VALUE
 
   fun upright(cls: LayoutClass): Boolean = cls == LayoutClass.COMPACT_PORTRAIT
@@ -114,10 +121,25 @@ internal object RoutineTakeoverLayout {
 
   /** The picture's side once [type] has taken its lines, dp. */
   fun pictureDp(grid: Grid, text: String, type: Type, fontScale: Float): Float {
-    val lines = lines(text, type.sp, fontScale, grid.cardWidthDp - 2 * grid.padXDp).coerceAtMost(type.maxLines)
-    val room = grid.cardHeightDp - 2 * grid.padYDp - grid.gapDp - lines * type.lineSp * fontScale
-    return room.coerceIn(0f, grid.pictureMaxDp)
+    val room = grid.cardHeightDp - 2 * grid.padYDp - grid.gapDp - labelHeightDp(grid, text, type, fontScale)
+    return room.coerceIn(0f, pictureMaxDp(grid, text, type, fontScale))
   }
+
+  /**
+   * The largest picture over this label. A single upright row is high enough for the full size, but a tall label pushes
+   * the picture up to the tick circle: then it stays below the circle, or gets small enough to stand beside it.
+   */
+  fun pictureMaxDp(grid: Grid, text: String, type: Type, fontScale: Float): Float {
+    if (!grid.upright || grid.rows.size > 1) return grid.pictureMaxDp
+    val circle = grid.checkPadDp + grid.checkDp
+    val beside = grid.cardWidthDp - 2 * circle
+    // Picture and label stand in the middle of the card, so what is free above the picture is free below the label too.
+    val below = grid.cardHeightDp - 2 * circle - grid.gapDp - labelHeightDp(grid, text, type, fontScale)
+    return maxOf(beside, below).coerceIn(0f, grid.pictureMaxDp)
+  }
+
+  private fun labelHeightDp(grid: Grid, text: String, type: Type, fontScale: Float): Float =
+      lines(text, type.sp, fontScale, grid.cardWidthDp - 2 * grid.padXDp).coerceAtMost(type.maxLines) * type.lineSp * fontScale
 
   /** The width kept for the clock, the same at every hour, so the name beside it never wraps anew. */
   fun clockWidthDp(fontScale: Float): Float = widthDp(WIDEST_CLOCK, CLOCK_SP, fontScale)
@@ -141,6 +163,24 @@ internal object RoutineTakeoverLayout {
     val perRow = (names.size downTo 3).firstOrNull { fits(it, TAB_NAME_SP) } ?: 2
     val sp = (TAB_NAME_SP downTo MIN_TAB_NAME_SP).firstOrNull { fits(perRow, it) } ?: MIN_TAB_NAME_SP
     return Tabs(perRow, tabWidth(perRow), sp)
+  }
+
+  /** The "All done!" screen: [columns] pictures of [pictureDp] in a row, and the size of its title. */
+  data class Cheer(val columns: Int, val pictureDp: Float, val titleSp: Int, val titleLineSp: Int)
+
+  /**
+   * Everything keeps its full size where it fits. Else the pictures get a little smaller in their one row, or, when that
+   * would make them tiny, stand in two rows; the title gets smaller until it stays on one line.
+   */
+  fun cheer(cards: Int, title: String, windowDp: Float, fontScale: Float): Cheer {
+    val content = windowDp - 2 * SIDE_DP
+    fun side(columns: Int) = ((content - CHEER_GAP_DP * (columns - 1)) / columns).coerceIn(0f, CHEER_PICTURE_DP)
+    val one = cards.coerceAtLeast(1)
+    val columns = if (side(one) >= MIN_CHEER_PICTURE_DP) one else (one + 1) / 2
+    // The estimate is on the wide side, so the title may use the whole window before it has to shrink.
+    val sp = if (widthDp(title, CHEER_TITLE_SP, fontScale) <= windowDp) CHEER_TITLE_SP
+        else (CHEER_TITLE_SP downTo MIN_CHEER_TITLE_SP).firstOrNull { widthDp(title, it, fontScale) <= content } ?: MIN_CHEER_TITLE_SP
+    return Cheer(columns, side(columns), sp, (sp * 160 + CHEER_TITLE_SP - 1) / CHEER_TITLE_SP)
   }
 
   private fun lineOf(sp: Int) = (sp * 70 + LABEL_SP - 1) / LABEL_SP

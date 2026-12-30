@@ -12,6 +12,7 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -233,25 +234,35 @@ private fun KidRoutines(p: WhosTherePerson, read: RoutinesHomeRead) {
   }
   val use24 = rememberUse24HourClock()
   val rows = remember(read, p.name, use24) { WhosThereKidDay.routines(read.doc, read.runs, read.now, p.name, use24) }
-  if (rows.isEmpty()) ApprovedHomeWidgetMessage("Make a picture routine for ${p.name} in Portal Toolkit")
-  rows.forEach { KidRoutineRow(it) }
+  if (rows.isEmpty()) {
+    ApprovedHomeWidgetMessage("Make a picture routine for ${p.name} in Portal Toolkit")
+    return
+  }
+  BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val fontScale = LocalDensity.current.fontScale
+    val room = WhosThereKidDay.statusRoomDp(rows, maxWidth.value, fontScale)
+    val fitted = RoutinesCardText.fit(rows.map { it.status.text }, room, fontScale)
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+      rows.forEachIndexed { i, row -> KidRoutineRow(row, fitted.lines[i], fitted.sp) }
+    }
+  }
 }
 
 /** Only the running routine looks like a button and is one: a tap brings its pictures back. */
 @Composable
-private fun KidRoutineRow(row: WhosThereKidDay.RoutineRow) {
+private fun KidRoutineRow(row: WhosThereKidDay.RoutineRow, status: String, statusSp: Int) {
   val shape = RoundedCornerShape(22.dp)
   val base = Modifier.fillMaxWidth().heightIn(min = 84.dp)
   val look = if (row.live) base.clip(shape).background(ApprovedHomePalette.Chrome)
       .tvFocusable(shape, focusScale = 1f, ringColor = ApprovedHomePalette.Accent, onClickLabel = "open") { RoutineEngine.reopen() }
       else base.semantics(mergeDescendants = true) {}
-  Row(look.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+  Row(look.padding(horizontal = WhosThereKidDay.ROW_PADDING_DP.dp), verticalAlignment = Alignment.CenterVertically) {
     Column(Modifier.weight(1f)) {
       Text(row.routine.name, color = ApprovedHomePalette.Text, fontSize = 27.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
           overflow = TextOverflow.Ellipsis)
-      Text(row.status.text, color = if (row.status.tone == RoutineSchedule.Tone.LIVE) WtGreen else ApprovedHomePalette.Secondary,
-          fontSize = 20.sp, maxLines = 1)
+      Text(status, color = if (row.status.tone == RoutineSchedule.Tone.LIVE) WtGreen else ApprovedHomePalette.Secondary,
+          fontSize = statusSp.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
-    Text("${row.done} of ${row.routine.cards.size}", color = ApprovedHomePalette.Text, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+    Text(row.count, color = ApprovedHomePalette.Text, fontSize = WhosThereKidDay.COUNT_SP.sp, fontWeight = FontWeight.Medium)
   }
 }

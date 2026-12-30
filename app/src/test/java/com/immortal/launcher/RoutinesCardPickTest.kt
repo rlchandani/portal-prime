@@ -115,35 +115,78 @@ class RoutinesCardPickTest {
   private fun rowIn(windowDp: Int) = windowDp * 0.8f - 2 * 48 - 2 * RoutinesListLayout.ROW_PADDING_DP
 
   @Test fun uprightSmallPortalPutsThePicturesOnTheirOwnLine() {
-    listOf(1f, 1.3f).forEach { assertEquals(RoutinesListLayout(true, 6), RoutinesListLayout.of(rowIn(800), it)) }
+    assertEquals(RoutinesListLayout(true, 6), RoutinesListLayout.of(rowIn(800), 1f))
+    assertEquals(RoutinesListLayout(true, 6, buttonBelow = true), RoutinesListLayout.of(rowIn(800), 1.3f))
+  }
+
+  /** "Start now" takes 64 dp and 130 sp, and the name is 34 sp. */
+  @Test fun aLongWordOfTheNameIsNeverBrokenOnTheSmallPortal() {
+    for (window in listOf(800, 1280)) for (scale in listOf(1f, 1.15f, 1.3f)) {
+      val row = rowIn(window)
+      val layout = RoutinesListLayout.of(row, scale)
+      val pictures = if (layout.stacked) 0f else 366f + RoutinesListLayout.ROW_GAP_DP
+      val button = if (layout.buttonBelow) 0f else 64 + 130 * scale + RoutinesListLayout.ROW_GAP_DP
+      val word = RoutineTakeoverLayout.widthDp("Grandmother's", 34, scale)
+      assertTrue("$window dp at $scale: $layout", word <= row - pictures - button)
+    }
   }
 
   @Test fun turnedSmallPortalStaysSideBySideUntilTheTextIsLarge() {
     assertFalse(RoutinesListLayout.of(rowIn(1280), 1f).stacked)
-    assertTrue(RoutinesListLayout.of(rowIn(1280), 1.3f).stacked)
+    assertEquals("Start now stays beside the name", RoutinesListLayout(true, 6), RoutinesListLayout.of(rowIn(1280), 1.3f))
   }
 
   @Test fun aVeryNarrowRowShowsOnlyThePicturesThatFit() {
-    assertEquals(RoutinesListLayout(true, 3), RoutinesListLayout.of(180f, 1f))
-    assertEquals(RoutinesListLayout(true, 1), RoutinesListLayout.of(20f, 1f))
+    assertEquals(RoutinesListLayout(true, 3, buttonBelow = true), RoutinesListLayout.of(180f, 1f))
+    assertEquals(RoutinesListLayout(true, 1, buttonBelow = true), RoutinesListLayout.of(20f, 1f))
   }
 
   // --- The line under each name ---
 
   private val longTexts = listOf("Today, 7:15 PM", "Wednesday, 12:45 PM", "Wed 16 Nov, 12:45 PM", "✓ Done at 12:45 PM", "Closed at 12:45 PM")
 
-  @Test fun onTheStandardCardTheStatusKeepsItsSize() {
-    listOf(1f, 1.3f).forEach { assertEquals(20, RoutinesCardText.statusSp(longTexts, 456f - 60f, it)) }
+  /** The text beside the picture, from the card's width. */
+  private fun room(cardDp: Float) = cardDp - 60f - RoutinesCardText.PICTURE_DP - RoutinesCardText.GAP_DP
+  private fun fit(vararg texts: String, card: Float = 322f, scale: Float = 1.3f) = RoutinesCardText.fit(texts.toList(), room(card), scale)
+
+  @Test fun onTheStandardCardTheStatusKeepsItsSizeAndWords() {
+    listOf(1f, 1.3f).forEach {
+      assertEquals(RoutinesCardText.Fitted(20, longTexts), RoutinesCardText.fit(longTexts, room(456f), it))
+    }
   }
 
-  @Test fun inTheNarrowColumnAmOrPmIsNeverCutOff() {
-    val row = 322f - 60f
-    val room = row - RoutinesCardText.PICTURE_DP - RoutinesCardText.GAP_DP
-    for (scale in listOf(1f, 1.3f)) {
-      val sp = RoutinesCardText.statusSp(longTexts, row, scale)
-      longTexts.forEach { assertTrue("$it at $scale", RoutineTakeoverLayout.widthDp(it, sp, scale) <= room) }
+  @Test fun inTheNarrowColumnNoTextIsCutOffOrTiny() {
+    for (roomDp in listOf(room(322f), 197f, 140f)) for (scale in listOf(1f, 1.15f, 1.3f)) {
+      val fitted = RoutinesCardText.fit(longTexts + "Tomorrow, 12:45 PM", roomDp, scale)
+      assertTrue("$roomDp dp at $scale: $fitted", fitted.sp >= 16)
+      fitted.lines.forEach {
+        assertTrue("$it, $roomDp dp at $scale", RoutineTakeoverLayout.lines(it, fitted.sp, scale, roomDp) <= 2)
+        assertTrue(it, it.endsWith("PM"))
+      }
     }
-    assertEquals(20, RoutinesCardText.statusSp(listOf("Today, 7:15 PM"), row, 1f))
-    assertEquals("24 hours need less room", 20, RoutinesCardText.statusSp(listOf("Today, 19:15"), row, 1.3f))
+    assertEquals(20, fit("Today, 7:15 PM", scale = 1f).sp)
+    assertEquals("24 hours need less room", 20, fit("Today, 19:15").sp)
+    assertEquals("smaller before shorter", listOf("Wednesday, 12:45 PM"), fit("Wednesday, 12:45 PM", scale = 1f).lines)
+  }
+
+  @Test fun onAChildsOwnCardTheTimeIsWholeBesideTheCount() {
+    val rows = longTexts.map {
+      WhosThereKidDay.RoutineRow(morning, RoutineSchedule.Status(it, RoutineSchedule.Tone.NORMAL), done = 0, live = false)
+    }
+    for (card in listOf(322f, 456f)) for (scale in listOf(1f, 1.3f)) {
+      val room = WhosThereKidDay.statusRoomDp(rows, card - 2 * 28, scale)
+      val count = RoutineTakeoverLayout.widthDp(rows[0].count, WhosThereKidDay.COUNT_SP, scale)
+      assertEquals(card - 2 * 28, 2 * WhosThereKidDay.ROW_PADDING_DP + room + count, 0.01f)
+      val fitted = RoutinesCardText.fit(longTexts, room, scale)
+      assertTrue("$card dp at $scale: $fitted", fitted.sp >= 16)
+      fitted.lines.forEach { assertTrue("$it, $card dp at $scale", RoutineTakeoverLayout.lines(it, fitted.sp, scale, room) <= 2) }
+    }
+  }
+
+  @Test fun largeTextShortensOnlyTheLineThatIsTooLong() {
+    assertEquals(RoutinesCardText.Fitted(20, listOf("Today, 19:15", "Wed, 12:45 PM")), fit("Today, 19:15", "Wednesday, 12:45 PM"))
+    assertEquals(listOf("16 Nov, 12:45 PM", "\u2713 Done 12:45 PM", "Closed 12:45 PM", "Tomorrow 7:15 AM"),
+        fit("Wed 16 Nov, 12:45 PM", "\u2713 Done at 12:45 PM", "Closed at 12:45 PM", "Tomorrow, 7:15 AM").lines)
+    assertEquals("the time stays whole on the second line", listOf("Tomorrow 12:45\u00A0PM"), fit("Tomorrow, 12:45 PM").lines)
   }
 }

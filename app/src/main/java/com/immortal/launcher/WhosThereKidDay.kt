@@ -91,7 +91,16 @@ internal object WhosThereKidDay {
   }
 
   /** One routine row; [live] = it is the one running now, so a tap can bring it back. */
-  data class RoutineRow(val routine: Routine, val status: RoutineSchedule.Status, val done: Int, val live: Boolean)
+  data class RoutineRow(val routine: Routine, val status: RoutineSchedule.Status, val done: Int, val live: Boolean) {
+    val count: String get() = "$done of ${routine.cards.size}"
+  }
+
+  const val ROW_PADDING_DP = 20
+  const val COUNT_SP = 24
+
+  /** What the widest "2 of 5" at the end of the rows leaves for the line under the name. */
+  fun statusRoomDp(rows: List<RoutineRow>, rowWidthDp: Float, fontScale: Float): Float =
+      rowWidthDp - 2 * ROW_PADDING_DP - (rows.maxOfOrNull { RoutineTakeoverLayout.widthDp(it.count, COUNT_SP, fontScale) } ?: 0f)
 
   /**
    * The routines for the child called [name] that matter most at [nowMs]: the running one, then what still starts

@@ -82,6 +82,54 @@ class RoutineTakeoverLayoutTest {
     }
   }
 
+  @Test fun uprightThePictureNeverSlidesUnderTheTickCircle() {
+    everyUprightScreen { what, scale, g ->
+      for (label in builtIn + longLabels) {
+        val type = Layout.label(g, label, scale)
+        val picture = Layout.pictureDp(g, label, type, scale)
+        val lines = Layout.lines(label, type.sp, scale, g.cardWidthDp - 2 * g.padXDp)
+        val top = (g.cardHeightDp - picture - g.gapDp - lines * type.lineSp * scale) / 2
+        val circle = g.checkPadDp + g.checkDp
+        val beside = (g.cardWidthDp - picture) / 2 >= circle - 0.01f
+        assertTrue("$what: '$label' has a $picture dp picture $top dp from the top", beside || top >= circle - 0.01f)
+      }
+    }
+  }
+
+  @Test fun uprightOneRowKeepsTheFullPictureWhereItIsClear() {
+    val tall = Layout.grid(true, content, 660f, 2)
+    assertEquals(250f, Layout.pictureDp(tall, "Shoes", Layout.label(tall, "Shoes", 1f), 1f), 0f)
+    val low = Layout.grid(true, content, 520f, 2)
+    val type = Layout.label(low, "Brush teeth", 1.3f)
+    assertEquals("beside the circle", 370f - 2 * (84 + 22), Layout.pictureDp(low, "Brush teeth", type, 1.3f), 0.01f)
+    for (cards in 1..2) {
+      val other = Layout.grid(false, content, 520f, cards)
+      assertEquals("the other screens", 250f, Layout.pictureMaxDp(other, "Brush teeth", type, 1.3f), 0f)
+    }
+  }
+
+  @Test fun theCheerFitsEveryScreenWithEveryNumberOfCards() {
+    for (window in listOf(800f, 1280f, 1920f)) for (scale in scales) for (cards in 1..RoutineCodec.MAX_CARDS) {
+      val cheer = Layout.cheer(cards, "All done!", window, scale)
+      val what = "$window dp, font $scale, $cards cards: $cheer"
+      val used = cheer.columns * cheer.pictureDp + (cheer.columns - 1) * Layout.CHEER_GAP_DP
+      assertTrue(what, used <= window - 2 * Layout.SIDE_DP + 0.01f)
+      assertTrue(what, cheer.pictureDp >= 120f)
+      assertTrue(what, cards <= 2 * cheer.columns)
+      assertTrue(what, Layout.widthDp("All done!", cheer.titleSp, scale) <= window)
+      assertTrue(what, cheer.titleSp * scale >= 150f)
+    }
+  }
+
+  @Test fun theCheerLooksTheSameWhereItAlreadyFitted() {
+    fun full(cards: Int) = Layout.Cheer(cards, 150f, 150, 160)
+    for (cards in 1..4) assertEquals(full(cards), Layout.cheer(cards, "All done!", 800f, 1f))
+    for (cards in 1..7) assertEquals(full(cards), Layout.cheer(cards, "All done!", 1280f, 1.3f))
+    for (cards in 1..8) assertEquals(full(cards), Layout.cheer(cards, "All done!", 1920f, 1.3f))
+    assertEquals("eight stay in one row on the turned Mini", 8, Layout.cheer(8, "All done!", 1280f, 1f).columns)
+    assertEquals("six stand in two rows upright", 3, Layout.cheer(6, "All done!", 800f, 1f).columns)
+  }
+
   @Test fun uprightLabelsStayLargeAndShrinkOnlyWhenTheyMust() {
     val two = Layout.grid(true, content, gridHeight(1280, 1f, "School morning", shortKids.take(2), false), 4)
     assertEquals(64, Layout.label(two, "Brush teeth", 1f).sp)
