@@ -366,6 +366,40 @@ class AlarmUnreadableTest {
     }
   }
 
+  /** [recover] arms the light itself; arming it before that must hide nothing from it. */
+  @Test fun anOverdueLightThatCantBeReadComesOnOrIsReportedMissed() {
+    for (damaged in listOf(true, false)) for (rescheduled in listOf(true, false)) for (minutesAgo in listOf(3, 30))
+      for (days in listOf(AlarmDays.EVERY_DAY, emptySet())) AlarmTestDevice().use {
+        val case = "$damaged $rescheduled $minutesAgo $days"
+        light(days)
+        val due = System.currentTimeMillis() - minutesAgo * 60_000L
+        AlarmLedgerStore.edit(context) { l ->
+          l.copy(armed = l.armed.mapValues { (_, a) -> a.copy(atMs = due, setAtMs = due - 1) })
+        }
+        if (damaged) damageFile(sunrise) else failToOpen(sunrise)
+        reboot()
+        if (rescheduled) SunriseScheduler.reschedule(context)
+        val before = System.currentTimeMillis()
+        AlarmScheduler.recover(context)
+        if (minutesAgo == 3) {
+          assertTrue(case, armed[SUNRISE_RC]!!.atMs in before..System.currentTimeMillis())
+          assertTrue(case, ledger().missed.isEmpty())
+        } else {
+          assertEquals(case, listOf(AlarmLedger.Missed(WakeLightState.LEDGER_ID, WakeLightState.LABEL, due)), ledger().missed)
+          assertEquals(case, first.takeIf { days.isNotEmpty() }, armed[SUNRISE_RC]?.atMs)
+          AlarmScheduler.recover(context)
+          assertEquals("$case: said once", 1, ledger().missed.size)
+        }
+      }
+  }
+
+  @Test fun startingArmsTheLightOnceThroughRecover() {
+    for (name in listOf("ImmortalApp", "BootReceiver")) {
+      val source = java.io.File("src/main/java/com/immortal/launcher/$name.kt").readText()
+      assertTrue(name, "AlarmScheduler.recover(" in source && "SunriseScheduler" !in source)
+    }
+  }
+
   /** As the switch on the page, and the phone, turn it off. */
   @Test fun aLightThatCantBeOpenedIsPutOutByItsSwitch() = device.use {
     light()
