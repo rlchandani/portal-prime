@@ -46,8 +46,6 @@ internal class PhotoSyncLibrary(
   private var unsaved = false
   /** Received photos that are only in memory. */
   private var unsavedPhotos = 0
-  /** When the photos were first seen was lost with a damaged [stateFile]; until the next scan. */
-  private var seenLost = false
   /** False until this process has scanned [folder] once: until then [index] would understate what is here. */
   @Volatile var scanned = false; private set
 
@@ -84,12 +82,11 @@ internal class PhotoSyncLibrary(
     for ((file, hash) in hashed) {
       if (file in clashCopies) continue
       if (hash in present) continue // the same photo twice under two names counts once
-      present[hash] = Known(hash, file.name, file.length(), known[hash]?.seen ?: firstSeen(file, nowMs))
+      present[hash] = Known(hash, file.name, file.length(), known[hash]?.seen ?: nowMs)
       if (present.size >= PhotoSyncIndex.MAX_ENTRIES) break
     }
     // Still here, only not readable just now: not deleted.
     known.values.filter { it.name in unreadable && it.hash !in present }.forEach { present[it.hash] = it }
-    seenLost = false
     val deleted = previousKeys.filter { it !in present }
     val newTombs = deleted.map { Tombstone(it, nowMs, self, deletesShared) }
     known = present
@@ -105,9 +102,6 @@ internal class PhotoSyncLibrary(
     if (changed || unsaved || nextCache != previousCache) save()
     return changed
   }
-
-  /** Taken for new, a photo from before the damage would outlive its deletion on another Portal. */
-  private fun firstSeen(file: File, nowMs: Long): Long = if (seenLost) file.lastModified().coerceIn(0L, nowMs) else nowMs
 
   /** Keeps other Portals' shared deletions (so they travel on) after an exchange. */
   @Synchronized fun mergeReceived(received: List<Tombstone>, nowMs: Long) {
@@ -220,7 +214,6 @@ internal class PhotoSyncLibrary(
     loaded = true
     if (raw == null) return
     if (raw.isBlank()) { // cut off before a byte was written
-      seenLost = true
       unsaved = true
       return
     }
@@ -240,7 +233,6 @@ internal class PhotoSyncLibrary(
     (parts["cache"] as? JSONObject)?.let { c ->
       c.keys().forEach { k -> c.optString(k).takeIf(PhotoSyncIndex::validHash)?.let { hashCache[k] = it } }
     }
-    seenLost = damaged
     val tombs = rows("tombs")
     tombstones = tombs.mapNotNull(::tombstone)
     if (damaged || tombstones.size < tombs.size) {
