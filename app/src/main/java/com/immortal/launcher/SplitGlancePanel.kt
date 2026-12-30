@@ -85,7 +85,7 @@ internal class SplitGlancePanel(
   private val weatherRange = text(17f, 400).apply { visibility = View.GONE }
   private val nextColumn = column()
   private val nextTitle = text(24f, 500).apply { ellipsize = TextUtils.TruncateAt.END }
-  private val nextTime = text(17f, 400)
+  private val nextTime = text(17f, 400).apply { ellipsize = TextUtils.TruncateAt.END }
   private var accent = HearthReadability.EMBER
   private var accentFade: ValueAnimator? = null
   /** 0 = day ink, 1 = the dark room's warm, dimmed ink (mock night veil); see [setNight]. */

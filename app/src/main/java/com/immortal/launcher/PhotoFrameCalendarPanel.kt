@@ -116,8 +116,8 @@ internal class PhotoFrameCalendarPanel(
       val events = if (testSourceOn) ScreensaverTestSource.events(now)
           else if (settings.usesCalendar) agenda.events else emptyList()
       val next = SplitGlancePanel.nextEvent(events, now)
-      val pattern = if (ImmortalSettings.use24HourClock(context)) "H:mm" else "h:mm a"
-      splitPanel()?.setNext(next?.title, next?.let { SimpleDateFormat(pattern, Locale.getDefault()).format(Date(it.startMillis)) })
+      splitPanel()?.setNext(next?.title,
+          next?.let { PhotoFrameDashboard.whenLabel(it, now, ImmortalSettings.use24HourClock(context)) })
       return
     }
     if (!settings.usesCalendar && !testSourceOn) {
@@ -159,17 +159,19 @@ internal class PhotoFrameCalendarPanel(
     for (ev in shown.take(visible)) {
       // Day header whenever the day changes (and always in agenda mode, which spans
       // arbitrary dates). A single-day range needs no per-day header.
-      val key = dayKey(ev.startMillis)
+      // What began before today and is still on belongs to today.
+      val dayMs = maxOf(ev.startMillis, now)
+      val key = dayKey(dayMs)
       if (key != lastDayKey && (agenda || settings.calendarRange != CalendarFeed.RANGE_DAY)) {
         val header = views.text(13f * scale, 0x99FFFFFF.toInt(), false)
         header.typeface = Typeface.DEFAULT_BOLD
-        header.text = dayHeader(ev.startMillis).uppercase(Locale.getDefault())
+        header.text = dayHeader(dayMs, now).uppercase(Locale.getDefault())
         val hlp = LinearLayout.LayoutParams(WRAP, WRAP)
         hlp.topMargin = if (rows.childCount == 0) 0 else views.dp(12)
         rows.addView(header, hlp)
       }
       lastDayKey = key
-      rows.addView(buildEventRow(ev))
+      rows.addView(buildEventRow(ev, now))
     }
     if (more > 0) {
       val extra = views.text(15f * scale, 0x99FFFFFF.toInt(), false)
@@ -224,7 +226,7 @@ internal class PhotoFrameCalendarPanel(
   /** Title width cap inside a compact card (px); 0 = the shipped 360-unit cap. */
   private var compactTitleMax = 0
 
-  private fun buildEventRow(ev: CalendarFeed.Event): View {
+  private fun buildEventRow(ev: CalendarFeed.Event, now: Long): View {
     val row = LinearLayout(context)
     row.orientation = LinearLayout.HORIZONTAL
     row.gravity = Gravity.CENTER_VERTICAL
@@ -232,7 +234,13 @@ internal class PhotoFrameCalendarPanel(
     rowLp.topMargin = views.dp(6)
 
     val time = views.text(17f * scale, Color.WHITE, false)
-    time.text = if (ev.allDay) "All day" else timeLabel(ev.startMillis)
+    val use24 = ImmortalSettings.use24HourClock(context)
+    val sinceEarlier = PhotoFrameDashboard.beganBeforeToday(ev, now)
+    time.text = when {
+      ev.allDay -> "All day"
+      sinceEarlier -> "Now"
+      else -> HouseholdClock.time(ev.startMillis, use24)
+    }
     time.width = views.dp((96 * scale).toInt())
 
     val title = views.text(17f * scale, Color.WHITE, false)
@@ -240,18 +248,29 @@ internal class PhotoFrameCalendarPanel(
     title.text = ev.title
     title.maxLines = 1
     title.ellipsize = TextUtils.TruncateAt.END
-    title.maxWidth = if (ScreensaverLayout.grid(ScreensaverLayout.of(context)) != null && compactTitleMax > 0)
+    val textMax = if (ScreensaverLayout.grid(ScreensaverLayout.of(context)) != null && compactTitleMax > 0)
       compactTitleMax else views.dp((360 * scale).toInt())
+    title.maxWidth = textMax
 
     row.addView(time)
-    row.addView(title)
+    val until = if (sinceEarlier) PhotoFrameDashboard.untilLabel(ev, now, use24) else null
+    row.addView(if (until == null) title else withLineBelow(title, until, textMax))
     row.layoutParams = rowLp
     return row
   }
 
-  private fun timeLabel(millis: Long): String {
-    val pattern = if (ImmortalSettings.use24HourClock(context)) "H:mm" else "h:mm a"
-    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(millis))
+  /** [title] over a small [line]: the end time is too long for the narrow time column and would cost the title its width. */
+  private fun withLineBelow(title: TextView, line: String, maxWidthPx: Int): View {
+    val below = views.text(14f * scale, 0xCCFFFFFF.toInt(), false)
+    below.text = line
+    below.maxLines = 1
+    below.ellipsize = TextUtils.TruncateAt.END
+    below.maxWidth = maxWidthPx
+    val column = LinearLayout(context)
+    column.orientation = LinearLayout.VERTICAL
+    column.addView(title)
+    column.addView(below)
+    return column
   }
 
   companion object {
@@ -273,9 +292,9 @@ internal class PhotoFrameCalendarPanel(
     /** A stable per-day key (yyyyDDD) so the renderer can tell when the day changes. */
     fun dayKey(millis: Long): String = SimpleDateFormat("yyyyDDD", Locale.US).format(Date(millis))
 
-    /** "Today" / "Tomorrow" / "Sat, Jun 21" relative to now. */
-    fun dayHeader(millis: Long): String {
-      val day = Calendar.getInstance()
+    /** "Today" / "Tomorrow" / "Sat, Jun 21" relative to [nowMs]. */
+    fun dayHeader(millis: Long, nowMs: Long = System.currentTimeMillis()): String {
+      val day = Calendar.getInstance().apply { timeInMillis = nowMs }
       val today = dayKey(day.timeInMillis)
       day.add(Calendar.DAY_OF_YEAR, 1)
       val tomorrow = dayKey(day.timeInMillis)
