@@ -363,13 +363,47 @@ class HaTileTruthTest {
   }
 
   @Test
-  fun `an accepted toggle that changed nothing says so`() {
+  fun `an accepted toggle that changed nothing says so, a cover says nothing`() {
+    for ((id, raw, says) in listOf(Triple("climate.example", "heat", "No change"), Triple("cover.example", "open", "Open"))) {
+      val before = HaTileTruth().startRead().let { it.read(id, it.clock, state(id, raw)) }
+      val tapped = before.tap(id, 0)
+      val sent = tapped.answered(id, tapped.sending(id)!!, HaReply.DONE, 0).startRead()
+      assertEquals(says, sent.read(id, sent.clock, state(id, raw), lastLook = true).view(id).status)
+    }
+  }
+
+  @Test
+  fun `a cover that moves after a lost reply can be tapped again at once`() {
     val cover = "cover.example"
-    val open = HaTileTruth().startRead().let { it.read(cover, it.clock, state(cover, "open")) }
-    val tapped = open.tap(cover, 0)
-    val sent = tapped.answered(cover, tapped.sending(cover)!!, HaReply.DONE, 0).startRead()
-    assertEquals("No change", sent.read(cover, sent.clock, state(cover, "open"), lastLook = true).view(cover).status)
-    assertEquals("Closing", sent.read(cover, sent.clock, state(cover, "closing"), lastLook = true).view(cover).status)
+    val closed = HaTileTruth().startRead().let { it.read(cover, it.clock, state(cover, "closed")) }
+    val tapped = closed.tap(cover, 0)
+    val lost = tapped.answered(cover, tapped.sending(cover)!!, HaReply.LOST, 4_000).tick(cover, 4_000).startRead()
+    assertEquals("Sending…", lost.view(cover).status)
+    val moving = lost.read(cover, lost.clock, state(cover, "opening"))
+    assertEquals("Opening", moving.view(cover).status)
+    assertTrue(moving.tap(cover, 5_000).sending(cover) != null)
+  }
+
+  @Test
+  fun `a round that overtakes the last look does not leave the tap pending`() = runBlocking {
+    val cover = "cover.example"
+    val house = FakeHouse().apply { put(state(cover, "closed")); onSend = { HaReply.LOST } }
+    val said = mutableListOf<String>()
+    var now = 0L
+    lateinit var tiles: HaTileRunner
+    tiles = HaTileRunner(0, house, pause = { said += tiles.status(cover); now += it }, time = { now })
+    tiles.readAll(listOf(cover))
+    var looks = 0
+    house.beforeAnswer = {
+      if (++looks == HaTileRunner.LOOKS_AFTER_MS.size) {
+        house.beforeAnswer = {}
+        tiles.readAll(listOf(cover)) // begins later, ends first
+      }
+    }
+    tiles.tap(cover)
+    assertEquals("No answer", said.last())
+    assertEquals("Closed", tiles.status(cover))
+    assertTrue(tiles.truth.tap(cover, now).sending(cover) != null)
   }
 
   @Test
