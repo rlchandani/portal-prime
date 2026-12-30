@@ -74,7 +74,8 @@ Toolkit/fleet settings route.
   SHA-256, so the same photo under two names is copied once; a name already used by a
   different photo is saved as `name (2).jpg`.
 - **Deletions** (*Also share deletions*, off by default): when on, deleting a photo on one
-  Portal moves it to `Pictures/Immortal/.photosync-trash` on the others (kept 30 days). A
+  Portal moves it to `Pictures/Immortal/.photosync-trash` on the others (kept until the Portal
+  has been on for 30 days more). After a power cut sync waits until the clock can be trusted. A
   deletion made while the switch was off stays local, and a Portal never re-downloads a photo
   it deleted. A photo added again after a deletion is kept.
   When all photos of an album, or more than half of 20 or more, are gone at once, that looks

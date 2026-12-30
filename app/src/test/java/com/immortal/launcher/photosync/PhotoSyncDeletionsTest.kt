@@ -27,7 +27,7 @@ class PhotoSyncDeletionsTest {
 
   /** What a Portal with this code moves to the trash on getting [body]. */
   private fun trashedHere(mine: Index, body: JSONObject, nowMs: Long): List<String> {
-    val theirs = checkNotNull(PhotoSyncIndex.received(JSONObject(body.toString())))
+    val theirs = checkNotNull(PhotoSyncIndex.received(JSONObject(body.toString()), nowMs))
     return PhotoSyncIndex.toTrash(mine, theirs.tombstones, "third", true, nowMs).map { it.name }
   }
 

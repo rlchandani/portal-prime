@@ -9,9 +9,11 @@ package com.immortal.launcher.photosync
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import com.immortal.launcher.BoundedRead
 import com.immortal.launcher.CallMessageCrypto
+import com.immortal.launcher.ClockTrust
 import com.immortal.launcher.FleetConfig
 import com.immortal.launcher.HouseholdBus
 import com.immortal.launcher.HouseholdKey
@@ -109,8 +111,9 @@ internal object PhotoSync {
     val on = enabled(c)
     if (!on) { statusFlow.value = Status(); return }
     val lib = lib(c) ?: return
+    if (!clockSure()) { publish { it.copy(enabled = true, deletes = deletesOn(c)) }; return }
     File(ALBUM).mkdirs()
-    lib.scan(System.currentTimeMillis(), deletesShared = deletesOn(c))
+    scan(c, lib)
     val index = lib.index()
     publish { it.copy(enabled = true, deletes = deletesOn(c), photos = index.entries.size, lastCheckAt = System.currentTimeMillis()) }
     val host = HouseholdListSync.lanAddress() ?: return
@@ -118,12 +121,19 @@ internal object PhotoSync {
         PhotoSyncWire.Signal(PhotoSyncIndex.digest(index), host, FleetConfig.port(c), index.entries.size)))
   }
 
+  /** Until then no photo gets a time, no deletion is made or followed, and the trash stays. The next cycle asks again. */
+  private fun clockSure(): Boolean = PhotoSyncClock.sure(System.currentTimeMillis(), ClockTrust.waiting)
+
+  private fun scan(context: Context, lib: PhotoSyncLibrary): Boolean =
+      lib.scan(System.currentTimeMillis(), deletesShared = deletesOn(context), steadyMs = SystemClock.elapsedRealtime())
+
   private fun onSignal(context: Context, message: HouseholdMessage) {
     if (!enabled(context)) return
     val signal = PhotoSyncWire.parseSignal(message.body) ?: return
     val peer = Peer(message.from, signal.host, signal.port, peers[message.from]?.name ?: "", System.currentTimeMillis())
     peers[message.from] = peer
     worker.execute {
+      if (!clockSure()) return@execute
       val lib = lib(context) ?: return@execute
       val index = try { lib.index() } catch (e: IOException) { fail("signal", e); return@execute }
       if (PhotoSyncIndex.digest(index) == signal.digest) {
@@ -146,7 +156,7 @@ internal object PhotoSync {
     val lib = lib(context) ?: return
     val self = RemoteCompanionStore.id(context)
     val host = HouseholdListSync.lanAddress() ?: return
-    lib.scan(System.currentTimeMillis(), deletesShared = deletesOn(context)) // send the album as it is now
+    scan(context, lib) // send the album as it is now
     val nonce = PhotoSyncWire.newNonce(random)
     val plain = exchangeBody(context, lib, host)
     val body = JSONObject().put("sealed", PhotoSyncWire.SEAL.seal(key, nonce, com.immortal.launcher.HouseholdSeal.REQUEST, plain.toString())).toString()
@@ -169,6 +179,7 @@ internal object PhotoSync {
     val lib = lib(context) ?: return null
     // Until our first scan our index would read as empty: the peer would conclude we hold nothing.
     // Decline (the peer retries on the next signal) and scan now.
+    if (!clockSure()) return null
     if (!lib.scanned) { noteLocalChange(); return null }
     val host = theirs.optString("h").takeIf(HouseholdListPeerAuth::isPrivateLan)
     val port = theirs.optInt("p", -1).takeIf { it in 1..65535 }
@@ -188,13 +199,13 @@ internal object PhotoSync {
   /** Applies a peer's index: keep its shared deletions, trash what they cover (if on), fetch what we lack. */
   private fun act(context: Context, peer: Peer, theirsJson: JSONObject) {
     val lib = lib(context) ?: return
-    val theirs = PhotoSyncIndex.received(theirsJson) ?: throw IOException("bad index from ${peer.host}")
+    val theirs = PhotoSyncIndex.received(theirsJson, System.currentTimeMillis()) ?: throw IOException("bad index from ${peer.host}")
     if (!PhotoSyncIndex.judged(theirsJson.opt(PhotoSyncIndex.MARK)) && notBelieved.add(peer.id)) {
       Log.i(TAG, "a Portal has an older version: its deletions are not followed")
     }
     // Decide on the album as it is now (a cheap rescan: hashes are cached), never on a stale or
     // not-yet-built index, or we would fetch photos we already hold.
-    lib.scan(System.currentTimeMillis(), deletesShared = deletesOn(context))
+    scan(context, lib)
     if (peer.name.isNotBlank()) peers[peer.id] = peer
     val now = System.currentTimeMillis()
     val self = RemoteCompanionStore.id(context)

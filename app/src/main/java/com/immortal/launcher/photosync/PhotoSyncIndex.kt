@@ -85,9 +85,13 @@ internal object PhotoSyncIndex {
   /** What an exchange sends of [index]. */
   fun body(index: Index): JSONObject = JSONObject().put(MARK, JUDGED).put("index", encode(index))
 
-  /** The index in a [body] another Portal sent, or null as [decode]. Without the [MARK] no deletion in it counts as shared. */
-  fun received(body: JSONObject): Index? {
-    val theirs = decode(body.optJSONObject("index")) ?: return null
+  /**
+   * The index in a [body] another Portal sent, or null as [decode]. Without the [MARK] no deletion in it counts as shared.
+   * One from the future is left out: either clock is wrong, so it can't be compared with when a photo came.
+   */
+  fun received(body: JSONObject, nowMs: Long): Index? {
+    val sent = decode(body.optJSONObject("index")) ?: return null
+    val theirs = sent.copy(tombstones = sent.tombstones.filter { it.at <= nowMs + PhotoSyncClock.JUMP_MS })
     return if (judged(body.opt(MARK))) theirs else theirs.copy(tombstones = notShared(theirs.tombstones))
   }
 
