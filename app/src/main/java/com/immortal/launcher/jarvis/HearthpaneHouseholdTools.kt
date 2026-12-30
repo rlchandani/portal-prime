@@ -20,6 +20,7 @@ import com.immortal.launcher.BriefingInputs
 import com.immortal.launcher.BriefingLoader
 import com.immortal.launcher.BriefingPart
 import com.immortal.launcher.BriefingPolicy
+import com.immortal.launcher.CalendarFeed
 import com.immortal.launcher.CallKind
 import com.immortal.launcher.Calling
 import com.immortal.launcher.CallingStore
@@ -135,7 +136,11 @@ internal object HearthpaneHouseholdTools {
       @Suppress("UNCHECKED_CAST")
       BriefingPart.Ready(f.get(maxOf(0, deadline - System.currentTimeMillis()), TimeUnit.MILLISECONDS) as T)
     }.getOrElse { f.cancel(true); Log.i(TAG, "briefing source late: ${it.javaClass.simpleName}"); BriefingPart.Loading }
-    return local.copy(weather = within(weather), events = within(events))
+    val known = local.copy(weather = within(weather))
+    return when (val calendar = within<CalendarFeed.Result?>(events)) {
+      BriefingPart.Loading -> known
+      is BriefingPart.Ready -> known.withCalendar(calendar.value)
+    }
   }
 
   private fun readsAloud(ctx: Context): Boolean = runCatching {

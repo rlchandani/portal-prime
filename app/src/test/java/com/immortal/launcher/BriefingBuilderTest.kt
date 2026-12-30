@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import android.util.Log
 import java.util.Locale
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
@@ -14,6 +15,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.Mockito
 
 /** The pure briefing builder: sections and spoken text for the shapes a real morning takes. */
 class BriefingBuilderTest {
@@ -90,6 +92,56 @@ class BriefingBuilderTest {
     val b = BriefingBuilder.build(inputs())
     assertEquals(listOf("Nothing on the calendar today"), b.section(BriefingSectionKind.CALENDAR)!!.lines)
     assertTrue(b.spoken!!.contains("Nothing on the calendar today."))
+  }
+
+  private fun read(events: List<CalendarFeed.Event>, unavailable: Boolean): Briefing =
+      BriefingBuilder.build(inputs().withCalendar(CalendarFeed.Result(events, unavailable)))
+
+  @Test fun aGoodReadWithoutEvents_saysNothingToday() {
+    val b = read(emptyList(), unavailable = false)
+    assertEquals(listOf("Nothing on the calendar today"), b.section(BriefingSectionKind.CALENDAR)!!.lines)
+    assertTrue(b.spoken!!, b.spoken!!.endsWith("Nothing on the calendar today."))
+  }
+
+  @Test fun aCalendarThatCannotBeRead_isNeverNothingToday() {
+    // The second has only events of an earlier read, none of them left today.
+    for (events in listOf(emptyList(), listOf(event(6.0, "Already over"), event(30.0, "Tomorrow's thing")))) {
+      val b = read(events, unavailable = true)
+      val c = b.section(BriefingSectionKind.CALENDAR)!!
+      assertEquals(listOf("Couldn't read the calendar"), c.lines)
+      assertTrue(c.muted)
+      assertTrue(b.spoken!!, b.spoken!!.endsWith("I couldn't read the calendar."))
+      assertFalse(b.spoken!!, "Nothing on" in b.spoken!!)
+      assertTrue(b.complete)
+    }
+  }
+
+  @Test fun eventsOfAnEarlierRead_areShownAndSpokenAsUsual() {
+    val events = listOf(event(9.5, "Dentist"))
+    assertEquals(read(events, unavailable = false), read(events, unavailable = true))
+    assertEquals(listOf("9:30  Dentist"), read(events, unavailable = true).section(BriefingSectionKind.CALENDAR)!!.lines)
+  }
+
+  @Test fun withoutACalendarNothingCouldNotBeRead() {
+    val none = inputs().withCalendar(null)
+    assertEquals(BriefingPart.Ready(null), none.events)
+    assertFalse("alendar" in BriefingBuilder.build(none).spoken!!)
+    // While guests are here not even that it couldn't be read.
+    val guests = BriefingBuilder.build(inputs().withCalendar(CalendarFeed.Result(emptyList(), true)).forGuests { true })
+    assertNull(guests.section(BriefingSectionKind.CALENDAR))
+    assertFalse("alendar" in guests.spoken!!)
+  }
+
+  @Test fun theLoaderTellsAFailedReadFromNoCalendar() {
+    val portal = PrefsPortal()
+    assertNull(BriefingLoader.events(portal.context, now) { _, _ -> error("nothing to read") })
+    portal.prefs("immortal_screensaver").edit().putString("calendar_url", "https://example.test/family.ics").commit()
+    val kept = CalendarFeed.Result(listOf(event(9.5, "Dentist")), unavailable = true)
+    assertEquals(kept, BriefingLoader.events(portal.context, now) { _, _ -> kept })
+    Mockito.mockStatic(Log::class.java).use {
+      assertEquals(CalendarFeed.Result(emptyList(), unavailable = true),
+          BriefingLoader.events(portal.context, now) { _, _ -> error("broken") })
+    }
   }
 
   @Test fun noCalendarAdded_pointsToSettings() {

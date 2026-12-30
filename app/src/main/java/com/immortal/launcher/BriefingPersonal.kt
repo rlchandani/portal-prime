@@ -51,4 +51,11 @@ internal data class BriefingPersonalInputs(
     val interests: List<String> = emptyList(),
     /** Kids mode is why private items hide. */
     val kidsMode: Boolean = false,
-)
+    /** The calendar couldn't be read just now: [events] are those of an earlier read, or none ([withDay]). */
+    val eventsUnavailable: Boolean = false,
+) {
+  /** The answer of [loadWhosThereDay]. */
+  fun withDay(day: DayData): BriefingPersonalInputs = copy(
+      events = BriefingPart.Ready(day.events.takeIf { day.source != null }),
+      eventsUnavailable = day.unavailable)
+}

@@ -22,6 +22,9 @@ internal object BriefingCopy {
   const val PERSONAL_REMINDERS = "Your reminders"
   const val PRIVATE_HIDDEN = "Hidden while others may be near"
   const val PRIVATE_HIDDEN_KIDS = "Hidden in Kids mode"
+  /** Said instead of "Nothing today", which nobody can know then. */
+  const val CALENDAR_UNREAD = "Couldn't read the calendar"
+  const val CALENDAR_UNREAD_SPOKEN = "I couldn't read the calendar."
 
   /** The personal briefing's privacy promise (who's there mock). */
   fun personalNote(name: String): String = "Reminders are read aloud only when $name is alone"
