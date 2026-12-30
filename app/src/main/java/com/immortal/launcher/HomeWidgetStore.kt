@@ -87,6 +87,9 @@ object HomeWidgetStore {
   /** The nearest saved countdowns ([CountdownHomeWidget]); only ever added by hand. */
   const val KIND_COUNTDOWN = "countdown"
 
+  /** A bundled quiz question for each day ([QuestionHomeWidget]); only ever added by hand. */
+  const val KIND_QUESTION = "question"
+
   const val DEFAULT_SPAN_X = 2
   const val DEFAULT_SPAN_Y = 2
   const val MAX_SPAN = 4

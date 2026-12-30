@@ -47,6 +47,7 @@ internal fun customWidgetLabel(kind: String): String =
       HomeWidgetStore.KIND_PHOTO_MEMORY -> "Photo Memory"
       HomeWidgetStore.KIND_WIFI -> "Wi-Fi"
       HomeWidgetStore.KIND_COUNTDOWN -> "Countdown"
+      HomeWidgetStore.KIND_QUESTION -> "Question of the day"
       else -> "Widget"
     }
 
@@ -89,6 +90,7 @@ internal fun ApprovedWidgetLibrary(
         Triple(HomeWidgetStore.KIND_WORLD_CLOCK, "World clock", "clock"),
         Triple(HomeWidgetStore.KIND_WORLD_CLOCK_DIGITAL, "Digital world clock", "clock"),
         Triple(HomeWidgetStore.KIND_COUNTDOWN, "Countdown", "countdowns"),
+        Triple(HomeWidgetStore.KIND_QUESTION, "Question of the day", "bulb"),
         Triple(HomeWidgetStore.KIND_CRYPTO, "Crypto", "calculator"),
         Triple(HomeWidgetStore.KIND_QUICK_CONTROLS, "Quick controls", "tools"),
         Triple(HomeWidgetStore.KIND_PHOTO_MEMORY, "Photo memory", "photo"),
