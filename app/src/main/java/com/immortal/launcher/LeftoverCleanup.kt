@@ -34,5 +34,6 @@ internal object LeftoverCleanup {
     NetworkPhotoCopy.clearLeftover(homePhotoCopy(context))
     SavedRows.dropOld(context)
     SavedFiles.dropOld(context.filesDir)
+    CalendarFeedKeep.tidy()
   }
 }

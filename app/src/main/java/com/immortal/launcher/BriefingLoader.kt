@@ -81,11 +81,14 @@ internal object BriefingLoader {
     BriefingWeather(now.temp, now.code, today?.hi, today?.lo, today?.rainChance)
   }
 
-  /** The calendar feed's events, empty when it can't be read, null when no calendar is added. */
-  fun events(context: Context, nowMs: Long): List<CalendarFeed.Event>? {
+  /** The calendar feed's events and whether it could be read now; null when no calendar is added. */
+  fun events(
+      context: Context, nowMs: Long,
+      read: (url: String, nowMs: Long) -> CalendarFeed.Result = { url, now -> CalendarFeed.read(url, now) },
+  ): CalendarFeed.Result? {
     val url = ScreensaverConfig.load(context.applicationContext).calendarUrl
     if (url.isNullOrBlank()) return null
-    return guarded("calendar", emptyList()) { CalendarFeed.read(url, nowMs).events }
+    return guarded("calendar", CalendarFeed.Result(emptyList(), unavailable = true)) { read(url, nowMs) }
   }
 
   private fun timers(context: Context, nowMs: Long): List<BriefingTimer> =

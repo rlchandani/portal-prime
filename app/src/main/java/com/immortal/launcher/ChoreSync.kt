@@ -17,23 +17,30 @@ import java.security.SecureRandom
 import java.util.concurrent.Executors
 
 /**
- * Keeps this Portal's chores in step with the other Portals, like the household list: no polling.
+ * Keeps this Portal's chores in step with the other Portals, like the household list.
  * A change here (tap, phone, peer merge) broadcasts a tiny signed `chores_rev` signal; a Portal
  * whose replica differs POSTs its own replica to the sender's `/remote/chorespeer` and merges the
- * signed reply, so both sides end up with the union. A failed exchange retries with backoff.
+ * signed reply, so both sides end up with the union. A failed exchange is tried again
+ * ([PeerRetries]); [beat] repairs what got lost.
  */
 internal object ChoreSync {
   private const val TAG = "HearthpaneChoresSync"
   private const val MAX_RESPONSE = 1024 * 1024
   private const val CONNECT_MS = 3_000
   private const val READ_MS = 5_000
-  private val RETRY_MS = longArrayOf(5_000L, 30_000L, 120_000L)
 
   private val net = Executors.newSingleThreadExecutor { r -> Thread(r, "hearthpane-chores-net").apply { isDaemon = true } }
   private val main by lazy { Handler(Looper.getMainLooper()) }
   private val random = SecureRandom()
-  @Volatile private var retryStep = 0
-  @Volatile private var pending: Runnable? = null
+  @Volatile private var appContext: Context? = null
+  private val retries: PeerRetries = PeerRetries(later = { delayMs, retry -> main.postDelayed(retry, delayMs) },
+      cancel = { main.removeCallbacks(it) }, attempt = { signal -> appContext?.let { exchangeLater(it, signal) } })
+
+  /** Every quarter of an hour ([HouseholdBeat]): says what this Portal has and tries again what failed. */
+  fun beat(context: Context) {
+    signal(context)
+    retries.beat()
+  }
 
   /** Broadcasts "my chores are now <digest>; exchange with me at host:port". */
   fun signal(context: Context) {
@@ -49,19 +56,24 @@ internal object ChoreSync {
   /** Bus handler for [ChorePeerAuth.SIGNAL_TYPE] (listener thread). */
   fun onSignal(context: Context, message: HouseholdMessage) {
     val signal = ChorePeerAuth.parseSignal(message.body) ?: return
+    retries.clear(signal)
     if (signal.digest == ChoreCodec.digest(ChoreStore.current(context))) return
-    retryStep = 0
     exchangeLater(context.applicationContext, signal)
   }
 
   private fun exchangeLater(context: Context, signal: HouseholdListPeerAuth.Signal) {
+    appContext = context.applicationContext
     net.execute {
-      val ok = runCatching { exchange(context, signal) }
+      val ok = runCatching { same(context, signal) || exchange(context, signal) }
           .onFailure { Log.i(TAG, "chores exchange failed: ${it.javaClass.simpleName}") }
           .getOrDefault(false)
-      if (ok) clearRetry() else scheduleRetry(context, signal)
+      if (ok) retries.clear(signal) else retries.failed(signal)
     }
   }
+
+  /** Another Portal may have brought us what this one has since it spoke. */
+  private fun same(context: Context, signal: HouseholdListPeerAuth.Signal): Boolean =
+      signal.digest == ChoreCodec.digest(ChoreStore.current(context))
 
   private fun exchange(context: Context, signal: HouseholdListPeerAuth.Signal): Boolean {
     val key = HouseholdKey.get(context) ?: return false
@@ -93,21 +105,5 @@ internal object ChoreSync {
     } finally {
       conn.disconnect()
     }
-  }
-
-  private fun clearRetry() {
-    retryStep = 0
-    pending?.let(main::removeCallbacks)
-    pending = null
-  }
-
-  private fun scheduleRetry(context: Context, signal: HouseholdListPeerAuth.Signal) {
-    val step = retryStep
-    if (step >= RETRY_MS.size) return
-    retryStep = step + 1
-    val retry = Runnable { exchangeLater(context, signal) }
-    pending?.let(main::removeCallbacks)
-    pending = retry
-    main.postDelayed(retry, RETRY_MS[step])
   }
 }

@@ -46,7 +46,7 @@ internal object BriefingSpeech {
 
   private fun personalCalendar(inputs: BriefingInputs, p: BriefingPersonalInputs, today: List<PersonalEvent>?): String? {
     if ((p.events as? BriefingPart.Ready)?.value == null) return null
-    if (today.isNullOrEmpty()) return "Nothing on your calendar today."
+    if (today.isNullOrEmpty()) return if (p.eventsUnavailable) BriefingCopy.CALENDAR_UNREAD_SPOKEN else "Nothing on your calendar today."
     val first = today.first()
     val name = if (first.private && p.hidePrivate) "something private" else first.title
     val firstText = if (first.allDay) name
@@ -72,7 +72,7 @@ internal object BriefingSpeech {
 
   private fun calendar(inputs: BriefingInputs, today: List<CalendarFeed.Event>?): String? {
     if ((inputs.events as? BriefingPart.Ready)?.value == null) return null
-    if (today.isNullOrEmpty()) return "Nothing on the calendar today."
+    if (today.isNullOrEmpty()) return if (inputs.eventsUnavailable) BriefingCopy.CALENDAR_UNREAD_SPOKEN else "Nothing on the calendar today."
     val first = today.first()
     // Worded as in the personal summary.
     val name = if (first.title == WhosThereContent.PRIVATE_LABEL) "something private" else first.title

@@ -78,6 +78,13 @@ internal class NewsLoader(
 }
 
 /**
+ * How long until the feeds are read again, after [NewsLoader.load] gave [read]: soon when not one feed gave anything. It
+ * has an entry for each feed, also for one that failed, so it is empty only when no feeds are chosen.
+ */
+internal fun newsRefreshMs(read: NewsByFeed): Long =
+    if (read.isNotEmpty() && read.values.all { it.isEmpty() }) 60_000L else 30L * 60 * 1000
+
+/**
  * The headlines of [feeds] in their own order, so a feed removed in Settings is gone at once. Null while there is
  * nothing to show and a feed is still unread ("Loading…"). [named] headlines also carry their feed's name.
  */

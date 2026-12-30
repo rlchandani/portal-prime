@@ -22,6 +22,7 @@ import android.widget.TextView
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Split glance (StandBy-style) information panel: the Hearthpane wordmark in the photo's accent,
@@ -357,9 +358,9 @@ internal class SplitGlancePanel(
     /** [argb] [mix] of the way to its veiled night colour. */
     fun shade(argb: Int, mix: Float): Int = if (mix <= 0f) argb else HearthReadability.lerpArgb(argb, nightInk(argb), mix)
 
-    /** The panel's next item: an event in progress, else the first upcoming one. */
-    fun nextEvent(events: List<CalendarFeed.Event>, now: Long): CalendarFeed.Event? =
-        events.filter { !it.allDay && it.endMillis > now }.minByOrNull { it.startMillis }
+    /** The panel's next item by the Today card's rule ([TodayNextEvent]). Its line needs a time, so never an all-day event. */
+    fun nextEvent(events: List<CalendarFeed.Event>, now: Long, timeZone: TimeZone = TimeZone.getDefault()): CalendarFeed.Event? =
+        TodayNextEvent.of(events.filterNot { it.allDay }, now, timeZone)
 
     /**
      * Card and panel rectangles for a viewport, in px: landscape side by side, portrait stacked.

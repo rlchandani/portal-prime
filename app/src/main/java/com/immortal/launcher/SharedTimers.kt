@@ -88,6 +88,14 @@ internal object SharedTimers {
     ask(context)
   }
 
+  /** The clock was wrong at the start: what ended while this Portal was off is looked at again. Call off the main thread. */
+  fun onClockSet(context: Context) {
+    val self = selfId(context) ?: return
+    val now = clock()
+    runCatching { EndedTimers.clockSet(context, SharedTimerStartup.due(snapshot(context), now), self, now) }
+        .onFailure { Log.w(TAG, "ended timers not noted", it) }
+  }
+
   private fun tell(context: Context) {
     val now = clock()
     SharedTimerMerge.toTell(snapshot(context), now).forEach {

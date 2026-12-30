@@ -9,6 +9,7 @@ package com.immortal.launcher
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
@@ -42,6 +43,8 @@ internal object ReminderAlerts {
   private var announced: Set<String> = emptySet()
   private var app: Context? = null
   private val tick = Runnable { check() }
+  /** Who is on this Portal's Home; replaced in tests. */
+  internal var who: () -> WhosThereUi = { WhosThere.state.value }
 
   fun start(context: Context) = main.post {
     if (app != null) return@post
@@ -112,16 +115,38 @@ internal object ReminderAlerts {
 
   /** Puts [next] on the banner; one that wasn't there yet makes its sound, if it has one here. */
   private fun show(c: Context, s: ReminderState, next: ReminderTurns) {
+    val waited = next.shown?.moment in waiting
     waiting = next.waiting
     if (next.announced != announced) remember(c, next.announced)
     val a = next.shown
     if (a == mutable.value) return
     val r = a?.moment?.reminderIn(s)
     if (a == null || r == null) { mutable.value = null; return }
-    val ui = WhosThere.state.value
+    logShown(c, a, waited)
+    val ui = who()
     val sound = decision(c, r, ui).sound
     mutable.value = a.copy(chimed = sound)
     if (sound) sound(c, r, ui)
+  }
+
+  /**
+   * How late a reminder came, and whether the Portal slept: only its times, never what it says. One that [waited]
+   * behind another on the banner is late for that reason. `slept_ms`: all the time the processor slept since the Portal
+   * started; the main thread's posts stand still for just that long.
+   */
+  private fun logShown(c: Context, a: Alert, waited: Boolean) {
+    val power = c.getSystemService(PowerManager::class.java)
+    Log.i(TAG, "reminder shown planned_ms=${a.moment.dueMs} shown_ms=${a.shownAtMs} late_ms=${a.shownAtMs - a.moment.dueMs} " +
+        "waited=$waited screen_on=${power?.isInteractive} doze=${power?.isDeviceIdleMode} " +
+        "slept_ms=${SystemClock.elapsedRealtime() - SystemClock.uptimeMillis()}")
+  }
+
+  /** As after the process was started anew; what was announced stays on disk. */
+  internal fun restartForTest() {
+    app = null
+    mutable.value = null
+    waiting = emptyList()
+    announced = emptySet()
   }
 
   private fun decision(c: Context, r: Reminder, ui: WhosThereUi): ReminderDue.Decision =

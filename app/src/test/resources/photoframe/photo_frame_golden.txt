@@ -936,6 +936,8 @@ SlideshowStage1.resume()
 SlideshowViewerControls1.photoChanged()
 SlideshowLoader1.cancel()
 SlideshowLoader1.load(asset(feed), [], null, false, true, fn, fn, null, NONE, false)
+Handler1.removeCallbacks(fn)
+Handler1.postDelayed(fn, 60000)
 > deliver feed x1
 FaceRenderer1.setCaption(null, null, null, null)
 SlideshowStage1.setVisibility(0)
@@ -947,7 +949,7 @@ SlideshowStage1.show([photo(feed#0)], true, true, 17000, [], false, false, true,
 SlideshowViewerControls1.photoChanged()
 log i ImmortalSlideshow: ready native scene: photos=1, pixels=0
 Handler1.postDelayed(fn, 17000)
-pending [17000, 1800000, 1800000, 3600000]
+pending [17000, 60000, 1800000, 1800000]
 
 ## local decode sizes: native bounded bytes with identity, classic file decode
 > create
@@ -1132,7 +1134,9 @@ SlideshowStage1.resume()
 SlideshowViewerControls1.photoChanged()
 SlideshowLoader1.cancel()
 SlideshowLoader1.load(asset(feed), [], null, false, true, fn, fn, null, NONE, false)
-pending [1800000, 1800000, 3600000]
+Handler1.removeCallbacks(fn)
+Handler1.postDelayed(fn, 60000)
+pending [60000, 1800000, 1800000]
 
 ## shared album on smart frame refreshes on its interval
 > create

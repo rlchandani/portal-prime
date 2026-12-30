@@ -40,7 +40,8 @@ object NowPlayingHub {
   fun publish(state: NowPlayingState?) {
     val next = state?.takeIf { it.active }
     current = next
-    Log.i(TAG, "now-playing: ${next?.state ?: "—"} ${next?.artist.orEmpty()} — ${next?.title.orEmpty()}")
+    // What is playing is the household's own business: never the song, the artist or a link.
+    Log.i(TAG, "now-playing: ${next?.state ?: "—"} cover=${next != null && (next.artBitmap != null || next.artUrl.isNotBlank())}")
     listeners.forEach { runCatching { it.onNowPlaying(next) } }
   }
 
