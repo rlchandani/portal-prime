@@ -17,6 +17,8 @@ internal interface RoutineStorage {
   fun readRuns(): String?
   fun writeDoc(json: String): Boolean
   fun writeRuns(json: String): Boolean
+  /** Before the runs are saved over: a damaged text is kept aside ([SavedRows]). */
+  fun keepDamagedRuns(read: (String?) -> SavedRows.Read<*>) {}
 }
 
 /** Wall clock for routines: local ms (UTC + zone offset), injectable for tests. */
@@ -41,6 +43,7 @@ internal class PrefsRoutineStorage(context: Context) : RoutineStorage {
   override fun readRuns(): String? = prefs.getString("runs", null)
   override fun writeDoc(json: String): Boolean = prefs.edit().putString("doc", json).commit()
   override fun writeRuns(json: String): Boolean = prefs.edit().putString("runs", json).commit()
+  override fun keepDamagedRuns(read: (String?) -> SavedRows.Read<*>) = SavedRows.keepDamagedText(prefs, "runs", "Routines", read)
 }
 
 /**
@@ -80,16 +83,17 @@ internal class RoutineRepository(private val storage: RoutineStorage, val clock:
     }
   }
 
-  /** Today's runs by routine id; runs from other days are dropped. */
+  /** Today's runs by routine id; runs from other days are dropped, and a damaged one costs only itself. */
   @Synchronized fun runs(): Map<String, RoutineRun> {
     val today = RoutineDates.day(clock.nowLocalMs())
-    val arr = storage.readRuns()?.let { runCatching { JSONArray(it) }.getOrNull() } ?: return emptyMap()
-    return (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(RoutineRunLogic::parseRun) }
-        .filter { it.day == today }.associateBy { it.rid }
+    return readRuns(storage.readRuns()).rows.filter { it.day == today }.associateBy { it.rid }
   }
+
+  private fun readRuns(raw: String?): SavedRows.Read<RoutineRun> = SavedRows.read(raw, RoutineRunLogic::parseRun)
 
   /** Stores [run], replacing the same routine's run. False when storage refused it. */
   @Synchronized fun putRun(run: RoutineRun): Boolean {
+    storage.keepDamagedRuns(::readRuns)
     val next = runs() + (run.rid to run)
     return storage.writeRuns(JSONArray().apply { next.values.forEach { put(RoutineRunLogic.runJson(it)) } }.toString())
   }

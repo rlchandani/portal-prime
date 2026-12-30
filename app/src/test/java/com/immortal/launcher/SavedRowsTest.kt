@@ -383,6 +383,26 @@ class SavedRowsTest {
     check("household_reminders.json", ReminderCodec.encodeState(ReminderFixtures.state), "r", ReminderFixtures.state, ReminderStore::decode)
   }
 
+  @Test fun `a child's ticks of today survive a damaged routine run next to them`() {
+    val clock = object : RoutineClock {
+      override fun nowLocalMs() = RoutineFixtures.at(RoutineFixtures.MON, 7, 20)
+      override fun toUtcMs(localMs: Long) = localMs
+    }
+    val run = RoutineSchedule.startRun(RoutineFixtures.morning(), RoutineFixtures.at(RoutineFixtures.MON, 7, 15), false)
+        .copy(ticks = mapOf("Secret" to listOf("all")))
+    val raw = "[" + RoutineRunLogic.runJson(run) + ",{\"rid\":\"r2\",\"da"
+    val store = Store("immortal_routines", "runs", raw)
+    Mockito.`when`(store.context.applicationContext).thenReturn(store.context)
+    val repo = RoutineRepository(PrefsRoutineStorage(store.context), clock)
+    store.logged { log ->
+      assertEquals(mapOf(run.rid to run), repo.runs())
+      assertTrue(repo.putRun(run.copy(rid = "r3")))
+      assertEquals(setOf(run.rid, "r3"), repo.runs().keys)
+      assertEquals(raw, store.aside())
+      assertFalse(log.single(), log.single().contains("Secret"))
+    }
+  }
+
   private class Store(file: String, private val key: String, raw: String) {
     val prefs = ScreensaverTestPrefs(mapOf(key to raw))
     val context: Context = Mockito.mock(Context::class.java)
