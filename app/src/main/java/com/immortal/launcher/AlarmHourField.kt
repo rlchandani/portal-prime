@@ -138,16 +138,16 @@ private fun AlarmHourField(draft: AlarmHourDraft, use24: Boolean, fallback: Int,
   val shown = draft.shownIn(use24)
   EverydayNumberField("Hour", shown.text, if (use24) 0 else 1, if (use24) DAY - 1 else HALF_DAY, fallback,
       enabled = enabled,
-      onStep = { increase -> onEdit { it.shownIn(use24).stepped(increase, fallback) } },
-      errorAtField = true) { text -> onEdit { it.shownIn(use24).typed(text) } }
+      onStep = { increase -> onEdit { it.shownIn(use24).stepped(increase, fallback) } }) { text ->
+    onEdit { it.shownIn(use24).typed(text) }
+  }
   if (!use24) HalfDayChips(pm = shown.pm == true, enabled = enabled) { pm -> onEdit { it.shownIn(false).half(pm) } }
 }
 
 /** Exact minute offsets remain editable without rounding or a second sheet. */
 @Composable
 private fun AlarmMinuteField(minute: String, fallback: Int, enabled: Boolean, onChange: (String) -> Unit) {
-  EverydayNumberField("Minute", minute, 0, 59, fallback, wrap = true, enabled = enabled,
-      errorAtField = true, onChange = onChange)
+  EverydayNumberField("Minute", minute, 0, 59, fallback, wrap = true, enabled = enabled, onChange = onChange)
 }
 
 /** AM and PM, one of them chosen; they look like the day chips below them. */

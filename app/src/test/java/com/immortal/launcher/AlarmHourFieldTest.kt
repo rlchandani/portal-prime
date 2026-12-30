@@ -6,7 +6,9 @@
  */
 package com.immortal.launcher
 
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.runtime.saveable.SaverScope
+import androidx.compose.ui.geometry.Rect
 import com.immortal.launcher.jarvis.AlarmDays
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -95,13 +97,47 @@ class AlarmHourFieldTest {
     }
   }
 
-  /** The turned Mini's keyboard covered the lower edge of the message. */
-  @Test fun anErrorAtTheFieldIsScrolledIntoViewWithTheField() {
+  /** A number field's form, from its top, at font scale 1: padding 16, title 32, gap 12, field 68, message. */
+  private val fieldBottom = 128f
+  /** A gap of 20 and a box with two lines of text. */
+  private val messageHeight = 116f
+  /** The box's own padding below its last line. */
+  private val messagePadding = 16f
+
+  /** Where the form ends up, scrolled by Compose's own rule. */
+  private fun scrolled(from: Float, room: Float, views: List<Rect>): Float =
+      views.fold(from) { at, view ->
+        at + object : BringIntoViewSpec {}.calculateScrollDistance(fieldBottom + view.top - at, view.height, room)
+      }
+
+  /** The turned Mini, typing: 159 dp between the card's top and its buttons. */
+  @Test fun aWrongHourShowsWhatWasTypedAndTheWholeReason() {
+    val room = 159f
+    val textEnd = fieldBottom + messageHeight - messagePadding
+    val typedTop = fieldBottom - 16f - 36f
+    for (from in listOf(0f, 40f, 76f, 100f, 200f)) {
+      val at = scrolled(from, room, fieldErrorViews(line = 36f, padding = 16f, message = messageHeight))
+      assertTrue("from $from: the typed hour starts at ${typedTop - at}", typedTop >= at)
+      assertTrue("from $from: the reason ends at ${textEnd - at} of $room", textEnd - at <= room)
+    }
+  }
+
+  @Test fun withTooLittleRoomTheTypedHourStays() {
+    for (from in listOf(0f, 76f, 200f)) {
+      val at = scrolled(from, 120f, fieldErrorViews(36f, 16f, messageHeight))
+      assertEquals("from $from", fieldBottom - 16f - 36f, at)
+    }
+  }
+
+  @Test fun withRoomForEverythingNothingMoves() {
+    assertEquals(0f, scrolled(0f, 400f, fieldErrorViews(36f, 16f, messageHeight)))
+  }
+
+  /** Every number field: the alarms' hour and minute, a countdown's month, day and year. */
+  @Test fun theReasonIsRightUnderTheField() {
     val field = File("src/main/java/com/immortal/launcher/ApprovedToolsEveryday.kt").readText()
-        .substringAfter("internal fun EverydayNumberField(").substringBefore("internal fun EverydayCollectionPanes(")
-    val shown = field.substringAfter("bringIntoViewRequester(fieldAndError)").substringBefore("Spacer(")
-    assertTrue("ToolsField(title" in shown && "EverydayError(error)" in shown)
-    assertTrue("fieldAndError.bringIntoView()" in field.substringAfter("if (errorAtField && error != null) LaunchedEffect(error)"))
+        .substringAfter("internal fun EverydayNumberField(").substringBefore("\n}\n")
+    assertTrue("EverydayFieldError(error)" in field.substringAfter("ToolsField(title").substringBefore("Spacer("))
   }
 
   @Test fun bothAlarmSheetsUseTheSharedField() {

@@ -179,6 +179,10 @@ internal fun ToolsButton(
     }
 }
 
+/** The height of a [ToolsField]'s typed line, and the space above and below it. */
+internal val TOOLS_FIELD_LINE = 36.sp
+internal val TOOLS_FIELD_PADDING = 16.dp
+
 @Composable
 internal fun ToolsField(
     label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier,
@@ -207,7 +211,7 @@ internal fun ToolsField(
                         inner()
                     }
                 },
-                textStyle = TextStyle(color = p.text, fontSize = 26.sp, lineHeight = 36.sp),
+                textStyle = TextStyle(color = p.text, fontSize = 26.sp, lineHeight = TOOLS_FIELD_LINE),
                 cursorBrush = SolidColor(p.accent),
                 keyboardOptions = KeyboardOptions(keyboardType =
                     if (cameraAddress) KeyboardType.Password else if (integer) KeyboardType.Number
@@ -219,7 +223,7 @@ internal fun ToolsField(
                     .then(if (grow) Modifier.fillMaxHeight().heightIn(min = 200.dp)
                         else Modifier.heightIn(min = if (multiline) 200.dp else 68.dp, max = if (multiline) 360.dp else 120.dp))
                     .semantics { contentDescription = label }
-                    .padding(horizontal = 20.dp, vertical = 16.dp))
+                    .padding(horizontal = 20.dp, vertical = TOOLS_FIELD_PADDING))
         }
         if (password != null) ToolsButton(if (password.shown) "Hide password" else "Show password",
             enabled = enabled && CameraAddress.hasSecret(value), onClick = password::toggle)
