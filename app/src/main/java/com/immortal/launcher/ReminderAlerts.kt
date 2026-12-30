@@ -73,6 +73,17 @@ internal object ReminderAlerts {
     main.post { if (mutable.value?.moment?.id == id) advance() }
   }
 
+  /**
+   * Puts [a]'s reminder off (any thread but main: it writes the store). The banner leaves by itself once the store has
+   * the new time ([onChanged]). False when it couldn't be moved and is still due, so the banner has to say so.
+   */
+  fun later(context: Context, a: Alert, later: ReminderLater): Boolean {
+    val code = runCatching { RemindersFeature.later(context, a.moment, later.delayMs) }
+        .fold({ (it as? ReminderResult.Refused)?.code }, { it.javaClass.simpleName }) ?: return true
+    Log.w(TAG, "reminder not put off: $code")
+    return code == ReminderOps.MOVED || code == "unknown_reminder"
+  }
+
   /** Whether the banner may show [r]'s title right now. */
   fun showsTitle(r: Reminder, ui: WhosThereUi): Boolean = ReminderDue.decide(r, false, ownerHere(r, ui), ui.hidePrivate).showTitle
 

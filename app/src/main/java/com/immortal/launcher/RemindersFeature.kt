@@ -53,6 +53,14 @@ internal object RemindersFeature {
     return ReminderStore.apply(context, ReminderStore.Source.LOCAL) { s -> ReminderOps.edit(s, id, draft, by, ReminderStore.clock()) }
   }
 
+  /** Puts off the reminder due at [due], for every Portal and the phone. */
+  fun later(context: Context, due: ReminderMoment, delayMs: Long): ReminderResult {
+    val by = ChoresFeature.selfId(context) ?: return ReminderResult.Refused("companion_storage_unavailable")
+    return ReminderStore.apply(context, ReminderStore.Source.LOCAL) { s ->
+      ReminderOps.later(s, due.id, due.dueMs, delayMs, by, ReminderStore.clock())
+    }
+  }
+
   fun setDone(context: Context, id: String, done: Boolean, source: ReminderStore.Source = ReminderStore.Source.LOCAL): ReminderResult {
     val by = ChoresFeature.selfId(context) ?: return ReminderResult.Refused("companion_storage_unavailable")
     return ReminderStore.apply(context, source) { s -> ReminderOps.setDone(s, id, done, by, ReminderStore.clock()) }
