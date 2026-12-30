@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -20,14 +21,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.immortal.launcher.ui.theme.PortalPrimeTheme
 import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -39,41 +40,42 @@ import kotlinx.coroutines.withContext
  * the main thread; the first frame is just the greeting.
  */
 class BriefingActivity : ComponentActivity() {
-  private val voice = BriefingVoice(::audienceNow) { ChimePlayer.speakInChimeVoice(this, it) }
-  /** [BriefingPersonalPolicy.PRIVATE_HOLD_MS] passed: private items hide until Home looks again. */
-  private val holdOver = MutableStateFlow(false)
-
-  private fun audienceNow(): BriefingAudience {
-    val ui = WhosThere.state.value
-    val owner = intent.getStringExtra(EXTRA_PERSON)?.let { BriefingPersonalPolicy.owner(ui, it) }
-    return BriefingAudience(GuestMode.isOn(), owner?.id,
-        privateShown = owner != null && !BriefingPersonalPolicy.hidePrivate(ui, holdOver.value))
-  }
+  private lateinit var opening: BriefingOpening
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    opening = ViewModelProvider(this, BriefingKeptFactory(applicationContext, intent.getStringExtra(EXTRA_PERSON),
+        openedAtMs = savedInstanceState?.getLong(STATE_OPENED_AT, 0L)?.takeIf { it > 0L } ?: SystemClock.elapsedRealtime(),
+        spoken = savedInstanceState?.getBoolean(STATE_SPOKEN) == true))[BriefingKept::class.java].opening
     // It can follow the alarm over the lock screen.
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) { setShowWhenLocked(true); setTurnScreenOn(true) }
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     // Not through composition: the reading must end even when no frame is being drawn.
-    lifecycleScope.launch { delay(BriefingPersonalPolicy.PRIVATE_HOLD_MS); holdOver.value = true }
-    lifecycleScope.launch { combine(GuestMode.state, WhosThere.state, holdOver) { _, _, _ -> }.collect { voice.recheck() } }
+    lifecycleScope.launch { delay(opening.leftMs(BriefingPersonalPolicy.PRIVATE_HOLD_MS)); opening.endHold() }
+    lifecycleScope.launch { combine(GuestMode.state, WhosThere.state, opening.holdOver) { _, _, _ -> }.collect { opening.recheck() } }
     setContent {
       PortalPrimeTheme(darkTheme = false) {
         BackHandler(onBack = ::dismiss)
-        BriefingHost(personId = intent.getStringExtra(EXTRA_PERSON), onDismiss = ::dismiss, voice = voice, holdOver = holdOver)
+        BriefingHost(personId = intent.getStringExtra(EXTRA_PERSON), onDismiss = ::dismiss, opening = opening)
       }
     }
   }
 
   override fun onStop() {
-    // Leaving the card (Home, another app, screen off) ends the reading too.
-    voice.stop()
+    // Leaving the card (Home, another app, screen off) ends the reading too; turning the Portal doesn't.
+    opening.pageStopped(turning = isChangingConfigurations && !isFinishing)
     super.onStop()
   }
 
+  /** For a page Android ended behind another app; over a turn [BriefingKept] itself stays. */
+  override fun onSaveInstanceState(outState: Bundle) {
+    super.onSaveInstanceState(outState)
+    outState.putLong(STATE_OPENED_AT, opening.openedAtMs)
+    outState.putBoolean(STATE_SPOKEN, opening.spoken)
+  }
+
   private fun dismiss() {
-    voice.stop()
+    opening.end()
     val now = System.currentTimeMillis()
     BriefingDayMarks.markDismissed(this, BriefingPolicy.localDay(now, TimeZone.getDefault()))
     finish()
@@ -82,6 +84,8 @@ class BriefingActivity : ComponentActivity() {
   companion object {
     /** Who's there? person id: the briefing is theirs while their Home is showing ([BriefingPersonalPolicy]). */
     private const val EXTRA_PERSON = "person"
+    private const val STATE_OPENED_AT = "opened_at"
+    private const val STATE_SPOKEN = "spoken"
 
     fun open(context: Context, personId: String? = null) {
       runCatching {
@@ -89,6 +93,31 @@ class BriefingActivity : ComponentActivity() {
             .apply { personId?.let { putExtra(EXTRA_PERSON, it) } })
       }.onFailure { Log.w("ImmortalBriefing", "briefing could not open", it) }
     }
+  }
+}
+
+/** Keeps the [opening], and so the voice, while a turned Portal builds the page again. Gone when the page is closed. */
+private class BriefingKept(val opening: BriefingOpening) : ViewModel() {
+  override fun onCleared() = opening.end()
+}
+
+private class BriefingKeptFactory(private val app: Context, private val personId: String?, private val openedAtMs: Long,
+    private val spoken: Boolean) : ViewModelProvider.Factory {
+  @Suppress("UNCHECKED_CAST")
+  override fun <T : ViewModel> create(modelClass: Class<T>): T =
+      BriefingKept(BriefingOpening(openedAtMs, spoken, SystemClock::elapsedRealtime, ::audienceNow, ::read)) as T
+
+  private fun audienceNow(holdOver: Boolean): BriefingAudience {
+    val ui = WhosThere.state.value
+    val owner = personId?.let { BriefingPersonalPolicy.owner(ui, it) }
+    return BriefingAudience(GuestMode.isOn(), owner?.id,
+        privateShown = owner != null && !BriefingPersonalPolicy.hidePrivate(ui, holdOver))
+  }
+
+  private fun read(text: String): () -> Unit {
+    Log.i("ImmortalBriefing", "reading begins")
+    val silence = ChimePlayer.speakInChimeVoice(app, text)
+    return { Log.i("ImmortalBriefing", "reading let go"); silence() }
   }
 }
 
@@ -100,12 +129,10 @@ private const val SPEAK_WAIT_MS = 12_000L
 private const val AUTO_CLOSE_MS = 10 * 60_000L
 
 @androidx.compose.runtime.Composable
-private fun BriefingHost(personId: String?, onDismiss: () -> Unit, voice: BriefingVoice,
-    holdOver: StateFlow<Boolean>) {
+private fun BriefingHost(personId: String?, onDismiss: () -> Unit, opening: BriefingOpening) {
   val context = androidx.compose.ui.platform.LocalContext.current
   var inputs by remember { mutableStateOf<BriefingInputs?>(null) }
-  val personal = rememberBriefingPersonal(personId, holdOver)
-  var spoken by rememberSaveable { mutableStateOf(false) }
+  val personal = rememberBriefingPersonal(personId, opening.holdOver)
   var speakTimedOut by remember { mutableStateOf(false) }
   LaunchedEffect(Unit) {
     inputs = withContext(Dispatchers.IO) { BriefingLoader.local(context, System.currentTimeMillis()) }
@@ -120,7 +147,7 @@ private fun BriefingHost(personId: String?, onDismiss: () -> Unit, voice: Briefi
     // A reminder given to somebody, made private, done or put off while the page is open leaves it at once.
     launch { BriefingLoader.due(context).collect { due -> inputs = inputs?.copy(due = due) } }
     launch { delay(SPEAK_WAIT_MS); speakTimedOut = true }
-    launch { delay(AUTO_CLOSE_MS); onDismiss() }
+    launch { delay(opening.leftMs(AUTO_CLOSE_MS)); onDismiss() }
     while (true) {
       delay(TICK_MS)
       inputs = inputs?.copy(nowMs = System.currentTimeMillis())
@@ -134,11 +161,10 @@ private fun BriefingHost(personId: String?, onDismiss: () -> Unit, voice: Briefi
   }
   LaunchedEffect(briefing?.complete, speakTimedOut) {
     val text = briefing?.spoken ?: return@LaunchedEffect
-    if (spoken || !(briefing.complete || speakTimedOut)) return@LaunchedEffect
-    spoken = true
+    if (opening.spoken || !(briefing.complete || speakTimedOut)) return@LaunchedEffect
     // What these words were allowed to hold when they were built, not what is allowed by now.
     val mine = personal.takeIf { !forGuests }
-    voice.start(text, BriefingAudience(forGuests, personId.takeIf { mine != null }, privateShown = mine != null && !mine.hidePrivate))
+    opening.readOnce(text, BriefingAudience(forGuests, personId.takeIf { mine != null }, privateShown = mine != null && !mine.hidePrivate))
   }
   BriefingScreen(briefing, onDismiss)
 }
