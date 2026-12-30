@@ -421,13 +421,13 @@ internal class FleetBackupRoutes(
       newer += restored.newerElsewhere
       back[path] = restored.broughtBack
     }
-    // Restored reminders tell it themselves.
-    if (ReminderAlerts.PREFS in plan.prefs && REMINDERS !in stores) platform.announcementsRestored(context)
     if (plan.household.isNotEmpty()) {
       val before = platform.household(context).filterKeys { it in plan.household }
       undo.add { platform.applyHousehold(context, before) }
     }
     val settings = if (plan.household.isEmpty()) 0 else platform.applyHousehold(context, plan.household).size
+    // Last, as it can't be undone. Restored reminders tell it themselves.
+    if (ReminderAlerts.PREFS in plan.prefs && REMINDERS !in stores) platform.announcementsRestored(context)
     return Written(JSONObject().put("prefFiles", prefFiles).put("dataFiles", plan.files.size)
         .put("householdSettings", settings), newer, back)
   }
