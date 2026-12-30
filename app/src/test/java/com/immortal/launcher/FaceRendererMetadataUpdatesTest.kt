@@ -91,6 +91,7 @@ class FaceRendererMetadataUpdatesTest {
     assertEquals(listOf("⏱ 1:02"), f.timer.writes)
     f.running = true
     f.endsAt = f.now + 62_000L
+    f.timerChanged()
     f.now += 1_000L
     f.tick()
     f.now += 1_000L
@@ -101,11 +102,71 @@ class FaceRendererMetadataUpdatesTest {
     Mockito.verify(f.timer.view).setVisibility(View.GONE)
   }
 
+  @Test fun atRestTheTimerIsReadOnceAMinuteAndTheClockStillEverySecond() = fixture { f ->
+    repeat(120) { f.tick(); f.now += 1_000L }
+    assertEquals(2, f.timerReads)
+    assertEquals(120, Mockito.mockingDetails(f.clock).invocations.count { it.method.name == "update" })
+  }
+
+  @Test fun atRestTheMetadataIsLookedAtOnceAMinute() = fixture { f ->
+    f.weather("Clear 21°")
+    f.tick()
+    val labels = listOf(f.date, f.battery, f.weather)
+    val first = labels.map { it.looks }
+    repeat(59) { f.now += 1_000L; f.tick() }
+    assertEquals(first, labels.map { it.looks })
+    f.now += 1_000L
+    f.tick()
+    labels.forEachIndexed { i, label -> assertTrue("$i", label.looks > first[i]) }
+  }
+
+  @Test fun aTimerStartedInBetweenCountsFromTheNextSecond() = fixture { f ->
+    f.withoutBatteryAndWeather() // Showing the face again would really ask for them.
+    f.renderer.setHostActive(false)
+    f.renderer.setHostActive(true) // The real way to listen; it ticks once by itself.
+    f.tick()
+    val before = f.timerReads
+    f.running = true
+    f.endsAt = f.now + 90_000L
+    val said = TimerStore::class.java.getDeclaredMethod("notifyListeners").apply { isAccessible = true }
+    said.invoke(TimerStore)
+    f.now += 1_000L
+    f.tick()
+    assertEquals(before + 1, f.timerReads)
+    assertEquals("⏱ 1:29", f.timer.writes.last())
+    f.renderer.setHostActive(false)
+    field(f.renderer, "timerStale").setBoolean(f.renderer, false)
+    said.invoke(TimerStore)
+    assertFalse("hidden: nobody listens", field(f.renderer, "timerStale").getBoolean(f.renderer))
+  }
+
+  @Test fun aClockOrZoneThatIsSetShowsOnTheNextTick() = fixture { f ->
+    f.now += 11 * 3_600_000L // 11 PM
+    f.tick()
+    TimeZone.setDefault(TimeZone.getTimeZone("GMT+02:00"))
+    f.tick()
+    f.now -= 86_400_000L
+    f.tick()
+    assertEquals(listOf("2030-01-01", "2030-01-02", "2030-01-01"), f.date.writes)
+  }
+
+  @Test fun theBurnInShiftKeepsItsPace() = fixture { f ->
+    field(f.renderer, "antiBurnInOn").setBoolean(f.renderer, true)
+    val start = f.now
+    repeat(60) { f.tick(); f.now += 1_000L }
+    val moves = Mockito.mockingDetails(f.renderer.view).invocations
+        .filter { it.method.name == "setTranslationX" }.map { it.arguments[0] as Float }
+    val radius = 3f // dp at density 1
+    assertEquals((0 until 60).map { AntiBurnIn.shift(start + it * 1_000L, radius).x }, moves)
+  }
+
   private class Label {
     val view = Mockito.mock(TextView::class.java)
     val writes = mutableListOf<String>()
     var visibility = View.VISIBLE
       private set
+    /** How often the renderer compared or set the text. */
+    val looks: Int get() = Mockito.mockingDetails(view).invocations.count { it.method.name == "setVisibility" || it.method.name == "getText" }
     private var current: CharSequence = ""
     init {
       Mockito.`when`(view.text).thenAnswer { current }
@@ -133,6 +194,8 @@ class FaceRendererMetadataUpdatesTest {
     var remaining = 0L
     var running = false
     var endsAt = 0L
+    /** How often the stored timer was read. */
+    var timerReads = 0
     init {
       field(renderer, "dateView").set(renderer, date.view)
       field(renderer, "batteryView").set(renderer, battery.view)
@@ -146,12 +209,15 @@ class FaceRendererMetadataUpdatesTest {
       field(renderer, "batteryReceiver").set(renderer, Mockito.mock(android.content.BroadcastReceiver::class.java))
       Mockito.`when`(prefs.getLong("remaining_ms", 0L)).thenAnswer { remaining }
       Mockito.`when`(prefs.getLong("ends_at", 0L)).thenAnswer { endsAt }
-      Mockito.`when`(prefs.getBoolean("running", false)).thenAnswer { running }
+      Mockito.`when`(prefs.getBoolean("running", false)).thenAnswer { timerReads++; running }
       (field(renderer, "work").get(renderer) as FaceRendererWorkState).start()
     }
     fun face(clock: ClockSpec) = field(renderer, "face").set(renderer, Face("test", clock = clock))
     fun battery(percent: Int, charging: Boolean) = field(renderer, "batteryStatus").set(renderer, percent to charging)
     fun weather(value: String) = field(renderer, "weatherText").set(renderer, value)
+    fun withoutBatteryAndWeather() = listOf("batteryView", "weatherView").forEach { field(renderer, it).set(renderer, null) }
+    /** What the store says after a change. */
+    fun timerChanged() = field(renderer, "timerStale").setBoolean(renderer, true)
     fun tick() {
       Mockito.mockConstruction(Date::class.java) { date, _ ->
         Mockito.`when`(date.time).thenReturn(now)

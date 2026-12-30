@@ -38,7 +38,12 @@ internal class PhotoFrameDashboard(
     private val nextEvent: () -> CalendarEvent? = {
       if (CalendarHelper.hasPermission(context)) CalendarHelper.upcoming(context).firstOrNull() else null
     },
+    /** What the household's linked calendar has for this line, asked on the main thread; null without one: then [nextEvent]. */
+    private val linked: () -> Linked? = { null },
 ) {
+  /** The linked calendar's [next] event, null when it has none, can't be read, or isn't for a guest. */
+  class Linked(val next: CalendarFeed.Event?)
+
   var panel: View? = null
     private set
   private lateinit var dashClock: TextView
@@ -184,7 +189,11 @@ internal class PhotoFrameDashboard(
         }
       }, 0L)
     }
-    io().execute {
+    val household = linked()
+    if (household != null) household.next?.let {
+      dashEvent.text = nextLine(whenLabel(it, now.time, ImmortalSettings.use24HourClock(context)), it.title)
+      dashEvent.visibility = View.VISIBLE
+    } else io().execute {
       val ev = runCatching { nextEvent() }.getOrNull()
       post(Runnable {
         if (ev != null) {
@@ -220,6 +229,19 @@ internal class PhotoFrameDashboard(
   companion object {
     /** The next-event line; a private event keeps only its time. */
     fun nextLine(whenStr: String, title: String): String = "Next: $whenStr · ${WhosThereContent.sharedTitle(title)}"
+
+    /** When [event] is: its time today, else with its day, for a linked calendar looks weeks ahead. */
+    fun whenLabel(event: CalendarFeed.Event, nowMs: Long, use24: Boolean): String {
+      fun text(pattern: String): String = SimpleDateFormat(pattern, Locale.getDefault()).format(Date(event.startMillis))
+      val today = PhotoFrameCalendarPanel.dayKey(event.startMillis) == PhotoFrameCalendarPanel.dayKey(nowMs)
+      val time = if (use24) "HH:mm" else "h:mm a"
+      return when {
+        !event.allDay && today -> text(time)
+        today || event.startMillis <= nowMs -> "Today" // It lasts all day, or began before today.
+        event.allDay -> text("MMM d")
+        else -> text("MMM d, $time")
+      }
+    }
 
     /** Gaps above the weather, next-event and almanac lines on the Portal+ (dp). */
     val LINE_GAPS_DP = listOf(18, 10, 14)

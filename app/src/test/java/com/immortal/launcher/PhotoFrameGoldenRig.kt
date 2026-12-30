@@ -262,6 +262,14 @@ internal class PhotoFrameGoldenRig(
     }
   }
 
+  private var weatherSpy: Pair<Weather, Weather>? = null
+
+  /** The small weather answers with [read] from now on ("" = failed). */
+  fun weatherFeed(read: () -> String) {
+    check(weatherSpy == null)
+    weatherSpy = spyObject(Weather::class.java) { inv -> if (inv.method.name == "fetch") read() else inv.callRealMethod() }
+  }
+
   private fun decoded(what: String): Bitmap = bitmap("decoded ${clean(what)}")
 
   private fun uri(text: String): android.net.Uri = Mockito.mock(android.net.Uri::class.java).also {
@@ -628,6 +636,7 @@ internal class PhotoFrameGoldenRig(
     unspy(ScreensaverTestSource::class.java, testSourceSpy.second)
     unspy(RemoteAlbum::class.java, albumSpy.second)
     calendarSpy?.let { unspy(CalendarFeed::class.java, it.second) }
+    weatherSpy?.let { unspy(Weather::class.java, it.second) }
     runCatching { if (this::controller.isInitialized) controller.stop() }
     closers.asReversed().forEach { runCatching { it.close() } }
     statics.asReversed().forEach { runCatching { it.close() } }

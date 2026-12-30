@@ -138,6 +138,12 @@ class PortalUxInstrumentation : Instrumentation() {
             finish(if (viewport.getBoolean("musicViewportPassed")) 0 else 1, viewport)
             return
         }
+        if (options.getString("command") == "faceTickCost") {
+            val cost = try { FaceTickCostDeviceChecks.run(this, options) }
+            catch (_: Throwable) { Bundle().apply { putBoolean("faceTickCostPassed", false) } }
+            finish(if (cost.getBoolean("faceTickCostPassed")) 0 else 1, cost)
+            return
+        }
         if (options.getString("command") == "faceWeatherAdmission") {
             val weather = try {
                 FaceWeatherAdmissionDeviceChecks.run(this)

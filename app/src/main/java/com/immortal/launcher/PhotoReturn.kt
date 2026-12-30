@@ -16,12 +16,17 @@ internal class PhotoReturn {
   private var standInMs = 0L
   private var backMs: Long? = null
   private var asked = 0
+  private var crashed = false
 
-  /** The built-in photos take over. Right after the own ones were back, those can't be shown after all: no new start. */
-  fun standsIn(nowMs: Long) {
+  /**
+   * The built-in photos take over. Right after the own ones were back, those can't be shown after all: no new start.
+   * With [crashed] they broke the slideshow's web page, which they may do again hours later: then only a day counts.
+   */
+  fun standsIn(nowMs: Long, crashed: Boolean = false) {
     standInMs = nowMs
+    this.crashed = crashed
     val back = backMs
-    if (back != null && nowMs - back < HELD_MS) return
+    if (back != null && nowMs - back < (if (crashed) DAY_MS else HELD_MS)) return
     sinceMs = nowMs
     asked = 0
   }
@@ -34,9 +39,12 @@ internal class PhotoReturn {
     return step * MINUTE_MS
   }
 
-  fun networkReturned(nowMs: Long) {
+  /** Whether that is a reason to ask now. After a crash it isn't: the network was not what was missing. */
+  fun networkReturned(nowMs: Long): Boolean {
+    if (crashed) return false
     sinceMs = nowMs
     asked = 0
+    return true
   }
 
   /** The own photos are back; answers how long the built-in ones stood in. */
@@ -47,6 +55,8 @@ internal class PhotoReturn {
 
   companion object {
     const val MINUTE_MS = 60_000L
+    /** A start that a good answer began gets this long before the next question, which would end it. */
+    const val START_MS = 5 * MINUTE_MS
     private const val HOUR_MS = 60 * MINUTE_MS
     private const val DAY_MS = 24 * HOUR_MS
     /** Own photos that were up this long did work. */
