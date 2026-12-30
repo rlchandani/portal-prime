@@ -599,7 +599,8 @@ class PhotoFrameController(
 
   /** Starts [source]'s pipeline: discovery off Main, then the engine, the native deck or the web feed. */
   private fun startSource(source: PhotoFrameSource, feedRoute: PhotoFrameFeedRoute) {
-    scheduleSourceRefresh(source, feedRoute)
+    chosenSource = source to feedRoute
+    scheduleSourceRefresh(source)
     when (source) {
       is PhotoFrameSource.WebPage -> {
         // Web-page source takes over the whole frame — no photo feed, no Immortal overlay.
@@ -655,6 +656,7 @@ class PhotoFrameController(
           ui.post {
             if (stopped) return@post
             if (urls.isNotEmpty()) {
+              leaveWebFeed()
               val ordered = PhotoFrameDeck.ordered(urls, source.shuffle)
               // Shared-album URLs are direct https with no auth header, so the WebView engine can
               // load them straight into <img>. Hand off to the engine when a mode is selected.
@@ -1549,6 +1551,8 @@ class PhotoFrameController(
     stopPhotoPlaceWatch = null
     splitPanel?.stop()
     nightPhotoOverlay?.setActive(false)
+    stopReturnWatch?.invoke()
+    stopReturnWatch = null
     if (sourceDiscoveryDelegate.isInitialized()) sourceDiscovery.close()
     revealClockRefresh.reset()
     nightTransition.close()
@@ -2561,9 +2565,9 @@ class PhotoFrameController(
   }
 
   // --- Folder / Immich / WebDAV / SMB list refresh -----------------------------
-  // These lists were read once per start, so an always-on frame never showed a photo added later, kept trying deleted
-  // ones, and stayed on the built-in photos for good when the source was empty at start (found 2026-12-05). The source
-  // is re-read on the household's album interval, on the photo source worker, and the show carries on around it.
+  // These lists were read once per start, so an always-on frame never showed a photo added later and kept trying deleted
+  // ones (found 2026-12-05). The source is re-read on the household's album interval, on the photo source worker, and
+  // the show carries on around it. While the built-in photos stand in, [awaitOwnPhotos] asks instead.
   private var sourceRefresh: Runnable? = null
   /** The day whose turns the native deck shows; null while it has the first photos of the source, or all of them. */
   private var turnDay: Long? = null
@@ -2594,7 +2598,7 @@ class PhotoFrameController(
     return Relisted(listing, emptyMap(), deck, update, json(update?.front), json(update?.back))
   }
 
-  private fun scheduleSourceRefresh(source: PhotoFrameSource, feedRoute: PhotoFrameFeedRoute) {
+  private fun scheduleSourceRefresh(source: PhotoFrameSource) {
     sourceRefresh?.let { ui.removeCallbacks(it) }
     sourceRefresh = null
     turnDay = null
@@ -2609,7 +2613,7 @@ class PhotoFrameController(
           ui.post {
             if (stopped || sourceRefresh !== this) return@post
             ui.postDelayed(this, PhotoFrameSchedule.albumRefreshMs(settings.albumRefreshMin))
-            if (found != null) applyListing(source, feedRoute, found)
+            if (found != null) applyListing(source, found)
           }
         })
       }
@@ -2631,7 +2635,7 @@ class PhotoFrameController(
     }, TURNS_DELAY_MS)
   }
 
-  private fun applyListing(source: PhotoFrameSource, feedRoute: PhotoFrameFeedRoute, found: Relisted) {
+  private fun applyListing(source: PhotoFrameSource, found: Relisted) {
     val shuffle = when (source) {
       is PhotoFrameSource.Folder -> source.shuffle
       is PhotoFrameSource.Immich -> source.shuffle
@@ -2643,13 +2647,61 @@ class PhotoFrameController(
       localMode -> applyLocalListing(found, shuffle)
       remoteMode -> applyRemoteListing(found, shuffle)
       engineActive -> applyEngineListing(found)
-      // The built-in feed was standing in for this source, and it has photos now. A viewer holding or adjusting a
-      // photo keeps it; the next read tries again.
-      webFeedActive && found.listing.items.isNotEmpty() && !paused && !viewerControls.isEditing -> {
-        Log.i(TAG, "photo source is back (${found.listing.items.size} items); leaving the built-in feed")
-        startSource(source, feedRoute)
+    }
+  }
+
+  // --- the built-in photos stand in for the household's own ----------------------
+  // At a start without Wi-Fi (after a power cut the Portal is up before the router) or during an outage. A shared album
+  // never came back by itself, the other sources only at their next refresh.
+  private var chosenSource: Pair<PhotoFrameSource, PhotoFrameFeedRoute>? = null
+  private var photoReturn: PhotoReturn? = null
+  /** Set while the built-in photos stand in; ends the wait for the network. */
+  private var stopReturnWatch: (() -> Unit)? = null
+  private val askOwnPhotos = Runnable { askForOwnPhotos() }
+
+  private fun awaitOwnPhotos() {
+    val source = chosenSource?.first ?: return
+    if (!PhotoReturn.isFor(source)) return
+    sourceRefresh?.let { ui.removeCallbacks(it) }
+    sourceRefresh = null
+    if (stopReturnWatch != null) return // Asking already; the own photos were listed but not shown.
+    val back = photoReturn ?: PhotoReturn().also { photoReturn = it }
+    back.standsIn(clock.uptimeMs())
+    stopReturnWatch = NetworkReturns.listen {
+      ui.post {
+        if (stopped || stopReturnWatch == null) return@post
+        back.networkReturned(clock.uptimeMs())
+        ui.removeCallbacks(askOwnPhotos)
+        askForOwnPhotos()
       }
     }
+    ui.postDelayed(askOwnPhotos, back.nextWaitMs(clock.uptimeMs()))
+  }
+
+  /** One question at a time: [sourceDiscovery] drops an older one, which may hang on the network that went. */
+  private fun askForOwnPhotos() {
+    val (source, feedRoute) = chosenSource ?: return
+    val back = photoReturn ?: return
+    if (stopped || !webFeedActive) return
+    // A viewer holding or adjusting a photo keeps it.
+    fun held(): Boolean = (paused || viewerControls.isEditing).also { if (it) askAgainIn(PhotoReturn.MINUTE_MS) }
+    if (held()) return
+    val m = context.resources.displayMetrics
+    sourceDiscovery.load(
+        block = { PhotoSourceListing.hasPhotos(source, m.widthPixels, m.heightPixels) },
+        onResult = { found ->
+          ui.post {
+            if (stopped || !webFeedActive || held()) return@post
+            // Also after a good answer: only [leaveWebFeed] ends the questions.
+            askAgainIn(back.nextWaitMs(clock.uptimeMs()))
+            if (found == true) startSource(source, feedRoute)
+          }
+        })
+  }
+
+  private fun askAgainIn(waitMs: Long) {
+    ui.removeCallbacks(askOwnPhotos)
+    ui.postDelayed(askOwnPhotos, waitMs)
   }
 
   /** The path of [item], the deck's current one, while it plays as a video: a new list must not cut it off. */
@@ -2736,6 +2788,13 @@ class PhotoFrameController(
   private fun leaveWebFeed() {
     if (!webFeedActive) return
     webFeedActive = false
+    stopReturnWatch?.let { stopWatch ->
+      stopWatch()
+      stopReturnWatch = null
+      ui.removeCallbacks(askOwnPhotos)
+      val stoodInMs = photoReturn?.tookOver(clock.uptimeMs()) ?: 0L
+      Log.i(TAG, "own photos are back after ${stoodInMs / 1000} s (${chosenSource?.first?.setupKey})")
+    }
     ui.removeCallbacks(rotate)
     if (ScreensaverConfig.isNativeStage(settings.mode)) {
       cancelNativeRequest()
@@ -3060,6 +3119,7 @@ class PhotoFrameController(
       ui.removeCallbacks(rotate)
       ui.postDelayed(rotate, intervalMs())
     }
+    awaitOwnPhotos()
   }
 
   /** Forward through history, loading a fresh photo when at the end. */
