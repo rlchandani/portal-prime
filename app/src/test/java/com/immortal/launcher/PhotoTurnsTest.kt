@@ -146,18 +146,19 @@ class PhotoTurnsTest {
 
   private val sixMinutes = 6 * 60_000L
 
-  private fun startedOnFolder(files: Int, block: (PhotoFrameGoldenRig) -> Unit) {
+  private fun startedOnFolder(files: Int, video: String? = null, block: (PhotoFrameGoldenRig, File) -> Unit) {
     val dir = Files.createTempDirectory("photo-turns-frame").toFile()
     try {
       repeat(files) { File(dir, "p%05d.jpg".format(it)).writeText("x") }
+      video?.let { File(dir, it).writeText("x") }
       frame(mapOf("source" to ScreensaverConfig.SOURCE_FOLDER, "folder_path" to dir.path, "shuffle" to false)) { rig ->
         rig.drain("io"); rig.advance(0)
-        block(rig)
+        block(rig, dir)
       }
     } finally { dir.deleteRecursively() }
   }
 
-  @Test fun aBigFolderShowsItsFirstPhotosBeforeTheWholeWalk() = startedOnFolder(2100) { rig ->
+  @Test fun aBigFolderShowsItsFirstPhotosBeforeTheWholeWalk() = startedOnFolder(2100) { rig, _ ->
     assertTrue("a photo of the folder is asked for", rig.loads.last().asset.key.contains("p00000.jpg"))
     assertEquals("the walk hasn't begun", 0, rig.discoveries.size)
     rig.deliver()
@@ -170,9 +171,36 @@ class PhotoTurnsTest {
     assertEquals(1, rig.discoveries.size)
   }
 
-  @Test fun aSmallFolderIsNotReadTwice() = startedOnFolder(3) { rig ->
+  @Test fun aSmallFolderIsNotReadTwice() = startedOnFolder(3) { rig, _ ->
     rig.deliver(); rig.advance(sixMinutes)
     assertEquals(0, rig.discoveries.size)
+  }
+
+  /** The early read of the turns, while a video plays (its turn lasts up to ten minutes). */
+  private fun readTurnsDuringVideo(rig: PhotoFrameGoldenRig, change: String) {
+    assertTrue("the video plays", rig.out.any { it.startsWith("SlideshowVideoView1.setVideo") })
+    val from = rig.out.size
+    rig.advance(sixMinutes); rig.runDiscovery(); rig.advance(0)
+    val since = rig.out.drop(from)
+    assertTrue("the list changed", since.any { it.contains(change) })
+    assertTrue("the video goes on", since.none { it.startsWith("SlideshowVideoView1.stopPlayback") })
+  }
+
+  @Test fun aPlayingVideoOutsideTheTurnsOfTheDayPlaysOn() = startedOnFolder(2100, video = "a.mp4") { rig, dir ->
+    File(dir, "a.mp4").delete()
+    readTurnsDuringVideo(rig, "photo folder changed (2000 -> 2001)")
+    rig.next(); rig.deliver()
+    assertTrue("the next photo ends it", rig.out.any { it.startsWith("SlideshowVideoView1.stopPlayback") })
+    rig.advance(60 * 60_000L); rig.runDiscovery(); rig.advance(0)
+    assertTrue("then it leaves the list", rig.out.any { it.contains("photo folder changed (2001 -> 2000)") })
+  }
+
+  @Test fun aPlayingImmichVideoOutsideTheTurnsOfTheDayPlaysOn() = immichServer(1500) { base, _ ->
+    frame(mapOf("source" to ScreensaverConfig.SOURCE_IMMICH, "immich_url" to base, "immich_key" to "k1", "shuffle" to false)) { rig ->
+      rig.discover((0 until 1000).map { ImmichSource.Media("https://immich.test/$it", isVideo = it == 0) })
+      rig.advance(0)
+      readTurnsDuringVideo(rig, "photo source changed (1000 -> 1501)")
+    }
   }
 
   @Test fun immichShowsItsFirstPageBeforeItLooksForMore() {
@@ -227,7 +255,7 @@ class PhotoTurnsTest {
   }
 
   /** An Immich library of [photos], newest first, as `POST /api/search/metadata` pages it; [broken] answers 500. */
-  private fun immich(photos: Int, broken: (Int, Int) -> Boolean = { _, _ -> false },
+  private fun immichServer(photos: Int, broken: (Int, Int) -> Boolean = { _, _ -> false },
       block: (String, List<Pair<Int, Int>>) -> Unit) {
     val requests = CopyOnWriteArrayList<Pair<Int, Int>>()
     val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -248,8 +276,13 @@ class PhotoTurnsTest {
     }
     server.start()
     try {
-      Mockito.mockStatic(android.util.Log::class.java).use { block("http://127.0.0.1:${server.address.port}", requests) }
+      block("http://127.0.0.1:${server.address.port}", requests)
     } finally { server.stop(0) }
+  }
+
+  private fun immich(photos: Int, broken: (Int, Int) -> Boolean = { _, _ -> false },
+      block: (String, List<Pair<Int, Int>>) -> Unit): Unit = immichServer(photos, broken) { base, requests ->
+    Mockito.mockStatic(android.util.Log::class.java).use { block(base, requests) }
   }
 
   private fun numbers(media: List<ImmichSource.Media>?): List<Int> =

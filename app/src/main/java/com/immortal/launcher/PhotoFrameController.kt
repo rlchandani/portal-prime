@@ -2652,10 +2652,15 @@ class PhotoFrameController(
     }
   }
 
+  /** The path of [item], the deck's current one, while it plays as a video: a new list must not cut it off. */
+  private fun playingVideo(item: String?): Set<String> =
+      if (item != null && videoView.visibility == View.VISIBLE) setOf(item) else emptySet()
+
   private fun applyLocalListing(found: Relisted, shuffle: Boolean) {
     val native = ScreensaverConfig.isNativeStage(settings.mode)
     val shown = nativeNavigation.lastShownKey?.let { localDeckKeys.indexOf(it) }?.takeIf { native && it >= 0 } ?: localIndex
-    val deck = PhotoListRefresh.merged(playlist, found.listing, shuffle, sharedPaths, shown, turnDay) ?: playlist
+    val pinned = sharedPaths + playingVideo(playlist.getOrNull(localIndex)?.path)
+    val deck = PhotoListRefresh.merged(playlist, found.listing, shuffle, pinned, shown, turnDay) ?: playlist
     turnDay = found.listing.day ?: turnDay
     val oldKeys = if (native) playlist.indices.associate { playlist[it].path to localDeckKeys[it] } else emptyMap()
     val keys = if (native) deck.map { found.keys[it.path] ?: oldKeys.getValue(it.path) } else emptyList()
@@ -2677,7 +2682,8 @@ class PhotoFrameController(
     val current = remoteUrls.map { MediaItem(it, it in remoteVideos) }
     val shown = nativeNavigation.lastShownKey?.let { key -> remoteUrls.indexOfFirst { remoteKey(it) == key } }
         ?.takeIf { it >= 0 } ?: remoteIndex
-    val merged = PhotoListRefresh.merged(current, found.listing, shuffle, shown = shown, day = turnDay)
+    val merged = PhotoListRefresh.merged(current, found.listing, shuffle, playingVideo(remoteUrls.getOrNull(remoteIndex)),
+        shown, turnDay)
     turnDay = found.listing.day ?: turnDay
     val deck = merged ?: return
     Log.i(TAG, "photo source changed (${current.size} -> ${deck.size})")
