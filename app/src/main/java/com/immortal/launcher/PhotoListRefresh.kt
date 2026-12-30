@@ -61,6 +61,23 @@ internal object PhotoSourceListing {
     return items?.let { PhotoListing(it, complete, day, limit) }
   }
 
+  /** Whether [source] can be read and has something to show; looks no further than the first of it (blocking). */
+  fun hasPhotos(source: PhotoFrameSource, widthPx: Int, heightPx: Int): Boolean = when (source) {
+    is PhotoFrameSource.Folder -> LocalMedia.isAccessible(source.path) &&
+        LocalMedia.enumerate(source.path, source.includeVideo, max = 1).isNotEmpty()
+    is PhotoFrameSource.SharedAlbum -> !RemoteAlbum.fetch(source.url, widthPx, heightPx)?.photoUrls.isNullOrEmpty()
+    is PhotoFrameSource.Immich ->
+        !ImmichSource.listMedia(source.url, source.key, source.albumId, source.includeVideo, cap = 1).isNullOrEmpty()
+    is PhotoFrameSource.WebDav ->
+        !DavSource.listMedia(source.url, source.user, source.pass, source.includeVideo, cap = 1).isNullOrEmpty()
+    is PhotoFrameSource.Smb -> {
+      val smb = SmbSource(host = source.host, shareName = source.share, basePath = source.path,
+          user = source.user, password = source.pass)
+      try { smb.connect() && smb.listImages(cap = 1).isNotEmpty() } finally { smb.close() }
+    }
+    PhotoFrameSource.DefaultFeed, is PhotoFrameSource.WebPage -> false
+  }
+
   /** Its own connection: the frame's may be reading a photo, and an idle one may have been dropped by the server. */
   private fun listSmb(source: PhotoFrameSource.Smb, onSkipped: () -> Unit, onTurn: (Long) -> Unit): List<MediaItem>? {
     val smb = SmbSource(host = source.host, shareName = source.share, basePath = source.path,
