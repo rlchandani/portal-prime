@@ -318,8 +318,10 @@ class HomeActivity : ComponentActivity() {
 
   // dispatchTouchEvent is the top of the input chain, so it sees every touch before Compose
   // consumes it. Renews the overnight session; a no-op outside the window.
+  private val touchRenewal = HomeTouchRenewal { SleepScheduler.onInteraction(this) }
+
   override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-    SleepScheduler.onInteraction(this)
+    touchRenewal.onTouch(ev.actionMasked)
     return super.dispatchTouchEvent(ev)
   }
 
