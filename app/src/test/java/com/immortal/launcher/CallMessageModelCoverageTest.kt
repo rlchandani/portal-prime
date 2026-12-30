@@ -79,10 +79,26 @@ class CallMessageModelCoverageTest {
   }
 
   @Test fun pruneCapsReceivedMessagesAtTheStoreLimit() {
-    val many = (1..CallMessageLimits.MAX_STORED + 3).map { msg(it, at = now - it * day / 100) }
+    val many = (1..CallMessageLimits.MAX_STORED + 3).map { msg(it, at = now - it * day / 100, seen = true) }
     val pruned = CallMessageList.prune(many, now)
     assertEquals(CallMessageLimits.MAX_STORED, pruned.size)
     assertEquals(many.take(CallMessageLimits.MAX_STORED), pruned)
+  }
+
+  @Test fun pruneNeverCutsAMessageNobodyWatched() {
+    val max = CallMessageLimits.MAX_STORED
+    val unwatched = (1..max + 2).map { msg(it, at = now - it * day / 100) }
+    assertEquals(unwatched, CallMessageList.prune(unwatched, now))
+    // The two oldest of all are unwatched; the two oldest watched ones go instead.
+    val mixed = (1..max + 2).map { msg(it, at = now - it * day / 100, seen = it <= max) }
+    val pruned = CallMessageList.prune(mixed, now)
+    assertEquals(mixed.filterNot { it.id == msg(max).id || it.id == msg(max - 1).id }, pruned)
+  }
+
+  @Test fun pruneCutsNothingWhileTheClockIsBehind() {
+    val all = (1..CallMessageLimits.MAX_STORED + 2).map { msg(it, at = now - it, seen = true) } +
+        (101..100 + CallMessageLimits.MAX_SENT_KEPT + 2).map { msg(it, at = now - it, outgoing = true, seen = true) }
+    for (behind in listOf(0L, SavedRows.CLOCK_SET_MS - 1)) assertEquals(all, CallMessageList.prune(all, behind))
   }
 
   @Test fun addReplacesASameIdMessageAndPutsTheNewestFirst() {

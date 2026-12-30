@@ -18,6 +18,7 @@ import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -41,6 +42,8 @@ internal object CallMessageStore {
   private val lock = Any()
   private val index = SealedIndex(SEALED, CallMessageLimits.KEEP_MS, TAG)
   private val inflight = HashSet<String>()
+  /** Once per open player. Not under [lock], which a finishing upload may hold while the main thread opens one. */
+  private val playing = CopyOnWriteArrayList<String>()
   private val mutable = MutableStateFlow<List<CallMessage>>(emptyList())
   val messages: StateFlow<List<CallMessage>> = mutable.asStateFlow()
   @Volatile private var app: Context? = null
@@ -78,8 +81,9 @@ internal object CallMessageStore {
 
   /**
    * Streams one verified upload into the store. [copyBody] copies the HTTP body into the given
-   * stream. Returns null on success, a refusal before any byte is stored, or throws when the body
-   * fails authentication (the partial file is deleted either way).
+   * stream. Returns null on success, a refusal, or throws when the body fails authentication (the
+   * partial file is deleted either way). In a full mailbox the oldest watched message makes room
+   * ([CallMessageList.makeRoom]), but only once the new one is stored: a failed upload costs nothing.
    */
   fun receive(context: Context, v: CallMessageWire.Verified, on: Boolean, now: Long, copyBody: (OutputStream) -> Long): CallMessageRefusal? {
     ensureLoaded(context)
@@ -87,7 +91,8 @@ internal object CallMessageStore {
     val put = v.put
     val plain = CallMessageCrypto.plainLength(put.sealedBytes)
     synchronized(lock) {
-      CallMessageList.canAccept(mutable.value, put.id, plain, put.durationMs, dir(c).usableSpace, on, v.from)?.let { return it }
+      CallMessageList.canAccept(mutable.value, put.id, plain, put.durationMs, dir(c).usableSpace, on, v.from,
+          playing.toSet(), now)?.let { return it }
       // One upload at a time: the agent has four HTTP threads that calls and phones also need.
       if (inflight.isNotEmpty()) return CallMessageRefusal.BUSY
       inflight.add(put.id)
@@ -109,8 +114,12 @@ internal object CallMessageStore {
       val sealed = File(dir(c), put.id + SEALED)
       if (!part.renameTo(sealed)) throw java.io.IOException("rename failed")
       synchronized(lock) {
-        save(c, CallMessageList.add(mutable.value, CallMessage(put.id, v.from, put.fromName, now, put.durationMs, sealed.length(),
-            put.audioOnly, callId = put.callId), now))
+        // Asked again: the one that was to go may have been opened during the upload.
+        val leaving = CallMessageList.makeRoom(mutable.value, v.from, playing.toSet(), now)
+            ?: run { sealed.delete(); return CallMessageRefusal.FULL }
+        val stored = CallMessage(put.id, v.from, put.fromName, now, put.durationMs, sealed.length(), put.audioOnly, callId = put.callId)
+        save(c, CallMessageList.add(mutable.value.filterNot { it.id in leaving }, stored, now))
+        leaving.forEach { CallMessagePosters.forget(it) }
       }
       Log.i(TAG, "message ${put.id.take(4)}… stored (${sealed.length() / 1024} KiB)")
       return null
@@ -163,6 +172,10 @@ internal object CallMessageStore {
       synchronized(lock) { inflight.remove(id) }
     }
   }
+
+  /** While a message is open in the player it never makes room for a new one. Each call needs one [closePlaying]. */
+  fun openPlaying(id: String) { playing.add(id) }
+  fun closePlaying(id: String) { playing.remove(id) }
 
   fun markSeen(context: Context, id: String) = synchronized(lock) {
     val next = CallMessageList.markSeen(mutable.value, id)
