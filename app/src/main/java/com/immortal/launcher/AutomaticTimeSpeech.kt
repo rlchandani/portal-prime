@@ -10,13 +10,15 @@ package com.immortal.launcher
 internal class AutomaticTimeSpeech(
     private val loadSettings: () -> ChimeConfig.Settings,
     private val nowMinute: () -> Int,
+    /** A call or an alarm has the room ([ChimeCues.roomIsTaken]). */
+    private val roomIsTaken: () -> Boolean = { false },
 ) {
   fun playbackSettings(): ChimeConfig.Settings? {
     val settings = loadSettings()
     if (!settings.spokenTimeOn || settings.volume <= 0) return null
     val quiet = settings.quietHoursOn && ChimeConfig.inQuietWindow(
         nowMinute(), settings.quietStartMin, settings.quietEndMin)
-    return settings.takeUnless { quiet }
+    return settings.takeUnless { quiet || roomIsTaken() }
   }
 
   fun deliverOrCancel(cancel: () -> Unit, deliver: (ChimeConfig.Settings) -> Unit) {
