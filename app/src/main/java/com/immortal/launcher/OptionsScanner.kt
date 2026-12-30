@@ -38,13 +38,16 @@ object OptionsScanner {
 
   /** How a scan ended. */
   internal sealed interface Answer {
-    /** What fits the band, perhaps nothing. Not [whole]: some of it could not be read, so there may be more. */
-    data class Hits(val hits: List<Hit>, val whole: Boolean = true) : Answer
+    /**
+     * What fits the band, perhaps nothing. Not [whole]: some of it could not be read, so there may be more.
+     * [missing] are the symbols of which nothing is known now.
+     */
+    data class Hits(val hits: List<Hit>, val whole: Boolean = true, val missing: Set<String> = emptySet()) : Answer
 
     /** There are no keys, or Alpaca does not accept them. */
     data object Refused : Answer
 
-    /** No usable answer, or nothing that fits in the part that could be read. */
+    /** No usable answer for any symbol. */
     data object Failed : Answer
   }
 
@@ -94,12 +97,17 @@ object OptionsScanner {
       max: Int = 8,
   ): Answer {
     val read = chains.mapNotNull { (ticker, answer) -> (answer as? OptionAnswer.Contracts)?.let { ticker to it } }
-    if (read.isEmpty() && chains.any { it.second == OptionAnswer.Refused }) return Answer.Refused
+    if (read.isEmpty()) return if (chains.any { it.second == OptionAnswer.Refused }) Answer.Refused else Answer.Failed
     val whole = read.size == chains.size && read.all { it.second.whole }
+    val found = read.associate { (ticker, chain) -> ticker to filterChain(ticker, chain.contracts, isCall, deltaMin, deltaMax) }
+    val known = read.filter { (ticker, chain) -> chain.whole || found.getValue(ticker).isNotEmpty() }.map { it.first }
+    return Answer.Hits(nearest(found.values.flatten(), deltaMin, deltaMax, max), whole, chains.map { it.first }.toSet() - known.toSet())
+  }
+
+  /** The [max] of [hits] closest to the middle of the band, the closest first. */
+  internal fun nearest(hits: List<Hit>, deltaMin: Double, deltaMax: Double, max: Int = 8): List<Hit> {
     val center = (deltaMin + deltaMax) / 2.0
-    val hits = read.flatMap { (ticker, chain) -> filterChain(ticker, chain.contracts, isCall, deltaMin, deltaMax) }
-        .sortedBy { abs(abs(it.delta) - center) }.take(max)
-    return if (hits.isEmpty() && !whole) Answer.Failed else Answer.Hits(hits, whole)
+    return hits.sortedBy { abs(abs(it.delta) - center) }.take(max)
   }
 
   /** Today and today+[days] as ISO yyyy-MM-dd strings (UTC), for the expiry_date_gte/lte params. */
@@ -186,13 +194,14 @@ object OptionsScanner {
 
 /**
  * The Options card's last good result ([hits]) and when it was read ([readAtMs], null when there never was one).
- * [latest] is how the latest scan ended. Times are elapsed time (since boot), so a clock that is set changes nothing.
- * In memory only. The rules are those of [HomeStockKeep].
+ * [latest] is how the latest scan ended. A symbol it could not read keeps its rows; [olderAt] has their time.
+ * Times are elapsed time (since boot), so a clock that is set changes nothing. In memory only. The rules are those of [HomeStockKeep].
  */
 internal data class OptionsKeep(
     val hits: List<OptionsScanner.Hit>,
     val readAtMs: Long?,
     val latest: OptionsScanner.Answer,
+    val olderAt: Map<String, Long> = emptyMap(),
 ) {
   /** Whether something could not be read, so that a network that comes back is worth another try. */
   val lacking: Boolean
@@ -206,34 +215,56 @@ internal data class OptionsKeep(
       else -> "No contracts in band"
     }
 
-  /** This, or null once its result is too old to show. */
-  fun current(nowMs: Long): OptionsKeep? = takeIf { readAtMs == null || nowMs < readAtMs + HomeStockKeep.KEEP_MS }
+  /** This without the rows that are too old to show, or null when all of it is. */
+  fun current(nowMs: Long): OptionsKeep? {
+    if (readAtMs != null && nowMs >= readAtMs + HomeStockKeep.KEEP_MS) return null
+    val tooOld = olderAt.filterValues { nowMs >= it + HomeStockKeep.KEEP_MS }.keys
+    return if (tooOld.isEmpty()) this else copy(hits = hits.filter { it.underlying !in tooOld }, olderAt = olderAt - tooOld)
+  }
 
+  /** Whether all of it needs its time. An empty result does too while a symbol is missing. */
   private fun older(readAtMs: Long, nowMs: Long): Boolean =
-      latest == OptionsScanner.Answer.Failed || nowMs > readAtMs + REFRESH_MS + GRACE_MS
+      latest == OptionsScanner.Answer.Failed || lacking && hits.isEmpty() || nowMs > readAtMs + REFRESH_MS + GRACE_MS
 
-  /** "As of 9:41 AM" when the refresh failed or is overdue; null while the result is from the latest one. */
+  /**
+   * "As of 9:41 AM" when the refresh failed or is overdue; "As of 9:41 AM: AAPL" when only some of the first [maxRows]
+   * rows are older; null while they are all from the latest refresh.
+   */
   fun timeText(
       elapsedMs: Long,
       wallMs: Long,
       use24: Boolean,
+      maxRows: Int,
       zone: TimeZone = TimeZone.getDefault(),
       locale: Locale = Locale.getDefault(),
   ): String? {
-    if (readAtMs == null || !older(readAtMs, elapsedMs)) return null
-    return pricesAsOf(wallMs - (elapsedMs - readAtMs), wallMs, use24, zone, locale)
+    if (readAtMs == null) return null
+    fun text(atMs: Long) = pricesAsOf(wallMs - (elapsedMs - atMs), wallMs, use24, zone, locale)
+    val all = older(readAtMs, elapsedMs)
+    val symbols = hits.take(maxRows).map { it.underlying }.distinct()
+    if (symbols.isEmpty()) return if (all) text(readAtMs) else null
+    val times = symbols.filter { all || it in olderAt }.groupBy { text(olderAt[it] ?: readAtMs) }
+    if (times.isEmpty()) return null
+    if (all && times.size == 1) return times.keys.single()
+    return times.entries.joinToString(" · ") { (time, names) -> "$time: ${names.joinToString(", ")}" }
   }
 
   /** Time until the card must be drawn again: when the result becomes overdue, or a new day adds the weekday. */
   fun redrawInMs(elapsedMs: Long, wallMs: Long, zone: TimeZone = TimeZone.getDefault()): Long? = when {
     readAtMs == null -> null
     older(readAtMs, elapsedMs) -> olderPricesRedrawMs(wallMs, zone)
-    else -> readAtMs + REFRESH_MS + GRACE_MS + 1 - elapsedMs
+    else -> (readAtMs + REFRESH_MS + GRACE_MS + 1 - elapsedMs)
+        .let { if (olderAt.isEmpty()) it else minOf(it, olderPricesRedrawMs(wallMs, zone)) }
   }
 
-  /** Time to the next scan after [misses] in a row without a full result. It ends when this result runs out. */
+  /**
+   * Time to the next scan after [misses] in a row without a full result. It ends when this result runs out. Every scan
+   * reads all symbols, so when some answer, one that never does must not make them all be read more often than usual.
+   */
   fun waitMs(misses: Int, nowMs: Long): Long {
-    val pace = if (misses == 0 || latest == OptionsScanner.Answer.Refused) REFRESH_MS else pricesRetryMs(misses)
+    val usual = misses == 0 || latest == OptionsScanner.Answer.Refused ||
+        latest is OptionsScanner.Answer.Hits && misses > QUICK_TRIES
+    val pace = if (usual) REFRESH_MS else pricesRetryMs(misses)
     return if (readAtMs == null) pace else minOf(pace, readAtMs + HomeStockKeep.KEEP_MS - nowMs)
   }
 
@@ -242,12 +273,39 @@ internal data class OptionsKeep(
     /** A scan reads several long lists; the time must not flash up for it. */
     private const val GRACE_MS = 2 * 60_000L
 
-    /** What to keep once a scan ended with [answer]: only a failure leaves [previous] and its age alone. */
-    fun after(previous: OptionsKeep?, answer: OptionsScanner.Answer, nowMs: Long): OptionsKeep = when (answer) {
-      is OptionsScanner.Answer.Hits -> OptionsKeep(answer.hits, nowMs, answer)
+    /** After 1, 2, 5 and 15 minutes. */
+    private const val QUICK_TRIES = 4
+
+    /**
+     * What to keep once a scan ended with [answer]: a failure leaves [previous] and its age alone, for all symbols or
+     * for those that are missing. [pick] orders and cuts new and older rows together.
+     */
+    fun after(
+        previous: OptionsKeep?,
+        answer: OptionsScanner.Answer,
+        nowMs: Long,
+        pick: (List<OptionsScanner.Hit>) -> List<OptionsScanner.Hit> = { it },
+    ): OptionsKeep = when (answer) {
+      is OptionsScanner.Answer.Hits -> merged(previous?.current(nowMs), answer, nowMs, pick)
       OptionsScanner.Answer.Refused -> OptionsKeep(emptyList(), null, answer)
       OptionsScanner.Answer.Failed -> previous?.current(nowMs)?.takeIf { it.readAtMs != null }?.copy(latest = answer)
           ?: OptionsKeep(emptyList(), null, answer)
+    }
+
+    private fun merged(
+        previous: OptionsKeep?,
+        answer: OptionsScanner.Answer.Hits,
+        nowMs: Long,
+        pick: (List<OptionsScanner.Hit>) -> List<OptionsScanner.Hit>,
+    ): OptionsKeep {
+      val readAtMs = previous?.readAtMs
+      val old = previous?.hits.orEmpty().filter { it.underlying in answer.missing }
+      val hits = if (old.isEmpty()) answer.hits else pick(answer.hits + old)
+      // Nothing to show, but not everything was read: no more is known than before.
+      if (hits.isEmpty() && !answer.whole) return OptionsKeep(emptyList(), readAtMs, answer)
+      val before = previous?.olderAt.orEmpty()
+      val olderAt = old.associate { it.underlying to (before[it.underlying] ?: readAtMs ?: nowMs) }
+      return OptionsKeep(hits, nowMs, answer, olderAt)
     }
 
     /** Scans in a row without a full result with rows, [before] this [answer]. */

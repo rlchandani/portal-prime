@@ -404,7 +404,7 @@ internal fun ImmortalOptionsWidget(modifier: Modifier = Modifier, maxRows: Int =
   val open: () -> Unit = { context.openApprovedHomeSettings("options") }
   ImmortalWidgetShell(title = "Options", openPage = "options",
       modifier = modifier.tvFocusableRow { open() },
-      asOf = if (ready) shown?.timeText(nowMs, System.currentTimeMillis(), use24) else null) {
+      asOf = if (ready) shown?.timeText(nowMs, System.currentTimeMillis(), use24, maxRows) else null) {
     Text("${"%.2f–%.2f".format(asked.deltaMin, asked.deltaMax)} delta band",
         color = ApprovedHomePalette.Secondary, fontSize = 18.sp, lineHeight = 24.sp,
         modifier = Modifier.padding(bottom = 12.dp))
@@ -456,7 +456,7 @@ internal fun keptOptions(
           value = value?.current(SystemClock.elapsedRealtime())
           val answer = scan(asked)
           val now = SystemClock.elapsedRealtime()
-          val next = OptionsKeep.after(value, answer, now)
+          val next = OptionsKeep.after(value, answer, now) { OptionsScanner.nearest(it, asked.deltaMin, asked.deltaMax) }
           value = next
           misses.intValue = OptionsKeep.misses(misses.intValue, answer)
           homeRefreshDelay(next.waitMs(misses.intValue, now))

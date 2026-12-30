@@ -42,7 +42,7 @@ class OptionsKeepTest {
   private val fits = OptionAnswer.Contracts(listOf(contract("AAPL270115C00300000", 0.25)))
   private val fitsNot = OptionAnswer.Contracts(listOf(contract("MSFT270115C00300000", 0.9)))
 
-  private fun time(kept: OptionsKeep?, nowMs: Long) = kept?.timeText(nowMs, nowMs, use24 = true, TimeZone.getTimeZone("UTC"), Locale.US)
+  private fun time(kept: OptionsKeep?, nowMs: Long) = kept?.timeText(nowMs, nowMs, use24 = true, maxRows = 5, TimeZone.getTimeZone("UTC"), Locale.US)
 
   // --- one request ---
 
@@ -73,14 +73,19 @@ class OptionsKeepTest {
       val answer = scan(fits, other) as Answer.Hits
       assertEquals(listOf(300.0), answer.hits.map { it.strike })
       assertFalse("there may be more", answer.whole)
+      assertEquals(setOf("MSFT"), answer.missing)
     }
-    assertTrue((scan(fits, fitsNot) as Answer.Hits).whole)
+    assertEquals(Answer.Hits((scan(fits, fitsNot) as Answer.Hits).hits), scan(fits, fitsNot))
+    val page = scan(fits.copy(whole = false)) as Answer.Hits
+    assertEquals("its new rows count", false to emptySet<String>(), page.whole to page.missing)
   }
 
   @Test fun nothingInBandNeedsEveryAnswer() {
+    fun words(answer: Answer) = OptionsKeep.after(null, answer, 0L).words
     assertEquals(NOTHING, scan(fitsNot, fitsNot))
-    assertEquals(Answer.Failed, scan(fitsNot, OptionAnswer.Failed))
-    assertEquals("a page is missing", Answer.Failed, scan(fitsNot.copy(whole = false)))
+    assertEquals("No contracts in band", words(scan(fitsNot, fitsNot)))
+    assertEquals("Couldn't load", words(scan(fitsNot, OptionAnswer.Failed)))
+    assertEquals("a page is missing", "Couldn't load", words(scan(fitsNot.copy(whole = false))))
     assertEquals(Answer.Failed, scan(OptionAnswer.Failed, OptionAnswer.Failed))
     assertEquals(Answer.Refused, scan(OptionAnswer.Refused, OptionAnswer.Refused))
   }
@@ -103,6 +108,41 @@ class OptionsKeepTest {
     assertEquals("As of 00:05", time(failed, HOUR + 5 * MINUTE))
     val empty = OptionsKeep.after(OptionsKeep.after(null, NOTHING, 5 * MINUTE), Answer.Failed, HOUR)
     assertEquals("No contracts in band" to "As of 00:05", empty.words to time(empty, HOUR))
+  }
+
+  @Test fun aSymbolThatFailsKeepsItsRowsWithTheirOwnTime() {
+    val msft = HIT.copy(underlying = "MSFT", delta = 0.24)
+    val full = OptionsKeep.after(null, Answer.Hits(listOf(HIT, msft)), 5 * MINUTE)
+    val newer = HIT.copy(delta = 0.22)
+    val partly = Answer.Hits(listOf(newer), whole = false, missing = setOf("MSFT"))
+    fun next(before: OptionsKeep, answer: Answer, at: Long) = OptionsKeep.after(before, answer, at) { OptionsScanner.nearest(it, 0.2, 0.3) }
+    val first = next(full, partly, HOUR)
+    assertEquals("still the closest to the middle first", listOf(msft, newer), first.hits)
+    assertEquals("As of 00:05: MSFT", time(first, HOUR))
+    assertEquals("a row that is not on the card is not named", null,
+        first.copy(hits = listOf(newer, msft)).timeText(HOUR, HOUR, use24 = true, maxRows = 1, TimeZone.getTimeZone("UTC"), Locale.US))
+    val second = next(first, partly, 2 * HOUR)
+    assertEquals("its rows get no younger", "As of 00:05: MSFT", time(second, 2 * HOUR))
+    assertEquals("As of 00:05: MSFT · As of 02:00: AAPL", time(next(second, Answer.Failed, 3 * HOUR), 3 * HOUR))
+    val whole = next(second, GOOD, 3 * HOUR)
+    assertEquals(listOf(HIT) to null, whole.hits to time(whole, 3 * HOUR))
+    val late = 4 * DAY + 5 * MINUTE
+    assertEquals("too old", listOf(newer), next(next(second, partly, late - 1), partly, late).hits)
+  }
+
+  @Test fun aSymbolThatAnsweredWithNothingLosesItsRowsThoughAnotherFails() {
+    val good = OptionsKeep.after(null, GOOD, 5 * MINUTE)
+    val now = OptionsKeep.after(good, Answer.Hits(emptyList(), whole = false, missing = setOf("MSFT")), HOUR)
+    assertTrue(now.hits.isEmpty())
+    assertEquals("No contracts in band" to "As of 00:05", now.words to time(now, HOUR))
+  }
+
+  @Test fun oneSymbolThatAlwaysFailsDoesNotMakeAllBeReadMoreOften() {
+    val partly = GOOD.copy(whole = false, missing = setOf("MSFT"))
+    fun waits(answer: Answer) = (1..7).map { OptionsKeep.after(null, answer, 0L).waitMs(it, 0L) / MINUTE }
+    assertEquals(listOf(1L, 2L, 5L, 15L, 60L, 60L, 60L), waits(partly))
+    assertEquals("also when the others have nothing", waits(partly), waits(partly.copy(hits = emptyList())))
+    assertEquals("nothing answers", listOf(1L, 2L, 5L, 15L, 30L, 30L, 30L), waits(Answer.Failed))
   }
 
   @Test fun refusedKeysAndFourDaysEndIt() {
