@@ -181,8 +181,8 @@ private fun BigRow(item: HouseholdItem, view: HouseholdListView, toast: Househol
         fresh != null -> fresh to HouseholdListColors.Green
         note != null -> note.text to HouseholdListColors.Amber
         !showWho -> null to palette.secondary
-        done -> "Ticked by ${item.done.stamp.by}, ${HouseholdListTime.short(item.done.stamp.at, view.now)}" to palette.secondary
-        else -> "${item.added.by}, ${HouseholdListTime.short(item.added.at, view.now)}" to palette.secondary
+        done -> "Ticked by ${item.done.stamp.by}, ${HouseholdListTime.short(item.done.stamp.at, view.now, view.use24)}" to palette.secondary
+        else -> "${item.added.by}, ${HouseholdListTime.short(item.added.at, view.now, view.use24)}" to palette.secondary
       }
       meta?.let { Text(it, color = color, fontSize = 20.sp, lineHeight = 26.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }

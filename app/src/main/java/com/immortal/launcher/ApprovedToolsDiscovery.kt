@@ -106,7 +106,7 @@ private const val ISS_LIST_PASSES = 12
 
 /** A visible pass reads bright with a chip; the best is outlined; passes you can't see recede. */
 @Composable
-private fun IssPassRow(pass: IssPasses.Pass, best: Boolean) {
+private fun IssPassRow(pass: IssPasses.Pass, best: Boolean, use24: Boolean) {
     val p = LocalApprovedPalette.current
     val shape = RoundedCornerShape(18.dp)
     Row(Modifier.fillMaxWidth().clip(shape)
@@ -114,7 +114,7 @@ private fun IssPassRow(pass: IssPasses.Pass, best: Boolean) {
         .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(IssPasses.timeLabel(pass.startMillis), color = if (pass.visible) p.text else p.secondary,
+            Text(IssPasses.timeLabel(pass.startMillis, use24), color = if (pass.visible) p.text else p.secondary,
                 fontSize = 25.sp, lineHeight = 33.sp, fontWeight = if (pass.visible) FontWeight.Medium else FontWeight.Normal)
             Text("${pass.startDir} → ${pass.endDir} · peak ${pass.maxElevationDeg}°", color = p.secondary,
                 fontSize = 21.sp, lineHeight = 28.sp)
@@ -137,6 +137,7 @@ internal fun ToolsIssPanel(
 ) {
     val owner = LocalLifecycleOwner.current
     val active = LocalApprovedLauncherPageActive.current
+    val use24 = rememberUse24HourClock()
     var presentedAt by remember { mutableStateOf(foregroundAt) }
     // Advance display time at pass ends, never by rerunning the orbital prediction.
     LaunchedEffect(owner, active, passes, foregroundAt) {
@@ -162,7 +163,7 @@ internal fun ToolsIssPanel(
         ToolsPanel(if (best != null) "Best tonight" else "Next pass") {
             if (next == null) ToolsText(emptyMessage, true)
             else {
-                Text(IssPasses.timeLabel(next.startMillis), color = IosLabel, fontSize = 72.sp,
+                Text(IssPasses.timeLabel(next.startMillis, use24), color = IosLabel, fontSize = 72.sp,
                     lineHeight = 84.sp, fontWeight = FontWeight.Medium)
                 ToolsText("Rises ${next.startDir} · peak ${next.maxElevationDeg}° · sets ${next.endDir}")
                 ToolsStatus(if (next.visible) "Visible after dark · about ${IssBestPass.minutesOverhead(next)} min overhead"
@@ -182,7 +183,7 @@ internal fun ToolsIssPanel(
             if (upcoming.isEmpty()) ToolsText(emptyMessage, true)
             val list = if (LocalToolsPaneFills.current) toolsFillWeight().verticalScroll(rememberScrollState()) else Modifier
             Column(list.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                upcoming.forEach { pass -> IssPassRow(pass, best = pass == best) }
+                upcoming.forEach { pass -> IssPassRow(pass, best = pass == best, use24 = use24) }
             }
         }
     })

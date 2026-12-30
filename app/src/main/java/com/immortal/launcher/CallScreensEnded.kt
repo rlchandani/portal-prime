@@ -36,15 +36,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import java.text.DateFormat
-import java.util.Date
 
 /** Ended and every "couldn't" outcome: honest title, what happened, one obvious next step. */
 @Composable
 internal fun CallEndedScreen(ended: EndedCall, motion: Boolean, onCallBack: (CallKind) -> Unit, onDone: () -> Unit) {
   val context = LocalContext.current
   val use24 = remember { runCatching { ImmortalSettings.use24HourClock(context) }.getOrDefault(false) }
-  val time = remember(ended.endedMs) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(ended.endedMs)) }
+  val time = remember(ended.endedMs, use24) { HouseholdClock.time(ended.endedMs, use24) }
   val copy = CallingCopy.ended(ended, time, ended.quietEndMin?.let { CallingCopy.minuteLabel(it, use24) })
   val normal = ended.reason in AUTO_CLOSE
   LaunchedEffect(ended.id) { delay(if (normal) CallTimings.ENDED_AUTO_CLOSE_MS else CallTimings.ENDED_ERROR_CLOSE_MS); onDone() }

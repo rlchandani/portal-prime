@@ -35,6 +35,8 @@ internal data class HouseholdListView(
     val list: HouseholdListState,
     val sync: HouseholdListSyncState,
     val now: Long,
+    /** Display & Brightness › Time format; read once here, not per row. */
+    val use24: Boolean,
 ) {
   val status: HouseholdListSyncStatus.Status get() = sync.status(now, list)
   val notice: HouseholdListSyncState.Notice? get() = sync.notice?.takeIf { it.until > now }
@@ -59,7 +61,7 @@ internal fun rememberHouseholdListView(): HouseholdListView {
     now = HouseholdListStore.clock()
     while (ticking) { delay(1_000); now = HouseholdListStore.clock() }
   }
-  return HouseholdListView(list, sync, now)
+  return HouseholdListView(list, sync, now, rememberUse24HourClock())
 }
 
 /** A transient toast with optional Undo, shared by the widget and the sheet. */

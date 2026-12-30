@@ -42,8 +42,6 @@ import androidx.media3.common.Player
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.text.DateFormat
-import java.util.Date
 
 /** `msgPlayScr`: full-screen playback with play/pause, progress, Reply, Call back and Delete. */
 @Composable
@@ -74,7 +72,8 @@ internal fun CallMessagePlayScreen(m: CallMessage, onClose: () -> Unit) {
   }
   LaunchedEffect(player) { while (player != null) { position = player.currentPosition; delay(POSITION_MS) } }
   BackHandler(onBack = onClose)
-  val time = remember(m.atMs) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(m.atMs)) }
+  val use24 = rememberUse24HourClock()
+  val time = remember(m.atMs, use24) { HouseholdClock.time(m.atMs, use24) }
   Box(Modifier.fillMaxSize()) {
     if (player != null && !m.audioOnly) CallMessageVideo(player, Modifier.fillMaxSize())
     else Box(Modifier.fillMaxSize()) {

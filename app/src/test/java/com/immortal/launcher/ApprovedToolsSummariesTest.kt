@@ -68,10 +68,17 @@ class ApprovedToolsSummariesTest {
         }, POPULATED_SUMMARIES + ("alarm" to "Off")),
         HealthyCase("two future timers", {
           `when`(it.timers.getString("timers", null)).thenReturn(TWO_RUNNING_TIMERS)
-        }, POPULATED_SUMMARIES + ("timers" to ToolsSummaryText.timers(2, 1001L, NOW))),
+        }, POPULATED_SUMMARIES + ("timers" to ToolsSummaryText.timers(2, 1001L, paused = 0, use24 = true))),
         HealthyCase("past and exactly due timers", {
           `when`(it.timers.getString("timers", null)).thenReturn(NO_RUNNING_TIMERS)
         }, POPULATED_SUMMARIES + ("timers" to "Ready when you are")),
+        HealthyCase("paused household timer", {
+          val paused = requireNotNull(SharedTimerOps.create("0123456789ab", "Tea", "Kitchen", "p1", 60_000L, NOW, "p1")
+              ?.let { t -> SharedTimerOps.pause(t, NOW, "p1") })
+          val saved = ScreensaverTestPrefs(mapOf("timers" to SharedTimerWire.encodeStore(listOf(paused))))
+          `when`(it.timers.getString("timers", null)).thenReturn(NO_RUNNING_TIMERS)
+          `when`(it.context.getSharedPreferences("immortal_shared_timers", Context.MODE_PRIVATE)).thenReturn(saved)
+        }, POPULATED_SUMMARIES + ("timers" to "1 paused")),
         HealthyCase("whitespace note", {
           `when`(it.notes.getString("text_note", "")).thenReturn(" \t\n ")
         }, POPULATED_SUMMARIES + ("notes" to "Nothing waiting")),
@@ -157,7 +164,7 @@ class ApprovedToolsSummariesTest {
     assertEquals(
         mapOf(
             "alarm" to "07:05 · Once",
-            "timers" to ToolsSummaryText.timers(1, 1001L, NOW),
+            "timers" to ToolsSummaryText.timers(1, 1001L, paused = 0, use24 = true),
             "countdowns" to "Unavailable",
             "camera" to "1 camera",
             "notes" to "Unavailable",
@@ -207,14 +214,20 @@ class ApprovedToolsSummariesTest {
     }
   }
 
+  /** The household list is read from disk once per process; every load here starts like a new one. */
+  private fun forgetSharedTimers() =
+      SharedTimers::class.java.getDeclaredField("loaded").apply { isAccessible = true }.setBoolean(null, false)
+
   private fun load(fixture: Fixture): Map<String, String> =
       try {
+        forgetSharedTimers()
         // This suite owns the five preference-backed summaries; the live ones (call roster,
         // caches, reminders) are worded and tested in ToolsSummaryTextTest.
         org.mockito.Mockito.mockStatic(android.text.format.DateFormat::class.java).use {
           ApprovedToolsSummaries.load(fixture.context, nowMillis = NOW).filterKeys { it in PREFERENCE_BACKED }
         }
       } finally {
+        forgetSharedTimers()
         fixture.verifyNoPreferenceEdits()
       }
 
@@ -240,6 +253,7 @@ class ApprovedToolsSummariesTest {
       `when`(context.getSharedPreferences("immortal_alarms_more", Context.MODE_PRIVATE)).thenReturn(empty)
       `when`(context.getSharedPreferences("immortal_alarm_ledger", Context.MODE_PRIVATE)).thenReturn(empty)
       `when`(context.getSharedPreferences("immortal_alarm_skip_setting", Context.MODE_PRIVATE)).thenReturn(empty)
+      `when`(context.getSharedPreferences("immortal_shared_timers", Context.MODE_PRIVATE)).thenReturn(empty)
       `when`(context.getSharedPreferences("immortal_settings", Context.MODE_PRIVATE))
           .thenReturn(clock24)
       `when`(context.getSharedPreferences("immortal_timers", Context.MODE_PRIVATE)).thenReturn(timers)
@@ -271,7 +285,7 @@ class ApprovedToolsSummariesTest {
     // A getter: the time label must be formatted after @Before pins the zone.
     val POPULATED_SUMMARIES get() = mapOf(
         "alarm" to "07:05 · Once",
-        "timers" to ToolsSummaryText.timers(1, 1001L, NOW),
+        "timers" to ToolsSummaryText.timers(1, 1001L, paused = 0, use24 = true),
         "countdowns" to "Birthday tomorrow",
         "camera" to "1 camera",
         "notes" to "A note is waiting",

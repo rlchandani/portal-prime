@@ -53,8 +53,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.immortal.launcher.ui.theme.LocalApprovedPalette
-import java.text.DateFormat
-import java.util.Date
 
 /** Rooms tab: every other Portal in this home with presence, Video call and Drop in. */
 @Composable
@@ -270,6 +268,7 @@ internal fun CallsRecent(history: List<CallHistoryEntry>) {
   val rows = remember(history, messages, filter) { CallRecent.items(history, messages, filter) }
   val now = Calling.now()
   val zone = Calling.zone()
+  val use24 = rememberUse24HourClock()
   val compact = currentLayoutClass().compact
   Column(Modifier.fillMaxSize().padding(horizontal = if (compact) 32.dp else 56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
     CallsSegmented(CallHistoryFilter.entries.map { it.label }, filter.ordinal) { filter = CallHistoryFilter.entries[it] }
@@ -289,7 +288,7 @@ internal fun CallsRecent(history: List<CallHistoryEntry>) {
         item(key = "h-$day") {
           Text(day, color = p.secondary, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 32.dp, top = 18.dp, bottom = 12.dp))
         }
-        items(list, key = { it.key }) { item -> RecentRow(item, compact) }
+        items(list, key = { it.key }) { item -> RecentRow(item, compact, use24) }
       }
       item(key = "footer") {
         Column(Modifier.fillMaxWidth().padding(vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally,
@@ -310,10 +309,10 @@ internal fun CallsRecent(history: List<CallHistoryEntry>) {
  * their size. A row with a message gets Play (mock `historyScr` / `homemissed`: Watch + Call back).
  */
 @Composable
-private fun RecentRow(item: RecentItem, compact: Boolean) {
+private fun RecentRow(item: RecentItem, compact: Boolean, use24: Boolean) {
   val context = LocalContext.current
   val p = LocalApprovedPalette.current
-  val time = remember(item.atMs) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(item.atMs)) }
+  val time = remember(item.atMs, use24) { HouseholdClock.time(item.atMs, use24) }
   val missed = item is RecentItem.Call && item.e.missed
   val (icon, tint) = when (item) {
     is RecentItem.Message -> "msg" to p.accent
