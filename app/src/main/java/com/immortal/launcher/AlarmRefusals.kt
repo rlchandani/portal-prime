@@ -27,5 +27,8 @@ internal object AlarmRefusals {
     if (armed == null || armed == AlarmArmed.ON_TIME) it - id else it + (id to armed)
   }
 
+  /** Android refused [id] altogether: no screen or voice may say when it rings. */
+  fun refused(id: Int): Boolean = state.value[id] == AlarmArmed.REFUSED
+
   internal fun clearForTest() { state.value = emptyMap() }
 }

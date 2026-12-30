@@ -1574,6 +1574,7 @@ object SettingsDomains {
           WeatherFullSettings.domain,
           NewsSourceSettings.domain,
           CalendarWeekSettings.domain,
+          TomorrowCardSettings.domain,
           ReminderLaterSettings.domain,
           BriefingDueSettings.domain)
 

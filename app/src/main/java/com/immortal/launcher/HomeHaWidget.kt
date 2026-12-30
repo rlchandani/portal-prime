@@ -45,6 +45,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.drop
+import org.json.JSONObject
 
 /**
  * Home Assistant control widget ([HaConfig] + [HaClient]). Renders a tile per pinned entity showing
@@ -139,26 +140,38 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
   }
 }
 
-/** The card's requests, over [HaClient]. Not its `toggle`: that one asks again when the first reply is lost. */
+/**
+ * The card's requests. Reads go over [HaClient]; taps don't, because its calls may be sent again after a lost reply
+ * and don't say whether Home Assistant refused.
+ */
 internal class HaCardLink(
     private val context: Context,
     private val io: CoroutineContext = Dispatchers.IO,
+    private val replyTimeoutMs: Int = 12_000,
 ) : HaTileLink {
   override suspend fun read(ids: List<String>): List<HaClient.EntityState> = withContext(io) {
     val worker = currentCoroutineContext()
     HaClient.fetchStates(context, ids, checkCancelled = { worker.ensureActive() })
   }
 
-  override suspend fun runScene(id: String): Boolean = withContext(io) { HaClient.activate(context, id) }
+  override suspend fun runScene(id: String): HaReply = call(id, "turn_on")
 
-  override suspend fun turn(id: String, on: Boolean): Boolean = call(id, if (on) "turn_on" else "turn_off")
+  override suspend fun turn(id: String, on: Boolean): HaReply = call(id, if (on) "turn_on" else "turn_off")
 
-  override suspend fun toggle(id: String): Boolean = call(id, "toggle")
+  override suspend fun toggle(id: String): HaReply = call(id, "toggle")
 
-  private suspend fun call(id: String, service: String): Boolean = withContext(io) {
+  private suspend fun call(id: String, service: String): HaReply = withContext(io) {
+    if (!HaConfig.isConfigured(context)) return@withContext HaReply.REFUSED
     // Groups have no such services of their own.
     val domain = id.substringBefore('.', "").takeUnless { it.isEmpty() || it == "group" } ?: "homeassistant"
-    HaClient.callService(context, domain, service, id)
+    val code = Http.postForOutcome("${HaConfig.baseUrl(context)}/api/services/$domain/$service",
+        JSONObject().put("entity_id", id).toString(), HaConfig.authHeaders(context),
+        readTimeoutMs = replyTimeoutMs, once = true).code
+    when (code) {
+      in 200..299 -> HaReply.DONE
+      in 400..499 -> HaReply.REFUSED
+      else -> HaReply.LOST
+    }
   }
 }
 

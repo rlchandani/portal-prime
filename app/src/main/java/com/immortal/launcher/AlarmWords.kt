@@ -47,9 +47,9 @@ internal object AlarmWords {
     return "$day at ${time(atMs, use24, zone, locale)}"
   }
 
-  /** "Next: Wed 3 Jan, 07:00", naming the alarm when it isn't the main one; "No alarm is on." only when true. */
-  fun next(f: Facts): String {
-    val (config, at) = HomeAlarmSummary.soonest(f.upcoming) ?: return "No alarm is on."
+  /** "Next: Wed 3 Jan, 07:00", naming the alarm when it isn't the main one; "No alarm is on." only when true. Null: Android refused all. */
+  fun next(f: Facts): String? {
+    val (config, at) = HomeAlarmSummary.soonest(f.upcoming) ?: return if (wontRing(f) == null) "No alarm is on." else null
     val main = f.alarms.firstOrNull { it.id == MoreAlarms.MAIN_ID }?.config
     val label = HomeAlarmSummary.label(config)
     val whose = if (config == main || label == "Alarm") "" else " · $label"
@@ -85,11 +85,12 @@ internal object AlarmWords {
 
   /**
    * [alarms] as a screen has them right now, with the skips of [f], which is read in the background and may be a moment
-   * behind: a skip is used only for the very alarm it was read with and until its time.
+   * behind: a skip is used only for the very alarm it was read with and until its time. A refused alarm has no next ring.
    */
   fun upcoming(alarms: List<MoreAlarms.Alarm>, f: Facts?, nowMs: Long): List<AlarmSkip.Upcoming> = alarms.map { alarm ->
-    f?.upcoming?.firstOrNull { it.alarm == alarm && it.skippedMs != null && it.skippedMs > nowMs }
+    val next = f?.upcoming?.firstOrNull { it.alarm == alarm && it.skippedMs != null && it.skippedMs > nowMs }
         ?: AlarmSkip.plain(alarm, nowMs)
+    if (f?.refusals?.get(alarm.id) == AlarmArmed.REFUSED) next.copy(nextMs = null) else next
   }
 
   /** Why [alarm], which is on, may not ring as it says: "Android refused this alarm, so it won’t ring. …"; else null. */

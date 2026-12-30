@@ -81,9 +81,12 @@ internal fun SunriseContent() {
   val context = LocalContext.current
   val application = context.applicationContext
   val writes = remember(application) { SunriseSettingsWrites.queue(application) }
-  var settings by remember(application) { mutableStateOf(SunriseConfig.loadForScreen(application)) }
+  var shown by remember(application) { mutableStateOf(ShownSunrise.of(application)) }
+  val settings = shown.config
   var saveState by remember { mutableStateOf(SettingsSaveState()) }
   val applying = saveState.saving
+  // While they can't be read, only the switch works: turning it off makes them readable again.
+  val canEdit = !applying && !shown.unread
   val completion = rememberCoroutineScope()
   val lifecycleOwner = LocalLifecycleOwner.current
   val pageActive = LocalApprovedLauncherPageActive.current
@@ -98,9 +101,9 @@ internal fun SunriseContent() {
   suspend fun publishAfterSave(revision: Int) {
     try {
       writes.awaitIdle()
-      val loaded = withContext(Dispatchers.IO) { SunriseConfig.load(application) }
+      val loaded = withContext(Dispatchers.IO) { ShownSunrise.of(application) }
       if (revision == saveState.revision) {
-        settings = loaded
+        shown = loaded
         saveState = saveState.completeRead(revision, writes.failureCount, writes.lastSaveFailed)
       }
     } catch (cancelled: CancellationException) { throw cancelled }
@@ -115,8 +118,8 @@ internal fun SunriseContent() {
   }
   ReloadOnDomainChanges(pageActive, setOf(SettingsDomains.sunrise.id), idle = { writes.isIdle && !saveState.saving }) {
     val revision = saveState.revision
-    val loaded = withContext(Dispatchers.IO) { SunriseConfig.loadForScreen(application) }
-    if (revision == saveState.revision && writes.isIdle) settings = loaded
+    val loaded = withContext(Dispatchers.IO) { ShownSunrise.of(application) }
+    if (revision == saveState.revision && writes.isIdle) shown = loaded
   }
   fun submit(edit: () -> Unit) {
     if (saveState.saving) return
@@ -141,7 +144,7 @@ internal fun SunriseContent() {
             title = "Wake time",
             value = settings.hour * 60 + settings.minute,
             help = "Choose your wake time with the clock or enter an exact hour and minute.",
-            enabled = !applying,
+            enabled = canEdit,
         ) { minutes ->
           val hour = minutes / 60
           val minute = minutes % 60
@@ -151,7 +154,7 @@ internal fun SunriseContent() {
         }
         // Weekdays are a bespoke set; follow the same parent gate as the wake time.
         Divider()
-        SettingsDayChipsRow("Wake on", DAY_LABELS, settings.days, weekdayNames, enabled = !applying) { day ->
+        SettingsDayChipsRow("Wake on", DAY_LABELS, settings.days, weekdayNames, enabled = canEdit) { day ->
           val days = if (day in settings.days) settings.days - day else settings.days + day
           submit { writes.submitDays(days) }
         }
@@ -161,11 +164,11 @@ internal fun SunriseContent() {
         Divider()
         SettingsNumberControl("sunrise", rampSpec,
             SettingsChoicePolicy.displayTitle("sunrise", rampSpec.key, rampSpec.title), settings.rampMinutes,
-            null, !applying) { apply("rampMinutes", it) }
+            null, canEdit) { apply("rampMinutes", it) }
       }
       if ("chime" in visibleKeys) {
         Divider()
-        ToggleRow("Chime at the end", settings.chime, enabled = !applying) { apply("chime", it) }
+        ToggleRow("Chime at the end", settings.chime, enabled = canEdit) { apply("chime", it) }
       }
     }
     Column(Modifier.semantics { contentDescription = when {
@@ -173,12 +176,7 @@ internal fun SunriseContent() {
       saveState.failed -> "Sunrise save unavailable"
       else -> "Sunrise settings ready"
     } }) {
-      FooterNote(when {
-        applying -> "Saving changes…"
-        saveState.failed -> "Some changes couldn't be saved. Try again."
-        !settings.enabled -> "Turn on Sunrise alarm to set your wake time, days and light ramp."
-        else -> "Choose your wake time and gradual light ramp."
-      })
+      FooterNote(shown.note(saveState))
     }
     val next = remember(settings, ClockChangeAlarms.revision) { SunriseConfig.nextTrigger(settings) }
     val use24 = ImmortalSettings.use24HourClock(context)

@@ -88,6 +88,7 @@ object SettingsPresentation {
       "weatherfull.enabled",
       "newssource.enabled",
       "calendarweek.enabled",
+      "tomorrowcard.enabled",
       "reminderlater.enabled",
       "briefingdue.enabled")
 

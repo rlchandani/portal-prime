@@ -203,8 +203,29 @@ class ReminderSheetFormTest {
     assertTrue("still private", saveOver(r, r.copy(private = true)) { it.copy(title = "x") }.private)
     assertTrue("the switch was about Maya, not Arjun", saveOver(r.copy(private = true), elsewhere) { it.copy(private = false) }.private)
     assertFalse(saveOver(r.copy(private = true), r.copy(private = true)) { it.copy(private = false) }.private)
-    val leelas = saveOver(r, elsewhere) { it.withOwner("Leela", r, people) }
+    val leelas = saveOver(r, elsewhere.copy(private = false)) { it.withOwner("Leela", r, people) }
     assertEquals(listOf("Both bins", leela.id, "Leela", false), listOf(leelas.title, leelas.person, leelas.personName, leelas.private))
+  }
+
+  @Test fun aTitleMadePrivateElsewhereIsNeverHandedToSomebodyElse() {
+    val r = saved(NOW + hour)
+    val secret = r.copy(title = "Maya's surprise", private = true, seq = 5L)
+    fun save(opened: Reminder, now: Reminder, change: (ReminderSheetForm) -> ReminderSheetForm) = ReminderOps.editChanged(
+        ReminderState(mapOf(now.id to now)), opened, change(open(opened)).draft(opened), "kitchen", NOW)
+    val refused = ReminderResult.Refused(ReminderOps.MADE_PRIVATE)
+    for (owner in listOf("Home (everyone)", "Leela", "Arjun")) {
+      assertEquals(owner, refused, save(r, secret) { it.withOwner(owner, r, people) })
+      assertEquals("$owner, renamed here", refused, save(r, secret) { it.withOwner(owner, r, people).copy(title = "x") })
+    }
+    // Private when it was opened too, but renamed since: the person here doesn't know the new title.
+    val before = r.copy(private = true)
+    assertEquals(refused, save(before, secret) { it.copy(private = false) })
+    assertEquals(refused, save(before, secret) { it.withOwner("Leela", before, people) })
+    // Nothing unseen: showing it is the person's own choice.
+    assertTrue(save(before, before.copy(dueMs = NOW + day)) { it.withOwner("Leela", before, people) } is ReminderResult.Ok)
+    assertTrue(save(before, secret) { it.copy(title = "Bins", private = false) } is ReminderResult.Ok)
+    assertTrue("private now" in ReminderSheetForm.refusal(ReminderOps.MADE_PRIVATE))
+    assertFalse("private" in ReminderSheetForm.refusal("failed"))
   }
 
   @Test fun savingAfterItWasDeletedElsewhereIsRefused() {

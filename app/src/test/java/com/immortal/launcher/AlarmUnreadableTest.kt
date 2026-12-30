@@ -233,13 +233,50 @@ class AlarmUnreadableTest {
     assertTrue(open.snapshot.enabled)
     val saved = prefs(AlarmConfig.PREFS).getAll()
     failToOpen(AlarmConfig.PREFS)
-    assertEquals("already open", AlarmConfig.loadForScreen(context), open.refresh())
-    assertEquals("opened now", AlarmConfig.loadForScreen(context), alarmSettingsEditor(context).snapshot)
+    assertEquals("already open", daily, open.refresh())
+    assertEquals("opened now", daily, alarmSettingsEditor(context).snapshot)
+    assertTrue(open.unread)
     assertThrows(IllegalStateException::class.java) { open.toggleDay(Calendar.MONDAY) }
     assertEquals(saved, prefs(AlarmConfig.PREFS).getAll())
     assertEquals(first, alarm()!!.atMs)
     failToOpen("immortal_sunrise")
     assertEquals(false, SunriseConfig.loadForScreen(context).enabled)
+  }
+
+  @Test fun theSwitchSilencesADamagedAlarmAndTheOthersStay() = device.use {
+    start()
+    damageFile(AlarmConfig.PREFS)
+    val page = alarmSettingsEditor(context)
+    assertEquals("on, at its real time", daily, page.snapshot)
+    assertTrue(page.unread)
+    assertEquals(false, page.setEnabled(false).enabled)
+    assertEquals(false, page.unread)
+    assertNull(alarm())
+    for (id in 1..2) assertEquals("$id", first, alarm(id)!!.atMs)
+    reboot()
+    AlarmScheduler.recover(context)
+    assertNull(alarm())
+  }
+
+  @Test fun theSwitchSilencesAnAlarmThatCantBeOpenedAndSaysItIsNotSaved() = device.use {
+    start()
+    failToOpen(AlarmConfig.PREFS)
+    val page = alarmSettingsEditor(context)
+    assertThrows(AlarmSilencedException::class.java) { page.setEnabled(false) }
+    assertEquals(false, page.snapshot.enabled)
+    assertEquals(false, page.unread)
+    AlarmScheduler.reschedule(context)
+    assertNull(alarm())
+    assertEquals(first, alarm(1)!!.atMs)
+  }
+
+  @Test fun anAlarmThatCanBeReadStaysOnWhenTurningItOffIsNotSaved() = device.use {
+    start()
+    prefs(AlarmConfig.PREFS).failCommits = true
+    val page = alarmSettingsEditor(context)
+    assertThrows(AlarmNotSavedException::class.java) { page.setEnabled(false) }
+    assertTrue(page.refresh().enabled)
+    assertEquals(first, alarm()!!.atMs)
   }
 
   @Test fun aSunriseThatCantBeOpenedStopsNoAlarmAndStaysArmed() = device.use {
@@ -257,6 +294,87 @@ class AlarmUnreadableTest {
     reboot()
     AlarmScheduler.recover(context)
     for (id in 0..2) assertEquals("$id", first, alarm(id)!!.atMs)
+  }
+
+  private val sunrise = "immortal_sunrise"
+
+  /** The light at the alarms' time, on [days], armed. */
+  private fun AlarmTestDevice.light(days: Set<Int> = AlarmDays.EVERY_DAY) {
+    SunriseConfig.save(context, SunriseConfig.Config(true, daily.hour, daily.minute, 35, false, days))
+    SunriseScheduler.reschedule(context)
+  }
+
+  private fun AlarmTestDevice.deliverLight() {
+    armed.remove(SUNRISE_RC)
+    val fire = Mockito.mock(android.content.Intent::class.java)
+    Mockito.`when`(fire.action).thenReturn(SunriseScheduler.ACTION_FIRE)
+    Mockito.`when`(fire.getLongExtra(AlarmLateness.EXTRA_DUE, 0L)).thenReturn(System.currentTimeMillis())
+    SunriseReceiver().onReceive(context, fire)
+  }
+
+  @Test fun anArmedLightWithADamagedFileComesOnAndSavesNothing() {
+    for (days in listOf(AlarmDays.EVERY_DAY, emptySet())) AlarmTestDevice().use {
+      light(days)
+      damageFile(sunrise)
+      deliverLight()
+      assertEquals("$days", 20, WakeLightState.current()?.rampMinutes)
+      assertEquals(0, prefs(sunrise).writeCount)
+    }
+  }
+
+  @Test fun aRepeatingLightThatCantBeReadIsArmedForItsNextDayAndAOneTimeOneIsOver() {
+    for (damaged in listOf(true, false)) for (days in listOf(AlarmDays.EVERY_DAY, emptySet())) AlarmTestDevice().use {
+      light(days)
+      if (damaged) damageFile(sunrise) else failToOpen(sunrise)
+      deliverLight()
+      assertNotNull(WakeLightState.current())
+      assertEquals("$damaged $days", first.takeIf { days.isNotEmpty() }, armed[SUNRISE_RC]?.atMs)
+      SunriseScheduler.reschedule(context)
+      assertEquals("$damaged $days", first.takeIf { days.isNotEmpty() }, armed[SUNRISE_RC]?.atMs)
+    }
+  }
+
+  @Test fun aDamagedLightStaysArmedThroughARestart() = device.use {
+    light()
+    damageFile(sunrise)
+    reboot()
+    SunriseScheduler.reschedule(context)
+    AlarmScheduler.recover(context)
+    assertEquals(first, armed[SUNRISE_RC]!!.atMs)
+    // Turned off by hand now, it stays off.
+    SunriseConfig.setEnabled(context, false)
+    SunriseScheduler.reschedule(context)
+    assertNull(armed[SUNRISE_RC])
+    deliverLight()
+    assertNull(WakeLightState.current())
+  }
+
+  @Test fun openingTheSunrisePageIsNoFailedSave() {
+    for (damaged in listOf(true, false)) AlarmTestDevice().use {
+      light()
+      if (damaged) damageFile(sunrise) else failToOpen(sunrise)
+      val shown = ShownSunrise.of(context)
+      assertTrue(shown.unread && shown.config.enabled)
+      assertEquals(Triple(daily.hour, daily.minute, daily.days), Triple(shown.config.hour, shown.config.minute, shown.config.days))
+      assertTrue(shown.note(SettingsSaveState().completeRead(0, 0L)).startsWith("Can’t read these settings"))
+      if (damaged) {
+        SunriseConfig.setEnabled(context, false)
+        SunriseScheduler.reschedule(context)
+        assertEquals(false, ShownSunrise.of(context).let { it.unread || it.config.enabled })
+        assertNull(armed[SUNRISE_RC])
+      }
+    }
+  }
+
+  @Test fun aLightTurnedOffBeforeTheDamageStaysOff() = device.use {
+    light()
+    SunriseConfig.setEnabled(context, false)
+    SunriseScheduler.reschedule(context)
+    damageFile(sunrise)
+    reboot()
+    SunriseScheduler.reschedule(context)
+    AlarmScheduler.recover(context)
+    assertNull(armed[SUNRISE_RC])
   }
 
   /** A change the disk is about to refuse is in memory for a moment; the ring must not take that for the truth. */

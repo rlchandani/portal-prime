@@ -64,7 +64,7 @@ class ReminderLaterTest {
     val refused = later(s, at = Long.MAX_VALUE / 2)
     assertEquals(ReminderResult.Refused("invalid_reminder"), refused)
     assertEquals(up, up.check(s, NOW + MINUTE))
-    val banner = ReminderBannerState(ready = true).answered(refused)
+    val banner = ReminderBannerState().answered(refused)
     assertTrue(banner.failed)
     assertTrue(banner.answered(ReminderResult.Refused("companion_storage_unavailable")).failed)
     assertFalse(banner.answered(later(s)).failed)
@@ -72,16 +72,20 @@ class ReminderLaterTest {
 
   @Test fun aTapOnAReminderAlreadyMovedOrGoneIsNoFailure() {
     val moved = later(later(stateOf(bins)).ok().state)
-    for (r in listOf(moved, later(ReminderState()))) assertFalse(ReminderBannerState(ready = true).answered(r).failed)
+    for (r in listOf(moved, later(ReminderState()))) assertFalse(ReminderBannerState().answered(r).failed)
   }
 
   @Test fun aTapCountsOnlyOnceTheBannerHasAppeared() {
+    var now = NOW
     var taps = 0
-    val appearing = ReminderBannerState()
-    appearing.tap { taps++ }
+    val pause = ReminderTapPause { now }
+    for (ms in listOf(0L, 150L, ReminderTapPause.APPEAR_MS - 1L)) { now = NOW + ms; pause.tap { taps++ } }
     assertEquals("the second half of a double tap", 0, taps)
-    appearing.copy(ready = true).tap { taps++ }
-    assertEquals(1, taps)
+    now = NOW + ReminderTapPause.APPEAR_MS
+    pause.tap { taps++ }
+    now += 60 * MINUTE
+    pause.tap { taps++ }
+    assertEquals("and from then on every tap", 2, taps)
   }
 
   @Test fun itLeavesTheBannerAndIsAnnouncedOnceAtTheNewTime() {
@@ -138,9 +142,10 @@ class ReminderLaterTest {
     val banner = listOf(File("src/main/java"), File("app/src/main/java")).first { it.exists() }
         .resolve("com/immortal/launcher/ReminderAlertBanner.kt").readText()
     val buttons = Regex("""ApprovedHome(Pill|Text)Button\([^)]*\) \{\s*(\S+)""").findAll(banner).map { it.groupValues[2] }.toList()
-    assertEquals(listOf("banner.tap", "banner.tap", "banner.tap"), buttons)
-    assertTrue("banner = banner.answered(result)" in banner)
-    assertTrue("if (banner.failed && choices.isNotEmpty()) Text(" in banner)
+    assertEquals(listOf("pause.tap", "pause.tap", "pause.tap"), buttons)
+    assertTrue("a new one for every moment", "remember(a.moment) { ReminderTapPause(" in banner)
+    assertEquals("Done and the later buttons", 2, banner.split("banner = banner.answered(result)").size - 1)
+    assertTrue("if (banner.failed && showTitle) Text(" in banner)
   }
 
   // --- the switch ---

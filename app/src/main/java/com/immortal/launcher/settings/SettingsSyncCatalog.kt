@@ -151,6 +151,8 @@ internal class SettingsSyncCatalog(domains: List<SettingsDomain<*>>) {
         "newssource.enabled",
         // Whether a tap on this room's Calendar card opens the sheet.
         "calendarweek.enabled",
+        // Whether this room's Home has the Tomorrow card in the evening.
+        "tomorrowcard.enabled",
         // Whether this room's banner has the two buttons; the time they set is the household's.
         "reminderlater.enabled",
         // Whether this room's morning page names the household's reminders and countdowns.
