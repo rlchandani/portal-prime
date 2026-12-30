@@ -171,7 +171,7 @@ class HaCardServerTest {
           val said = mutableListOf<String>()
           lateinit var tiles: HaTileRunner
           val note = { said += tiles.truth.view(id).status }
-          tiles = HaTileRunner(0, Watched(link(house), note), pause = { note(); house.now += it })
+          tiles = HaTileRunner(0, Watched(link(house), note), pause = { note(); house.now += it }, time = { house.now })
           tiles.readAll(listOf(id))
           said.clear()
           block(house, tiles, said)
@@ -186,13 +186,13 @@ class HaCardServerTest {
   private fun HaTileRunner.says(id: String) = truth.view(id).status
 
   @Test
-  fun `a lost reply sends nothing twice and the lamp says On all along`() {
+  fun `a lost reply sends nothing twice and the lamp goes from On to Sending to On`() {
     for (lost in listOf(Answer.GATEWAY_TIMEOUT, Answer.DROP, Answer.SILENCE)) onCard(lamp, "off") { house, tiles, said ->
       house.answer = lost
       house.lag = 3_000
       tiles.tap(lamp)
       assertEquals("$lost", listOf("light/turn_on"), house.posts)
-      assertEquals("$lost", setOf("On"), said.toSet())
+      assertEquals("$lost", listOf("On", "Sending…"), said.distinct())
       assertEquals("$lost", "On", tiles.says(lamp))
     }
   }
@@ -237,7 +237,7 @@ class HaCardServerTest {
 
   @Test
   fun `a cover gets one request when the reply is lost, a lock none`() {
-    for ((id, expected) in listOf("cover.example" to listOf("cover/toggle"), "lock.example" to emptyList())) {
+    for ((id, expected) in listOf("cover.example" to listOf("cover/toggle"), "lock.example" to emptyList<String>())) {
       onCard(id, "closed") { house, tiles, _ ->
         house.answer = Answer.DROP
         tiles.tap(id)
@@ -271,7 +271,7 @@ class HaCardServerTest {
         tiles = HaTileRunner(0, link(house), pause = {
           house.now += it
           if (!second) { second = true; tiles.tap(lamp) }
-        })
+        }, time = { house.now })
         tiles.readAll(listOf(lamp))
         tiles.tap(lamp)
         assertEquals(listOf("light/turn_on", "light/turn_off"), house.posts)
@@ -296,8 +296,8 @@ class HaCardServerTest {
   }
 
   private companion object {
-    const val REPLY_TIMEOUT_MS = 1_000
+    const val REPLY_TIMEOUT_MS = 2_000
     /** Longer than the card waits. */
-    const val SILENCE_MS = 3_000L
+    const val SILENCE_MS = 5_000L
   }
 }

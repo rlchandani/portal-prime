@@ -10,7 +10,9 @@ package com.immortal.launcher
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** What became of a request. [LOST]: no reply, or a server error; it may well have been carried out. */
@@ -37,9 +39,14 @@ internal data class HaTileTruth(
       val follows: Long? = null,
       /** The reply was lost. */
       val unsure: Boolean = false,
+      /** When it was sent, and when the person last changed [want], in elapsed ms. */
+      val sentAt: Long = 0L,
+      val wantedAt: Long = sentAt,
+      /** No reply for [SLOW_MS]. */
+      val slow: Boolean = false,
   )
 
-  internal enum class Note { NOT_DONE, NO_ANSWER, NOT_FROM_HERE }
+  internal enum class Note { NOT_DONE, NO_CHANGE, NO_ANSWER, NOT_FROM_HERE }
 
   internal data class Failed(val tapId: Long, val want: Boolean?, val before: String?, val note: Note)
 
@@ -69,17 +76,23 @@ internal data class HaTileTruth(
   /** Marks the start of a read; hand the new [clock] back to [read]. */
   fun startRead(): HaTileTruth = copy(clock = clock + 1)
 
-  /** A second tap while the first is on its way only changes what is wanted; see [answered]. */
-  fun tap(id: String): HaTileTruth {
+  /**
+   * A second tap while the first is on its way only changes what is wanted; see [answered]. While the tile says
+   * "Sending…" it shows no state to turn round, so a tap then does nothing.
+   */
+  fun tap(id: String, at: Long): HaTileTruth {
     val tile = tile(id)
     val tap = tile.tap
+    if (waitsLong(tile)) return this
     if (tap != null && tap.sending) {
-      return if (tap.want == null) this else with(id, tile.copy(tap = tap.copy(want = !tap.want)))
+      return if (tap.want == null) this
+          else with(id, tile.copy(tap = tap.copy(want = !tap.want, wantedAt = at), failed = null))
     }
     val shown = tap?.want ?: tile.last?.takeIf { knowsOnOff(it) }?.on
     val want = if (promisesOnOff(id) && shown != null) !shown else null
     val now = clock + 1
-    return with(id, tile.copy(tap = Tap(now, want, want, sending = true, before = tile.last?.rawState), failed = null, changedAt = now), now)
+    return with(id, tile.copy(tap = Tap(now, want, want, sending = true, before = tile.last?.rawState, sentAt = at),
+        failed = null, changedAt = now), now)
   }
 
   /** The tap being sent for [id], if any. */
@@ -106,23 +119,49 @@ internal data class HaTileTruth(
   /** The note on [id], by its tap. */
   fun noteId(id: String): Long? = tiles[id]?.failed?.tapId
 
-  fun answered(id: String, tapId: Long, reply: HaReply): HaTileTruth {
+  /**
+   * Time passes for the tap on [id]: without a reply the tile stops claiming a state, and a second tap that still
+   * waits is dropped, so nothing switches long after the person asked for it.
+   */
+  fun tick(id: String, at: Long): HaTileTruth {
+    val tile = tile(id)
+    val tap = tile.tap ?: return this
+    return when {
+      tap.want != tap.sent && at - tap.wantedAt >= WAITING_MS -> with(id, dropWaiting(tile, tap))
+      !tap.slow && (tap.sending || tap.unsure) && at - tap.sentAt >= SLOW_MS -> with(id, tile.copy(tap = tap.copy(slow = true)))
+      else -> this
+    }
+  }
+
+  /** The page is out of sight: no second tap may be sent from there any more. */
+  fun hidden(): HaTileTruth = tiles.entries.fold(this) { truth, (id, tile) ->
+    val tap = tile.tap
+    if (tap == null || tap.want == tap.sent) truth else truth.with(id, dropWaiting(tile, tap))
+  }
+
+  private fun dropWaiting(tile: Tile, tap: Tap) =
+      tile.copy(tap = if (tap.sending) tap.copy(want = tap.sent) else null, failed = noAnswer(tap))
+
+  fun answered(id: String, tapId: Long, reply: HaReply, at: Long): HaTileTruth {
     val tile = tile(id)
     val tap = tile.tap?.takeIf { it.id == tapId && it.sending } ?: return this
     val now = clock + 1
     return when (reply) {
       HaReply.REFUSED -> {
         // Tapped again meanwhile: what the person wants now is what it still is.
-        val failed = if (tap.want == tap.sent) Failed(tapId, tap.sent, tap.before, Note.NOT_DONE) else null
+        val failed = tile.failed ?: if (tap.want == tap.sent) Failed(tapId, tap.sent, tap.before, Note.NOT_DONE) else null
         with(id, tile.copy(tap = null, failed = failed, changedAt = now), now)
       }
-      HaReply.LOST -> with(id, tile.copy(tap = tap.copy(sending = false, unsure = true), changedAt = now), now)
+      HaReply.LOST -> with(id, tile.copy(
+          // A second tap was dropped: its note stays, and the look after it tells the rest.
+          tap = if (tile.failed != null) null else tap.copy(sending = false, unsure = true), changedAt = now), now)
       HaReply.DONE -> {
         val last = if (tap.sent == null) tile.last
             else tile.last?.copy(on = tap.sent, rawState = if (tap.sent) "on" else "off")
         val next = when {
-          isScene(id) -> null
-          tap.want != tap.sent -> Tap(now, tap.want, tap.want, sending = true, before = last?.rawState, follows = tapId)
+          isScene(id) || tile.failed != null -> null
+          tap.want != tap.sent -> Tap(now, tap.want, tap.want, sending = true, before = last?.rawState,
+              follows = tapId, sentAt = at)
           else -> tap.copy(sending = false)
         }
         val missed = if (tap.sent == null) tile.missed else 0
@@ -139,13 +178,13 @@ internal data class HaTileTruth(
   }
 
   /** Starts the person's second tap if it is [owed]; it asks for a state, so it is right whatever the first one did. */
-  fun sendOwed(id: String, tapId: Long): HaTileTruth {
+  fun sendOwed(id: String, tapId: Long, at: Long): HaTileTruth {
     val tile = tile(id)
     val tap = tile.tap ?: return this
     if (!owed(id, tapId)) return this
     val now = clock + 1
     return with(id, tile.copy(tap = Tap(now, tap.want, tap.want, sending = true, before = tile.last?.rawState,
-        follows = tapId), changedAt = now), now)
+        follows = tapId, sentAt = at), changedAt = now), now)
   }
 
   /** Nothing more to learn about [tapId]. After a lost reply the tile says that nobody answered. */
@@ -183,13 +222,17 @@ internal data class HaTileTruth(
       endsByItself(id) -> with(id, seen.copy(tap = null,
           failed = if (tap.unsure && tap.want != null && answer.on != tap.want) noAnswer(tap) else null))
       tap.want == null -> if (!lastLook) with(id, seen) else with(id, seen.copy(tap = null,
-          failed = if (tap.unsure && known(answer) && answer.rawState == tap.before) noAnswer(tap) else null))
+          failed = when {
+            !known(answer) || answer.rawState != tap.before -> null
+            tap.unsure -> noAnswer(tap)
+            else -> Failed(tap.id, null, tap.before, Note.NO_CHANGE)
+          }))
       arrived(answer, tap.want) -> with(id, seen.copy(tap = null))
       // Not used, so not remembered as read: the last look may have begun before this one.
       !lastLook -> with(id, tile.copy(missed = 0))
-      // Without power or out of reach: nobody knows, so the dash says enough.
+      // Without power or out of reach: nobody knows, so the dash says enough. "Idle" speaks for itself too.
       else -> with(id, seen.copy(tap = null,
-          failed = if (known(answer)) Failed(tap.id, tap.want, tap.before, Note.NOT_DONE) else null))
+          failed = if (known(answer) && !isIdle(answer)) Failed(tap.id, tap.want, tap.before, Note.NOT_DONE) else null))
     }
   }
 
@@ -201,13 +244,16 @@ internal data class HaTileTruth(
     val tile = tile(id)
     val want = tile.tap?.want
     val last = tile.last
-    val on = want ?: last?.on ?: false
+    val waits = waitsLong(tile)
+    val on = !waits && (want ?: last?.on ?: false)
     val status = when {
       tile.failed != null -> when (tile.failed.note) {
         Note.NOT_DONE -> if (isScene(id)) "Didn't run" else "Didn't switch"
+        Note.NO_CHANGE -> "No change"
         Note.NO_ANSWER -> "No answer"
         Note.NOT_FROM_HERE -> "Not from here"
       }
+      waits -> "Sending…"
       isScene(id) -> "Scene"
       want != null -> if (want) "On" else "Off"
       last == null || !known(last) -> UNKNOWN
@@ -256,9 +302,19 @@ internal data class HaTileTruth(
 
     private fun noAnswer(tap: Tap) = Failed(tap.id, tap.want, tap.before, Note.NO_ANSWER)
 
-    /** "heat" or "idle" is switched on too, only not called "on". */
+    /** Without a reply this long, the tile says "Sending…". */
+    const val SLOW_MS = 3_000L
+    /** A second tap that could not be sent by then is dropped. */
+    const val WAITING_MS = 10_000L
+
+    private fun waitsLong(tile: Tile) =
+        tile.failed == null && tile.tap?.let { it.slow && (it.sending || it.unsure) } == true
+
+    /** "heat" or "idle" is switched on too, only not called "on"; "paused" is not off. */
     private fun arrived(answer: HaClient.EntityState, want: Boolean) =
-        known(answer) && (if (want) !answer.rawState.equals("off", ignoreCase = true) else !answer.on)
+        known(answer) && (answer.rawState.lowercase() !in setOf("off", "standby")) == want
+
+    private fun isIdle(answer: HaClient.EntityState) = answer.rawState.equals("idle", ignoreCase = true)
 
     /** A script is On only while it runs, so Off soon after a tap is no failure. */
     fun endsByItself(id: String) = domain(id) == "script"
@@ -287,11 +343,17 @@ internal class HaTileRunner(
     connection: Long,
     private val link: HaTileLink,
     private val pause: suspend (Long) -> Unit = { delay(it) },
+    /** Monotonic, in ms. */
+    private val time: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
   var truth by mutableStateOf(HaTileTruth(connection))
     private set
 
   fun connectionIs(revision: Long) { truth = truth.forConnection(revision) }
+
+  fun hidden() { truth = truth.hidden() }
+
+  private fun tick(id: String) { truth = truth.tick(id, time()) }
 
   suspend fun readAll(ids: List<String>) {
     truth = truth.startRead()
@@ -306,24 +368,42 @@ internal class HaTileRunner(
       truth.noteId(id)?.let { endNote(id, it) }
       return
     }
+    tick(id)
     val alreadySending = truth.sending(id) != null
-    truth = truth.tap(id)
+    truth = truth.tap(id, time())
     // The tap already on its way picks up the change of mind when it comes back.
     if (alreadySending) return
-    var tapId = truth.sending(id) ?: return
-    while (true) {
-      val reply = send(id) // before reading truth: it moves on while this waits
-      truth = truth.answered(id, tapId, reply)
-      if (truth.settling(id, tapId)) {
-        settle(id, tapId)
-        truth = truth.sendOwed(id, tapId)
+    val first = truth.sending(id) ?: return
+    val tapId = coroutineScope {
+      // A request can hang for many seconds; the tile must not wait for it to say so.
+      val ticks = launch {
+        while (true) {
+          delay(TICK_MS)
+          tick(id)
+        }
       }
-      tapId = truth.nextAfter(id, tapId) ?: break
+      try { sendAll(id, first) } finally { ticks.cancel() }
     }
     if (truth.failed(id, tapId)) endNote(id, tapId)
     if (HaTileTruth.endsByItself(id)) {
       pause(SCRIPT_MS)
       look(id, lastLook = false)
+    }
+  }
+
+  /** Sends the tap [first] and what the person tapped meanwhile; returns the last one sent. */
+  private suspend fun sendAll(id: String, first: Long): Long {
+    var tapId = first
+    while (true) {
+      val reply = send(id) // before reading truth: it moves on while this waits
+      tick(id)
+      truth = truth.answered(id, tapId, reply, time())
+      if (truth.settling(id, tapId)) {
+        settle(id, tapId)
+        tick(id)
+        truth = truth.sendOwed(id, tapId, time())
+      }
+      tapId = truth.nextAfter(id, tapId) ?: return tapId
     }
   }
 
@@ -346,6 +426,7 @@ internal class HaTileRunner(
     var unanswered = 0
     LOOKS_AFTER_MS.forEachIndexed { index, wait ->
       if (wait > 0) pause(wait)
+      tick(id)
       if (!truth.settling(id, tapId) || truth.owed(id, tapId)) return
       unanswered = if (look(id, lastLook = index == LOOKS_AFTER_MS.lastIndex)) 0 else unanswered + 1
       // Neither the tap nor two looks got through: don't claim On for the rest of the 15 s.
@@ -364,6 +445,7 @@ internal class HaTileRunner(
   }
 
   companion object {
+    private const val TICK_MS = 500L
     const val NOTE_MS = 5_000L
     /** Pauses before each look at a device that accepted a tap; slow ones take up to 15 s to report it. */
     val LOOKS_AFTER_MS = listOf(0L, 1_000L, 2_000L, 4_000L, 8_000L)
