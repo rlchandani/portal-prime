@@ -192,7 +192,7 @@ internal object SharedTimers {
 
   private fun onAsk(context: Context) {
     val now = clock()
-    if (now - lastAskReplyMs < ASK_REPLY_MIN_MS) return
+    if (now - lastAskReplyMs in 0L until ASK_REPLY_MIN_MS) return // a clock set back must not silence it for long
     lastAskReplyMs = now
     tell(context)
   }

@@ -27,6 +27,7 @@ internal object HouseholdListFeature {
     if (installed) return
     installed = true
     val app = context.applicationContext
+    ClockJumpAnnounce.start()
     HouseholdListSync.attach(app)
     HouseholdListStore.setListener { ctx, before, after, source -> HouseholdListSync.onLocalChange(ctx, before, after, source) }
     RemoteFeatureRoutes.register(HouseholdListRoute.PATH) { ctx, method, body -> HouseholdListRoute.handle(ctx, method, body) }
@@ -41,10 +42,18 @@ internal object HouseholdListFeature {
     })
   }
 
+  /** Everything shared, the list too: what a Portal says at its start. */
+  fun announce(context: Context) {
+    HouseholdListSync.signal(context)
+    others(context).forEach { it() }
+  }
+
+  private fun others(context: Context): List<() -> Unit> = listOf(
+      { ReminderSync.signal(context) }, { ChoreSync.signal(context) }, { SharedTimers.onReturn(context) })
+
   private fun watchNetwork(context: Context) {
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
-    val returns = HouseholdReturns(list = { HouseholdListSync.onNetwork(context, it) }, others = listOf(
-        { ReminderSync.signal(context) }, { ChoreSync.signal(context) }, { SharedTimers.onReturn(context) }))
+    val returns = HouseholdReturns(list = { HouseholdListSync.onNetwork(context, it) }, others = others(context))
     runCatching {
       // Started before the Wi-Fi (after a power cut): Android says nothing until there is one, and that is a return.
       if (cm.activeNetwork == null) returns.onNetwork(false)

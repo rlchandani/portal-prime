@@ -40,5 +40,6 @@ class ClockChangeReceiver : BroadcastReceiver() {
         chimes = { ChimeScheduler.reschedule(context) },
         overnight = { SleepScheduler.onClockChanged(context) })
     runCatching { RoutinesFeature.onClockChanged(context, intent.action) }
+    runCatching { ClockJumpAnnounce.onClockChanged(context, intent.action) }
   }
 }
