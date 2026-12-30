@@ -69,38 +69,28 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
   val current = keptHomeWeather<Weather.Current>(unit) {
     readInUnit(unit, { ImmortalSettings.useFahrenheit(context) }, { fahrenheit = it }) { Weather.fetchCurrent(context) }
   }
-  // Read once per visit; a failed read tries again after a minute.
-  val forecast = keptHomeWeather<Weather.Forecast>(unit, once = true, leftMs = { it.leftMs() }) {
+  val forecast = homeDayForecast(unit) {
     readInUnit(unit, { ImmortalSettings.useFahrenheit(context) }, { fahrenheit = it }) { Weather.fetchForecast(context) }
   }
-  val sun = keptHomeWeather<Weather.SunTimes>(unit = null, once = true) {
+  val clock = rememberHomeClock()
+  val sun = homeSunTimes(clock) {
     withContext(Dispatchers.IO) { Weather.fetchSunTimes(context) }
   }
   var calendarUrl by remember { mutableStateOf(ScreensaverConfig.load(context).calendarUrl) }
   OnResume { calendarUrl = ScreensaverConfig.load(context).calendarUrl }
   val calendarRefresh = remember { TodayCalendarRefreshGate() }
-  val nextCalendarRefresh = remember(calendarUrl, use24, calendarRefresh.revision) { longArrayOf(0L) }
-  val calendarState by produceHomeState(TodayCalendarState(), calendarUrl, use24, calendarRefresh.revision) {
-    val sourceUrl = calendarUrl
-    val clock24 = use24
-    if (sourceUrl.isNullOrBlank()) {
-      value = TodayCalendarState(sourceUrl)
-      calendarRefresh.consume(sourceUrl)
-      return@produceHomeState
-    }
-    while (true) {
-      val remaining = nextCalendarRefresh[0] - android.os.SystemClock.elapsedRealtime()
-      if (remaining > 0) delay(remaining)
-      value = value.forSource(sourceUrl).copy(refreshing = true)
-      val forceRefresh = calendarRefresh.consume(sourceUrl)
-      value = withContext(Dispatchers.IO) {
-        val now = System.currentTimeMillis()
-        prepareTodayCalendarState(sourceUrl,
-            CalendarFeed.read(sourceUrl, now, forceRefresh = forceRefresh), now, clock24)
-      }
-      nextCalendarRefresh[0] = android.os.SystemClock.elapsedRealtime() + 30L * 60 * 1000
+  val zoneId = rememberZoneId(clock)
+  val calendarRead by produceHomeCalendar(TodayCalendarRead(), calendarUrl, zoneId, calendarRefresh.revision,
+      none = { calendarRefresh.consume(it); TodayCalendarRead(it) },
+      reading = { held, source -> (if (held.url == source) held else TodayCalendarRead(source)).copy(refreshing = true) },
+  ) { source, _ ->
+    val forceRefresh = calendarRefresh.consume(source)
+    withContext(Dispatchers.IO) {
+      TodayCalendarRead.of(source, CalendarFeed.read(source, System.currentTimeMillis(), forceRefresh = forceRefresh))
     }
   }
+  // From the kept events, without another download: the day turns at midnight, and what is over makes way for the next.
+  val calendarState = rememberByMinute(clock, calendarRead, use24, zoneId) { now -> calendarRead.at(now, use24) }.value
   val currentCalendar = calendarState.forSource(calendarUrl)
   val calendarBusy = currentCalendar.refreshing || calendarRefresh.pending(calendarUrl)
 
@@ -118,10 +108,11 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
   // Countdowns and alarms are prefs JSON: read them on IO (both rows start hidden, so the first frame is unchanged).
   var resumes by remember { mutableStateOf(0) }
   OnResume { resumes++ }
-  // Also when an alarm is armed for another time, e.g. after its next ring is skipped.
+  // Also when an alarm is armed for another time, e.g. after its next ring is skipped, and when the day turns ("tomorrow").
   val alarmLedger by AlarmLedgerStore.ledger.collectAsState()
   val refusals by AlarmRefusals.all.collectAsState()
-  LaunchedEffect(resumes, use24, alarmLedger?.armed, refusals) {
+  val day = rememberByMinute(clock) { WallClockDay.of(it) }.value
+  LaunchedEffect(resumes, use24, alarmLedger?.armed, refusals, day) {
     val (nextCountdown, nextAlarm) = withContext(Dispatchers.IO) { readTodayLines(context, use24) }
     countdown = nextCountdown
     alarmLine = nextAlarm
@@ -148,9 +139,7 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
       // shows calendar content once one is configured (approved Home v2, change 1).
       if (HomeRefinements.todayShowsCalendar(calendarUrl)) {
         TodayCalendarSection(currentCalendar.copy(refreshing = calendarBusy), onRetry = {
-          if (calendarRefresh.request(currentCalendar.copy(refreshing = calendarBusy), calendarUrl)) {
-            nextCalendarRefresh[0] = 0L
-          }
+          calendarRefresh.request(currentCalendar.copy(refreshing = calendarBusy), calendarUrl)
         }, onAdd = { context.openApprovedHomeSettings("calendar-url") })
         Spacer(Modifier.height(20.dp))
       }

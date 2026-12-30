@@ -13,6 +13,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
 import java.util.Calendar
@@ -108,9 +110,17 @@ object Weather {
     return Today(current.temp, current.code, first("temperature_2m_max"), first("temperature_2m_min"), firstDayEnd(root))
   }
 
-  /** The location's midnight at the end of the response's first day, or null when that day can't be read. */
+  /**
+   * The location's midnight at the end of the response's first day, or null when that day can't be read. By the
+   * location's zone when the response names one: its UTC offset is that of the moment of the answer, an hour off by the
+   * end of a day on which the clock changes.
+   */
   private fun firstDayEnd(root: JSONObject): Long? =
       root.optJSONObject("daily")?.optJSONArray("time")?.optString(0)?.let { day ->
+        val zone = runCatching { ZoneId.of(root.optString("timezone")) }.getOrNull()
+        if (zone != null) return@let runCatching {
+          LocalDate.parse(day).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        }.getOrNull()
         val format = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = responseZone(root); isLenient = false }
         runCatching { format.parse(day)!!.time + DAY_MS }.getOrNull()
       }
@@ -213,6 +223,16 @@ object Weather {
       val fmt = SimpleDateFormat(if (use24Hour) "HH:mm" else "h:mm a", Locale.getDefault())
           .apply { timeZone = locationZone }
       return fmt.format(java.util.Date(sunriseMillis)) to fmt.format(java.util.Date(sunsetMillis))
+    }
+
+    /**
+     * How long these are still today's: until the location's midnight. Null when the times name no real day (a place
+     * without a sunrise can answer with 1970), which would otherwise be asked for again every minute.
+     */
+    internal fun leftMs(nowMillis: Long = System.currentTimeMillis()): Long? {
+      if (sunriseMillis < 2 * DAY_MS) return null
+      val offsetMs = utcOffsetSeconds * 1000L
+      return (Math.floorDiv(sunriseMillis + offsetMs, DAY_MS) + 1) * DAY_MS - offsetMs - nowMillis
     }
 
     /** Sky phase and its solar boundaries must use the same location clock. */

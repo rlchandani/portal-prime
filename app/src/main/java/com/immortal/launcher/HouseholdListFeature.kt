@@ -46,7 +46,10 @@ internal object HouseholdListFeature {
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
     runCatching {
       cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = HouseholdListSync.onNetwork(context, true)
+        override fun onAvailable(network: Network) {
+          NetworkReturns.note()
+          HouseholdListSync.onNetwork(context, true)
+        }
         override fun onLost(network: Network) = HouseholdListSync.onNetwork(context, false)
       })
     }.onFailure { Log.w(TAG, "network callback unavailable; offline catch-up relies on the next change", it) }
