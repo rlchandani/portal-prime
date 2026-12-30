@@ -165,6 +165,13 @@ object FeatureRegistry {
           stage = FeatureStage.EXPERIMENTAL,
           note = "Automated tests cover it; it has not been on a Portal's Home yet.")
 
+  val REMINDER_LATER =
+      FeatureStatus(
+          id = "reminder_later",
+          title = "Later buttons on a due reminder",
+          stage = FeatureStage.EXPERIMENTAL,
+          note = "Automated tests cover it; nobody has put a reminder off this way on a Portal yet.")
+
   val all: List<FeatureStatus> =
       listOf(HOME_ASSISTANT_EXTRAS, WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK, SPOKEN_ANNOUNCEMENTS, SWIPE_PHOTOS,
           PHOTO_DATE, LARGE_WEATHER, RAIN_CHANCE, WAVE_PHOTO, ROOM_PICTURE, SKIP_NEXT_RING,
@@ -172,7 +179,8 @@ object FeatureRegistry {
           WEATHER_FULL,
           NEWS_SOURCE,
           CALENDAR_WEEK,
-          COUNTDOWN_CARD)
+          COUNTDOWN_CARD,
+          REMINDER_LATER)
 
   /** Not a registered switch (someone has to use, add or allow them here); their status is shown where they are found. */
   val withoutSwitch: Set<FeatureStatus> = setOf(WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK, ROOM_PICTURE, COUNTDOWN_CARD)

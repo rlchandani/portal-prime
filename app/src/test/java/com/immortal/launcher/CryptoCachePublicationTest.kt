@@ -17,7 +17,6 @@ import java.net.URLClassLoader
 import java.net.URLStreamHandler
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.Mockito
@@ -60,13 +59,23 @@ class CryptoCachePublicationTest {
     private val oldBody = """[{"id":"bitcoin","symbol":"btc","current_price":123.0}]"""
     private val oldQuote = CryptoFeed.Quote("bitcoin", "XBT", 123.0, null)
 
-    private fun prefs(body: String? = oldBody, stamp: Long = 1L): ScreensaverTestPrefs {
+    /** A Portal whose old preferences hold [body]; its first read moves that into a file. */
+    private fun portal(body: String? = oldBody, stamp: Long = 1L): Context {
       val prefs =
           ScreensaverTestPrefs(
               if (body == null) emptyMap() else mapOf("v:$key" to body, "t:$key" to stamp))
-      Mockito.`when`(prefs.context.getSharedPreferences("immortal_http_cache", Context.MODE_PRIVATE))
+      val context = prefs.context
+      Mockito.`when`(context.getSharedPreferences("immortal_http_cache", Context.MODE_PRIVATE))
           .thenReturn(prefs)
-      return prefs
+      Mockito.`when`(context.deleteSharedPreferences("immortal_http_cache")).thenReturn(true)
+      Mockito.`when`(context.noBackupFilesDir)
+          .thenReturn(java.nio.file.Files.createTempDirectory(CryptoCachePublicationProcess.folder.toPath(), "portal").toFile())
+      return context
+    }
+
+    private fun assertSaved(context: Context, body: String?, stamp: Long?) {
+      assertEquals(body, HttpCache.get(context, key))
+      assertEquals(stamp, HttpCache.updatedAt(context, key))
     }
 
     private fun response(
@@ -94,12 +103,10 @@ class CryptoCachePublicationTest {
     }
 
     private fun preservesOld(body: String) {
-      val prefs = prefs()
+      val context = portal()
       response(body) { connection, requests ->
-        assertEquals(listOf(oldQuote), CryptoFeed.fetch(prefs.context, coins))
-        assertEquals(oldBody, prefs.getString("v:$key", null))
-        assertEquals(1L, prefs.getLong("t:$key", 0L))
-        assertEquals(0, prefs.writeCount)
+        assertEquals(listOf(oldQuote), CryptoFeed.fetch(context, coins))
+        assertSaved(context, oldBody, 1L)
         assertEquals(
             listOf(
                 "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=bitcoin" +
@@ -108,11 +115,9 @@ class CryptoCachePublicationTest {
         Mockito.verify(connection).disconnect()
       }
       response(null) { _, requests ->
-        assertEquals(listOf(oldQuote), CryptoFeed.fetch(prefs.context, coins))
+        assertEquals(listOf(oldQuote), CryptoFeed.fetch(context, coins))
         assertEquals(1, requests.size)
-        assertEquals(oldBody, prefs.getString("v:$key", null))
-        assertEquals(1L, prefs.getLong("t:$key", 0L))
-        assertEquals(0, prefs.writeCount)
+        assertSaved(context, oldBody, 1L)
       }
     }
 
@@ -133,44 +138,41 @@ class CryptoCachePublicationTest {
     }
 
     fun firstInvalidResponseDoesNotPublishValueOrTimestamp() {
-      val prefs = prefs(body = null)
+      val context = portal(body = null)
       response("""{"error":"Generated error"}""") { _, requests ->
-        assertTrue(CryptoFeed.fetch(prefs.context, coins).isEmpty())
+        assertTrue(CryptoFeed.fetch(context, coins).isEmpty())
         assertEquals(1, requests.size)
-        assertNull(prefs.getString("v:$key", null))
-        assertEquals(0L, prefs.getLong("t:$key", 0L))
-        assertEquals(0, prefs.writeCount)
+        assertSaved(context, null, null)
       }
     }
 
     fun validReplacementPublishesAndRetainsConfiguredLabels() {
-      val prefs = prefs()
+      val context = portal()
       val fresh = """[{"id":"bitcoin","symbol":"btc","current_price":456.0}]"""
       response(fresh) { _, requests ->
         assertEquals(
             listOf(CryptoFeed.Quote("bitcoin", "XBT", 456.0, null)),
-            CryptoFeed.fetch(prefs.context, coins))
+            CryptoFeed.fetch(context, coins))
         assertEquals(1, requests.size)
-        assertEquals(fresh, prefs.getString("v:$key", null))
-        assertTrue(prefs.getLong("t:$key", 0L) > 1L)
-        assertEquals(1, prefs.writeCount)
+        assertEquals(fresh, HttpCache.get(context, key))
+        assertTrue(checkNotNull(HttpCache.updatedAt(context, key)) > 1L)
       }
     }
 
     private fun publishesEmpty(body: String) {
-      val prefs = prefs()
+      val context = portal()
+      var savedAt: Long? = null
       response(body) { _, requests ->
-        assertTrue(CryptoFeed.fetch(prefs.context, coins).isEmpty())
+        assertTrue(CryptoFeed.fetch(context, coins).isEmpty())
         assertEquals(1, requests.size)
-        assertEquals(body, prefs.getString("v:$key", null))
-        assertTrue(prefs.getLong("t:$key", 0L) > 1L)
-        assertEquals(1, prefs.writeCount)
+        assertEquals(body, HttpCache.get(context, key))
+        savedAt = HttpCache.updatedAt(context, key)
+        assertTrue(checkNotNull(savedAt) > 1L)
       }
       response(null) { _, requests ->
-        assertTrue(CryptoFeed.fetch(prefs.context, coins).isEmpty())
+        assertTrue(CryptoFeed.fetch(context, coins).isEmpty())
         assertTrue(requests.isEmpty())
-        assertEquals(body, prefs.getString("v:$key", null))
-        assertEquals(1, prefs.writeCount)
+        assertSaved(context, body, savedAt)
       }
     }
 
@@ -184,68 +186,65 @@ class CryptoCachePublicationTest {
 
     fun freshCacheSkipsTransportAndPublication() {
       val stamp = System.currentTimeMillis()
-      val prefs = prefs(stamp = stamp)
+      val context = portal(stamp = stamp)
       response(null) { connection, requests ->
-        assertEquals(listOf(oldQuote), CryptoFeed.fetch(prefs.context, coins))
+        assertEquals(listOf(oldQuote), CryptoFeed.fetch(context, coins))
         assertTrue(requests.isEmpty())
-        assertEquals(stamp, prefs.getLong("t:$key", 0L))
-        assertEquals(0, prefs.writeCount)
+        assertSaved(context, oldBody, stamp)
         Mockito.verifyNoInteractions(connection)
       }
     }
 
     fun ordinaryOfflineFetchPreservesExpiredCache() {
-      val prefs = prefs()
+      val context = portal()
       response(null) { connection, requests ->
-        assertEquals(listOf(oldQuote), CryptoFeed.fetch(prefs.context, coins))
+        assertEquals(listOf(oldQuote), CryptoFeed.fetch(context, coins))
         assertEquals(1, requests.size)
-        assertEquals(oldBody, prefs.getString("v:$key", null))
-        assertEquals(1L, prefs.getLong("t:$key", 0L))
-        assertEquals(0, prefs.writeCount)
+        assertSaved(context, oldBody, 1L)
         Mockito.verify(connection).disconnect()
       }
     }
 
     fun failedRefreshSaysWhenThePricesAreFrom() {
-      val prefs = prefs()
+      val context = portal()
       response(null) { _, _ ->
-        assertEquals(CryptoLoad.Loaded(listOf(oldQuote), atMs = 1L, failed = true), CryptoFeed.load(prefs.context, coins))
+        assertEquals(CryptoLoad.Loaded(listOf(oldQuote), atMs = 1L, failed = true), CryptoFeed.load(context, coins))
       }
       response("""{"error":"Generated rate limit"}""") { _, _ ->
-        assertEquals(CryptoLoad.Loaded(listOf(oldQuote), atMs = 1L, failed = true), CryptoFeed.load(prefs.context, coins))
+        assertEquals(CryptoLoad.Loaded(listOf(oldQuote), atMs = 1L, failed = true), CryptoFeed.load(context, coins))
       }
     }
 
     fun savedPricesInsideTheirTimeAreNoFailure() {
       val stamp = System.currentTimeMillis() - 60_000L
-      val prefs = prefs(stamp = stamp)
+      val context = portal(stamp = stamp)
       response(null) { _, requests ->
-        assertEquals(CryptoLoad.Loaded(listOf(oldQuote), atMs = stamp, failed = false), CryptoFeed.load(prefs.context, coins))
+        assertEquals(CryptoLoad.Loaded(listOf(oldQuote), atMs = stamp, failed = false), CryptoFeed.load(context, coins))
         assertTrue(requests.isEmpty())
       }
     }
 
     fun failureWithNothingSavedIsFailed() {
-      val prefs = prefs(body = null)
-      response(null) { _, _ -> assertEquals(CryptoLoad.Failed, CryptoFeed.load(prefs.context, coins)) }
+      val context = portal(body = null)
+      response(null) { _, _ -> assertEquals(CryptoLoad.Failed, CryptoFeed.load(context, coins)) }
     }
 
     fun backOnlineTheNewPricesAreNotOld() {
-      val prefs = prefs()
-      response(null) { _, _ -> CryptoFeed.load(prefs.context, coins) }
+      val context = portal()
+      response(null) { _, _ -> CryptoFeed.load(context, coins) }
       response("""[{"id":"bitcoin","symbol":"btc","current_price":456.0}]""") { _, _ ->
-        val load = CryptoFeed.load(prefs.context, coins) as CryptoLoad.Loaded
+        val load = CryptoFeed.load(context, coins) as CryptoLoad.Loaded
         assertEquals(456.0, load.quotes.single().usd, 0.0)
         assertEquals(false, load.failed)
-        assertEquals(prefs.getLong("t:$key", 0L), load.atMs)
+        assertEquals(HttpCache.updatedAt(context, key), load.atMs)
       }
     }
 
     fun savedPricesFromAheadOfTheClockAreAskedForAgain() {
       val stamp = System.currentTimeMillis() + 60L * 60 * 1000
-      val prefs = prefs(stamp = stamp)
+      val context = portal(stamp = stamp)
       response(null) { _, requests ->
-        assertEquals(CryptoLoad.Loaded(listOf(oldQuote), atMs = stamp, failed = true), CryptoFeed.load(prefs.context, coins))
+        assertEquals(CryptoLoad.Loaded(listOf(oldQuote), atMs = stamp, failed = true), CryptoFeed.load(context, coins))
         assertEquals(1, requests.size)
       }
     }
@@ -257,6 +256,8 @@ class CryptoCachePublicationTest {
 object CryptoCachePublicationProcess {
   var connection: HttpURLConnection? = null
   var requests: MutableList<String> = mutableListOf()
+  /** Every generated Portal's files; removed at the end. */
+  val folder: java.io.File = java.nio.file.Files.createTempDirectory("crypto-cache-portals-").toFile()
 
   @JvmStatic fun main(args: Array<String>) {
     URL.setURLStreamHandlerFactory { protocol ->
@@ -298,6 +299,7 @@ object CryptoCachePublicationProcess {
       }
     }
     System.out.println("CRYPTO_CASES tests=${names.size} failures=$failures")
+    folder.deleteRecursively()
     kotlin.system.exitProcess(if (failures == 0) 0 else 1)
   }
 }

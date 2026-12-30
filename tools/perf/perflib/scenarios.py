@@ -17,11 +17,12 @@ An entry:
                  flags: accepted framestats Flags (default (0,); CC steps (0, 1))
                  expect: the short activity name that must be resumed afterwards (else abort)
   teardown       actions at the end of every rep
+  test_person    True = the scenario adds the operator test person; restore removes it, whatever happened
   audit          screens for the uiautomator overflow audit (replaces steps)
   ota            True = run by perflib/ota.py (builds: previous + latest official), not the step engine
 
 Actions are (verb, arg) tuples, run by engine.ACTIONS: tap_label, tap_desc, fleet, key, swipe_left, swipe_right,
-sleep, home, dream, test_source, orientation, mini, screenshot.
+sleep, home, dream, test_source, orientation, mini, expect_personal, screenshot.
 """
 
 CC_OPEN = {"action": "open_control_center", "screen": "map"}
@@ -41,6 +42,10 @@ AUDIT_SCREENS = ("home", "apps", "tools", "control_center", "settings", "calls",
 
 def _tab(label, name):
     return {"name": name, "do": [("tap_label", label)], "wait": 2.5, "expect": HOME}
+
+
+def _who(**body):
+    return ("fleet", {"action": "whos_there_debug", **body})
 
 
 # rotation-tab-after: a turn, then the next Home tab tapped TAB_AFTER_TURN_S after it; the window opens
@@ -123,6 +128,24 @@ BASE = {
             {"name": "done", "do": [("tap_label", "Done")], "wait": 2.0, "expect": HOME},
         ],
         "teardown": [],
+    },
+    "personal-home": {
+        "summary": "Personal Home of the operator test person (a teen: three cards) coming in and leaving again; "
+                   "no camera. 'Who's there?' must be on",
+        "screenshots": False,
+        "start": HOME,
+        "test_person": True,
+        "setup": [("tap_label", "Home"), _who(seedTestPerson=True, testRole="TEEN"), ("sleep", 2),
+                  _who(simulate="shared"), ("sleep", 2), ("expect", HOME)],
+        "warmup": 1,
+        "inner": 5,
+        "steps": [
+            {"name": "arrive", "do": [_who(simulate="personal")], "wait": 1.5, "expect": HOME, "frame_ms": True,
+             "after": [("expect_personal", True)]},
+            {"name": "leave", "do": [_who(simulate="shared")], "wait": 1.5, "expect": HOME, "frame_ms": True,
+             "after": [("expect_personal", False)]},
+        ],
+        "teardown": [_who(clearTestPerson=True), ("sleep", 1)],
     },
     "cc-layer": {
         "summary": "Control Center the way the household opens it: Home header 'Home Control' (in-window layer), "

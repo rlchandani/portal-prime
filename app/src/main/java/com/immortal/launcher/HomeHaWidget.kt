@@ -38,7 +38,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.immortal.launcher.ui.components.OnResume
 import java.net.URL
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -46,10 +48,10 @@ import kotlinx.coroutines.flow.drop
 
 /**
  * Home Assistant control widget ([HaConfig] + [HaClient]). Renders a tile per pinned entity showing
- * its on/off state; tapping toggles it via HA's REST service call with optimistic UI (flip locally,
- * then reconcile with the fetched truth). Polls state every 30s. Requires a base URL + long-lived
- * token — shows a "connect" prompt until configured. This is the read/control path, distinct from
- * the publish-only MQTT integration.
+ * its on/off state; tapping toggles it via HA's REST service call. The tile flips at once, then
+ * [HaTileTruth] holds it to what Home Assistant answers: a tap that failed goes back and says so.
+ * Polls state every 30s. Requires a base URL + long-lived token — shows a "connect" prompt until
+ * configured. This is the read/control path, distinct from the publish-only MQTT integration.
  */
 @Composable
 internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 3) {
@@ -82,20 +84,16 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
         configured = HaConfig.isConfigured(context)
   }
   LaunchedEffect(haRevision) { configured = HaConfig.isConfigured(context) }
-  // A local override map lets a tap flip the tile instantly (optimistic) before the poll confirms.
-  var optimistic by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+  val tiles = remember { HaTileRunner(haRevision, HaCardLink(context.applicationContext)) }
+  LaunchedEffect(haRevision) { tiles.connectionIs(haRevision) }
   val ids = remember(entities) { entities.map { it.entityId } }
-  val states by
-      produceHomeState<List<HaClient.EntityState>?>(initialValue = null, ids, configured) {
-        while (true) {
-          value = withContext(Dispatchers.IO) {
-            val worker = kotlinx.coroutines.currentCoroutineContext()
-            HaClient.fetchStates(context, ids, checkCancelled = { worker.ensureActive() })
-          }
-          optimistic = emptyMap() // truth arrived; drop optimistic overrides
-          homeRefreshDelay(30_000L)
-        }
-      }
+  produceHomeState(Unit, ids, configured, haRevision) {
+    tiles.connectionIs(haRevision)
+    while (true) {
+      tiles.readAll(ids)
+      homeRefreshDelay(30_000L)
+    }
+  }
   val open: () -> Unit = { context.openApprovedHomeSettings("ha") }
   val openDashboard: () -> Unit = { context.openApprovedHomeSettings("ha-dashboard") }
   ImmortalWidgetShell(title = "Home Assistant", openPage = "ha", onOpen = if (controlCenter) openControlCenter else null,
@@ -104,43 +102,32 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
       !configured -> HaConnectPrompt(open)
       entities.isEmpty() -> ApprovedHomeWidgetMessage("Add entities to control")
       else -> {
-        val byId = remember(states) { (states ?: emptyList()).associateBy { it.entityId } }
+        val truth = tiles.truth
         val visiblePairs = remember(entities, maxTileRows) { entities.chunked(2).take(maxTileRows) }
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
           // Two tiles per row; row count scales with the widget's height.
           visiblePairs.forEach { pair ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
               pair.forEach { ent ->
-                val fetched = byId[ent.entityId]
-                val domain = ent.entityId.substringBefore('.', "")
-                // Scenes are momentary (no on/off) — a tap just runs them.
-                val momentary = domain == "scene"
+                val id = ent.entityId
+                val displayName = ent.name.ifBlank { truth.last(id)?.friendlyName ?: id }
+                val view = truth.view(id)
                 // Read-only entities (sensors, weather, presence) show a value, no control.
-                val readonly = fetched?.readable == true
-                val on = optimistic[ent.entityId] ?: fetched?.on ?: false
-                val known = optimistic.containsKey(ent.entityId) || fetched != null
-                val displayName = ent.name.ifBlank { fetched?.friendlyName ?: ent.entityId }
-                if (readonly) {
+                if (remember(id) { HaTileTruth.isReadOnly(id) }) {
                   HaSensorTile(
                       name = displayName,
-                      value = fetched?.displayValue?.ifBlank { "—" } ?: "—",
+                      value = truth.value(id),
+                      dim = view.dim,
                       modifier = Modifier.weight(1f).tvFocusableRow { openDashboard() },
                   )
                 } else {
                   HaTile(
                       name = displayName,
-                      on = on,
-                      known = known || momentary,
-                      momentary = momentary,
+                      view = view,
+                      // Scenes are momentary (no on/off) — a tap just runs them.
+                      momentary = HaTileTruth.isScene(id),
                       modifier = Modifier.weight(1f),
-                  ) {
-                    if (momentary) {
-                      scope.launch { withContext(Dispatchers.IO) { HaClient.activate(context, ent.entityId) } }
-                    } else {
-                      optimistic = optimistic + (ent.entityId to !on)
-                      scope.launch { withContext(Dispatchers.IO) { HaClient.toggle(context, ent.entityId) } }
-                    }
-                  }
+                  ) { scope.launch { tiles.tap(id) } }
                 }
               }
               if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -149,6 +136,29 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
         }
       }
     }
+  }
+}
+
+/** The card's requests, over [HaClient]. Not its `toggle`: that one asks again when the first reply is lost. */
+internal class HaCardLink(
+    private val context: Context,
+    private val io: CoroutineContext = Dispatchers.IO,
+) : HaTileLink {
+  override suspend fun read(ids: List<String>): List<HaClient.EntityState> = withContext(io) {
+    val worker = currentCoroutineContext()
+    HaClient.fetchStates(context, ids, checkCancelled = { worker.ensureActive() })
+  }
+
+  override suspend fun runScene(id: String): Boolean = withContext(io) { HaClient.activate(context, id) }
+
+  override suspend fun turn(id: String, on: Boolean): Boolean = call(id, if (on) "turn_on" else "turn_off")
+
+  override suspend fun toggle(id: String): Boolean = call(id, "toggle")
+
+  private suspend fun call(id: String, service: String): Boolean = withContext(io) {
+    // Groups have no such services of their own.
+    val domain = id.substringBefore('.', "").takeUnless { it.isEmpty() || it == "group" } ?: "homeassistant"
+    HaClient.callService(context, domain, service, id)
   }
 }
 
@@ -180,27 +190,25 @@ internal fun haWidgetTarget(context: Context): HomeRefinements.HaWidgetTarget =
         HomeDashboardConfig.configured(context))
 
 /**
- * One HA control tile: name + status line. Toggle entities show On/Off (dimmed while unknown);
- * momentary entities (scenes) show a "Tap to run" affordance and a purple accent, since they have
- * no persistent state.
+ * One HA control tile: name + status line. Toggle entities show On/Off, a dash while unknown, and
+ * lose their colour once the value is old; momentary entities (scenes) have no persistent state.
  */
 @Composable
 private fun HaTile(
     name: String,
-    on: Boolean,
-    known: Boolean,
-    momentary: Boolean = false,
+    view: HaTileTruth.View,
+    momentary: Boolean,
     modifier: Modifier = Modifier,
     onToggle: () -> Unit,
 ) {
   val palette = com.immortal.launcher.ui.theme.LocalApprovedPalette.current
   val bg = when {
     momentary -> ApprovedHomePalette.Selected
-    on -> if (palette.dark) palette.selected
+    view.on && !view.dim -> if (palette.dark) palette.selected
         else Color(0xFFD7EEE2)
     else -> ApprovedHomePalette.Chrome
   }
-  val fg = ApprovedHomePalette.Text
+  val fg = if (view.dim) ApprovedHomePalette.Secondary else ApprovedHomePalette.Text
   val fgSub = ApprovedHomePalette.Secondary
   // Mock anatomy: glyph on its own line up top, then name over the state line — the tile reads
   // as an object (a lamp, a scene) rather than a labelled button.
@@ -211,18 +219,14 @@ private fun HaTile(
       verticalArrangement = Arrangement.SpaceBetween,
   ) {
     ApprovedHomeIcon(if (momentary) "tools" else "bulb", Modifier.size(32.dp),
-        if (palette.dark && known && on && !momentary) palette.green else fg)
+        if (palette.dark && view.on && !view.dim && !momentary) palette.green else fg)
     Column {
       Text(name, color = fg, fontSize = 23.sp, lineHeight = 30.sp,
           fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
       Text(
-          when {
-            momentary -> "Scene"
-            !known -> "—"
-            on -> "On"
-            else -> "Off"
-          },
-          color = fgSub,
+          view.status,
+          color = if (view.failed) palette.error else fgSub,
+          maxLines = 2,
           fontSize = 20.sp,
           lineHeight = 27.sp,
           modifier = Modifier.padding(top = 6.dp),
@@ -233,14 +237,14 @@ private fun HaTile(
 
 /** A read-only HA value tile: big value + name underneath (sensor / weather / presence). No control. */
 @Composable
-private fun HaSensorTile(name: String, value: String, modifier: Modifier = Modifier) {
+private fun HaSensorTile(name: String, value: String, dim: Boolean, modifier: Modifier = Modifier) {
   Column(
       modifier = modifier.heightIn(min = 150.dp).clip(RoundedCornerShape(17.dp))
           .background(ApprovedHomePalette.Chrome)
           .padding(20.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    Text(value, color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 35.sp,
+    Text(value, color = if (dim) ApprovedHomePalette.Secondary else ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 35.sp,
         fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Text(name, color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp,
         maxLines = 2, overflow = TextOverflow.Ellipsis)

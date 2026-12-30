@@ -311,6 +311,12 @@ class Session:
         if reply.get("ok") is not True:
             raise ScenarioError(f"fleet {body.get('action')} failed: {str(reply)[:160]}")
 
+    def _a_expect_personal(self, wanted):
+        """A window without the Home it was meant to measure must fail, not count as smooth."""
+        shown = (self.d.action({"action": "whos_there_debug"}).get("result") or {}).get("status", {}).get("personalHome")
+        if shown is not wanted:
+            raise ScenarioError(f"personal Home shown: {shown}, expected {wanted} (is \"Who's there?\" on, and Guest mode off?)")
+
     def _a_key(self, name):
         prechecked, self._back_checked = self._back_checked and name == "BACK", False
         self.d.key(name, prechecked=prechecked)

@@ -12,6 +12,8 @@ package com.immortal.launcher
  * validated here, whoever sends them (Portal sheet, phone, Jarvis).
  */
 internal object ReminderOps {
+  const val MOVED = "reminder_moved"
+
   fun add(s: ReminderState, id: String, draft: ReminderDraft, createdBy: String, by: String, nowMs: Long): ReminderResult {
     if (s.reminders.containsKey(id)) return ReminderResult.Refused("duplicate_reminder")
     if (s.live.size >= ReminderLimits.MAX_LIVE) return ReminderResult.Refused("too_many_reminders")
@@ -28,6 +30,35 @@ internal object ReminderOps {
     val clean = validate(draft, nowMs, old.dueMs) ?: return ReminderResult.Refused("invalid_reminder")
     val next = old.copy(title = clean.title, person = clean.person, personName = clean.personName, dueMs = clean.dueMs,
         private = clean.private, seq = nextSeq(old.seq, baseSeq), by = by)
+    return ReminderResult.Ok(s.copy(reminders = s.reminders + (id to next)), next)
+  }
+
+  /**
+   * Saves only what [draft] changes about [opened], the reminder as a sheet opened with it. Whatever was changed
+   * elsewhere meanwhile (put off, made private) stays, unless the sheet changed that very thing.
+   */
+  fun editChanged(s: ReminderState, opened: Reminder, draft: ReminderDraft, by: String, nowMs: Long): ReminderResult {
+    val now = s.reminders[opened.id]?.takeUnless { it.deleted } ?: return ReminderResult.Refused("unknown_reminder")
+    val sameTitle = ChoreText.clean(draft.title, ReminderLimits.TITLE_MAX) == opened.title
+    val due = if (draft.dueMs == opened.dueMs) now.dueMs else draft.dueMs
+    val merged = if (draft.person != opened.person) draft.copy(dueMs = due) else ReminderDraft(
+        title = draft.title, person = now.person,
+        personName = now.personName.ifBlank { if (now.person == draft.person) draft.personName else "" }, dueMs = due,
+        // The switch was about this owner; it says nothing about another one.
+        private = if (draft.private == opened.private || now.person != draft.person) now.private else draft.private)
+    return edit(s, opened.id, if (sameTitle) merged.copy(title = now.title) else merged, by, nowMs)
+  }
+
+  /**
+   * Moves the open reminder that was due at [fromDueMs] to [delayMs] from now; nothing else about it changes. Refused
+   * with [MOVED] when it was done or moved meanwhile: a tap on an old banner, or a second tap, must not move it again.
+   */
+  fun later(s: ReminderState, id: String, fromDueMs: Long, delayMs: Long, by: String, nowMs: Long): ReminderResult {
+    val old = s.reminders[id]?.takeUnless { it.deleted } ?: return ReminderResult.Refused("unknown_reminder")
+    if (old.done || old.dueMs != fromDueMs) return ReminderResult.Refused(MOVED)
+    val due = nowMs + delayMs
+    if (!ReminderCodec.isTime(due)) return ReminderResult.Refused("invalid_reminder")
+    val next = old.copy(dueMs = due, seq = nextSeq(old.seq, 0L), by = by)
     return ReminderResult.Ok(s.copy(reminders = s.reminders + (id to next)), next)
   }
 

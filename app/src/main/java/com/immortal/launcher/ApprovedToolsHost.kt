@@ -248,6 +248,8 @@ private fun CompactToolWorkspace(
     onSelect: (ApprovedTool) -> Unit,
 ) {
     val edge = if (embedded) LauncherEdge else COMPACT_PORTRAIT_EDGE
+    // One set of panes moved between the two layouts, so turning the Portal keeps a form being filled in.
+    val panes = rememberTurningContent()
     val heading: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().padding(horizontal = if (portrait) 8.dp else 28.dp, vertical = 20.dp)) {
             Text(tool.title, color = IosLabel, fontSize = 36.sp, lineHeight = 45.sp,
@@ -262,7 +264,7 @@ private fun CompactToolWorkspace(
             heading()
             Box(Modifier.fillMaxWidth().height(1.dp).background(IosDivider))
             Box(Modifier.weight(1f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 24.dp, bottom = 8.dp)) {
-                ToolsWorkspacePanes(tool.id, holder)
+                panes { ToolsWorkspacePanes(tool.id, holder) }
             }
         }
     } else {
@@ -272,7 +274,7 @@ private fun CompactToolWorkspace(
                 heading()
                 Box(Modifier.fillMaxWidth().height(1.dp).background(IosDivider))
                 Box(Modifier.weight(1f).fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 24.dp, bottom = 8.dp)) {
-                    ToolsWorkspacePanes(tool.id, holder)
+                    panes { ToolsWorkspacePanes(tool.id, holder) }
                 }
             }
         }

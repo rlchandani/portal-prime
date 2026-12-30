@@ -35,6 +35,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -113,7 +115,19 @@ private fun Slot(visible: Boolean, modifier: Modifier, content: @Composable (Mod
   if (!visible) { Spacer(modifier); return }
   val alpha = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
   androidx.compose.runtime.LaunchedEffect(Unit) { alpha.animateTo(1f, tween(320)) }
-  content(modifier.graphicsLayer { this.alpha = alpha.value; translationY = (1f - alpha.value) * 18f })
+  content(modifier.graphicsLayer { cardArrival(alpha.value) })
+}
+
+private const val CARD_RISE_PX = 18f
+
+/**
+ * A card on its way in, [shown] 0..1. The fade goes to each thing the card draws: one alpha over the whole card made
+ * the GPU draw it into an extra buffer on every frame, up to three cards at a time.
+ */
+internal fun GraphicsLayerScope.cardArrival(shown: Float) {
+  alpha = shown
+  compositingStrategy = CompositingStrategy.ModulateAlpha
+  translationY = (1f - shown) * CARD_RISE_PX
 }
 
 private sealed interface PersonalCard {

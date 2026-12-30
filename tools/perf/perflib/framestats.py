@@ -125,7 +125,7 @@ def summarize(frames, window=None):
     tot = [f.total_ms for f in fr]
     if not tot:
         return {"frames": 0, "over16": 0, "over32": 0, "over60": 0, "worst": 0.0, "p50": 0.0, "p90": 0.0,
-                "p99": 0.0, "janky_pct": 0.0, "sum_over32": 0.0, "span_ms": 0.0, "windows": {}}
+                "p95": 0.0, "p99": 0.0, "janky_pct": 0.0, "sum_over32": 0.0, "span_ms": 0.0, "windows": {}}
     windows = {}
     for f in fr:
         key = short_window(f.window)
@@ -140,6 +140,7 @@ def summarize(frames, window=None):
         "worst": round(max(tot), 1),
         "p50": round(percentile(tot, 50), 1),
         "p90": round(percentile(tot, 90), 1),
+        "p95": round(percentile(tot, 95), 1),
         "p99": round(percentile(tot, 99), 1),
         "janky_pct": round(100.0 * over16 / len(tot), 1),
         "sum_over32": round(sum(x for x in tot if x > SLOW_MS), 1),
