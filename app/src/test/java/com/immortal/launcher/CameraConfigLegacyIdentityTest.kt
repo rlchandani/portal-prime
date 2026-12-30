@@ -91,7 +91,8 @@ class CameraConfigLegacyIdentityTest {
         val before = CameraConfig.load(it.context)
         assertEquals(2, before.size)
         assertDistinct(before)
-        assertEquals(listOf(before[0]), CameraConfig.removeAndLoad(it.context, before[1].id))
+        assertEquals("as the list showed it", listOf(before[0].copy(name = "Same 1")),
+            CameraConfig.removeAndLoad(it.context, before[1].id))
       }
 
   @Test fun missingNullAndInvalidIdsAreStableWithoutPreferenceWrites() = fixture(listOf(

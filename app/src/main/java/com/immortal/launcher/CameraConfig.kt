@@ -77,6 +77,16 @@ object CameraConfig {
     removeAndLoad(context, id)
   }
 
+  /** The names as the lists show them, so a number that somebody has seen stays with its camera when another one goes. */
+  private fun numbered(cameras: List<Camera>): List<Camera> {
+    val labels = CameraAddress.labels(cameras)
+    return cameras.map { it.copy(name = labels[it.id] ?: it.name) }
+  }
+
+  /** [name], or with the next free number when a camera has it already: "Camera", "Camera 2". */
+  private fun freeName(name: String, taken: Set<String>): String =
+      if (name !in taken) name else generateSequence(2) { it + 1 }.map { "$name $it" }.first { it !in taken }
+
   /** One locked read/modify/write, returning the snapshot without parsing the JSON again. */
   @Synchronized
   internal fun addAndLoad(context: Context, name: String, url: String): List<Camera> {
@@ -85,7 +95,9 @@ object CameraConfig {
     val ids = cameras.mapTo(HashSet()) { it.id }
     var id = System.currentTimeMillis()
     while (id in ids) id = nextId(id)
-    val updated = cameras + Camera(id, name.ifBlank { "Camera" }, url.trim())
+    val kept = numbered(cameras)
+    val taken = (cameras + kept).mapTo(HashSet()) { it.name }
+    val updated = kept + Camera(id, freeName(name.ifBlank { "Camera" }, taken), url.trim())
     save(context, updated)
     return updated
   }
@@ -93,7 +105,7 @@ object CameraConfig {
   @Synchronized
   internal fun removeAndLoad(context: Context, id: Long): List<Camera> {
     val cameras = load(context)
-    val updated = cameras.filterNot { it.id == id }
+    val updated = numbered(cameras).filterNot { it.id == id }
     save(context, updated, removal = updated.size < cameras.size)
     return updated
   }

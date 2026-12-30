@@ -63,6 +63,29 @@ class CameraConfigTest {
   }
 
   @Test
+  fun aNumberStaysWithItsCameraWhenAnotherOneIsRemoved() {
+    val context = context()
+    fun names(cameras: List<CameraConfig.Camera>): List<String> = cameras.map { it.name }
+    CameraConfig.add(context, "", "rtsp://one.example/live")
+    CameraConfig.add(context, "", "rtsp://two.example/live")
+    val three = CameraConfig.addAndLoad(context, "", "rtsp://three.example/live")
+    assertEquals(listOf("Camera", "Camera 2", "Camera 3"), names(three))
+    assertEquals("nothing left to count", three.map { it.name }, three.map { CameraAddress.labels(three)[it.id] })
+    val two = CameraConfig.removeAndLoad(context, three[0].id)
+    assertEquals(three.drop(1), two)
+    assertEquals(two, CameraConfig.load(context))
+  }
+
+  @Test
+  fun camerasSavedWithTheSameNameKeepTheNumberTheyWereShownWith() {
+    val saved = (1L..3L).map { CameraConfig.Camera(it, "Camera", "rtsp://camera$it.example/live") }
+    val removed = CameraConfig.removeAndLoad(context(saved), 1L)
+    assertEquals(listOf(2L to "Camera 2", 3L to "Camera 3"), removed.map { it.id to it.name })
+    val added = CameraConfig.addAndLoad(context(saved), "Camera", "rtsp://new.example/live")
+    assertEquals(listOf("Camera 1", "Camera 2", "Camera 3", "Camera 4"), added.map { it.name })
+  }
+
+  @Test
   fun removeFromLargeCollectionReturnsOnlyTheRequestedChange() {
     val saved = (1L..1_000L).map { CameraConfig.Camera(it, "Camera $it", "rtsp://camera$it.local/live") }
     val context = context(saved)
