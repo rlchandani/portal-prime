@@ -14,6 +14,7 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.zip.CRC32
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
@@ -46,6 +47,8 @@ internal class CalendarFeedDisk(
   private val dir by lazy(folder)
   /** Guards [dir]: a file that can't be opened is deleted, which must not hit a newer one. */
   private val lock = Any()
+  /** By file name: what this process last wrote. Guarded by [lock]. */
+  private val written = HashMap<String, Written>()
 
   /** The last good download of [address], if it is less than a day old. */
   fun get(address: String): String? = synchronized(lock) {
@@ -64,7 +67,8 @@ internal class CalendarFeedDisk(
 
   /**
    * Keeps [feed] as the last good download of [address]. One that is too large still ends the older one, and a calendar
-   * that was removed during its download leaves nothing.
+   * that was removed during its download leaves nothing. The same calendar again isn't written for [REWRITE_MS]: its file
+   * then counts from the first of these downloads, so it is given up earlier than it must be, never later.
    */
   fun put(address: String, feed: String) = guarded("a calendar was not saved") {
     // No text has fewer bytes than characters, so a far too large one isn't even encoded.
@@ -73,7 +77,7 @@ internal class CalendarFeedDisk(
       val file = fileOf(address)
       if (file.name in inUse().names()) {
         if (bytes == null) remove(file)
-        else {
+        else if (!isWritten(file, bytes)) {
           write(file, bytes)
           makeRoom(file)
         }
@@ -96,6 +100,8 @@ internal class CalendarFeedDisk(
     }
   }
 
+  private class Written(val savedAtMs: Long, val size: Int, val checksum: Long)
+
   // ---- files, all with [lock] held ----
 
   private fun CalendarAddresses.names(): Set<String> = addresses.map { fileOf(it).name }.toSet()
@@ -113,9 +119,18 @@ internal class CalendarFeedDisk(
 
   private fun isFresh(savedAtMs: Long): Boolean = nowMs() - savedAtMs in 0 until MAX_AGE_MS
 
+  private fun isWritten(file: File, bytes: ByteArray): Boolean {
+    val last = written[file.name] ?: return false
+    return nowMs() - last.savedAtMs in 0 until REWRITE_MS && last.size == bytes.size && file.isFile &&
+        last.checksum == checksum(bytes)
+  }
+
+  private fun checksum(bytes: ByteArray): Long = CRC32().apply { update(bytes) }.value
+
   private fun write(file: File, bytes: ByteArray) {
     val savedAtMs = nowMs()
     store(file).save(pack(savedAtMs, bytes))
+    written[file.name] = Written(savedAtMs, bytes.size, checksum(bytes))
     // Only for [tidy] and [makeRoom], which open nothing; what [get] goes by is sealed inside.
     file.setLastModified(savedAtMs)
   }
@@ -129,6 +144,7 @@ internal class CalendarFeedDisk(
   }
 
   private fun remove(file: File) {
+    written.remove(file.name)
     if (!file.delete() && file.exists()) warn("a saved calendar could not be deleted")
   }
 
@@ -168,6 +184,7 @@ internal class CalendarFeedDisk(
     const val MAX_FILES = 4
     const val MAX_BYTES = 2 * 1024 * 1024
     const val MAX_AGE_MS = 24L * 60 * 60 * 1000
+    const val REWRITE_MS = 6L * 60 * 60 * 1000
     /** Its own key: "Delete all" in Who's there? deletes that one. */
     private const val ALIAS = "hearthpane.calendar.saved"
     private const val SUFFIX = ".sealed"

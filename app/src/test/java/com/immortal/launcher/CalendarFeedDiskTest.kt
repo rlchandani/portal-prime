@@ -169,6 +169,59 @@ class CalendarFeedDiskTest {
     assertEquals(emptyList<File>(), saved())
   }
 
+  // --- how often it is written ---
+
+  /** Counts what reaches the disk. */
+  private fun counting(writes: MutableList<Long>): CalendarFeedDisk =
+      CalendarFeedDisk({ dir }, { used }, { warnings += it }, { nowMs }, storeOf = { file, sharing ->
+        object : YtSecureStore by storeOf(file, sharing) {
+          override fun save(text: String) {
+            writes += nowMs
+            storeOf(file, sharing).save(text)
+          }
+        }
+      })
+
+  @Test fun theSameCalendarIsWrittenEverySixHoursAndAChangedOneAtOnce() {
+    val beginMs = nowMs
+    val hour = 60 * 60_000L
+    val writes = mutableListOf<Long>()
+    val disk = counting(writes)
+    for (half in 0..24) { nowMs = beginMs + half * hour / 2; disk.put(url, feed) }
+    assertEquals(listOf(0L, 6L, 12L), writes.map { (it - beginMs) / hour })
+    disk.put(url, feed.replace("T14", "T13"))
+    assertEquals("as long as before, but another", 4, writes.size)
+    disk.put(other, feed)
+    assertEquals("another calendar", 5, writes.size)
+    nowMs -= 1L
+    disk.put(other, feed)
+    assertEquals("the clock was set back", 6, writes.size)
+  }
+
+  @Test fun aCalendarThatWasNotWrittenAgainIsStillGivenUpAfterADay() {
+    val beginMs = nowMs
+    val disk = start()
+    disk.put(url, feed)
+    nowMs = beginMs + CalendarFeedDisk.REWRITE_MS - 1
+    disk.put(url, feed)
+    nowMs = beginMs + CalendarFeedDisk.MAX_AGE_MS - 1
+    assertEquals(feed, disk.get(url))
+    nowMs = beginMs + CalendarFeedDisk.MAX_AGE_MS
+    assertNull(disk.get(url))
+  }
+
+  @Test fun aFileThatIsGoneIsWrittenAgainAtOnce() {
+    val disk = start()
+    disk.put(url, feed)
+    saved().single().delete() // Android may empty the cache folder
+    disk.put(url, feed)
+    assertEquals(feed, disk.get(url))
+    saved().single().writeText("damaged")
+    assertNull(disk.get(url))
+    disk.put(url, feed)
+    assertEquals(feed, disk.get(url))
+  }
+
   // --- several calendars ---
 
   @Test fun twoCalendarsNeverShowEachOther() {
