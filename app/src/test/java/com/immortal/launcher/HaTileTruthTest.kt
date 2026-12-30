@@ -38,8 +38,8 @@ class HaTileTruthTest {
       return answers
     }
     override suspend fun runScene(id: String) = send("run $id", id)
+    override suspend fun turn(id: String, on: Boolean) = send(if (on) "on $id" else "off $id", id)
     override suspend fun toggle(id: String) = send("toggle $id", id)
-    override suspend fun toggleOnce(id: String) = send("once $id", id)
     private suspend fun send(what: String, id: String): Boolean { sent += what; return onSend(id) }
   }
 
@@ -132,7 +132,7 @@ class HaTileTruthTest {
     seen.clear()
     house.put(state(lamp, "on"))
     tiles.tap(lamp)
-    assertEquals(listOf("Off", "Off", "Didn't switch"), seen)
+    assertEquals(List(4) { "Off" } + "Didn't switch", seen)
     assertEquals("On", tiles.status(lamp))
   }
 
@@ -223,7 +223,7 @@ class HaTileTruthTest {
   @Test
   fun `two quick taps end where they began`() {
     val (house, tiles) = twoQuickTaps(ok = true)
-    assertEquals(2, house.sent.size)
+    assertEquals(listOf("on $lamp", "off $lamp"), house.sent)
     assertEquals("Off", tiles.status(lamp))
   }
 
@@ -232,6 +232,22 @@ class HaTileTruthTest {
     val (house, tiles) = twoQuickTaps(ok = false)
     assertEquals(1, house.sent.size)
     assertEquals("Off", tiles.status(lamp))
+  }
+
+  @Test
+  fun `a second tap after a lost reply reads the lamp again`() = runBlocking {
+    val house = FakeHouse().apply { put(state(lamp, "off")) }
+    val tiles = HaTileRunner(0, house, pause = {})
+    tiles.readAll(listOf(lamp))
+    val lost = CompletableDeferred<Unit>()
+    house.onSend = { lost.await(); house.put(state(lamp, "on")); false }
+    val one = launch { tiles.tap(lamp) }
+    yield()
+    tiles.tap(lamp)
+    lost.complete(Unit)
+    one.join()
+    assertEquals(1, house.sent.size)
+    assertEquals("On", tiles.status(lamp))
   }
 
   @Test
@@ -251,7 +267,7 @@ class HaTileTruthTest {
       answer.complete(false)
       one.join()
       two.join()
-      assertEquals(listOf("once $id"), house.sent)
+      assertEquals(listOf("toggle $id"), house.sent)
     }
   }
 
