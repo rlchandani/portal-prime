@@ -47,9 +47,12 @@ class PhotoFrameDashboardCalendarTest {
     assertEquals("Oct 28", label(at(28, 0), at(29, 0), allDay = true))
     assertEquals("Today", label(at(20, 0), at(21, 0), allDay = true))
     assertEquals("a week that began before today", "Today", label(at(18, 0), at(25, 0), allDay = true))
-    assertEquals("tomorrow", "Oct 21, 9:00 AM", label(at(21, 9), at(21, 10)))
-    assertEquals("in five days", "Oct 25, 09:00", label(at(25, 9), at(25, 10), use24 = true))
-    assertEquals("midnight tonight is tomorrow", "Oct 21, 12:00 AM", label(at(21, 0), at(21, 1)))
+    assertEquals("tomorrow", "Tomorrow, 9:00 AM", label(at(21, 9), at(21, 10)))
+    assertEquals("in five days", "Sun 09:00", label(at(25, 9), at(25, 10), use24 = true))
+    assertEquals("the last weekday", "Mon 9:00 AM", label(at(26, 9), at(26, 10)))
+    assertEquals("today's weekday, a week ahead", "Oct 27, 9:00 AM", label(at(27, 9), at(27, 10)))
+    assertEquals(listOf("Tomorrow", "Mon", "Oct 27"), listOf(21, 26, 27).map { label(at(it, 0), at(it + 1, 0), allDay = true) })
+    assertEquals("midnight tonight is tomorrow", "Tomorrow, 12:00 AM", label(at(21, 0), at(21, 1)))
     assertEquals("last midnight is today", "12:00 AM", label(at(20, 0), at(20, 14)))
   }
 
@@ -57,7 +60,9 @@ class PhotoFrameDashboardCalendarTest {
     assertEquals("Now · until 2:00 PM", label(at(19, 22), at(20, 14)))
     assertEquals("Now · until 14:00", label(at(19, 22), at(20, 14), use24 = true))
     assertEquals("until midnight tonight", "Now · until 12:00 AM", label(at(19, 22), at(21, 0)))
-    assertEquals("another day", "Now · until Oct 22, 9:00 AM", label(at(18, 22), at(22, 9)))
+    assertEquals("another day", "Now · until Thu 9:00 AM", label(at(18, 22), at(22, 9)))
+    assertEquals("Now · until tomorrow, 9:00 AM", label(at(19, 22), at(21, 9)))
+    assertEquals("a week ahead", "Now · until Oct 27, 9:00 AM", label(at(19, 22), at(27, 9)))
     assertEquals("no usable end", "Now", label(at(19, 22), at(19, 22)))
   }
 
@@ -77,8 +82,8 @@ class PhotoFrameDashboardCalendarTest {
     assertEquals("23 hours on, still today", "11:15 PM", label(ms(Calendar.NOVEMBER, 1, 23, 15), ms(Calendar.NOVEMBER, 2, 0), fall))
     assertEquals("Now · until 11:00 AM", label(ms(Calendar.OCTOBER, 31, 22), ms(Calendar.NOVEMBER, 1, 11), fall))
     val spring = ms(Calendar.MARCH, 7, 23, 30)
-    assertEquals("Mar 8, 9:00 AM", label(ms(Calendar.MARCH, 8, 9), ms(Calendar.MARCH, 8, 10), spring))
-    assertEquals("Mar 9, 12:15 AM", label(ms(Calendar.MARCH, 9, 0, 15), ms(Calendar.MARCH, 9, 1), ms(Calendar.MARCH, 8, 0, 30)))
+    assertEquals("Tomorrow, 9:00 AM", label(ms(Calendar.MARCH, 8, 9), ms(Calendar.MARCH, 8, 10), spring))
+    assertEquals("Tomorrow, 12:15 AM", label(ms(Calendar.MARCH, 9, 0, 15), ms(Calendar.MARCH, 9, 1), ms(Calendar.MARCH, 8, 0, 30)))
   }
 
   /** Android keeps all-day events as midnights in UTC, which is another day's evening west of it. */
@@ -87,7 +92,7 @@ class PhotoFrameDashboardCalendarTest {
     fun allDay(day: Int) = CalendarEvent(day.toLong(), "All day", utc(day), utc(day + 1), true)
     for (zone in listOf("America/Los_Angeles", "UTC", "Asia/Tokyo")) inZone(zone) {
       fun label(day: Int) = PhotoFrameDashboard.whenLabel(PhotoFrameDashboard.fromDevice(allDay(day)), at(20, 18), false)
-      assertEquals(zone, listOf("Today", "Oct 21", "Oct 25"), listOf(20, 21, 25).map(::label))
+      assertEquals(zone, listOf("Today", "Tomorrow", "Sun"), listOf(20, 21, 25).map(::label))
     }
     inZone("America/Los_Angeles") {
       val dinner = CalendarEvent(1L, "Dinner", at(20, 19), at(20, 20), false)
@@ -137,7 +142,7 @@ class PhotoFrameDashboardCalendarTest {
   @Test fun theDevicesEventSaysItsDayToo() {
     val now = System.currentTimeMillis()
     fun line(begin: Long, end: Long, title: String = "Dentist") = card(null, CalendarEvent(1L, title, begin, end, false)).single()
-    fun day(ms: Long) = java.text.SimpleDateFormat("MMM d, h:mm a", Locale.US).format(java.util.Date(ms))
+    fun day(ms: Long) = java.text.SimpleDateFormat("EEE h:mm a", Locale.US).format(java.util.Date(ms))
     assertEquals("Next: ${day(now + 5 * day)} · Dentist", line(now + 5 * day, now + 5 * day + hour))
     assertEquals("Next: Now · until ${day(now + 3 * day)} · Dentist", line(now - 2 * day, now + 3 * day))
     assertEquals("Next: ${day(now + 5 * day)} · Private", line(now + 5 * day, now + 5 * day + hour, "Private: surprise"))

@@ -96,7 +96,7 @@ class PhotoFrameCalendarPrivacyTest {
     }
     assertEquals("Sleepover | Now · until 2:00 PM", next(overnight))
     assertEquals("Lunch | 3:00 PM", next(lunch))
-    assertEquals("Dentist | Oct 22, 9:00 AM", next(CalendarFeed.Event(noon + 45 * HOUR, noon + 46 * HOUR, "Dentist", false)))
+    assertEquals("Dentist | Thu 9:00 AM", next(CalendarFeed.Event(noon + 45 * HOUR, noon + 46 * HOUR, "Dentist", false)))
   }
 
   private fun render(views: PhotoFrameViews, split: SplitGlancePanel?,

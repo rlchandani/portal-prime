@@ -17,7 +17,9 @@ import com.immortal.launcher.PhotoFrameViews.Companion.WRAP
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -229,18 +231,37 @@ internal class PhotoFrameDashboard(
     fun nextLine(whenStr: String, title: String): String = "Next: $whenStr · ${WhosThereContent.sharedTitle(title)}"
 
     /**
-     * When [event] is: its time today, else with its day, for a calendar looks days or weeks ahead. One that began
-     * before today and is still on: "Now · until 11:00 AM".
+     * When [event] is: its time today, else with its day ([dayAndTime]), for a calendar looks days or weeks ahead.
+     * One that began before today and is still on: "Now · until 11:00 AM". An all-day event has only its day.
      */
     fun whenLabel(event: CalendarFeed.Event, nowMs: Long, use24: Boolean): String {
-      fun text(pattern: String): String = SimpleDateFormat(pattern, Locale.getDefault()).format(Date(event.startMillis))
-      val today = PhotoFrameCalendarPanel.dayKey(event.startMillis) == PhotoFrameCalendarPanel.dayKey(nowMs)
+      val days = daysAhead(event.startMillis, nowMs)
       return when {
-        event.allDay -> if (today || event.startMillis <= nowMs) "Today" else text("MMM d")
-        today -> HouseholdClock.time(event.startMillis, use24)
+        event.allDay -> when {
+          days <= 0 -> "Today"
+          days == 1L -> "Tomorrow"
+          else -> format(if (days < WEEK_DAYS) "EEE" else "MMM d", event.startMillis)
+        }
+        days == 0L -> HouseholdClock.time(event.startMillis, use24)
         beganBeforeToday(event, nowMs) -> listOfNotNull("Now", untilLabel(event, nowMs, use24)).joinToString(" · ")
-        else -> text("MMM d, ") + HouseholdClock.time(event.startMillis, use24)
+        else -> dayAndTime(event.startMillis, days, use24, tomorrow = "Tomorrow")
       }
+    }
+
+    /** "Tomorrow, 9:00 AM", "Thu 9:00 AM" within the week, else "Oct 28, 9:00 AM": a week ahead the weekday would read as today's. */
+    private fun dayAndTime(atMs: Long, days: Long, use24: Boolean, tomorrow: String): String = when (days) {
+      1L -> "$tomorrow, " + HouseholdClock.time(atMs, use24)
+      in 2L until WEEK_DAYS -> HouseholdClock.dayAndTime(atMs, use24)
+      else -> format("MMM d, ", atMs) + HouseholdClock.time(atMs, use24)
+    }
+
+    private fun format(pattern: String, atMs: Long): String = SimpleDateFormat(pattern, Locale.getDefault()).format(Date(atMs))
+
+    /** Calendar days from today to [atMs]'s, whatever the clock does in between; negative for the past. */
+    private fun daysAhead(atMs: Long, nowMs: Long): Long {
+      val zone = ZoneId.systemDefault()
+      fun date(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+      return ChronoUnit.DAYS.between(date(nowMs), date(atMs))
     }
 
     /** [event] has a time, and that was on an earlier day: the time alone would read as today's. */
@@ -250,9 +271,8 @@ internal class PhotoFrameDashboard(
     /** "until 11:00 AM", with the day when that isn't today (midnight tonight still is); null without a usable end. */
     fun untilLabel(event: CalendarFeed.Event, nowMs: Long, use24: Boolean): String? {
       if (event.endMillis <= nowMs) return null
-      val endsToday = PhotoFrameCalendarPanel.dayKey(event.endMillis - 1) == PhotoFrameCalendarPanel.dayKey(nowMs)
-      val day = if (endsToday) "" else SimpleDateFormat("MMM d, ", Locale.getDefault()).format(Date(event.endMillis))
-      return "until " + day + HouseholdClock.time(event.endMillis, use24)
+      if (daysAhead(event.endMillis - 1, nowMs) == 0L) return "until " + HouseholdClock.time(event.endMillis, use24)
+      return "until " + dayAndTime(event.endMillis, daysAhead(event.endMillis, nowMs), use24, tomorrow = "tomorrow")
     }
 
     /** The device calendar keeps an all-day event as midnights in UTC; here it gets the same dates in [zone]. */
@@ -267,6 +287,9 @@ internal class PhotoFrameDashboard(
     /** The first of the device's [events] by its day here; an all-day one that is over here is left out. */
     fun nextOnDevice(events: List<CalendarEvent>, nowMs: Long, zone: TimeZone = TimeZone.getDefault()): CalendarEvent? =
         events.filter { !it.allDay || fromDevice(it, zone).endMillis > nowMs }.minByOrNull { fromDevice(it, zone).startMillis }
+
+    /** From this many days ahead a weekday alone is ambiguous. */
+    private const val WEEK_DAYS = 7L
 
     /** Gaps above the weather, next-event and almanac lines on the Portal+ (dp). */
     val LINE_GAPS_DP = listOf(18, 10, 14)
