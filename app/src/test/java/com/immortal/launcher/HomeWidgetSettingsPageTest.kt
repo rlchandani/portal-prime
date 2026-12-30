@@ -15,6 +15,11 @@ class HomeWidgetSettingsPageTest {
     assertEquals(SettingsPageIds.JARVIS, settingsControlHome("jarvis.learnFromConversations"))
   }
 
+  @Test fun theCountdownCardOpensTheCountdownsPage() {
+    val target = HomeWidgetSettingsPage.of(HomeWidgetStore.KIND_COUNTDOWN)
+    assertEquals(SettingsDestination.Page(SettingsPageIds.COUNTDOWNS), SettingsLegacyIds.resolve(target.page, control = target.control))
+  }
+
   @Test fun existingMappingsAreUnchanged() {
     assertEquals("world", HomeWidgetSettingsPage.of(HomeWidgetStore.KIND_WORLD_CLOCK).page)
     assertEquals("calendar", HomeWidgetSettingsPage.of(HomeWidgetStore.KIND_TODAY).page)

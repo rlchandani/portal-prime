@@ -46,6 +46,7 @@ internal fun customWidgetLabel(kind: String): String =
       HomeWidgetStore.KIND_QUICK_CONTROLS -> "Quick Controls"
       HomeWidgetStore.KIND_PHOTO_MEMORY -> "Photo Memory"
       HomeWidgetStore.KIND_WIFI -> "Wi-Fi"
+      HomeWidgetStore.KIND_COUNTDOWN -> "Countdown"
       else -> "Widget"
     }
 
@@ -87,6 +88,7 @@ internal fun ApprovedWidgetLibrary(
         Triple(HomeWidgetStore.KIND_ALARM, "Alarm", "alarm"),
         Triple(HomeWidgetStore.KIND_WORLD_CLOCK, "World clock", "clock"),
         Triple(HomeWidgetStore.KIND_WORLD_CLOCK_DIGITAL, "Digital world clock", "clock"),
+        Triple(HomeWidgetStore.KIND_COUNTDOWN, "Countdown", "countdowns"),
         Triple(HomeWidgetStore.KIND_CRYPTO, "Crypto", "calculator"),
         Triple(HomeWidgetStore.KIND_QUICK_CONTROLS, "Quick controls", "tools"),
         Triple(HomeWidgetStore.KIND_PHOTO_MEMORY, "Photo memory", "photo"),
@@ -109,7 +111,7 @@ internal fun ApprovedWidgetLibrary(
         else builtIns)
         .filter { advanced || it.first != HomeWidgetStore.KIND_OPTIONS }
         .map { (kind, title, icon) ->
-          ApprovedHomeLibraryCard(kind, title, icon, if (kind in kinds) "On your home" else "Add to your home")
+          ApprovedHomeLibraryCard(kind, title, icon, HomeWidgetPicker.libraryNote(kind, onHome = kind in kinds))
         }
   }
   val providerByKey = remember(providers) {

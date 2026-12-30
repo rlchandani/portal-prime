@@ -100,6 +100,7 @@ internal fun ImmortalWidgetContent(
     HomeWidgetStore.KIND_QUICK_CONTROLS -> QuickControlsWidget(modifier)
     HomeWidgetStore.KIND_PHOTO_MEMORY -> ApprovedHomePhoto(modifier, onEnterEdit)
     HomeWidgetStore.KIND_WIFI -> WifiHomeWidget(modifier, WifiWidgetLayout.of(widget.spanX, widget.spanY))
+    HomeWidgetStore.KIND_COUNTDOWN -> CountdownHomeWidget(modifier, onEnterEdit)
     else -> UnknownImmortalWidget(widget.kind, modifier)
   }
 }
@@ -139,6 +140,7 @@ internal fun ImmortalWidgetShell(
     "news" -> "globe"
     "sports" -> "interest_ball"
     "calls" -> "phone"
+    "countdowns" -> "countdowns"
     else -> "tools"
   }
   Column(modifier = modifier.padding(30.dp)) {
