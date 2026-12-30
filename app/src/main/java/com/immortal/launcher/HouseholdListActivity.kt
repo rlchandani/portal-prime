@@ -80,6 +80,7 @@ internal fun HouseholdListSheet(startInSettings: Boolean, onClose: () -> Unit) {
   val context = androidx.compose.ui.platform.LocalContext.current
   val view = rememberHouseholdListView()
   val toast = remember { HouseholdListToast() }
+  val typed = rememberHouseholdDraft()
   var showSettings by remember { mutableStateOf(startInSettings) }
   var dialog by remember { mutableStateOf<ListDialog?>(null) }
   var typing by remember { mutableStateOf(false) }
@@ -113,14 +114,14 @@ internal fun HouseholdListSheet(startInSettings: Boolean, onClose: () -> Unit) {
         CompactSheetHeader(view, onSettings = { showSettings = true }, onClose = onClose)
         SheetBanner(view)
         if (view.status.kind == HouseholdListSyncStatus.Kind.FIRST) FirstSyncBody(view)
-        else CompactSheetBody(view, toast, typing, layoutClass.compactPortrait, onTyping = { typing = it },
+        else CompactSheetBody(view, toast, typed, typing, layoutClass.compactPortrait, onTyping = { typing = it },
             onOpenItem = { dialog = ListDialog.Item(it) }, onClearDone = { dialog = ListDialog.ClearDone })
       } else {
         SheetHeader(view, onSettings = { showSettings = true }, onClose = onClose)
         SheetBanner(view)
         if (view.status.kind == HouseholdListSyncStatus.Kind.FIRST) FirstSyncBody(view)
         else Row(Modifier.fillMaxSize().padding(top = 28.dp), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
-          HouseholdAddPane(view, toast, typing, onTyping = { typing = it }, modifier = Modifier.width(540.dp).fillMaxHeight())
+          HouseholdAddPane(view, toast, typed, typing, onTyping = { typing = it }, modifier = Modifier.width(540.dp).fillMaxHeight())
           HouseholdListColumns(view, toast, singleColumn = typing, onOpenItem = { dialog = ListDialog.Item(it) },
               onClearDone = { dialog = ListDialog.ClearDone }, modifier = Modifier.weight(1f).fillMaxHeight())
         }
@@ -158,18 +159,19 @@ private fun SheetHeader(view: HouseholdListView, onSettings: () -> Unit, onClose
  * at the end of the list. Landscape: a narrower add pane beside a single list column.
  */
 @Composable
-private fun ColumnScope.CompactSheetBody(view: HouseholdListView, toast: HouseholdListToast, typing: Boolean, portrait: Boolean,
-                                         onTyping: (Boolean) -> Unit, onOpenItem: (String) -> Unit, onClearDone: () -> Unit) {
+private fun ColumnScope.CompactSheetBody(view: HouseholdListView, toast: HouseholdListToast, typed: MutableState<String>,
+                                         typing: Boolean, portrait: Boolean, onTyping: (Boolean) -> Unit,
+                                         onOpenItem: (String) -> Unit, onClearDone: () -> Unit) {
   if (portrait) {
     Column(Modifier.fillMaxWidth().weight(1f).padding(top = 20.dp)) {
-      HouseholdAddPane(view, toast, typing, onTyping = onTyping, modifier = Modifier.fillMaxWidth(),
+      HouseholdAddPane(view, toast, typed, typing, onTyping = onTyping, modifier = Modifier.fillMaxWidth(),
           compact = true, sharedWith = false)
       HouseholdListColumns(view, toast, singleColumn = true, onOpenItem = onOpenItem, onClearDone = onClearDone,
           modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 24.dp), footer = { HouseholdSharedWith(view) })
     }
   } else {
     Row(Modifier.fillMaxWidth().weight(1f).padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-      HouseholdAddPane(view, toast, typing, onTyping = onTyping, compact = true,
+      HouseholdAddPane(view, toast, typed, typing, onTyping = onTyping, compact = true,
           modifier = Modifier.width(COMPACT_ADD_PANE_W).fillMaxHeight().verticalScroll(rememberScrollState()))
       HouseholdListColumns(view, toast, singleColumn = true, onOpenItem = onOpenItem, onClearDone = onClearDone,
           modifier = Modifier.weight(1f).fillMaxHeight())
