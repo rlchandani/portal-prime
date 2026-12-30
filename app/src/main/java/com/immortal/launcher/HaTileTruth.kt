@@ -103,7 +103,7 @@ internal data class HaTileTruth(
     if (waitsLong(tile)) return this
     if (tap != null && tap.sending) {
       return if (tap.want == null) this
-          else with(id, tile.copy(tap = tap.copy(want = !tap.want, wantedAt = at), failed = null))
+          else with(id, tile.copy(tap = tap.copy(want = to ?: !tap.want, wantedAt = at), failed = null))
     }
     val shown = tap?.want ?: tile.last?.takeIf { knowsOnOff(it) }?.on
     val want = if (promisesOnOff(id)) to ?: shown?.let { !it } else null
@@ -282,7 +282,7 @@ internal data class HaTileTruth(
         Note.NO_ANSWER -> "No answer"
         Note.NOT_FROM_HERE -> "Not from here"
       }
-      waits -> "Sending…"
+      waits -> SENDING
       isScene(id) -> "Scene"
       want != null -> if (want) "On" else "Off"
       last == null || !known(last) -> UNKNOWN
@@ -313,6 +313,7 @@ internal data class HaTileTruth(
 
   companion object {
     const val UNKNOWN = "—"
+    const val SENDING = "Sending…"
     const val OLD_AFTER_MISSES = 2
     /** The tile of something kids mode keeps away; the same whatever its state. */
     val NOT_HERE = View("Not from here", on = false, dim = true, failed = false)

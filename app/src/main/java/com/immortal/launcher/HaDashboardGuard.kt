@@ -148,27 +148,35 @@ internal object HaDashboardGuard {
       !CcPolicy.sensitive(CcEntity(action.id, "", mapOf("friendly_name" to action.name)))
 
   /**
-   * A tap on a group switches everything in it: a lock, a cover, another group or anything else that isn't plainly
-   * harmless asks every time, and so does one without a member list. [known]: the members Home Assistant told about.
+   * A tap on a group switches everything in it: a lock, a door, a cover nobody knows, another group or anything else
+   * that isn't plainly harmless asks every time, and so does one without a member list. [known]: the members Home
+   * Assistant told about.
    */
   fun group(action: Action.Tap, members: List<String>?, known: Map<String, HaDashboardApi.Detail>, r: Rules): Verdict {
     val all = members.orEmpty().map { known[it] ?: bare(it) }
     if (all.any { forbidden(it, riskyCall(it, r.car), r.settings) }) return Verdict.Refuse(KIDS)
-    val asking = all.filter { guarded(it, r.car) || it.domain !in HARMLESS }
+    val asking = all.filter { guarded(it, r.car) || it.domain !in HARMLESS && !(it.domain == "cover" && it.entityId in known) }
     if (members != null && asking.isEmpty()) return Verdict.Send(action)
     if (r.settings.kids) return Verdict.Refuse(KIDS)
-    val verb = when (action.detail.state) { "on" -> "Turn off"; "off" -> "Turn on"; else -> "Switch" }
+    val verb = when {
+      action.detail.domain == "cover" -> if (HaEntityLook.isActive(action.detail)) "Close" else "Open"
+      action.detail.state == "on" -> "Turn off"
+      action.detail.state == "off" -> "Turn on"
+      else -> "Switch"
+    }
     return Verdict.Ask(Question(action, "$verb ${action.detail.friendlyName}?",
         if (asking.isEmpty()) "This page can't see what it controls." else touches(asking), verb))
   }
 
   /** What a script does can't be read, so only its name can make it ask. One that runs is just stopped. */
   fun script(action: Action.Tap, r: Rules): Verdict {
-    val e = entity(action.detail)
-    if (e.state == "on" || !CcPolicy.sensitive(e) && !DOOR_WORD.containsMatchIn("${e.id} ${e.name}".lowercase())) return Verdict.Send(action)
+    if (action.detail.state == "on" || !namesDoor(action.detail)) return Verdict.Send(action)
     if (r.settings.kids) return Verdict.Refuse(KIDS)
-    return Verdict.Ask(Question(action, "Run ${e.name}?", "It may change locks, doors or the alarm.", "Run"))
+    return Verdict.Ask(Question(action, "Run ${action.detail.friendlyName}?", "It may change locks, doors or the alarm.", "Run"))
   }
+
+  /** The script [d] is named after a lock, a door or the alarm. */
+  fun namesDoor(d: HaDashboardApi.Detail): Boolean = CcPolicy.sensitive(entity(d)) || DOOR_WORD.containsMatchIn(words(d))
 
   /** "This also locks or unlocks Front door and controls the water." Home Assistant doesn't tell which way. */
   private fun touches(asking: List<HaDashboardApi.Detail>): String {
