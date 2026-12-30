@@ -269,6 +269,8 @@ internal class FleetBackupRoutes(
     // ledger, if it has one, knows what was off when the backup was made.
     for ((name, id) in listOf(AlarmConfig.PREFS to MoreAlarms.MAIN_ID, SunriseConfig.PREFS to WakeLightState.LEDGER_ID))
       if ((plan.prefs[name]?.get("enabled") as? PrefValue.Bool)?.v == true) AlarmLedgerStore.turnOn(context, id)
+    MoreAlarms.decode((plan.prefs[MoreAlarms.PREFS]?.get(MoreAlarms.KEY) as? PrefValue.Str)?.v)
+        .filter { it.config.enabled }.forEach { AlarmLedgerStore.turnOn(context, it.id) }
     plan.prefs.forEach { (name, values) ->
       // Saved alarms are never empty: that backup was made while they couldn't be read. The ones here stay.
       if (values.isEmpty() && name in listOf(AlarmConfig.PREFS, MoreAlarms.PREFS, SunriseConfig.PREFS)) return@forEach

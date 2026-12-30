@@ -411,6 +411,77 @@ class AlarmUnreadableTest {
     }
   }
 
+  private val once = daily.copy(days = emptySet())
+
+  /** One-time alarms 0 and 1 rang while [cantRead], and can be read again after a restart. */
+  private fun AlarmTestDevice.rangUnread(cantRead: AlarmTestDevice.(String) -> Unit) {
+    AlarmConfig.save(context, once)
+    MoreAlarms.edit(context) { listOf(MoreAlarms.Alarm(1, once), MoreAlarms.Alarm(2, daily)) }
+    AlarmScheduler.reschedule(context)
+    for ((id, name) in listOf(main to AlarmConfig.PREFS, 1 to MoreAlarms.PREFS)) {
+      val saved = prefs(name).getAll().toList().toTypedArray()
+      cantRead(name)
+      deliver(id)
+      assertEquals(id, AlarmRinging.current()?.id)
+      AlarmRinging.dismissForTest()
+      AlarmLedgerStore.edit(context) { it.ringAnswered() }
+      openAgain()
+      put(name, *saved)
+    }
+    reboot()
+    AlarmScheduler.recover(context)
+  }
+
+  private fun eachWayUnread(test: AlarmTestDevice.() -> Unit) {
+    for (cantRead in listOf<AlarmTestDevice.(String) -> Unit>({ put(it) }, { failToOpen(it) }))
+      AlarmTestDevice().use { rangUnread(cantRead); test() }
+  }
+
+  @Test fun aOneTimeAlarmThatRangUnreadDoesNotRingAgainWhenItCanBeRead() = eachWayUnread {
+    for (id in listOf(main, 1)) assertNull("$id", alarm(id))
+    assertEquals("repeats", first, alarm(2)!!.atMs)
+    assertEquals(false, AlarmConfig.load(context).enabled)
+    assertEquals(listOf(false, true), MoreAlarms.load(context).map { it.config.enabled })
+    assertTrue(ledger().missed.isEmpty())
+  }
+
+  @Test fun anAlarmSetInThatSlotReallyRingsAlsoAfterARestart() {
+    val change = { all: List<MoreAlarms.Alarm> -> MoreAlarms.put(all, MoreAlarms.Alarm(1, daily)) }
+    for (removedFirst in listOf(true, false)) eachWayUnread {
+      ToolsAlarmEdits.setEnabled(context, true)
+      if (removedFirst) {
+        MoreAlarms.edit(context) { all -> all.filterNot { it.id == 1 } }
+        assertTrue(addOtherAlarm(context, daily))
+      } else {
+        MoreAlarms.edit(context, change = change)
+        AlarmScheduler.rescheduleMore(context)
+      }
+      for (restarted in listOf(false, true)) {
+        if (restarted) {
+          reboot()
+          AlarmScheduler.recover(context)
+        }
+        for (id in listOf(main, 1)) assertEquals("$removedFirst $restarted $id", first, alarm(id)?.atMs)
+      }
+      for (id in listOf(main, 1)) {
+        deliver(id)
+        assertEquals("$removedFirst", id, AlarmRinging.current()?.id)
+        AlarmRinging.dismissForTest()
+      }
+    }
+  }
+
+  @Test fun anOtherAlarmIsNotCalledOnWhenItWouldBeSilentAfterARestart() = eachWayUnread {
+    val on = { all: List<MoreAlarms.Alarm> -> MoreAlarms.put(all, MoreAlarms.Alarm(1, daily)) }
+    for (refuses in listOf(AlarmLedgerStore.PREFS, MoreAlarms.PREFS)) {
+      prefs(refuses).failCommits = true
+      assertThrows(AlarmNotSavedException::class.java) { MoreAlarms.edit(context, change = on) }
+      prefs(refuses).failCommits = false
+      assertTrue(refuses, 1 in ledger().keptOff)
+      assertEquals(refuses, false, MoreAlarms.load(context).first { it.id == 1 }.config.enabled)
+    }
+  }
+
   @Test fun aDamagedLightStaysArmedThroughARestart() = device.use {
     light()
     damageFile(sunrise)
