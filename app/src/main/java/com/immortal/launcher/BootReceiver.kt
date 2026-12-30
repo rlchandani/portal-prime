@@ -12,6 +12,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 
 /** Re-asserts our screensaver settings after a reboot. */
 class BootReceiver : BroadcastReceiver() {
@@ -19,14 +20,17 @@ class BootReceiver : BroadcastReceiver() {
     if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
       SettingsGuard.reaffirmAdb(context)
       SettingsGuard.reaffirmScreensaver(context)
+      // The app's start does these four too; what they take here is logged as `boot_again`.
+      val again = StartupStepTimes(System::nanoTime)
       // Alarms don't survive a reboot: re-arm the overnight window and apply it now.
-      SleepScheduler.applyOvernightNow(context)
+      again.time("Overnight") { SleepScheduler.applyOvernightNow(context) }
       // Likewise re-arm the ambient chime alarms.
-      ChimeScheduler.reschedule(context)
+      again.time(StartupStepTimes.CHIMES) { ChimeScheduler.reschedule(context) }
       // Re-arm the alarm clock, the sunrise light and any snooze, and report what was missed while the Portal was off.
-      AlarmScheduler.recover(context)
-      // Kitchen alarms also disappear on reboot; keep future timers and discard missed ones.
-      TimerConfig.rearmAll(context)
+      again.time("Alarms") { AlarmScheduler.recover(context) }
+      // Kitchen alarms also disappear on reboot; as at the app's start, one due up to ten minutes ago still rings.
+      again.time("Timers") { TimerConfig.rearmAll(context) }
+      Log.i(StartupTimes.TAG, "boot_again ${again.line()}")
       // Picture routines: re-arm the next start/auto-close alarm (and resume a run in progress).
       runCatching { RoutinesFeature.reschedule(context) }
       // Re-open the WiFi fleet channel after the reboot (the whole point of an

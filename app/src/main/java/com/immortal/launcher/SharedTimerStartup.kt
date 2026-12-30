@@ -16,6 +16,7 @@ import android.util.Log
  *   [TimerConfig] ledger is re-armed, or — when its time already passed (the boot cleanup dropped
  *   it) — quietly marked done instead of ringing late. Home tells of it ([EndedTimers]).
  * - A ringing timer shows its card again (silently) until its ring times out.
+ * - While the clock may still be wrong ([ClockTrust]) no running timer ends; [decideAgain] makes up for that.
  * - Kitchen timers started before shared timers existed join the household under their own id.
  */
 internal object SharedTimerStartup {
@@ -32,11 +33,12 @@ internal object SharedTimerStartup {
   fun due(timers: List<SharedTimer>, nowMs: Long): List<SharedTimer> =
       timers.filter { it.state == SharedTimerState.RUNNING && it.endAtMs <= nowMs }
 
-  fun plan(saved: List<SharedTimer>, ledger: List<TimerConfig.Timer>, nowMs: Long, self: String, room: String): Plan {
+  fun plan(saved: List<SharedTimer>, ledger: List<TimerConfig.Timer>, nowMs: Long, self: String, room: String,
+      trusted: Boolean = true): Plan {
     val armed = ledger.map { it.id }.toSet()
     val kept = SharedTimerMerge.prune(saved, nowMs).map { t ->
       when {
-        t.state == SharedTimerState.RUNNING && t.id !in armed && t.endAtMs <= nowMs ->
+        trusted && t.state == SharedTimerState.RUNNING && t.id !in armed && t.endAtMs <= nowMs ->
           SharedTimerOps.settle(t, nowMs, self) ?: t
         t.state == SharedTimerState.RINGING && nowMs - t.changedAtMs >= SharedTimer.RING_TIMEOUT_MS ->
           SharedTimerOps.settle(t, nowMs, self) ?: t
@@ -55,21 +57,58 @@ internal object SharedTimerStartup {
         arm = kept.filter { it.state == SharedTimerState.RUNNING && it.id !in armed && it.endAtMs > nowMs },
         reshow = all.filter { it.state == SharedTimerState.RINGING },
         adopted = adopted,
-        ended = due(saved, nowMs),
+        ended = if (trusted) due(saved, nowMs) else emptyList(),
     )
+  }
+
+  /**
+   * The clock is right now: what [saved] running timers become. One that ended longer ago than a ring lasts is over;
+   * the others are armed, also one due a moment ago (its alarm may be on its way to ring this very moment). [startedHere]
+   * are left to their alarms, and a ring goes on.
+   */
+  fun planAgain(saved: List<SharedTimer>, ledger: List<TimerConfig.Timer>, nowMs: Long, self: String,
+      startedHere: (String) -> Boolean): Plan {
+    val armed = ledger.map { it.id }.toSet()
+    fun idle(t: SharedTimer) = t.state == SharedTimerState.RUNNING && t.id !in armed && !startedHere(t.id)
+    val kept = SharedTimerMerge.prune(saved, nowMs).map { t ->
+      if (idle(t) && t.endAtMs <= nowMs - SharedTimer.RING_TIMEOUT_MS) SharedTimerOps.settle(t, nowMs, self) ?: t else t
+    }
+    return Plan(kept, arm = kept.filter(::idle), reshow = emptyList(), adopted = emptyList(),
+        ended = due(saved, nowMs).filterNot { startedHere(it.id) })
+  }
+
+  /**
+   * The clock was set, or is taken as right: running timers are looked at once more. One that was ended here by a clock
+   * ahead of the time runs again. Nothing is sent. Call off the main thread.
+   */
+  @Synchronized fun decideAgain(context: Context) {
+    val now = SharedTimers.clock()
+    TimerConfig.rearmAll(context, nowMillis = now, trusted = true)
+    val self = SharedTimers.selfId(context) ?: return
+    val ended = EndedTimers.saved(context)
+    val plan = SharedTimers.restore(context) { saved ->
+      planAgain(EndedTimers.putBack(ended, saved, now), TimerConfig.load(context), now, self, TimerConfig::startedHere)
+    }
+    arm(context, plan)
+    EndedTimers.clockSet(context, plan.ended, self, now)
+  }
+
+  private fun arm(context: Context, plan: Plan) = plan.arm.forEach {
+    TimerConfig.arm(context, TimerConfig.Timer(it.id, it.name, it.durationMs, it.endAtMs), saved = true)
   }
 
   fun reconcile(context: Context) {
     val self = SharedTimers.selfId(context) ?: return
     val now = SharedTimers.clock()
-    val plan = plan(SharedTimers.snapshot(context), TimerConfig.load(context), now, self, SharedTimers.selfName(context))
-    SharedTimers.replaceAll(context, plan.timers)
+    val trusted = !ClockTrust.waiting
+    val room = SharedTimers.selfName(context)
+    val plan = SharedTimers.restore(context) { saved -> SharedTimerStartup.plan(saved, TimerConfig.load(context), now, self, room, trusted) }
     // Off the main thread: it reads and writes a file.
-    Thread({
+    if (trusted) EndedTimers.background {
       runCatching { EndedTimers.started(context, plan.ended, self) }
           .onFailure { Log.w("HearthpaneTimers", "ended timers not noted", it) }
-    }, "timers-ended").apply { isDaemon = true; start() }
-    plan.arm.forEach { TimerConfig.arm(context, TimerConfig.Timer(it.id, it.name, it.durationMs, it.endAtMs)) }
+    }
+    arm(context, plan)
     plan.reshow.forEach { SharedTimerPresenter.reshow(context, it) }
     plan.adopted.forEach { HouseholdBus.send(context, SharedTimerWire.SET, SharedTimerWire.encode(it, now)) }
   }
