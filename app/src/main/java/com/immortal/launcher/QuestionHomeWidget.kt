@@ -24,6 +24,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,24 +40,37 @@ import com.immortal.launcher.ui.components.OnResume
  */
 @Composable
 internal fun QuestionHomeWidget(modifier: Modifier = Modifier, onEnterEdit: (() -> Unit)? = null) {
-  var openedOn by remember { mutableStateOf<Long?>(null) }
-  var resumes by remember { mutableIntStateOf(0) }
-  OnResume { resumes++ }
   val tick by rememberWallClockDay(running = LocalApprovedLauncherPageActive.current)
-  // Also on return: with the screen off no tick arrives, and the next one can be a minute away.
-  val day = remember(tick, resumes) { WallClockDay.of(System.currentTimeMillis()).index }
+  val question = rememberDailyQuestion(tick)
   // The card's own click takes the hold away from the card behind it, so it passes the hold on to Customize.
   // In Customize the card is only moved and sized.
   BoxWithConstraints(modifier.then(if (LocalWidgetEditing.current) Modifier else Modifier.tvFocusable(RoundedCornerShape(24.dp),
       focusScale = 1f, ringColor = ApprovedHomePalette.Accent, onLongClick = onEnterEdit,
-      onLongClickLabel = "Customize Home") { openedOn = QuestionCard.tapped(openedOn, day) })) {
+      onLongClickLabel = "Customize Home", onClickLabel = QuestionCard.tapLabel(question.open), onClick = question.tap)
+      .semantics { stateDescription = QuestionCard.spokenState(question.open) })) {
     val scale = HomeWidgetScale.of(maxWidth.value, maxHeight.value)
     Column(Modifier.fillMaxSize().padding(30.dp)) {
-      // Nothing to set, so no Settings button; the short title fits the narrow column.
-      ApprovedHomeWidgetHeading("Today’s question", "bulb", action = null) {}
+      // Nothing to set, so no Settings button.
+      ApprovedHomeWidgetHeading(QuestionCard.TITLE, "bulb", action = null) {}
       Spacer(Modifier.height(22.dp))
-      QuestionAndAnswer(DailyContent.triviaOn(day), QuestionCard.isOpen(openedOn, day), scale, Modifier.weight(1f).fillMaxWidth())
+      QuestionAndAnswer(question.trivia, question.open, scale, Modifier.weight(1f).fillMaxWidth())
     }
+  }
+}
+
+/** The question on the card, whether its answer is [open], and what a [tap] does. */
+internal class DailyQuestion(val trivia: DailyContent.Trivia, val open: Boolean, val tap: () -> Unit)
+
+/** Today's question. It changes, with its answer hidden again, with the local day ([tick], at midnight) and on return. */
+@Composable
+internal fun rememberDailyQuestion(tick: WallClockDay, nowMs: () -> Long = System::currentTimeMillis): DailyQuestion {
+  var openedOn by remember { mutableStateOf<Long?>(null) }
+  var resumes by remember { mutableIntStateOf(0) }
+  OnResume { resumes++ }
+  // Also on return: with the screen off no tick arrives, and the next one can be a minute away.
+  val day = remember(tick, resumes) { WallClockDay.of(nowMs()).index }
+  return DailyQuestion(DailyContent.triviaOn(day), QuestionCard.isOpen(openedOn, day)) {
+    openedOn = QuestionCard.tapped(openedOn, day)
   }
 }
 
@@ -67,7 +84,9 @@ private fun QuestionAndAnswer(trivia: DailyContent.Trivia, open: Boolean, cardSc
       Text(trivia.question, color = ApprovedHomePalette.Text, fontSize = (QuestionCardLayout.QUESTION_SP * scale).sp,
           lineHeight = (QuestionCardLayout.QUESTION_LINE * scale).sp, fontWeight = FontWeight.Medium)
       Spacer(Modifier.height((QuestionCardLayout.GAP * scale).dp))
-      if (open) Text(trivia.answer, color = ApprovedHomePalette.Accent, fontSize = (QuestionCardLayout.ANSWER_SP * scale).sp,
+      // A live region only while the answer shows: it is read out when it appears, and midnight stays silent.
+      if (open) Text(trivia.answer, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = ApprovedHomePalette.Accent,
+          fontSize = (QuestionCardLayout.ANSWER_SP * scale).sp,
           lineHeight = (QuestionCardLayout.ANSWER_LINE * scale).sp, fontWeight = FontWeight.SemiBold)
       else Text(QuestionCard.HINT, color = ApprovedHomePalette.Secondary, fontSize = (QuestionCardLayout.HINT_SP * scale).sp,
           lineHeight = (QuestionCardLayout.HINT_LINE * scale).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

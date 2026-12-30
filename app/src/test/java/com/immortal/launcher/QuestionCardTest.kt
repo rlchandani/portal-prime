@@ -72,9 +72,20 @@ class QuestionCardTest {
     assertEquals(QuestionCardLayout(1f, questionLines = 2, answerLines = 1), layout)
   }
 
+  /** The heading is 24 sp beside a 27 dp icon and a 12 dp gap. Its glyphs average under half the font size. */
+  @Test fun theHeadingFitsTheNarrowColumnWithEnlargedText() {
+    val room = 322f - 60f - 27f - 12f
+    assertTrue(QuestionCard.TITLE, QuestionCard.TITLE.length * .5f * 24f * 1.3f <= room)
+  }
+
+  @Test fun aScreenReaderHearsTheStateAndWhatATapDoes() {
+    assertEquals("Answer hidden" to "Show the answer", QuestionCard.spokenState(false) to QuestionCard.tapLabel(false))
+    assertEquals("Answer shown" to "Hide the answer", QuestionCard.spokenState(true) to QuestionCard.tapLabel(true))
+  }
+
   /** Every slot, down to the turned small Portal's 322 dp column, with normal and enlarged text. */
   @Test fun everyQuestionFitsWithItsAnswerAndStaysReadable() {
-    for ((width, height) in listOf(322f to 260f, 322f to 560f, 456f to 400f, 456f to 812f, 936f to 400f, 936f to 812f))
+    for ((width, height) in listOf(322f to 229f, 456f to 229f, 322f to 260f, 322f to 560f, 456f to 400f, 456f to 812f, 936f to 400f, 936f to 812f))
       for (font in listOf(1f, 1.15f, 1.3f)) for (trivia in DailyContent.TRIVIA) {
         val inner = width - 60f
         val under = height - 114f

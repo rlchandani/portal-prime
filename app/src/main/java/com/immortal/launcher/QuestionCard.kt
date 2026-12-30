@@ -8,12 +8,18 @@ package com.immortal.launcher
 
 /** Whether the Question card's answer is open: only on the day it was opened, so midnight closes it. Pure. */
 internal object QuestionCard {
+  /** Short enough for the narrow column with enlarged text, where the full name is cut. */
+  const val TITLE = "Daily question"
   const val HINT = "Tap for the answer"
 
   fun isOpen(openedOn: Long?, day: Long): Boolean = openedOn == day
 
   /** What a tap on [day] leaves: the day the answer was opened, or null when it is hidden. */
   fun tapped(openedOn: Long?, day: Long): Long? = if (isOpen(openedOn, day)) null else day
+
+  /** What a screen reader says of the card, and what it says a tap does. */
+  fun spokenState(open: Boolean): String = if (open) "Answer shown" else "Answer hidden"
+  fun tapLabel(open: Boolean): String = if (open) "Hide the answer" else "Show the answer"
 }
 
 /**

@@ -53,6 +53,8 @@ fun Modifier.tvFocusable(
     role: Role? = Role.Button,
     /** What a screen reader says holding it does; null says only that it can be held. */
     onLongClickLabel: String? = null,
+    /** What a screen reader says a tap does; null says only that it can be tapped. */
+    onClickLabel: String? = null,
     onClick: () -> Unit,
 ): Modifier {
   // Keep disabled actions inert while exposing their label and state together.
@@ -84,7 +86,7 @@ fun Modifier.tvFocusable(
     base.combinedClickable(
         interactionSource = source, indication = null, enabled = clickEnabled, role = role,
         hapticFeedbackEnabled = gate == null,
-        onLongClickLabel = onLongClickLabel, onClick = click, onLongClick = {
+        onClickLabel = onClickLabel, onLongClickLabel = onLongClickLabel, onClick = click, onLongClick = {
           if (gate?.acceptsAction() ?: clickEnabled) {
             onLongClick()
             // CombinedClickable otherwise requests feedback even for a rejected hold.
@@ -92,7 +94,8 @@ fun Modifier.tvFocusable(
           }
         })
   } else {
-    base.clickable(interactionSource = source, indication = null, enabled = clickEnabled, role = role, onClick = click)
+    base.clickable(interactionSource = source, indication = null, enabled = clickEnabled, onClickLabel = onClickLabel, role = role,
+        onClick = click)
   }
 }
 
