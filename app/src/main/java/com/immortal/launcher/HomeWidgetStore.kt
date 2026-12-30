@@ -162,8 +162,9 @@ object HomeWidgetStore {
   }
 
   fun save(context: Context, widgets: List<HomeWidget>) = synchronized(RemoteCompanionStore.mutationLock) {
-    context
-        .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    SavedRows.keepDamagedText(prefs, KEY, "HomeWidgetStore", ::read)
+    prefs
         .edit()
         .putString(KEY, serialize(widgets))
         .apply()
@@ -237,36 +238,27 @@ object HomeWidgetStore {
     return Slot(page, column, row).takeIf { it.valid }
   }
 
-  internal fun deserialize(raw: String): List<HomeWidget> =
-      runCatching {
-            val arr = JSONArray(raw)
-            buildList {
-                  for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val id = obj.optInt("id", -1)
-                    val pkg = obj.optString("package")
-                    val cls = obj.optString("class")
-                    val kind = obj.optString("kind", KIND_APP_WIDGET)
-                    val customId = obj.optString("customId")
-                    if (kind == KIND_APP_WIDGET && (id <= 0 || pkg.isBlank() || cls.isBlank())) {
-                      continue
-                    }
-                    if (kind != KIND_APP_WIDGET && customId.isBlank()) continue
-                    add(
-                        HomeWidget(
-                            appWidgetId = id,
-                            providerPackage = pkg,
-                            providerClass = cls,
-                            spanX = normalizeSpan(obj.optInt("spanX", DEFAULT_SPAN_X)),
-                            spanY = normalizeSpan(obj.optInt("spanY", DEFAULT_SPAN_Y)),
-                            kind = kind,
-                            customId = customId,
-                            explicitSize = obj.optBoolean("explicitSize", false),
-                            slot = decodeSlot(obj),
-                        ))
-                  }
-                }
-                .distinctBy { it.key }
-          }
-          .getOrDefault(emptyList())
+  internal fun deserialize(raw: String): List<HomeWidget> = read(raw).rows.distinctBy { it.key }
+
+  /** Every widget that can be read; a damaged entry costs only itself. */
+  private fun read(raw: String?): SavedRows.Read<HomeWidget> = SavedRows.read(raw) { obj ->
+    val id = obj.optInt("id", -1)
+    val pkg = obj.optString("package")
+    val cls = obj.optString("class")
+    val kind = obj.optString("kind", KIND_APP_WIDGET)
+    val customId = obj.optString("customId")
+    val usable = if (kind == KIND_APP_WIDGET) id > 0 && pkg.isNotBlank() && cls.isNotBlank() else customId.isNotBlank()
+    if (!usable) null
+    else HomeWidget(
+        appWidgetId = id,
+        providerPackage = pkg,
+        providerClass = cls,
+        spanX = normalizeSpan(obj.optInt("spanX", DEFAULT_SPAN_X)),
+        spanY = normalizeSpan(obj.optInt("spanY", DEFAULT_SPAN_Y)),
+        kind = kind,
+        customId = customId,
+        explicitSize = obj.optBoolean("explicitSize", false),
+        slot = decodeSlot(obj),
+    )
+  }
 }

@@ -37,6 +37,11 @@ internal object SavedRows {
       "immortal_crypto" to "coins",
       "immortal_stocks" to "tickers",
       "immortal_options" to "tickers",
+      "immortal_home_widgets" to "widgets",
+      "immortal_layout" to "assignments",
+      "immortal_layout" to "home_order",
+      "immortal_layout" to "grid_order",
+      "immortal_layout" to "grid_slots",
   )
 
   /** [damaged]: something in the text gave no row. */
@@ -104,6 +109,40 @@ internal object SavedRows {
       if (at > nowMs) prefs.edit().putLong(key + ASIDE_AT, nowMs).apply() // no date, or the clock was ahead
       else if (nowMs - at >= KEPT_MS) dropKept(prefs, key)
     }
+  }
+
+  /** [read] for a saved object: its members in their order, each with what [value] says of it. */
+  fun <T : Any> readMembers(raw: String?, value: (Any?) -> T?): Read<Pair<String, T>> {
+    if (raw.isNullOrBlank()) return Read(emptyList(), damaged = false)
+    val whole = try {
+      JSONObject(raw).let { o -> o.keys().asSequence().map { it to o.opt(it) }.toList() }
+    } catch (_: JSONException) {
+      null
+    }
+    val members = whole ?: membersBeforeTheBreak(raw)
+    val rows = members.mapNotNull { (key, saved) -> value(saved)?.let { key to it } }
+    return Read(rows, damaged = whole == null || rows.size < members.size)
+  }
+
+  private fun membersBeforeTheBreak(raw: String): List<Pair<String, Any?>> {
+    val found = mutableListOf<Pair<String, Any?>>()
+    try {
+      val text = JSONTokener(raw)
+      if (text.nextClean() != '{') return found
+      var next = text.nextClean()
+      while (next != '}' && next != '\u0000') {
+        if (next != ',') {
+          text.back()
+          val key = text.nextValue() as? String ?: return found
+          if (text.nextClean() != ':') return found
+          found += key to text.nextValue()
+        }
+        next = text.nextClean()
+      }
+    } catch (_: JSONException) {
+      // As in [beforeTheBreak].
+    }
+    return found
   }
 
   private fun beforeTheBreak(raw: String): List<Any?> {

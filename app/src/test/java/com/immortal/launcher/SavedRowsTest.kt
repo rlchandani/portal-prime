@@ -272,6 +272,42 @@ class SavedRowsTest {
     prefs.forEach { (_, saved) -> assertTrue("Only the kept text goes", saved.all.values.all { it == "not-json" }) }
   }
 
+  @Test fun `a damaged widget list keeps the other widgets when one is added`() {
+    fun widget(id: String) = HomeWidgetStore.HomeWidget(kind = HomeWidgetStore.KIND_WEATHER, customId = id)
+    val raw = HomeWidgetStore.serialize(listOf(widget("one"), widget("two"))).dropLast(1) + ",{\"kind\":\"clo"
+    val store = Store("immortal_home_widgets", "widgets", raw)
+    store.logged { log ->
+      assertEquals(listOf("one", "two"), HomeWidgetStore.load(store.context).map { it.customId })
+      HomeWidgetStore.add(store.context, widget("three"))
+      assertEquals(listOf("one", "two", "three"), HomeWidgetStore.load(store.context).map { it.customId })
+      assertEquals(raw, store.aside())
+      assertEquals(1, log.size)
+    }
+  }
+
+  @Test fun `damaged folders and orders keep what can be read`() {
+    val folders = Store("immortal_layout", "assignments", """{"com.a":"Secret folder","com.b":7,"com.c":"Play","com.d":"Pl""")
+    folders.logged { log ->
+      val read = mapOf("com.a" to "Secret folder", "com.c" to "Play")
+      assertEquals(read, UserLayout.load(folders.context))
+      val raw = folders.saved()
+      UserLayout.save(folders.context, read + ("com.e" to "Play"))
+      assertEquals(3, UserLayout.load(folders.context).size)
+      assertEquals(raw, folders.aside())
+      assertFalse(log.single(), log.single().contains("Secret"))
+    }
+    val raw = """["app:a",7,"","app:b","app"""
+    for ((key, save) in listOf<Pair<String, (Context) -> Unit>>(
+        "home_order" to { c: Context -> UserLayout.saveOrder(c, UserLayout.loadOrder(c)) },
+        "grid_order" to { c: Context -> UserLayout.saveGridOrder(c, UserLayout.loadGridOrder(c)) },
+        "grid_slots" to { c: Context -> UserLayout.saveGridSlots(c, UserLayout.loadGridSlots(c)) })) {
+      val store = Store("immortal_layout", key, raw)
+      store.logged { save(store.context) }
+      assertEquals(key, raw, store.aside())
+      assertEquals(key, if (key == "grid_slots") """["app:a","","","app:b"]""" else """["app:a","app:b"]""", store.saved())
+    }
+  }
+
   private class Store(file: String, private val key: String, raw: String) {
     val prefs = ScreensaverTestPrefs(mapOf(key to raw))
     val context: Context = Mockito.mock(Context::class.java)
