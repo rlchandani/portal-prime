@@ -93,7 +93,6 @@ internal object ReminderAlerts {
     val now = ReminderStore.clock()
     val s = ReminderStore.current(c)
     val next = turns().check(s, now)
-    if (next.announced != announced) remember(c, next.announced)
     show(c, s, next)
     val wait = ((ReminderDue.nextDue(s, now) ?: Long.MAX_VALUE) - now).coerceIn(1_000L, MAX_WAIT_MS)
     main.postDelayed(tick, wait)
@@ -110,6 +109,7 @@ internal object ReminderAlerts {
   /** Puts [next] on the banner; one that wasn't there yet makes its sound, if it has one here. */
   private fun show(c: Context, s: ReminderState, next: ReminderTurns) {
     waiting = next.waiting
+    if (next.announced != announced) remember(c, next.announced)
     val a = next.shown
     if (a == mutable.value) return
     val r = a?.moment?.reminderIn(s)

@@ -94,6 +94,17 @@ class ReminderTurnsTest {
     assertEquals("not kept for ever", emptySet<String>(), room.turns.announced)
   }
 
+  @Test fun aRestartKeepsTheWaitingOnesAndDoesNotRepeatTheShownOne() {
+    val room = Room(bins, milk).at(NOW)
+    val waiting = room.turns.waiting.single()
+    room.restart().at(NOW + MINUTE)
+    assertEquals(waiting.id, room.banner)
+    room.restart().at(NOW + 2 * MINUTE)
+    assertNull(room.banner)
+    assertEquals(setOf(moment(bins), moment(milk)), room.announced.toSet())
+    assertEquals(2, room.announced.size)
+  }
+
   @Test fun losingItsTimeEndsItToo() {
     val room = Room(bins).at(NOW).put(bins.copy(dueMs = null))
     assertNull(room.banner)

@@ -11,6 +11,9 @@ package com.immortal.launcher
  * one is over, and the new one is announced when it comes.
  */
 internal data class ReminderMoment(val id: String, val dueMs: Long) {
+  /** The same text as [ReminderDue.key]. */
+  val key: String get() = "$id@$dueMs"
+
   /** The reminder, or null when it was done, deleted or moved since. */
   fun reminderIn(s: ReminderState): Reminder? = s.reminders[id]?.takeIf { it.open && it.dueMs == dueMs }
 
@@ -20,8 +23,8 @@ internal data class ReminderMoment(val id: String, val dueMs: Long) {
 }
 
 /**
- * The due reminders of this Portal: the one on the banner, those waiting behind it, and the [ReminderDue.key]s already
- * announced here. Pure; [ReminderAlerts] keeps it and makes the sound.
+ * The due reminders of this Portal: the one on the banner, those waiting behind it, and the [ReminderDue.key]s of
+ * those that have been on the banner. A waiting one isn't among these, so after a restart it is still due. Pure; [ReminderAlerts] keeps it and makes the sound.
  */
 internal data class ReminderTurns(
     val shown: ReminderAlerts.Alert? = null,
@@ -36,14 +39,15 @@ internal data class ReminderTurns(
     val still = shown?.takeIf { it.moment.reminderIn(s) != null && nowMs - it.shownAtMs <= ReminderAlerts.SHOW_MS }
     val next = ReminderTurns(still,
         (waiting + due.mapNotNull { ReminderMoment.of(it) }).distinct().filter { it != still?.moment && it.reminderIn(s) != null },
-        known + due.map(ReminderDue::key))
+        known)
     return if (still == null) next.advance(s, nowMs) else next
   }
 
   /** The next one waiting takes the banner, or nobody. */
   fun advance(s: ReminderState, nowMs: Long): ReminderTurns {
     val left = waiting.filter { it.reminderIn(s) != null }
-    return copy(shown = left.firstOrNull()?.let { ReminderAlerts.Alert(it, nowMs, chimed = false) }, waiting = left.drop(1))
+    val first = left.firstOrNull() ?: return copy(shown = null, waiting = emptyList())
+    return ReminderTurns(ReminderAlerts.Alert(first, nowMs, chimed = false), left.drop(1), announced + first.key)
   }
 
   /**
