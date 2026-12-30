@@ -25,20 +25,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.immortal.launcher.ui.theme.LocalApprovedPalette
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -161,7 +167,7 @@ internal object CalendarWeek {
 /**
  * The sheet behind Home's Calendar card. [events] are the card's own and follow it; they can become empty while the
  * sheet is open or closing. Guests never see it: the card it belongs to is replaced ([GuestPolicy]); nor does a personal
- * Home ([CalendarWeek.opens]).
+ * Home ([CalendarWeek.opens]). [month] adds "Week | Month" at the top; it starts with the week.
  */
 @Composable
 internal fun CalendarWeekSheet(
@@ -169,6 +175,7 @@ internal fun CalendarWeekSheet(
     unavailable: Boolean,
     refreshing: Boolean,
     use24: Boolean,
+    month: Boolean = CalendarMonth.OFFERED,
     onDismiss: () -> Unit,
 ) {
   // Minute clock: what is over leaves the sheet, and "Today" is right after midnight.
@@ -176,8 +183,14 @@ internal fun CalendarWeekSheet(
     while (true) { value = System.currentTimeMillis(); delay(MINUTE_MS - value % MINUTE_MS) }
   }
   val week = remember(events, now, use24) { CalendarWeek.of(events, now, use24) }
-  ApprovedHomeDialog("The coming week", onDismiss) {
-    if (week.days.isEmpty()) {
+  var showMonth by remember { mutableStateOf(false) }
+  val inMonth = month && showMonth
+  ApprovedHomeDialog(if (inMonth) "The next five weeks" else "The coming week", onDismiss) {
+    if (month) CalendarWeekOrMonth(inMonth) { showMonth = it }
+    if (inMonth && (events.isNotEmpty() || !unavailable && !refreshing)) {
+      if (unavailable) ApprovedHomeWidgetMessage("Couldn’t refresh. Showing saved events.")
+      CalendarMonthView(events, now, use24)
+    } else if (week.days.isEmpty()) {
       ApprovedHomeWidgetMessage(when {
         unavailable -> "Calendar unavailable"
         refreshing -> "Loading calendar…"
@@ -189,6 +202,21 @@ internal fun CalendarWeekSheet(
       if (week.more > 0) ApprovedHomeWidgetMessage("And ${week.more} more")
     }
   }
+}
+
+@Composable
+private fun CalendarWeekOrMonth(month: Boolean, onMonth: (Boolean) -> Unit) {
+  HearthSegmented(
+      segments = listOf(HearthSegment("Week"), HearthSegment("Month")),
+      selectedIndex = if (month) 1 else 0,
+      colors = HearthSegmentedDefaults.colors(LocalApprovedPalette.current),
+      modifier = Modifier.fillMaxWidth(),
+      fillWidth = true,
+      cellModifier = { index, on, label ->
+        Modifier.semantics { role = Role.Tab; selected = on; contentDescription = label }
+            .tvFocusable(RoundedCornerShape(HearthSegmentedTokens.PillCorner), focusScale = 1f,
+                ringColor = ApprovedHomePalette.Accent) { onMonth(index == 1) }
+      })
 }
 
 @Composable
