@@ -75,8 +75,8 @@ object HaConfig {
   private fun entity(o: JSONObject): Entity? =
       if (o.has("id")) Entity(o.optString("id", "").trim(), o.optString("name", "").trim()) else null
 
-  private fun saveEntities(context: Context, entities: List<Entity>) {
-    SavedRows.keepDamaged(prefs(context), KEY_ENTITIES, TAG, ::entity)
+  private fun saveEntities(context: Context, entities: List<Entity>, removal: Boolean = false) {
+    SavedRows.keepDamaged(prefs(context), KEY_ENTITIES, TAG, ::entity, removal)
     val arr = JSONArray()
     entities.forEach { e -> arr.put(JSONObject().put("id", e.entityId).put("name", e.name)) }
     prefs(context).edit().putString(KEY_ENTITIES, arr.toString()).apply()
@@ -90,6 +90,9 @@ object HaConfig {
     saveEntities(context, current + Entity(clean, name.trim().ifBlank { clean }))
   }
 
-  fun removeEntity(context: Context, entityId: String) =
-      saveEntities(context, entities(context).filterNot { it.entityId == entityId.trim() })
+  fun removeEntity(context: Context, entityId: String) {
+    val current = entities(context)
+    val updated = current.filterNot { it.entityId == entityId.trim() }
+    saveEntities(context, updated, removal = updated.size < current.size)
+  }
 }

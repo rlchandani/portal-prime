@@ -42,8 +42,8 @@ object OptionsScanConfig {
     return TickerSymbol.decodeList(raw)
   }
 
-  private fun saveTickers(context: Context, tickers: List<String>) {
-    SavedRows.keepDamagedText(prefs(context), KEY_TICKERS, "OptionsScanConfig", TickerSymbol::read)
+  private fun saveTickers(context: Context, tickers: List<String>, removal: Boolean = false) {
+    SavedRows.keepDamagedText(prefs(context), KEY_TICKERS, "OptionsScanConfig", TickerSymbol::read, removal)
     val arr = JSONArray()
     tickers.forEach { arr.put(it) }
     prefs(context).edit().putString(KEY_TICKERS, arr.toString()).apply()
@@ -57,8 +57,11 @@ object OptionsScanConfig {
     return true
   }
 
-  fun removeTicker(context: Context, ticker: String) =
-      saveTickers(context, tickers(context).filterNot { it == ticker.trim().uppercase() })
+  fun removeTicker(context: Context, ticker: String) {
+    val current = tickers(context)
+    val updated = current.filterNot { it == ticker.trim().uppercase() }
+    saveTickers(context, updated, removal = updated.size < current.size)
+  }
 
   fun deltaMin(context: Context): Double = prefs(context).getFloat(KEY_DELTA_MIN, DEFAULT_DELTA_MIN.toFloat()).toDouble()
 

@@ -62,6 +62,7 @@ internal object CallingStore {
   fun setFavourite(context: Context, id: String, on: Boolean) {
     val next = mutablePeers.updateAndGet { CallPeers.setFavourite(it, id, on) }
     save(context, PEERS, CallPeerCodec.encode(next))
+    SavedRows.dropKept(prefs(context), PEERS)
   }
 
   fun log(context: Context, entry: CallHistoryEntry) {
@@ -78,6 +79,7 @@ internal object CallingStore {
   fun clearHistory(context: Context) {
     mutableHistory.value = emptyList()
     save(context, HISTORY, "[]")
+    SavedRows.dropKept(prefs(context), HISTORY)
   }
 
   private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

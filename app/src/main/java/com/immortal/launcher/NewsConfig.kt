@@ -67,8 +67,8 @@ object NewsConfig {
 
   private fun nextId(id: Long): Long = if (id == Long.MAX_VALUE) Long.MIN_VALUE else id + 1
 
-  private fun save(context: Context, feeds: List<Feed>) {
-    SavedRows.keepDamaged(prefs(context), KEY, TAG, ::row)
+  private fun save(context: Context, feeds: List<Feed>, removal: Boolean = false) {
+    SavedRows.keepDamaged(prefs(context), KEY, TAG, ::row, removal)
     val arr = JSONArray()
     feeds.forEach { f -> arr.put(JSONObject().put("id", f.id).put("name", f.name).put("url", f.url)) }
     prefs(context).edit().putString(KEY, arr.toString()).apply()
@@ -89,5 +89,9 @@ object NewsConfig {
   }
 
   @Synchronized
-  fun remove(context: Context, id: Long) = save(context, load(context).filterNot { it.id == id })
+  fun remove(context: Context, id: Long) {
+    val feeds = load(context)
+    val updated = feeds.filterNot { it.id == id }
+    save(context, updated, removal = updated.size < feeds.size)
+  }
 }

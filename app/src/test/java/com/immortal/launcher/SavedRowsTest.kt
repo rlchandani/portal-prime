@@ -107,9 +107,12 @@ class SavedRowsTest {
     store.logged { log ->
       assertEquals(listOf(1L, 3L), NewsConfig.load(store.context).map { it.id })
       assertEquals("Reading writes nothing", 0, store.prefs.writeCount)
-      NewsConfig.remove(store.context, 1L)
-      assertEquals(listOf(3L), NewsConfig.load(store.context).map { it.id })
+      assertTrue(NewsConfig.add(store.context, "Four", "https://four.example/rss"))
+      assertEquals(listOf("One", "Three", "Four"), NewsConfig.load(store.context).map { it.name })
       assertEquals(raw, store.aside())
+      NewsConfig.remove(store.context, 1L)
+      assertEquals(listOf("Three", "Four"), NewsConfig.load(store.context).map { it.name })
+      assertNull("A private feed's address goes with it", store.aside())
       assertEquals(1, log.size)
       assertFalse(log.single(), log.single().contains("example"))
     }
@@ -124,6 +127,8 @@ class SavedRowsTest {
       HaConfig.addEntity(store.context, "fan.example", "Fan")
       assertEquals(listOf("Lamp", "Lock", "Fan"), HaConfig.entities(store.context).map { it.name })
       assertEquals(raw, store.aside())
+      HaConfig.removeEntity(store.context, "lock.example")
+      assertNull(store.aside())
       assertEquals(1, log.size)
       assertFalse(log.single(), log.single().contains("example"))
     }
@@ -189,9 +194,12 @@ class SavedRowsTest {
     val store = Store("immortal_crypto", "coins", raw)
     store.logged { log ->
       assertEquals(listOf("bitcoin", "solana"), CryptoConfig.load(store.context).map { it.id })
-      CryptoConfig.remove(store.context, "bitcoin")
-      assertEquals(listOf("solana"), CryptoConfig.load(store.context).map { it.id })
+      CryptoConfig.add(store.context, "example", "EX")
       assertEquals(raw, store.aside())
+      CryptoConfig.remove(store.context, "bitcoin")
+      CryptoConfig.remove(store.context, "example")
+      assertEquals(listOf("solana"), CryptoConfig.load(store.context).map { it.id })
+      assertNull(store.aside())
       assertFalse(log.single(), log.single().contains("solana"))
       CryptoConfig.remove(store.context, "solana")
       assertTrue("Emptied by hand", CryptoConfig.load(store.context).isEmpty())
@@ -205,11 +213,14 @@ class SavedRowsTest {
     val options = Store("immortal_options", "tickers", raw)
     stocks.logged { log ->
       assertEquals(listOf("AAPL", "BRK.B"), StocksConfig.load(stocks.context))
-      StocksConfig.remove(stocks.context, "AAPL")
-      assertEquals(listOf("BRK.B"), StocksConfig.load(stocks.context))
-      OptionsScanConfig.removeTicker(options.context, "AAPL")
-      assertEquals(listOf("BRK.B"), OptionsScanConfig.tickers(options.context))
+      assertTrue(StocksConfig.add(stocks.context, "EX"))
+      assertTrue(OptionsScanConfig.addTicker(options.context, "EX"))
       assertEquals(listOf(raw, raw), listOf(stocks.aside(), options.aside()))
+      StocksConfig.remove(stocks.context, "AAPL")
+      assertEquals(listOf("BRK.B", "EX"), StocksConfig.load(stocks.context))
+      OptionsScanConfig.removeTicker(options.context, "AAPL")
+      assertEquals(listOf("BRK.B", "EX"), OptionsScanConfig.tickers(options.context))
+      assertEquals(listOf(null, null), listOf(stocks.aside(), options.aside()))
       assertEquals(2, log.size)
       assertTrue(log.none { "BRK" in it })
     }
@@ -221,11 +232,52 @@ class SavedRowsTest {
     }
   }
 
+  @Test fun `removing a camera clears the kept text with its password`() {
+    val raw = """[{"id":1,"name":"Door","url":"rtsp://user:secret@door.example/live"},"broken",""" +
+        """{"id":2,"name":"Yard","url":"rtsp://yard.example/live"}]"""
+    val kept = Store("immortal_cameras", "cameras", raw)
+    kept.logged {
+      CameraConfig.add(kept.context, "Gate", "rtsp://gate.example/live")
+      CameraConfig.remove(kept.context, 99L)
+      assertEquals("Nothing was removed", raw, kept.aside())
+      CameraConfig.remove(kept.context, 1L)
+    }
+    val direct = Store("immortal_cameras", "cameras", raw)
+    direct.logged { log ->
+      CameraConfig.remove(direct.context, 1L)
+      assertEquals("Still told of the damage", 1, log.size)
+      assertFalse(log.single(), log.single().contains("secret"))
+    }
+    for (store in listOf(kept, direct)) {
+      assertTrue(CameraConfig.load(store.context).any { it.name == "Yard" })
+      assertFalse(store.prefs.all.toString(), store.prefs.all.toString().contains("secret"))
+    }
+  }
+
+  @Test fun `a kept text goes after thirty days`() {
+    val day = 24 * 60 * 60_000L
+    val prefs = SavedRows.PLACES.groupBy({ it.first }, { it.second })
+        .mapValues { (_, keys) -> ScreensaverTestPrefs(keys.associateWith { "not-json" }) }
+    val context = Mockito.mock(Context::class.java)
+    prefs.forEach { (file, saved) -> Mockito.`when`(context.getSharedPreferences(file, Context.MODE_PRIVATE)).thenReturn(saved) }
+    fun kept() = SavedRows.PLACES.count { (file, key) -> prefs.getValue(file).contains(key + "_damaged") }
+    Store("immortal_news", "feeds", "").logged {
+      SavedRows.PLACES.forEach { (file, key) -> SavedRows.keepDamaged(prefs.getValue(file), key, "Test", { it }) }
+    }
+    val now = System.currentTimeMillis()
+    SavedRows.dropOld(context, now + 29 * day)
+    assertEquals(SavedRows.PLACES.size, kept())
+    SavedRows.dropOld(context, now + 31 * day)
+    assertEquals(0, kept())
+    prefs.forEach { (_, saved) -> assertTrue("Only the kept text goes", saved.all.values.all { it == "not-json" }) }
+  }
+
   private class Store(file: String, private val key: String, raw: String) {
     val prefs = ScreensaverTestPrefs(mapOf(key to raw))
     val context: Context = Mockito.mock(Context::class.java)
 
     init {
+      assertTrue("Its kept text would never go", file to key in SavedRows.PLACES)
       Mockito.`when`(context.getSharedPreferences(file, Context.MODE_PRIVATE)).thenReturn(prefs)
     }
 

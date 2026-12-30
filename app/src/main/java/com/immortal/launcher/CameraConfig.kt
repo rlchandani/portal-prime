@@ -59,8 +59,8 @@ object CameraConfig {
 
   private fun nextId(id: Long): Long = if (id == Long.MAX_VALUE) Long.MIN_VALUE else id + 1
 
-  private fun save(context: Context, cams: List<Camera>) {
-    SavedRows.keepDamaged(prefs(context), KEY, TAG, ::row)
+  private fun save(context: Context, cams: List<Camera>, removal: Boolean = false) {
+    SavedRows.keepDamaged(prefs(context), KEY, TAG, ::row, removal)
     val arr = JSONArray()
     cams.forEach { c -> arr.put(JSONObject().put("id", c.id).put("name", c.name).put("url", c.url)) }
     prefs(context).edit().putString(KEY, arr.toString()).apply()
@@ -89,8 +89,9 @@ object CameraConfig {
 
   @Synchronized
   internal fun removeAndLoad(context: Context, id: Long): List<Camera> {
-    val updated = load(context).filterNot { it.id == id }
-    save(context, updated)
+    val cameras = load(context)
+    val updated = cameras.filterNot { it.id == id }
+    save(context, updated, removal = updated.size < cameras.size)
     return updated
   }
 }

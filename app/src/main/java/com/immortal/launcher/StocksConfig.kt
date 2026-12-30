@@ -31,8 +31,8 @@ object StocksConfig {
     return snapshot.read(raw)
   }
 
-  private fun save(context: Context, tickers: List<String>) {
-    SavedRows.keepDamagedText(prefs(context), KEY, "StocksConfig", TickerSymbol::read)
+  private fun save(context: Context, tickers: List<String>, removal: Boolean = false) {
+    SavedRows.keepDamagedText(prefs(context), KEY, "StocksConfig", TickerSymbol::read, removal)
     val arr = JSONArray()
     tickers.forEach { arr.put(it) }
     prefs(context).edit().putString(KEY, arr.toString()).apply()
@@ -46,8 +46,11 @@ object StocksConfig {
     return true
   }
 
-  fun remove(context: Context, ticker: String) =
-      save(context, load(context).filterNot { it == ticker.trim().uppercase() })
+  fun remove(context: Context, ticker: String) {
+    val current = load(context)
+    val updated = current.filterNot { it == ticker.trim().uppercase() }
+    save(context, updated, removal = updated.size < current.size)
+  }
 }
 
 /** What may be a US ticker: "BRK.B", "BF-B". Anything else ("T&X") would break the request for the whole list. Pure. */

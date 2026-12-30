@@ -50,8 +50,8 @@ object CryptoConfig {
   private fun coin(o: JSONObject): Coin? =
       if (o.has("id")) Coin(o.optString("id", "").trim().lowercase(), o.optString("symbol", "").trim().uppercase()) else null
 
-  private fun save(context: Context, coins: List<Coin>) {
-    SavedRows.keepDamaged(prefs(context), KEY, "CryptoConfig", ::coin)
+  private fun save(context: Context, coins: List<Coin>, removal: Boolean = false) {
+    SavedRows.keepDamaged(prefs(context), KEY, "CryptoConfig", ::coin, removal)
     val arr = JSONArray()
     coins.forEach { c -> arr.put(JSONObject().put("id", c.id).put("symbol", c.symbol)) }
     prefs(context).edit().putString(KEY, arr.toString()).apply()
@@ -67,5 +67,9 @@ object CryptoConfig {
     save(context, current + Coin(clean, sym))
   }
 
-  fun remove(context: Context, id: String) = save(context, load(context).filterNot { it.id == id })
+  fun remove(context: Context, id: String) {
+    val coins = load(context)
+    val updated = coins.filterNot { it.id == id }
+    save(context, updated, removal = updated.size < coins.size)
+  }
 }

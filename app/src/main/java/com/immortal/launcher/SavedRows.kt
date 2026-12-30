@@ -7,6 +7,7 @@
 
 package com.immortal.launcher
 
+import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
 import org.json.JSONArray
@@ -20,6 +21,23 @@ import org.json.JSONTokener
  */
 internal object SavedRows {
   private const val ASIDE = "_damaged"
+  private const val ASIDE_AT = "_damaged_at"
+  const val KEPT_MS = 30L * 24 * 60 * 60_000
+
+  /** Every preference file and key whose damaged text is kept. */
+  val PLACES = listOf(
+      "immortal_timers" to "timers",
+      "immortal_shared_timers" to "timers",
+      "immortal_cameras" to "cameras",
+      "immortal_news" to "feeds",
+      "immortal_ha" to "entities",
+      "immortal_share_notes" to "notes",
+      "hearthpane_calling_data" to "peers",
+      "hearthpane_calling_data" to "history",
+      "immortal_crypto" to "coins",
+      "immortal_stocks" to "tickers",
+      "immortal_options" to "tickers",
+  )
 
   /** [damaged]: something in the text gave no row. */
   data class Read<T>(val rows: List<T>, val damaged: Boolean)
@@ -48,18 +66,44 @@ internal object SavedRows {
 
   /**
    * Before the list under [key] is saved over: a damaged text is kept as it is next to it, and logged, once for each
-   * such text. Only the newest is kept. The log never has what was saved.
+   * such text. Only the newest is kept, for [KEPT_MS] at most, and never in a backup ([isKept]). With [removal] the
+   * household takes an entry out or changes it: the old text may still have it (a camera's password), so it goes too.
+   * The log never has what was saved. A list with a kept text belongs in [PLACES].
    */
-  fun <T : Any> keepDamaged(prefs: SharedPreferences, key: String, tag: String, row: (JSONObject) -> T?) =
-      keepDamagedText(prefs, key, tag) { read(it, row) }
+  fun <T : Any> keepDamaged(
+      prefs: SharedPreferences, key: String, tag: String, row: (JSONObject) -> T?, removal: Boolean = false,
+  ) = keepDamagedText(prefs, key, tag, { read(it, row) }, removal)
 
   /** [keepDamaged] for a text that is more than a list of objects: [read] tells what it holds. */
-  fun keepDamagedText(prefs: SharedPreferences, key: String, tag: String, read: (String?) -> Read<*>) {
+  fun keepDamagedText(
+      prefs: SharedPreferences, key: String, tag: String, read: (String?) -> Read<*>, removal: Boolean = false,
+  ) {
     val raw = prefs.getString(key, null)
     val found = read(raw)
-    if (!found.damaged || prefs.getString(key + ASIDE, null) == raw) return
-    prefs.edit().putString(key + ASIDE, raw).apply()
-    Log.w(tag, "what is saved as $key is damaged: ${found.rows.size} entries could be read, the old text is kept as $key$ASIDE")
+    val fresh = found.damaged && prefs.getString(key + ASIDE, null) != raw
+    if (fresh) Log.w(tag, "what is saved as $key is damaged: ${found.rows.size} entries could be read, " +
+        if (removal) "the rest goes with the removed one" else "the old text is kept as $key$ASIDE")
+    if (removal) dropKept(prefs, key)
+    else if (fresh) prefs.edit().putString(key + ASIDE, raw).putLong(key + ASIDE_AT, System.currentTimeMillis()).apply()
+  }
+
+  /** The household removed or changed an entry of the list under [key]. */
+  fun dropKept(prefs: SharedPreferences, key: String) {
+    if (prefs.contains(key + ASIDE)) prefs.edit().remove(key + ASIDE).remove(key + ASIDE_AT).apply()
+  }
+
+  /** Not for a backup: a kept text may have an address with its password. */
+  fun isKept(key: String): Boolean = key.endsWith(ASIDE) || key.endsWith(ASIDE_AT)
+
+  /** Drops each text kept for [KEPT_MS]. Reads every list's file: off the main thread. */
+  fun dropOld(context: Context, nowMs: Long = System.currentTimeMillis()) {
+    for ((file, key) in PLACES) {
+      val prefs = context.getSharedPreferences(file, Context.MODE_PRIVATE)
+      if (!prefs.contains(key + ASIDE)) continue
+      val at = prefs.getLong(key + ASIDE_AT, Long.MAX_VALUE)
+      if (at > nowMs) prefs.edit().putLong(key + ASIDE_AT, nowMs).apply() // no date, or the clock was ahead
+      else if (nowMs - at >= KEPT_MS) dropKept(prefs, key)
+    }
   }
 
   private fun beforeTheBreak(raw: String): List<Any?> {

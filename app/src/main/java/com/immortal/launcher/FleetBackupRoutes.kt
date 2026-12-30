@@ -185,6 +185,7 @@ internal class FleetBackupRoutes(
     val collected = names.associateWith { name ->
       val out = sortedMapOf<String, PrefValue>()
       context.getSharedPreferences(name, Context.MODE_PRIVATE).all.forEach { (key, raw) ->
+        if (SavedRows.isKept(key)) return@forEach
         val value = FleetBackupArchive.prefValue(raw)
         if (value != null && key.isNotEmpty() && key.length <= FleetBackupArchive.MAX_KEY_CHARS) out[key] = value
       }

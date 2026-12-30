@@ -108,7 +108,9 @@ internal object SharedTimers {
       SharedTimerAction.CANCEL -> SharedTimerOps.cancel(local, now, self)
       SharedTimerAction.STOP -> SharedTimerOps.stop(local, now, self)
     } ?: return ActResult.NotApplicable
-    return commit(context, next, SharedTimerWire.UPDATE, broadcast = true)?.let(ActResult::Changed) ?: ActResult.NotApplicable
+    val changed = commit(context, next, SharedTimerWire.UPDATE, broadcast = true) ?: return ActResult.NotApplicable
+    SavedRows.dropKept(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE), KEY)
+    return ActResult.Changed(changed)
   }
 
   /**

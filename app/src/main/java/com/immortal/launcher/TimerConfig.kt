@@ -53,10 +53,11 @@ object TimerConfig {
       endAtMillis = o.getLong("end"),
   )
 
-  private fun keepDamaged(context: Context) = SavedRows.keepDamaged(prefs(context), KEY, TAG, ::timer)
+  private fun keepDamaged(context: Context, removal: Boolean = false) =
+      SavedRows.keepDamaged(prefs(context), KEY, TAG, ::timer, removal)
 
-  private fun save(context: Context, timers: List<Timer>) {
-    keepDamaged(context)
+  private fun save(context: Context, timers: List<Timer>, removal: Boolean = false) {
+    keepDamaged(context, removal)
     val arr = JSONArray()
     timers.forEach { t ->
       arr.put(JSONObject().apply {
@@ -93,13 +94,14 @@ object TimerConfig {
     val existing = load(context)
     val timer = existing.firstOrNull { it.id == id } ?: return
     TimerScheduler.cancel(context, timer)
-    save(context, existing.filterNot { it.id == id })
+    save(context, existing.filterNot { it.id == id }, removal = true)
   }
 
   @Synchronized fun remove(context: Context, id: String) {
     val existing = load(context)
-    existing.firstOrNull { it.id == id }?.let { TimerScheduler.cancel(context, it) }
-    save(context, existing.filterNot { it.id == id })
+    val timer = existing.firstOrNull { it.id == id }
+    timer?.let { TimerScheduler.cancel(context, it) }
+    save(context, existing.filterNot { it.id == id }, removal = timer != null)
   }
 
   /** Claim an existing due timer once, before scheduling audio. A completed cancellation wins. */
