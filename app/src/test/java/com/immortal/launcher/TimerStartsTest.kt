@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -35,6 +36,7 @@ class TimerStartsTest {
   private var hold: ((TimerFavourite) -> Unit)? = null
   private var act: ((SharedTimerAction) -> Unit)? = null
   private var question: Question? = null
+  private var inFront by mutableStateOf(true)
 
   private class Question(val about: TimerFavourite, val yes: () -> Unit, val no: () -> Unit)
 
@@ -47,13 +49,13 @@ class TimerStartsTest {
           accepted
         },
         count = { name, ms -> counted += name to ms })
-    TimerCardPlace(first, often, starts, onAct = { action, id -> acted += action to id },
+    CompositionLocalProvider(LocalApprovedLauncherPageActive provides inFront) { TimerCardPlace(first, often, starts, onAct = { action, id -> acted += action to id },
         remove = { gone -> removed += gone; often = often - gone },
         ask = { about, yes, no ->
           DisposableEffect(about) { question = Question(about, yes, no); onDispose { question = null } }
         },
         ready = { DisposableEffect(it) { hold = it; onDispose { hold = null } } },
-        running = { _, onAct -> DisposableEffect(onAct) { act = onAct; onDispose { act = null } } })
+        running = { _, onAct -> DisposableEffect(onAct) { act = onAct; onDispose { act = null } } }) }
   }, test)
 
   private fun timer(name: String, ms: Long) = SharedTimerOps.create("a1b2c3d4e5f6", name, "Kitchen", "self", ms, 0L, "self")!!
@@ -153,13 +155,34 @@ class TimerStartsTest {
     often = emptyList()
     settle()
     assertNull(question)
+    often = listOf(pasta)
+    settle()
+    assertNull("not back with the button", question)
+    hold!!(pasta)
+    settle()
+    assertNotNull("but asked again", question)
+  }
+
+  @Test fun theQuestionGoesForGoodWithThePage() = card { settle ->
+    settle()
+    hold!!(pasta)
+    settle()
+    inFront = false
+    settle()
+    assertNull(question)
+    hold!!(pasta)
+    settle()
+    inFront = true
+    settle()
+    assertNull(question)
+    assertEquals(emptyList<TimerFavourite>(), removed)
   }
 
   // --- the lines of the other timers ---
 
   @Composable
   private fun Line(timer: SharedTimer, now: () -> Long, drawn: (String) -> Unit) {
-    val end = otherTimerEnd(timer, now)
+    val end = otherTimerEnd(timer, pausedTime = false, now)
     SideEffect { drawn(end) }
   }
 
@@ -176,6 +199,7 @@ class TimerStartsTest {
     }
     assertEquals(listOf(10 * MINUTE, 10 * MINUTE - 1_000L).map(ApprovedToolsEverydayValidation::timerClock), drawn[running])
     assertEquals(listOf("Paused"), drawn[paused])
+    assertEquals("Paused · 09:00", otherTimerEnd(paused, pausedTime = true) { error("a paused line never reads the clock") })
     assertEquals(listOf("Time’s up"), drawn[ringing])
   }
 
