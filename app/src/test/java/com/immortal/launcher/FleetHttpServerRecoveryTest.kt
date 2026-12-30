@@ -74,6 +74,24 @@ class FleetHttpServerRecoveryTest {
     }
   }
 
+  @Test fun aSocketThatCannotEvenCloseDoesNotSpin() {
+    val accepts = AtomicInteger()
+    val pastTheLimit = CountDownLatch(FleetHttpServer.ACCEPT_FAILURES_TO_REOPEN + 5)
+    val stuck = object : ServerSocket() {
+      override fun accept(): Socket { accepts.incrementAndGet(); pastTheLimit.countDown(); throw IOException("broken") }
+      override fun close() { throw IOException("broken") }
+    }
+    val server = FleetHttpServer(0, { FleetHttpServer.Response(200, "{}") }, { stuck }, { _, _ -> }, 20L)
+    server.use {
+      server.start()
+      assertTrue(pastTheLimit.await(30, TimeUnit.SECONDS))
+      val before = accepts.get()
+      Thread.sleep(200)
+      val more = accepts.get() - before
+      assertTrue("$more tries in 200 ms", more <= 50)
+    }
+  }
+
   @Test fun aSocketThatRecoversBeforeThatIsKept() {
     val server = serverOn(acceptRetryMs = 1L) { Listener(failing = FleetHttpServer.ACCEPT_FAILURES_TO_REOPEN - 1) }
     server.use {
