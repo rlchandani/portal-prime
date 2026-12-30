@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
@@ -40,10 +41,10 @@ private val COL_GAP = 40.dp
 @Composable
 internal fun HouseholdListColumns(view: HouseholdListView, toast: HouseholdListToast, singleColumn: Boolean,
                                   onOpenItem: (String) -> Unit, onClearDone: () -> Unit, modifier: Modifier = Modifier,
-                                  footer: (@Composable () -> Unit)? = null) {
+                                  footer: (@Composable () -> Unit)? = null, scroll: ScrollState = rememberScrollState()) {
   if (footer != null) {
     // Compact portrait: the same sections, then the footer, in one scroll.
-    Column(modifier.verticalScroll(rememberScrollState())) {
+    Column(modifier.verticalScroll(scroll)) {
       ListSections(view, toast, singleColumn, onOpenItem, onClearDone)
       footer()
     }
@@ -54,7 +55,7 @@ internal fun HouseholdListColumns(view: HouseholdListView, toast: HouseholdListT
   val done = view.list.done()
   var doneOpen by remember { mutableStateOf(true) }
   val cols = if (singleColumn) 1 else 2
-  Column(modifier.verticalScroll(rememberScrollState())) {
+  Column(modifier.verticalScroll(scroll)) {
     if (open.isEmpty() && done.isEmpty()) {
       Text("The list is empty", color = palette.text, fontSize = 34.sp, lineHeight = 42.sp)
       Spacer(Modifier.height(10.dp))

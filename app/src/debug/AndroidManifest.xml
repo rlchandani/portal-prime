@@ -48,6 +48,12 @@
             android:label="Generated extra alarm row check"
             android:theme="@style/Theme.SampleApp" />
         <activity
+            android:name=".HouseholdListSpeedActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="Made-up household list timing"
+            android:theme="@style/Theme.SampleApp" />
+        <activity
             android:name=".LauncherTabsPreviewActivity"
             android:exported="true"
             android:label="Launcher fallback native check"
