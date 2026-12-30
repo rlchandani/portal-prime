@@ -21,6 +21,12 @@ class LeavingContentSourceTest {
     assertFalse("folder!!" in dialog)
   }
 
+  @Test fun editingAFolderSurvivesTheFolderClosing() {
+    val dialog = source("AppSwitcherActivity.kt").substringAfter("AppsDialog(\"Edit folder contents\"").substringBefore("ApprovedAppsButton(\"Done\"")
+    assertTrue("the folder's name is read before the dialog", "val current: String = edited" in dialog)
+    assertFalse("folder!!" in dialog)
+  }
+
   @Test fun theFileErrorSurvivesTryAgain() {
     assertFalse("error!!" in source("ApkBrowserActivity.kt"))
   }

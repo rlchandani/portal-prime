@@ -489,10 +489,12 @@ private fun ApprovedAppsContent(
       }
     }
   }
-  if (editFolder && folder != null) AppsDialog("Edit folder contents", { editFolder = false }) {
-    ordered.forEach { app -> AppsMenuRow(app.label + if (folderOf(app) == folder) "    ✓" else "") {
+  val edited = folder
+  if (editFolder && edited != null) AppsDialog("Edit folder contents", { editFolder = false }) {
+    val current: String = edited
+    ordered.forEach { app -> AppsMenuRow(app.label + if (folderOf(app) == current) "    ✓" else "") {
       saveAssignments(assignments +
-          (app.component.packageName to if (folderOf(app) == folder) "" else folder!!))
+          (app.component.packageName to if (folderOf(app) == current) "" else current))
     } }
     ApprovedAppsButton("Done", primary = true, modifier = Modifier.padding(top = 24.dp)) { editFolder = false }
   }
