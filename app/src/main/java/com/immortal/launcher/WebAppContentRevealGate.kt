@@ -35,6 +35,12 @@ internal class WebAppContentRevealGate {
         revision++; failed = true; revealed = false
         return true
     }
+    /** The view died with its document. Unlike [fail] at any time, also before the first start. Only a request ends it. */
+    fun crashed(): Boolean {
+        if (destroyed) return false
+        revision++; failed = true; revealed = false
+        return true
+    }
     fun capture(url: String?, currentUrl: String?): Long? =
         if (destroyed || failed || awaitingStart || revealed || revision == 0L || url == null ||
             currentUrl == null || document(url) != document(currentUrl)) null else revision

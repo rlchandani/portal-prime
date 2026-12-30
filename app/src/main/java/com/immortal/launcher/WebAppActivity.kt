@@ -15,6 +15,7 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.ViewTreeObserver
@@ -24,6 +25,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebChromeClient
@@ -47,10 +49,12 @@ import androidx.core.view.WindowInsetsControllerCompat
  *   persistence applies).
  * - Back navigates the page history first; only exits when the page can't go back.
  * - The WebView instance is retained across pause/resume; audio keeps playing until destroy.
+ * - A page whose render process dies leaves "This page stopped" here instead of ending the launcher ([WebAppCrashPolicy]).
  */
 class WebAppActivity : ComponentActivity() {
 
   companion object {
+    private const val TAG = "ImmortalWebApp"
     const val EXTRA_URL = "url"
     /** YouTube Music's PWA — the Music tile's target. */
     const val URL_YT_MUSIC = "https://music.youtube.com"
@@ -69,6 +73,7 @@ class WebAppActivity : ComponentActivity() {
   private lateinit var errorActions: LinearLayout
   private var failedUrl: String? = null
   private val openingGate = WebAppOpeningGate()
+  private val crash = WebAppCrashPolicy()
   private var frameCommit: Runnable? = null
   private var drawListener: ViewTreeObserver.OnDrawListener? = null
   private val createWeb = Runnable { createWebAfterFirstFrame() }
@@ -210,7 +215,8 @@ class WebAppActivity : ComponentActivity() {
   @SuppressLint("SetJavaScriptEnabled")
   private fun createWebAfterFirstFrame() {
     val foreground = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
-    if (isFinishing || isDestroyed || !openingGate.tryStart(foreground)) return
+    if (isFinishing || isDestroyed) return
+    if (!openingGate.tryStart(foreground) && !crash.tryRestart(foreground)) return
     WebAppOpeningDiagnostics.creationStarting()
     val view = WebView(this).apply {
       setBackgroundColor(Color.BLACK)
@@ -234,14 +240,13 @@ class WebAppActivity : ComponentActivity() {
           if (!WebAppLoadErrorPolicy.shouldRecover(request.isForMainFrame, error.errorCode)) return
           val failed = request.url.toString()
           if (!contentReveal.fail(failed, view.url)) return
-          failedUrl = failed
-          openingProgress.visibility = View.GONE
-          openingTitle.text = if (error.errorCode == ERROR_UNKNOWN) "Couldn’t open page" else "Couldn’t connect"
-          errorMessage.text = if (error.errorCode == ERROR_UNKNOWN) "Try again, or go back."
-              else "Check your connection, then try again."
-          errorMessage.visibility = View.VISIBLE
-          errorActions.visibility = View.VISIBLE
-          opening.visibility = View.VISIBLE
+          if (error.errorCode == ERROR_UNKNOWN) showProblem(failed, "Couldn’t open page", "Try again, or go back.")
+          else showProblem(failed, "Couldn’t connect", "Check your connection, then try again.")
+        }
+        // Unhandled, Android ends the whole app with the page's process, and this app is Home.
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail?): Boolean {
+          pageStopped(view)
+          return true
         }
         override fun onPageCommitVisible(view: WebView, url: String?) {
           super.onPageCommitVisible(view, url)
@@ -290,16 +295,48 @@ class WebAppActivity : ComponentActivity() {
     opening.visibility = View.VISIBLE
   }
 
+  private fun showProblem(url: String, title: String, message: String) {
+    failedUrl = url
+    openingProgress.visibility = View.GONE
+    openingTitle.text = title
+    errorMessage.text = message
+    errorMessage.visibility = View.VISIBLE
+    errorActions.visibility = View.VISIBLE
+    opening.visibility = View.VISIBLE
+  }
+
+  /** [view]'s render process is gone: nothing may be asked of it any more, not even its address. Also comes after onDestroy. */
+  private fun pageStopped(view: WebView) {
+    Log.w(TAG, "the page's render process is gone")
+    val tell = crash.viewGone(current = view === web, closing = isFinishing || isDestroyed)
+    if (view === web) web = null
+    (view.parent as? ViewGroup)?.removeView(view)
+    view.destroy()
+    // The address that was asked for: the page it had come to may be what brought it down.
+    if (tell && contentReveal.crashed()) showProblem(entryUrl, "This page stopped", "Try again, or go back.")
+  }
+
   private fun retryFailedPage() {
     val url = failedUrl ?: return
-    val view = web ?: return
     if (isFinishing || isDestroyed) return
+    val view = web
+    if (view == null) {
+      reopenStoppedPage()
+      return
+    }
     // Force a fresh readiness attempt even when Chromium retains the failed URL.
     contentReveal.request(url, view.url, force = true)
     showLoading() // Hide the buttons synchronously: repeated taps cannot enqueue retries.
     loads++
     WebAppOpeningDiagnostics.loadRequested()
     view.loadUrl(url)
+  }
+
+  /** A new view for [entryUrl] in place of the dead one, as soon as this screen is in front. */
+  private fun reopenStoppedPage() {
+    if (!crash.askAgain()) return
+    showLoading() // Hide the buttons synchronously, as for a failed page.
+    root.post(createWeb)
   }
 
   private fun revealReadyContent(view: WebView, url: String?) {
@@ -321,6 +358,7 @@ class WebAppActivity : ComponentActivity() {
     // Compare the requested entry, not the current page after redirects/navigation.
     if (entry.request(url)) {
       entryUrl = url
+      if (web == null) reopenStoppedPage()
       web?.let {
         loads++
         if (contentReveal.request(url, it.url, force = failedUrl != null)) showLoading()
