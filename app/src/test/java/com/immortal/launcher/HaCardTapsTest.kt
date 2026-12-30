@@ -74,8 +74,10 @@ class HaCardTapsTest {
       override fun agreed(scene: HaDashboardSession.Action.Scene) { agreed += scene }
     }, lookMs = LOOK_MS)
 
+    /** The tile [said] is about, when it isn't the one the card has. */
+    var watched: String? = null
     private fun note() { said += status() }
-    fun status(id: String = found?.entityId ?: door) = tiles.truth.view(id).status
+    fun status(id: String = watched ?: found?.entityId ?: door) = tiles.truth.view(id).status
     override suspend fun read(ids: List<String>) = listOfNotNull(found)
     override suspend fun runScene(id: String) = send("run")
     override suspend fun turn(id: String, on: Boolean) = send(if (on) "on" else "off")
@@ -338,10 +340,61 @@ class HaCardTapsTest {
   }
 
   @Test fun `covers Control Center knows are not looked up`() = card(scene("cover.a")) { c ->
-    c.registry["cover.a"] = CcEntity("cover.a", "", mapOf("device_class" to "blind"))
+    c.registry["cover.a"] = CcEntity("cover.a", "open", mapOf("device_class" to "blind"))
     c.sendsAtOnce("scene.x", "run")
     assertEquals(emptyList<List<String>>(), c.looked)
   }
+
+  @Test fun `what only the registry lists is read, and the answer counts`() {
+    val listed = CcEntity("cover.a", "", mapOf("device_class" to "blind"))
+    card(scene("cover.a")) { c ->
+      c.registry["cover.a"] = listed
+      c.house["cover.a"] = state("cover.a", "closed", "garage", "Big")
+      assertEquals("This also opens or closes Big.", c.text("scene.x"))
+      assertEquals(listOf(listOf("cover.a")), c.looked)
+    }
+    card(scene("cover.a")) { c ->
+      c.registry["cover.a"] = listed
+      c.house["cover.a"] = state("cover.a", "open", "blind")
+      c.sendsAtOnce("scene.x", "run")
+    }
+    card(scene("cover.a")) { c ->
+      c.registry["cover.a"] = listed
+      assertEquals("no answer: it may be a door", "This also opens or closes A.", c.text("scene.x"))
+    }
+    card(scene("group.more")) { c ->
+      c.registry["group.more"] = CcEntity("group.more", "on")
+      c.house["group.more"] = state("group.more", "on", name = "Upstairs", members = listOf("light.a"))
+      assertEquals("This also changes Upstairs.", c.text("scene.x"))
+      assertEquals(listOf(listOf("group.more")), c.looked)
+    }
+  }
+
+  @Test fun `a switch not read yet is read at the tap, or refused`() {
+    card(null, read = false) { c ->
+      c.house["switch.water_main"] = state("switch.water_main", "on", name = "Water")
+      assertEquals("Turn off Water?", c.ask("switch.water_main").title)
+      assertEquals(listOf(listOf("switch.water_main")), c.looked)
+    }
+    card(null, read = false) { c ->
+      c.watched = "switch.x"
+      c.taps.tap("switch.x")
+      assertNull(c.taps.question)
+      assertEquals(emptyList<String>(), c.sent)
+      assertEquals("No answer", c.said.first())
+    }
+    card(state("switch.x", "on")) { c ->
+      c.sendsAtOnce("switch.x", "off")
+      assertEquals(emptyList<List<String>>(), c.looked)
+    }
+  }
+
+  @Test fun `a moving group with a cover nobody read stops without waiting for the lookup`() =
+      card(state("cover.all", "closing", members = listOf("cover.big"))) { c ->
+        c.lookTakes = { CompletableDeferred<Unit>().await() }
+        c.sendsAtOnce("cover.all", "stop")
+        assertEquals(emptySet<String>(), c.taps.looking)
+      }
 
   @Test fun `a scene without a member list asks once`() = card(state("scene.x", "unknown", name = "Movie")) { c ->
     val q = c.ask("scene.x")
@@ -436,8 +489,11 @@ class HaCardTapsTest {
     assertEquals(setOf("scene.x"), c.taps.looking)
     c.found = state(door, "closed", "door")
     c.read()
+    c.watched = "scene.x"
+    c.said.clear()
     val q = c.ask()
     assertEquals(emptySet<String>(), c.taps.looking)
+    assertEquals("the dropped tap says so", "No answer", c.said.first())
     answer.complete(Unit)
     c.done()
     assertEquals(q, c.taps.question)
@@ -462,7 +518,7 @@ class HaCardTapsTest {
     val moving = state("cover.all", "opening", members = listOf("cover.big"))
     listOf("garage" to "stop", "blind" to "toggle").forEach { (cls, want) ->
       card(moving) { c ->
-        c.house["cover.big"] = state("cover.big", "opening", cls)
+        c.registry["cover.big"] = CcEntity("cover.big", "opening", mapOf("device_class" to cls))
         c.sendsAtOnce("cover.all", want)
       }
     }
@@ -473,6 +529,7 @@ class HaCardTapsTest {
       assertEquals("Not from here", c.said.first())
     }
     card(state("switch.all", "on", members = listOf("switch.lamp", "switch.water_main"))) { c ->
+      c.house["switch.lamp"] = state("switch.lamp", "on", name = "Lamp")
       assertEquals("This also controls the water.", c.text("switch.all"))
     }
     // Inside a scene too.
@@ -502,7 +559,15 @@ class HaCardTapsTest {
         assertEquals("No answer", c.said.first())
         assertEquals(emptyList<String>(), c.sent)
       }
-      card(found) { it.sendsAtOnce(found.entityId, want) }
+      // Outside kids mode one that can't be read asks, like a cover.
+      card(found) { c ->
+        assertEquals("This also changes A.", c.text(found.entityId))
+        assertEquals(emptyList<String>(), c.sent)
+      }
+      card(found) { c ->
+        c.house["switch.a"] = state("switch.a", "on", name = "Lamp")
+        c.sendsAtOnce(found.entityId, want)
+      }
     }
   }
 

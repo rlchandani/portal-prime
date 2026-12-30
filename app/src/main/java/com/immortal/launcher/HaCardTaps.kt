@@ -77,7 +77,11 @@ internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOO
     tapped = id
     gate.request(action)
     // What another tile's tap finds out later must not replace or close this question.
-    if (question != null) forgetLookups()
+    if (question != null) {
+      val dropped = looking
+      forgetLookups()
+      dropped.forEach { port.refuse(it, false) }
+    }
   }
 
   private fun forgetLookups() {
@@ -103,7 +107,12 @@ internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOO
   /** [id] as the card has it, or as it was read for the tap on [tile]. */
   private fun last(id: String, tile: String = id): HaClient.EntityState? = port.truth.last(id) ?: found[tile]?.get(id)
 
-  private fun member(id: String, tile: String): Member? = port.known(id)?.let { Member(detail(it), it.members) }
+  /** [id] as Control Center has it; null for what only its registry lists, without a state or a group's members. */
+  private fun known(id: String): CcEntity? = port.known(id)?.takeUnless {
+    it.state.isEmpty() || (isGroup(id) || HaTileTruth.isScene(id)) && it.members.isEmpty()
+  }
+
+  private fun member(id: String, tile: String): Member? = known(id)?.let { Member(detail(it), it.members) }
       ?: last(id, tile)?.let { Member(detail(id, it), it.members.orEmpty()) }
 
   /** Everything [tile] changes, with what is inside its groups of covers and switches; null when it lists nothing. */
@@ -118,11 +127,16 @@ internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOO
     return all
   }
 
-  /** What must be read before a tap on [tile] can be judged: itself, and the covers and switches in it nobody knows. */
+  /**
+   * What must be read before a tap on [tile] can be judged: itself, and the covers, switches and groups in it nobody
+   * knows. Stopping what moves doesn't wait for that, except in kids mode, where it may be kept away.
+   */
   private fun unread(tile: String): List<String> = when {
     readsFirst(tile) && last(tile) == null -> listOf(tile)
-    HaTileTruth.isScene(tile) || isGroup(tile) || mayHide(tile) ->
-      contents(tile).orEmpty().filter { mayHide(it) && member(it, tile) == null }
+    moving(detail(tile, last(tile))) && !port.rules().settings.kids -> emptyList()
+    HaTileTruth.isScene(tile) || isGroup(tile) || mayHide(tile) -> contents(tile).orEmpty().filter {
+      (mayHide(it) || isGroup(it) || HaTileTruth.isScene(it)) && member(it, tile) == null
+    }
     else -> emptyList()
   }
 
@@ -152,7 +166,7 @@ internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOO
   }
 
   private fun decide(action: Action): Verdict {
-    val r = port.rules()
+    val rules = port.rules()
     val tile = when (action) {
       is Action.Scene -> action.id
       is Action.Tap -> action.detail.entityId
@@ -161,6 +175,9 @@ internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOO
     if (readsFirst(tile) && last(tile) == null) return Verdict.Refuse("")
     val ids = contents(tile)
     val known = ids.orEmpty().mapNotNull { member(it, tile)?.detail }
+    val unread = ids.orEmpty().filter { isSwitch(it) && member(it, tile) == null }.toSet()
+    // Kids mode asks nothing; what it does about these is below.
+    val r = if (rules.settings.kids) rules else rules.copy(unread = unread)
     val verdict = when {
       action is Action.Scene -> HaDashboardGuard.decide(action.copy(members = ids), house(known), r)
       action !is Action.Tap -> Verdict.Refuse("")
@@ -174,9 +191,7 @@ internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOO
       }
     }
     // In kids mode a switch nobody could read may be one that is kept away.
-    val blind = r.settings.kids && verdict is Verdict.Send && (HaTileTruth.isScene(tile) || isGroup(tile) || mayHide(tile)) &&
-        ids.orEmpty().any { isSwitch(it) && member(it, tile) == null }
-    return if (blind) Verdict.Refuse("") else verdict
+    return if (r.settings.kids && verdict is Verdict.Send && unread.isNotEmpty()) Verdict.Refuse("") else verdict
   }
 
   private fun device(action: Action.Tap, r: HaDashboardGuard.Rules): Verdict {
@@ -242,7 +257,7 @@ internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOO
     private fun mayHide(id: String) = HaTileTruth.isCover(id) || isSwitch(id)
 
     /** Nothing about these is known until they are read. */
-    private fun readsFirst(id: String) = HaTileTruth.isScene(id) || isGroup(id) || id.startsWith("script.")
+    private fun readsFirst(id: String) = HaTileTruth.isScene(id) || isGroup(id) || isSwitch(id) || id.startsWith("script.")
 
     private fun moving(d: HaDashboardApi.Detail) = HaTileTruth.isCover(d.entityId) && d.state in MOVING
 
