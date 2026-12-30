@@ -20,6 +20,7 @@ import java.security.PrivateKey
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -35,7 +36,8 @@ import org.json.JSONObject
  *   `{"op":"apply","session","backup","crossDevice"?,"sameSerial"?,"dryRun"?}` — the archive's
  *   envelope with the data key re-wrapped to that one-time key. Opened, validated in full and
  *   scoped ([FleetBackupArchive.plan]) before anything is written. When a part can't be stored,
- *   the parts before it are put back ([write]).
+ *   the parts before it are put back ([write]); `restore_incomplete` when that fails too.
+ *   `newerElsewhere` in the answer: entries other Portals may change again ([RestoredEntries]).
  *
  * The device binding guards against restoring one room's secrets onto another by mistake. It is
  * not a boundary against the fleet token, which could seal an archive of its own anyway.
@@ -157,8 +159,9 @@ internal class FleetBackupRoutes(
     }
     val device = deviceId() ?: return resp(503, err("device_identity_unavailable"))
     val (versionCode, versionName) = appVersion()
+    val (files, unreadable) = collectFiles()
     val archive = FleetBackupArchive.Archive(device, System.currentTimeMillis(), versionCode, versionName,
-        collectPrefs(), collectFiles(), platform.household(context))
+        collectPrefs(), files, platform.household(context))
     val plain = FleetBackupArchive.encode(archive)
     try {
       if (plain.size > FleetBackupArchive.MAX_PLAIN_BYTES) return resp(413, err("backup_too_large"))
@@ -172,7 +175,8 @@ internal class FleetBackupRoutes(
       platform.log("backup exported: ${archive.prefs.size} preference files, ${archive.files.size} data files")
       return resp(200, ok().put("keyId", keyId).put("device", device).put("backup", sealed.toJson())
           .put("summary", JSONObject().put("prefFiles", archive.prefs.size).put("dataFiles", archive.files.size)
-              .put("householdSettings", archive.household.size)))
+              .put("householdSettings", archive.household.size)
+              .apply { if (unreadable.isNotEmpty()) put("unreadable", JSONArray(unreadable)) }))
     } finally {
       plain.fill(0)
     }
@@ -207,10 +211,16 @@ internal class FleetBackupRoutes(
     return (prefs + (HouseholdKey.PREFS to household)).toSortedMap()
   }
 
-  private fun collectFiles(): Map<String, ByteArray> {
+  /** The data files, and the paths of those left out because no restore could read them. */
+  private fun collectFiles(): Pair<Map<String, ByteArray>, List<String>> {
     val out = sortedMapOf<String, ByteArray>()
-    for (path in FleetBackupArchive.DATA_FILES) platform.read(dataFile(path))?.let { out[path] = it }
-    return out
+    val unreadable = ArrayList<String>()
+    for (path in FleetBackupArchive.DATA_FILES) {
+      val bytes = platform.read(dataFile(path)) ?: continue
+      if (runCatching { storeStep(path, bytes, System.currentTimeMillis()) }.isSuccess) out[path] = bytes
+      else unreadable += path
+    }
+    return out to unreadable
   }
 
   // --- import -----------------------------------------------------------------------------
@@ -261,25 +271,26 @@ internal class FleetBackupRoutes(
     val written = write(plan, stores)
     platform.log("backup imported: ${plan.prefs.size} preference files, ${plan.files.size} data files, " +
         "${plan.household.size} household settings (sameDevice=${archive.device == here})")
-    return resp(200, result.put("dryRun", false).put("applied", written).put("rebootRecommended", true))
+    return resp(200, result.put("dryRun", false).put("applied", written.applied)
+        .put("newerElsewhere", written.newerElsewhere).put("rebootRecommended", true))
   }
+
+  /** One store restored: [RestoredEntries] of it, and what puts back what it had. */
+  private class Restored(val newerElsewhere: Int, val undo: () -> Unit)
+
+  private class Written(val applied: JSONObject, val newerElsewhere: Int)
 
   /**
    * How to restore those of [files] a store keeps in memory: through the store, or it would go on showing its old
-   * entries and save them over the file. Each step returns what undoes it. All are read here, so one that can't be is
-   * refused before anything is written.
+   * entries and save them over the file. All are read here, so one that can't be is refused before anything is written.
+   * Reminders come last: once restored, those already due are over, and nothing after them can fail and call them back.
    */
-  private fun storesOf(files: Map<String, ByteArray>, madeMs: Long): Map<String, () -> (() -> Unit)> {
-    val steps = LinkedHashMap<String, () -> (() -> Unit)>()
-    for (path in FleetBackupArchive.DATA_FILES) {
+  private fun storesOf(files: Map<String, ByteArray>, madeMs: Long): Map<String, () -> Restored> {
+    val steps = LinkedHashMap<String, () -> Restored>()
+    for (path in listOf(CHORES, LIST, REMINDERS)) {
       val bytes = files[path] ?: continue
-      val found: (() -> (() -> Unit))? = try {
-        when (path) {
-          CHORES -> step(ChoreStore.fromBackup(bytes), ChoreStore::restore)
-          REMINDERS -> step(ReminderStore.fromBackup(bytes), ReminderStore::restore)
-          LIST -> step(HouseholdListStore.fromBackup(bytes, madeMs), HouseholdListStore::restore)
-          else -> null
-        }
+      val found = try {
+        storeStep(path, bytes, madeMs)
       } catch (_: Exception) {
         throw FleetBackupArchive.ArchiveException("bad_data_file")
       }
@@ -288,29 +299,39 @@ internal class FleetBackupRoutes(
     return steps
   }
 
-  private fun <S> step(saved: S, restore: (Context, S) -> S): () -> (() -> Unit) = {
+  /** Null when no store keeps [path]. Throws when [bytes] aren't what its store saves. */
+  private fun storeStep(path: String, bytes: ByteArray, madeMs: Long): (() -> Restored)? = when (path) {
+    CHORES -> step(ChoreStore.fromBackup(bytes), ChoreStore::restore, ChoreStore::restore, RestoredEntries::chores)
+    LIST -> step(HouseholdListStore.fromBackup(bytes, madeMs), HouseholdListStore::restore, HouseholdListStore::restore,
+        RestoredEntries::list)
+    REMINDERS -> step(ReminderStore.fromBackup(bytes), ReminderStore::restore, ReminderStore::putBack, RestoredEntries::reminders)
+    else -> null
+  }
+
+  private fun <S> step(saved: S, restore: (Context, S) -> S, putBack: (Context, S) -> S, newer: (S, S) -> Int): () -> Restored = {
     val before = restore(context, saved)
-    val undo: () -> Unit = { restore(context, before) }
-    undo
+    Restored(newer(before, saved), undo = { putBack(context, before) })
   }
 
   /**
    * Writes [plan]. Every input is already validated, so a failure here is a storage failure; what was written before it
-   * is then put back, the last first.
+   * is then put back, the last first. A part that can't be is told apart: `restore_incomplete`, and not just failed.
    */
-  private fun write(plan: FleetBackupArchive.Plan, stores: Map<String, () -> (() -> Unit)>): JSONObject {
+  private fun write(plan: FleetBackupArchive.Plan, stores: Map<String, () -> Restored>): Written {
     val undo = ArrayList<() -> Unit>()
     try {
       return write(plan, stores, undo)
     } catch (t: Throwable) {
-      undo.asReversed().forEach { back ->
-        runCatching(back).onFailure { platform.log("backup import: a part couldn't be put back (${it.javaClass.simpleName})") }
+      val left = undo.asReversed().count { back ->
+        runCatching(back).onFailure { platform.log("backup import: a part couldn't be put back (${it.javaClass.simpleName})") }.isFailure
       }
-      throw t
+      if (left == 0) throw t
+      platform.log("backup import failed (${t.javaClass.simpleName}) and $left parts stayed as restored")
+      throw FleetBackupArchive.ArchiveException(INCOMPLETE)
     }
   }
 
-  private fun write(plan: FleetBackupArchive.Plan, stores: Map<String, () -> (() -> Unit)>, undo: MutableList<() -> Unit>): JSONObject {
+  private fun write(plan: FleetBackupArchive.Plan, stores: Map<String, () -> Restored>, undo: MutableList<() -> Unit>): Written {
     var prefFiles = 0
     val ledger = prefsNow(AlarmLedgerStore.PREFS)
     undo.add {
@@ -352,13 +373,19 @@ internal class FleetBackupRoutes(
       RemoteCompanionStore.forgetCachedId()
     }
     // Last: these are on screen, and on their way to the other Portals, at once.
-    stores.values.forEach { undo.add(it()) }
+    var newer = 0
+    for (restore in stores.values) {
+      val restored = restore()
+      undo.add(restored.undo)
+      newer += restored.newerElsewhere
+    }
     if (plan.household.isNotEmpty()) {
       val before = platform.household(context).filterKeys { it in plan.household }
       undo.add { platform.applyHousehold(context, before) }
     }
     val settings = if (plan.household.isEmpty()) 0 else platform.applyHousehold(context, plan.household).size
-    return JSONObject().put("prefFiles", prefFiles).put("dataFiles", plan.files.size).put("householdSettings", settings)
+    return Written(JSONObject().put("prefFiles", prefFiles).put("dataFiles", plan.files.size)
+        .put("householdSettings", settings), newer)
   }
 
   private fun prefsNow(name: String): Map<String, PrefValue> {
@@ -440,6 +467,7 @@ internal class FleetBackupRoutes(
     private const val CHORES = "files/household_chores.json"
     private const val REMINDERS = "files/household_reminders.json"
     private const val LIST = "files/household_list.json"
+    private const val INCOMPLETE = "restore_incomplete"
     private const val SMALL_BODY = 16 * 1024
     const val MAX_IMPORT_BODY = 12 * 1024 * 1024
     private const val MAX_SEALED_BYTES = FleetBackupArchive.MAX_PLAIN_BYTES + 64 * 1024
@@ -452,6 +480,7 @@ internal class FleetBackupRoutes(
       "backup_too_large" -> 413
       "different_device", "backup_key_mismatch" -> 409
       "wrong_key", "seal_broken" -> 422
+      INCOMPLETE -> 500
       else -> 400
     }
   }

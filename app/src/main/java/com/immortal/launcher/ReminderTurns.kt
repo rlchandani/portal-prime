@@ -32,11 +32,14 @@ internal data class ReminderTurns(
     val waiting: List<ReminderMoment> = emptyList(),
     val announced: Set<String> = emptySet(),
 ) {
-  /** After any change, and as time passes: what is over leaves, and what has come due joins once. */
-  fun check(s: ReminderState, nowMs: Long): ReminderTurns {
+  /**
+   * After any change, and as time passes: what is over leaves, and what has come due joins once. What was due by
+   * [restoredMs] never joins; a time still to come is from a clock that was wrong and counts for nothing.
+   */
+  fun check(s: ReminderState, nowMs: Long, restoredMs: Long = 0L): ReminderTurns {
     // Every time: a moment moved away is forgotten at once, so moved back it is announced like any other.
     val known = existing(s, nowMs)
-    val due = ReminderDue.dueNow(s, nowMs, known)
+    val due = ReminderDue.dueNow(s, nowMs, known).filter { restoredMs > nowMs || (it.dueMs ?: 0L) > restoredMs }
     val still = shown?.takeIf { it.moment.reminderIn(s) != null && nowMs - it.shownAtMs <= ReminderAlerts.SHOW_MS }
     val next = ReminderTurns(still,
         (waiting + due.mapNotNull { ReminderMoment.of(it) }).distinct().filter { it != still?.moment && it.reminderIn(s) != null },

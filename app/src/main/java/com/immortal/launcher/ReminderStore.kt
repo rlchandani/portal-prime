@@ -25,7 +25,8 @@ internal object ReminderStore {
   private const val TAG = "HearthpaneReminders"
   private const val FILE = "household_reminders.json"
 
-  enum class Source { LOCAL, PHONE, JARVIS, PEER }
+  /** [RESTORE]: from a backup, so what was due before now is over and must not ring ([ReminderAlerts.onChanged]). */
+  enum class Source { LOCAL, PHONE, JARVIS, PEER, RESTORE }
 
   fun interface Listener { fun onChanged(context: Context, before: ReminderState, after: ReminderState, source: Source) }
 
@@ -92,25 +93,39 @@ internal object ReminderStore {
   }
 
   /**
-   * Puts [saved] ([fromBackup]) in place of what is here, on disk and on screen, and returns what was here; given back
-   * to this, that undoes it. Throws when it can't be saved: then everything is as it was.
+   * Puts [saved] ([fromBackup]) in place of what is here, on disk and on screen, and returns what was here, for
+   * [putBack]. Throws when it can't be saved: then everything is as it was. One that is private now stays private.
    *
    * Other Portals: a restore replaces this Portal's copy only. The entries keep the versions they were saved with, so
    * what another Portal has that is newer, a deletion too, wins at the next exchange: a restore here brings nothing back
    * that was deleted there. The price: a deletion made here that the others have heard of comes back from them as well.
    */
-  fun restore(context: Context, saved: ReminderState): ReminderState {
+  fun restore(context: Context, saved: ReminderState): ReminderState =
+      replace(context, Source.RESTORE) { now -> keepPrivate(saved, now) }
+
+  /** Undoes [restore], which returned [before]. */
+  fun putBack(context: Context, before: ReminderState): ReminderState = replace(context, Source.PEER) { before }
+
+  /** One made private since the backup stays private, and its owner's: the backup must not show it to the others. */
+  private fun keepPrivate(saved: ReminderState, now: ReminderState): ReminderState =
+      ReminderState(saved.reminders.mapValues { (id, r) ->
+        val held = now.reminders[id]
+        if (held?.private == true && !r.private) r.copy(private = true, person = held.person, personName = held.personName)
+        else r
+      })
+
+  private fun replace(context: Context, source: Source, next: (ReminderState) -> ReminderState): ReminderState {
     ensureLoaded(context)
     val app = context.applicationContext
     val (before, after) = synchronized(lock) {
       val before = flow.value
-      val after = ReminderOps.prune(saved, clock())
+      val after = ReminderOps.prune(next(before), clock())
       persistNow(app, after)
       flow.value = after
       before to after
     }
-    // The listener looks at the due times again. PEER: nobody made these changes here.
-    if (before != after) runCatching { listener?.onChanged(app, before, after, Source.PEER) }
+    // Told even when nothing differs: the restore has replaced what was saved about past announcements.
+    runCatching { listener?.onChanged(app, before, after, source) }
         .onFailure { Log.w(TAG, "reminders change listener failed", it) }
     return before
   }

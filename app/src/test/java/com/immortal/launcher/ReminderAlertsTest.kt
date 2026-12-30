@@ -63,6 +63,57 @@ class ReminderAlertsTest {
     for (words in listOf("milk", "Swim", maya.name, maya.id)) assertTrue(words, log.none { words in it })
   }
 
+  @Test fun afterARestoreOnlyWhatIsStillToComeIsAnnounced() = rig.use {
+    val hourAgo = reminder("rbins0001", "Bins out", maya, due = NOW - 60 * MINUTE)
+    val later = milk.copy(dueMs = NOW + 5 * MINUTE)
+    start()
+    save(hourAgo, milk)
+    ReminderAlerts.onChanged(context, ReminderStore.Source.RESTORE)
+    pass(10 * MINUTE)
+    assertEquals(emptyList<Any>(), announced)
+    restart()
+    pass(5 * MINUTE)
+    assertEquals("Nor after a restart", emptyList<Any>(), announced)
+    edit(hourAgo.copy(dueMs = NOW - 30 * MINUTE), milk)
+    assertEquals("Nor when another Portal has it at another past time", emptyList<Any>(), announced)
+    pass(10 * MINUTE)
+    assertEquals(listOf(NOW + 20 * MINUTE to moment(milk)), announced)
+    edit(later)
+    assertEquals("Due after the restore", moment(later), announced.last().second)
+  }
+
+  @Test fun aRestoreEndsTheBannerAndWhatWaitsBehindIt() = rig.use {
+    save(milk, swim)
+    start()
+    pass(20 * MINUTE)
+    assertEquals(1, announced.size)
+    ReminderAlerts.onChanged(context, ReminderStore.Source.RESTORE)
+    pass(30 * MINUTE)
+    assertEquals(null, ReminderAlerts.alert.value)
+    assertEquals(1, announced.size)
+  }
+
+  @Test fun aRestoreBeforeTheAlertsStartCountsToo() = rig.use {
+    save(milk)
+    pass(25 * MINUTE)
+    ReminderAlerts.onChanged(context, ReminderStore.Source.RESTORE)
+    pass(0L)
+    start()
+    pass(10 * MINUTE)
+    assertEquals(emptyList<Any>(), announced)
+  }
+
+  @Test fun aRestoreUnderAWrongClockSilencesNothing() = rig.use {
+    save(milk)
+    start()
+    now += 80L * 24 * 60 * MINUTE
+    ReminderAlerts.onChanged(context, ReminderStore.Source.RESTORE)
+    pass(0L)
+    now = NOW
+    pass(20 * MINUTE + 1)
+    assertEquals(moment(milk), announced.last().second)
+  }
+
   @Test fun oneTheClockJumpedOverComesAtOnce() = rig.use {
     save(milk)
     start()

@@ -27,9 +27,9 @@ internal object RemindersFeature {
     if (installed) return
     installed = true
     val app = context.applicationContext
-    ReminderStore.setListener { ctx, _, _, _ ->
+    ReminderStore.setListener { ctx, _, _, source ->
+      ReminderAlerts.onChanged(ctx, source)
       ReminderSync.signal(ctx)
-      ReminderAlerts.onChanged()
     }
     RemoteFeatureRoutes.register(RemindersRoute.PATH, RemindersRoute)
     HouseholdBus.register(ReminderPeerAuth.SIGNAL_TYPE) { ctx, message -> ReminderSync.onSignal(ctx, message) }

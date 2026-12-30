@@ -68,12 +68,20 @@ class FleetBackupRoutesTest {
 
   /** The name of a file the disk has no room for. */
   private var noRoomFor: String? = null
+  private var whenFull: () -> Unit = {}
 
-  @Before fun start() = StoresOnDisk.restart()
+  @Before fun start() {
+    StoresOnDisk.restart()
+    HouseholdListStore.clock = { 5_000L }
+  }
 
-  @After fun stop() = StoresOnDisk.restart()
+  @After fun stop() {
+    StoresOnDisk.restart()
+    HouseholdListStore.clock = System::currentTimeMillis
+  }
 
-  private fun <T> onDisk(block: () -> T): T = StoresOnDisk.use(refused = { it.name == noRoomFor }, block = block)
+  private fun <T> onDisk(block: () -> T): T =
+      StoresOnDisk.use(refused = { file -> (file.name == noRoomFor).also { if (it) whenFull() } }, block = block)
 
   private val routes = FleetBackupRoutes(context, clock = { now }, platform = platform)
 
@@ -247,6 +255,7 @@ class FleetBackupRoutesTest {
     val (status, body) = call("POST", "/backup/import", importBody(backup))
     assertEquals(body.toString(), 200, status)
     assertEquals(1, body.getJSONObject("applied").getInt("dataFiles"))
+    assertEquals("The milk was removed since", 1, body.getInt("newerElsewhere"))
     assertEquals(MILK, list())
     onDisk { HouseholdListStore.edit(context) { HouseholdListOps.add(it, "Bread", "Kitchen", 3_000L) } }
     assertEquals(setOf("Milk", "Bread"), savedList()!!.live().map { it.text.value }.toSet())
@@ -254,10 +263,9 @@ class FleetBackupRoutesTest {
 
   @Test fun aBackupWithAListThatCannotBeReadChangesNothing() {
     seedPortal()
-    listFile.writeText("{\"items\":[\"milk\"]}")
-    enrolAndConfirm()
-    val backup = call("POST", "/backup/export").second.getJSONObject("backup")
     listFile.writeText(json(MILK))
+    enrolAndConfirm()
+    val backup = withFile(exportAndOpen(), "files/household_list.json", "{\"items\":[\"milk\"]}")
     prefs.getValue("immortal_screensaver").edit().putInt("dark_room_lux", 12).commit()
     for (dryRun in listOf(true, false)) {
       val (status, body) = call("POST", "/backup/import", importBody(backup, dryRun = dryRun))
@@ -267,6 +275,42 @@ class FleetBackupRoutesTest {
     assertEquals(12, prefs.getValue("immortal_screensaver").getInt("dark_room_lux", 0))
     assertEquals(MILK, list())
     assertEquals(MILK, savedList())
+  }
+
+  /** [exported] with [text] as the file [path], sealed again: a backup this build wouldn't make. */
+  private fun withFile(exported: Pair<JSONObject, ByteArray>, path: String, text: String): JSONObject {
+    val archive = FleetBackupArchive.decode(exported.second, platform::householdWellFormed)
+    val changed = FleetBackupArchive.Archive(archive.device, archive.createdAt, archive.versionCode, archive.versionName,
+        archive.prefs, archive.files + (path to text.toByteArray()), archive.household)
+    val header = Base64.getDecoder().decode(exported.first.getJSONObject("backup").getString("header"))
+    return FleetBackupCrypto.seal(FleetBackupArchive.encode(changed), header, MAC.public).toJson()
+  }
+
+  @Test fun anExportLeavesOutAListNoRestoreCouldReadAndNamesIt() {
+    seedPortal()
+    choresFile.writeText(json(ChoreFixtures.state))
+    enrolAndConfirm()
+    assertFalse(call("POST", "/backup/export").second.getJSONObject("summary").has("unreadable"))
+    listFile.writeText("{\"items\":[\"milk\"]}")
+    val (reply, plain) = exportAndOpen()
+    val summary = reply.getJSONObject("summary")
+    assertEquals("[\"files/household_list.json\"]", summary.getJSONArray("unreadable").toString().replace("\\/", "/"))
+    assertEquals(1, summary.getInt("dataFiles"))
+    assertEquals(setOf("files/household_chores.json"), FleetBackupArchive.decode(plain, platform::householdWellFormed).files.keys)
+  }
+
+  @Test fun aRestoreThatCannotBeUndoneSaysSo() {
+    seedPortal()
+    choresFile.writeText(json(ChoreFixtures.state))
+    enrolAndConfirm()
+    val backup = call("POST", "/backup/export").second.getJSONObject("backup")
+    val request = importBody(backup)
+    noRoomFor = "household_list.json"
+    whenFull = { prefs.getValue("immortal_screensaver").failCommits = true }
+    val (status, body) = call("POST", "/backup/import", request)
+    noRoomFor = null
+    assertEquals(500, status)
+    assertEquals("restore_incomplete", body.getString("error"))
   }
 
   /** The chores are restored first, then the list finds no room: everything before it is put back. */

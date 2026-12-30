@@ -39,6 +39,8 @@ class RestoredStoresTest {
       val encode: (S) -> JSONObject,
       val decode: (ByteArray) -> S,
       val restore: (S) -> S,
+      val undo: (S) -> S,
+      val newer: (S, S) -> Int,
       val now: () -> S,
       val update: ((S) -> S) -> Unit,
       val merge: (S, S) -> S,
@@ -89,7 +91,7 @@ class RestoredStoresTest {
 
     fun canBeUndone() {
       load()
-      restore(restore(saved))
+      undo(restore(saved))
       assertEquals(old, now())
       assertEquals(old, onDisk())
     }
@@ -109,6 +111,8 @@ class RestoredStoresTest {
       encode = ChoreCodec::encodeState,
       decode = ChoreStore::fromBackup,
       restore = { ChoreStore.restore(context, it) },
+      undo = { ChoreStore.restore(context, it) },
+      newer = RestoredEntries::chores,
       now = { ChoreStore.current(context) },
       update = { f -> ChoreStore.update(context, ChoreStore.Source.LOCAL) { f(it) to Unit } },
       merge = ChoreMerge::merge)
@@ -120,6 +124,8 @@ class RestoredStoresTest {
       encode = ReminderCodec::encodeState,
       decode = ReminderStore::fromBackup,
       restore = { ReminderStore.restore(context, it) },
+      undo = { ReminderStore.putBack(context, it) },
+      newer = RestoredEntries::reminders,
       now = { ReminderStore.current(context) },
       update = { f -> ReminderStore.update(context, ReminderStore.Source.LOCAL) { f(it) to Unit } },
       merge = ReminderMerge::merge)
@@ -131,6 +137,8 @@ class RestoredStoresTest {
       encode = HouseholdListCodec::encodeState,
       decode = { HouseholdListStore.fromBackup(it, ReminderFixtures.NOW) },
       restore = { HouseholdListStore.restore(context, it) },
+      undo = { HouseholdListStore.restore(context, it) },
+      newer = RestoredEntries::list,
       now = { HouseholdListStore.current(context) },
       update = { f -> HouseholdListStore.update(context, HouseholdListStore.Source.LOCAL) { f(it) to Unit } },
       merge = HouseholdListMerge::merge)
@@ -174,6 +182,33 @@ class RestoredStoresTest {
   @Test fun `what a restore returns undoes it`() = each { canBeUndone() }
 
   @Test fun `a restore brings nothing back that another Portal has deleted since`() = each { yieldsToAnotherPortalsNewerDeletion() }
+
+  @Test fun `what this Portal held newer than the backup is counted`() {
+    assertEquals("Two chores deleted since", 2, chores.newer(chores.old, chores.saved))
+    assertEquals("One deleted since", 1, reminders.newer(reminders.old, reminders.saved))
+    assertEquals("One removed since", 1, list.newer(list.old, list.saved))
+    assertEquals("One changed since", 1, reminders.newer(reminders.change(reminders.saved), reminders.saved))
+    assertEquals("One added since", 1, list.newer(list.change(list.saved), list.saved))
+    assertEquals("Older or missing here", 0, chores.newer(ChoreState(), chores.saved) + reminders.newer(reminders.saved, reminders.old))
+    val gone = HouseholdListOps.remove(list.change(list.saved), HouseholdListText.idFor("Bread"), "Kitchen", ReminderFixtures.NOW + 1).state
+    assertEquals("Added and removed since: nobody would notice", 0, list.newer(gone, list.saved))
+  }
+
+  @Test fun `a reminder made private since the backup stays private and its owner's`() = StoresOnDisk.use {
+    val dentist = ReminderFixtures.reminder("rdent0001", "Dentist")
+    val milk = ReminderFixtures.milk
+    val now = listOf(dentist.copy(private = true, person = ReminderFixtures.maya.id, personName = "Maya", seq = 2), milk)
+    File(folder.root, "household_reminders.json").writeBytes(reminders.bytes(ReminderState(now.associateBy { it.id })))
+    val before = ReminderStore.restore(context, ReminderState(listOf(dentist, milk).associateBy { it.id }))
+    val restored = ReminderStore.current(context)
+    val back = restored.reminders.getValue("rdent0001")
+    assertTrue(back.private)
+    assertEquals(ReminderFixtures.maya.id, back.person)
+    assertEquals("Only that one", milk, restored.reminders.getValue(milk.id))
+    assertEquals("It can be read again", restored, reminders.onDisk())
+    ReminderStore.putBack(context, before)
+    assertEquals(now.associateBy { it.id }, ReminderStore.current(context).reminders)
+  }
 
   @Test fun `one damaged entry costs only itself`() = StoresOnDisk.use {
     val json = ReminderCodec.encodeState(ReminderFixtures.state)
@@ -219,10 +254,13 @@ class RestoredStoresTest {
 
   @Test fun `restored reminders have their times looked at again`() = StoresOnDisk.use {
     reminders.load()
-    var after: ReminderState? = null
-    ReminderStore.setListener { _, _, now, _ -> after = now }
-    reminders.restore(reminders.saved)
-    assertEquals(reminders.saved, after)
+    val told = mutableListOf<Pair<ReminderState, ReminderStore.Source>>()
+    ReminderStore.setListener { _, _, now, source -> told += now to source }
+    val before = reminders.restore(reminders.saved)
+    reminders.restore(reminders.saved) // the same again: what was saved about past announcements was replaced all the same
+    reminders.undo(before)
+    assertEquals(listOf(reminders.saved to ReminderStore.Source.RESTORE, reminders.saved to ReminderStore.Source.RESTORE,
+        reminders.old to ReminderStore.Source.PEER), told)
   }
 
   private var heard: ChoreStore.Source? = null
