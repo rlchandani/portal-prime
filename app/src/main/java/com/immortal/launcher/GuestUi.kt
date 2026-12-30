@@ -51,6 +51,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.TimeZone
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.immortal.launcher.ui.components.launchSafely
@@ -77,27 +78,28 @@ internal fun rememberGuestHides(content: GuestContent): Boolean {
   return state.active && GuestMode.hides(content)
 }
 
-/** "Until Sat 11:00", "Until you end it". */
-internal fun guestUntilLabel(state: GuestModeState, zone: ZoneId = ZoneId.systemDefault()): String {
+/** [guestUntilLabel] in the household's clock format. */
+@Composable
+internal fun guestUntilLabel(state: GuestModeState): String = guestUntilLabel(state, rememberUse24HourClock())
+
+/** "Until Sat 11:00 AM" or "Until Sat 11:00", "Until you end it". */
+internal fun guestUntilLabel(state: GuestModeState, use24: Boolean, zone: TimeZone = TimeZone.getDefault(),
+                             locale: Locale = Locale.getDefault()): String {
   val until = state.untilMs ?: return "Until you end it"
-  val pattern = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.getDefault())
-  return "Until " + Instant.ofEpochMilli(until).atZone(zone).format(pattern)
+  return "Until " + HouseholdClock.dayAndTime(until, use24, zone, locale)
 }
 
 /** What a personal widget shows while guests are here: the time, the date, and why. */
 @Composable
 internal fun GuestNeutralCard(modifier: Modifier = Modifier) {
-  // Minute clock, paused while Home is hidden (catches up when it shows again).
-  val now by produceHomeState(System.currentTimeMillis()) {
-    while (true) { value = System.currentTimeMillis(); delay(60_000L - value % 60_000L) }
-  }
-  val time = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
+  val clock by rememberHomeClock()
+  val now = clock.time
   Column(modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)).background(ApprovedHomePalette.Card)
       .padding(24.dp).semantics { contentDescription = "Hidden while guests are here" },
       verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
-    Text(time.format(DateTimeFormatter.ofPattern("HH:mm")), color = ApprovedHomePalette.Text,
+    Text(HouseholdClock.face(now, rememberUse24HourClock()), color = ApprovedHomePalette.Text,
         fontSize = 56.sp, lineHeight = 64.sp, fontWeight = FontWeight.Light)
-    Text(time.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault())),
+    Text(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault())),
         color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp)
   }
 }
