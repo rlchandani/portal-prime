@@ -260,6 +260,7 @@ object PresenceHub {
 
   /** Screen blanked outside the dream path (our own lockNow, power button). */
   private fun onScreenOff(c: Context) {
+    runCatching { SleepScheduler.onScreenOff(c) }.onFailure { Log.w(TAG, "the night put off for a call didn't begin", it) }
     // If we were confidently following the proxy, a screen-off means the room emptied or the
     // user left; report ABSENT. If we weren't confident (pinned frame), stay UNKNOWN.
     val confident = isConfident(c)

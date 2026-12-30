@@ -43,23 +43,25 @@ object ChimeScheduler {
   /** How soon the sun times are asked for again after a failed lookup. */
   internal const val GOLDEN_RETRY_MS = 30 * 60_000L
 
-  private const val RC_HOURLY = 2001
+  internal const val RC_HOURLY = 2001
   private const val RC_SUNRISE = 2002
   private const val RC_SUNSET = 2003
   internal const val RC_GOLDEN_RETRY = 2004
 
   private fun alarms(c: Context) = c.getSystemService(AlarmManager::class.java)
 
-  private fun pi(c: Context, action: String, rc: Int, create: Boolean): PendingIntent? {
+  private fun pi(c: Context, action: String, rc: Int, create: Boolean, dueMs: Long = 0L): PendingIntent? {
     val flags =
         (if (create) PendingIntent.FLAG_UPDATE_CURRENT else PendingIntent.FLAG_NO_CREATE) or
             PendingIntent.FLAG_IMMUTABLE
-    return PendingIntent.getBroadcast(
-        c, rc, Intent(c, ChimeReceiver::class.java).setAction(action), flags)
+    val intent = Intent(c, ChimeReceiver::class.java)
+    // FLAG_UPDATE_CURRENT puts the new time into an alarm that is already armed.
+    if (create) intent.putExtra(AlarmLateness.EXTRA_DUE, dueMs)
+    return PendingIntent.getBroadcast(c, rc, intent.setAction(action), flags)
   }
 
   private fun setAlarm(c: Context, atMs: Long, action: String, rc: Int) {
-    val p = pi(c, action, rc, create = true) ?: return
+    val p = pi(c, action, rc, create = true, dueMs = atMs) ?: return
     runCatching { alarms(c).setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, p) }
         .onFailure {
           runCatching { alarms(c).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, p) }

@@ -7,8 +7,10 @@
 package com.immortal.launcher
 
 import android.app.AlarmManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -96,6 +98,41 @@ class AppInUseStaysLitTest {
     interactive = false
     DreamPolicy.onImmortalDreamingStopped(context)
     assertNull(idle())
+  }
+
+  /** The handoff may be hours old ("Hey Jarvis" over Spotify): the screen must still go off by itself. */
+  @Test fun aSuppressedStopKeepsTheCountAndTheScreenStillGoesOff() = counting {
+    DreamPolicy.inStockHandoff = true
+    val due = idle()?.atMs
+    DreamPolicy.onImmortalDreamingStopped(context)
+    assertEquals(due, idle()?.atMs)
+    assertTrue("the frame stays away: $effects", effects.isEmpty())
+    SleepScheduler.onIdleElapsed(context)
+    assertEquals(listOf("lock"), effects)
+  }
+
+  @Test fun anAppOpenedUnderThePinnedCurtainEndsItsCount() = counting {
+    val portal = context
+    val curtain = object : PinnedScreensaverHost {
+      override var pinned = true
+      override var covered = true
+      override val context: Context get() = portal
+      override fun pinCurrent() = false
+      override fun release() { pinned = false; covered = false }
+      override fun showFrame() = false
+      override fun windowsChanged() = Unit
+      override fun nativeDreamAttached() = Unit
+      override fun nativeDreamDetached() = Unit
+      override fun status(): JSONObject = JSONObject()
+    }
+    PinnedAppScreensaver.attach(curtain)
+    try {
+      assertTrue(ImmortalDreamNavigation.dismissForNavigation())
+      assertNull(idle())
+    } finally {
+      PinnedAppScreensaver.detach(curtain)
+      PinnedAppScreensaver.release()
+    }
   }
 
   @Test fun aDreamThatComesStraightBackKeepsCounting() = counting {

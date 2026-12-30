@@ -32,7 +32,8 @@ import java.util.TimeZone
  * This is a deliberately small RFC 5545 reader: it handles line-unfolding, the
  * common `DTSTART`/`DTEND` forms (UTC `Z`, `TZID=`, floating, and all-day `VALUE=DATE`),
  * `SUMMARY`/`LOCATION` with text escapes, and the recurrence rules people actually
- * use (`RRULE` with `FREQ`/`INTERVAL`/`COUNT`/`UNTIL`, weekly `BYDAY`, plus `EXDATE`
+ * use (`RRULE` with `FREQ`/`INTERVAL`/`COUNT`/`UNTIL`, weekly `BYDAY`, the days of
+ * monthly and yearly rules, [CalendarRepeatDays], plus `EXDATE`
  * exclusions and moved or cancelled single instances, [CalendarExceptions]). Events explicitly marked `STATUS:CANCELLED` are omitted. Anything it
  * can't make sense of is skipped rather than crashing, and a
  * malformed recurrence falls back to showing the event once — the frame degrades
@@ -315,7 +316,8 @@ object CalendarFeed {
       val starts = if (event.rrule.isNullOrBlank()) listOf(event.start)
           else if (event.rules != null) CalendarNamedZone.expand(event.rules, event.start, event.rrule, event.exdates,
               horizonEnd, earliestStart, work)
-          else expandRecurrence(event.start, event.rrule, event.exdates, horizonEnd, earliestStart, event.zone, work)
+          else expandRecurrence(event.start, event.rrule, event.exdates, horizonEnd, earliestStart, event.zone, work,
+              portal = document.zone.takeIf { !event.allDay && event.zone.id == "UTC" })
       for (start in starts) {
         if (!event.rrule.isNullOrBlank() && event.leavesOut(start)) continue
         val end = if (event.allDayDays != null) {
@@ -439,9 +441,9 @@ object CalendarFeed {
 
   /**
    * Expand an RRULE into occurrence start-times up to [horizonEnd]. Supports the
-   * common shapes (FREQ DAILY/WEEKLY/MONTHLY/YEARLY, INTERVAL, COUNT, UNTIL, and
-   * weekly BYDAY); on anything unexpected it falls back to a single occurrence so the
-   * event still shows once.
+   * common shapes (FREQ DAILY/WEEKLY/MONTHLY/YEARLY, INTERVAL, COUNT, UNTIL,
+   * weekly BYDAY, and the days [CalendarRepeatDays] reads); on anything unexpected it
+   * falls back to a single occurrence so the event still shows once.
    */
   internal fun expandRecurrence(
       start: Long,
@@ -452,6 +454,8 @@ object CalendarFeed {
       zone: TimeZone = TimeZone.getDefault(),
       /** Stops the expansion, keeping what it has, when it runs out. */
       work: CalendarWork? = null,
+      /** The Portal's zone, only for a start written in UTC ([CalendarRepeatDays.of]). */
+      portal: TimeZone? = null,
   ): List<Long> =
       runCatching {
             val rules =
@@ -538,6 +542,13 @@ object CalendarFeed {
                 advanceCalendar(weekStart, Calendar.DAY_OF_MONTH, 7L * interval)
               }
               return@runCatching out
+            }
+
+            CalendarRepeatDays.of(rules, start, zone, portal)?.let { days ->
+              // An UNTIL that is only a date ends with that day where the days are counted.
+              val end = rules["UNTIL"]?.let { parseUntil(it, days.zone) }
+              return@runCatching days.expand(start,
+                  CalendarRepeatDays.Limits(interval, count, end, exSet, horizonEnd, notBefore, work))
             }
 
             val skipped = recurrencePeriodsBefore(cal, notBefore, freq, interval)

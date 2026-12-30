@@ -49,11 +49,10 @@ internal object TimerFavouritesConfig {
     if (after != before) prefs(c).edit().putString(KEY_USED, TimerFavourites.encode(after)).apply()
   }
 
-  /** Damaged data counts as none; the next start then begins a new list. The log never says what was in it. */
-  private fun used(c: Context): List<TimerFavourite> = runCatching {
-    prefs(c).getString(KEY_USED, null)?.let(TimerFavourites::decode).orEmpty()
-  }.getOrElse {
-    Log.w(TAG, "timers used often are unreadable: ${it.javaClass.simpleName}")
-    emptyList()
+  /** Those that can be read. The log never says what was in it. */
+  private fun used(c: Context): List<TimerFavourite> {
+    val found = TimerFavourites.read(prefs(c).getString(KEY_USED, null))
+    if (found.damaged) Log.w(TAG, "timers used often are damaged: ${found.rows.size} could be read")
+    return found.rows
   }
 }

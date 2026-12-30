@@ -183,20 +183,25 @@ object FleetConfig {
   /**
    * Apply a kit-written `provision.json` (`{name?, enabled?}`) if present, then
    * delete it. Called from [FleetAgentService.ensureRunning] on start/boot.
-   * Returns true if a file was found and consumed.
+   * Returns true if a file was found and consumed. One that can't be read (the kit may still be writing it) stays, with
+   * nothing of it applied, and is tried again at the next start.
    */
   @Synchronized
   fun applyPendingProvisioning(c: Context): Boolean {
     val f = File(fleetDir(c), "provision.json")
     if (!f.exists()) return false
-    runCatching {
+    val (name, enabled) = try {
       val o = JSONObject(f.readText())
-      if (o.has("name")) setName(c, o.getString("name"))
-      if (o.has("enabled")) setEnabled(c, o.getBoolean("enabled"))
-      // Once enabled, force a token to exist so the manifest carries it for the kit.
-      if (isEnabled(c)) token(c)
+      Pair(if (o.has("name")) o.getString("name") else null, if (o.has("enabled")) o.getBoolean("enabled") else null)
+    } catch (e: Exception) {
+      warn("provision.json can't be read; kept for the next start (${e.javaClass.simpleName})")
+      return false
     }
-    runCatching { f.delete() }
+    name?.let { setName(c, it) }
+    enabled?.let { setEnabled(c, it) }
+    // Once enabled, force a token to exist so the manifest carries it for the kit.
+    if (isEnabled(c)) token(c)
+    if (!f.delete()) warn("provision.json couldn't be deleted; it is applied again at the next start")
     writeManifest(c)
     return true
   }

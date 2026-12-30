@@ -443,6 +443,27 @@ class SavedRowsTest {
     assertFalse(SavedFiles.aside(file).exists())
   }
 
+  @Test fun `a new release does not start the thirty days again`() {
+    val before = SavedRows.CLOCK_SET_MS - 24 * 60 * 60_000L
+    val store = Store("immortal_news", "feeds", "[]")
+    store.prefs.edit().putString("feeds_damaged", "not-json").putLong("feeds_damaged_at", before).apply()
+    val context = Mockito.mock(Context::class.java)
+    val others = ScreensaverTestPrefs()
+    Mockito.`when`(context.getSharedPreferences(Mockito.anyString(), Mockito.anyInt())).thenAnswer { call ->
+      if (call.getArgument<String>(0) == "immortal_news") store.prefs else others
+    }
+    val kept = SavedFiles.aside(File(folder.root, "household_list.json")).apply { writeText("Secret"); setLastModified(before) }
+    for (now in listOf(SavedRows.CLOCK_SET_MS, before + SavedRows.KEPT_MS - 1_000)) {
+      SavedRows.dropOld(context, now)
+      SavedFiles.dropOld(folder.root, now)
+      assertTrue(store.aside() == "not-json" && kept.exists())
+    }
+    SavedRows.dropOld(context, before + SavedRows.KEPT_MS)
+    SavedFiles.dropOld(folder.root, before + SavedRows.KEPT_MS)
+    assertNull(store.aside())
+    assertFalse(kept.exists())
+  }
+
   private class Store(file: String, private val key: String, raw: String) {
     val prefs = ScreensaverTestPrefs(mapOf(key to raw))
     val context: Context = Mockito.mock(Context::class.java)

@@ -71,7 +71,7 @@ internal object AlarmRinging {
     if (ring == null && !force) return null
     silence(context)
     WakeLightState.noteAttended()
-    AlarmLedgerStore.edit(context) { it.ringAnswered() }
+    AlarmLedgerStore.edit(context) { it.ringStopped() }
     ScreenOwner.ownerEnded(context, attended = true)
     BriefingLauncher.afterWake(context)
     return ring

@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
  * rules from the feasibility doc:
  * - media may open only while this screen is started, with the screen awake;
  * - leaving it (Back, Home, another app, screen off) ends the call and closes camera and mic now;
- * - a ringing alarm or the sunrise light over it only pauses the camera ([CallUnderWaking]).
+ * - a ringing alarm over it only pauses the camera ([CallUnderWaking]).
  */
 class CallActivity : ComponentActivity() {
   private val motion = mutableStateOf(false)
@@ -45,6 +45,9 @@ class CallActivity : ComponentActivity() {
       if (intent.action == Intent.ACTION_SCREEN_OFF) endIfActive("screen off") else { updateMotion(); reportShown() }
     }
   }
+  private val watch = CallScreenWatch(
+      listen = { registerReceiver(screen, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON) }) },
+      drop = { runCatching { unregisterReceiver(screen) }.onFailure { Log.w(TAG, "screen listener not removed", it) } })
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -70,14 +73,16 @@ class CallActivity : ComponentActivity() {
   override fun onStart() {
     super.onStart()
     stopped = false
+    CallUnderWaking.callPageShown()
     CallMediaHub.foreground(true)
     Calling.dispatch(CallEvent.Covered(false))
-    registerReceiver(screen, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON) })
+    watch.pageStarted()
   }
 
   override fun onResume() {
     super.onResume()
     resumed = true
+    CallUnderWaking.callPageShown()
     applyToolsDisplayBars(this)
     updateMotion()
     reportShown()
@@ -89,6 +94,11 @@ class CallActivity : ComponentActivity() {
       Calling.dispatch(CallEvent.Shown(Calling.now()))
   }
 
+  override fun onUserLeaveHint() {
+    super.onUserLeaveHint()
+    CallUnderWaking.callPageLeft()
+  }
+
   override fun onPause() {
     resumed = false
     updateMotion()
@@ -96,17 +106,23 @@ class CallActivity : ComponentActivity() {
   }
 
   override fun onStop() {
-    runCatching { unregisterReceiver(screen) }
     CallMediaHub.foreground(false)
     stopped = true
     // A finishing screen (the last call's ended card closing) can stop after the next call's screen
     // has started: it must not end that new call. Leaving a live call (Home, another app) still does.
+    var covered = false
     if (!isChangingConfigurations && !isFinishing) {
-      if (CallUnderWaking.keeps(Calling.state.value.call)) Calling.dispatch(CallEvent.Covered(true))
-      else endIfActive("left the call screen")
+      covered = CallUnderWaking.keeps(Calling.state.value.call)
+      if (covered) Calling.dispatch(CallEvent.Covered(true)) else endIfActive("left the call screen")
     }
+    watch.pageStopped(covered)
     if (Calling.state.value.call == null) finish()
     super.onStop()
+  }
+
+  override fun onDestroy() {
+    watch.end()
+    super.onDestroy()
   }
 
   override fun onTrimMemory(level: Int) {

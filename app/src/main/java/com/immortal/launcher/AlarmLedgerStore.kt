@@ -30,6 +30,9 @@ internal object AlarmLedgerStore {
   /** The settings first read by this process, and when their file was last written before that. */
   private var firstRead: Pair<SharedPreferences, Long>? = null
 
+  /** Alarm settings saved last after that, but before this process: the ledger never heard of it. By name, with their time. */
+  private var unheard: Map<String, Long> = emptyMap()
+
   /** The ledger's settings while the disk has refused their newest values: only this process knows those. */
   private var behind: SharedPreferences? = null
 
@@ -43,7 +46,12 @@ internal object AlarmLedgerStore {
     val prefs = prefs(context)
     val raw = prefs.getString(KEY, null)
     // Once read: Android has then put back its older copy if a write was cut off, and nothing is written before a read.
-    if (firstRead?.first !== prefs) firstRead = prefs to fileTime(context)
+    if (firstRead?.first !== prefs) {
+      val written = fileTime(context)
+      firstRead = prefs to written
+      unheard = if (raw == null) emptyMap() else listOf(AlarmConfig.PREFS, MoreAlarms.PREFS)
+          .associateWith { settingsTime(context, it) }.filterValues { it > written }
+    }
     AlarmLedgerCodec.decode(raw).also { state.value = it }
   }
 
@@ -52,6 +60,18 @@ internal object AlarmLedgerStore {
     load(context)
     firstRead?.second ?: 0L
   }
+
+  /**
+   * Whether alarm settings [name] are still as they were saved after the ledger this process started with, so what it
+   * says of them may be old. A save by this process ends that: the ledger hears of it.
+   */
+  fun mayBeBehind(context: Context, name: String): Boolean = synchronized(lock) {
+    load(context)
+    unheard[name]?.let { it == settingsTime(context, name) } ?: false
+  }
+
+  private fun settingsTime(context: Context, name: String): Long =
+      runCatching { WakeHereCopy.prefsFile(context, name)?.lastModified() }.getOrNull() ?: 0L
 
   private fun fileTime(context: Context): Long = runCatching {
     WakeHereCopy.prefsFile(context, PREFS)?.takeUnless { File(it.path + ".bak").exists() }?.lastModified()
@@ -110,6 +130,7 @@ internal object AlarmLedgerCodec {
           .put("earlier", array(it.earlier, ::missed))) } }
       .put("missed", array(l.missed, ::missed))
       .apply { if (l.keptOff.isNotEmpty()) put("off", JSONArray(l.keptOff.sorted())) }
+      .apply { l.lightWaiting?.let { put("lightWaiting", missed(it)) } }
       .toString()
 
   fun decode(raw: String?): AlarmLedger {
@@ -125,7 +146,8 @@ internal object AlarmLedgerCodec {
               items(it.optJSONArray("earlier"), ::missed)) }.getOrNull() },
         missed = items(o.optJSONArray("missed"), ::missed),
         keptOff = o.optJSONArray("off")?.let { ids -> (0 until ids.length()).mapNotNull { ids.opt(it) as? Int }.toSet() }
-            .orEmpty())
+            .orEmpty(),
+        lightWaiting = o.optJSONObject("lightWaiting")?.let { runCatching { missed(it) }.getOrNull() })
   }
 
   private fun missed(m: AlarmLedger.Missed) = JSONObject().put("id", m.id).put("label", m.label).put("at", m.atMs)

@@ -53,7 +53,7 @@ internal object SavedFiles {
     for (name in NAMES) {
       val kept = aside(File(folder, name))
       if (!kept.isFile) continue
-      if (kept.lastModified() < SavedRows.CLOCK_SET_MS) kept.setLastModified(nowMs) // kept while the clock was behind
+      if (kept.lastModified() < SavedRows.CLOCK_SET_MS - SavedRows.KEPT_MS) kept.setLastModified(nowMs) // kept while the clock was behind
       else if (nowMs - kept.lastModified() >= SavedRows.KEPT_MS && !kept.delete())
         Log.w("SavedFiles", "${kept.name} couldn't be deleted")
     }

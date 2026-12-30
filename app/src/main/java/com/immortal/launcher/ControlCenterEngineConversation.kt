@@ -107,6 +107,7 @@ private fun CcEngine.planLoaded(ws: CcSocket, p: CcProtocol, value: JSONObject?)
   val local = host.loadPlan()
   val chosen = CcPlanStore.newest(ha, local)
   val source = when { chosen == null -> CcPlanSource.NONE; chosen === ha -> CcPlanSource.HOME_ASSISTANT; else -> CcPlanSource.THIS_PORTAL }
+  planAwaited = false
   planKept = true // what comes next is what was read, not an edit that couldn't be stored
   if (chosen != null && chosen === local) sendPlanToHa(chosen)
   if (chosen === ha && ha != null) host.savePlan(ha)

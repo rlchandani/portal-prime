@@ -13,6 +13,9 @@ import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -100,20 +103,47 @@ internal object CallRinger {
   private const val TAG = "HearthpaneCalling"
   private var track: AudioTrack? = null
   private val main by lazy { Handler(Looper.getMainLooper()) }
+  /** One thread, gone again when it has nothing to do. */
+  private val worker by lazy {
+    ThreadPoolExecutor(1, 1, WORKER_IDLE_S, TimeUnit.SECONDS, LinkedBlockingQueue()) { task ->
+      Thread(task, "hearthpane-ringtone").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }
+    }.apply { allowCoreThreadTimeOut(true) }
+  }
+  /** Replaceable so tests can count what is calculated. */
+  internal var prepared = PreparedRing(worker = { job ->
+    worker.execute { runCatching(job).onFailure { Log.w(TAG, "ringtone not prepared; calculated when needed", it) } }
+  })
+  /** Ends [keepReady]'s watch. Android holds preference listeners weakly, so this also keeps ours alive. */
+  private var stopWatching: (() -> Unit)? = null
+
+  /** Has the chosen ringtone calculated now and after each change of the setting, wherever it was made. */
+  fun keepReady(context: Context) {
+    val app = context.applicationContext ?: context
+    runCatching {
+      stopWatching?.invoke()
+      stopWatching = CallingConfig.observe(app) { prepare(app) }
+      prepare(app)
+    }.onFailure { Log.w(TAG, "ringtone not prepared; calculated when needed", it) }
+  }
+
+  private fun prepare(app: Context) {
+    runCatching { prepared.prepare { CallingConfig.load(app).tone } }
+        .onFailure { Log.w(TAG, "ringtone not prepared; calculated when needed", it) }
+  }
 
   fun ring(context: Context) {
     val config = CallingConfig.load(context)
-    play(CallingRingtones.render(config.tone), config.ringVolume, loop = true)
+    play(prepared.ring(config.tone), config.ringVolume, loop = true)
   }
 
-  fun chime(context: Context) = play(CallingRingtones.chime(), CallingConfig.load(context).ringVolume, loop = false)
+  fun chime(context: Context) = play(prepared.chime(), CallingConfig.load(context).ringVolume, loop = false)
 
   /**
    * The chime that warns "someone is about to see this room" (drop-in, Grandma auto-answer). It is promised as
    * never silent, so it ignores a 0 ring volume ([PRIVACY_MIN_PCT] floor) and plays on the alarm channel, which Do
    * Not Disturb and a muted ringer don't silence (found 2026-12-04: volume 0 skipped it entirely).
    */
-  fun privacyChime(context: Context) = play(CallingRingtones.chime(), privacyVolume(CallingConfig.load(context).ringVolume),
+  fun privacyChime(context: Context) = play(prepared.chime(), privacyVolume(CallingConfig.load(context).ringVolume),
       loop = false, usage = AudioAttributes.USAGE_ALARM)
 
   /** The privacy chime's volume: the ring volume, never below [PRIVACY_MIN_PCT]. Pure. */
@@ -123,7 +153,7 @@ internal object CallRinger {
 
   /** Settings › Ringtone preview: one period of [tone]. */
   fun preview(context: Context, tone: CallRingtone) =
-      play(CallingRingtones.render(tone), CallingConfig.load(context).ringVolume, loop = false)
+      play(prepared.ring(tone), CallingConfig.load(context).ringVolume, loop = false)
 
   fun stop() {
     val t = track ?: return
@@ -166,4 +196,5 @@ internal object CallRinger {
   private const val PERCENT = 100f
   private const val MS_PER_S = 1000L
   private const val TAIL_MS = 500L
+  private const val WORKER_IDLE_S = 10L
 }

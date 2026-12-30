@@ -729,6 +729,7 @@ internal fun LauncherScreen(
           // Bottom toasts centre beside the (draggable) Now Playing card so they never overlap the player.
           val toastSides = Modifier.padding(start = toastInsets.start, end = toastInsets.end, bottom = toastInsets.bottom)
           ShareHomeToasts(shareHome, Modifier.align(Alignment.BottomCenter).then(toastSides).padding(bottom = 96.dp))
+          HomeNoteSheet(shareHome, notePlacement, whosThereHome)
           HomeNoteChimeBubble(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = LauncherEdge))
           RoutineHomeToast(Modifier.align(Alignment.BottomCenter).then(toastSides).padding(bottom = 24.dp))
           ChoresCelebrationBanner(Modifier.align(Alignment.BottomCenter).then(toastSides))

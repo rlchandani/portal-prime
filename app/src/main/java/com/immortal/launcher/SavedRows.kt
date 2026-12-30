@@ -23,7 +23,11 @@ internal object SavedRows {
   private const val ASIDE = "_damaged"
   private const val ASIDE_AT = "_damaged_at"
   const val KEPT_MS = 30L * 24 * 60 * 60_000
-  /** 30 December 2026, when this was written: a clock before it isn't set yet (it can be behind at boot). */
+  private const val AHEAD_MS = 24L * 60 * 60_000
+  /**
+   * 30 December 2026: a clock before it isn't set yet (it can be behind at boot). The only such date, for every store.
+   * The version bump sets it to the start of the release's day (UTC). What was dated before it may still be right.
+   */
   const val CLOCK_SET_MS = 1_798_588_800_000L
 
   /** Every preference file and key whose damaged text is kept. */
@@ -110,6 +114,26 @@ internal object SavedRows {
     if (prefs.contains(key + ASIDE)) prefs.edit().remove(key + ASIDE).remove(key + ASIDE_AT).apply()
   }
 
+  /**
+   * The date of something kept for [keepMs]. Dated while the clock wasn't set yet, it counts from now on once that is; a
+   * date less than [keepMs] before [CLOCK_SET_MS] may be right and stays. So does one up to a day ahead; further ahead
+   * the clock was wrong, and it would be kept far too long. That date stays beside the new one, and counts again once
+   * the clock has reached it: maybe it was this clock that was behind.
+   */
+  fun dated(date: Dated, nowMs: Long, keepMs: Long): Dated {
+    val (atMs, laterMs) = date
+    return when {
+      nowMs < CLOCK_SET_MS -> date
+      laterMs != null && laterMs <= nowMs -> Dated(maxOf(atMs, laterMs))
+      atMs > nowMs + AHEAD_MS -> Dated(nowMs, maxOf(atMs, laterMs ?: atMs))
+      atMs < CLOCK_SET_MS - keepMs -> Dated(nowMs, laterMs)
+      else -> date
+    }
+  }
+
+  /** A date, and the later one it replaced while that was far ahead of the clock. */
+  data class Dated(val atMs: Long, val laterMs: Long? = null)
+
   /** Not for a backup: a kept text may have an address with its password. */
   fun isKept(key: String): Boolean = key.endsWith(ASIDE) || key.endsWith(ASIDE_AT)
 
@@ -123,7 +147,7 @@ internal object SavedRows {
       val prefs = context.getSharedPreferences(file, Context.MODE_PRIVATE)
       if (!prefs.contains(key + ASIDE)) continue
       val at = prefs.getLong(key + ASIDE_AT, 0L)
-      if (at < CLOCK_SET_MS) prefs.edit().putLong(key + ASIDE_AT, nowMs).apply()
+      if (at < CLOCK_SET_MS - KEPT_MS) prefs.edit().putLong(key + ASIDE_AT, nowMs).apply()
       else if (nowMs - at >= KEPT_MS) dropKept(prefs, key)
     }
   }

@@ -245,9 +245,10 @@ private fun Sparkline(points: List<Double>, up: Boolean, modifier: Modifier = Mo
   }
 }
 
-/** Compact USD formatting: whole dollars for big prices, cents for sub-$100 (e.g. altcoins). */
-private fun formatUsd(v: Double): String =
+/** "–" without a price. Compact USD formatting: whole dollars for big prices, cents for sub-$100 (e.g. altcoins). */
+internal fun formatUsd(v: Double): String =
     when {
+      !v.isFinite() -> "–"
       v >= 1000 -> "$%,.0f".format(v)
       v >= 1 -> "$%,.2f".format(v)
       else -> "$%.4f".format(v)

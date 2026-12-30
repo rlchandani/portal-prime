@@ -126,7 +126,7 @@ private fun GuestModeControls(mode: GuestModeState, onStart: (GuestSchedule) -> 
 /** The primary choice spans the width; the timed choices share the row below (no orphaned half button). */
 @Composable
 private fun GuestStartButtons(onStart: (GuestSchedule) -> Unit) {
-  val choices = GuestStartChoices.choices
+  val choices = GuestStartChoices.choices(rememberUse24HourClock())
   Column(verticalArrangement = Arrangement.spacedBy(GuestCardLayout.CHOICE_GAP_DP.dp)) {
     GuestCardLayout.choiceRows(choices.size).forEach { row ->
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GuestCardLayout.CHOICE_GAP_DP.dp)) {

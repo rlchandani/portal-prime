@@ -19,7 +19,7 @@ import org.mockito.Mockito
 class MusicHistoryClearTest {
   private val key = ByteArray(32) { 7 }
   private val portals = mutableListOf<Portal>()
-  private var trueMs = 1_800_000_000_000L
+  private var trueMs = SavedRows.CLOCK_SET_MS + 16L * 24 * 60 * 60_000
   private var songs = 0
 
   private inner class Portal(val name: String, var aheadMs: Long = 0L) {
@@ -69,6 +69,25 @@ class MusicHistoryClearTest {
     assertEquals(setOf("vid00000001", "vid00000002", "vid00000003"), ids(store(prefs).also { it.load() }))
     val ahead = MusicHistoryCodec.encodeList(listOf(song(1), song(2, at = trueMs + DAY)))
     assertEquals("A play from the future still goes", listOf(song(1)), MusicHistoryCodec.decodeList(ahead, trueMs))
+  }
+
+  @Test fun aClearWhileTheClockIsBehindEmptiesTheHistoryHere() {
+    val prefs = ScreensaverTestPrefs(mapOf("plays_v1" to MusicHistoryCodec.encodeList(listOf(song(1), song(2)))))
+    val behind = store(prefs, now = DAY).also { it.load() }
+    behind.receive(MusicHistoryCodec.CHANGE, MusicHistoryCodec.encodeChange(MusicHistoryCodec.Change.Clear(DAY)))
+    assertEquals("Another Portal's clear says until when", 2, ids(behind).size)
+    behind.clear()
+    assertTrue(ids(behind).isEmpty())
+    assertTrue(ids(store(prefs).also { it.load() }).isEmpty())
+  }
+
+  @Test fun aClearAlsoTakesASongFromAPortalWhoseClockIsALittleAhead() {
+    val prefs = ScreensaverTestPrefs(mapOf("plays_v1" to MusicHistoryCodec.encodeList(listOf(song(1), song(2, at = trueMs + MINUTE)))))
+    val store = store(prefs).also { it.load() }
+    assertEquals(2, ids(store).size)
+    store.clear()
+    assertTrue(ids(store).isEmpty())
+    assertTrue(ids(store(prefs).also { it.load() }).isEmpty())
   }
 
   @Test fun aDamagedHistoryKeepsItsReadableSongsAndTheTextUntilSomethingIsRemoved() {

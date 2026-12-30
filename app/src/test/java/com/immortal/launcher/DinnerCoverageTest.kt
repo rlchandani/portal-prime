@@ -152,6 +152,7 @@ class DinnerCoverageTest {
   @Test fun peersCodecValidatesAndKeepsUnknownFlagsNull() {
     val list = listOf(DinnerPeer("a", "Kitchen", 10, null, true), DinnerPeer("b", "Den", 20, false, null))
     assertEquals(list, DinnerPeers.decode(DinnerPeers.encode(list)))
+    assertEquals("Those before a break stay", list, DinnerPeers.decode(DinnerPeers.encode(list).dropLast(1) + ",{\"id"))
     val raw = JSONArray().put("x").put(JSONObject().put("id", "bad id").put("name", "N"))
         .put(JSONObject().put("id", "c").put("name", " ")).put(JSONObject().put("id", "d").put("name", "Dup").put("quiet", "yes"))
         .put(JSONObject().put("id", "d").put("name", "Dup again"))

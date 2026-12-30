@@ -33,6 +33,8 @@ import kotlinx.coroutines.launch
  */
 class CallMessageActivity : ComponentActivity() {
   private var composer: CallMessageComposer? = null
+  /** Held in the store until this screen is gone. */
+  private var playingId: String? = null
   private val screen = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) { if (intent.action == Intent.ACTION_SCREEN_OFF) finish() }
   }
@@ -43,6 +45,9 @@ class CallMessageActivity : ComponentActivity() {
     applyToolsDisplayBars(this)
     val msgId = intent.getStringExtra(EXTRA_MESSAGE)
     if (msgId != null) {
+      // Before it counts as watched: a new message arriving now must not take its place.
+      CallMessageStore.openPlaying(msgId)
+      playingId = msgId
       // Playback open: the message store's first-open load (index read + prune + file sweep) must not block the UI
       // thread. Show the neutral video background, load off-main via the same helper every sibling screen uses, then
       // compose the player. (The compose/record branch below also loads the store off-main, after composing — safe
@@ -50,8 +55,9 @@ class CallMessageActivity : ComponentActivity() {
       setContent { ProvideHearthpaneTouchTargets { Box(Modifier.fillMaxSize().background(CallColors.VideoBg)) {} } }
       lifecycleScope.launch {
         CallMessageStore.ensureLoadedOffMain(this@CallMessageActivity)
+        // First: it waits for a message that is just being stored, so one that went for it isn't found below.
+        CallMessageStore.markSeen(this@CallMessageActivity, msgId)
         val m = CallMessageStore.messages.value.firstOrNull { it.id == msgId } ?: run { finish(); return@launch }
-        CallMessageStore.markSeen(this@CallMessageActivity, m.id)
         setContent { ProvideHearthpaneTouchTargets { Box(Modifier.fillMaxSize().background(CallColors.VideoBg)) { CallMessagePlayScreen(m, onClose = ::finish) } } }
       }
       return
@@ -95,6 +101,8 @@ class CallMessageActivity : ComponentActivity() {
   }
 
   override fun onDestroy() {
+    playingId?.let(CallMessageStore::closePlaying)
+    playingId = null
     composer?.release()
     composer = null
     super.onDestroy()

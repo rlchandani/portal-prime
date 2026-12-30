@@ -16,6 +16,13 @@ class GuestCardLayoutTest {
     assertEquals(listOf(listOf(0), listOf(1, 2)), GuestCardLayout.choiceRows(3))
   }
 
+  @Test fun tomorrowsTimeIsInTheHouseholdsClock() {
+    fun tomorrow(use24: Boolean) = GuestStartChoices.choices(use24, java.util.Locale.US)
+        .single { it.second == GuestSchedule.UntilTomorrow(11, 0) }.first
+    assertEquals("Until tomorrow 11:00 AM", tomorrow(use24 = false))
+    assertEquals("Until tomorrow 11:00", tomorrow(use24 = true))
+  }
+
   @Test fun everyChoiceAppearsOnceInOrder() {
     for (n in 0..5) assertEquals((0 until n).toList(), GuestCardLayout.choiceRows(n).flatten())
     assertEquals(listOf(listOf(0)), GuestCardLayout.choiceRows(1))

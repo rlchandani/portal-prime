@@ -95,6 +95,15 @@ class AlarmHourFieldTest {
     }
   }
 
+  /** The turned Mini's keyboard covered the lower edge of the message. */
+  @Test fun anErrorAtTheFieldIsScrolledIntoViewWithTheField() {
+    val field = File("src/main/java/com/immortal/launcher/ApprovedToolsEveryday.kt").readText()
+        .substringAfter("internal fun EverydayNumberField(").substringBefore("internal fun EverydayCollectionPanes(")
+    val shown = field.substringAfter("bringIntoViewRequester(fieldAndError)").substringBefore("Spacer(")
+    assertTrue("ToolsField(title" in shown && "EverydayError(error)" in shown)
+    assertTrue("fieldAndError.bringIntoView()" in field.substringAfter("if (errorAtField && error != null) LaunchedEffect(error)"))
+  }
+
   @Test fun bothAlarmSheetsUseTheSharedField() {
     for (name in listOf("ApprovedToolsEveryday.kt", "ToolsOtherAlarms.kt")) {
       val source = File("src/main/java/com/immortal/launcher/$name").readText()

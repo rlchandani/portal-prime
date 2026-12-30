@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,16 +45,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
 import kotlinx.coroutines.delay
 
 /**
@@ -79,6 +81,7 @@ internal fun CallsHomeWidget(modifier: Modifier = Modifier, refreshPresence: Boo
     while (pageActive) { now = Calling.now(); delay(PRESENCE_TICK_MS) }
   }
   val use24 = rememberUse24HourClock()
+  val today = rememberWallClockDay(running = pageActive).value.index
   LaunchedEffect(Unit) { CallMessageStore.ensureLoadedOffMain(context) }
   val messages by CallMessageStore.messages.collectAsState()
   val missed = remember(history) { CallHistory.latestUnseenMissed(history) }
@@ -122,11 +125,11 @@ internal fun CallsHomeWidget(modifier: Modifier = Modifier, refreshPresence: Boo
           exit = shrinkVertically(tween(LINE_MS)) + fadeOut(tween(LINE_MS))) {
         when {
           message != null -> SmartLine(icon = "play", iconTint = ApprovedHomePalette.Text, name = message.fromName,
-              detail = "New message · ${CallsHomeLayout.shortTime(message.atMs, use24)}", action = "Play", scale = scale) {
+              what = "New message", time = CallDayLabel.text(message.atMs, today, use24), action = "Play", scale = scale) {
             CallingStore.markSeen(context); CallMessages.play(context, message.id)
           }
           missed != null -> SmartLine(icon = "phone", iconTint = MISSED_RED, name = missed.peerName,
-              detail = CallsHomeLayout.shortTime(missed.atMs, use24), action = "Call back", scale = scale) {
+              what = null, time = CallDayLabel.text(missed.atMs, today, use24), action = "Call back", scale = scale) {
             CallingStore.markSeen(context); Calling.dialFromTap(context, missed.peerId, CallKind.CALL, video = true)
           }
         }
@@ -213,23 +216,53 @@ private fun MissedBadge(count: Int, size: Dp, modifier: Modifier) {
   }
 }
 
-/** The one line at the bottom of the card: who, when, and the single thing to do about it. */
+/** The one line at the bottom of the card: who, [what] and when, and the single thing to do about it. */
 @Composable
-private fun SmartLine(icon: String, iconTint: Color, name: String, detail: String, action: String, scale: Float, onAction: () -> Unit) {
+private fun SmartLine(icon: String, iconTint: Color, name: String, what: String?, time: String, action: String, scale: Float,
+    onAction: () -> Unit) {
   Column {
     Spacer(Modifier.height((10 * scale).dp))
     Row(Modifier.fillMaxWidth().background(Color(0x33000000), RoundedCornerShape((24 * scale).dp))
         .padding(start = (20 * scale).dp, end = (10 * scale).dp, top = (8 * scale).dp, bottom = (8 * scale).dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy((12 * scale).dp)) {
       CallIcon(icon, iconTint, (24 * scale).dp)
-      Text(name, color = ApprovedHomePalette.Text, fontSize = (23 * scale).sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-          overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-      Text("· $detail", color = ApprovedHomePalette.Secondary, fontSize = (21 * scale).sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(1f))
+      SmartLineWords(name, what, time, scale, Modifier.weight(1f))
       CallPill(action, onAction, icon = if (action == "Play") "play" else "phone", style = CallButtonStyle.OK, size = CallButtonSize.SM)
     }
   }
 }
+
+/** The name and "New message · Sunday 2:14 PM" in the form that fits ([CallsHomeLayout.lineForm]); always read out whole. */
+@Composable
+private fun SmartLineWords(name: String, what: String?, time: String, scale: Float, modifier: Modifier) {
+  val full = if (what == null) time else "$what · $time"
+  val size = (21 * scale).sp
+  val gap = (12 * scale).dp
+  val measurer = rememberTextMeasurer()
+  val style = LocalTextStyle.current.merge(TextStyle(fontSize = size))
+  val density = LocalDensity.current
+  val (fullPx, timePx) = remember(full, time, measurer, style, density) {
+    listOf(full, time).map { measurer.measure("· $it", style, softWrap = false, maxLines = 1).size.width }
+  }
+  BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
+    val form = CallsHomeLayout.lineForm(constraints.maxWidth, with(density) { gap.roundToPx() }, fullPx, timePx)
+    val shown = if (form.timeOnly) time else full
+    val spoken = Modifier.semantics { contentDescription = full }
+    if (form.stacked) Column {
+      SmartLineName(name, scale, Modifier)
+      Text(shown, color = ApprovedHomePalette.Secondary, fontSize = size, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = spoken)
+    } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
+      SmartLineName(name, scale, Modifier.weight(1f, fill = false))
+      Text("· $shown", color = ApprovedHomePalette.Secondary, fontSize = size, maxLines = 1, overflow = TextOverflow.Ellipsis,
+          modifier = spoken.weight(1f))
+    }
+  }
+}
+
+@Composable
+private fun SmartLineName(name: String, scale: Float, modifier: Modifier) =
+    Text(name, color = ApprovedHomePalette.Text, fontSize = (23 * scale).sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+        overflow = TextOverflow.Ellipsis, modifier = modifier)
 
 /** The widget's pure rules, unit-tested (CallsHomeLayoutTest). */
 internal object CallsHomeLayout {
@@ -243,10 +276,22 @@ internal object CallsHomeLayout {
   /** "Calls", or "Calls · 3 online" once there is anyone to be online. */
   fun title(online: Int, rooms: Int): String = if (rooms == 0) "Calls" else "Calls · $online online"
 
-  /** A call or message time in Display › Time format ("14:05" / "2:05 PM"). */
-  fun shortTime(atMs: Long, use24: Boolean, timeZone: TimeZone = TimeZone.getDefault(),
-      locale: Locale = Locale.getDefault()): String =
-      SimpleDateFormat(if (use24) "HH:mm" else "h:mm a", locale).apply { this.timeZone = timeZone }.format(Date(atMs))
+  /** How the smart line shows its words: the name and the rest on two lines, and without "New message". */
+  data class LineForm(val stacked: Boolean, val timeOnly: Boolean)
+
+  /**
+   * The day must be readable. Beside the name the words get half of [room]; where that is too little they go under it,
+   * next to a button that is as tall as two lines. "New message" goes before anything of the day or time does.
+   * [full] and [time] are the widths of the words with and without it; all in one unit.
+   */
+  fun lineForm(room: Int, gap: Int, full: Int, time: Int): LineForm {
+    val half = (room - gap) / 2
+    return when {
+      full <= half -> LineForm(stacked = false, timeOnly = false)
+      time <= half -> LineForm(stacked = false, timeOnly = true)
+      else -> LineForm(stacked = true, timeOnly = full > room)
+    }
+  }
 
   /** Unseen missed calls per room id. */
   fun unseenMissedByPeer(history: List<CallHistoryEntry>): Map<String, Int> =

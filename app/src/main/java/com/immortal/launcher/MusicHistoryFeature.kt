@@ -53,7 +53,7 @@ internal object MusicHistoryFeature {
   /** Removes [videoId] from every Portal's history. */
   fun remove(context: Context, videoId: String) { app = context.applicationContext; store.remove(videoId) }
 
-  /** Clears every Portal's history up to now (a play elsewhere after this moment stays). */
+  /** Empties this Portal's history, and every other one's up to now (a play there after this moment stays). */
   fun clear(context: Context) { app = context.applicationContext; store.clear() }
 
   private fun onStarted(entry: YtQueueEntry) {

@@ -73,6 +73,7 @@ internal object SharedTimers {
       HouseholdBus.register(type) { c, m -> SharedTimerWire.decode(m.body, clock())?.let { onRemote(c, it) } }
     }
     HouseholdBus.register(SharedTimerWire.ASK) { c, _ -> onAsk(c) }
+    HouseholdBus.register(SharedTimerWire.OVER) { c, m -> SharedTimerWire.decodeOver(m.body)?.let { onOver(c, it) } }
     RemoteFeatureRoutes.register(ROUTE, SharedTimerRoute)
     runCatching { SharedTimerStartup.reconcile(app) }.onFailure { Log.w(TAG, "could not restore timers", it) }
     ask(app)
@@ -175,19 +176,31 @@ internal object SharedTimers {
     }
     when (result.outcome) {
       SharedTimerMerge.Outcome.APPLIED -> effects(context, result.before, incoming)
-      SharedTimerMerge.Outcome.STALE -> result.before?.let { correct(context, it) }
+      SharedTimerMerge.Outcome.STALE -> result.before?.let { answerStale(context, it, incoming) }
       SharedTimerMerge.Outcome.DUPLICATE, SharedTimerMerge.Outcome.REJECTED -> Unit
     }
   }
 
-  /** The sender has an older version (it missed a change while away); send it ours. */
-  private fun correct(context: Context, newer: SharedTimer) {
-    if (newer.settled) return // our own conclusion, no news for anybody
+  /**
+   * The sender has an older version (it missed a change while away); send ours. Every Portal hears the answer, so an
+   * ending only settled here is never sent as one: the timer may still run or ring in a third room.
+   */
+  private fun answerStale(context: Context, ours: SharedTimer, stale: SharedTimer) {
+    if (ours.settled && !SharedTimerMerge.missedResume(stale, ours.seq)) return // our own conclusion, no news for anybody
     val now = clock()
-    if (!due(lastCorrection[newer.id] ?: 0L, now, CORRECTION_MIN_MS)) return
+    val answer = if (ours.settled) "${SharedTimerWire.OVER} ${ours.id}" else ours.id // neither holds the other back
+    if (!due(lastCorrection[answer] ?: 0L, now, CORRECTION_MIN_MS)) return
     if (lastCorrection.size >= MAX_CORRECTION_ENTRIES) lastCorrection.clear() // ids of long-gone timers
-    lastCorrection[newer.id] = now
-    HouseholdBus.send(context, SharedTimerWire.UPDATE, SharedTimerWire.encode(newer, now))
+    lastCorrection[answer] = now
+    if (ours.settled) HouseholdBus.send(context, SharedTimerWire.OVER, SharedTimerWire.encodeOver(ours))
+    else HouseholdBus.send(context, SharedTimerWire.UPDATE, SharedTimerWire.encode(ours, now))
+  }
+
+  /** A paused timer has no alarm and no card, so leaving it out of the list is all. */
+  private fun onOver(context: Context, over: SharedTimerWire.Over): Unit = synchronized(lock) {
+    ensureLoaded(context)
+    val left = SharedTimerMerge.withoutMissedResume(mutable.value, over)
+    if (left.size != mutable.value.size) save(context, left)
   }
 
   /** At most once per [everyMs]. A clock set back behind [lastMs] must not silence it until then. */

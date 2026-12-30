@@ -112,7 +112,7 @@ class MemoryProfileStoreTest {
     val file = File(dir, MemoryProfileStore.REMOVALS)
     assertTrue(FleetSecretPaths.isBlocked(file))
     assertTrue(store.saveRemovals(MemoryRemovals()))
-    assertFalse(file.exists())
+    assertTrue("Neither the list nor its copy", dir.listFiles().isNullOrEmpty())
   }
 
   @Test fun aDamagedListOfWhatIsToGoCostsNothing() {
@@ -120,6 +120,35 @@ class MemoryProfileStoreTest {
     File(dir, MemoryProfileStore.REMOVALS).writeText("{\"v\":1,\"profi")
     assertEquals(MemoryRemovals(), store.loadRemovals())
     assertEquals(listOf(warriors), store.load(person)!!.facts)
+  }
+
+  @Test fun aDamagedListOfWhatIsToGoIsMadeGoodByItsCopy() {
+    val list = File(dir, MemoryProfileStore.REMOVALS)
+    val copy = File(dir, MemoryProfileStore.REMOVALS_COPY)
+    for (damage in listOf("", "not json", toGo.encode().dropLast(1), "{\"v\":2}")) {
+      store.saveRemovals(toGo)
+      list.writeText(damage)
+      assertEquals(damage, toGo, store.loadRemovals())
+    }
+    val some = "{\"v\":1,\"profiles\":{\"${person.token}\":5},\"facts\":{\"house"
+    list.writeText(some)
+    copy.writeText("{\"v\":1,\"usage\":[\"${person.token}\"],\"feedb")
+    assertEquals("Both damaged: what each still says",
+        MemoryRemovals(profiles = mapOf(person to 5L), usage = setOf(person)), store.loadRemovals())
+
+    list.delete()
+    copy.writeText(toGo.encode())
+    assertEquals("Done before the copy went: it doesn't count", MemoryRemovals(), store.loadRemovals())
+  }
+
+  @Test fun whatOnlyTheDamagedListSaysIsToGoCountsBesideAWholeCopy() {
+    val late = MemoryScope.Person("p2")
+    val list = File(dir, MemoryProfileStore.REMOVALS)
+    store.saveRemovals(toGo)
+    list.writeText("{\"v\":1,\"profiles\":{\"${late.token}\":9},\"facts\":{\"house")
+    assertEquals(toGo.copy(profiles = mapOf(person to 5L, late to 9L)), store.loadRemovals())
+    list.writeText("{\"v\":1,\"wiped\":[\"foryou\"],\"x")
+    assertEquals("A file written since stays", setOf("usage", "foryou"), store.loadRemovals()!!.wiped)
   }
 
   @Test fun aListOfWhatIsToGoThatCannotBeReadIsNotAnEmptyOne() {

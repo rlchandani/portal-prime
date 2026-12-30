@@ -15,5 +15,12 @@ internal object CallInProgress {
   @Volatile var id: String? = null
     private set
 
-  fun follow(state: CallState) { id = state.call?.id }
+  /** People are talking on it. This can't get stuck: a call that loses its connection ends by itself. */
+  @Volatile var connected: Boolean = false
+    private set
+
+  fun follow(state: CallState) {
+    connected = state.call?.phase?.connected == true
+    id = state.call?.id
+  }
 }

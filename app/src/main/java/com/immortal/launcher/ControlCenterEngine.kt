@@ -57,6 +57,8 @@ internal class CcEngine(
   var planResolved = false
   /** The plan on screen is stored on this Portal. */
   var planKept = true
+  /** Not stored here, so Home Assistant's answer decides whether the plan is saved at all. */
+  var planAwaited = false
   var calls: Map<String, CcCallInfo> = emptyMap()
   /** Waiting `camera/stream` answers by request key (engine thread only). */
   var streams: Map<String, (String?) -> Unit> = emptyMap()
@@ -126,6 +128,7 @@ internal class CcEngine(
     protocol = null; subscribed = null; parts = emptyMap(); planResolved = false
     failCalls()
     failStreams()
+    planUnanswered()
   }
 
   /** Calls in flight die with their socket: show HA's state again (as for a refusal), then tell the caller. */
@@ -170,6 +173,7 @@ internal class CcEngine(
     heartbeat?.cancel(); heartbeat = null
     failCalls()
     failStreams()
+    planUnanswered()
   }
 
   fun scheduleRetry(gen: Long, phase: CcPhase, delay: Long = CcBackoff.delayMs(attempt)) {

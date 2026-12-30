@@ -16,15 +16,15 @@ class StartupTimesTest {
 
   @Test fun theLineNamesTheWatchedStepsTheLongestAndTheTotal() {
     val times = StartupStepTimes { clockNs }
-    listOf("HouseholdBus" to 40L, "HouseholdList" to 12L, "Chores" to 5L, "Reminders" to 3L).forEach { (name, ms) ->
+    listOf("Chimes" to 2L, "HouseholdBus" to 40L, "HouseholdList" to 12L, "Chores" to 5L, "Reminders" to 3L).forEach { (name, ms) ->
       times.time(name) { clockNs += ms * 1_000_000 }
     }
-    assertEquals("steps=4 all_us=60000 longest=HouseholdBus longest_us=40000 three_us=20000 " +
-        "HouseholdList_us=12000 Chores_us=5000 Reminders_us=3000", times.line())
+    assertEquals("steps=5 all_us=62000 longest=HouseholdBus longest_us=40000 three_us=20000 " +
+        "HouseholdList_us=12000 Chores_us=5000 Reminders_us=3000 Chimes_us=2000", times.line())
   }
 
   @Test fun aStepThatNeverRanCountsAsNothing() {
-    assertEquals("steps=0 all_us=0 longest=- longest_us=0 three_us=0 HouseholdList_us=0 Chores_us=0 Reminders_us=0",
+    assertEquals("steps=0 all_us=0 longest=- longest_us=0 three_us=0 HouseholdList_us=0 Chores_us=0 Reminders_us=0 Chimes_us=0",
         StartupStepTimes { clockNs }.line())
   }
 
@@ -41,7 +41,7 @@ class StartupTimesTest {
   @Test fun theWatchedNamesAreStillSteps() {
     val app = listOf("src/main/java", "app/src/main/java").map { java.io.File(it, "com/immortal/launcher/ImmortalApp.kt") }
         .first { it.exists() }.readText()
-    StartupStepTimes.WATCHED.forEach { assertTrue(it, "StartupStep(\"$it\")" in app) }
+    (StartupStepTimes.WATCHED + StartupStepTimes.CHIMES).forEach { assertTrue(it, "StartupStep(\"$it\")" in app) }
   }
 
   @Test fun mainBlocksKeepTheLongestAndCountTheSlowOnes() {

@@ -58,7 +58,13 @@ internal class MusicHistoryStore(
     clearToRepeat()?.let { tell(MusicHistoryCodec.CHANGE, MusicHistoryCodec.encodeChange(MusicHistoryCodec.Change.ClearAgain(it))) }
   }
 
-  fun clear() = MusicHistoryCodec.Change.Clear(now()).let { apply(it); tell(MusicHistoryCodec.CHANGE, MusicHistoryCodec.encodeChange(it)) }
+  /** Here everything goes, also a song that seems to come from later because a clock is wrong. */
+  fun clear() {
+    val clear = MusicHistoryCodec.Change.Clear(now())
+    apply(clear)
+    change { emptyList() }
+    tell(MusicHistoryCodec.CHANGE, MusicHistoryCodec.encodeChange(clear))
+  }
 
   fun remove(videoId: String) =
       MusicHistoryCodec.Change.Remove(videoId).let { apply(it); tell(MusicHistoryCodec.CHANGE, MusicHistoryCodec.encodeChange(it)) }

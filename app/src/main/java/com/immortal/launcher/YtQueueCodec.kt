@@ -34,10 +34,10 @@ object YtQueueCodec {
       .apply { queue.unshuffledIds?.let { ids -> put("unshuffled", JSONArray(ids)) } }
       .toString()
 
-  /** The saved queue, or null when [json] is missing, corrupt, or from an unknown version. */
+  /** The saved queue, or null when [json] is missing, from an unknown version, or no song of it can be read. */
   fun decode(json: String?): YtPersistedQueue? {
     if (json.isNullOrBlank()) return null
-    val obj = runCatching { JSONObject(json) }.getOrNull() ?: return null
+    val obj = runCatching { JSONObject(json) }.getOrNull() ?: beforeTheBreak(json) ?: return null
     if (obj.optInt("v", -1) != VERSION) return null
     val entries = entries(obj.optJSONArray("entries"))
     val ids = entries.map { it.id }.toSet()
@@ -51,6 +51,17 @@ object YtQueueCodec {
         nextId = maxOf(obj.optLong("nextId", 1L), maxId + 1),
     )
     return YtPersistedQueue(queue, obj.optLong("position", 0L).coerceAtLeast(0L))
+  }
+
+  /** Of a text that breaks off: the members before the break, and the songs before it. */
+  private fun beforeTheBreak(json: String): JSONObject? {
+    // Inside a title the quotes would be escaped.
+    val songs = json.substringAfter("\"entries\":", "").ifEmpty { return null }
+    val read = SavedRows.readValues(songs) { it }.rows
+    if (read.isEmpty()) return null
+    val parts = JSONObject()
+    SavedRows.readMembers(json) { it }.rows.forEach { (name, value) -> parts.put(name, value) }
+    return parts.put("entries", JSONArray(read))
   }
 
   private fun entry(e: YtQueueEntry): JSONObject = JSONObject()

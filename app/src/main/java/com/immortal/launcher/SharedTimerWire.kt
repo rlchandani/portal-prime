@@ -21,6 +21,9 @@ import org.json.JSONObject
  *   [SharedTimer.RING_TIMEOUT_MS] nor starts that time, or the memory of an ending, anew.
  * - `timer_ask` `{}`: a Portal that just started or got its network back asks the others to resend their live timers
  *   and recent endings ([SharedTimerMerge.toTell]).
+ * - `timer_over` `{i, q}`: that timer rang out unanswered as version `q`, told to a room that still has it paused from
+ *   before a resume it missed. It only takes such a paused copy away ([SharedTimerMerge.withoutMissedResume]). A type of
+ *   its own, because everybody hears it: Portals that don't know it drop it unread, and no ring ends by it.
  * The bus already checks signature, freshness and replay; decoders still treat every field as untrusted.
  */
 internal object SharedTimerWire {
@@ -28,6 +31,7 @@ internal object SharedTimerWire {
   const val UPDATE = "timer_update"
   const val DONE = "timer_done"
   const val ASK = "timer_ask"
+  const val OVER = "timer_over"
   /** Messages that carry one timer. */
   val TIMER_TYPES = listOf(SET, UPDATE, DONE)
 
@@ -71,6 +75,16 @@ internal object SharedTimerWire {
         state = state, seq = seq, by = by, changedAtMs = nowMs - age,
         // Older Portals also send the endings they only settled by themselves, and can't say so.
         settled = state == SharedTimerState.DONE && !b.has("age"))
+  }
+
+  /** Timer [id] is over since version [seq]; see [OVER]. */
+  data class Over(val id: String, val seq: Long)
+
+  fun encodeOver(ended: SharedTimer): JSONObject = JSONObject().put("i", ended.id).put("q", ended.seq)
+
+  fun decodeOver(b: JSONObject): Over? {
+    val id = (b.opt("i") as? String)?.takeIf(::isId) ?: return null
+    return Over(id, number(b.opt("q"))?.takeIf { it in 1L..MAX_SEQ } ?: return null)
   }
 
   fun isOrigin(text: String?): Boolean = text == SharedTimer.PHONE_ORIGIN || DinnerWire.isDeviceId(text)

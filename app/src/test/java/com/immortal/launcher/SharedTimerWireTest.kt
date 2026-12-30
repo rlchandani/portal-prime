@@ -90,8 +90,19 @@ class SharedTimerWireTest {
   }
 
   @Test fun messageTypesAreValidBusTypes() {
-    (SharedTimerWire.TIMER_TYPES + SharedTimerWire.ASK).forEach { type ->
+    (SharedTimerWire.TIMER_TYPES + SharedTimerWire.ASK + SharedTimerWire.OVER).forEach { type ->
       assertNotNull(type, HouseholdMessage.encodeOrNull(HouseholdMessage(type, kitchen, 1L, "nonce1", JSONObject()), ByteArray(32)))
+    }
+  }
+
+  /** 1.392 has no handler for the type, and its decoder would refuse the body too. */
+  @Test fun aTimerThatIsOverIsNamedOnlyByIdAndVersion() {
+    val body = SharedTimerWire.encodeOver(pasta.copy(seq = 5L))
+    assertEquals(SharedTimerWire.Over(pasta.id, 5L), SharedTimerWire.decodeOver(JSONObject(body.toString())))
+    assertNull(SharedTimerWire.decode(body, 0L))
+    assertFalse(SharedTimerWire.OVER in SharedTimerWire.TIMER_TYPES)
+    for (junk in listOf("""{"q":5}""", """{"i":"${pasta.id}"}""", """{"i":"${pasta.id}","q":0}""", """{"i":"?","q":5}""")) {
+      assertNull(junk, SharedTimerWire.decodeOver(JSONObject(junk)))
     }
   }
 

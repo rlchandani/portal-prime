@@ -130,7 +130,7 @@ class SealedIndexTest {
     File(dir, "key.bin").writeText("key")
     val held = sealed(dir, message(1).id)
     val stray = sealed(dir, message(2).id, ageMs = -60_000L)
-    CallMessageStore.prune(context)
+    CallMessageStore.prune(context, now) // its own time: Calling's clock comes with a main-thread Handler
     assertEquals(listOf(true, false, true), listOf(held, stray, File(dir, "key.bin")).map { it.exists() })
   }
 
@@ -176,11 +176,64 @@ class SealedIndexTest {
       assertTrue(file.exists() && unlisted.exists())
       CallPhoneOutbox.prune(context, now)
       assertEquals("The clock is set: as before", listOf(true, false), listOf(file, unlisted).map { it.exists() })
+      CallPhoneOutbox.prune(context, now + 400 * day)
+      assertTrue("The clock jumped: it didn't wait that long", file.exists())
+      CallPhoneOutbox.prune(context, now)
+      for (d in 1..7) CallPhoneOutbox.prune(context, now + d * day)
+      assertTrue(file.exists())
       CallPhoneOutbox.prune(context, now + 8 * day)
       assertFalse(file.exists())
     } finally {
       restart()
     }
+  }
+
+  @Test fun `a clock that jumps ahead after the damage deletes no held file`() {
+    val dir = folder.newFolder()
+    val file = sealed(dir, message(1).id, ageMs = 10 * day)
+    File(dir, "index.json").writeText("not json")
+    var (index, _) = start(dir)
+    fun look(at: Long) {
+      val look = index.look(dir, at)
+      index.looked(dir, at, look, rowsUncountedMs = 0L, rowsSaved = true)
+      index.sweep(dir, emptySet(), at, look.uncountedMs)
+    }
+    look(now)
+    val ahead = now + 1_000 * day
+    look(ahead)
+    assertTrue(file.exists())
+    File(dir, "index.json").writeText("[]")
+    index = start(dir).first // after a restart the clock is still wrong
+    look(ahead + day / 4)
+    assertTrue(file.exists() && File(dir, "index.json.unreadable").exists())
+    look(now + day / 2)
+    for (d in 1..19) look(now + d * day)
+    assertTrue("Right again: thirty days by its own date", file.exists())
+    for (d in 20..21) look(now + d * day)
+    assertFalse(file.exists())
+  }
+
+  @Test fun `an index damaged while the clock is ahead still knows what its rows were owed`() {
+    val dir = folder.newFolder()
+    val file = sealed(dir, message(1).id)
+    File(dir, "index.json").writeText(CallMessageList.encode(listOf(message(1))))
+    val (index, _) = start(dir)
+    val ahead = now + 1_000 * day
+    index.looked(dir, ahead, index.look(dir, ahead), rowsUncountedMs = 1_000 * day, rowsSaved = true)
+    File(dir, "index.json").writeText("not json")
+    val (later, _) = start(dir)
+    later.sweep(dir, emptySet(), ahead + 60_000L, later.look(dir, ahead + 60_000L).uncountedMs)
+    assertTrue(file.exists())
+  }
+
+  @Test fun `a look that could not be written down is remembered until it can`() {
+    val dir = folder.newFolder()
+    val (index, _) = start(dir)
+    index.looked(dir, now + day, index.look(dir, now + day), rowsUncountedMs = 0L, rowsSaved = false)
+    assertFalse(File(dir, "clock").exists())
+    assertEquals(now + day, index.look(dir, now + day).lastMs)
+    index.looked(dir, now + 2 * day, index.look(dir, now + 2 * day), rowsUncountedMs = 5L, rowsSaved = true)
+    assertEquals("${now + 2 * day} 5", File(dir, "clock").readText())
   }
 
   @Test fun `delete all leaves no message, no kept index and no key`() {

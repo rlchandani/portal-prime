@@ -12,7 +12,7 @@ import org.junit.Test
 
 /** Recipient store rules: limits, dedupe, 30-day pruning, codec, inbox merge and copy. */
 class CallMessageListTest {
-  private val now = 1_800_000_000_000L
+  private val now = SavedRows.CLOCK_SET_MS + 16L * 24 * 60 * 60_000
   private val day = 24 * 60 * 60_000L
   private val free = 2L * 1024 * 1024 * 1024
   private fun msg(i: Int, at: Long = now, from: String = "11111111-1111-1111-1111-111111111111") =
@@ -48,6 +48,57 @@ class CallMessageListTest {
   @Test fun prunesAfterThirtyDaysNewestFirst() {
     val list = listOf(msg(1, now - 31 * day), msg(2, now - day), msg(3, now))
     assertEquals(listOf(msg(3, now), msg(2, now - day)), CallMessageList.prune(list, now))
+  }
+
+  @Test fun aMessageThatCameWhileTheClockWasBehindStaysForItsThirtyDays() {
+    val behind = msg(1, 5_000L)
+    val waiting = CallMessageList.add(listOf(msg(2, now - day)), behind, 5_000L)
+    assertEquals("The clock is still behind", setOf(behind, msg(2, now - day)), waiting.toSet())
+    val dated = CallMessageList.prune(waiting, now)
+    assertEquals(listOf(msg(1, now), msg(2, now - day)), dated)
+    assertEquals(listOf(msg(1, now)), CallMessageList.prune(dated, now + 30 * day))
+    assertTrue(CallMessageList.prune(dated, now + 31 * day).isEmpty())
+    val beforeTheUpdate = msg(3, SavedRows.CLOCK_SET_MS - 29 * day)
+    assertEquals("A right date stays", listOf(beforeTheUpdate), CallMessageList.prune(listOf(beforeTheUpdate), SavedRows.CLOCK_SET_MS))
+  }
+
+  @Test fun aMessageDatedAgainByAClockThatWasBehindGetsItsOwnDateBack() {
+    val sent = msg(1, now + 40 * day)
+    val dated = CallMessageList.decode(CallMessageList.encode(CallMessageList.prune(listOf(sent), now)))
+    assertEquals(now, dated.single().atMs)
+    assertEquals("The clock is right again", listOf(sent), CallMessageList.prune(dated, now + 41 * day))
+    assertTrue("It was the date that was wrong", CallMessageList.prune(dated, now + 31 * day).isEmpty())
+  }
+
+  @Test fun aClockThatJumpsAheadMakesNothingOld() {
+    val list = listOf(msg(1, now - day), msg(2, now - 29 * day).copy(seen = true))
+    val ahead = now + 1_000 * day
+    var held = CallMessageList.prune(list, ahead, lastMs = now)
+    assertEquals(setOf(msg(1).id, msg(2).id), held.map { it.id }.toSet())
+    assertEquals("The dates shown stay", list.map { it.atMs }, held.map { it.atMs })
+    held = CallMessageList.decode(CallMessageList.encode(held))
+    // Hours later the clock is still wrong, and no jump is seen any more.
+    held = CallMessageList.prune(held, ahead + day / 4, lastMs = ahead)
+    assertEquals(2, held.size)
+    // Set right again: the thirty days are the thirty days they were.
+    held = CallMessageList.prune(held, now + day / 2, lastMs = ahead + day / 4)
+    assertEquals(list, held.map { it.copy(uncountedMs = 0) })
+    held = CallMessageList.prune(held, now + day + day / 2, lastMs = now + day / 2)
+    assertEquals("Its thirty days are over", listOf(msg(1).id), held.map { it.id })
+  }
+
+  @Test fun daysThatWereMeasuredStillCountAfterAJump() {
+    val ahead = now + 1_000 * day
+    var held = CallMessageList.prune(listOf(msg(1, now)), ahead, lastMs = now)
+    for (d in 1..30) held = CallMessageList.prune(held, ahead + d * day, lastMs = ahead + (d - 1) * day)
+    assertEquals(1, held.size)
+    assertTrue(CallMessageList.prune(held, ahead + 31 * day, lastMs = ahead + 30 * day).isEmpty())
+  }
+
+  @Test fun nothingGoesWhileTheClockIsBehindEvenOneDatedLongBeforeIt() {
+    val list = listOf(msg(1, SavedRows.CLOCK_SET_MS - 100 * day), msg(2, 5_000L))
+    assertEquals(list, CallMessageList.prune(list, SavedRows.CLOCK_SET_MS - 1))
+    assertEquals("Set: their days begin", listOf(now, now), CallMessageList.prune(list, now, lastMs = now - 200 * day).map { it.atMs })
   }
 
   @Test fun addReplacesTheSameIdAndMarksSeen() {
