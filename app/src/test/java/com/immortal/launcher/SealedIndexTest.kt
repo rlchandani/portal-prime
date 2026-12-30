@@ -77,6 +77,16 @@ class SealedIndexTest {
     assertEquals(listOf(true, true, false, false, false), listOf(listed, lost, old, part, newer).map { it.exists() })
   }
 
+  @Test fun `a clock behind when the damage is found deletes nothing`() {
+    val dir = folder.newFolder()
+    val file = sealed(dir, message(1).id, ageMs = -day) // written while the clock was right, a day after "now"
+    File(dir, "index.json").writeText("not json")
+    val (index, _) = start(dir)
+    index.sweep(dir, emptySet(), now)
+    index.sweep(dir, emptySet(), now + 2 * day)
+    assertTrue(file.exists())
+  }
+
   @Test fun `a sound index still sweeps what it doesn't name`() {
     val dir = folder.newFolder()
     val stray = sealed(dir, message(1).id)

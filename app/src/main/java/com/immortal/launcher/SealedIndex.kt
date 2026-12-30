@@ -50,7 +50,9 @@ internal class SealedIndex(private val sealed: String, private val keepMs: Long,
     val index = File(dir, NAME)
     val kept = aside(dir)
     val done = if (index.exists()) index.renameTo(kept) else mark(kept)
-    if (done) kept.setLastModified(System.currentTimeMillis())
+    // Never before a message that is already here, even with a clock that is behind at boot.
+    val newest = dir.listFiles().orEmpty().filter { it.name.endsWith(sealed) }.maxOfOrNull { it.lastModified() } ?: 0L
+    if (done) kept.setLastModified(maxOf(System.currentTimeMillis(), newest))
     stuck = !done
     Log.w(tag, "message index unreadable: $readable entries could be read, no message is deleted for it, " +
         if (done) "the old index is kept as ${kept.name}" else "the old index couldn't be moved")
