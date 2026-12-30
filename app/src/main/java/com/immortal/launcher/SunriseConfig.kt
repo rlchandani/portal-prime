@@ -76,8 +76,15 @@ object SunriseConfig {
   // The `days` Set<Int> has no scalar setter — it's managed by the bespoke day-picker in
   // SunriseSettingsActivity (the registry models scalars, not sets).
 
-  fun setEnabled(c: Context, on: Boolean) =
+  /** Off also puts out a light whose settings can't be opened, though that can't be saved. */
+  fun setEnabled(c: Context, on: Boolean) {
+    try {
       prefs(c).edit().putBoolean("enabled", on).apply()
+    } catch (e: Exception) {
+      if (on || !SunriseScheduler.silenceUnreadable(c)) throw e
+      Log.w("ImmortalSunrise", "the sunrise light is off, but its settings can't be opened to save that", e)
+    }
+  }
 
   fun setHour(c: Context, h: Int) =
       prefs(c).edit().putInt("hour", h.coerceIn(0, 23)).apply()

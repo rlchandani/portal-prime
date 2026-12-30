@@ -366,6 +366,22 @@ class AlarmUnreadableTest {
     }
   }
 
+  /** As the switch on the page, and the phone, turn it off. */
+  @Test fun aLightThatCantBeOpenedIsPutOutByItsSwitch() = device.use {
+    light()
+    failToOpen(sunrise)
+    assertTrue(applySunriseSettingEdit(context, SunriseSettingEdit.Scalar("enabled", false)))
+    assertNull(armed[SUNRISE_RC])
+    assertEquals(false, ShownSunrise.of(context).let { it.unread || it.config.enabled })
+    SunriseScheduler.reschedule(context)
+    AlarmScheduler.recover(context)
+    assertNull(armed[SUNRISE_RC])
+    assertTrue(ledger().armed.isEmpty() && ledger().missed.isEmpty())
+    assertThrows(IllegalStateException::class.java) {
+      applySunriseSettingEdit(context, SunriseSettingEdit.Scalar("enabled", true))
+    }
+  }
+
   @Test fun aLightTurnedOffBeforeTheDamageStaysOff() = device.use {
     light()
     SunriseConfig.setEnabled(context, false)
