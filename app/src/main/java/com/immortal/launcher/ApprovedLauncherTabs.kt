@@ -57,6 +57,9 @@ import kotlin.math.roundToInt
 
 internal val LocalApprovedLauncherPageActive = compositionLocalOf { true }
 
+/** Whether this tab, tool or pane is the chosen one; unlike [LocalApprovedLauncherPageActive] also while another app is in front. */
+internal val LocalLauncherPageChosen = compositionLocalOf { true }
+
 /**
  * A retained page's input permission is checked by input/focus handlers, not every
  * button's composition. The generation also cancels a held touch across hide/show.
@@ -235,6 +238,7 @@ internal fun ApprovedLauncherTabs(
           }.then(launcherPageSemantics(contentActive && tab == (spoken?.value ?: selected)))) {
         CompositionLocalProvider(
             LocalApprovedLauncherPageActive provides awake,
+            LocalLauncherPageChosen provides (tab == selected),
             LocalApprovedLauncherHostOwner provides hostOwner,
         ) {
           ApprovedLauncherPageLifecycle(awake, input, inputOpen = awake && active) { content(tab) }

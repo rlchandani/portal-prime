@@ -15,8 +15,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -194,34 +192,54 @@ class CameraAddressTest {
     for (part in listOf("user:", "secret", "door.example", "abc")) assertFalse(error, part in error)
   }
 
-  /** The form with its unsaved address is cleared then. */
-  @Test fun aToolIsLeftWhenAnotherIsShownWhenTheScreenGoesAndWhenItCloses() {
-    val screen = object : LifecycleOwner {
-      val registry = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
-      override val lifecycle: Lifecycle get() = registry
-    }
+  private fun typedDraft(): ToolsCameraDraft = ToolsCameraDraft().apply {
+    openAdd()
+    name = "Entry"
+    url = "rtsp://user:secret@door.example"
+  }
+
+  private fun assertCleared(why: String, draft: ToolsCameraDraft) {
+    assertEquals(why, listOf(false, "", "rtsp://"), listOf(draft.adding, draft.name, draft.url))
+  }
+
+  /** The address is often copied from another app. */
+  @Test fun theFormStaysAsTypedWhileAnotherAppIsInFront() {
+    val draft = typedDraft()
     var active by mutableStateOf(true)
-    var left = 0
     HomeComposition().run({
-      CompositionLocalProvider(LocalApprovedLauncherPageActive provides active) { WhenToolIsLeft(screen) { left++ } }
+      CompositionLocalProvider(LocalApprovedLauncherPageActive provides active) {
+        WhenToolIsLeft({ true }, draft::dismissAdd)
+      }
+    }) { settle ->
+      for (inFront in listOf(true, false, true)) {
+        active = inFront
+        settle()
+        assertEquals(listOf(true, "Entry", "rtsp://user:secret@door.example"), listOf(draft.adding, draft.name, draft.url))
+      }
+    }
+    assertEquals("also when Android builds the page again", "Entry", draft.name)
+  }
+
+  @Test fun theFormIsClearedWhenTheToolIsLeftOrTheSheetClosed() {
+    val draft = typedDraft()
+    var chosen by mutableStateOf(true)
+    HomeComposition().run({
+      CompositionLocalProvider(LocalLauncherPageChosen provides chosen) { WhenToolIsLeft({ false }, draft::dismissAdd) }
     }) { settle ->
       settle()
-      assertEquals("in use", 0, left)
-      active = false
+      assertEquals("in use", "Entry", draft.name)
+      chosen = false
       settle()
-      assertEquals("another tool", 1, left)
-      active = true
+      assertCleared("another tool or tab", draft)
+      chosen = true
       settle()
-      assertEquals("back", 1, left)
-      screen.registry.currentState = Lifecycle.State.STARTED
-      assertEquals("a dialog in front", 1, left)
-      screen.registry.currentState = Lifecycle.State.CREATED
-      assertEquals("the screen is gone, without composing again", 2, left)
-      screen.registry.currentState = Lifecycle.State.RESUMED
+      draft.openAdd()
+      draft.name = "Entry"
       settle()
+      assertEquals("used again", "Entry", draft.name)
     }
-    assertEquals("closed", 3, left)
-    assertEquals("nobody listens any more", 0, screen.registry.observerCount)
+    assertCleared("the tool is closed", draft)
+    assertCleared("Cancel, Back or beside the sheet", typedDraft().apply { dismissAdd() })
   }
 
   /** No Compose here: that both pages use the above can only be read. */
@@ -235,7 +253,8 @@ class CameraAddressTest {
     assertFalse("camera.url" in tools)
     assertFalse("a name that two cameras can have", "\${camera.name}" in tools || "ToolsText(camera.name)" in tools)
     assertFalse("a name that two cameras can have", "ToolsDisplayHeader(\"‹ Cameras\", camera.name" in direct)
-    assertTrue("WhenToolIsLeft(context.toolsActivity() as? LifecycleOwner, draft::dismissAdd)" in tools)
+    assertTrue("ToolsSheet(\"Add camera\", onDismiss = draft::dismissAdd" in tools && "ToolsButton(\"Cancel\", onClick = draft::dismissAdd)" in tools)
+    assertTrue("isChangingConfigurations == true }, draft::dismissAdd)" in tools)
     assertTrue(Regex("ToolsField\\(\"Stream address\"[^\\n]*\\n?[^\\n]*cameraAddress = true\\)").containsMatchIn(tools))
   }
 }

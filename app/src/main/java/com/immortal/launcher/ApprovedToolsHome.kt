@@ -46,9 +46,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
@@ -69,7 +66,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Memory-only drafts and one serialized local-storage worker, independent of network work. */
-private class ToolsCameraDraft : ViewModel() {
+internal class ToolsCameraDraft : ViewModel() {
     var name by mutableStateOf("")
     var url by mutableStateOf("rtsp://")
     var error by mutableStateOf<String?>(null)
@@ -87,7 +84,7 @@ private class ToolsCameraDraft : ViewModel() {
         private set
     var removal by mutableStateOf<CameraConfig.Camera?>(null)
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
     private val operations = Mutex()
     private var refreshJob: Job? = null
     private var addSession = 0
@@ -206,22 +203,16 @@ internal fun toolsCameraAddressError(address: String): String? {
 }
 
 /**
- * Calls [onLeave] when another tool or tab is shown, when this one is closed, and when [host] stops. The last at the event
- * itself: a stopped page may not be composed again before it is back.
+ * Calls [onLeave] when another tool or tab is chosen and when this one is closed. Not while another app is in front or
+ * the screen is off, and not when Android only builds the page again ([rebuilding]).
  */
 @Composable
-internal fun WhenToolIsLeft(host: LifecycleOwner?, onLeave: () -> Unit) {
+internal fun WhenToolIsLeft(rebuilding: () -> Boolean, onLeave: () -> Unit) {
     val leave by rememberUpdatedState(onLeave)
-    val active = LocalApprovedLauncherPageActive.current
-    LaunchedEffect(active) { if (!active) leave() }
-    DisposableEffect(host) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) leave() }
-        host?.lifecycle?.addObserver(observer)
-        onDispose {
-            host?.lifecycle?.removeObserver(observer)
-            leave()
-        }
-    }
+    val again by rememberUpdatedState(rebuilding)
+    val chosen = LocalLauncherPageChosen.current
+    LaunchedEffect(chosen) { if (!chosen) leave() }
+    DisposableEffect(Unit) { onDispose { if (!again()) leave() } }
 }
 
 /** Selected only by the Tools host: no preview player, scan, network work or idle polling. */
@@ -243,7 +234,7 @@ internal fun ToolsCamerasContent() {
     LaunchedEffect(draft, resume, active) {
         if (active) draft.refresh(appContext)
     }
-    WhenToolIsLeft(context.toolsActivity() as? LifecycleOwner, draft::dismissAdd)
+    WhenToolIsLeft({ context.toolsActivity()?.isChangingConfigurations == true }, draft::dismissAdd)
     val cameras = draft.cameras
     val labels = remember(cameras) { CameraAddress.labels(cameras.orEmpty()) }
     val listState = rememberLazyListState()
