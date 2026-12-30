@@ -20,6 +20,11 @@ class HomeWidgetSettingsPageTest {
     assertEquals(SettingsDestination.Page(SettingsPageIds.COUNTDOWNS), SettingsLegacyIds.resolve(target.page, control = target.control))
   }
 
+  @Test fun theQuestionCardHasNothingToSetAndOpensTheWidgetsPage() {
+    val target = HomeWidgetSettingsPage.of(HomeWidgetStore.KIND_QUESTION)
+    assertEquals(SettingsDestination.Page(SettingsPageIds.WIDGETS), SettingsLegacyIds.resolve(target.page, control = target.control))
+  }
+
   @Test fun existingMappingsAreUnchanged() {
     assertEquals("world", HomeWidgetSettingsPage.of(HomeWidgetStore.KIND_WORLD_CLOCK).page)
     assertEquals("calendar", HomeWidgetSettingsPage.of(HomeWidgetStore.KIND_TODAY).page)

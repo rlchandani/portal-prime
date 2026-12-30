@@ -172,6 +172,13 @@ object FeatureRegistry {
           stage = FeatureStage.EXPERIMENTAL,
           note = "Automated tests cover it; it has not been on a Portal's Home yet.")
 
+  val QUESTION_CARD =
+      FeatureStatus(
+          id = "question_card",
+          title = "Question of the day widget",
+          stage = FeatureStage.EXPERIMENTAL,
+          note = "Automated tests cover it; it has not been on a Portal's Home yet.")
+
   val REMINDER_LATER =
       FeatureStatus(
           id = "reminder_later",
@@ -188,10 +195,12 @@ object FeatureRegistry {
           CALENDAR_WEEK,
           TOMORROW_CARD,
           COUNTDOWN_CARD,
+          QUESTION_CARD,
           REMINDER_LATER)
 
   /** Not a registered switch (someone has to use, add or allow them here); their status is shown where they are found. */
-  val withoutSwitch: Set<FeatureStatus> = setOf(WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK, ROOM_PICTURE, COUNTDOWN_CARD)
+  val withoutSwitch: Set<FeatureStatus> = setOf(WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK, ROOM_PICTURE, COUNTDOWN_CARD,
+      QUESTION_CARD)
 
   /** Why [entries] may not ship; empty when they are fine. */
   fun problems(entries: List<FeatureStatus>): List<String> = buildList {

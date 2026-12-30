@@ -34,7 +34,8 @@ class HomeWidgetPickerTest {
     val basic = HomeWidgetPicker.more(advanced = false, photoMemoryAllowed = true)
     // Picture routines (2026-11-07) and Chores (2026-11-17) are new kinds offered under More, ahead of the retire-candidates.
     assertEquals(listOf(HomeWidgetStore.KIND_ROUTINES, HomeWidgetStore.KIND_CHORES,
-        HomeWidgetStore.KIND_WORLD_CLOCK_DIGITAL, HomeWidgetStore.KIND_COUNTDOWN, HomeWidgetStore.KIND_TODAY,
+        HomeWidgetStore.KIND_WORLD_CLOCK_DIGITAL, HomeWidgetStore.KIND_COUNTDOWN,
+        HomeWidgetStore.KIND_QUESTION, HomeWidgetStore.KIND_TODAY,
         HomeWidgetStore.KIND_QUICK_CONTROLS,
         HomeWidgetStore.KIND_CRYPTO, HomeWidgetStore.KIND_NEWS, HomeWidgetStore.KIND_STOCKS,
         HomeWidgetStore.KIND_PHOTO_MEMORY), basic)
@@ -70,7 +71,7 @@ class HomeWidgetPickerTest {
   @Test fun livePreviews_areOnlyLocalDataKinds() {
     assertEquals(setOf(HomeWidgetStore.KIND_TIMERS, HomeWidgetStore.KIND_TODO, HomeWidgetStore.KIND_ALARM,
         HomeWidgetStore.KIND_WORLD_CLOCK, HomeWidgetStore.KIND_WORLD_CLOCK_DIGITAL, HomeWidgetStore.KIND_QUICK_CONTROLS,
-        HomeWidgetStore.KIND_COUNTDOWN),
+        HomeWidgetStore.KIND_COUNTDOWN, HomeWidgetStore.KIND_QUESTION),
         HomeWidgetPicker.livePreviewKinds)
     assertFalse(HomeWidgetStore.KIND_WEATHER in HomeWidgetPicker.livePreviewKinds)
   }
@@ -120,6 +121,15 @@ class HomeWidgetPickerTest {
     assertEquals("Experimental · Add to your home", HomeWidgetPicker.libraryNote(kind, onHome = false))
     assertEquals("Experimental · On your home", HomeWidgetPicker.libraryNote(kind, onHome = true))
     assertEquals("Add to your home", HomeWidgetPicker.libraryNote(HomeWidgetStore.KIND_WEATHER, onHome = false))
+  }
+
+  @Test fun question_isOfferedUnderMore_labelledExperimental() {
+    val kind = HomeWidgetStore.KIND_QUESTION
+    assertFalse(kind in HomeWidgetPicker.everyday)
+    assertTrue(kind in HomeWidgetPicker.more(advanced = false, photoMemoryAllowed = false))
+    assertEquals("Question of the day", HomeWidgetPicker.label(kind))
+    assertEquals("Question of the day", customWidgetLabel(kind))
+    assertEquals(FeatureStage.EXPERIMENTAL, HomeWidgetPicker.status(kind)?.stage)
   }
 
   @Test fun everyKind_hasALabelAndIcon() {

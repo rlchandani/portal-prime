@@ -51,7 +51,7 @@ class GuestPolicyTest {
     listOf(HomeWidgetStore.KIND_PHOTO_MEMORY, HomeWidgetStore.KIND_CALENDAR, HomeWidgetStore.KIND_TODAY,
         HomeWidgetStore.KIND_TODO, HomeWidgetStore.KIND_COUNTDOWN).forEach { assertTrue(it, GuestPolicy.hidesHomeWidget(it)) }
     listOf(HomeWidgetStore.KIND_WEATHER, HomeWidgetStore.KIND_WORLD_CLOCK, HomeWidgetStore.KIND_TIMERS,
-        HomeWidgetStore.KIND_QUICK_CONTROLS).forEach { assertFalse(it, GuestPolicy.hidesHomeWidget(it)) }
+        HomeWidgetStore.KIND_QUICK_CONTROLS, HomeWidgetStore.KIND_QUESTION).forEach { assertFalse(it, GuestPolicy.hidesHomeWidget(it)) }
   }
 
   @Test fun wifiWidgetStaysVisibleForGuests_itIsMeantForThem() {
