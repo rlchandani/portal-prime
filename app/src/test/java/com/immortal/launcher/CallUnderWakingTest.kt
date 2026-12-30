@@ -35,6 +35,7 @@ class CallUnderWakingTest {
     CallUnderWaking.resetForTest(); AlarmRinging.dismissForTest(); WakeLightState.ended()
     SunriseReceiver.waiting = { CoroutineScope(Dispatchers.Main) }
     SunriseReceiver.clock = MonotonicMs::now
+    SunriseReceiver.waits = false
   }
 
   private fun now(call: ActiveCall?) { CallNow.flow.value = CallState(call = call) }
@@ -261,8 +262,99 @@ class CallUnderWakingTest {
     assertTrue(ledger().missed.isEmpty())
   }
 
-  private fun AlarmTestDevice.sunrise() {
-    put("immortal_sunrise", "enabled" to true, "hour" to 7, "minute" to 0, "days" to setOf("1", "2", "3", "4", "5", "6", "7"))
+  @Test fun aLightTurnedOffDuringTheCallStaysOff() = device.use {
+    SunriseReceiver.waiting = { CoroutineScope(Dispatchers.Unconfined) }
+    now(live)
+    sunrise()
+    SunriseConfig.setEnabled(context, false)
+    now(null)
+    assertNoLight()
+  }
+
+  @Test fun aLightForOneMorningStillComesAfterTheCall() = device.use {
+    SunriseReceiver.waiting = { CoroutineScope(Dispatchers.Unconfined) }
+    now(live)
+    sunrise(days = emptySet())
+    assertFalse("used up", SunriseConfig.load(context).enabled)
+    now(null)
+    assertNotNull(WakeLightState.current())
+  }
+
+  @Test fun aLightWhoseSettingsAreDamagedDuringTheCallStillComes() = device.use {
+    SunriseReceiver.waiting = { CoroutineScope(Dispatchers.Unconfined) }
+    now(live)
+    sunrise()
+    put("immortal_sunrise")
+    now(null)
+    assertNotNull(WakeLightState.current())
+  }
+
+  @Test fun noLightFollowsAnAlarmStoppedDuringTheCall() = device.use {
+    SunriseReceiver.waiting = { CoroutineScope(Dispatchers.Unconfined) }
+    now(live)
+    sunrise()
+    AlarmRinging.started(0, "Work")
+    AlarmRinging.dismiss(context)
+    now(live) // the call goes on
+    assertNull(ledger().lightWaiting)
+    now(null)
+    assertNoLight()
+  }
+
+  @Test fun aLightThatJoinsNearTheEndOfItsRampHasNoChime() = device.use {
+    SunriseReceiver.waiting = { CoroutineScope(Dispatchers.Unconfined) }
+    val end = MonotonicMs.now()
+    for ((minutes, chimes) in listOf(5 to true, 16 to false, 18 to false)) { // of 20; the chime is due after 17
+      WakeLightState.ended()
+      SunriseReceiver.clock = { end - minutes * 60_000L }
+      now(live)
+      sunrise()
+      SunriseReceiver.clock = { end }
+      now(null)
+      val light = checkNotNull(WakeLightState.current())
+      assertEquals("$minutes minutes late", chimes, WakeLightState.takeChime(light, 0.95f))
+    }
+  }
+
+  @Test fun aLightThatComesOnTimeKeepsItsChimeHoweverShortItsRamp() {
+    assertTrue(WakeLightState.takeChime(WakeLightState.started(1, chime = true), 0.95f))
+  }
+
+  @Test fun aRestartWhileTheLightWaitsLeavesAMissedNotice() = device.use {
+    SunriseReceiver.waiting = { CoroutineScope(Dispatchers.Unconfined) }
+    now(live)
+    sunrise()
+    AlarmScheduler.recover(context) // the clock was set: nothing is lost
+    assertTrue(ledger().missed.isEmpty())
+    assertNotNull(ledger().lightWaiting)
+    reboot()
+    AlarmScheduler.recover(context)
+    AlarmScheduler.recover(context)
+    now(null)
+    assertNull(WakeLightState.current())
+    assertEquals(listOf(WakeLightState.LEDGER_ID), ledger().missed.map { it.id })
+    assertNull(ledger().lightWaiting)
+  }
+
+  @Test fun aRestartReportsNoLightThatWasTurnedOff() = device.use {
+    SunriseReceiver.waiting = { CoroutineScope(Dispatchers.Unconfined) }
+    now(live)
+    sunrise()
+    SunriseConfig.setEnabled(context, false)
+    reboot()
+    AlarmScheduler.recover(context)
+    now(null)
+    assertNoLight()
+  }
+
+  private fun AlarmTestDevice.assertNoLight() {
+    assertNull(WakeLightState.current())
+    assertTrue(ledger().missed.isEmpty())
+    assertNull(ledger().lightWaiting)
+  }
+
+  private fun AlarmTestDevice.sunrise(days: Set<String> = setOf("1", "2", "3", "4", "5", "6", "7")) {
+    put("immortal_sunrise", "enabled" to true, "hour" to 7, "minute" to 0, "days" to days)
     val fire = Mockito.mock(Intent::class.java)
     `when`(fire.action).thenReturn(SunriseScheduler.ACTION_FIRE)
     `when`(fire.getLongExtra(AlarmLateness.EXTRA_DUE, 0L)).thenReturn(System.currentTimeMillis())
