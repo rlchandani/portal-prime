@@ -63,6 +63,7 @@ class FakeSealedPortal:
         self.unreadable = []  # data files the export leaves out and names
         self.newer_elsewhere = 0
         self.deleted_here = {"chores": 0, "list": 0, "reminders": 0}  # None: too old to know bringBackDeleted
+        self.left_deleted = 0  # chores among them that can't come back
         self.applied = []  # the apply calls: (dryRun, bringBackDeleted)
         self.drop_apply = False  # apply, then close the connection without an answer
         self.tamper_export = False
@@ -221,7 +222,7 @@ class FakeSealedPortal:
         reply = {"ok": True, "sameDevice": archive["device"] == self.device, "plan": plan}
         self.applied.append((body.get("dryRun") is True, body.get("bringBackDeleted") is True))
         if body.get("bringBackDeleted") is True and self.deleted_here is not None:
-            reply["broughtBack"] = self.deleted_here
+            reply.update(broughtBack=self.deleted_here, notBroughtBack=self.left_deleted)
         if body.get("dryRun") is True:
             return 200, dict(reply, dryRun=True)
         self.prefs.update(prefs)

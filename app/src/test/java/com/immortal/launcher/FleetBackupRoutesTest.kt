@@ -301,6 +301,23 @@ class FleetBackupRoutesTest {
     assertEquals(list(), savedList())
   }
 
+  @Test fun aChoreThatCannotComeBackIsTold() {
+    seedPortal()
+    choresFile.writeText(json(ChoreFixtures.state))
+    enrolAndConfirm()
+    val backup = call("POST", "/backup/export").second.getJSONObject("backup")
+    val added = ChoreFixtures.leo.copy(id = "kidnew", name = "Nia")
+    val bed = ChoreFixtures.bed.copy(kid = added.id, seq = 3, deleted = true)
+    onDisk { ChoreStore.update(context, ChoreStore.Source.LOCAL) { s ->
+      s.copy(kids = s.kids + (added.id to added), chores = s.chores + (bed.id to bed)) to Unit
+    } }
+    for (dryRun in listOf(true, false)) {
+      val body = call("POST", "/backup/import", importBody(backup, dryRun = dryRun).put("bringBackDeleted", true)).second
+      assertEquals(0, body.getJSONObject("broughtBack").getInt("chores"))
+      assertEquals(1, body.getInt("notBroughtBack"))
+    }
+  }
+
   /** Reinstalled since the backup, so the first restore also gives this Portal its old id back. */
   @Test fun askedForTwiceItStillWinsOverADeletionAnotherPortalHolds() {
     seedPortal()

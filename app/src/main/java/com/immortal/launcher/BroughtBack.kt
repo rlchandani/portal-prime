@@ -14,17 +14,21 @@ package com.immortal.launcher
  * Everything else is as the backup has it, with its old version. Pure; a deletion this Portal doesn't know of isn't undone.
  */
 internal object BroughtBack {
-  /** [state] to restore; [count] entries in it were deleted here. */
-  data class Result<S>(val state: S, val count: Int)
+  /**
+   * [state] to restore; [count] entries in it were deleted here. [left] chores were too, but moved before to a child the
+   * backup doesn't have: they are as in the backup, and may be deleted again.
+   */
+  data class Result<S>(val state: S, val count: Int, val left: Int = 0)
 
   fun chores(saved: ChoreState, here: ChoreState, by: String): Result<ChoreState> {
     val kids = back(saved.kids, here.kids, { it.deleted }, { it.seq }) { it.copy(deleted = false, seq = it.seq + 1, by = by) }
     val allKids = saved.kids + kept(saved.kids, here.kids, by, { it.deleted }, { it.seq }, { it.by }) + kids
-    val chores = back(saved.chores, here.chores, { it.deleted }, { it.seq }) { it.copy(deleted = false, seq = it.seq + 1, by = by) }
-        .filterValues { it.kid == null || allKids[it.kid]?.deleted == false }
+    val gone = back(saved.chores, here.chores, { it.deleted }, { it.seq }) { it.copy(deleted = false, seq = it.seq + 1, by = by) }
+    val chores = gone.filterValues { it.kid == null || allKids[it.kid]?.deleted == false }
     val own = kept(saved.chores, here.chores, by, { it.deleted }, { it.seq }, { it.by })
         .filterValues { it.kid == null || allKids[it.kid]?.deleted == false }
-    return Result(saved.copy(kids = allKids, chores = saved.chores + own + chores), kids.size + chores.size)
+    return Result(saved.copy(kids = allKids, chores = saved.chores + own + chores), kids.size + chores.size,
+        left = gone.size - chores.size)
   }
 
   fun reminders(saved: ReminderState, here: ReminderState, by: String, nowMs: Long): Result<ReminderState> {

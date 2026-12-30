@@ -169,6 +169,19 @@ class SealedRestoreTest(unittest.TestCase):
         self.assertIn("nothing in this backup was deleted on this Portal since", output)
         self.assertEqual(portal.applied, [(True, True), (False, True)], "what an earlier run brought back must stay")
 
+    def test_chores_that_cannot_come_back_are_told_before_the_question(self):
+        portal = self.change_portal()
+        portal.left_deleted = 1
+        code, output = self.restore(SERIAL, "--prefs", "--bring-back-deleted")
+        self.assertEqual(code, 0, output)
+        self.assertIn("1 deleted chore can't be brought back: moved to a child this backup doesn't have", output)
+        self.assertNotIn("nothing in this backup was deleted", output)
+        portal.left_deleted, portal.deleted_here = 2, {"chores": 1, "list": 0, "reminders": 0}
+        time.sleep(2)
+        code, output = self.restore(SERIAL, "--prefs", "--bring-back-deleted", answer="no\n")
+        self.assertEqual(code, 3, output)
+        self.assertLess(output.index("2 deleted chores can't"), output.index("Bring them back?"))
+
     def test_a_portal_too_old_to_bring_back_restores_nothing(self):
         portal = self.change_portal()
         portal.deleted_here = None

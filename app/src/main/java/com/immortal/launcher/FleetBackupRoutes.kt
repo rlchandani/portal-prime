@@ -279,13 +279,14 @@ internal class FleetBackupRoutes(
     val result = ok().put("sameDevice", archive.device == here).put("plan", plan.summary())
     if (body.opt("dryRun") == true) {
       if (bringBack) result.put("broughtBack", broughtBack(stores.mapValues { it.value.deletedHere() }))
+          .put("notBroughtBack", stores.values.sumOf { it.leftDeleted() })
       return resp(200, result.put("dryRun", true))
     }
     val written = write(plan, stores)
     platform.log("backup imported: ${plan.prefs.size} preference files, ${plan.files.size} data files, " +
         "${plan.household.size} household settings (sameDevice=${archive.device == here})")
     if (bringBack) {
-      result.put("broughtBack", broughtBack(written.broughtBack))
+      result.put("broughtBack", broughtBack(written.broughtBack)).put("notBroughtBack", written.leftDeleted)
       platform.log("backup import brought back ${written.broughtBack.values.sum()} entries deleted here")
     }
     return resp(200, result.put("dryRun", false).put("applied", written.applied)
@@ -302,13 +303,13 @@ internal class FleetBackupRoutes(
   private fun broughtBack(counts: Map<String, Int>): JSONObject = JSONObject().put("chores", counts[CHORES] ?: 0)
       .put("list", counts[LIST] ?: 0).put("reminders", counts[REMINDERS] ?: 0)
 
-  /** How to restore one store, and how many entries that would bring back ([BroughtBack]; 0 when nobody asked for it). */
-  internal class Step(val deletedHere: () -> Int, val run: () -> Restored)
+  /** How to restore one store, and how many entries that would bring back or leave ([BroughtBack]; 0 when nobody asked for it). */
+  internal class Step(val deletedHere: () -> Int, val leftDeleted: () -> Int, val run: () -> Restored)
 
-  /** One store restored: [RestoredEntries] of it, how many it brought back, and what puts back what it had. */
-  internal class Restored(val newerElsewhere: Int, val broughtBack: Int, val undo: () -> Unit)
+  /** One store restored: [RestoredEntries] of it, how many it brought back and left, and what puts back what it had. */
+  internal class Restored(val newerElsewhere: Int, val broughtBack: Int, val leftDeleted: Int, val undo: () -> Unit)
 
-  internal class Written(val applied: JSONObject, val newerElsewhere: Int, val broughtBack: Map<String, Int>)
+  internal class Written(val applied: JSONObject, val newerElsewhere: Int, val broughtBack: Map<String, Int>, val leftDeleted: Int)
 
   /**
    * How to restore those of [files] a store keeps in memory: through the store, or it would go on showing its old
@@ -354,11 +355,13 @@ internal class FleetBackupRoutes(
       newer: (S, S) -> Int, bringBack: ((S, S) -> BroughtBack.Result<S>)?,
   ): Step = Step(
       deletedHere = { bringBack?.invoke(saved, current(context))?.count ?: 0 },
+      leftDeleted = { bringBack?.invoke(saved, current(context))?.left ?: 0 },
       run = {
         // From what the store has at that moment, not from what a dry run saw.
         val before = restore(context, saved, bringBack?.let { bring -> { here: S -> bring(saved, here).state } })
         val brought = bringBack?.invoke(saved, before)
-        Restored(newer(before, brought?.state ?: saved), brought?.count ?: 0, undo = { putBack(context, before) })
+        Restored(newer(before, brought?.state ?: saved), brought?.count ?: 0, brought?.left ?: 0,
+            undo = { putBack(context, before) })
       })
 
   /**
@@ -427,17 +430,19 @@ internal class FleetBackupRoutes(
     val settings = if (plan.household.isEmpty()) 0 else platform.applyHousehold(context, plan.household).size
     // After all else that can fail: these are on screen, and on their way to the other Portals, at once.
     var newer = 0
+    var left = 0
     val back = HashMap<String, Int>()
     for ((path, step) in stores) {
       val restored = step.run()
       undo.add(restored.undo)
       newer += restored.newerElsewhere
       back[path] = restored.broughtBack
+      left += restored.leftDeleted
     }
     // Last, as it can't be undone. Restored reminders tell it themselves.
     if (ReminderAlerts.PREFS in plan.prefs && REMINDERS !in stores) platform.announcementsRestored(context)
     return Written(JSONObject().put("prefFiles", prefFiles).put("dataFiles", plan.files.size)
-        .put("householdSettings", settings), newer, back)
+        .put("householdSettings", settings), newer, back, left)
   }
 
   private fun prefsNow(name: String): Map<String, PrefValue> {

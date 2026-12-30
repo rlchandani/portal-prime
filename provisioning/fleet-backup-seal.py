@@ -548,11 +548,18 @@ def told(counts):
     return ", ".join(parts)
 
 
+def left_deleted(value):
+    """How many deleted chores the restore can't bring back for good."""
+    left = value.get("notBroughtBack")
+    return left if type(left) is int and left > 0 else 0
+
+
 def ask_bring_back(value):
     """Asks before anything is sent that brings deleted entries back, unless there are none."""
     counts = brought_back(value)
     if not any(counts.values()):
-        say("  nothing in this backup was deleted on this Portal since")
+        if not left_deleted(value):
+            say("  nothing in this backup was deleted on this Portal since")
         return
     say("  Deleted on this Portal since the backup: %s." % told(counts))
     say("  Bringing them back puts them on every Portal again, also those somebody deleted on purpose.")
@@ -580,6 +587,10 @@ def import_backup(registry_path, directory, cross_device, same_serial, dry_run, 
         preview = send_import(portal, snapshot["backup"], data_key, cross_device, same_serial, True, True)
         if brought_back(preview) is None:
             raise Failure("this Portal can't bring deleted entries back yet (update Hearthpane first); nothing was restored")
+        left = left_deleted(preview)
+        if left:
+            say("  %d deleted %s can't be brought back: moved to a child this backup doesn't have. What the backup "
+                "has of %s may disappear again." % (left, "chore" if left == 1 else "chores", "it" if left == 1 else "them"))
         # Sent on even when nothing is deleted: a restore run again must keep what the first one brought back.
         if not dry_run:
             ask_bring_back(preview)

@@ -118,6 +118,15 @@ class BroughtBackTest {
     assertFalse(BroughtBack.chores(without, here, ChoreFixtures.KITCHEN).state.chores.getValue(chore.id).seq > chore.seq + 1)
   }
 
+  @Test fun aChoreMovedToAChildAddedSinceIsCountedAsLeft() {
+    val saved = ChoreFixtures.state
+    val added = ChoreFixtures.leo.copy(id = "kidnew", name = "Nia")
+    val moved = saved.copy(kids = saved.kids + (added.id to added),
+        chores = saved.chores + (ChoreFixtures.bed.id to ChoreFixtures.bed.copy(kid = added.id, seq = 2)))
+    val here = chore(ChoreOps.deleteChore(moved, ChoreFixtures.bed.id, ChoreFixtures.LIVING))
+    assertEquals(BroughtBack.Result(saved, 0, left = 1), BroughtBack.chores(saved, here, ChoreFixtures.KITCHEN))
+  }
+
   @Test fun aRemovedItemIsOnBothListsAfterTheyMeet() {
     val both = HouseholdListOps.remove(savedList, milk, "Living", now).state
     val back = BroughtBack.list(savedList, both, "Kitchen", now - 5_000L) // this clock is behind
