@@ -48,13 +48,13 @@ internal fun ReminderAlertBanner(modifier: Modifier = Modifier) {
   val a = alert ?: return
   val state by ReminderStore.state.collectAsState()
   val ui by WhosThere.state.collectAsState()
-  val r = state.reminders[a.reminderId]?.takeIf { it.open } ?: return
+  val r = a.moment.reminderIn(state) ?: return
   val showTitle = ReminderAlerts.showsTitle(r, ui)
   val owner = ReminderVisibility.ownerLabel(r, ui.people)
   val clock = rememberReminderScreenClock(state)
   val scope = androidx.compose.runtime.rememberCoroutineScope()
-  val enter = remember(a.reminderId) { Animatable(0f) }
-  LaunchedEffect(a.reminderId) { enter.animateTo(1f, tween(360)) }
+  val enter = remember(a.moment) { Animatable(0f) }
+  LaunchedEffect(a.moment) { enter.animateTo(1f, tween(360)) }
   ApprovedHomeSurface(modifier.padding(bottom = 120.dp).widthIn(max = 980.dp)
       .graphicsLayer { alpha = enter.value; translationY = (1f - enter.value) * 40f }, radius = 36.dp) {
     Row(Modifier.padding(horizontal = 32.dp, vertical = 22.dp), verticalAlignment = Alignment.CenterVertically,
@@ -73,7 +73,7 @@ internal fun ReminderAlertBanner(modifier: Modifier = Modifier) {
       if (showTitle) ApprovedHomePillButton("Done") {
         scope.launch { withContext(Dispatchers.IO) { runCatching { ReminderAlerts.markDone(context, r.id) } } }
       }
-      ApprovedHomeTextButton("Dismiss") { ReminderAlerts.dismiss() }
+      ApprovedHomeTextButton("Dismiss") { ReminderAlerts.dismiss(a) }
     }
   }
 }

@@ -31,12 +31,12 @@ internal object ReminderAlerts {
   /** Re-check at least this often (clock changes, a missed post while dozing). */
   private const val MAX_WAIT_MS = 5 * 60_000L
 
-  data class Alert(val reminderId: String, val shownAtMs: Long, val chimed: Boolean)
+  data class Alert(val moment: ReminderMoment, val shownAtMs: Long, val chimed: Boolean)
 
   private val main by lazy { Handler(Looper.getMainLooper()) }
   private val mutable = MutableStateFlow<Alert?>(null)
   val alert: StateFlow<Alert?> = mutable.asStateFlow()
-  private val queue = ArrayDeque<String>()
+  private var waiting: List<ReminderMoment> = emptyList()
   private var announced: Set<String> = emptySet()
   private var app: Context? = null
   private val tick = Runnable { check() }
@@ -49,7 +49,7 @@ internal object ReminderAlerts {
     check()
   }
 
-  /** Store listener: a new or edited due time re-arms; a reminder done elsewhere clears its banner. */
+  /** Store listener: a new or edited due time re-arms; one done, deleted or moved elsewhere clears its banner. */
   fun onChanged() = main.post { check() }
 
   /** Who's there? changed: the owner may have just walked up to a silent banner. */
@@ -57,19 +57,20 @@ internal object ReminderAlerts {
     val c = app ?: return@post
     val a = mutable.value ?: return@post
     if (a.chimed) return@post
-    val r = ReminderStore.current(c).reminders[a.reminderId] ?: return@post
+    val r = a.moment.reminderIn(ReminderStore.current(c)) ?: return@post
     if (decision(c, r, ui).sound) {
       mutable.value = a.copy(chimed = true)
       sound(c, r, ui)
     }
   }
 
-  fun dismiss() = main.post { advance() }
+  /** Hides [a] here; does nothing when it has already made way for the next one, which nobody has read yet. */
+  fun dismiss(a: Alert) = main.post { if (mutable.value?.moment == a.moment) advance() }
 
   /** Any thread but main (writes the store). */
   fun markDone(context: Context, id: String) {
     RemindersFeature.setDone(context, id, true)
-    main.post { if (mutable.value?.reminderId == id) advance() }
+    main.post { if (mutable.value?.moment?.id == id) advance() }
   }
 
   /** Whether the banner may show [r]'s title right now. */
@@ -80,36 +81,32 @@ internal object ReminderAlerts {
     main.removeCallbacks(tick)
     val now = ReminderStore.clock()
     val s = ReminderStore.current(c)
-    // A shown or queued reminder that was done, deleted or rescheduled elsewhere goes away.
-    queue.removeAll { id -> s.reminders[id]?.open != true }
-    mutable.value?.let { a ->
-      val r = s.reminders[a.reminderId]
-      if (r == null || !r.open || now - a.shownAtMs > SHOW_MS) advance()
-    }
-    val due = ReminderDue.dueNow(s, now, announced)
-    if (due.isNotEmpty()) {
-      remember(c, s, announced + due.map(ReminderDue::key))
-      due.forEach { if (it.id !in queue && mutable.value?.reminderId != it.id) queue.addLast(it.id) }
-      if (mutable.value == null) advance()
-    }
-    val next = ReminderDue.nextDue(s, now)
-    val wait = ((next ?: Long.MAX_VALUE) - now).coerceIn(1_000L, MAX_WAIT_MS)
+    val next = turns().check(s, now)
+    if (next.announced != announced) remember(c, next.announced)
+    show(c, s, next)
+    val wait = ((ReminderDue.nextDue(s, now) ?: Long.MAX_VALUE) - now).coerceIn(1_000L, MAX_WAIT_MS)
     main.postDelayed(tick, wait)
   }
 
   private fun advance() {
     val c = app ?: return
     val s = ReminderStore.current(c)
-    while (true) {
-      val id = queue.removeFirstOrNull() ?: break
-      val r = s.reminders[id]?.takeIf { it.open } ?: continue
-      val ui = WhosThere.state.value
-      val sound = decision(c, r, ui).sound
-      mutable.value = Alert(id, ReminderStore.clock(), chimed = sound)
-      if (sound) sound(c, r, ui)
-      return
-    }
-    mutable.value = null
+    show(c, s, turns().advance(s, ReminderStore.clock()))
+  }
+
+  private fun turns() = ReminderTurns(mutable.value, waiting, announced)
+
+  /** Puts [next] on the banner; one that wasn't there yet makes its sound, if it has one here. */
+  private fun show(c: Context, s: ReminderState, next: ReminderTurns) {
+    waiting = next.waiting
+    val a = next.shown
+    if (a == mutable.value) return
+    val r = a?.moment?.reminderIn(s)
+    if (a == null || r == null) { mutable.value = null; return }
+    val ui = WhosThere.state.value
+    val sound = decision(c, r, ui).sound
+    mutable.value = a.copy(chimed = sound)
+    if (sound) sound(c, r, ui)
   }
 
   private fun decision(c: Context, r: Reminder, ui: WhosThereUi): ReminderDue.Decision =
@@ -134,10 +131,8 @@ internal object ReminderAlerts {
     DinnerQuiet.isQuiet(ChimeConfig.load(c), ReminderStore.clock(), TimeZone.getDefault())
   }.getOrDefault(true) // unreadable settings: fail safe, stay silent
 
-  /** Keeps only keys of reminders that still exist, so the set stays small. */
-  private fun remember(c: Context, s: ReminderState, keys: Set<String>) {
-    val live = s.live.map(ReminderDue::key).toSet()
-    announced = keys.filter { it in live }.toSet()
+  private fun remember(c: Context, keys: Set<String>) {
+    announced = keys
     c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putStringSet(KEY, announced).apply()
   }
 
