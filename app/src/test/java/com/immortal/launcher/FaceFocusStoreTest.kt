@@ -17,6 +17,9 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.Face
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetector
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
@@ -121,6 +124,17 @@ class FaceFocusStoreTest {
     assertEquals("", disk.getString(b))
   }
 
+  @Test fun `a photo with a newer link is read from there and keeps its own entry`() {
+    val context = Mockito.mock(Context::class.java)
+    Mockito.`when`(context.filesDir).thenReturn(temporary.root)
+    val newest = "file://${temporary.newFile("newest.jpg").apply { writeBytes(byteArrayOf(1)) }.path}"
+    val name = "unsupported://first-link"
+    withDetector { FaceFocusStore(context).warmUp(listOf(name), link = { if (it == name) newest else it }) }
+    val disk = JSONObject(temporary.root.resolve("face_focus.json").readText())
+    assertTrue(disk.has(name))
+    assertFalse(disk.has(newest))
+  }
+
   @Test fun `failed analysis does not rewrite or create a cache snapshot`() {
     val context = Mockito.mock(Context::class.java)
     Mockito.`when`(context.filesDir).thenReturn(temporary.root)
@@ -151,8 +165,74 @@ class FaceFocusStoreTest {
     assertNull(store.focusFor("empty"))
   }
 
-  /** Mock only Android decoding and the SDK. Cache and warm-up behavior stay real. */
+  @Test fun `photos left out after eight failures are analysed once their links work again`() {
+    val context = Mockito.mock(Context::class.java)
+    Mockito.`when`(context.filesDir).thenReturn(temporary.root)
+    val photo = "file://${temporary.newFile("photo.jpg").apply { writeBytes(byteArrayOf(1)) }.path}"
+    val album = (1..12).map { "https://album.test/$it" }
+    val expired = AtomicInteger()
+    val renewed = AtomicInteger()
+    val store = FaceFocusStore(context)
+    val cache = FaceFocusCache(temporary.root.resolve("face_focus.json"))
+    val mocks = ArrayList<AutoCloseable>()
+    try {
+      onWorker { openDetector(mocks, emptyList()) }
+      assertTrue(store.startWarmUp(album) { expired.incrementAndGet(); "unsupported://expired" })
+      awaitAccepted { store.startWarmUp(album) { renewed.incrementAndGet(); photo } }
+      assertEquals("the first pass gave up", 8, expired.get())
+      // The next read of the album: accepted when the second pass has ended, and nothing is left to do.
+      awaitAccepted { store.startWarmUp(album) { renewed.incrementAndGet(); photo } }
+      assertEquals(emptyList<String>(), album.filter { cache.needsAnalysis(it) })
+      assertEquals("each photo once", 12, renewed.get())
+    } finally {
+      onWorker { mocks.asReversed().forEach { it.close() } }
+      store.close()
+    }
+  }
+
+  @Test fun `a frame with nothing left to analyse does not stop another frame's analysis`() {
+    val context = Mockito.mock(Context::class.java)
+    Mockito.`when`(context.filesDir).thenReturn(temporary.root)
+    temporary.root.resolve("face_focus.json").writeText("""{"a":"","b":""}""")
+    val store = FaceFocusStore(context)
+    val other = FaceFocusWork()
+    val started = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    try {
+      assertNull("hydrates the cache", store.focusFor("a"))
+      other.start { started.countDown(); release.await() }
+      assertTrue(started.await(10, TimeUnit.SECONDS))
+      store.startWarmUp(listOf("a", "b"))
+      assertFalse(other.request.cancelled)
+    } finally { release.countDown(); other.close(); store.close() }
+  }
+
+  /** Static mocks only count on the thread that opened them, and warm-ups run on the one shared worker. */
+  private fun onWorker(block: () -> Unit) {
+    val done = CountDownLatch(1)
+    var failure: Throwable? = null
+    FaceFocusWork().start {
+      try { block() } catch (error: Throwable) { failure = error } finally { done.countDown() }
+    }
+    assertTrue("the worker is busy", done.await(10, TimeUnit.SECONDS))
+    failure?.let { throw it }
+  }
+
+  private fun awaitAccepted(start: () -> Boolean) {
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+    while (!start()) {
+      assertTrue("no new warm-up was accepted", System.nanoTime() < deadline)
+      Thread.sleep(5)
+    }
+  }
+
   private fun withDetector(faces: List<Face> = emptyList(), block: () -> Unit) {
+    val mocks = ArrayList<AutoCloseable>()
+    try { openDetector(mocks, faces); block() } finally { mocks.asReversed().forEach { it.close() } }
+  }
+
+  /** Mock only Android decoding and the SDK, until [mocks] are closed. Cache and warm-up behavior stay real. */
+  private fun openDetector(mocks: MutableList<AutoCloseable>, faces: List<Face>) {
     val bitmap = Mockito.mock(Bitmap::class.java)
     Mockito.`when`(bitmap.width).thenReturn(320)
     Mockito.`when`(bitmap.height).thenReturn(240)
@@ -161,33 +241,26 @@ class FaceFocusStoreTest {
     val task = Mockito.mock(Task::class.java) as Task<List<Face>>
     Mockito.`when`(task.isComplete).thenReturn(true)
     Mockito.`when`(detector.process(Mockito.any(InputImage::class.java))).thenReturn(task)
-    Mockito.mockStatic(Log::class.java).use {
-      Mockito.mockConstruction(BitmapFactory.Options::class.java).use {
-        Mockito.mockStatic(BitmapFactory::class.java).use { decoding ->
-          decoding.`when`<Bitmap> {
-            BitmapFactory.decodeByteArray(Mockito.any(ByteArray::class.java), Mockito.anyInt(),
-                Mockito.anyInt(), Mockito.any(BitmapFactory.Options::class.java))
-          }.thenAnswer { call ->
-            val options = call.getArgument<BitmapFactory.Options>(3)
-            options.outWidth = 640
-            options.outHeight = 480
-            if (options.inJustDecodeBounds) null else bitmap
-          }
-          Mockito.mockStatic(InputImage::class.java).use { images ->
-            images.`when`<InputImage> { InputImage.fromBitmap(bitmap, 0) }
-                .thenReturn(Mockito.mock(InputImage::class.java))
-            Mockito.mockStatic(FaceDetection::class.java).use { detection ->
-              detection.`when`<FaceDetector> { FaceDetection.getClient(Mockito.any()) }.thenReturn(detector)
-              Mockito.mockStatic(Tasks::class.java).use { tasks ->
-                tasks.`when`<List<Face>> {
-                  Tasks.await(Mockito.eq(task), Mockito.anyLong(), Mockito.any())
-                }.thenReturn(faces)
-                block()
-              }
-            }
-          }
-        }
-      }
+    mocks += Mockito.mockStatic(Log::class.java)
+    mocks += Mockito.mockConstruction(BitmapFactory.Options::class.java)
+    val decoding = Mockito.mockStatic(BitmapFactory::class.java).also { mocks += it }
+    decoding.`when`<Bitmap> {
+      BitmapFactory.decodeByteArray(Mockito.any(ByteArray::class.java), Mockito.anyInt(),
+          Mockito.anyInt(), Mockito.any(BitmapFactory.Options::class.java))
+    }.thenAnswer { call ->
+      val options = call.getArgument<BitmapFactory.Options>(3)
+      options.outWidth = 640
+      options.outHeight = 480
+      if (options.inJustDecodeBounds) null else bitmap
     }
+    val images = Mockito.mockStatic(InputImage::class.java).also { mocks += it }
+    images.`when`<InputImage> { InputImage.fromBitmap(bitmap, 0) }
+        .thenReturn(Mockito.mock(InputImage::class.java))
+    val detection = Mockito.mockStatic(FaceDetection::class.java).also { mocks += it }
+    detection.`when`<FaceDetector> { FaceDetection.getClient(Mockito.any()) }.thenReturn(detector)
+    val tasks = Mockito.mockStatic(Tasks::class.java).also { mocks += it }
+    tasks.`when`<List<Face>> {
+      Tasks.await(Mockito.eq(task), Mockito.anyLong(), Mockito.any())
+    }.thenReturn(faces)
   }
 }

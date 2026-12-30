@@ -161,6 +161,38 @@ class FaceFocusWorkTest {
     } finally { task.trySetResult(true); old.close(); next.close() }
   }
 
+  @Test fun `another job may follow once the last has ended, not before`() {
+    val work = FaceFocusWork()
+    val release = CountDownLatch(1)
+    val second = CountDownLatch(1)
+    val third = CountDownLatch(1)
+    val ran = CopyOnWriteArrayList<Int>()
+    try {
+      assertTrue(work.start { awaitIgnoringInterrupts(release); ran.add(1) })
+      assertFalse("still running", work.start { ran.add(-1) })
+      release.countDown()
+      awaitTrue { work.start { request -> if (request.current()) ran.add(2); second.countDown() } }
+      assertTrue(second.await(3, TimeUnit.SECONDS))
+      // Registered while the frame is hidden: it waits for the frame, and then runs once.
+      awaitTrue { work.request.cancelled } // Set together with the job's end.
+      work.setActive(false)
+      assertTrue(work.start { request -> if (request.current()) ran.add(3); third.countDown() })
+      assertFalse("paused, not ended", work.start { ran.add(-1) })
+      assertEquals(1L, third.count)
+      work.setActive(true)
+      assertTrue(third.await(3, TimeUnit.SECONDS))
+      assertEquals(listOf(1, 2, 3), ran.toList())
+    } finally { release.countDown(); work.close() }
+  }
+
+  private fun awaitTrue(condition: () -> Boolean) {
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+    while (!condition()) {
+      assertTrue("the last job never ended", System.nanoTime() < deadline)
+      Thread.sleep(5)
+    }
+  }
+
   private fun awaitIgnoringInterrupts(latch: CountDownLatch) {
     while (latch.count > 0) {
       try { latch.await() } catch (_: InterruptedException) { }

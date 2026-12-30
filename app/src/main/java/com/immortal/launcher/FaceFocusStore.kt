@@ -61,11 +61,17 @@ class FaceFocusStore(context: Context) : AutoCloseable {
     return v.split(",").getOrNull(2)?.toFloatOrNull() ?: 0f
   }
 
-  fun startWarmUp(urls: List<String>, authHeaders: Map<String, String> = emptyMap()) {
+  /**
+   * [link] gives the address to download a photo from now; its hints stay under its own URL. False when an earlier
+   * warm-up hasn't ended yet, which then goes on. With nothing left to analyse no work starts, since that would stop
+   * the analysis of another visible frame.
+   */
+  fun startWarmUp(urls: List<String>, authHeaders: Map<String, String> = emptyMap(), link: (String) -> String = { it }): Boolean {
+    if (cache.isComplete(urls)) return true
     val photos = urls.toList()
     val headers = authHeaders.toMap()
-    work.start { request ->
-      runCatching { warmUp(photos, headers, request) }
+    return work.start { request ->
+      runCatching { warmUp(photos, headers, request, link) }
           .onFailure { Log.w(TAG, "face warm-up failed: ${it.javaClass.simpleName}") }
     }
   }
@@ -76,11 +82,12 @@ class FaceFocusStore(context: Context) : AutoCloseable {
   override fun close() { work.close() }
 
   /** Blocking worker entry point. Close/supersession rejects late results, including no-face. */
-  fun warmUp(urls: List<String>, authHeaders: Map<String, String> = emptyMap()) =
-      warmUp(urls, authHeaders, work.request)
+  fun warmUp(urls: List<String>, authHeaders: Map<String, String> = emptyMap(), link: (String) -> String = { it }) =
+      warmUp(urls, authHeaders, work.request, link)
 
   private fun warmUp(
       urls: List<String>, authHeaders: Map<String, String>, request: FaceFocusRequest,
+      link: (String) -> String,
   ) {
     if (!request.current()) return
     // Old focal/weighted entries get a bounded re-pass for face bounds. No-face stays final.
@@ -97,7 +104,7 @@ class FaceFocusStore(context: Context) : AutoCloseable {
       for (url in pending) {
         if (!request.current()) break
         if (!cache.needsAnalysis(url)) continue
-        val entry = runCatching { detect(detector, url, authHeaders, request) }.getOrNull()
+        val entry = runCatching { detect(detector, link(url), authHeaders, request) }.getOrNull()
         if (!request.current()) break
         if (entry == null) {
           if (++failStreak >= MAX_FAIL_STREAK) break
@@ -201,6 +208,8 @@ internal class FaceFocusCache(file: File) {
   private val state = states.computeIfAbsent(file.absoluteFile.normalize().path) { State(file) }
   fun entry(url: String): String? = state.entry(url)
   fun needsAnalysis(url: String): Boolean = state.needsAnalysis(url)
+  /** Whether none of [urls] needs analysis. False while the file isn't loaded yet: this never reads it. */
+  fun isComplete(urls: List<String>): Boolean = state.isComplete(urls)
   fun record(url: String, entry: String): Boolean = state.record(url, entry)
   fun persist() { state.persist() }
 
@@ -232,6 +241,8 @@ internal class FaceFocusCache(file: File) {
       if (!loaded) load()
       return url !in noRegionAttempts && incomplete(entries[url])
     }
+
+    fun isComplete(urls: List<String>): Boolean = loaded && urls.none { needsAnalysis(it) }
 
     @Synchronized fun record(url: String, entry: String): Boolean {
       if (!loaded) load()
