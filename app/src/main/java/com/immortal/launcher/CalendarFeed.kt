@@ -32,7 +32,8 @@ import java.util.TimeZone
  * This is a deliberately small RFC 5545 reader: it handles line-unfolding, the
  * common `DTSTART`/`DTEND` forms (UTC `Z`, `TZID=`, floating, and all-day `VALUE=DATE`),
  * `SUMMARY`/`LOCATION` with text escapes, and the recurrence rules people actually
- * use (`RRULE` with `FREQ`/`INTERVAL`/`COUNT`/`UNTIL`, weekly `BYDAY`, plus `EXDATE`
+ * use (`RRULE` with `FREQ`/`INTERVAL`/`COUNT`/`UNTIL`, weekly `BYDAY`, the days of
+ * monthly and yearly rules, [CalendarRepeatDays], plus `EXDATE`
  * exclusions and moved or cancelled single instances, [CalendarExceptions]). Events explicitly marked `STATUS:CANCELLED` are omitted. Anything it
  * can't make sense of is skipped rather than crashing, and a
  * malformed recurrence falls back to showing the event once — the frame degrades
@@ -439,9 +440,9 @@ object CalendarFeed {
 
   /**
    * Expand an RRULE into occurrence start-times up to [horizonEnd]. Supports the
-   * common shapes (FREQ DAILY/WEEKLY/MONTHLY/YEARLY, INTERVAL, COUNT, UNTIL, and
-   * weekly BYDAY); on anything unexpected it falls back to a single occurrence so the
-   * event still shows once.
+   * common shapes (FREQ DAILY/WEEKLY/MONTHLY/YEARLY, INTERVAL, COUNT, UNTIL,
+   * weekly BYDAY, and the days [CalendarRepeatDays] reads); on anything unexpected it
+   * falls back to a single occurrence so the event still shows once.
    */
   internal fun expandRecurrence(
       start: Long,
@@ -538,6 +539,11 @@ object CalendarFeed {
                 advanceCalendar(weekStart, Calendar.DAY_OF_MONTH, 7L * interval)
               }
               return@runCatching out
+            }
+
+            CalendarRepeatDays.of(rules, start, zone)?.let { days ->
+              return@runCatching days.expand(start, zone,
+                  CalendarRepeatDays.Limits(interval, count, until, exSet, horizonEnd, notBefore, work))
             }
 
             val skipped = recurrencePeriodsBefore(cal, notBefore, freq, interval)
