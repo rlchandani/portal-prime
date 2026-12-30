@@ -175,14 +175,13 @@ internal object SharedTimers {
     }
     when (result.outcome) {
       SharedTimerMerge.Outcome.APPLIED -> effects(context, result.before, incoming)
-      SharedTimerMerge.Outcome.STALE -> result.before?.let { correct(context, it) }
+      SharedTimerMerge.Outcome.STALE -> result.before?.takeIf { SharedTimerMerge.answers(it, incoming) }?.let { correct(context, it) }
       SharedTimerMerge.Outcome.DUPLICATE, SharedTimerMerge.Outcome.REJECTED -> Unit
     }
   }
 
   /** The sender has an older version (it missed a change while away); send it ours. */
   private fun correct(context: Context, newer: SharedTimer) {
-    if (newer.settled) return // our own conclusion, no news for anybody
     val now = clock()
     if (!due(lastCorrection[newer.id] ?: 0L, now, CORRECTION_MIN_MS)) return
     if (lastCorrection.size >= MAX_CORRECTION_ENTRIES) lastCorrection.clear() // ids of long-gone timers
