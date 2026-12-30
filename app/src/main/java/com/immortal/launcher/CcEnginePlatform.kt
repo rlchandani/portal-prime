@@ -71,6 +71,10 @@ internal interface CcHost {
   fun loadLastKnown(): Map<String, CcEntity>
   fun saveLastKnown(entities: Map<String, CcEntity>): Boolean
 
+  /** The resolved alerts kept on disk ([CcAlertHistoryStore]). */
+  fun loadAlertHistory(): List<CcResolvedAlert>
+  fun saveAlertHistory(rows: List<CcResolvedAlert>): Boolean
+
   fun dryRun(): Boolean
   fun setDryRun(on: Boolean)
   fun testPlan(): CcPlan?

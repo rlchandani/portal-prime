@@ -87,6 +87,7 @@ internal fun CcEngine.debugCommand(dry: Boolean?, plan: String?, alert: String?,
 internal fun CcEngine.queueSavePlan(plan: CcPlan) = post { savePlan(plan) }
 
 internal fun CcEngine.dismissAlert(alert: CcAlert, untilMs: Long) = post {
+  dismissedInHistory(alert)
   if (alert.kind == CcKind.APPLIANCE) live = live.dismissDone(alert.entityId)
   ui = ui.copy(dismissed = ui.dismissed + (alert.id to untilMs)); publish()
 }

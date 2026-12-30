@@ -19,6 +19,9 @@ internal class FakeCcHost : CcHost {
   /** The disk-cached last-known states a cold process starts with ([CcLastKnownStore]). */
   var persistedLastKnown: Map<String, CcEntity> = emptyMap()
   val savedLastKnown = ArrayList<Map<String, CcEntity>>()
+  /** The resolved alerts on the disk, and every write of them. */
+  var alertHistory: List<CcResolvedAlert> = emptyList()
+  val savedAlertHistory = ArrayList<List<CcResolvedAlert>>()
   var dry = false
   var test: CcPlan? = null
   val scenes = LinkedHashSet<String>()
@@ -41,6 +44,8 @@ internal class FakeCcHost : CcHost {
   }
   override fun loadLastKnown() = persistedLastKnown
   override fun saveLastKnown(entities: Map<String, CcEntity>): Boolean { persistedLastKnown = entities; savedLastKnown += entities; return true }
+  override fun loadAlertHistory() = alertHistory
+  override fun saveAlertHistory(rows: List<CcResolvedAlert>): Boolean { alertHistory = rows; savedAlertHistory += rows; return true }
   override fun dryRun() = dry
   override fun setDryRun(on: Boolean) { dry = on }
   override fun testPlan() = test

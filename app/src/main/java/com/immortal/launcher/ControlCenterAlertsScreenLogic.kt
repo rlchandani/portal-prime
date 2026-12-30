@@ -7,15 +7,13 @@
 package com.immortal.launcher
 
 import androidx.compose.runtime.Immutable
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import java.util.Calendar
 import java.util.TimeZone
 
 /** The Alerts screen's filter (`Active · N` / `All` / `Resolved`). */
 internal enum class CcAlertFilter { ACTIVE, ALL, RESOLVED }
 
-/** An alert that went away this session: dismissed here, or resolved in the house. [icon] is its card's icon while active. */
+/** An alert that went away: dismissed here, or resolved in the house. [icon] is its card's icon while active. */
 @Immutable
 internal data class CcResolvedAlert(val alert: CcAlert, val at: Long, val icon: String? = null)
 
@@ -130,6 +128,11 @@ internal object CcAlertRules {
     return (gone + resolved).take(RESOLVED_MAX)
   }
 
+  /** The resolved ones this Portal may show: in kids mode nothing of what it hides, also of the time before. */
+  fun allowed(resolved: List<CcResolvedAlert>, s: ControlCenterConfig.Settings): List<CcResolvedAlert> =
+      if (!s.kids) resolved
+      else resolved.filter { it.alert.severity == CcSeverity.CRITICAL || !CcPolicy.hiddenKind(it.alert.kind, null, s) }
+
   /** Derives a card: icon, "body · time", and the one button (or none when it can't act). */
   fun item(alert: CcAlert, active: Boolean, entities: Map<String, CcEntity>, roomOf: (String) -> String?, canControl: Boolean,
            now: Long, time: (Long) -> String, zone: TimeZone = TimeZone.getDefault(),
@@ -199,24 +202,4 @@ internal object CcAlertRules {
 
   private fun dayLabel(ms: Long, zone: TimeZone): String =
       CcDateFormats.format("EEE d MMM", ms, zone)
-}
-
-/** This session's resolved alerts (process lifetime; replaced, never mutated in place). */
-internal object CcAlertHistory {
-  private val state = MutableStateFlow<List<CcResolvedAlert>>(emptyList())
-  private val seen = HashMap<String, CcAlertItem>()
-  val resolved: StateFlow<List<CcResolvedAlert>> get() = state
-
-  @Synchronized fun observe(active: List<CcAlertItem>, now: Long) {
-    state.value = CcAlertRules.resolve(state.value, seen.values.map { it.alert }, active.map { it.alert }, now) { seen[it.id]?.icon }
-    seen.clear()
-    active.forEach { seen[it.alert.id] = it }
-  }
-
-  @Synchronized fun dismissed(item: CcAlertItem, now: Long) {
-    val alert = item.alert
-    if (state.value.none { it.alert.id == alert.id }) {
-      state.value = (listOf(CcResolvedAlert(alert, now, item.icon)) + state.value).take(CcAlertRules.RESOLVED_MAX)
-    }
-  }
 }
