@@ -41,10 +41,15 @@ internal class HaDashboardController(context: Context, private val scope: Corout
   var settings by mutableStateOf(ControlCenterConfig.Settings())
     private set
 
-  private val gate = HaDashboardGate(
-      // Read at the tap, so a change from the phone counts at once (in memory since the first refresh).
-      settings = { ControlCenterConfig.load(app).also { settings = it } },
-      house = { state.house }, now = SystemClock::uptimeMillis, send = ::send, refuse = ::refuse)
+  private val gate = HaDashboardGate(decide = { HaDashboardGuard.decide(it, state.house, rules()) },
+      now = SystemClock::uptimeMillis, send = ::send, refuse = ::refuse)
+
+  /** Read at the tap, so a change from the phone counts at once (in memory since the first refresh). */
+  private fun rules(): HaDashboardGuard.Rules {
+    settings = ControlCenterConfig.load(app)
+    return HaDashboardGuard.Rules(settings, ControlCenterConfig.scenesSeen(app),
+        ControlCenter.state(app).value.registry?.tesla ?: CcTeslaIds.NONE)
+  }
 
   /** The question on the screen, null when none. */
   val question: HaDashboardGuard.Question? get() = gate.question
@@ -90,6 +95,8 @@ internal class HaDashboardController(context: Context, private val scope: Corout
 
   fun confirm(question: HaDashboardGuard.Question) = gate.confirm(question)
 
+  fun questionShown(question: HaDashboardGuard.Question) = gate.shown(question)
+
   fun cancelQuestion() = gate.cancel()
 
   fun dismissQuestion() = gate.dismiss()
@@ -106,13 +113,15 @@ internal class HaDashboardController(context: Context, private val scope: Corout
     show(session.copy(toast = HaDashboardSession.Toast(text, "alert", serial = id)), id)
   }
 
-  /** Only [gate] calls this. */
-  private fun send(action: HaDashboardSession.Action) {
+  /** Only [gate] calls this; [asked]: the household answered a question first. */
+  private fun send(action: HaDashboardSession.Action, asked: Boolean) {
     if (refusedOffline(action)) return
+    if (asked && action is HaDashboardSession.Action.Scene) ControlCenterConfig.markSceneSeen(app, action.id)
+    val once = HaDashboardGuard.once(action, asked)
     val id = ++serial
     session = session.begin(action)
     scope.launch {
-      val ok = withContext(Dispatchers.IO) { perform(action) }
+      val ok = withContext(Dispatchers.IO) { perform(action, once) }
       if (ok) show(session.succeeded(action, id), id) else show(session.failed(action, id), id)
       if (ok) settleSoon()
     }
@@ -137,17 +146,17 @@ internal class HaDashboardController(context: Context, private val scope: Corout
     settleJob = scope.launch { delay(SETTLE_MS); refresh() }
   }
 
-  private fun perform(action: HaDashboardSession.Action): Boolean {
+  private fun perform(action: HaDashboardSession.Action, once: Boolean): Boolean {
     if (CcDebugStore.dryRun(app)) return true.also { Log.i(TAG, "dry run: ${action.javaClass.simpleName} not sent") }
     return when (action) {
       is HaDashboardSession.Action.Tap -> HaEntityLook.tapService(action.detail).let {
-        HaClient.callService(app, it.domain, it.service, action.detail.entityId)
+        HaClient.callService(app, it.domain, it.service, action.detail.entityId, once)
       }
       is HaDashboardSession.Action.Dim -> HaDashboardApi.setBrightness(app, action.detail.entityId, action.pct)
       is HaDashboardSession.Action.Temp -> HaDashboardApi.setTemperature(app, action.detail.entityId, action.target)
       is HaDashboardSession.Action.AllOff ->
-        action.details.map { HaClient.callService(app, it.domain, "turn_off", it.entityId) }.all { it }
-      is HaDashboardSession.Action.Scene -> HaClient.activate(app, action.id)
+        action.details.map { HaClient.callService(app, it.domain, "turn_off", it.entityId, once) }.all { it }
+      is HaDashboardSession.Action.Scene -> HaClient.activate(app, action.id, once)
     }
   }
 

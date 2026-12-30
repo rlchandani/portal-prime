@@ -110,7 +110,7 @@ internal fun HaToggleTile(d: HaDashboardApi.Detail, stale: Boolean, failed: Bool
   val dims = LocalHaDims.current
   val tone = HaEntityLook.tone(d)
   val on = HaEntityLook.isActive(d)
-  val reachable = HaEntityLook.reachable(d)
+  val reachable = HaDashboardGuard.takesTap(d)
   Column(modifier.haTile(tone, stale || !reachable, failed)
       .toggleable(on, enabled = reachable, role = Role.Switch) { onTap() }
       .semantics { contentDescription = d.friendlyName; stateDescription = HaEntityLook.status(d) }
@@ -142,7 +142,7 @@ internal fun HaDimmerTile(d: HaDashboardApi.Detail, stale: Boolean, failed: Bool
   val dims = LocalHaDims.current
   val tone = HaEntityLook.tone(d)
   val on = HaEntityLook.isActive(d)
-  val reachable = HaEntityLook.reachable(d)
+  val reachable = HaDashboardGuard.takesTap(d)
   Row(modifier.haTile(tone, stale || !reachable, failed).padding(dims.tilePad.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
     Column(Modifier.fillMaxWidth(DIMMER_LEFT).fillMaxHeight().toggleable(on, enabled = reachable, role = Role.Switch) { onTap() }
         .semantics { contentDescription = d.friendlyName; stateDescription = HaEntityLook.status(d) }) {

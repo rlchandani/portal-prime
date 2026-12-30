@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -42,11 +43,12 @@ import androidx.lifecycle.LifecycleEventObserver
 
 /** "Unlock Front door?" with Cancel and Unlock, over the whole page. Drawn only while the question is open. */
 @Composable
-internal fun HaQuestionCard(q: HaDashboardGuard.Question, onCancel: () -> Unit, onConfirm: (HaDashboardGuard.Question) -> Unit) {
+internal fun HaQuestionCard(q: HaDashboardGuard.Question, onShown: (HaDashboardGuard.Question) -> Unit, onCancel: () -> Unit,
+    onConfirm: (HaDashboardGuard.Question) -> Unit) {
   val d = LocalHaDims.current
   val c = LocalHaColors.current
   BackHandler(onBack = onCancel)
-  Box(Modifier.fillMaxSize().background((if (c.dark) CcDark else CcLight).scrim).dismissScrim("Cancel", onCancel)
+  Box(Modifier.fillMaxSize().drawBehind { onShown(q) }.background((if (c.dark) CcDark else CcLight).scrim).dismissScrim("Cancel", onCancel)
       .padding(d.pad.dp), contentAlignment = Alignment.Center) {
     Column(Modifier.widthIn(max = CARD_WIDTH.dp).fillMaxWidth().haCard(c, HaShape.Tile).blockScrimTaps()
         .semantics { paneTitle = q.title }.verticalScroll(rememberScrollState()).padding(d.pad.dp),

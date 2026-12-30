@@ -96,10 +96,11 @@ class HaEntityLookTest {
   @Test fun `an unknown lamp says so, and a switch gets what its tile promises`() {
     assertEquals("Unknown", HaEntityLook.status(haDetail("light.a", state = "unknown")))
     assertEquals("Unknown", HaEntityLook.status(haDetail("switch.a", state = "")))
-    listOf("unknown", "unavailable", "").forEach { assertFalse(HaEntityLook.reachable(haDetail("light.a", state = it))) }
+    listOf("unavailable", "").forEach { assertFalse(HaEntityLook.reachable(haDetail("light.a", state = it))) }
     assertTrue(HaEntityLook.reachable(haDetail("lock.f", state = "jammed")))
     assertEquals(Service("switch", "turn_off"), HaEntityLook.tapService(haDetail("switch.s")))
     assertEquals(Service("switch", "turn_on"), HaEntityLook.tapService(haDetail("switch.s", state = "off")))
+    assertEquals(Service("switch", "toggle"), HaEntityLook.tapService(haDetail("switch.s", state = "unknown")))
   }
 
   @Test fun `a tap shows the flipped state straight away`() {

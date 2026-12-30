@@ -89,7 +89,7 @@ private fun HaDashboardHost(onBack: () -> Unit, onSettings: () -> Unit) {
   }
   val actions = remember(controller) {
     HaDashboardActions(back = onBack, settings = onSettings, retry = controller::retry, select = controller::select,
-        scene = { controller.run(HaDashboardSession.Action.Scene(it.id, it.name)) }, retryToast = controller::retryToast,
+        scene = { controller.run(HaDashboardSession.Action.Scene(it.id, it.name, it.members)) }, retryToast = controller::retryToast,
         room = HaRoomCallbacks(run = controller::run, retry = controller::retry, media = { m ->
           when (m) {
             HaMediaAction.PLAY_PAUSE -> NowPlayingHub.playPause()
@@ -101,7 +101,7 @@ private fun HaDashboardHost(onBack: () -> Unit, onSettings: () -> Unit) {
   HaQuestionLeaves(controller::dismissQuestion)
   Box {
     HaDashboardScreen(view, nowPlaying, actions)
-    controller.question?.let { HaQuestionCard(it, controller::cancelQuestion, controller::confirm) }
+    controller.question?.let { HaQuestionCard(it, controller::questionShown, controller::cancelQuestion, controller::confirm) }
   }
 }
 

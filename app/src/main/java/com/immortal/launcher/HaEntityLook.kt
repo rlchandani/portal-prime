@@ -29,8 +29,11 @@ object HaEntityLook {
   private const val UNKNOWN = "unknown"
   private const val JAMMED = "jammed"
 
-  /** False while Home Assistant can't say what the entity is doing: its tile takes no tap. */
-  fun reachable(d: HaDashboardApi.Detail): Boolean = d.state.isNotBlank() && d.state != UNAVAILABLE && d.state != UNKNOWN
+  /** False while Home Assistant has no contact with the entity. */
+  fun reachable(d: HaDashboardApi.Detail): Boolean = d.state.isNotBlank() && d.state != UNAVAILABLE
+
+  /** Home Assistant has contact but no state: normal for radio blinds and lamps without feedback. */
+  fun unknown(d: HaDashboardApi.Detail): Boolean = d.state == UNKNOWN
 
   /** True when the entity's switch shows "on": open cover, unlocked lock, on light/switch/fan. */
   fun isActive(d: HaDashboardApi.Detail): Boolean = when (d.domain) {
@@ -51,7 +54,7 @@ object HaEntityLook {
   /** The tile's status words. */
   fun status(d: HaDashboardApi.Detail): String {
     if (d.state == UNAVAILABLE) return "Unavailable"
-    if (!reachable(d)) return "Unknown"
+    if (unknown(d) || !reachable(d)) return "Unknown"
     return when (d.domain) {
       "lock" -> lockWord(d.state)
       "cover" -> coverWord(d.state)
@@ -109,12 +112,12 @@ object HaEntityLook {
 
   /**
    * The service a tap calls. Locks and covers have no `toggle` that works everywhere, so they get explicit ones; a
-   * switch too, since it may drive the water and must do what the question said. A lock is unlocked only from
+   * switch too while its state is known, since it may drive the water and must do what the question said. A lock is unlocked only from
    * locked: jammed and anything unclear gets "lock".
    */
   fun tapService(d: HaDashboardApi.Detail): Service = when (d.domain) {
     "lock" -> Service("lock", if (shut(d)) "unlock" else "lock")
-    "switch" -> Service("switch", if (isActive(d)) "turn_off" else "turn_on")
+    "switch" -> Service("switch", when { unknown(d) -> "toggle"; isActive(d) -> "turn_off"; else -> "turn_on" })
     "cover" -> Service("cover", if (isActive(d)) "close_cover" else "open_cover")
     else -> Service(d.domain, "toggle")
   }
