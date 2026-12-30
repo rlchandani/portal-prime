@@ -97,6 +97,7 @@ internal fun CcEngine.savePlan(plan: CcPlan) {
   val bytes = CcPlanJson.encodedBytes(stamped)
   val tooLarge = bytes > CcPlanJson.MAX_BYTES
   val copying = !tooLarge && sendPlanToHa(stamped)
+  planAwaited = copying && !planKept
   when {
     !planKept -> if (!copying) toast(PLAN_NOT_SAVED, error = true) // else Home Assistant's answer decides
     tooLarge -> {
@@ -109,7 +110,15 @@ internal fun CcEngine.savePlan(plan: CcPlan) {
   ensure()
 }
 
+/** The connection went before Home Assistant answered: a plan that isn't stored here either is not saved. */
+internal fun CcEngine.planUnanswered() {
+  if (!planAwaited) return
+  planAwaited = false
+  toast(PLAN_NOT_SAVED, error = true)
+}
+
 internal fun CcEngine.planSaved(ok: Boolean) {
+  planAwaited = false
   if (ok) ui = ui.copy(planSource = CcPlanSource.HOME_ASSISTANT)
   else toast(if (planKept) "Saved on this Portal only — Home Assistant didn't accept the plan" else PLAN_NOT_SAVED, error = true)
   publish()
