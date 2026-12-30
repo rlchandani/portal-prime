@@ -237,6 +237,18 @@ class HaCardTapsTest {
         assertEquals("No answer", c.said.first())
       }
 
+  @Test fun `kids mode keeps the car's switches away before the registry is loaded, not a phone charger`() {
+    card(state("switch.tesla_sentry_mode", "on", name = "Sentry mode"), kids) { c ->
+      c.taps.tap("switch.tesla_sentry_mode")
+      assertEquals(emptyList<String>(), c.sent)
+      assertEquals("Not from here", c.said.first())
+    }
+    card(state("switch.phone_charger", "on", name = "Phone charger"), kids) { c ->
+      c.taps.tap("switch.phone_charger")
+      assertEquals(listOf("off"), c.sent)
+    }
+  }
+
   @Test fun `kids mode keeps the car's own switches away`() {
     val car = CcTeslaIds(car = mapOf(CcCarRole.SENTRY to "switch.guard", CcCarRole.CHARGE_SWITCH to "switch.plug"))
     listOf("switch.guard", "switch.plug").forEach { id ->
