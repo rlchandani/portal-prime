@@ -116,7 +116,7 @@ internal fun ToolsTimersContent() {
         ToolsField("Minutes", minutes, { minutes = it }, numeric = true, modifier = Modifier.weight(1f))
         ToolsField("Seconds", seconds, { seconds = it }, numeric = true, modifier = Modifier.weight(1f))
       }
-      EverydayFieldError(if (duration == null) "Enter a duration greater than zero, with each field in range." else operations.error)
+      EverydayFieldError(ApprovedToolsEverydayValidation.timerProblem(hours, minutes, seconds) ?: operations.error)
       Spacer(Modifier.height(20.dp))
       ToolsText("Hours 0–23 · Minutes and seconds 0–59", secondary = true)
     }
