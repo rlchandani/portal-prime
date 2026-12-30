@@ -221,10 +221,14 @@ internal data class HaTileTruth(
       tap.want != tap.sent -> with(id, seen.copy(tap = tap.takeUnless { lastLook && !known(answer) }))
       endsByItself(id) -> with(id, seen.copy(tap = null,
           failed = if (tap.unsure && tap.want != null && answer.on != tap.want) noAnswer(tap) else null))
+      // The reply was lost, but something moved: it worked, and the next tap (stop the cover) must count.
+      tap.want == null && tap.unsure && known(answer) && answer.rawState != tap.before -> with(id, seen.copy(tap = null))
       tap.want == null -> if (!lastLook) with(id, seen) else with(id, seen.copy(tap = null,
           failed = when {
             !known(answer) || answer.rawState != tap.before -> null
             tap.unsure -> noAnswer(tap)
+            // Many covers report nothing until they have arrived.
+            isCover(id) -> null
             else -> Failed(tap.id, null, tap.before, Note.NO_CHANGE)
           }))
       arrived(answer, tap.want) -> with(id, seen.copy(tap = null))
@@ -294,6 +298,8 @@ internal data class HaTileTruth(
 
     /** By domain alone, so a sensor that can't be read never becomes a switch. */
     fun isReadOnly(id: String): Boolean = HaClient.parseState(JSONObject().put("entity_id", id)).readable
+
+    private fun isCover(id: String) = domain(id) == "cover"
 
     private fun promisesOnOff(id: String) = domain(id) !in NEVER_PROMISED
 
@@ -433,6 +439,8 @@ internal class HaTileRunner(
       if (unanswered >= 2 && truth.unsure(id, tapId)) truth = truth.gaveUp(id, tapId)
       if (!truth.settling(id, tapId) || truth.owed(id, tapId)) return
     }
+    // A round that began after the last look but ended first made that look too old to count.
+    truth = truth.gaveUp(id, tapId)
   }
 
   /** True if Home Assistant answered. */
