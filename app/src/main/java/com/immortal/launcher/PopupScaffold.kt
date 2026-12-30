@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.sp
  * The pop-up counterpart to [SettingsScaffold]: instead of a full-screen page, it renders the same
  * light iOS content (‹ Back pill, large title, optional subtitle, scrolling body) inside a centered
  * floating card over a dim scrim. Used by the tool activities that should feel like a focused
- * overlay rather than a whole screen — Intercom, Countdowns, Alarm, Bedtime story.
+ * overlay rather than a whole screen — Intercom, Countdowns, Alarm.
  *
  * The hosting Activity must use `@style/Theme.SampleApp.Translucent` so the scrim shows the home
  * (or whatever launched it) behind the card. Both the hardware/gesture Back key and the on-screen
