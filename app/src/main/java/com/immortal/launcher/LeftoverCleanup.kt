@@ -33,5 +33,6 @@ internal object LeftoverCleanup {
   internal fun run(context: Context) {
     NetworkPhotoCopy.clearLeftover(homePhotoCopy(context))
     SavedRows.dropOld(context)
+    SavedFiles.dropOld(context.filesDir)
   }
 }

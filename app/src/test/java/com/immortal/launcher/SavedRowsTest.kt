@@ -10,17 +10,22 @@ package com.immortal.launcher
 import android.content.Context
 import android.util.Log
 import com.immortal.launcher.jarvis.HomeRoutines
+import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.mockito.Mockito
 import org.mockito.stubbing.Answer
 
 /** The real stores over in-memory preferences: a damaged list loses only what can't be read, and never silently. */
 class SavedRowsTest {
+  @get:Rule val folder = TemporaryFolder()
+
   private fun ids(raw: String?) = SavedRows.read(raw) { it.getString("id") }
 
   @Test fun `a sound list is read whole and is not damaged`() {
@@ -325,6 +330,41 @@ class SavedRowsTest {
     }
   }
 
+  @Test fun `one damaged item no longer empties the household list`() {
+    val now = 1_800_000_000_000L
+    var list = HouseholdListOps.add(HouseholdListState(), "Secret eggs", "Kitchen", now).state
+    list = HouseholdListOps.add(list, "Bananas", "Kitchen", now).state
+    val json = HouseholdListCodec.encodeState(list)
+    json.getJSONArray("items").put(JSONObject().put("id", "half")).put("junk")
+    val file = File(folder.root, "household_list.json").apply { writeText(json.toString()) }
+    file.setLastModified(now)
+    logging { log ->
+      repeat(2) { assertEquals(list, HouseholdListStore.decode(file, file.readBytes(), nowMs = now)) }
+      assertEquals(json.toString(), SavedFiles.aside(file).readText())
+      assertEquals(1, log.size)
+      assertFalse(log.single(), log.single().contains("Secret"))
+      assertNull("Another Portal's list is still taken whole or not at all", HouseholdListCodec.decodeState(json, now))
+      file.writeText(HouseholdListCodec.encodeState(list).toString())
+      file.setLastModified(now)
+      assertEquals("A clock behind at boot", list, HouseholdListStore.decode(file, file.readBytes(), nowMs = 0L))
+      assertEquals(1, log.size)
+    }
+  }
+
+  @Test fun `an unreadable file is moved away, its text is not logged, and it goes after thirty days`() {
+    val file = File(folder.root, "household_chores.json").apply { writeText("Secret"); setLastModified(1_000L) }
+    logging { log ->
+      SavedFiles.setAside(file, "Test", IllegalStateException("at character 6 of Secret"))
+      assertFalse(file.exists())
+      assertFalse(log.single(), log.single().contains("Secret"))
+      val kept = SavedFiles.aside(file)
+      SavedFiles.dropOld(folder.root)
+      assertEquals("Kept from today on, however old it was", "Secret", kept.readText())
+      SavedFiles.dropOld(folder.root, System.currentTimeMillis() + 31L * 24 * 60 * 60_000)
+      assertFalse(kept.exists())
+    }
+  }
+
   private class Store(file: String, private val key: String, raw: String) {
     val prefs = ScreensaverTestPrefs(mapOf(key to raw))
     val context: Context = Mockito.mock(Context::class.java)
@@ -337,7 +377,11 @@ class SavedRowsTest {
     fun saved(): String? = prefs.getString(key, null)
     fun aside(): String? = prefs.getString(key + "_damaged", null)
 
-    fun logged(block: (List<String>) -> Unit) {
+    fun logged(block: (List<String>) -> Unit) = logging(block)
+  }
+
+  private companion object {
+    fun logging(block: (List<String>) -> Unit) {
       val lines = mutableListOf<String>()
       Mockito.mockStatic(Log::class.java, Answer<Any?> { call ->
         lines += call.arguments.joinToString(" ")
