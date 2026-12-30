@@ -23,6 +23,7 @@ internal object HomeWidgetSettingsPage {
     HomeWidgetStore.KIND_ROUTINES, HomeWidgetStore.KIND_CHORES -> Target(SettingsPageIds.PHONE)
     HomeWidgetStore.KIND_WIFI -> Target(SettingsPageIds.GUEST)
     HomeWidgetStore.KIND_SPORTS -> Target(SettingsPageIds.JARVIS, "jarvis.learnFromConversations")
+    HomeWidgetStore.KIND_COUNTDOWN -> Target("countdowns")
     else -> Target(kind)
   }
 }

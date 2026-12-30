@@ -67,6 +67,10 @@ and is fully navigable by remote on the [Portal TV](portal-tv.md).
 Countdown events you add in [Tools → Countdowns](tools.md) also appear on the grid as chips
 (`🎂 Birthday · 12 days`).
 
+The **Countdown** widget (Experimental, under **More** in "Add a widget") shows the nearest countdown large ("in 12 days",
+"tomorrow", "today") and the next two below it when there is room. A tap opens **Settings → Widgets → Countdowns**, where
+you add and change them. It is hidden while guests are here, like the calendar, and only appears on Home when you add it.
+
 ## World clock
 
 The **World clock** widget shows up to four places' local times. Choose them in **Settings → Widgets → World clock**:

@@ -101,7 +101,6 @@ class RemoteLayoutPolicyCoverageTest {
     for (kind in RemoteLayoutPolicy.kinds) assertTrue(kind, errors(layout(widgets = JSONArray().put(custom(kind)))).isEmpty())
     assertTrue(errors(layout(widgets = JSONArray().put(custom().put("id", 0)))).isEmpty())
     val bad = listOf(
-        custom(kind = "shell"),
         custom(id = "news:a"),
         custom(id = "   "),
         custom(id = "weather:" + "a".repeat(113)),
@@ -113,6 +112,11 @@ class RemoteLayoutPolicyCoverageTest {
         custom().put("kind", 1),
     )
     for ((i, w) in bad.withIndex()) assertEquals("case $i", listOf("invalid_custom_widget"), errors(layout(widgets = JSONArray().put(w))))
+  }
+
+  @Test fun aCardThisVersionDoesNotKnowIsNamedAsTheReason() {
+    assertEquals(listOf("invalid_custom_widget", "unknown_widget_kind"),
+        errors(layout(widgets = JSONArray().put(custom()).put(custom(kind = "card_from_a_newer_version")))))
   }
 
   @Test fun duplicateWidgetsAreRejected() {

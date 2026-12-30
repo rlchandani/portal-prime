@@ -121,6 +121,10 @@ object CountdownConfig {
     }
   }
 
+  /** Calls [changed] after each save; returns the unsubscribe. */
+  internal fun observe(context: Context, changed: () -> Unit): () -> Unit =
+      observeSettingsPreferenceChanges(prefs(context), setOf(KEY), changed)
+
   /** Soonest first; one-off events that are over come last, the latest of them first. */
   fun loadSorted(context: Context): List<Event> = sorted(load(context))
 

@@ -84,6 +84,9 @@ object HomeWidgetStore {
   /** Guest-facing Wi-Fi join QR; reads the Guest card network ([WifiHomeWidget]). */
   const val KIND_WIFI = "wifi"
 
+  /** The nearest saved countdowns ([CountdownHomeWidget]); only ever added by hand. */
+  const val KIND_COUNTDOWN = "countdown"
+
   const val DEFAULT_SPAN_X = 2
   const val DEFAULT_SPAN_Y = 2
   const val MAX_SPAN = 4
