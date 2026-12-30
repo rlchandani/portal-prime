@@ -115,6 +115,20 @@ class SavedRowsTest {
     }
   }
 
+  @Test fun `damaged Home Assistant tiles keep the other tiles and the old text`() {
+    val raw = """[{"id":"light.example","name":"Lamp"},null,{"id":"lock.example","name":"Lock"}]"""
+    val store = Store("immortal_ha", "entities", raw)
+    store.logged { log ->
+      assertEquals(listOf("light.example", "lock.example"), HaConfig.entities(store.context).map { it.entityId })
+      assertEquals("Reading writes nothing", 0, store.prefs.writeCount)
+      HaConfig.addEntity(store.context, "fan.example", "Fan")
+      assertEquals(listOf("Lamp", "Lock", "Fan"), HaConfig.entities(store.context).map { it.name })
+      assertEquals(raw, store.aside())
+      assertEquals(1, log.size)
+      assertFalse(log.single(), log.single().contains("example"))
+    }
+  }
+
   private class Store(file: String, private val key: String, raw: String) {
     val prefs = ScreensaverTestPrefs(mapOf(key to raw))
     val context: Context = Mockito.mock(Context::class.java)
