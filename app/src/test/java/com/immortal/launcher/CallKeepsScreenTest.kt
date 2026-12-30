@@ -72,6 +72,7 @@ class CallKeepsScreenTest {
       device.put("immortal_screensaver", "enabled" to true, "overnight_enabled" to false, *more)
 
   private fun portal(block: AlarmTestDevice.() -> Unit) = device.use {
+    elapsedMs += 24 * 60 * minuteMs // a touch of another test is long ago
     SleepScheduler.onScreenOn(context); SleepScheduler.onReturnedToApp(context)
     day(); interactive = false; SleepScheduler.onScreenOff(context); interactive = true // forgets a night an earlier test put off
     effects.clear()
@@ -322,6 +323,54 @@ class CallKeepsScreenTest {
     SleepScheduler.onSleepTimerElapsed(context)
     assertEquals(listOf("lock"), effects)
     assertEquals(0L, SleepScheduler.sleepTimerEndsAtMs)
+  }
+
+  private fun AlarmTestDevice.touched() = SleepScheduler.onInteraction(context)
+
+  private fun AlarmTestDevice.timerAsksAgain(why: String) {
+    SleepScheduler.onSleepTimerElapsed(context)
+    assertTrue("$why: $effects", effects.isEmpty())
+    assertTrue(why, SleepScheduler.sleepTimerEndsAtMs > System.currentTimeMillis())
+    elapsedMs += 5 * minuteMs
+  }
+
+  private fun AlarmTestDevice.timerEnds() {
+    SleepScheduler.onSleepTimerElapsed(context)
+    assertEquals(listOf("lock"), effects)
+    assertEquals(0L, SleepScheduler.sleepTimerEndsAtMs)
+  }
+
+  @Test fun theSleepTimerWaitsWhileThePortalIsTouchedAfterACall() = portal {
+    elapsedMs += 10 * 24 * 60 * minuteMs // so that these touches are never recent for another test
+    timer()
+    ring("touched-after")
+    timerAsksAgain("ringing")
+    hangUp()
+    repeat(3) {
+      elapsedMs -= minuteMs; touched(); elapsedMs += minuteMs
+      timerAsksAgain("touched a minute ago")
+    }
+    timerEnds()
+  }
+
+  @Test fun theSleepTimerLeavesATimeAfterACallPeopleTalkedOn() = portal {
+    timer()
+    ring("talked"); answered("talked")
+    timerAsksAgain("talking")
+    hangUp()
+    timerAsksAgain("just hung up")
+    timerEnds()
+  }
+
+  @Test fun withoutACallATouchDoesNotHoldTheSleepTimer() = portal {
+    elapsedMs += 20 * 24 * 60 * minuteMs
+    timer()
+    ring("earlier"); answered("earlier")
+    timerAsksAgain("talking")
+    hangUp()
+    SleepScheduler.armSleepTimer(context) // a new timer knows nothing of that call
+    touched()
+    timerEnds()
   }
 
   @Test fun aHandoffLeftFromJarvisDoesNotHoldTheSleepTimer() = portal {

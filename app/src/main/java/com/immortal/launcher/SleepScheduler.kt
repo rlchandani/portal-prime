@@ -86,6 +86,10 @@ object SleepScheduler {
   /** After half an hour of that it is dropped: a baby monitor can run all night, and a dark screen at breakfast helps nobody. */
   internal const val MAX_SLEEP_TIMER_RETRIES = 6
   @Volatile private var sleepTimerRetries = 0
+  /** The sleep timer has waited for a call. Whoever took it may still be here afterwards. */
+  @Volatile private var sleepTimerAfterCall = false
+  /** People talked on that call, and the timer hasn't asked since it ended. */
+  @Volatile private var sleepTimerTalked = false
 
   /**
    * Turning the screen off ends a call, so it waits for one, but no longer than this: by then the call state is stuck.
@@ -404,7 +408,7 @@ object SleepScheduler {
     }
     val minutes = ScreensaverConfig.clampSleepTimer(cfg.sleepTimerMin)
     val at = System.currentTimeMillis() + minutes * 60_000L
-    sleepTimerRetries = 0
+    sleepTimerStartsOver()
     setAlarm(context, at, ACTION_SLEEP_TIMER, RC_SLEEP_TIMER)
     setSleepTimerEnd(context, at)
     Log.i(TAG, "sleep timer armed for $minutes min")
@@ -412,7 +416,7 @@ object SleepScheduler {
 
   /** Cancel the one-shot sleep timer. */
   fun cancelSleepTimer(context: Context) {
-    sleepTimerRetries = 0
+    sleepTimerStartsOver()
     setSleepTimerEnd(context, 0L)
     cancel(context, ACTION_SLEEP_TIMER, RC_SLEEP_TIMER)
   }
@@ -425,7 +429,7 @@ object SleepScheduler {
     // Screen-off would stop the intercom page, and a baby monitor with it.
     if (ScreenOwner.interrupting() != null || LanAudioSessions.anyLive) {
       if (++sleepTimerRetries > MAX_SLEEP_TIMER_RETRIES) {
-        sleepTimerRetries = 0
+        sleepTimerStartsOver()
         Log.i(TAG, "sleep timer dropped: the Portal stayed in use long after it ran out")
         return
       }
@@ -433,11 +437,35 @@ object SleepScheduler {
       return
     }
     if (callFirst(context)) { // has its own limit, after which the screen does go off
+      sleepTimerAfterCall = true
+      sleepTimerTalked = CallInProgress.connected
       retrySleepTimer(context)
       return
     }
-    sleepTimerRetries = 0
+    if (inUseAfterCall()) {
+      Log.i(TAG, "sleep timer waits: the Portal is in use after a call")
+      retrySleepTimer(context)
+      return
+    }
+    sleepTimerStartsOver()
     sleepNow(context, pauseAudio = cfg.pauseAudioOnSleep, closeApp = cfg.closeAppOnSleep)
+  }
+
+  /**
+   * The call the sleep timer waited for is over: once more for whoever talked on it, since hanging up isn't seen as a
+   * touch, then for as long as Home or the frame is touched. A call state that got stuck gets neither.
+   */
+  private fun inUseAfterCall(): Boolean {
+    if (!sleepTimerAfterCall || callWait != null) return false
+    val talked = sleepTimerTalked
+    sleepTimerTalked = false
+    return talked || (lastUserWakeAt > 0L && SleepElapsedTiming.clockTime() - lastUserWakeAt in 0 until WAKING_RETRY_MS)
+  }
+
+  private fun sleepTimerStartsOver() {
+    sleepTimerRetries = 0
+    sleepTimerAfterCall = false
+    sleepTimerTalked = false
   }
 
   private fun retrySleepTimer(context: Context) {
