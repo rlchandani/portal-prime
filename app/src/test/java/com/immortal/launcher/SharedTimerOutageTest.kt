@@ -22,34 +22,49 @@ class SharedTimerOutageTest {
   private val pasta = SharedTimerOps.create("aaaaaaaa", "Pasta", "Kitchen", "kitchen", 10 * minute, start, "kitchen")!!
   private val back = start + 40 * minute
 
-  /** [older]: a version from before [SharedTimer.settled]; it sends no age and marks nothing. */
-  private class Room(timer: SharedTimer, private val older: Boolean = false) {
+  private class Said(val type: String, val body: JSONObject)
+
+  /** [older]: 1.392, from before [SharedTimer.settled] and `timer_over`; it sends no age. [ahead]: its clock is wrong. */
+  private class Room(timer: SharedTimer, private val older: Boolean = false, private val ahead: Long = 0L) {
     var timers = listOf(if (older) timer.copy(settled = false) else timer)
     val timer get() = timers.single()
 
-    fun tells(at: Long): List<JSONObject> =
-        (if (older) timers.filter { it.state.live } else SharedTimerMerge.toTell(timers, at)).map { body(it, at) }
+    fun tells(at: Long): List<Said> =
+        (if (older) timers.filter { it.state.live } else SharedTimerMerge.toTell(timers, at + ahead)).map { said(it, at) }
 
     /** Its answer, if it has one. */
-    fun hears(body: JSONObject, at: Long): JSONObject? {
-      val incoming = SharedTimerWire.decode(body, at)?.let { if (older) it.copy(settled = false) else it } ?: return null
+    fun hears(said: Said, at: Long): Said? {
+      if (said.type == SharedTimerWire.OVER) {
+        if (!older) timers = SharedTimerMerge.withoutMissedResume(timers, SharedTimerWire.decodeOver(said.body)!!)
+        return null
+      }
+      val incoming = SharedTimerWire.decode(said.body, at + ahead)?.let { if (older) it.copy(settled = false) else it } ?: return null
       val result = SharedTimerMerge.merge(timers, incoming)
       timers = result.timers
-      return result.before?.takeIf { result.outcome == Outcome.STALE && SharedTimerMerge.answers(it, incoming) }?.let { body(it, at) }
+      val ours = result.before?.takeIf { result.outcome == Outcome.STALE } ?: return null
+      return when {
+        !ours.settled -> said(ours, at)
+        SharedTimerMerge.missedResume(incoming, ours.seq) -> Said(SharedTimerWire.OVER, SharedTimerWire.encodeOver(ours))
+        else -> null
+      }
     }
 
-    private fun body(t: SharedTimer, at: Long) = SharedTimerWire.encode(t, at).apply { if (older) remove("age") }
+    private fun said(t: SharedTimer, at: Long) =
+        Said(SharedTimerWire.UPDATE, SharedTimerWire.encode(t, at + ahead).apply { if (older) remove("age") })
   }
 
   /** Everyone tells the others what it has; answers go to everyone too, until nobody has any. */
-  private fun meet(vararg rooms: Room) {
-    var said = rooms.flatMap { room -> room.tells(back).map { room to it } }
+  private fun meet(vararg rooms: Room, at: Long = back) {
+    var said = rooms.flatMap { room -> room.tells(at).map { room to it } }
     var rounds = 0
     while (said.isNotEmpty()) {
       assertTrue("they never stop", rounds++ < 5)
-      said = said.flatMap { (from, body) -> rooms.filter { it !== from }.mapNotNull { room -> room.hears(body, back)?.let { room to it } } }
+      said = said.flatMap { (from, what) -> rooms.filter { it !== from }.mapNotNull { room -> room.hears(what, at)?.let { room to it } } }
     }
   }
+
+  private fun <T> orders(items: List<T>): List<List<T>> =
+      if (items.size < 2) listOf(items) else items.flatMap { first -> orders(items - first).map { listOf(first) + it } }
 
   private val ringing = SharedTimerOps.ring(pasta, pasta.endAtMs, "tv")!!
   private val rungOut = SharedTimerOps.settle(ringing, pasta.endAtMs + SharedTimer.RING_TIMEOUT_MS, "tv")!!
@@ -87,22 +102,71 @@ class SharedTimerOutageTest {
     }
   }
 
-  @Test fun aRoomThatMissedTheResumeLearnsThatItRangOut() {
-    val soon = SharedTimerOps.resume(paused, start + 6 * minute, "kitchen")!!
-    val rang = SharedTimerOps.ring(soon, soon.endAtMs, "tv")!!
-    val over = listOf("tv", "attic").map { SharedTimerOps.settle(rang, soon.endAtMs + SharedTimer.RING_TIMEOUT_MS, it)!! }
-    for (older in listOf(emptySet(), setOf(0), setOf(1), setOf(2), setOf(1, 2))) for (reversed in listOf(false, true)) {
+  /** Resumed one minute after the pause; the paused copy is from a room that missed it. */
+  private val soon = SharedTimerOps.resume(paused, start + 6 * minute, "kitchen")!!
+  private val soonRinging = SharedTimerOps.ring(soon, soon.endAtMs, "den")!!
+
+  @Test fun aRoomThatMissedTheResumeForgetsItsPausedCopyOnceItRangOut() {
+    val over = listOf("tv", "attic").map { SharedTimerOps.settle(soonRinging, soon.endAtMs + SharedTimer.RING_TIMEOUT_MS, it)!! }
+    for (older in listOf(emptySet(), setOf(1), setOf(2), setOf(1, 2))) for (order in orders(listOf(0, 1, 2))) {
       val rooms = (listOf(paused) + over).mapIndexed { i, timer -> Room(timer, older = i in older) }
-      meet(*(if (reversed) rooms.reversed() else rooms).toTypedArray())
-      assertEquals("$older", List(3) { SharedTimerState.DONE }, rooms.map { it.timer.state })
-      if (older.isEmpty()) assertTrue("nobody stopped it", rooms.all { it.timer.settled })
+      meet(*order.map { rooms[it] }.toTypedArray())
+      assertTrue("$older $order", rooms.none { room -> room.timers.any { it.state.live } })
+    }
+    val old = Room(paused, older = true)
+    meet(old, Room(over[0]))
+    assertEquals("1.392 doesn't know the message", paused, old.timer)
+  }
+
+  /** The tv was off when it ended and settled at once; it still rings in the den. */
+  @Test fun aRingInAThirdRoomGoesOnAndReachesTheRoomThatWasPaused() {
+    val now = soon.endAtMs + minute
+    for (older in listOf(emptySet(), setOf(0), setOf(1), setOf(0, 1))) for (order in orders(listOf(0, 1, 2))) {
+      val rooms = listOf(Room(paused, older = 0 in older), Room(soonRinging, older = 1 in older),
+          Room(SharedTimerOps.settle(soon, now, "tv")!!))
+      meet(*order.map { rooms[it] }.toTypedArray(), at = now)
+      for (i in 0..1) assertEquals("$older $order $i", SharedTimerState.RINGING, rooms[i].timer.state)
     }
   }
 
-  @Test fun aSettledEndIsNoAnswerToATimerThatRunsOrRings() {
-    assertTrue(SharedTimerMerge.answers(rungOut, paused))
-    for (live in listOf(pasta, resumed, ringing)) assertEquals(false, SharedTimerMerge.answers(rungOut, live))
-    assertTrue(SharedTimerMerge.answers(rungOut.copy(settled = false), pasta))
+  @Test fun aTimerThatRunsSurvivesARoomWhoseClockIsAheadAndRingsEverywhereElse() {
+    val now = start + 8 * minute
+    val ahead = 20 * minute
+    for (older in listOf(emptySet(), setOf(0), setOf(1), setOf(0, 1))) for (order in orders(listOf(0, 1, 2))) {
+      val rooms = listOf(Room(paused, older = 0 in older), Room(soon, older = 1 in older),
+          Room(SharedTimerOps.settle(soon, now + ahead, "tv")!!, ahead = ahead))
+      meet(*order.map { rooms[it] }.toTypedArray(), at = now)
+      for (i in 0..1) {
+        assertEquals("$older $order $i", SharedTimerState.RUNNING, rooms[i].timer.state)
+        assertEquals("$older $order $i", soon.remaining(now), rooms[i].timer.remaining(now))
+      }
+      rooms[1].timers = listOf(soonRinging)
+      meet(*order.map { rooms[it] }.toTypedArray(), at = soon.endAtMs)
+      for (i in 0..1) assertEquals("$older $order $i", SharedTimerState.RINGING, rooms[i].timer.state)
+    }
+  }
+
+  /** The den was out of reach while the kitchen heard the tv, and comes back later. */
+  @Test fun aForgottenPausedTimerStillRingsWhenTheRoomItRunsInIsHeardAgain() {
+    val now = start + 8 * minute
+    for (den in listOf(soon, soonRinging)) for (older in listOf(false, true)) {
+      val kitchen = Room(paused)
+      val tv = Room(SharedTimerOps.settle(soon, now, "tv")!!)
+      meet(kitchen, tv, at = now)
+      assertTrue(kitchen.timers.isEmpty())
+      meet(Room(den, older), kitchen, tv, at = if (den === soon) now else soon.endAtMs)
+      assertEquals(den.state, kitchen.timer.state)
+    }
+  }
+
+  @Test fun onlyAPauseOlderThanWhatEndedIsForgotten() {
+    val over = SharedTimerWire.Over(paused.id, paused.seq + 3)
+    assertTrue(SharedTimerMerge.withoutMissedResume(listOf(paused), over).isEmpty())
+    val closer = listOf(over.copy(seq = paused.seq + 2), over.copy(id = "bbbbbbbb"))
+    for (other in closer) assertEquals(listOf(paused), SharedTimerMerge.withoutMissedResume(listOf(paused), other))
+    for (kept in listOf(pasta, ringing, soon, rungOut)) {
+      assertEquals(listOf(kept), SharedTimerMerge.withoutMissedResume(listOf(kept), over.copy(seq = 99)))
+    }
   }
 
   @Test fun whatSomebodyStoppedOrCancelledStaysOver() {
