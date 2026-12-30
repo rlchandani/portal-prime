@@ -145,18 +145,28 @@ object Http {
         it.inputStream.use { s -> s.readBytes().toString(Charsets.UTF_8) }
       }
 
-  /** POST like [postString], but keeps the status code (see [Outcome]). */
+  /**
+   * POST like [postString], but keeps the status code (see [Outcome]). [once]: the platform must never send it
+   * again by itself. It does that with a buffered body when a kept-alive connection drops before the reply; a
+   * streamed one it can't repeat. Redirects are not followed then.
+   */
   fun postForOutcome(
       url: String,
       body: String,
       headers: Map<String, String> = emptyMap(),
       connectTimeoutMs: Int = DEFAULT_CONNECT_MS,
       readTimeoutMs: Int = DEFAULT_READ_MS,
+      once: Boolean = false,
   ): Outcome<String> =
       requestWithStatus("POST", url, headers, connectTimeoutMs, readTimeoutMs, DEFAULT_UA, configure = { c ->
         c.doOutput = true
         c.setRequestProperty("Content-Type", "application/json")
-        c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        val bytes = body.toByteArray(Charsets.UTF_8)
+        if (once) {
+          c.instanceFollowRedirects = false
+          c.setFixedLengthStreamingMode(bytes.size)
+        }
+        c.outputStream.use { it.write(bytes) }
       }) {
         it.inputStream.use { s -> s.readBytes().toString(Charsets.UTF_8) }
       }
