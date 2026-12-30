@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -50,7 +51,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val TICK_SETTLE_MS = 420L
-private const val PROBLEM_SHOWN_MS = 10_000L
+internal const val PROBLEM_SHOWN_MS = 10_000L
 
 /**
  * The personal Home's Reminders card (the mock's "Reminders · 🔒 Just you"): the person's own
@@ -99,20 +100,29 @@ internal fun PersonalRemindersCard(ui: WhosThereUi, p: WhosTherePerson, modifier
   }
 }
 
+/** The tick of one row, new for each [key]. What went wrong is said for [PROBLEM_SHOWN_MS], counted anew for every try. */
+@Composable
+internal fun rememberReminderTick(key: Any? = null, wait: suspend (Long) -> Unit = { delay(it) }): MutableState<ReminderTick> {
+  val state = remember(key) { mutableStateOf(ReminderTick()) }
+  val now = state.value
+  LaunchedEffect(state, now) {
+    if (now.failed) {
+      wait(PROBLEM_SHOWN_MS)
+      // A tap in this very moment has already replaced it.
+      if (state.value == now) state.value = now.shown()
+    }
+  }
+  return state
+}
+
 @Composable
 private fun ReminderRow(row: ReminderVisibility.Row, tag: String?, onEdit: () -> Unit) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
-  var tick by remember { mutableStateOf(ReminderTick()) }
+  var tick by rememberReminderTick()
   val ticked = tick.ticked
-  val problem = tick.problem(row.redacted)
-  // It stands where the time was, so it makes room again.
-  LaunchedEffect(tick.failed) {
-    if (tick.failed) {
-      delay(PROBLEM_SHOWN_MS)
-      tick = ReminderTick()
-    }
-  }
+  // The box that is empty again says "try again"; the longer text is cut in a narrow column with large type.
+  val problem = tick.problem(short = true)
   val fade by animateFloatAsState(if (ticked) 0.45f else 1f, tween(TICK_SETTLE_MS.toInt()), label = "tick")
   val r = row.reminder
   val bar = ApprovedHomePalette.Chrome

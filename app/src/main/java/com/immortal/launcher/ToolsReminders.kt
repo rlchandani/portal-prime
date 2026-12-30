@@ -80,7 +80,7 @@ internal fun ToolsRemindersContent() {
             "Add one here, on someone’s Home, from the phone, or say “Hey Jarvis, remind me to…”")
         else -> EverydayCollection {
           items(shared.reminders, key = { it.id }) { r ->
-            var tick by remember(r.done) { mutableStateOf(ReminderTick()) }
+            var tick by rememberReminderTick(r.done)
             EverydayDivider()
             Row(Modifier.fillMaxWidth().heightIn(min = 96.dp).padding(vertical = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -93,6 +93,7 @@ internal fun ToolsRemindersContent() {
                 tick.problem()?.let { ToolsText(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
               }
               ToolsButton(if (r.done) "Undo" else "Done", primary = !r.done) {
+                tick = tick.tapped()
                 scope.launch {
                   val result = withContext(Dispatchers.IO) {
                     ReminderSheetForm.attempt(if (r.done) "undone" else "done") { RemindersFeature.setDone(context, r.id, !r.done) }
