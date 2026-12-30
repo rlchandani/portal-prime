@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,14 +41,14 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
-import java.util.Locale
+import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -212,26 +214,52 @@ internal fun Modifier.redacted(hidden: Boolean, color: Color): Modifier = if (!h
 }
 
 /** Today's events for a person's (or the family's) Home and personal briefing; [source] null = no calendar. */
-internal data class DayData(val events: List<PersonalEvent>, val source: String?, val unavailable: Boolean)
+internal data class DayData(val events: List<PersonalEvent>, val source: String?, val unavailable: Boolean) {
+  /** Of the downloaded [events], what is still to come on the day of [nowMs]. */
+  fun at(nowMs: Long, zone: TimeZone = TimeZone.getDefault()): DayData {
+    val dayEnd = Calendar.getInstance(zone).apply {
+      timeInMillis = nowMs
+      add(Calendar.DAY_OF_YEAR, 1)
+      set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    return copy(events = WhosThereContent.upcoming(events, nowMs, dayEnd))
+  }
+}
 
 @Composable
 private fun rememberPersonEvents(person: WhosTherePerson?, people: List<WhosTherePerson>): DayData {
   val context = LocalContext.current
+  return rememberDayNow(rememberHomeClock(), person, people) {
+    withContext(Dispatchers.IO) { loadWhosThereCalendar(context, person, people) }
+  }
+}
+
+/**
+ * What [clock] leaves of the day that [load] downloads: an event goes when it is over and the day turns at midnight,
+ * without another download.
+ */
+@Composable
+internal fun rememberDayNow(clock: State<Date>, person: WhosTherePerson?, people: List<WhosTherePerson>,
+                            load: suspend () -> DayData): DayData {
+  val zoneId = rememberZoneId(clock)
   val calendars = people.joinToString { it.id + it.name + it.calendarUrl }
   // Someone else's day starts from nothing: produceState would keep the last person's events until theirs are read.
-  val data = androidx.compose.runtime.key(person?.id, calendars) {
-    produceHomeState(DayData(emptyList(), null, false)) {
+  val read = androidx.compose.runtime.key(person?.id, calendars) {
+    produceHomeState(DayData(emptyList(), null, false), zoneId) {
       while (true) {
-        value = withContext(Dispatchers.IO) { loadWhosThereDay(context, person, people) }
+        value = load()
         homeRefreshDelay(CALENDAR_REFRESH_MS)
       }
     }
-  }
-  return data.value
+  }.value
+  return rememberByMinute(clock, read, zoneId) { now -> read.at(now) }.value
 }
 
-/** Network: call off the main thread. The person's own feed, else the shared one filtered to them. */
-internal fun loadWhosThereDay(context: Context, person: WhosTherePerson?, people: List<WhosTherePerson>): DayData {
+/**
+ * Network: call off the main thread. The person's own feed, else the shared one filtered to them: everything still to
+ * come in the coming weeks, so tomorrow is already there at midnight. [DayData.at] picks the day.
+ */
+private fun loadWhosThereCalendar(context: Context, person: WhosTherePerson?, people: List<WhosTherePerson>): DayData {
   val shared = ScreensaverConfig.load(context).calendarUrl?.takeIf { it.isNotBlank() }
   val own = person?.calendarUrl
   val url = own ?: shared ?: return DayData(emptyList(), null, false)
@@ -241,9 +269,15 @@ internal fun loadWhosThereDay(context: Context, person: WhosTherePerson?, people
     own != null -> WhosThereContent.fromOwnFeed(result.events, person)
     else -> WhosThereContent.fromShared(result.events, person, people)
   }
+  return DayData(events, url, result.unavailable)
+}
+
+/** Network: call off the main thread. What is left of today, for the personal briefing. */
+internal fun loadWhosThereDay(context: Context, person: WhosTherePerson?, people: List<WhosTherePerson>): DayData {
+  val calendar = loadWhosThereCalendar(context, person, people)
   val now = System.currentTimeMillis()
   val dayEnd = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0) }.timeInMillis
-  return DayData(WhosThereContent.upcoming(events, now, dayEnd), url, result.unavailable)
+  return calendar.copy(events = WhosThereContent.upcoming(calendar.events, now, dayEnd))
 }
 
 @Composable
@@ -268,27 +302,50 @@ private fun FamilyDayCard(ui: WhosThereUi, people: List<WhosTherePerson>, use24:
   }
 }
 
+private const val TIME_WIDTH_DP = 96f
+private const val TIME_AM_PM_WIDTH_DP = 112f
+/** The coloured bar and the gap after it. */
+private const val TIME_BAR_DP = 18f
+private const val TITLE_MIN_WIDTH_DP = 120f
+
+/**
+ * The time column of a day card [availableDp] wide: "10:30 AM" on one line where the title keeps enough room, else
+ * narrow, with AM or PM under the time.
+ */
+internal fun dayTimeWidthDp(use24: Boolean, fontScale: Float, availableDp: Float): Float {
+  val scale = fontScale.coerceAtLeast(1f)
+  val oneLine = TIME_AM_PM_WIDTH_DP * scale
+  val fits = availableDp - oneLine - TIME_BAR_DP >= TITLE_MIN_WIDTH_DP * scale
+  return if (!use24 && fits) oneLine else TIME_WIDTH_DP
+}
+
+/** "All day", "10:30 AM" or "10:30". */
+internal fun dayEventTime(event: PersonalEvent, use24: Boolean): String =
+    if (event.allDay) "All day" else HouseholdClock.time(event.startMillis, use24)
+
 @Composable
 private fun EventList(day: DayData, use24: Boolean, hide: Boolean, ownerOf: (PersonalEvent) -> WhosTherePerson?, empty: String) {
-  val fmt = androidx.compose.runtime.remember(use24) { SimpleDateFormat(if (use24) "H:mm" else "h:mm", Locale.getDefault()) }
   if (day.events.isEmpty()) {
     ApprovedHomeWidgetMessage(if (day.unavailable) "Calendar unavailable right now" else empty)
     return
   }
-  Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-    day.events.forEach { e ->
-      val owner = ownerOf(e)
-      val barColor = owner?.color?.tint?.argb() ?: Color(0xFF5C7CFA)
-      val busy = e.private && hide
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(if (e.allDay) "All day" else fmt.format(Date(e.startMillis)), color = ApprovedHomePalette.Text, fontSize = 22.sp,
-            fontWeight = FontWeight.SemiBold, modifier = Modifier.width(96.dp))
-        Box(Modifier.width(4.dp).height(44.dp).clip(RoundedCornerShape(2.dp)).background(barColor))
-        Column(Modifier.padding(start = 14.dp).weight(1f)) {
-          Text(if (busy) WhosThereContent.PRIVATE_LABEL else e.title, color = ApprovedHomePalette.Text, fontSize = 23.sp,
-              fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-          Text(if (busy) "Busy" + (owner?.let { " · ${it.name}" } ?: "") else (e.location ?: if (owner == null) "Family" else owner.name),
-              color = ApprovedHomePalette.Secondary, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+  BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val timeWidth = dayTimeWidthDp(use24, LocalDensity.current.fontScale, maxWidth.value).dp
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+      day.events.forEach { e ->
+        val owner = ownerOf(e)
+        val barColor = owner?.color?.tint?.argb() ?: Color(0xFF5C7CFA)
+        val busy = e.private && hide
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text(dayEventTime(e, use24), color = ApprovedHomePalette.Text, fontSize = 22.sp,
+              fontWeight = FontWeight.SemiBold, maxLines = 2, modifier = Modifier.width(timeWidth))
+          Box(Modifier.width(4.dp).height(44.dp).clip(RoundedCornerShape(2.dp)).background(barColor))
+          Column(Modifier.padding(start = 14.dp).weight(1f)) {
+            Text(if (busy) WhosThereContent.PRIVATE_LABEL else e.title, color = ApprovedHomePalette.Text, fontSize = 23.sp,
+                fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (busy) "Busy" + (owner?.let { " · ${it.name}" } ?: "") else (e.location ?: if (owner == null) "Family" else owner.name),
+                color = ApprovedHomePalette.Secondary, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          }
         }
       }
     }
