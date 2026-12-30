@@ -134,17 +134,25 @@ internal data class ReminderSheetForm(
 }
 
 /** The Done of one row in a list of reminders: ticked at once, and back as it was when that couldn't be saved. Pure. */
-internal data class ReminderTick(val ticked: Boolean = false, val failed: Boolean = false) {
-  fun tapped() = ReminderTick(ticked = true)
+internal data class ReminderTick(
+    val ticked: Boolean = false,
+    val failed: Boolean = false,
+    /** Tells one failure from the next, so each is shown for its full time. */
+    val tries: Int = 0,
+) {
+  fun tapped() = ReminderTick(ticked = true, tries = tries + 1)
+
+  /** The text has been up long enough. */
+  fun shown() = copy(failed = false)
 
   /** Saved, or gone meanwhile, it stays as it is: the store takes the row away. The same rule as on the banner. */
   fun answered(r: ReminderResult): ReminderTick =
-      if (ReminderBannerState().answered(r).failed) ReminderTick(failed = true) else copy(failed = false)
+      if (ReminderBannerState().answered(r).failed) copy(ticked = false, failed = true) else copy(failed = false)
 
-  /** The banner's words, never the title. A [redacted] row has no box to try again with. */
-  fun problem(redacted: Boolean = false): String? = when {
+  /** The banner's words, never the title. [short] where there is no room, or (a covered row) no box to try again with. */
+  fun problem(short: Boolean = false): String? = when {
     !failed -> null
-    redacted -> "Couldn’t save that."
+    short -> "Couldn’t save that."
     else -> "Couldn’t save that. Try again."
   }
 }

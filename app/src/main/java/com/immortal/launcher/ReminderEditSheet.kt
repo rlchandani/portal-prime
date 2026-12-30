@@ -7,8 +7,13 @@
 package com.immortal.launcher
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
@@ -52,6 +57,7 @@ internal fun ReminderEditSheet(existing: Reminder?, forPerson: WhosTherePerson?,
  */
 internal class ReminderSheetCover(val why: String, val canReveal: Boolean, val hides: (draftPrivate: Boolean) -> Boolean)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReminderSheetContent(current: Reminder?, forPerson: WhosTherePerson?, people: List<WhosTherePerson>,
                                  cover: ReminderSheetCover?, onDismiss: () -> Unit) {
@@ -93,30 +99,40 @@ private fun ReminderSheetContent(current: Reminder?, forPerson: WhosTherePerson?
   // Covered, the form isn't drawn at all: nothing to read, also not for a screen reader. The draft stays in [form].
   val covering = cover?.takeIf { it.hides(form.private) }
   ToolsSheet(if (existing == null) "New reminder" else "Edit reminder", { if (!busy) onDismiss() }, actions = {
-    if (covering != null) {
-      ToolsButton("Close", enabled = !busy) { onDismiss() }
-      if (covering.canReveal) ToolsButton("Show", primary = true) { WhosThere.reveal() }
-      return@ToolsSheet
-    }
-    if (existing != null) ToolsButton("Delete", destructive = true, enabled = !busy) {
-      busy = true
-      error = null
-      scope.launch {
-        val r = withContext(Dispatchers.IO) {
-          ReminderSheetForm.attempt("deleted") { RemindersFeature.delete(context, existing.id) }
+    // In the fixed footer: the fields scroll, and their end can be out of sight when something didn't work.
+    Column(Modifier.fillMaxWidth()) {
+      if (covering == null && error != null) {
+        EverydayError(error)
+        Spacer(Modifier.height(16.dp))
+      }
+      FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.End),
+          verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (covering != null) {
+          ToolsButton("Close", enabled = !busy) { onDismiss() }
+          if (covering.canReveal) ToolsButton("Show", primary = true) { WhosThere.reveal() }
+        } else {
+          if (existing != null) ToolsButton("Delete", destructive = true, enabled = !busy) {
+            busy = true
+            error = null
+            scope.launch {
+              val r = withContext(Dispatchers.IO) {
+                ReminderSheetForm.attempt("deleted") { RemindersFeature.delete(context, existing.id) }
+              }
+              busy = false
+              val problem = ReminderSheetForm.deleteProblem(r)
+              if (problem == null) onDismiss() else error = problem
+            }
+          }
+          ToolsButton("Cancel", enabled = !busy) { onDismiss() }
+          ToolsButton(if (existing == null) "Add reminder" else "Save", primary = true, enabled = !busy) { save() }
         }
-        busy = false
-        val problem = ReminderSheetForm.deleteProblem(r)
-        if (problem == null) onDismiss() else error = problem
       }
     }
-    ToolsButton("Cancel", enabled = !busy) { onDismiss() }
-    ToolsButton(if (existing == null) "Add reminder" else "Save", primary = true, enabled = !busy) { save() }
   }) {
     if (covering != null) CoveredReminder(covering.why)
-    else {
-      ReminderFields(form, existing, people, use24, enabled = !busy) { form = it }
-      EverydayError(error)
+    else ReminderFields(form, existing, people, use24, enabled = !busy) {
+      form = it
+      error = null // Answered by the change; the keyboard leaves little room for both.
     }
   }
 }
