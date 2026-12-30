@@ -110,6 +110,13 @@ internal object SavedRows {
     if (prefs.contains(key + ASIDE)) prefs.edit().remove(key + ASIDE).remove(key + ASIDE_AT).apply()
   }
 
+  /**
+   * The date of something kept for [keepMs]. Dated while the clock wasn't set yet, it counts from now on once that is; a
+   * date less than [keepMs] before [CLOCK_SET_MS] may be right and stays.
+   */
+  fun dated(atMs: Long, nowMs: Long, keepMs: Long): Long =
+      if (nowMs >= CLOCK_SET_MS && atMs < CLOCK_SET_MS - keepMs) nowMs else atMs
+
   /** Not for a backup: a kept text may have an address with its password. */
   fun isKept(key: String): Boolean = key.endsWith(ASIDE) || key.endsWith(ASIDE_AT)
 

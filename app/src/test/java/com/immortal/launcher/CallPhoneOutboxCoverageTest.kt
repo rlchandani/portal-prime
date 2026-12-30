@@ -60,6 +60,8 @@ class CallPhoneOutboxCoverageTest {
     assertEquals(listOf(edge, future, fresh), PhoneOutbox.prune(listOf(edge, future, fresh), 5_000L))
     val undated = fresh.copy(atMs = 5_000L)
     assertEquals("Its week starts when the clock is set", listOf(fresh), PhoneOutbox.prune(listOf(undated), now))
+    val beforeTheUpdate = fresh.copy(atMs = SavedRows.CLOCK_SET_MS - 1)
+    assertEquals("A right date stays", listOf(beforeTheUpdate), PhoneOutbox.prune(listOf(beforeTheUpdate), SavedRows.CLOCK_SET_MS + 1))
   }
 
   @Test fun findNeedsBothIdAndPhone() {
