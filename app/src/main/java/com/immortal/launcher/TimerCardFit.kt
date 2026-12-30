@@ -54,26 +54,33 @@ internal object TimerCardFit {
 
   /**
    * The running card: how many [others] get a line and how many [buttonRows] are drawn. The rest are counted on a line of
-   * their own, or behind the name ([countWithName]). [tight]: smaller time and name; [stopBeside]: Stop on the time's line.
+   * their own, or behind the name ([countWithName]). [tight]: smaller time and name; [buttonBeside]: the first button on the time's line.
    */
   data class Running(
       val others: Int, val buttonRows: Int, val countWithName: Boolean = false, val tight: Boolean = false,
-      val stopBeside: Boolean = false, val name: Boolean = true,
+      val buttonBeside: Boolean = false, val name: Boolean = true,
   )
 
   /**
-   * What the running card shows whole in [room]. The time comes first, then the name, how many [others] there are, the
-   * buttons ([buttonRows] when all are drawn) and the others' lines. While it rings, Stop is always there.
+   * What the running card shows whole in [room]: the time, the name, how many [others] there are, the buttons
+   * ([buttonRows] when all are drawn) and the others' lines. Where no row fits below, the first button (Pause, Resume or
+   * Stop) moves up beside the time, which gets smaller only when it must. While it rings, Stop is always there.
    */
   fun running(sizes: RunningSizes, buttonRows: Int, ringing: Boolean, others: Int, room: Int): Running {
-    for (rows in buttonRows downTo (if (ringing) 1 else 0)) {
-      val buttons = if (rows == 0) 0 else sizes.above + linesHeight(rows, sizes.chip, sizes.gap)
-      val left = room - sizes.time - sizes.nameGap - sizes.name - buttons
-      if (left >= 0) return withOthers(Running(0, rows), sizes, others, left)
-    }
-    val tight = Running(0, 0, tight = true, stopBeside = ringing)
-    val left = room - sizes.tightName - (if (ringing) maxOf(sizes.tightTime, sizes.chip) else sizes.tightTime)
-    return if (left >= 0) withOthers(tight, sizes, others, left) else tight.copy(countWithName = true, name = false)
+    val below = (buttonRows downTo 1).map { Running(0, it) }
+    val beside = listOf(false, true).map { Running(0, 0, tight = it, buttonBeside = true) }
+    val last = Running(0, 0, tight = true, buttonBeside = ringing)
+    val plan = (below + beside + last).firstOrNull { height(sizes, it) <= room }
+    return if (plan != null) withOthers(plan, sizes, others, room - height(sizes, plan))
+        else last.copy(countWithName = true, name = false)
+  }
+
+  /** The time, the name and the buttons of [plan]. */
+  private fun height(sizes: RunningSizes, plan: Running): Int {
+    val time = if (plan.tight) sizes.tightTime else sizes.time
+    val name = if (plan.tight) sizes.tightName else sizes.nameGap + sizes.name
+    val buttons = if (plan.buttonRows == 0) 0 else sizes.above + linesHeight(plan.buttonRows, sizes.chip, sizes.gap)
+    return (if (plan.buttonBeside) maxOf(time, sizes.chip) else time) + name + buttons
   }
 
   private fun withOthers(plan: Running, sizes: RunningSizes, others: Int, left: Int): Running {

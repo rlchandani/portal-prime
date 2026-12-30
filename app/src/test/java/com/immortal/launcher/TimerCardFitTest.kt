@@ -111,7 +111,7 @@ class TimerCardFitTest {
   /** What [plan] takes, added up here again. */
   private fun used(s: TimerCardFit.RunningSizes, plan: TimerCardFit.Running, others: Int): Int {
     val time = if (plan.tight) s.tightTime else s.time
-    val head = if (plan.stopBeside) maxOf(time, s.chip) else time
+    val head = if (plan.buttonBeside) maxOf(time, s.chip) else time
     val name = if (!plan.name) 0 else if (plan.tight) s.tightName else s.nameGap + s.name
     val buttons = if (plan.buttonRows == 0) 0 else s.above + plan.buttonRows * s.chip + (plan.buttonRows - 1) * s.gap
     val more = if (plan.others < others && !plan.countWithName) s.more else 0
@@ -125,8 +125,7 @@ class TimerCardFitTest {
       val what = "$slot, $timers timers, $rows rows, ringing $ringing: $plan"
       assertTrue(what, used(s, plan, timers - 1) <= slot.room)
       assertTrue("the name: $what", plan.name)
-      if (ringing) assertTrue("Stop: $what", plan.stopBeside || plan.buttonRows > 0)
-      else assertFalse("only Stop goes beside the time: $what", plan.stopBeside)
+      assertTrue("Pause, Resume or Stop: $what", plan.buttonBeside || plan.buttonRows > 0)
       val oneRow = s.time + s.nameGap + s.name + s.above + s.chip
       if (oneRow <= slot.room) assertTrue("a whole row fits: $what", plan.buttonRows > 0)
     }
@@ -135,14 +134,22 @@ class TimerCardFitTest {
   @Test fun aButtonIsNeverTooLowForAFinger() = slots.forEach { assertTrue("$it", it.chip >= 44) }
 
   /** The fault: 122 pixels, the buttons drawn half and nothing about the other four. */
-  @Test fun theSmallCardCountsTheOthersInsteadOfHalfButtons() {
-    val slot = Slot("upright", 220f, 0.85f, 1f, 318)
-    assertEquals(TimerCardFit.Running(others = 0, buttonRows = 0), TimerCardFit.running(slot.running, 1, false, 4, 122))
-    val larger = Slot("upright", 220f, 0.85f, 1.3f, 318)
-    assertEquals("the count moves up beside the name", TimerCardFit.Running(others = 0, buttonRows = 0, countWithName = true),
-        TimerCardFit.running(larger.running, 1, false, 4, 122))
-    assertEquals("Stop moves up beside the time", TimerCardFit.Running(others = 0, buttonRows = 0, tight = true, stopBeside = true),
-        TimerCardFit.running(slot.running, 1, true, 4, 122))
+  @Test fun theSmallCardKeepsAWholePauseAndCountsTheOthers() {
+    val beside = TimerCardFit.Running(others = 0, buttonRows = 0, buttonBeside = true)
+    for (ringing in listOf(false, true)) {
+      val slot = Slot("upright", 220f, 0.85f, 1f, 318)
+      assertEquals("ringing $ringing", beside, TimerCardFit.running(slot.running, 1, ringing, 4, 122))
+      val larger = Slot("upright", 220f, 0.85f, 1.3f, 318)
+      assertEquals("the count moves up beside the name, ringing $ringing", beside.copy(countWithName = true),
+          TimerCardFit.running(larger.running, 1, ringing, 4, 122))
+    }
+  }
+
+  /** Before the button would go, the time gets smaller. */
+  @Test fun theLowestCardAtALargeFontKeepsItsButtonToo() {
+    val slot = Slot("turned", 172f, 0.75f, 1.3f, 254)
+    assertEquals(TimerCardFit.Running(0, 0, countWithName = true, tight = true, buttonBeside = true),
+        TimerCardFit.running(slot.running, 1, false, 4, slot.room))
   }
 
   @Test fun whereEverythingFitsNothingChanges() {
@@ -155,7 +162,7 @@ class TimerCardFitTest {
   @Test fun stopStaysEvenWhereTheNameCannot() {
     val slot = Slot("large", 374f, 1f, 1f, 396)
     val plan = TimerCardFit.running(slot.running, 1, true, 4, 70)
-    assertTrue("$plan", plan.stopBeside && !plan.name)
+    assertTrue("$plan", plan.buttonBeside && !plan.name)
     assertTrue("no count line either: $plan", plan.countWithName)
     assertFalse(TimerCardFit.running(slot.running, 1, false, 4, 60).name)
   }

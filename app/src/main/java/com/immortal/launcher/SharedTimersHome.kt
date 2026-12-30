@@ -8,6 +8,7 @@ package com.immortal.launcher
 
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -22,10 +23,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -39,8 +42,11 @@ import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -66,7 +72,7 @@ private val ButtonsGap = 16.dp
 private val NameLine = 30.sp
 private const val TIME_SP = 48
 private const val CLOCK_LINE = 1.25f
-/** Where the card is too low for its usual time and name, or Stop needs a place beside the time. */
+/** Where the card is too low for its usual time and name, or the time too wide. */
 private const val TIGHT_TIME_SP = 36
 private val TightNameLine = 27.sp
 
@@ -178,10 +184,10 @@ private fun TimerCardRunning(
     // Known before composing: a line that isn't drawn isn't composed either, so it doesn't tick.
     val plan = TimerCardFit.running(sizes, rows.size, first.state == SharedTimerState.RINGING, others.size, room)
     val hidden = others.size - plan.others
-    val stop = buttons.first().takeIf { plan.stopBeside }
-    val timeWidth = if (stop == null) cardWidth else (cardWidth - stop.width - sizes.gap).coerceAtLeast(0)
+    val beside = buttons.first().takeIf { plan.buttonBeside }
+    val timeWidth = if (beside == null) cardWidth else (cardWidth - beside.width - sizes.gap).coerceAtLeast(0)
     val time = subcompose(RunningPart.TIME) {
-      SharedTimerClockText(first, clock, if (plan.tight) TIGHT_TIME_SP else TIME_SP, maxLines = 1)
+      FirstTimerTime(first, clock, plan.tight, timeWidth)
     }.map { it.measure(Constraints(maxWidth = timeWidth)) }
     val name = if (!plan.name) emptyList() else subcompose(RunningPart.NAME) {
       FirstTimerName(first, plan.tight, behind = if (plan.countWithName) hidden else 0)
@@ -193,7 +199,7 @@ private fun TimerCardRunning(
     val more = if (hidden == 0 || plan.countWithName) emptyList()
         else subcompose(RunningPart.MORE) { MoreTimers(hidden) }.map { it.measure(width) }
 
-    val headHeight = maxOf(if (plan.tight) sizes.tightTime else sizes.time, stop?.height ?: 0)
+    val headHeight = maxOf(if (plan.tight) sizes.tightTime else sizes.time, beside?.height ?: 0)
     val nameTop = headHeight + if (plan.tight) 0 else sizes.nameGap
     val nameEnd = if (plan.name) nameTop + (if (plan.tight) sizes.tightName else sizes.name) else headHeight
     val buttonsTop = nameEnd + sizes.above
@@ -202,7 +208,7 @@ private fun TimerCardRunning(
     val below = lines + more
     layout(cardWidth, buttonsEnd + below.sumOf { it.height }) {
       time.forEach { it.placeRelative(0, (headHeight - it.height) / 2) }
-      stop?.placeRelative(cardWidth - stop.width, (headHeight - stop.height) / 2)
+      beside?.placeRelative(cardWidth - beside.width, (headHeight - beside.height) / 2)
       name.forEach { it.placeRelative(0, nameTop) }
       placeChips(buttons, rows.take(plan.buttonRows), buttonsTop, sizes.chip, sizes.gap)
       var y = buttonsEnd
@@ -223,6 +229,24 @@ private fun Density.runningSizes(chip: Int): TimerCardFit.RunningSizes {
       other = OtherTimerGap.roundToPx() + line(OtherTimerLineHeight), more = MoreTimersGap.roundToPx() + line(MoreTimersLine))
 }
 
+/**
+ * The time in [width] pixels, smaller where "1:23:45" would be cut. The box keeps its width, so a tick measures the text
+ * and not the whole card.
+ */
+@Composable
+private fun FirstTimerTime(timer: SharedTimer, clock: State<Long>, tight: Boolean, width: Int) {
+  val measurer = rememberTextMeasurer()
+  val usual = LocalTextStyle.current.merge(TextStyle(fontSize = TIME_SP.sp, lineHeight = (TIME_SP * CLOCK_LINE).sp))
+  // Changes with the number of digits only, not with every tick.
+  val digits by remember(timer, clock) { derivedStateOf { sharedTimerClock(timer, clock.value).replace(AnyDigit, "0") } }
+  val fits = remember(measurer, usual, digits, width) {
+    measurer.measure(digits, usual, softWrap = false, maxLines = 1).size.width <= width
+  }
+  Box(Modifier.fillMaxWidth()) {
+    SharedTimerClockText(timer, clock, if (tight || !fits) TIGHT_TIME_SP else TIME_SP, maxLines = 1)
+  }
+}
+
 /** "Kettle · Kitchen", and "+4 more" after it when the others have no line of their own ([behind] of them). */
 @Composable
 private fun FirstTimerName(timer: SharedTimer, tight: Boolean, behind: Int) {
@@ -232,7 +256,8 @@ private fun FirstTimerName(timer: SharedTimer, tight: Boolean, behind: Int) {
       verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
     Text("${timer.name} · ${sharedTimerSubtitle(timer)}", color = ApprovedHomePalette.Secondary, fontSize = size,
         lineHeight = line, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-    if (behind > 0) Text("+$behind more", color = ApprovedHomePalette.Text, fontSize = size, lineHeight = line, maxLines = 1)
+    if (behind > 0) Text("+$behind more", color = ApprovedHomePalette.Text, fontSize = size, lineHeight = line, maxLines = 1,
+        modifier = Modifier.semantics { contentDescription = moreTimers(behind) })
   }
 }
 
@@ -262,9 +287,11 @@ internal fun otherTimerEnd(timer: SharedTimer, pausedTime: Boolean, now: () -> L
   else -> ApprovedToolsEverydayValidation.timerClock(timer.remaining(now()))
 }
 
+private fun moreTimers(count: Int) = if (count == 1) "1 more timer" else "$count more timers"
+
 @Composable
 private fun MoreTimers(count: Int) {
-  Text(if (count == 1) "1 more timer" else "$count more timers", color = ApprovedHomePalette.Secondary, fontSize = 20.sp,
+  Text(moreTimers(count), color = ApprovedHomePalette.Secondary, fontSize = 20.sp,
       lineHeight = MoreTimersLine, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = MoreTimersGap))
 }
 
@@ -337,13 +364,16 @@ private fun SharedTimerControls(timer: SharedTimer, withCancel: Boolean = false,
   if (withCancel && timer.state != SharedTimerState.RINGING) SharedTimerChip("Cancel") { onAct(SharedTimerAction.CANCEL) }
 }
 
+private val AnyDigit = Regex("[0-9]")
+
+private fun sharedTimerClock(timer: SharedTimer, now: Long): String =
+    if (timer.state == SharedTimerState.RINGING) "Time’s up" else ApprovedToolsEverydayValidation.timerClock(timer.remaining(now))
+
 /** Only this text reads the ticking clock. */
 @Composable
 private fun SharedTimerClockText(timer: SharedTimer, clock: State<Long>, sizeSp: Int, maxLines: Int = Int.MAX_VALUE) {
   val now by clock
-  val text = if (timer.state == SharedTimerState.RINGING) "Time’s up"
-      else ApprovedToolsEverydayValidation.timerClock(timer.remaining(now))
-  Text(text, color = ApprovedHomePalette.Text, fontSize = sizeSp.sp, lineHeight = (sizeSp * CLOCK_LINE).sp,
+  Text(sharedTimerClock(timer, now), color = ApprovedHomePalette.Text, fontSize = sizeSp.sp, lineHeight = (sizeSp * CLOCK_LINE).sp,
       maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
