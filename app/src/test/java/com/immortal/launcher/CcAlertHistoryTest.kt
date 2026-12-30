@@ -101,9 +101,9 @@ class CcAlertHistoryTest {
   @Test fun kidsModeAlsoHidesWhatWasBefore() {
     val rows = listOf(row("garage", 1, CcKind.GARAGE), row("door", 2), row("leak", 3, CcKind.LEAK, CcSeverity.CRITICAL))
         .map { it.copy(sensor = it.alert.kind) }
-    val kids = ControlCenterConfig.Settings(kids = true, kidsHideGarage = true)
+    val kids = ControlCenterConfig.Settings(portalMode = ControlCenterConfig.MODE_KIDS, kidsHideGarage = true)
     assertEquals(listOf("door", "leak"), CcAlertRules.allowed(rows, kids).map { it.alert.id })
-    assertEquals(rows, CcAlertRules.allowed(rows, kids.copy(kids = false)))
+    assertEquals(rows, CcAlertRules.allowed(rows, kids.copy(portalMode = ControlCenterConfig.MODE_FULL)))
   }
 
   /** While it is active, kids mode hides the battery of a lock; its row must not tell of it later. */
@@ -114,7 +114,7 @@ class CcAlertHistoryTest {
     look(now, *house(9)); look(now + 1, *house(100))
     val rows = history.resolved.value
     assertEquals(ids.toSet(), rows.map { it.alert.entityId }.toSet())
-    val kids = ControlCenterConfig.Settings(kids = true)
+    val kids = ControlCenterConfig.Settings(portalMode = ControlCenterConfig.MODE_KIDS)
     val seen = CcAlertRules.allowed(rows, kids).map { it.alert.entityId }
     assertEquals("as while they are active", house(9).filter { !CcPolicy.hidden(it, kids) }.map { it.id }, seen)
     assertEquals(listOf("binary_sensor.door"), seen)
@@ -126,7 +126,7 @@ class CcAlertHistoryTest {
     val odd = CcAlertHistoryJson.encode(old.map { it.copy(sensor = CcKind.LOCK) }).replace("\"LOCK\"", "\"SOMETHING_NEW\"")
     for (rows in listOf(CcAlertHistoryJson.decode(CcAlertHistoryJson.encode(old)), CcAlertHistoryJson.decode(odd))) {
       assertEquals(old, rows)
-      assertEquals(listOf("leak"), CcAlertRules.allowed(rows, ControlCenterConfig.Settings(kids = true)).map { it.alert.id })
+      assertEquals(listOf("leak"), CcAlertRules.allowed(rows, ControlCenterConfig.Settings(portalMode = ControlCenterConfig.MODE_KIDS)).map { it.alert.id })
       assertEquals(rows, CcAlertRules.allowed(rows, ControlCenterConfig.Settings()))
     }
   }
