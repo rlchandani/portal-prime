@@ -45,6 +45,8 @@ internal object StartupPrefsWarmup {
       "immortal_home_dashboard",
       // Not read by Home itself: the first "Save note" in Tools reads it on the main thread.
       "immortal_note_on_home",
+      // The Weather card on Home reads its switch in the first frame.
+      "immortal_weather_full",
   )
 
   @Volatile private var started = false

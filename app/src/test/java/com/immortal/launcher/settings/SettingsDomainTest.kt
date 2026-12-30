@@ -618,6 +618,8 @@ class SettingsDomainTest {
             "AlarmSkipConfig",
             // NoteOnHomeSettings.domain (Settings › Home Screen › Show the note from Tools on Home).
             "NoteOnHomeConfig",
+            // WeatherFullSettings.domain (Settings › Widgets › Weather › Weather in full).
+            "WeatherFullConfig",
             // BriefingSettings.domain (Settings › Alarms & Wake › Morning briefing).
             "BriefingConfig",
             // DoorbellSettings.domain (Settings › Home Assistant › Doorbell).

@@ -1570,7 +1570,8 @@ object SettingsDomains {
           MusicSettings.domain, FollowMeSettings.domain, BriefingSettings.domain, DoorbellSettings.domain,
           ControlCenterSettings.domain, CallingSettings.domain, JarvisSettings.domain, AnnounceSettings.domain,
           UpdateSettings.domain, AlarmSkipSettings.domain,
-          NoteOnHomeSettings.domain)
+          NoteOnHomeSettings.domain,
+          WeatherFullSettings.domain)
 
   /**
    * Domains that exist only so household sync can carry settings edited on their own picker
