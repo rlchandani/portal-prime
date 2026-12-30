@@ -258,16 +258,51 @@ class AlarmUnreadableTest {
     assertNull(alarm())
   }
 
-  @Test fun theSwitchSilencesAnAlarmThatCantBeOpenedAndSaysItIsNotSaved() = device.use {
+  /** The settings, which still say it is on, can be opened again. */
+  private fun AlarmTestDevice.openAgain() {
+    Mockito.doAnswer { call -> prefs(call.getArgument<String>(0)) }
+        .`when`(context).getSharedPreferences(Mockito.anyString(), Mockito.anyInt())
+  }
+
+  @Test fun anAlarmThatCantBeOpenedStaysOffAfterARestartUntilItIsTurnedOnAgain() = device.use {
     start()
     failToOpen(AlarmConfig.PREFS)
     val page = alarmSettingsEditor(context)
-    assertThrows(AlarmSilencedException::class.java) { page.setEnabled(false) }
-    assertEquals(false, page.snapshot.enabled)
+    assertEquals("saved in the ledger: nothing to warn of", false, page.setEnabled(false).enabled)
     assertEquals(false, page.unread)
     AlarmScheduler.reschedule(context)
     assertNull(alarm())
     assertEquals(first, alarm(1)!!.atMs)
+    assertThrows(Exception::class.java) { page.setEnabled(true) }
+    openAgain()
+    reboot()
+    AlarmScheduler.recover(context)
+    assertNull(alarm())
+    assertEquals(false, alarmSettingsEditor(context).snapshot.enabled || ShownAlarm.of(context).config.enabled)
+    assertEquals("as it was", daily, alarmSettingsEditor(context).setEnabled(true))
+    assertEquals(first, alarm()!!.atMs)
+    assertTrue(ledger().keptOff.isEmpty())
+  }
+
+  @Test fun turningItOnAgainThatIsNotSavedLeavesItOff() = device.use {
+    start()
+    failToOpen(AlarmConfig.PREFS)
+    alarmSettingsEditor(context).setEnabled(false)
+    openAgain()
+    prefs(AlarmConfig.PREFS).failCommits = true
+    assertThrows(AlarmNotSavedException::class.java) { alarmSettingsEditor(context).setEnabled(true) }
+    assertEquals(false, AlarmConfig.load(context).enabled)
+    assertNull(alarm())
+  }
+
+  @Test fun onlyWhenTheLedgerIsNotSavedEitherDoesTheSwitchWarn() = device.use {
+    start()
+    failToOpen(AlarmConfig.PREFS)
+    prefs(AlarmLedgerStore.PREFS).failCommits = true
+    val page = alarmSettingsEditor(context)
+    assertThrows(AlarmSilencedException::class.java) { page.setEnabled(false) }
+    assertEquals(false, page.snapshot.enabled)
+    assertNull(alarm())
   }
 
   @Test fun anAlarmThatCanBeReadStaysOnWhenTurningItOffIsNotSaved() = device.use {
@@ -414,6 +449,13 @@ class AlarmUnreadableTest {
     assertThrows(IllegalStateException::class.java) {
       applySunriseSettingEdit(context, SunriseSettingEdit.Scalar("enabled", true))
     }
+    openAgain()
+    reboot()
+    AlarmScheduler.recover(context)
+    assertNull("the settings still said on", armed[SUNRISE_RC])
+    assertEquals(false, ShownSunrise.of(context).config.enabled)
+    assertTrue(applySunriseSettingEdit(context, SunriseSettingEdit.Scalar("enabled", true)))
+    assertEquals(first, armed[SUNRISE_RC]!!.atMs)
   }
 
   @Test fun aLightTurnedOffBeforeTheDamageStaysOff() = device.use {

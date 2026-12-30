@@ -44,5 +44,5 @@ internal data class ShownAlarm(val config: AlarmConfig.Config, val unread: Boole
   }
 }
 
-/** Turned off, but its settings could neither be read nor saved: what was armed is gone until they can be read again. */
+/** Turned off, but neither its settings nor the ledger could be saved: what was armed is gone until a restart. */
 internal class AlarmSilencedException(cause: Exception) : Exception("alarm silenced, not saved", cause)

@@ -54,12 +54,21 @@ internal object AlarmLedgerStore {
     WakeHereCopy.prefsFile(context, PREFS)?.takeUnless { File(it.path + ".bak").exists() }?.lastModified()
   }.getOrNull() ?: 0L
 
-  fun edit(context: Context, change: (AlarmLedger) -> AlarmLedger): AlarmLedger = synchronized(lock) {
+  fun edit(context: Context, change: (AlarmLedger) -> AlarmLedger): AlarmLedger = write(context, change).first
+
+  /** As [edit]; false when the disk refused it, so a restart forgets the change. */
+  fun saved(context: Context, change: (AlarmLedger) -> AlarmLedger): Boolean = write(context, change).second
+
+  /** See [AlarmLedger.keptOff]. A ledger that can't be read says nothing: in doubt it rings. */
+  fun keptOff(context: Context, id: Int): Boolean = runCatching { id in load(context).keptOff }.getOrDefault(false)
+
+  private fun write(context: Context, change: (AlarmLedger) -> AlarmLedger): Pair<AlarmLedger, Boolean> = synchronized(lock) {
     val before = load(context)
     val next = change(before)
-    if (next != before && !prefs(context).edit().putString(KEY, AlarmLedgerCodec.encode(next)).commit())
-      Log.w(TAG, "alarm ledger not saved")
-    next.also { state.value = it }
+    val saved = next == before || prefs(context).edit().putString(KEY, AlarmLedgerCodec.encode(next)).commit()
+    if (!saved) Log.w(TAG, "alarm ledger not saved")
+    state.value = next
+    next to saved
   }
 
   private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -76,6 +85,7 @@ internal object AlarmLedgerCodec {
       .apply { l.ringing?.let { put("ringing", JSONObject().put("id", it.id).put("label", it.label).put("since", it.sinceMs)
           .put("earlier", array(it.earlier, ::missed))) } }
       .put("missed", array(l.missed, ::missed))
+      .apply { if (l.keptOff.isNotEmpty()) put("off", JSONArray(l.keptOff.sorted())) }
       .toString()
 
   fun decode(raw: String?): AlarmLedger {
@@ -89,7 +99,9 @@ internal object AlarmLedgerCodec {
         ringing = o.optJSONObject("ringing")?.let { runCatching {
           AlarmLedger.Ringing(it.getInt("id"), it.getString("label"), it.getLong("since"),
               items(it.optJSONArray("earlier"), ::missed)) }.getOrNull() },
-        missed = items(o.optJSONArray("missed"), ::missed))
+        missed = items(o.optJSONArray("missed"), ::missed),
+        keptOff = o.optJSONArray("off")?.let { ids -> (0 until ids.length()).mapNotNull { ids.opt(it) as? Int }.toSet() }
+            .orEmpty())
   }
 
   private fun missed(m: AlarmLedger.Missed) = JSONObject().put("id", m.id).put("label", m.label).put("at", m.atMs)

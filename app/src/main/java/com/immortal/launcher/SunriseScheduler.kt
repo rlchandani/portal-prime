@@ -59,11 +59,11 @@ object SunriseScheduler {
     set(context, rang.spec, nextDay(rang, now), now)
   }
 
-  /** As [AlarmScheduler.silenceUnreadable]: no longer armed. False, and nothing changed, when it can be read. */
-  internal fun silenceUnreadable(context: Context): Boolean {
-    val unreadable = SunriseConfig.unreadable(context)
-    if (unreadable) set(context, "", null, AlarmLedgerStore.now(context))
-    return unreadable
+  /** No longer armed, and kept off; the result is that of [AlarmScheduler.silenceUnreadable]. */
+  internal fun silenceUnreadable(context: Context): Boolean? {
+    if (!SunriseConfig.unreadable(context)) return null
+    set(context, "", null, AlarmLedgerStore.now(context))
+    return AlarmLedgerStore.saved(context) { it.turnedOff(WakeLightState.LEDGER_ID) }
   }
 
   /** Its time hasn't passed and this boot has armed it. */

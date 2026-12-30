@@ -100,7 +100,7 @@ object AlarmScheduler {
         armMain(context)
       } catch (e: Exception) {
         // One that can't even be opened is silenced all the same.
-        if (e is AlarmNotSavedException || !silenceUnreadable(context)) throw e
+        if (e is AlarmNotSavedException || silenceUnreadable(context) == null) throw e
       }
     }
     if (kept.any { it.id != MoreAlarms.MAIN_ID }) {
@@ -113,15 +113,14 @@ object AlarmScheduler {
 
   /**
    * The household turned the main alarm off, but its settings can neither be read nor saved: it is no longer armed, nor
-   * its snooze. False, and nothing changed, when they can be read.
+   * its snooze, and the ledger keeps it off until it is turned on again. False when the ledger can't be saved either: a
+   * restart may bring it back. Null, and nothing changed, when its settings can be read.
    */
-  internal fun silenceUnreadable(context: Context): Boolean = synchronized(AlarmConfig.lock) {
-    val unreadable = AlarmConfig.unreadable(context)
-    if (unreadable) {
-      arm(context, MoreAlarms.MAIN_ID, null, now = AlarmLedgerStore.now(context))
-      cancelSnooze(context, MoreAlarms.MAIN_ID)
-    }
-    unreadable
+  internal fun silenceUnreadable(context: Context): Boolean? = synchronized(AlarmConfig.lock) {
+    if (!AlarmConfig.unreadable(context)) return@synchronized null
+    arm(context, MoreAlarms.MAIN_ID, null, now = AlarmLedgerStore.now(context))
+    cancelSnooze(context, MoreAlarms.MAIN_ID)
+    AlarmLedgerStore.saved(context) { it.turnedOff(MoreAlarms.MAIN_ID) }
   }
 
   internal fun unreadable(context: Context, id: Int): Boolean =

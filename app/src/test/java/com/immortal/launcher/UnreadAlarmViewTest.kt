@@ -53,7 +53,7 @@ class UnreadAlarmViewTest {
       assertEquals(ShownAlarm(daily, unread = true), ShownAlarm.of(context))
       val (now, note) = ToolsAlarmEdits.turn(context, on = false)
       assertFalse(now.config.enabled || now.unread)
-      assertEquals("saved: nothing to say", damaged, note == null)
+      assertNull(note)
       assertNull(alarm())
     }
   }
