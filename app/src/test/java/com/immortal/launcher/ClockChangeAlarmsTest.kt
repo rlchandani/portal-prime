@@ -96,6 +96,20 @@ class ClockChangeAlarmsTest {
     }
   }
 
+  @Test fun theRemindersLookAtTheNewClockEvenAfterEarlierFailures() {
+    for (action in actions) {
+      var looked = 0
+      ClockChangeAlarms.rearm(action, { throw IOException() }, { throw IOException() }, { throw IOException() }, reminders = { looked++ })
+      assertEquals(1, looked)
+    }
+  }
+
+  /** The receiver needs a whole Portal to run, so that it tells them is read from its source. */
+  @Test fun theReceiverTellsTheReminders() {
+    val source = java.io.File("src/main/java/com/immortal/launcher/ClockChangeAlarms.kt").readText()
+    assertEquals(true, "reminders = { ReminderAlerts.onChanged() }" in source)
+  }
+
   private fun expectIsolatedFailure(action: String, alarmFails: Boolean, wakeFails: Boolean) {
     val before = ClockChangeAlarms.revision
     val calls = mutableListOf<String>()
