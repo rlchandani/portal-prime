@@ -7,13 +7,14 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.util.Log
 
 /**
  * What the app does with saved timers when its process starts (after a restart, an update or a
  * reboot). [plan] is pure; [reconcile] applies it.
  * - Running timers keep counting from their saved deadline. One with no alarm left in the
  *   [TimerConfig] ledger is re-armed, or — when its time already passed (the boot cleanup dropped
- *   it) — quietly marked done instead of ringing late.
+ *   it) — quietly marked done instead of ringing late. Home tells of it ([EndedTimers]).
  * - A ringing timer shows its card again (silently) until its ring times out.
  * - Kitchen timers started before shared timers existed join the household under their own id.
  */
@@ -23,7 +24,13 @@ internal object SharedTimerStartup {
       val arm: List<SharedTimer>,
       val reshow: List<SharedTimer>,
       val adopted: List<SharedTimer>,
+      /** [due] at this start. */
+      val ended: List<SharedTimer>,
   )
+
+  /** Timers whose time has passed though they still count as running: it came while nobody was there to ring them. */
+  fun due(timers: List<SharedTimer>, nowMs: Long): List<SharedTimer> =
+      timers.filter { it.state == SharedTimerState.RUNNING && it.endAtMs <= nowMs }
 
   fun plan(saved: List<SharedTimer>, ledger: List<TimerConfig.Timer>, nowMs: Long, self: String, room: String): Plan {
     val armed = ledger.map { it.id }.toSet()
@@ -48,6 +55,7 @@ internal object SharedTimerStartup {
         arm = kept.filter { it.state == SharedTimerState.RUNNING && it.id !in armed && it.endAtMs > nowMs },
         reshow = all.filter { it.state == SharedTimerState.RINGING },
         adopted = adopted,
+        ended = due(saved, nowMs),
     )
   }
 
@@ -56,6 +64,11 @@ internal object SharedTimerStartup {
     val now = SharedTimers.clock()
     val plan = plan(SharedTimers.snapshot(context), TimerConfig.load(context), now, self, SharedTimers.selfName(context))
     SharedTimers.replaceAll(context, plan.timers)
+    // Off the main thread: it reads and writes a file.
+    Thread({
+      runCatching { EndedTimers.started(context, plan.ended, self) }
+          .onFailure { Log.w("HearthpaneTimers", "ended timers not noted", it) }
+    }, "timers-ended").apply { isDaemon = true; start() }
     plan.arm.forEach { TimerConfig.arm(context, TimerConfig.Timer(it.id, it.name, it.durationMs, it.endAtMs)) }
     plan.reshow.forEach { SharedTimerPresenter.reshow(context, it) }
     plan.adopted.forEach { HouseholdBus.send(context, SharedTimerWire.SET, SharedTimerWire.encode(it, now)) }

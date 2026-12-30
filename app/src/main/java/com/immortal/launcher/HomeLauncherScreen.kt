@@ -733,6 +733,7 @@ internal fun LauncherScreen(
           HomeNoteChimeBubble(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = LauncherEdge))
           RoutineHomeToast(Modifier.align(Alignment.BottomCenter).then(toastSides).padding(bottom = 24.dp))
           ChoresCelebrationBanner(Modifier.align(Alignment.BottomCenter).then(toastSides))
+          EndedTimerBanner(Modifier.align(Alignment.BottomCenter).then(toastSides))
           ReminderAlertBanner(Modifier.align(Alignment.BottomCenter).then(toastSides))
           MissedAlarmBanner(Modifier.align(Alignment.BottomCenter).then(toastSides))
           MusicV3PausedNote(Modifier.align(Alignment.BottomCenter).then(toastSides).padding(bottom = 24.dp))
