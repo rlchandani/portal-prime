@@ -66,6 +66,7 @@ internal object SettingsPageSections {
             section(null, block(B.SUNRISE)),
             section("Morning briefing", rows(BRIEFING, "enabled", "trigger", "speak"),
                 footer = "Quiet hours and the voice are set in Sounds."),
+            section(null, rows("briefingdue", "enabled")),
         ),
         P.NIGHT to listOf(
             section("Overnight", rows(SCREENSAVER, "overnightEnabled", "overnightStartMin", "overnightEndMin",

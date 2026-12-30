@@ -630,6 +630,8 @@ class SettingsDomainTest {
             "ReminderLaterConfig",
             // TimerFavouritesSettings.domain (Settings › Home Screen › Timers you use often).
             "TimerFavouritesConfig",
+            // BriefingDueSettings.domain (Settings › Alarms & Wake › Reminders and birthdays in the briefing).
+            "BriefingDueConfig",
             // BriefingSettings.domain (Settings › Alarms & Wake › Morning briefing).
             "BriefingConfig",
             // DoorbellSettings.domain (Settings › Home Assistant › Doorbell).
