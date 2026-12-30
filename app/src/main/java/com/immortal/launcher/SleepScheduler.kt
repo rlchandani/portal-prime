@@ -179,9 +179,14 @@ object SleepScheduler {
     }
   }
 
-  /** The panel lit, whoever did it: if it goes dark again, that is no longer the window's doing. */
+  /**
+   * The panel lit, whoever did it: if it goes dark again, that is no longer the window's doing. The idle screen-off and
+   * the sleep timer switched the screensaver off; with an app in front nothing else would switch it back on.
+   */
   fun onScreenOn(context: Context) {
-    if (isInteractive(context)) darkByWindow = false
+    if (!isInteractive(context)) return
+    darkByWindow = false
+    SettingsGuard.reaffirmScreensaver(context) // stays off inside the window, or when the user turned it off
   }
 
   /** Puts the panel off for the dark overnight window. */
@@ -299,10 +304,15 @@ object SleepScheduler {
     main.removeCallbacks(nightSessionElapsed)
   }
 
-  /** Returning to a pinned external app ends the ambient idle session without launching Home. */
+  /** The frame made way for an app: the ambient idle session ends without launching Home. */
   internal fun onReturnedToApp(context: Context) {
-    cancelIdle(context)
+    onFrameOver(context)
     onLeftLauncher()
+  }
+
+  /** The frame is gone and nothing brings it back. A count that waits for a call stays: it ends itself after the call. */
+  internal fun onFrameOver(context: Context) {
+    if (!idleWaitsForCall) cancelIdle(context)
   }
 
   /** The daytime idle alarm fired: turn the system Dream off so it can't re-light, then blank. */
