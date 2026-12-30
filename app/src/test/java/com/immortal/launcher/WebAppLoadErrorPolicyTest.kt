@@ -26,6 +26,11 @@ class WebAppLoadErrorPolicyTest {
       assertFalse(WebAppLoadErrorPolicy.shouldRecover(false, code))
     }
   }
+  @Test fun onlyTheMainPageWithAnAddressOfAnotherAppSaysSo() {
+    assertTrue(WebAppLoadErrorPolicy.needsAnotherApp(true, WebViewClient.ERROR_UNSUPPORTED_SCHEME))
+    assertFalse(WebAppLoadErrorPolicy.needsAnotherApp(false, WebViewClient.ERROR_UNSUPPORTED_SCHEME))
+    assertFalse(WebAppLoadErrorPolicy.needsAnotherApp(true, WebViewClient.ERROR_CONNECT))
+  }
   @Test fun certificateAuthenticationAndUnsupportedRequestsKeepPlatformHandling() {
     for (code in listOf(WebViewClient.ERROR_FAILED_SSL_HANDSHAKE,
         WebViewClient.ERROR_AUTHENTICATION, WebViewClient.ERROR_UNSUPPORTED_SCHEME,
