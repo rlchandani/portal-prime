@@ -236,7 +236,8 @@ class AlarmUnreadableTest {
     assertEquals("already open", daily, open.refresh())
     assertEquals("opened now", daily, alarmSettingsEditor(context).snapshot)
     assertTrue(open.unread)
-    assertThrows(IllegalStateException::class.java) { open.toggleDay(Calendar.MONDAY) }
+    assertEquals(ShownAlarm.CANT_CHANGE, ShownAlarm.saveError(
+        assertThrows(AlarmsUnreadableException::class.java) { open.toggleDay(Calendar.MONDAY) }))
     assertEquals(saved, prefs(AlarmConfig.PREFS).getAll())
     assertEquals(first, alarm()!!.atMs)
     failToOpen("immortal_sunrise")

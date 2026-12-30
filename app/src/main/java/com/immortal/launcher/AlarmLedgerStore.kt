@@ -62,6 +62,10 @@ internal object AlarmLedgerStore {
   /** As [edit]; false when the disk refused it, so a restart forgets the change. */
   fun saved(context: Context, change: (AlarmLedger) -> AlarmLedger): Boolean = write(context, change).second
 
+  /** [id] is off only until a restart: the disk refused to remember it. */
+  fun offUntilRestart(context: Context, id: Int): Boolean =
+      synchronized(lock) { behind === prefs(context) && keptOff(context, id) }
+
   /** See [AlarmLedger.keptOff]. A ledger that can't be read says nothing: in doubt it rings. */
   fun keptOff(context: Context, id: Int): Boolean = runCatching { id in load(context).keptOff }.getOrDefault(false)
 

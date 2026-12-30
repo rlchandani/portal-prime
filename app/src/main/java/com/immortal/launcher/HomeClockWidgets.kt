@@ -166,7 +166,7 @@ private suspend fun toggleMainAlarm(context: Context, on: Boolean): ShownAlarm =
       throw e
     } catch (e: Exception) {
       Log.w("ImmortalAlarmWidget", "couldn't save the alarm switch", e)
-      Toast.makeText(context, "Couldn’t save the alarm. Try again.", Toast.LENGTH_SHORT).show()
+      Toast.makeText(context, ShownAlarm.saveError(e), Toast.LENGTH_LONG).show()
       withContext(Dispatchers.IO) { ShownAlarm.of(context) }
     }
 

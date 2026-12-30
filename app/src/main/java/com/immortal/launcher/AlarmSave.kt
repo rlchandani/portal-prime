@@ -16,7 +16,7 @@ import java.io.IOException
 internal class AlarmNotSavedException : IOException("alarm not saved")
 
 /** The saved alarms (or the sunrise light) can't be read, so a change would have replaced them. Nothing was written. */
-internal class AlarmsUnreadableException : IOException("alarms can't be read; nothing saved over them")
+internal class AlarmsUnreadableException(cause: Throwable? = null) : IOException("alarms can't be read; nothing saved over them", cause)
 
 /**
  * Whether alarms [ids] may be lost if [name], which can't be told, is saved over: one of them is armed, or [readsEmpty]

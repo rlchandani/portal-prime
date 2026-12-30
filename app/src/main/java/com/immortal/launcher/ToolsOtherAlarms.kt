@@ -41,6 +41,7 @@ private const val SAVE_ERROR = "Couldn’t save the alarm. Try again."
 private const val FULL = "You have ${MoreAlarms.MAX} other alarms. Remove one to add another."
 private const val GONE = "This alarm is gone."
 private const val UNREADABLE = "Your other alarms can’t be read right now, so none can be added. Restart the Portal and try again."
+private const val CANT_CHANGE = "Your other alarms can’t be read right now, so they can’t be changed. Restart the Portal and try again."
 private const val DIFFERENT = "This alarm was changed. Check the list."
 private const val MAX_LABEL = 40
 
@@ -127,6 +128,16 @@ internal fun addOtherAlarm(context: Context, config: AlarmConfig.Config): Boolea
   return true
 }
 
+/**
+ * The way out when a restart doesn't make the list readable: whatever other alarms are still armed go off, and new ones
+ * can be added. One saved meanwhile stays.
+ */
+internal fun removeUnreadableAlarms(context: Context) {
+  val kept = MoreAlarms.edit(context, always = true) { it }.map { it.id }
+  for (id in 1..MoreAlarms.MAX) if (id !in kept) AlarmScheduler.cancelSnooze(context, id)
+  AlarmScheduler.rescheduleMore(context)
+}
+
 /** Why a change was not saved; null when it was. Pure. */
 internal fun changeError(change: MoreAlarms.Change): String? = when (change) {
   is MoreAlarms.Change.Saved -> null
@@ -177,6 +188,7 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
     value = withContext(Dispatchers.IO) { MoreAlarms.wouldLose(context) }
   }
   var removeId by rememberSaveable { mutableStateOf<Int?>(null) }
+  var removingUnread by rememberSaveable { mutableStateOf(false) }
   var adding by rememberSaveable { mutableStateOf(false) }
   var addDraft by rememberSaveable(stateSaver = OtherAlarmDraftSaver) { mutableStateOf(OtherAlarmDraft()) }
   // Change has its own draft, so nothing typed there turns up in Add. The alarm is kept as it was when opened.
@@ -186,7 +198,7 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
   val opened = remember(openedJson) { MoreAlarms.decode(openedJson).firstOrNull() }
 
   fun change(turnedOff: Int?, edit: (List<MoreAlarms.Alarm>) -> List<MoreAlarms.Alarm>) {
-    operations.run(SAVE_ERROR, task = {
+    operations.run(SAVE_ERROR, unreadable = CANT_CHANGE, task = {
       MoreAlarms.edit(context, change = edit)
       turnedOff?.let { AlarmScheduler.cancelSnooze(context, it) }
       AlarmScheduler.rescheduleMore(context)
@@ -207,7 +219,8 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
   EverydayPanel("Other alarms", modifier, fill = fill, scroll = fill) {
     val list = alarms.orEmpty()
     if (list.isEmpty()) {
-      ToolsText(if (unread) "Your other alarms can’t be read right now; they may still ring."
+      ToolsText(if (unread) "Your other alarms can’t be read right now; they may still ring. Restart the Portal first. " +
+          "If that doesn’t help, remove them and add them again."
           else "Add one here, or ask Jarvis, e.g. “also wake me at 9 on Saturdays”.", secondary = true)
     }
     list.forEachIndexed { index, alarm ->
@@ -231,6 +244,7 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
         operations.error = null
         adding = true
       }
+      if (unread) ToolsButton("Remove them all", destructive = true, enabled = !operations.busy) { removingUnread = true }
     }
     if (full) ToolsText(FULL, secondary = true)
     EverydayError(operations.error.takeUnless { removeId != null || adding || changing })
@@ -262,7 +276,7 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
         onDismiss = { close(forget = false) }, onCancel = { close(forget = true) },
         note = changeNote(opened.config)) {
       changeDraft.changed(opened.config)?.let { config ->
-        operations.run(SAVE_ERROR, task = { saveChangedAlarm(context, opened, config) }) { result ->
+        operations.run(SAVE_ERROR, unreadable = CANT_CHANGE, task = { saveChangedAlarm(context, opened, config) }) { result ->
           val refused = changeError(result)
           if (refused == null) close(forget = true)
           operations.error = refused
@@ -271,6 +285,17 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
       }
     }
   }
+
+  if (removingUnread) ToolsConfirm(
+      "Remove your other alarms?",
+      "They can’t be read, so they can’t be shown. None of them will ring. If you haven’t restarted the Portal yet, try that first.",
+      confirmLabel = "Remove alarms",
+      onDismiss = { removingUnread = false },
+      onConfirm = {
+        removingUnread = false
+        operations.run("Couldn’t remove them. Restart the Portal and try again.", task = { removeUnreadableAlarms(context) }) { revision++ }
+      },
+  )
 
   removeId?.let { id ->
     val selected = alarms?.firstOrNull { it.id == id }
