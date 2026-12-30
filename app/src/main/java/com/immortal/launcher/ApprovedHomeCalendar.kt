@@ -43,9 +43,10 @@ internal fun ApprovedHomeCalendar(modifier: Modifier = Modifier, onEnterEdit: ((
   var use24 by remember { mutableStateOf(ImmortalSettings.use24HourClock(context)) }
   // Followed live: it can be switched from the phone while Home is open.
   val week by rememberPreferenceSnapshot(CalendarWeekConfig.PREFS) { CalendarWeekConfig.load(it).enabled }
-  val opens = week && !url.isNullOrBlank()
+  val home by WhosThere.homeView.collectAsState()
+  val opens = CalendarWeek.opens(week, url, home)
   var showWeek by remember { mutableStateOf(false) }
-  // Switched off, or the calendar removed, while the sheet is open: it must not come back by itself later.
+  // Switched off, the calendar removed, or a personal Home came up, while the sheet is open: it must not come back by itself later.
   LaunchedEffect(opens) { if (!opens) showWeek = false }
   OnResume {
     url = ScreensaverConfig.load(context).calendarUrl

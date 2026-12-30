@@ -35,8 +35,8 @@ class CalendarWeekTest {
   private fun event(start: String, end: String = start, title: String = "Event", allDay: Boolean = false, place: String? = null) =
       CalendarFeed.Event(ms(start), ms(end), title, allDay, place)
 
-  private fun week(events: List<CalendarFeed.Event>, at: String = now, use24: Boolean = false, hidePrivate: Boolean = true,
-      zone: TimeZone = utc) = CalendarWeek.of(events, ms(at), use24, hidePrivate, zone, Locale.US)
+  private fun week(events: List<CalendarFeed.Event>, at: String = now, use24: Boolean = false,
+      zone: TimeZone = utc) = CalendarWeek.of(events, ms(at), use24, zone, Locale.US)
 
   private fun only(event: CalendarFeed.Event, at: String = now, use24: Boolean = false, zone: TimeZone = utc) =
       week(listOf(event), at, use24, zone = zone).days.single().let { it.label to it.entries.single() }
@@ -124,6 +124,23 @@ class CalendarWeekTest {
     assertEquals("10:00 PM – 4:00 AM Sun", only(spring, "2026-03-07T12:00:00-08:00", zone = zone).second.time)
   }
 
+  /** Santiago skips 00:00-01:00 on Sunday 6 September 2026: that day begins at 1 AM, the days after it at midnight. */
+  @Test fun aClockChangeAtMidnightDoesNotShiftTheDaysAfterIt() {
+    val zone = TimeZone.getTimeZone("America/Santiago")
+    val sunday = "2026-09-06T12:00:00-03:00"
+    val early = event("2026-09-07T00:30:00-03:00", "2026-09-07T00:45:00-03:00", "Early")
+    assertEquals("Tomorrow" to "12:30 AM – 12:45 AM", only(early, sunday, zone = zone).let { it.first to it.second.time })
+    val eighth = event("2026-09-13T00:30:00-03:00", title = "Next week")
+    assertEquals(emptyList<CalendarWeek.Day>(), week(listOf(eighth), sunday, zone = zone).days)
+    // The feed adds a day to 1 AM, so this one-day event ends at 1 AM on Monday.
+    val allDay = event("2026-09-06T01:00:00-03:00", "2026-09-07T01:00:00-03:00", allDay = true)
+    assertEquals("Today" to "All-day", only(allDay, sunday, zone = zone).let { it.first to it.second.time })
+    assertEquals("over on Monday", emptyList<CalendarWeek.Day>(),
+        week(listOf(allDay), "2026-09-07T00:30:00-03:00", zone = zone).days)
+    val saturday = "2026-09-05T12:00:00-04:00"
+    assertEquals("Tomorrow" to "All-day", only(allDay, saturday, zone = zone).let { it.first to it.second.time })
+  }
+
   // --- places and private events ---
 
   @Test fun thePlaceIsShownOnlyWhenThereIsOne() {
@@ -138,23 +155,27 @@ class CalendarWeekTest {
     assertEquals("Meeting, 3:00 PM", only(event("2026-12-30T15:00:00Z", title = "Meeting")).second.spoken)
   }
 
-  @Test fun aPrivateEventKeepsItsTimeButNotItsTitleOrPlaceWhilePrivateItemsHide() {
-    val secret = event("2026-12-30T15:00:00Z", "2026-12-30T16:00:00Z", "Private: surprise", place = "Town hall")
-    val open = event("2026-12-30T17:00:00Z", "2026-12-30T18:00:00Z", "Dinner", place = "Home")
-    val hidden = week(listOf(secret, open)).days.single().entries
-    assertEquals(CalendarWeek.Entry("Private", "3:00 PM – 4:00 PM", null, "Private, 3:00 PM to 4:00 PM"), hidden[0])
-    assertEquals("Dinner" to "Home", hidden[1].title to hidden[1].place)
-    val shown = week(listOf(secret), hidePrivate = false).days.single().entries.single()
-    assertEquals("Private: surprise" to "Town hall", shown.title to shown.place)
+  @Test fun aPrivateEventAlwaysKeepsOnlyItsTime() {
+    val marked = listOf("Private: surprise", "private lesson", "🔒 Surprise", "Surprise #private", "#Private surprise")
+    marked.forEach { title ->
+      val secret = event("2026-12-30T15:00:00Z", "2026-12-30T16:00:00Z", title, place = "Town hall")
+      assertEquals(title, CalendarWeek.Entry("Private", "3:00 PM – 4:00 PM", null, "Private, 3:00 PM to 4:00 PM"),
+          only(secret).second)
+    }
+    val open = event("2026-12-30T17:00:00Z", "2026-12-30T18:00:00Z", "Dinner, not private", place = "Home")
+    assertEquals("Dinner, not private" to "Home", only(open).second.let { it.title to it.place })
   }
 
-  /** Kids mode and the shared Home are part of the one rule the sheet asks; unknown means hidden. */
-  @Test fun theSheetAsksTheHouseholdsPrivateItemsRule() {
-    assertTrue("WhosThere.state" in source("CalendarWeekSheet.kt") && ".hidePrivate" in source("CalendarWeekSheet.kt"))
-    assertTrue(WhosThereUi().hidePrivate)
-    val kids = WhosTherePrivacy.Context(WhosThereView.Shared, null, inCall = false, hidePrivateWhenOthersNear = false,
-        reveal = null, nowMs = 0L, kids = true)
-    assertTrue(WhosTherePrivacy.hidePrivate(kids))
+  /** The shared cards stay composed under a personal Home, so the sheet has to close by this rule. */
+  @Test fun aPersonalOrFamilyHomeClosesTheSheet() {
+    fun home(view: WhosThereView) = WhosThereHomeView.of(view, emptyList(), guests = false, kids = false, learning = false)
+    val url = "https://example.com/a.ics"
+    assertTrue(CalendarWeek.opens(true, url, home(WhosThereView.Shared)))
+    assertFalse("one person alone", CalendarWeek.opens(true, url, home(WhosThereView.Personal("a", othersNear = false))))
+    assertFalse("the family", CalendarWeek.opens(true, url, home(WhosThereView.Family(listOf("a", "b")))))
+    assertFalse("switched off", CalendarWeek.opens(false, url, home(WhosThereView.Shared)))
+    assertFalse("no calendar", CalendarWeek.opens(true, " ", home(WhosThereView.Shared)))
+    assertFalse("no calendar", CalendarWeek.opens(true, null, home(WhosThereView.Shared)))
   }
 
   /** Guests see the neutral card instead of the calendar, and the sheet lives inside the calendar. */
@@ -176,7 +197,7 @@ class CalendarWeekTest {
   /** Off, the card has no click of its own; on, holding it still opens Customize. */
   @Test fun onlyTheSwitchMakesTheCardAButtonAndHoldingItStillCustomizes() {
     val card = source("ApprovedHomeCalendar.kt")
-    assertTrue("val opens = week && !url.isNullOrBlank()" in card)
+    assertTrue("CalendarWeek.opens(week, url, home)" in card && "if (opens && showWeek) CalendarWeekSheet(" in card)
     assertTrue("if (!opens) Modifier" in card)
     assertTrue("onLongClick = onEnterEdit" in card)
     assertTrue("KIND_CALENDAR -> ApprovedHomeCalendar(modifier, onEnterEdit)" in source("HomeWidgetContent.kt"))
