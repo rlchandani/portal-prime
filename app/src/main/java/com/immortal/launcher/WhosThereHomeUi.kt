@@ -273,6 +273,9 @@ internal fun WhosThereTint(modifier: Modifier = Modifier) {
   })
 }
 
+/** Whom the Hi chip names: who is there, or while it leaves whoever was there [last]. */
+internal fun <T> whosThereHiNames(present: List<T>, last: List<T>): List<T> = present.ifEmpty { last }
+
 /** The subtle "Hi Maya" chip that drops in when someone's Home appears, then leaves. */
 @Composable
 internal fun WhosThereHiChip(modifier: Modifier = Modifier) {
@@ -284,8 +287,12 @@ internal fun WhosThereHiChip(modifier: Modifier = Modifier) {
     delay(HI_CHIP_MS)
     visible = false
   }
-  val names = WhosThereViewPolicy.people(ui.view).mapNotNull { ui.person(it) }
-  AnimatedVisibility(visible && names.isNotEmpty(), modifier,
+  val present = WhosThereViewPolicy.people(ui.view).mapNotNull { ui.person(it) }
+  // The chip is still drawn while it leaves, and by then nobody may be there: it leaves with the names it came with.
+  var last by remember { mutableStateOf(present) }
+  if (present.isNotEmpty()) last = present
+  val names = whosThereHiNames(present, last)
+  AnimatedVisibility(visible && present.isNotEmpty(), modifier,
       enter = fadeIn(tween(300)) + slideInVertically(tween(450)) { -it / 2 },
       exit = fadeOut(tween(400)) + slideOutVertically(tween(400)) { -it / 3 }) {
     val shape = RoundedCornerShape(40.dp)
@@ -294,7 +301,7 @@ internal fun WhosThereHiChip(modifier: Modifier = Modifier) {
         .approvedOutline(shape).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
       WhosThereAvatar(names.firstOrNull(), 64.dp)
-      val text = if (names.size > 1) "Hi " + names.joinToString(" & ") { it.name } else "Hi ${names.first().name}"
+      val text = "Hi " + names.joinToString(" & ") { it.name }
       Text(text, color = ApprovedHomePalette.Text, fontSize = 27.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
           overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
       Text(if (names.size > 1) "· shared things only" else "· showing your Home", color = ApprovedHomePalette.Secondary,
