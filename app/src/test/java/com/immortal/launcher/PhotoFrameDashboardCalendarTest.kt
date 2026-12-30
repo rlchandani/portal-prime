@@ -126,6 +126,7 @@ class PhotoFrameDashboardCalendarTest {
       assertFalse("the switched-off panel stays off", calendarPanel(rig).visibility == View.VISIBLE)
       GuestMode.set(GuestModeState(active = true, untilMs = null))
       assertNull("a guest", handedOver(rig)!!.next)
+      GuestMode.set(GuestModeState.OFF)
     }
     feed = CalendarFeed.Result(listOf(week))
     frame { rig -> rig.readCalendar(); assertEquals("only an all-day event", week, handedOver(rig)!!.next) }
