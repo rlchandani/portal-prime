@@ -12,7 +12,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-/** Prepared on IO: composition only reads immutable rows and lazily renders the viewport. */
+/** The card's rows as of one moment. The card prepares them again each minute from the events it already has. */
 internal object HomePresentationCalendar {
   data class Row(val key: String, val title: String, val kicker: String)
 

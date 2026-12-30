@@ -1,0 +1,185 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+package com.immortal.launcher
+
+import android.os.Trace
+import android.util.Log
+import androidx.compose.runtime.AbstractApplier
+import androidx.compose.runtime.BroadcastFrameClock
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Composition
+import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
+import java.time.ZonedDateTime
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.mockito.Mockito
+
+/** Home left open over midnight: the same downloaded events, read by a clock that moves on. */
+class HomeAfterMidnightTest {
+  private val utc = TimeZone.getTimeZone("UTC")
+  private val pacific = TimeZone.getTimeZone("America/Los_Angeles")
+
+  private fun ms(time: String) = ZonedDateTime.parse(time).toInstant().toEpochMilli()
+
+  private fun event(start: String, end: String, title: String = "Event", allDay: Boolean = false, place: String? = null) =
+      CalendarFeed.Event(ms(start), ms(end), title, allDay, place)
+
+  private fun card(vararg events: CalendarFeed.Event, unavailable: Boolean = false) =
+      HomeCalendarState.of(URL, CalendarFeed.Result(events.toList(), unavailable))
+
+  private fun HomeCalendarState.rowsAt(now: Long, zone: TimeZone = utc) =
+      HomePresentationCalendar.prepare(events, now, true, zone, Locale.US)
+
+  private fun HomeCalendarState.linesAt(now: String, zone: TimeZone = utc) =
+      rowsAt(ms(now), zone).map { "${it.title}: ${it.kicker}" }
+
+  // --- the Calendar card ---
+
+  @Test fun theOpenCardFollowsTheClockAndRedrawsOnlyWhenARowChanges() {
+    val state = card(
+        event("2026-12-30T23:00:00Z", "2026-12-30T23:58:00Z", "Film"),
+        event("2026-12-31T09:00:00Z", "2026-12-31T10:00:00Z", "Dentist"))
+    val clock = mutableStateOf(Date(ms("2026-12-30T23:56:00Z")))
+    val drawn = mutableListOf<List<String>>()
+    composed({
+      drawn.add(rememberByMinute(clock, state.events) { state.rowsAt(it) }.value.map { "${it.title}: ${it.kicker}" })
+    }) { settle ->
+      settle()
+      for (minute in listOf("30T23:57", "30T23:58", "30T23:59", "31T00:00", "31T00:01")) {
+        clock.value = Date(ms("2026-12-$minute:00Z"))
+        settle()
+      }
+    }
+    assertEquals(listOf(
+        listOf("Film: Today · 23:00", "Dentist: Tomorrow · 09:00"),
+        listOf("Dentist: Tomorrow · 09:00"),
+        listOf("Dentist: Today · 09:00")), drawn)
+  }
+
+  @Test fun aNewDownloadIsShownWithoutWaitingForTheNextMinute() {
+    val clock = mutableStateOf(Date(ms("2026-12-30T12:00:00Z")))
+    val state = mutableStateOf(card())
+    var drawn = listOf("nothing composed")
+    composed({
+      val current = state.value
+      drawn = rememberByMinute(clock, current.events) { current.rowsAt(it) }.value.map { it.title }
+    }) { settle ->
+      settle()
+      assertEquals(emptyList<String>(), drawn)
+      state.value = card(event("2026-12-30T15:00:00Z", "2026-12-30T16:00:00Z", "Tea"))
+      settle()
+      assertEquals(listOf("Tea"), drawn)
+    }
+  }
+
+  @Test fun theDayTurnsAtMidnightOnBothClockChangeNights() {
+    // Into the short day, then out of it; the same for the long one.
+    for ((before, after, start) in listOf(
+        Triple("2026-03-07T23:59:59-08:00", "2026-03-08T00:00:00-08:00", "2026-03-08T09:00:00-07:00"),
+        Triple("2026-03-08T23:59:59-07:00", "2026-03-09T00:00:00-07:00", "2026-03-09T09:00:00-07:00"),
+        Triple("2026-10-31T23:59:59-07:00", "2026-11-01T00:00:00-07:00", "2026-11-01T09:00:00-08:00"),
+        Triple("2026-11-01T23:59:59-08:00", "2026-11-02T00:00:00-08:00", "2026-11-02T09:00:00-08:00"))) {
+      val state = card(CalendarFeed.Event(ms(start), ms(start) + 3_600_000L, "Swim", false))
+      assertEquals(before, listOf("Swim: Tomorrow · 09:00"), state.linesAt(before, pacific))
+      assertEquals(after, listOf("Swim: Today · 09:00"), state.linesAt(after, pacific))
+      assertFalse(after, WallClockDay.of(ms(before), pacific) == WallClockDay.of(ms(after), pacific))
+    }
+  }
+
+  @Test fun allDayEventsChangePlacesAtMidnight() {
+    val state = card(
+        event("2026-12-30T00:00:00Z", "2026-12-31T00:00:00Z", "Bins", allDay = true),
+        event("2026-12-31T00:00:00Z", "2027-01-01T00:00:00Z", "New Year's Eve", allDay = true))
+    assertEquals(listOf("Bins: Today · All-day", "New Year's Eve: Tomorrow · All-day"), state.linesAt("2026-12-30T23:59:00Z"))
+    assertEquals(listOf("New Year's Eve: Today · All-day"), state.linesAt("2026-12-31T00:00:00Z"))
+  }
+
+  @Test fun withTheNetworkOffTheSavedEventsStillMoveOn() {
+    val state = card(event("2026-12-31T09:00:00Z", "2026-12-31T10:00:00Z", "Dentist"), unavailable = true)
+    assertEquals(listOf("Dentist: Today · 09:00"), state.linesAt("2026-12-31T00:00:00Z"))
+    assertTrue(state.showsUnavailable(state.rowsAt(ms("2026-12-31T00:00:00Z"))))
+    assertEquals(emptyList<String>(), state.linesAt("2026-12-31T10:00:00Z"))
+  }
+
+  @Test fun aNewTryAfterAFailureSaysLoadingOnlyWhenThereIsNothingToShow() {
+    val row = HomePresentationCalendar.Row("k", "Dentist", "Today · 09:00")
+    val failed = HomeCalendarState(URL, unavailable = true)
+    assertTrue(failed.showsUnavailable(emptyList()))
+    assertFalse(failed.copy(refreshing = true).showsUnavailable(emptyList()))
+    assertTrue(failed.copy(refreshing = true).showsUnavailable(listOf(row)))
+    assertFalse(HomeCalendarState(URL).showsUnavailable(listOf(row)))
+  }
+
+  /** The whole kept state, not only the rows: it outlives the download now. */
+  @Test fun aPrivateTitleOrPlaceIsNotEvenKept() {
+    val state = card(
+        event("2026-12-31T09:00:00Z", "2026-12-31T10:00:00Z", "Private: surprise", place = "Town hall"),
+        event("2026-12-31T11:00:00Z", "2026-12-31T12:00:00Z", "surprise #private", place = "Town hall"))
+    for (now in listOf("2026-12-30T23:59:00Z", "2026-12-31T00:00:00Z")) {
+      val rows = state.rowsAt(ms(now))
+      assertEquals(listOf("Private", "Private"), rows.map { it.title })
+      assertFalse("surprise" in "$state $rows" || "Town hall" in "$state $rows")
+    }
+    val week = CalendarWeek.of(state.events, ms("2026-12-31T00:00:00Z"), true, utc, Locale.US)
+    assertEquals(listOf("Private", "Private"), week.days.flatMap { it.entries }.map { it.title })
+  }
+
+  // --- a composition without a screen ---
+
+  private object NoNodes : AbstractApplier<Unit>(Unit) {
+    override fun insertTopDown(index: Int, instance: Unit) = Unit
+    override fun insertBottomUp(index: Int, instance: Unit) = Unit
+    override fun remove(index: Int, count: Int) = Unit
+    override fun move(from: Int, to: Int, count: Int) = Unit
+    override fun onClear() = Unit
+  }
+
+  /** Composes [content] on this thread; [test] gets "let everything settle". */
+  private fun composed(content: @Composable () -> Unit, test: suspend (suspend () -> Unit) -> Unit) {
+    Mockito.mockStatic(Trace::class.java).use { Mockito.mockStatic(Log::class.java).use {
+      runBlocking {
+        val frames = BroadcastFrameClock()
+        withContext(frames) {
+          val recomposer = Recomposer(coroutineContext)
+          val runner = launch(start = CoroutineStart.UNDISPATCHED) { recomposer.runRecomposeAndApplyChanges() }
+          val composition = Composition(NoNodes, recomposer)
+          try {
+            composition.setContent(content)
+            test {
+              repeat(20) {
+                Snapshot.sendApplyNotifications()
+                yield()
+                frames.sendFrame(0L)
+                yield()
+              }
+            }
+          } finally {
+            composition.dispose()
+            recomposer.cancel()
+            runner.cancel()
+          }
+        }
+      }
+    } }
+  }
+
+  private companion object {
+    const val URL = "https://example.test/calendar.ics"
+  }
+}
