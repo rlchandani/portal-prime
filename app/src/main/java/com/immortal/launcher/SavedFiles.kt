@@ -14,6 +14,9 @@ import java.io.IOException
 /**
  * [SavedRows] for a store with a file of its own: a damaged file is kept beside it before the next save, for
  * [SavedRows.KEPT_MS] at most. The log never has what was saved, nor an error's message, which may quote it.
+ *
+ * Accepted: a reminder, chore or list item deleted by the household leaves its text in that copy until the copy goes.
+ * It never leaves this Portal: neither the backup nor the sync has it.
  */
 internal object SavedFiles {
   private const val ASIDE = ".unreadable"
@@ -45,9 +48,12 @@ internal object SavedFiles {
   }
 
   fun dropOld(folder: File, nowMs: Long = System.currentTimeMillis()) {
+    if (nowMs < SavedRows.CLOCK_SET_MS) return
     for (name in NAMES) {
       val kept = aside(File(folder, name))
-      if (kept.isFile && nowMs - kept.lastModified() >= SavedRows.KEPT_MS && !kept.delete())
+      if (!kept.isFile) continue
+      if (kept.lastModified() < SavedRows.CLOCK_SET_MS) kept.setLastModified(nowMs) // kept while the clock was behind
+      else if (nowMs - kept.lastModified() >= SavedRows.KEPT_MS && !kept.delete())
         Log.w("SavedFiles", "${kept.name} couldn't be deleted")
     }
   }

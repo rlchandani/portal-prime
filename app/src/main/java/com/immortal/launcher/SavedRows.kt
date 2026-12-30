@@ -23,6 +23,8 @@ internal object SavedRows {
   private const val ASIDE = "_damaged"
   private const val ASIDE_AT = "_damaged_at"
   const val KEPT_MS = 30L * 24 * 60 * 60_000
+  /** 30 December 2026, when this was written: a clock before it isn't set yet (it can be behind at boot). */
+  const val CLOCK_SET_MS = 1_798_588_800_000L
 
   /** Every preference file and key whose damaged text is kept. */
   val PLACES = listOf(
@@ -92,7 +94,12 @@ internal object SavedRows {
     if (fresh) Log.w(tag, "what is saved as $key is damaged: ${found.rows.size} entries could be read, " +
         if (removal) "the rest goes with the removed one" else "the old text is kept as $key$ASIDE")
     if (removal) dropKept(prefs, key)
-    else if (fresh) prefs.edit().putString(key + ASIDE, raw).putLong(key + ASIDE_AT, System.currentTimeMillis()).apply()
+    else if (fresh) {
+      val now = System.currentTimeMillis()
+      val edit = prefs.edit().putString(key + ASIDE, raw)
+      // Without a date, [dropOld] gives it one once the clock is set.
+      (if (now >= CLOCK_SET_MS) edit.putLong(key + ASIDE_AT, now) else edit.remove(key + ASIDE_AT)).apply()
+    }
   }
 
   /** The household removed or changed an entry of the list under [key]. */
@@ -103,13 +110,17 @@ internal object SavedRows {
   /** Not for a backup: a kept text may have an address with its password. */
   fun isKept(key: String): Boolean = key.endsWith(ASIDE) || key.endsWith(ASIDE_AT)
 
-  /** Drops each text kept for [KEPT_MS]. Reads every list's file: off the main thread. */
+  /**
+   * Drops each text kept for [KEPT_MS]. Days count only while the clock is set, and a date is never moved back.
+   * Reads every list's file: off the main thread.
+   */
   fun dropOld(context: Context, nowMs: Long = System.currentTimeMillis()) {
+    if (nowMs < CLOCK_SET_MS) return
     for ((file, key) in PLACES) {
       val prefs = context.getSharedPreferences(file, Context.MODE_PRIVATE)
       if (!prefs.contains(key + ASIDE)) continue
-      val at = prefs.getLong(key + ASIDE_AT, Long.MAX_VALUE)
-      if (at > nowMs) prefs.edit().putLong(key + ASIDE_AT, nowMs).apply() // no date, or the clock was ahead
+      val at = prefs.getLong(key + ASIDE_AT, 0L)
+      if (at < CLOCK_SET_MS) prefs.edit().putLong(key + ASIDE_AT, nowMs).apply()
       else if (nowMs - at >= KEPT_MS) dropKept(prefs, key)
     }
   }

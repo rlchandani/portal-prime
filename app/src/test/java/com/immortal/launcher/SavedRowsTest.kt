@@ -403,6 +403,46 @@ class SavedRowsTest {
     }
   }
 
+  @Test fun `a clock that is behind at boot never shortens the thirty days`() {
+    val day = 24 * 60 * 60_000L
+    val now = System.currentTimeMillis()
+    val dated = Store("immortal_news", "feeds", "not-json")
+    val file = File(folder.root, "household_list.json").apply { writeText("Secret") }
+    logging {
+      SavedRows.keepDamaged(dated.prefs, "feeds", "Test", { it })
+      SavedFiles.setAside(file, "Test", IllegalStateException())
+    }
+    val undated = Store("immortal_cameras", "cameras", "[]")
+    undated.prefs.edit().putString("cameras_damaged", "not-json").apply()
+    val context = Mockito.mock(Context::class.java)
+    val others = ScreensaverTestPrefs()
+    Mockito.`when`(context.getSharedPreferences(Mockito.anyString(), Mockito.anyInt())).thenAnswer { call ->
+      when (call.getArgument<String>(0)) {
+        "immortal_news" -> dated.prefs
+        "immortal_cameras" -> undated.prefs
+        else -> others
+      }
+    }
+    val at = dated.prefs.getLong("feeds_damaged_at", 0L)
+    for (behind in listOf(0L, SavedRows.CLOCK_SET_MS - 1)) {
+      SavedRows.dropOld(context, behind)
+      SavedFiles.dropOld(folder.root, behind)
+    }
+    SavedRows.dropOld(context, at - 1)
+    assertEquals("Its date stays", at, dated.prefs.getLong("feeds_damaged_at", 0L))
+    assertEquals("Its days count from when the clock is set", at - 1, undated.prefs.getLong("cameras_damaged_at", 0L))
+    SavedFiles.aside(file).setLastModified(5_000L)
+    SavedFiles.dropOld(folder.root, now)
+    SavedRows.dropOld(context, now + 29 * day)
+    SavedFiles.dropOld(folder.root, now + 29 * day)
+    assertEquals(listOf("not-json", "not-json"), listOf(dated.aside(), undated.aside()))
+    assertTrue(SavedFiles.aside(file).exists())
+    SavedRows.dropOld(context, now + 31 * day)
+    SavedFiles.dropOld(folder.root, now + 31 * day)
+    assertEquals(listOf(null, null), listOf(dated.aside(), undated.aside()))
+    assertFalse(SavedFiles.aside(file).exists())
+  }
+
   private class Store(file: String, private val key: String, raw: String) {
     val prefs = ScreensaverTestPrefs(mapOf(key to raw))
     val context: Context = Mockito.mock(Context::class.java)
