@@ -15,6 +15,8 @@ internal object ReminderOps {
   const val MOVED = "reminder_moved"
   /** Saving would show others a private title the person at the sheet hasn't seen. */
   const val MADE_PRIVATE = "reminder_made_private"
+  /** It was to be made private for its owner, but it has another owner by now and is still public. */
+  const val REASSIGNED = "reminder_reassigned"
 
   fun add(s: ReminderState, id: String, draft: ReminderDraft, createdBy: String, by: String, nowMs: Long): ReminderResult {
     if (s.reminders.containsKey(id)) return ReminderResult.Refused("duplicate_reminder")
@@ -44,6 +46,9 @@ internal object ReminderOps {
     val now = s.reminders[opened.id]?.takeUnless { it.deleted } ?: return ReminderResult.Refused("unknown_reminder")
     val sameTitle = ChoreText.clean(draft.title, ReminderLimits.TITLE_MAX) == opened.title
     val due = if (draft.dueMs == opened.dueMs) now.dueMs else draft.dueMs
+    // Never answered as saved while it stays public.
+    if (draft.person == opened.person && now.person != draft.person && draft.private && !opened.private && !now.private)
+      return ReminderResult.Refused(REASSIGNED)
     val merged = if (draft.person != opened.person) draft.copy(dueMs = due) else ReminderDraft(
         title = draft.title, person = now.person,
         personName = now.personName.ifBlank { if (now.person == draft.person) draft.personName else "" }, dueMs = due,

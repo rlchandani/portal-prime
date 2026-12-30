@@ -116,6 +116,27 @@ class ReminderRequestsTest {
     }
   }
 
+  /** Through the route's own memory: what it answers a phone is what the phone's next edit is compared with. */
+  @Test fun theRouteRemembersWhatItSentThePhone() {
+    val sent = shown.copy(id = "rroute001")
+    RemindersRoute.answer(ReminderState(mapOf(sent.id to sent)), people, "Kitchen", ready = true)
+    val now = putOff.copy(id = sent.id)
+    val r = RemindersRoute.change(ReminderState(mapOf(now.id to now)),
+        ReminderRequest.Edit(sent.id, "Oat milk", maya.id, sent.dueMs, false, sent.seq), people, "x", "phoneportal", NOW)
+    assertEquals(now.copy(title = "Oat milk", seq = 5L, by = "phoneportal"), (r as ReminderResult.Ok).reminder)
+  }
+
+  @Test fun makingItPrivateForAnOwnerItNoLongerHasIsRefused() {
+    fun hide(now: Reminder, title: String = shown.title) = ReminderRequests.apply(ReminderState(mapOf(now.id to now)),
+        ReminderRequest.Edit(now.id, title, maya.id, shown.dueMs, true, 3L), people, "x", "phoneportal", NOW, served(shown)::version)
+    val refused = ReminderResult.Refused(ReminderOps.REASSIGNED)
+    assertEquals(refused, hide(putOff.copy(person = leela.id, personName = leela.name)))
+    assertEquals(refused, hide(putOff.copy(person = null, personName = ""), title = "Oat milk"))
+    assertEquals(409, RemindersRoute.status(ReminderOps.REASSIGNED))
+    assertTrue("still hers", (hide(putOff) as ReminderResult.Ok).reminder.private)
+    assertTrue("someone else" in ReminderSheetForm.refusal(ReminderOps.REASSIGNED))
+  }
+
   @Test fun onlyTheLatestVersionsAreKept() {
     val served = ReminderServed(max = 2)
     val versions = (1L..3L).map { shown.copy(seq = it) }
