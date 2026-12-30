@@ -73,6 +73,9 @@ internal data class HaTileTruth(
   /** The tap being sent for [id], if any. */
   fun sending(id: String): Long? = tiles[id]?.tap?.takeIf { it.sending }?.id
 
+  /** The state to ask for with the tap being sent; null when there is none to name. */
+  fun asked(id: String): Boolean? = tiles[id]?.tap?.sent
+
   /** The person's own next tap, made while [tapId] was on its way. Never a repeat of a failed one. */
   fun nextAfter(id: String, tapId: Long): Long? = tiles[id]?.tap?.takeIf { it.sending && it.follows == tapId }?.id
 
@@ -125,12 +128,13 @@ internal data class HaTileTruth(
     if (tap == null) return with(id, seen.copy(failed = tile.failed?.takeUnless { happenedAfterAll(it, answer) }))
     val arrived = tap.want != null && knowsOnOff(answer) && answer.on == tap.want
     return when {
-      arrived -> with(id, seen.copy(tap = null))
+      arrived || endsByItself(id) -> with(id, seen.copy(tap = null))
       tap.want == null -> with(id, seen.copy(tap = tap.takeUnless { lastLook }))
       // Not used, so not remembered as read: the last look may have begun before this one.
       !lastLook -> with(id, tile.copy(missed = 0))
       else -> with(id, seen.copy(tap = null,
-          failed = if (endsByItself(id)) null else Failed(tap.id, tap.want, answer.rawState)))
+          // Without power or out of reach: nobody knows, so the dash says enough.
+          failed = if (known(answer)) Failed(tap.id, tap.want, answer.rawState) else null))
     }
   }
 
@@ -175,22 +179,20 @@ internal data class HaTileTruth(
     const val UNKNOWN = "—"
     const val OLD_AFTER_MISSES = 2
 
-    private val SENT_ONCE = setOf("lock", "cover")
+    /** Tapping these promises nothing: the tile shows only what was read. */
+    private val NEVER_PROMISED = setOf("scene", "lock", "cover")
 
     private fun domain(id: String) = id.substringBefore('.', "")
 
     fun isScene(id: String): Boolean = domain(id) == "scene"
 
-    /** Locks and covers: one request per tap, never a second try. */
-    fun sentOnce(id: String): Boolean = domain(id) in SENT_ONCE
-
     /** By domain alone, so a sensor that can't be read never becomes a switch. */
     fun isReadOnly(id: String): Boolean = HaClient.parseState(JSONObject().put("entity_id", id)).readable
 
-    private fun promisesOnOff(id: String) = !isScene(id) && !sentOnce(id)
+    private fun promisesOnOff(id: String) = domain(id) !in NEVER_PROMISED
 
     /** A script is On only while it runs, so Off soon after a tap is no failure. */
-    private fun endsByItself(id: String) = domain(id) == "script"
+    fun endsByItself(id: String) = domain(id) == "script"
 
     private fun known(state: HaClient.EntityState) = state.rawState.lowercase() !in setOf("", "unknown", "unavailable")
 
@@ -198,14 +200,17 @@ internal data class HaTileTruth(
   }
 }
 
-/** How the card reaches Home Assistant. Each call goes off the main thread by itself. */
+/**
+ * How the card reaches Home Assistant. Each call goes off the main thread by itself and is exactly one request,
+ * whatever comes back: a lost reply may belong to a tap that worked.
+ */
 internal interface HaTileLink {
   /** Entities that could not be read are left out. */
   suspend fun read(ids: List<String>): List<HaClient.EntityState>
   suspend fun runScene(id: String): Boolean
+  suspend fun turn(id: String, on: Boolean): Boolean
+  /** Only where the state to ask for is not known. */
   suspend fun toggle(id: String): Boolean
-  /** Exactly one request, whatever comes back. */
-  suspend fun toggleOnce(id: String): Boolean
 }
 
 /** Sends taps and reads, and keeps [truth]. Main thread only. */
@@ -232,12 +237,14 @@ internal class HaTileRunner(
     // The tap already on its way picks up the change of mind when it comes back.
     if (alreadySending) return
     var tapId = truth.sending(id) ?: return
+    var ok = false
     while (true) {
-      val ok = send(id) // before reading truth: it moves on while this waits
+      ok = send(id) // before reading truth: it moves on while this waits
       truth = truth.answered(id, tapId, ok)
       tapId = truth.nextAfter(id, tapId) ?: break
     }
-    if (truth.failed(id, tapId)) {
+    if (!ok) {
+      // Also when a second tap took the first one back: the lost reply may hide a tap that worked.
       // The look can take as long as the tap did; the note must not wait for it.
       coroutineScope {
         launch { look(id, lastLook = false) }
@@ -246,18 +253,26 @@ internal class HaTileRunner(
     } else {
       settle(id, tapId)
       if (truth.failed(id, tapId)) endNote(id, tapId)
+      if (HaTileTruth.endsByItself(id)) {
+        pause(SCRIPT_MS)
+        look(id, lastLook = false)
+      }
     }
   }
 
   private suspend fun endNote(id: String, tapId: Long) {
     pause(NOTE_MS)
     truth = truth.noteOver(id, tapId)
+    look(id, lastLook = false)
   }
 
-  private suspend fun send(id: String): Boolean = when {
-    HaTileTruth.isScene(id) -> link.runScene(id)
-    HaTileTruth.sentOnce(id) -> link.toggleOnce(id)
-    else -> link.toggle(id)
+  private suspend fun send(id: String): Boolean {
+    val want = truth.asked(id)
+    return when {
+      HaTileTruth.isScene(id) -> link.runScene(id)
+      want != null -> link.turn(id, want)
+      else -> link.toggle(id)
+    }
   }
 
   private suspend fun settle(id: String, tapId: Long) {
@@ -278,7 +293,9 @@ internal class HaTileRunner(
 
   companion object {
     const val NOTE_MS = 5_000L
-    /** Pauses before each look at a device that accepted a tap; slow ones need a moment to report it. */
-    val LOOKS_AFTER_MS = listOf(0L, 1_500L, 3_000L)
+    /** Pauses before each look at a device that accepted a tap; slow ones take up to 15 s to report it. */
+    val LOOKS_AFTER_MS = listOf(0L, 1_000L, 2_000L, 4_000L, 8_000L)
+    /** A short script has ended by then. */
+    const val SCRIPT_MS = 3_000L
   }
 }
