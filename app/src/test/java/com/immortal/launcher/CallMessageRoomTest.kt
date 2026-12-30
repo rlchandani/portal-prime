@@ -189,6 +189,21 @@ class CallMessageRoomTest {
     assertFalse(exists(rest.last().id))
   }
 
+  @Test fun whenTheIndexCannotBeWrittenADeletedMessageStaysAway() {
+    val kept = msg(1, seen = true)
+    val deleted = msg(2, seen = true)
+    fill(listOf(kept, deleted)) // as read from an index that was never written after the delete
+    val dir = CallMessageStore.dir(context)
+    File(dir, deleted.id + ".hpv").delete()
+    val index = File(dir, "index.json")
+    File(index, "full").mkdirs()
+    CallMessageStore.prune(context, now)
+    assertEquals(listOf(kept.id), CallMessageStore.messages.value.map { it.id })
+    index.deleteRecursively()
+    CallMessageStore.prune(context, now + 60_000L)
+    assertEquals(listOf(kept.id), CallMessageList.read(index.readText()).rows.map { it.id })
+  }
+
   @Test fun whenTheIndexCannotBeWrittenAJumpStillExpiresNothing() {
     val unwatched = msg(1, seen = false)
     fill(listOf(unwatched))
