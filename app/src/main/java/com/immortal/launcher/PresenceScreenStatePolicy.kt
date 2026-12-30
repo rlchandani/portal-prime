@@ -50,8 +50,13 @@ internal fun presenceAfterConfidence(previous: PresenceState, confident: Boolean
 
 /** Somebody touched the screen though the camera says nobody is here. The touch is right; the screen stays as it is. */
 internal fun presenceAfterTouch(previous: PresenceState, confident: Boolean): PresenceState =
-    if (!cameraSaysNobody(previous)) previous
+    if (previous.presence == Presence.PRESENT) previous
     else previous.copy(presence = Presence.PRESENT, confident = confident, source = PresenceSource.PROXY)
+
+/** The last touch is long ago ([TouchHold]) and the camera still says nobody: that counts again, but isn't sure. */
+internal fun presenceAfterTouchHold(previous: PresenceState): PresenceState =
+    if (previous.presence == Presence.ABSENT) previous.copy(source = PresenceSource.PORTAL)
+    else previous.copy(presence = Presence.ABSENT, confident = false, source = PresenceSource.PORTAL)
 
 /** Screen-on is not occupancy evidence; the runtime owner sets the transition timestamp. */
 internal fun presenceAfterScreenOn(previous: PresenceState, confident: Boolean): PresenceState =

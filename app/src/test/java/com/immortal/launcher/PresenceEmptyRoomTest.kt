@@ -21,6 +21,23 @@ import org.mockito.Mockito.`when`
 class PresenceEmptyRoomTest {
   private val nobody = PresenceState(Presence.ABSENT, ScreenState.DREAMING, confident = true, sinceMs = 1L, source = PresenceSource.PORTAL)
 
+  private var clockMs = 1_000_000L
+  /** The checks waiting on the main thread, with the time each is due. */
+  private val waiting = mutableMapOf<Runnable, Long>()
+  private var checks = 0
+
+  private fun pass(minutes: Int) {
+    val end = clockMs + minutes * 60_000L
+    while (true) {
+      val (check, due) = waiting.entries.filter { it.value <= end }.minByOrNull { it.value }?.toPair() ?: break
+      waiting -= check
+      clockMs = due
+      checks++
+      check.run()
+    }
+    clockMs = end
+  }
+
   /** What Home Assistant's entity shows; the screen is lit, as it was that night. */
   private fun homeAssistant() = mqttPresencePayload(PresenceHub.current) { true }
 
@@ -35,6 +52,10 @@ class PresenceEmptyRoomTest {
     `when`(context.applicationContext).thenReturn(context)
     val current = PresenceHub::class.java.getDeclaredField("current").apply { isAccessible = true }
     val before = PresenceHub.current
+    val hold = PresenceHub.touchHold
+    val over = TouchHold::class.java.getDeclaredField("expired").apply { isAccessible = true }
+    @Suppress("UNCHECKED_CAST") val expired = over.get(hold) as () -> Unit
+    PresenceHub.touchHold = TouchHold({ clockMs }, { check, delayMs -> waiting[check] = clockMs + delayMs }, { waiting -= it }, expired)
     val policy = Triple(DreamPolicy.userExitAt, DreamPolicy.bridgeAt, DreamPolicy.inStockHandoff)
     try {
       current.set(PresenceHub, PresenceState(Presence.UNKNOWN, ScreenState.OFF, confident = false, sinceMs = 0L))
@@ -43,6 +64,9 @@ class PresenceEmptyRoomTest {
       DreamPolicy.inStockHandoff = false
       Mockito.mockStatic(Log::class.java).use { action(context) }
     } finally {
+      // Forgets the camera's last word for the tests after this one; Log is no longer there for the change itself.
+      runCatching { PresenceHub.onMetaPresence(context, present = true) }
+      PresenceHub.touchHold = hold
       current.set(PresenceHub, before)
       DreamPolicy.userExitAt = policy.first
       DreamPolicy.bridgeAt = policy.second
@@ -106,11 +130,80 @@ class PresenceEmptyRoomTest {
     }
   }
 
+  @Test fun withoutACameraReportATouchStartsNothing() = onAPinnedFrame { context ->
+    PresenceHub.onTouched(context)
+    PresenceHub.onInteraction(context)
+    assertTrue(waiting.isEmpty())
+  }
+
+  @Test fun aTouchHoldsForFifteenMinutesAfterTheLastOne() = onAPinnedFrame { context ->
+    PresenceHub.onMetaPresence(context, present = false)
+    PresenceHub.onTouched(context)
+    pass(minutes = 14)
+    PresenceHub.onTouched(context)
+    pass(minutes = 14)
+    assertEquals("counted from the last touch", "ON", homeAssistant())
+    PresenceHub.onAppFocused(context)
+    pass(minutes = 1)
+    assertEquals("nobody again, but not sure", "None", homeAssistant())
+    assertEquals("portal", mqttPresenceSource(PresenceHub.current))
+    PresenceHub.onTouched(context)
+    assertEquals("ON", homeAssistant())
+  }
+
+  @Test fun aTapThatClosesTheFrameHoldsAsLong() = onAPinnedFrame { context ->
+    val taps = listOf<() -> Unit>({ PresenceHub.onInteraction(context) },
+        { DreamPolicy.userExitAt = System.currentTimeMillis(); DreamPolicy.onDreamingStopped(context) })
+    for (tap in taps) {
+      PresenceHub.onMetaPresence(context, present = false)
+      tap()
+      pass(minutes = 14)
+      assertEquals("ON", homeAssistant())
+      pass(minutes = 1)
+      assertEquals("None", homeAssistant())
+    }
+  }
+
+  @Test fun anyCameraReportEndsTheHold() = onAPinnedFrame { context ->
+    for (present in listOf(true, false)) {
+      PresenceHub.onMetaPresence(context, present = false)
+      PresenceHub.onTouched(context)
+      PresenceHub.onMetaPresence(context, present)
+      assertTrue("nothing is left waiting", waiting.isEmpty())
+      pass(minutes = 60)
+      assertEquals(if (present) "ON" else "OFF", homeAssistant())
+    }
+  }
+
+  @Test fun aDarkScreenLeavesOneCheckAndNoMore() = onAPinnedFrame { context ->
+    PresenceHub.onMetaPresence(context, present = false)
+    repeat(20) { PresenceHub.onTouched(context) }
+    assertEquals(1, waiting.size)
+    DreamPolicy.userExitAt = 0L
+    PresenceHub.onDreamStopped(context, DreamStopVerdict.SLEEP)
+    pass(minutes = 8 * 60)
+    assertEquals(1, checks)
+    assertTrue(waiting.isEmpty())
+    assertEquals("OFF", homeAssistant())
+    assertEquals("lit again by something else: not somebody", "None",
+        mqttPresencePayload(presenceAfterScreenOn(PresenceHub.current, confident = false)) { true })
+  }
+
+  /** "Lights off after 15 minutes empty" at bedtime: the screen going dark must not restart that. */
+  @Test fun aSureNobodyStaysOffWhenTheScreenGoesDark() {
+    assertEquals("OFF", mqttPresencePayload(nobody) { true })
+    val dark = presenceAfterGuess(nobody, Presence.UNKNOWN, ScreenState.OFF, confident = false)
+    assertEquals("OFF", mqttPresencePayload(dark) { false })
+    assertEquals("lit again without a sign of anybody", "None",
+        mqttPresencePayload(presenceAfterScreenOn(dark, confident = false)) { true })
+  }
+
   @Test fun aTouchChangesNothingElse() {
     for (presence in Presence.entries) for (source in PresenceSource.entries) {
       val before = nobody.copy(presence = presence, source = source)
-      if (cameraSaysNobody(before)) assertEquals(Presence.PRESENT, presenceAfterTouch(before, confident = true).presence)
-      else assertEquals(before, presenceAfterTouch(before, confident = false))
+      val after = presenceAfterTouch(before, confident = false)
+      if (presence == Presence.PRESENT) assertEquals(before, after)
+      else assertEquals(before.copy(presence = Presence.PRESENT, confident = false, source = PresenceSource.PROXY), after)
     }
   }
 

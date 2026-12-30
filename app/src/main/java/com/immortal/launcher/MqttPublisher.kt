@@ -57,13 +57,13 @@ internal const val MQTT_UNKNOWN = "None"
 
 /**
  * The presence entity's state. Until something is known (just after boot) [screenOn] is asked instead, a coarse "panel
- * in use", so the entity is never just "unavailable". A "nobody" that is no longer sure is unknown, never OFF: an
- * automation would switch the lights off on somebody sitting there.
+ * in use", so the entity is never just "unavailable". A "nobody" that is no longer sure is unknown while the screen
+ * is on: an automation would switch the lights off on somebody sitting there. A dark screen takes nothing away from it.
  */
 internal fun mqttPresencePayload(st: PresenceState, screenOn: () -> Boolean): String =
     when (st.presence) {
       Presence.PRESENT -> "ON"
-      Presence.ABSENT -> if (st.confident) "OFF" else MQTT_UNKNOWN
+      Presence.ABSENT -> if (st.confident || st.screen == ScreenState.OFF) "OFF" else MQTT_UNKNOWN
       Presence.UNKNOWN -> if (screenOn()) "ON" else "OFF"
     }
 

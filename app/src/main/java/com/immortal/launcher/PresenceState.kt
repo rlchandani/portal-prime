@@ -11,7 +11,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -148,6 +151,16 @@ object PresenceHub {
    */
   private val lock = Any()
 
+  /** The camera service's last word was "nobody", also while a touch outweighs it. Written under [lock]. */
+  @Volatile private var cameraNobody = false
+
+  private val main by lazy { Handler(Looper.getMainLooper()) }
+
+  /** Replaced in tests. The handler's clock stands still while the Portal sleeps, so this never wakes it. */
+  internal var touchHold = TouchHold(SystemClock::elapsedRealtime, { check, delayMs -> main.postDelayed(check, delayMs) },
+      { main.removeCallbacks(it) }, ::onTouchHoldOver)
+  @Volatile private var touchedIn: Context? = null
+
   @Volatile
   var current: PresenceState = PresenceState(Presence.UNKNOWN, ScreenState.OFF, confident = false, sinceMs = 0L)
     private set
@@ -212,21 +225,46 @@ object PresenceHub {
   /** The dream came up: the Portal's presence service saw someone, or the frame is pinned on ([presenceAfterDreamStarted]). */
   fun onDreamStarted(c: Context) {
     val confident = isConfident(c)
-    update(c) { presenceAfterDreamStarted(it, confident) }
+    synchronized(lock) {
+      if (confident) forgetNobody() // Android starts it only because it saw somebody
+      update(c) { presenceAfterDreamStarted(it, confident) }
+    }
   }
 
   /** A real interaction (unlock / touch). Unambiguously present. */
-  fun onInteraction(c: Context) =
-      set(Presence.PRESENT, ScreenState.INTERACTIVE, confident = isConfident(c), context = c)
+  fun onInteraction(c: Context) {
+    set(Presence.PRESENT, ScreenState.INTERACTIVE, confident = isConfident(c), context = c)
+    holdAgainstCamera(c)
+  }
 
   /**
    * Every touch on Home, the photo frame and Control Center. It only corrects the camera's "nobody": automations may
-   * switch the lights off on it.
+   * switch the lights off on it. Each touch counts anew ([TouchHold]).
    */
   fun onTouched(c: Context) {
-    if (!cameraSaysNobody(current)) return // asked on every touch: nothing to read or lock
-    val confident = isConfident(c)
-    update(c) { presenceAfterTouch(it, confident) }
+    if (!cameraNobody) return // asked on every touch: nothing to read or lock
+    if (current.presence != Presence.PRESENT) {
+      val confident = isConfident(c)
+      update(c) { presenceAfterTouch(it, confident) }
+    }
+    holdAgainstCamera(c)
+  }
+
+  private fun holdAgainstCamera(c: Context) {
+    if (!cameraNobody) return
+    touchedIn = c.applicationContext
+    touchHold.touched()
+  }
+
+  private fun onTouchHoldOver() {
+    val c = touchedIn ?: return
+    synchronized(lock) { if (cameraNobody) update(c, ::presenceAfterTouchHold) }
+  }
+
+  /** Under [lock]. */
+  private fun forgetNobody() {
+    cameraNobody = false
+    touchHold.cancel()
   }
 
   /**
@@ -237,7 +275,7 @@ object PresenceHub {
       when (verdict) {
         DreamStopVerdict.SLEEP -> guess(Presence.ABSENT, ScreenState.OFF, confident = isConfident(c), context = c)
         DreamStopVerdict.REDREAM -> guess(Presence.PRESENT, ScreenState.DREAMING, confident = isConfident(c), context = c)
-        DreamStopVerdict.USER_EXIT -> set(Presence.PRESENT, ScreenState.INTERACTIVE, confident = isConfident(c), context = c)
+        DreamStopVerdict.USER_EXIT -> onInteraction(c)
         DreamStopVerdict.SUPPRESSED -> Unit // a call handoff — presence is unknowable here
       }
 
@@ -250,7 +288,11 @@ object PresenceHub {
   fun onMetaPresence(c: Context, present: Boolean) {
     val presence = if (present) Presence.PRESENT else Presence.ABSENT
     // Keep the screen state we already know; this signal says nothing about the display.
-    update(c) { it.copy(presence = presence, confident = true, source = PresenceSource.PORTAL) }
+    synchronized(lock) {
+      forgetNobody() // whatever it says now, no old touch outweighs it
+      cameraNobody = !present
+      update(c) { it.copy(presence = presence, confident = true, source = PresenceSource.PORTAL) }
+    }
   }
 
   /**
