@@ -2555,8 +2555,9 @@ class PhotoFrameController(
     val links = engineLinks
     val moved = links.renew(newest)
     Log.i(TAG, "album has the same ${photos.size} photos, $moved new links; engine goes on; ${links.takeTraffic()}")
-    // Face analysis that stopped at expired links goes on; photos already analysed are skipped.
-    if (moved > 0) legacyFaceStore?.startWarmUp(photos, headers, links::newest)
+    // Face analysis that gave up (expired links, or an outage that left the links as they were) goes on; photos
+    // already analysed are skipped, and one still running isn't disturbed.
+    legacyFaceStore?.startWarmUp(photos, headers, links::newest)
   }
 
   // --- Folder / Immich / WebDAV / SMB list refresh -----------------------------

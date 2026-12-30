@@ -16,8 +16,15 @@ internal class FaceFocusWork : AutoCloseable {
   private var closed = false
   private var pending: ((FaceFocusRequest) -> Unit)? = null
 
+  /** One job at a time: false while the last one is running or paused. After it ended, another one may follow. */
   fun start(block: (FaceFocusRequest) -> Unit): Boolean = synchronized(lock) {
-    if (started || closed) return false
+    if (closed || (started && !finished)) return false
+    if (finished) {
+      // The ended job may still be cleaning up under the old request; it must not cancel the new one.
+      if (active === this) active = null
+      request = FaceFocusRequest()
+      finished = false
+    }
     started = true
     pending = block
     if (enabled) submitLocked(block)

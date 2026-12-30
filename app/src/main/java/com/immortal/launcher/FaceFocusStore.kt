@@ -61,11 +61,14 @@ class FaceFocusStore(context: Context) : AutoCloseable {
     return v.split(",").getOrNull(2)?.toFloatOrNull() ?: 0f
   }
 
-  /** [link] gives the address to download a photo from now; its hints stay under its own URL. */
-  fun startWarmUp(urls: List<String>, authHeaders: Map<String, String> = emptyMap(), link: (String) -> String = { it }) {
+  /**
+   * [link] gives the address to download a photo from now; its hints stay under its own URL. False when an earlier
+   * warm-up hasn't ended yet, which then goes on.
+   */
+  fun startWarmUp(urls: List<String>, authHeaders: Map<String, String> = emptyMap(), link: (String) -> String = { it }): Boolean {
     val photos = urls.toList()
     val headers = authHeaders.toMap()
-    work.start { request ->
+    return work.start { request ->
       runCatching { warmUp(photos, headers, request, link) }
           .onFailure { Log.w(TAG, "face warm-up failed: ${it.javaClass.simpleName}") }
     }
