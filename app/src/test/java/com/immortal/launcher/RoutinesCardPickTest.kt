@@ -1,0 +1,130 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+package com.immortal.launcher
+
+import com.immortal.launcher.RoutineFixtures.MON
+import com.immortal.launcher.RoutineFixtures.at
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The card showed the three earliest routines of the day, so a fourth (bedtime) never appeared. */
+class RoutinesCardPickTest {
+  private fun routine(id: String, startHour: Int, startMinute: Int = 0) = RoutineFixtures.bedtime().copy(
+      id = id, name = id, start = startHour * 60 + startMinute, end = startHour * 60 + startMinute + 30)
+
+  private val morning = routine("morning", 7)
+  private val lunch = routine("lunch", 12, 30)
+  private val homework = routine("homework", 15)
+  private val tidy = routine("tidy", 17)
+  private val bedtime = routine("bedtime", 19, 30)
+  private val five = listOf(bedtime, tidy, morning, homework, lunch)
+
+  private fun ended(r: Routine, status: RunStatus = RunStatus.DONE, day: Int = MON) = r.id to RoutineRun(
+      r.id, day, RoutineDates.localMs(day, r.start), RoutineDates.localMs(day, r.end), status,
+      RoutineDates.localMs(day, r.start + 10), if (status == RunStatus.DONE) "done" else "parent")
+  private fun running(r: Routine, day: Int = MON) = r.id to RoutineRun(
+      r.id, day, RoutineDates.localMs(day, r.start), RoutineDates.localMs(day, r.end))
+  private fun ids(list: List<Routine>, now: Long, vararg runs: Pair<String, RoutineRun>) =
+      RoutinesCardPick.pick(list, mapOf(*runs), now).map { it.id }
+
+  @Test fun oneRoutineShowsAtEveryHour() {
+    listOf(at(MON, 6, 0), at(MON, 12, 0), at(MON, 19, 0), at(MON, 23, 59)).forEach {
+      assertEquals(listOf("bedtime"), ids(listOf(bedtime), it))
+    }
+  }
+
+  @Test fun threeRoutinesAllShowWithTheNextOneFirst() {
+    val three = listOf(morning, homework, bedtime)
+    assertEquals(listOf("morning", "homework", "bedtime"), ids(three, at(MON, 6, 0)))
+    assertEquals(listOf("homework", "bedtime", "morning"), ids(three, at(MON, 12, 0), ended(morning)))
+    assertEquals(listOf("bedtime", "homework", "morning"), ids(three, at(MON, 19, 0), ended(morning), ended(homework)))
+    assertEquals(listOf("bedtime", "homework", "morning"),
+        ids(three, at(MON, 23, 59), ended(morning), ended(homework), ended(bedtime)))
+  }
+
+  @Test fun fiveRoutinesInTheMorningShowTheFirstThree() =
+      assertEquals(listOf("morning", "lunch", "homework"), ids(five, at(MON, 6, 0)))
+
+  @Test fun fiveRoutinesAtNoonShowTheThreeStillToCome() =
+      assertEquals(listOf("lunch", "homework", "tidy"), ids(five, at(MON, 12, 0), ended(morning)))
+
+  @Test fun fiveRoutinesInTheEveningShowBedtimeFirst() =
+      assertEquals(listOf("bedtime", "tidy", "homework"),
+          ids(five, at(MON, 19, 0), ended(morning), ended(lunch), ended(homework), ended(tidy)))
+
+  @Test fun fiveRoutinesAtTheEndOfTheDayKeepBedtimesResult() =
+      assertEquals(listOf("bedtime", "tidy", "homework"),
+          ids(five, at(MON, 23, 59), *five.map { ended(it) }.toTypedArray()))
+
+  @Test fun afterMidnightYesterdaysRunsNoLongerCount() =
+      assertEquals(listOf("morning", "lunch", "homework"),
+          ids(five, at(MON + 1, 0, 0), *five.map { ended(it) }.toTypedArray()))
+
+  @Test fun theRunningRoutineIsFirstEvenWhenStartedEarly() =
+      assertEquals(listOf("bedtime", "morning", "lunch"), ids(five, at(MON, 6, 0), running(bedtime)))
+
+  @Test fun aRoutineWaitingForACallToEndStaysFirst() =
+      assertEquals("bedtime", ids(five, at(MON, 19, 45)).first())
+
+  @Test fun closedCountsAsFinishedAndComesBeforeOtherDays() {
+    val tuesday = lunch.copy(days = List(7) { it == 1 })
+    assertEquals(listOf("bedtime", "morning", "lunch"),
+        ids(listOf(tuesday, morning, bedtime), at(MON, 19, 0), ended(morning, RunStatus.CLOSED)))
+  }
+
+  @Test fun otherDaysAreOrderedByDateNotByHour() {
+    val friday = morning.copy(days = List(7) { it == 4 })
+    val tuesday = bedtime.copy(days = List(7) { it == 1 })
+    assertEquals(listOf("bedtime", "morning"), ids(listOf(friday, tuesday), at(MON, 12, 0)))
+  }
+
+  @Test fun switchedOffGoesLastAlsoWhenItRanToday() {
+    val off = morning.copy(enabled = false)
+    assertEquals(listOf("lunch", "bedtime", "morning"), ids(listOf(off, lunch, bedtime), at(MON, 6, 0)))
+    assertEquals(listOf("bedtime", "lunch", "morning"),
+        ids(listOf(off, lunch, bedtime), at(MON, 19, 0), ended(off), ended(lunch)))
+  }
+
+  @Test fun skippedTodayGoesBehindOtherDays() {
+    val skipped = morning.copy(skips = listOf(MON))
+    val friday = lunch.copy(days = List(7) { it == 4 })
+    assertEquals(listOf("lunch", "morning"), ids(listOf(skipped, friday), at(MON, 6, 0)))
+  }
+
+  @Test fun aWeeklyRoutineSkippedThisWeekGoesBehindOtherDays() {
+    val skipped = morning.copy(days = List(7) { it == 2 }, skips = listOf(MON + 2))
+    val sunday = lunch.copy(days = List(7) { it == 6 })
+    assertEquals(listOf("lunch", "morning"), ids(listOf(skipped, sunday), at(MON, 6, 0)))
+  }
+
+  @Test fun aLaterSkipDoesNotMoveTodaysRoutine() {
+    val skipsFriday = morning.copy(skips = listOf(MON + 4))
+    assertEquals(listOf("morning", "bedtime"), ids(listOf(bedtime, skipsFriday), at(MON, 6, 0)))
+  }
+
+  @Test fun theOrderIsTheSameWithinAMinute() =
+      assertEquals(ids(five, at(MON, 19, 29, 0)), ids(five, at(MON, 19, 29, 59)))
+
+  // The list: 0.8 of the window, less 48 dp sheet padding and 24 dp row padding on each side.
+  private fun rowIn(windowDp: Int) = windowDp * 0.8f - 2 * 48 - 2 * RoutinesListLayout.ROW_PADDING_DP
+
+  @Test fun uprightSmallPortalPutsThePicturesOnTheirOwnLine() {
+    listOf(1f, 1.3f).forEach { assertEquals(RoutinesListLayout(true, 6), RoutinesListLayout.of(rowIn(800), it)) }
+  }
+
+  @Test fun turnedSmallPortalStaysSideBySideUntilTheTextIsLarge() {
+    assertFalse(RoutinesListLayout.of(rowIn(1280), 1f).stacked)
+    assertTrue(RoutinesListLayout.of(rowIn(1280), 1.3f).stacked)
+  }
+
+  @Test fun aVeryNarrowRowShowsOnlyThePicturesThatFit() {
+    assertEquals(RoutinesListLayout(true, 3), RoutinesListLayout.of(180f, 1f))
+    assertEquals(RoutinesListLayout(true, 1), RoutinesListLayout.of(20f, 1f))
+  }
+}
