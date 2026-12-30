@@ -16,11 +16,15 @@ import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.mockito.Mockito
 
 /** Real Home loader; generated SMB streams and Android decoding substitutes only. */
 class HomePhotoSmbFallbackTest {
+    @get:Rule val temporary = TemporaryFolder()
+
     @Test fun corruptBoundsFirstFallsThroughToValidSecond() {
         withPhotos(listOf("bad", "good")) { actual, good, attempts, _ ->
             assertSame(good, actual)
@@ -47,7 +51,7 @@ class HomePhotoSmbFallbackTest {
         withPhotos(listOf("missing", "good")) { actual, good, attempts, opened ->
             assertSame(good, actual)
             assertEquals(listOf("good:bounds", "good:full"), attempts)
-            assertEquals(listOf("missing", "good", "good", "good"), opened)
+            assertEquals(listOf("missing", "good"), opened)
         }
     }
 
@@ -55,7 +59,7 @@ class HomePhotoSmbFallbackTest {
         withPhotos(listOf("open-throws", "good")) { actual, good, attempts, opened ->
             assertSame(good, actual)
             assertEquals(listOf("good:bounds", "good:full"), attempts)
-            assertEquals(listOf("open-throws", "good", "good", "good"), opened)
+            assertEquals(listOf("open-throws", "good"), opened)
         }
     }
 
@@ -63,7 +67,7 @@ class HomePhotoSmbFallbackTest {
         withPhotos(listOf("good", "decode-throws")) { actual, good, attempts, opened ->
             assertSame(good, actual)
             assertEquals(listOf("good:bounds", "good:full"), attempts)
-            assertEquals(listOf("good", "good", "good"), opened)
+            assertEquals(listOf("good"), opened)
         }
     }
 
@@ -95,7 +99,7 @@ class HomePhotoSmbFallbackTest {
         withPhotos(listOf("bad", "good", "decode-throws"), hour = 4) { actual, good, attempts, opened ->
             assertSame(good, actual)
             assertEquals(listOf("good:bounds", "good:full"), attempts)
-            assertEquals(listOf("good", "good", "good"), opened)
+            assertEquals(listOf("good"), opened)
         }
     }
 
@@ -117,6 +121,7 @@ class HomePhotoSmbFallbackTest {
             smbHost = "generated-host.invalid", smbShare = "photos", smbPath = "",
             smbUser = "", smbPass = "")
         val context = Mockito.mock(Context::class.java)
+        Mockito.`when`(context.cacheDir).thenReturn(temporary.root)
         val good = Mockito.mock(Bitmap::class.java)
         val attempts = mutableListOf<String>()
         val opened = mutableListOf<String>()
@@ -180,6 +185,7 @@ class HomePhotoSmbFallbackTest {
                                 if (connected) Mockito.verify(source).listImages(60)
                                 else Mockito.verify(source, Mockito.never()).listImages(Mockito.anyInt())
                                 assertEquals(createdStreams, closedStreams)
+                                assertEquals("No photo stays behind", 0, temporary.root.list().orEmpty().size)
                                 check(actual, good, attempts.toList(), opened.toList())
                             }
                         }
