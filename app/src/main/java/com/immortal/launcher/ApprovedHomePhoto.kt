@@ -54,7 +54,7 @@ private fun homePhotoRetryDelay(failures: Int): Long = when (failures) {
 
 /**
  * The hour's photo with what its caption needs: where it sits in the source ([index] of [size]),
- * when it was taken (EXIF, else the file's modified date; null when unknown) and the source's name.
+ * when it was taken (only what the photo itself says; null when unknown) and the source's name.
  */
 internal class HomePhotoPick(
     val bitmap: Bitmap,
@@ -237,10 +237,8 @@ private fun loadFolderPhoto(folder: String, settings: ScreensaverConfig.Settings
   if (!LocalMedia.isAccessible(folder)) return null
   val photos = LocalMedia.enumerate(folder, includeVideo = false, max = SOURCE_CAP).filterNot { it.isVideo }
   return pickFirst(photos, hour, HomePhotoMemory.sourceName(settings)) { item ->
-    val file = File(item.path)
-    decodeHomePhoto { file.inputStream() }?.let { decoded ->
-      DecodedHomePhoto(decoded.bitmap, decoded.takenMs ?: file.lastModified().takeIf { it > 0L })
-    }
+    // The file's own date is no stand-in for a missing one: on a copied photo it is the day of the copy.
+    decodeHomePhoto { File(item.path).inputStream() }
   }
 }
 

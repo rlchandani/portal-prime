@@ -15,6 +15,7 @@ import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.util.Locale
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -96,21 +97,40 @@ class HomePhotoLocalFallbackTest {
     }
   }
 
-  @Test fun thePickSaysWhereItSitsAndFallsBackToTheFilesDate() {
-    var pick: HomePhotoPick? = null
-    withPhotos(listOf("01_good.png" to "good", "02_good.png" to "good"), hour = 3, onPick = { pick = it }) { _, _, _, folder ->
-      val chosen = File(folder, "02_good.png")
+  @Test fun thePickSaysWhereItSits() {
+    withPick(listOf("01_good.png" to "good", "02_good.png" to "good"), hour = 3) { pick, folder ->
       assertEquals(1, pick?.index)
       assertEquals(2, pick?.size)
-      // The generated files carry no EXIF date, so the caption uses the file's modified date.
-      assertEquals(chosen.lastModified(), pick?.takenMs)
       assertEquals(folder.name, pick?.sourceName)
     }
+  }
+
+  @Test fun aPhotoWithoutADateNeverShowsTheDayItsFileWasCopied() {
+    withPick(listOf("01_good.png" to "good")) { pick, folder ->
+      assertTrue("the file does have a date", File(folder, "01_good.png").lastModified() > 0L)
+      assertNotNull(pick)
+      assertNull(pick?.takenMs)
+      assertNull(HomePhotoMemory.dateLine(pick?.takenMs, System.currentTimeMillis()))
+    }
+  }
+
+  @Test fun aPhotoThatKnowsItsDateStillShowsIt() {
+    withPick(listOf("01_good.png" to "good"), taken = "2019:07:04 12:00:00") { pick, _ ->
+      assertEquals("Thursday, July 4, 2019",
+          HomePhotoMemory.dateLine(pick?.takenMs, System.currentTimeMillis(), locale = Locale.US))
+    }
+  }
+
+  private fun withPick(files: List<Pair<String, String>>, hour: Long = 0L, taken: String? = null,
+      check: (HomePhotoPick?, File) -> Unit) {
+    var pick: HomePhotoPick? = null
+    withPhotos(files, hour, taken, onPick = { pick = it }) { _, _, _, folder -> check(pick, folder) }
   }
 
   private fun withPhotos(
       files: List<Pair<String, String>>,
       hour: Long = 0L,
+      taken: String? = null,
       onPick: (HomePhotoPick?) -> Unit = {},
       check: (Bitmap?, Bitmap, List<String>, File) -> Unit,
   ) {
@@ -128,6 +148,7 @@ class HomePhotoLocalFallbackTest {
           Mockito.mockConstruction(ExifInterface::class.java) { exif, _ ->
             Mockito.`when`(exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL))
                 .thenReturn(ExifInterface.ORIENTATION_NORMAL)
+            Mockito.`when`(exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)).thenReturn(taken)
           }.use {
             Mockito.mockStatic(BitmapFactory::class.java).use { decoding ->
               decoding.`when`<Bitmap> {
