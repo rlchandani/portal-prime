@@ -37,6 +37,10 @@ and is fully navigable by remote on the [Portal TV](portal-tv.md).
 - **Later buttons on a due reminder** (**Settings → Home Screen**, off by default, Experimental, per Portal) adds
   "In 10 min" and "In an hour" to the banner of a due reminder, wherever that banner may show the title. The new time
   goes to every Portal and the phone, and the reminder announces itself again then by the usual rules.
+- **Timers you use often** (**Settings → Home Screen**, off by default, Experimental, per Portal) gives a timer that was
+  named and started twice on this Portal's Home its own button ("Pasta 10 min") on the Timers card and its page: at most
+  three, most used first, as many as the card has room for. Touch and hold a button to remove it. Timers started by
+  voice, on the phone or in Tools don't count, and the names stay on this Portal.
 - **Now-playing mini-player** — a compact cover-art + play/pause control that appears whenever
   something is playing on the device, sourced from the device's own media session
   (`NowPlayingHub`). It stays out of the way when nothing's playing. See

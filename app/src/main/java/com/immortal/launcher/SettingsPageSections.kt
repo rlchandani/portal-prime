@@ -83,6 +83,7 @@ internal object SettingsPageSections {
             section("Layout", rows(IMMORTAL, "tileSize", "showMiniPlayer", "toolsMotion")),
             section(null, rows("noteonhome", "enabled")),
             section(null, rows("reminderlater", "enabled")),
+            section(null, rows("timerfavourites", "enabled")),
             section(null, block(B.QUICK_BUTTONS)),
         ),
         P.WIDGETS to listOf(
