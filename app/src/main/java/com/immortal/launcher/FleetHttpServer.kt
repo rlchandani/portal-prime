@@ -258,8 +258,9 @@ class FleetHttpServer internal constructor(
         if (!running) return
         // One failure (no free file handle, say) must not end the server. A lasting one is logged once a minute,
         // as the socket is then opened anew: it may be broken without being closed.
-        if (failures++ == 0) log("accept failed", it)
-        if (failures >= ACCEPT_FAILURES_TO_REOPEN) runCatching { s.close() } else pause(acceptRetryMs)
+        if (failures++ % ACCEPT_FAILURES_TO_REOPEN == 0) log("accept failed", it)
+        if (failures >= ACCEPT_FAILURES_TO_REOPEN) runCatching { s.close() }
+        pause(acceptRetryMs) // always: the close can fail too
         null
       } ?: continue
       failures = 0

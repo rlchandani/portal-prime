@@ -68,7 +68,9 @@ internal object SharedTimerWire {
     return SharedTimer(id, name, room, origin, duration,
         endAtMs = if (state == SharedTimerState.RUNNING) nowMs + remaining else 0L,
         remainingMs = if (state == SharedTimerState.PAUSED || state == SharedTimerState.RUNNING) remaining else 0L,
-        state = state, seq = seq, by = by, changedAtMs = nowMs - age)
+        state = state, seq = seq, by = by, changedAtMs = nowMs - age,
+        // Older Portals also send the endings they only settled by themselves, and can't say so.
+        settled = state == SharedTimerState.DONE && !b.has("age"))
   }
 
   fun isOrigin(text: String?): Boolean = text == SharedTimer.PHONE_ORIGIN || DinnerWire.isDeviceId(text)
@@ -86,7 +88,8 @@ internal object SharedTimerWire {
     timers.forEach { t ->
       put(JSONObject().put("i", t.id).put("n", t.name).put("r", t.room).put("o", t.origin)
           .put("d", t.durationMs).put("end", t.endAtMs).put("rem", t.remainingMs).put("s", t.state.wire)
-          .put("q", t.seq).put("by", t.by).put("at", t.changedAtMs))
+          .put("q", t.seq).put("by", t.by).put("at", t.changedAtMs)
+          .apply { if (t.state == SharedTimerState.DONE) put("z", t.settled) })
     }
   }.toString()
 
@@ -106,7 +109,8 @@ internal object SharedTimerWire {
         durationMs = number(o.opt("d")) ?: return@read null, endAtMs = end,
         remainingMs = number(o.opt("rem")) ?: return@read null, state = state,
         seq = number(o.opt("q"))?.takeIf { it in 1L..MAX_SEQ } ?: return@read null, by = o.getString("by"),
-        changedAtMs = number(o.opt("at")) ?: return@read null)
+        changedAtMs = number(o.opt("at")) ?: return@read null,
+        settled = state == SharedTimerState.DONE && o.optBoolean("z", true)) // saved by an older version: unknown
   }
 
   /** Whole numbers only (org.json yields Int/Long for them); fractions and strings are junk. */

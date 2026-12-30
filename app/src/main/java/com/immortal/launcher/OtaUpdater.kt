@@ -39,10 +39,12 @@ internal object OtaUpdater {
   private const val TAG = "HearthpaneOta"
   private const val PREFS = "hearthpane_ota"
   private const val KEY_LAST_CHECK = "last_check_at"
-  /** Written by older versions, which counted each release by itself. */
+  /** Written by older versions, which counted each release by itself and by the date. */
   private const val KEY_AVAILABLE_CODE = "available_code"
-  private const val KEY_PENDING_INSTALLED = "pending_installed_code"
   private const val KEY_AVAILABLE_SINCE = "available_since"
+  private const val KEY_PENDING_INSTALLED = "pending_installed_code"
+  private const val KEY_PENDING_WAITED = "pending_waited_ms"
+  private const val KEY_PENDING_COUNTED_AT = "pending_counted_at"
   private const val APK_DIR = "ota"
   private const val APK_NAME = "hearthpane.apk"
 
@@ -279,15 +281,13 @@ internal object OtaUpdater {
   /** How long an update has been waiting ([OtaPending]), remembered across restarts. */
   private fun pendingFor(context: Context): Long {
     val p = prefs(context)
-    val now = System.currentTimeMillis()
-    val saved = if (p.contains(KEY_PENDING_INSTALLED) && p.contains(KEY_AVAILABLE_SINCE))
-        OtaPending(p.getLong(KEY_PENDING_INSTALLED, 0L), p.getLong(KEY_AVAILABLE_SINCE, 0L)) else null
-    val pending = OtaPending.at(saved, mutable.value.installedVersionCode, now)
-    if (pending != saved) {
-      p.edit().putLong(KEY_PENDING_INSTALLED, pending.installedCode).putLong(KEY_AVAILABLE_SINCE, pending.sinceMs)
-          .remove(KEY_AVAILABLE_CODE).apply()
-    }
-    return pending.forMs(now)
+    val saved = if (p.contains(KEY_PENDING_INSTALLED) && p.contains(KEY_PENDING_COUNTED_AT))
+        OtaPending(p.getLong(KEY_PENDING_INSTALLED, 0L), p.getLong(KEY_PENDING_WAITED, 0L), p.getLong(KEY_PENDING_COUNTED_AT, 0L))
+        else null
+    val pending = OtaPending.at(saved, mutable.value.installedVersionCode, SystemClock.elapsedRealtime())
+    p.edit().putLong(KEY_PENDING_INSTALLED, pending.installedCode).putLong(KEY_PENDING_WAITED, pending.waitedMs)
+        .putLong(KEY_PENDING_COUNTED_AT, pending.countedAtMs).remove(KEY_AVAILABLE_CODE).remove(KEY_AVAILABLE_SINCE).apply()
+    return pending.waitedMs
   }
 
   private fun scheduleTick(context: Context, delayMs: Long) {

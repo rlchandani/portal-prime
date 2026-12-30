@@ -67,16 +67,19 @@ internal object OtaIdlePolicy {
 }
 
 /**
- * Since when an update has been waiting: the first release newer than [installedCode]. A newer one doesn't start the
- * count again, or with a release a day [OtaConstants.WINDOW_GRACE_MS] would never be reached.
+ * How long an update has been waiting: from the first release newer than [installedCode]. A newer one doesn't start the
+ * count again, or with a release a day [OtaConstants.WINDOW_GRACE_MS] would never be reached. Counted in uptime, as in
+ * [OtaReleaseWait]: after a power cut the date can be weeks off.
  */
-internal data class OtaPending(val installedCode: Long, val sinceMs: Long) {
-  fun forMs(nowMs: Long): Long = nowMs - sinceMs
-
+internal data class OtaPending(val installedCode: Long, val waitedMs: Long, val countedAtMs: Long) {
   companion object {
-    /** [saved] while it still counts; anew after an install, and when the clock went back behind it. */
-    fun at(saved: OtaPending?, installedCode: Long, nowMs: Long): OtaPending =
-        saved?.takeIf { it.installedCode == installedCode && it.sinceMs <= nowMs } ?: OtaPending(installedCode, nowMs)
+    /** [saved] counted up to [uptimeMs], or a new count after an install. */
+    fun at(saved: OtaPending?, installedCode: Long, uptimeMs: Long): OtaPending {
+      if (saved == null || saved.installedCode != installedCode) return OtaPending(installedCode, 0L, uptimeMs)
+      // Less than last time: the Portal restarted, at least this long ago.
+      val passed = if (uptimeMs >= saved.countedAtMs) uptimeMs - saved.countedAtMs else uptimeMs
+      return OtaPending(installedCode, saved.waitedMs + passed, uptimeMs)
+    }
   }
 }
 

@@ -34,6 +34,9 @@ internal enum class SharedTimerState(val wire: String, val rank: Int, val live: 
  * @property by the device that made the last change (the tie-break after [seq] and state rank).
  * @property changedAtMs this device's clock when the last change was accepted (tombstone pruning
  *   and the unanswered-ring timeout).
+ * @property settled this [SharedTimerState.DONE] is only this device's own conclusion: nobody answered the ring, or it
+ *   was off when the time came. Another room may have paused the timer or added to it meanwhile, so this ending is
+ *   never sent, and gives way to such a change ([SharedTimerMerge]).
  */
 internal data class SharedTimer(
     val id: String,
@@ -47,6 +50,7 @@ internal data class SharedTimer(
     val seq: Long,
     val by: String,
     val changedAtMs: Long,
+    val settled: Boolean = false,
 ) {
   val paused: Boolean get() = state == SharedTimerState.PAUSED
 
@@ -131,6 +135,12 @@ internal object SharedTimerOps {
 
   fun stop(t: SharedTimer, nowMs: Long, by: String): SharedTimer? =
       if (t.state != SharedTimerState.RINGING) null else next(t, SharedTimerState.DONE, nowMs, by, endAt = 0L, remaining = 0L)
+
+  /** Quietly over on this device alone (see [SharedTimer.settled]); null unless it was running or ringing. */
+  fun settle(t: SharedTimer, nowMs: Long, by: String): SharedTimer? {
+    val ringing = if (t.state == SharedTimerState.RUNNING) ring(t, nowMs, by) else t
+    return ringing?.let { stop(it, nowMs, by) }?.copy(settled = true)
+  }
 
   private fun next(t: SharedTimer, state: SharedTimerState, nowMs: Long, by: String, endAt: Long, remaining: Long) =
       t.copy(state = state, endAtMs = endAt, remainingMs = remaining, seq = t.seq + 1, by = by, changedAtMs = nowMs)

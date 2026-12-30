@@ -30,9 +30,9 @@ internal object SharedTimerStartup {
     val kept = SharedTimerMerge.prune(saved, nowMs).map { t ->
       when {
         t.state == SharedTimerState.RUNNING && t.id !in armed && t.endAtMs <= nowMs ->
-          SharedTimerOps.ring(t, nowMs, self)?.let { SharedTimerOps.stop(it, nowMs, self) } ?: t
+          SharedTimerOps.settle(t, nowMs, self) ?: t
         t.state == SharedTimerState.RINGING && nowMs - t.changedAtMs >= SharedTimer.RING_TIMEOUT_MS ->
-          SharedTimerOps.stop(t, nowMs, self) ?: t
+          SharedTimerOps.settle(t, nowMs, self) ?: t
         else -> t
       }
     }
