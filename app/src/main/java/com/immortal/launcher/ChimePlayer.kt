@@ -92,7 +92,7 @@ private const val SHERPA_VOICE_PARAM = "sherpa_voice_name"
     val automatic = AutomaticTimeSpeech({ ChimeConfig.load(app) }, {
       val clock = Calendar.getInstance()
       clock.get(Calendar.HOUR_OF_DAY) * 60 + clock.get(Calendar.MINUTE)
-    })
+    }, { ChimeCues.roomIsTaken(app) })
     speak(app, phrase, automatic = automatic)
   }
 
