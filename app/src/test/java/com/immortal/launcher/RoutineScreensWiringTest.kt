@@ -8,6 +8,7 @@ package com.immortal.launcher
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -33,6 +34,16 @@ class RoutineScreensWiringTest {
         "Column { TimeBar(line, upright) } if (upright) screen.chime?.let { ChimeBubble(it, screen.quiet, Modifier) }",
         "if (!upright) screen.chime?.let { ChimeBubble(it, screen.quiet, Modifier.align(Alignment.TopCenter).padding(top = 150.dp)) }")
     assertEquals("one bubble per layout", 2, Regex("ChimeBubble\\(").findAll(takeover).count())
+  }
+
+  @Test fun theDebugPicturesCloseOnlyThemselves() {
+    val screen = source("RoutineTakeoverScreen.kt")
+    assertHas(function(screen, "RoutineTakeover"), "Footer(r, ticked, screen.preview, upright, hint, onHoldClose, onEndPreview)")
+    for (part in listOf("Footer", "HoldToClose")) {
+      val text = function(screen, part)
+      assertFalse("$part closes the real routine itself", "RoutineEngine" in text)
+    }
+    assertHas(source("RoutineTakeoverPreviewActivity.kt", set = "debug"), "onHoldClose = ::finish, onEndPreview = ::finish")
   }
 
   @Test fun theCheerUsesItsMeasuredSizes() =

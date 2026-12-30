@@ -48,9 +48,13 @@ import kotlinx.coroutines.launch
 private const val HOLD_MS = 1_500 // README: press and hold 1.5 s; a tap only shows a hint
 private const val HINT_MS = 2_200L
 
-/** The full-screen routine: picture cards, a time bar to Ready by, pips and hold-to-close. */
+/**
+ * The full-screen routine: picture cards, a time bar to Ready by, pips and hold-to-close. [onHoldClose] and
+ * [onEndPreview] are what the close button does; the debug pictures pass their own, so they never close a real routine.
+ */
 @Composable
-internal fun RoutineTakeover(screen: RoutineScreen, kids: List<RoutineKid>, nowMs: Long) {
+internal fun RoutineTakeover(screen: RoutineScreen, kids: List<RoutineKid>, nowMs: Long,
+    onHoldClose: () -> Unit = { RoutineEngine.holdClose() }, onEndPreview: () -> Unit = { RoutineEngine.endPreview() }) {
   val r = screen.routine
   val kid = screen.kidTab
   val ticked = screen.run.ticks[kid].orEmpty()
@@ -70,7 +74,7 @@ internal fun RoutineTakeover(screen: RoutineScreen, kids: List<RoutineKid>, nowM
       Spacer(Modifier.height(if (upright) 24.dp else 44.dp))
       CardGrid(r, ticked, screen.lastTick, upright, Modifier.weight(1f)) { RoutineEngine.tick(it, kid) }
       Spacer(Modifier.height(24.dp))
-      Footer(r, ticked, screen.preview, upright, hint) { hint = it }
+      Footer(r, ticked, screen.preview, upright, hint, onHoldClose, onEndPreview) { hint = it }
     }
     // Upright there is no room beside the close button: the hint floats above it, so neither it nor the cards move.
     if (upright) hint?.let {
@@ -255,7 +259,8 @@ private fun PictureCard(c: RoutineCard, done: Boolean, fresh: Boolean, grid: Rou
 }
 
 @Composable
-private fun Footer(r: Routine, ticked: List<String>, preview: Boolean, upright: Boolean, hint: String?, onHint: (String?) -> Unit) {
+private fun Footer(r: Routine, ticked: List<String>, preview: Boolean, upright: Boolean, hint: String?,
+    onHoldClose: () -> Unit, onEndPreview: () -> Unit, onHint: (String?) -> Unit) {
   LaunchedEffect(hint) { if (hint != null && hint != HOLDING) { delay(HINT_MS); onHint(null) } }
   val done = "${r.cards.count { it.id in ticked }} of ${r.cards.size} done"
   Row(Modifier.fillMaxWidth().heightIn(min = RoutineTakeoverLayout.FOOTER_DP.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -269,8 +274,8 @@ private fun Footer(r: Routine, ticked: List<String>, preview: Boolean, upright: 
       Text(done, color = RoutineColors.Muted, fontSize = 30.sp)
     }
     if (!upright) hint?.let { HintBubble(it, Modifier.padding(end = 16.dp)) }
-    if (preview) PillButton("✕  End preview") { RoutineEngine.endPreview() }
-    else HoldToClose(onHint)
+    if (preview) PillButton("✕  End preview", onEndPreview)
+    else HoldToClose(onHoldClose, onHint)
     // Portal firmware floats its bug-report pill (BugnubPillViewService) in the bottom-right
     // corner over every app; keep the close controls clear of it so they stay pressable.
     Spacer(Modifier.width(FIRMWARE_PILL_CLEARANCE))
@@ -308,7 +313,8 @@ private fun PillButton(label: String, onClick: () -> Unit) {
 
 /** Press and hold 1.5 s with a filling ring; a short tap only shows "Press and hold to close". */
 @Composable
-private fun HoldToClose(onHint: (String?) -> Unit) {
+private fun HoldToClose(onClose: () -> Unit, onHint: (String?) -> Unit) {
+  val close by rememberUpdatedState(onClose)
   val progress = remember { Animatable(0f) }
   val scope = rememberCoroutineScope()
   val pressing = progress.value > 0f
@@ -321,7 +327,7 @@ private fun HoldToClose(onHint: (String?) -> Unit) {
           val job = scope.launch {
             progress.snapTo(0f)
             progress.animateTo(1f, tween(HOLD_MS, easing = LinearEasing))
-            RoutineEngine.holdClose()
+            close()
           }
           val released = tryAwaitRelease()
           if (job.isActive && released) { job.cancel(); onHint("Press and hold to close") } else { job.cancel(); onHint(null) }

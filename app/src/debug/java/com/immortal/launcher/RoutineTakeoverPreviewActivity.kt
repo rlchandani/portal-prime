@@ -20,7 +20,8 @@ import com.immortal.launcher.ui.theme.ProvideHearthpaneTouchTargets
 
 /**
  * Debug-only pictures of the shipped full-screen routine with made-up children. Silent: nothing is saved, started or
- * announced, and the clock stands still at 12:45. Cards and tabs do nothing; only the close button's hint works.
+ * announced, and the clock stands still at 12:45. Cards and tabs do nothing; the close button
+ * closes only these pictures, never a routine that is really running.
  *
  * Set the screen first (emulator only; `wm size reset` and `wm density reset` afterwards):
  * upright Mini `wm size 800x1280`, turned Mini `1280x800`, Portal+ `1920x1280` and `1280x1920`, always `wm density 160`.
@@ -54,7 +55,7 @@ class RoutineTakeoverPreviewActivity : ComponentActivity() {
         chime = "Time for ${routine.name}".takeIf { flag("chime") })
     setContent {
       CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
-        ProvideHearthpaneTouchTargets { RoutineTakeover(screen, kids, now) }
+        ProvideHearthpaneTouchTargets { RoutineTakeover(screen, kids, now, onHoldClose = ::finish, onEndPreview = ::finish) }
       }
     }
   }
