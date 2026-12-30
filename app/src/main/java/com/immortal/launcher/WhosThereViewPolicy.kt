@@ -99,6 +99,9 @@ internal object WhosThereViewPolicy {
     }
   }
 
+  /** Whose Home an operator check shows: the test person before anyone real, so it never opens a real person's items. */
+  fun simulated(enrolled: List<String>): List<String> = enrolled.sortedByDescending { it == WhosThereDebug.TEST_ID }
+
   /** People whose Home the view is for (for the indicator and tint). */
   fun people(view: WhosThereView): List<String> = when (view) {
     WhosThereView.Shared -> emptyList()

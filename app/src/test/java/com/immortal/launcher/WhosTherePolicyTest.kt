@@ -23,6 +23,12 @@ class WhosTherePolicyTest {
 
   private fun skip(i: GlanceInputs) = (WhosThereGlancePolicy.decide(i) as? GlanceDecision.Skip)?.reason
 
+  @Test fun anOperatorCheckShowsTheTestPersonBeforeAnyoneReal() {
+    val test = WhosThereDebug.TEST_ID
+    assertEquals(listOf(test, "a", "b"), WhosThereViewPolicy.simulated(listOf("a", "b", test)))
+    assertEquals(listOf("a", "b"), WhosThereViewPolicy.simulated(listOf("a", "b")))
+  }
+
   @Test fun allClearGlances() = assertEquals(GlanceDecision.Go, WhosThereGlancePolicy.decide(go))
 
   @Test fun everyPrivacyRuleBlocks() {
