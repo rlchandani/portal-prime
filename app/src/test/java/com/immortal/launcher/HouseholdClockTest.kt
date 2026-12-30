@@ -53,6 +53,6 @@ class HouseholdClockTest {
     val OWN_CLOCK = Regex("""getTimeInstance|is24HourFormat|"[^"\n]*h:mm[^"\n]*"""")
     val FOLLOWERS = listOf("ApprovedToolsSummaries.kt", "ApprovedToolsDiscovery.kt", "CallMessageListScreen.kt", "CallMessagePlayScreen.kt",
         "CallScreensEnded.kt", "CallsScreens.kt", "CallsGrandmaHome.kt", "HouseholdListTime.kt", "IssPasses.kt", "HomeNotes.kt",
-        "HouseholdListSyncStatus.kt", "IntercomAskActivity.kt")
+        "HouseholdListSyncStatus.kt", "IntercomAskActivity.kt", "ControlCenterChrome.kt", "FreshPhotos.kt")
   }
 }

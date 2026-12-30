@@ -294,4 +294,5 @@ internal fun ccSubtitle(now: Long, extra: String? = null): String {
   return listOfNotNull("$day $part · $time", extra).joinToString(" · ")
 }
 
-internal fun ccTime(ms: Long): String = CcDateFormats.format("h:mm a", ms).lowercase()
+/** "7:42 pm", or "19:42" in a 24-hour home ([CcClock]). */
+internal fun ccTime(ms: Long): String = CcDateFormats.format(HouseholdClock.pattern(CcClock.use24), ms).lowercase()

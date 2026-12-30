@@ -132,6 +132,6 @@ internal object FreshPhotoStore {
     ensureLoaded(context)
     val now = clock()
     val fresh = state.value.current(now)?.takeIf { it.path == path } ?: return null
-    return FreshPhotoCaption.label(fresh.from, fresh.at, now, zone())
+    return FreshPhotoCaption.label(fresh.from, fresh.at, now, zone(), ImmortalSettings.use24HourClock(context))
   }
 }

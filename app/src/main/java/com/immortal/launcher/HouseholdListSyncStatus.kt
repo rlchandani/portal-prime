@@ -65,9 +65,9 @@ internal object HouseholdListSyncStatus {
     return if (sent > 0) "$head Your $sent sent." else head
   }
 
-  /** "7:05" (these sentences have never said AM or PM), or "19:05" like the rows beside them. */
+  /** "7:05 PM", or "19:05" in a 24-hour home, like the rows beside these sentences. */
   fun clock(ms: Long, use24: Boolean, zone: TimeZone): String =
-      if (use24) HouseholdClock.time(ms, use24, zone, Locale.US) else HouseholdClock.face(ms, use24, zone, Locale.US)
+      HouseholdClock.time(ms, use24, zone, Locale.US)
 
   private fun joinAnd(parts: List<String>): String = when (parts.size) {
     0 -> ""
