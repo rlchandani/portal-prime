@@ -132,6 +132,34 @@ class WhosThereDataTest {
     assertEquals("Privateer exhibition", WhosThereContent.sharedTitle("Privateer exhibition"))
   }
 
+  @Test fun aPrivateMarkerRightAfterAKnownPersonsTagCounts() {
+    val names = listOf("Maya", "Arjun")
+    for (title in listOf("Maya: Private: dentist", "[Maya] 🔒 therapy", "maya - private lesson", "@Maya: private", "#maya Private: GP",
+        "[Maya] Arjun: 🔒 gift")) assertTrue(title, WhosThereContent.isPrivate(title, names))
+    for (title in listOf("Dinner: private room", "Sam: Private: dentist", "Maya: book private room", "Maya's private lesson",
+        "Mayan: private tour", "Maya: Privateer exhibition", "Maya: dentist")) assertFalse(title, WhosThereContent.isPrivate(title, names))
+    assertFalse("nobody is set up", WhosThereContent.isPrivate("Maya: Private: dentist", emptyList()))
+    assertTrue("people not read yet: hide", WhosThereContent.isPrivate("Maya: Private: dentist", null))
+    assertFalse("only after a tag, even then", WhosThereContent.isPrivate("Book private room", null))
+  }
+
+  /** In a test process the people are never read, the state right after a start. */
+  @Test fun sharedScreensHideATaggedPrivateEventBeforeThePeopleAreRead() {
+    assertNull(WhosThereStore.knownNames())
+    val shared = WhosThereContent.forShared(CalendarFeed.Event(10L, 20L, "[Maya] 🔒 therapy", false, "Clinic"))
+    assertEquals(CalendarFeed.Event(10L, 20L, "Private", false, null), shared)
+  }
+
+  @Test fun aTaggedPrivateEventStaysOnItsOwnersPageOnly() {
+    val event = listOf(ev("Maya: Private: dentist"))
+    val hers = WhosThereContent.fromShared(event, maya, all).single()
+    assertEquals("Private: dentist", hers.title)
+    assertEquals(EventOwner.MINE, hers.owner)
+    assertTrue("hides while others are near, like her other private events", hers.private)
+    assertTrue(WhosThereContent.fromShared(event, arjun, all).isEmpty())
+    assertTrue(WhosThereContent.forFamily(event, all).single().private)
+  }
+
   @Test fun sharedFeedKeepsMineAndFamilyButNotOthers() {
     val events = listOf(ev("Maya: stand-up"), ev("Dinner at Nani’s"), ev("Arjun: dentist"), ev("Swim pick-up #maya #private"))
     val out = WhosThereContent.fromShared(events, maya, all)
