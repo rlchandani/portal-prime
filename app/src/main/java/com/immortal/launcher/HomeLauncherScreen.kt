@@ -915,11 +915,11 @@ internal fun LauncherScreen(
         if (nothing != null) Text(nothing, color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp,
             maxLines = 3, overflow = TextOverflow.Ellipsis)
         if (nothing == null) Text("Apps", color = ApprovedHomePalette.Secondary, fontSize = 22.sp)
-        results.take(6).forEach { app ->
+        results.take(HOME_SEARCH_APPS).forEach { app ->
           ApprovedHomeTextButton(app.label, Modifier.fillMaxWidth()) { showSearch = false; onLaunch(app.component) }
         }
         // The typed word goes along; with nothing typed the Apps tab opens unfiltered.
-        if (results.size > 6) ApprovedHomeTextButton("Browse all apps") {
+        if (homeSearchOffersAllApps(results.size, nothing)) ApprovedHomeTextButton("Browse all apps") {
           showSearch = false
           appsSearchHandoff.offer(search)
           onSelectTab(ApprovedLauncherTab.APPS)

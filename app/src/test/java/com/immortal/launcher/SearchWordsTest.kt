@@ -28,6 +28,21 @@ class SearchWordsTest {
     finds("home", "Smart\u00A0Home")
   }
 
+  @Test fun aShortWordIsNotFoundAcrossTheGapBetweenTwoWords() {
+    misses("ea", "Home Assistant")
+    misses("eas", "Home Assistant")
+    finds("ea", "Weather")
+    finds("meas", "Home Assistant")
+    finds("u t", "YouTube")
+    finds("y ou", "YouTube")
+  }
+
+  @Test fun theGreekSigmaIsTheSameAtTheEndOfAWord() {
+    finds("ΟΔΟΣ", "Οδοσήμανση")
+    finds("οδος", "Οδοσήμανση")
+    finds("οδοσ", "ΟΔΟΣ")
+  }
+
   @Test fun wordsMayComeInAnyOrder() {
     finds("assistant home", "Home Assistant")
     finds("as ho", "Home Assistant")
@@ -83,6 +98,14 @@ class SearchWordsTest {
     assertEquals("only opened", 0, read)
     for (typed in listOf("c", "ca", "caf", "cafe")) list.find(typed)
     assertEquals(2, read)
+  }
+
+  @Test fun allAppsAreOfferedForMoreThanFitAndWhenNothingWasFound() {
+    assertFalse(homeSearchOffersAllApps(matches = 1, nothing = null))
+    assertFalse(homeSearchOffersAllApps(matches = HOME_SEARCH_APPS, nothing = null))
+    assertTrue(homeSearchOffersAllApps(matches = HOME_SEARCH_APPS + 1, nothing = null))
+    assertTrue("Apps also finds folders and package names", homeSearchOffersAllApps(matches = 0, nothing = "Nothing found"))
+    assertFalse("settings were found, or are still being read", homeSearchOffersAllApps(matches = 0, nothing = null))
   }
 
   @Test fun nothingFoundIsSaidOnlyWhenBothListsAreKnownAndEmpty() {

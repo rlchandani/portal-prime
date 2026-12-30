@@ -11,11 +11,13 @@ import java.util.Locale
 
 /**
  * How a typed text finds a name: capitals, accents, hyphens and apostrophes don't count. Every typed word must occur, in
- * any order; else the whole text without its spaces ("you tube" for YouTube). It guesses no typing mistakes. Pure.
+ * any order; else the whole text without its spaces ("you tube" for YouTube), but not for one short word, which would be
+ * found across the gap of two others ("ea" in Home Assistant). It guesses no typing mistakes. Pure.
  */
 internal object SearchWords {
   private val MARKS = Regex("\\p{Mn}+")
   private val LEFT_OUT = Regex("[\\p{Pd}'’‘ʼʻ]")
+  private const val ACROSS_GAPS_FROM = 4
   private val SPACES = Regex("[\\s\\p{Z}]+")
 
   /** A name made ready once, for every key typed after it. */
@@ -26,7 +28,7 @@ internal object SearchWords {
     fun matches(typed: Typed): Boolean = when {
       typed.text.isEmpty() -> true
       typed.words.isEmpty() -> text.contains(typed.text) // only a hyphen or an apostrophe
-      else -> typed.words.all { it in folded } || typed.joined in joined
+      else -> typed.words.all { it in folded } || (typed.acrossGaps && typed.joined in joined)
     }
   }
 
@@ -34,6 +36,7 @@ internal object SearchWords {
     val text: String = typed.trim()
     val words: List<String> = fold(text).split(' ').filter { it.isNotEmpty() }
     val joined: String = words.joinToString("")
+    val acrossGaps: Boolean = words.size > 1 || joined.length >= ACROSS_GAPS_FROM
   }
 
   /** Nothing typed fits every name. For a list that is searched again and again, [SearchList]. */
@@ -41,7 +44,7 @@ internal object SearchWords {
 
   private fun fold(text: String): String =
       Normalizer.normalize(text, Normalizer.Form.NFD).replace(MARKS, "").lowercase(Locale.ROOT)
-          .replace('ø', 'o').replace('ł', 'l').replace('ı', 'i').replace("ß", "ss")
+          .replace('ø', 'o').replace('ł', 'l').replace('ı', 'i').replace("ß", "ss").replace('ς', 'σ')
           .replace(LEFT_OUT, "").replace(SPACES, " ")
 }
 
@@ -65,3 +68,9 @@ internal fun homeSearchNothing(typed: String, appsKnown: Boolean, apps: List<*>,
     if (typed.isNotBlank() && appsKnown && apps.isEmpty() && settings != null && settings.isEmpty())
       "Nothing found for “${typed.trim()}”."
     else null
+
+/** How many apps Home's search shows itself. */
+internal const val HOME_SEARCH_APPS = 6
+
+/** "Browse all apps" is there for more [matches] than are shown, and with [nothing]: Apps also finds folders and packages. */
+internal fun homeSearchOffersAllApps(matches: Int, nothing: String?): Boolean = matches > HOME_SEARCH_APPS || nothing != null
