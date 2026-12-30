@@ -31,6 +31,7 @@ internal object LeftoverCleanup {
   }
 
   internal fun run(context: Context) {
+    runCatching { BrokenDownloads.clear(context) }.onFailure { Log.w(TAG, "broken downloads not cleared", it) }
     NetworkPhotoCopy.clearLeftover(homePhotoCopy(context))
     SavedRows.dropOld(context)
     SavedFiles.dropOld(context.filesDir)

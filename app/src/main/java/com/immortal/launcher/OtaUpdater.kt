@@ -46,7 +46,8 @@ internal object OtaUpdater {
   private const val KEY_PENDING_WAITED = "pending_waited_ms"
   private const val KEY_PENDING_COUNTED_AT = "pending_counted_at"
   private const val KEY_TIGHT_AT = "tight_at"
-  private const val APK_DIR = "ota"
+  /** Below the app's own files. */
+  const val APK_DIR = "ota"
   private const val APK_NAME = "hearthpane.apk"
 
   private val mutable = MutableStateFlow(OtaState())
