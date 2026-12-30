@@ -25,7 +25,7 @@ internal object HomeWidgetPicker {
    */
   fun more(advanced: Boolean, photoMemoryAllowed: Boolean, sports: Boolean = false): List<String> = listOfNotNull(
       HomeWidgetStore.KIND_ROUTINES, HomeWidgetStore.KIND_CHORES, HomeWidgetStore.KIND_WORLD_CLOCK_DIGITAL,
-      HomeWidgetStore.KIND_COUNTDOWN,
+      HomeWidgetStore.KIND_COUNTDOWN, HomeWidgetStore.KIND_QUESTION,
       HomeWidgetStore.KIND_TODAY, HomeWidgetStore.KIND_QUICK_CONTROLS, HomeWidgetStore.KIND_CRYPTO,
       HomeWidgetStore.KIND_NEWS, HomeWidgetStore.KIND_STOCKS,
       // Jarvis personalization: only while "learn from conversations" is on, so the picker is unchanged without it.
@@ -43,7 +43,7 @@ internal object HomeWidgetPicker {
   val livePreviewKinds: Set<String> = setOf(
       HomeWidgetStore.KIND_TIMERS, HomeWidgetStore.KIND_TODO, HomeWidgetStore.KIND_ALARM,
       HomeWidgetStore.KIND_WORLD_CLOCK, HomeWidgetStore.KIND_WORLD_CLOCK_DIGITAL, HomeWidgetStore.KIND_QUICK_CONTROLS,
-      HomeWidgetStore.KIND_COUNTDOWN)
+      HomeWidgetStore.KIND_COUNTDOWN, HomeWidgetStore.KIND_QUESTION)
 
   /**
    * Kinds whose real widget would fetch or poll, previewed instead by their own layout over what
@@ -86,6 +86,7 @@ internal object HomeWidgetPicker {
     HomeWidgetStore.KIND_CALLS -> "Calls"
     HomeWidgetStore.KIND_WIFI -> "Wi-Fi"
     HomeWidgetStore.KIND_COUNTDOWN -> "Countdown"
+    HomeWidgetStore.KIND_QUESTION -> "Question of the day"
     else -> "Widget"
   }
 
@@ -93,6 +94,7 @@ internal object HomeWidgetPicker {
   fun status(kind: String): FeatureStatus? = when (kind) {
     HomeWidgetStore.KIND_WORLD_CLOCK_DIGITAL -> FeatureRegistry.DIGITAL_WORLD_CLOCK
     HomeWidgetStore.KIND_COUNTDOWN -> FeatureRegistry.COUNTDOWN_CARD
+    HomeWidgetStore.KIND_QUESTION -> FeatureRegistry.QUESTION_CARD
     else -> null
   }
 
@@ -116,6 +118,7 @@ internal object HomeWidgetPicker {
     HomeWidgetStore.KIND_CALLS -> "calls"
     HomeWidgetStore.KIND_WIFI -> "wifi"
     HomeWidgetStore.KIND_COUNTDOWN -> "countdowns"
+    HomeWidgetStore.KIND_QUESTION -> "bulb"
     HomeWidgetStore.KIND_SPORTS -> "interest_ball"
     HomeWidgetStore.KIND_CRYPTO, HomeWidgetStore.KIND_STOCKS, HomeWidgetStore.KIND_OPTIONS -> "calculator"
     else -> "apps"

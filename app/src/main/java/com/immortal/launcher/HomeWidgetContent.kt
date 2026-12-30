@@ -101,6 +101,7 @@ internal fun ImmortalWidgetContent(
     HomeWidgetStore.KIND_PHOTO_MEMORY -> ApprovedHomePhoto(modifier, onEnterEdit)
     HomeWidgetStore.KIND_WIFI -> WifiHomeWidget(modifier, WifiWidgetLayout.of(widget.spanX, widget.spanY))
     HomeWidgetStore.KIND_COUNTDOWN -> CountdownHomeWidget(modifier, onEnterEdit)
+    HomeWidgetStore.KIND_QUESTION -> QuestionHomeWidget(modifier, onEnterEdit)
     else -> UnknownImmortalWidget(widget.kind, modifier)
   }
 }

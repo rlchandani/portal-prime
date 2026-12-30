@@ -62,6 +62,10 @@ The **Countdown** widget (Experimental, under **More** in "Add a widget") shows 
 "tomorrow", "today") and the next two below it when there is room. A tap opens **Settings → Widgets → Countdowns**, where
 you add and change them. It is hidden while guests are here, like the calendar, and only appears on Home when you add it.
 
+The **Question of the day** widget (Experimental, also under **More**) asks one quiz question a day. A tap shows the answer
+on this Portal only; another tap, or midnight, hides it. The 30 questions are built in, need no internet, and start again
+after 30 days. Portals in the same time zone show the same question. It only appears on Home when you add it.
+
 ## World clock
 
 The **World clock** widget shows up to four places' local times. Choose them in **Settings → Widgets → World clock**:

@@ -50,7 +50,10 @@ object DailyContent {
       WORDS[Math.floorMod(epochDay(nowMillis), WORDS.size.toLong()).toInt()]
 
   fun triviaOfDay(nowMillis: Long = System.currentTimeMillis()): Trivia =
-      TRIVIA[Math.floorMod(epochDay(nowMillis), TRIVIA.size.toLong()).toInt()]
+      triviaOn(epochDay(nowMillis))
+
+  /** The question for a local day, given as days since the epoch. */
+  internal fun triviaOn(day: Long): Trivia = TRIVIA[Math.floorMod(day, TRIVIA.size.toLong()).toInt()]
 
   private val QUOTES = listOf(
       Quote("The best way to predict the future is to invent it.", "Alan Kay"),
@@ -118,35 +121,36 @@ object DailyContent {
       Word("zenith", "ZEE-nith", "The time at which something is most powerful or successful."),
   )
 
-  private val TRIVIA = listOf(
+  /** Shown on Home: only facts nobody disputes (no "longest river", no number of continents). */
+  internal val TRIVIA = listOf(
       Trivia("What is the largest planet in our solar system?", "Jupiter"),
-      Trivia("How many bones are in the adult human body?", "206"),
+      Trivia("How many bones does an adult usually have?", "206"),
       Trivia("What is the capital of Australia?", "Canberra"),
       Trivia("Which element has the chemical symbol 'O'?", "Oxygen"),
       Trivia("Who painted the Mona Lisa?", "Leonardo da Vinci"),
-      Trivia("What is the tallest mountain on Earth?", "Mount Everest"),
-      Trivia("How many continents are there?", "Seven"),
+      Trivia("Which mountain is the highest above sea level?", "Mount Everest"),
+      Trivia("Which continent is the coldest?", "Antarctica"),
       Trivia("What is the largest ocean on Earth?", "The Pacific Ocean"),
       Trivia("In what year did the first human walk on the Moon?", "1969"),
       Trivia("What is the smallest prime number?", "2"),
-      Trivia("Which language has the most native speakers?", "Mandarin Chinese"),
-      Trivia("What gas do plants absorb from the atmosphere?", "Carbon dioxide"),
-      Trivia("What is the hardest natural substance on Earth?", "Diamond"),
+      Trivia("What is the official language of Brazil?", "Portuguese"),
+      Trivia("Which gas do plants take in to make their food?", "Carbon dioxide"),
+      Trivia("Which gemstone is the hardest?", "Diamond"),
       Trivia("How many strings does a standard guitar have?", "Six"),
       Trivia("What is the capital of Japan?", "Tokyo"),
       Trivia("Which planet is known as the Red Planet?", "Mars"),
       Trivia("What is the currency of the United Kingdom?", "Pound sterling"),
       Trivia("How many sides does a hexagon have?", "Six"),
-      Trivia("What is the longest river in the world?", "The Nile"),
+      Trivia("Which river flows past the Eiffel Tower?", "The Seine"),
       Trivia("Who wrote 'Romeo and Juliet'?", "William Shakespeare"),
       Trivia("What is the freezing point of water in Celsius?", "0 degrees"),
-      Trivia("Which country is home to the kangaroo?", "Australia"),
-      Trivia("What is the largest mammal in the world?", "The blue whale"),
-      Trivia("How many colors are in a rainbow?", "Seven"),
+      Trivia("What is a baby kangaroo called?", "A joey"),
+      Trivia("What is the largest mammal alive today?", "The blue whale"),
+      Trivia("Which color do you get by mixing blue and yellow paint?", "Green"),
       Trivia("What is the capital of Romania?", "Bucharest"),
-      Trivia("Which metal is liquid at room temperature?", "Mercury"),
-      Trivia("How many minutes are in a full day?", "1440"),
-      Trivia("What is the speed of light (approx, km/s)?", "300,000 km/s"),
+      Trivia("Which liquid metal was used in old glass thermometers?", "Mercury"),
+      Trivia("How many minutes are in 24 hours?", "1,440"),
+      Trivia("About how many kilometers does light travel in one second?", "300,000"),
       Trivia("Which organ pumps blood through the body?", "The heart"),
       Trivia("What is the largest country by land area?", "Russia"),
   )
