@@ -255,25 +255,24 @@ class PhotoSyncLibraryTest {
     assertTrue("not fetched a second time", reborn.holds(hash))
     assertTrue("nor taken for deleted here", reborn.index().tombstones.isEmpty())
     assertTrue(file.exists())
-    assertEquals("as old as it is, or a deletion from meanwhile would be undone", receivedAt,
-        reborn.index().entries.first { it.hash == hash }.seen)
-    val meanwhile = listOf(PhotoSyncIndex.Tombstone(hash, receivedAt + 60_000, "other", true))
-    assertEquals(listOf(hash), PhotoSyncIndex.toTrash(reborn.index(), meanwhile, "me", true, restart).map { it.hash })
+    assertEquals(restart, reborn.index().entries.first { it.hash == hash }.seen)
   }
 
-  @Test fun anOldFileAddedWhileTheAppWasOffCountsAsNew() {
+  @Test fun aPhotoCopiedBackWithItsOldDateIsNotTakenByItsFormerDeletion() {
     val album = tmp.newFolder("album")
-    val state = File(tmp.root, "added.json")
-    val now = System.currentTimeMillis()
-    library(album, state).apply { scan(now, true); photo(album, "a.jpg", "one"); scan(now, true) }
-    photo(album, "b.jpg", "two").setLastModified(now - 86_400_000)
+    val state = File(tmp.root, "back.json")
+    val day = 86_400_000L
+    val monday = System.currentTimeMillis() - 10 * day
+    photo(album, "other.jpg", "other")
+    library(album, state).scan(monday - day, true)
+    state.setLastModified(monday - day)
+    // Deleted elsewhere on Wednesday, copied back on Friday; the app restarts before it scans.
+    val file = photo(album, "a.jpg", "one").apply { setLastModified(monday) }
+    val wednesday = listOf(PhotoSyncIndex.Tombstone(hashOf(file), monday + 2 * day, "other", true))
+    val friday = monday + 4 * day
     val reborn = library(album, state)
-    reborn.scan(now + 60_000, true)
-    assertEquals("a former deletion must not take it", now + 60_000, reborn.index().entries.first { it.name == "b.jpg" }.seen)
-    // Without a record nothing is known of the time either.
-    val first = library(album, File(tmp.root, "none.json"))
-    first.scan(now + 60_000, true)
-    assertTrue(first.index().entries.all { it.seen == now + 60_000 })
+    reborn.scan(friday, true)
+    assertTrue(PhotoSyncIndex.toTrash(reborn.index(), wednesday, "me", true, friday).isEmpty())
   }
 
   @Test fun aPhotoDeletedElsewhereGoesHereAlsoWhenItsFirstSeenTimeWasLost() {
