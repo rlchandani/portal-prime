@@ -20,7 +20,8 @@ class HouseholdListCommandsTest {
   @Test fun add_feedbackAndUndo() {
     val r = c.add(start, "Milk", now)
     assertEquals("Added Milk.", r.feedback.text)
-    assertEquals(Undo.Remove(HouseholdListText.idFor("Milk")), r.feedback.undo)
+    val wrote = Stamp(now, fa)
+    assertEquals(Undo.Remove(HouseholdListText.idFor("Milk"), wrote, wrote), r.feedback.undo)
     assertEquals("Eggs is already on the list.", c.add(start, "eggs", now).feedback.text)
     assertEquals("Type something to add first.", c.add(start, "  ", now).feedback.text)
     val offline = HouseholdListCommands(fa, online = { false }).add(start, "Milk", now)
@@ -37,6 +38,32 @@ class HouseholdListCommandsTest {
     val removed = c.remove(start, eggs, now)
     assertEquals("Removed Eggs.", removed.feedback.text)
     assertTrue(c.undo(removed.state, removed.feedback.undo!!, now + 5).state.items.getValue(eggs).alive)
+  }
+
+  @Test fun undoOfAnAdd_leavesWhatAnotherPortalChanged() {
+    val added = c.add(start, "Milk", now)
+    val milk = added.focusId!!
+    val renamed = HouseholdListOps.rename(added.state, milk, "Oat milk", "Kitchen", now + 5).state
+    val ticked = HouseholdListOps.setDone(added.state, milk, true, "Kitchen", now + 5).state
+    for (changed in listOf(renamed, ticked)) {
+      val r = c.undo(changed, added.feedback.undo!!, now + 10)
+      assertSame(changed, r.state)
+      assertEquals("It was changed meanwhile, so it stays as it is.", r.feedback.text)
+    }
+    val moved = HouseholdListOps.move(added.state, milk, 9.0, "Kitchen", now + 5).state
+    assertFalse("only its place changed", c.undo(moved, added.feedback.undo!!, now + 10).state.items.getValue(milk).alive)
+    val gone = HouseholdListOps.remove(added.state, milk, "Kitchen", now + 5).state
+    assertEquals("Undone.", c.undo(gone, added.feedback.undo!!, now + 10).feedback.text)
+  }
+
+  @Test fun undoOfATick_looksOnlyAtTheTick() {
+    val ticked = c.toggle(start, eggs, now)
+    val renamed = HouseholdListOps.rename(ticked.state, eggs, "Six eggs", "Kitchen", now + 5).state
+    val undone = c.undo(renamed, ticked.feedback.undo!!, now + 10).state.items.getValue(eggs)
+    assertFalse(undone.done.value)
+    assertEquals("Six eggs", undone.text.value)
+    val again = HouseholdListOps.setDone(ticked.state, eggs, true, "Kitchen", now + 5).state
+    assertSame("ticked there too", again, c.undo(again, ticked.feedback.undo!!, now + 10).state)
   }
 
   @Test fun clearDone_countsAndUndoes() {

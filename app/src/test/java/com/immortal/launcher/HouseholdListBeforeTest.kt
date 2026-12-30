@@ -83,6 +83,19 @@ class HouseholdListBeforeTest {
     assertEquals("Undo leaves theirs", listOf("milk"), c.undo(r.state, r.feedback.undo!!, now + 1).state.openTexts())
   }
 
+  @Test fun undoSkipsOnlyWhatWasChangedMeanwhile() {
+    val start = listWith("Milk", "Eggs", "Bread").ticked("Milk", now - 30).removed("Eggs", now - 20).removed("Bread", now - 10)
+    val r = c.addPicked(start, offered(start), now)
+    val renamed = HouseholdListOps.rename(r.state, r.state.idOf("Eggs"), "Six eggs", "Hall", now + 5).state
+    val one = c.undo(renamed, r.feedback.undo!!, now + 10)
+    assertEquals(listOf("Six eggs"), one.state.openTexts())
+    assertEquals("Undone, except for 1 changed meanwhile.", one.feedback.text)
+    val all = listOf("Milk", "Eggs", "Bread").fold(r.state) { s, name -> s.ticked(name, now + 5) }
+    val none = c.undo(all, r.feedback.undo!!, now + 10)
+    assertSame(all, none.state)
+    assertEquals("They were changed meanwhile, so they stay as they are.", none.feedback.text)
+  }
+
   @Test fun aFullListAddsNothingAndNamesWhatDoesNotFit() {
     val full = listWith(*Array(HouseholdListOps.MAX_ITEMS) { "Thing $it" }).ticked("Thing 1", now - 10)
     val r = c.addPicked(full, listOf("Thing 1", "Plantains"), now)

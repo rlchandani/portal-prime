@@ -11,9 +11,13 @@ package com.immortal.launcher
  * Pure: the screen applies the returned state through [HouseholdListStore.update].
  */
 internal class HouseholdListCommands(private val by: String, private val online: () -> Boolean) {
+  /**
+   * What takes a tap back. The stamps are the ones that tap wrote: when the entry carries others by
+   * now, somebody changed it meanwhile (often on another Portal) and Undo leaves their change alone.
+   */
   sealed class Undo {
-    data class SetDone(val id: String, val done: Boolean) : Undo()
-    data class Remove(val id: String) : Undo()
+    data class SetDone(val id: String, val done: Boolean, val wrote: Stamp) : Undo()
+    data class Remove(val id: String, val wroteText: Stamp, val wroteDone: Stamp) : Undo()
     data class Restore(val ids: List<String>) : Undo()
     data class Rename(val id: String, val text: String) : Undo()
     /** One tap that did several things is also taken back with one. */
@@ -25,6 +29,12 @@ internal class HouseholdListCommands(private val by: String, private val online:
 
   private fun same(s: HouseholdListState, text: String = "") = Result(s, Feedback(text))
 
+  private fun undoAdd(s: HouseholdListState, id: String): Undo =
+      s.items.getValue(id).let { Undo.Remove(id, it.text.stamp, it.done.stamp) }
+
+  private fun undoTick(s: HouseholdListState, id: String, done: Boolean): Undo =
+      Undo.SetDone(id, done, s.items.getValue(id).done.stamp)
+
   fun add(s: HouseholdListState, raw: String, now: Long): Result {
     if (raw.isBlank()) return same(s, "Type something to add first.")
     val r = HouseholdListOps.add(s, raw, by, now, local = true)
@@ -32,11 +42,11 @@ internal class HouseholdListCommands(private val by: String, private val online:
       is HouseholdListOps.Outcome.Applied -> {
         val text = r.state.items.getValue(o.id).text.value
         val tail = if (online()) "" else " Saved on this Portal. It syncs when the network is back."
-        Result(r.state, Feedback("Added $text.$tail", Undo.Remove(o.id)), o.id)
+        Result(r.state, Feedback("Added $text.$tail", undoAdd(r.state, o.id)), o.id)
       }
       is HouseholdListOps.Outcome.Duplicate -> Result(s, Feedback("${s.items.getValue(o.id).text.value} is already on the list."), o.id)
       is HouseholdListOps.Outcome.MovedBack ->
-        Result(r.state, Feedback("Moved ${r.state.items.getValue(o.id).text.value} back to the list.", Undo.SetDone(o.id, true)), o.id)
+        Result(r.state, Feedback("Moved ${r.state.items.getValue(o.id).text.value} back to the list.", undoTick(r.state, o.id, true)), o.id)
       else -> same(s, "That’s too long for the list. Keep it under ${HouseholdListText.MAX_TEXT} characters.")
     }
   }
@@ -73,8 +83,8 @@ internal class HouseholdListCommands(private val by: String, private val online:
       val r = HouseholdListOps.add(state, part, by, now, local = true)
       state = r.state
       firstId = when (val o = r.outcome) {
-        is HouseholdListOps.Outcome.Applied -> { added++; undo += Undo.Remove(o.id); o.id }
-        is HouseholdListOps.Outcome.MovedBack -> { back++; undo += Undo.SetDone(o.id, true); o.id }
+        is HouseholdListOps.Outcome.Applied -> { added++; undo += undoAdd(state, o.id); o.id }
+        is HouseholdListOps.Outcome.MovedBack -> { back++; undo += undoTick(state, o.id, true); o.id }
         is HouseholdListOps.Outcome.Duplicate -> { already++; o.id }
         else -> { noRoom += part; firstId }
       }
@@ -95,7 +105,7 @@ internal class HouseholdListCommands(private val by: String, private val online:
     val wasDone = item.done.value
     val r = HouseholdListOps.setDone(s, id, !wasDone, by, now, local = true)
     val text = if (wasDone) "Put ${item.text.value} back on the list." else "Ticked ${item.text.value}."
-    return Result(r.state, Feedback(text, Undo.SetDone(id, wasDone)))
+    return Result(r.state, Feedback(text, undoTick(r.state, id, wasDone)))
   }
 
   fun remove(s: HouseholdListState, id: String, now: Long): Result {
@@ -155,13 +165,34 @@ internal class HouseholdListCommands(private val by: String, private val online:
   }
 
   fun undo(s: HouseholdListState, undo: Undo, now: Long): Result {
-    val next: HouseholdListState = when (undo) {
-      is Undo.SetDone -> HouseholdListOps.setDone(s, undo.id, undo.done, by, now, local = true).state
-      is Undo.Remove -> HouseholdListOps.remove(s, undo.id, by, now, local = true).state
-      is Undo.Restore -> undo.ids.fold(s) { acc, id -> HouseholdListOps.restore(acc, id, by, now, local = true).state }
-      is Undo.Rename -> HouseholdListOps.rename(s, undo.id, undo.text, by, now, local = true).state
-      is Undo.Several -> undo.steps.fold(s) { acc, step -> undo(acc, step, now).state }
+    val steps = if (undo is Undo.Several) undo.steps else listOf(undo)
+    var state = s
+    var left = 0
+    for (step in steps) {
+      if (changedSince(state, step)) left++ else state = takeBack(state, step, now)
     }
-    return Result(next, Feedback("Undone."))
+    val text = when {
+      left == 0 -> "Undone."
+      left < steps.size -> "Undone, except for $left changed meanwhile."
+      left == 1 -> "It was changed meanwhile, so it stays as it is."
+      else -> "They were changed meanwhile, so they stay as they are."
+    }
+    return Result(state, Feedback(text))
+  }
+
+  /** An entry that is gone was not changed: there is simply nothing left to take back. */
+  private fun changedSince(s: HouseholdListState, undo: Undo): Boolean = when (undo) {
+    is Undo.SetDone -> s.items[undo.id]?.takeIf { it.alive }?.let { it.done.stamp != undo.wrote } ?: false
+    is Undo.Remove -> s.items[undo.id]?.takeIf { it.alive }
+        ?.let { it.text.stamp != undo.wroteText || it.done.stamp != undo.wroteDone } ?: false
+    is Undo.Restore, is Undo.Rename, is Undo.Several -> false
+  }
+
+  private fun takeBack(s: HouseholdListState, undo: Undo, now: Long): HouseholdListState = when (undo) {
+    is Undo.SetDone -> HouseholdListOps.setDone(s, undo.id, undo.done, by, now, local = true).state
+    is Undo.Remove -> HouseholdListOps.remove(s, undo.id, by, now, local = true).state
+    is Undo.Restore -> undo.ids.fold(s) { acc, id -> HouseholdListOps.restore(acc, id, by, now, local = true).state }
+    is Undo.Rename -> HouseholdListOps.rename(s, undo.id, undo.text, by, now, local = true).state
+    is Undo.Several -> undo(s, undo, now).state
   }
 }
