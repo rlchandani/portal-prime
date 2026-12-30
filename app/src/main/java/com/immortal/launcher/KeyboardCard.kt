@@ -14,10 +14,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 
@@ -30,12 +36,27 @@ internal class KeyboardCard {
   var typing by mutableStateOf(false)
     private set
 
-  private var focus: FocusManager? = null
+  internal var focus: FocusManager? = null
 
   /** Back, or a tap beside the card: the first one ends the typing, the next one closes. */
   fun back(close: () -> Unit) {
     val held = focus
     if (typing && held != null) held.clearFocus() else close()
+  }
+
+  /** Whether a field has the focus, and whether that came by touch. */
+  fun focused(hasFocus: Boolean, touch: Boolean) { typing = hasFocus && touch }
+
+  /**
+   * Back on its way to the keyboard, which would only hide itself and tell nobody: the card would stay small. It ends the
+   * typing instead, which hides the keyboard too. True when it was used up, both its press and its release, so that
+   * nothing is left to close the card.
+   */
+  fun backBeforeKeyboard(released: Boolean): Boolean {
+    val held = focus
+    if (!typing || held == null) return false
+    if (released) held.clearFocus()
+    return true
   }
 
   /** Called inside the dialog, whose window and focus are its own. */
@@ -47,10 +68,12 @@ internal class KeyboardCard {
   }
 
   /** Goes around the fields. A remote's focus on a button is no typing; touch never focuses one. */
+  @OptIn(ExperimentalComposeUiApi::class)
   @Composable
   fun watching(): Modifier {
     val input = LocalInputModeManager.current
-    return Modifier.onFocusChanged { typing = it.hasFocus && input.inputMode == InputMode.Touch }
+    return Modifier.onFocusChanged { focused(it.hasFocus, input.inputMode == InputMode.Touch) }
+        .onPreInterceptKeyBeforeSoftKeyboard { it.key == Key.Back && backBeforeKeyboard(it.type == KeyEventType.KeyUp) }
   }
 
   companion object {
