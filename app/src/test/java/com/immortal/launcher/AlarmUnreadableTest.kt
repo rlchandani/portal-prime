@@ -112,7 +112,7 @@ class AlarmUnreadableTest {
   @Test fun whatIsSavedAfterwardsCountsAgain() = device.use {
     start(); damage()
     AlarmConfig.setEnabled(context, false)
-    MoreAlarms.edit(context) { emptyList() }
+    MoreAlarms.edit(context, always = true) { emptyList() }
     AlarmScheduler.reschedule(context)
     for (id in 0..2) assertNull("$id", alarm(id))
     assertTrue(ledger().armed.isEmpty())
@@ -258,16 +258,51 @@ class AlarmUnreadableTest {
     assertNull(alarm())
   }
 
-  @Test fun theSwitchSilencesAnAlarmThatCantBeOpenedAndSaysItIsNotSaved() = device.use {
+  /** The settings, which still say it is on, can be opened again. */
+  private fun AlarmTestDevice.openAgain() {
+    Mockito.doAnswer { call -> prefs(call.getArgument<String>(0)) }
+        .`when`(context).getSharedPreferences(Mockito.anyString(), Mockito.anyInt())
+  }
+
+  @Test fun anAlarmThatCantBeOpenedStaysOffAfterARestartUntilItIsTurnedOnAgain() = device.use {
     start()
     failToOpen(AlarmConfig.PREFS)
     val page = alarmSettingsEditor(context)
-    assertThrows(AlarmSilencedException::class.java) { page.setEnabled(false) }
-    assertEquals(false, page.snapshot.enabled)
+    assertEquals("saved in the ledger: nothing to warn of", false, page.setEnabled(false).enabled)
     assertEquals(false, page.unread)
     AlarmScheduler.reschedule(context)
     assertNull(alarm())
     assertEquals(first, alarm(1)!!.atMs)
+    assertThrows(Exception::class.java) { page.setEnabled(true) }
+    openAgain()
+    reboot()
+    AlarmScheduler.recover(context)
+    assertNull(alarm())
+    assertEquals(false, alarmSettingsEditor(context).snapshot.enabled || ShownAlarm.of(context).config.enabled)
+    assertEquals("as it was", daily, alarmSettingsEditor(context).setEnabled(true))
+    assertEquals(first, alarm()!!.atMs)
+    assertTrue(ledger().keptOff.isEmpty())
+  }
+
+  @Test fun turningItOnAgainThatIsNotSavedLeavesItOff() = device.use {
+    start()
+    failToOpen(AlarmConfig.PREFS)
+    alarmSettingsEditor(context).setEnabled(false)
+    openAgain()
+    prefs(AlarmConfig.PREFS).failCommits = true
+    assertThrows(AlarmNotSavedException::class.java) { alarmSettingsEditor(context).setEnabled(true) }
+    assertEquals(false, AlarmConfig.load(context).enabled)
+    assertNull(alarm())
+  }
+
+  @Test fun onlyWhenTheLedgerIsNotSavedEitherDoesTheSwitchWarn() = device.use {
+    start()
+    failToOpen(AlarmConfig.PREFS)
+    prefs(AlarmLedgerStore.PREFS).failCommits = true
+    val page = alarmSettingsEditor(context)
+    assertThrows(AlarmSilencedException::class.java) { page.setEnabled(false) }
+    assertEquals(false, page.snapshot.enabled)
+    assertNull(alarm())
   }
 
   @Test fun anAlarmThatCanBeReadStaysOnWhenTurningItOffIsNotSaved() = device.use {
@@ -364,6 +399,63 @@ class AlarmUnreadableTest {
         assertNull(armed[SUNRISE_RC])
       }
     }
+  }
+
+  /** [recover] arms the light itself; arming it before that must hide nothing from it. */
+  @Test fun anOverdueLightThatCantBeReadComesOnOrIsReportedMissed() {
+    for (damaged in listOf(true, false)) for (rescheduled in listOf(true, false)) for (minutesAgo in listOf(3, 30))
+      for (days in listOf(AlarmDays.EVERY_DAY, emptySet())) AlarmTestDevice().use {
+        val case = "$damaged $rescheduled $minutesAgo $days"
+        light(days)
+        val due = System.currentTimeMillis() - minutesAgo * 60_000L
+        AlarmLedgerStore.edit(context) { l ->
+          l.copy(armed = l.armed.mapValues { (_, a) -> a.copy(atMs = due, setAtMs = due - 1) })
+        }
+        if (damaged) damageFile(sunrise) else failToOpen(sunrise)
+        reboot()
+        if (rescheduled) SunriseScheduler.reschedule(context)
+        val before = System.currentTimeMillis()
+        AlarmScheduler.recover(context)
+        if (minutesAgo == 3) {
+          assertTrue(case, armed[SUNRISE_RC]!!.atMs in before..System.currentTimeMillis())
+          assertTrue(case, ledger().missed.isEmpty())
+        } else {
+          assertEquals(case, listOf(AlarmLedger.Missed(WakeLightState.LEDGER_ID, WakeLightState.LABEL, due)), ledger().missed)
+          assertEquals(case, first.takeIf { days.isNotEmpty() }, armed[SUNRISE_RC]?.atMs)
+          AlarmScheduler.recover(context)
+          assertEquals("$case: said once", 1, ledger().missed.size)
+        }
+      }
+  }
+
+  @Test fun startingArmsTheLightOnceThroughRecover() {
+    for (name in listOf("ImmortalApp", "BootReceiver")) {
+      val source = java.io.File("src/main/java/com/immortal/launcher/$name.kt").readText()
+      assertTrue(name, "AlarmScheduler.recover(" in source && "SunriseScheduler" !in source)
+    }
+  }
+
+  /** As the switch on the page, and the phone, turn it off. */
+  @Test fun aLightThatCantBeOpenedIsPutOutByItsSwitch() = device.use {
+    light()
+    failToOpen(sunrise)
+    assertTrue(applySunriseSettingEdit(context, SunriseSettingEdit.Scalar("enabled", false)))
+    assertNull(armed[SUNRISE_RC])
+    assertEquals(false, ShownSunrise.of(context).let { it.unread || it.config.enabled })
+    SunriseScheduler.reschedule(context)
+    AlarmScheduler.recover(context)
+    assertNull(armed[SUNRISE_RC])
+    assertTrue(ledger().armed.isEmpty() && ledger().missed.isEmpty())
+    assertThrows(IllegalStateException::class.java) {
+      applySunriseSettingEdit(context, SunriseSettingEdit.Scalar("enabled", true))
+    }
+    openAgain()
+    reboot()
+    AlarmScheduler.recover(context)
+    assertNull("the settings still said on", armed[SUNRISE_RC])
+    assertEquals(false, ShownSunrise.of(context).config.enabled)
+    assertTrue(applySunriseSettingEdit(context, SunriseSettingEdit.Scalar("enabled", true)))
+    assertEquals(first, armed[SUNRISE_RC]!!.atMs)
   }
 
   @Test fun aLightTurnedOffBeforeTheDamageStaysOff() = device.use {

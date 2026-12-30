@@ -214,7 +214,7 @@ class AlarmRepairTest {
     start(); damage()
     AlarmConfig.setEnabled(context, false)
     val saved = listOf(MoreAlarms.Alarm(2, daily.copy(label = "New")))
-    MoreAlarms.edit(context) { saved }
+    MoreAlarms.edit(context, always = true) { saved }
     val before = writes()
     restart()
     assertEquals(before, writes())
@@ -231,7 +231,7 @@ class AlarmRepairTest {
     Mockito.doAnswer { call ->
       val name = call.getArgument<String>(0)
       // Opened first to see what is on, then to repair.
-      if (name == MoreAlarms.PREFS && ++opened == 2) MoreAlarms.edit(context) { saved }
+      if (name == MoreAlarms.PREFS && ++opened == 2) MoreAlarms.edit(context, always = true) { saved }
       prefs(name)
     }.`when`(context).getSharedPreferences(Mockito.anyString(), Mockito.anyInt())
     restart()

@@ -112,6 +112,12 @@ internal object MoreAlarms {
     raw == null
   }.getOrDefault(true)
 
+  /** [unreadable], and saving a list over it could lose the alarms in it. */
+  internal fun wouldLose(context: Context): Boolean = runCatching {
+    val empty = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null) == null
+    unreadable(context) && alarmsAtStake(context, PREFS, 1..MAX, readsEmpty = empty)
+  }.getOrDefault(true)
+
   /**
    * Saves [alarms] in place of a damaged list. False, and nothing written, when there is a list, an empty one included
    * (that counts), or without [AlarmRepairProof]. Settings that can't be opened throw; a disk that refuses leaves them
@@ -128,8 +134,12 @@ internal object MoreAlarms {
 
   fun find(context: Context, id: Int): Alarm? = load(context).firstOrNull { it.id == id }
 
-  /** Applies [change] to the saved list under a lock; returns it. Refused by the disk: unchanged, [AlarmNotSavedException]. */
-  fun edit(context: Context, change: (List<Alarm>) -> List<Alarm>): List<Alarm> = synchronized(lock) {
+  /**
+   * Applies [change] to the saved list under a lock; returns it. Refused by the disk: unchanged, [AlarmNotSavedException].
+   * A list that can't be read is not replaced ([AlarmsUnreadableException]) unless [always]: every alarm is to go off.
+   */
+  fun edit(context: Context, always: Boolean = false, change: (List<Alarm>) -> List<Alarm>): List<Alarm> = synchronized(lock) {
+    if (!always && wouldLose(context)) throw AlarmsUnreadableException()
     val next = change(load(context))
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).saveAlarm { putString(KEY, encode(next)) }
     next
