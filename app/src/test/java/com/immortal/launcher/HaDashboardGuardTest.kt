@@ -124,7 +124,14 @@ class HaDashboardGuardTest {
     assertTrue(tap(doors.copy(state = "unlocked"), kids.copy(kidsHideLocks = false), car) is Verdict.Refuse)
     assertTrue(tap(charge, kids, car) is Verdict.Refuse)
     assertTrue(tap(rear.copy(state = "unknown"), relaxed, car) is Verdict.Refuse)
-    // Mapping not there yet.
+    // Mapping not there yet: whole words of the id or the name.
+    listOf("Family car", "My vehicle", "Model 3", "model_y doors", "Tesla").forEach {
+      assertEquals(it, "Unlock the car?", title(tap(haDetail("lock.x1", state = "locked", name = it), relaxed)))
+    }
+    listOf("Card reader", "Cargo room", "Carport", "Model 5").forEach {
+      val other = haDetail("lock.x1", state = "locked", name = it)
+      sends(other, tap(other, relaxed))
+    }
     assertEquals("Unlock the car?", title(tap(haDetail("lock.tesla_doors", state = "locked"), relaxed)))
   }
 
@@ -210,11 +217,19 @@ class HaDashboardGuardTest {
     assertEquals(Verdict.Send(calm), decide(calm, haHouse(haArea("hall", blind("open"))), asks))
   }
 
-  @Test fun `a scene nobody knows the members of asks, the last read decides`() {
+  @Test fun `a scene nobody knows the members of asks once, the last read decides`() {
     val unknown = Action.Scene("scene.x", "Movie")
-    val asked = decide(unknown, haHouse(), asks, setOf("scene.x"))
+    val seen = setOf("scene.x")
+    val asked = decide(unknown, haHouse(), asks)
     assertEquals("Run Movie?", title(asked))
-    assertEquals("Home Assistant doesn't say what it changes.", (asked as Verdict.Ask).question.text)
+    assertEquals("This page can't see what it controls. It asks only once.", text(asked))
+    assertEquals(Verdict.Send(unknown), decide(unknown, haHouse(), asks, seen))
+    assertEquals("Run Movie?", title(decide(unknown, haHouse(), asks.copy(askScenes = false))))
+    val named = Action.Scene("scene.x", "Unlock all")
+    assertEquals("Run Unlock all?", title(decide(named, haHouse(), asks, seen)))
+    assertTrue(decide(unknown, haHouse(), kids) is Verdict.Refuse)
+    assertEquals(Verdict.Send(unknown), decide(unknown, haHouse(), kids, seen))
+    assertTrue(decide(named, haHouse(), kids, seen) is Verdict.Refuse)
     val changed = haHouse(scenes = listOf(HaDashboardApi.Scene("scene.x", "Movie", listOf("lock.front"))))
     assertEquals("Run Movie?", title(decide(scene("Movie", "light.a"), changed, asks)))
   }

@@ -109,8 +109,8 @@ internal object HaDashboardGuard {
 
   /**
    * A scene is judged by its members, each by the rule of its own tile: one that is [guarded] makes the scene ask every
-   * time, and so does one that nobody knows (a cover in no room, a group, a scene without a member list). Many
-   * harmless ones ask once, as in Control Center. In kids mode a scene that would ask doesn't run, nor one that
+   * time, and so does one that nobody knows (a cover in no room, a group). Many harmless ones ask once, as in Control
+   * Center, and so does a scene without a member list (a hub's own). In kids mode a scene that would ask doesn't run, nor one that
    * touches what kids mode keeps away.
    */
   private fun scene(action: Action.Scene, house: HaDashboardApi.House?, r: Rules): Verdict {
@@ -123,13 +123,14 @@ internal object HaDashboardGuard {
     val asking = members.filter { guarded(it, r.car) || it.domain == "group" || it.domain == "cover" && it.entityId !in known }
     val e = CcEntity(action.id, "", mapOf("friendly_name" to action.name, "entity_id" to ids.orEmpty()))
     val call = CcCalls.run(e)
-    if (ids != null && asking.isEmpty() && CcPolicy.ask(e, call, r.settings, r.scenesSeen) == CcPolicy.Ask.NONE)
+    val clear = ids != null || action.id in r.scenesSeen
+    if (clear && asking.isEmpty() && CcPolicy.ask(e, call, r.settings, r.scenesSeen) == CcPolicy.Ask.NONE)
       return Verdict.Send(now)
     if (r.settings.kids) return Verdict.Refuse(KIDS)
     val plain = question(now, e, call, CcPolicy.Ask.CONFIRM, r.car)
     return Verdict.Ask(when {
       asking.isNotEmpty() -> plain.copy(text = touches(asking))
-      ids == null && !CcPolicy.sensitive(e) -> plain.copy(text = "Home Assistant doesn't say what it changes.")
+      ids == null && !CcPolicy.sensitive(e) -> plain.copy(text = "This page can't see what it controls. It asks only once.")
       else -> plain
     })
   }
@@ -191,7 +192,7 @@ internal object HaDashboardGuard {
   private fun carRole(d: HaDashboardApi.Detail, car: CcTeslaIds): CcCarRole? =
       car.car.entries.firstOrNull { it.value == d.entityId }?.key ?: when (d.domain) {
         "cover" -> CAR_COVERS.firstOrNull { (word, _) -> word in d.entityId }?.second
-        "lock" -> if ("tesla" in d.entityId) CcCarRole.LOCK else null
+        "lock" -> if (CAR_WORDS.containsMatchIn("${d.entityId} ${d.friendlyName}".lowercase())) CcCarRole.LOCK else null
         else -> null
       }
 
@@ -203,6 +204,8 @@ internal object HaDashboardGuard {
   /** So many things are named in a scene's question. */
   private const val NAMED = 3
   private val NOT_LETTERS = Regex("[^a-z]+")
+  /** Whole words, with "_" between words as in ids: never "card" or "cargo". */
+  private val CAR_WORDS = Regex("(?<![a-z0-9])(car|vehicle|tesla|model[ _-]?[3ysx])(?![a-z0-9])")
   private val CAR_COVERS = listOf("frunk" to CcCarRole.FRUNK, "trunk" to CcCarRole.TRUNK, "charge_port" to CcCarRole.CHARGE_PORT)
 }
 
