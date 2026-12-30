@@ -7,7 +7,6 @@
 package com.immortal.launcher
 
 import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -74,16 +73,18 @@ internal object MusicHistoryCodec {
     else -> null
   }
 
-  /** Stored list (newest first); unreadable rows are skipped, an unreadable file reads as empty. */
+  /** Stored list (newest first). */
   fun encodeList(history: List<MusicPlay>): String =
       JSONArray().also { array -> history.forEach { array.put(encodeWire(it)) } }.toString()
 
+  /** A damaged row costs only itself. Plays from the future are left out, but not by a clock that is behind at boot. */
   fun decodeList(text: String?, nowMs: Long): List<MusicPlay> {
-    if (text.isNullOrBlank()) return emptyList()
-    val array = try { JSONArray(text) } catch (_: JSONException) { return emptyList() }
-    val plays = (0 until array.length()).mapNotNull { i -> array.optJSONObject(i)?.let { decodeWire(it, nowMs) } }
-    return MusicHistory.mergeAll(emptyList(), plays)
+    val latest = if (nowMs < SavedRows.CLOCK_SET_MS) Long.MAX_VALUE else nowMs + MAX_FUTURE_MS
+    return MusicHistory.mergeAll(emptyList(), readList(text).rows.filter { it.playedAtMs <= latest })
   }
+
+  /** Every play that can be read, whenever it was. */
+  fun readList(text: String?): SavedRows.Read<MusicPlay> = SavedRows.read(text) { decodeWire(it, Long.MAX_VALUE - MAX_FUTURE_MS) }
 
   /** Phone row (`/remote/ytmusic/history`); a missing thumbnail becomes YouTube's standard one. */
   fun phoneJson(play: MusicPlay): JSONObject = JSONObject()

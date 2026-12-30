@@ -51,11 +51,15 @@ class CallPhoneOutboxCoverageTest {
     assertNull(PhoneOutbox.canQueue(four, phone, sealed1k, plenty))
   }
 
-  @Test fun pruneKeepsTheFullWeekAndDropsFutureDatedEntries() {
+  @Test fun pruneKeepsTheFullWeekAndWhatIsDatedAfterAClockThatIsBehind() {
+    val expired = out("00000000000000c0", at = now - PhoneOutbox.KEEP_MS - 1)
     val edge = out("00000000000000c1", at = now - PhoneOutbox.KEEP_MS)
     val future = out("00000000000000c2", at = now + 1)
     val fresh = out("00000000000000c3", at = now)
-    assertEquals(listOf(edge, fresh), PhoneOutbox.prune(listOf(edge, future, fresh), now))
+    assertEquals(listOf(edge, future, fresh), PhoneOutbox.prune(listOf(expired, edge, future, fresh), now))
+    assertEquals(listOf(edge, future, fresh), PhoneOutbox.prune(listOf(edge, future, fresh), 5_000L))
+    val undated = fresh.copy(atMs = 5_000L)
+    assertEquals("Its week starts when the clock is set", listOf(fresh), PhoneOutbox.prune(listOf(undated), now))
   }
 
   @Test fun findNeedsBothIdAndPhone() {

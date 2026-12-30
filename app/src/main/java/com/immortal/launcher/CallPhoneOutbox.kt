@@ -54,7 +54,15 @@ internal object PhoneOutbox {
     else -> null
   }
 
-  fun prune(list: List<PhoneOutMessage>, nowMs: Long): List<PhoneOutMessage> = list.filter { nowMs - it.atMs in 0..KEEP_MS }
+  /**
+   * Drops what waited longer than [KEEP_MS]. One dated after [nowMs] stays: the clock can be behind at boot. One queued
+   * while the clock wasn't set yet gets its date once it is.
+   */
+  fun prune(list: List<PhoneOutMessage>, nowMs: Long): List<PhoneOutMessage> {
+    val set = nowMs >= SavedRows.CLOCK_SET_MS
+    return list.map { if (set && it.atMs < SavedRows.CLOCK_SET_MS) it.copy(atMs = nowMs) else it }
+        .filter { nowMs - it.atMs <= KEEP_MS }
+  }
 
   /** What this phone's poll lists (oldest first, so it collects in order). */
   fun forPhone(list: List<PhoneOutMessage>, phoneId: String): List<PhoneOutMessage> =
@@ -164,12 +172,15 @@ internal object CallPhoneOutbox {
     true
   }
 
-  /** Drops expired entries and any file the index doesn't name (or vice versa); see [SealedIndex] for a damaged one. */
-  fun prune(c: Context) = synchronized(lock) {
+  /**
+   * Drops expired entries and any file the index doesn't name (or vice versa); see [SealedIndex] for a damaged one.
+   * Nothing goes while the clock isn't set: how long a message waited can't be told then.
+   */
+  fun prune(c: Context, nowMs: Long = System.currentTimeMillis()): Unit = synchronized(lock) {
+    if (nowMs < SavedRows.CLOCK_SET_MS) return
     val app = c.applicationContext
-    val now = System.currentTimeMillis()
-    val kept = PhoneOutbox.prune(loadLocked(app), now).filter { file(app, it.id)?.exists() == true }
-    index.sweep(dir(app), kept.map { it.id + SEALED }.toSet(), now)
+    val kept = PhoneOutbox.prune(loadLocked(app), nowMs).filter { file(app, it.id)?.exists() == true }
+    index.sweep(dir(app), kept.map { it.id + SEALED }.toSet(), nowMs)
     saveLocked(app, kept)
   }
 

@@ -91,9 +91,9 @@ internal object SettingsSyncStore {
           SettingsSyncEngine.mergeAll(SyncLedger(), offered.rows, wellFormed).ledger.records)
           .takeIf { p -> p.records.isNotEmpty() }
     }
-    // Without its clock, this Portal's next change must still count as newer than the records it has.
+    // Without its clock, or with one that is damaged, this Portal's next change must still count as newer than its records.
     val clock = (o.opt("clock") as? Number)?.toLong()
-    val ledger = SyncLedger(phase ?: SyncPhase.JOINING, (clock ?: merged.clock).coerceIn(0L, SettingsSyncEngine.MAX_COUNTER),
+    val ledger = SyncLedger(phase ?: SyncPhase.JOINING, maxOf(clock ?: 0L, merged.clock).coerceIn(0L, SettingsSyncEngine.MAX_COUNTER),
         merged.records, lastKnown, peers.rows.associateBy { it.id }, pending, o.optLong("lastSyncAt"),
         o.optString("adoptedFrom").takeIf { it.isNotBlank() })
     val damaged = phase == null || clock == null || known == null || !o.has("records") || records.damaged || peers.damaged ||

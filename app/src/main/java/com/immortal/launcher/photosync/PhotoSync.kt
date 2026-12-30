@@ -93,7 +93,12 @@ internal object PhotoSync {
   fun noteLocalChange() { main.removeCallbacks(changed); main.postDelayed(changed, CHANGE_DEBOUNCE_MS) }
 
   /** The file a peer may fetch for [hash], or null. */
-  fun fileFor(context: Context, hash: String): File? = lib(context)?.fileFor(hash)
+  fun fileFor(context: Context, hash: String): File? = try {
+    lib(context)?.fileFor(hash)
+  } catch (e: IOException) {
+    Log.w(TAG, "photo not served (${e.javaClass.simpleName})")
+    null
+  }
 
   // ---- Cycle: scan, signal ------------------------------------------------------------------------
 
@@ -118,7 +123,8 @@ internal object PhotoSync {
     peers[message.from] = peer
     worker.execute {
       val lib = lib(context) ?: return@execute
-      if (PhotoSyncIndex.digest(lib.index()) == signal.digest) {
+      val index = try { lib.index() } catch (e: IOException) { fail("signal", e); return@execute }
+      if (PhotoSyncIndex.digest(index) == signal.digest) {
         // Same album as that Portal: in sync now, so an older problem is no longer current.
         publish { it.copy(lastSyncAt = System.currentTimeMillis(), lastError = null) }
         return@execute

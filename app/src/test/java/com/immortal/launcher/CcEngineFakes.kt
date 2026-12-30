@@ -23,6 +23,8 @@ internal class FakeCcHost : CcHost {
   var test: CcPlan? = null
   val scenes = LinkedHashSet<String>()
   val savedPlans = ArrayList<CcPlan>()
+  /** A full disk: no plan can be stored. */
+  var full = false
   val alertPlans = ArrayList<CcBackgroundPolicy.Plan>()
   val banners = ArrayList<Pair<CcAlert, Boolean>>()
   var dots = 0
@@ -33,7 +35,10 @@ internal class FakeCcHost : CcHost {
   override fun haToken() = token
   override fun online() = online
   override fun loadPlan() = plan
-  override fun savePlan(plan: CcPlan): Boolean { this.plan = plan; savedPlans += plan; return true }
+  override fun savePlan(plan: CcPlan): Boolean {
+    if (full) return false
+    this.plan = plan; savedPlans += plan; return true
+  }
   override fun loadLastKnown() = persistedLastKnown
   override fun saveLastKnown(entities: Map<String, CcEntity>): Boolean { persistedLastKnown = entities; savedLastKnown += entities; return true }
   override fun dryRun() = dry

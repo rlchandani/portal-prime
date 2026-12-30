@@ -6,15 +6,22 @@
  */
 package com.immortal.launcher
 
+import android.content.Context
+import android.util.Log
+import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.mockito.Mockito
 
 class ControlCenterPlanTest {
+  @get:Rule val folder = TemporaryFolder()
   private val kitchen = CcRoom("kitchen", "Kitchen", CcRect(2, 2, 10, 8), devices = listOf(CcPlaced("light.k", 0.5f, 0.5f)))
   private val plan = CcPlan(listOf(CcFloor("g", "Ground", listOf(kitchen), listOf(CcOpening("binary_sensor.door", "kitchen", CcSide.S, 0.4f, 0.3f)))), 7L)
 
@@ -66,5 +73,21 @@ class ControlCenterPlanTest {
     assertEquals(older, CcPlanStore.newest(null, older))
     assertEquals(older, CcPlanStore.newest(older, null))
     assertNull(CcPlanStore.newest(null, null))
+  }
+
+  @Test fun aPlanThatCannotBeReadIsKeptBeforeTheNextOneIsSavedOverIt() {
+    val context = Mockito.mock(Context::class.java)
+    Mockito.`when`(context.filesDir).thenReturn(folder.root)
+    val file = File(folder.root, "control_center_plan.json")
+    val damaged = CcPlanJson.encode(plan).toString().dropLast(9)
+    file.writeText(damaged)
+    Mockito.mockStatic(Log::class.java).use {
+      assertNull(CcPlanStore.load(context))
+      assertFalse("Reading writes nothing", SavedFiles.aside(file).exists())
+      repeat(2) { assertTrue(CcPlanStore.save(context, plan)) }
+      assertEquals(plan, CcPlanStore.load(context))
+      assertEquals(damaged, SavedFiles.aside(file).readText())
+      assertTrue("It goes after thirty days", file.name in SavedFiles.NAMES)
+    }
   }
 }

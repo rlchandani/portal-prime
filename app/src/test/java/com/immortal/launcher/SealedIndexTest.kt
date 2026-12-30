@@ -10,6 +10,7 @@ package com.immortal.launcher
 import android.util.Log
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -157,6 +158,52 @@ class SealedIndexTest {
       assertFalse("Not collected in seven days", lost.exists())
     } finally {
       restart()
+    }
+  }
+
+  @Test fun `a clock behind at boot deletes no message that waits for a phone`() {
+    fun restart() = CallPhoneOutbox::class.java.getDeclaredField("cache").apply { isAccessible = true }.set(CallPhoneOutbox, null)
+    val context = PrefsPortal(folder.root).context
+    val dir = CallPhoneOutbox.dir(context)
+    val m = PhoneOutMessage("%016x".format(1), "ph0123456789abcdef", "Kitchen", 5_000, CallMessageCrypto.sealedLength(1_000), 1, false, now)
+    val file = sealed(dir, m.id, ".hpt")
+    val unlisted = sealed(dir, "%016x".format(2), ".hpt")
+    File(dir, "index.json").writeText(PhoneOutbox.encode(listOf(m)))
+    restart()
+    try {
+      for (behind in listOf(0L, SavedRows.CLOCK_SET_MS - 1)) CallPhoneOutbox.prune(context, behind)
+      assertEquals(listOf(m), CallPhoneOutbox.list(context))
+      assertTrue(file.exists() && unlisted.exists())
+      CallPhoneOutbox.prune(context, now)
+      assertEquals("The clock is set: as before", listOf(true, false), listOf(file, unlisted).map { it.exists() })
+      CallPhoneOutbox.prune(context, now + 8 * day)
+      assertFalse(file.exists())
+    } finally {
+      restart()
+    }
+  }
+
+  @Test fun `delete all leaves no message, no kept index and no key`() {
+    val context = PrefsPortal(folder.root).context
+    val dir = CallMessageStore.dir(context)
+    val received = message(1)
+    val sent = message(2).copy(outgoing = true, seen = true)
+    listOf(received, sent).forEach { sealed(dir, it.id) }
+    sealed(dir, message(3).id) // its row was lost with the damaged index
+    for (name in listOf("index.json", "index.json.unreadable", "key.bin")) File(dir, name).writeText("Secret")
+    @Suppress("UNCHECKED_CAST")
+    val listed = CallMessageStore::class.java.getDeclaredField("mutable").apply { isAccessible = true }.get(CallMessageStore)
+        as MutableStateFlow<List<CallMessage>>
+    listed.value = listOf(received, sent)
+    try {
+      CallMessageStore.deleteAll(context)
+      assertTrue(CallMessageStore.messages.value.isEmpty())
+      val left = dir.listFiles()!!.filterNot { it.name == "index.json" }
+      assertEquals(emptyList<String>(), left.map { it.name })
+      File(dir, "index.json").takeIf { it.exists() }?.let { assertEquals("Only a new, empty index", "[]", it.readText()) }
+      assertEquals(0L, CallMessageStore.bytesUsed(context))
+    } finally {
+      listed.value = emptyList()
     }
   }
 }

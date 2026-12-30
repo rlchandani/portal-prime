@@ -6,10 +6,14 @@
  */
 package com.immortal.launcher
 
+import android.util.Log
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.Mockito
 
 /** "Clear on every Portal" between simulated Portals: real storage, signed messages, and a clock each. */
 class MusicHistoryClearTest {
@@ -48,6 +52,42 @@ class MusicHistoryClearTest {
   }
 
   private fun later(ms: Long) { trueMs += ms }
+
+  private fun song(n: Int, at: Long = trueMs - n) = MusicPlay("vid0000000$n", "Secret song", "Artist", "", at, "Kitchen")
+  private fun store(prefs: ScreensaverTestPrefs, now: Long = trueMs) = MusicHistoryStore({ prefs }, { _, _ -> true }, { now }, { 0L })
+  private fun ids(store: MusicHistoryStore) = store.plays.value.map { it.videoId }.toSet()
+
+  @Test fun aSongFromAnotherPortalBeforeTheStartUpLoadDoesNotReplaceTheHistory() {
+    val prefs = ScreensaverTestPrefs(mapOf("plays_v1" to MusicHistoryCodec.encodeList(listOf(song(1), song(2)))))
+    store(prefs).receive(MusicHistoryCodec.PLAYED, MusicHistoryCodec.encodeWire(song(3)))
+    assertEquals(setOf("vid00000001", "vid00000002", "vid00000003"), ids(store(prefs).also { it.load() }))
+  }
+
+  @Test fun aClockBehindAtBootDoesNotEmptyTheHistory() {
+    val prefs = ScreensaverTestPrefs(mapOf("plays_v1" to MusicHistoryCodec.encodeList(listOf(song(1), song(2)))))
+    store(prefs, now = DAY).played(song(3, at = DAY))
+    assertEquals(setOf("vid00000001", "vid00000002", "vid00000003"), ids(store(prefs).also { it.load() }))
+    val ahead = MusicHistoryCodec.encodeList(listOf(song(1), song(2, at = trueMs + DAY)))
+    assertEquals("A play from the future still goes", listOf(song(1)), MusicHistoryCodec.decodeList(ahead, trueMs))
+  }
+
+  @Test fun aDamagedHistoryKeepsItsReadableSongsAndTheTextUntilSomethingIsRemoved() {
+    val raw = JSONArray().put(MusicHistoryCodec.encodeWire(song(1))).put("junk").put(MusicHistoryCodec.encodeWire(song(2))).toString()
+    fun forgets(act: MusicHistoryStore.() -> Unit) {
+      val prefs = ScreensaverTestPrefs(mapOf("plays_v1" to raw.dropLast(1)))
+      val store = store(prefs)
+      store.played(song(3))
+      assertEquals(setOf("vid00000001", "vid00000002", "vid00000003"), ids(store))
+      assertEquals(raw.dropLast(1), prefs.getString("plays_v1_damaged", null))
+      store.act()
+      assertNull(prefs.getString("plays_v1_damaged", null))
+    }
+    Mockito.mockStatic(Log::class.java).use {
+      forgets { clear() }
+      forgets { remove("vid00000001") }
+    }
+    assertTrue("It goes after thirty days", "music_history" to "plays_v1" in SavedRows.PLACES)
+  }
 
   @Test fun aPortalThatWasOffCatchesUpWithTheNextPlayElsewhere() {
     val a = Portal("a"); val b = Portal("b")

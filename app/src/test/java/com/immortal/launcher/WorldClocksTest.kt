@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.util.Log
 import java.util.Date
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
@@ -109,5 +110,27 @@ class WorldClocksTest {
     assertEquals("Yesterday", WorldClocks.day(at("2026-01-15T02:00:00Z"), la, tz("Asia/Tokyo")))
     // 23:30 in London (summer time) is 00:30 in Paris.
     assertEquals("Tomorrow", WorldClocks.day(at("2026-07-01T22:30:00Z"), tz("Europe/Paris"), tz("Europe/London")))
+  }
+
+  @Test fun damagedNamesAreKeptWhenTheNextNameIsSaved() {
+    val raw = "{\"America/New_York\":\"Mum\",\"Asia/Tokyo\":\"Ke"
+    fun damage() = prefs.edit().putString("world_clock_zones", "America/New_York,Asia/Tokyo").putString("world_clock_labels", raw).apply()
+    fun kept() = prefs.getString("world_clock_labels_damaged", null)
+    damage()
+    val clocks = WorldClocks.load(context)
+    assertEquals(listOf("Mum", null), clocks.map { it.name })
+    assertNull("Reading writes nothing", kept())
+    Mockito.mockStatic(Log::class.java).use {
+      WorldClocks.save(context, WorldClocks.rename(clocks, "Asia/Tokyo", "Ken"))
+      assertEquals(listOf("Mum", "Ken"), WorldClocks.load(context).map { it.name })
+      assertEquals(raw, kept())
+      assertTrue("It goes after thirty days", "immortal_settings" to "world_clock_labels" in SavedRows.PLACES)
+
+      WorldClocks.save(context, WorldClocks.remove(WorldClocks.load(context), "Asia/Tokyo"))
+      assertNull("The name goes with its clock", kept())
+      damage()
+      WorldClocks.save(context, WorldClocks.rename(clocks, "America/New_York", "Dad"))
+      assertNull("So does a replaced name", kept())
+    }
   }
 }

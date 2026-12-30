@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher.jarvis
 
+import com.immortal.launcher.PrefsPortal
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -19,12 +20,13 @@ class HearthpaneRoutinesTest {
   private var stored = listOf<HomeRoutine>()
   private val batches = mutableListOf<List<String>>()
   private var connected = true
+  private var full = false
   private var nextAlarm: String? = "tomorrow at 7 am"
   /** What each request does in the fake house. */
   private val house = mutableMapOf<String, HomeStepResult.Status>()
 
   private val tool = HearthpaneRoutines(
-      saved = { stored }, save = { stored = it },
+      saved = { stored }, save = { if (!full) stored = it; !full },
       home = { requests ->
         batches += requests
         if (!connected) HomeBatch(emptyList(), "Home Assistant isn't connected")
@@ -106,6 +108,29 @@ class HearthpaneRoutinesTest {
     assertEquals(listOf("turn off the bedroom lights"), batches.single())
     assertTrue(call("action" to "delete", "name" to "good night").getString("message").contains("back to"))
     assertFalse(call("action" to "delete", "name" to "good night").getBoolean("ok"))
+  }
+
+  @Test fun aRoutineThatCouldNotBeStoredIsNotCalledSavedOrDeleted() {
+    val steps = JSONArray(listOf("close the blinds"))
+    full = true
+    val made = call("action" to "create", "name" to "Movie night", "steps" to steps)
+    assertFalse(made.getBoolean("ok"))
+    assertEquals("The Movie night routine couldn't be saved. Try again in a moment.", made.getString("message"))
+    full = false
+    assertTrue(call("action" to "create", "name" to "Movie night", "steps" to steps).getBoolean("ok"))
+    full = true
+    val kept = call("action" to "delete", "name" to "movie night")
+    assertFalse(kept.getBoolean("ok"))
+    assertEquals("The Movie night routine couldn't be deleted. Try again in a moment.", kept.getString("message"))
+  }
+
+  @Test fun theStoreSaysWhenTheDiskRefusesAndKeepsWhatItHad() {
+    val portal = PrefsPortal()
+    val one = listOf(HomeRoutine("Movie night", listOf(RoutineStep.Quiet)))
+    assertTrue(HomeRoutines.save(portal.context, one))
+    portal.prefs("immortal_home_routines").failCommits = true
+    assertFalse(HomeRoutines.save(portal.context, emptyList()))
+    assertEquals(one, HomeRoutines.load(portal.context))
   }
 
   @Test fun badRoutinesAreRefused() {
