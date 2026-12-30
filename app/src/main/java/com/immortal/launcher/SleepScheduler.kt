@@ -90,6 +90,8 @@ object SleepScheduler {
   @Volatile private var sleepTimerAfterCall = false
   /** People talked on that call, and the timer hasn't asked since it ended. */
   @Volatile private var sleepTimerTalked = false
+  /** [CallInProgress.lastConnected] when the timer last asked; another one now is a call answered since. */
+  @Volatile private var sleepTimerLastConnected: String? = null
 
   /**
    * Turning the screen off ends a call, so it waits for one, but no longer than this: by then the call state is stuck.
@@ -437,8 +439,10 @@ object SleepScheduler {
       return
     }
     if (callFirst(context)) { // has its own limit, after which the screen does go off
+      val waited = sleepTimerAfterCall
       sleepTimerAfterCall = true
-      sleepTimerTalked = CallInProgress.connected
+      sleepTimerTalked = talking(context) || (waited && answeredSinceAsked())
+      sleepTimerLastConnected = CallInProgress.lastConnected
       retrySleepTimer(context)
       return
     }
@@ -457,9 +461,19 @@ object SleepScheduler {
    */
   private fun inUseAfterCall(): Boolean {
     if (!sleepTimerAfterCall || callWait != null) return false
-    val talked = sleepTimerTalked
+    val talked = sleepTimerTalked || answeredSinceAsked()
     sleepTimerTalked = false
+    sleepTimerLastConnected = CallInProgress.lastConnected
     return talked || (lastUserWakeAt > 0L && SleepElapsedTiming.clockTime() - lastUserWakeAt in 0 until WAKING_RETRY_MS)
+  }
+
+  private fun answeredSinceAsked(): Boolean = CallInProgress.lastConnected != sleepTimerLastConnected
+
+  /** On our call only once it is connected; another app's call is known by the audio mode alone, and its ring isn't one. */
+  private fun talking(context: Context): Boolean {
+    if (CallInProgress.id != null) return CallInProgress.connected
+    val mode = runCatching { context.getSystemService(AudioManager::class.java)?.mode }.getOrNull()
+    return mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION
   }
 
   private fun sleepTimerStartsOver() {

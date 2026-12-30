@@ -362,6 +362,49 @@ class CallKeepsScreenTest {
     timerEnds()
   }
 
+  @Test fun theSleepTimerLeavesATimeAfterACallOfAnotherApp() {
+    for (mode in listOf(AudioManager.MODE_IN_COMMUNICATION, AudioManager.MODE_IN_CALL)) {
+      device.effects.clear()
+      portal {
+        timer()
+        audioMode(mode)
+        timerAsksAgain("talking, mode $mode")
+        audioMode(AudioManager.MODE_NORMAL)
+        timerAsksAgain("just hung up, mode $mode")
+        timerEnds()
+      }
+    }
+  }
+
+  @Test fun aRingOfAnotherAppThatNobodyAnsweredLeavesNoTime() = portal {
+    timer()
+    audioMode(AudioManager.MODE_RINGTONE)
+    timerAsksAgain("ringing")
+    audioMode(AudioManager.MODE_NORMAL)
+    timerEnds()
+  }
+
+  /** Our call may set the audio mode before anybody answers. */
+  @Test fun ourOwnRingingCallIsNoTalkWhateverTheAudioModeSays() = portal {
+    timer()
+    audioMode(AudioManager.MODE_IN_COMMUNICATION)
+    ring("unanswered")
+    timerAsksAgain("ringing")
+    hangUp()
+    audioMode(AudioManager.MODE_NORMAL)
+    timerEnds()
+  }
+
+  @Test fun aCallAnsweredAndEndedBetweenTwoChecksCounts() = portal {
+    timer()
+    ring("short")
+    timerAsksAgain("ringing")
+    answered("short")
+    hangUp()
+    timerAsksAgain("just hung up")
+    timerEnds()
+  }
+
   @Test fun withoutACallATouchDoesNotHoldTheSleepTimer() = portal {
     elapsedMs += 20 * 24 * 60 * minuteMs
     timer()
