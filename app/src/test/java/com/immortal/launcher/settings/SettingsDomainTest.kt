@@ -626,6 +626,8 @@ class SettingsDomainTest {
             "CalendarWeekConfig",
             // ReminderLaterSettings.domain (Settings › Home Screen › Later buttons on a due reminder).
             "ReminderLaterConfig",
+            // BriefingDueSettings.domain (Settings › Alarms & Wake › Reminders and birthdays in the briefing).
+            "BriefingDueConfig",
             // BriefingSettings.domain (Settings › Alarms & Wake › Morning briefing).
             "BriefingConfig",
             // DoorbellSettings.domain (Settings › Home Assistant › Doorbell).

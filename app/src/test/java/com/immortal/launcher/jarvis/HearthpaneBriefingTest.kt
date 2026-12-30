@@ -6,11 +6,14 @@
  */
 package com.immortal.launcher.jarvis
 
+import com.immortal.launcher.BriefingDue
 import com.immortal.launcher.BriefingInputs
 import com.immortal.launcher.BriefingPart
 import com.immortal.launcher.BriefingPersonalInputs
+import com.immortal.launcher.BriefingReminder
 import com.immortal.launcher.BriefingWeather
 import com.immortal.launcher.CalendarFeed
+import com.immortal.launcher.CountdownConfig
 import com.immortal.launcher.GuestContent
 import java.util.Locale
 import java.util.TimeZone
@@ -67,6 +70,13 @@ class HearthpaneBriefingTest {
     val r = call()
     assertTrue(r.toString(), "starting with something private at 8:05" in r.getString("briefing"))
     assertFalse(r.toString(), "surprise" in r.toString() || "Town hall" in r.toString())
+  }
+
+  @Test fun remindersAndCountdownsOnThePageDoNotChangeTheText() {
+    val before = call().getString("briefing")
+    inputs = inputs.copy(due = BriefingDue(reminders = listOf(BriefingReminder("Bins out", now + hour)),
+        countdowns = listOf(CountdownConfig.Event(1L, "Grandma", "", 11, 17, 0))))
+    assertEquals(before, call().getString("briefing"))
   }
 
   @Test fun missingWeatherIsNoted() {

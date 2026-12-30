@@ -37,6 +37,9 @@ internal object BriefingLoader {
         routines = guarded("routines", emptyList()) { routines(app) },
         speakOn = settings.speak,
         quiet = guarded("quiet hours", true) { ChimeConfig.isQuietNow(app, BriefingPolicy.minuteOfDay(nowMs, zone)) },
+        due = BriefingDue.load(app,
+            reminders = { guarded("reminders", ReminderState()) { ReminderStore.current(app) } },
+            countdowns = { guarded("countdowns", emptyList()) { CountdownConfig.load(app) } }),
     )
   }
 

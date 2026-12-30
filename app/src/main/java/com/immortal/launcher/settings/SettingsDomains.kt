@@ -1574,7 +1574,8 @@ object SettingsDomains {
           WeatherFullSettings.domain,
           NewsSourceSettings.domain,
           CalendarWeekSettings.domain,
-          ReminderLaterSettings.domain)
+          ReminderLaterSettings.domain,
+          BriefingDueSettings.domain)
 
   /**
    * Domains that exist only so household sync can carry settings edited on their own picker

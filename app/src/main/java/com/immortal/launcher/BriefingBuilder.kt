@@ -23,6 +23,8 @@ internal object BriefingBuilder {
     val sections = listOfNotNull(
         weatherSection(inputs),
         if (inputs.calendarHidden) null else calendarSection(inputs, todayEvents),
+        BriefingDue.remindersSection(inputs),
+        BriefingDue.countdownsSection(inputs),
         if (inputs.listHidden) null else listSection(inputs.listItems),
         timersSection(inputs.timers),
         routine?.let { routineSection(it, inputs.use24Hour) },

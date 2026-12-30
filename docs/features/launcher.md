@@ -37,6 +37,10 @@ and is fully navigable by remote on the [Portal TV](portal-tv.md).
 - **Later buttons on a due reminder** (**Settings → Home Screen**, off by default, Experimental, per Portal) adds
   "In 10 min" and "In an hour" to the banner of a due reminder, wherever that banner may show the title. The new time
   goes to every Portal and the phone, and the reminder announces itself again then by the usual rules.
+- **Reminders and birthdays in the briefing** (**Settings → Alarms & Wake**, off by default, Experimental, per
+  Portal) adds two short sections to the household's Good morning page: Home reminders due today or overdue, and birthdays
+  and other countdowns that are today or tomorrow, three of each and then how many more. A person's reminders, and
+  anything marked private, never show there; nor does either section while guests are here. The spoken briefing is unchanged.
 - **Now-playing mini-player** — a compact cover-art + play/pause control that appears whenever
   something is playing on the device, sourced from the device's own media session
   (`NowPlayingHub`). It stays out of the way when nothing's playing. See
