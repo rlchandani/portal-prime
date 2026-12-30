@@ -138,12 +138,19 @@ object NewsFeed {
   internal fun parseDated(xml: String?): List<Pair<Headline, Long?>> =
       parse(xml.orEmpty()).map { it to it.publishedMs }
 
+  /** The feed an Atom entry was copied from; its own dates are not the article's. */
+  private val SOURCE_ELEMENT =
+      Regex("<source(?:\\s[^>]*)?(?<!/)>.*?</source>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+
   private fun publishedMs(block: String): Long? {
-    val raw = (firstTag(block, "pubDate") ?: firstTag(block, "published") ?: firstTag(block, "updated"))
+    val own = block.replace(SOURCE_ELEMENT, "")
+    val raw = (firstTag(own, "pubDate") ?: firstTag(own, "published") ?: firstTag(own, "updated"))
         ?.let { clean(it) } ?: return null
+    // Milliseconds inside the catch too: a year that parses can still be too large for them.
     return runCatching { java.time.ZonedDateTime.parse(raw, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME) }
         .recoverCatching { java.time.OffsetDateTime.parse(raw).toZonedDateTime() }
-        .getOrNull()?.toInstant()?.toEpochMilli()
+        .mapCatching { it.toInstant().toEpochMilli() }
+        .getOrNull()
   }
 
   /** All inner-text spans for `<tag …>…</tag>` occurrences (handles attributes on the open tag). */
@@ -153,13 +160,7 @@ object NewsFeed {
    */
   internal fun newestPublishedMs(xml: String?): Long? = runCatching {
     val blocks = extractBlocks(xml ?: return null, "item").ifEmpty { extractBlocks(xml, "entry") }
-    blocks.mapNotNull { block ->
-      val raw = (firstTag(block, "pubDate") ?: firstTag(block, "published") ?: firstTag(block, "updated"))
-          ?.let { clean(it) } ?: return@mapNotNull null
-      runCatching { java.time.ZonedDateTime.parse(raw, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME) }
-          .recoverCatching { java.time.OffsetDateTime.parse(raw).toZonedDateTime() }
-          .getOrNull()?.toInstant()?.toEpochMilli()
-    }.maxOrNull()
+    blocks.mapNotNull(::publishedMs).maxOrNull()
   }.getOrNull()
 
   private fun extractBlocks(xml: String, tag: String): List<String> {

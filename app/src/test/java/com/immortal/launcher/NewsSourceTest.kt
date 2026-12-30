@@ -53,6 +53,23 @@ class NewsSourceTest {
         NewsFeed.parse("<rss>$items</rss>").map { it.title })
   }
 
+  @Test fun aDateTooFarAwayCostsOnlyItsOwnAge() {
+    val xml = "<feed><entry><title>Far</title><updated>+999999999-12-31T00:00:00Z</updated></entry>" +
+        "<entry><title>Near</title><updated>2026-11-23T14:00:00Z</updated></entry></feed>"
+    assertEquals(listOf("Far" to null, "Near" to now - HOUR), NewsFeed.parse(xml).map { it.title to it.publishedMs })
+    assertEquals(now - HOUR, NewsFeed.newestPublishedMs(xml))
+  }
+
+  @Test fun theDateOfTheFeedAnEntryWasCopiedFromIsNotItsOwn() {
+    val copied = "<source><id>x</id><updated>2026-11-20T00:00:00Z</updated></source>"
+    val xml = "<feed><entry><title>Copied</title>$copied<updated>2026-11-23T14:00:00Z</updated></entry>" +
+        "<entry><title>Undated</title>$copied</entry></feed>"
+    assertEquals(listOf(now - HOUR, null), NewsFeed.parse(xml).map { it.publishedMs })
+    val rss = "<rss><item><title>A</title><source url=\"https://example.test/a\"/>" +
+        "<pubDate>Mon, 23 Nov 2026 13:00:00 GMT</pubDate></item></rss>"
+    assertEquals(listOf(now - 2 * HOUR), NewsFeed.parse(rss).map { it.publishedMs })
+  }
+
   // --- the source ---
 
   @Test fun theSourceIsTheFeedsNameElseItsSiteAndNeverMoreOfTheAddress() {
@@ -107,6 +124,29 @@ class NewsSourceTest {
     assertTrue("rows.take(maxRows)" in plain)
     assertTrue("learned.orEmpty(), maxRows)" in learned)
   }
+
+  @Test fun aRowDrawsItsSourceAndAgeWhenItIsGivenTheTime() {
+    val row = body("NewsSource.kt", "NewsHeadlineRow")
+    assertTrue("Off: the title alone", "NewsSourceLine(" !in row.substringBefore("return"))
+    assertTrue("On: the line under it", "NewsSourceLine(headline, time)" in row.substringAfter("return", ""))
+    val line = body("NewsSource.kt", "NewsSourceLine")
+    assertTrue("NewsSource.age(headline, time.value)" in line)
+    assertTrue("if (source != null) Text(source," in line)
+    assertTrue("if (age != null) Text(age," in line)
+  }
+
+  @Test fun noTimerRunsWhileTheSwitchIsOff() {
+    assertNull(NewsSource.tickMs(on = false))
+    assertEquals(60_000L, NewsSource.tickMs(on = true))
+    val time = body("NewsSource.kt", "rememberNewsSourceTime")
+    assertTrue("Off ends before the timer",
+        "produceHomeState(" in time.substringAfter("NewsSource.tickMs(on) ?: return null", ""))
+    assertFalse("produceHomeState(" in time.substringBefore("NewsSource.tickMs(on) ?: return null"))
+  }
+
+  @Test fun learnedTopicsCountTheirAgeFromTheSameMinute() =
+      assertTrue("InterestWidgets.age(row.publishedMs, sourceTime?.value ?: nowMs)" in
+          body("HomeInterestWidgets.kt", "LearnedNewsWidget"))
 
   // --- the switch ---
 

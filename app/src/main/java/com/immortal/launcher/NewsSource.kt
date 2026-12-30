@@ -39,6 +39,9 @@ internal object NewsSource {
   /** What follows the source: " · 2 h", or "2 h" without a source; null without a date or with one in the future. */
   fun age(headline: NewsFeed.Headline, nowMs: Long): String? =
       InterestWidgets.age(headline.publishedMs, nowMs)?.let { if (headline.source == null) it else " · $it" }
+
+  /** How often the ages move on; null with the switch off, when no timer may run. */
+  fun tickMs(on: Boolean): Long? = if (on) 60_000L else null
 }
 
 /** The time the ages are counted from, moving on every minute while Home is shown; null with the switch off. */
@@ -46,11 +49,11 @@ internal object NewsSource {
 internal fun rememberNewsSourceTime(): State<Long>? {
   // Followed live: it can be switched from the phone while Home is open.
   val on by rememberPreferenceSnapshot(NewsSourceConfig.PREFS) { NewsSourceConfig.load(it).enabled }
-  if (!on) return null
+  val tickMs = NewsSource.tickMs(on) ?: return null
   return produceHomeState(System.currentTimeMillis()) {
     while (true) {
       value = System.currentTimeMillis()
-      delay(NEWS_AGE_STEP_MS)
+      delay(tickMs)
     }
   }
 }
@@ -86,5 +89,3 @@ private fun NewsSourceLine(headline: NewsFeed.Headline, time: State<Long>) {
     if (age != null) Text(age, color = ApprovedHomePalette.Secondary, fontSize = 18.sp, lineHeight = 24.sp, maxLines = 1)
   }
 }
-
-private const val NEWS_AGE_STEP_MS = 60_000L

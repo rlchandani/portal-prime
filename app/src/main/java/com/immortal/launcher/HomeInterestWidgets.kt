@@ -349,7 +349,7 @@ internal fun LearnedNewsWidget(snap: InterestWidgetsHome.Snapshot, modifier: Mod
           Column(Modifier.weight(1f).tvFocusableRow { openArticle(row.headline.link) }) {
             Text(row.headline.title, color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 35.sp, maxLines = 2,
                 overflow = TextOverflow.Ellipsis)
-            val age = InterestWidgets.age(row.publishedMs, nowMs)
+            val age = InterestWidgets.age(row.publishedMs, sourceTime?.value ?: nowMs)
             LearnedProvenance(if (age != null) "${topic.label} · $age" else topic.label, Modifier.padding(top = 4.dp),
                 ink = ApprovedHomePalette.Secondary)
           }
