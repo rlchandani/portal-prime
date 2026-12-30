@@ -57,7 +57,7 @@ import androidx.compose.ui.unit.sp
 import com.immortal.launcher.ui.theme.PortalPrimeTheme
 
 /**
- * A friendly, non-technical guided tour of Immortal. Opened from the Help tile,
+ * A friendly, non-technical guided tour of Hearthpane (its pages are [helpPages]). Opened from the Help tile,
  * and shown once automatically on first launch. Plain language only — written for
  * someone who just wants to use their Portal, not a developer.
  *
@@ -82,81 +82,6 @@ class HelpActivity : ComponentActivity() {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_SEEN, true).apply()
   }
 }
-
-private data class HelpPage(
-    val title: String,
-    val body: String,
-    val linkLabel: String? = null,
-    val linkUrl: String? = null,
-)
-
-private val helpPages =
-    listOf(
-        HelpPage(
-            title = "Welcome to ${Brand.NAME}",
-            body =
-                "Your Portal has a second life. Hearthpane is a free, community-made home " +
-                    "screen, photo frame, and app store that keeps it useful now that it's no " +
-                    "longer supported. Here's a quick tour — it only takes a minute.",
-        ),
-        HelpPage(
-            title = "Finding your way around",
-            body =
-                "Use Home, Apps and Tools in the bottom dock. Open Settings with the gear " +
-                    "button at the top, then choose a category on the left and its controls on " +
-                    "the right. The Back and Forward arrows revisit settings pages. The Portal's " +
-                    "home button returns you to Hearthpane.",
-        ),
-        HelpPage(
-            title = "Making video calls",
-            body =
-                "Open Apps and choose Calls to reach the Portal's original home screen. " +
-                    "Choose the person and call type there. When you've finished, press the " +
-                    "Portal's home button to return to Hearthpane.",
-        ),
-        HelpPage(
-            title = "Your personal photo frame",
-            body =
-                "Open Settings, choose Photos & screensaver, then Photo sources to choose " +
-                    "your pictures. Use My photos & videos for a folder on your Portal, Shared " +
-                    "album link for a supported online album, or Connect your phone for uploads. " +
-                    "The photo-frame button beside the device name starts the screensaver.",
-        ),
-        HelpPage(
-            title = "Adding more apps",
-            body =
-                "Open Apps and choose App Store to browse apps for your Portal, including " +
-                    "browsers and media players. Return to Apps to open your installed apps. " +
-                    "Press and hold an app there for its management options.",
-        ),
-        HelpPage(
-            title = "Checking your device",
-            body =
-                "Normal Hearthpane setup enables the permissions needed for app installation " +
-                    "and controls. If something stops working, open Settings, choose Device, " +
-                    "then About & device health. Use Reconnect controls when offered, then " +
-                    "Check again. If a system permission is missing, rerun Hearthpane setup from " +
-                    "a connected computer. A restart alone doesn't always require setup again.",
-        ),
-        HelpPage(
-            title = "A few honest limits",
-            body =
-                "Hearthpane does a lot, but it can't do everything. Some apps that depend on " +
-                    "Google's services may not fully work, and we can't change the Portal's " +
-                    "built-in software. We focus on the things that work well and reliably — " +
-                    "and we're finding more all the time.",
-        ),
-        HelpPage(
-            title = "Built by fans, for fans",
-            body =
-                "Hearthpane is made by volunteers who didn't want these lovely devices to end " +
-                    "up in a drawer. We add new apps and features as the community creates " +
-                    "them. Want to help, suggest an app, or just say hello? Come find us on " +
-                    "GitHub.",
-            linkLabel = "Open our GitHub page",
-            linkUrl = "https://github.com/starbrightlab/immortal",
-        ),
-    )
 
 @Composable
 private fun HelpTour() {
