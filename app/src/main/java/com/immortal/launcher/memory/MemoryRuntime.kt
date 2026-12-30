@@ -205,19 +205,29 @@ internal class MemoryRuntime(
    */
   fun forgetScope(scope: MemoryScope): Boolean {
     val saved = synchronized(writing) {
-      synchronized(lock) {
-        val atMs = now()
-        profiles = profiles + (scope to MemoryLearner.forgotAll(scope, atMs))
-        unread = unread - scope // whatever the file has is to go
-        dirty = dirty + scope
-        removals = removals.withProfile(scope, atMs)
-        wipeCounts(scope)
-      }
+      synchronized(lock) { drop(scope) }
       writeChanged()
     }
     revisions.value++
     if (saved) profilesSaved()
     return synchronized(lock) { !removals.concerns(scope) }
+  }
+
+  /** [forgetScope] for the main thread: gone from memory at once, but on disk only after the [flush] that must follow. */
+  fun forgetScopeInMemory(scope: MemoryScope) {
+    synchronized(lock) { drop(scope) }
+    revisions.value++
+    scheduleWrite()
+  }
+
+  /** Under [lock]. */
+  private fun drop(scope: MemoryScope) {
+    val atMs = now()
+    profiles = profiles + (scope to MemoryLearner.forgotAll(scope, atMs))
+    unread = unread - scope // whatever the file has is to go
+    dirty = dirty + scope
+    removals = removals.withProfile(scope, atMs)
+    wipeCounts(scope)
   }
 
   /**
