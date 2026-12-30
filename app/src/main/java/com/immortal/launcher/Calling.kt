@@ -238,7 +238,7 @@ internal object Calling {
         kind = kind, whoCanCall = config.who, quiet = quiet,
         quietMode = config.quiet, dropInsOn = config.dropInsOn,
         dropInFromCaller = DropInGrid.policyFor(config.dropIns, from),
-        busy = state.value.call?.id?.let { it != ringId } == true,
+        busy = CallPolicy.busy(state.value.call?.id, ringId) { RoutineScheduler.inCall(context) },
         autoAnswer = autoAnswer && !move, fromPhone = fromPhone, phonesAllowed = config.phonesOn, move = move))
   }
 

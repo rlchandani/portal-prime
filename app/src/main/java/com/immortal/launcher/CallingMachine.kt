@@ -290,6 +290,8 @@ internal object CallMachine {
       is IncomingDecision.Reject -> CallStep(state, buildList {
         add(CallEffect.SendReply(e.id, e.peer.deviceId, d.reply))
         if (d.reply == CallReply.QUIET) add(CallEffect.Log(CallHistory.missed(e.id, e.peer, e.kind, e.now, CallEndReason.QUIET)))
+        // Another app's call; one of ours is answered above, and is kept as missed too.
+        if (d.reply == CallReply.BUSY) add(CallEffect.Log(CallHistory.missed(e.id, e.peer, e.kind, e.now, CallEndReason.BUSY)))
       })
       is IncomingDecision.Ring -> {
         val call = ActiveCall(e.id, e.peer, CallDirection.INCOMING, e.kind, e.video, CallPhase.RINGING, e.now, e.now,
