@@ -21,6 +21,7 @@ internal object CcAlertRelay {
   private const val TAG = "HearthpaneBanner"
   private const val PREFS = "hearthpane_cc_alert_gate"
   private const val KEY_OPEN_AT = "open_banner_at"
+  private const val KEY_COVER_AT = "cover_banner_at"
 
   @Volatile internal var clock: () -> Long = System::currentTimeMillis
   private val lock = Any()
@@ -52,7 +53,7 @@ internal object CcAlertRelay {
     val open = plan.openActive
     val quiet = ControlCenterBanners.quietNow(app)
     val screenOn = app.getSystemService(PowerManager::class.java)?.isInteractive == true
-    val step = CcBackgroundPolicy.openStep(plan, waiting, quiet, screenOn)
+    val step = CcBackgroundPolicy.openStep(plan, waiting, quiet, screenOn, sunrise = WakeLightState.current() != null)
     if (!dryRun) waiting = step.waiting
     if (!step.show) {
       if (dryRun) Log.i(TAG, "dry-run open banner n=${open.size} show=none waits=${step.waiting.size}")
@@ -65,7 +66,7 @@ internal object CcAlertRelay {
       if (dryRun) Log.i(TAG, "dry-run open banner n=${open.size} show=none sharedRoom=${settings.sharedRoom} appVisible=$appVisible")
       return
     }
-    if (!admit(app, dryRun) { it.admitOpen(now) }) {
+    if (!admit(app, dryRun) { it.admitOpen(now, step.bySensor) }) {
       if (dryRun) Log.i(TAG, "dry-run open banner n=${open.size} cooldown")
       return
     }
@@ -87,10 +88,11 @@ internal object CcAlertRelay {
       if (!r.show) Log.i(TAG, "dry-run gate ${r.reason.name.lowercase()}")
       return r.show
     }
-    val current = gate ?: CcAlertGate(openBannerAt = prefs(app).getLong(KEY_OPEN_AT, 0L))
+    val current = gate ?: CcAlertGate(openBannerAt = prefs(app).getLong(KEY_OPEN_AT, 0L), coverBannerAt = prefs(app).getLong(KEY_COVER_AT, 0L))
     val r = step(current)
     gate = r.gate
     if (r.gate.openBannerAt != current.openBannerAt) prefs(app).edit().putLong(KEY_OPEN_AT, r.gate.openBannerAt).apply()
+    if (r.gate.coverBannerAt != current.coverBannerAt) prefs(app).edit().putLong(KEY_COVER_AT, r.gate.coverBannerAt).apply()
     r.show
   }
 

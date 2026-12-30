@@ -154,10 +154,30 @@ class ControlCenterBackgroundAlertsTest {
   @Test fun openCover_byDay_andADoorSensorAtNight_wakeAsBefore() {
     assertEquals(CcBackgroundPolicy.OpenStep(show = true, wake = true, emptySet()), step(alerts(garage()), quiet = false))
     val door = alerts(sensor("pantry", "door", changedMinAgo = 15))
-    assertEquals(CcBackgroundPolicy.OpenStep(show = true, wake = true, emptySet()), step(door))
+    assertEquals(CcBackgroundPolicy.OpenStep(show = true, wake = true, emptySet(), bySensor = true), step(door))
     val cover = alerts(garage())
     val both = step(cover + door, seen = cover.map { it.id }.toSet(), waiting = cover.map { it.id }.toSet())
-    assertEquals(CcBackgroundPolicy.OpenStep(show = true, wake = true, emptySet()), both)
+    assertEquals(CcBackgroundPolicy.OpenStep(show = true, wake = true, emptySet(), bySensor = true), both)
+  }
+
+  @Test fun openCover_atNight_doesNotCostADoorSensorItsWarning() {
+    val garage = step(alerts(garage()), screenOn = true)
+    assertFalse(garage.bySensor)
+    val first = CcAlertGate().admitOpen(now, garage.bySensor)
+    assertTrue(first.show)
+    val door = step(alerts(sensor("back", "door", changedMinAgo = 15)))
+    val second = first.gate.admitOpen(now + 20 * min, door.bySensor)
+    assertTrue(second.show)
+    assertFalse("each once an hour", second.gate.admitOpen(now + 40 * min, bySensor = true).show)
+    assertFalse(second.gate.admitOpen(now + 40 * min, bySensor = false).show)
+    assertTrue(second.gate.admitOpen(now + 61 * min, bySensor = false).show)
+  }
+
+  @Test fun openCover_waitsWhileTheSunriseLightRuns() {
+    val open = alerts(garage())
+    val ids = open.map { it.id }.toSet()
+    val light = CcBackgroundPolicy.openStep(CcBackgroundPolicy.plan(open, ids), ids, quiet = false, screenOn = true, sunrise = true)
+    assertEquals(CcBackgroundPolicy.OpenStep(show = false, wake = false, ids), light)
   }
 
   @Test fun aGarageItsSensorReportsToo_isSaidOnce_andWakesAsTheSensorDid() {
