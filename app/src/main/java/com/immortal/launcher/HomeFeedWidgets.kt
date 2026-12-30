@@ -116,15 +116,25 @@ internal fun rememberHomeCrypto(): HomeCrypto {
   var coins by remember { mutableStateOf(CryptoConfig.load(context)) }
   // First read happens in the remember init above; only re-read on later resumes (an edit on return).
   OnResumeAfterFirstComposition { coins = CryptoConfig.load(context) }
-  val load = keptCryptoPrices(coins) { withContext(Dispatchers.IO) { CryptoFeed.load(context, coins) } }
+  val load = keptCryptoPrices(coins, online = { HomeConnectivity.isConnected(context) }) {
+    withContext(Dispatchers.IO) { CryptoFeed.load(context, coins) }
+  }
   return HomeCrypto(coins, load, rememberCryptoTime(load))
 }
 
-/** The latest prices of [coins]. Failures in a row are counted over a pause, so showing the page starts no new burst. */
+/**
+ * The latest prices of [coins]. Failures in a row are counted over a pause, so showing the page starts no new burst. A
+ * network that comes back ([online], looked at only after a failure) ends the wait at once, as in Stocks.
+ */
 @Composable
-internal fun keptCryptoPrices(coins: List<CryptoConfig.Coin>, load: suspend () -> CryptoLoad): CryptoLoad {
-  val misses = remember(coins) { mutableIntStateOf(0) }
-  val prices by produceHomeState<CryptoLoad>(initialValue = CryptoLoad.Loading, coins) {
+internal fun keptCryptoPrices(
+    coins: List<CryptoConfig.Coin>,
+    online: suspend () -> Boolean,
+    load: suspend () -> CryptoLoad,
+): CryptoLoad {
+  var returns by remember { mutableIntStateOf(0) }
+  val misses = remember(coins, returns) { mutableIntStateOf(0) }
+  val prices by produceHomeState<CryptoLoad>(initialValue = CryptoLoad.Loading, coins, returns) {
     while (true) {
       val read = load()
       value = read
@@ -132,6 +142,7 @@ internal fun keptCryptoPrices(coins: List<CryptoConfig.Coin>, load: suspend () -
       homeRefreshDelay(CryptoWidgetStatus.nextRefreshMs(misses.intValue))
     }
   }
+  OnNetworkReturn(failed = CryptoWidgetStatus.failed(prices), returns, online) { returns++ }
   return prices
 }
 
