@@ -58,11 +58,11 @@ internal class MusicHistoryStore(
     clearToRepeat()?.let { tell(MusicHistoryCodec.CHANGE, MusicHistoryCodec.encodeChange(MusicHistoryCodec.Change.ClearAgain(it))) }
   }
 
-  /** Here everything goes, also while the clock isn't set yet and every song seems to come from later. */
+  /** Here everything goes, also a song that seems to come from later because a clock is wrong. */
   fun clear() {
     val clear = MusicHistoryCodec.Change.Clear(now())
     apply(clear)
-    if (clear.atMs < SavedRows.CLOCK_SET_MS) change { emptyList() }
+    change { emptyList() }
     tell(MusicHistoryCodec.CHANGE, MusicHistoryCodec.encodeChange(clear))
   }
 

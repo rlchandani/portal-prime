@@ -200,7 +200,12 @@ internal class PhotoSyncLibrary(
       throw IOException("the album's record can't be read now (${e.javaClass.simpleName})")
     }
     loaded = true
-    if (raw.isNullOrBlank()) return
+    if (raw == null) return
+    if (raw.isBlank()) { // cut off before a byte was written
+      seenLost = true
+      unsaved = true
+      return
+    }
     val state = SavedRows.readMembers(raw) { it }
     val parts = state.rows.toMap()
     var damaged = state.damaged

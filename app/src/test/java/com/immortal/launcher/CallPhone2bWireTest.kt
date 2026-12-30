@@ -19,7 +19,7 @@ class CallPhone2bWireTest {
   private val phone = CallContact("ph0123456789abcdef", "Sam’s phone", kind = CallContact.Kind.PHONE)
   private val id = "0123456789abcdef"
   private val key = ByteArray(32) { it.toByte() }
-  private val now = 1_800_000_000_000L
+  private val now = SavedRows.CLOCK_SET_MS + 16L * 24 * 60 * 60_000
 
   private fun ringWith(members: JSONArray) = JSONObject().put("i", id).put("to", self).put("k", "c").put("v", true).put("fn", "Kitchen")
       .put("h", "192.168.1.20").put("p", 8723).put("g", members)

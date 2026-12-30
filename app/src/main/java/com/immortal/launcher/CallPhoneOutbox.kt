@@ -31,6 +31,8 @@ internal data class PhoneOutMessage(
     val audioOnly: Boolean,
     val atMs: Long,
     val callId: String? = null,
+    /** Its first date, while that is ahead of the clock ([SavedRows.dated]). Only on this Portal. */
+    val laterMs: Long? = null,
 )
 
 /**
@@ -59,7 +61,10 @@ internal object PhoneOutbox {
    * while the clock wasn't set yet, or ran ahead, gets its date once it is right ([SavedRows.dated]).
    */
   fun prune(list: List<PhoneOutMessage>, nowMs: Long): List<PhoneOutMessage> =
-      list.map { it.copy(atMs = SavedRows.dated(it.atMs, nowMs, KEEP_MS)) }.filter { nowMs - it.atMs <= KEEP_MS }
+      list.map { m ->
+        val date = SavedRows.dated(SavedRows.Dated(m.atMs, m.laterMs), nowMs, KEEP_MS)
+        m.copy(atMs = date.atMs, laterMs = date.laterMs)
+      }.filter { nowMs - it.atMs <= KEEP_MS }
 
   /** What this phone's poll lists (oldest first, so it collects in order). */
   fun forPhone(list: List<PhoneOutMessage>, phoneId: String): List<PhoneOutMessage> =
@@ -73,7 +78,7 @@ internal object PhoneOutbox {
       .put("z", m.sealedBytes).put("c", m.chunks).put("a", m.audioOnly).put("at", m.atMs).apply { m.callId?.let { put("ci", it) } }
 
   fun encode(list: List<PhoneOutMessage>): String = JSONArray(list.map { m ->
-    announce(m).put("p", m.phoneId)
+    announce(m).put("p", m.phoneId).apply { m.laterMs?.let { put("later", it) } }
   }).toString()
 
   /** Stored data is validated like wire data: anything malformed is dropped. */
@@ -90,7 +95,8 @@ internal object PhoneOutbox {
     val c = (o.opt("c") as? Number)?.toInt() ?: return null
     if (CallMessageCrypto.chunkCount(CallMessageCrypto.plainLength(z)) != c) return null
     val at = (o.opt("at") as? Number)?.toLong() ?: return null
-    return PhoneOutMessage(id, phone, name, ms, z, c, o.optBoolean("a"), at, o.optString("ci").takeIf(CallWire::isCallId))
+    return PhoneOutMessage(id, phone, name, ms, z, c, o.optBoolean("a"), at, o.optString("ci").takeIf(CallWire::isCallId),
+        (o.opt("later") as? Number)?.toLong())
   }
 }
 

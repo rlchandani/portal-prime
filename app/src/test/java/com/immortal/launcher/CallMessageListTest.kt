@@ -12,7 +12,7 @@ import org.junit.Test
 
 /** Recipient store rules: limits, dedupe, 30-day pruning, codec, inbox merge and copy. */
 class CallMessageListTest {
-  private val now = 1_800_000_000_000L
+  private val now = SavedRows.CLOCK_SET_MS + 16L * 24 * 60 * 60_000
   private val day = 24 * 60 * 60_000L
   private val free = 2L * 1024 * 1024 * 1024
   private fun msg(i: Int, at: Long = now, from: String = "11111111-1111-1111-1111-111111111111") =
@@ -60,6 +60,14 @@ class CallMessageListTest {
     assertTrue(CallMessageList.prune(dated, now + 31 * day).isEmpty())
     val beforeTheUpdate = msg(3, SavedRows.CLOCK_SET_MS - 29 * day)
     assertEquals("A right date stays", listOf(beforeTheUpdate), CallMessageList.prune(listOf(beforeTheUpdate), SavedRows.CLOCK_SET_MS))
+  }
+
+  @Test fun aMessageDatedAgainByAClockThatWasBehindGetsItsOwnDateBack() {
+    val sent = msg(1, now + 40 * day)
+    val dated = CallMessageList.decode(CallMessageList.encode(CallMessageList.prune(listOf(sent), now)))
+    assertEquals(now, dated.single().atMs)
+    assertEquals("The clock is right again", listOf(sent), CallMessageList.prune(dated, now + 41 * day))
+    assertTrue("It was the date that was wrong", CallMessageList.prune(dated, now + 31 * day).isEmpty())
   }
 
   @Test fun addReplacesTheSameIdAndMarksSeen() {

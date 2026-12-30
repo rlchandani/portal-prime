@@ -194,8 +194,12 @@ class PhotoSyncLibraryTest {
   }
 
   @Test fun aPhotoDeletedElsewhereGoesHereAlsoWhenItsFirstSeenTimeWasLost() {
-    val album = tmp.newFolder("album")
-    val state = File(tmp.root, "seen.json").apply { writeText("{\"tombs\":[],\"known\":[[\"b") }
+    for ((i, record) in listOf("{\"tombs\":[],\"known\":[[\"b", "").withIndex()) goesWithSeenLost("album$i", record)
+  }
+
+  private fun goesWithSeenLost(name: String, record: String) {
+    val album = tmp.newFolder(name)
+    val state = File(tmp.root, "$name.json").apply { writeText(record) }
     photo(album, "a.jpg", "one").setLastModified(1_000)
     val lib = library(album, state)
     Mockito.mockStatic(Log::class.java).use { lib.scan(5_000, true) }
