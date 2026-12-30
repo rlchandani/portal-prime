@@ -56,6 +56,18 @@ class SharedTimerMergeTest {
     assertEquals(SharedTimerState.CANCELLED, healed.timers.single().state)
   }
 
+  @Test fun theSameRingHeardFromAnotherRoomKeepsItsStart() {
+    val here = SharedTimerOps.ring(pasta, now, "a")!!
+    val there = SharedTimerOps.ring(pasta, now + 300_000L, "b")!!
+    val merged = SharedTimerMerge.merge(listOf(here), there)
+    assertEquals(Outcome.APPLIED, merged.outcome)
+    assertEquals("b", merged.timers.single().by)
+    assertEquals(listOf(pasta.id), SharedTimerMerge.unanswered(merged.timers, now + SharedTimer.RING_TIMEOUT_MS).map { it.id })
+    val again = SharedTimerOps.ring(SharedTimerOps.addMinute(there, now + 300_000L, "b")!!, now + 360_000L, "b")!!
+    assertEquals("a later ring is a new one", now + 360_000L,
+        SharedTimerMerge.merge(listOf(here), again).timers.single().changedAtMs)
+  }
+
   @Test fun tombstoneStopsALateOlderMessageFromRevivingTheTimer() {
     val stopped = SharedTimerOps.stop(SharedTimerOps.ring(pasta, now, "k")!!, now, "den")!!
     assertEquals(Outcome.STALE, SharedTimerMerge.merge(listOf(stopped), pasta).outcome)

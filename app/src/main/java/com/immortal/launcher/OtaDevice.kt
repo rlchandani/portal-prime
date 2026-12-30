@@ -54,7 +54,8 @@ internal object OtaDevice {
     val quiet = runCatching { DinnerQuiet.isQuiet(ChimeConfig.load(context), now, zone) }.getOrDefault(false)
     return OtaIdleSignals(
         musicPlaying = musicActive || NowPlayingHub.current?.state == PlaybackState.PLAYING,
-        inCall = RoutineScheduler.busy(context),
+        inCall = RoutineScheduler.busy(context) ||
+            OtaIdlePolicy.intercomHolds(LanAudioSessions.newestAgeMs(), pendingForMs),
         routineOnScreen = RoutineScreenState.ownsScreen(),
         sinceTouchMs = if (lastTouch > 0L) SystemClock.elapsedRealtime() - lastTouch else null,
         minuteOfDay = DinnerQuiet.minuteOfDay(now, zone),
