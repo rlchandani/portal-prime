@@ -56,7 +56,7 @@ internal object PhoneOutbox {
 
   /**
    * Drops what waited longer than [KEEP_MS]. One dated after [nowMs] stays: the clock can be behind at boot. One queued
-   * while the clock wasn't set yet gets its date once it is.
+   * while the clock wasn't set yet, or ran ahead, gets its date once it is right ([SavedRows.dated]).
    */
   fun prune(list: List<PhoneOutMessage>, nowMs: Long): List<PhoneOutMessage> =
       list.map { it.copy(atMs = SavedRows.dated(it.atMs, nowMs, KEEP_MS)) }.filter { nowMs - it.atMs <= KEEP_MS }

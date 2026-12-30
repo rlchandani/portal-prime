@@ -23,6 +23,7 @@ internal object SavedRows {
   private const val ASIDE = "_damaged"
   private const val ASIDE_AT = "_damaged_at"
   const val KEPT_MS = 30L * 24 * 60 * 60_000
+  private const val AHEAD_MS = 24L * 60 * 60_000
   /** 30 December 2026, when this was written: a clock before it isn't set yet (it can be behind at boot). */
   const val CLOCK_SET_MS = 1_798_588_800_000L
 
@@ -112,10 +113,11 @@ internal object SavedRows {
 
   /**
    * The date of something kept for [keepMs]. Dated while the clock wasn't set yet, it counts from now on once that is; a
-   * date less than [keepMs] before [CLOCK_SET_MS] may be right and stays.
+   * date less than [keepMs] before [CLOCK_SET_MS] may be right and stays. So does one up to a day ahead; further ahead
+   * the clock was wrong, and it would be kept far too long.
    */
   fun dated(atMs: Long, nowMs: Long, keepMs: Long): Long =
-      if (nowMs >= CLOCK_SET_MS && atMs < CLOCK_SET_MS - keepMs) nowMs else atMs
+      if (nowMs >= CLOCK_SET_MS && (atMs < CLOCK_SET_MS - keepMs || atMs > nowMs + AHEAD_MS)) nowMs else atMs
 
   /** Not for a backup: a kept text may have an address with its password. */
   fun isKept(key: String): Boolean = key.endsWith(ASIDE) || key.endsWith(ASIDE_AT)
