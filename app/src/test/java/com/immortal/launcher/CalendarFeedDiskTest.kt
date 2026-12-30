@@ -6,8 +6,9 @@
  */
 package com.immortal.launcher
 
+import com.immortal.launcher.youtube.YtKeystoreSecureStore
+import com.immortal.launcher.youtube.YtSecureStore
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import kotlinx.coroutines.CoroutineStart
@@ -20,7 +21,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 
 /** The last calendar after a restart without internet, and that nothing of it stays or shows where it shouldn't. */
@@ -47,12 +47,22 @@ class CalendarFeedDiskTest {
     root.deleteRecursively()
   }
 
-  /** The process dying: no `catch (e: Exception)` sees it. */
-  private class Died : Error()
+  private val keystore = FakeKeySource()
 
-  /** A new instance is a new process: nothing is remembered but the disk. */
-  private fun start(sync: (FileOutputStream) -> Unit = {}): CalendarFeedDisk =
-      CalendarFeedDisk({ dir }, { used }, { warnings += it }, { nowMs }, sync = sync)
+  private fun storeOf(file: File, sharing: () -> List<File>): YtSecureStore =
+      YtKeystoreSecureStore(file, "fixture", sharing, keystore.sealingKeys())
+
+  /** A new instance is a new process: nothing is remembered but the disk and the Keystore. */
+  private fun start(maxBytes: Int = CalendarFeedDisk.MAX_BYTES): CalendarFeedDisk =
+      CalendarFeedDisk({ dir }, { used }, { warnings += it }, { nowMs }, maxBytes, ::storeOf)
+
+  /** Reads as always, but nothing can be written. */
+  private fun startWithFullDisk(message: String = "no space"): CalendarFeedDisk =
+      CalendarFeedDisk({ dir }, { used }, { warnings += it }, { nowMs }, storeOf = { file, sharing ->
+        object : YtSecureStore by storeOf(file, sharing) {
+          override fun save(text: String): Unit = throw IOException(message)
+        }
+      })
 
   /** A restarted app's reader; [answer] null is no internet. */
   private fun reader(answer: String?): CalendarFeedReader {
@@ -114,7 +124,7 @@ class CalendarFeedDiskTest {
   }
 
   @Test fun theSizeLimitCountsBytes() {
-    val disk = CalendarFeedDisk({ dir }, { used }, { warnings += it }, { nowMs }, maxBytes = 6, sync = {})
+    val disk = start(maxBytes = 6)
     disk.put(url, "\u754C\u754C")
     assertEquals("\u754C\u754C", disk.get(url))
     disk.put(url, "\u754C\u754Cx")
@@ -157,6 +167,59 @@ class CalendarFeedDiskTest {
     nowMs += CalendarFeedDisk.MAX_AGE_MS
     start().tidy()
     assertEquals(emptyList<File>(), saved())
+  }
+
+  // --- how often it is written ---
+
+  /** Counts what reaches the disk. */
+  private fun counting(writes: MutableList<Long>): CalendarFeedDisk =
+      CalendarFeedDisk({ dir }, { used }, { warnings += it }, { nowMs }, storeOf = { file, sharing ->
+        object : YtSecureStore by storeOf(file, sharing) {
+          override fun save(text: String) {
+            writes += nowMs
+            storeOf(file, sharing).save(text)
+          }
+        }
+      })
+
+  @Test fun theSameCalendarIsWrittenEverySixHoursAndAChangedOneAtOnce() {
+    val beginMs = nowMs
+    val hour = 60 * 60_000L
+    val writes = mutableListOf<Long>()
+    val disk = counting(writes)
+    for (half in 0..24) { nowMs = beginMs + half * hour / 2; disk.put(url, feed) }
+    assertEquals(listOf(0L, 6L, 12L), writes.map { (it - beginMs) / hour })
+    disk.put(url, feed.replace("T14", "T13"))
+    assertEquals("as long as before, but another", 4, writes.size)
+    disk.put(other, feed)
+    assertEquals("another calendar", 5, writes.size)
+    nowMs -= 1L
+    disk.put(other, feed)
+    assertEquals("the clock was set back", 6, writes.size)
+  }
+
+  @Test fun aCalendarThatWasNotWrittenAgainIsStillGivenUpAfterADay() {
+    val beginMs = nowMs
+    val disk = start()
+    disk.put(url, feed)
+    nowMs = beginMs + CalendarFeedDisk.REWRITE_MS - 1
+    disk.put(url, feed)
+    nowMs = beginMs + CalendarFeedDisk.MAX_AGE_MS - 1
+    assertEquals(feed, disk.get(url))
+    nowMs = beginMs + CalendarFeedDisk.MAX_AGE_MS
+    assertNull(disk.get(url))
+  }
+
+  @Test fun aFileThatIsGoneIsWrittenAgainAtOnce() {
+    val disk = start()
+    disk.put(url, feed)
+    saved().single().delete() // Android may empty the cache folder
+    disk.put(url, feed)
+    assertEquals(feed, disk.get(url))
+    saved().single().writeText("damaged")
+    assertNull(disk.get(url))
+    disk.put(url, feed)
+    assertEquals(feed, disk.get(url))
   }
 
   // --- several calendars ---
@@ -248,43 +311,97 @@ class CalendarFeedDiskTest {
 
   // --- damage ---
 
-  @Test fun halfAFileOrAChangedOneCountsAsNone() {
+  @Test fun halfAFileOrAChangedOneCountsAsNoneAndGoes() {
     val disk = start()
     disk.put(url, feed)
-    val file = saved().single()
-    val whole = file.readBytes()
-    val changed = whole.copyOf().also { it[whole.size - 5] = 'x'.code.toByte() }
+    val whole = saved().single().readBytes()
+    val changed = whole.copyOf().also { it[whole.size - 5] = (it[whole.size - 5] + 1).toByte() }
     for (bytes in listOf(whole.copyOf(whole.size / 2), whole.copyOf(3), ByteArray(0), whole + 1, changed)) {
-      file.writeBytes(bytes)
+      disk.put(url, feed)
+      saved().single().writeBytes(bytes)
       assertNull(disk.get(url))
+      assertEquals(emptyList<File>(), saved())
     }
     assertEquals(5, warnings.size)
     disk.put(url, feed)
     assertEquals(feed, disk.get(url))
   }
 
-  @Test fun dyingWhileSavingKeepsTheOlderFileAndTheHalfOneGoes() {
+  @Test fun aSealedTextOfAnotherKindCountsAsNone() {
     start().put(url, feed)
-    try {
-      start(sync = { throw Died() }).put(url, "newer")
-      fail("died")
-    } catch (expected: Died) {
-      assertEquals(2, saved().size)
+    for (text in listOf("", "calendar", "$nowMs\n5\nnot base64!", "$nowMs\n9\n", "$nowMs\n-1\n", "\n\n")) {
+      start().put(url, feed)
+      val file = saved().single()
+      storeOf(file) { listOf(file) }.save(text)
+      assertNull(text, start().get(url))
+      assertEquals(emptyList<File>(), saved())
     }
-    val restarted = start()
-    assertEquals(feed, restarted.get(url))
-    restarted.tidy()
-    assertEquals(1, saved().size)
-    assertEquals(feed, restarted.get(url))
+  }
+
+  @Test fun aHalfWrittenFileAndTheUnsealedOnesOfTheFirstVersionGo() {
+    val disk = start()
+    disk.put(url, feed)
+    val good = saved().single()
+    File(dir, good.name + ".tmp").writeText("half")
+    File(dir, good.name.substringBefore('.')).writeText(feed)
+    used = CalendarAddresses(listOf(url), complete = false)
+    disk.tidy()
+    assertEquals("also while the people here aren't read", listOf(good), saved())
+    assertEquals(feed, disk.get(url))
   }
 
   @Test fun aFullDiskStillShowsTheCalendarThatWasRead() {
-    val disk = start(sync = { throw IOException("no space") })
+    val disk = startWithFullDisk()
     val result = CalendarFeedReader({ feed }, disk = { disk }).read(url, nowMs, 45)
     assertFalse(result.unavailable)
     assertEquals(listOf("Dentist"), titles(result))
     assertEquals(emptyList<File>(), saved())
     assertEquals(listOf("a calendar was not saved (IOException)"), warnings)
+  }
+
+  // --- sealed ---
+
+  @Test fun nothingOfTheCalendarCanBeReadInItsFile() {
+    start().put(url, feed)
+    val text = String(saved().single().readBytes(), Charsets.ISO_8859_1)
+    val packed = java.util.Base64.getEncoder().encodeToString(byteArrayOf(0x1f, 0x8b.toByte(), 8)) // how a compressed text begins
+    for (plain in listOf("Dentist", "VCALENDAR", nowMs.toString(), packed)) assertFalse(plain, plain in text)
+  }
+
+  @Test fun aLostKeyIsNoSavedCalendarAndTheNextDownloadIsKeptAgain() {
+    start().put(url, feed)
+    keystore.keys.clear()
+    val lost = read(null)
+    assertTrue(lost.unavailable)
+    assertTrue(lost.events.isEmpty())
+    assertEquals(emptyList<File>(), saved())
+    read(feed)
+    assertEquals(listOf("Dentist"), titles(read(null)))
+  }
+
+  @Test fun aKeystoreThatDoesNotAnswerNeitherCrashesNorHidesAGoodDownload() {
+    start().put(url, feed)
+    keystore.unreachable = true
+    assertTrue(read(null).events.isEmpty())
+    assertEquals(emptyList<File>(), saved())
+    assertEquals(listOf("Dentist"), titles(read(feed)))
+    keystore.unreachable = false
+    keystore.failing = true
+    assertEquals(listOf("Dentist"), titles(read(feed)))
+    assertTrue("$warnings", warnings.none { "secret detail" in it })
+  }
+
+  @Test fun aReaderThatIsStoppedWhileItWaitsForTheKeyDeletesNothing() {
+    start().put(url, feed)
+    val stopped = CalendarFeedDisk({ dir }, { used }, { warnings += it }, { nowMs }, storeOf = { file, sharing ->
+      object : YtSecureStore by storeOf(file, sharing) {
+        override fun load(): String? = throw InterruptedException()
+      }
+    })
+    assertNull(stopped.get(url))
+    assertTrue("the thread still knows", Thread.interrupted())
+    assertEquals(feed, start().get(url))
+    assertEquals(emptyList<String>(), warnings)
   }
 
   // --- the address is a secret ---
@@ -298,7 +415,7 @@ class CalendarFeedDiskTest {
     file.writeBytes(whole.copyOf(10))
     disk.get(url)
     CalendarFeedDisk({ dir }, { throw IllegalStateException(url) }, { warnings += it }, { nowMs }).run { put(url, feed); tidy() }
-    start(sync = { throw IOException(url) }).put(url, feed)
+    startWithFullDisk(message = url).put(url, feed)
     assertEquals("each of the four says something", 4, warnings.size)
     texts += warnings
     for (secret in listOf(url, "private-token", "calendar.example", "basic.ics")) {

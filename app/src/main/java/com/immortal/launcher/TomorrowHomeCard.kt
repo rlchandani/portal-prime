@@ -113,7 +113,8 @@ internal data class TomorrowForecast(val day: Tomorrow.DayWeather?)
 /** How the sheet reads its parts; each leaves the main thread by itself. [wait] is the pause between two reads. */
 internal class TomorrowReads(
     val events: suspend () -> Tomorrow.Events,
-    val weather: suspend () -> Tomorrow.DayWeather?,
+    /** Null is a failure; a forecast without tomorrow is an answer. */
+    val weather: suspend () -> TomorrowForecast?,
     val alarm: suspend () -> String,
     val wait: suspend (Long) -> Unit = { delay(it) },
 )
@@ -134,7 +135,7 @@ internal fun rememberTomorrowFacts(day: TomorrowDay, resumes: Int, armed: Any?, 
   }
   val weather = rememberTomorrowRead<TomorrowForecast>(day, resumes, reads.wait) { shown ->
     val read = reads.weather()
-    TomorrowRead(TomorrowForecast(read ?: shown?.day), failed = read == null)
+    TomorrowRead(TomorrowForecast(read?.day ?: shown?.day), failed = read == null)
   }
   var alarm by remember(day) { mutableStateOf<String?>(null) }
   LaunchedEffect(day, resumes, armed) {
