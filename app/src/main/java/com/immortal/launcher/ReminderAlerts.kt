@@ -75,13 +75,13 @@ internal object ReminderAlerts {
 
   /**
    * Puts [a]'s reminder off (any thread but main: it writes the store). The banner leaves by itself once the store has
-   * the new time ([onChanged]). False when it couldn't be moved and is still due, so the banner has to say so.
+   * the new time ([onChanged]); a refusal is for the banner to tell ([ReminderBannerState.answered]).
    */
-  fun later(context: Context, a: Alert, later: ReminderLater): Boolean {
-    val code = runCatching { RemindersFeature.later(context, a.moment, later.delayMs) }
-        .fold({ (it as? ReminderResult.Refused)?.code }, { it.javaClass.simpleName }) ?: return true
-    Log.w(TAG, "reminder not put off: $code")
-    return code == ReminderOps.MOVED || code == "unknown_reminder"
+  fun later(context: Context, a: Alert, later: ReminderLater): ReminderResult {
+    val r = runCatching { RemindersFeature.later(context, a.moment, later.delayMs) }
+        .getOrElse { ReminderResult.Refused(it.javaClass.simpleName) }
+    if (r is ReminderResult.Refused) Log.w(TAG, "reminder not put off: ${r.code}")
+    return r
   }
 
   /** Whether the banner may show [r]'s title right now. */

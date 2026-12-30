@@ -58,11 +58,30 @@ class ReminderLaterTest {
     assertEquals(ReminderResult.Refused("unknown_reminder"), later(ReminderState()))
   }
 
-  @Test fun aRefusedTapLeavesTheBannerUp() {
+  @Test fun aRefusedTapLeavesTheBannerUpAndSaysSoUntilOneWorks() {
     val s = stateOf(bins)
     val up = ReminderTurns().check(s, NOW)
-    assertEquals(ReminderResult.Refused("invalid_reminder"), later(s, at = Long.MAX_VALUE / 2))
+    val refused = later(s, at = Long.MAX_VALUE / 2)
+    assertEquals(ReminderResult.Refused("invalid_reminder"), refused)
     assertEquals(up, up.check(s, NOW + MINUTE))
+    val banner = ReminderBannerState(ready = true).answered(refused)
+    assertTrue(banner.failed)
+    assertTrue(banner.answered(ReminderResult.Refused("companion_storage_unavailable")).failed)
+    assertFalse(banner.answered(later(s)).failed)
+  }
+
+  @Test fun aTapOnAReminderAlreadyMovedOrGoneIsNoFailure() {
+    val moved = later(later(stateOf(bins)).ok().state)
+    for (r in listOf(moved, later(ReminderState()))) assertFalse(ReminderBannerState(ready = true).answered(r).failed)
+  }
+
+  @Test fun aTapCountsOnlyOnceTheBannerHasAppeared() {
+    var taps = 0
+    val appearing = ReminderBannerState()
+    appearing.tap { taps++ }
+    assertEquals("the second half of a double tap", 0, taps)
+    appearing.copy(ready = true).tap { taps++ }
+    assertEquals(1, taps)
   }
 
   @Test fun itLeavesTheBannerAndIsAnnouncedOnceAtTheNewTime() {
@@ -85,12 +104,13 @@ class ReminderLaterTest {
     val due = merged.reminders.getValue(bins.id).dueMs!!
     for (own in listOf(kitchen, office)) {
       var turns = ReminderTurns().check(stateOf(bins), NOW).check(own, NOW + MINUTE)
-      val shown = mutableSetOf<ReminderMoment>()
+      val shown = mutableListOf<ReminderMoment>()
       for (minute in 2L..70L) {
-        turns = turns.check(merged, NOW + minute * MINUTE)
-        turns.shown?.let { shown += it.moment }
+        val next = turns.check(merged, NOW + minute * MINUTE)
+        next.shown?.takeIf { it != turns.shown }?.let { shown += it.moment }
+        turns = next
       }
-      assertEquals(setOf(ReminderMoment(bins.id, due)), shown)
+      assertEquals(listOf(ReminderMoment(bins.id, due)), shown)
     }
   }
 
@@ -113,12 +133,14 @@ class ReminderLaterTest {
     assertTrue(ReminderLater.offered(on = true, showTitle = hidden).isEmpty())
   }
 
-  /** The banner is Compose, so what it does with a refusal is read from its source. */
-  @Test fun theBannerSaysWhenItCouldNotBeMoved() {
+  /** The banner is Compose, so that every button asks the guard, and that the refusal is shown, is read from its source. */
+  @Test fun everyButtonOfTheBannerAsksTheGuard() {
     val banner = listOf(File("src/main/java"), File("app/src/main/java")).first { it.exists() }
         .resolve("com/immortal/launcher/ReminderAlertBanner.kt").readText()
-    assertTrue("failed = !withContext(Dispatchers.IO) { ReminderAlerts.later(context, a, choice) }" in banner)
-    assertTrue("if (failed && choices.isNotEmpty()) Text(" in banner)
+    val buttons = Regex("""ApprovedHome(Pill|Text)Button\([^)]*\) \{\s*(\S+)""").findAll(banner).map { it.groupValues[2] }.toList()
+    assertEquals(listOf("banner.tap", "banner.tap", "banner.tap"), buttons)
+    assertTrue("banner = banner.answered(result)" in banner)
+    assertTrue("if (banner.failed && choices.isNotEmpty()) Text(" in banner)
   }
 
   // --- the switch ---

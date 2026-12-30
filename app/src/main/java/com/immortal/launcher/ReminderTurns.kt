@@ -24,7 +24,8 @@ internal data class ReminderMoment(val id: String, val dueMs: Long) {
 
 /**
  * The due reminders of this Portal: the one on the banner, those waiting behind it, and the [ReminderDue.key]s of
- * those that have been on the banner. A waiting one isn't among these, so after a restart it is still due. Pure; [ReminderAlerts] keeps it and makes the sound.
+ * those that have been on the banner. A waiting one isn't among these, so after a restart it is still due.
+ * Pure; [ReminderAlerts] keeps it and makes the sound.
  */
 internal data class ReminderTurns(
     val shown: ReminderAlerts.Alert? = null,
