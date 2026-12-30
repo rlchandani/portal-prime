@@ -27,6 +27,14 @@ class MqttPublisherLifecycleTest {
   private val closed = CountDownLatch(1)
   private val client = Mockito.mock(MqttClient::class.java)
 
+  /** Stubbed once: a second round in one test must not stub what the first round's close thread still calls. */
+  init {
+    Mockito.doAnswer { sent += "${it.getArgument<String>(0)}=${it.getArgument<String>(1)}"; null }.`when`(client)
+        .publish(Mockito.anyString(), Mockito.anyString(), Mockito.anyBoolean())
+    Mockito.doAnswer { sent += "DISCONNECT"; null }.`when`(client).disconnect()
+    Mockito.doAnswer { closed.countDown(); null }.`when`(client).close()
+  }
+
   private fun withPublisher(adopted: Boolean = true, block: (MqttPublisher) -> Unit) {
     val prefs = Mockito.mock(SharedPreferences::class.java)
     Mockito.`when`(prefs.getString(Mockito.anyString(), Mockito.any())).thenAnswer {
@@ -47,10 +55,6 @@ class MqttPublisherLifecycleTest {
     }
     val context = Mockito.mock(Context::class.java)
     Mockito.`when`(context.getSharedPreferences(Mockito.anyString(), Mockito.anyInt())).thenReturn(prefs)
-    Mockito.doAnswer { sent += "${it.getArgument<String>(0)}=${it.getArgument<String>(1)}"; null }.`when`(client)
-        .publish(Mockito.anyString(), Mockito.anyString(), Mockito.anyBoolean())
-    Mockito.doAnswer { sent += "DISCONNECT"; null }.`when`(client).disconnect()
-    Mockito.doAnswer { closed.countDown(); null }.`when`(client).close()
     stored["host"] = "broker"
     Mockito.mockStatic(Log::class.java).use {
       Mockito.mockStatic(Looper::class.java).use { loops ->
