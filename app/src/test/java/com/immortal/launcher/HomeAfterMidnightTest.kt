@@ -6,32 +6,18 @@
  */
 package com.immortal.launcher
 
-import android.os.Trace
-import android.util.Log
-import androidx.compose.runtime.AbstractApplier
-import androidx.compose.runtime.BroadcastFrameClock
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Composition
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.snapshots.Snapshot
 import java.io.File
 import java.time.ZonedDateTime
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.mockito.Mockito
 
 /** Home left open over midnight: the same downloaded events, read by a clock that moves on. */
 class HomeAfterMidnightTest {
@@ -60,7 +46,7 @@ class HomeAfterMidnightTest {
         event("2026-12-31T09:00:00Z", "2026-12-31T10:00:00Z", "Dentist"))
     val clock = mutableStateOf(Date(ms("2026-12-30T23:56:00Z")))
     val drawn = mutableListOf<List<String>>()
-    composed({
+    HomeComposition().run({
       drawn.add(rememberByMinute(clock, state.events) { state.rowsAt(it) }.value.map { "${it.title}: ${it.kicker}" })
     }) { settle ->
       settle()
@@ -79,7 +65,7 @@ class HomeAfterMidnightTest {
     val clock = mutableStateOf(Date(ms("2026-12-30T12:00:00Z")))
     val state = mutableStateOf(card())
     var drawn = listOf("nothing composed")
-    composed({
+    HomeComposition().run({
       val current = state.value
       drawn = rememberByMinute(clock, current.events) { current.rowsAt(it) }.value.map { it.title }
     }) { settle ->
@@ -192,7 +178,7 @@ class HomeAfterMidnightTest {
     val trip = CountdownConfig.Event(1L, "Trip", "", month = 12, day = 31, year = 2026)
     val clock = mutableStateOf(Date(ms("2026-12-30T23:58:00Z")))
     val read = mutableListOf<String>()
-    composed({
+    HomeComposition().run({
       val day = rememberByMinute(clock) { WallClockDay.of(it, utc) }.value
       LaunchedEffect(day) {
         read.add(trip.phrase(Calendar.getInstance(utc).apply { time = clock.value }))
@@ -214,45 +200,6 @@ class HomeAfterMidnightTest {
     val today = File(root, "HomeTodayWidget.kt").readText()
     assertTrue("rememberByMinute(clock, calendarRead, use24)" in today)
     assertTrue("LaunchedEffect(resumes, use24, alarmLedger?.armed, day)" in today)
-  }
-
-  // --- a composition without a screen ---
-
-  private object NoNodes : AbstractApplier<Unit>(Unit) {
-    override fun insertTopDown(index: Int, instance: Unit) = Unit
-    override fun insertBottomUp(index: Int, instance: Unit) = Unit
-    override fun remove(index: Int, count: Int) = Unit
-    override fun move(from: Int, to: Int, count: Int) = Unit
-    override fun onClear() = Unit
-  }
-
-  /** Composes [content] on this thread; [test] gets "let everything settle". */
-  private fun composed(content: @Composable () -> Unit, test: suspend (suspend () -> Unit) -> Unit) {
-    Mockito.mockStatic(Trace::class.java).use { Mockito.mockStatic(Log::class.java).use {
-      runBlocking {
-        val frames = BroadcastFrameClock()
-        withContext(frames) {
-          val recomposer = Recomposer(coroutineContext)
-          val runner = launch(start = CoroutineStart.UNDISPATCHED) { recomposer.runRecomposeAndApplyChanges() }
-          val composition = Composition(NoNodes, recomposer)
-          try {
-            composition.setContent(content)
-            test {
-              repeat(20) {
-                Snapshot.sendApplyNotifications()
-                yield()
-                frames.sendFrame(0L)
-                yield()
-              }
-            }
-          } finally {
-            composition.dispose()
-            recomposer.cancel()
-            runner.cancel()
-          }
-        }
-      }
-    } }
   }
 
   private companion object {
