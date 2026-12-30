@@ -34,9 +34,15 @@ internal object ControlCenter {
   fun state(context: Context): StateFlow<CcUiState> = engine(context).flow
 
   /** App start: keep the background alert subscription if this Portal shows banners. */
-  fun install(context: Context) = engine(context).install()
+  fun install(context: Context) {
+    CcClock.follow(context) // so the first screen is already composed with the household's format
+    engine(context).install()
+  }
 
-  fun setVisible(context: Context, visible: Boolean) = engine(context).setVisible(visible)
+  fun setVisible(context: Context, visible: Boolean) {
+    if (visible) CcClock.follow(context) // before the engine publishes the times this screen opens with
+    engine(context).setVisible(visible)
+  }
 
   /** HA address/token or Control Center settings changed. */
   fun restart(context: Context) = engine(context).restartWithSettings()
@@ -64,7 +70,10 @@ internal object ControlCenter {
    * [CcRemoteWatch.LEASE_MS] more. Banners, plan models and the Home dot still follow this
    * Portal's own screen only. When the last lease lapses the socket drops back to background.
    */
-  fun remoteWatch(context: Context) = engine(context).remoteWatch()
+  fun remoteWatch(context: Context) {
+    CcClock.follow(context) // the phone gets the same times, also when no screen here was ever opened
+    engine(context).remoteWatch()
+  }
 
   /**
    * Sends a paired phone's call. [CcPhonePolicy] has already passed it (with the household's asks

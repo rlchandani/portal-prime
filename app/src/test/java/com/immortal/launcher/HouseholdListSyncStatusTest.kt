@@ -33,10 +33,10 @@ class HouseholdListSyncStatusTest {
   @Test fun offline_showsWhenTheListIsFrom() {
     val s = status(base.copy(online = false, lastUpAt = at804))
     assertEquals(Kind.OFFLINE, s.kind)
-    assertEquals("Not synced. Showing the list from 8:04.", s.short)
+    assertEquals("Not synced. Showing the list from 8:04 AM.", s.short)
     val evening = base.copy(online = false, lastUpAt = at804 + 11 * 3_600_000 + 60_000)
     assertEquals("Not synced since 19:05", HouseholdListSyncStatus.compute(evening, now, use24 = true, zone = zone).long)
-    assertEquals("Not synced since 7:05", status(evening).long)
+    assertEquals("Not synced since 7:05 PM", status(evening).long)
   }
 
   @Test fun failing_countsDownToTheRetry() {

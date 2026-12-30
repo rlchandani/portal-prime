@@ -6,7 +6,6 @@
  */
 package com.immortal.launcher
 
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -19,7 +18,7 @@ internal object HouseholdListTime {
         set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
 
   private fun fmt(pattern: String, ms: Long, zone: TimeZone) =
-      SimpleDateFormat(pattern, Locale.US).apply { timeZone = zone }.format(Date(ms))
+      CcDateFormats.formatter(pattern, Locale.US).apply { timeZone = zone }.format(Date(ms))
 
   /** Row meta: "just now", "6:29 AM", "yesterday", "Monday". */
   fun short(ms: Long, now: Long, use24: Boolean, zone: TimeZone = TimeZone.getDefault()): String {
