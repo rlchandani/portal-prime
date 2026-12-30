@@ -55,6 +55,13 @@ class SharedTimerWireTest {
     assertFalse("only a ring has an age", SharedTimerWire.encode(pasta, sentAt).has("age"))
   }
 
+  @Test fun anEndingSaysHowLongAgoItWas() {
+    val ended = SharedTimerOps.cancel(pasta, sentAt, kitchen)!!
+    val body = SharedTimerWire.encode(ended, sentAt + 3_600_000L)
+    assertEquals(9_000_000L - 3_600_000L, SharedTimerWire.decode(body, 9_000_000L)!!.changedAtMs)
+    assertNull("long forgotten", SharedTimerWire.decode(JSONObject(body.toString()).put("age", SharedTimer.TOMBSTONE_MS), 9_000_000L))
+  }
+
   @Test fun longestTimerFitsOneSignedDatagram() {
     val long = pasta.copy(name = "N".repeat(DinnerWire.MAX_NAME), room = "R".repeat(DinnerWire.MAX_NAME),
         origin = "o".repeat(64), by = "b".repeat(64), seq = Long.MAX_VALUE / 4, durationMs = SharedTimer.MAX_DURATION_MS)

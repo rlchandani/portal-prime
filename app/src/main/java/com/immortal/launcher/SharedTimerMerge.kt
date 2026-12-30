@@ -44,10 +44,26 @@ internal object SharedTimerMerge {
     }
   }
 
-  /** Drops tombstones older than [SharedTimer.TOMBSTONE_MS] (and any from a clock jump backwards). */
-  fun prune(timers: List<SharedTimer>, nowMs: Long): List<SharedTimer> = timers.filter { t ->
-    t.state.live || (nowMs - t.changedAtMs) in 0L..SharedTimer.TOMBSTONE_MS
+  /**
+   * Drops tombstones older than [SharedTimer.TOMBSTONE_MS] (and any from a clock jump backwards), and the oldest past
+   * [SharedTimer.MAX_TOMBSTONES].
+   */
+  fun prune(timers: List<SharedTimer>, nowMs: Long): List<SharedTimer> {
+    val remembered = endedWithin(timers, nowMs, SharedTimer.TOMBSTONE_MS).take(SharedTimer.MAX_TOMBSTONES).map { it.id }.toSet()
+    return timers.filter { it.state.live || it.id in remembered }
   }
+
+  /** Stopped and cancelled ones no older than [maxAgeMs], newest first. */
+  fun endedWithin(timers: List<SharedTimer>, nowMs: Long, maxAgeMs: Long): List<SharedTimer> =
+      timers.filter { !it.state.live && nowMs - it.changedAtMs in 0L..maxAgeMs }.sortedByDescending { it.changedAtMs }
+
+  /**
+   * What another Portal should hear when one of the two was away: live timers, and the endings it may have missed. Not
+   * one that is due this moment or has rung out: each room settles those by itself.
+   */
+  fun toTell(timers: List<SharedTimer>, nowMs: Long): List<SharedTimer> = prune(timers, nowMs).filterNot {
+    it.state == SharedTimerState.RUNNING && it.remaining(nowMs) == 0L
+  } - unanswered(timers, nowMs).toSet()
 
   /** Ringing timers nobody stopped within [SharedTimer.RING_TIMEOUT_MS]. */
   fun unanswered(timers: List<SharedTimer>, nowMs: Long): List<SharedTimer> = timers.filter {

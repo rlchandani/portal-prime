@@ -66,10 +66,17 @@ internal data class SharedTimer(
     const val ADD_MS = 60_000L
     /** Live timers kept per household; more starts are refused. */
     const val MAX_LIVE = 20
-    /** Stopped/cancelled timers are remembered this long so stale messages cannot revive them. */
-    const val TOMBSTONE_MS = 10 * 60_000L
+    /** The phone is told of a stopped/cancelled timer for this long. */
+    const val ENDED_SHOWN_MS = 10 * 60_000L
     /** A ring nobody stops ends on its own after this long (each device locally, no message). */
     const val RING_TIMEOUT_MS = 10 * 60_000L
+    /**
+     * Stopped/cancelled timers are remembered this long so nothing can revive them: a Portal that was away may still
+     * have one running, at most until the longest timer would have rung.
+     */
+    const val TOMBSTONE_MS = MAX_DURATION_MS + RING_TIMEOUT_MS
+    /** Of those, the newest this many. */
+    const val MAX_TOMBSTONES = 20
   }
 }
 

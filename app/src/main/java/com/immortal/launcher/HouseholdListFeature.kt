@@ -44,7 +44,7 @@ internal object HouseholdListFeature {
   private fun watchNetwork(context: Context) {
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
     val returns = HouseholdReturns(list = { HouseholdListSync.onNetwork(context, it) }, others = listOf(
-        { ReminderSync.signal(context) }, { ChoreSync.signal(context) }, { SharedTimers.ask(context) }))
+        { ReminderSync.signal(context) }, { ChoreSync.signal(context) }, { SharedTimers.onReturn(context) }))
     runCatching {
       // Started before the Wi-Fi (after a power cut): Android says nothing until there is one, and that is a return.
       if (cm.activeNetwork == null) returns.onNetwork(false)
