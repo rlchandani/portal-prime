@@ -98,6 +98,12 @@ class FleetDiagProcessOwnershipTest {
     }
   }
 
+  @Test fun publicLogcatHasNoPasswordOfAnAddress() {
+    Harness("No content provider: rtsp://user:secret@door.example/live?token=abc".toByteArray()).use { h ->
+      assertEquals("No content provider: rtsp://door.example/…", FleetDiag.logcat(17))
+    }
+  }
+
   @Test fun publicLogcatKeepsTheFourMiBByteCap() {
     val limit = 4 * 1024 * 1024
     Harness(ByteArray(limit + 37) { 'L'.code.toByte() }, blockedUntilClosed = true).use { h ->
