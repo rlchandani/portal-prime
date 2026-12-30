@@ -428,6 +428,14 @@ rules) and applies it through its preference store, then asks for a reboot. Scop
 | The same serial after a reinstall with another signing key (the app's Android identity changes) | `--same-serial` | everything; you vouch it is the same Portal |
 | Another Portal | `--cross-device` | household settings only, each checked like a settings-sync value; the room name, phone sessions, household key, tokens and data files stay behind |
 
+`--cross-device` is for a Portal that is alone in its household. If it shares one with
+other Portals, every setting the household ever changed goes back to the household's
+value within moments, although the command says "restored". The rest stay different on
+this Portal alone until somebody changes them on any Portal. The restore sends none of
+them to the others; to change a setting everywhere, change it on one Portal. A Portal
+that hasn't joined the household yet still joins as usual afterwards, and joining can send
+its settings to the others. (Before 1.410 a restore could change every Portal.)
+
 Chores, reminders and the household list are shared between Portals. A restore replaces
 this Portal's copy only and keeps the entries' old versions, so whatever another Portal
 has changed or deleted since wins when they next meet; the command says how many entries
