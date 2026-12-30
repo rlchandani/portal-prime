@@ -1868,7 +1868,7 @@ class PhotoFrameController(
 
   private val refreshWeather: Runnable = Runnable { askDashboardWeather() }
   // The dashboard is off by default; its weather is then read as rarely as before.
-  private val dashboardWeather: FrameWeather = frameWeather(refreshWeather, eager = { settings.ambientDashboard },
+  private val dashboardWeather: FrameWeather = frameWeather(refreshWeather, eager = { dashboardPlanned },
       read = { FrameWeather.Reading.of(Weather.fetch(context)) }, show = { dashboard.weatherText = it?.text.orEmpty() })
 
   /** The dashboard's next event by the rule of the Today card; private ones are covered already. A guest sees none. */
