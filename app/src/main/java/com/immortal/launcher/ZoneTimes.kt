@@ -23,7 +23,11 @@ import java.util.Date
 import java.util.SimpleTimeZone
 import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The time zone rules built into this device. */
@@ -161,23 +165,59 @@ internal class ZoneTimes(
 
 /**
  * The [ZoneTimes] with every one of [zones] already parsed, or null for the moment that takes the first time in a
- * process. Loading and parsing run off the main thread; show nothing rather than a time by old rules.
+ * process. Loading and parsing run off the main thread. When they fail or take longer than [ZONES_PATIENCE_MS], these
+ * are the device's own rules until the app's are there: a clock that may be an hour off in a few countries, never an
+ * empty card.
  */
 @Composable
 internal fun rememberZoneTimes(zones: List<String>): ZoneTimes? {
   val context = LocalContext.current.applicationContext
-  var prepared by remember { mutableStateOf(warmed.toSet()) }
-  LaunchedEffect(zones) {
-    if (prepared.containsAll(zones) && ZoneTimes.ready() != null) return@LaunchedEffect
-    withContext(Dispatchers.IO) {
-      val times = ZoneTimes.load(context)
-      zones.forEach { times.rules(it) }
-    }
-    warmed += zones
-    prepared = warmed.toSet()
-  }
-  return ZoneTimes.ready()?.takeIf { prepared.containsAll(zones) }
+  return rememberZoneTimes(zones, { ZoneTimes.ready() }, { ZoneTimes.load(context) }, { ZoneTimes(AndroidZones, null) })
 }
+
+/** [rememberZoneTimes] with its sources: the rules if already loaded, the blocking load, and the device's own rules. */
+@Composable
+internal fun rememberZoneTimes(zones: List<String>, ready: () -> ZoneTimes?, load: () -> ZoneTimes,
+    plain: () -> ZoneTimes, patienceMs: Long = ZONES_PATIENCE_MS): ZoneTimes? {
+  var shown by remember {
+    mutableStateOf(ready()?.takeIf { warmed.containsAll(zones) }?.let { PreparedZones(it, warmed.toSet()) })
+  }
+  LaunchedEffect(zones) {
+    val late = launch {
+      delay(patienceMs)
+      if (shown?.covers(zones) != true) shown = prepareZones(zones, Dispatchers.Default, plain)
+    }
+    try {
+      val prepared = prepareZones(zones, Dispatchers.IO, load)
+      warmed += zones
+      shown = prepared.copy(zones = warmed.toSet())
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.w("ZoneTimes", "the time zone rules can't be loaded; using the device's", e)
+      shown = prepareZones(zones, Dispatchers.Default, plain)
+    } finally {
+      late.cancel()
+    }
+  }
+  // Always read the state: a composition that skips it (say, while nothing is loaded) is never told that it changed.
+  return shown?.takeIf { it.covers(zones) }?.times
+}
+
+private suspend fun prepareZones(zones: List<String>, on: CoroutineDispatcher, source: () -> ZoneTimes): PreparedZones =
+    withContext(on) {
+      val times = source()
+      zones.forEach { times.rules(it) }
+      PreparedZones(times, zones.toSet())
+    }
+
+/** [times] with [zones] parsed, so reading them costs nothing on the main thread. */
+private data class PreparedZones(val times: ZoneTimes, val zones: Set<String>) {
+  fun covers(wanted: List<String>): Boolean = zones.containsAll(wanted)
+}
+
+/** How long a card may wait for the app's rules before it shows times by the device's own. */
+private const val ZONES_PATIENCE_MS = 2_000L
 
 /** Zones parsed so far in this process; main thread only. */
 private val warmed = mutableSetOf<String>()
