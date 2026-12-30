@@ -93,6 +93,25 @@ class ApprovedToolsSummariesTest {
     }
   }
 
+  @Test fun theLampCardShowsHowTheLampWasLeft() {
+    val cases = listOf(
+        emptyMap<String, Any?>() to "90% · warm",
+        mapOf("brightness" to .35f, "warmth" to .2f, "red" to false) to "35% · cool",
+        mapOf("brightness" to .35f, "warmth" to .2f, "red" to true) to "Red night light",
+        mapOf("brightness" to 7f, "warmth" to "x") to "90% · warm",
+    )
+    cases.forEach { (saved, expected) ->
+      val fixture = Fixture()
+      val lamp = ScreensaverTestPrefs(saved) // built first: it stubs a mock of its own
+      `when`(fixture.context.getSharedPreferences(LampStore.PREFS, Context.MODE_PRIVATE)).thenReturn(lamp)
+      val card = org.mockito.Mockito.mockStatic(android.text.format.DateFormat::class.java).use {
+        ApprovedToolsSummaries.load(fixture.context, nowMillis = NOW)["lamp"]
+      }
+      assertEquals("saved=$saved", expected, card)
+      assertEquals("reading never writes", 0, lamp.writeCount)
+    }
+  }
+
   @Test fun wrongTypedCountdownEventsMakeOnlyCountdownsUnavailable() {
     val fixture = Fixture(populated = true)
     doThrow(ClassCastException("events contains an integer"))

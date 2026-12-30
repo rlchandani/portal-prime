@@ -12,8 +12,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -327,17 +325,13 @@ private fun ToolsCameraPlaceholder(empty: Boolean = false) {
     }
 }
 
-/** Only the explicit display Activity owns window brightness; workspace controls are ephemeral. */
+/** Only the explicit display Activity owns window brightness; the controls open as last left. */
 @Composable
 internal fun ToolsLampContent() {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var state by rememberSaveable(stateSaver = ApprovedLampStateSaver) {
-        mutableStateOf(context.toolsActivity()?.intent?.lampState() ?: ApprovedLampState())
-    }
+    val lamp = rememberLampKeep()
+    val state = lamp.state
     var editor by rememberSaveable { mutableStateOf<ApprovedLampControl?>(null) }
-    val display = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) result.data?.let { state = it.lampState() }
-    }
     BackHandler(enabled = editor != null) { editor = null }
     ToolsTwoPane(left = {
         ToolsPanel("A softer light") {
@@ -351,27 +345,31 @@ internal fun ToolsLampContent() {
                 }
             }
             ToolsButton("Turn on lamp", primary = true) {
-                display.launch(Intent(context, LampActivity::class.java)
-                    .putExtra(LAMP_PREVIEW, true).withLampState(state))
+                context.startActivity(Intent(context, LampActivity::class.java).putExtra(LAMP_PREVIEW, true))
             }
             ToolsText("The lamp fills the display. Tap Back to return to these controls.", secondary = true)
         }
     }, right = {
         ToolsPanel("Light") {
-            ToolsLampSliders(state, onChange = { state = it }, onEdit = { editor = it })
+            ToolsLampSliders(state, onChange = lamp::change,
+                onChangeFinished = lamp::finishChange, onEdit = { editor = it })
             ToolsText("Red night light")
             ToolsText("A dimmer color for after dark.", secondary = true)
             ToolsButton(if (state.red) "On" else "Off", primary = state.red,
                 modifier = Modifier.semantics {
                     contentDescription = "Red night light"
                     stateDescription = if (state.red) "On" else "Off"
-                }) { state = state.copy(red = !state.red) }
+                }) {
+                lamp.change(state.copy(red = !state.red))
+                lamp.finishChange()
+            }
         }
     })
     editor?.let { control ->
         ToolsLampNumberSheet(control, state, onDismiss = { editor = null }) { value ->
-            state = if (control == ApprovedLampControl.BRIGHTNESS) state.copy(brightness = value)
-                else state.copy(warmth = value)
+            lamp.change(if (control == ApprovedLampControl.BRIGHTNESS) state.copy(brightness = value)
+                else state.copy(warmth = value))
+            lamp.finishChange()
             editor = null
         }
     }
@@ -380,30 +378,33 @@ internal fun ToolsLampContent() {
 /** Shared with the native display, so slider ranges, numeric editing and red gating cannot drift. */
 @Composable
 internal fun ToolsLampSliders(
-    state: ApprovedLampState, onChange: (ApprovedLampState) -> Unit, onEdit: (ApprovedLampControl) -> Unit,
+    state: ApprovedLampState, onChange: (ApprovedLampState) -> Unit, onChangeFinished: () -> Unit,
+    onEdit: (ApprovedLampControl) -> Unit,
 ) {
     ToolsLampSlider(ApprovedLampControl.BRIGHTNESS, state.brightness,
         onEdit = { onEdit(ApprovedLampControl.BRIGHTNESS) },
-        onChange = { onChange(state.copy(brightness = it)) })
+        onChange = { onChange(state.copy(brightness = it)) }, onChangeFinished = onChangeFinished)
     if (!state.red) ToolsLampSlider(ApprovedLampControl.WARMTH, state.warmth,
         onEdit = { onEdit(ApprovedLampControl.WARMTH) },
-        onChange = { onChange(state.copy(warmth = it)) })
+        onChange = { onChange(state.copy(warmth = it)) }, onChangeFinished = onChangeFinished)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ToolsLampSlider(
     control: ApprovedLampControl, value: Float, onEdit: () -> Unit, onChange: (Float) -> Unit,
+    onChangeFinished: () -> Unit,
 ) {
     val palette = LocalApprovedPalette.current
     val range = control.min / 100f..1f
+    FinishLampChangeOnLeave(onChangeFinished)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ToolsText(control.title, secondary = true)
         ToolsButton("${(value * 100).roundToInt()}%", modifier = Modifier.fillMaxWidth()
             .semantics {
                 contentDescription = "Set ${control.title.lowercase()}, ${(value * 100).roundToInt()} percent"
             }, onClick = onEdit)
-        Slider(value = value, onValueChange = onChange, valueRange = range,
+        Slider(value = value, onValueChange = onChange, onValueChangeFinished = onChangeFinished, valueRange = range,
             modifier = Modifier.fillMaxWidth().height(68.dp).semantics { contentDescription = control.title },
             thumb = { Box(Modifier.size(16.dp).background(palette.accent, CircleShape)) },
             track = {

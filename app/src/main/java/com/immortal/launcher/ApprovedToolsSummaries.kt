@@ -37,7 +37,7 @@ internal object ApprovedToolsSummaries {
                 ToolsSummaryText.countdown(next?.first, next?.second)
             },
             "converter" to summary { "Units and currencies" },
-            "lamp" to summary { ToolsSummaryText.lamp(ApprovedLampState()) },
+            "lamp" to summary { ToolsSummaryText.lamp(LampStore.load(context)) },
             "camera" to summary { ToolsSummaryText.cameras(CameraConfig.load(context).size) },
             "notes" to summary {
                 if (NotesConfig.loadText(context).isBlank() && !NotesConfig.hasAudioNote(context)) "Nothing waiting" else "A note is waiting"
@@ -108,7 +108,7 @@ internal object ToolsSummaryText {
     }
 
     fun lamp(state: ApprovedLampState): String =
-        if (state.red) "Red night light" else "${(state.brightness * 100).toInt()}% · ${if (state.warmth >= .5f) "warm" else "cool"}"
+        if (state.red) "Red night light" else "${(state.brightness * 100).roundToLong()}% · ${if (state.warmth >= .5f) "warm" else "cool"}"
 
     fun cameras(count: Int): String = when (count) { 0 -> "No cameras yet"; 1 -> "1 camera"; else -> "$count cameras" }
 
