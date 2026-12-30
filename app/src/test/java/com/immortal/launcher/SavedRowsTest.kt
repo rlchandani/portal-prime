@@ -76,6 +76,30 @@ class SavedRowsTest {
     }
   }
 
+  @Test fun `a damaged camera list keeps the other cameras, and the log has no address`() {
+    val raw = """[{"id":1,"name":"Door","url":"rtsp://user:secret@door.example/live"},"broken",""" +
+        """{"id":2,"name":"Yard","url":"rtsp://yard.example/live"}]"""
+    val store = Store("immortal_cameras", "cameras", raw)
+    store.logged { log ->
+      assertEquals(listOf(1L, 2L), CameraConfig.load(store.context).map { it.id })
+      assertEquals("Reading writes nothing", 0, store.prefs.writeCount)
+      CameraConfig.add(store.context, "Gate", "rtsp://gate.example/live")
+      assertEquals(listOf("Door", "Yard", "Gate"), CameraConfig.load(store.context).map { it.name })
+      assertEquals(raw, store.aside())
+      assertEquals(1, log.size)
+      for (told in listOf("rtsp", "secret", "Door")) assertFalse(log.single(), log.single().contains(told))
+    }
+  }
+
+  @Test fun `an unreadable camera list is kept before the next camera is saved over it`() {
+    val store = Store("immortal_cameras", "cameras", "not-json")
+    store.logged {
+      CameraConfig.add(store.context, "Gate", "rtsp://gate.example/live")
+      assertEquals(listOf("Gate"), CameraConfig.load(store.context).map { it.name })
+      assertEquals("not-json", store.aside())
+    }
+  }
+
   private class Store(file: String, private val key: String, raw: String) {
     val prefs = ScreensaverTestPrefs(mapOf(key to raw))
     val context: Context = Mockito.mock(Context::class.java)
