@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -20,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -52,6 +54,8 @@ internal fun ApprovedEditorsField(
     enabled: Boolean = true,
 ) {
     var revealed by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    val doneEndsTyping = LocalDoneEndsTyping.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 24.dp)) {
         Text(label, color = IosSecondary, fontSize = 22.sp, lineHeight = 30.sp)
         Spacer(Modifier.height(14.dp))
@@ -68,6 +72,8 @@ internal fun ApprovedEditorsField(
                         numeric -> KeyboardType.Number
                         else -> KeyboardType.Text
                     }),
+                    keyboardActions = if (doneEndsTyping) KeyboardActions(onDone = { focus.clearFocus() })
+                        else KeyboardActions.Default,
                     visualTransformation = if (secret && !revealed) PasswordVisualTransformation()
                         else VisualTransformation.None,
                     cursorBrush = SolidColor(IosBlue),

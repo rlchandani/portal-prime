@@ -87,16 +87,15 @@ internal fun CountdownSettingsContent() {
         }
     }
     opened?.takeIf { changing }?.let { original ->
-        ApprovedSettingsDialog("Change countdown", onDismiss = { changing = false }) {
-            Column {
-                CountdownFields(changeDraft, onIcon = { iconPicker = CountdownForm.CHANGE }) { edit ->
-                    changeDraft = edit(changeDraft); changeError = null
-                }
-                ApprovedEditorsActions("Save", error = changeError, onCancel = { changing = false; opened = null }) {
-                    changeError = saveSettingsCountdown(context, changeDraft, original)
-                    events = CountdownConfig.loadSorted(context)
-                    if (changeError == null) { changing = false; opened = null }
-                }
+        ApprovedSettingsDialog("Change countdown", onDismiss = { changing = false }, actions = {
+            ApprovedEditorsActions("Save", error = changeError, onCancel = { changing = false; opened = null }) {
+                changeError = saveSettingsCountdown(context, changeDraft, original)
+                events = CountdownConfig.loadSorted(context)
+                if (changeError == null) { changing = false; opened = null }
+            }
+        }) {
+            CountdownFields(changeDraft, onIcon = { iconPicker = CountdownForm.CHANGE }) { edit ->
+                changeDraft = edit(changeDraft); changeError = null
             }
         }
     }

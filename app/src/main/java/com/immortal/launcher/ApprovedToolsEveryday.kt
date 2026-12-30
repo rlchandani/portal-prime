@@ -469,7 +469,7 @@ private fun CountdownSheet(
   EverydaySheet(title, onDismiss = { if (!operations.busy) onDismiss() }, actions = {
     ToolsButton("Cancel", enabled = enabled, onClick = onCancel)
     ToolsButton(saveLabel, primary = true, enabled = enabled, onClick = onSave)
-  }) {
+  }, aboveKeyboard = true) {
     ToolsField("Name", draft.name, { text -> onEdit { it.copy(name = text) } })
     Spacer(Modifier.height(24.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -730,9 +730,10 @@ internal fun EverydayPanel(
 internal fun EverydaySheet(
     title: String, onDismiss: () -> Unit,
     actions: @Composable RowScope.() -> Unit,
+    aboveKeyboard: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-  ToolsSheet(title, onDismiss, actions) { Column(Modifier.fillMaxWidth(), content = content) }
+  ToolsSheet(title, onDismiss, actions, aboveKeyboard) { Column(Modifier.fillMaxWidth(), content = content) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
