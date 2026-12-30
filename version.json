@@ -1,6 +1,6 @@
 {
-  "versionCode": 399,
-  "versionName": "1.406",
+  "versionCode": 400,
+  "versionName": "1.407",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Removing a widget can be undone for eight seconds. If the sleep timer runs out during a call, the screen stays on for a while afterwards. Private countdowns stay private on shared cards. More times follow your 12 or 24-hour setting."
+  "notes": "World clock cards are no longer empty after a restart. The line under the photo clock is never cut. A wrong number in an alarm or timer says why while you type. One missing number no longer loses the whole forecast."
 }
