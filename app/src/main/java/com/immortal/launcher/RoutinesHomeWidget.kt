@@ -59,6 +59,7 @@ internal fun RoutinesHomeWidget(modifier: Modifier = Modifier) {
     value = withContext(Dispatchers.IO) { RoutinesHomeRead.read(RoutineEngine.repo) }
   }
   val runs = read.runs
+  val use24 = rememberUse24HourClock()
   var sheet by remember { mutableStateOf(false) }
   val onOpen = { if (RoutineSchedule.active(runs) != null) RoutineEngine.reopen() else sheet = true }
   Column(modifier.padding(30.dp).clickable(role = Role.Button) { onOpen() }) {
@@ -69,22 +70,27 @@ internal fun RoutinesHomeWidget(modifier: Modifier = Modifier) {
     if (empty != null) {
       Text(empty.first, color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 34.sp)
       ApprovedHomeWidgetMessage(empty.second)
-    } else Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-      list.forEach { r -> WidgetRow(r, RoutineSchedule.widgetStatus(r, runs, now)) }
+    } else BoxWithConstraints(Modifier.fillMaxWidth()) {
+      val rows = list.map { r -> r to RoutineSchedule.widgetStatus(r, runs, now, use24) }
+      val statusSp = RoutinesCardText.statusSp(rows.map { statusText(it.second) }, maxWidth.value, LocalDensity.current.fontScale)
+      Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { rows.forEach { (r, status) -> WidgetRow(r, status, statusSp) } }
     }
   }
-  if (sheet) RoutinesSheet(read.doc ?: RoutineDoc(0, emptyList(), emptyList()), runs, now, unreadable = read.doc == null) {
+  if (sheet) RoutinesSheet(read.doc ?: RoutineDoc(0, emptyList(), emptyList()), runs, now, use24, unreadable = read.doc == null) {
     sheet = false
   }
 }
 
+private fun statusText(status: RoutineSchedule.Status) =
+    (if (status.tone == RoutineSchedule.Tone.DONE) "✓ " else "") + status.text
+
 @Composable
-private fun WidgetRow(r: Routine, status: RoutineSchedule.Status) {
-  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-    Image(painterResource(RoutinePictureRes.pic(r.cards.firstOrNull()?.pic ?: "shirt")), null, Modifier.size(48.dp))
+private fun WidgetRow(r: Routine, status: RoutineSchedule.Status, statusSp: Int) {
+  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(RoutinesCardText.GAP_DP.dp)) {
+    Image(painterResource(RoutinePictureRes.pic(r.cards.firstOrNull()?.pic ?: "shirt")), null, Modifier.size(RoutinesCardText.PICTURE_DP.dp))
     Column(Modifier.weight(1f)) {
       Text(r.name, color = ApprovedHomePalette.Text, fontSize = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      Text((if (status.tone == RoutineSchedule.Tone.DONE) "✓ " else "") + status.text, fontSize = 20.sp, maxLines = 1,
+      Text(statusText(status), fontSize = statusSp.sp, maxLines = 1,
           overflow = TextOverflow.Ellipsis, color = when (status.tone) {
             RoutineSchedule.Tone.LIVE, RoutineSchedule.Tone.DONE -> RoutineColors.Green
             RoutineSchedule.Tone.NORMAL -> ApprovedHomePalette.Secondary
@@ -95,8 +101,8 @@ private fun WidgetRow(r: Routine, status: RoutineSchedule.Status) {
 
 /** The Routines sheet: every routine with its status and Start now (edits live in Toolkit). */
 @Composable
-internal fun RoutinesSheet(doc: RoutineDoc, runs: Map<String, RoutineRun>, now: Long, unreadable: Boolean = false,
-    onClose: () -> Unit) {
+internal fun RoutinesSheet(doc: RoutineDoc, runs: Map<String, RoutineRun>, now: Long, use24: Boolean,
+    unreadable: Boolean = false, onClose: () -> Unit) {
   val busy = RoutineSchedule.active(runs) != null
   Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) { ProvideHearthpaneTouchTargets {
     BoxWithConstraints(Modifier.widthIn(max = 1400.dp).fillMaxWidth(0.8f).clip(RoundedCornerShape(40.dp))
@@ -115,7 +121,7 @@ internal fun RoutinesSheet(doc: RoutineDoc, runs: Map<String, RoutineRun>, now: 
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
           // By start time, unlike the card: these rows have buttons and must not move under a finger.
           doc.routines.sortedBy { it.start }.forEach { r ->
-            SheetRow(r, RoutineSchedule.statusLine(r, runs, now), layout, canStart = !busy && r.enabled) {
+            SheetRow(r, RoutineSchedule.statusLine(r, runs, now, use24), use24, layout, canStart = !busy && r.enabled) {
               onClose()
               RoutineEngine.startNow(r.id)
             }
@@ -144,7 +150,8 @@ private fun SheetHeading(stacked: Boolean, onClose: () -> Unit) {
 
 /** One routine: pictures, name and times, Start now. Stacked, the pictures go under the rest and the name may wrap. */
 @Composable
-private fun SheetRow(r: Routine, status: String, layout: RoutinesListLayout, canStart: Boolean, onStart: () -> Unit) {
+private fun SheetRow(r: Routine, status: String, use24: Boolean, layout: RoutinesListLayout, canStart: Boolean,
+    onStart: () -> Unit) {
   Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(RoutineColors.Card)
       .padding(RoutinesListLayout.ROW_PADDING_DP.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically,
@@ -153,8 +160,8 @@ private fun SheetRow(r: Routine, status: String, layout: RoutinesListLayout, can
       Column(Modifier.weight(1f)) {
         Text(r.name, color = RoutineColors.Text, fontSize = 34.sp, maxLines = if (layout.stacked) 3 else 1,
             overflow = TextOverflow.Ellipsis)
-        Text("${RoutineSchedule.daysText(r.days)}, ${RoutineDates.clock12(r.start)} to ${RoutineDates.clock12(r.end)}. " +
-            status, color = RoutineColors.Muted, fontSize = 22.sp)
+        Text("${RoutineSchedule.daysText(r.days)}, ${RoutineDates.clock(r.start, use24)} to " +
+            "${RoutineDates.clock(r.end, use24)}. $status", color = RoutineColors.Muted, fontSize = 22.sp)
       }
       SheetButton("Start now", solid = true, enabled = canStart, onClick = onStart)
     }
@@ -181,8 +188,8 @@ private fun SheetButton(label: String, solid: Boolean, enabled: Boolean, onClick
 }
 
 /**
- * The toast Home shows after a routine ("School morning done at 7:41", "closed for today" + Undo,
- * "closed at 8:25. 2 of 5 done."). Place it bottom-centre over Home; it hides itself.
+ * The toast Home shows after a routine ("School morning done at 7:41 AM", "closed for today" + Undo,
+ * "closed at 8:25 AM. 2 of 5 done."). Place it bottom-centre over Home; it hides itself.
  */
 @Composable
 internal fun RoutineHomeToast(modifier: Modifier = Modifier) {

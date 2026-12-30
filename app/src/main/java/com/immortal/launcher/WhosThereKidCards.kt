@@ -231,7 +231,8 @@ private fun KidRoutines(p: WhosTherePerson, read: RoutinesHomeRead) {
     ApprovedHomeWidgetMessage("Couldn't read routines. Nothing was deleted.")
     return
   }
-  val rows = remember(read, p.name) { WhosThereKidDay.routines(read.doc, read.runs, read.now, p.name) }
+  val use24 = rememberUse24HourClock()
+  val rows = remember(read, p.name, use24) { WhosThereKidDay.routines(read.doc, read.runs, read.now, p.name, use24) }
   if (rows.isEmpty()) ApprovedHomeWidgetMessage("Make a picture routine for ${p.name} in Portal Toolkit")
   rows.forEach { KidRoutineRow(it) }
 }

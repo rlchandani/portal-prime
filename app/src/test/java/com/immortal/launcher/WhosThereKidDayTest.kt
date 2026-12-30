@@ -167,7 +167,7 @@ class WhosThereKidDayTest {
   private val threeEnded = mapOf(ended("wake", 7), ended("lunch", 12), ended("tidy", 17))
 
   private fun shown(doc: RoutineDoc, runs: Map<String, RoutineRun>, now: Long) =
-      WhosThereKidDay.routines(doc, runs, now, "Maya").map { it.routine.id }
+      WhosThereKidDay.routines(doc, runs, now, "Maya", false).map { it.routine.id }
 
   @Test fun theBedtimeRoutineShowsInTheEvening() {
     assertEquals(listOf("bed", "tidy", "lunch"), shown(four, threeEnded, RoutineFixtures.at(mon, 19, 0)))
@@ -177,7 +177,7 @@ class WhosThereKidDayTest {
     val now = RoutineFixtures.at(mon, 12, 10)
     val run = RoutineRun("lunch", mon, RoutineFixtures.at(mon, 12, 0), RoutineFixtures.at(mon, 12, 30),
         ticks = mapOf(RoutineRunLogic.ALL to listOf("c0", "c1")))
-    val rows = WhosThereKidDay.routines(four, mapOf(ended("wake", 7), "lunch" to run), now, "Maya")
+    val rows = WhosThereKidDay.routines(four, mapOf(ended("wake", 7), "lunch" to run), now, "Maya", false)
     assertEquals(listOf("lunch", "tidy", "bed"), rows.map { it.routine.id })
     assertEquals(listOf(true, false, false), rows.map { it.live })
     assertEquals(2, rows[0].done)
@@ -191,9 +191,16 @@ class WhosThereKidDayTest {
 
   @Test fun atMidnightTheMorningIsNextAgain() {
     assertEquals(listOf("bed", "tidy", "lunch"), shown(four, threeEnded, RoutineFixtures.at(mon, 19, 59)))
-    val next = WhosThereKidDay.routines(four, threeEnded, RoutineFixtures.at(mon + 1, 0, 0), "Maya")
+    val next = WhosThereKidDay.routines(four, threeEnded, RoutineFixtures.at(mon + 1, 0, 0), "Maya", false)
     assertEquals(listOf("wake", "lunch", "tidy"), next.map { it.routine.id })
     assertTrue(next.all { it.status.text.startsWith("Today") })
+  }
+
+  @Test fun theirRoutinesFollowTheHouseholdsClock() {
+    val now = RoutineFixtures.at(mon, 19, 0)
+    fun texts(use24: Boolean) = WhosThereKidDay.routines(four, threeEnded, now, "Maya", use24).map { it.status.text }
+    assertEquals(listOf("Today, 8:00 PM", "Done at 5:20 PM", "Done at 12:20 PM"), texts(false))
+    assertEquals(listOf("Today, 20:00", "Done at 17:20", "Done at 12:20"), texts(true))
   }
 
   @Test fun onlyTheirOwnRoutinesThatAreSwitchedOn() {
@@ -201,7 +208,7 @@ class WhosThereKidDayTest {
         routine("off", 9).copy(enabled = false), routine("everyone", 10))
     val now = RoutineFixtures.at(mon, 6, 0)
     assertEquals(listOf("hers", "everyone"), shown(doc, emptyMap(), now))
-    val stranger = WhosThereKidDay.routines(doc, emptyMap(), now, "Nobody")
+    val stranger = WhosThereKidDay.routines(doc, emptyMap(), now, "Nobody", false)
     assertEquals(listOf("everyone"), stranger.map { it.routine.id })
     assertFalse(stranger.any { it.live })
     assertTrue(stranger.all { it.done == 0 })
