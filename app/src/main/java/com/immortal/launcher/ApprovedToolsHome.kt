@@ -93,7 +93,7 @@ internal class ToolsCameraDraft : ViewModel() {
     fun clear() { name = ""; url = "rtsp://"; error = null }
 
     fun openAdd() { addSession++; adding = true; operationError = null }
-    /** Also when the page is left: an address with its password isn't kept unsaved. */
+    /** Cancel, Back or closing the sheet. Going to Home or another app keeps the form, as an address is often copied there. */
     fun dismissAdd() { addSession++; adding = false; clear() }
 
     fun refresh(context: Context) {
@@ -202,17 +202,17 @@ internal fun toolsCameraAddressError(address: String): String? {
     } else null
 }
 
-/**
- * Calls [onLeave] when another tool or tab is chosen and when this one is closed. Not while another app is in front or
- * the screen is off, and not when Android only builds the page again ([rebuilding]).
- */
+/** The form lives as long as [owner], the Activity, so also while this tool is closed; without one, as long as the page. */
 @Composable
-internal fun WhenToolIsLeft(rebuilding: () -> Boolean, onLeave: () -> Unit) {
-    val leave by rememberUpdatedState(onLeave)
-    val again by rememberUpdatedState(rebuilding)
-    val chosen = LocalLauncherPageChosen.current
-    LaunchedEffect(chosen) { if (!chosen) leave() }
-    DisposableEffect(Unit) { onDispose { if (!again()) leave() } }
+internal fun rememberToolsCameraDraft(owner: ViewModelStoreOwner?): ToolsCameraDraft {
+    val draft = remember(owner) {
+        if (owner == null) ToolsCameraDraft()
+        else ViewModelProvider(owner, ToolsCameraDraftFactory)[ToolsCameraDraft::class.java]
+    }
+    DisposableEffect(owner, draft) {
+        onDispose { if (owner == null) draft.close() }
+    }
+    return draft
 }
 
 /** Selected only by the Tools host: no preview player, scan, network work or idle polling. */
@@ -222,19 +222,12 @@ internal fun ToolsCamerasContent() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val appContext = context.applicationContext
     val owner = context.toolsActivity() as? ViewModelStoreOwner
-    val draft = remember(owner) {
-        if (owner == null) ToolsCameraDraft()
-        else ViewModelProvider(owner, ToolsCameraDraftFactory)[ToolsCameraDraft::class.java]
-    }
-    DisposableEffect(owner, draft) {
-        onDispose { if (owner == null) draft.close() }
-    }
+    val draft = rememberToolsCameraDraft(owner)
     val resume = rememberApprovedResume()
     val active = LocalApprovedLauncherPageActive.current
     LaunchedEffect(draft, resume, active) {
         if (active) draft.refresh(appContext)
     }
-    WhenToolIsLeft({ context.toolsActivity()?.isChangingConfigurations == true }, draft::dismissAdd)
     val cameras = draft.cameras
     val labels = remember(cameras) { CameraAddress.labels(cameras.orEmpty()) }
     val listState = rememberLazyListState()

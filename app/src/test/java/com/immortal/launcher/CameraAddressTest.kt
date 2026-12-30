@@ -15,6 +15,8 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -192,54 +194,34 @@ class CameraAddressTest {
     for (part in listOf("user:", "secret", "door.example", "abc")) assertFalse(error, part in error)
   }
 
-  private fun typedDraft(): ToolsCameraDraft = ToolsCameraDraft().apply {
-    openAdd()
-    name = "Entry"
-    url = "rtsp://user:secret@door.example"
-  }
-
-  private fun assertCleared(why: String, draft: ToolsCameraDraft) {
-    assertEquals(why, listOf(false, "", "rtsp://"), listOf(draft.adding, draft.name, draft.url))
-  }
-
-  /** The address is often copied from another app. */
-  @Test fun theFormStaysAsTypedWhileAnotherAppIsInFront() {
-    val draft = typedDraft()
+  /** The address is often copied from another app, and the way there is through Home. */
+  @Test fun theFormSurvivesATripToHomeAndAnotherApp() {
+    val activity = object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
     var active by mutableStateOf(true)
+    var open by mutableStateOf(true)
+    var draft: ToolsCameraDraft? = null
     HomeComposition().run({
       CompositionLocalProvider(LocalApprovedLauncherPageActive provides active) {
-        WhenToolIsLeft({ true }, draft::dismissAdd)
+        if (open) draft = rememberToolsCameraDraft(activity)
       }
     }) { settle ->
-      for (inFront in listOf(true, false, true)) {
-        active = inFront
-        settle()
-        assertEquals(listOf(true, "Entry", "rtsp://user:secret@door.example"), listOf(draft.adding, draft.name, draft.url))
-      }
+      settle()
+      draft!!.apply { openAdd(); name = "Entry"; url = "rtsp://user:secret@door.example" }
+      active = false
+      settle()
+      open = false
+      settle()
+      draft = null
+      open = true
+      active = true
+      settle()
+      val back = draft!!
+      assertEquals(listOf(true, "Entry", "rtsp://user:secret@door.example"), listOf(back.adding, back.name, back.url))
+      back.dismissAdd()
+      assertEquals("Cancel", listOf(false, "", "rtsp://"), listOf(back.adding, back.name, back.url))
     }
-    assertEquals("also when Android builds the page again", "Entry", draft.name)
-  }
-
-  @Test fun theFormIsClearedWhenTheToolIsLeftOrTheSheetClosed() {
-    val draft = typedDraft()
-    var chosen by mutableStateOf(true)
-    HomeComposition().run({
-      CompositionLocalProvider(LocalLauncherPageChosen provides chosen) { WhenToolIsLeft({ false }, draft::dismissAdd) }
-    }) { settle ->
-      settle()
-      assertEquals("in use", "Entry", draft.name)
-      chosen = false
-      settle()
-      assertCleared("another tool or tab", draft)
-      chosen = true
-      settle()
-      draft.openAdd()
-      draft.name = "Entry"
-      settle()
-      assertEquals("used again", "Entry", draft.name)
-    }
-    assertCleared("the tool is closed", draft)
-    assertCleared("Cancel, Back or beside the sheet", typedDraft().apply { dismissAdd() })
+    val tools = File("src/main/java/com/immortal/launcher/ApprovedToolsHome.kt").readText()
+    assertEquals("only Back, Cancel and closing the sheet clear it", 3, Regex("draft(\\.|::)dismissAdd").findAll(tools).count())
   }
 
   /** No Compose here: that both pages use the above can only be read. */
@@ -253,8 +235,6 @@ class CameraAddressTest {
     assertFalse("camera.url" in tools)
     assertFalse("a name that two cameras can have", "\${camera.name}" in tools || "ToolsText(camera.name)" in tools)
     assertFalse("a name that two cameras can have", "ToolsDisplayHeader(\"‹ Cameras\", camera.name" in direct)
-    assertTrue("ToolsSheet(\"Add camera\", onDismiss = draft::dismissAdd" in tools && "ToolsButton(\"Cancel\", onClick = draft::dismissAdd)" in tools)
-    assertTrue("isChangingConfigurations == true }, draft::dismissAdd)" in tools)
     assertTrue(Regex("ToolsField\\(\"Stream address\"[^\\n]*\\n?[^\\n]*cameraAddress = true\\)").containsMatchIn(tools))
   }
 }

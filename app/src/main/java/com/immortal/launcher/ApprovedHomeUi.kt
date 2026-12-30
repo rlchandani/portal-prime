@@ -131,7 +131,6 @@ internal fun ApprovedHomeTabs(
                 CompositionLocalProvider(
                     LocalLifecycleOwner provides hostOwner,
                     LocalApprovedLauncherPageActive provides active,
-                    LocalLauncherPageChosen provides page.chosen,
                     LocalApprovedLauncherHostOwner provides hostOwner,
                 ) {
                   // Each page is its own ComposeView, which resets the touch-target floor.
@@ -165,7 +164,6 @@ private class ApprovedHomeTabView(val view: ComposeView, private val host: Lifec
   val input = LauncherPageInputGate()
   var active by mutableStateOf(false)
     private set
-  var chosen by mutableStateOf(false)
 
   fun activate(value: Boolean) {
     // Close the input gate at admission, before the child composition applies its lifecycle.
@@ -243,8 +241,7 @@ private class ApprovedHomeTabViews(
 
   private fun updatePages() {
     pages.forEach { (tab, page) ->
-      page.chosen = tab == transition.selected
-      page.activate(contentActive && page.chosen)
+      page.activate(contentActive && tab == transition.selected)
       // INVISIBLE keeps measurement and composition; no offscreen page display list is drawn.
       page.layer.visibility = if (contentActive && tab in transition.visible) View.VISIBLE else View.INVISIBLE
     }

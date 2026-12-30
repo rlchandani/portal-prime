@@ -221,9 +221,7 @@ private fun ToolsLayer(visible: Boolean, motion: Boolean, rise: Boolean = false,
             } finally { input.endTouch() }
         }
         .then(if (visible) Modifier else Modifier.clearAndSetSemantics { })) {
-        CompositionLocalProvider(LocalLauncherPageChosen provides (LocalLauncherPageChosen.current && visible)) {
-            ApprovedLauncherPageLifecycle(active, input, content = content)
-        }
+        ApprovedLauncherPageLifecycle(active, input, content = content)
     }
 }
 
@@ -321,7 +319,6 @@ private fun ToolsTabStrip(selectedTool: ApprovedTool, advanced: Boolean, onSelec
 @Composable
 private fun ToolsWorkspacePanes(selected: String, holder: SaveableStateHolder) {
     val foreground = LocalApprovedLauncherPageActive.current
-    val chosen = LocalLauncherPageChosen.current
     val focus = LocalFocusManager.current
     var retained by remember { mutableStateOf(emptyList<String>()) }
     val panes = remember(retained, selected) { ToolsPaneRetention.afterSelection(retained, selected) }
@@ -343,8 +340,7 @@ private fun ToolsWorkspacePanes(selected: String, holder: SaveableStateHolder) {
                         }
                     }) {
                     ApprovedLauncherPageLifecycle(active) {
-                        CompositionLocalProvider(LocalLauncherPageChosen provides (chosen && id == selected)) {
-                          holder.SaveableStateProvider(id) {
+                        holder.SaveableStateProvider(id) {
                             when (id) {
                                 "alarm" -> ToolsAlarmContent()
                                 "timers" -> ToolsTimersContent()
@@ -363,7 +359,6 @@ private fun ToolsWorkspacePanes(selected: String, holder: SaveableStateHolder) {
                                 "aurora" -> ToolsAuroraContent()
                                 "speed" -> ToolsSpeedContent()
                             }
-                          }
                         }
                     }
                 }
