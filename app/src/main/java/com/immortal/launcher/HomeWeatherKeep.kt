@@ -63,7 +63,8 @@ internal data class HomeWeatherKeep<out T : Any>(
  * request of this visit until that answer is over, e.g. at midnight with Home left open; its [wait] still tells the next
  * visit when a new one is due, [pause] does not. [leftMs] as in [HomeWeatherKeep.after]; an answer that is already over
  * counts as failed. Failures are tried again ever later, but at once when [networkReturns] counts on, and a new visit
- * waits a minute at most.
+ * waits a minute at most. With [outlasts] a reading, even one that is over, stays up until the next answer: for what
+ * hardly differs from one day to the next.
  */
 internal suspend fun <T : Any> MutableState<HomeWeatherKeep<T>?>.keepHomeWeather(
     once: Boolean,
@@ -72,6 +73,7 @@ internal suspend fun <T : Any> MutableState<HomeWeatherKeep<T>?>.keepHomeWeather
     leftMs: (T) -> Long? = { null },
     pause: suspend (Long) -> Unit = { delay(it) },
     networkReturns: StateFlow<Int> = NetworkReturns.count,
+    outlasts: Boolean = false,
     load: suspend () -> T?,
 ) {
   var failures = 0
@@ -83,7 +85,8 @@ internal suspend fun <T : Any> MutableState<HomeWeatherKeep<T>?>.keepHomeWeather
     val now = nowMs()
     val left = answer?.let(leftMs)
     val result = answer?.takeIf { left == null || left > 0 }
-    val kept = HomeWeatherKeep.after(value, result, now, left)
+    val kept = if (outlasts) answer?.let { HomeWeatherKeep(it, now, Long.MAX_VALUE) } ?: value
+        else HomeWeatherKeep.after(value, result, now, left)
     value = kept
     if (result == null) {
       val due = HomeWeatherKeep.waitMs(null, kept, now, ++failures)
@@ -96,10 +99,10 @@ internal suspend fun <T : Any> MutableState<HomeWeatherKeep<T>?>.keepHomeWeather
       continue
     }
     failures = 0
-    wait(HomeWeatherKeep.waitMs(result, kept, now))
+    wait(minOf(HomeWeatherKeep.waitMs(result, kept, now), left ?: Long.MAX_VALUE))
     if (once) {
       awaitEnd(pause) { leftMs(result) }
-      value = null
+      if (!outlasts) value = null
     }
   }
 }

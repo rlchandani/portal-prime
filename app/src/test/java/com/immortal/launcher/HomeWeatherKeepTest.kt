@@ -88,6 +88,7 @@ class HomeWeatherKeepTest {
       untilMs: Long,
       once: Boolean = false,
       leftMs: (Long) -> Long? = { null },
+      outlasts: Boolean = false,
       answer: (Long) -> String?,
   ): Run = runBlocking {
     var now = 0L
@@ -96,7 +97,7 @@ class HomeWeatherKeepTest {
     val state = mutableStateOf<HomeWeatherKeep<String>?>(null)
     val job = launch(start = CoroutineStart.UNDISPATCHED) {
       state.keepHomeWeather(once, nowMs = { now }, wait = { waits += it; now += it }, leftMs = { leftMs(now) },
-          pause = { now += it }) {
+          pause = { now += it }, outlasts = outlasts) {
         shownAt[now] = state.value?.reading
         if (now >= untilMs) awaitCancellation()
         answer(now)
@@ -173,12 +174,30 @@ class HomeWeatherKeepTest {
     assertEquals(mapOf(0L to null, midnight to null, midnight + MINUTE to null, midnight + 24 * HOUR to null), run.shownAt)
   }
 
-  @Test fun withTheNetworkOffYesterdaysReadingGoesAtMidnight() {
+  @Test fun withTheNetworkOffYesterdaysHighGoesAtMidnightAndTheSunTimesStay() {
     val midnight = 50 * MINUTE
-    val run = refreshes(untilMs = 53 * MINUTE, once = true, leftMs = { at -> midnight - at }) { at ->
-      if (at < midnight) "6:12" else null
+    fun shown(outlasts: Boolean) = refreshes(untilMs = 53 * MINUTE, once = true, leftMs = { at -> midnight - at },
+        outlasts = outlasts) { at -> if (at < midnight) "read" else null }.shownAt
+    assertEquals(mapOf(0L to null, midnight to null, 51 * MINUTE to null, 53 * MINUTE to null), shown(outlasts = false))
+    assertEquals(mapOf(0L to null, midnight to "read", 51 * MINUTE to "read", 53 * MINUTE to "read"), shown(outlasts = true))
+  }
+
+  @Test fun aNewDaysSunTimesReplaceYesterdays() {
+    val midnight = 50 * MINUTE
+    val run = refreshes(untilMs = 24 * HOUR, once = true, outlasts = true,
+        leftMs = { at -> if (at < midnight) midnight - at else 24 * HOUR + midnight - at }) { at ->
+      if (at < midnight) "6:12" else "6:13"
     }
-    assertEquals(mapOf(0L to null, midnight to null, 51 * MINUTE to null, 53 * MINUTE to null), run.shownAt)
+    assertEquals(mapOf(0L to null, midnight to "6:12", midnight + 24 * HOUR to "6:13"), run.shownAt)
+  }
+
+  /** A Portal clock a day ahead: every answer is over when it comes. */
+  @Test fun aDayThatNeverMatchesIsAskedForLessAndLess() {
+    fun run(outlasts: Boolean) =
+        refreshes(untilMs = HOUR, once = true, leftMs = { -1L }, outlasts = outlasts) { "read" }.shownAt
+    val times = listOf(0L, 1L, 3L, 7L, 15L, 30L, 45L, 60L).map { it * MINUTE }
+    assertEquals(times.associateWith { null }, run(outlasts = false))
+    assertEquals(times.associateWith { if (it == 0L) null else "read" }, run(outlasts = true))
   }
 
   @Test fun theNetworkComingBackEndsALongWaitAtOnce() = runBlocking {

@@ -69,14 +69,11 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
   val current = keptHomeWeather<Weather.Current>(unit) {
     readInUnit(unit, { ImmortalSettings.useFahrenheit(context) }, { fahrenheit = it }) { Weather.fetchCurrent(context) }
   }
-  // Read once per visit and again when its day is over; a failed read tries again after a minute.
-  val forecast = keptHomeWeather<Weather.Forecast>(unit, once = true, leftMs = { it.leftMs() }) {
+  val forecast = homeDayForecast(unit) {
     readInUnit(unit, { ImmortalSettings.useFahrenheit(context) }, { fahrenheit = it }) { Weather.fetchForecast(context) }
   }
   val clock = rememberWallClockMinute(running = LocalApprovedLauncherPageActive.current)
-  // The answer's times are in the UTC offset of the moment it was read: on a clock change night they are read again.
-  val utcOffset = rememberByMinute(clock) { java.util.TimeZone.getDefault().getOffset(it) }.value
-  val sun = keptHomeWeather<Weather.SunTimes>(unit = utcOffset, once = true, leftMs = { it.leftMs() }) {
+  val sun = homeSunTimes(clock) {
     withContext(Dispatchers.IO) { Weather.fetchSunTimes(context) }
   }
   var calendarUrl by remember { mutableStateOf(ScreensaverConfig.load(context).calendarUrl) }

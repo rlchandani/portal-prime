@@ -6,6 +6,8 @@
  */
 package com.immortal.launcher
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import java.io.File
@@ -193,6 +195,65 @@ class HomeAfterMidnightTest {
     assertEquals(listOf("tomorrow", "today"), read)
   }
 
+  // --- the weather of the Today card ---
+
+  /** Counts the reads of [read] on a page that is left right after the first and shown again [backAfterMs] later. */
+  private fun readsWhenBackAfter(backAfterMs: Long, read: @Composable (load: () -> Unit) -> Unit): Int {
+    var reads = 0
+    val active = mutableStateOf(true)
+    val home = HomeComposition()
+    home.run({
+      CompositionLocalProvider(LocalApprovedLauncherPageActive provides active.value) { read { reads++ } }
+    }) { settle ->
+      settle()
+      active.value = false
+      settle()
+      home.elapsed = backAfterMs
+      active.value = true
+      settle()
+    }
+    return reads
+  }
+
+  /** Sun times whose place has its midnight [leftMs] from now, to the second. */
+  private fun sunEndingIn(leftMs: Long): Weather.SunTimes {
+    val now = System.currentTimeMillis()
+    val offset = Math.floorMod(-((now + leftMs) / 1000), 86_400L).toInt()
+    return Weather.SunTimes(now - 3_600_000L, now, offset)
+  }
+
+  /** Both are good for half an hour, so only their own end can make the second read due after eleven minutes. */
+  @Test fun sunTimesAndForecastAreDueWhenTheirDayEnds() {
+    val minute = 60_000L
+    val now = System.currentTimeMillis()
+    val clock = mutableStateOf(Date(now))
+    val forecast = Weather.Forecast(emptyList(), emptyList(), endsAt = now + 10 * minute)
+    for ((backAfter, reads) in listOf(5 * minute to 1, 11 * minute to 2)) {
+      assertEquals("sun", reads, readsWhenBackAfter(backAfter) { load -> homeSunTimes(clock) { load(); sunEndingIn(10 * minute) } })
+      assertEquals("forecast", reads, readsWhenBackAfter(backAfter) { load -> homeDayForecast("celsius") { load(); forecast } })
+    }
+  }
+
+  @Test fun sunTimesAreReadAgainWhenTheClockChanges() = inZone("America/Los_Angeles") {
+    val clock = mutableStateOf(Date(ms("2026-03-08T09:58:00Z")))
+    var reads = 0
+    HomeComposition().run({ homeSunTimes(clock) { reads++; sunEndingIn(36_000_000L) } }) { settle ->
+      settle()
+      clock.value = Date(ms("2026-03-08T09:59:00Z"))
+      settle()
+      assertEquals(1, reads)
+      clock.value = Date(ms("2026-03-08T10:00:00Z"))
+      settle()
+      assertEquals(2, reads)
+    }
+  }
+
+  private fun inZone(id: String, test: () -> Unit) {
+    val before = TimeZone.getDefault()
+    TimeZone.setDefault(TimeZone.getTimeZone(id))
+    try { test() } finally { TimeZone.setDefault(before) }
+  }
+
   /** The cards need a screen, so only the text can tell that they hang on the clock. */
   @Test fun theCardsHangOnTheClock() {
     val root = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher")).first { it.exists() }
@@ -200,6 +261,7 @@ class HomeAfterMidnightTest {
     val today = File(root, "HomeTodayWidget.kt").readText()
     assertTrue("rememberByMinute(clock, calendarRead, use24)" in today)
     assertTrue("LaunchedEffect(resumes, use24, alarmLedger?.armed, refusals, day)" in today)
+    assertTrue("homeSunTimes(clock)" in today && "homeDayForecast(unit)" in today)
   }
 
   private companion object {
