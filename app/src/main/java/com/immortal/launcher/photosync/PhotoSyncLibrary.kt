@@ -30,7 +30,7 @@ import java.security.MessageDigest
  * A photo the owner deletes (it was here at the last scan and is gone now, and sync did not trash
  * it) becomes this Portal's tombstone, shared when "share deletions" was on at that moment.
  * Photos removed by a synced deletion go to [TRASH_DIR] inside the album and are purged after
- * [PhotoSyncIndex.TOMBSTONE_TTL_MS], never deleted outright.
+ * [PhotoSyncIndex.TOMBSTONE_TTL_MS] with the Portal on, whatever the clock says, never deleted outright.
  */
 internal class PhotoSyncLibrary(
     val folder: File, private val stateFile: File, private val self: String,
@@ -44,8 +44,14 @@ internal class PhotoSyncLibrary(
   private var loaded = false
   /** What is in memory isn't in [stateFile] yet. */
   private var unsaved = false
-  /** When the photos were first seen was lost with a damaged [stateFile]; until the next scan. */
-  private var seenLost = false
+  /** Received photos that are only in memory. */
+  private var unsavedPhotos = 0
+  /** At the last scan; null before the first. */
+  private var clock: PhotoSyncClock? = null
+  /** [PhotoSyncClock.watchedMs] in [stateFile]. */
+  private var savedWatchedMs = 0L
+  /** What is in the trash, by its name there -> [PhotoSyncClock.watchedMs] when it came. */
+  private val trashedAt = HashMap<String, Long>()
   /** False until this process has scanned [folder] once: until then [index] would understate what is here. */
   @Volatile var scanned = false; private set
 
@@ -56,14 +62,16 @@ internal class PhotoSyncLibrary(
 
   /**
    * Re-reads [folder]. New files are hashed (once, then cached by name, size and mtime); files gone
-   * since the last scan become tombstones (shared when [deletesShared]). Returns true when the
-   * index changed.
+   * since the last scan become tombstones (shared when [deletesShared], but never when too many are gone
+   * at once). Returns true when the index changed. Throws when [folder] can't be listed; nothing changes then.
+   * [steadyMs] is the time since the Portal was switched on, which tells when the clock itself was set.
    */
-  @Synchronized fun scan(nowMs: Long, deletesShared: Boolean): Boolean {
+  @Synchronized fun scan(nowMs: Long, deletesShared: Boolean, steadyMs: Long = nowMs): Boolean {
     load()
     val previousKeys = known.keys.toSet()
     val previousCache = LinkedHashMap(hashCache)
     val files = photoFiles()
+    followClock(nowMs, steadyMs)
     val nextCache = LinkedHashMap<String, String>()
     val present = LinkedHashMap<String, Known>()
     val unreadable = HashSet<String>()
@@ -82,14 +90,18 @@ internal class PhotoSyncLibrary(
     for ((file, hash) in hashed) {
       if (file in clashCopies) continue
       if (hash in present) continue // the same photo twice under two names counts once
-      present[hash] = Known(hash, file.name, file.length(), known[hash]?.seen ?: firstSeen(file, nowMs))
-      if (present.size >= PhotoSyncIndex.MAX_ENTRIES) break
+      present[hash] = Known(hash, file.name, file.length(), known[hash]?.seen ?: nowMs)
     }
     // Still here, only not readable just now: not deleted.
     known.values.filter { it.name in unreadable && it.hash !in present }.forEach { present[it.hash] = it }
-    seenLost = false
     val deleted = previousKeys.filter { it !in present }
-    val newTombs = deleted.map { Tombstone(it, nowMs, self, deletesShared) }
+    // Not one whose file is still there, though it can't be read or has other bytes now.
+    val gone = deleted.filter { !File(folder, known.getValue(it).name).exists() }
+    val tooMany = PhotoSyncIndex.tooManyAtOnce(gone.size, previousKeys.size)
+    if (tooMany && deletesShared) {
+      android.util.Log.w("HearthpanePhotoSync", "${gone.size} of ${previousKeys.size} photos gone at once: not deleted elsewhere")
+    }
+    val newTombs = gone.map { Tombstone(it, nowMs, self, deletesShared && !tooMany) }
     known = present
     hashCache = nextCache
     // Our own new tombstones join as "mine" (shared or not), so a Portal never forgets what it
@@ -99,13 +111,29 @@ internal class PhotoSyncLibrary(
     val changed = deleted.isNotEmpty() || present.keys != previousKeys || merged != tombstones
     tombstones = merged
     scanned = true
-    purgeTrash(nowMs)
+    purgeTrash()
     if (changed || unsaved || nextCache != previousCache) save()
     return changed
   }
 
-  /** Taken for new, a photo from before the damage would outlive its deletion on another Portal. */
-  private fun firstSeen(file: File, nowMs: Long): Long = if (seenLost) file.lastModified().coerceIn(0L, nowMs) else nowMs
+  /**
+   * A photo that came while the clock was behind would be older than a deletion from before it came, and go. So once the
+   * clock is set, all that got a time since the Portal was switched on count as new, as do those from the future. A
+   * deletion from the future would take photos added later: one made here is only remembered, others are dropped.
+   */
+  private fun followClock(nowMs: Long, steadyMs: Long) {
+    val last = clock
+    val next = last?.next(nowMs, steadyMs) ?: PhotoSyncClock.first(nowMs, steadyMs)
+    val wrongSince = last?.wrongSince(next)
+    clock = next
+    val restarted = last == null || next.steadyMs < last.steadyMs
+    if (restarted || wrongSince != null || next.watchedMs - savedWatchedMs >= SAVE_WATCHED_MS) unsaved = true
+    val wrong = known.values.filter { it.seen > nowMs || (wrongSince != null && it.seen >= wrongSince) }
+    wrong.forEach { known[it.hash] = it.copy(seen = nowMs) }
+    val (right, ahead) = tombstones.partition { it.at <= nowMs + PhotoSyncClock.JUMP_MS }
+    tombstones = right + ahead.filter { it.by == self }.map { it.copy(at = nowMs, shared = false) }
+    if (wrong.isNotEmpty() || ahead.isNotEmpty()) unsaved = true
+  }
 
   /** Keeps other Portals' shared deletions (so they travel on) after an exchange. */
   @Synchronized fun mergeReceived(received: List<Tombstone>, nowMs: Long) {
@@ -124,14 +152,30 @@ internal class PhotoSyncLibrary(
     return File(folder, k.name).takeIf { it.isFile && it.length() == k.size }
   }
 
-  /** Records a photo sync just stored as [name], so the next scan does not hash it again. */
+  /**
+   * Runs [receive], during which [noteStored] writes the record only now and then, and writes the rest however it ends.
+   * Should the app die meanwhile, the next scan finds the photos themselves, hashes them again and takes them for new.
+   */
+  fun <T> receiving(receive: () -> T): T = try {
+    receive()
+  } finally {
+    saveReceived()
+  }
+
+  @Synchronized private fun saveReceived() { if (unsavedPhotos > 0) save() }
+
+  /**
+   * Records a photo sync just stored as [name], so the next scan does not hash it again. Only within [receiving]: the
+   * whole record is written for it, so not for each photo.
+   */
   @Synchronized fun noteStored(hash: String, name: String, nowMs: Long) {
     load()
     val file = File(folder, name)
     if (!file.isFile) return
     known[hash] = Known(hash, name, file.length(), nowMs)
     hashCache["$name|${file.length()}|${file.lastModified()}"] = hash
-    save()
+    unsaved = true
+    if (++unsavedPhotos >= SAVE_EVERY) save()
   }
 
   /**
@@ -146,7 +190,7 @@ internal class PhotoSyncLibrary(
     for (hash in hashes) {
       val k = known[hash] ?: continue
       val file = File(folder, k.name)
-      if (file.isFile && file.renameTo(File(bin, "$nowMs-${k.name}"))) { known.remove(hash); moved++ }
+      if (file.isFile && toBin(file, bin, nowMs)) { known.remove(hash); moved++ }
     }
     if (moved > 0) save()
     return moved
@@ -169,23 +213,40 @@ internal class PhotoSyncLibrary(
 
   private fun moveToTrash(files: Collection<File>, nowMs: Long) {
     val bin = File(folder, TRASH_DIR).apply { mkdirs() }
-    files.forEach { it.renameTo(File(bin, "$nowMs-${it.name}")) }
+    files.forEach { toBin(it, bin, nowMs) }
+  }
+
+  private fun toBin(file: File, bin: File, nowMs: Long): Boolean {
+    val name = "$nowMs-${file.name}"
+    if (!file.renameTo(File(bin, name))) return false
+    trashedAt[name] = clock?.watchedMs ?: 0L
+    return true
   }
 
   // ---- Disk ------------------------------------------------------------------------------------
 
   private fun photoFiles(): List<File> =
-      (folder.listFiles() ?: emptyArray()).filter {
+      // Null: no storage or no permission just now. That says nothing about the photos.
+      (folder.listFiles() ?: throw java.io.IOException("the album can't be read now")).filter {
         it.isFile && !it.name.startsWith(".") && RemoteCompanionPhotoPolicy.validName(it.name) &&
             it.length() in 1..RemoteCompanionPhotoPolicy.MAX_BYTES.toLong()
       }.sortedBy { it.name }
 
-  private fun purgeTrash(nowMs: Long) {
-    val bin = File(folder, TRASH_DIR)
-    (bin.listFiles() ?: return).forEach { f ->
-      val at = f.name.substringBefore('-').toLongOrNull() ?: f.lastModified()
-      if (nowMs - at > PhotoSyncIndex.TOMBSTONE_TTL_MS) f.delete()
+  /** One that isn't known yet (of an older version) counts from now on, as when the count itself was lost. */
+  private fun purgeTrash() {
+    val files = File(folder, TRASH_DIR).listFiles() ?: return
+    val watchedMs = clock?.watchedMs ?: return
+    for (f in files) {
+      val since = trashedAt[f.name]
+      if (since == null || since > watchedMs) {
+        trashedAt[f.name] = watchedMs
+        unsaved = true
+      } else if (watchedMs - since > PhotoSyncIndex.TOMBSTONE_TTL_MS && f.delete()) {
+        trashedAt.remove(f.name)
+        unsaved = true
+      }
     }
+    trashedAt.keys.retainAll(files.mapTo(HashSet()) { it.name })
   }
 
   /**
@@ -202,7 +263,6 @@ internal class PhotoSyncLibrary(
     loaded = true
     if (raw == null) return
     if (raw.isBlank()) { // cut off before a byte was written
-      seenLost = true
       unsaved = true
       return
     }
@@ -219,12 +279,20 @@ internal class PhotoSyncLibrary(
       val hash = r.optString(0)
       if (PhotoSyncIndex.validHash(hash)) known[hash] = Known(hash, r.optString(1), r.optLong(2), r.optLong(3)) else damaged = true
     }
+    (parts["clock"] as? JSONArray)?.takeIf { it.length() == 3 }?.let { c ->
+      clock = PhotoSyncClock(c.optLong(0), c.optLong(1), c.optLong(2))
+      savedWatchedMs = c.optLong(2)
+    }
+    (parts["trash"] as? JSONObject)?.let { t -> t.keys().forEach { trashedAt[it] = t.optLong(it) } }
     (parts["cache"] as? JSONObject)?.let { c ->
       c.keys().forEach { k -> c.optString(k).takeIf(PhotoSyncIndex::validHash)?.let { hashCache[k] = it } }
     }
-    seenLost = damaged
     val tombs = rows("tombs")
     tombstones = tombs.mapNotNull(::tombstone)
+    if (!PhotoSyncIndex.judged(parts[PhotoSyncIndex.MARK])) { // of an older version, or broken off
+      tombstones = PhotoSyncIndex.notShared(tombstones)
+      unsaved = true
+    }
     if (damaged || tombstones.size < tombs.size) {
       SavedFiles.keepDamaged(stateFile, TAG)
       unsaved = true
@@ -236,13 +304,18 @@ internal class PhotoSyncLibrary(
 
   /** The old file stays when this fails; the next scan tries again. */
   private fun save() {
+    unsavedPhotos = 0 // also when it fails: tried again with the next ones, and by the next scan
     val json = JSONObject()
         // First: of a file that breaks off, what stands before the break still counts.
         .put("tombs", PhotoSyncIndex.encode(Index(emptyList(), tombstones)).getJSONArray("x"))
         .put("known", JSONArray().apply { known.values.forEach { put(JSONArray().put(it.hash).put(it.name).put(it.size).put(it.seen)) } })
+        .put(PhotoSyncIndex.MARK, PhotoSyncIndex.JUDGED)
+        .put("trash", JSONObject().apply { trashedAt.forEach { (name, atMs) -> put(name, atMs) } })
         .put("cache", JSONObject().apply { hashCache.forEach { (k, v) -> put(k, v) } })
+    clock?.let { json.put("clock", JSONArray().put(it.bootMs).put(it.steadyMs).put(it.watchedMs)) }
     unsaved = try {
       stateFile.replaceWith(json.toString().toByteArray())
+      savedWatchedMs = clock?.watchedMs ?: 0L
       false
     } catch (e: IOException) {
       Log.w(TAG, "the album's record is not saved (${e.javaClass.simpleName})")
@@ -253,6 +326,9 @@ internal class PhotoSyncLibrary(
   companion object {
     private const val TAG = "HearthpanePhotoSync"
     const val TRASH_DIR = ".photosync-trash"
+    const val SAVE_EVERY = 20
+    /** Lost with the app, that much only keeps the trash longer. */
+    private const val SAVE_WATCHED_MS = 6 * 60 * 60_000L
     private val CLASH_COPY = Regex("^(.*) \\((\\d{1,3})\\)(\\.[A-Za-z0-9]+)$")
     fun sha256(input: InputStream): String {
       val md = MessageDigest.getInstance("SHA-256")

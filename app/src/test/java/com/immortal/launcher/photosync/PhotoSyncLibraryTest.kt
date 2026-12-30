@@ -30,7 +30,7 @@ class PhotoSyncLibraryTest {
 
   @Test fun aDeletedPhotoBecomesOurTombstoneSharedOnlyWhenDeletesAreOn() {
     val album = tmp.newFolder("album")
-    val a = photo(album, "a.jpg", "one"); val b = photo(album, "b.jpg", "two")
+    val a = photo(album, "a.jpg", "one"); val b = photo(album, "b.jpg", "two"); photo(album, "c.jpg", "three")
     val lib = library(album)
     lib.scan(1_000, deletesShared = false)
     val hashA = lib.index().entries.first { it.name == "a.jpg" }.hash
@@ -193,22 +193,105 @@ class PhotoSyncLibraryTest {
     assertEquals(listOf("a.jpg"), lib.index().entries.map { it.name })
   }
 
-  @Test fun aPhotoDeletedElsewhereGoesHereAlsoWhenItsFirstSeenTimeWasLost() {
-    for ((i, record) in listOf("{\"tombs\":[],\"known\":[[\"b", "").withIndex()) goesWithSeenLost("album$i", record)
+  // --- photos received in an exchange ---
+
+  private fun hashOf(file: File): String = file.inputStream().use { PhotoSyncLibrary.sha256(it) }
+
+  private fun PhotoSyncLibrary.receive(name: String, nowMs: Long = 1_000) {
+    noteStored(hashOf(photo(folder, name, name)), name, nowMs)
   }
 
-  private fun goesWithSeenLost(name: String, record: String) {
+  /** What a restarted app would read. */
+  private fun recorded(album: File, state: File): Int = library(album, state).index().entries.size
+
+  @Test fun receivedPhotosAreRecordedEveryTwentyAndAtTheEnd() {
+    val album = tmp.newFolder("album")
+    val state = File(tmp.root, "received.json")
+    val lib = library(album, state)
+    lib.scan(1_000, false)
+    val seen = mutableListOf<Int>()
+    lib.receiving { for (i in 1..45) { lib.receive("p$i.jpg"); seen += recorded(album, state) } }
+    assertEquals(List(19) { 0 } + List(20) { 20 } + List(6) { 40 }, seen)
+    assertEquals(45, recorded(album, state))
+    assertEquals(45, lib.index().entries.size)
+  }
+
+  @Test fun anExchangeThatFailsOrIsStoppedStillRecordsWhatCame() {
+    for ((i, end) in listOf(IOException("gone"), InterruptedException(), java.util.concurrent.CancellationException()).withIndex()) {
+      val album = tmp.newFolder("album$i")
+      val state = File(tmp.root, "stopped$i.json")
+      val lib = library(album, state)
+      lib.scan(1_000, false)
+      assertSame(end, assertThrows(Exception::class.java) { lib.receiving { lib.receive("a.jpg"); throw end } })
+      assertEquals(1, recorded(album, state))
+    }
+  }
+
+  @Test fun anExchangeWithoutNewPhotosWritesNothing() {
+    val album = tmp.newFolder("album")
+    val state = File(tmp.root, "quiet.json")
+    val lib = library(album, state)
+    lib.scan(1_000, false)
+    state.delete()
+    lib.receiving { }
+    assertFalse(state.exists())
+  }
+
+  @Test fun aPhotoWhoseEntryWasLostIsOnlyHashedAgain() {
+    val album = tmp.newFolder("album")
+    val state = File(tmp.root, "lost.json")
+    val start = System.currentTimeMillis()
+    photo(album, "old.jpg", "old")
+    library(album, state).scan(start, true)
+    // Received, and the app died before the record was written.
+    val file = photo(album, "new.jpg", "new")
+    val receivedAt = file.lastModified()
+    val hash = hashOf(file)
+    val hashed = mutableListOf<String>()
+    val reborn = PhotoSyncLibrary(album, state, "me") { hashed += it.name; hashOf(it) }
+    val restart = receivedAt + 3_600_000
+    reborn.scan(restart, true)
+    assertEquals(listOf("new.jpg"), hashed)
+    assertTrue("not fetched a second time", reborn.holds(hash))
+    assertTrue("nor taken for deleted here", reborn.index().tombstones.isEmpty())
+    assertTrue(file.exists())
+    assertEquals(restart, reborn.index().entries.first { it.hash == hash }.seen)
+  }
+
+  @Test fun aPhotoCopiedBackWithItsOldDateIsNotTakenByItsFormerDeletion() {
+    val album = tmp.newFolder("album")
+    val state = File(tmp.root, "back.json")
+    val day = 86_400_000L
+    val monday = System.currentTimeMillis() - 10 * day
+    photo(album, "other.jpg", "other")
+    library(album, state).scan(monday - day, true)
+    state.setLastModified(monday - day)
+    // Deleted elsewhere on Wednesday, copied back on Friday; the app restarts before it scans.
+    val file = photo(album, "a.jpg", "one").apply { setLastModified(monday) }
+    val wednesday = listOf(PhotoSyncIndex.Tombstone(hashOf(file), monday + 2 * day, "other", true))
+    val friday = monday + 4 * day
+    val reborn = library(album, state)
+    reborn.scan(friday, true)
+    assertTrue(PhotoSyncIndex.toTrash(reborn.index(), wednesday, "me", true, friday).isEmpty())
+  }
+
+  @Test fun aPhotoIsNotDeletedWhenItsFirstSeenTimeWasLost() {
+    for ((i, record) in listOf("{\"tombs\":[],\"known\":[[\"b", "").withIndex()) staysWithSeenLost("album$i", record)
+  }
+
+  private fun staysWithSeenLost(name: String, record: String) {
     val album = tmp.newFolder(name)
     val state = File(tmp.root, "$name.json").apply { writeText(record) }
     photo(album, "a.jpg", "one").setLastModified(1_000)
     val lib = library(album, state)
     Mockito.mockStatic(Log::class.java).use { lib.scan(5_000, true) }
     val entry = lib.index().entries.single()
-    assertEquals(1_000L, entry.seen)
+    assertEquals(5_000L, entry.seen)
+    // It may have been copied back after this deletion, with its old date.
     val deleted = listOf(PhotoSyncIndex.Tombstone(entry.hash, 3_000, "other", true))
-    assertEquals(listOf(entry.hash), PhotoSyncIndex.toTrash(lib.index(), deleted, "me", true, 5_000).map { it.hash })
-    photo(album, "new.jpg", "two").setLastModified(1_000)
-    lib.scan(6_000, true)
-    assertEquals("Later ones count from when they came", 6_000L, lib.index().entries.first { it.name == "new.jpg" }.seen)
+    assertTrue(PhotoSyncIndex.toTrash(lib.index(), deleted, "me", true, 5_000).isEmpty())
+    // The other Portal, whatever its version, takes it back.
+    val other = PhotoSyncIndex.Index(emptyList(), deleted)
+    assertEquals(listOf(entry.hash), PhotoSyncIndex.toFetch(other, lib.index(), "other", 5_000).map { it.hash })
   }
 }

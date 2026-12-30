@@ -60,7 +60,8 @@ class MemoryRuntimeSyncTest {
   @Test fun forgetAllHereAnnouncesItsTombstone() {
     store.runtime.update(alex, immediate = true) { learnedOn("Kitchen", "k1", NOW - DAY, "Did the Warriors win?") }
     val signals = store.signals
-    assertTrue(store.runtime.forgetScope(alex))
+    store.runtime.forgetScopeInMemory(alex)
+    store.runtime.flush()
     assertEquals(NOW, store.saved[alex]!!.forgotAllMs)
     assertEquals(signals + 1, store.signals)
   }

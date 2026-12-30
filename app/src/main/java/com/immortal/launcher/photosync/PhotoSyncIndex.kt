@@ -25,6 +25,7 @@ import java.security.MessageDigest
 internal object PhotoSyncIndex {
   const val MAX_ENTRIES = 2_000
   const val MAX_TOMBSTONES = 2_000
+  private const val MANY = 20
   const val TOMBSTONE_TTL_MS = 30L * 24 * 60 * 60 * 1000
   private val HASH = Regex("^[0-9a-f]{64}$")
   private val ID = Regex("^[A-Za-z0-9_-]{1,64}$")
@@ -70,6 +71,39 @@ internal object PhotoSyncIndex {
     val tombs = received.filter { it.shared && it.by != self && live(it, nowMs) }
     return mine.entries.filter { e -> tombs.any { t -> t.hash == e.hash && t.at > e.seen } }
   }
+
+  /**
+   * Beside a list that is sent, and in the saved record: every shared deletion in it was judged first ([tooManyAtOnce],
+   * and never a photo whose file is there). Versions up to 1.392 don't have it and ignore it. They also shared photos as
+   * deleted that didn't fit in the list or were on missing storage, and passed on such deletions of others.
+   */
+  const val MARK = "judged"
+  const val JUDGED = 1
+
+  fun judged(mark: Any?): Boolean = mark == JUDGED
+
+  /** What an exchange sends of [index]. */
+  fun body(index: Index): JSONObject = JSONObject().put(MARK, JUDGED).put("index", encode(index))
+
+  /**
+   * The index in a [body] another Portal sent, or null as [decode]. Without the [MARK] no deletion in it counts as shared.
+   * One from the future is left out: either clock is wrong, so it can't be compared with when a photo came.
+   */
+  fun received(body: JSONObject, nowMs: Long): Index? {
+    val sent = decode(body.optJSONObject("index")) ?: return null
+    val theirs = sent.copy(tombstones = sent.tombstones.filter { it.at <= nowMs + PhotoSyncClock.JUMP_MS })
+    return if (judged(body.opt(MARK))) theirs else theirs.copy(tombstones = notShared(theirs.tombstones))
+  }
+
+  fun notShared(tombstones: List<Tombstone>): List<Tombstone> = tombstones.map { it.copy(shared = false) }
+
+  /**
+   * Whether [lost] of [before] photos gone in one scan look like missing storage and not like deleting: all of them, or
+   * more than half of at least [MANY]. Such a deletion is never shared. Waiting would prove nothing: storage can be
+   * missing for days.
+   */
+  fun tooManyAtOnce(lost: Int, before: Int): Boolean =
+      lost > 0 && (lost >= before || (before >= MANY && lost * 2 > before))
 
   /**
    * The tombstones to keep after an exchange: ours, plus other Portals' shared ones (so a deletion
