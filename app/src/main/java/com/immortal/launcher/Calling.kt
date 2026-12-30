@@ -163,6 +163,7 @@ internal object Calling {
       before = mutableState.value.call?.people ?: 0
       val s = CallMachine.reduce(mutableState.value, event)
       mutableState.value = s.state
+      CallInProgress.follow(s.state)
       s
     }
     if (step.effects.isNotEmpty()) main.post { step.effects.forEach(::perform) }

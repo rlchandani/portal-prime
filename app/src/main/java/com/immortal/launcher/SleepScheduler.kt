@@ -81,11 +81,22 @@ object SleepScheduler {
   /** The window as last applied, so a clock change acts only when it moved the Portal into or out of it. */
   @Volatile private var insideWindow = false
 
-  /** A sleep timer that runs out during an alarm or an intercom session tries again this much later. */
+  /** A sleep timer that runs out during an alarm, a call or an intercom session tries again this much later. */
   private const val WAKING_RETRY_MS = 5 * 60_000L
   /** After half an hour of that it is dropped: a baby monitor can run all night, and a dark screen at breakfast helps nobody. */
   internal const val MAX_SLEEP_TIMER_RETRIES = 6
   @Volatile private var sleepTimerRetries = 0
+
+  /** Turning the screen off ends a call, so it waits for one, but no longer than this: by then the call state is stuck. */
+  internal const val MAX_CALL_WAIT_MS = 2 * 60 * 60_000L
+  /** A call that isn't Hearthpane's has no id; asked about after a longer gap than this, it is taken for a new one. */
+  private const val CALL_GAP_MS = 3 * WAKING_RETRY_MS
+  private const val OTHER_CALL = "other"
+  private class CallWait(val call: String, val sinceMs: Long, val askedMs: Long)
+  /** The call something is waiting for, also after [MAX_CALL_WAIT_MS]; null once there is no call. */
+  @Volatile private var callWait: CallWait? = null
+  /** The armed idle alarm is a retry because of a call, not a frame's own count. */
+  @Volatile private var idleWaitsForCall = false
   private const val TIMER_PREFS = "immortal_sleep_timer"
   private const val KEY_TIMER_ENDS = "ends_at"
 
@@ -128,7 +139,8 @@ object SleepScheduler {
   fun onScreensaverStarted(context: Context) {
     val cfg = ScreensaverConfig.load(context)
     if (!cfg.enabled || !cfg.idleSleepOn) return
-    if (pi(context, ACTION_IDLE, RC_IDLE, create = false) != null) return // already counting
+    if (!idleWaitsForCall && idleCounting(context)) return // already counting
+    idleWaitsForCall = false
     val at = SleepElapsedTiming.idleDeadline(cfg.idleSleepMin)
     setAlarm(context, at, ACTION_IDLE, RC_IDLE, SleepElapsedTiming.IDLE_ALARM_TYPE)
     Log.i(TAG, "idle sleep armed for ${cfg.idleSleepMin} min")
@@ -167,9 +179,14 @@ object SleepScheduler {
     }
   }
 
-  /** The panel lit, whoever did it: if it goes dark again, that is no longer the window's doing. */
+  /**
+   * The panel lit, whoever did it: if it goes dark again, that is no longer the window's doing. The idle screen-off and
+   * the sleep timer switched the screensaver off; with an app in front nothing else would switch it back on.
+   */
   fun onScreenOn(context: Context) {
-    if (isInteractive(context)) darkByWindow = false
+    if (!isInteractive(context)) return
+    darkByWindow = false
+    SettingsGuard.reaffirmScreensaver(context) // stays off inside the window, or when the user turned it off
   }
 
   /** Puts the panel off for the dark overnight window. */
@@ -208,9 +225,9 @@ object SleepScheduler {
    */
   fun onWakingStarted(context: Context) {
     val lit = isInteractive(context)
-    val frameUp = ImmortalDreamNavigation.hasOwnedSurface() || ScreensaverOverlayState.shown
+    val frameUp = frameUp()
     // Counting, or already off by that count: either way it starts over afterwards.
-    if (pi(context, ACTION_IDLE, RC_IDLE, create = false) != null || (!lit && frameUp)) idleWaits = true
+    if (idleCounting(context) || (!lit && frameUp)) idleWaits = true
     cancelIdle(context)
     if (interrupted) return // a second one joined; what the first one interrupted still stands
     interrupted = true
@@ -248,40 +265,88 @@ object SleepScheduler {
       // A handoff left over from last evening is not a call: it must not keep the panel black.
       (DreamPolicy.inStockHandoff && !DreamPolicy.bridgeIsStale(DreamPolicy.bridgeAt, System.currentTimeMillis()))
 
+  /**
+   * Whether a call that is ringing or running comes before turning the screen off. After [MAX_CALL_WAIT_MS] of waiting
+   * for the same call it no longer does, so a call state that got stuck can't keep the screen on all night.
+   */
+  private fun callFirst(context: Context): Boolean {
+    val call = CallInProgress.id ?: if (callActive(context)) OTHER_CALL else null
+    if (call == null) {
+      callWait = null
+      return false
+    }
+    val now = SleepElapsedTiming.clockTime()
+    val before = callWait?.takeIf { it.call == call && (call != OTHER_CALL || now - it.askedMs in 0..CALL_GAP_MS) }
+    val since = before?.sinceMs ?: now
+    callWait = CallWait(call, since, now)
+    val first = now - since < MAX_CALL_WAIT_MS
+    Log.i(TAG, if (first) "screen-off waits: a call is on" else "screen-off waited long enough for a call")
+    return first
+  }
+
+  /** An incoming call is about to take the screen from the frame: its idle countdown must not end the call. */
+  fun onCallShown(context: Context) {
+    if (idleCounting(context)) idleAfterCall(context)
+  }
+
+  private fun idleAfterCall(context: Context) {
+    idleWaitsForCall = true
+    setAlarm(context, SleepElapsedTiming.clockTime() + WAKING_RETRY_MS, ACTION_IDLE, RC_IDLE, SleepElapsedTiming.IDLE_ALARM_TYPE)
+  }
+
+  private fun idleCounting(context: Context): Boolean = pi(context, ACTION_IDLE, RC_IDLE, create = false) != null
+
+  private fun frameUp(): Boolean = ImmortalDreamNavigation.hasOwnedSurface() || ScreensaverOverlayState.shown
+
   /** The launcher is no longer foreground: drop any pending overnight re-sleep. */
   fun onLeftLauncher() {
     nightSessionActive = false
     main.removeCallbacks(nightSessionElapsed)
   }
 
-  /** Returning to a pinned external app ends the ambient idle session without launching Home. */
+  /** The frame made way for an app: the ambient idle session ends without launching Home. */
   internal fun onReturnedToApp(context: Context) {
-    cancelIdle(context)
+    onFrameOver(context)
     onLeftLauncher()
+  }
+
+  /** The frame is gone and nothing brings it back. A count that waits for a call stays: it ends itself after the call. */
+  internal fun onFrameOver(context: Context) {
+    if (!idleWaitsForCall) cancelIdle(context)
   }
 
   /** The daytime idle alarm fired: turn the system Dream off so it can't re-light, then blank. */
   fun onIdleElapsed(context: Context) {
+    val afterCall = idleWaitsForCall
     cancelIdle(context) // a delivered alarm's PendingIntent lives on and would read as "already counting" for ever
     if (ScreenOwner.interrupting() != null) { idleWaits = true; return }
     val cfg = ScreensaverConfig.load(context)
     if (!cfg.enabled || !cfg.idleSleepOn) return
+    if (callFirst(context)) {
+      idleAfterCall(context)
+      return
+    }
+    // The call is over and took the frame's place: someone is here, and the next frame starts its own count.
+    if (afterCall && callWait == null && !frameUp()) return
     SettingsGuard.setSystemScreensaverEnabled(context, false)
     ScreenControl.sleep(context)
   }
 
-  private fun cancelIdle(context: Context) = cancel(context, ACTION_IDLE, RC_IDLE)
+  private fun cancelIdle(context: Context) {
+    idleWaitsForCall = false
+    cancel(context, ACTION_IDLE, RC_IDLE)
+  }
 
   private fun overnightSessionMs(context: Context): Long {
     val cfg = ScreensaverConfig.load(context)
     return if (cfg.idleSleepOn) cfg.idleSleepMin * 60_000L else OVERNIGHT_SESSION_DEFAULT_MS
   }
 
-  private fun startNightSession(context: Context) {
+  private fun startNightSession(context: Context, lengthMs: Long = overnightSessionMs(context)) {
     main.removeCallbacks(nightSessionElapsed)
     nightSessionCtx = context.applicationContext
     nightSessionActive = true
-    main.postDelayed(nightSessionElapsed, overnightSessionMs(context))
+    main.postDelayed(nightSessionElapsed, lengthMs)
   }
 
   // ----- one-shot sleep timer ------------------------------------------------
@@ -341,13 +406,21 @@ object SleepScheduler {
         Log.i(TAG, "sleep timer dropped: the Portal stayed in use long after it ran out")
         return
       }
-      val at = System.currentTimeMillis() + WAKING_RETRY_MS
-      setAlarm(context, at, ACTION_SLEEP_TIMER, RC_SLEEP_TIMER)
-      setSleepTimerEnd(context, at)
+      retrySleepTimer(context)
+      return
+    }
+    if (callFirst(context)) { // has its own limit, after which the screen does go off
+      retrySleepTimer(context)
       return
     }
     sleepTimerRetries = 0
     sleepNow(context, pauseAudio = cfg.pauseAudioOnSleep, closeApp = cfg.closeAppOnSleep)
+  }
+
+  private fun retrySleepTimer(context: Context) {
+    val at = System.currentTimeMillis() + WAKING_RETRY_MS
+    setAlarm(context, at, ACTION_SLEEP_TIMER, RC_SLEEP_TIMER)
+    setSleepTimerEnd(context, at)
   }
 
   // ----- overnight window ----------------------------------------------------
@@ -554,12 +627,13 @@ object SleepScheduler {
     )
   }
 
-  /** Whether the rest state may begin (pure): an alarm, the wake light or a critical alert first, then a running intercom. */
-  internal enum class RestNow { WAKING_FIRST, INTERCOM_FIRST, REST }
+  /** Whether the rest state may begin (pure): an alarm, the wake light or a critical alert first, then a running intercom or call. */
+  internal enum class RestNow { WAKING_FIRST, INTERCOM_FIRST, CALL_FIRST, REST }
 
-  internal fun classifyRest(waking: Boolean, intercomLive: Boolean): RestNow = when {
+  internal fun classifyRest(waking: Boolean, intercomLive: Boolean, callLive: Boolean = false): RestNow = when {
     waking -> RestNow.WAKING_FIRST // its end asks again (onWakingEnded), so no second timer runs against it
     intercomLive -> RestNow.INTERCOM_FIRST
+    callLive -> RestNow.CALL_FIRST
     else -> RestNow.REST
   }
 
@@ -569,7 +643,7 @@ object SleepScheduler {
    */
   private fun enterOvernightRest(context: Context) {
     val interrupting = ScreenOwner.interrupting()
-    val rest = classifyRest(interrupting != null, LanAudioSessions.anyLive)
+    val rest = classifyRest(interrupting != null, LanAudioSessions.anyLive, callLive = interrupting == null && callFirst(context))
     if (rest == RestNow.WAKING_FIRST) {
       restWaits = true
       Log.i(TAG, "overnight rest waits: ${interrupting?.log}") // onWakingEnded applies it
@@ -580,6 +654,11 @@ object SleepScheduler {
       // Dark or the night clock would stop the intercom page, and the sound with it. Ask again a session later.
       Log.i(TAG, "overnight rest waits: the intercom is in use")
       startNightSession(context)
+      return
+    }
+    if (rest == RestNow.CALL_FIRST) {
+      // Dark or the night clock would hang up. Ask again a little later, so the night begins after the call.
+      startNightSession(context, WAKING_RETRY_MS)
       return
     }
     if (ScreensaverConfig.load(context).overnightNightClock) {

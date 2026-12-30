@@ -119,6 +119,7 @@ internal object CallingEffects {
 
   /** Incoming over anything, the photo frame included: finish the dream, wake, bring the call up. */
   private fun present(c: Context) {
+    runCatching { SleepScheduler.onCallShown(c) }.onFailure { Log.w(TAG, "idle screen-off not held for the call", it) }
     runCatching { ImmortalDreamNavigation.dismissForNavigation() }
     ScreenControl.wake(c)
     CallActivity.open(c)

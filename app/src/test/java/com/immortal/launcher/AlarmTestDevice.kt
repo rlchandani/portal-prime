@@ -38,6 +38,8 @@ internal class AlarmTestDevice {
 
   val armed = linkedMapOf<Int, Entry>()
   val effects = mutableListOf<String>()
+  /** Written to Settings.Secure. Reads still answer 0, so writing 0 there is skipped as unchanged. */
+  val secureInts = mutableMapOf<String, Int>()
   var elapsedMs = 1_000_000L
   var boot = 1
   var interactive = true
@@ -149,7 +151,10 @@ internal class AlarmTestDevice {
         Mockito.mockStatic(Settings.Global::class.java, Answer<Any?> { c ->
           if (c.method.name == "getInt") boot else Mockito.RETURNS_DEFAULTS.answer(c)
         }).use {
-          Mockito.mockStatic(Settings.Secure::class.java).use {
+          Mockito.mockStatic(Settings.Secure::class.java, Answer<Any?> { c ->
+            if (c.method.name == "putInt") secureInts[c.arguments[1] as String] = c.arguments[2] as Int
+            Mockito.RETURNS_DEFAULTS.answer(c)
+          }).use {
             Mockito.mockStatic(Looper::class.java).use { mocks { try { self.block() } finally {
               AlarmRinging.dismissForTest(); WakeLightState.ended(); AlarmRefusals.clearForTest()
               data.deleteRecursively()
