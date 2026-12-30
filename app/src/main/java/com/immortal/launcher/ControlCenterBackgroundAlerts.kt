@@ -59,6 +59,21 @@ internal object CcBackgroundPolicy {
     )
   }
 
+  /** What to do about the doors left open; [waiting] goes into the next [openStep]. */
+  data class OpenStep(val show: Boolean, val wake: Boolean, val waiting: Set<String>)
+
+  /**
+   * In quiet hours a garage or gate that only its motor reports ([CcAlert.coverOnly]) doesn't light a dark screen: it
+   * waits, as long as it is open, until the screen is on anyway. What a door or window sensor reports shows at once.
+   */
+  fun openStep(plan: Plan, waiting: Set<String>, quiet: Boolean, screenOn: Boolean): OpenStep {
+    val held = plan.openActive.filter { it.id in waiting }
+    val wake = plan.openFresh.any { !quiet || !it.coverOnly } || held.any { !it.coverOnly }
+    val due = plan.openFresh.isNotEmpty() || held.isNotEmpty()
+    return if (due && !wake && !screenOn) OpenStep(show = false, wake = false, (plan.openFresh + held).map { it.id }.toSet())
+    else OpenStep(due, wake, emptySet())
+  }
+
   /** One banner for everything left open: the alert itself when it's alone, else "N doors open". */
   fun consolidate(open: List<CcAlert>, now: Long): CcAlert? {
     if (open.isEmpty()) return null

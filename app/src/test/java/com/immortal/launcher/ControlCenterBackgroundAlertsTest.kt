@@ -130,6 +130,52 @@ class ControlCenterBackgroundAlertsTest {
     assertTrue(CcAlertGate(openBannerAt = now + 5 * min).admitOpen(now).show)
   }
 
+  // --- a garage or gate at night ------------------------------------------------------------
+
+  private fun garage(since: Long = 15) =
+      CcEntity("cover.big", "open", mapOf("device_class" to "garage", "friendly_name" to "Big"), now - since * min)
+  private fun step(active: List<CcAlert>, seen: Set<String> = emptySet(), waiting: Set<String> = emptySet(), quiet: Boolean = true,
+      screenOn: Boolean = false) = CcBackgroundPolicy.openStep(CcBackgroundPolicy.plan(active, seen), waiting, quiet, screenOn)
+
+  @Test fun openCover_inQuietHours_waitsForTheScreen() {
+    val open = alerts(garage())
+    val ids = open.map { it.id }.toSet()
+    assertEquals(CcBackgroundPolicy.OpenStep(show = false, wake = false, ids), step(open))
+    // Still dark, also once the quiet hours are over: it goes on waiting.
+    assertEquals(ids, step(open, seen = ids, waiting = ids).waiting)
+    assertFalse(step(open, seen = ids, waiting = ids, quiet = false).show)
+    // The screen is on anyway: shown once, without waking.
+    assertEquals(CcBackgroundPolicy.OpenStep(show = true, wake = false, emptySet()), step(open, ids, ids, screenOn = true))
+    assertEquals(CcBackgroundPolicy.OpenStep(show = true, wake = false, emptySet()), step(open, screenOn = true))
+    // Closed meanwhile: nothing to say.
+    assertEquals(CcBackgroundPolicy.OpenStep(show = false, wake = false, emptySet()), step(emptyList(), ids, ids, screenOn = true))
+  }
+
+  @Test fun openCover_byDay_andADoorSensorAtNight_wakeAsBefore() {
+    assertEquals(CcBackgroundPolicy.OpenStep(show = true, wake = true, emptySet()), step(alerts(garage()), quiet = false))
+    val door = alerts(sensor("pantry", "door", changedMinAgo = 15))
+    assertEquals(CcBackgroundPolicy.OpenStep(show = true, wake = true, emptySet()), step(door))
+    val cover = alerts(garage())
+    val both = step(cover + door, seen = cover.map { it.id }.toSet(), waiting = cover.map { it.id }.toSet())
+    assertEquals(CcBackgroundPolicy.OpenStep(show = true, wake = true, emptySet()), both)
+  }
+
+  @Test fun aGarageItsSensorReportsToo_isSaidOnce_andWakesAsTheSensorDid() {
+    val sensor = sensor("big", "garage_door", changedMinAgo = 15).let { it.copy(lastChanged = it.lastChanged - 1_000) }
+    val one = alerts(garage(), sensor).single()
+    assertEquals("cover.big", one.entityId)
+    assertTrue(step(listOf(one)).wake)
+    // The cover came first and waited; then its sensor spoke up.
+    assertTrue(step(listOf(one), seen = setOf(one.id), waiting = setOf(one.id)).wake)
+  }
+
+  @Test fun aBannerThatMustNotWake_doesNot() {
+    val src = listOf("src", "app/src").map { java.io.File("$it/main/java/com/immortal/launcher/ControlCenterBanners.kt") }.first { it.exists() }.readText()
+    val hold = src.substringAfter("private fun holdReal(").substringBefore("fun preview(")
+    assertEquals(1, Regex("ScreenControl\\.wake").findAll(hold).count())
+    assertTrue(hold.contains("if (wake) ScreenControl.wake(app)"))
+  }
+
   // --- household dedupe and cooldown --------------------------------------------------------
 
   @Test fun takeover_dedupedAcrossPortals_byStableId() {

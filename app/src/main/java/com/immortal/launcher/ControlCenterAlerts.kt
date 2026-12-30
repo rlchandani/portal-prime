@@ -29,7 +29,12 @@ internal data class CcAlert(
     val action: CcAlertAction,
     /** HA device class behind the alert (moisture, smoke, carbon_monoxide, gas, door…), when known. */
     val deviceClass: String? = null,
-)
+    /** A cover's alert that also stands for a sensor's that read the same ([CcAlerts.dedupe]). */
+    val withSensor: Boolean = false,
+) {
+  /** Only the motor of a garage or gate says this, no sensor. */
+  val coverOnly: Boolean get() = entityId.startsWith("cover.") && !withSensor
+}
 
 internal object CcAlerts {
   private const val MS_PER_MIN = 60_000L
@@ -63,7 +68,9 @@ internal object CcAlerts {
    * whole group instead of surfacing the next identical copy next snapshot.
    */
   fun dedupe(alerts: List<CcAlert>): List<CcAlert> =
-      alerts.distinctBy { CcAlertFace(it.severity, it.kind, it.title, it.body) }
+      alerts.groupBy { CcAlertFace(it.severity, it.kind, it.title, it.body) }.values.map { same ->
+        same.first().let { if (it.coverOnly && same.any { other -> !other.coverOnly }) it.copy(withSensor = true) else it }
+      }
 
   private fun alertFor(e: CcEntity, now: Long, warnAfterMin: Int, rooms: (String) -> String?): CcAlert? {
     if (e.unavailable) return null

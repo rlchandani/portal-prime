@@ -98,8 +98,9 @@ internal object ControlCenterBanners {
     real = real.hostLost(); host = null; wm = null
   }
 
-  /** From the engine thread when an alert first becomes active. */
-  fun offer(context: Context, alert: CcAlert, settings: ControlCenterConfig.Settings, appVisible: Boolean, dryRun: Boolean = false) {
+  /** From the engine thread when an alert first becomes active. Without [wake] it is drawn but doesn't light the screen. */
+  fun offer(context: Context, alert: CcAlert, settings: ControlCenterConfig.Settings, appVisible: Boolean, dryRun: Boolean = false,
+            wake: Boolean = true) {
     val app = context.applicationContext
     val chime = runCatching { ChimeConfig.load(app) }.getOrNull()
     val quiet = quietNow(chime)
@@ -122,7 +123,7 @@ internal object ControlCenterBanners {
         return@post
       }
       val replaced = real.held?.payload?.alert
-      if (!holdReal(app, alert, takeover)) return@post
+      if (!holdReal(app, alert, takeover, wake)) return@post
       // An info banner cut short by something more urgent gets its turn afterwards.
       if (replaced != null && replaced.severity == CcSeverity.INFO)
         queue = queue.add(CcBannerQueue.Item(replaced, OverlayHoldStore.now()))
@@ -159,13 +160,13 @@ internal object ControlCenterBanners {
   }
 
   /** Main thread. Holds [alert] (replacing whatever was held) and draws it when the host is up. */
-  private fun holdReal(app: Context, alert: CcAlert, takeover: Boolean): Boolean {
+  private fun holdReal(app: Context, alert: CcAlert, takeover: Boolean, wake: Boolean = true): Boolean {
     restoreOnce(app)
     if (!CcBannerSlot.admitReal(CcBannerHold.slot(real, showing), alert)) return false
     val now = OverlayHoldStore.now()
     // Before the panel lights: what was dark or in use decides what comes back afterwards.
     real = real.offer(alert.id, CcBannerHold.arriving(real.held?.payload, alert, takeover), now + if (takeover) TAKEOVER_MS else BANNER_MS)
-    ScreenControl.wake(app)
+    if (wake) ScreenControl.wake(app)
     persist()
     if (real.shown) drawReal()
     else { scheduleExpiry(now); Log.w(TAG, "real alert held until the accessibility host binds") }

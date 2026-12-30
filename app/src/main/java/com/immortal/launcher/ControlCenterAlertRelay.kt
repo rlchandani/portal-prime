@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.os.PowerManager
 import android.util.Log
 
 /**
@@ -25,6 +26,8 @@ internal object CcAlertRelay {
   private val lock = Any()
   private var gate: CcAlertGate? = null
   private var dryGate = CcAlertGate()
+  /** Open garages and gates that wait for the screen to be on ([CcBackgroundPolicy.openStep]). Engine thread only. */
+  private var waiting = emptySet<String>()
 
   fun install(context: Context) {
     CriticalAnswers.install()
@@ -41,13 +44,22 @@ internal object CcAlertRelay {
       else HouseholdBus.send(app, CcAlertWire.TYPE, CcAlertWire.encode(alert))
       ControlCenterBanners.offer(app, alert, settings, appVisible, dryRun)
     }
-    if (plan.openFresh.isNotEmpty()) presentOpen(app, plan.openActive, settings, appVisible, dryRun, now)
+    if (plan.openFresh.isNotEmpty() || waiting.isNotEmpty()) presentOpen(app, plan, settings, appVisible, dryRun, now)
     CcBackgroundPolicy.consolidateInfo(plan.info)?.let { ControlCenterBanners.offer(app, it, settings, appVisible, dryRun) }
   }
 
-  private fun presentOpen(app: Context, open: List<CcAlert>, settings: ControlCenterConfig.Settings, appVisible: Boolean, dryRun: Boolean, now: Long) {
+  private fun presentOpen(app: Context, plan: CcBackgroundPolicy.Plan, settings: ControlCenterConfig.Settings, appVisible: Boolean, dryRun: Boolean, now: Long) {
+    val open = plan.openActive
+    val quiet = ControlCenterBanners.quietNow(app)
+    val screenOn = app.getSystemService(PowerManager::class.java)?.isInteractive == true
+    val step = CcBackgroundPolicy.openStep(plan, waiting, quiet, screenOn)
+    if (!dryRun) waiting = step.waiting
+    if (!step.show) {
+      if (dryRun) Log.i(TAG, "dry-run open banner n=${open.size} show=none waits=${step.waiting.size}")
+      return
+    }
     val banner = CcBackgroundPolicy.consolidate(open, now) ?: return
-    val decision = CcBannerPolicy.decide(banner, settings, ControlCenterBanners.quietNow(app))
+    val decision = CcBannerPolicy.decide(banner, settings, quiet)
     // Not shown here (not a shared room, warnings off, or the Control Center is on screen): keep the hour.
     if (decision.show == CcBannerPolicy.Show.NONE || appVisible) {
       if (dryRun) Log.i(TAG, "dry-run open banner n=${open.size} show=none sharedRoom=${settings.sharedRoom} appVisible=$appVisible")
@@ -58,7 +70,7 @@ internal object CcAlertRelay {
       return
     }
     if (dryRun) Log.i(TAG, "dry-run open banner n=${open.size} title=\"${banner.title}\"")
-    ControlCenterBanners.offer(app, banner, settings, appVisible, dryRun)
+    ControlCenterBanners.offer(app, banner, settings, appVisible, dryRun, step.wake)
   }
 
   private fun onHousehold(context: Context, message: HouseholdMessage) {
