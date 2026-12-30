@@ -79,6 +79,17 @@ class CallPhoneOutboxCoverageTest {
     assertTrue("It was the date that was wrong", PhoneOutbox.prune(dated, now + 8 * day).isEmpty())
   }
 
+  @Test fun aJumpOfTheClockUsesUpNoneOfItsWeek() {
+    val day = 24 * 60 * 60_000L
+    val sent = out("00000000000000c5", at = now - 6 * day)
+    val ahead = PhoneOutbox.decode(PhoneOutbox.encode(PhoneOutbox.prune(listOf(sent), now + 400 * day, lastMs = now)))
+    assertEquals(listOf(sent), ahead.map { it.copy(uncountedMs = 0L) })
+    assertFalse("Not for the phone", PhoneOutbox.announce(ahead.single()).has("off"))
+    assertEquals(1, PhoneOutbox.prune(ahead, now + 401 * day, lastMs = now + 400 * day).size)
+    assertTrue("Measured time counts", PhoneOutbox.prune(PhoneOutbox.prune(ahead, now + 401 * day, lastMs = now + 400 * day),
+        now + 402 * day, lastMs = now + 401 * day).isEmpty())
+  }
+
   @Test fun findNeedsBothIdAndPhone() {
     val m = out("00000000000000d1")
     assertEquals(m, PhoneOutbox.find(listOf(m), phone, m.id))

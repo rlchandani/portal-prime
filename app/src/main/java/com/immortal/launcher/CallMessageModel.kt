@@ -118,8 +118,7 @@ internal object CallMessageList {
    */
   fun prune(list: List<CallMessage>, nowMs: Long, lastMs: Long? = null): List<CallMessage> {
     if (nowMs < SavedRows.CLOCK_SET_MS) return list.sortedByDescending { it.atMs }
-    val jump = lastMs?.let { nowMs - it }?.takeIf { it !in 0..CallMessageLimits.LOOK_GAP_MS } ?: 0L
-    val fresh = list.map { aged(it, nowMs, jump) }
+    val fresh = aged(list, nowMs, lastMs)
         .filter { nowMs - it.atMs - it.uncountedMs <= CallMessageLimits.KEEP_MS }.sortedByDescending { it.atMs }
     val (sent, received) = fresh.partition { it.outgoing }
     val over = (received.size - CallMessageLimits.MAX_STORED).coerceAtLeast(0)
@@ -128,11 +127,12 @@ internal object CallMessageList {
     return fresh.filter { it in kept }
   }
 
-  /** [m] with its right date, and without [jumpMs] in its age. A new date starts the 30 days again. */
-  private fun aged(m: CallMessage, nowMs: Long, jumpMs: Long): CallMessage {
-    val date = SavedRows.dated(SavedRows.Dated(m.atMs, m.laterMs), nowMs, CallMessageLimits.KEEP_MS)
-    val uncounted = if (date.atMs != m.atMs) 0L else (m.uncountedMs + jumpMs).coerceIn(0L, (nowMs - m.atMs).coerceAtLeast(0L))
-    return m.copy(atMs = date.atMs, laterMs = date.laterMs, uncountedMs = uncounted)
+  private fun aged(list: List<CallMessage>, nowMs: Long, lastMs: Long?): List<CallMessage> {
+    val jump = SealedIndex.jump(lastMs, nowMs)
+    return list.map { m ->
+      val (date, uncounted) = SealedIndex.aged(SavedRows.Dated(m.atMs, m.laterMs), m.uncountedMs, jump, nowMs, CallMessageLimits.KEEP_MS)
+      m.copy(atMs = date.atMs, laterMs = date.laterMs, uncountedMs = uncounted)
+    }
   }
 
   /** Received messages only: what "Missed & messages", badges and the Home card are about. */
