@@ -26,7 +26,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -160,37 +159,80 @@ class WakeLightActivity : ComponentActivity() {
   }
 }
 
-/** Smooth to the eye over a ramp of minutes, without drawing at 60 frames a second for all of it. */
+/** The shortest wait between two looks at the ramp; the one-minute preview needs it to stay smooth. */
 private const val RAMP_STEP_MS = 100L
+/** Looks at a long ramp: some eight per brightness step, and four per level of the fastest colour channel. */
+private const val LOOKS_PER_RAMP = 2_000L
 private const val HOLD_CHECK_MS = 5_000L
+
+private const val FIRST_LEVEL = 0.05f
+/** Android hands the panel a whole number up to this, cutting off the rest. */
+private const val PANEL_STEPS = 255f
+
+private val EMBER = Color(0xFF2A0E00)
+private val AMBER = Color(0xFFFF8A3D)
+private val DAY = Color(0xFFFFF4E0)
+
+/** Ember -> amber -> warm daylight. */
+internal fun wakeLightColour(progress: Float): Color =
+    if (progress < 0.5f) lerp(EMBER, AMBER, progress * 2f) else lerp(AMBER, DAY, (progress - 0.5f) * 2f)
+
+/**
+ * How long to leave [light] alone after a look at [now]: never long enough to skip a step of brightness or colour.
+ * The looks before the chime and before full brightness stay close together, so neither comes later.
+ */
+private fun wakeLightWaitMs(light: WakeLightState.Light, now: Long): Long {
+  val progress = WakeLightState.progress(light, now)
+  if (progress >= 1f) return HOLD_CHECK_MS
+  val wait = (light.rampMinutes * 60_000L / LOOKS_PER_RAMP).coerceAtLeast(RAMP_STEP_MS)
+  val next = WakeLightState.progress(light, now + wait)
+  val chimeNext = WakeLightState.chimeDue(light, next) && !WakeLightState.chimeDue(light, progress)
+  return if (chimeNext || next >= 1f) RAMP_STEP_MS else wait
+}
+
+/**
+ * Runs [light] until it is no longer [stillOn]. [onBrightness] is called at once, then only when the panel would show
+ * another step: each call lays the window out again. [onColour] is called at every look, often with the same colour.
+ */
+internal suspend fun driveWakeLight(light: WakeLightState.Light, stillOn: () -> Boolean, onColour: (Color) -> Unit,
+    onBrightness: (Float) -> Unit, takeChime: (Float) -> Boolean, playChime: () -> Unit,
+    now: () -> Long = { MonotonicMs.now() }, wait: suspend (Long) -> Unit = { delay(it) }) {
+  var shownStep: Int? = null
+  while (stillOn()) {
+    val at = now()
+    val progress = WakeLightState.progress(light, at)
+    onColour(wakeLightColour(progress))
+    // Drive the hardware backlight up alongside the on-screen colour.
+    val level = FIRST_LEVEL + progress * (1f - FIRST_LEVEL)
+    val step = (level * PANEL_STEPS).toInt()
+    if (step != shownStep) {
+      shownStep = step
+      onBrightness(level)
+    }
+    if (takeChime(progress)) playChime()
+    wait(wakeLightWaitMs(light, at))
+  }
+}
 
 @Composable
 private fun WakeLightScreen(light: WakeLightState.Light, stillOn: () -> Boolean, takeChime: (Float) -> Boolean,
     onBrightness: (Float) -> Unit, onDismiss: () -> Unit, onRunOut: () -> Unit) {
   val context = androidx.compose.ui.platform.LocalContext.current
-  var progress by remember { mutableFloatStateOf(WakeLightState.progress(light)) }
+  // Compared with the one shown: the same colour again draws nothing.
+  var colour by remember { mutableStateOf(wakeLightColour(WakeLightState.progress(light))) }
   androidx.activity.compose.BackHandler(onBack = onDismiss)
 
   LaunchedEffect(light) {
-    while (stillOn()) {
-      progress = WakeLightState.progress(light)
-      // Drive the hardware backlight up alongside the on-screen colour.
-      onBrightness(0.05f + progress * 0.95f)
-      if (takeChime(progress)) runCatching { ChimePlayer.playWakeLightChime(context) }
-          .onFailure { Log.w("ImmortalSunrise", "wake light chime failed", it) }
-      delay(if (progress < 1f) RAMP_STEP_MS else HOLD_CHECK_MS)
-    }
+    driveWakeLight(light, stillOn, onColour = { colour = it }, onBrightness = onBrightness, takeChime = takeChime,
+        playChime = {
+          runCatching { ChimePlayer.playWakeLightChime(context) }
+              .onFailure { Log.w("ImmortalSunrise", "wake light chime failed", it) }
+        })
     onRunOut()
   }
 
-  // Ember -> amber -> warm daylight.
-  val ember = Color(0xFF2A0E00)
-  val amber = Color(0xFFFF8A3D)
-  val day = Color(0xFFFFF4E0)
-  val color = if (progress < 0.5f) lerp(ember, amber, progress * 2f) else lerp(amber, day, (progress - 0.5f) * 2f)
-
   Box(
-      modifier = Modifier.fillMaxSize().background(color).dismissScrim("Dismiss") { onDismiss() },
+      modifier = Modifier.fillMaxSize().background(colour).dismissScrim("Dismiss") { onDismiss() },
       contentAlignment = Alignment.BottomCenter,
   ) {
     Surface(color = Color(0x33000000), shape = RoundedCornerShape(16.dp),
