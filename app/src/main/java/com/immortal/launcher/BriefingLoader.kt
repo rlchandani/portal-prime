@@ -77,7 +77,7 @@ internal object BriefingLoader {
   /** Current conditions plus today's high/low and rain chance, or null when unavailable. */
   fun weather(context: Context): BriefingWeather? = guarded("weather", null) {
     val now = Weather.fetchCurrent(context.applicationContext) ?: return@guarded null
-    val today = Weather.fetchForecast(context.applicationContext)?.days?.firstOrNull()
+    val today = Weather.fetchForecast(context.applicationContext)?.today
     BriefingWeather(now.temp, now.code, today?.hi, today?.lo, today?.rainChance)
   }
 

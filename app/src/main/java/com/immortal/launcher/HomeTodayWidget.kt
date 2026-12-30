@@ -119,7 +119,7 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
     alarmLine = nextAlarm
   }
 
-  val today = forecast?.days?.firstOrNull()
+  val today = forecast?.today
   val moonName by produceHomeState(initialValue = moonPhase(System.currentTimeMillis()).second) {
     while (true) {
       value = moonPhase(System.currentTimeMillis()).second

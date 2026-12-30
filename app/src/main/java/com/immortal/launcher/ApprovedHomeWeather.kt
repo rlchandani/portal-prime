@@ -65,7 +65,7 @@ internal fun ApprovedHomeWeather(modifier: Modifier = Modifier, onEnterEdit: (()
   }
   val forecast = remember(kept, quarter) { kept?.startingAt(quarter) }
   // The picker's Weather preview shows this card's last reading instead of fetching its own.
-  LaunchedEffect(current, forecast) { HomeWidgetSnapshots.publishWeather(current, forecast?.days?.firstOrNull()) }
+  LaunchedEffect(current, forecast) { HomeWidgetSnapshots.publishWeather(current, forecast?.today) }
   val hourLabels = remember(forecast, use24Hour) { forecast?.hourLabels(use24Hour).orEmpty() }
   val rain = if (showRain) RainChance.today(forecast, quarter) else null
   val scroll = rememberScrollState()
@@ -77,7 +77,7 @@ internal fun ApprovedHomeWeather(modifier: Modifier = Modifier, onEnterEdit: (()
     ApprovedHomeWidgetHeading("Weather", "weather") { context.openApprovedHomeSettings("weather") }
     Spacer(Modifier.height(22.dp))
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
-      ApprovedWeatherNow(current, forecast?.days?.firstOrNull(), missingCity = "Weather unavailable",
+      ApprovedWeatherNow(current, forecast?.today, missingCity = "Weather unavailable",
           rain = rain, viewportPx = { scroll.viewportSize }, scrolledPx = { scroll.value })
       if (mode != ImmortalSettings.WIDGET_OFF) {
         Spacer(Modifier.height(18.dp))

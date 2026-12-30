@@ -54,7 +54,7 @@ internal object WeatherDetails {
     }
   }
 
-  /** The hours the forecast still has, starting with "Now" (at most 12). */
+  /** The hours the forecast still has, starting with "Now" when it has numbers for it (at most 12). */
   fun hours(forecast: Weather.Forecast?, use24Hour: Boolean): List<Hour> {
     if (forecast == null) return emptyList()
     return forecast.hours.zip(forecast.hourLabels(use24Hour)) { hour, label ->

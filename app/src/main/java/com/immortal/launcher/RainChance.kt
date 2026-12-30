@@ -13,11 +13,11 @@ internal object RainChance {
 
   /**
    * Today's highest chance of rain in percent. Today is the forecast's first day until midnight at its location; null
-   * after that, when the end of that day is unknown, and when the forecast has no chance for it.
+   * after that, when the end of that day is unknown, and when the forecast has no chance or no numbers for it.
    */
   fun today(forecast: Weather.Forecast?, nowMillis: Long): Int? {
     val endsAt = forecast?.endsAt ?: return null
-    return if (nowMillis < endsAt) forecast.days.firstOrNull()?.rainChance else null
+    return if (nowMillis < endsAt) forecast.today?.rainChance else null
   }
 
   fun line(range: String, chance: Int): String = "$range · Rain $chance%"
