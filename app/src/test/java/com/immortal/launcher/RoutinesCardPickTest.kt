@@ -15,22 +15,22 @@ import org.junit.Test
 
 /** The card showed the three earliest routines of the day, so a fourth (bedtime) never appeared. */
 class RoutinesCardPickTest {
-  private fun routine(id: String, startHour: Int, startMinute: Int = 0) = RoutineFixtures.bedtime().copy(
+  private fun routine(id: String, startHour: Int, startMinute: Int = 0): Routine = RoutineFixtures.bedtime().copy(
       id = id, name = id, start = startHour * 60 + startMinute, end = startHour * 60 + startMinute + 30)
 
-  private val morning = routine("morning", 7)
-  private val lunch = routine("lunch", 12, 30)
-  private val homework = routine("homework", 15)
-  private val tidy = routine("tidy", 17)
-  private val bedtime = routine("bedtime", 19, 30)
-  private val five = listOf(bedtime, tidy, morning, homework, lunch)
+  private val morning: Routine = routine("morning", 7)
+  private val lunch: Routine = routine("lunch", 12, 30)
+  private val homework: Routine = routine("homework", 15)
+  private val tidy: Routine = routine("tidy", 17)
+  private val bedtime: Routine = routine("bedtime", 19, 30)
+  private val five: List<Routine> = listOf(bedtime, tidy, morning, homework, lunch)
 
-  private fun ended(r: Routine, status: RunStatus = RunStatus.DONE, day: Int = MON) = r.id to RoutineRun(
+  private fun ended(r: Routine, status: RunStatus = RunStatus.DONE, day: Int = MON): Pair<String, RoutineRun> = r.id to RoutineRun(
       r.id, day, RoutineDates.localMs(day, r.start), RoutineDates.localMs(day, r.end), status,
       RoutineDates.localMs(day, r.start + 10), if (status == RunStatus.DONE) "done" else "parent")
-  private fun running(r: Routine, day: Int = MON) = r.id to RoutineRun(
+  private fun running(r: Routine, day: Int = MON): Pair<String, RoutineRun> = r.id to RoutineRun(
       r.id, day, RoutineDates.localMs(day, r.start), RoutineDates.localMs(day, r.end))
-  private fun ids(list: List<Routine>, now: Long, vararg runs: Pair<String, RoutineRun>) =
+  private fun ids(list: List<Routine>, now: Long, vararg runs: Pair<String, RoutineRun>): List<String> =
       RoutinesCardPick.pick(list, mapOf(*runs), now).map { it.id }
 
   @Test fun oneRoutineShowsAtEveryHour() {
