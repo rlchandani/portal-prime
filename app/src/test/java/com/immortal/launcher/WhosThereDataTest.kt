@@ -120,6 +120,18 @@ class WhosThereDataTest {
     assertEquals("Maya", WhosThereContent.displayTitle("Maya", "Maya"))
   }
 
+  @Test fun aSharedScreenGetsOnlyTheTimeOfAPrivateEvent() {
+    for (title in listOf("Private: dentist", "private dentist", "🔒 Lunch with Priya", "Gift shopping #private")) {
+      val shared = WhosThereContent.forShared(CalendarFeed.Event(10L, 20L, title, false, "Clinic"))
+      assertEquals(CalendarFeed.Event(10L, 20L, "Private", false, null), shared)
+      assertEquals("applying it twice changes nothing", shared, WhosThereContent.forShared(shared))
+      assertEquals("Private", WhosThereContent.sharedTitle(title))
+    }
+    val open = CalendarFeed.Event(10L, 20L, "Privateer exhibition", false, "Museum")
+    assertEquals(open, WhosThereContent.forShared(open))
+    assertEquals("Privateer exhibition", WhosThereContent.sharedTitle("Privateer exhibition"))
+  }
+
   @Test fun sharedFeedKeepsMineAndFamilyButNotOthers() {
     val events = listOf(ev("Maya: stand-up"), ev("Dinner at Nani’s"), ev("Arjun: dentist"), ev("Swim pick-up #maya #private"))
     val out = WhosThereContent.fromShared(events, maya, all)
