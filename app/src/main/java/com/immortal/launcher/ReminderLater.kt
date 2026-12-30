@@ -8,17 +8,23 @@ package com.immortal.launcher
 
 /** What the banner of one due moment knows besides its reminder. A new moment starts with a new one. Pure. */
 internal data class ReminderBannerState(
-    /** False while it appears: a tap then was meant for the reminder that was here before it, and nobody has read this one. */
-    val ready: Boolean = false,
-    /** It couldn't be put off and is still due: the banner says so. */
+    /** It couldn't be ticked off or put off and is still due: the banner says so. */
     val failed: Boolean = false,
 ) {
-  /** Runs what a button does, for every button; not while the banner appears. */
-  fun tap(action: () -> Unit) { if (ready) action() }
-
   /** Done or moved meanwhile isn't a failure: the banner is leaving. */
   fun answered(r: ReminderResult): ReminderBannerState =
       copy(failed = r is ReminderResult.Refused && r.code != ReminderOps.MOVED && r.code != "unknown_reminder")
+}
+
+/**
+ * Every button of a banner acts through this one, made when the banner takes a new moment. While it appears a tap does
+ * nothing: it was meant for the reminder that was here before, and nobody has read this one. By the clock and not by the
+ * animation, which can be switched off.
+ */
+internal class ReminderTapPause(private val nowMs: () -> Long) {
+  private val since = nowMs()
+
+  fun tap(action: () -> Unit) { if (nowMs() - since >= APPEAR_MS) action() }
 
   companion object {
     const val APPEAR_MS = 360

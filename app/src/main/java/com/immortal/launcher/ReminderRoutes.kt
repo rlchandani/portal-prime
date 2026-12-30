@@ -17,6 +17,7 @@ import org.json.JSONObject
  */
 internal object RemindersRoute : RemoteFeatureRoutes.Route {
   const val PATH = "/remote/reminders"
+  private val served = ReminderServed()
 
   override fun handle(context: Context, method: String, body: JSONObject): FleetHttpServer.Response = when (method) {
     "GET" -> RemoteFeatureRoutes.json(200, view(context))
@@ -31,7 +32,7 @@ internal object RemindersRoute : RemoteFeatureRoutes.Route {
         ?: return RemoteFeatureRoutes.json(503, RemoteFeatureRoutes.error("companion_storage_unavailable"))
     val people = WhosThereStore.householdState.value.people
     val r = ReminderStore.apply(context, ReminderStore.Source.PHONE) { s ->
-      ReminderRequests.apply(s, request, people, ChoresFeature.newId(), by, ReminderStore.clock())
+      ReminderRequests.apply(s, request, people, ChoresFeature.newId(), by, ReminderStore.clock(), served::version)
     }
     return when (r) {
       is ReminderResult.Ok -> RemoteFeatureRoutes.json(200, view(context))
@@ -45,8 +46,13 @@ internal object RemindersRoute : RemoteFeatureRoutes.Route {
     else -> 400
   }
 
-  private fun view(context: Context): JSONObject = ReminderRequests.view(ReminderStore.current(context),
-      WhosThereStore.householdState.value.people, HouseholdListSync.selfName(context), HouseholdKey.get(context) != null)
+  private fun view(context: Context): JSONObject {
+    val s = ReminderStore.current(context)
+    val people = WhosThereStore.householdState.value.people
+    // The phone's next edit is compared with what it is sent here.
+    served.remember(ReminderVisibility.shared(s, people).reminders)
+    return ReminderRequests.view(s, people, HouseholdListSync.selfName(context), HouseholdKey.get(context) != null)
+  }
 }
 
 /**

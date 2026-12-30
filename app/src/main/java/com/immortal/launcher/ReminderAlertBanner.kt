@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -40,7 +41,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -64,19 +64,23 @@ internal fun ReminderAlertBanner(modifier: Modifier = Modifier) {
   val clock = rememberReminderScreenClock(state)
   val scope = androidx.compose.runtime.rememberCoroutineScope()
   val enter = remember(a.moment) { Animatable(0f) }
-  LaunchedEffect(a.moment) { enter.animateTo(1f, tween(ReminderBannerState.APPEAR_MS)) }
+  LaunchedEffect(a.moment) { enter.animateTo(1f, tween(ReminderTapPause.APPEAR_MS)) }
   var banner by remember(a.moment) { mutableStateOf(ReminderBannerState()) }
-  // Its own clock: with animations switched off the banner is there at once, and a second tap still isn't meant for it.
-  LaunchedEffect(a.moment) { delay(ReminderBannerState.APPEAR_MS.toLong()); banner = banner.copy(ready = true) }
+  val pause = remember(a.moment) { ReminderTapPause(SystemClock::uptimeMillis) }
   val laterOn by rememberPreferenceSnapshot(ReminderLaterConfig.PREFS) { ReminderLaterConfig.load(it).enabled }
   val choices = ReminderLater.offered(laterOn, showTitle)
   val actions: @Composable () -> Unit = {
     if (showTitle) ApprovedHomePillButton("Done") {
-      banner.tap { scope.launch { withContext(Dispatchers.IO) { runCatching { ReminderAlerts.markDone(context, r.id) } } } }
+      pause.tap {
+        scope.launch {
+          val result = withContext(Dispatchers.IO) { ReminderAlerts.markDone(context, a) }
+          banner = banner.answered(result)
+        }
+      }
     }
     choices.forEach { choice ->
       ApprovedHomePillButton(choice.label) {
-        banner.tap {
+        pause.tap {
           scope.launch {
             val result = withContext(Dispatchers.IO) { ReminderAlerts.later(context, a, choice) }
             banner = banner.answered(result)
@@ -84,7 +88,7 @@ internal fun ReminderAlertBanner(modifier: Modifier = Modifier) {
         }
       }
     }
-    ApprovedHomeTextButton("Dismiss") { banner.tap { ReminderAlerts.dismiss(a) } }
+    ApprovedHomeTextButton("Dismiss") { pause.tap { ReminderAlerts.dismiss(a) } }
   }
   ApprovedHomeSurface(modifier.padding(bottom = 120.dp).widthIn(max = 980.dp)
       .graphicsLayer { alpha = enter.value; translationY = (1f - enter.value) * 40f }, radius = 36.dp) {
@@ -101,7 +105,7 @@ internal fun ReminderAlertBanner(modifier: Modifier = Modifier) {
               color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp, maxLines = 1)
           Text(if (showTitle) r.title else "A private reminder for $owner", color = ApprovedHomePalette.Text,
               fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-          if (banner.failed && choices.isNotEmpty()) Text("Couldn’t change the time. Try again.", color = ApprovedHomePalette.Text,
+          if (banner.failed && showTitle) Text("Couldn’t save that. Try again.", color = ApprovedHomePalette.Text,
               fontSize = 22.sp, lineHeight = 30.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
         if (choices.isEmpty()) actions()

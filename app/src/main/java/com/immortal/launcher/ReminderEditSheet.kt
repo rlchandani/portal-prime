@@ -83,7 +83,10 @@ private fun ReminderSheetContent(current: Reminder?, forPerson: WhosTherePerson?
         }.getOrElse { ReminderResult.Refused("failed") }
       }
       busy = false
-      if (r is ReminderResult.Ok) onDismiss() else error = "Couldn’t save the reminder. Try again."
+      when (r) {
+        is ReminderResult.Ok -> onDismiss()
+        is ReminderResult.Refused -> error = ReminderSheetForm.refusal(r.code)
+      }
     }
   }
 
