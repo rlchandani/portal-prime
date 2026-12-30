@@ -29,7 +29,7 @@ class HaTileTruthTest {
   /** [onSend] decides what a request does; [house] is what a read finds. */
   private class FakeHouse(val house: MutableMap<String, HaClient.EntityState> = mutableMapOf()) : HaTileLink {
     val sent = mutableListOf<String>()
-    var onSend: suspend (String) -> Boolean = { true }
+    var onSend: suspend (String) -> HaReply = { HaReply.DONE }
     var beforeAnswer: suspend (List<HaClient.EntityState>) -> Unit = {}
 
     override suspend fun read(ids: List<String>): List<HaClient.EntityState> {
@@ -40,7 +40,7 @@ class HaTileTruthTest {
     override suspend fun runScene(id: String) = send("run $id", id)
     override suspend fun turn(id: String, on: Boolean) = send(if (on) "on $id" else "off $id", id)
     override suspend fun toggle(id: String) = send("toggle $id", id)
-    private suspend fun send(what: String, id: String): Boolean { sent += what; return onSend(id) }
+    private suspend fun send(what: String, id: String): HaReply { sent += what; return onSend(id) }
   }
 
   private fun FakeHouse.put(state: HaClient.EntityState) { house[state.entityId] = state }
@@ -49,7 +49,7 @@ class HaTileTruthTest {
 
   @Test
   fun `a lamp that did not switch goes back, says so, then stops saying it`() = runBlocking {
-    val house = FakeHouse().apply { put(state(lamp, "off")); onSend = { false } }
+    val house = FakeHouse().apply { put(state(lamp, "off")); onSend = { HaReply.REFUSED } }
     val note = CompletableDeferred<Unit>()
     val tiles = HaTileRunner(0, house, pause = { note.await() })
     tiles.readAll(listOf(lamp))
@@ -65,7 +65,7 @@ class HaTileTruthTest {
   @Test
   fun `a scene that failed says so`() = runBlocking {
     val scene = "scene.example"
-    val house = FakeHouse().apply { onSend = { false } }
+    val house = FakeHouse().apply { onSend = { HaReply.REFUSED } }
     var during = ""
     lateinit var tiles: HaTileRunner
     tiles = HaTileRunner(0, house, pause = { during = tiles.status(scene) })
@@ -76,28 +76,26 @@ class HaTileTruthTest {
   }
 
   @Test
-  fun `the note does not wait for a server that is slow to be read`() = runBlocking {
-    val house = FakeHouse().apply { put(state(lamp, "off")); onSend = { false } }
-    val tiles = HaTileRunner(0, house, pause = {})
-    tiles.readAll(listOf(lamp))
-    val slow = CompletableDeferred<Unit>()
-    house.beforeAnswer = { slow.await() }
-    val tap = launch { tiles.tap(lamp) }
-    repeat(5) { yield() }
-    assertEquals("Off", tiles.status(lamp))
-    slow.complete(Unit)
-    tap.join()
+  fun `a lost reply is no failure while the lamp may still come on`() {
+    val off = HaTileTruth().startRead().let { it.read(lamp, it.clock, state(lamp, "off")) }
+    val tapped = off.tap(lamp)
+    val lost = tapped.answered(lamp, tapped.sending(lamp)!!, HaReply.LOST).startRead()
+    assertFalse(lost.view(lamp).failed)
+    assertEquals("On", lost.read(lamp, lost.clock, state(lamp, "on")).view(lamp).status)
+    val never = lost.read(lamp, lost.clock, state(lamp, "off"), lastLook = true)
+    assertEquals("Didn't switch", never.view(lamp).status)
   }
 
   @Test
-  fun `a lost reply is not called a failure once the lamp turns out to be on`() {
-    val off = HaTileTruth().startRead().let { it.read(lamp, it.clock, state(lamp, "off")) }
-    val tapped = off.tap(lamp)
-    val failed = tapped.answered(lamp, tapped.sending(lamp)!!, ok = false).startRead()
-    assertTrue(failed.view(lamp).failed)
-    val seen = failed.read(lamp, failed.clock, state(lamp, "on"))
-    assertEquals("On", seen.view(lamp).status)
-    assertFalse(seen.view(lamp).failed)
+  fun `heat and idle count as switched on`() {
+    for ((id, raw) in listOf("climate.example" to "heat", "media_player.example" to "idle")) {
+      val off = HaTileTruth().startRead().let { it.read(id, it.clock, state(id, "off")) }
+      val tapped = off.tap(id)
+      val sent = tapped.answered(id, tapped.sending(id)!!, HaReply.DONE).startRead()
+      val seen = sent.read(id, sent.clock, state(id, raw), lastLook = true)
+      assertFalse(seen.view(id).failed)
+      assertEquals(raw.replaceFirstChar { it.uppercase() }, seen.view(id).status)
+    }
   }
 
   @Test
@@ -110,7 +108,7 @@ class HaTileTruthTest {
     val read = async { tiles.readAll(listOf(lamp)) }
     yield()
     house.beforeAnswer = {}
-    house.onSend = { house.put(state(lamp, "on")); true }
+    house.onSend = { house.put(state(lamp, "on")); HaReply.DONE }
     tiles.tap(lamp)
     assertEquals("On", tiles.status(lamp))
     slow.complete(Unit)
@@ -140,7 +138,7 @@ class HaTileTruthTest {
   fun `a round that overtakes the last look does not leave the tile on for good`() {
     val off = HaTileTruth().startRead().let { it.read(lamp, it.clock, state(lamp, "off")) }
     val tapped = off.tap(lamp)
-    val look = tapped.answered(lamp, tapped.sending(lamp)!!, ok = true).startRead()
+    val look = tapped.answered(lamp, tapped.sending(lamp)!!, HaReply.DONE).startRead()
     val round = look.startRead()
     val after = round.readAll(round.clock, listOf(lamp), listOf(state(lamp, "off")))
         .read(lamp, look.clock, state(lamp, "off"), lastLook = true)
@@ -205,7 +203,7 @@ class HaTileTruthTest {
     house.onSend = {
       first.await()
       if (ok) house.put(state(lamp, if (house.house.getValue(lamp).on) "off" else "on"))
-      ok
+      if (ok) HaReply.DONE else HaReply.REFUSED
     }
     val one = launch { tiles.tap(lamp) }
     yield()
@@ -235,40 +233,80 @@ class HaTileTruthTest {
   }
 
   @Test
-  fun `a second tap after a lost reply reads the lamp again`() = runBlocking {
+  fun `a second tap after a lost reply is sent once the lamp can be read`() = runBlocking {
     val house = FakeHouse().apply { put(state(lamp, "off")) }
     val tiles = HaTileRunner(0, house, pause = {})
     tiles.readAll(listOf(lamp))
     val lost = CompletableDeferred<Unit>()
-    house.onSend = { lost.await(); house.put(state(lamp, "on")); false }
+    house.onSend = {
+      if (house.sent.size == 1) {
+        lost.await()
+        house.put(state(lamp, "on"))
+        HaReply.LOST
+      } else {
+        house.put(state(lamp, "off"))
+        HaReply.DONE
+      }
+    }
+    val one = launch { tiles.tap(lamp) }
+    yield()
+    tiles.tap(lamp)
+    lost.complete(Unit)
+    one.join()
+    assertEquals(listOf("on $lamp", "off $lamp"), house.sent)
+    assertEquals("Off", tiles.status(lamp))
+  }
+
+  @Test
+  fun `a second tap that could not be sent says so`() = runBlocking {
+    val house = FakeHouse().apply { put(state(lamp, "off")) }
+    val said = mutableListOf<String>()
+    lateinit var tiles: HaTileRunner
+    tiles = HaTileRunner(0, house, pause = { said += tiles.status(lamp) })
+    tiles.readAll(listOf(lamp))
+    val lost = CompletableDeferred<Unit>()
+    house.onSend = { lost.await(); house.house.clear(); HaReply.LOST }
     val one = launch { tiles.tap(lamp) }
     yield()
     tiles.tap(lamp)
     lost.complete(Unit)
     one.join()
     assertEquals(1, house.sent.size)
-    assertEquals("On", tiles.status(lamp))
+    assertEquals("No answer", said.last())
   }
 
   @Test
-  fun `locks and covers get one request per tap, even when it fails or is tapped again`() = runBlocking {
-    for (id in listOf("lock.example", "cover.example")) {
-      val house = FakeHouse().apply { put(state(id, "closed")) }
-      val tiles = HaTileRunner(0, house, pause = {})
-      tiles.readAll(listOf(id))
-      assertEquals("Closed", tiles.status(id))
-      val answer = CompletableDeferred<Boolean>()
-      house.onSend = { answer.await() }
-      val one = launch { tiles.tap(id) }
-      yield()
-      assertEquals("Closed", tiles.status(id)) // nothing is promised before it is seen
-      val two = launch { tiles.tap(id) }
-      yield()
-      answer.complete(false)
-      one.join()
-      two.join()
-      assertEquals(listOf("toggle $id"), house.sent)
-    }
+  fun `a lock is not touched and the tile says so`() = runBlocking {
+    val lock = "lock.example"
+    val house = FakeHouse().apply { put(state(lock, "locked")) }
+    var during = ""
+    lateinit var tiles: HaTileRunner
+    tiles = HaTileRunner(0, house, pause = { during = tiles.status(lock) })
+    tiles.readAll(listOf(lock))
+    tiles.tap(lock)
+    assertEquals("Not from here", during)
+    assertEquals("Locked", tiles.status(lock))
+    assertEquals(emptyList<String>(), house.sent)
+  }
+
+  @Test
+  fun `a cover gets one request per tap, even when it fails or is tapped again`() = runBlocking {
+    val id = "cover.example"
+    val house = FakeHouse().apply { put(state(id, "closed")) }
+    val tiles = HaTileRunner(0, house, pause = {})
+    tiles.readAll(listOf(id))
+    assertEquals("Closed", tiles.status(id))
+    val answer = CompletableDeferred<HaReply>()
+    house.onSend = { answer.await() }
+    val one = launch { tiles.tap(id) }
+    yield()
+    assertEquals("Closed", tiles.status(id)) // nothing is promised before it is seen
+    val two = launch { tiles.tap(id) }
+    yield()
+    answer.complete(HaReply.REFUSED)
+    one.join()
+    two.join()
+    assertEquals(listOf("toggle $id"), house.sent)
   }
 
   @Test
@@ -279,13 +317,13 @@ class HaTileTruthTest {
     val slow = CompletableDeferred<Unit>()
     house.beforeAnswer = { slow.await() }
     val read = launch { tiles.readAll(listOf(lamp)) }
-    val answer = CompletableDeferred<Boolean>()
+    val answer = CompletableDeferred<HaReply>()
     house.onSend = { answer.await() }
     val tap = launch { tiles.tap(lamp) }
     yield()
     tiles.connectionIs(2)
     assertEquals("—", tiles.status(lamp))
-    answer.complete(true)
+    answer.complete(HaReply.DONE)
     slow.complete(Unit)
     read.join()
     tap.join()
