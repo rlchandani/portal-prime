@@ -24,7 +24,7 @@ internal object ClockTrust {
   const val WAIT_MS = 2 * 60_000L
   private const val TAG = "HearthpaneTimers"
 
-  /** The clock may still be wrong: saved timers neither ring nor end by it. */
+  /** The clock may still be wrong: saved timers neither ring nor end by it. An alarm asks [holds] instead. */
   @Volatile var waiting = false
     private set
   @Volatile private var jump: ClockJump? = null
@@ -37,13 +37,19 @@ internal object ClockTrust {
     if (!waiting) return
     val main = Handler(Looper.getMainLooper())
     val over = AlarmManager.OnAlarmListener { if (waiting) decide(context) }
-    // An alarm: a handler alone stands still while the Portal sleeps.
+    // Both: a handler stands still while the Portal sleeps, and an alarm may be accepted and never come.
+    main.postDelayed({ over.onAlarm() }, WAIT_MS - elapsedMs)
     runCatching {
       context.getSystemService(AlarmManager::class.java).setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, WAIT_MS, "clock-trust", over, main)
-    }.onFailure {
-      Log.w(TAG, "clock alarm not armed", it)
-      main.postDelayed({ over.onAlarm() }, WAIT_MS - elapsedMs)
-    }
+    }.onFailure { Log.w(TAG, "clock alarm not armed", it) }
+  }
+
+  /** Whether a saved timer's alarm must wait. Past its time the wait ends here, should nothing else have ended it. */
+  fun holds(context: Context): Boolean {
+    if (!waiting) return false
+    if (SystemClock.elapsedRealtime() < WAIT_MS) return true
+    decide(context)
+    return false
   }
 
   /** The usual small corrections later on decide nothing anew. */

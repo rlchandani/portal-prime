@@ -187,6 +187,24 @@ class TimerClockTest {
     assertQuietlyOver("c8000002")
   }
 
+  /** Neither the two-minute alarm nor the handler came. */
+  @Test fun anAlarmAfterTheWaitRingsThoughNothingEndedTheWait() = portal.use {
+    running("cf000001", "Tea", end)
+    running("cf000002", "Pasta", end - 7 * minute)
+    boot(end - minute)
+    device.elapsedMs = ClockTrust.WAIT_MS - 1
+    nowMs = end
+    deliver("cf000001")
+    assertEquals("still waiting", SharedTimerState.RUNNING, state("cf000001"))
+
+    boot(end - minute)
+    device.elapsedMs = ClockTrust.WAIT_MS
+    nowMs = end
+    deliver("cf000001")
+    assertRings("cf000001")
+    assertEquals("the others are armed again", end - 7 * minute, armedAt("cf000002"))
+  }
+
   /** An update or a crash, long after the power came back. */
   @Test fun aLaterStartOfTheAppDecidesAtOnce() = portal.use {
     running("c9000001", "Pasta", end)
