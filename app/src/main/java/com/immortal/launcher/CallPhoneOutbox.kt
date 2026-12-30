@@ -61,9 +61,10 @@ internal object PhoneOutbox {
   /**
    * Drops what waited longer than [KEEP_MS]. One dated after [nowMs] stays: the clock can be behind at boot. One queued
    * while the clock wasn't set yet, or ran ahead, gets its date once it is right ([SavedRows.dated]).
-   * Nothing gets old by a jump of the clock since [lastMs], the last look.
+   * Nothing gets old by a jump of the clock since [lastMs], the last look, and nothing changes while it isn't set.
    */
   fun prune(list: List<PhoneOutMessage>, nowMs: Long, lastMs: Long? = null): List<PhoneOutMessage> {
+    if (nowMs < SavedRows.CLOCK_SET_MS) return list
     val jump = SealedIndex.jump(lastMs, nowMs)
     return list.map { m ->
       val (date, uncounted) = SealedIndex.aged(SavedRows.Dated(m.atMs, m.laterMs), m.uncountedMs, jump, nowMs, KEEP_MS)
