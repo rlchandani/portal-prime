@@ -118,7 +118,7 @@ internal class AlarmTestDevice {
 
   /** AlarmManager is empty after a reboot, and so is this process's memory. */
   fun reboot() {
-    armed.clear(); live.clear(); boot++; elapsedMs = 20_000L
+    armed.clear(); live.clear(); boot++; elapsedMs = 20_000L; SunriseReceiver.waits = false
     AlarmRinging.dismissForTest(); WakeLightState.ended(); AlarmRefusals.clearForTest()
     UnreadableFiles.restartForTest()
     // Opened anew by the next process, which then looks at its file again.

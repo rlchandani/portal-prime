@@ -20,6 +20,8 @@ internal data class AlarmLedger(
     val missed: List<Missed> = emptyList(),
     /** Alarms (and the light) turned off while their settings couldn't be saved: off, whatever those say. */
     val keptOff: Set<Int> = emptySet(),
+    /** The sunrise light while it waits for a call to end; gone once it opened, was missed or isn't wanted any more. */
+    val lightWaiting: Missed? = null,
 ) {
   /** One reading of both clocks. [boot] counts the device's boots; [elapsedMs] restarts at each. */
   data class Moment(val wallMs: Long, val elapsedMs: Long, val boot: Int)
@@ -55,6 +57,18 @@ internal data class AlarmLedger(
       missed = missed.filterNot { it.id == id && now.wallMs - it.atMs in 0..LATE_MS })
 
   fun ringAnswered() = copy(ringing = null)
+
+  /** Somebody stopped the alarm: they are up, so a light that still waits isn't wanted. */
+  fun ringStopped() = copy(ringing = null, lightWaiting = null)
+
+  fun lightWaits(light: Missed) = (lightWaiting?.let(::withMissed) ?: this).copy(lightWaiting = light)
+
+  /** [light] waits no longer; a later one still does. */
+  fun lightDone(light: Missed, missed: Boolean = false): AlarmLedger = when {
+    lightWaiting != light -> this
+    missed -> copy(lightWaiting = null).withMissed(light)
+    else -> copy(lightWaiting = null)
+  }
 
   /** Nobody answered: the ring is over, and the household is told. */
   fun ringUnanswered(id: Int, label: String, now: Moment): AlarmLedger =

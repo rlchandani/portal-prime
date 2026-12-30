@@ -34,6 +34,17 @@ class AlarmCallBarTest {
     assertEquals("Decline", AlarmCall.button(incoming))
   }
 
+  @Test fun aCriticalAlertOverTheRingPageNamesTheMicrophoneToo() {
+    assertEquals("Call with Kitchen continues, microphone on", AlarmCall.overAlert(CallState(call = live)))
+    assertEquals("Call with Kitchen continues, microphone off", AlarmCall.overAlert(CallState(call = live.copy(micOn = false))))
+    assertEquals(null, AlarmCall.overAlert(CallState()))
+    // The alert is a plain window that no JVM test can draw, so only its text shows that it has the line.
+    val takeover = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher"))
+        .first { it.exists() }.resolve("ControlCenterBanners.kt").readText()
+        .substringAfter("private fun takeoverView(").substringBefore("private fun callLine(")
+    assertTrue("addView(callLine(ctx)" in takeover)
+  }
+
   @Test fun aGroupSaysHowManyMore() {
     val den = CallContact("33333333-3333-3333-3333-333333333333", "Den")
     val two = live.copy(legs = listOf(CallLeg(den, LegPhase.LIVE, 0L, offerer = false)))

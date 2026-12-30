@@ -110,6 +110,7 @@ internal object AlarmLedgerCodec {
           .put("earlier", array(it.earlier, ::missed))) } }
       .put("missed", array(l.missed, ::missed))
       .apply { if (l.keptOff.isNotEmpty()) put("off", JSONArray(l.keptOff.sorted())) }
+      .apply { l.lightWaiting?.let { put("lightWaiting", missed(it)) } }
       .toString()
 
   fun decode(raw: String?): AlarmLedger {
@@ -125,7 +126,8 @@ internal object AlarmLedgerCodec {
               items(it.optJSONArray("earlier"), ::missed)) }.getOrNull() },
         missed = items(o.optJSONArray("missed"), ::missed),
         keptOff = o.optJSONArray("off")?.let { ids -> (0 until ids.length()).mapNotNull { ids.opt(it) as? Int }.toSet() }
-            .orEmpty())
+            .orEmpty(),
+        lightWaiting = o.optJSONObject("lightWaiting")?.let { runCatching { missed(it) }.getOrNull() })
   }
 
   private fun missed(m: AlarmLedger.Missed) = JSONObject().put("id", m.id).put("label", m.label).put("at", m.atMs)

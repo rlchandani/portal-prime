@@ -33,6 +33,9 @@ internal object AlarmCall {
     else -> "Calling ${who(call)}, microphone off"
   }
 
+  /** A critical alert covers the ring page and the call page alike, so it says the same; null without a call. */
+  fun overAlert(state: CallState): String? = state.call?.let(::line)
+
   fun button(call: ActiveCall): String = when {
     !call.phase.beforeAnswer -> "Hang up"
     call.direction == CallDirection.INCOMING -> "Decline"

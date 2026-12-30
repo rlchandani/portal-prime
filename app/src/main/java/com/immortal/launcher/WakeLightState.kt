@@ -23,6 +23,8 @@ internal object WakeLightState {
   const val LABEL = "Sunrise alarm"
   /** The chime plays as the light nears full, once however often the screen is rebuilt. */
   private const val CHIME_AT = 0.85f
+  /** A light that joins its ramp with less than this left before the chime does without it. */
+  private const val CHIME_AFTER_JOINING_MS = 60_000L
 
   private const val SILENT_CHIME_PERCENT = 30
 
@@ -42,8 +44,13 @@ internal object WakeLightState {
 
   fun current(now: Long = MonotonicMs.now()): Light? = active(light, now)
 
-  fun started(rampMinutes: Int, chime: Boolean, now: Long = MonotonicMs.now()): Light =
-      Light(rampMinutes.coerceIn(1, 60), chime, now).also { light = it; chimed = false; attended = false }
+  /** [now]: when the ramp begins. [joinedMs]: when the light really comes on, later if it waited for a call. */
+  fun started(rampMinutes: Int, chime: Boolean, now: Long = MonotonicMs.now(), joinedMs: Long = now): Light =
+      Light(rampMinutes.coerceIn(1, 60), chime, now).also {
+        light = it
+        chimed = joinedMs > now && progress(it, joinedMs + CHIME_AFTER_JOINING_MS) >= CHIME_AT
+        attended = false
+      }
 
   fun ended() { light = null }
 

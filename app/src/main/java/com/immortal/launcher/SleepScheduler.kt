@@ -286,10 +286,11 @@ object SleepScheduler {
   /**
    * Whether a call that is ringing or running comes before turning the screen off. After [MAX_CALL_WAIT_MS] of waiting
    * for the same call it no longer does, so a call state that got stuck can't keep the screen on all night. Another
-   * app's call counts by its audio alone: a handoff is also left behind by "Hey Jarvis" over an app, with no call at all.
+   * app's call counts by its audio, or by a handoff to Meta's own home, whose calls don't all set the audio mode. Any
+   * other handoff doesn't: "Hey Jarvis" over an app leaves one behind with no call at all.
    */
   private fun callFirst(context: Context): Boolean {
-    val call = CallInProgress.id ?: if (RoutineScheduler.inCall(context)) OTHER_CALL else null
+    val call = CallInProgress.id ?: if (RoutineScheduler.inCall(context) || inMetaHome()) OTHER_CALL else null
     if (call == null) {
       callWait = null
       return false
@@ -302,6 +303,9 @@ object SleepScheduler {
     Log.i(TAG, if (first) "screen-off waits: a call is on" else "screen-off waited long enough for a call")
     return first
   }
+
+  private fun inMetaHome(): Boolean = DreamPolicy.inStockHandoff && DreamPolicy.portalHomeHandoff &&
+      !DreamPolicy.bridgeIsStale(DreamPolicy.bridgeAt, System.currentTimeMillis())
 
   /** An incoming call is about to take the screen from the frame: its idle countdown must not end the call. */
   fun onCallShown(context: Context) {

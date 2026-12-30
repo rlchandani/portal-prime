@@ -330,7 +330,11 @@ object AlarmScheduler {
     val before = AlarmLedgerStore.load(context)
     // Only the old ones: [keptUnread] rings one that was due a moment ago.
     val unread = before.armed.keys.filter { it in MoreAlarms.MAIN_ID..MoreAlarms.MAX && it !in on && unreadable(context, it) }.toSet()
-    AlarmLedgerStore.edit(context) { ledger ->
+    // A light that waited for a call when the app went down. In this process it still waits.
+    val lostLight = before.lightWaiting?.takeUnless { SunriseReceiver.waits }
+    val lightWanted = lostLight != null && !SunriseConfig.turnedOff(context)
+    AlarmLedgerStore.edit(context) { saved ->
+      val ledger = lostLight?.let { saved.lightDone(it, missed = lightWanted) } ?: saved
       ledger.missedUnread(unread, now).recovered(now, on, ringLive = AlarmRinging.current() != null).also { recovery = it }.ledger
     }
     recovery.snoozeDelays.forEach { (id, delay) ->

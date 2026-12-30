@@ -50,12 +50,15 @@ class CallKeepsScreenTest {
     `when`(audio.mode).thenReturn(mode)
   }
 
-  /** "Hey Jarvis" over Spotify leaves this set; nobody is in a call. */
-  private fun withLeftoverHandoff(block: () -> Unit) {
-    val before = DreamPolicy.bridgeAt to DreamPolicy.inStockHandoff
-    DreamPolicy.bridgeAt = System.currentTimeMillis() - minuteMs
+  /** "Hey Jarvis" over Spotify leaves this set; nobody is in a call. [metaHome]: Calls opened Meta's own home instead. */
+  private fun withLeftoverHandoff(metaHome: Boolean = false, minutesAgo: Long = 1, block: () -> Unit) {
+    val before = Triple(DreamPolicy.bridgeAt, DreamPolicy.inStockHandoff, DreamPolicy.portalHomeHandoff)
+    DreamPolicy.bridgeAt = System.currentTimeMillis() - minutesAgo * minuteMs
     DreamPolicy.inStockHandoff = true
-    try { block() } finally { DreamPolicy.bridgeAt = before.first; DreamPolicy.inStockHandoff = before.second }
+    DreamPolicy.portalHomeHandoff = metaHome
+    try { block() } finally {
+      DreamPolicy.bridgeAt = before.first; DreamPolicy.inStockHandoff = before.second; DreamPolicy.portalHomeHandoff = before.third
+    }
   }
 
   private fun night(vararg more: Pair<String, Any?>) {
@@ -130,6 +133,21 @@ class CallKeepsScreenTest {
   @Test fun aHandoffLeftFromJarvisDoesNotHoldTheNight() = portal {
     night()
     withLeftoverHandoff { SleepScheduler.onWindowStart(context) }
+    assertEquals(listOf("lock"), effects)
+  }
+
+  /** A Messenger or WhatsApp call there doesn't always set the audio mode. */
+  @Test fun metasOwnHomeHoldsTheNightUpToTheTimeLimit() = portal {
+    night()
+    withLeftoverHandoff(metaHome = true) {
+      assertEquals(SleepScheduler.MAX_CALL_WAIT_MS / minuteMs, minutesUntilDark { SleepScheduler.onWindowStart(context) })
+    }
+    assertEquals(listOf("lock"), effects)
+  }
+
+  @Test fun anOldHandoffToMetasHomeDoesNotHoldTheNight() = portal {
+    night()
+    withLeftoverHandoff(metaHome = true, minutesAgo = 24 * 60) { SleepScheduler.onWindowStart(context) }
     assertEquals(listOf("lock"), effects)
   }
 
@@ -311,6 +329,14 @@ class CallKeepsScreenTest {
     withLeftoverHandoff { SleepScheduler.onSleepTimerElapsed(context) }
     assertEquals(listOf("lock"), effects)
     assertEquals(0L, SleepScheduler.sleepTimerEndsAtMs)
+  }
+
+  @Test fun metasOwnHomeHoldsTheSleepTimer() = portal {
+    timer()
+    withLeftoverHandoff(metaHome = true) { SleepScheduler.onSleepTimerElapsed(context) }
+    assertTrue("$effects", effects.isEmpty())
+    SleepScheduler.onSleepTimerElapsed(context)
+    assertEquals(listOf("lock"), effects)
   }
 
   @Test fun theSleepTimerNeverCutsAConnectedCall() = portal {
