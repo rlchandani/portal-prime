@@ -10,10 +10,11 @@ package com.immortal.launcher
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import org.json.JSONObject
+
+/** What became of a request. [LOST]: no reply, or a server error; it may well have been carried out. */
+internal enum class HaReply { DONE, REFUSED, LOST }
 
 /**
  * What the Home Assistant card may claim about each pinned entity: the last answer, a tap on its way, and a tap
@@ -27,9 +28,20 @@ internal data class HaTileTruth(
     private val tiles: Map<String, Tile> = emptyMap(),
 ) {
   /** [want] is null where a tap has no On or Off to promise: scenes, locks, covers, a state never read. */
-  internal data class Tap(val id: Long, val sent: Boolean?, val want: Boolean?, val sending: Boolean, val follows: Long? = null)
+  internal data class Tap(
+      val id: Long,
+      val sent: Boolean?,
+      val want: Boolean?,
+      val sending: Boolean,
+      val before: String?,
+      val follows: Long? = null,
+      /** The reply was lost. */
+      val unsure: Boolean = false,
+  )
 
-  internal data class Failed(val tapId: Long, val want: Boolean?, val before: String?)
+  internal enum class Note { NOT_DONE, NO_ANSWER, NOT_FROM_HERE }
+
+  internal data class Failed(val tapId: Long, val want: Boolean?, val before: String?, val note: Note)
 
   internal data class Tile(
       val last: HaClient.EntityState? = null,
@@ -67,7 +79,7 @@ internal data class HaTileTruth(
     val shown = tap?.want ?: tile.last?.takeIf { knowsOnOff(it) }?.on
     val want = if (promisesOnOff(id) && shown != null) !shown else null
     val now = clock + 1
-    return with(id, tile.copy(tap = Tap(now, want, want, sending = true), failed = null, changedAt = now), now)
+    return with(id, tile.copy(tap = Tap(now, want, want, sending = true, before = tile.last?.rawState), failed = null, changedAt = now), now)
   }
 
   /** The tap being sent for [id], if any. */
@@ -83,25 +95,64 @@ internal data class HaTileTruth(
 
   fun failed(id: String, tapId: Long): Boolean = tiles[id]?.failed?.tapId == tapId
 
-  /** Home Assistant accepted or refused [tapId]. */
-  fun answered(id: String, tapId: Long, ok: Boolean): HaTileTruth {
+  fun unsure(id: String, tapId: Long): Boolean = settling(id, tapId) && tiles[id]?.tap?.unsure == true
+
+  /** A lock is never opened or closed by a tap on Home; the tile says so. */
+  fun notFromHere(id: String): HaTileTruth {
+    val now = clock + 1
+    return with(id, tile(id).copy(failed = Failed(now, null, null, Note.NOT_FROM_HERE)), now)
+  }
+
+  /** The note on [id], by its tap. */
+  fun noteId(id: String): Long? = tiles[id]?.failed?.tapId
+
+  fun answered(id: String, tapId: Long, reply: HaReply): HaTileTruth {
     val tile = tile(id)
     val tap = tile.tap?.takeIf { it.id == tapId && it.sending } ?: return this
     val now = clock + 1
-    if (!ok) {
-      // Tapped again meanwhile: what the person wants now is what it still is.
-      val failed = if (tap.want == tap.sent) Failed(tapId, tap.sent, tile.last?.rawState) else null
-      return with(id, tile.copy(tap = null, failed = failed, changedAt = now), now)
+    return when (reply) {
+      HaReply.REFUSED -> {
+        // Tapped again meanwhile: what the person wants now is what it still is.
+        val failed = if (tap.want == tap.sent) Failed(tapId, tap.sent, tap.before, Note.NOT_DONE) else null
+        with(id, tile.copy(tap = null, failed = failed, changedAt = now), now)
+      }
+      HaReply.LOST -> with(id, tile.copy(tap = tap.copy(sending = false, unsure = true), changedAt = now), now)
+      HaReply.DONE -> {
+        val last = if (tap.sent == null) tile.last
+            else tile.last?.copy(on = tap.sent, rawState = if (tap.sent) "on" else "off")
+        val next = when {
+          isScene(id) -> null
+          tap.want != tap.sent -> Tap(now, tap.want, tap.want, sending = true, before = last?.rawState, follows = tapId)
+          else -> tap.copy(sending = false)
+        }
+        val missed = if (tap.sent == null) tile.missed else 0
+        with(id, tile.copy(last = last, missed = missed, tap = next, changedAt = now), now)
+      }
     }
-    val last = if (tap.sent == null) tile.last
-        else tile.last?.copy(on = tap.sent, rawState = if (tap.sent) "on" else "off")
-    val next = when {
-      isScene(id) -> null
-      tap.want != tap.sent -> Tap(now, tap.want, tap.want, sending = true, follows = tapId)
-      else -> tap.copy(sending = false)
-    }
-    val missed = if (tap.sent == null) tile.missed else 0
-    return with(id, tile.copy(last = last, missed = missed, tap = next, changedAt = now), now)
+  }
+
+  /** The reply to [tapId] was lost, the person tapped again meanwhile, and the state can be read again. */
+  fun owed(id: String, tapId: Long): Boolean {
+    val tile = tile(id)
+    val tap = tile.tap ?: return false
+    return settling(id, tapId) && tap.want != tap.sent && tile.readAt > tile.changedAt && tile.last?.let { known(it) } == true
+  }
+
+  /** Starts the person's second tap if it is [owed]; it asks for a state, so it is right whatever the first one did. */
+  fun sendOwed(id: String, tapId: Long): HaTileTruth {
+    val tile = tile(id)
+    val tap = tile.tap ?: return this
+    if (!owed(id, tapId)) return this
+    val now = clock + 1
+    return with(id, tile.copy(tap = Tap(now, tap.want, tap.want, sending = true, before = tile.last?.rawState,
+        follows = tapId), changedAt = now), now)
+  }
+
+  /** Nothing more to learn about [tapId]. After a lost reply the tile says that nobody answered. */
+  fun gaveUp(id: String, tapId: Long): HaTileTruth {
+    val tile = tile(id)
+    val tap = tile.tap?.takeIf { it.id == tapId && !it.sending } ?: return this
+    return with(id, tile.copy(tap = null, failed = if (tap.unsure) noAnswer(tap) else tile.failed))
   }
 
   /** A whole round: an entity missing from [answers] could not be read. */
@@ -123,18 +174,22 @@ internal data class HaTileTruth(
     if (!accepts(id, started)) return this
     val tile = tile(id)
     val tap = tile.tap
-    if (answer == null) return if (lastLook) with(id, tile.copy(tap = null)) else this
+    if (answer == null) return if (lastLook && tap != null) gaveUp(id, tap.id) else this
     val seen = tile.copy(last = answer, missed = 0, readAt = started)
     if (tap == null) return with(id, seen.copy(failed = tile.failed?.takeUnless { happenedAfterAll(it, answer) }))
-    val arrived = tap.want != null && knowsOnOff(answer) && answer.on == tap.want
     return when {
-      arrived || endsByItself(id) -> with(id, seen.copy(tap = null))
-      tap.want == null -> with(id, seen.copy(tap = tap.takeUnless { lastLook }))
+      // Another tap waits for this answer; see [owed].
+      tap.want != tap.sent -> with(id, seen.copy(tap = tap.takeUnless { lastLook && !known(answer) }))
+      endsByItself(id) -> with(id, seen.copy(tap = null,
+          failed = if (tap.unsure && tap.want != null && answer.on != tap.want) noAnswer(tap) else null))
+      tap.want == null -> if (!lastLook) with(id, seen) else with(id, seen.copy(tap = null,
+          failed = if (tap.unsure && known(answer) && answer.rawState == tap.before) noAnswer(tap) else null))
+      arrived(answer, tap.want) -> with(id, seen.copy(tap = null))
       // Not used, so not remembered as read: the last look may have begun before this one.
       !lastLook -> with(id, tile.copy(missed = 0))
+      // Without power or out of reach: nobody knows, so the dash says enough.
       else -> with(id, seen.copy(tap = null,
-          // Without power or out of reach: nobody knows, so the dash says enough.
-          failed = if (known(answer)) Failed(tap.id, tap.want, answer.rawState) else null))
+          failed = if (known(answer)) Failed(tap.id, tap.want, tap.before, Note.NOT_DONE) else null))
     }
   }
 
@@ -148,7 +203,11 @@ internal data class HaTileTruth(
     val last = tile.last
     val on = want ?: last?.on ?: false
     val status = when {
-      tile.failed != null -> if (isScene(id)) "Didn't run" else "Didn't switch"
+      tile.failed != null -> when (tile.failed.note) {
+        Note.NOT_DONE -> if (isScene(id)) "Didn't run" else "Didn't switch"
+        Note.NO_ANSWER -> "No answer"
+        Note.NOT_FROM_HERE -> "Not from here"
+      }
       isScene(id) -> "Scene"
       want != null -> if (want) "On" else "Off"
       last == null || !known(last) -> UNKNOWN
@@ -156,7 +215,8 @@ internal data class HaTileTruth(
       knowsOnOff(last) -> "Off"
       else -> last.rawState.replace('_', ' ').replaceFirstChar { it.uppercase() }
     }
-    return View(status, on, dim = !isScene(id) && last != null && tile.missed >= OLD_AFTER_MISSES, failed = tile.failed != null)
+    return View(status, on, dim = !isScene(id) && last != null && tile.missed >= OLD_AFTER_MISSES,
+        failed = tile.failed != null && tile.failed.note != Note.NOT_FROM_HERE)
   }
 
   /** The value of a read-only tile. */
@@ -171,7 +231,7 @@ internal data class HaTileTruth(
   /** A lost reply is not a lost tap: the device may have done it anyway. */
   private fun happenedAfterAll(failed: Failed, answer: HaClient.EntityState): Boolean = when {
     !known(answer) -> false
-    failed.want != null -> knowsOnOff(answer) && answer.on == failed.want
+    failed.want != null -> arrived(answer, failed.want)
     else -> failed.before != null && answer.rawState != failed.before
   }
 
@@ -180,7 +240,7 @@ internal data class HaTileTruth(
     const val OLD_AFTER_MISSES = 2
 
     /** Tapping these promises nothing: the tile shows only what was read. */
-    private val NEVER_PROMISED = setOf("scene", "lock", "cover")
+    private val NEVER_PROMISED = setOf("scene", "cover")
 
     private fun domain(id: String) = id.substringBefore('.', "")
 
@@ -190,6 +250,15 @@ internal data class HaTileTruth(
     fun isReadOnly(id: String): Boolean = HaClient.parseState(JSONObject().put("entity_id", id)).readable
 
     private fun promisesOnOff(id: String) = domain(id) !in NEVER_PROMISED
+
+    /** Opening a door takes more than one tap on Home. */
+    fun isLock(id: String): Boolean = domain(id) == "lock"
+
+    private fun noAnswer(tap: Tap) = Failed(tap.id, tap.want, tap.before, Note.NO_ANSWER)
+
+    /** "heat" or "idle" is switched on too, only not called "on". */
+    private fun arrived(answer: HaClient.EntityState, want: Boolean) =
+        known(answer) && (if (want) !answer.rawState.equals("off", ignoreCase = true) else !answer.on)
 
     /** A script is On only while it runs, so Off soon after a tap is no failure. */
     fun endsByItself(id: String) = domain(id) == "script"
@@ -207,10 +276,10 @@ internal data class HaTileTruth(
 internal interface HaTileLink {
   /** Entities that could not be read are left out. */
   suspend fun read(ids: List<String>): List<HaClient.EntityState>
-  suspend fun runScene(id: String): Boolean
-  suspend fun turn(id: String, on: Boolean): Boolean
+  suspend fun runScene(id: String): HaReply
+  suspend fun turn(id: String, on: Boolean): HaReply
   /** Only where the state to ask for is not known. */
-  suspend fun toggle(id: String): Boolean
+  suspend fun toggle(id: String): HaReply
 }
 
 /** Sends taps and reads, and keeps [truth]. Main thread only. */
@@ -232,31 +301,29 @@ internal class HaTileRunner(
   }
 
   suspend fun tap(id: String) {
+    if (HaTileTruth.isLock(id)) {
+      truth = truth.notFromHere(id)
+      truth.noteId(id)?.let { endNote(id, it) }
+      return
+    }
     val alreadySending = truth.sending(id) != null
     truth = truth.tap(id)
     // The tap already on its way picks up the change of mind when it comes back.
     if (alreadySending) return
     var tapId = truth.sending(id) ?: return
-    var ok = false
     while (true) {
-      ok = send(id) // before reading truth: it moves on while this waits
-      truth = truth.answered(id, tapId, ok)
+      val reply = send(id) // before reading truth: it moves on while this waits
+      truth = truth.answered(id, tapId, reply)
+      if (truth.settling(id, tapId)) {
+        settle(id, tapId)
+        truth = truth.sendOwed(id, tapId)
+      }
       tapId = truth.nextAfter(id, tapId) ?: break
     }
-    if (!ok) {
-      // Also when a second tap took the first one back: the lost reply may hide a tap that worked.
-      // The look can take as long as the tap did; the note must not wait for it.
-      coroutineScope {
-        launch { look(id, lastLook = false) }
-        endNote(id, tapId)
-      }
-    } else {
-      settle(id, tapId)
-      if (truth.failed(id, tapId)) endNote(id, tapId)
-      if (HaTileTruth.endsByItself(id)) {
-        pause(SCRIPT_MS)
-        look(id, lastLook = false)
-      }
+    if (truth.failed(id, tapId)) endNote(id, tapId)
+    if (HaTileTruth.endsByItself(id)) {
+      pause(SCRIPT_MS)
+      look(id, lastLook = false)
     }
   }
 
@@ -266,7 +333,7 @@ internal class HaTileRunner(
     look(id, lastLook = false)
   }
 
-  private suspend fun send(id: String): Boolean {
+  private suspend fun send(id: String): HaReply {
     val want = truth.asked(id)
     return when {
       HaTileTruth.isScene(id) -> link.runScene(id)
@@ -276,19 +343,24 @@ internal class HaTileRunner(
   }
 
   private suspend fun settle(id: String, tapId: Long) {
+    var unanswered = 0
     LOOKS_AFTER_MS.forEachIndexed { index, wait ->
-      if (!truth.settling(id, tapId)) return
       if (wait > 0) pause(wait)
-      if (!truth.settling(id, tapId)) return
-      look(id, lastLook = index == LOOKS_AFTER_MS.lastIndex)
+      if (!truth.settling(id, tapId) || truth.owed(id, tapId)) return
+      unanswered = if (look(id, lastLook = index == LOOKS_AFTER_MS.lastIndex)) 0 else unanswered + 1
+      // Neither the tap nor two looks got through: don't claim On for the rest of the 15 s.
+      if (unanswered >= 2 && truth.unsure(id, tapId)) truth = truth.gaveUp(id, tapId)
+      if (!truth.settling(id, tapId) || truth.owed(id, tapId)) return
     }
   }
 
-  private suspend fun look(id: String, lastLook: Boolean) {
+  /** True if Home Assistant answered. */
+  private suspend fun look(id: String, lastLook: Boolean): Boolean {
     truth = truth.startRead()
     val started = truth.clock
     val answer = link.read(listOf(id)).firstOrNull()
     truth = truth.read(id, started, answer, lastLook)
+    return answer != null
   }
 
   companion object {
