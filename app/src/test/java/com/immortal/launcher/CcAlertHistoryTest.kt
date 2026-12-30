@@ -100,13 +100,44 @@ class CcAlertHistoryTest {
 
   @Test fun kidsModeAlsoHidesWhatWasBefore() {
     val rows = listOf(row("garage", 1, CcKind.GARAGE), row("door", 2), row("leak", 3, CcKind.LEAK, CcSeverity.CRITICAL))
+        .map { it.copy(sensor = it.alert.kind) }
     val kids = ControlCenterConfig.Settings(kids = true, kidsHideGarage = true)
     assertEquals(listOf("door", "leak"), CcAlertRules.allowed(rows, kids).map { it.alert.id })
     assertEquals(rows, CcAlertRules.allowed(rows, kids.copy(kids = false)))
   }
 
+  /** While it is active, kids mode hides the battery of a lock; its row must not tell of it later. */
+  @Test fun kidsModeAlsoHidesTheBatteryOfWhatItHides() {
+    fun low(id: String, level: Int, cls: String? = null) = CcEntity(id, "off", mapOf("battery_level" to level, "device_class" to cls), now)
+    val ids = listOf("lock.front", "cover.garage", "switch.water_valve", "binary_sensor.door")
+    fun house(level: Int) = ids.map { low(it, level, mapOf("cover.garage" to "garage", "binary_sensor.door" to "door")[it]) }.toTypedArray()
+    look(now, *house(9)); look(now + 1, *house(100))
+    val rows = history.resolved.value
+    assertEquals(ids.toSet(), rows.map { it.alert.entityId }.toSet())
+    val kids = ControlCenterConfig.Settings(kids = true)
+    val seen = CcAlertRules.allowed(rows, kids).map { it.alert.entityId }
+    assertEquals("as while they are active", house(9).filter { !CcPolicy.hidden(it, kids) }.map { it.id }, seen)
+    assertEquals(listOf("binary_sensor.door"), seen)
+    assertEquals("nor after a restart", seen, CcAlertRules.allowed(CcAlertHistoryJson.decode(CcAlertHistoryJson.encode(rows)), kids).map { it.alert.entityId })
+  }
+
+  @Test fun anOlderRowWithoutItsSensorIsHiddenInKidsMode() {
+    val old = listOf(row("lock", 1, CcKind.BATTERY, CcSeverity.INFO), row("leak", 2, CcKind.LEAK, CcSeverity.CRITICAL))
+    val odd = CcAlertHistoryJson.encode(old.map { it.copy(sensor = CcKind.LOCK) }).replace("\"LOCK\"", "\"SOMETHING_NEW\"")
+    for (rows in listOf(CcAlertHistoryJson.decode(CcAlertHistoryJson.encode(old)), CcAlertHistoryJson.decode(odd))) {
+      assertEquals(old, rows)
+      assertEquals(listOf("leak"), CcAlertRules.allowed(rows, ControlCenterConfig.Settings(kids = true)).map { it.alert.id })
+      assertEquals(rows, CcAlertRules.allowed(rows, ControlCenterConfig.Settings()))
+    }
+  }
+
+  @Test fun aRowKeepsTheIconOfItsCard() {
+    look(now, door("on", now - 10 * minute)); look(now + 1, door("off", now + 1))
+    assertEquals(CcIcons.forKind(CcKind.DOOR), history.resolved.value.single().icon)
+  }
+
   @Test fun theFileGivesBackTheSameRows() {
-    val rows = listOf(row("a", 5, icon = "door"), row("b", 4, CcKind.LEAK, CcSeverity.CRITICAL).let { it.copy(alert = it.alert.copy(deviceClass = "moisture")) })
+    val rows = listOf(row("a", 5, icon = "door").copy(sensor = CcKind.DOOR), row("b", 4, CcKind.LEAK, CcSeverity.CRITICAL).let { it.copy(alert = it.alert.copy(deviceClass = "moisture")) })
     val context = mock(Context::class.java)
     `when`(context.noBackupFilesDir).thenReturn(folder.root)
     assertEquals("no file yet", emptyList<CcResolvedAlert>(), CcAlertHistoryStore.load(context))

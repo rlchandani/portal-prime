@@ -43,16 +43,16 @@ internal class CcAlertHistory {
     open = missing.filter { it.alert.id !in endedIds }.associateBy { it.alert.id } + current
     // Two sensors of one door: only the last one that closes makes the row.
     ended.filter { gone -> active.none { it.alert.kind == gone.alert.kind && it.alert.title == gone.alert.title } }
-        .distinctBy { it.alert.kind to it.alert.title }.forEach { add(it.alert, it.icon, now) }
+        .distinctBy { it.alert.kind to it.alert.title }.forEach { add(it.alert, it.icon, entityOf(it.alert.entityId)?.let(CcKind::of), now) }
   }
 
   /** Somebody dismissed it here; once it is over in the house, its row moves up. */
-  fun dismissed(alert: CcAlert, icon: String, now: Long) = add(alert, icon, now)
+  fun dismissed(alert: CcAlert, icon: String, sensor: CcKind?, now: Long) = add(alert, icon, sensor, now)
 
   /** One row for each alert: a battery that is low again some months later has the same id. */
-  private fun add(alert: CcAlert, icon: String, now: Long) {
+  private fun add(alert: CcAlert, icon: String, sensor: CcKind?, now: Long) {
     val others = state.value.filter { it.alert.id != alert.id }
-    state.value = (listOf(CcResolvedAlert(alert, now, icon)) + others).take(CcAlertRules.RESOLVED_MAX)
+    state.value = (listOf(CcResolvedAlert(alert, now, icon, sensor)) + others).take(CcAlertRules.RESOLVED_MAX)
   }
 
   /** The same sensor's alert under a new id: Home Assistant was restarted and counts from then on. */
@@ -90,7 +90,8 @@ internal fun CcEngine.observeAlertHistory() {
 
 internal fun CcEngine.dismissedInHistory(alert: CcAlert) {
   if (dryRun) return
-  history.dismissed(alert, CcAlertRules.icon(alert, ui.entities[alert.entityId]), clock())
+  val sensor = ui.entities[alert.entityId]
+  history.dismissed(alert, CcAlertRules.icon(alert, sensor), sensor?.let(CcKind::of), clock())
   saveAlertHistorySoon()
 }
 
@@ -125,12 +126,12 @@ internal object CcAlertHistoryJson {
   private fun row(r: CcResolvedAlert): JSONObject = JSONObject().put("at", r.at).put("id", r.alert.id)
       .put("severity", r.alert.severity.name).put("kind", r.alert.kind.name).put("entity", r.alert.entityId)
       .put("title", r.alert.title).put("body", r.alert.body).put("since", r.alert.since).put("action", r.alert.action.name)
-      .also { o -> r.alert.deviceClass?.let { o.put("cls", it) }; r.icon?.let { o.put("icon", it) } }
+      .also { o -> r.alert.deviceClass?.let { o.put("cls", it) }; r.icon?.let { o.put("icon", it) }; r.sensor?.let { o.put("sensor", it.name) } }
 
   private fun alert(o: JSONObject): CcResolvedAlert = CcResolvedAlert(
       CcAlert(o.getString("id"), CcSeverity.valueOf(o.getString("severity")), CcKind.valueOf(o.getString("kind")), o.getString("entity"),
           o.getString("title"), o.getString("body"), o.getLong("since"), CcAlertAction.valueOf(o.getString("action")), text(o, "cls")),
-      o.getLong("at"), text(o, "icon"))
+      o.getLong("at"), text(o, "icon"), runCatching { text(o, "sensor")?.let(CcKind::valueOf) }.getOrNull())
 
   private fun text(o: JSONObject, key: String): String? = if (o.has(key)) o.getString(key) else null
 }

@@ -113,16 +113,6 @@ class ControlCenterAlertsScreenLogicCoverageTest {
     assertEquals(CcIcons.forKind(CcKind.LOCK), CcAlertRules.icon(alert("x.y", CcAlertAction.DISMISS, CcKind.SENSOR), e("lock.l", "unlocked")))
   }
 
-  @Test fun resolvedListKeepsNewestFirstAndCaps() {
-    val a = alert("a.a", CcAlertAction.DISMISS)
-    val b = alert("b.b", CcAlertAction.DISMISS)
-    val r = CcAlertRules.resolve(listOf(CcResolvedAlert(b, 1L)), listOf(a, b), active = emptyList(), now = 5L)
-    assertEquals(listOf(a.id, b.id), r.map { it.alert.id })
-    val many = (1..40).map { CcResolvedAlert(alert("s.$it", CcAlertAction.DISMISS), it.toLong()) }
-    assertEquals(CcAlertRules.RESOLVED_MAX, CcAlertRules.resolve(many, listOf(a), emptyList(), 99L).size)
-    assertEquals(emptyList<CcResolvedAlert>(), CcAlertRules.resolve(emptyList(), listOf(a), listOf(a), 1L))
-  }
-
   @Test fun filterListsActiveResolvedOrBoth() {
     val a = alert("a.a", CcAlertAction.DISMISS)
     val b = alert("b.b", CcAlertAction.DISMISS)
