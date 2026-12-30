@@ -2,5 +2,5 @@
   "versionCode": 402,
   "versionName": "1.409",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "The music card is ready for Music Assistant 2.11, and a small server update no longer stops it. A long queue no longer reconnects again and again."
+  "notes": "The phone's music page is ready for Music Assistant 2.11, and a small server update no longer stops it. A long queue no longer reconnects again and again."
 }
