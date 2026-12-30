@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.immortal.launcher.ui.components.OnResume
 import java.net.URL
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -138,22 +139,27 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
   }
 }
 
-/** The card's requests, over [HaClient]. */
-private class HaCardLink(private val context: Context) : HaTileLink {
-  override suspend fun read(ids: List<String>): List<HaClient.EntityState> = withContext(Dispatchers.IO) {
+/** The card's requests, over [HaClient]. Not its `toggle`: that one asks again when the first reply is lost. */
+internal class HaCardLink(
+    private val context: Context,
+    private val io: CoroutineContext = Dispatchers.IO,
+) : HaTileLink {
+  override suspend fun read(ids: List<String>): List<HaClient.EntityState> = withContext(io) {
     val worker = currentCoroutineContext()
     HaClient.fetchStates(context, ids, checkCancelled = { worker.ensureActive() })
   }
 
-  override suspend fun runScene(id: String): Boolean =
-      withContext(Dispatchers.IO) { HaClient.activate(context, id) }
+  override suspend fun runScene(id: String): Boolean = withContext(io) { HaClient.activate(context, id) }
 
-  override suspend fun toggle(id: String): Boolean =
-      withContext(Dispatchers.IO) { HaClient.toggle(context, id) }
+  override suspend fun turn(id: String, on: Boolean): Boolean = call(id, if (on) "turn_on" else "turn_off")
 
-  // Not HaClient.toggle: that one asks a second time when the first request fails.
-  override suspend fun toggleOnce(id: String): Boolean =
-      withContext(Dispatchers.IO) { HaClient.callService(context, id.substringBefore('.', ""), "toggle", id) }
+  override suspend fun toggle(id: String): Boolean = call(id, "toggle")
+
+  private suspend fun call(id: String, service: String): Boolean = withContext(io) {
+    // Groups have no such services of their own.
+    val domain = id.substringBefore('.', "").takeUnless { it.isEmpty() || it == "group" } ?: "homeassistant"
+    HaClient.callService(context, domain, service, id)
+  }
 }
 
 /** A dashboard is set up: the card is one way into it. */
