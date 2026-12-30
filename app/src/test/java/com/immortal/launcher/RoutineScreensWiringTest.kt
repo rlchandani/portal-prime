@@ -84,7 +84,8 @@ class RoutineScreensWiringTest {
   @Test fun theCheerUsesItsMeasuredSizes() =
       assertHas(function(source("RoutineTakeoverActivity.kt"), "RoutineCheerView"),
           "RoutineTakeoverLayout.cheer(cards.size, cheer.title, maxWidth.value,", "cards.chunked(layout.columns)",
-          "Modifier.size(layout.pictureDp.dp)", "fontSize = layout.titleSp.sp")
+          "Modifier.size(layout.pictureDp.dp)", "fontSize = layout.titleSp.sp",
+          "Text(cheer.sub, color = RoutineColors.Muted, fontSize = 38.sp, textAlign = TextAlign.Center)")
 
   @Test fun theCardsPictureKeepsToTheSizeThatClearsTheTickCircle() =
       assertHas(function(source("RoutineTakeoverScreen.kt"), "PictureCard"),
