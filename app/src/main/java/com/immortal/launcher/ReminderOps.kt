@@ -13,6 +13,8 @@ package com.immortal.launcher
  */
 internal object ReminderOps {
   const val MOVED = "reminder_moved"
+  /** Saving would show others a private title the person at the sheet hasn't seen. */
+  const val MADE_PRIVATE = "reminder_made_private"
 
   fun add(s: ReminderState, id: String, draft: ReminderDraft, createdBy: String, by: String, nowMs: Long): ReminderResult {
     if (s.reminders.containsKey(id)) return ReminderResult.Refused("duplicate_reminder")
@@ -47,6 +49,11 @@ internal object ReminderOps {
         personName = now.personName.ifBlank { if (now.person == draft.person) draft.personName else "" }, dueMs = due,
         // The switch was about this owner; it says nothing about another one.
         private = if (draft.private == opened.private || now.person != draft.person) now.private else draft.private)
+    // Made private, or renamed while private, since it was opened: giving it to someone else, or showing it, was decided
+    // about another text. A title typed here is known, but one that was made private meanwhile stays with its owner.
+    val shows = merged.person != now.person || !merged.private
+    val unseen = !opened.private || (sameTitle && now.title != opened.title)
+    if (now.private && shows && unseen) return ReminderResult.Refused(MADE_PRIVATE)
     return edit(s, opened.id, if (sameTitle) merged.copy(title = now.title) else merged, by, nowMs, baseSeq)
   }
 
