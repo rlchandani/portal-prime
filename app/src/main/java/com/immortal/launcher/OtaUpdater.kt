@@ -84,10 +84,12 @@ internal object OtaUpdater {
     val installed = OtaDevice.installedVersion(context)
     val lastCheck = prefs(context).getLong(KEY_LAST_CHECK, 0L).takeIf { it > 0L }
     val wait = releaseWait(context, installed.code)
+    val whatsNew = OtaWhatsNewStore.current(context, installed.code)
     mutable.update {
       it.copy(installedVersionCode = installed.code, installedVersionName = installed.name,
           devMode = DevMode.isEnabled(context), lastCheckAtMs = it.lastCheckAtMs ?: lastCheck,
-          releaseWait = wait, waitingFor = if (it.busy) it.waitingFor else OtaReleaseWait.reason(it.waitingFor, wait))
+          whatsNew = whatsNew, releaseWait = wait,
+          waitingFor = if (it.busy) it.waitingFor else OtaReleaseWait.reason(it.waitingFor, wait))
     }
     return mutable.value
   }
@@ -255,11 +257,12 @@ internal object OtaUpdater {
       Log.w(TAG, "not downloaded: ${it.code}, needs ${OtaDownloadGate.neededBytes(manifest.size)} bytes")
       return fail(it)
     }
-    mutable.update { it.copy(phase = OtaPhase.DOWNLOADING, error = null, waitingFor = null, installing = manifest) }
+    mutable.update { it.copy(phase = OtaPhase.DOWNLOADING, error = null, waitingFor = null, installing = manifest,
+        downloadPercent = null) }
     val apk = File(File(context.filesDir, APK_DIR), APK_NAME)
     try {
       val downloaded = try {
-        OtaHttp.downloadApk(manifest, apk)
+        OtaHttp.downloadApk(manifest, apk) { percent -> mutable.update { it.copy(downloadPercent = percent) } }
       } catch (e: OtaIntegrityException) {
         Log.w(TAG, "download rejected: ${e.message}")
         return blocked(manifest, OtaError.INTEGRITY)
@@ -274,6 +277,7 @@ internal object OtaUpdater {
       OtaIntegrity.checkArchive(manifest, OtaDevice.archiveFacts(context, apk))?.let { return blocked(manifest, it) }
       mutable.update { it.copy(phase = OtaPhase.INSTALLING) }
       Log.i(TAG, "installing ${manifest.versionName} (${manifest.versionCode})")
+      OtaWhatsNewStore.installing(context, manifest)
       // On success Android replaces this process; reaching the lines below means it survived.
       val outcome = OtaDevice.install(context, apk)
       if (outcome.confirmationFailed) return confirmFailed(context, manifest, outcome)

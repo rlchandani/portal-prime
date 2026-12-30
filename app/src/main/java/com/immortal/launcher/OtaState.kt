@@ -37,6 +37,10 @@ internal data class OtaState(
     val installing: OtaManifest? = null,
     /** The set wait and what it applies to; null without one. */
     val releaseWait: OtaReleaseWaitState? = null,
+    /** How much of [installing] is here while it downloads; null before the first percent. Only for this screen. */
+    val downloadPercent: Int? = null,
+    /** What the running version brought, in its release's own words, in its first days ([OtaWhatsNew]). */
+    val whatsNew: String? = null,
 ) {
   val busy: Boolean
     get() = phase == OtaPhase.CHECKING || phase == OtaPhase.DOWNLOADING || phase == OtaPhase.INSTALLING
@@ -102,13 +106,17 @@ internal object OtaCopy {
       OtaPhase.CHECKING -> "Checking for updates…"
       OtaPhase.UP_TO_DATE -> join("Up to date", checked)
       OtaPhase.AVAILABLE -> join("$next available", waitNote(s), s.available?.notes)
-      OtaPhase.DOWNLOADING -> "Downloading $working…"
+      OtaPhase.DOWNLOADING -> s.downloadPercent?.let { "Downloading $working, $it%" } ?: "Downloading $working…"
       OtaPhase.INSTALLING -> "Installing $working. ${Brand.NAME} restarts when it's done."
       OtaPhase.FAILED -> join(s.error?.message ?: OtaError.INSTALL.message, checked)
     }
     val action = if (s.available != null && s.phase != OtaPhase.UP_TO_DATE) UPDATE_NOW else CHECK
     return OtaRowCopy(title, subtitle, action, enabled = !s.busy)
   }
+
+  /** The line under the row. Not while a newer version is known: then the row tells what that one brings. */
+  fun whatsNew(s: OtaState): String? =
+      s.whatsNew?.takeIf { it.isNotBlank() && s.available == null }?.let { "New in this version: $it" }
 
   private fun waitNote(s: OtaState): String? {
     val days = s.releaseWait?.takeIf { it.holding }?.days ?: return null

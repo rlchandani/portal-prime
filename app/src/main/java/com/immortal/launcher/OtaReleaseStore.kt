@@ -64,6 +64,7 @@ internal object OtaReleaseCodec {
       .put("size", m.size)
       .put("apkUrl", m.apkUrl)
       .put("minSdk", m.minSdk)
+      .put("notes", m.notes)
 }
 
 /** Keeps the [OtaReleaseLog] across restarts. Only [OtaUpdater] calls it, and only while a wait is set. */
