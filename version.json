@@ -1,6 +1,6 @@
 {
-  "versionCode": 398,
-  "versionName": "1.405",
+  "versionCode": 399,
+  "versionName": "1.406",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "A web page that crashes no longer takes Home with it. Guest Wi-Fi names may have spaces. Web addresses work without https://. The password in a saved camera's address is hidden."
+  "notes": "Removing a widget can be undone for eight seconds. The screen stays on for a while after a call. Private countdowns stay private on shared cards. More times follow your 12 or 24-hour setting."
 }
