@@ -6,7 +6,9 @@
  */
 package com.immortal.launcher
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -151,6 +153,30 @@ class TimerStartsTest {
     often = emptyList()
     settle()
     assertNull(question)
+  }
+
+  // --- the lines of the other timers ---
+
+  @Composable
+  private fun Line(timer: SharedTimer, now: () -> Long, drawn: (String) -> Unit) {
+    val end = otherTimerEnd(timer, now)
+    SideEffect { drawn(end) }
+  }
+
+  @Test fun aPausedLineSaysSoAndOnlyARunningOneTicks() {
+    var now by mutableStateOf(0L)
+    val running = timer("Pasta", 10 * MINUTE)
+    val paused = SharedTimerOps.pause(running, MINUTE, "self")!!
+    val ringing = SharedTimerOps.ring(running, 10 * MINUTE, "self")!!
+    val drawn = mapOf(running to mutableListOf<String>(), paused to mutableListOf<String>(), ringing to mutableListOf<String>())
+    home.run({ drawn.forEach { (timer, texts) -> Line(timer, { now }) { texts += it } } }) { settle ->
+      settle()
+      now = 1_000L
+      settle()
+    }
+    assertEquals(listOf(10 * MINUTE, 10 * MINUTE - 1_000L).map(ApprovedToolsEverydayValidation::timerClock), drawn[running])
+    assertEquals(listOf("Paused"), drawn[paused])
+    assertEquals(listOf("Time’s up"), drawn[ringing])
   }
 
   private companion object {

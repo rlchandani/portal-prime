@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +52,9 @@ import kotlinx.coroutines.withContext
 private val WidgetPresetMinutes = listOf(1, 5, 10)
 private val DialogPresetMinutes = listOf(1, 5, 10, 15, 30)
 private val ChipMinHeight = 64.dp
+/** The tallest text on an other timer's line is its 26 sp clock. */
+private val OtherTimerLineHeight = 33.sp
+private val OtherTimerGap = 12.dp
 private val MoreTimersLine = 28.sp
 private val MoreTimersGap = 12.dp
 
@@ -162,14 +167,16 @@ private fun TimerCardRunning(
         }
       }
     }.map { it.measure(width) }
-    val lines = subcompose(RunningPart.OTHERS) { others.forEach { key(it.id) { OtherTimerLine(it, clock) } } }.map { it.measure(width) }
-    val topHeight = top.sumOf { it.height }
-    // One line of text is never taller than its line height.
+    // Known before composing: a line that isn't drawn isn't composed either, so it doesn't tick.
+    val lineHeight = OtherTimerGap.roundToPx() + ceil(OtherTimerLineHeight.toPx()).toInt()
     val moreHeight = MoreTimersGap.roundToPx() + ceil(MoreTimersLine.toPx()).toInt()
-    val shown = TimerCardFit.others(lines.map { it.height }, moreHeight, room - topHeight)
-    val more = if (shown == lines.size) emptyList()
-        else subcompose(RunningPart.MORE) { MoreTimers(lines.size - shown) }.map { it.measure(width) }
-    val parts = top + lines.take(shown) + more
+    val shown = TimerCardFit.others(others.size, lineHeight, moreHeight, room - top.sumOf { it.height })
+    val lines = subcompose(RunningPart.OTHERS) {
+      others.take(shown).forEach { key(it.id) { OtherTimerLine(it, clock) } }
+    }.map { it.measure(width) }
+    val more = if (shown == others.size) emptyList()
+        else subcompose(RunningPart.MORE) { MoreTimers(others.size - shown) }.map { it.measure(width) }
+    val parts = top + lines + more
     layout(constraints.maxWidth, parts.sumOf { it.height }) {
       var y = 0
       parts.forEach { part ->
@@ -180,17 +187,29 @@ private fun TimerCardRunning(
   }
 }
 
-/** "Pasta · Kitchen   04:12" */
+/** "Pasta · Kitchen   04:12", or "Pasta · Kitchen   Paused": in a narrow card the name needs the room. */
 @Composable
 private fun OtherTimerLine(timer: SharedTimer, clock: State<Long>) {
-  Row(Modifier.fillMaxWidth().padding(top = 12.dp).semantics(mergeDescendants = true) { },
+  val height = with(LocalDensity.current) { OtherTimerLineHeight.toDp() }
+  Row(Modifier.fillMaxWidth().padding(top = OtherTimerGap).height(height).semantics(mergeDescendants = true) { },
       verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
     Text("${timer.name} · ${timer.room}", color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp,
         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-    // Outside the shortened text: a clock that stands still must say why.
-    if (timer.paused) Text("Paused", color = ApprovedHomePalette.Secondary, fontSize = 20.sp, lineHeight = 28.sp, maxLines = 1)
-    SharedTimerClockText(timer, clock, 26)
+    OtherTimerEnd(timer) { clock.value }
   }
+}
+
+@Composable
+private fun OtherTimerEnd(timer: SharedTimer, now: () -> Long) {
+  Text(otherTimerEnd(timer, now), color = if (timer.paused) ApprovedHomePalette.Secondary else ApprovedHomePalette.Text,
+      fontSize = if (timer.paused) 20.sp else 26.sp, lineHeight = if (timer.paused) 28.sp else 32.5.sp, maxLines = 1)
+}
+
+/** The end of an other timer's line. Only a running one reads the clock ([now]), so only that one ticks. */
+internal fun otherTimerEnd(timer: SharedTimer, now: () -> Long): String = when (timer.state) {
+  SharedTimerState.RINGING -> "Time’s up"
+  SharedTimerState.PAUSED -> "Paused"
+  else -> ApprovedToolsEverydayValidation.timerClock(timer.remaining(now()))
 }
 
 @Composable
