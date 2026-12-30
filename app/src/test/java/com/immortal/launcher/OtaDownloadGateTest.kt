@@ -23,9 +23,9 @@ class OtaDownloadGateTest {
   private var elapsed = 5 * minute
   private var wall = 1_804_270_320_000L
   private var tightAt: Long? = null
-  private var gate = gate()
+  private var gate: OtaDownloadGate = gate()
 
-  private fun gate() = OtaDownloadGate({ free() }, { elapsed }, { wall }, { tightAt }, { tightAt = it })
+  private fun gate(): OtaDownloadGate = OtaDownloadGate({ free() }, { elapsed }, { wall }, { tightAt }, { tightAt = it })
   private fun pass(ms: Long) { elapsed += ms; wall += ms }
   private fun auto() = gate.refusal(size, manual = false)
   private fun manual() = gate.refusal(size, manual = true)
