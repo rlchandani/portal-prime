@@ -9,6 +9,7 @@ package com.immortal.launcher
 import android.os.SystemClock
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
@@ -29,13 +30,17 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun ApprovedHomeWeather(modifier: Modifier = Modifier) {
+internal fun ApprovedHomeWeather(modifier: Modifier = Modifier, onEnterEdit: (() -> Unit)? = null) {
   val context = LocalContext.current
   var fahrenheit by remember { mutableStateOf(ImmortalSettings.useFahrenheit(context)) }
   var mode by remember { mutableStateOf(ImmortalSettings.load(context).weatherWidget) }
   var use24Hour by remember { mutableStateOf(ImmortalSettings.use24HourClock(context)) }
   // Followed live: it can be switched from the phone or another Portal while Home is open.
   val showRain by rememberPreferenceSnapshot(ImmortalSettings.PREFS) { ImmortalSettings.load(it).weatherRainChance }
+  val full by rememberPreferenceSnapshot(WeatherFullConfig.PREFS) { WeatherFullConfig.load(it).enabled }
+  var showFull by remember { mutableStateOf(false) }
+  // Switched off from the phone while the sheet is open: it must not come back with the next switching on.
+  LaunchedEffect(full) { if (!full) showFull = false }
   OnResume {
     fahrenheit = ImmortalSettings.useFahrenheit(context)
     mode = ImmortalSettings.load(context).weatherWidget
@@ -61,7 +66,11 @@ internal fun ApprovedHomeWeather(modifier: Modifier = Modifier) {
   val hourLabels = remember(forecast, use24Hour) { forecast?.hourLabels(use24Hour).orEmpty() }
   val rain = if (showRain) RainChance.today(forecast, quarter) else null
   val scroll = rememberScrollState()
-  Column(modifier.padding(30.dp)) {
+  // The card's own click takes the hold away from the card behind it, so it passes the hold on to Customize.
+  // In Customize the card is only moved and sized.
+  val opens = full && !LocalWidgetEditing.current
+  Column(modifier.then(if (!opens) Modifier else Modifier.tvFocusable(RoundedCornerShape(24.dp), focusScale = 1f,
+      ringColor = ApprovedHomePalette.Accent, onLongClick = onEnterEdit, onLongClickLabel = "Customize Home") { showFull = true }).padding(30.dp)) {
     ApprovedHomeWidgetHeading("Weather", "weather") { context.openApprovedHomeSettings("weather") }
     Spacer(Modifier.height(22.dp))
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
@@ -88,6 +97,7 @@ internal fun ApprovedHomeWeather(modifier: Modifier = Modifier) {
       }
     }
   }
+  if (full && showFull) WeatherDetailsSheet(current?.city, forecast, quarter, use24Hour) { showFull = false }
 }
 
 /**

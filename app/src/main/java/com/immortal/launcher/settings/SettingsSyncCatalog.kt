@@ -145,6 +145,8 @@ internal class SettingsSyncCatalog(domains: List<SettingsDomain<*>>) {
         "alarmskip.enabled",
         // Whether this room's Home shows the note left in this room.
         "noteonhome.enabled",
+        // Whether a tap on this room's Weather card opens the sheet.
+        "weatherfull.enabled",
     )
 
     val household: SettingsSyncCatalog by lazy { SettingsSyncCatalog(SettingsDomains.all + SettingsDomains.syncOnly) }

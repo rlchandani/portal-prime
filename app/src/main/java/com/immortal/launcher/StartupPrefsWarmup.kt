@@ -47,6 +47,8 @@ internal object StartupPrefsWarmup {
       "immortal_note_on_home",
       // Nor this one: the lamp controls in Tools and Settings read it before their first frame.
       "immortal_lamp",
+      // The Weather card on Home reads its switch in the first frame.
+      "immortal_weather_full",
   )
 
   @Volatile private var started = false
