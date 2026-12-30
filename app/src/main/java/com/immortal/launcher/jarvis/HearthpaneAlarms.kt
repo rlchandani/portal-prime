@@ -103,7 +103,7 @@ internal class HearthpaneAlarms(
     book.save(wanted)
     val next = nextText(wanted) ?: return JSONObject().put("ok", false).put("message", refusal(wanted) +
         " It can be turned off and on again in Tools › Alarm to try once more.")
-    val count = book.all().count { it.config.enabled }
+    val count = book.all().count { it.config.enabled && nextText(it) != null }
     return JSONObject().put("ok", true).put("message", "Alarm set ${describe(wanted.config)}. Next one: $next." +
         if (count > 1) " You have $count alarms on." else "")
   }
@@ -135,8 +135,10 @@ internal class HearthpaneAlarms(
 
   private fun read(): JSONObject {
     val unread = book.unread()
-    val on = sorted(readable(unread))
-    val refused = on.filter { nextText(it) == null }.map(::refusal)
+    val saved = sorted(readable(unread))
+    // One that Android refused is on but won't ring: it has its own sentence and isn't counted.
+    val (on, wontRing) = saved.partition { nextText(it) != null }
+    val refused = wontRing.map(::refusal)
     val unsure = unread.map { "The alarm ${describe(it.config)} can't be read right now, but it may still ring." }
     val extra = (refused + unsure + listOfNotNull(
         book.snoozed().firstOrNull()?.let { "An alarm is snoozed until ${ReminderDue.clock(it.atMs, zone(), use24())}." },
@@ -145,12 +147,12 @@ internal class HearthpaneAlarms(
           if (all.size == 1) "The alarm at $times was missed." else "The alarms at $times were missed."
         }))
         .joinToString("") { " $it" }
-    if (on.isEmpty()) return JSONObject().put("ok", true).put("set", book.snoozed().isNotEmpty() || unread.isNotEmpty())
+    if (saved.isEmpty()) return JSONObject().put("ok", true).put("set", book.snoozed().isNotEmpty() || unread.isNotEmpty())
         .put("message", if (extra.isEmpty()) "No alarm is on." else extra.trim())
-    val next = nextText(on.first())?.let { " Next one: $it." }.orEmpty()
-    val message = if (on.size == 1) "The alarm is on ${describe(on.single().config)}.$next"
+    val next = on.firstOrNull()?.let { nextText(it) }?.let { " Next one: $it." }.orEmpty()
+    val message = if (on.isEmpty()) "" else if (on.size == 1) "The alarm is on ${describe(on.single().config)}.$next"
     else "You have ${on.size} alarms on: ${HearthpaneLists.spoken(on.map { short(it.config) })}.$next"
-    return JSONObject().put("ok", true).put("set", true).put("message", message + extra).put("alarms", json(on))
+    return JSONObject().put("ok", true).put("set", true).put("message", (message + extra).trim()).put("alarms", json(saved))
   }
 
   private fun cancel(args: JSONObject): JSONObject {

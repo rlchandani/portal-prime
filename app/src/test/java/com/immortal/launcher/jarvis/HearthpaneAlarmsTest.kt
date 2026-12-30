@@ -86,10 +86,22 @@ class HearthpaneAlarmsTest {
     assertFalse(r.getBoolean("ok"))
     assertTrue(r.getString("message").startsWith("Android refused the alarm for 7 am, so it won't ring."))
     assertNull(tool.nextSpoken())
-    assertEquals("The alarm is on for 7 am. Android refused the alarm for 7 am, so it won't ring.",
+    assertEquals("Android refused the alarm for 7 am, so it won't ring.",
         call("action" to "list").getString("message"))
     book.on(1, 20, 0)
     assertEquals("today at 8 pm", tool.nextSpoken())
+  }
+
+  @Test fun refusedAlarmsAreNotCountedAsOn() {
+    book.on(0, 7, 0)
+    book.on(1, 20, 0)
+    book.wontRing = setOf(0)
+    val r = call("action" to "list")
+    assertEquals("The alarm is on for 8 pm. Next one: today at 8 pm. Android refused the alarm for 7 am, so it won't ring.",
+        r.getString("message"))
+    assertEquals("both can still be turned off", 2, r.getJSONArray("alarms").length())
+    assertEquals("Alarm set for 9 pm. Next one: today at 9 pm. You have 2 alarms on.",
+        call("action" to "set", "time" to "21:00").getString("message"))
   }
 
   @Test fun repeatingAlarmsSayTheirDaysAndNextRing() {
