@@ -93,6 +93,8 @@ internal class CalendarFeedDisk(
         { file, sharing -> YtKeystoreSecureStore(file, ALIAS, sharing) },
 ) {
   private val dir by lazy(folder)
+  /** A calendar that doesn't compress at all still grows by a third as text, and a little for the rest. */
+  private val maxFileBytes = maxBytes * 3L / 2 + 1024
   /** Guards [dir]: a file that can't be opened is deleted, which must not hit a newer one. */
   private val lock = Any()
   /** By file name: what this process last wrote. Guarded by [lock]. */
@@ -102,6 +104,8 @@ internal class CalendarFeedDisk(
   fun get(address: String): String? = synchronized(lock) {
     val file = fileOf(address)
     val text = try {
+      // Before it is read whole. Nothing written here is that long.
+      if (file.length() > maxFileBytes) throw SealedFileDamagedException("too long")
       store(file).load()
     } catch (e: InterruptedException) {
       Thread.currentThread().interrupt() // The reader was stopped while the key was waited for.
