@@ -28,7 +28,7 @@ internal object ClockJumpAnnounce {
     Log.i("ImmortalHouseholdBus", "the clock jumped; announcing this Portal again")
     val app = context.applicationContext
     // Off the main thread: it reads saved files and signs.
-    Thread({ HouseholdListFeature.announce(app) }, "household-announce").apply { isDaemon = true; start() }
+    Thread({ SharedTimers.onClockSet(app); HouseholdListFeature.announce(app) }, "household-announce").apply { isDaemon = true; start() }
   }
 }
 
