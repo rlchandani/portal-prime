@@ -72,10 +72,9 @@ internal object PhoneOutbox {
   }).toString()
 
   /** Stored data is validated like wire data: anything malformed is dropped. */
-  fun decode(raw: String?): List<PhoneOutMessage> {
-    val arr = runCatching { JSONArray(raw ?: return emptyList()) }.getOrNull() ?: return emptyList()
-    return (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::entry) }
-  }
+  fun decode(raw: String?): List<PhoneOutMessage> = read(raw).rows
+
+  fun read(raw: String?): SavedRows.Read<PhoneOutMessage> = SavedRows.read(raw, ::entry)
 
   private fun entry(o: JSONObject): PhoneOutMessage? {
     val id = o.optString("i").takeIf(CallMessageList::isId) ?: return null
@@ -97,11 +96,12 @@ internal object PhoneOutbox {
 internal object CallPhoneOutbox {
   private const val TAG = "HearthpaneCallMsg"
   const val DIR = "hearthpane_vmsg_phone"
-  private const val INDEX = "index.json"
+  private const val INDEX = SealedIndex.NAME
   private const val SEALED = ".hpt"
   private const val PART = ".part"
   private const val ID_BYTES = 8
   private val lock = Any()
+  private val index = SealedIndex(SEALED, PhoneOutbox.KEEP_MS, TAG)
   private val random = SecureRandom()
   @Volatile private var cache: List<PhoneOutMessage>? = null
 
@@ -158,26 +158,29 @@ internal object CallPhoneOutbox {
     val list = loadLocked(app)
     val m = PhoneOutbox.find(list, phoneId, id) ?: return false
     file(app, m.id)?.delete()
+    index.forgetText(dir(app))
     saveLocked(app, list - m)
     Log.i(TAG, "message ${id.take(4)}… collected by the phone")
     true
   }
 
-  /** Drops expired entries and any file the index doesn't name (or vice versa). */
+  /** Drops expired entries and any file the index doesn't name (or vice versa); see [SealedIndex] for a damaged one. */
   fun prune(c: Context) = synchronized(lock) {
     val app = c.applicationContext
     val now = System.currentTimeMillis()
     val kept = PhoneOutbox.prune(loadLocked(app), now).filter { file(app, it.id)?.exists() == true }
-    val names = kept.map { it.id + SEALED }.toSet()
-    dir(app).listFiles()?.filter { it.name != INDEX && it.name !in names }?.forEach { it.delete() }
+    index.sweep(dir(app), kept.map { it.id + SEALED }.toSet(), now)
     saveLocked(app, kept)
   }
 
   private fun loadLocked(c: Context): List<PhoneOutMessage> =
-      cache ?: PhoneOutbox.decode(runCatching { File(dir(c), INDEX).readText() }.getOrNull()).also { cache = it }
+      cache ?: index.load(dir(c), { File(dir(c), INDEX).readText() }, PhoneOutbox::read).also { cache = it }
 
   private fun saveLocked(c: Context, list: List<PhoneOutMessage>) {
+    val ids = list.mapTo(HashSet()) { it.id }
+    cache.orEmpty().filterNot { it.id in ids }.forEach { file(c, it.id)?.delete() }
     cache = list
+    if (!index.mayWrite(dir(c))) return
     val tmp = File(dir(c), "$INDEX.tmp")
     runCatching {
       tmp.writeText(PhoneOutbox.encode(list))
