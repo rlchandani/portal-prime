@@ -379,16 +379,39 @@ class CalendarFeedDiskTest {
     assertEquals(listOf("Dentist"), titles(read(null)))
   }
 
-  @Test fun aKeystoreThatDoesNotAnswerNeitherCrashesNorHidesAGoodDownload() {
+  @Test fun aKeystoreThatDoesNotAnswerKeepsTheCalendarForTheNextRead() {
+    start().put(url, feed)
+    val troubles = listOf<(Boolean) -> Unit>({ keystore.unreachable = it }, { keystore.failing = it })
+    for (trouble in troubles) {
+      val disk = start()
+      trouble(true)
+      assertNull(disk.get(url))
+      assertEquals("a good download is shown all the same", listOf("Swim"), titles(read(feed.replace("Dentist", "Swim"))))
+      assertEquals(1, saved().size)
+      trouble(false)
+      assertEquals("without a restart", feed, disk.get(url))
+    }
+    assertTrue("$warnings", warnings.none { "secret detail" in it })
+  }
+
+  @Test fun aCalendarKeptForAKeystoreThatNeverAnswersGoesAfterADay() {
     start().put(url, feed)
     keystore.unreachable = true
-    assertTrue(read(null).events.isEmpty())
+    val disk = start()
+    nowMs += CalendarFeedDisk.MAX_AGE_MS - 1
+    assertNull(disk.get(url))
+    disk.tidy()
+    assertEquals(1, saved().size)
+    nowMs += 1
+    disk.tidy()
     assertEquals(emptyList<File>(), saved())
-    assertEquals(listOf("Dentist"), titles(read(feed)))
-    keystore.unreachable = false
-    keystore.failing = true
-    assertEquals(listOf("Dentist"), titles(read(feed)))
-    assertTrue("$warnings", warnings.none { "secret detail" in it })
+  }
+
+  @Test fun aFileSealedWithAnotherKeyGoes() {
+    start().put(url, feed)
+    keystore.create("fixture")
+    assertNull(start().get(url))
+    assertEquals(emptyList<File>(), saved())
   }
 
   @Test fun aReaderThatIsStoppedWhileItWaitsForTheKeyDeletesNothing() {
