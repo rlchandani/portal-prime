@@ -12,6 +12,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.AtomicFile
 import android.util.Log
 import java.io.File
@@ -48,6 +49,8 @@ class RemoteScenesArmingTest {
     val armedReal = mutableListOf<Long>()
     /** Now, by the clock since start. */
     var real = 5 * 60 * 60_000L
+    /** How often the Portal has started. */
+    var boot = 3
     val cancelled = mutableListOf<String>()
     val log = mutableListOf<String>()
     val ran = mutableListOf<String>()
@@ -79,6 +82,8 @@ class RemoteScenesArmingTest {
       }
       null
     })
+    val prefs = ScreensaverTestPrefs()
+    Mockito.`when`(context.getSharedPreferences(SceneAlarmNotes.PREFS, Context.MODE_PRIVATE)).thenReturn(prefs)
     Mockito.`when`(context.noBackupFilesDir).thenReturn(directory)
     Mockito.`when`(context.getSystemService(Context.ALARM_SERVICE)).thenReturn(alarms)
     try {
@@ -98,7 +103,11 @@ class RemoteScenesArmingTest {
           Mockito.mockStatic(PendingIntent::class.java, Answer<Any?> { call ->
             val intent: Any = call.getArgument(2)
             Mockito.mock(PendingIntent::class.java).also { intents[it] = intent }
-          }).use { block(platform) }
+          }).use {
+            Mockito.mockStatic(Settings.Global::class.java, Answer<Any?> { call ->
+              if (call.method.name == "getInt") platform.boot else Mockito.RETURNS_DEFAULTS.answer(call)
+            }).use { block(platform) }
+          }
         }
       } } } }
     } finally { directory.deleteRecursively() }
@@ -132,10 +141,12 @@ class RemoteScenesArmingTest {
     assertEquals(listOf(Triple("morning", seven, seven)), p.armed)
   }
 
-  @Test fun someMinutesLateItRunsAndTheNextIsArmed() = withScenes(scene("morning")) { p ->
-    for (late in listOf(0L, 9 * minute, 10 * minute)) p.arrive("morning", seven, seven + late)
-    assertEquals(List(3) { "morning" }, p.ran)
-    assertEquals(List(3) { tomorrow }, p.armed.map { it.second })
+  @Test fun someMinutesLateItRunsAndTheNextIsArmed() {
+    for (late in listOf(0L, 9 * minute, 10 * minute)) withScenes(scene("morning")) { p ->
+      p.arrive("morning", seven, seven + late)
+      assertEquals(listOf("morning"), p.ran)
+      assertEquals(listOf(tomorrow), p.armed.map { it.second })
+    }
   }
 
   @Test fun passedByAJumpOfTheClockItOnlyArmsTheNext() = withScenes(scene("morning")) { p ->
@@ -182,6 +193,88 @@ class RemoteScenesArmingTest {
     p.arrive("b", seven, seven + 5 * minute)
     assertEquals(listOf("a", "b"), p.ran)
     assertEquals(listOf("a", "b"), p.armed.map { it.first })
+  }
+
+  /** Armed an hour ahead and then held back by Android: it is [late] by both clocks and has not arrived. */
+  private fun heldBack(p: Platform, late: Long) {
+    RemoteScenes.rearm(p.context, seven - 60 * minute)
+    p.real += 60 * minute + late
+  }
+
+  /** The clock is corrected, or the app updated, which looks the same from here: only what is on disk is known. */
+  @Test fun heldBackItKeepsItsTimeWhenAllAreArmedAnewAndRunsOnce() {
+    for (correction in listOf(0L, 2_000L, -2_000L, 3 * minute)) withScenes(scene("morning")) { p ->
+      heldBack(p, 25 * minute)
+      val now = seven + 25 * minute + correction
+      RemoteScenes.rearm(p.context, now)
+      assertEquals("corrected by $correction", listOf(seven, seven), p.armed.map { it.second })
+      assertEquals("and by the clock since start", 1, p.armedReal.distinct().size)
+      p.arriveArmed(now + 1_000L)
+      assertEquals(listOf("morning"), p.ran)
+      assertEquals(tomorrow, p.armed.last().second)
+      RemoteScenes.rearm(p.context, now + 2_000L)
+      assertEquals("it has run, so it isn't held any more", tomorrow, p.armed.last().second)
+    }
+  }
+
+  @Test fun theFirstAlarmArrivingAsWellDoesNotRunItTwice() = withScenes(scene("morning")) { p ->
+    heldBack(p, 25 * minute)
+    val real = p.armedReal.single()
+    RemoteScenes.rearm(p.context, seven + 25 * minute)
+    repeat(2) { p.arrive("morning", seven, seven + 25 * minute, real) }
+    assertEquals(listOf("morning"), p.ran)
+    assertEquals(tomorrow, p.armed.last().second)
+  }
+
+  /** Seven o'clock comes twice then, but it is the same morning. */
+  @Test fun aSmallCorrectionBackJustAfterItRanDoesNotRunItAgain() = withScenes(scene("morning")) { p ->
+    heldBack(p, 1_000L)
+    p.arriveArmed(seven + 1_000L)
+    RemoteScenes.rearm(p.context, seven - 2_000L)
+    assertEquals(seven, p.armed.last().second)
+    p.real += 2_000L
+    p.arriveArmed(seven)
+    assertEquals(listOf("morning"), p.ran)
+    assertEquals(tomorrow, p.armed.last().second)
+  }
+
+  /** As when the clock was a day ahead by mistake: the right day has its run too. */
+  @Test fun setBackByMuchItRunsAtItsTimeAgain() = withScenes(scene("morning")) { p ->
+    heldBack(p, 0L)
+    p.arriveArmed(seven)
+    RemoteScenes.rearm(p.context, seven - 24 * 60 * minute + minute)
+    p.real += 24 * 60 * minute - minute
+    p.arriveArmed(seven)
+    assertEquals(listOf("morning", "morning"), p.ran)
+  }
+
+  @Test fun jumpedOverByTheClockItMovesToItsNextDay() = withScenes(scene("morning")) { p ->
+    RemoteScenes.rearm(p.context, seven - 60 * minute)
+    p.real += minute
+    RemoteScenes.rearm(p.context, seven + 25 * minute)
+    assertEquals(tomorrow, p.armed.last().second)
+    p.arrive("morning", seven, seven + 25 * minute, p.armedReal.first())
+    assertEquals("nor does the first alarm run it", emptyList<String>(), p.ran)
+  }
+
+  @Test fun heldBackForMoreThanAnHourItMovesToItsNextDay() = withScenes(scene("morning")) { p ->
+    heldBack(p, 61 * minute)
+    RemoteScenes.rearm(p.context, seven + 61 * minute)
+    assertEquals(tomorrow, p.armed.last().second)
+  }
+
+  /** Its alarm is gone with the power: that is not held back, even when the clock since start happens to fit. */
+  @Test fun missedWhileThePortalWasOffItMovesToItsNextDay() = withScenes(scene("morning")) { p ->
+    heldBack(p, 5 * minute)
+    p.boot++
+    RemoteScenes.rearm(p.context, seven + 5 * minute)
+    assertEquals(tomorrow, p.armed.last().second)
+  }
+
+  @Test fun aNewListForgetsWhatWasHeldBack() = withScenes(scene("morning")) { p ->
+    heldBack(p, 5 * minute)
+    RemoteScenes.replace(p.context, JSONArray().put(scene("morning", schedule().put("hour", 9))), seven + 5 * minute)
+    assertEquals(seven + 120 * minute, p.armed.last().second)
   }
 
   @Test fun anAlarmOfTheVersionBeforeRuns() = withScenes(scene("morning")) { p ->

@@ -101,6 +101,7 @@ class RemoteSceneRevisionRoutesTest {
     `when`(context.noBackupFilesDir).thenReturn(directory)
     `when`(context.getSystemService(Context.ALARM_SERVICE)).thenReturn(mock(AlarmManager::class.java))
     `when`(context.getSharedPreferences("remote_pairing", Context.MODE_PRIVATE)).thenReturn(prefs)
+    `when`(context.getSharedPreferences(SceneAlarmNotes.PREFS, Context.MODE_PRIVATE)).thenReturn(ScreensaverTestPrefs())
     `when`(prefs.getString("sessions", null)).thenReturn("paired-fixture")
     `when`(prefs.getBoolean("enabled", false)).thenReturn(true)
     try {
