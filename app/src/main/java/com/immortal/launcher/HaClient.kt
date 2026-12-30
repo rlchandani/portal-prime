@@ -132,21 +132,25 @@ object HaClient {
    * Activate a momentary entity (scene/script) via `POST /api/services/<domain>/turn_on`. Returns
    * true on a 2xx. Blocking. Scenes have no on/off state — this just fires them.
    */
-  fun activate(context: Context, entityId: String): Boolean {
+  fun activate(context: Context, entityId: String, once: Boolean = false): Boolean {
     if (!HaConfig.isConfigured(context)) return false
     val domain = domainOf(entityId).ifBlank { "homeassistant" }
-    return callService(context, domain, "turn_on", entityId)
+    return callService(context, domain, "turn_on", entityId, once)
   }
 
   /** Fire the right service for [entity] based on its kind: toggle if toggleable, else activate. */
   fun trigger(context: Context, entity: EntityState): Boolean =
       if (entity.toggleable) toggle(context, entity.entityId) else activate(context, entity.entityId)
 
-  /** Call an arbitrary service with `{"entity_id": …}`. Returns true on a 2xx. Blocking. */
-  fun callService(context: Context, domain: String, service: String, entityId: String): Boolean {
+  /**
+   * Call an arbitrary service with `{"entity_id": …}`. Returns true on a 2xx. Blocking. [once]: the platform must
+   * not send it again by itself when the connection drops ([Http.postForOutcome]); for doors and locks.
+   */
+  fun callService(context: Context, domain: String, service: String, entityId: String, once: Boolean = false): Boolean {
     if (!HaConfig.isConfigured(context)) return false
     val url = "${HaConfig.baseUrl(context)}/api/services/$domain/$service"
     val body = JSONObject().put("entity_id", entityId).toString()
+    if (once) return Http.postForOutcome(url, body, HaConfig.authHeaders(context), once = true).code in 200..299
     // Http.postString returns null on non-2xx, so a non-null result means success.
     return Http.postString(url, body, headers = HaConfig.authHeaders(context)) != null
   }
