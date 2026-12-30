@@ -38,6 +38,7 @@ object HaClient {
       val readable: Boolean = false,
       val rawState: String = "",
       val unit: String = "",
+      val deviceClass: String? = null,
   ) {
     /** A compact display value for a read-only tile, e.g. "21.5°C", "63%", "Home". */
     val displayValue: String
@@ -144,6 +145,7 @@ object HaClient {
         readable = domain in READABLE_DOMAINS,
         rawState = state,
         unit = unit,
+        deviceClass = attrs?.takeUnless { it.isNull("device_class") }?.optString("device_class")?.takeIf { it.isNotBlank() },
     )
   }
 
