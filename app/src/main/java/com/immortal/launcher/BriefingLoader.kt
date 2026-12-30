@@ -7,8 +7,18 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
 import java.util.TimeZone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 
 /**
  * Gathers [BriefingInputs] from the existing features. Every call does disk or network work:
@@ -39,9 +49,30 @@ internal object BriefingLoader {
         quiet = guarded("quiet hours", true) { ChimeConfig.isQuietNow(app, BriefingPolicy.minuteOfDay(nowMs, zone)) },
         due = BriefingDue.load(app,
             reminders = { guarded("reminders", ReminderState()) { ReminderStore.current(app) } },
-            countdowns = { guarded("countdowns", emptyList()) { CountdownConfig.load(app) } }),
+            countdowns = { guarded("countdowns", emptyList()) { CountdownConfig.loadDated(app) } }),
     )
   }
+
+  /** [BriefingInputs.due] while the page is open, new after every change of its switch, a reminder or a countdown. */
+  fun due(context: Context): Flow<BriefingDue> {
+    val app = context.applicationContext
+    return BriefingDue.watch(
+        on = saves(app, BriefingDueConfig.PREFS).map { BriefingDueConfig.load(app).enabled },
+        reminders = flow { ReminderStore.ensureLoaded(app); emitAll(ReminderStore.state) },
+        countdowns = saves(app, CountdownConfig.PREFS).map { CountdownConfig.loadDated(app) },
+        failed = { what, e -> Log.w(TAG, "briefing $what unavailable (${e.javaClass.simpleName})") },
+    ).flowOn(Dispatchers.IO)
+  }
+
+  /** Once at the start, then after every change of the preference file [name]. */
+  private fun saves(context: Context, name: String): Flow<Unit> = callbackFlow {
+    val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+    // Held by awaitClose: SharedPreferences keeps listeners weakly.
+    val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> trySend(Unit) }
+    prefs.registerOnSharedPreferenceChangeListener(listener)
+    trySend(Unit)
+    awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+  }.conflate()
 
   /** Current conditions plus today's high/low and rain chance, or null when unavailable. */
   fun weather(context: Context): BriefingWeather? = guarded("weather", null) {

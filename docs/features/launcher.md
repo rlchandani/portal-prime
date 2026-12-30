@@ -46,7 +46,8 @@ and is fully navigable by remote on the [Portal TV](portal-tv.md).
   goes to every Portal and the phone, and the reminder announces itself again then by the usual rules.
 - **Reminders and birthdays in the briefing** (**Settings → Alarms & Wake**, off by default, Experimental, per
   Portal) adds two short sections to the household's Good morning page: Home reminders due today or overdue, and birthdays
-  and other countdowns that are today or tomorrow, three of each and then how many more. A person's reminders, and
+  and other countdowns that are today or tomorrow, three of each and then how many more; today's come
+  first. The page follows changes while it is open. A person's reminders, and
   anything marked private, never show there; nor does either section while guests are here. The spoken briefing is unchanged.
 - **Now-playing mini-player** — a compact cover-art + play/pause control that appears whenever
   something is playing on the device, sourced from the device's own media session

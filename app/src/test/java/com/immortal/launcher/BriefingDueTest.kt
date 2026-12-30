@@ -6,14 +6,25 @@
  */
 package com.immortal.launcher
 
+import android.util.Log
 import com.immortal.launcher.settings.BoolSpec
 import com.immortal.launcher.settings.BriefingDueSettings
 import com.immortal.launcher.settings.SettingsPresentation
 import com.immortal.launcher.settings.SettingsSyncCatalog
 import com.immortal.launcher.settings.effectiveScope
 import java.io.File
+import java.time.ZonedDateTime
 import java.util.Locale
 import java.util.TimeZone
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,6 +32,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.Mockito.mockStatic
 
 /** The household morning page's reminders and countdowns: whose, which, how many, never spoken, and their switch. */
 class BriefingDueTest {
@@ -56,14 +68,39 @@ class BriefingDueTest {
 
   // --- reminders ---
 
-  @Test fun todaysAndOverdueRemindersShowEarliestFirst() {
+  @Test fun todaysComeFirstAlsoWhenPastTheirTimeThenOlderOnes() {
     val shown = reminderLines(
         reminder("a", "Water the plants", midnight + 18 * hour),
         reminder("b", "Bins out", midnight + 6 * hour),
         reminder("c", "Pay the plumber", midnight - 30 * hour),
         reminder("d", "Tomorrow's thing", midnight + 24 * hour),
         reminder("e", "Whenever", null))
-    assertEquals(listOf("Overdue  Pay the plumber", "Overdue  Bins out", "18:00  Water the plants"), shown)
+    assertEquals(listOf("Overdue  Bins out", "18:00  Water the plants", "Overdue  Pay the plumber"), shown)
+  }
+
+  @Test fun aPileOfOldOnesNeverHidesTodays() {
+    val old = (1..4).map { reminder("o$it", "Old $it", midnight - it * 24 * hour) }
+    assertEquals(listOf("9:00  Bins out", "Overdue  Old 1", "Overdue  Old 2", "and 2 more"),
+        reminderLines(*old.toTypedArray(), reminder("t", "Bins out", midnight + 9 * hour)))
+  }
+
+  @Test fun aDayOf25Or23HoursEndsAtItsOwnMidnight() {
+    val berlin = TimeZone.getTimeZone("Europe/Berlin")
+    fun ms(time: String) = ZonedDateTime.parse(time).toInstant().toEpochMilli()
+    fun pageAt(time: String, due: BriefingDue) = BriefingBuilder.build(inputs(due).copy(nowMs = ms(time), zone = berlin))
+    val autumn = pageAt("2026-10-25T07:00:00+01:00", due(listOf(
+        reminder("a", "The night before", ms("2026-10-24T23:30:00+02:00")),
+        reminder("b", "Just after midnight", ms("2026-10-25T00:30:00+02:00")),
+        reminder("c", "Late", ms("2026-10-25T23:30:00+01:00")),
+        reminder("d", "Tomorrow", ms("2026-10-26T00:30:00+01:00"))), listOf(countdown("Leo", 10, 26))))
+    assertEquals(listOf("Overdue  Just after midnight", "23:30  Late", "Overdue  The night before"),
+        autumn.lines(BriefingSectionKind.REMINDERS))
+    assertEquals(listOf("Tomorrow  🎂 Leo"), autumn.lines(BriefingSectionKind.COUNTDOWNS))
+    val spring = pageAt("2027-03-28T07:00:00+02:00", due(listOf(
+        reminder("a", "Late", ms("2027-03-28T23:30:00+02:00")),
+        reminder("b", "Tomorrow", ms("2027-03-29T00:30:00+02:00"))), listOf(countdown("Leo", 3, 29))))
+    assertEquals(listOf("23:30  Late"), spring.lines(BriefingSectionKind.REMINDERS))
+    assertEquals(listOf("Tomorrow  🎂 Leo"), spring.lines(BriefingSectionKind.COUNTDOWNS))
   }
 
   @Test fun theLastMinuteOfTodayStillCounts() {
@@ -88,7 +125,6 @@ class BriefingDueTest {
   }
 
   @Test fun aPersonsOrPrivateReminderIsNeitherShownNorCounted() {
-    val nine = midnight + 9 * hour
     val hidden = listOf(
         reminder("a", "Secret one", nine, person = "p1", private = true),
         reminder("b", "Secret two", nine, person = "p1"),
@@ -105,27 +141,27 @@ class BriefingDueTest {
   // --- countdowns ---
 
   @Test fun birthdaysOfTodayAndTomorrowShowAndTheDayAfterDoesNot() {
-    assertEquals(listOf("🎂 Grandma · today", "🎂 Leo · tomorrow"),
+    assertEquals(listOf("Today  🎂 Grandma", "Tomorrow  🎂 Leo"),
         countdownLines(countdown("Nina", 11, 19), countdown("Leo", 11, 18), countdown("Grandma", 11, 17)))
     assertNull(countdownLines(countdown("Nina", 11, 19)))
   }
 
   @Test fun aOneTimeDateCountsOnlyInItsOwnYear() {
-    assertEquals(listOf("✈️ Trip · tomorrow"),
+    assertEquals(listOf("Tomorrow  ✈️ Trip"),
         countdownLines(countdown("Trip", 11, 18, 2026, "✈️"), countdown("Next year", 11, 18, 2027), countdown("Over", 11, 16, 2026)))
   }
 
   @Test fun tomorrowIsFoundAcrossTheNewYear() {
     val newYearsEve = 1_798_704_000_000L // Thursday 31 December 2026, 08:00 UTC
     val b = BriefingBuilder.build(inputs(due(countdowns = listOf(countdown("New year", 1, 1)))).copy(nowMs = newYearsEve))
-    assertEquals(listOf("🎂 New year · tomorrow"), b.lines(BriefingSectionKind.COUNTDOWNS))
+    assertEquals(listOf("Tomorrow  🎂 New year"), b.lines(BriefingSectionKind.COUNTDOWNS))
   }
 
   @Test fun theDayIsTheLocalOne() {
     // 07:05 UTC on the 17th is still the 16th in Honolulu.
     val b = BriefingBuilder.build(inputs(due(countdowns = listOf(countdown("Grandma", 11, 17))))
         .copy(zone = TimeZone.getTimeZone("Pacific/Honolulu")))
-    assertEquals(listOf("🎂 Grandma · tomorrow"), b.lines(BriefingSectionKind.COUNTDOWNS))
+    assertEquals(listOf("Tomorrow  🎂 Grandma"), b.lines(BriefingSectionKind.COUNTDOWNS))
   }
 
   @Test fun aPrivateCountdownIsLeftOut() = assertNull(countdownLines(countdown("Private: surprise party", 11, 17)))
@@ -163,6 +199,111 @@ class BriefingDueTest {
         BriefingBuilder.build(inputs(full).copy(personal = mine)))
   }
 
+  // --- while the page is open ---
+
+  private val nine = midnight + 9 * hour
+  private val bins = reminder("a", "Bins out", nine)
+  private fun stateOf(vararg reminders: Reminder) = ReminderState(reminders.associateBy { it.id })
+
+  /** Collects the page's source like the open page does; [step] changes things and awaits what is shown. */
+  private fun whileOpen(on: Flow<Boolean>, reminders: Flow<ReminderState>, countdowns: Flow<List<CountdownConfig.Event>>,
+      failures: MutableList<String> = mutableListOf(), step: suspend (shows: suspend (BriefingDue) -> Unit) -> Unit) = runBlocking {
+    withTimeout(10_000) {
+      val latest = MutableStateFlow<BriefingDue?>(null)
+      val page = launch { BriefingDue.watch(on, reminders, countdowns) { what, _ -> failures += what }.collect { latest.value = it } }
+      step { wanted -> latest.first { it == wanted } }
+      page.cancel()
+    }
+  }
+
+  @Test fun aReminderThatStopsBeingForEveryoneLeavesTheOpenPage() {
+    listOf(
+        bins.copy(person = "p1", personName = "Maya"),
+        bins.copy(private = true),
+        bins.copy(title = "Private: bins out"),
+        bins.copy(done = true),
+        bins.copy(deleted = true),
+    ).forEach { changed ->
+      val state = MutableStateFlow(stateOf(bins))
+      whileOpen(flowOf(true), state, flowOf(emptyList())) { shows ->
+        shows(due(listOf(bins)))
+        state.value = stateOf(changed)
+        shows(BriefingDue.NONE)
+      }
+    }
+  }
+
+  @Test fun aReminderPutOffAndANewCountdownAreFollowed() {
+    val state = MutableStateFlow(stateOf(bins))
+    val events = MutableStateFlow(emptyList<CountdownConfig.Event>())
+    val later = bins.copy(dueMs = nine + 24 * hour)
+    whileOpen(flowOf(true), state, events) { shows ->
+      shows(due(listOf(bins)))
+      state.value = stateOf(later)
+      shows(due(listOf(later)))
+      events.value = listOf(countdown("Grandma", 11, 17))
+      shows(due(listOf(later), events.value))
+    }
+    assertNull("put off to tomorrow", page(due(listOf(later))).lines(BriefingSectionKind.REMINDERS))
+  }
+
+  @Test fun theSwitchCountsWhileThePageIsOpenAndOffCollectsNothing() {
+    val on = MutableStateFlow(false)
+    var collected = 0
+    whileOpen(on, flow { collected++; emit(stateOf(bins)) }, flow { collected++; emit(emptyList()) }) { shows ->
+      shows(BriefingDue.NONE)
+      assertEquals(0, collected)
+      on.value = true
+      shows(due(listOf(bins)))
+      on.value = false
+      shows(BriefingDue.NONE)
+    }
+  }
+
+  @Test fun oneStoreThatFailsLeavesTheOtherShown() {
+    val failures = mutableListOf<String>()
+    val grandma = listOf(countdown("Grandma", 11, 17))
+    whileOpen(flowOf(true), flow { error("broken") }, flowOf(grandma), failures) { it(due(countdowns = grandma)) }
+    whileOpen(flowOf(true), flowOf(stateOf(bins)), flow { error("broken") }, failures) { it(due(listOf(bins))) }
+    assertEquals(listOf("reminders", "countdowns"), failures)
+  }
+
+  // --- countdowns as saved ---
+
+  private fun savedCountdowns(raw: String) =
+      PrefsPortal().also { it.prefs(CountdownConfig.PREFS).edit().putString("events", raw).apply() }
+
+  @Test fun countdownsThatCannotBeReadShowNothing() {
+    mockStatic(Log::class.java).use {
+      assertEquals(emptyList<CountdownConfig.Event>(), CountdownConfig.loadDated(savedCountdowns("not json").context))
+    }
+  }
+
+  @Test fun aCountdownWithoutItsMonthOrDayIsNotFirstOfJanuaryAndStaysAsSaved() {
+    val portal = savedCountdowns("""[{"id":1,"label":"No day","month":5},{"id":2,"label":"No month","day":7},
+        {"id":3,"label":"Words","month":"May","day":7},{"id":4,"label":"Leo","emoji":"L","month":1,"day":1}]""")
+    fun dated() = CountdownConfig.loadDated(portal.context).map { it.label }
+    assertEquals(listOf("Leo"), dated())
+    assertEquals("Tools still lists them, to change or remove", 4, CountdownConfig.load(portal.context).size)
+    // Saving another countdown must not turn the stand-in into a date.
+    assertEquals(CountdownSave.SAVED, CountdownConfig.add(portal.context, "New", "N", 3, 4, 0))
+    assertEquals(listOf("Leo", "New"), dated())
+    val saved = JSONArray(portal.prefs(CountdownConfig.PREFS).getString("events", null))
+    assertEquals(5, saved.length())
+    assertFalse(saved.getJSONObject(0).has("day"))
+    assertEquals(5, saved.getJSONObject(0).getInt("month"))
+    assertFalse(saved.getJSONObject(1).has("month"))
+    assertEquals("May", saved.getJSONObject(2).getString("month"))
+    // Giving it a date makes it count.
+    val opened = CountdownConfig.load(portal.context).first()
+    assertEquals(CountdownSave.SAVED, CountdownConfig.change(portal.context, opened, opened.copy(day = 9)))
+    assertEquals(listOf("No day", "Leo", "New"), dated())
+    // So does saving it as it was shown.
+    val words = CountdownConfig.load(portal.context)[2]
+    assertEquals(CountdownSave.SAVED, CountdownConfig.change(portal.context, words, words))
+    assertEquals(listOf("No day", "Words", "Leo", "New"), dated())
+  }
+
   // --- the switch ---
 
   @Test fun itIsOffUntilSomebodyTurnsItOnAndOffReadsNothing() {
@@ -192,8 +333,11 @@ class BriefingDueTest {
 
   /** The loader needs a whole Portal to run, so only its call is checked here. */
   @Test fun theLoaderFillsItThroughTheSwitch() {
-    val loader = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher"))
-        .first { it.exists() }.resolve("BriefingLoader.kt").readText()
+    fun source(name: String) = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher"))
+        .first { it.exists() }.resolve(name).readText()
+    val loader = source("BriefingLoader.kt")
     assertTrue("due = BriefingDue.load(app," in loader)
+    assertTrue("reminders = flow { ReminderStore.ensureLoaded(app); emitAll(ReminderStore.state) }" in loader)
+    assertTrue("BriefingLoader.due(context).collect { due -> inputs = inputs?.copy(due = due) }" in source("BriefingActivity.kt"))
   }
 }

@@ -117,6 +117,8 @@ private fun BriefingHost(personId: String?, onDismiss: () -> Unit, voice: Briefi
       val events = withContext(Dispatchers.IO) { BriefingLoader.events(context, System.currentTimeMillis()) }
       inputs = inputs?.copy(events = BriefingPart.Ready(events))
     }
+    // A reminder given to somebody, made private, done or put off while the page is open leaves it at once.
+    launch { BriefingLoader.due(context).collect { due -> inputs = inputs?.copy(due = due) } }
     launch { delay(SPEAK_WAIT_MS); speakTimedOut = true }
     launch { delay(AUTO_CLOSE_MS); onDismiss() }
     while (true) {
