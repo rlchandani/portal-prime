@@ -212,7 +212,7 @@ private fun loadApprovedHomePhoto(context: Context, settings: ScreensaverConfig.
     try {
       when {
         settings.usesFolder -> settings.folderPath?.let { loadFolderPhoto(it, settings, hour) }
-        settings.usesSmb -> loadSmbPhoto(settings, hour)
+        settings.usesSmb -> loadSmbPhoto(context, settings, hour)
         settings.usesImmich -> ImmichSource.listMedia(settings.immichUrl.orEmpty(), settings.immichKey.orEmpty(),
             settings.immichAlbumId, includeVideo = false, cap = SOURCE_CAP)?.map { it.url }?.let { urls ->
           pickRemote(context, urls, hour, ImmichSource.authHeaders(settings.immichKey.orEmpty()), HomePhotoMemory.sourceName(settings))
@@ -243,14 +243,23 @@ private fun loadFolderPhoto(folder: String, settings: ScreensaverConfig.Settings
   }
 }
 
-private fun loadSmbPhoto(settings: ScreensaverConfig.Settings, hour: Long): HomePhotoPick? {
+/** The photo worker loads one photo at a time, so one name is enough. */
+internal fun homePhotoCopy(context: Context) = File(context.cacheDir, "home_photo_copy")
+
+/** Network photos over the limit (host, share, path): not downloaded again until the next start. */
+private val tooLongPhotos: MutableSet<List<String?>> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+private fun loadSmbPhoto(context: Context, settings: ScreensaverConfig.Settings, hour: Long): HomePhotoPick? {
   val smb = SmbSource(settings.smbHost.orEmpty(), settings.smbShare.orEmpty(),
       settings.smbPath.orEmpty(), settings.smbUser.orEmpty(), settings.smbPass.orEmpty())
   try {
     PhotoSourceWork.onClose { smb.close() }
     if (!smb.connect()) return null
     return pickFirst(smb.listImages(cap = SOURCE_CAP), hour, HomePhotoMemory.sourceName(settings)) { path ->
-      decodeHomePhoto { smb.openStream(path) }
+      val photo = listOf(settings.smbHost, settings.smbShare, path)
+      if (photo in tooLongPhotos) null
+      else NetworkPhotoCopy.of({ smb.openStream(path) }, homePhotoCopy(context),
+          tooLong = { tooLongPhotos += photo }, decode = ::decodeHomePhoto)
     }
   } finally { smb.close() }
 }

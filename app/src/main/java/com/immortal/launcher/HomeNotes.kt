@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.time.Instant
 import java.time.ZoneId
@@ -26,6 +27,10 @@ internal data class HomeNote(
     val title: String? = null,
 ) {
   val isLocal: Boolean get() = isLocalId(id)
+  /** What Home's card and strip show, cut to fit. */
+  val summary: String get() = text ?: title ?: url.orEmpty()
+  /** Everything there is to read: a link has its title and its address. */
+  val whole: String get() = text ?: listOfNotNull(title, url).joinToString("\n")
 
   companion object {
     /** A phone or another Portal can't send or name such an id: theirs hold no colon ([SharePayloads]). */
@@ -51,8 +56,6 @@ internal data class HomeNotes(
     /** Link shares that opened (or were canceled) rather than becoming notes. */
     val links: Map<String, String> = emptyMap(),
 ) {
-  val newest: HomeNote? get() = active.maxByOrNull { it.at }
-
   /** Idempotent: a re-sent note keeps one copy, and a note already gone stays gone. */
   fun add(note: HomeNote): HomeNotes {
     if (active.any { it.id == note.id } || gone.any { it.note.id == note.id }) return this
@@ -131,14 +134,67 @@ internal data class HomeNotes(
     private fun note(o: JSONObject) = HomeNote(o.getString("id"), o.getString("from"), o.getLong("at"),
         o.str("text"), o.str("url"), o.str("title"))
 
-    fun fromJson(text: String?): HomeNotes = runCatching {
-      val root = JSONObject(text ?: return HomeNotes())
-      val active = root.getJSONArray("active").let { a -> (0 until a.length()).map { note(a.getJSONObject(it)) } }
-      val gone = root.getJSONArray("gone").let { a -> (0 until a.length()).map {
-        val g = a.getJSONObject(it); GoneNote(note(g.getJSONObject("note")), g.getString("why"), g.getLong("at")) } }
-      val links = root.optJSONObject("links")?.let { o -> o.keys().asSequence().associateWith { o.getString(it) } }.orEmpty()
-      HomeNotes(active, gone, links)
-    }.getOrDefault(HomeNotes())
+    fun fromJson(text: String?): HomeNotes = read(text).rows.firstOrNull() ?: HomeNotes()
+
+    /**
+     * The saved notes (one row; none when nothing is saved). A damaged note costs only itself, and of a text that
+     * breaks off, the notes before the break still count.
+     */
+    fun read(text: String?): SavedRows.Read<HomeNotes> {
+      if (text.isNullOrBlank()) return SavedRows.Read(emptyList(), damaged = false)
+      val root = try { JSONObject(text) } catch (_: JSONException) { null }
+      fun <T : Any> list(name: String, row: (JSONObject) -> T): SavedRows.Read<T> =
+          SavedRows.read(if (root != null) root.optJSONArray(name)?.toString() else afterName(text, name), row)
+      val active = list("active", ::note)
+      val gone = list("gone") { GoneNote(note(it.getJSONObject("note")), it.getString("why"), it.getLong("at")) }
+      val links = root?.optJSONObject("links")?.let { o ->
+        o.keys().asSequence().mapNotNull { key -> (o.opt(key) as? String)?.let { key to it } }.toMap() }.orEmpty()
+      val damaged = root == null || !root.has("active") || !root.has("gone") || active.damaged || gone.damaged ||
+          links.size < (root.optJSONObject("links")?.length() ?: 0)
+      return SavedRows.Read(listOf(HomeNotes(active.rows, gone.rows, links)), damaged)
+    }
+
+    /** A quote inside a note is saved with a backslash before it, so this only ever finds the name itself. */
+    private fun afterName(text: String, name: String): String? =
+        text.substringAfter("\"$name\":", "").ifEmpty { null }
+  }
+}
+
+/**
+ * Which note somebody chose to see, and which notes were on Home then ([known]). A note that wasn't is new, or came
+ * back, and goes in front of the choice.
+ */
+internal data class HomeNotePick(val id: String? = null, val known: Set<String> = emptySet())
+
+/** The notes as Home goes through them: newest first, one [front]. Empty while guests are here. */
+internal data class HomeNoteDeck(val notes: List<HomeNote> = emptyList(), val front: HomeNote? = null) {
+  private val ids: Set<String> get() = notes.map { it.id }.toSet()
+  val hasMore: Boolean get() = notes.size > 1
+
+  /** "1 of 3", or null when there is only one. */
+  val position: String? get() = if (front == null || !hasMore) null else "${notes.indexOf(front) + 1} of ${notes.size}"
+
+  /** After the last note comes the first. */
+  fun next(): HomeNotePick = HomeNotePick(front?.let { after(it.id) }, ids)
+
+  /** [id] leaves: the note after it is seen next, unless another one was in front anyway. */
+  fun without(id: String): HomeNotePick = HomeNotePick(if (front?.id == id) after(id) else front?.id, ids - id)
+
+  /** [id] returns, in front. */
+  fun putBack(id: String): HomeNotePick = HomeNotePick(id, ids + id)
+
+  private fun after(id: String): String? {
+    val at = notes.indexOfFirst { it.id == id }
+    return if (at < 0 || !hasMore) null else notes[(at + 1) % notes.size].id
+  }
+
+  companion object {
+    fun of(active: List<HomeNote>, pick: HomeNotePick, guestsHide: Boolean): HomeNoteDeck {
+      if (guestsHide) return HomeNoteDeck()
+      val notes = active.sortedByDescending { it.at }
+      return HomeNoteDeck(notes,
+          notes.firstOrNull { it.id !in pick.known } ?: notes.firstOrNull { it.id == pick.id } ?: notes.firstOrNull())
+    }
   }
 }
 

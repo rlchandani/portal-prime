@@ -85,6 +85,7 @@ internal object SettingsPageSections {
             section(null, rows("tomorrowcard", "enabled")),
             section(null, rows("noteonhome", "enabled")),
             section(null, rows("reminderlater", "enabled")),
+            section(null, rows("timerfavourites", "enabled")),
             section(null, block(B.QUICK_BUTTONS)),
         ),
         P.WIDGETS to listOf(

@@ -52,13 +52,18 @@ internal object ChoreStore {
       if (loaded) return
       val app = context.applicationContext
       val read = runCatching { read(app) }.onFailure {
-        Log.w(TAG, "saved chores unreadable; set aside, starting empty", it)
-        runCatching { File(app.filesDir, FILE).renameTo(File(app.filesDir, "$FILE.unreadable")) }
+        SavedFiles.setAside(File(app.filesDir, FILE), TAG, it)
       }
       flow.value = read.getOrNull()?.let { ChoreOps.prune(it, today()) } ?: ChoreState()
       loaded = true
     }
   }
+
+  /**
+   * Whether chores saved here couldn't be read, all or in part: the old file is still set aside. Reads the disk.
+   * True for up to 30 days, also after a restart, so say it only where chores are missing.
+   */
+  fun lostSome(context: Context): Boolean = SavedFiles.aside(File(context.filesDir, FILE)).isFile
 
   /** Applies [change] atomically; saves and announces only a real change. Returns the change's result. */
   fun <R> update(context: Context, source: Source, change: (ChoreState) -> Pair<ChoreState, R>): R {
@@ -93,7 +98,15 @@ internal object ChoreStore {
   private fun read(context: Context): ChoreState? {
     val f = file(context)
     if (!f.baseFile.exists()) return null
-    return ChoreCodec.decodeState(JSONObject(String(f.readFully(), Charsets.UTF_8))) ?: error("saved chores failed validation")
+    return decode(f.baseFile, f.readFully())
+  }
+
+  /** A damaged entry is left out whole; the file with it is kept before the next save. */
+  internal fun decode(file: File, bytes: ByteArray): ChoreState {
+    val json = JSONObject(String(bytes, Charsets.UTF_8))
+    val state = ChoreCodec.decodeState(json) ?: error("saved chores failed validation")
+    if (ChoreCodec.hasDamage(json, state)) SavedFiles.keepDamaged(file, TAG)
+    return state
   }
 
   private fun persist(context: Context, s: ChoreState) {

@@ -105,7 +105,7 @@ internal object CallGroupMachine {
 
   /** Our camera/mic state goes to every member who is (being) connected. */
   fun mediaEffects(call: ActiveCall): List<CallEffect> = call.legs.filter { it.phase != LegPhase.RINGING }
-      .map { CallEffect.SendMediaState(call.id, it.peer.deviceId, call.cameraOn, call.micOn, call.autoAnswered) }
+      .map { CallEffect.SendMediaState(call.id, it.peer.deviceId, call.cameraLive, call.micOn, call.autoAnswered) }
 
   /**
    * The move target's side, after every event: once it is connected to everyone (its first member
@@ -161,7 +161,7 @@ internal object CallGroupMachine {
     if (leg.phase != LegPhase.RINGING) return CallStep(state)
     val next = call.replaceLeg(leg.copy(phase = LegPhase.JOINING, sinceMs = now))
     val vouch = connectedIds(call).filter { it != leg.peer.deviceId }.map { CallEffect.SendJoin(call.id, it, leg.peer) }
-    return CallStep(state.copy(call = next), vouch + CallEffect.SendMediaState(call.id, leg.peer.deviceId, call.cameraOn, call.micOn))
+    return CallStep(state.copy(call = next), vouch + CallEffect.SendMediaState(call.id, leg.peer.deviceId, call.cameraLive, call.micOn))
   }
 
   private fun mediaUp(state: CallState, call: ActiveCall, leg: CallLeg, now: Long): CallStep {

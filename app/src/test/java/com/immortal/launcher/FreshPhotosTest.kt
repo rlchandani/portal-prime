@@ -78,4 +78,14 @@ class FreshPhotosTest {
     assertEquals(q, FreshPhotoQueue.fromJson(q.toJson()))
     assertEquals(FreshPhotoQueue(), FreshPhotoQueue.fromJson("{"))
   }
+
+  @Test fun aDamagedPhotoInTheQueueCostsOnlyItself() {
+    val q = FreshPhotoQueue().add(a).add(b)
+    val root = org.json.JSONObject(q.toJson())
+    root.getJSONArray("pending").put(org.json.JSONObject().put("id", "half")).put(7)
+    root.put("showing", org.json.JSONObject().put("id", "half"))
+    assertEquals(q, FreshPhotoQueue.fromJson(root.toString()))
+    val pending = root.getJSONArray("pending").toString()
+    assertEquals("Broken off after them", q, FreshPhotoQueue.fromJson("{\"pending\":$pending,\"showing\":{\"id"))
+  }
 }

@@ -6,11 +6,12 @@
  */
 package com.immortal.launcher
 
+import android.util.Log
 import java.util.Locale
 import java.util.TimeZone
 
 /**
- * What [ReminderEditSheet] holds while it is open, and what it hands over to be saved. Pure.
+ * What [ReminderEditSheet] holds while it is open, and what it hands over to be saved. No screen and no store in here.
  * The day and time it opened with are kept beside the current ones: while a person has changed neither, the saved due
  * time is handed back exactly, also when it has passed or lies beyond the day choices. The same goes for the owner, who
  * may be enrolled on another Portal only.
@@ -108,6 +109,18 @@ internal data class ReminderSheetForm(
       else -> "Couldn’t save the reminder. Try again."
     }
 
+    /** Runs one change to the store. An exception is a refusal too: nothing was saved, and the person must hear it. [log] gets no title. */
+    fun attempt(what: String, log: (String) -> Unit = { Log.w(TAG, it) }, change: () -> ReminderResult): ReminderResult {
+      val r = runCatching(change).getOrElse { ReminderResult.Refused(it.javaClass.simpleName) }
+      if (r is ReminderResult.Refused) log("reminder not $what: ${r.code}")
+      return r
+    }
+
+    /** What the sheet says after Delete; null closes it. Deleted by somebody else a moment earlier is what was wanted. */
+    fun deleteProblem(r: ReminderResult): String? =
+        if (ReminderBannerState().answered(r).failed) "Couldn’t delete that. Try again." else null
+
+    private const val TAG = "HearthpaneReminders"
     private const val HOUSEHOLD = "Home (everyone)"
 
     fun open(existing: Reminder?, forPerson: WhosTherePerson?, nowMs: Long, zone: TimeZone,
@@ -117,5 +130,29 @@ internal data class ReminderSheetForm(
         openedDay = ReminderDue.dayOf(nowMs, zone), savedDue = existing?.dueMs,
         openedOffset = ReminderDue.dayOffsetOf(existing?.dueMs, nowMs, zone),
         openedTime = existing?.dueMs?.let { ReminderDue.clock(it, zone, use24) }.orEmpty())
+  }
+}
+
+/** The Done of one row in a list of reminders: ticked at once, and back as it was when that couldn't be saved. Pure. */
+internal data class ReminderTick(
+    val ticked: Boolean = false,
+    val failed: Boolean = false,
+    /** Tells one failure from the next, so each is shown for its full time. */
+    val tries: Int = 0,
+) {
+  fun tapped() = ReminderTick(ticked = true, tries = tries + 1)
+
+  /** The text has been up long enough. */
+  fun shown() = copy(failed = false)
+
+  /** Saved, or gone meanwhile, it stays as it is: the store takes the row away. The same rule as on the banner. */
+  fun answered(r: ReminderResult): ReminderTick =
+      if (ReminderBannerState().answered(r).failed) copy(ticked = false, failed = true) else copy(failed = false)
+
+  /** The banner's words, never the title. [short] where there is no room, or (a covered row) no box to try again with. */
+  fun problem(short: Boolean = false): String? = when {
+    !failed -> null
+    short -> "Couldn’t save that."
+    else -> "Couldn’t save that. Try again."
   }
 }

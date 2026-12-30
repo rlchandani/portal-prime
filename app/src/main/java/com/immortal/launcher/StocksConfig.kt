@@ -31,7 +31,8 @@ object StocksConfig {
     return snapshot.read(raw)
   }
 
-  private fun save(context: Context, tickers: List<String>) {
+  private fun save(context: Context, tickers: List<String>, removal: Boolean = false) {
+    SavedRows.keepDamagedText(prefs(context), KEY, "StocksConfig", TickerSymbol::read, removal)
     val arr = JSONArray()
     tickers.forEach { arr.put(it) }
     prefs(context).edit().putString(KEY, arr.toString()).apply()
@@ -45,8 +46,11 @@ object StocksConfig {
     return true
   }
 
-  fun remove(context: Context, ticker: String) =
-      save(context, load(context).filterNot { it == ticker.trim().uppercase() })
+  fun remove(context: Context, ticker: String) {
+    val current = load(context)
+    val updated = current.filterNot { it == ticker.trim().uppercase() }
+    save(context, updated, removal = updated.size < current.size)
+  }
 }
 
 /** What may be a US ticker: "BRK.B", "BF-B". Anything else ("T&X") would break the request for the whole list. Pure. */
@@ -57,8 +61,8 @@ internal object TickerSymbol {
   fun clean(raw: String): String? = raw.trim().uppercase(java.util.Locale.ROOT).takeIf(SHAPE::matches)
 
   /** The symbols in a saved list. One saved before [clean] was checked is left out, so it can't stop the others' prices. */
-  fun decodeList(raw: String): List<String> = runCatching {
-    val saved = JSONArray(raw)
-    (0 until saved.length()).mapNotNull { i -> (saved.opt(i) as? String)?.let(::clean) }
-  }.getOrDefault(emptyList())
+  fun decodeList(raw: String): List<String> = read(raw).rows.mapNotNull(::clean)
+
+  /** What is saved, checked or not: an old symbol that [clean] refuses is no damage. */
+  fun read(raw: String?): SavedRows.Read<String> = SavedRows.readValues(raw) { it as? String }
 }

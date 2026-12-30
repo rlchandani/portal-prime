@@ -8,6 +8,7 @@ package com.immortal.launcher.memory
 
 import android.content.Context
 import android.util.Log
+import com.immortal.launcher.SavedRows
 import com.immortal.launcher.SealedRead
 import com.immortal.launcher.readSealed
 import com.immortal.launcher.youtube.YtKeystoreSecureStore
@@ -77,29 +78,48 @@ internal class MemoryProfileStore(
 
   /**
    * Forget all: every scope's profile, plus any stray file in the directory, except the files in [keep] (names without
-   * [SUFFIX]) and [REMOVALS]. True when nothing else is left.
+   * [SUFFIX]) and the two of [REMOVALS]. True when nothing else is left.
    */
   @Synchronized
   fun forgetAll(keep: Set<String> = emptySet()): Boolean {
-    val kept = keep.map { it + SUFFIX } + REMOVALS
+    val kept = keep.map { it + SUFFIX } + REMOVALS + REMOVALS_COPY
     fun rest() = dir.listFiles().orEmpty().filter { it.name !in kept }
     rest().forEach { it.delete() }
     return rest().isEmpty()
   }
 
-  /** What is still to be forgotten; nothing when there is no such file or it is damaged, null when it can't be read. */
-  fun loadRemovals(): MemoryRemovals? = try {
-    val file = File(dir, REMOVALS)
-    if (file.exists()) MemoryRemovals.decode(file.readText()) else MemoryRemovals()
+  /**
+   * What is still to be forgotten; nothing when there is no such file, null when it can't be read. Lost, something
+   * forgotten would be known again: a damaged one is made good by its copy, or by what can still be read of both.
+   */
+  fun loadRemovals(): MemoryRemovals? {
+    if (!File(dir, REMOVALS).exists()) return MemoryRemovals()
+    val first = readRemovals(REMOVALS)
+    if (first?.damaged == false) return first.rows.single()
+    val copy = readRemovals(REMOVALS_COPY)
+    val whole = copy?.damaged == false
+    if (first == null && !whole) return null
+    log(if (whole) "memory removals: read from the copy" else "memory removals: damaged; what can be read of them counts")
+    // The copy is written last, so the first one can say more. What either spares of a "Forget all" is spared.
+    val found = copy?.rows.orEmpty() + first?.rows.orEmpty()
+    return found.fold(MemoryRemovals()) { all, some -> all + some }
+        .copy(wiped = found.mapNotNull { it.wiped }.reduceOrNull { all, some -> all + some })
+  }
+
+  /** Null when [name] isn't there or can't be read now. */
+  private fun readRemovals(name: String): SavedRows.Read<MemoryRemovals>? = try {
+    File(dir, name).takeIf { it.exists() }?.let { MemoryRemovals.read(it.readText()) }
   } catch (e: IOException) {
-    log("memory removals: can't be read now; kept (${e.javaClass.simpleName})")
+    log("memory removals: $name can't be read now; kept (${e.javaClass.simpleName})")
     null
   }
 
   /** Stores [removals] in the clear: it must work while the Keystore doesn't. False when that failed. */
   fun saveRemovals(removals: MemoryRemovals): Boolean = try {
-    val file = File(dir, REMOVALS)
-    if (removals.isEmpty) file.deleteOrThrow() else file.replaceWith(removals.encode().toByteArray(Charsets.UTF_8))
+    val bytes = removals.encode().toByteArray(Charsets.UTF_8)
+    // The first one first: without it the copy doesn't count.
+    listOf(REMOVALS, REMOVALS_COPY).map { File(dir, it) }
+        .forEach { if (removals.isEmpty) it.deleteOrThrow() else it.replaceWith(bytes) }
     true
   } catch (e: IOException) {
     log("memory removals: not saved (${e.javaClass.simpleName})")
@@ -123,6 +143,7 @@ internal class MemoryProfileStore(
     const val SUFFIX = ".bin"
     /** [MemoryRemovals], the one file here that isn't sealed. */
     const val REMOVALS = "removals.json"
+    const val REMOVALS_COPY = "$REMOVALS.copy"
     private const val TAG = "HearthpaneMemory"
 
     @Volatile private var instance: MemoryProfileStore? = null

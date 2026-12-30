@@ -51,6 +51,7 @@ class FleetAgentService : Service() {
     SettingsGuard.enableInstallConfirm(applicationContext)
     val routes = FleetRoutes(applicationContext).also { it.refreshCatalog() }
     val port = FleetConfig.port(this)
+    // start() keeps trying by itself while the port can't be opened.
     server =
         runCatching { FleetHttpServer(port) { req -> routes.handle(req) }.also { it.start() } }
             .onFailure { Log.w(TAG, "fleet server failed to start on :$port", it) }

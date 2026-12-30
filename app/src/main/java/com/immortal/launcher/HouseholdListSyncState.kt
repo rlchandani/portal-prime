@@ -38,6 +38,9 @@ internal data class HouseholdListSyncState(
   data class CatchUp(val since: Long, val arrived: Int = 0, val sent: Int = 0)
   data class Notice(val text: String, val until: Long, val seq: Long)
 
+  /** Whether [available] ends a time without a network. */
+  fun returns(available: Boolean): Boolean = available && !online
+
   fun status(nowMs: Long, list: HouseholdListState, use24: Boolean,
              zone: TimeZone = TimeZone.getDefault()): HouseholdListSyncStatus.Status =
       HouseholdListSyncStatus.compute(HouseholdListSyncStatus.Inputs(

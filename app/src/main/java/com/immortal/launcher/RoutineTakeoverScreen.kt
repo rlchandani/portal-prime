@@ -29,6 +29,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -46,30 +48,51 @@ import kotlinx.coroutines.launch
 private const val HOLD_MS = 1_500 // README: press and hold 1.5 s; a tap only shows a hint
 private const val HINT_MS = 2_200L
 
-/** The full-screen routine: picture cards, a time bar to Ready by, pips and hold-to-close. */
+/**
+ * The full-screen routine: picture cards, a time bar to Ready by, pips and hold-to-close. [onHoldClose] and
+ * [onEndPreview] are what the close button does; the debug pictures pass their own and [onTick], so they never touch a real
+ * routine.
+ */
 @Composable
-internal fun RoutineTakeover(screen: RoutineScreen, kids: List<RoutineKid>, nowMs: Long) {
+internal fun RoutineTakeover(screen: RoutineScreen, kids: List<RoutineKid>, nowMs: Long, use24: Boolean,
+    onHoldClose: () -> Unit = { RoutineEngine.holdClose() }, onEndPreview: () -> Unit = { RoutineEngine.endPreview() },
+    onTick: (card: String, kid: String) -> Unit = { card, kid -> RoutineEngine.tick(card, kid) }) {
   val r = screen.routine
   val kid = screen.kidTab
   val ticked = screen.run.ticks[kid].orEmpty()
-  val line = RoutineRunLogic.timeLine(screen.run, nowMs)
+  val line = RoutineRunLogic.timeLine(screen.run, nowMs, use24)
+  val upright = RoutineTakeoverLayout.upright(currentLayoutClass())
+  var hint by remember { mutableStateOf<String?>(null) }
   Box(Modifier.fillMaxSize().background(RoutineColors.Bg)) {
-    Column(Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = 36.dp, bottom = 24.dp)) {
-      TopRow(screen, kids, nowMs)
+    Column(Modifier.fillMaxSize().padding(start = RoutineTakeoverLayout.SIDE_DP.dp, end = RoutineTakeoverLayout.SIDE_DP.dp,
+        top = RoutineTakeoverLayout.TOP_DP.dp, bottom = RoutineTakeoverLayout.BOTTOM_DP.dp)) {
+      if (upright) UprightHeader(screen, kids, nowMs, use24) else TopRow(screen, kids, nowMs, use24)
       Spacer(Modifier.height(24.dp))
-      TimeBar(line)
-      Spacer(Modifier.height(44.dp))
-      CardGrid(r, ticked, screen.lastTick, Modifier.weight(1f)) { RoutineEngine.tick(it, kid) }
+      // Upright the tabs stand where the chime's text would be: it covers the time bar instead, wherever that is.
+      Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        Column { TimeBar(line, upright) }
+        if (upright) screen.chime?.let { ChimeBubble(it, screen.quiet, Modifier) }
+      }
+      Spacer(Modifier.height(if (upright) 24.dp else 44.dp))
+      CardGrid(r, ticked, screen.lastTick, upright, Modifier.weight(1f)) { onTick(it, kid) }
       Spacer(Modifier.height(24.dp))
-      Footer(r, ticked, screen.preview)
+      Footer(r, ticked, screen.preview, upright, hint, onHoldClose, onEndPreview) { hint = it }
     }
-    screen.chime?.let { ChimeBubble(it, screen.quiet, Modifier.align(Alignment.TopCenter)) }
+    // Upright there is no room beside the close button: the hint floats above it, so neither it nor the cards move.
+    if (upright) hint?.let {
+      HintBubble(it, Modifier.align(Alignment.BottomEnd).padding(start = RoutineTakeoverLayout.SIDE_DP.dp,
+          end = RoutineTakeoverLayout.SIDE_DP.dp,
+          bottom = (RoutineTakeoverLayout.BOTTOM_DP + RoutineTakeoverLayout.FOOTER_DP + 12).dp))
+    }
+    if (!upright) screen.chime?.let {
+      ChimeBubble(it, screen.quiet, Modifier.align(Alignment.TopCenter).padding(top = 150.dp))
+    }
     screen.kidCheer?.let { KidCheer(r, screen.run, it, kids) }
   }
 }
 
 @Composable
-private fun TopRow(screen: RoutineScreen, kids: List<RoutineKid>, nowMs: Long) {
+private fun TopRow(screen: RoutineScreen, kids: List<RoutineKid>, nowMs: Long, use24: Boolean) {
   Row(Modifier.fillMaxWidth().height(96.dp), verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(28.dp)) {
     Column(Modifier.weight(1f)) {
@@ -78,8 +101,42 @@ private fun TopRow(screen: RoutineScreen, kids: List<RoutineKid>, nowMs: Long) {
       if (screen.preview) Text("Preview, ticks are not saved", color = RoutineColors.Sun, fontSize = 26.sp)
     }
     KidTabs(screen, kids)
-    Text(RoutineDates.clock12(RoutineDates.minuteOfDay(nowMs)), color = RoutineColors.Text, fontSize = 84.sp,
+    Text(RoutineDates.face(RoutineDates.minuteOfDay(nowMs), use24), color = RoutineColors.Text, fontSize = 84.sp,
         lineHeight = 88.sp, letterSpacing = (-2).sp)
+  }
+}
+
+/** The upright Mini: name and clock on the first line, the children's tabs below them. */
+@Composable
+private fun UprightHeader(screen: RoutineScreen, kids: List<RoutineKid>, nowMs: Long, use24: Boolean) {
+  val name = screen.routine.name
+  val contentDp = (LocalConfiguration.current.screenWidthDp - 2 * RoutineTakeoverLayout.SIDE_DP).toFloat()
+  val fontScale = LocalDensity.current.fontScale
+  val type = remember(name, contentDp, fontScale) { RoutineTakeoverLayout.name(name, contentDp, fontScale) }
+  Row(Modifier.fillMaxWidth().heightIn(min = 96.dp), verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(RoutineTakeoverLayout.HEADER_GAP_DP.dp)) {
+    Column(Modifier.weight(1f)) {
+      Text(name, color = RoutineColors.Text, fontSize = type.sp.sp, lineHeight = type.lineSp.sp,
+          fontWeight = FontWeight.Bold, maxLines = type.maxLines, overflow = TextOverflow.Ellipsis)
+      if (screen.preview) Text("Preview, ticks are not saved", color = RoutineColors.Sun, fontSize = 26.sp)
+    }
+    Text(RoutineDates.face(RoutineDates.minuteOfDay(nowMs), use24), color = RoutineColors.Text,
+        fontSize = RoutineTakeoverLayout.CLOCK_SP.sp, lineHeight = 88.sp, letterSpacing = (-2).sp, textAlign = TextAlign.End,
+        maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = RoutineTakeoverLayout.clockWidthDp(fontScale).dp))
+  }
+  if (screen.routine.kids.isEmpty()) return
+  Spacer(Modifier.height(RoutineTakeoverLayout.TABS_GAP_DP.dp))
+  val keys = RoutineRunLogic.kidKeys(screen.routine)
+  if (keys.size < 2) { KidTabs(screen, kids); return }
+  val names = keys.map { kidOf(kids, it).name }
+  val tabs = remember(names, contentDp, fontScale) { RoutineTakeoverLayout.tabs(names, contentDp, fontScale) }
+  Column(verticalArrangement = Arrangement.spacedBy(RoutineTakeoverLayout.TAB_GAP_DP.dp)) {
+    keys.chunked(tabs.perRow).forEach { row ->
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(RoutineTakeoverLayout.TAB_GAP_DP.dp)) {
+        row.forEach { KidTab(screen, kidOf(kids, it), it, tabs.nameSp, Modifier.weight(1f)) }
+        repeat(tabs.perRow - row.size) { Spacer(Modifier.weight(1f)) }
+      }
+    }
   }
 }
 
@@ -99,32 +156,55 @@ private fun KidTabs(screen: RoutineScreen, kids: List<RoutineKid>) {
     return
   }
   Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-    keys.forEach { id ->
-      val k = kidOf(kids, id)
-      val n = RoutineRunLogic.doneCount(r, screen.run, id)
-      val on = id == screen.kidTab
-      val shape = RoundedCornerShape(44.dp)
-      Row(Modifier.heightIn(min = 88.dp).clip(shape).background(if (on) RoutineColors.Selected else RoutineColors.Card)
-          .border(2.dp, if (on) RoutineColors.Text else RoutineColors.Border, shape)
-          .semantics { role = Role.Tab; selected = on }
-          .clickable(role = Role.Tab) { RoutineEngine.selectKid(id) }.padding(start = 12.dp, end = 26.dp),
-          verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Image(painterResource(RoutinePictureRes.avatar(k.avatar)), null, Modifier.size(64.dp))
-        Text(k.name, color = RoutineColors.Text, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
-        Text(if (n == r.cards.size) "✓" else "$n/${r.cards.size}",
-            color = if (n == r.cards.size) RoutineColors.Green else RoutineColors.Muted, fontSize = 24.sp)
-      }
+    keys.forEach { id -> KidTab(screen, kidOf(kids, id), id) }
+  }
+}
+
+/** One child's tab. With [stackedNameSp] (upright) the count stands under the name, which gets the whole width. */
+@Composable
+private fun KidTab(screen: RoutineScreen, k: RoutineKid, id: String, stackedNameSp: Int? = null, modifier: Modifier = Modifier) {
+  val r = screen.routine
+  val n = RoutineRunLogic.doneCount(r, screen.run, id)
+  val on = id == screen.kidTab
+  val shape = RoundedCornerShape(44.dp)
+  val count = if (n == r.cards.size) "✓" else "$n/${r.cards.size}"
+  val countColor = if (n == r.cards.size) RoutineColors.Green else RoutineColors.Muted
+  Row(modifier.heightIn(min = RoutineTakeoverLayout.TAB_HEIGHT_DP.dp).clip(shape)
+      .background(if (on) RoutineColors.Selected else RoutineColors.Card)
+      .border(2.dp, if (on) RoutineColors.Text else RoutineColors.Border, shape)
+      .semantics { role = Role.Tab; selected = on }
+      .clickable(role = Role.Tab) { RoutineEngine.selectKid(id) }.padding(start = 12.dp, end = 26.dp),
+      verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    Image(painterResource(RoutinePictureRes.avatar(k.avatar)), null, Modifier.size(64.dp))
+    if (stackedNameSp == null) {
+      Text(k.name, color = RoutineColors.Text, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
+      Text(count, color = countColor, fontSize = 24.sp)
+    } else Column(Modifier.weight(1f)) {
+      Text(k.name, color = RoutineColors.Text, fontSize = stackedNameSp.sp, lineHeight = (stackedNameSp + 5).sp,
+          fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Text(count, color = countColor, fontSize = 24.sp, lineHeight = 28.sp, maxLines = 1)
     }
   }
 }
 
 @Composable
-private fun TimeBar(line: RoutineRunLogic.TimeLine) {
+private fun TimeBar(line: RoutineRunLogic.TimeLine, upright: Boolean) {
   val fraction by animateFloatAsState(line.fraction, tween(1000, easing = LinearEasing), label = "routine-time")
-  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+  // Upright the second text has its own line in every state, so the cards don't jump when "Time to go" comes.
+  if (upright) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+      Text(line.main, color = if (line.late) RoutineColors.Sun else RoutineColors.Text, fontSize = 38.sp,
+          fontWeight = FontWeight.SemiBold, maxLines = 1)
+      Text("⌂ ${line.goal}", color = RoutineColors.Muted, fontSize = 28.sp, textAlign = TextAlign.End, maxLines = 1,
+          overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    }
+    Text(line.sub, color = RoutineColors.Muted, fontSize = 28.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+  } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
     Text(line.main, color = if (line.late) RoutineColors.Sun else RoutineColors.Text, fontSize = 38.sp, fontWeight = FontWeight.SemiBold)
     Spacer(Modifier.width(16.dp))
-    Text(line.sub, color = RoutineColors.Muted, fontSize = 28.sp, modifier = Modifier.weight(1f))
+    // One line: with AM/PM in the goal it could wrap on the turned Mini with large text, and the cards would jump.
+    Text(line.sub, color = RoutineColors.Muted, fontSize = 28.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f))
     Text("⌂ ${line.goal}", color = RoutineColors.Muted, fontSize = 28.sp)
   }
   Spacer(Modifier.height(14.dp))
@@ -135,19 +215,16 @@ private fun TimeBar(line: RoutineRunLogic.TimeLine) {
 }
 
 @Composable
-private fun CardGrid(r: Routine, ticked: List<String>, lastTick: String?, modifier: Modifier, onTick: (String) -> Unit) {
-  val n = r.cards.size
-  val rows = if (n <= 5) listOf(r.cards) else r.cards.chunked((n + 1) / 2)
-  val cols = rows.maxOf { it.size }
-  val dense = n > 5
+private fun CardGrid(r: Routine, ticked: List<String>, lastTick: String?, upright: Boolean, modifier: Modifier, onTick: (String) -> Unit) {
   BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    val grid = RoutineTakeoverLayout.grid(upright, maxWidth.value, maxHeight.value, r.cards.size)
+    val gap = RoutineTakeoverLayout.GRID_GAP_DP.dp
     // One or two cards stay card-sized in the middle instead of stretching across the room.
-    val width = if (n <= 2) minOf(maxWidth, (380 * n + 12 * (n - 1)).dp) else maxWidth
-    Column(Modifier.width(width).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-      rows.forEach { row ->
-        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-          row.forEach { c -> PictureCard(c, c.id in ticked, c.id == lastTick, dense, Modifier.weight(1f).fillMaxHeight()) { onTick(c.id) } }
-          repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+    Column(Modifier.width(grid.widthDp.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
+      r.cards.chunked(grid.columns).forEach { row ->
+        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
+          row.forEach { c -> PictureCard(c, c.id in ticked, c.id == lastTick, grid, Modifier.weight(1f).fillMaxHeight()) { onTick(c.id) } }
+          repeat(grid.columns - row.size) { Spacer(Modifier.weight(1f)) }
         }
       }
     }
@@ -155,8 +232,11 @@ private fun CardGrid(r: Routine, ticked: List<String>, lastTick: String?, modifi
 }
 
 @Composable
-private fun PictureCard(c: RoutineCard, done: Boolean, fresh: Boolean, dense: Boolean, modifier: Modifier, onTap: () -> Unit) {
-  val shape = RoundedCornerShape(if (dense) 28.dp else 32.dp)
+private fun PictureCard(c: RoutineCard, done: Boolean, fresh: Boolean, grid: RoutineTakeoverLayout.Grid, modifier: Modifier, onTap: () -> Unit) {
+  val shape = RoundedCornerShape(grid.cornerDp.dp)
+  val fontScale = LocalDensity.current.fontScale
+  val label = remember(grid, c.label, fontScale) { RoutineTakeoverLayout.label(grid, c.label, fontScale) }
+  val pictureMax = remember(grid, c.label, label, fontScale) { RoutineTakeoverLayout.pictureMaxDp(grid, c.label, label, fontScale).dp }
   val picScale by animateFloatAsState(if (done) 0.9f else 1f, tween(300), label = "pic")
   val pop = remember(c.id) { Animatable(1f) }
   LaunchedEffect(done, fresh) { if (done && fresh) { pop.snapTo(0.6f); pop.animateTo(1f, tween(350)) } }
@@ -164,50 +244,63 @@ private fun PictureCard(c: RoutineCard, done: Boolean, fresh: Boolean, dense: Bo
       .border(2.dp, if (done) RoutineColors.Green else RoutineColors.Border, shape)
       .semantics { contentDescription = c.label + if (done) ", done" else "" }
       .clickable(role = Role.Button, onClick = onTap)) {
-    Column(Modifier.fillMaxSize().padding(horizontal = if (dense) 12.dp else 6.dp, vertical = if (dense) 18.dp else 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(if (dense) 14.dp else 30.dp, Alignment.CenterVertically)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = grid.padXDp.dp, vertical = grid.padYDp.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(grid.gapDp.dp, Alignment.CenterVertically)) {
       Image(painterResource(RoutinePictureRes.pic(c.pic)), null,
-          Modifier.weight(1f, fill = false).sizeIn(maxWidth = 250.dp, maxHeight = 250.dp).aspectRatio(1f).scale(picScale),
+          Modifier.weight(1f, fill = false).sizeIn(maxWidth = pictureMax, maxHeight = pictureMax).aspectRatio(1f).scale(picScale),
           alpha = if (done) 0.5f else 1f)
-      // Labels stay 64 sp at every size (PM: readable from 3 m); long ones wrap or ellipsize.
-      Text(c.label, color = if (done) RoutineColors.Muted else RoutineColors.Text, fontSize = 64.sp, lineHeight = 70.sp,
+      // Labels stay 64 sp (PM: readable from 3 m) and wrap or ellipsize; only the upright Mini may go smaller.
+      Text(c.label, color = if (done) RoutineColors.Muted else RoutineColors.Text, fontSize = label.sp.sp, lineHeight = label.lineSp.sp,
           fontWeight = FontWeight.SemiBold, letterSpacing = (-1.6).sp, textAlign = TextAlign.Center,
-          maxLines = if (dense) 1 else 2, overflow = TextOverflow.Ellipsis)
+          maxLines = label.maxLines, overflow = TextOverflow.Ellipsis)
     }
-    val ck = if (dense) 72.dp else 84.dp
-    Box(Modifier.align(Alignment.TopEnd).padding(if (dense) 16.dp else 22.dp).size(ck).scale(pop.value).clip(CircleShape)
+    Box(Modifier.align(Alignment.TopEnd).padding(grid.checkPadDp.dp).size(grid.checkDp.dp).scale(pop.value).clip(CircleShape)
         .background(if (done) RoutineColors.Green else RoutineColors.Card)
         .border(5.dp, if (done) RoutineColors.Green else RoutineColors.Border, CircleShape), contentAlignment = Alignment.Center) {
-      if (done) Text("✓", color = RoutineColors.OnGreen, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+      if (done) Text("✓", color = RoutineColors.OnGreen, fontSize = grid.checkMarkSp.sp, fontWeight = FontWeight.Bold)
     }
   }
 }
 
 @Composable
-private fun Footer(r: Routine, ticked: List<String>, preview: Boolean) {
-  var hint by remember { mutableStateOf<String?>(null) }
-  LaunchedEffect(hint) { if (hint != null && hint != HOLDING) { delay(HINT_MS); hint = null } }
-  Row(Modifier.fillMaxWidth().heightIn(min = 92.dp), verticalAlignment = Alignment.CenterVertically) {
-    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-      r.cards.forEach { c ->
-        val on = c.id in ticked
-        Box(Modifier.size(30.dp).clip(CircleShape).background(if (on) RoutineColors.Green else RoutineColors.Raised)
-            .border(3.dp, if (on) RoutineColors.Green else RoutineColors.Border, CircleShape))
-      }
+private fun Footer(r: Routine, ticked: List<String>, preview: Boolean, upright: Boolean, hint: String?,
+    onHoldClose: () -> Unit, onEndPreview: () -> Unit, onHint: (String?) -> Unit) {
+  LaunchedEffect(hint) { if (hint != null && hint != HOLDING) { delay(HINT_MS); onHint(null) } }
+  val done = "${r.cards.count { it.id in ticked }} of ${r.cards.size} done"
+  Row(Modifier.fillMaxWidth().heightIn(min = RoutineTakeoverLayout.FOOTER_DP.dp), verticalAlignment = Alignment.CenterVertically) {
+    // Upright the count stands under the dots: eight dots, the count and the close button don't fit on one line.
+    if (upright) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pips(r, ticked) }
+      Text(done, color = RoutineColors.Muted, fontSize = 30.sp, lineHeight = 36.sp, maxLines = 1)
+    } else Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+      Pips(r, ticked)
       Spacer(Modifier.width(14.dp))
-      Text("${r.cards.count { it.id in ticked }} of ${r.cards.size} done", color = RoutineColors.Muted, fontSize = 30.sp)
+      Text(done, color = RoutineColors.Muted, fontSize = 30.sp)
     }
-    hint?.let {
-      Text(if (it == HOLDING) "Keep holding to close it for today" else it, color = RoutineColors.Text, fontSize = 26.sp,
-          modifier = Modifier.padding(end = 16.dp).clip(RoundedCornerShape(22.dp)).background(RoutineColors.Sheet)
-              .border(1.dp, RoutineColors.Border, RoundedCornerShape(22.dp)).padding(horizontal = 24.dp, vertical = 16.dp))
-    }
-    if (preview) PillButton("✕  End preview") { RoutineEngine.endPreview() }
-    else HoldToClose(onHint = { hint = it })
+    if (!upright) hint?.let { HintBubble(it, Modifier.padding(end = 16.dp)) }
+    if (preview) PillButton("✕  End preview", onEndPreview)
+    else HoldToClose(onHoldClose, onHint)
     // Portal firmware floats its bug-report pill (BugnubPillViewService) in the bottom-right
     // corner over every app; keep the close controls clear of it so they stay pressable.
     Spacer(Modifier.width(FIRMWARE_PILL_CLEARANCE))
   }
+}
+
+/** One dot per card, green once it is ticked. */
+@Composable
+private fun Pips(r: Routine, ticked: List<String>) {
+  r.cards.forEach { c ->
+    val on = c.id in ticked
+    Box(Modifier.size(30.dp).clip(CircleShape).background(if (on) RoutineColors.Green else RoutineColors.Raised)
+        .border(3.dp, if (on) RoutineColors.Green else RoutineColors.Border, CircleShape))
+  }
+}
+
+@Composable
+private fun HintBubble(hint: String, modifier: Modifier) {
+  Text(if (hint == HOLDING) "Keep holding to close it for today" else hint, color = RoutineColors.Text, fontSize = 26.sp,
+      modifier = modifier.clip(RoundedCornerShape(22.dp)).background(RoutineColors.Sheet)
+          .border(1.dp, RoutineColors.Border, RoundedCornerShape(22.dp)).padding(horizontal = 24.dp, vertical = 16.dp))
 }
 
 private val FIRMWARE_PILL_CLEARANCE = 64.dp
@@ -224,7 +317,8 @@ private fun PillButton(label: String, onClick: () -> Unit) {
 
 /** Press and hold 1.5 s with a filling ring; a short tap only shows "Press and hold to close". */
 @Composable
-private fun HoldToClose(onHint: (String?) -> Unit) {
+private fun HoldToClose(onClose: () -> Unit, onHint: (String?) -> Unit) {
+  val close by rememberUpdatedState(onClose)
   val progress = remember { Animatable(0f) }
   val scope = rememberCoroutineScope()
   val pressing = progress.value > 0f
@@ -237,7 +331,7 @@ private fun HoldToClose(onHint: (String?) -> Unit) {
           val job = scope.launch {
             progress.snapTo(0f)
             progress.animateTo(1f, tween(HOLD_MS, easing = LinearEasing))
-            RoutineEngine.holdClose()
+            close()
           }
           val released = tryAwaitRelease()
           if (job.isActive && released) { job.cancel(); onHint("Press and hold to close") } else { job.cancel(); onHint(null) }
@@ -262,7 +356,7 @@ private fun HoldToClose(onHint: (String?) -> Unit) {
 @Composable
 private fun ChimeBubble(text: String, quiet: Boolean, modifier: Modifier) {
   Text(if (quiet) "Quiet hours, no chime" else "Chime: “$text”", color = RoutineColors.Text, fontSize = 28.sp,
-      modifier = modifier.padding(top = 150.dp).clip(RoundedCornerShape(40.dp)).background(RoutineColors.Sheet)
+      modifier = modifier.clip(RoundedCornerShape(40.dp)).background(RoutineColors.Sheet)
           .border(1.dp, RoutineColors.Border, RoundedCornerShape(40.dp)).padding(horizontal = 34.dp, vertical = 20.dp))
 }
 

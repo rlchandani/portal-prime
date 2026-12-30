@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
 import java.security.SecureRandom
 import java.util.TimeZone
@@ -72,10 +73,30 @@ internal object SharedTimers {
       HouseholdBus.register(type) { c, m -> SharedTimerWire.decode(m.body, clock())?.let { onRemote(c, it) } }
     }
     HouseholdBus.register(SharedTimerWire.ASK) { c, _ -> onAsk(c) }
+    HouseholdBus.register(SharedTimerWire.OVER) { c, m -> SharedTimerWire.decodeOver(m.body)?.let { onOver(c, it) } }
     RemoteFeatureRoutes.register(ROUTE, SharedTimerRoute)
     runCatching { SharedTimerStartup.reconcile(app) }.onFailure { Log.w(TAG, "could not restore timers", it) }
-    HouseholdBus.send(app, SharedTimerWire.ASK, JSONObject())
+    ask(app)
   }
+
+  /**
+   * The network is back: tells the others what this Portal has, which they can't know to ask for, and asks for theirs.
+   * What they are told is never answered with a telling of their own, so this can't go round.
+   */
+  fun onReturn(context: Context) {
+    tell(context)
+    ask(context)
+  }
+
+  private fun tell(context: Context) {
+    val now = clock()
+    SharedTimerMerge.toTell(snapshot(context), now).forEach {
+      HouseholdBus.send(context, SharedTimerWire.UPDATE, SharedTimerWire.encode(it, now))
+    }
+  }
+
+  /** Asks the other Portals for their live timers and recent endings. */
+  fun ask(context: Context) { HouseholdBus.send(context, SharedTimerWire.ASK, JSONObject()) }
 
   fun selfId(context: Context): String? = RemoteCompanionStore.cachedId(context)
   fun selfName(context: Context): String = DinnerCall.selfName(context)
@@ -107,7 +128,9 @@ internal object SharedTimers {
       SharedTimerAction.CANCEL -> SharedTimerOps.cancel(local, now, self)
       SharedTimerAction.STOP -> SharedTimerOps.stop(local, now, self)
     } ?: return ActResult.NotApplicable
-    return commit(context, next, SharedTimerWire.UPDATE, broadcast = true)?.let(ActResult::Changed) ?: ActResult.NotApplicable
+    val changed = commit(context, next, SharedTimerWire.UPDATE, broadcast = true) ?: return ActResult.NotApplicable
+    SavedRows.dropKept(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE), KEY)
+    return ActResult.Changed(changed)
   }
 
   /**
@@ -127,7 +150,7 @@ internal object SharedTimers {
     val local = snapshot(context).firstOrNull { it.id == id } ?: return
     if (SharedTimerMerge.unanswered(listOf(local), clock()).isEmpty()) return
     val self = selfId(context) ?: return
-    SharedTimerOps.stop(local, clock(), self)?.let { commit(context, it, SharedTimerWire.UPDATE, broadcast = false) }
+    SharedTimerOps.settle(local, clock(), self)?.let { commit(context, it, SharedTimerWire.UPDATE, broadcast = false) }
   }
 
   /** Applies a change made on this device (or restored at startup); null when it was refused. */
@@ -153,28 +176,41 @@ internal object SharedTimers {
     }
     when (result.outcome) {
       SharedTimerMerge.Outcome.APPLIED -> effects(context, result.before, incoming)
-      SharedTimerMerge.Outcome.STALE -> result.before?.let { correct(context, it) }
+      SharedTimerMerge.Outcome.STALE -> result.before?.let { answerStale(context, it, incoming) }
       SharedTimerMerge.Outcome.DUPLICATE, SharedTimerMerge.Outcome.REJECTED -> Unit
     }
   }
 
-  /** The sender has an older version (it missed a change while away); send it ours. */
-  private fun correct(context: Context, newer: SharedTimer) {
+  /**
+   * The sender has an older version (it missed a change while away); send ours. Every Portal hears the answer, so an
+   * ending only settled here is never sent as one: the timer may still run or ring in a third room.
+   */
+  private fun answerStale(context: Context, ours: SharedTimer, stale: SharedTimer) {
+    if (ours.settled && !SharedTimerMerge.missedResume(stale, ours.seq)) return // our own conclusion, no news for anybody
     val now = clock()
-    val last = lastCorrection[newer.id] ?: 0L
-    if (now - last < CORRECTION_MIN_MS) return
+    val answer = if (ours.settled) "${SharedTimerWire.OVER} ${ours.id}" else ours.id // neither holds the other back
+    if (!due(lastCorrection[answer] ?: 0L, now, CORRECTION_MIN_MS)) return
     if (lastCorrection.size >= MAX_CORRECTION_ENTRIES) lastCorrection.clear() // ids of long-gone timers
-    lastCorrection[newer.id] = now
-    HouseholdBus.send(context, SharedTimerWire.UPDATE, SharedTimerWire.encode(newer, now))
+    lastCorrection[answer] = now
+    if (ours.settled) HouseholdBus.send(context, SharedTimerWire.OVER, SharedTimerWire.encodeOver(ours))
+    else HouseholdBus.send(context, SharedTimerWire.UPDATE, SharedTimerWire.encode(ours, now))
   }
+
+  /** A paused timer has no alarm and no card, so leaving it out of the list is all. */
+  private fun onOver(context: Context, over: SharedTimerWire.Over): Unit = synchronized(lock) {
+    ensureLoaded(context)
+    val left = SharedTimerMerge.withoutMissedResume(mutable.value, over)
+    if (left.size != mutable.value.size) save(context, left)
+  }
+
+  /** At most once per [everyMs]. A clock set back behind [lastMs] must not silence it until then. */
+  internal fun due(lastMs: Long, nowMs: Long, everyMs: Long): Boolean = nowMs - lastMs !in 0L until everyMs
 
   private fun onAsk(context: Context) {
     val now = clock()
-    if (now - lastAskReplyMs < ASK_REPLY_MIN_MS) return
+    if (!due(lastAskReplyMs, now, ASK_REPLY_MIN_MS)) return
     lastAskReplyMs = now
-    snapshot(context).filter { it.state.live }.forEach {
-      HouseholdBus.send(context, SharedTimerWire.UPDATE, SharedTimerWire.encode(it, now))
-    }
+    tell(context)
   }
 
   /** Keeps this Portal's alarm in step and shows/hides the "Timer done" card. */
@@ -193,10 +229,15 @@ internal object SharedTimers {
     if (loaded) return
     synchronized(lock) {
       if (loaded) return
-      val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
-      mutable.value = SharedTimerWire.decodeStore(raw)
+      mutable.value = saved(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
       loaded = true
     }
+  }
+
+  /** Once per start, before anything is saved over what [prefs] hold. */
+  internal fun saved(prefs: SharedPreferences): List<SharedTimer> {
+    SavedRows.keepDamagedText(prefs, KEY, TAG, SharedTimerWire::readStore)
+    return SharedTimerWire.decodeStore(prefs.getString(KEY, null))
   }
 
   /** Caller holds [lock]. Prunes old tombstones on every write. */

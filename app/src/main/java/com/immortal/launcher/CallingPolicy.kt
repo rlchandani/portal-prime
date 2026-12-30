@@ -49,6 +49,13 @@ internal data class IncomingContext(
  * doc's privacy section. Pure, so every branch is JVM-tested.
  */
 internal object CallPolicy {
+  /**
+   * Another call of ours, or another app's (WhatsApp, Messenger): neither may be covered. Our own call holds the audio
+   * too, so [otherApp] is asked only without one: a repeat of the ring we are showing is not busy.
+   */
+  fun busy(ourCallId: String?, ringId: String, otherApp: () -> Boolean): Boolean =
+      if (ourCallId != null) ourCallId != ringId else otherApp()
+
   fun decide(c: IncomingContext): IncomingDecision = when {
     c.busy -> IncomingDecision.Reject(CallReply.BUSY)
     c.whoCanCall == CallWhoCanCall.NOBODY -> IncomingDecision.Reject(CallReply.CALLS_OFF)

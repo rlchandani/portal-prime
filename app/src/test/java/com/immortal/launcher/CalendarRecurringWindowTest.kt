@@ -139,27 +139,26 @@ class CalendarRecurringWindowTest {
     assertStarts(rows, "2026-01-15T09:00:00Z", "2027-01-15T09:00:00Z")
   }
 
-  @Test fun recentMonthlyAndYearlySeriesKeepExistingDayClamping() = inUtc {
+  /** RFC 5545: a month or year without the day is skipped, not moved to its last day; COUNT counts only real days. */
+  @Test fun recentMonthlyAndYearlySeriesSkipMonthsWithoutTheirDay() = inUtc {
     assertStarts(CalendarFeed.parse(
-        feed("recent-monthly-clamp", "20240131T090000Z", "20240131T100000Z",
-            "FREQ=MONTHLY;COUNT=3"), utc("2024-01-01T00:00:00Z"), 90),
-        "2024-01-31T09:00:00Z", "2024-02-29T09:00:00Z", "2024-03-29T09:00:00Z")
+        feed("recent-monthly-31st", "20240131T090000Z", "20240131T100000Z",
+            "FREQ=MONTHLY;COUNT=3"), utc("2024-01-01T00:00:00Z"), 250),
+        "2024-01-31T09:00:00Z", "2024-03-31T09:00:00Z", "2024-05-31T09:00:00Z")
     assertStarts(CalendarFeed.parse(
-        feed("recent-yearly-clamp", "20200229T090000Z", "20200229T100000Z",
+        feed("recent-yearly-leap-day", "20200229T090000Z", "20200229T100000Z",
             "FREQ=YEARLY;COUNT=5"), utc("2024-01-01T00:00:00Z"), 60),
-        "2024-02-28T09:00:00Z")
+        "2024-02-29T09:00:00Z")
   }
 
-  @Test fun oldMonthlyAndYearlySeriesRetainEarlierDayClamping() = inUtc {
-    // Once a generated date clamps, later leap months/years do not restore the original day.
+  @Test fun oldMonthlyAndYearlySeriesStillKnowTheDayTheyBeganOn() = inUtc {
     assertStarts(CalendarFeed.parse(
-        feed("old-monthly-clamp", "19900131T090000Z", "19900131T100000Z",
-            "FREQ=MONTHLY"), utc("2026-01-01T00:00:00Z"), 60),
-        "2026-01-28T09:00:00Z", "2026-02-28T09:00:00Z")
-    assertStarts(CalendarFeed.parse(
-        feed("old-yearly-clamp", "16000229T090000Z", "16000229T100000Z",
-            "FREQ=YEARLY"), utc("2026-01-01T00:00:00Z"), 60),
-        "2026-02-28T09:00:00Z")
+        feed("old-monthly-31st", "19900131T090000Z", "19900131T100000Z",
+            "FREQ=MONTHLY"), utc("2026-01-01T00:00:00Z"), 90),
+        "2026-01-31T09:00:00Z", "2026-03-31T09:00:00Z")
+    val leapDay = feed("old-yearly-leap-day", "16000229T090000Z", "16000229T100000Z", "FREQ=YEARLY")
+    assertStarts(CalendarFeed.parse(leapDay, utc("2026-01-01T00:00:00Z"), 60))
+    assertStarts(CalendarFeed.parse(leapDay, utc("2028-01-01T00:00:00Z"), 60), "2028-02-29T09:00:00Z")
   }
 
   private fun assertStarts(rows: List<CalendarFeed.Event>, vararg expected: String) {

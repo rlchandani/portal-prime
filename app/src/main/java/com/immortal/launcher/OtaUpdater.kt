@@ -39,8 +39,12 @@ internal object OtaUpdater {
   private const val TAG = "HearthpaneOta"
   private const val PREFS = "hearthpane_ota"
   private const val KEY_LAST_CHECK = "last_check_at"
+  /** Written by older versions, which counted each release by itself and by the date. */
   private const val KEY_AVAILABLE_CODE = "available_code"
   private const val KEY_AVAILABLE_SINCE = "available_since"
+  private const val KEY_PENDING_INSTALLED = "pending_installed_code"
+  private const val KEY_PENDING_WAITED = "pending_waited_ms"
+  private const val KEY_PENDING_COUNTED_AT = "pending_counted_at"
   private const val APK_DIR = "ota"
   private const val APK_NAME = "hearthpane.apk"
 
@@ -166,7 +170,7 @@ internal object OtaUpdater {
     val manifest = choice.manifest
     if (autoInstallBlockedFor == manifest.versionCode) return mutable.value
     if (!OtaRetryPolicy.due(confirmRetry, manifest.versionCode, SystemClock.elapsedRealtime())) return mutable.value
-    val pendingForMs = choice.overdueMs ?: pendingFor(context, manifest)
+    val pendingForMs = choice.overdueMs ?: pendingFor(context)
     val wait = OtaIdlePolicy.waitReason(OtaDevice.signals(context, pendingForMs), manual = false)
     mutable.update { it.copy(waitingFor = wait) }
     if (wait != null) return mutable.value
@@ -196,6 +200,8 @@ internal object OtaUpdater {
       }
       is OtaManifestResult.Rejected -> null.also {
         val error = OtaIntegrity.errorFor(result.reason)
+        // Nothing waits any more: a release was withdrawn, or this is the newest.
+        if (result.reason == OtaRejection.NOT_NEWER) prefs(context).edit().remove(KEY_PENDING_INSTALLED).apply()
         if (result.reason == OtaRejection.NOT_NEWER && OtaWaitConfig.load(context).days != OtaWaitConfig.NO_WAIT) {
           OtaReleaseStore.clear(context)
           mutable.update { it.copy(releaseWait = releaseWait(context, installed)) }
@@ -272,15 +278,16 @@ internal object OtaUpdater {
     mutable.update { it.copy(phase = phase, available = available, error = error, lastCheckAtMs = checkedAt) }
   }
 
-  /** How long [manifest]'s version has been waiting, remembered across restarts. */
-  private fun pendingFor(context: Context, manifest: OtaManifest): Long {
+  /** How long an update has been waiting ([OtaPending]), remembered across restarts. */
+  private fun pendingFor(context: Context): Long {
     val p = prefs(context)
-    val now = System.currentTimeMillis()
-    if (p.getLong(KEY_AVAILABLE_CODE, -1L) != manifest.versionCode) {
-      p.edit().putLong(KEY_AVAILABLE_CODE, manifest.versionCode).putLong(KEY_AVAILABLE_SINCE, now).apply()
-      return 0L
-    }
-    return (now - p.getLong(KEY_AVAILABLE_SINCE, now)).coerceAtLeast(0L)
+    val saved = if (p.contains(KEY_PENDING_INSTALLED) && p.contains(KEY_PENDING_COUNTED_AT))
+        OtaPending(p.getLong(KEY_PENDING_INSTALLED, 0L), p.getLong(KEY_PENDING_WAITED, 0L), p.getLong(KEY_PENDING_COUNTED_AT, 0L))
+        else null
+    val pending = OtaPending.at(saved, mutable.value.installedVersionCode, SystemClock.elapsedRealtime())
+    p.edit().putLong(KEY_PENDING_INSTALLED, pending.installedCode).putLong(KEY_PENDING_WAITED, pending.waitedMs)
+        .putLong(KEY_PENDING_COUNTED_AT, pending.countedAtMs).remove(KEY_AVAILABLE_CODE).remove(KEY_AVAILABLE_SINCE).apply()
+    return pending.waitedMs
   }
 
   private fun scheduleTick(context: Context, delayMs: Long) {

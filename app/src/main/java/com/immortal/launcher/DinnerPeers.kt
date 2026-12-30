@@ -32,14 +32,12 @@ internal object DinnerPeers {
   }).toString()
 
   /** Stored data is still validated: corrupt prefs must not crash the sheet. */
-  fun decode(raw: String?): List<DinnerPeer> {
-    val arr = runCatching { JSONArray(raw ?: "[]") }.getOrNull() ?: return emptyList()
-    return (0 until arr.length()).mapNotNull { i ->
-      val o = arr.optJSONObject(i) ?: return@mapNotNull null
-      val id = o.optString("id").takeIf(DinnerWire::isDeviceId) ?: return@mapNotNull null
-      val name = DinnerWire.cleanName(o.optString("name")) ?: return@mapNotNull null
-      fun flag(key: String): Boolean? = (o.opt(key) as? Boolean)
-      DinnerPeer(id, name, o.optLong("seen", 0L), flag("quiet"), flag("receive"))
-    }.distinctBy { it.id }.take(CAPACITY)
+  fun decode(raw: String?): List<DinnerPeer> = SavedRows.read(raw, ::peer).rows.distinctBy { it.id }.take(CAPACITY)
+
+  private fun peer(o: JSONObject): DinnerPeer? {
+    val id = o.optString("id").takeIf(DinnerWire::isDeviceId) ?: return null
+    val name = DinnerWire.cleanName(o.optString("name")) ?: return null
+    fun flag(key: String): Boolean? = (o.opt(key) as? Boolean)
+    return DinnerPeer(id, name, o.optLong("seen", 0L), flag("quiet"), flag("receive"))
   }
 }

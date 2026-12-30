@@ -7,8 +7,6 @@
 package com.immortal.launcher
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import android.util.AtomicFile
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,8 +16,11 @@ import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 
 /**
@@ -33,13 +34,18 @@ internal object CallMessageStore {
   private const val TAG = "HearthpaneCallMsg"
   const val DIR = "hearthpane_vmsg"
   const val OUT_DIR = "hearthpane_vmsg_out"
-  private const val INDEX = "index.json"
+  private const val INDEX = SealedIndex.NAME
   private const val SEALED = ".hpv"
   private const val PART = ".part"
   private const val PRUNE_EVERY_MS = 6 * 60 * 60_000L
 
   private val lock = Any()
+  private val index = SealedIndex(SEALED, CallMessageLimits.KEEP_MS, TAG)
   private val inflight = HashSet<String>()
+  /** The index on disk is behind [messages]: writing it failed. Under [lock]. */
+  private var unwritten = false
+  /** Once per open player. Not under [lock], which a finishing upload may hold while the main thread opens one. */
+  private val playing = CopyOnWriteArrayList<String>()
   private val mutable = MutableStateFlow<List<CallMessage>>(emptyList())
   val messages: StateFlow<List<CallMessage>> = mutable.asStateFlow()
   @Volatile private var app: Context? = null
@@ -54,21 +60,20 @@ internal object CallMessageStore {
     synchronized(lock) {
       if (app != null) return
       val c = context.applicationContext
-      mutable.value = CallMessageList.decode(runCatching { String(AtomicFile(File(dir(c), INDEX)).readFully()) }.getOrNull())
+      mutable.value = index.load(dir(c), { String(AtomicFile(File(dir(c), INDEX)).readFully()) }, CallMessageList::read)
+          .distinctBy { it.id }
       app = c
       pruneLocked(c)
       sweepOutgoing(c)
     }
     runCatching { CallPhoneOutbox.prune(context) }
-    Handler(Looper.getMainLooper()).postDelayed(object : Runnable {
-      override fun run() {
-        app?.let { prune(it); CallPhoneOutbox.prune(it) }
-        Handler(Looper.getMainLooper()).postDelayed(this, PRUNE_EVERY_MS)
-      }
-    }, PRUNE_EVERY_MS)
+    // On a worker: it writes and syncs. The stores' own locks keep it apart from a save or a delete.
+    val c = context.applicationContext
+    CallMessageUpkeep.start(CoroutineScope(SupervisorJob() + Dispatchers.IO), PRUNE_EVERY_MS,
+        { Log.w(TAG, "messages not cleaned up: ${it.javaClass.simpleName}") }, { prune(c) }, { CallPhoneOutbox.prune(c) })
   }
 
-  fun prune(context: Context) = synchronized(lock) { pruneLocked(context.applicationContext) }
+  fun prune(context: Context, nowMs: Long = Calling.now()) = synchronized(lock) { pruneLocked(context.applicationContext, nowMs) }
 
   /** For composables: the first load reads, prunes and sweeps on disk, so it runs on [io]. */
   suspend fun ensureLoadedOffMain(context: Context, prune: Boolean = false, io: CoroutineDispatcher = Dispatchers.IO) =
@@ -76,8 +81,9 @@ internal object CallMessageStore {
 
   /**
    * Streams one verified upload into the store. [copyBody] copies the HTTP body into the given
-   * stream. Returns null on success, a refusal before any byte is stored, or throws when the body
-   * fails authentication (the partial file is deleted either way).
+   * stream. Returns null on success, a refusal, or throws when the body fails authentication (the
+   * partial file is deleted either way). In a full mailbox the oldest watched message makes room
+   * ([CallMessageList.makeRoom]), but only once the new one is stored: a failed upload costs nothing.
    */
   fun receive(context: Context, v: CallMessageWire.Verified, on: Boolean, now: Long, copyBody: (OutputStream) -> Long): CallMessageRefusal? {
     ensureLoaded(context)
@@ -85,7 +91,8 @@ internal object CallMessageStore {
     val put = v.put
     val plain = CallMessageCrypto.plainLength(put.sealedBytes)
     synchronized(lock) {
-      CallMessageList.canAccept(mutable.value, put.id, plain, put.durationMs, dir(c).usableSpace, on, v.from)?.let { return it }
+      CallMessageList.canAccept(mutable.value, put.id, plain, put.durationMs, dir(c).usableSpace, on, v.from,
+          playing.toSet(), now)?.let { return it }
       // One upload at a time: the agent has four HTTP threads that calls and phones also need.
       if (inflight.isNotEmpty()) return CallMessageRefusal.BUSY
       inflight.add(put.id)
@@ -105,10 +112,19 @@ internal object CallMessageStore {
         fos.fd.sync()
       }
       val sealed = File(dir(c), put.id + SEALED)
-      if (!part.renameTo(sealed)) throw java.io.IOException("rename failed")
       synchronized(lock) {
-        save(c, CallMessageList.add(mutable.value, CallMessage(put.id, v.from, put.fromName, now, put.durationMs, sealed.length(),
-            put.audioOnly, callId = put.callId), now))
+        // Under the lock, with its row: a prune in between would take it for a leftover.
+        if (!part.renameTo(sealed)) throw java.io.IOException("rename failed")
+        // Asked again: the one that was to go may have been opened during the upload.
+        val leaving = CallMessageList.makeRoom(mutable.value, v.from, playing.toSet(), now)
+            ?: run { sealed.delete(); return CallMessageRefusal.FULL }
+        val stored = CallMessage(put.id, v.from, put.fromName, now, put.durationMs, sealed.length(), put.audioOnly, callId = put.callId)
+        val look = index.look(dir(c), now)
+        if (!commit(c, CallMessageList.add(mutable.value.filterNot { it.id in leaving }, stored, now, look.lastMs), now, look)) {
+          sealed.delete()
+          throw java.io.IOException("message index not saved") // the sender still has it, and is told
+        }
+        leaving.forEach { CallMessagePosters.forget(it) }
       }
       Log.i(TAG, "message ${put.id.take(4)}… stored (${sealed.length() / 1024} KiB)")
       return null
@@ -146,10 +162,15 @@ internal object CallMessageStore {
         fos.fd.sync()
       }
       val sealed = File(dir(c), id + SEALED)
-      if (!part.renameTo(sealed)) throw java.io.IOException("rename failed")
       synchronized(lock) {
-        save(c, CallMessageList.add(mutable.value, CallMessage(id, to.id, name, now, durationMs, sealed.length(), audioOnly,
-            seen = true, outgoing = true, callId = callId?.takeIf(CallWire::isCallId)), now))
+        if (!part.renameTo(sealed)) throw java.io.IOException("rename failed")
+        val copy = CallMessage(id, to.id, name, now, durationMs, sealed.length(), audioOnly,
+            seen = true, outgoing = true, callId = callId?.takeIf(CallWire::isCallId))
+        val look = index.look(dir(c), now)
+        if (!commit(c, CallMessageList.add(mutable.value, copy, now, look.lastMs), now, look)) {
+          sealed.delete()
+          throw java.io.IOException("message index not saved")
+        }
       }
       Log.i(TAG, "sent copy ${id.take(4)}… kept (${sealed.length() / 1024} KiB)")
       true
@@ -162,6 +183,10 @@ internal object CallMessageStore {
     }
   }
 
+  /** While a message is open in the player it never makes room for a new one. Each call needs one [closePlaying]. */
+  fun openPlaying(id: String) { playing.add(id) }
+  fun closePlaying(id: String) { playing.remove(id) }
+
   fun markSeen(context: Context, id: String) = synchronized(lock) {
     val next = CallMessageList.markSeen(mutable.value, id)
     if (next != mutable.value) save(context.applicationContext, next)
@@ -171,6 +196,7 @@ internal object CallMessageStore {
     val c = context.applicationContext
     file(c, id)?.delete()
     CallMessagePosters.forget(id)
+    index.forgetText(dir(c))
     save(c, mutable.value.filterNot { it.id == id })
   }
 
@@ -178,6 +204,7 @@ internal object CallMessageStore {
   fun deleteAll(context: Context) = synchronized(lock) {
     val c = context.applicationContext
     dir(c).listFiles()?.forEach { it.delete() }
+    index.reset()
     CallMessageKeys.forget(dir(c))
     CallMessagePosters.forgetAll()
     save(c, emptyList())
@@ -192,25 +219,59 @@ internal object CallMessageStore {
 
   fun outgoingCount(context: Context): Int = outDir(context).listFiles()?.size ?: 0
 
-  private fun pruneLocked(c: Context) {
-    val kept = CallMessageList.prune(mutable.value, Calling.now())
-    val keep = kept.map { it.id + SEALED }.toSet() + setOf(INDEX, "key.bin")
-    dir(c).listFiles()?.forEach { f ->
-      val busy = f.name.endsWith(PART) && f.name.removeSuffix(PART) in inflight
-      if (f.name !in keep && !busy) f.delete()
-    }
+  private fun pruneLocked(c: Context, nowMs: Long = Calling.now()) {
     // An index row whose file is gone is dropped too.
-    save(c, kept.filter { File(dir(c), it.id + SEALED).exists() })
+    val look = index.look(dir(c), nowMs)
+    val kept = CallMessageList.prune(mutable.value, nowMs, look.lastMs).filter { hasFile(c, it) }
+    if (!commit(c, kept, nowMs, look) && !(freeExpired(c, nowMs, look) && commit(c, kept, nowMs, look))) return
+    val keep = kept.map { it.id + SEALED }.toSet() + "key.bin"
+    index.sweep(dir(c), keep, nowMs, look.uncountedMs) { name -> name.endsWith(PART) && name.removeSuffix(PART) in inflight }
   }
 
+  /**
+   * The index can't be written, most likely because the storage is full. What is older than 30 days goes all the same:
+   * its row that stays behind in the index is dropped when it is read without its file. Nothing else goes. The new
+   * ages are only known here until the index is written. A restart before that goes back to the last ones written and
+   * their clock. True when that freed something.
+   */
+  private fun freeExpired(c: Context, nowMs: Long, look: SealedIndex.Look): Boolean {
+    val before = mutable.value.size
+    // Without its file it was deleted before, and only the old index still names it.
+    val left = CallMessageList.withoutExpired(mutable.value, nowMs, look.lastMs).filter { hasFile(c, it) }
+    show(c, left)
+    index.looked(dir(c), nowMs, look, left.maxOfOrNull { it.uncountedMs } ?: 0L, rowsSaved = false)
+    return left.size < before
+  }
+
+  private fun hasFile(c: Context, m: CallMessage): Boolean = File(dir(c), m.id + SEALED).exists()
+
+  /** The index first: only once it is written do the files of rows that left go. False, and nothing changed, if it wasn't. */
+  private fun commit(c: Context, list: List<CallMessage>, nowMs: Long, look: SealedIndex.Look): Boolean {
+    if ((unwritten || list != mutable.value || !File(dir(c), INDEX).exists()) && !write(c, list)) return false
+    show(c, list)
+    // After the index, which has what this look found out about each message's age.
+    index.looked(dir(c), nowMs, look, list.maxOfOrNull { it.uncountedMs } ?: 0L, rowsSaved = true)
+    return true
+  }
+
+  /** Someone watched or deleted a message: that counts here even while the index can't be written. */
   private fun save(c: Context, list: List<CallMessage>) {
-    if (list == mutable.value && File(dir(c), INDEX).exists()) return
+    if (unwritten || list != mutable.value || !File(dir(c), INDEX).exists()) write(c, list)
+    show(c, list)
+  }
+
+  private fun show(c: Context, list: List<CallMessage>) {
+    // Out of the list (too old, too many, deleted): the file goes with its row, not only at the next sweep.
+    val ids = list.mapTo(HashSet()) { it.id }
+    mutable.value.filterNot { it.id in ids }.forEach { file(c, it.id)?.delete() }
     mutable.value = list
-    runCatching {
-      val f = AtomicFile(File(dir(c), INDEX))
-      val out = f.startWrite()
-      try { out.write(CallMessageList.encode(list).toByteArray()); f.finishWrite(out) } catch (e: Exception) { f.failWrite(out); throw e }
-    }.onFailure { Log.w(TAG, "message index not saved", it) }
+  }
+
+  private fun write(c: Context, list: List<CallMessage>): Boolean {
+    val written = index.mayWrite(dir(c)) && runCatching { SealedIndex.replace(File(dir(c), INDEX), CallMessageList.encode(list)) }
+        .onFailure { Log.w(TAG, "message index not saved", it) }.isSuccess
+    unwritten = !written
+    return written
   }
 
   /** Fails the upload once its time is up, whatever the sender's pace. */

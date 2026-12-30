@@ -107,6 +107,8 @@ internal object NotifyTarget {
     return try {
       PinnedAppScreensaver.navigation {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        // Also when the photos were Home's own layer, which navigation doesn't dismiss. The target is open either way.
+        runCatching { SleepScheduler.onReturnedToApp(context) }
         true
       }.optBoolean("ok")
     } catch (_: PinnedCommandPending) {

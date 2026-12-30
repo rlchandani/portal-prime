@@ -36,7 +36,7 @@ internal enum class OtaWait(val wire: String) {
 }
 
 /**
- * Automatic installs never interrupt anyone: no call, alarm, routine, music or touch in the last
+ * Automatic installs never interrupt anyone: no call, intercom, alarm, routine, music or touch in the last
  * [OtaConstants.TOUCH_IDLE_MS], and preferably 02:00 to 05:00 or quiet hours. An update pending
  * longer than [OtaConstants.WINDOW_GRACE_MS] may install at any idle moment. "Update now" skips all of
  * this (never the integrity checks).
@@ -54,8 +54,33 @@ internal object OtaIdlePolicy {
     else -> OtaWait.INSTALL_WINDOW
   }
 
+  /**
+   * An intercom session holds an update like a call: a Portal that broadcasts (a baby monitor) plays nothing and is in
+   * no call mode, and does not start again after the restart. Only one that has run for [OtaConstants.WINDOW_GRACE_MS]
+   * while the update waited as long is taken for stuck. [newestSessionMs]: [LanAudioSessions.newestAgeMs].
+   */
+  fun intercomHolds(newestSessionMs: Long?, pendingForMs: Long): Boolean = newestSessionMs != null &&
+      (newestSessionMs < OtaConstants.WINDOW_GRACE_MS || pendingForMs < OtaConstants.WINDOW_GRACE_MS)
+
   fun inWindow(minuteOfDay: Int): Boolean =
       minuteOfDay >= OtaConstants.WINDOW_START_MIN && minuteOfDay < OtaConstants.WINDOW_END_MIN
+}
+
+/**
+ * How long an update has been waiting: from the first release newer than [installedCode]. A newer one doesn't start the
+ * count again, or with a release a day [OtaConstants.WINDOW_GRACE_MS] would never be reached. Counted in uptime, as in
+ * [OtaReleaseWait]: after a power cut the date can be weeks off.
+ */
+internal data class OtaPending(val installedCode: Long, val waitedMs: Long, val countedAtMs: Long) {
+  companion object {
+    /** [saved] counted up to [uptimeMs], or a new count after an install. */
+    fun at(saved: OtaPending?, installedCode: Long, uptimeMs: Long): OtaPending {
+      if (saved == null || saved.installedCode != installedCode) return OtaPending(installedCode, 0L, uptimeMs)
+      // Less than last time: the Portal restarted, at least this long ago.
+      val passed = if (uptimeMs >= saved.countedAtMs) uptimeMs - saved.countedAtMs else uptimeMs
+      return OtaPending(installedCode, saved.waitedMs + passed, uptimeMs)
+    }
+  }
 }
 
 internal object OtaSchedule {

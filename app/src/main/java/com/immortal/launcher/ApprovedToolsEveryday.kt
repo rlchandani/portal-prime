@@ -84,6 +84,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -278,19 +279,8 @@ internal fun ToolsCountdownsContent() {
   var removeId by rememberSaveable { mutableStateOf<Long?>(null) }
   var submitted by rememberSaveable { mutableStateOf(false) }
   val resume = rememberApprovedResume()
-  val today = remember(resume) { Calendar.getInstance() }
-  val savedEvents = load.value
-  val derivedEvents by produceState<List<Pair<CountdownConfig.Event, Int?>>?>(
-      initialValue = null, key1 = savedEvents, key2 = today,
-  ) {
-    value = savedEvents?.let { saved ->
-      withContext(Dispatchers.Default) {
-        saved.map { event ->
-          event to ApprovedToolsEverydayValidation.countdownDaysUntil(event.month, event.day, event.year, today)
-        }.sortedBy { it.second ?: Int.MAX_VALUE }
-      }
-    }
-  }
+  val day by rememberWallClockDay(running = LocalApprovedLauncherPageActive.current)
+  val derivedEvents = rememberCountdownDays(load.value, resume, day)
   val events = derivedEvents.orEmpty()
 
   fun openChange(event: CountdownConfig.Event) {
@@ -401,6 +391,25 @@ internal fun ToolsCountdownsContent() {
         },
     )
   }
+}
+
+/** [saved] with the days to go, the nearest first; null until worked out. Counted again on every return and new [day]. */
+@Composable
+internal fun rememberCountdownDays(
+    saved: List<CountdownConfig.Event>?, resume: Int, day: WallClockDay,
+    worker: CoroutineContext = Dispatchers.Default, now: () -> Calendar = { Calendar.getInstance() },
+): List<Pair<CountdownConfig.Event, Int?>>? {
+  val today = remember(resume, day) { now() }
+  val counted by produceState<List<Pair<CountdownConfig.Event, Int?>>?>(initialValue = null, key1 = saved, key2 = today) {
+    value = saved?.let { events ->
+      withContext(worker) {
+        events.map { event ->
+          event to ApprovedToolsEverydayValidation.countdownDaysUntil(event.month, event.day, event.year, today)
+        }.sortedBy { it.second ?: Int.MAX_VALUE }
+      }
+    }
+  }
+  return counted
 }
 
 /** A saved countdown: Change and Remove beside the words, or below them where they don't fit. */

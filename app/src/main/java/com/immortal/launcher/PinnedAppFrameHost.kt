@@ -53,6 +53,7 @@ internal class PinnedAppFrameHost(private val service: AccessibilityService) : P
     private val cleanups = mutableMapOf<PinnedSurfaceRetirement.Ticket<View>, RetirementWork>()
     override val pinned get() = policy.pinned
     override val covered get() = surface != null
+    override val context: Context get() = service
 
     private class Cover(val root: FrameLayout, val frame: PhotoFrameController?,
         var mode: PinnedCoverMode, val params: WindowManager.LayoutParams, val generation: Long) {

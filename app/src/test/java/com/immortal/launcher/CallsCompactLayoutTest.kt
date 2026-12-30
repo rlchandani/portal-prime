@@ -87,6 +87,42 @@ class CallsCompactLayoutTest {
     assertTrue("incoming $incoming", incoming <= 740)
   }
 
+  @Test fun theTurnedRingScreenStillFitsUnderTheAlarmStrip() {
+    val r = CallsCompactLayout.ring(landscape, alarmRinging = true)
+    val rows = 2 * CallsCompactLayout.edge(landscape) + r.gap + HEADLINE_GAP + (r.sub * LINE).toInt() + r.big + BIG_LABEL
+    val outgoing = rows + 72 + r.outgoingAvatar + (r.outgoingTitle * LINE).toInt() + r.gap + 64
+    val incoming = rows + 64 + r.incomingAvatar + (r.incomingTitle * LINE).toInt() + 20 + 72
+    assertTrue("outgoing $outgoing", outgoing + CallsCompactLayout.ALARM_BAR <= 740)
+    assertTrue("incoming $incoming", incoming + CallsCompactLayout.ALARM_BAR <= 740)
+    assertEquals(CallsCompactLayout.ring(portrait), CallsCompactLayout.ring(portrait, true))
+    assertEquals(CallsCompactLayout.ring(landscape), CallsCompactLayout.ring(landscape, false))
+  }
+
+  @Test fun theTurnedLiveScreenStillStacksUnderTheAlarmStrip() {
+    val height = 740 - CallsCompactLayout.ALARM_BAR
+    val c = CallsCompactLayout.controls(landscape)
+    val controlsTop = height - c.bottom - c.height
+    // Drop-in bar, then the self view.
+    assertTrue(110 + CallsCompactLayout.edge(landscape) + CallsCompactLayout.selfView(landscape).heightDp < controlsTop)
+    val offset = CallsCompactLayout.connectionChipOffset(landscape, alarmRinging = true)
+    val chipTop = height / 2 - (offset + 64) / 2 + offset
+    val avatar = CallsCompactLayout.remoteAvatar(landscape, alarmRinging = true)
+    assertTrue("chip $chipTop, controls $controlsTop", chipTop + 64 <= controlsTop)
+    assertTrue("avatar $avatar", height / 2 + avatar / 2 < chipTop)
+    // Camera off: the avatar with its chip below, centred together.
+    assertTrue(height / 2 + (avatar + 26 + 64) / 2 <= controlsTop)
+  }
+
+  @Test fun theLargeIncomingScreenStillFitsUnderTheAlarmStripWithLargeText() {
+    val height = 1219 - CallsCompactLayout.ALARM_BAR
+    val r = CallsCompactLayout.ring(LayoutClass.LARGE, alarmRinging = true)
+    val text = 1.3f * LINE
+    val column = r.incomingAvatar + 30 + (r.incomingTitle + r.sub) * text + HEADLINE_GAP + 30 + 64
+    val buttonsTop = height - 56 - (r.big + 18 + 28 * text) - 30 - 72
+    assertTrue("$column, $buttonsTop", (height - 200 + column) / 2 <= buttonsTop)
+    assertEquals(CallsCompactLayout.ring(LayoutClass.LARGE).outgoingAvatar, r.outgoingAvatar)
+  }
+
   @Test fun theRoomsGoOneColumnUpright() {
     assertEquals(1, CallsCompactLayout.roomColumns(portrait))
     assertEquals(2, CallsCompactLayout.roomColumns(landscape))

@@ -21,7 +21,10 @@ enum class MusicSleepChoice(val minutes: Int, val label: String) {
   }
 }
 
-/** An armed sleep timer: stop at wall-clock [untilMs], or (null) when the current song ends. Immutable. */
+/**
+ * An armed sleep timer: stop at [untilMs], or (null) when the current song ends. Immutable.
+ * Elapsed time (SystemClock.elapsedRealtime), so setting the clock doesn't move it.
+ */
 data class MusicSleepTimer(val choice: MusicSleepChoice, val untilMs: Long?) {
   val endOfSong: Boolean get() = choice == MusicSleepChoice.END_OF_SONG
 }

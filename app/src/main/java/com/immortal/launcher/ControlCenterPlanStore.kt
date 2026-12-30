@@ -23,8 +23,13 @@ internal object CcPlanStore {
     if (f.exists()) CcPlanJson.decodeString(f.readText()) else null
   }.onFailure { Log.w(TAG, "plan cache unreadable (${it.javaClass.simpleName})") }.getOrNull()
 
+  /**
+   * False when it couldn't be stored; the old plan then stays. One that can't be read is kept aside first: without Home
+   * Assistant's copy it is the only one.
+   */
   fun save(context: Context, plan: CcPlan): Boolean = runCatching {
     val dir = context.filesDir
+    if (File(dir, FILE).exists() && load(context) == null) SavedFiles.keepDamaged(File(dir, FILE), TAG)
     val tmp = File(dir, "$FILE.tmp")
     tmp.writeText(CcPlanJson.encode(plan).toString())
     check(tmp.renameTo(File(dir, FILE))) { "rename failed" }

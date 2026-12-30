@@ -6,8 +6,8 @@
  */
 package com.immortal.launcher.memory
 
+import com.immortal.launcher.SavedRows
 import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -98,14 +98,15 @@ internal data class MemoryRemovals(
     private const val VERSION = 1
     private val NONE = MemoryRemovals()
 
-    /** The removals in [text]; none when it is damaged, as nothing can be told from it. */
-    fun decode(text: String): MemoryRemovals {
-      val root = try {
-        JSONObject(text)
-      } catch (_: JSONException) {
-        return MemoryRemovals()
-      }
-      if (root.optInt("v") != VERSION) return MemoryRemovals()
+    /** The removals in [text]; of a damaged one those that can still be read. */
+    fun read(text: String): SavedRows.Read<MemoryRemovals> {
+      val members = SavedRows.readMembers(text) { it }
+      val root = JSONObject().apply { members.rows.forEach { (name, value) -> put(name, value) } }
+      if (root.optInt("v") != VERSION) return SavedRows.Read(emptyList(), damaged = true)
+      return SavedRows.Read(listOf(removals(root)), members.damaged)
+    }
+
+    private fun removals(root: JSONObject): MemoryRemovals {
       val facts = root.optJSONObject("facts") ?: JSONObject()
       return MemoryRemovals(
           profiles = byScope(times(root.optJSONObject("profiles"))),

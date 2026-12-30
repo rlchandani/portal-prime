@@ -8,6 +8,11 @@
 package com.immortal.launcher
 
 import android.content.Context
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -48,6 +53,9 @@ object HaClient {
   /** Read-only domains shown as value tiles (no control): sensors, binary sensors, weather, etc. */
   private val READABLE_DOMAINS = setOf("sensor", "binary_sensor", "weather", "device_tracker", "person", "sun")
 
+  /** Enough for a full card in two or three rounds without flooding a small Home Assistant box. */
+  private const val READS_AT_ONCE = 4
+
   private fun domainOf(entityId: String): String = entityId.substringBefore('.', "")
 
   // --- reads ------------------------------------------------------------------
@@ -60,21 +68,46 @@ object HaClient {
     return runCatching { parseState(JSONObject(body)) }.getOrNull()
   }
 
-  /** Fetch several states, dropping failures; cancellation checkpoints remain outside parsing. */
+  /**
+   * Fetch several states, at most [READS_AT_ONCE] at a time, in the order of [entityIds] and without the ones that
+   * failed. A slow one keeps one place busy while the rest go on; the result still waits for it. Blocking.
+   *
+   * [checkCancelled] is called from several threads, before and after each request. Once it throws, nothing more is
+   * asked, and its exception leaves here after the requests already sent have ended: none outlives this call.
+   */
   fun fetchStates(
       context: Context,
       entityIds: List<String>,
       checkCancelled: () -> Unit = {},
   ): List<EntityState> {
     checkCancelled()
-    val states = entityIds.mapNotNull {
-      checkCancelled()
-      val state = fetchState(context, it)
-      checkCancelled()
-      state
+    val states = arrayOfNulls<EntityState>(entityIds.size)
+    val next = AtomicInteger()
+    val stopped = AtomicReference<Throwable?>()
+    fun work() {
+      while (stopped.get() == null) {
+        val index = next.getAndIncrement()
+        if (index >= entityIds.size) return
+        try {
+          checkCancelled()
+          states[index] = fetchState(context, entityIds[index])
+          checkCancelled()
+        } catch (e: Throwable) {
+          // Handed over by hand: a coroutine would swallow a cancellation or pass on a copy.
+          stopped.compareAndSet(null, e)
+        }
+      }
     }
+    // This thread takes a share, so a single tile (the look after a tap) needs no other.
+    val helpers = minOf(READS_AT_ONCE, entityIds.size) - 1
+    if (helpers <= 0) work()
+    else runBlocking {
+      repeat(helpers) { launch(Dispatchers.IO) { work() } }
+      work()
+    }
+    stopped.get()?.let { throw it }
     checkCancelled()
-    return states
+    return states.filterNotNull()
   }
 
   /**

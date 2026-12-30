@@ -25,12 +25,25 @@ class RoutineDatesTest {
         .forEach { assertNull(it, RoutineDates.epochDayOf(it)) }
   }
 
-  @Test fun clockFormats_matchThePrototype() {
-    assertEquals("7:15", RoutineDates.clock12(435))
-    assertEquals("12:05", RoutineDates.clock12(5))
+  @Test fun thePhonesTextsStayTwelveHours() {
+    assertEquals("12:05 AM", RoutineDates.time12(5))
     assertEquals("7:15 AM", RoutineDates.time12(435))
     assertEquals("7:30 PM", RoutineDates.time12(1170))
     assertEquals("12:00 PM", RoutineDates.time12(720))
+  }
+
+  @Test fun clockFollowsTheHousehold() {
+    val minutes = listOf(0, 5, 435, 720, 1155, 1439, 1440)
+    assertEquals(listOf("12:00 AM", "12:05 AM", "7:15 AM", "12:00 PM", "7:15 PM", "11:59 PM", "12:00 AM"),
+        minutes.map { RoutineDates.clock(it, use24 = false) })
+    assertEquals(listOf("00:00", "00:05", "07:15", "12:00", "19:15", "23:59", "00:00"),
+        minutes.map { RoutineDates.clock(it, use24 = true) })
+  }
+
+  @Test fun theBigClockHasNoAmPm() {
+    val minutes = listOf(5, 435, 720, 1155)
+    assertEquals(listOf("12:05", "7:15", "12:00", "7:15"), minutes.map { RoutineDates.face(it, use24 = false) })
+    assertEquals(listOf("0:05", "7:15", "12:00", "19:15"), minutes.map { RoutineDates.face(it, use24 = true) })
   }
 
   @Test fun localMsSplitsIntoDayAndMinute() {

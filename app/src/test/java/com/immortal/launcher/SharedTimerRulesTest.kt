@@ -62,6 +62,16 @@ class SharedTimerRulesTest {
     assertEquals(SharedTimerRequest.Invalid("invalid_action"), SharedTimerRequests.parse(JSONObject()))
   }
 
+  // --- answers to other Portals ---
+
+  @Test fun answersAreSpacedButAClockSetBackDoesNotSilenceThem() {
+    val last = at(12)
+    assertFalse(SharedTimers.due(last, last, 5_000L))
+    assertFalse(SharedTimers.due(last, last + 4_999L, 5_000L))
+    assertTrue(SharedTimers.due(last, last + 5_000L, 5_000L))
+    assertTrue(SharedTimers.due(last, last - 3_600_000L, 5_000L))
+  }
+
   // --- startup restore --------------------------------------------------------------------------
 
   private val now = 10_000_000L
@@ -79,7 +89,9 @@ class SharedTimerRulesTest {
     val missed = SharedTimerOps.create("bbbbbbbb", "Tea", "Kitchen", self, 60_000L, now - 120_000L, self)!!
     val plan = SharedTimerStartup.plan(listOf(future, missed), emptyList(), now, self, "Kitchen")
     assertEquals(listOf(future), plan.arm)
-    assertEquals(SharedTimerState.DONE, plan.timers.first { it.id == missed.id }.state)
+    val over = plan.timers.first { it.id == missed.id }
+    assertEquals(SharedTimerState.DONE, over.state)
+    assertTrue("nobody stopped it", over.settled)
     assertTrue(plan.reshow.isEmpty())
   }
 
@@ -89,7 +101,9 @@ class SharedTimerRulesTest {
     val stale = SharedTimerOps.ring(base.copy(id = "bbbbbbbb"), now - SharedTimer.RING_TIMEOUT_MS, self)!!
     val plan = SharedTimerStartup.plan(listOf(fresh, stale), emptyList(), now, self, "Kitchen")
     assertEquals(listOf(fresh.id), plan.reshow.map { it.id })
-    assertEquals(SharedTimerState.DONE, plan.timers.first { it.id == stale.id }.state)
+    val over = plan.timers.first { it.id == stale.id }
+    assertEquals(SharedTimerState.DONE, over.state)
+    assertTrue("nobody stopped it", over.settled)
   }
 
   @Test fun kitchenTimersFromBeforeSharedTimersJoinTheHousehold() {

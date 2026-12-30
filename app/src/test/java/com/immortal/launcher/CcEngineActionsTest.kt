@@ -129,6 +129,32 @@ class CcEngineActionsTest {
     assertEquals("Saved on this Portal only — Home Assistant didn't accept the plan", r.state.toast?.text)
   }
 
+  @Test fun aPlanThatCouldNotBeStoredIsNotCalledSaved() {
+    val told = "The floor plan couldn't be saved. Try again."
+    val offline = CcEngineRig { full = true }
+    offline.engine.queueSavePlan(CcEngineRig.PLAN); offline.sched.runDue()
+    assertEquals(told, offline.state.toast?.text)
+    assertTrue(offline.state.toast!!.error)
+
+    val r = live { full = true }
+    r.engine.queueSavePlan(CcEngineRig.PLAN); r.sched.runDue()
+    assertNull("Home Assistant may still take it", r.state.toast)
+    r.reply("frontend/set_user_data", ok = false, error = "bad")
+    assertEquals(told, r.state.toast?.text)
+  }
+
+  @Test fun aPlanThatCouldNotBeStoredIsNotLostSilentlyWithTheConnection() {
+    val told = "The floor plan couldn't be saved. Try again."
+    val losses = listOf<CcEngineRig.() -> Unit>({ fail() }, { closed(1006) }, { run { restart() } })
+    for (lose in losses) for (stored in listOf(false, true)) for (answered in listOf(false, true)) {
+      val r = live { full = !stored }
+      r.engine.queueSavePlan(CcEngineRig.PLAN); r.sched.runDue()
+      if (answered) r.reply("frontend/set_user_data")
+      r.lose()
+      assertEquals("$stored $answered", told.takeIf { !stored && !answered }, r.state.toast?.text)
+    }
+  }
+
   @Test fun aTestPlanOrDryRunNeverWritesTheHomeAssistantPlan() {
     val r = live()
     assertEquals("dryRun=true testPlan=false floors=0 rooms=0 haUnreachable=false", r.engine.debugCommand(true, null, null, null, null, 1_000))

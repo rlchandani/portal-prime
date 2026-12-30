@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -26,9 +27,9 @@ private const val SLEEP_LABEL_TICK_MS = 15_000L
 /** "Stops in 23 min" / "Stops after this song" while a timer is armed, else null. */
 @Composable
 internal fun rememberSleepLabel(timer: MusicSleepTimer?): String? {
-  val now by produceState(System.currentTimeMillis(), timer) {
+  val now by produceState(SystemClock.elapsedRealtime(), timer) {
     while (timer != null) {
-      value = System.currentTimeMillis()
+      value = SystemClock.elapsedRealtime()
       delay(SLEEP_LABEL_TICK_MS)
     }
   }

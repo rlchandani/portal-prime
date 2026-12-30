@@ -227,11 +227,18 @@ object DreamPolicy {
     // Single source of truth: tell the hub the presence consequence (it broadcasts to the
     // companion). SUPPRESSED (a Calls handoff) leaves presence untouched.
     PresenceHub.onDreamStopped(context, verdict)
-    if (!recoverImmortalFrame || verdict != DreamStopVerdict.REDREAM) return
+    if (!recoverImmortalFrame) return
+    if (verdict != DreamStopVerdict.REDREAM) {
+      // SUPPRESSED says nothing about who is here: a handoff left over from hours ago is one too. Whatever really opens
+      // over the frame ends the count itself (dismissForNavigation); without it the screen would stay lit all night.
+      if (verdict != DreamStopVerdict.SUPPRESSED) endIdleCount(context)
+      return
+    }
     // Before the overnight rule: an alarm inside the dark window must be neither covered nor blanked. A relaunched
     // frame would open over the owner half a second after it appears.
     ScreenOwner.current()?.let { owner ->
       Log.i(TAG, "${owner.log}; not relaunching frame")
+      endIdleCount(context)
       return
     }
     // Inside the overnight window the SleepScheduler owns the screen. In dark mode, relaunching the
@@ -253,6 +260,11 @@ object DreamPolicy {
               .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
     }
         .onFailure { Log.w(TAG, "frame relaunch failed", it) }
+  }
+
+  /** The dream is over for good, so its idle countdown must not turn the screen off under what comes next. */
+  private fun endIdleCount(context: Context) {
+    runCatching { SleepScheduler.onFrameOver(context) }.onFailure { Log.w(TAG, "idle countdown not ended", it) }
   }
 }
 

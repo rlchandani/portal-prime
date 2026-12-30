@@ -399,7 +399,29 @@ internal object ControlCenterBanners {
     actions.addView(button(ctx, if (preview) CcBannerPreview.CLOSE_LABEL else "I'm on it", true) { close(preview) },
         LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(ctx, 104)))
     root.addView(actions)
-    return root
+    if (preview) return root
+    // Above the alert, in its top margin: it never pushes "I'm on it" off a short screen.
+    return FrameLayout(ctx).apply {
+      addView(root, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+      addView(callLine(ctx), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+    }
+  }
+
+  /** The room is still being heard while the alert hides the call: said for as long as the call lasts. */
+  private fun callLine(ctx: Context): View = TextView(ctx).apply {
+    setTextColor(Color.WHITE); textSize = 20f; gravity = Gravity.CENTER; maxLines = 2
+    setPadding(px(ctx, 24), px(ctx, 12), px(ctx, 24), 0)
+    fun show(state: CallState) {
+      val line = AlarmCall.overAlert(state)
+      text = line.orEmpty()
+      visibility = if (line == null) View.GONE else View.VISIBLE
+    }
+    show(CallNow.flow.value)
+    addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+      private var following: Job? = null
+      override fun onViewAttachedToWindow(v: View) { following = scope.launch { CallNow.flow.collect { show(it) } } }
+      override fun onViewDetachedFromWindow(v: View) { following?.cancel() }
+    })
   }
 
   private fun glyph(ctx: Context, alert: CcAlert, sizeDp: Int, tint: Int): View = FrameLayout(ctx).apply {

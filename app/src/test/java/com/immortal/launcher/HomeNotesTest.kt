@@ -67,7 +67,7 @@ class HomeNotesTest {
     assertEquals(HomeNotes.MAX_GONE, notes.gone.size)
     repeat(10) { notes = notes.add(note.copy(id = "a$it", at = note.at + it)) }
     assertEquals(HomeNotes.MAX_ACTIVE, notes.active.size)
-    assertEquals("a9", notes.newest?.id)
+    assertEquals("a9", HomeNoteDeck.of(notes.active, HomeNotePick(), guestsHide = false).front?.id)
   }
 
   @Test fun bylineUsesThePairingNameAndLocalTime() {

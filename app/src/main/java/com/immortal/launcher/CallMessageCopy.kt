@@ -58,7 +58,8 @@ internal object CallMessageCopy {
 
   /** Settings: "3 messages · 41 MB". */
   fun storedLine(count: Int, bytes: Long): String = when (count) {
-    0 -> "None right now"
+    // Files whose entry in a damaged index was lost: they can't be played, but Delete all still clears them.
+    0 -> if (bytes > 0) "None to play · ${size(bytes)} still stored" else "None right now"
     1 -> "1 message · ${size(bytes)}"
     else -> "$count messages · ${size(bytes)}"
   }

@@ -155,6 +155,8 @@ internal class SettingsSyncCatalog(domains: List<SettingsDomain<*>>) {
         "tomorrowcard.enabled",
         // Whether this room's banner has the two buttons; the time they set is the household's.
         "reminderlater.enabled",
+        // Whether this room's Timers card has buttons for the timers named in this room.
+        "timerfavourites.enabled",
         // Whether this room's morning page names the household's reminders and countdowns.
         "briefingdue.enabled",
     )

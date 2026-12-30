@@ -60,4 +60,18 @@ class YtQueueCodecTest {
     val json = """{"v":1,"index":0,"entries":[{"id":1,"vid":"abcdefghijk","t":"$long","a":"A"}]}"""
     assertEquals(YtQueueCodec.MAX_TEXT_CHARS, YtQueueCodec.decode(json)!!.queue.entries[0].track.title.length)
   }
+
+  @Test fun decode_keepsTheSongsBeforeABreak() {
+    val head = "{\"v\":1,\"index\":1,\"label\":\"L\",\"nextId\":10,\"position\":5000,\"entries\":["
+    fun song(id: Int) = "{\"id\":$id,\"vid\":\"abcdefghijk\",\"t\":\"Song $id\",\"a\":\"A\"}"
+    val songs = song(1) + "," + song(2)
+    for (rest in listOf(",{\"id\":3,\"vi", "", "],\"unshuffled\":[2,")) {
+      val back = YtQueueCodec.decode(head + songs + rest)!!
+      assertEquals(rest, listOf("Song 1", "Song 2"), back.queue.entries.map { it.track.title })
+      assertEquals("Song 2", back.queue.current?.track?.title)
+      assertEquals(5_000L, back.positionMs)
+    }
+    assertNull("No song before it", YtQueueCodec.decode(head + "{\"id"))
+    assertNull("Another version", YtQueueCodec.decode(head.replace("\"v\":1", "\"v\":99") + songs))
+  }
 }

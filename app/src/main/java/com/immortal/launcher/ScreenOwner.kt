@@ -98,6 +98,7 @@ internal object ScreenOwner {
       runCatching { card.stepBack(context) }.onFailure { Log.w(TAG, "a card didn't come back", it) }
     }
     SleepScheduler.onWakingEnded(context, attended)
+    if (waking() != Owner.ALARM) CallUnderWaking.wakingEnded(context)
   }
 
   /**

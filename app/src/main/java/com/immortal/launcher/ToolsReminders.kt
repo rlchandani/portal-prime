@@ -26,6 +26,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.immortal.launcher.ui.components.OnResumeAfterFirstComposition
 import java.util.TimeZone
@@ -77,6 +80,7 @@ internal fun ToolsRemindersContent() {
             "Add one here, on someone’s Home, from the phone, or say “Hey Jarvis, remind me to…”")
         else -> EverydayCollection {
           items(shared.reminders, key = { it.id }) { r ->
+            var tick by rememberReminderTick(r.done)
             EverydayDivider()
             Row(Modifier.fillMaxWidth().heightIn(min = 96.dp).padding(vertical = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -86,9 +90,16 @@ internal fun ToolsRemindersContent() {
                 val due = ReminderDue.screenTag(r, clock.nowMs, clock.zone, clock.use24)
                 ToolsText(listOfNotNull("For ${ReminderVisibility.ownerLabel(r, people)}", due,
                     r.createdBy.takeIf { it.isNotBlank() }?.let { "by $it" }).joinToString(" · "), secondary = true)
+                tick.problem()?.let { ToolsText(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
               }
               ToolsButton(if (r.done) "Undo" else "Done", primary = !r.done) {
-                scope.launch { withContext(Dispatchers.IO) { runCatching { RemindersFeature.setDone(context, r.id, !r.done) } } }
+                tick = tick.tapped()
+                scope.launch {
+                  val result = withContext(Dispatchers.IO) {
+                    ReminderSheetForm.attempt(if (r.done) "undone" else "done") { RemindersFeature.setDone(context, r.id, !r.done) }
+                  }
+                  tick = tick.answered(result)
+                }
               }
             }
           }

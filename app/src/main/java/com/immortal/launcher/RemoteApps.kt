@@ -143,6 +143,8 @@ object RemoteApps {
       if (!dismissDreamOnMain()) false
       else {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        // Also when the photos were Home's own layer, which is not dismissed above. The app is open either way.
+        runCatching { SleepScheduler.onReturnedToApp(context) }
         true
       }
     }.getOrDefault(false)

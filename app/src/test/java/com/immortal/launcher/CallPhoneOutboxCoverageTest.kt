@@ -15,7 +15,7 @@ import org.junit.Test
 class CallPhoneOutboxCoverageTest {
   private val phone = "ph0123456789abcdef"
   private val otherPhone = "phfedcba9876543210"
-  private val now = 1_800_000_000_000L
+  private val now = SavedRows.CLOCK_SET_MS + 16L * 24 * 60 * 60_000
   private val plenty = 10L * 1024 * 1024 * 1024
   private val sealed1k = CallMessageCrypto.sealedLength(1_000)
 
@@ -51,11 +51,50 @@ class CallPhoneOutboxCoverageTest {
     assertNull(PhoneOutbox.canQueue(four, phone, sealed1k, plenty))
   }
 
-  @Test fun pruneKeepsTheFullWeekAndDropsFutureDatedEntries() {
+  @Test fun pruneKeepsTheFullWeekAndWhatIsDatedAfterAClockThatIsBehind() {
+    val expired = out("00000000000000c0", at = now - PhoneOutbox.KEEP_MS - 1)
     val edge = out("00000000000000c1", at = now - PhoneOutbox.KEEP_MS)
     val future = out("00000000000000c2", at = now + 1)
     val fresh = out("00000000000000c3", at = now)
-    assertEquals(listOf(edge, fresh), PhoneOutbox.prune(listOf(edge, future, fresh), now))
+    assertEquals(listOf(edge, future, fresh), PhoneOutbox.prune(listOf(expired, edge, future, fresh), now))
+    assertEquals(listOf(edge, future, fresh), PhoneOutbox.prune(listOf(edge, future, fresh), 5_000L))
+    val undated = fresh.copy(atMs = 5_000L)
+    assertEquals("Its week starts when the clock is set", listOf(fresh), PhoneOutbox.prune(listOf(undated), now))
+    val day = 24 * 60 * 60_000L
+    val ahead = listOf(fresh.copy(atMs = now + day), fresh.copy(atMs = now + day + 1), fresh.copy(atMs = now + 400 * day))
+    assertEquals("Queued while the clock ran ahead", listOf(now + day, now, now), PhoneOutbox.prune(ahead, now).map { it.atMs })
+    assertEquals("Not told by a clock that is behind", ahead, PhoneOutbox.prune(ahead, 5_000L))
+    val beforeTheUpdate = fresh.copy(atMs = SavedRows.CLOCK_SET_MS - 1)
+    assertEquals("A right date stays", listOf(beforeTheUpdate), PhoneOutbox.prune(listOf(beforeTheUpdate), SavedRows.CLOCK_SET_MS + 1))
+  }
+
+  @Test fun aMessageDatedAgainByAClockThatWasBehindGetsItsOwnDateBack() {
+    val day = 24 * 60 * 60_000L
+    val sent = out("00000000000000c4", at = now + 40 * day)
+    val dated = PhoneOutbox.decode(PhoneOutbox.encode(PhoneOutbox.prune(listOf(sent), now)))
+    assertEquals(now, dated.single().atMs)
+    assertFalse("Not for the phone", PhoneOutbox.announce(dated.single()).has("later"))
+    assertEquals("The clock is right again", listOf(sent), PhoneOutbox.prune(dated, now + 41 * day))
+    assertTrue(PhoneOutbox.prune(PhoneOutbox.prune(dated, now + 41 * day), now + 48 * day).isEmpty())
+    assertTrue("It was the date that was wrong", PhoneOutbox.prune(dated, now + 8 * day).isEmpty())
+  }
+
+  @Test fun aJumpOfTheClockUsesUpNoneOfItsWeek() {
+    val day = 24 * 60 * 60_000L
+    val sent = out("00000000000000c5", at = now - 6 * day)
+    val ahead = PhoneOutbox.decode(PhoneOutbox.encode(PhoneOutbox.prune(listOf(sent), now + 400 * day, lastMs = now)))
+    assertEquals(listOf(sent), ahead.map { it.copy(uncountedMs = 0L) })
+    assertFalse("Not for the phone", PhoneOutbox.announce(ahead.single()).has("off"))
+    assertEquals(1, PhoneOutbox.prune(ahead, now + 401 * day, lastMs = now + 400 * day).size)
+    assertTrue("Measured time counts", PhoneOutbox.prune(PhoneOutbox.prune(ahead, now + 401 * day, lastMs = now + 400 * day),
+        now + 402 * day, lastMs = now + 401 * day).isEmpty())
+  }
+
+  @Test fun nothingChangesWhileTheClockIsNotSet() {
+    val day = 24 * 60 * 60_000L
+    val list = listOf(out("00000000000000c6", at = now).copy(uncountedMs = 3 * day), out("00000000000000c7", at = 1_000L))
+    for (behind in listOf(5_000L, 5_000L + 8 * day, SavedRows.CLOCK_SET_MS - 1))
+      assertEquals(list, PhoneOutbox.prune(list, behind, lastMs = now))
   }
 
   @Test fun findNeedsBothIdAndPhone() {

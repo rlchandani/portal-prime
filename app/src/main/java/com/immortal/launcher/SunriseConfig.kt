@@ -71,6 +71,13 @@ object SunriseConfig {
     return prefs(context).edit()
   }
 
+  /**
+   * Whether the household turned off a light that was already delivered. One without days reads as off because it was
+   * used up, and one that can't be read says nothing: neither counts.
+   */
+  internal fun turnedOff(context: Context): Boolean = AlarmLedgerStore.keptOff(context, WakeLightState.LEDGER_ID) ||
+      (!unreadable(context) && runCatching { load(context).let { !it.enabled && it.days.isNotEmpty() } }.getOrDefault(false))
+
   /** Stands in for a delivered light whose settings can't be read: due now, with the ramp and chime of a new one. */
   internal fun unread(now: Calendar = Calendar.getInstance()) = Config(enabled = true, hour = now.get(Calendar.HOUR_OF_DAY),
       minute = now.get(Calendar.MINUTE), rampMinutes = DEFAULT_RAMP, chime = true, days = defaultDays())

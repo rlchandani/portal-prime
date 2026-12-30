@@ -91,26 +91,40 @@ internal fun CcEngine.savePlan(plan: CcPlan) {
     toast("Test plan saved on this Portal only")
     publish(); ensure(); return
   }
-  host.savePlan(stamped)
+  planKept = host.savePlan(stamped)
   ui = ui.copy(plan = stamped, planSource = CcPlanSource.THIS_PORTAL)
   // Over HA's ceiling the plan never copies, connected or not: say so rather than promise it.
   val bytes = CcPlanJson.encodedBytes(stamped)
+  val tooLarge = bytes > CcPlanJson.MAX_BYTES
+  val copying = !tooLarge && sendPlanToHa(stamped)
+  planAwaited = copying && !planKept
   when {
-    bytes > CcPlanJson.MAX_BYTES -> {
+    !planKept -> if (!copying) toast(PLAN_NOT_SAVED, error = true) // else Home Assistant's answer decides
+    tooLarge -> {
       log.i("control center plan is $bytes bytes, over Home Assistant's ${CcPlanJson.MAX_BYTES}; kept on this Portal")
       toast(CcPlanJson.tooLargeToast(bytes), error = true)
     }
-    !sendPlanToHa(stamped) -> toast("Saved on this Portal. It will copy to Home Assistant when connected.")
+    !copying -> toast("Saved on this Portal. It will copy to Home Assistant when connected.")
   }
   publish()
   ensure()
 }
 
+/** The connection went before Home Assistant answered: a plan that isn't stored here either is not saved. */
+internal fun CcEngine.planUnanswered() {
+  if (!planAwaited) return
+  planAwaited = false
+  toast(PLAN_NOT_SAVED, error = true)
+}
+
 internal fun CcEngine.planSaved(ok: Boolean) {
+  planAwaited = false
   if (ok) ui = ui.copy(planSource = CcPlanSource.HOME_ASSISTANT)
-  else toast("Saved on this Portal only — Home Assistant didn't accept the plan", error = true)
+  else toast(if (planKept) "Saved on this Portal only — Home Assistant didn't accept the plan" else PLAN_NOT_SAVED, error = true)
   publish()
 }
+
+private const val PLAN_NOT_SAVED = "The floor plan couldn't be saved. Try again."
 
 internal fun CcEngine.requestChargeWeek() {
   val stat = ui.registry?.tesla?.weekStat ?: return

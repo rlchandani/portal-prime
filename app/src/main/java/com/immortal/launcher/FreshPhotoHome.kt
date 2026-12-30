@@ -8,6 +8,8 @@ package com.immortal.launcher
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.util.Log
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -34,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.exifinterface.media.ExifInterface
 import com.immortal.launcher.ui.components.OnResume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -41,7 +44,7 @@ import kotlinx.coroutines.withContext
 
 /** Same amber as the slideshow's "years ago today" badge (FaceRenderer caption). */
 internal val FreshBadgeAmber = Color(0xFFFFD66E)
-private const val MAX_EDGE = 1280
+private const val TAG = "FreshPhoto"
 
 /**
  * The Home photo widget's fresh-photo turn: draws the newly shared photo over the widget's usual
@@ -70,7 +73,7 @@ internal fun rememberFreshHomePhoto(): FreshPhoto? {
 internal fun FreshHomePhotoLayer(fresh: FreshPhoto?, modifier: Modifier = Modifier) {
   fresh ?: return
   val image by produceState<Bitmap?>(null, fresh.path) {
-    value = withContext(Dispatchers.IO) { decodeSampled(fresh.path) }
+    value = withContext(Dispatchers.IO) { decodeFreshPhoto(fresh.path) }
   }
   image?.let { Image(remember(it) { it.asImageBitmap() }, null, modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
 }
@@ -88,10 +91,60 @@ internal fun FreshHomePhotoBadge(fresh: FreshPhoto?, modifier: Modifier = Modifi
   }
 }
 
-private fun decodeSampled(path: String): Bitmap? = runCatching {
-  val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-  BitmapFactory.decodeFile(path, bounds)
-  var sample = 1
-  while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_EDGE) sample *= 2
-  BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
-}.getOrNull()
+/** How a shared photo is read: sampled while decoding, then turned upright and brought down to [MAX_EDGE] in one step. Pure. */
+internal object FreshPhotoPlan {
+  const val MAX_EDGE = 1280
+
+  /** The largest power of two that still leaves the long edge at [MAX_EDGE] or more. */
+  fun sampleSize(width: Int, height: Int): Int {
+    var sample = 1
+    while (maxOf(width, height) / (sample * 2) >= MAX_EDGE) sample *= 2
+    return sample
+  }
+
+  /**
+   * The nine [Matrix] values that turn and shrink a decoded picture of [width] × [height]; null when it is fine as it
+   * is. An unknown [orientation] doesn't turn, and nothing is ever enlarged.
+   */
+  fun matrix(width: Int, height: Int, orientation: Int): FloatArray? {
+    val scale = minOf(1f, MAX_EDGE.toFloat() / maxOf(width, height, 1))
+    if (scale == 1f && orientation !in 2..8) return null
+    val turn = SlideshowDecodeBudget.exifTransform(orientation)
+    return floatArrayOf(turn.xx * scale, turn.xy * scale, 0f, turn.yx * scale, turn.yy * scale, 0f, 0f, 0f, 1f)
+  }
+}
+
+/** Off the main thread. The photo upright, or null when it can't be read or there is no memory for it. */
+internal fun decodeFreshPhoto(path: String): Bitmap? {
+  var decoded: Bitmap? = null
+  var ready: Bitmap? = null
+  try {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val sample = FreshPhotoPlan.sampleSize(bounds.outWidth, bounds.outHeight)
+    val raw = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+    decoded = raw
+    val values = FreshPhotoPlan.matrix(raw.width, raw.height, orientationOf(path))
+    ready = if (values == null) raw
+        else Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, Matrix().apply { setValues(values) }, true)
+    return ready
+  } catch (e: Exception) {
+    // The message can hold the file's name.
+    Log.w(TAG, "shared photo unreadable: ${e.javaClass.simpleName}")
+    return null
+  } catch (_: OutOfMemoryError) {
+    Log.w(TAG, "no memory for the shared photo")
+    return null
+  } finally {
+    decoded?.let { if (it !== ready) it.recycle() }
+  }
+}
+
+/** Only the turn mark is asked for. Missing or damaged: as decoded. */
+private fun orientationOf(path: String): Int = try {
+  ExifInterface(path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+} catch (e: Exception) {
+  Log.d(TAG, "shared photo has no readable orientation: ${e.javaClass.simpleName}")
+  ExifInterface.ORIENTATION_NORMAL
+}

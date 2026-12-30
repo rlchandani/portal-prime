@@ -90,6 +90,7 @@ object SettingsPresentation {
       "calendarweek.enabled",
       "tomorrowcard.enabled",
       "reminderlater.enabled",
+      "timerfavourites.enabled",
       "briefingdue.enabled")
 
   fun isAdvanced(domainId: String, key: String): Boolean = "$domainId.$key" in advancedControls

@@ -1,10 +1,14 @@
 package com.immortal.launcher.photosync
 
+import android.util.Log
+import com.immortal.launcher.SavedFiles
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.mockito.Mockito
 import java.io.File
+import java.io.IOException
 
 class PhotoSyncLibraryTest {
   @get:Rule val tmp = TemporaryFolder()
@@ -123,5 +127,88 @@ class PhotoSyncLibraryTest {
     a.appendBytes(byteArrayOf(1))
     assertNull("a file that changed since the scan is not served", lib.fileFor(hash))
     assertNull(lib.fileFor("f".repeat(64)))
+  }
+
+  @Test fun aDamagedRecordKeepsWhatWasDeletedHereAndTheOldText() {
+    val album = tmp.newFolder("album")
+    val state = File(tmp.root, "damaged.json")
+    val gone = "a".repeat(64)
+    val row = "[\"$gone\",2000,\"me\",0]"
+    for (raw in listOf("{\"tombs\":[$row],\"known\":[[\"b", "{\"tombs\":[$row,[\"bad\"],7],\"known\":[],\"cache\":{}}")) {
+      state.writeText(raw)
+      Mockito.mockStatic(Log::class.java).use {
+        library(album, state).scan(3_000, false)
+        assertEquals(raw, SavedFiles.aside(state).readText())
+        // Saved whole again, though the album itself didn't change.
+        assertEquals(listOf(PhotoSyncIndex.Tombstone(gone, 2_000, "me", false)), library(album, state).index().tombstones)
+        assertEquals(raw, SavedFiles.aside(state).readText())
+      }
+    }
+  }
+
+  @Test fun aRecordThatCannotBeReadIsNotSavedOver() {
+    val album = tmp.newFolder("album")
+    photo(album, "a.jpg", "one")
+    val state = File(tmp.root, "busy.json").apply { mkdirs() } // a folder: there, but reading it fails
+    val lib = library(album, state)
+    assertThrows(IOException::class.java) { lib.scan(1_000, false) }
+    assertFalse("No exchange with other Portals yet", lib.scanned)
+    state.delete()
+    assertTrue("Tried again", lib.scan(2_000, false))
+    assertTrue(state.isFile)
+  }
+
+  @Test fun aRecordThatCouldNotBeSavedIsSavedByTheNextScan() {
+    val album = tmp.newFolder("album")
+    photo(album, "a.jpg", "one")
+    val state = File(tmp.root, "full.json")
+    val inTheWay = File(tmp.root, "full.json.tmp").apply { mkdirs() }
+    val lib = library(album, state)
+    Mockito.mockStatic(Log::class.java).use { lib.scan(1_000, false) }
+    assertFalse(state.exists())
+    inTheWay.delete()
+    assertFalse("Nothing changed in the album", lib.scan(2_000, false))
+    assertEquals(1_000L, library(album, state).index().entries.single().seen)
+  }
+
+  @Test fun aPhotoThatCannotBeReadAfterTheCacheWasLostIsNotDeleted() {
+    val album = tmp.newFolder("album")
+    val state = File(tmp.root, "cache.json")
+    photo(album, "a.jpg", "one"); photo(album, "b.jpg", "two")
+    library(album, state).scan(1_000, true)
+    val before = library(album, state).index().entries.toSet()
+    state.writeText(org.json.JSONObject(state.readText()).put("cache", org.json.JSONObject()).toString())
+    var busy = true
+    val lib = PhotoSyncLibrary(album, state, "me") { file ->
+      if (busy && file.name == "a.jpg") throw IOException("busy")
+      file.inputStream().use { PhotoSyncLibrary.sha256(it) }
+    }
+    lib.scan(2_000, true)
+    assertTrue(lib.index().tombstones.isEmpty())
+    assertEquals(before, lib.index().entries.toSet())
+    busy = false
+    File(album, "b.jpg").delete()
+    lib.scan(3_000, true)
+    assertEquals("One that is gone still is", 1, lib.index().tombstones.size)
+    assertEquals(listOf("a.jpg"), lib.index().entries.map { it.name })
+  }
+
+  @Test fun aPhotoDeletedElsewhereGoesHereAlsoWhenItsFirstSeenTimeWasLost() {
+    for ((i, record) in listOf("{\"tombs\":[],\"known\":[[\"b", "").withIndex()) goesWithSeenLost("album$i", record)
+  }
+
+  private fun goesWithSeenLost(name: String, record: String) {
+    val album = tmp.newFolder(name)
+    val state = File(tmp.root, "$name.json").apply { writeText(record) }
+    photo(album, "a.jpg", "one").setLastModified(1_000)
+    val lib = library(album, state)
+    Mockito.mockStatic(Log::class.java).use { lib.scan(5_000, true) }
+    val entry = lib.index().entries.single()
+    assertEquals(1_000L, entry.seen)
+    val deleted = listOf(PhotoSyncIndex.Tombstone(entry.hash, 3_000, "other", true))
+    assertEquals(listOf(entry.hash), PhotoSyncIndex.toTrash(lib.index(), deleted, "me", true, 5_000).map { it.hash })
+    photo(album, "new.jpg", "two").setLastModified(1_000)
+    lib.scan(6_000, true)
+    assertEquals("Later ones count from when they came", 6_000L, lib.index().entries.first { it.name == "new.jpg" }.seen)
   }
 }

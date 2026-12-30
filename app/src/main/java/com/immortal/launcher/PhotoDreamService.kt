@@ -140,7 +140,8 @@ class PhotoDreamService : DreamService() {
           finishDream = {
             Log.i(TAG, "onExit (tap) -> finish()")
             DreamPolicy.userExitAt = System.currentTimeMillis()
-            if (pinnedOrigin || PinnedAppScreensaver.hasPin()) SleepScheduler.onReturnedToApp(this)
+            // Whatever was in front before the dream is in use again, and it may not be Home.
+            SleepScheduler.onReturnedToApp(this)
             pauseFrameIfReady()
             finish()
           },
@@ -288,6 +289,7 @@ internal object ImmortalDreamNavigation {
     val service = active.get()
     val activity = preview.get()
     val hadOverlay = PinnedAppScreensaver.hasFrame()
+    val overlay = PinnedAppScreensaver.frameContext() // gone after the release
     PinnedAppScreensaver.release()
     if (service == null && activity == null && !hadOverlay) return false
     active.clear()
@@ -297,6 +299,8 @@ internal object ImmortalDreamNavigation {
     DreamPolicy.userExitAt = System.currentTimeMillis()
     service?.finish()
     activity?.finish()
+    // What opens now is in use. Housekeeping only: it must never stop the navigation.
+    (service ?: activity ?: overlay)?.let { context -> runCatching { SleepScheduler.onReturnedToApp(context) } }
     return true
   }
 }

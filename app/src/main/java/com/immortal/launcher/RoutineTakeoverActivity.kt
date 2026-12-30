@@ -27,8 +27,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -83,11 +85,12 @@ private fun TakeoverRoot(onFinished: () -> Unit) {
   var now by remember { mutableLongStateOf(RoutineEngine.repo.clock.nowLocalMs()) }
   // A visible-only ticker for the clock and time bar; it stops with the Activity.
   LaunchedEffect(Unit) { while (true) { now = RoutineEngine.repo.clock.nowLocalMs(); delay(1_000) } }
+  val use24 = rememberUse24HourClock()
   val kids = remember(RoutineEngine.revision) { RoutineEngine.repo.doc().kids }
   LaunchedEffect(screen == null && cheer == null) { if (screen == null && cheer == null) onFinished() }
   when {
     cheer != null -> RoutineCheerView(cheer)
-    screen != null -> RoutineTakeover(screen, kids, now)
+    screen != null -> RoutineTakeover(screen, kids, now, use24)
     else -> Box(Modifier.fillMaxSize().background(RoutineColors.Bg))
   }
 }
@@ -95,16 +98,24 @@ private fun TakeoverRoot(onFinished: () -> Unit) {
 /** The cheer: the routine's pictures, "All done!", the ready line and confetti; Home follows. */
 @Composable
 internal fun RoutineCheerView(cheer: RoutineCheer) {
-  Box(Modifier.fillMaxSize().background(RoutineColors.Bg), contentAlignment = Alignment.Center) {
+  BoxWithConstraints(Modifier.fillMaxSize().background(RoutineColors.Bg), contentAlignment = Alignment.Center) {
+    val cards = cheer.routine.cards.take(8)
+    val layout = RoutineTakeoverLayout.cheer(cards.size, cheer.title, maxWidth.value, LocalDensity.current.fontScale)
+    val gap = Arrangement.spacedBy(RoutineTakeoverLayout.CHEER_GAP_DP.dp)
     RoutineConfetti(90)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-      Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-        cheer.routine.cards.take(8).forEach { Image(painterResource(RoutinePictureRes.pic(it.pic)), null, Modifier.size(150.dp)) }
+      Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = gap) {
+        cards.chunked(layout.columns).forEach { row ->
+          Row(horizontalArrangement = gap) {
+            row.forEach { Image(painterResource(RoutinePictureRes.pic(it.pic)), null, Modifier.size(layout.pictureDp.dp)) }
+          }
+        }
       }
       Spacer(Modifier.height(44.dp))
-      Text(cheer.title, color = RoutineColors.Text, fontSize = 150.sp, lineHeight = 160.sp, fontWeight = FontWeight.Bold)
+      Text(cheer.title, color = RoutineColors.Text, fontSize = layout.titleSp.sp, lineHeight = layout.titleLineSp.sp,
+          fontWeight = FontWeight.Bold)
       Spacer(Modifier.height(22.dp))
-      Text(cheer.sub, color = RoutineColors.Muted, fontSize = 38.sp)
+      Text(cheer.sub, color = RoutineColors.Muted, fontSize = 38.sp, textAlign = TextAlign.Center)
       Spacer(Modifier.height(36.dp))
       Text(if (cheer.quiet) "Quiet hours, the cheer is silent" else "", color = RoutineColors.Muted, fontSize = 26.sp)
     }

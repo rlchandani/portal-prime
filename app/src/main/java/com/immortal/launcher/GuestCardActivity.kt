@@ -52,9 +52,11 @@ private fun GuestCardHost(onClose: () -> Unit) {
 
 /** The card's start choices; schedules resolve in this Portal's time zone ([GuestSchedule]). */
 internal object GuestStartChoices {
-  val choices: List<Pair<String, GuestSchedule>> = listOf(
+  private const val END_HOUR = 11
+
+  fun choices(use24: Boolean, locale: java.util.Locale = java.util.Locale.getDefault()): List<Pair<String, GuestSchedule>> = listOf(
       "Until I end it" to GuestSchedule.UntilEnded,
-      "Until tomorrow 11:00" to GuestSchedule.UntilTomorrow(11, 0),
+      "Until tomorrow ${HouseholdClock.minuteOfDay(END_HOUR * 60, use24, locale)}" to GuestSchedule.UntilTomorrow(END_HOUR, 0),
       "For 2 days" to GuestSchedule.ForDays(2),
   )
 }

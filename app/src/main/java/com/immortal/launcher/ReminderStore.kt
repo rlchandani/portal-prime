@@ -47,8 +47,7 @@ internal object ReminderStore {
       if (loaded) return
       val app = context.applicationContext
       val read = runCatching { read(app) }.onFailure {
-        Log.w(TAG, "saved reminders unreadable; set aside, starting empty (${it.javaClass.simpleName})")
-        runCatching { File(app.filesDir, FILE).renameTo(File(app.filesDir, "$FILE.unreadable")) }
+        SavedFiles.setAside(File(app.filesDir, FILE), TAG, it)
       }
       flow.value = read.getOrNull()?.let { ReminderOps.prune(it, clock()) } ?: ReminderState()
       loaded = true
@@ -88,7 +87,15 @@ internal object ReminderStore {
   private fun read(context: Context): ReminderState? {
     val f = file(context)
     if (!f.baseFile.exists()) return null
-    return ReminderCodec.decodeState(JSONObject(String(f.readFully(), Charsets.UTF_8))) ?: error("saved reminders failed validation")
+    return decode(f.baseFile, f.readFully())
+  }
+
+  /** A damaged entry is left out whole; the file with it is kept before the next save. */
+  internal fun decode(file: File, bytes: ByteArray): ReminderState {
+    val json = JSONObject(String(bytes, Charsets.UTF_8))
+    val state = ReminderCodec.decodeState(json) ?: error("saved reminders failed validation")
+    if (ReminderCodec.hasDamage(json, state)) SavedFiles.keepDamaged(file, TAG)
+    return state
   }
 
   private fun persist(context: Context, s: ReminderState) {

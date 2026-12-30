@@ -36,13 +36,16 @@ internal class StartupStepTimes(private val nowNs: () -> Long) {
     val watched = WATCHED.map { name -> name to took.filter { it.first == name }.sumOf { it.second } }
     return "steps=${took.size} all_us=${took.sumOf { it.second }} longest=${longest?.first ?: "-"} " +
         "longest_us=${longest?.second ?: 0L} three_us=${watched.sumOf { it.second }} " +
-        watched.joinToString(" ") { (name, us) -> "${name}_us=$us" }
+        watched.joinToString(" ") { (name, us) -> "${name}_us=$us" } +
+        " ${CHIMES}_us=${took.filter { it.first == CHIMES }.sumOf { it.second }}"
   }
 
   companion object {
     private const val NS_PER_US = 1_000L
     /** The steps that read a saved household file. */
     val WATCHED = listOf("HouseholdList", "Chores", "Reminders")
+    /** Ran before the first frame until it became a step: what it takes here is what that frame no longer waits for. */
+    const val CHIMES = "Chimes"
   }
 }
 

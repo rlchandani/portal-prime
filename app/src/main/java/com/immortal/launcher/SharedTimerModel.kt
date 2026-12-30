@@ -34,6 +34,9 @@ internal enum class SharedTimerState(val wire: String, val rank: Int, val live: 
  * @property by the device that made the last change (the tie-break after [seq] and state rank).
  * @property changedAtMs this device's clock when the last change was accepted (tombstone pruning
  *   and the unanswered-ring timeout).
+ * @property settled this [SharedTimerState.DONE] is only this device's own conclusion: nobody answered the ring, or it
+ *   was off when the time came. Another room may have paused the timer or added to it meanwhile, so this ending is
+ *   never sent, and gives way to such a change ([SharedTimerMerge]).
  */
 internal data class SharedTimer(
     val id: String,
@@ -47,6 +50,7 @@ internal data class SharedTimer(
     val seq: Long,
     val by: String,
     val changedAtMs: Long,
+    val settled: Boolean = false,
 ) {
   val paused: Boolean get() = state == SharedTimerState.PAUSED
 
@@ -66,10 +70,17 @@ internal data class SharedTimer(
     const val ADD_MS = 60_000L
     /** Live timers kept per household; more starts are refused. */
     const val MAX_LIVE = 20
-    /** Stopped/cancelled timers are remembered this long so stale messages cannot revive them. */
-    const val TOMBSTONE_MS = 10 * 60_000L
+    /** The phone is told of a stopped/cancelled timer for this long. */
+    const val ENDED_SHOWN_MS = 10 * 60_000L
     /** A ring nobody stops ends on its own after this long (each device locally, no message). */
     const val RING_TIMEOUT_MS = 10 * 60_000L
+    /**
+     * Stopped/cancelled timers are remembered this long so nothing can revive them: a Portal that was away may still
+     * have one running, at most until the longest timer would have rung.
+     */
+    const val TOMBSTONE_MS = MAX_DURATION_MS + RING_TIMEOUT_MS
+    /** Of those, the newest this many. */
+    const val MAX_TOMBSTONES = 20
   }
 }
 
@@ -124,6 +135,12 @@ internal object SharedTimerOps {
 
   fun stop(t: SharedTimer, nowMs: Long, by: String): SharedTimer? =
       if (t.state != SharedTimerState.RINGING) null else next(t, SharedTimerState.DONE, nowMs, by, endAt = 0L, remaining = 0L)
+
+  /** Quietly over on this device alone (see [SharedTimer.settled]); null unless it was running or ringing. */
+  fun settle(t: SharedTimer, nowMs: Long, by: String): SharedTimer? {
+    val ringing = if (t.state == SharedTimerState.RUNNING) ring(t, nowMs, by) else t
+    return ringing?.let { stop(it, nowMs, by) }?.copy(settled = true)
+  }
 
   private fun next(t: SharedTimer, state: SharedTimerState, nowMs: Long, by: String, endAt: Long, remaining: Long) =
       t.copy(state = state, endAtMs = endAt, remainingMs = remaining, seq = t.seq + 1, by = by, changedAtMs = nowMs)

@@ -44,6 +44,10 @@ and is fully navigable by remote on the [Portal TV](portal-tv.md).
 - **Later buttons on a due reminder** (**Settings → Home Screen**, off by default, Experimental, per Portal) adds
   "In 10 min" and "In an hour" to the banner of a due reminder, wherever that banner may show the title. The new time
   goes to every Portal and the phone, and the reminder announces itself again then by the usual rules.
+- **Timers you use often** (**Settings → Home Screen**, off by default, Experimental, per Portal) gives a timer that was
+  named and started twice on this Portal's Home its own button ("Pasta 10 min") on the Timers card and its page: at most
+  three, most used first, as many as the card has room for. Touch and hold a button to remove it (it asks first). Timers
+  started by voice, on the phone or in Tools don't count. The names stay on this Portal; switching off forgets them.
 - **Reminders and birthdays in the briefing** (**Settings → Alarms & Wake**, off by default, Experimental, per
   Portal) adds two short sections to the household's Good morning page: Home reminders due today or overdue, and birthdays
   and other countdowns that are today or tomorrow, three of each and then how many more; today's come

@@ -6,6 +6,16 @@ import org.junit.Test
 
 /** Design A3 (owner pick 2026-12-02): four faces, then three faces and a "+N more" tile. */
 class CallsHomeLayoutTest {
+  @Test fun theSmartLineKeepsTheDayAndDropsNewMessageFirst() {
+    fun form(room: Int, full: Int = 300, time: Int = 180): CallsHomeLayout.LineForm = CallsHomeLayout.lineForm(room, gap = 12, full = full, time = time)
+    assertEquals(CallsHomeLayout.LineForm(stacked = false, timeOnly = false), form(612))
+    assertEquals(CallsHomeLayout.LineForm(stacked = false, timeOnly = true), form(610))
+    assertEquals(CallsHomeLayout.LineForm(stacked = false, timeOnly = true), form(372))
+    assertEquals(CallsHomeLayout.LineForm(stacked = true, timeOnly = false), form(370))
+    assertEquals(CallsHomeLayout.LineForm(stacked = true, timeOnly = true), form(299))
+    assertEquals("A missed call has no words to drop", CallsHomeLayout.LineForm(stacked = true, timeOnly = false), form(200, full = 180))
+  }
+
   @Test fun upToFourRoomsAreAllFacesAndMoreBringTheOverflowTile() {
     assertEquals(CallsHomeLayout.Slots(1, 0), CallsHomeLayout.slots(1, 4))
     assertEquals(CallsHomeLayout.Slots(4, 0), CallsHomeLayout.slots(4, 4))

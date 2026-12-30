@@ -40,9 +40,9 @@ internal fun CallMessagesSettingsBlock() {
   Card {
     InfoRow("Messages on this Portal", CallMessageCopy.storedLine(messages.size, bytes)) {
       CallPill(if (confirm) "Tap again to delete all" else "Delete all", {
-        if (confirm) { CallMessageStore.deleteAll(context); confirm = false } else confirm = true
+        if (confirm) { CallMessageStore.deleteAll(context); bytes = 0L; confirm = false } else confirm = true
       }, icon = "trash", style = if (confirm) CallButtonStyle.BAD else CallButtonStyle.DEFAULT, size = CallButtonSize.SM,
-          enabled = messages.isNotEmpty() || confirm, surface = callsSurface())
+          enabled = messages.isNotEmpty() || bytes > 0 || confirm, surface = callsSurface())
     }
   }
 }
