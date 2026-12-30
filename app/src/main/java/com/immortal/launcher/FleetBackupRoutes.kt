@@ -59,6 +59,8 @@ internal class FleetBackupRoutes(
     fun household(c: Context): Map<String, Any>
     fun householdWellFormed(key: String, value: Any?): Any?
     fun applyHousehold(c: Context, values: Map<String, Any>): Set<String>
+    /** What was saved about past announcements is the backup's now, so what is due already must not ring. */
+    fun announcementsRestored(c: Context) = ReminderAlerts.onChanged(c, ReminderStore.Source.RESTORE)
   }
 
   object AndroidPlatform : Platform {
@@ -304,7 +306,9 @@ internal class FleetBackupRoutes(
     CHORES -> step(ChoreStore.fromBackup(bytes), ChoreStore::restore, ChoreStore::restore, RestoredEntries::chores)
     LIST -> step(HouseholdListStore.fromBackup(bytes, madeMs), HouseholdListStore::restore, HouseholdListStore::restore,
         RestoredEntries::list)
-    REMINDERS -> step(ReminderStore.fromBackup(bytes), ReminderStore::restore, ReminderStore::putBack, RestoredEntries::reminders)
+    REMINDERS -> step(ReminderStore.fromBackup(bytes), ReminderStore::restore, ReminderStore::putBack) { before, saved ->
+      RestoredEntries.reminders(before, saved, ReminderStore.clock())
+    }
     else -> null
   }
 
@@ -379,6 +383,8 @@ internal class FleetBackupRoutes(
       undo.add(restored.undo)
       newer += restored.newerElsewhere
     }
+    // Restored reminders tell it themselves.
+    if (ReminderAlerts.PREFS in plan.prefs && REMINDERS !in stores) platform.announcementsRestored(context)
     if (plan.household.isNotEmpty()) {
       val before = platform.household(context).filterKeys { it in plan.household }
       undo.add { platform.applyHousehold(context, before) }

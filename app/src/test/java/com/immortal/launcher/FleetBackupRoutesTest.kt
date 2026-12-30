@@ -41,6 +41,8 @@ class FleetBackupRoutesTest {
   private val household = HashMap<String, Any>(mapOf("screensaver.shuffle" to true))
   private val appliedHousehold = ArrayList<Map<String, Any>>()
 
+  private var announcementsRestored = 0
+
   private val platform = object : FleetBackupRoutes.Platform {
     override fun androidId(c: Context) = androidId
     override fun log(message: String) = Unit
@@ -52,6 +54,7 @@ class FleetBackupRoutesTest {
       appliedHousehold.add(values)
       return values.keys
     }
+    override fun announcementsRestored(c: Context) { announcementsRestored++ }
   }
 
   private val context: Context = mock(Context::class.java).also { c ->
@@ -259,6 +262,18 @@ class FleetBackupRoutesTest {
     assertEquals(MILK, list())
     onDisk { HouseholdListStore.edit(context) { HouseholdListOps.add(it, "Bread", "Kitchen", 3_000L) } }
     assertEquals(setOf("Milk", "Bread"), savedList()!!.live().map { it.text.value }.toSet())
+  }
+
+  @Test fun restoredAnnouncementsRingNothingOldEvenWithoutReminders() {
+    seedPortal()
+    enrolAndConfirm()
+    val without = call("POST", "/backup/export").second.getJSONObject("backup")
+    assertEquals(200, call("POST", "/backup/import", importBody(without)).first)
+    assertEquals(0, announcementsRestored)
+    seedPrefs("hearthpane_reminder_alerts", mapOf("announced" to setOf("rmilk0001@5")))
+    val backup = call("POST", "/backup/export").second.getJSONObject("backup")
+    assertEquals(200, call("POST", "/backup/import", importBody(backup)).first)
+    assertEquals(1, announcementsRestored)
   }
 
   @Test fun aBackupWithAListThatCannotBeReadChangesNothing() {

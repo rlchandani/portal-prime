@@ -125,7 +125,7 @@ class RestoredStoresTest {
       decode = ReminderStore::fromBackup,
       restore = { ReminderStore.restore(context, it) },
       undo = { ReminderStore.putBack(context, it) },
-      newer = RestoredEntries::reminders,
+      newer = { before, saved -> RestoredEntries.reminders(before, saved, ReminderFixtures.NOW) },
       now = { ReminderStore.current(context) },
       update = { f -> ReminderStore.update(context, ReminderStore.Source.LOCAL) { f(it) to Unit } },
       merge = ReminderMerge::merge)
@@ -190,6 +190,11 @@ class RestoredStoresTest {
     assertEquals("One changed since", 1, reminders.newer(reminders.change(reminders.saved), reminders.saved))
     assertEquals("One added since", 1, list.newer(list.change(list.saved), list.saved))
     assertEquals("Older or missing here", 0, chores.newer(ChoreState(), chores.saved) + reminders.newer(reminders.saved, reminders.old))
+    val ticked = ChoreFixtures.tick(chores.saved, "chbed", "kidmia", ChoreFixtures.MONDAY, "tick1")
+    assertEquals("Only ticked since", 0, chores.newer(ticked, chores.saved))
+    val done = ReminderState(listOf(ReminderFixtures.milk.copy(done = true,
+        doneMs = ReminderFixtures.NOW - ReminderLimits.DONE_KEEP_MS - 1)).associateBy { it.id })
+    assertEquals("Left by its age", 0, reminders.newer(ReminderOps.prune(done, ReminderFixtures.NOW), done))
     val gone = HouseholdListOps.remove(list.change(list.saved), HouseholdListText.idFor("Bread"), "Kitchen", ReminderFixtures.NOW + 1).state
     assertEquals("Added and removed since: nobody would notice", 0, list.newer(gone, list.saved))
   }

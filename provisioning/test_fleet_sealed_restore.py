@@ -132,7 +132,7 @@ class SealedRestoreTest(unittest.TestCase):
         time.sleep(2)  # the routes' minimum gap
         code, output = self.restore(SERIAL, "--prefs")
         self.assertEqual(code, 0, output)
-        self.assertIn("4 entries were changed or deleted since the backup; other Portals may change or delete them again", output)
+        self.assertIn("4 entries were added, changed or deleted since the backup; other Portals may change or delete them again", output)
 
     def test_an_old_backup_says_that_deleted_entries_come_back_everywhere(self):
         portal = self.portals[SERIAL]
@@ -154,6 +154,13 @@ class SealedRestoreTest(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertIn("may or may not have finished; run it again", output)
         self.assertNotIn("could not reach", output)
+        time.sleep(2)
+        check = subprocess.run([sys.executable, str(self.kit / "fleet-backup-seal.py"), "import",
+                                str(self.registry / (SERIAL + ".json")), str(self.backup), "--dry-run"],
+                               env=self.env(), capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(check.returncode, 0)
+        self.assertIn("dropped during the check; nothing was changed", check.stderr)
+        self.assertNotIn("run it again", check.stderr)
         portal.drop_apply = False
         time.sleep(2)
         code, output = self.restore(SERIAL, "--prefs")

@@ -479,7 +479,7 @@ def later_changes(newer, files, created_ms, now_ms):
     """What the other Portals may still do to restored entries, in one line; None when nothing is to be said."""
     parts = []
     if type(newer) is int and newer > 0:
-        parts.append("%d %s changed or deleted since the backup; other Portals may change or delete %s again"
+        parts.append("%d %s added, changed or deleted since the backup; other Portals may change or delete %s again"
                      % ((newer, "entry was", "it") if newer == 1 else (newer, "entries were", "them")))
     age = (now_ms - created_ms) // DAY_MS if type(created_ms) is int else 0
     old = ["%s: %d days" % (name, days) for path, (name, days) in SHARED.items()
@@ -518,6 +518,8 @@ def import_backup(registry_path, directory, cross_device, same_serial, dry_run):
             "op": "apply", "session": value["session"], "backup": backup,
             "crossDevice": bool(cross_device), "sameSerial": bool(same_serial), "dryRun": bool(dry_run)})
     except Unreachable:
+        if dry_run:
+            raise Failure("the connection to the Portal dropped during the check; nothing was changed")
         raise Failure("the connection to the Portal dropped during the restore, so it may or may not have "
                       "finished; run it again")
     if value.get("error") == "restore_incomplete":

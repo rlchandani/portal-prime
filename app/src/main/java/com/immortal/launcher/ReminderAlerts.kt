@@ -27,7 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 internal object ReminderAlerts {
   private const val TAG = "HearthpaneReminders"
-  private const val PREFS = "hearthpane_reminder_alerts"
+  internal const val PREFS = "hearthpane_reminder_alerts"
   private const val KEY = "announced"
   private const val KEY_RESTORED = "restored_ms"
   /** A banner nobody acts on hides after this long. */
