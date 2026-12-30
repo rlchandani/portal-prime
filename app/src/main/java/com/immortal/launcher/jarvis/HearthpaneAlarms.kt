@@ -31,6 +31,8 @@ internal interface AlarmBook {
   fun save(alarm: MoreAlarms.Alarm)
   /** Turns the main alarm off, or deletes another one. */
   fun remove(id: Int)
+  /** Slot [id] can't be read: an alarm may be in it, which saving another one there would erase. */
+  fun wouldLose(id: Int): Boolean = false
   /** Turns off the alarms that are armed though their settings can't be read; returns when they would have rung. */
   fun turnOffUnreadable(): List<Long> = emptyList()
   fun ringing(): AlarmRinging.Ring?
@@ -77,7 +79,8 @@ internal class HearthpaneAlarms(
     val days = AlarmDays.parse(args.opt("repeat") as? String) ?: return error("repeat must be once, weekdays, weekends, " +
         "every day or weekday names such as monday and friday")
     val label = (args.opt("label") as? String)?.trim()?.take(MAX_LABEL)?.ifEmpty { null }
-    val all = book.all()
+    val read = runCatching { book.all() }.getOrNull() ?: return cantRead()
+    val all = read.filterNot { book.wouldLose(it.id) }
     val on = all.filter { it.config.enabled }
     val same = all.firstOrNull { it.config.hour == clock.hour && it.config.minute == clock.minute && it.config.days == days }
     val slot: MoreAlarms.Alarm? = when {
@@ -89,7 +92,8 @@ internal class HearthpaneAlarms(
       }
       else -> null
     }
-    val target = slot ?: freeSlot(all) ?: return JSONObject().put("ok", false).put("message",
+    val target = slot ?: freeSlot(all) ?: return if ((MoreAlarms.MAIN_ID..MoreAlarms.MAX).any(book::wouldLose)) cantRead()
+    else JSONObject().put("ok", false).put("message",
         "The Portal keeps up to ${MoreAlarms.MAX + 1} alarms and they're all in use. Ask the user which one to turn off.")
     val wanted = MoreAlarms.Alarm(target.id, AlarmConfig.Config(true, clock.hour, clock.minute,
         label ?: target.config.label.takeIf { slot != null || target.id == MoreAlarms.MAIN_ID }?.ifEmpty { null } ?: DEFAULT_LABEL,
@@ -103,16 +107,21 @@ internal class HearthpaneAlarms(
 
   /**
    * The main slot when it's off, else the lowest free other slot (as an off alarm); null when all are taken. A slot whose
-   * alarm is ringing or snoozed is taken though its switch is off: turning the new alarm off would end that snooze.
+   * alarm is ringing or snoozed is taken though its switch is off: turning the new alarm off would end that snooze. So
+   * is one that can't be read; [all] leaves those out.
    */
   private fun freeSlot(all: List<MoreAlarms.Alarm>): MoreAlarms.Alarm? {
     val waiting = book.snoozed().map { it.id }.toSet() + listOfNotNull(book.ringing()?.id)
     all.firstOrNull { it.id == MoreAlarms.MAIN_ID && !it.config.enabled && it.id !in waiting }?.let { return it }
     val others = all.filter { it.id != MoreAlarms.MAIN_ID }
     val free = others.firstOrNull { !it.config.enabled && it.id !in waiting }?.id ?:
-        (1..MoreAlarms.MAX).firstOrNull { id -> id !in waiting && others.none { it.id == id } } ?: return null
+        (1..MoreAlarms.MAX).firstOrNull { id -> id !in waiting && others.none { it.id == id } && !book.wouldLose(id) }
+        ?: return null
     return MoreAlarms.Alarm(free, AlarmConfig.Config(false, 0, 0, DEFAULT_LABEL, emptySet()))
   }
+
+  private fun cantRead() = JSONObject().put("ok", false).put("message", "The alarm was not set. The Portal can't read all " +
+      "its saved alarms right now, and adding one could erase them. Nothing was changed. Restarting the Portal may help.")
 
   private fun read(): JSONObject {
     val on = sorted(book.all().filter { it.config.enabled })
