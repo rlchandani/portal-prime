@@ -63,15 +63,28 @@ class OtaIdlePolicyTest {
   @Test fun aReleaseADayStillReachesTheGrace() {
     val day = 24 * 60 * minute
     var saved: OtaPending? = null
-    fun pendingOn(dayNumber: Int, installed: Long = 10L) =
-        OtaPending.at(saved, installed, dayNumber * day).also { saved = it }.forMs(dayNumber * day)
+    fun pendingOn(uptimeDays: Int, installed: Long = 10L) =
+        OtaPending.at(saved, installed, uptimeDays * day).also { saved = it }.waitedMs
     assertEquals(listOf(0L, day, 2 * day, 3 * day), (1..4).map { pendingOn(it) })
     assertFalse("a stuck intercom no longer holds it", OtaIdlePolicy.intercomHolds(3 * day, pendingOn(4)))
     assertNull("nor does the window, after a monitor that ran every night",
         wait(idleNight.copy(minuteOfDay = 12 * 60, pendingForMs = pendingOn(4))))
     assertEquals("installed: the next one starts anew", 0L, pendingOn(5, installed = 14L))
-    assertEquals("the clock went back", 0L, pendingOn(2, installed = 14L))
-    assertEquals(day, pendingOn(3, installed = 14L))
+    assertEquals(day, pendingOn(6, installed = 14L))
+  }
+
+  /** Only uptime is asked for, so a date weeks off can't make it look overdue. A restart keeps what was counted. */
+  @Test fun theCountGoesOnAfterARestart() {
+    val hour = 60 * minute
+    val first = OtaPending.at(null, 10L, 50 * hour)
+    val before = OtaPending.at(first, 10L, 60 * hour)
+    val after = OtaPending.at(before, 10L, 2 * minute)
+    assertEquals(10 * hour + 2 * minute, after.waitedMs)
+    assertEquals(11 * hour + 2 * minute, OtaPending.at(after, 10L, hour + 2 * minute).waitedMs)
+    val root = listOf("src/main/java", "app/src/main/java").map { java.io.File(it, "com/immortal/launcher/OtaUpdater.kt") }
+    val counting = root.first { it.isFile }.readText().substringAfter("private fun pendingFor(").substringBefore("\n  }\n")
+    assertTrue("elapsedRealtime()" in counting)
+    assertFalse("the date", "currentTimeMillis" in counting)
   }
 
   @Test fun manualUpdateBypassesIdle() {
