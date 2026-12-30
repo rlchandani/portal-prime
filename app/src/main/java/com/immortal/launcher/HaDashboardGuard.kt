@@ -147,6 +147,29 @@ internal object HaDashboardGuard {
   fun approves(action: Action.Scene): Boolean = action.members == null &&
       !CcPolicy.sensitive(CcEntity(action.id, "", mapOf("friendly_name" to action.name)))
 
+  /**
+   * A tap on a group switches everything in it: a lock, a cover, another group or anything else that isn't plainly
+   * harmless asks every time, and so does one without a member list. [known]: the members Home Assistant told about.
+   */
+  fun group(action: Action.Tap, members: List<String>?, known: Map<String, HaDashboardApi.Detail>, r: Rules): Verdict {
+    val all = members.orEmpty().map { known[it] ?: bare(it) }
+    if (all.any { forbidden(it, riskyCall(it, r.car), r.settings) }) return Verdict.Refuse(KIDS)
+    val asking = all.filter { guarded(it, r.car) || it.domain !in HARMLESS }
+    if (members != null && asking.isEmpty()) return Verdict.Send(action)
+    if (r.settings.kids) return Verdict.Refuse(KIDS)
+    val verb = when (action.detail.state) { "on" -> "Turn off"; "off" -> "Turn on"; else -> "Switch" }
+    return Verdict.Ask(Question(action, "$verb ${action.detail.friendlyName}?",
+        if (asking.isEmpty()) "This page can't see what it controls." else touches(asking), verb))
+  }
+
+  /** What a script does can't be read, so only its name can make it ask. One that runs is just stopped. */
+  fun script(action: Action.Tap, r: Rules): Verdict {
+    val e = entity(action.detail)
+    if (e.state == "on" || !CcPolicy.sensitive(e) && !DOOR_WORD.containsMatchIn("${e.id} ${e.name}".lowercase())) return Verdict.Send(action)
+    if (r.settings.kids) return Verdict.Refuse(KIDS)
+    return Verdict.Ask(Question(action, "Run ${e.name}?", "It may change locks, doors or the alarm.", "Run"))
+  }
+
   /** "This also locks or unlocks Front door and controls the water." Home Assistant doesn't tell which way. */
   private fun touches(asking: List<HaDashboardApi.Detail>): String {
     val all = asking.map { d ->
@@ -204,6 +227,10 @@ internal object HaDashboardGuard {
 
   /** The refusal that is kids mode's; every other one is about contact. */
   const val KIDS = "Not available in kids mode"
+  private val DOOR_WORD = Regex("(?<![a-z])doors?(?![a-z])")
+  /** In a group these are switched without a question, unless [guarded] says otherwise. */
+  private val HARMLESS = setOf("light", "switch", "fan", "input_boolean", "media_player", "climate", "humidifier", "sensor",
+      "binary_sensor", "person", "device_tracker")
   /** So many things are named in a scene's question. */
   private const val NAMED = 3
   /** Whole words, with "_" between words as in ids: never "card" or "cargo". */

@@ -253,7 +253,7 @@ internal data class HaTileTruth(
             !known(answer) || answer.rawState != tap.before -> null
             tap.unsure -> noAnswer(tap)
             // Many covers report nothing until they have arrived.
-            isCover(id) -> null
+            moves(id) -> null
             else -> Failed(tap.id, null, tap.before, Note.NO_CHANGE)
           }))
       arrived(answer, tap.want) -> with(id, seen.copy(tap = null))
@@ -318,7 +318,7 @@ internal data class HaTileTruth(
     val NOT_HERE = View("Not from here", on = false, dim = true, failed = false)
 
     /** Tapping these promises nothing: the tile shows only what was read. */
-    private val NEVER_PROMISED = setOf("scene", "cover")
+    private val NEVER_PROMISED = setOf("scene", "cover", "valve")
 
     private fun domain(id: String) = id.substringBefore('.', "")
 
@@ -328,6 +328,9 @@ internal data class HaTileTruth(
     fun isReadOnly(id: String): Boolean = HaClient.parseState(JSONObject().put("entity_id", id)).readable
 
     fun isCover(id: String) = domain(id) == "cover"
+
+    /** Opens and closes: its services have names of their own. */
+    fun moves(id: String) = isCover(id) || domain(id) == "valve"
 
     private fun promisesOnOff(id: String) = domain(id) !in NEVER_PROMISED
 
@@ -370,7 +373,7 @@ internal interface HaTileLink {
   suspend fun turn(id: String, on: Boolean): HaReply
   /** Only where the state to ask for is not known. */
   suspend fun toggle(id: String): HaReply
-  /** Opens, closes or stops a cover. */
+  /** Opens, closes or stops a cover or valve. */
   suspend fun move(id: String, to: HaAim): HaReply
 }
 
@@ -464,7 +467,7 @@ internal class HaTileRunner(
     return when {
       HaTileTruth.isScene(id) -> link.runScene(id)
       want != null -> link.turn(id, want)
-      to != null && HaTileTruth.isCover(id) -> link.move(id, to)
+      to != null && HaTileTruth.moves(id) -> link.move(id, to)
       else -> link.toggle(id)
     }
   }
