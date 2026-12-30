@@ -12,7 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import com.immortal.launcher.ui.theme.PortalPrimeTheme
 
-/** Native web-frame form using the same format validator as the source write boundaries. */
+/** Native web-frame form: completes what was typed, then the same format validator as the source write boundaries. */
 class WebUrlEntryActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -22,16 +22,20 @@ class WebUrlEntryActivity : ComponentActivity() {
             title = "Web page",
             fieldLabel = "Web page address",
             advancedOnly = true,
-            placeholder = "https://…",
+            placeholder = "example.com",
             initial = ScreensaverConfig.load(this).webUrl.orEmpty(),
-            emptyHint = "Enter a complete http:// or https:// web page address.",
-            invalidHint = "Enter a complete http:// or https:// address with a host.",
+            emptyHint = "Enter a web page address, for example example.com.",
+            invalidHint = "This isn’t a web page address. It looks like example.com or https://example.com/page.",
             fieldHelp = "Use a web page or dashboard that this Portal can reach.",
-            validHint = { "Address format is valid. The Portal still needs to be able to load this page." },
+            validHint = { added ->
+              (if (added.isEmpty()) "Address format is valid. " else "This page will be used: $added\n") +
+                  "The Portal still needs to be able to load this page."
+            },
             primaryLabel = "Use this page",
-            validate = { if (WebPageUrl.normalize(it) != null) "" else null },
+            // What was added in front, so that it is seen before it is saved; empty when the address was complete.
+            validate = { typed -> WebAddressTyping.complete(typed)?.let { WebAddressTyping.added(typed).orEmpty() } },
             onSave = { url ->
-              ScreensaverConfig.setWebUrl(this, url)
+              WebAddressTyping.complete(url)?.let { ScreensaverConfig.setWebUrl(this, it) }
               approvedSourcesReturn(this)
             },
             onCancel = { finish() },
