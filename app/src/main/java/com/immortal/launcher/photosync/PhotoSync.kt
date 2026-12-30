@@ -67,8 +67,8 @@ internal object PhotoSync {
   private val peers = ConcurrentHashMap<String, Peer>()
   private val lastExchange = ConcurrentHashMap<String, Long>()
   private val inFlight = ConcurrentHashMap.newKeySet<String>()
-  /** How many deletions of each peer were not believed last time, so it is logged once and not every minute. */
-  private val ignoredDeletions = ConcurrentHashMap<String, Int>()
+  /** Peers without [PhotoSyncIndex.MARK], so each is logged once. */
+  private val notBelieved = ConcurrentHashMap.newKeySet<String>()
   @Volatile private var app: Context? = null
   @Volatile private var library: PhotoSyncLibrary? = null
   private val statusFlow = kotlinx.coroutines.flow.MutableStateFlow(Status())
@@ -182,16 +182,16 @@ internal object PhotoSync {
   }
 
   private fun exchangeBody(context: Context, lib: PhotoSyncLibrary, host: String): JSONObject =
-      JSONObject().put("name", FleetConfig.name(context).take(64)).put("h", host).put("p", FleetConfig.port(context))
-          .put("index", PhotoSyncIndex.encode(lib.index()))
+      PhotoSyncIndex.body(lib.index()).put("name", FleetConfig.name(context).take(64)).put("h", host)
+          .put("p", FleetConfig.port(context))
 
   /** Applies a peer's index: keep its shared deletions, trash what they cover (if on), fetch what we lack. */
   private fun act(context: Context, peer: Peer, theirsJson: JSONObject) {
     val lib = lib(context) ?: return
-    val sent = PhotoSyncIndex.decode(theirsJson.optJSONObject("index")) ?: throw IOException("bad index from ${peer.host}")
-    val theirs = PhotoSyncIndex.believed(sent)
-    val ignored = sent.tombstones.size - theirs.tombstones.size
-    if (ignoredDeletions.put(peer.id, ignored) != ignored && ignored > 0) Log.w(TAG, "$ignored deletion(s) of a Portal not believed")
+    val theirs = PhotoSyncIndex.received(theirsJson) ?: throw IOException("bad index from ${peer.host}")
+    if (!PhotoSyncIndex.judged(theirsJson.opt(PhotoSyncIndex.MARK)) && notBelieved.add(peer.id)) {
+      Log.i(TAG, "a Portal has an older version: its deletions are not followed")
+    }
     // Decide on the album as it is now (a cheap rescan: hashes are cached), never on a stale or
     // not-yet-built index, or we would fetch photos we already hold.
     lib.scan(System.currentTimeMillis(), deletesShared = deletesOn(context))

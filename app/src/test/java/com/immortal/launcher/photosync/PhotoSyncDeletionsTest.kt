@@ -4,6 +4,7 @@ import android.util.Log
 import com.immortal.launcher.photosync.PhotoSyncIndex.Entry
 import com.immortal.launcher.photosync.PhotoSyncIndex.Index
 import com.immortal.launcher.photosync.PhotoSyncIndex.Tombstone
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -24,11 +25,13 @@ class PhotoSyncDeletionsTest {
   /** [index] as another Portal gets it. */
   private fun sent(index: Index): Index = checkNotNull(PhotoSyncIndex.decode(PhotoSyncIndex.encode(index)))
 
-  /** What a Portal with this code moves to the trash on getting [theirs]. */
-  private fun trashedHere(mine: Index, theirs: Index, nowMs: Long): List<String> =
-      PhotoSyncIndex.toTrash(mine, PhotoSyncIndex.believed(sent(theirs)).tombstones, "third", true, nowMs).map { it.name }
+  /** What a Portal with this code moves to the trash on getting [body]. */
+  private fun trashedHere(mine: Index, body: JSONObject, nowMs: Long): List<String> {
+    val theirs = checkNotNull(PhotoSyncIndex.received(JSONObject(body.toString())))
+    return PhotoSyncIndex.toTrash(mine, theirs.tombstones, "third", true, nowMs).map { it.name }
+  }
 
-  /** A Portal with version 1.391, "share deletions" on: how it scanned its album and took a list it was sent. */
+  /** A Portal with version 1.391 or 1.392, "share deletions" on: how it scanned its album and took a list it was sent. */
   private class OldPortal {
     var index = Index(emptyList(), emptyList())
 
@@ -43,6 +46,15 @@ class PhotoSyncDeletionsTest {
 
     fun trashes(theirs: Index, nowMs: Long): List<String> =
         PhotoSyncIndex.toTrash(index, theirs.tombstones, "old", true, nowMs).map { it.name }
+
+    /** Takes over the deletions of [theirs], to pass them on. */
+    fun take(theirs: Index, nowMs: Long) {
+      val trashed = trashes(theirs, nowMs)
+      val tombs = PhotoSyncIndex.mergeTombstones(index, theirs.tombstones, nowMs)
+      index = Index(index.entries.filter { it.name !in trashed }, tombs)
+    }
+
+    fun body(): JSONObject = JSONObject().put("name", "Old").put("index", PhotoSyncIndex.encode(index))
   }
 
   // --- more photos than a list holds ---
@@ -63,6 +75,8 @@ class PhotoSyncDeletionsTest {
     lib.scan(3_000, true)
     assertEquals("one that is gone still counts", listOf(Tombstone(entry("p2000.jpg").hash, 3_000, "me", true)), lib.index().tombstones)
     assertEquals(listOf("p2000.jpg"), old.trashes(sent(lib.index()), 3_000))
+    val same = Index(names(1..2_000).map { entry(it) }, emptyList())
+    assertEquals(listOf("p2000.jpg"), trashedHere(same, PhotoSyncIndex.body(lib.index()), 3_000))
   }
 
   @Test fun whatAnOldPortalDroppedFromItsFullListIsNotDeletedHere() {
@@ -70,13 +84,10 @@ class PhotoSyncDeletionsTest {
     val old = OldPortal().apply { scan(shared, 1_000); scan(shared + (1..5).map { entry("a$it.jpg") }, 2_000) }
     val mine = Index(shared, emptyList())
     assertEquals("it does call them deleted", 4, PhotoSyncIndex.toTrash(mine, old.index.tombstones, "me", true, 3_000).size)
-    assertTrue(trashedHere(mine, old.index, 3_000).isEmpty())
-  }
-
-  @Test fun aDeletionOnAPortalWithRoomInItsListStillCounts() {
-    val shared = names(1..30).map { entry(it) }
-    val old = OldPortal().apply { scan(shared, 1_000); scan(shared.drop(1), 2_000) }
-    assertEquals(listOf("p0001.jpg"), trashedHere(Index(shared, emptyList()), old.index, 3_000))
+    assertTrue(trashedHere(mine, old.body(), 3_000).isEmpty())
+    val between = OldPortal().apply { scan(shared.take(1_000), 1_000); take(sent(old.index), 3_000) }
+    assertTrue(PhotoSyncIndex.toTrash(mine, between.index.tombstones, "me", true, 3_000).isNotEmpty())
+    assertTrue("nor when passed on by another with room", trashedHere(mine, between.body(), 3_000).isEmpty())
   }
 
   @Test fun aPhotoWhoseFileIsThereButBrokenIsNotDeleted() {
@@ -157,7 +168,7 @@ class PhotoSyncDeletionsTest {
       lib.scan(2_000, true)
       assertEquals(names(1..gone), old.trashes(sent(lib.index()), 2_000))
       assertEquals("and believed", names(1..gone),
-          trashedHere(Index(names(1..count).map { entry(it) }, emptyList()), lib.index(), 2_000))
+          trashedHere(Index(names(1..count).map { entry(it) }, emptyList()), PhotoSyncIndex.body(lib.index()), 2_000))
     }
   }
 
@@ -167,17 +178,37 @@ class PhotoSyncDeletionsTest {
     for (left in listOf(null, emptyList(), shared.take(14))) {
       val old = OldPortal().apply { scan(shared, 1_000); scan(left, 2_000) }
       assertTrue(PhotoSyncIndex.toTrash(mine, old.index.tombstones, "me", true, 3_000).size >= 16)
-      assertTrue(trashedHere(mine, old.index, 3_000).isEmpty())
+      assertTrue(trashedHere(mine, old.body(), 3_000).isEmpty())
     }
   }
 
-  @Test fun deletionsOfDifferentScansAreJudgedApart() {
-    val shared = names(1..30).map { entry(it) }
-    val old = OldPortal().apply {
-      scan(shared, 1_000)
-      scan(shared.drop(1), 2_000) // one deleted
-      scan(shared.drop(20), 3_000) // then most of them missing
-    }
-    assertEquals(listOf("p0001.jpg"), trashedHere(Index(shared, emptyList()), old.index, 4_000))
+  @Test fun aNewPhotoAfterTheLossMakesItNoMoreBelievable() {
+    val shared = names(1..18).map { entry(it) }
+    val old = OldPortal().apply { scan(shared, 1_000); scan(null, 2_000); scan(listOf(entry("new.jpg")), 3_000) }
+    val mine = Index(shared, emptyList())
+    assertEquals(18, PhotoSyncIndex.toTrash(mine, old.index.tombstones, "me", true, 4_000).size)
+    assertTrue(trashedHere(mine, old.body(), 4_000).isEmpty())
+  }
+
+  // --- what an older version saved ---
+
+  @Test fun deletionsAnOlderVersionSavedAreKeptButNotShared() {
+    val album = tmp.newFolder("album")
+    names(1..3).forEach { photo(album, it) }
+    val mine = entry("gone.jpg"); val theirs = entry("lost.jpg")
+    val state = File(tmp.root, "state.json")
+    state.writeText("""{"known":[],"cache":{},"tombs":[["${mine.hash}",2000,"me",1],["${theirs.hash}",2000,"old",1]]}""")
+    val lib = library(album)
+    lib.scan(3_000, true)
+    assertEquals(setOf(mine.hash, theirs.hash), lib.index().tombstones.map { it.hash }.toSet())
+    assertTrue(lib.index().tombstones.none { it.shared })
+    val both = Index(listOf(mine, theirs), emptyList())
+    assertTrue(trashedHere(both, PhotoSyncIndex.body(lib.index()), 3_000).isEmpty())
+    assertEquals("what was deleted here isn't fetched again", listOf("lost.jpg"),
+        PhotoSyncIndex.toFetch(lib.index(), both, "me", 3_000).map { it.name })
+    File(album, "p0001.jpg").delete()
+    lib.scan(4_000, true)
+    val restarted = library(album).index().tombstones.filter { it.shared }
+    assertEquals("one of this version stays shared", listOf(Tombstone(entry("p0001.jpg").hash, 4_000, "me", true)), restarted)
   }
 }

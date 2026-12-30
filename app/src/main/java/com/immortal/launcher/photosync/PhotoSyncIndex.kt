@@ -73,18 +73,25 @@ internal object PhotoSyncIndex {
   }
 
   /**
-   * [theirs], as a Portal sent it, without the deletions that can't be trusted: all of them when the list is full, for
-   * older versions count what didn't fit ([MAX_ENTRIES]) as deleted though it is still there. And those of one scan (they
-   * have the same time) when they are [tooManyAtOnce], which older versions share too.
+   * Beside a list that is sent, and in the saved record: every shared deletion in it was judged first ([tooManyAtOnce],
+   * and never a photo whose file is there). Versions up to 1.392 don't have it and ignore it. They also shared photos as
+   * deleted that didn't fit in the list or were on missing storage, and passed on such deletions of others.
    */
-  fun believed(theirs: Index): Index {
-    val full = theirs.entries.size >= MAX_ENTRIES
-    val perScan = theirs.tombstones.filter { it.shared }.groupingBy { it.by to it.at }.eachCount()
-    return theirs.copy(tombstones = theirs.tombstones.filter { t ->
-      val lost = perScan[t.by to t.at] ?: 0
-      !t.shared || (!full && !tooManyAtOnce(lost, theirs.entries.size + lost))
-    })
+  const val MARK = "judged"
+  const val JUDGED = 1
+
+  fun judged(mark: Any?): Boolean = mark == JUDGED
+
+  /** What an exchange sends of [index]. */
+  fun body(index: Index): JSONObject = JSONObject().put(MARK, JUDGED).put("index", encode(index))
+
+  /** The index in a [body] another Portal sent, or null as [decode]. Without the [MARK] no deletion in it counts as shared. */
+  fun received(body: JSONObject): Index? {
+    val theirs = decode(body.optJSONObject("index")) ?: return null
+    return if (judged(body.opt(MARK))) theirs else theirs.copy(tombstones = notShared(theirs.tombstones))
   }
+
+  fun notShared(tombstones: List<Tombstone>): List<Tombstone> = tombstones.map { it.copy(shared = false) }
 
   /**
    * Whether [lost] of [before] photos gone in one scan look like missing storage and not like deleting: all of them, or

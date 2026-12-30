@@ -241,6 +241,10 @@ internal class PhotoSyncLibrary(
     }
     val tombs = rows("tombs")
     tombstones = tombs.mapNotNull(::tombstone)
+    if (!PhotoSyncIndex.judged(parts[PhotoSyncIndex.MARK])) { // of an older version, or broken off
+      tombstones = PhotoSyncIndex.notShared(tombstones)
+      unsaved = true
+    }
     if (damaged || tombstones.size < tombs.size) {
       SavedFiles.keepDamaged(stateFile, TAG)
       unsaved = true
@@ -257,6 +261,7 @@ internal class PhotoSyncLibrary(
         // First: of a file that breaks off, what stands before the break still counts.
         .put("tombs", PhotoSyncIndex.encode(Index(emptyList(), tombstones)).getJSONArray("x"))
         .put("known", JSONArray().apply { known.values.forEach { put(JSONArray().put(it.hash).put(it.name).put(it.size).put(it.seen)) } })
+        .put(PhotoSyncIndex.MARK, PhotoSyncIndex.JUDGED)
         .put("cache", JSONObject().apply { hashCache.forEach { (k, v) -> put(k, v) } })
     unsaved = try {
       stateFile.replaceWith(json.toString().toByteArray())
