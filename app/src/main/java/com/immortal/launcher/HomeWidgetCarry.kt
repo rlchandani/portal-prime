@@ -9,6 +9,7 @@ package com.immortal.launcher
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
@@ -33,8 +34,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -165,14 +171,21 @@ internal fun BoxScope.HomeWidgetCarryOverlay(
   }
   val undo = carry.undo
   if (undo != null) {
-    LaunchedEffect(undo) { delay(UNDO_MS); if (carry.undo == undo) carry.undo = null }
+    // Longer only where Android's accessibility settings ask for more time.
+    val accessibility = LocalAccessibilityManager.current
+    LaunchedEffect(undo) {
+      delay(accessibility?.calculateRecommendedTimeoutMillis(UNDO_MS, containsText = true, containsControls = true) ?: UNDO_MS)
+      if (carry.undo == undo) carry.undo = null
+    }
     Row(Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 18.dp).heightIn(min = 64.dp)
         .clip(RoundedCornerShape(32.dp)).background(Color(0xF21C1E23))
+        // A tap beside the button isn't meant for the widget beneath.
+        .pointerInput(Unit) { detectTapGestures {} }
         .border(1.dp, Color(0xFF555860), RoundedCornerShape(32.dp)).padding(start = 28.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
       // A long name gives way, never the button.
       Text(undo.text, color = Color.White, fontSize = 23.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(1f, fill = false))
+          modifier = Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite })
       Spacer(Modifier.width(16.dp))
       Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
           .tvFocusable(RoundedCornerShape(24.dp), focusScale = 1f, ringColor = Color.White) { carry.undo = null; onUndo(undo) }
