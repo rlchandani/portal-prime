@@ -159,6 +159,7 @@ internal fun CallIncomingScreen(call: ActiveCall, motion: Boolean) {
   val context = LocalContext.current
   val layout = currentLayoutClass()
   if (layout.compact) { CallIncomingCompact(call, motion, layout); return }
+  val avatar = CallsCompactLayout.ring(layout, alarmRinging = callAlarmBarShown()).incomingAvatar.dp
   Box(Modifier.fillMaxSize()) {
     CallRingBackground(call.peer.name, motion)
     Row(Modifier.align(Alignment.TopCenter).padding(top = 40.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -167,7 +168,7 @@ internal fun CallIncomingScreen(call: ActiveCall, motion: Boolean) {
     }
     Column(Modifier.align(Alignment.Center).padding(bottom = 200.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(30.dp)) {
-      CallRipple(280.dp, motion) { CallRoomAvatar(call.peer.name, 280.dp) }
+      CallRipple(avatar, motion) { CallRoomAvatar(call.peer.name, avatar) }
       CallHeadline(call.peer.name, CallingCopy.incomingLine(call), titleSize = 84.sp)
       CallGlassChip(CallingCopy.ANSWER_PRIVACY, "lock")
     }

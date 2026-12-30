@@ -36,6 +36,10 @@ internal object CallAlarm {
   fun snooze(context: Context, ring: AlarmRinging.Ring) { AlarmRinging.snooze(context, fallback = ring) }
 }
 
+/** Whether [CallAlarmBar] takes its height from the call screen now. */
+@Composable
+internal fun callAlarmBarShown(): Boolean = AlarmRinging.ringing.collectAsState().value != null
+
 /** A strip above the call while an alarm rings. It takes its own room, so it covers neither Answer nor Hang up. */
 @Composable
 internal fun CallAlarmBar() {
@@ -45,7 +49,8 @@ internal fun CallAlarmBar() {
   Row(Modifier.fillMaxWidth().height(CallsCompactLayout.ALARM_BAR.dp).background(CallColors.RingBg).padding(horizontal = 24.dp),
       verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
     CallIcon("bell", Color.White, 32.dp)
-    Text(CallAlarm.TITLE, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+    Text(CallAlarm.TITLE, color = Color.White, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold,
+        maxLines = 2, // upright, with large text, the two buttons leave one word per line
         overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
     CallPill(CallAlarm.SNOOZE, { CallAlarm.snooze(context, ring) }, style = CallButtonStyle.GLASS, size = CallButtonSize.SM)
     CallPill(CallAlarm.STOP, { CallAlarm.stop(context) }, style = CallButtonStyle.PRIMARY, size = CallButtonSize.SM)

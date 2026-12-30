@@ -123,8 +123,9 @@ private fun CallLiveCompact(call: ActiveCall, media: CallMedia?, motion: Boolean
   val edge = CallsCompactLayout.edge(layout).dp
   val self = CallsCompactLayout.selfView(layout)
   val ctl = CallsCompactLayout.controls(layout)
+  val alarm = callAlarmBarShown()
   Box(Modifier.fillMaxSize()) {
-    RemoteStage(call, media, motion, avatar = CallsCompactLayout.remoteAvatar(layout).dp,
+    RemoteStage(call, media, motion, avatar = CallsCompactLayout.remoteAvatar(layout, alarm).dp,
         scaling = if (portrait) RendererCommon.ScalingType.SCALE_ASPECT_BALANCED else RendererCommon.ScalingType.SCALE_ASPECT_FILL)
     val liveBar = CallingCopy.liveBar(call.cameraOn, call.micOn)
     val liveDot = CallingCopy.liveDotActive(call.cameraOn, call.micOn)
@@ -144,7 +145,7 @@ private fun CallLiveCompact(call: ActiveCall, media: CallMedia?, motion: Boolean
     CallSelfFrame(media, call.cameraOn, CallingCopy.SELF_LABEL, Modifier.align(Alignment.TopEnd).padding(top = selfTop, end = edge),
         width = self.widthDp.dp, height = self.heightDp.dp)
     if (!dropIn) CallHealthBanner(call, Modifier.align(Alignment.TopCenter).padding(top = edge + 112.dp))
-    ConnectionChip(call, Modifier.align(Alignment.Center), top = CallsCompactLayout.connectionChipOffset(layout).dp)
+    ConnectionChip(call, Modifier.align(Alignment.Center), top = CallsCompactLayout.connectionChipOffset(layout, alarm).dp)
     if (volumeOpen) CallVolumePopover(Modifier.align(Alignment.BottomCenter)
         .padding(start = edge, end = edge, bottom = (ctl.bottom + ctl.height).dp + POPOVER_GAP))
     CompactCallControls(call, ctl, volumeOpen, onVolume, onFraming = { toast.show("Portal frames you automatically", "follow") },

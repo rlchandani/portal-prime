@@ -161,6 +161,9 @@ private fun AlarmRingScreen(label: String, preview: Boolean, previewTime: String
       delay(1000)
     }
   }
+  val calls by CallNow.flow.collectAsState()
+  val call = if (preview) null else calls.call
+  val sizes = AlarmRingLayout.of(currentLayoutClass(), inCall = call != null)
   val timeFmt = remember(use24) { SimpleDateFormat(if (use24) "HH:mm" else "h:mm a", Locale.getDefault()) }
 
   Box(
@@ -169,6 +172,7 @@ private fun AlarmRingScreen(label: String, preview: Boolean, previewTime: String
   ) {
     Column(Modifier.fillMaxSize()) {
     ToolsDisplayHeader("‹ Alarm", if (preview) "Alarm preview" else label, onDismiss)
+    if (call != null) AlarmCallBar(call)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -177,7 +181,7 @@ private fun AlarmRingScreen(label: String, preview: Boolean, previewTime: String
       Text(
           text = if (preview) previewTime else timeFmt.format(now),
           color = Color.White,
-          fontSize = 112.sp,
+          fontSize = sizes.clock.sp,
           fontWeight = FontWeight.Medium,
           textAlign = TextAlign.Center,
       )
@@ -187,12 +191,14 @@ private fun AlarmRingScreen(label: String, preview: Boolean, previewTime: String
           color = Color(0xCCFFFFFF),
           fontSize = 30.sp,
           textAlign = TextAlign.Center,
+          maxLines = sizes.labelLines,
+          overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
       )
       if (preview) ToolsText("Preview only · no sound or real alarm scheduled", true, Modifier.padding(top = 20.dp))
       // What arrived meanwhile. Above the buttons and at most two short lines, so it never covers or moves past them.
       val notes by RingNotes.notes.collectAsState()
       val waiting = if (preview) emptyList() else remember(notes, now) { RingNotes.shown(notes, MonotonicMs.now()) }
-      waiting.forEach { line ->
+      waiting.take(sizes.notes).forEach { line ->
         Text(line, color = ApprovedToolsPalette.accent, fontSize = 30.sp, lineHeight = 38.sp, maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 16.dp))
