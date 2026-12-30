@@ -39,6 +39,7 @@ class SettingScopeTest {
         "alarmskip.enabled", "noteonhome.enabled", "weatherfull.enabled",
         "newssource.enabled",
         "calendarweek.enabled",
+        "tomorrowcard.enabled",
         "reminderlater.enabled")
     val scopes = all.toMap()
     local.forEach { key ->

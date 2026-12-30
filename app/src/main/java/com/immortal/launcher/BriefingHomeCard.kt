@@ -63,33 +63,53 @@ internal fun BriefingHomeCard(modifier: Modifier = Modifier) {
   // derivedStateOf so indicator and camera states never recompose the card; only a new owner does.
   val whosThere = rememberWhosThereUi()
   val owner = remember { derivedStateOf { BriefingPersonalPolicy.owner(whosThere.value) } }.value
+  HomeGreetingCard(
+      title = owner?.let { BriefingCopy.greeting(BriefingCopy.CARD_TITLE, it.name) } ?: BriefingCopy.CARD_TITLE,
+      subtitle = if (owner != null) BriefingCopy.PERSONAL_SUBTITLE else BriefingCopy.CARD_SUBTITLE,
+      openLabel = owner?.let { "Open ${it.name}'s morning briefing" } ?: "Open the morning briefing",
+      hideLabel = "Hide Good morning for today",
+      onOpen = { BriefingActivity.open(context, owner?.id) },
+      onHide = {
+        dismissCard(context)
+        refresh++
+      },
+      modifier = modifier) {
+    if (owner != null) WhosThereAvatar(owner, 40.dp)
+    else ApprovedHomeIcon("sun", Modifier.size(40.dp), ApprovedHomePalette.Accent)
+  }
+}
+
+/** The card beside the Home greeting: [icon], two lines and an X. Good morning and Tomorrow share it. */
+@Composable
+internal fun HomeGreetingCard(
+    title: String,
+    subtitle: String,
+    openLabel: String,
+    hideLabel: String,
+    onOpen: () -> Unit,
+    onHide: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: @Composable () -> Unit,
+) {
   val shape = RoundedCornerShape(CardHeight / 2)
   ApprovedHomeSurface(modifier.widthIn(max = CardMaxWidth).heightIn(min = CardHeight), radius = CardHeight / 2) {
     Row(Modifier.padding(start = 8.dp, end = 12.dp).heightIn(min = CardHeight),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       Row(Modifier.weight(1f, fill = false).heightIn(min = CardHeight)
-          .tvFocusable(shape, focusScale = 1f, ringColor = ApprovedHomePalette.Accent) { BriefingActivity.open(context, owner?.id) }
-          .semantics(mergeDescendants = true) {
-            contentDescription = owner?.let { "Open ${it.name}'s morning briefing" } ?: "Open the morning briefing"
-          }
+          .tvFocusable(shape, focusScale = 1f, ringColor = ApprovedHomePalette.Accent, onClick = onOpen)
+          .semantics(mergeDescendants = true) { contentDescription = openLabel }
           .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (owner != null) WhosThereAvatar(owner, 40.dp)
-        else ApprovedHomeIcon("sun", Modifier.size(40.dp), ApprovedHomePalette.Accent)
+        icon()
         Column(Modifier.padding(start = 16.dp)) {
-          Text(owner?.let { BriefingCopy.greeting(BriefingCopy.CARD_TITLE, it.name) } ?: BriefingCopy.CARD_TITLE,
-              color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 32.sp,
+          Text(title, color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 32.sp,
               fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-          Text(if (owner != null) BriefingCopy.PERSONAL_SUBTITLE else BriefingCopy.CARD_SUBTITLE,
-              color = ApprovedHomePalette.Secondary, fontSize = 20.sp,
+          Text(subtitle, color = ApprovedHomePalette.Secondary, fontSize = 20.sp,
               lineHeight = 26.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
       }
       Box(Modifier.size(CloseTarget)
-          .tvFocusable(CircleShape, focusScale = 1f, ringColor = ApprovedHomePalette.Accent) {
-            dismissCard(context)
-            refresh++
-          }
-          .semantics { contentDescription = "Hide Good morning for today" },
+          .tvFocusable(CircleShape, focusScale = 1f, ringColor = ApprovedHomePalette.Accent, onClick = onHide)
+          .semantics { contentDescription = hideLabel },
           contentAlignment = Alignment.Center) {
         ApprovedHomeIcon("close", Modifier.size(26.dp))
       }

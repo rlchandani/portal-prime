@@ -158,6 +158,13 @@ object FeatureRegistry {
           stage = FeatureStage.EXPERIMENTAL,
           note = "Automated tests cover it; nobody has opened it on a Portal yet.")
 
+  val TOMORROW_CARD =
+      FeatureStatus(
+          id = "tomorrow_card",
+          title = "Tomorrow card in the evening",
+          stage = FeatureStage.EXPERIMENTAL,
+          note = "Automated tests cover it; nobody has opened it on a Portal yet.")
+
   val REMINDER_LATER =
       FeatureStatus(
           id = "reminder_later",
@@ -172,6 +179,7 @@ object FeatureRegistry {
           WEATHER_FULL,
           NEWS_SOURCE,
           CALENDAR_WEEK,
+          TOMORROW_CARD,
           REMINDER_LATER)
 
   /** Not a registered switch (someone has to use, add or allow them here); their status is shown where they are found. */
