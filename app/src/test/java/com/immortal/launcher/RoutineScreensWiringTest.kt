@@ -28,6 +28,27 @@ class RoutineScreensWiringTest {
 
   private fun assertHas(text: String, vararg parts: String) = parts.forEach { assertTrue("missing: $it", it in text) }
 
+  @Test fun theHomeCardShowsThePickedRoutinesAndNotTheEarliestThree() {
+    val card = function(source("RoutinesHomeWidget.kt"), "RoutinesHomeWidget")
+    assertHas(card, "val list = remember(read, now) { RoutinesCardPick.pick(read.routines, runs, now) }",
+        "list.forEach { r -> WidgetRow(r,")
+    assertFalse("the card sorts for itself", "sortedBy" in card || ".take(" in card)
+  }
+
+  @Test fun theTakeoverAsksTheScreenAndLaysEveryPartOutUpright() {
+    val source = source("RoutineTakeoverScreen.kt")
+    val takeover = function(source, "RoutineTakeover")
+    assertHas(takeover, "val upright = RoutineTakeoverLayout.upright(currentLayoutClass())", "if (upright) UprightHeader(",
+        "TimeBar(line, upright)", "CardGrid(r, ticked, screen.lastTick, upright,", "Footer(r, ticked, screen.preview, upright,",
+        "if (upright) hint?.let { HintBubble(")
+    assertHas(function(source, "UprightHeader"), "RoutineTakeoverLayout.name(", "RoutineTakeoverLayout.tabs(", "keys.chunked(tabs.perRow)")
+    assertHas(function(source, "TimeBar"), "if (upright) {")
+    assertHas(function(source, "CardGrid"), "RoutineTakeoverLayout.grid(upright, maxWidth.value, maxHeight.value, r.cards.size)",
+        "r.cards.chunked(grid.columns)")
+    assertHas(function(source, "PictureCard"), "RoutineTakeoverLayout.label(grid, c.label, fontScale)", "fontSize = label.sp.sp")
+    assertHas(function(source, "Footer"), "if (upright) Column(", "if (!upright) hint?.let {")
+  }
+
   @Test fun uprightTheChimeCoversTheTimeBarAndNotTheChildrensTabs() {
     val takeover = function(source("RoutineTakeoverScreen.kt"), "RoutineTakeover")
     assertHas(takeover,
