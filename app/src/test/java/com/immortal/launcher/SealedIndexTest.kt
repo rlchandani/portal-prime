@@ -159,4 +159,26 @@ class SealedIndexTest {
       restart()
     }
   }
+
+  @Test fun `a clock behind at boot deletes no message that waits for a phone`() {
+    fun restart() = CallPhoneOutbox::class.java.getDeclaredField("cache").apply { isAccessible = true }.set(CallPhoneOutbox, null)
+    val context = PrefsPortal(folder.root).context
+    val dir = CallPhoneOutbox.dir(context)
+    val m = PhoneOutMessage("%016x".format(1), "ph0123456789abcdef", "Kitchen", 5_000, CallMessageCrypto.sealedLength(1_000), 1, false, now)
+    val file = sealed(dir, m.id, ".hpt")
+    val unlisted = sealed(dir, "%016x".format(2), ".hpt")
+    File(dir, "index.json").writeText(PhoneOutbox.encode(listOf(m)))
+    restart()
+    try {
+      for (behind in listOf(0L, SavedRows.CLOCK_SET_MS - 1)) CallPhoneOutbox.prune(context, behind)
+      assertEquals(listOf(m), CallPhoneOutbox.list(context))
+      assertTrue(file.exists() && unlisted.exists())
+      CallPhoneOutbox.prune(context, now)
+      assertEquals("The clock is set: as before", listOf(true, false), listOf(file, unlisted).map { it.exists() })
+      CallPhoneOutbox.prune(context, now + 8 * day)
+      assertFalse(file.exists())
+    } finally {
+      restart()
+    }
+  }
 }
