@@ -166,9 +166,13 @@ internal fun CustomTimerDialog(onStart: (name: String, durationMs: Long) -> Unit
     }
     val steppers: @Composable () -> Unit = {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-        DurationStepper("min", minutes, step = 1) { minutes = (minutes + it).coerceIn(0, 180) }
+        DurationStepper("min", minutes, step = 1, onHeld = { up, done ->
+          HoldSteps.minutes(minutes, up, done)?.let { minutes = it } != null
+        }) { minutes = (minutes + it).coerceIn(0, HoldSteps.MAX_MINUTES) }
         Text(":", color = ApprovedHomePalette.Text, fontSize = 48.sp, lineHeight = 60.sp)
-        DurationStepper("sec", seconds, step = 5) { seconds = (seconds + it + 60) % 60 }
+        DurationStepper("sec", seconds, step = HoldSteps.SECOND_STEP, onHeld = { up, done ->
+          HoldSteps.seconds(seconds, up, done)?.let { seconds = it } != null
+        }) { seconds = (seconds + it + 60) % 60 }
       }
     }
     if (currentLayoutClass().compactLandscape) {
@@ -183,8 +187,11 @@ internal fun CustomTimerDialog(onStart: (name: String, durationMs: Long) -> Unit
   }
 }
 
+/** A tap changes [value] by [step]; [onHeld] is asked for each step while a button is held, false when there is none. */
 @Composable
-private fun DurationStepper(label: String, value: Int, step: Int, onChange: (Int) -> Unit) {
+private fun DurationStepper(
+    label: String, value: Int, step: Int, onHeld: (up: Boolean, done: Int) -> Boolean, onChange: (Int) -> Unit,
+) {
   Column(horizontalAlignment = Alignment.CenterHorizontally) {
     Text(label.uppercase(Locale.getDefault()), color = ApprovedHomePalette.Secondary,
         fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium)
@@ -193,20 +200,20 @@ private fun DurationStepper(label: String, value: Int, step: Int, onChange: (Int
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      StepButton("−") { onChange(-step) }
+      StepButton("−", onHeld = { onHeld(false, it) }) { onChange(-step) }
       Text("%02d".format(value), color = ApprovedHomePalette.Text, fontSize = 48.sp,
           lineHeight = 60.sp, fontWeight = FontWeight.Normal)
-      StepButton("+") { onChange(step) }
+      StepButton("+", onHeld = { onHeld(true, it) }) { onChange(step) }
     }
   }
 }
 
 @Composable
-private fun StepButton(label: String, onClick: () -> Unit) {
+private fun StepButton(label: String, onHeld: (done: Int) -> Boolean, onClick: () -> Unit) {
   Surface(
       color = ApprovedHomePalette.Chrome,
       shape = RoundedCornerShape(16.dp),
-      modifier = Modifier.size(68.dp).tvFocusable(RoundedCornerShape(16.dp)) { onClick() },
+      modifier = Modifier.size(68.dp).repeatWhileHeld(onHeld).tvFocusable(RoundedCornerShape(16.dp)) { onClick() },
   ) {
     Box(contentAlignment = Alignment.Center) {
       Text(label, color = ApprovedHomePalette.Accent, fontSize = 26.sp, lineHeight = 35.sp)
