@@ -303,12 +303,12 @@ internal class FleetBackupRoutes(
       .put("list", counts[LIST] ?: 0).put("reminders", counts[REMINDERS] ?: 0)
 
   /** How to restore one store, and how many entries that would bring back ([BroughtBack]; 0 when nobody asked for it). */
-  private class Step(val deletedHere: () -> Int, val run: () -> Restored)
+  internal class Step(val deletedHere: () -> Int, val run: () -> Restored)
 
   /** One store restored: [RestoredEntries] of it, how many it brought back, and what puts back what it had. */
-  private class Restored(val newerElsewhere: Int, val broughtBack: Int, val undo: () -> Unit)
+  internal class Restored(val newerElsewhere: Int, val broughtBack: Int, val undo: () -> Unit)
 
-  private class Written(val applied: JSONObject, val newerElsewhere: Int, val broughtBack: Map<String, Int>)
+  internal class Written(val applied: JSONObject, val newerElsewhere: Int, val broughtBack: Map<String, Int>)
 
   /**
    * How to restore those of [files] a store keeps in memory: through the store, or it would go on showing its old
@@ -316,7 +316,7 @@ internal class FleetBackupRoutes(
    * Reminders come last: once restored, those already due are over, and nothing after them can fail and call them back.
    * [by]: this Portal, when what was deleted here is to come back; else null.
    */
-  private fun storesOf(files: Map<String, ByteArray>, madeMs: Long, by: String?): Map<String, Step> {
+  internal fun storesOf(files: Map<String, ByteArray>, madeMs: Long, by: String?): Map<String, Step> {
     val steps = LinkedHashMap<String, Step>()
     for (path in listOf(CHORES, LIST, REMINDERS)) {
       val bytes = files[path] ?: continue
@@ -365,7 +365,7 @@ internal class FleetBackupRoutes(
    * Writes [plan]. Every input is already validated, so a failure here is a storage failure; what was written before it
    * is then put back, the last first. A part that can't be is told apart: `restore_incomplete`, and not just failed.
    */
-  private fun write(plan: FleetBackupArchive.Plan, stores: Map<String, Step>): Written {
+  internal fun write(plan: FleetBackupArchive.Plan, stores: Map<String, Step>): Written {
     val undo = ArrayList<() -> Unit>()
     try {
       return write(plan, stores, undo)
@@ -420,7 +420,12 @@ internal class FleetBackupRoutes(
       }
       RemoteCompanionStore.forgetCachedId()
     }
-    // Last: these are on screen, and on their way to the other Portals, at once.
+    if (plan.household.isNotEmpty()) {
+      val before = platform.household(context).filterKeys { it in plan.household }
+      undo.add { platform.applyHousehold(context, before) }
+    }
+    val settings = if (plan.household.isEmpty()) 0 else platform.applyHousehold(context, plan.household).size
+    // After all else that can fail: these are on screen, and on their way to the other Portals, at once.
     var newer = 0
     val back = HashMap<String, Int>()
     for ((path, step) in stores) {
@@ -429,11 +434,6 @@ internal class FleetBackupRoutes(
       newer += restored.newerElsewhere
       back[path] = restored.broughtBack
     }
-    if (plan.household.isNotEmpty()) {
-      val before = platform.household(context).filterKeys { it in plan.household }
-      undo.add { platform.applyHousehold(context, before) }
-    }
-    val settings = if (plan.household.isEmpty()) 0 else platform.applyHousehold(context, plan.household).size
     // Last, as it can't be undone. Restored reminders tell it themselves.
     if (ReminderAlerts.PREFS in plan.prefs && REMINDERS !in stores) platform.announcementsRestored(context)
     return Written(JSONObject().put("prefFiles", prefFiles).put("dataFiles", plan.files.size)

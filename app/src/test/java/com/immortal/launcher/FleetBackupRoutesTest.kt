@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.security.KeyFactory
 import java.security.KeyPair
@@ -43,6 +44,7 @@ class FleetBackupRoutesTest {
   private val appliedHousehold = ArrayList<Map<String, Any>>()
 
   private var announcementsRestored = 0
+  private var householdFails = false // once
 
   private val platform = object : FleetBackupRoutes.Platform {
     override fun androidId(c: Context) = androidId
@@ -53,6 +55,7 @@ class FleetBackupRoutesTest {
     override fun household(c: Context): Map<String, Any> = HashMap(household)
     override fun householdWellFormed(key: String, value: Any?) = value.takeIf { key.startsWith("screensaver.") }
     override fun applyHousehold(c: Context, values: Map<String, Any>): Set<String> {
+      if (householdFails) { householdFails = false; throw IOException("disk full") }
       appliedHousehold.add(values)
       return values.keys
     }
@@ -431,6 +434,25 @@ class FleetBackupRoutesTest {
     assertEquals(longer, savedList())
     StoresOnDisk.saved()
     assertEquals(fewer, ChoreCodec.decodeState(JSONObject(choresFile.readText())))
+  }
+
+  /** No import has both today; the order must hold all the same. */
+  @Test fun whenTheHouseholdSettingsFailNoOtherPortalHearsOfTheRestore() {
+    seedPortal()
+    onDisk { HouseholdListStore.edit(context) { HouseholdListOps.remove(it, MILK.items.keys.single(), "Living", 2_000L) } }
+    val deleted = list()
+    val told = ArrayList<HouseholdListState>()
+    HouseholdListStore.setListener { _, _, after, _ -> told += after }
+    val plan = FleetBackupArchive.Plan(mapOf(ReminderAlerts.PREFS to emptyMap<String, FleetBackupArchive.PrefValue>()),
+        mapOf("files/household_list.json" to json(MILK).toByteArray()), mapOf("screensaver.shuffle" to false), emptyList())
+    householdFails = true
+    assertTrue(onDisk { runCatching { routes.write(plan, routes.storesOf(plan.files, 1_000L, "Kitchen")) } }.isFailure)
+    assertEquals(emptyList<HouseholdListState>(), told)
+    assertEquals(deleted, list())
+    assertEquals("Reminders still due may ring", 0, announcementsRestored)
+    onDisk { routes.write(plan, routes.storesOf(plan.files, 1_000L, "Kitchen")) }
+    assertEquals(1, told.single().live().size)
+    assertEquals(1, announcementsRestored)
   }
 
   @Test fun aBackupMadeWhileTheAlarmsCouldNotBeReadErasesNone() {
