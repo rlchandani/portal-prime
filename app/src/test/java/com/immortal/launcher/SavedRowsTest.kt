@@ -9,6 +9,7 @@ package com.immortal.launcher
 
 import android.content.Context
 import android.util.Log
+import com.immortal.launcher.jarvis.HomeRoutines
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -305,6 +306,22 @@ class SavedRowsTest {
       store.logged { save(store.context) }
       assertEquals(key, raw, store.aside())
       assertEquals(key, if (key == "grid_slots") """["app:a","","","app:b"]""" else """["app:a","app:b"]""", store.saved())
+    }
+  }
+
+  @Test fun `a damaged voice routine costs only itself`() {
+    fun entry(name: String) = """{"name":"$name","steps":["close the blinds"]}"""
+    val raw = "[" + entry("Secret film") + """,{"name":"Broken"},""" + entry("Reading") + "]"
+    val store = Store("immortal_home_routines", "routines", raw)
+    store.logged { log ->
+      val read = HomeRoutines.load(store.context)
+      assertEquals(listOf("Secret film", "Reading"), read.map { it.name })
+      HomeRoutines.save(store.context, read + read[0].copy(name = "Lunch"))
+      assertEquals(raw, store.aside())
+      assertFalse(log.single(), log.single().contains("Secret"))
+      HomeRoutines.save(store.context, read.drop(1))
+      assertNull(store.aside())
+      assertEquals(listOf("Reading"), HomeRoutines.load(store.context).map { it.name })
     }
   }
 

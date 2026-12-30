@@ -37,6 +37,7 @@ internal object SavedRows {
       "immortal_crypto" to "coins",
       "immortal_stocks" to "tickers",
       "immortal_options" to "tickers",
+      "immortal_home_routines" to "routines",
       "immortal_home_widgets" to "widgets",
       "immortal_layout" to "assignments",
       "immortal_layout" to "home_order",
