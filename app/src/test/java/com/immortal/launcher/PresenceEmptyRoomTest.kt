@@ -211,6 +211,24 @@ class PresenceEmptyRoomTest {
         entity.payload(presenceAfterScreenOn(PresenceHub.current, confident = false)) { lit })
   }
 
+  /** Somebody the camera missed touches the screen, it goes dark, and much later it lights up again. */
+  @Test fun litAgainAfterADarkScreenItTakesATouchToSayOn() = onAPinnedFrame { context ->
+    PresenceHub.onMetaPresence(context, present = false)
+    PresenceHub.onTouched(context)
+    assertEquals("ON", homeAssistant())
+    lit = false
+    PresenceHub.onDreamStopped(context, DreamStopVerdict.SLEEP)
+    pass(minutes = 15)
+    assertEquals("OFF", homeAssistant())
+    lit = true
+    PresenceHub.onAppFocused(context)
+    assertEquals("light alone is no sign of anybody", "OFF", homeAssistant())
+    PresenceHub.onTouched(context)
+    assertEquals("the first touch is", "ON", homeAssistant())
+    pass(minutes = 14)
+    assertEquals("ON", homeAssistant())
+  }
+
   /** "Lights off after 15 minutes empty" at bedtime: the screen going dark must not restart that. */
   @Test fun aSureNobodyStaysOffWhenTheScreenGoesDark() {
     assertEquals("OFF", entity.payload(nobody) { true })

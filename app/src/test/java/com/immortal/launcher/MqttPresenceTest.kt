@@ -32,6 +32,8 @@ class MqttPresenceTest {
 
   private val somebody = state(Presence.PRESENT, sure = true)
   private val nobody = state(Presence.ABSENT, sure = true)
+  /** Worked out from the screen going dark, where it follows presence. */
+  private val switchedOff = state(Presence.ABSENT, sure = true, screen = ScreenState.OFF).copy(source = PresenceSource.PROXY)
   private val unsure = state(Presence.ABSENT, sure = false)
   private val unknown = state(Presence.UNKNOWN, sure = false)
 
@@ -54,6 +56,19 @@ class MqttPresenceTest {
     assertEquals("a dark screen", "OFF", MqttPresence { false }.payload(unknown) { false })
   }
 
+  /** By hand, by the sleep timer or from Home Assistant: all look the same here. */
+  @Test fun switchingTheScreenOffIsNoOffWhileTheCameraSeesSomebody() {
+    var sees = true
+    val entity = MqttPresence { sees }
+    assertEquals("ON", entity.payload(somebody) { true })
+    assertEquals("ON", entity.payload(switchedOff) { false })
+    assertEquals("the screen is lit again", "ON", entity.payload(switchedOff) { true })
+    assertEquals("the camera's own nobody", "OFF", entity.payload(nobody) { false })
+    assertEquals("ON", entity.payload(switchedOff) { false })
+    sees = false
+    assertEquals("it sees nobody any more", "OFF", entity.payload(switchedOff) { false })
+  }
+
   @Test fun aDarkScreenEndsADoubtAndLightDoesNotBringItBack() {
     val entity = MqttPresence { false }
     assertEquals(listOf("ON", "ON"), answers(somebody, unsure, entity = entity))
@@ -64,7 +79,7 @@ class MqttPresenceTest {
 
   /** 20,000 ways through five states, screen lit or dark, the camera seeing somebody or not. */
   @Test fun offAfterOnAlwaysHasAReason() {
-    val steps = listOf(somebody, nobody, unsure, unknown).flatMap { st -> listOf(true, false).flatMap { lit ->
+    val steps = listOf(somebody, nobody, switchedOff, unsure, unknown).flatMap { st -> listOf(true, false).flatMap { lit ->
       listOf(true, false).map { sees -> Triple(st, lit, sees) } } }
     val random = java.util.Random(7L)
     repeat(20_000) {
@@ -76,7 +91,7 @@ class MqttPresenceTest {
         sees = camera
         val now = entity.payload(st) { lit }
         assertTrue("$now after $way", now == "ON" || now == "OFF")
-        if (before == "ON" && now == "OFF") assertTrue("$way", st == nobody || (!lit && !sees))
+        if (before == "ON" && now == "OFF") assertTrue("$way", st == nobody || (!sees && (!lit || st == switchedOff)))
         if (st == somebody) assertEquals("$way", "ON", now)
         if (st == nobody) assertEquals("$way", "OFF", now)
         before = now
@@ -97,7 +112,8 @@ class MqttPresenceTest {
     val client = Mockito.mock(MqttClient::class.java)
     val said = CopyOnWriteArrayList<String>()
     Mockito.doAnswer {
-      if (it.getArgument<String>(0).endsWith("presence/state")) said += it.getArgument<String>(1)
+      val topic = it.getArgument<String>(0)
+      if (topic.endsWith("presence/state") || topic.endsWith("/availability")) said += it.getArgument<String>(1)
       null
     }.`when`(client).publish(Mockito.anyString(), Mockito.anyString(), Mockito.anyBoolean())
     Mockito.mockStatic(Log::class.java).use { Mockito.mockStatic(Looper::class.java).use { loops ->
@@ -129,6 +145,16 @@ class MqttPresenceTest {
       settle(publisher)
       assertEquals(listOf(answer), said)
     }
+  }
+
+  /** The broker kept the answer from before the connection was lost; "online" would show it as current. */
+  @Test fun theAnswerIsSentBeforeOnline() = publisher { publisher, connect, said ->
+    connect()
+    MqttPublisher::class.java.getDeclaredMethod("announce", MqttClient::class.java).apply { isAccessible = true }
+        .invoke(publisher, field("client").get(publisher))
+    assertEquals("$said", 2, said.size)
+    assertTrue("$said", said.first() in setOf("ON", "OFF"))
+    assertEquals("online", said.last())
   }
 
   @Test fun itListensFromStartToStopAndNotOnlyWhileConnected() = publisher { publisher, _, _ ->

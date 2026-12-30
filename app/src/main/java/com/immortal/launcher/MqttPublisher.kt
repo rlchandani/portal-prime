@@ -44,11 +44,11 @@ object MqttStatus {
 /**
  * The presence entity's `source` attribute: `portal` is Meta's camera-based detector, `proxy` the
  * dream/sleep/touch inference, `screen` the "is the panel on" guess used while neither has an answer.
- * [cameraSees]: the detector sees somebody, which counts also when the state says nothing ([MqttPresence]).
+ * [cameraSees]: the detector sees somebody, which holds ON whatever the screen makes of it ([MqttPresence]).
  */
 internal fun mqttPresenceSource(st: PresenceState, cameraSees: Boolean = false): String =
     when {
-      st.presence == Presence.UNKNOWN && cameraSees -> "portal"
+      cameraSees && st.presence != Presence.PRESENT -> "portal"
       st.presence == Presence.UNKNOWN -> "screen"
       st.source == PresenceSource.PORTAL -> "portal"
       else -> "proxy"
@@ -317,6 +317,8 @@ class MqttPublisher(private val appContext: Context) {
   private fun announce(c: MqttClient) {
     publishDiscovery(c)
     syncExtras(c)
+    // Before "online": the broker still has the value from before the connection was lost, and it would show as current.
+    publishPresence(PresenceHub.current)
     c.publish("$base/availability", "online", retain = true)
     c.subscribe("$base/+/set")
   }
@@ -363,8 +365,7 @@ class MqttPublisher(private val appContext: Context) {
       }
 
   private fun attach() {
-    outbox.send { publishPresence(PresenceHub.current) }
-    // addListener replays the current state immediately, so this also does the initial publish.
+    // Presence went out with [announce]. addListener replays the current state immediately: the initial publish.
     NowPlayingHub.addListener(nowPlayingListener)
     val r =
         object : BroadcastReceiver() {

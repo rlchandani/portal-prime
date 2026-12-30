@@ -21,11 +21,14 @@ internal class MqttPresence(private val cameraSees: () -> Boolean = { PresenceHu
   fun payload(st: PresenceState, screenOn: () -> Boolean): String {
     val now = when {
       st.presence == Presence.PRESENT -> true
-      st.presence == Presence.ABSENT && st.confident -> false
-      // Unsure from here on. A dark screen says nothing against somebody the camera still sees.
+      st.confident && cameraSaysNobody(st) -> false
+      // A screen that goes dark (by hand, by a timer, from Home Assistant) says nothing against somebody the camera sees.
       cameraSees() -> true
+      st.presence == Presence.ABSENT && st.confident -> false
+      // Unsure from here on.
       !screenOn() -> false
-      // The camera's "nobody" is in doubt: neither it nor the doubt is reason enough for another answer.
+      // "Nobody" is in doubt: neither it nor the doubt is reason enough for another answer. After a dark screen that means
+      // OFF until a touch: light alone is no sign of anybody.
       st.presence == Presence.ABSENT -> somebody ?: true
       else -> true // nothing is known: the panel is in use
     }
