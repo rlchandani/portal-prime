@@ -33,7 +33,7 @@ and is fully navigable by remote on the [Portal TV](portal-tv.md).
   tap on the Calendar card: the events of the next 7 days with their end time and place, from the feed the card already
   read. Like the card it is hidden while guests are here, and it closes when a personal or Family Home appears. An event
   marked private always shows as "Private" with only its time. Marked private means: its title starts with the word
-  "Private" or a 🔒, or has the tag `#private`, in capitals or not. A calendar app's own "private" setting is not read.
+  "Private", also after a name ("Maya: Private: dentist"), or has a 🔒 or the tag `#private` anywhere. A calendar app's own "private" setting is not read.
 - **Later buttons on a due reminder** (**Settings → Home Screen**, off by default, Experimental, per Portal) adds
   "In 10 min" and "In an hour" to the banner of a due reminder, wherever that banner may show the title. The new time
   goes to every Portal and the phone, and the reminder announces itself again then by the usual rules.
