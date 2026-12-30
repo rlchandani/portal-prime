@@ -52,8 +52,7 @@ internal object ChoreStore {
       if (loaded) return
       val app = context.applicationContext
       val read = runCatching { read(app) }.onFailure {
-        Log.w(TAG, "saved chores unreadable; set aside, starting empty", it)
-        runCatching { File(app.filesDir, FILE).renameTo(File(app.filesDir, "$FILE.unreadable")) }
+        SavedFiles.setAside(File(app.filesDir, FILE), TAG, it)
       }
       flow.value = read.getOrNull()?.let { ChoreOps.prune(it, today()) } ?: ChoreState()
       loaded = true
@@ -93,7 +92,15 @@ internal object ChoreStore {
   private fun read(context: Context): ChoreState? {
     val f = file(context)
     if (!f.baseFile.exists()) return null
-    return ChoreCodec.decodeState(JSONObject(String(f.readFully(), Charsets.UTF_8))) ?: error("saved chores failed validation")
+    return decode(f.baseFile, f.readFully())
+  }
+
+  /** A damaged entry is left out whole; the file with it is kept before the next save. */
+  internal fun decode(file: File, bytes: ByteArray): ChoreState {
+    val json = JSONObject(String(bytes, Charsets.UTF_8))
+    val state = ChoreCodec.decodeState(json) ?: error("saved chores failed validation")
+    if (ChoreCodec.hasDamage(json, state)) SavedFiles.keepDamaged(file, TAG)
+    return state
   }
 
   private fun persist(context: Context, s: ChoreState) {

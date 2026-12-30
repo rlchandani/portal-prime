@@ -243,6 +243,12 @@ private fun loadFolderPhoto(folder: String, settings: ScreensaverConfig.Settings
   }
 }
 
+/** The photo worker loads one photo at a time, so one name is enough. */
+internal fun homePhotoCopy(context: Context) = File(context.cacheDir, "home_photo_copy")
+
+/** Network photos over the limit (host, share, path): not downloaded again until the next start. */
+private val tooLongPhotos: MutableSet<List<String?>> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
 private fun loadSmbPhoto(context: Context, settings: ScreensaverConfig.Settings, hour: Long): HomePhotoPick? {
   val smb = SmbSource(settings.smbHost.orEmpty(), settings.smbShare.orEmpty(),
       settings.smbPath.orEmpty(), settings.smbUser.orEmpty(), settings.smbPass.orEmpty())
@@ -250,8 +256,10 @@ private fun loadSmbPhoto(context: Context, settings: ScreensaverConfig.Settings,
     PhotoSourceWork.onClose { smb.close() }
     if (!smb.connect()) return null
     return pickFirst(smb.listImages(cap = SOURCE_CAP), hour, HomePhotoMemory.sourceName(settings)) { path ->
-      // The photo worker loads one photo at a time, so one name is enough and a leftover is written over.
-      smb.openStream(path)?.let { NetworkPhotoCopy.of(it, File(context.cacheDir, "home_photo_copy"), decode = ::decodeHomePhoto) }
+      val photo = listOf(settings.smbHost, settings.smbShare, path)
+      if (photo in tooLongPhotos) null
+      else NetworkPhotoCopy.of({ smb.openStream(path) }, homePhotoCopy(context),
+          tooLong = { tooLongPhotos += photo }, decode = ::decodeHomePhoto)
     }
   } finally { smb.close() }
 }

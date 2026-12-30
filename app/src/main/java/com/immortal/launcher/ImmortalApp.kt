@@ -186,6 +186,8 @@ class ImmortalApp : Application() {
       StartupStep("Mqtt") { MqttService.sync(this) },
       // Baseline profile for OTA installs, well after startup (replaces androidx's initializer).
       StartupStep("ProfileInstall") { BackgroundProfileInstall.schedule(this) },
+      // Damaged lists kept beside the good ones for 30 days, and a photo copy left by a killed process.
+      StartupStep("LeftoverCleanup") { LeftoverCleanup.start(this) },
       // First Music/Calls open and screensaver start: their one-time store loads, off main.
       StartupStep("FirstOpenWarmup") { FirstOpenWarmup.start(this) },
   )

@@ -53,10 +53,11 @@ object TimerConfig {
       endAtMillis = o.getLong("end"),
   )
 
-  private fun keepDamaged(context: Context) = SavedRows.keepDamaged(prefs(context), KEY, TAG, ::timer)
+  private fun keepDamaged(context: Context, removal: Boolean = false) =
+      SavedRows.keepDamaged(prefs(context), KEY, TAG, ::timer, removal)
 
-  private fun save(context: Context, timers: List<Timer>) {
-    keepDamaged(context)
+  private fun save(context: Context, timers: List<Timer>, removal: Boolean = false) {
+    keepDamaged(context, removal)
     val arr = JSONArray()
     timers.forEach { t ->
       arr.put(JSONObject().apply {
@@ -93,13 +94,14 @@ object TimerConfig {
     val existing = load(context)
     val timer = existing.firstOrNull { it.id == id } ?: return
     TimerScheduler.cancel(context, timer)
-    save(context, existing.filterNot { it.id == id })
+    save(context, existing.filterNot { it.id == id }, removal = true)
   }
 
   @Synchronized fun remove(context: Context, id: String) {
     val existing = load(context)
-    existing.firstOrNull { it.id == id }?.let { TimerScheduler.cancel(context, it) }
-    save(context, existing.filterNot { it.id == id })
+    val timer = existing.firstOrNull { it.id == id }
+    timer?.let { TimerScheduler.cancel(context, it) }
+    save(context, existing.filterNot { it.id == id }, removal = timer != null)
   }
 
   /** Claim an existing due timer once, before scheduling audio. A completed cancellation wins. */
@@ -119,19 +121,19 @@ object TimerConfig {
   }
 
   /** Boot drops missed timers. Process startup also re-arms due timers: it may be starting
-   *  to deliver that very alarm, and the receiver must still be able to claim it once. */
-  @Synchronized fun rearmAll(context: Context, dropExpired: Boolean = true) {
+   *  to deliver that very alarm, and the receiver must still be able to claim it once. One due longer ago than a
+   *  ring lasts ([SharedTimer.RING_TIMEOUT_MS]) never rings: it may come from a list that couldn't be read before. */
+  @Synchronized fun rearmAll(
+      context: Context, dropExpired: Boolean = true, nowMillis: Long = System.currentTimeMillis(),
+  ) {
     keepDamaged(context) // also when nothing is saved below, so the log tells of it from the first start on
     val timers = load(context)
-    val retained = if (dropExpired) {
-      val now = System.currentTimeMillis()
-      val (live, dead) = timers.partition { it.endAtMillis > now }
-      if (dead.isNotEmpty()) {
-        save(context, live)
-        dead.forEach { TimerScheduler.cancel(context, it) }
-      }
-      live
-    } else timers
-    retained.forEach { TimerScheduler.schedule(context, it) }
+    val lateMs = if (dropExpired) 0L else SharedTimer.RING_TIMEOUT_MS
+    val (live, dead) = timers.partition { it.endAtMillis > nowMillis - lateMs }
+    if (dead.isNotEmpty()) {
+      save(context, live)
+      dead.forEach { TimerScheduler.cancel(context, it) }
+    }
+    live.forEach { TimerScheduler.schedule(context, it) }
   }
 }

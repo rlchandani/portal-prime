@@ -33,6 +33,9 @@ internal object CallingStore {
 
   fun load(context: Context) {
     val p = prefs(context)
+    // Once per start, before anything is saved over them.
+    SavedRows.keepDamagedText(p, PEERS, TAG, CallPeerCodec::read)
+    SavedRows.keepDamagedText(p, HISTORY, TAG, CallHistory::read)
     mutablePeers.value = CallPeerCodec.decode(p.getString(PEERS, null))
     mutableHistory.value = CallHistory.prune(CallHistory.decode(p.getString(HISTORY, null)), Calling.now())
     importDinnerRoster(context)
@@ -59,6 +62,7 @@ internal object CallingStore {
   fun setFavourite(context: Context, id: String, on: Boolean) {
     val next = mutablePeers.updateAndGet { CallPeers.setFavourite(it, id, on) }
     save(context, PEERS, CallPeerCodec.encode(next))
+    SavedRows.dropKept(prefs(context), PEERS)
   }
 
   fun log(context: Context, entry: CallHistoryEntry) {
@@ -75,6 +79,7 @@ internal object CallingStore {
   fun clearHistory(context: Context) {
     mutableHistory.value = emptyList()
     save(context, HISTORY, "[]")
+    SavedRows.dropKept(prefs(context), HISTORY)
   }
 
   private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -92,17 +97,16 @@ internal object CallPeerCodec {
         .apply { if (p.host != null) { put("h", p.host); put("pt", p.port) } }
   }).toString()
 
-  fun decode(raw: String?): List<CallPeer> {
-    val arr = runCatching { JSONArray(raw ?: "[]") }.getOrNull() ?: return emptyList()
-    return (0 until arr.length()).mapNotNull { i ->
-      val o = arr.optJSONObject(i) ?: return@mapNotNull null
-      val id = o.optString("id").takeIf(DinnerWire::isDeviceId) ?: return@mapNotNull null
-      val name = DinnerWire.cleanName(o.optString("n")) ?: return@mapNotNull null
-      val host = o.optString("h").takeIf(HouseholdListPeerAuth::isPrivateLan)
-      val port = o.optInt("pt", 0).takeIf { it in 1..65535 }
-      CallPeer(id, name, o.optLong("s", 0L), o.optBoolean("c"), o.optBoolean("q"), o.optBoolean("rc", true),
-          o.optBoolean("di"), DropInGrid.decode(o.optString("dp")) ?: emptyMap(), o.optBoolean("f"),
-          host = host.takeIf { port != null }, port = if (host != null) port ?: 0 else 0)
-    }.distinctBy { it.id }.take(CallPeers.CAPACITY)
+  fun decode(raw: String?): List<CallPeer> = read(raw).rows.distinctBy { it.id }.take(CallPeers.CAPACITY)
+
+  /** Every room that can be read; a damaged entry costs only itself. */
+  fun read(raw: String?): SavedRows.Read<CallPeer> = SavedRows.read(raw) row@{ o ->
+    val id = o.optString("id").takeIf(DinnerWire::isDeviceId) ?: return@row null
+    val name = DinnerWire.cleanName(o.optString("n")) ?: return@row null
+    val host = o.optString("h").takeIf(HouseholdListPeerAuth::isPrivateLan)
+    val port = o.optInt("pt", 0).takeIf { it in 1..65535 }
+    CallPeer(id, name, o.optLong("s", 0L), o.optBoolean("c"), o.optBoolean("q"), o.optBoolean("rc", true),
+        o.optBoolean("di"), DropInGrid.decode(o.optString("dp")) ?: emptyMap(), o.optBoolean("f"),
+        host = host.takeIf { port != null }, port = if (host != null) port ?: 0 else 0)
   }
 }

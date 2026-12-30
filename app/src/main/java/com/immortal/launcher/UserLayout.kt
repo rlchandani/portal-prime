@@ -44,8 +44,9 @@ object UserLayout {
 
   fun save(context: Context, assignments: Map<String, String>) =
       synchronized(RemoteCompanionStore.mutationLock) {
-    context
-        .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    SavedRows.keepDamagedText(prefs, KEY, "UserLayout", ::readAssignments)
+    prefs
         .edit()
         .putString(KEY, serialize(assignments))
         .apply()
@@ -69,8 +70,9 @@ object UserLayout {
 
   fun saveOrder(context: Context, order: List<String>) =
       synchronized(RemoteCompanionStore.mutationLock) {
-    context
-        .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    SavedRows.keepDamagedText(prefs, KEY_ORDER, "UserLayout", ::readOrder)
+    prefs
         .edit()
         .putString(KEY_ORDER, serializeOrder(order))
         .apply()
@@ -97,8 +99,9 @@ object UserLayout {
 
   fun saveGridOrder(context: Context, order: List<String>) =
       synchronized(RemoteCompanionStore.mutationLock) {
-    context
-        .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    SavedRows.keepDamagedText(prefs, KEY_GRID_ORDER, "UserLayout", ::readOrder)
+    prefs
         .edit()
         .putString(KEY_GRID_ORDER, serializeOrder(order))
         .apply()
@@ -116,8 +119,9 @@ object UserLayout {
 
   fun saveGridSlots(context: Context, slots: List<String?>) =
       synchronized(RemoteCompanionStore.mutationLock) {
-    context
-        .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    SavedRows.keepDamagedText(prefs, KEY_GRID_SLOTS, "UserLayout", ::readOrder)
+    prefs
         .edit()
         .putString(KEY_GRID_SLOTS, serializeSlots(slots))
         .apply()
@@ -126,17 +130,11 @@ object UserLayout {
   internal fun serializeSlots(slots: List<String?>): String =
       org.json.JSONArray(slots.map { it ?: "" }).toString()
 
-  internal fun deserializeSlots(raw: String): List<String?> =
-      runCatching {
-            val arr = org.json.JSONArray(raw)
-            buildList {
-              for (i in 0 until arr.length()) {
-                val s = arr.optString(i)
-                add(if (s.isNullOrBlank()) null else s)
-              }
-            }
-          }
-          .getOrDefault(emptyList())
+  /** An entry that is no text is a blank cell, so the tiles after it keep their places. */
+  internal fun deserializeSlots(raw: String): List<String?> {
+    val slots = SavedRows.readValues(raw) { it as? String ?: "" }.rows
+    return buildList { slots.forEach { add(it.ifBlank { null }) } }
+  }
 
   /** JSON encode of the assignment map (extracted for testing). */
   internal fun serialize(assignments: Map<String, String>): String {
@@ -145,28 +143,21 @@ object UserLayout {
     return obj.toString()
   }
 
-  /** Tolerant decode — malformed/garbage input yields an empty map, never throws. */
-  internal fun deserialize(raw: String): Map<String, String> =
-      runCatching {
-            val obj = JSONObject(raw)
-            buildMap { obj.keys().forEach { k -> put(k, obj.getString(k)) } }
-          }
-          .getOrDefault(emptyMap())
+  /** Tolerant decode: what can't be read costs only itself, garbage yields an empty map; never throws. */
+  internal fun deserialize(raw: String): Map<String, String> = buildMap { putAll(readAssignments(raw).rows) }
+
+  private fun readAssignments(raw: String?): SavedRows.Read<Pair<String, String>> =
+      SavedRows.readMembers(raw) { it as? String }
+
+  private fun readOrder(raw: String?): SavedRows.Read<String> = SavedRows.readValues(raw) { it as? String }
 
   internal fun serializeOrder(order: List<String>): String =
       org.json.JSONArray(order.distinct()).toString()
 
-  internal fun deserializeOrder(raw: String): List<String> =
-      runCatching {
-            val arr = org.json.JSONArray(raw)
-            buildList {
-                  for (i in 0 until arr.length()) {
-                    val id = arr.optString(i)
-                    if (id.isNotBlank() && id !in this) add(id)
-                  }
-                }
-          }
-          .getOrDefault(emptyList())
+  internal fun deserializeOrder(raw: String): List<String> {
+    val ids = readOrder(raw).rows.filter { it.isNotBlank() }.distinct()
+    return buildList { addAll(ids) }
+  }
 
   fun <T> applyOrder(items: List<T>, order: List<String>, idOf: (T) -> String): List<T> {
     if (order.isEmpty()) return items

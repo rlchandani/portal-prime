@@ -81,17 +81,23 @@ internal object SharedTimerWire {
     }
   }.toString()
 
-  /** Saved timers; a corrupt entry is skipped, a corrupt file reads as empty. */
-  fun decodeStore(raw: String?): List<SharedTimer> {
-    if (raw.isNullOrBlank()) return emptyList()
-    val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
-    return (0 until arr.length()).mapNotNull { i ->
-      val o = arr.optJSONObject(i) ?: return@mapNotNull null
-      val state = SharedTimerState.fromWire(o.optString("s")) ?: return@mapNotNull null
-      val id = o.optString("i").takeIf(::isId) ?: return@mapNotNull null
-      SharedTimer(id, o.optString("n").ifBlank { SharedTimer.DEFAULT_NAME }, o.optString("r"), o.optString("o"),
-          o.optLong("d"), o.optLong("end"), o.optLong("rem"), state, o.optLong("q", 1L), o.optString("by"), o.optLong("at"))
-    }.distinctBy { it.id }
+  /** Saved timers; see [readStore]. */
+  fun decodeStore(raw: String?): List<SharedTimer> = readStore(raw).rows.distinctBy { it.id }
+
+  /**
+   * A damaged entry is left out whole, never filled in with defaults: other Portals would take a timer without its end
+   * or its owner for a real change. Left out, it comes back from them, or from this Portal's armed alarm.
+   */
+  fun readStore(raw: String?): SavedRows.Read<SharedTimer> = SavedRows.read(raw) { o ->
+    val id = o.getString("i").takeIf(::isId) ?: return@read null
+    val state = SharedTimerState.fromWire(o.getString("s")) ?: return@read null
+    val end = number(o.opt("end")) ?: return@read null
+    if (state == SharedTimerState.RUNNING && end <= 0L) return@read null
+    SharedTimer(id, o.getString("n").ifBlank { SharedTimer.DEFAULT_NAME }, o.getString("r"), o.getString("o"),
+        durationMs = number(o.opt("d")) ?: return@read null, endAtMs = end,
+        remainingMs = number(o.opt("rem")) ?: return@read null, state = state,
+        seq = number(o.opt("q"))?.takeIf { it in 1L..MAX_SEQ } ?: return@read null, by = o.getString("by"),
+        changedAtMs = number(o.opt("at")) ?: return@read null)
   }
 
   /** Whole numbers only (org.json yields Int/Long for them); fractions and strings are junk. */
