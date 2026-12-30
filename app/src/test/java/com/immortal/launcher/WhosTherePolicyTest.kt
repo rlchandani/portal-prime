@@ -341,4 +341,13 @@ class WhosTherePolicyTest {
     assertEquals(WhosThereView.Personal("mayaaaaa", othersNear = false), matched)
     assertFalse(WhosTherePrivacy.hidePrivate(priv(matched)))
   }
+
+  /** The person left, or Guest mode began, while "Hi Ada" was still on screen: the launcher crashed on the empty list. */
+  @Test fun theHiChipLeavesWithTheNamesItCameWith() {
+    assertEquals(listOf("Ada"), whosThereHiNames(present = emptyList(), last = listOf("Ada")))
+    assertEquals(listOf("Ben"), whosThereHiNames(present = listOf("Ben"), last = listOf("Ada")))
+    val source = java.io.File("src/main/java/com/immortal/launcher/WhosThereHomeUi.kt").readText()
+    val chip = source.substringAfter("fun WhosThereHiChip(").substringBefore("\n}\n")
+    assertFalse("the leaving chip must never ask an empty list for its first name", ".first()" in chip)
+  }
 }
