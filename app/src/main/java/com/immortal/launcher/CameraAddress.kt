@@ -5,7 +5,6 @@
  * LICENSE file in the root directory of this source tree.
  */
 package com.immortal.launcher
-package com.immortal.launcher
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
