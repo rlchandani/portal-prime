@@ -102,9 +102,11 @@ internal data class ReminderSheetForm(
 
   companion object {
     /** What the sheet says when the store refused to save. */
-    fun refusal(code: String): String =
-        if (code == ReminderOps.MADE_PRIVATE) "Not saved: this reminder was changed and is private now. Close this and open it again."
-        else "Couldn’t save the reminder. Try again."
+    fun refusal(code: String): String = when (code) {
+      ReminderOps.MADE_PRIVATE -> "Not saved: this reminder was changed and is private now. Close this and open it again."
+      ReminderOps.REASSIGNED -> "Not made private: this reminder is for someone else now. Close this and open it again."
+      else -> "Couldn’t save the reminder. Try again."
+    }
 
     private const val HOUSEHOLD = "Home (everyone)"
 
