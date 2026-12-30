@@ -25,12 +25,12 @@ class HomeCalendarRetryTest {
    * The minutes at which the calendar is asked for, on a clock that only the waits move. [good] says whether the request
    * of that minute works; the one from [untilMinute] on never answers.
    */
-  private fun asked(untilMinute: Long, good: (Long) -> Boolean): List<Long> = runBlocking {
+  private fun asked(untilMinute: Long, refreshMinutes: Long = 30, good: (Long) -> Boolean): List<Long> = runBlocking {
     var now = 0L
     val asked = mutableListOf<Long>()
     val job = launch(start = CoroutineStart.UNDISPATCHED) {
       mutableStateOf("").keepHomeCalendar(HomeCalendarPace(), nowMs = { now }, failed = { it == BAD }, reading = { it },
-          wait = { now += it }, networkReturns = MutableStateFlow(0)) {
+          wait = { now += it }, networkReturns = MutableStateFlow(0), refreshMs = refreshMinutes * MINUTE) {
         val minute = now / MINUTE
         asked += minute
         if (minute >= untilMinute) awaitCancellation()
@@ -47,6 +47,11 @@ class HomeCalendarRetryTest {
   @Test fun aGoodReadRestsForHalfAnHourAndANewFailureStartsWithAMinute() {
     assertEquals(listOf(0L, 30L, 60L), asked(60) { true })
     assertEquals(listOf(0L, 1L, 3L, 33L, 34L, 36L), asked(36) { it == 3L })
+  }
+
+  @Test fun aCardThatRefreshesMoreOftenNeverWaitsLongerAfterAFailure() {
+    assertEquals(listOf(0L, 10L, 20L), asked(20, refreshMinutes = 10) { true })
+    assertEquals(listOf(0L, 1L, 3L, 7L, 15L, 25L), asked(25, refreshMinutes = 10) { false })
   }
 
   /** Runs with waits that only a network return can end. [answers] are given one by one, the last one again and again. */

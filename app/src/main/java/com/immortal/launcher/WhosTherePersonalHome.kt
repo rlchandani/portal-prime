@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -236,7 +238,7 @@ private fun rememberPersonEvents(person: WhosTherePerson?, people: List<WhosTher
 
 /**
  * What [clock] leaves of the day that [load] downloads: an event goes when it is over and the day turns at midnight,
- * without another download.
+ * without another download. A failed download is tried again as on the shared Home ([keepHomeCalendar]).
  */
 @Composable
 internal fun rememberDayNow(clock: State<Date>, person: WhosTherePerson?, people: List<WhosTherePerson>,
@@ -245,11 +247,10 @@ internal fun rememberDayNow(clock: State<Date>, person: WhosTherePerson?, people
   val calendars = people.joinToString { it.id + it.name + it.calendarUrl }
   // Someone else's day starts from nothing: produceState would keep the last person's events until theirs are read.
   val read = androidx.compose.runtime.key(person?.id, calendars) {
+    val pace = remember(zoneId) { HomeCalendarPace() }
     produceHomeState(DayData(emptyList(), null, false), zoneId) {
-      while (true) {
-        value = load()
-        homeRefreshDelay(CALENDAR_REFRESH_MS)
-      }
+      keepHomeCalendar(pace, nowMs = { SystemClock.elapsedRealtime() }, failed = { it.unavailable }, reading = { it },
+          refreshMs = CALENDAR_REFRESH_MS) { load() }
     }
   }.value
   return rememberByMinute(clock, read, zoneId) { now -> read.at(now) }.value

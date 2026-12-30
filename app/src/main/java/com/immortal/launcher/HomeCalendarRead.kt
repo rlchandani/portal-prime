@@ -39,10 +39,10 @@ internal class HomeCalendarPace {
 }
 
 /**
- * Keeps this state up to date with [read] until cancelled: 30 minutes after a good answer. After one that [failed] it is
- * tried again in 1, 2, 4, 8 and then 15 minutes, but at once when [networkReturns] counts on, and a new visit waits a
- * minute at most. [reading] marks the held state while a request is out; tries after a failure are silent, so the card
- * doesn't blink. [read] is told whether it is the first of this [pace].
+ * Keeps this state up to date with [read] until cancelled: [refreshMs] after a good answer. After one that [failed] it is
+ * tried again in 1, 2, 4, 8 and then 15 minutes, never later than [refreshMs], but at once when [networkReturns] counts
+ * on, and a new visit waits a minute at most. [reading] marks the held state while a request is out; tries after a
+ * failure are silent, so the card doesn't blink. [read] is told whether it is the first of this [pace].
  */
 internal suspend fun <T> MutableState<T>.keepHomeCalendar(
     pace: HomeCalendarPace,
@@ -51,6 +51,7 @@ internal suspend fun <T> MutableState<T>.keepHomeCalendar(
     reading: (held: T) -> T,
     wait: suspend (Long) -> Unit = { delay(it) },
     networkReturns: StateFlow<Int> = NetworkReturns.count,
+    refreshMs: Long = REFRESH_MS,
     read: suspend (first: Boolean) -> T,
 ) {
   if (pace.failing) pace.dueAtMs = minOf(pace.dueAtMs, pace.answeredAtMs + HomeWeatherKeep.RETRY_MS)
@@ -70,7 +71,7 @@ internal suspend fun <T> MutableState<T>.keepHomeCalendar(
     pace.failures = if (pace.failing) pace.failures + 1 else 0
     pace.answeredAtMs = nowMs()
     pace.dueAtMs = pace.answeredAtMs +
-        if (pace.failing) HomeWeatherKeep.waitMs(null, null, pace.answeredAtMs, pace.failures) else REFRESH_MS
+        if (pace.failing) minOf(refreshMs, HomeWeatherKeep.waitMs(null, null, pace.answeredAtMs, pace.failures)) else refreshMs
   }
 }
 
