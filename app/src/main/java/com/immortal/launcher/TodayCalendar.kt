@@ -53,6 +53,24 @@ internal data class TodayCalendarState(
   }
 }
 
+/**
+ * The card's last read. The events are already as the household may see them ([WhosThereContent.forShared]): a private
+ * title is not even kept. Which one is next, and on what day, is worked out from the clock ([at]), not here.
+ */
+internal data class TodayCalendarRead(
+    val url: String? = null,
+    val result: CalendarFeed.Result = CalendarFeed.Result(emptyList()),
+    val refreshing: Boolean = false,
+) {
+  fun at(nowMillis: Long, use24: Boolean, timeZone: TimeZone = TimeZone.getDefault(), locale: Locale = Locale.getDefault()) =
+      prepareTodayCalendarState(url, result, nowMillis, use24, timeZone, locale).copy(refreshing = refreshing)
+
+  companion object {
+    fun of(url: String, result: CalendarFeed.Result) =
+        TodayCalendarRead(url, result.copy(events = result.events.map(WhosThereContent::forShared)))
+  }
+}
+
 /** Main-thread ownership of one explicit retry; never persists or launches work itself. */
 internal class TodayCalendarRefreshGate {
   var revision by mutableIntStateOf(0)
@@ -69,7 +87,7 @@ internal class TodayCalendarRefreshGate {
     return true
   }
 
-  /** Consumed before IO, so a clock-format/lifecycle restart cannot force it twice. */
+  /** Consumed before IO, so a lifecycle restart cannot force it twice. */
   fun consume(source: String?): Boolean {
     val owned = pending(source)
     pendingSource = null

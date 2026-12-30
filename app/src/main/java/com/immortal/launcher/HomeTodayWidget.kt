@@ -79,28 +79,29 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
   var calendarUrl by remember { mutableStateOf(ScreensaverConfig.load(context).calendarUrl) }
   OnResume { calendarUrl = ScreensaverConfig.load(context).calendarUrl }
   val calendarRefresh = remember { TodayCalendarRefreshGate() }
-  val nextCalendarRefresh = remember(calendarUrl, use24, calendarRefresh.revision) { longArrayOf(0L) }
-  val calendarState by produceHomeState(TodayCalendarState(), calendarUrl, use24, calendarRefresh.revision) {
+  val nextCalendarRefresh = remember(calendarUrl, calendarRefresh.revision) { longArrayOf(0L) }
+  val calendarRead by produceHomeState(TodayCalendarRead(), calendarUrl, calendarRefresh.revision) {
     val sourceUrl = calendarUrl
-    val clock24 = use24
     if (sourceUrl.isNullOrBlank()) {
-      value = TodayCalendarState(sourceUrl)
+      value = TodayCalendarRead(sourceUrl)
       calendarRefresh.consume(sourceUrl)
       return@produceHomeState
     }
     while (true) {
       val remaining = nextCalendarRefresh[0] - android.os.SystemClock.elapsedRealtime()
       if (remaining > 0) delay(remaining)
-      value = value.forSource(sourceUrl).copy(refreshing = true)
+      value = (if (value.url == sourceUrl) value else TodayCalendarRead(sourceUrl)).copy(refreshing = true)
       val forceRefresh = calendarRefresh.consume(sourceUrl)
       value = withContext(Dispatchers.IO) {
-        val now = System.currentTimeMillis()
-        prepareTodayCalendarState(sourceUrl,
-            CalendarFeed.read(sourceUrl, now, forceRefresh = forceRefresh), now, clock24)
+        TodayCalendarRead.of(sourceUrl,
+            CalendarFeed.read(sourceUrl, System.currentTimeMillis(), forceRefresh = forceRefresh))
       }
       nextCalendarRefresh[0] = android.os.SystemClock.elapsedRealtime() + 30L * 60 * 1000
     }
   }
+  // From the kept events, without another download: the day turns at midnight, and what is over makes way for the next.
+  val clock = rememberWallClockMinute(running = LocalApprovedLauncherPageActive.current)
+  val calendarState = rememberByMinute(clock, calendarRead, use24) { now -> calendarRead.at(now, use24) }.value
   val currentCalendar = calendarState.forSource(calendarUrl)
   val calendarBusy = currentCalendar.refreshing || calendarRefresh.pending(calendarUrl)
 

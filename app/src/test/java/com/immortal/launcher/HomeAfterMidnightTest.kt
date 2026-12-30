@@ -151,6 +151,40 @@ class HomeAfterMidnightTest {
     assertEquals(listOf("Private", "Private"), week.days.flatMap { it.entries }.map { it.title })
   }
 
+  // --- the Today card ---
+
+  private fun today(vararg events: CalendarFeed.Event, unavailable: Boolean = false) =
+      TodayCalendarRead.of(URL, CalendarFeed.Result(events.toList(), unavailable))
+
+  private fun TodayCalendarRead.stateAt(now: String) = at(ms(now), true, utc, Locale.US)
+
+  @Test fun todaysNextEventFollowsTheClock() {
+    val read = today(
+        event("2026-12-30T23:00:00Z", "2026-12-30T23:58:00Z", "Film"),
+        event("2026-12-31T09:00:00Z", "2026-12-31T10:00:00Z", "Dentist"))
+    fun line(now: String) = read.stateAt(now).let { "${it.event?.title}: ${it.kicker}" }
+    assertEquals("Film: Today · 23:00", line("2026-12-30T23:57:00Z"))
+    assertEquals("Dentist: Tomorrow · 09:00", line("2026-12-30T23:58:00Z"))
+    assertEquals("Dentist: Today · 09:00", line("2026-12-31T00:00:00Z"))
+    assertEquals("No upcoming events", read.stateAt("2026-12-31T10:00:00Z").message)
+  }
+
+  @Test fun todayKeepsItsMessagesWhileItReads() {
+    val now = "2026-12-31T00:00:00Z"
+    assertEquals("Add your calendar", TodayCalendarRead().stateAt(now).message)
+    assertEquals("Loading calendar…", TodayCalendarRead(URL, refreshing = true).stateAt(now).message)
+    val saved = today(event("2026-12-31T09:00:00Z", "2026-12-31T10:00:00Z"), unavailable = true).copy(refreshing = true)
+    assertEquals("Saved event · Until 10:00", saved.stateAt(now).detail)
+    assertTrue(saved.stateAt(now).refreshing)
+  }
+
+  @Test fun todayDoesNotEvenKeepAPrivateTitleOrPlace() {
+    val read = today(event("2026-12-31T09:00:00Z", "2026-12-31T10:00:00Z", "Private: surprise", place = "Town hall"))
+    val state = read.stateAt("2026-12-31T00:00:00Z")
+    assertEquals("Private", state.event?.title)
+    assertFalse("surprise" in "$read $state" || "Town hall" in "$read $state")
+  }
+
   // --- a composition without a screen ---
 
   private object NoNodes : AbstractApplier<Unit>(Unit) {
