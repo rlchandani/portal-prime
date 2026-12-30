@@ -365,6 +365,24 @@ class SavedRowsTest {
     }
   }
 
+  @Test fun `damaged chores and reminders are left out, and the file with them is kept`() {
+    fun <T> check(name: String, json: JSONObject, list: String, sound: T, decode: (File, ByteArray) -> T) {
+      val file = File(folder.root, name).apply { writeText(json.toString()) }
+      logging { log ->
+        assertEquals(sound, decode(file, file.readBytes()))
+        assertFalse("Nothing is damaged", SavedFiles.aside(file).exists())
+        json.getJSONArray(list).put(JSONObject().put("i", "half").put("t", "Secret"))
+        file.writeText(json.toString())
+        repeat(2) { assertEquals(sound, decode(file, file.readBytes())) }
+        assertEquals(json.toString(), SavedFiles.aside(file).readText())
+        assertEquals(1, log.size)
+        assertFalse(log.single(), log.single().contains("Secret"))
+      }
+    }
+    check("household_chores.json", ChoreCodec.encodeState(ChoreFixtures.state), "chores", ChoreFixtures.state, ChoreStore::decode)
+    check("household_reminders.json", ReminderCodec.encodeState(ReminderFixtures.state), "r", ReminderFixtures.state, ReminderStore::decode)
+  }
+
   private class Store(file: String, private val key: String, raw: String) {
     val prefs = ScreensaverTestPrefs(mapOf(key to raw))
     val context: Context = Mockito.mock(Context::class.java)

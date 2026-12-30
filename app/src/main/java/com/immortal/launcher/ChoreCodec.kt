@@ -42,6 +42,11 @@ internal object ChoreCodec {
     )
   }
 
+  /** Whether [json] has entries that [state], decoded from it, left out. */
+  fun hasDamage(json: JSONObject, state: ChoreState): Boolean =
+      listOf("kids", "chores", "ticks").sumOf { json.optJSONArray(it)?.length() ?: 0 } >
+          state.kids.size + state.chores.size + state.ticks.size
+
   /** 12 hex chars that change whenever anything in the replica does (bus signal). */
   fun digest(s: ChoreState): String {
     val lines = s.kids.values.map(::canonicalKid) + s.chores.values.map(::canonicalChore) + s.ticks.values.map(::canonicalTick)
