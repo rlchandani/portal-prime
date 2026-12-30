@@ -70,6 +70,37 @@ class CallMessageListTest {
     assertTrue("It was the date that was wrong", CallMessageList.prune(dated, now + 31 * day).isEmpty())
   }
 
+  @Test fun aClockThatJumpsAheadMakesNothingOld() {
+    val list = listOf(msg(1, now - day), msg(2, now - 29 * day).copy(seen = true))
+    val ahead = now + 1_000 * day
+    var held = CallMessageList.prune(list, ahead, lastMs = now)
+    assertEquals(setOf(msg(1).id, msg(2).id), held.map { it.id }.toSet())
+    assertEquals("The dates shown stay", list.map { it.atMs }, held.map { it.atMs })
+    held = CallMessageList.decode(CallMessageList.encode(held))
+    // Hours later the clock is still wrong, and no jump is seen any more.
+    held = CallMessageList.prune(held, ahead + day / 4, lastMs = ahead)
+    assertEquals(2, held.size)
+    // Set right again: the thirty days are the thirty days they were.
+    held = CallMessageList.prune(held, now + day / 2, lastMs = ahead + day / 4)
+    assertEquals(list, held.map { it.copy(uncountedMs = 0) })
+    held = CallMessageList.prune(held, now + day + day / 2, lastMs = now + day / 2)
+    assertEquals("Its thirty days are over", listOf(msg(1).id), held.map { it.id })
+  }
+
+  @Test fun daysThatWereMeasuredStillCountAfterAJump() {
+    val ahead = now + 1_000 * day
+    var held = CallMessageList.prune(listOf(msg(1, now)), ahead, lastMs = now)
+    for (d in 1..30) held = CallMessageList.prune(held, ahead + d * day, lastMs = ahead + (d - 1) * day)
+    assertEquals(1, held.size)
+    assertTrue(CallMessageList.prune(held, ahead + 31 * day, lastMs = ahead + 30 * day).isEmpty())
+  }
+
+  @Test fun nothingGoesWhileTheClockIsBehindEvenOneDatedLongBeforeIt() {
+    val list = listOf(msg(1, SavedRows.CLOCK_SET_MS - 100 * day), msg(2, 5_000L))
+    assertEquals(list, CallMessageList.prune(list, SavedRows.CLOCK_SET_MS - 1))
+    assertEquals("Set: their days begin", listOf(now, now), CallMessageList.prune(list, now, lastMs = now - 200 * day).map { it.atMs })
+  }
+
   @Test fun addReplacesTheSameIdAndMarksSeen() {
     val list = CallMessageList.add(listOf(msg(1)), msg(1).copy(fromName = "Den"), now)
     assertEquals(1, list.size)

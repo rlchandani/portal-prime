@@ -31,7 +31,7 @@ class CallMessageRoomTest {
   @get:Rule val folder = TemporaryFolder()
   private lateinit var log: MockedStatic<Log>
   private lateinit var context: Context
-  private val now = 1_800_000_000_000L
+  private val now = SavedRows.CLOCK_SET_MS + 16L * 24 * 60 * 60_000
   private val kitchen = "11111111-1111-1111-1111-111111111111"
   private val den = "22222222-2222-2222-2222-222222222222"
   private val newId = "0123456789abcdef"
@@ -148,6 +148,37 @@ class CallMessageRoomTest {
     assertEquals(before, CallMessageStore.messages.value)
     assertTrue(before.all { exists(it.id) })
     assertFalse(exists(newId))
+  }
+
+  @Test fun anIndexThatCannotBeWrittenCostsNothingAndTheSenderIsTold() {
+    val before = (1..perRoom).map { msg(it, seen = true) }
+    fill(before)
+    val index = File(CallMessageStore.dir(context), "index.json")
+    File(index, "full").mkdirs() // a folder in the way: the rename fails
+    assertThrows(IOException::class.java) { receive() }
+    assertEquals(before, CallMessageStore.messages.value)
+    assertTrue(before.all { exists(it.id) })
+    assertFalse(exists(newId))
+    val later = now + CallMessageLimits.KEEP_MS + CallMessageLimits.LOOK_GAP_MS
+    File(CallMessageStore.dir(context), "clock").writeText("${later - 60_000L}") // no jump: all of them are too old
+    CallMessageStore.prune(context, later)
+    assertTrue("Nor does a prune delete what the index still names", before.all { exists(it.id) })
+    index.deleteRecursively()
+    assertNull(receive())
+    assertTrue(CallMessageList.decode(index.readText()).any { it.id == newId })
+    assertFalse(exists(before.last().id))
+  }
+
+  @Test fun theStoreRemembersTheClockAcrossLooksSoAJumpDeletesNothing() {
+    val unwatched = msg(1, seen = false)
+    fill(listOf(unwatched))
+    CallMessageStore.prune(context, now)
+    val ahead = now + 1_000L * CallMessageLimits.LOOK_GAP_MS
+    for (later in listOf(ahead, ahead + 60_000L, 5_000L, now + 60_000L)) {
+      CallMessageStore.prune(context, later)
+      assertEquals(listOf(unwatched.id), CallMessageStore.messages.value.map { it.id })
+      assertTrue(exists(unwatched.id))
+    }
   }
 
   @Test fun oneOpenedDuringTheUploadStaysAndTheNewOneIsRefused() {
