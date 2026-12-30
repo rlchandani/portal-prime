@@ -298,6 +298,25 @@ class FleetBackupRoutesTest {
     assertEquals(list(), savedList())
   }
 
+  /** Reinstalled since the backup, so the first restore also gives this Portal its old id back. */
+  @Test fun askedForTwiceItStillWinsOverADeletionAnotherPortalHolds() {
+    seedPortal()
+    val id = "00000000-0000-4000-8000-000000000001"
+    File(dataDir, "no_backup/remote-companion.json").apply { parentFile!!.mkdirs(); writeText("{\"deviceId\":\"$id\"}") }
+    enrolAndConfirm()
+    val backup = call("POST", "/backup/export").second.getJSONObject("backup")
+    onDisk { HouseholdListStore.edit(context) { HouseholdListOps.remove(it, MILK.items.keys.single(), "Living", 2_000L) } }
+    val theirs = list()
+    selfId = "00000000-0000-4000-8000-000000000002"
+    for (count in listOf(1, 0)) {
+      val (status, body) = call("POST", "/backup/import", importBody(backup).put("bringBackDeleted", true))
+      assertEquals(body.toString(), 200, status)
+      assertEquals(count, body.getJSONObject("broughtBack").getInt("list"))
+      selfId = id
+    }
+    assertEquals(listOf("Milk"), HouseholdListMerge.merge(theirs, list()).live().map { it.text.value })
+  }
+
   @Test fun nothingIsBroughtBackUnlessAskedFor() {
     seedPortal()
     enrolAndConfirm()

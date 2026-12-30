@@ -19,6 +19,7 @@ import java.security.MessageDigest
 import java.security.PrivateKey
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONArray
 import org.json.JSONObject
@@ -273,7 +274,7 @@ internal class FleetBackupRoutes(
     val plan = FleetBackupArchive.plan(archive, here, crossDevice, operatorConfirmed = confirmed)
     val bringBack = body.opt("bringBackDeleted") == true
     if (bringBack && crossDevice) return resp(400, err("bad_scope"))
-    val by = if (bringBack) platform.selfId(context) ?: return resp(503, err("companion_storage_unavailable")) else null
+    val by = if (bringBack) idIn(plan.files) ?: platform.selfId(context) ?: return resp(503, err("companion_storage_unavailable")) else null
     val stores = storesOf(plan.files, archive.createdAt, by)
     val result = ok().put("sameDevice", archive.device == here).put("plan", plan.summary())
     if (body.opt("dryRun") == true) {
@@ -289,6 +290,13 @@ internal class FleetBackupRoutes(
     }
     return resp(200, result.put("dryRun", false).put("applied", written.applied)
         .put("newerElsewhere", written.newerElsewhere).put("rebootRecommended", true))
+  }
+
+  /** The id this Portal has once [files] are restored: after a reinstall not the one it has now. Null without one. */
+  private fun idIn(files: Map<String, ByteArray>): String? = files[COMPANION]?.let { bytes ->
+    runCatching {
+      JSONObject(String(bytes, Charsets.UTF_8)).optString("deviceId").takeIf { UUID.fromString(it).toString() == it }
+    }.getOrNull()
   }
 
   private fun broughtBack(counts: Map<String, Int>): JSONObject = JSONObject().put("chores", counts[CHORES] ?: 0)
@@ -508,6 +516,7 @@ internal class FleetBackupRoutes(
     const val EXPORT_PATH = "/backup/export"
     const val IMPORT_PATH = "/backup/import"
     val PATHS = setOf(KEY_PATH, EXPORT_PATH, IMPORT_PATH)
+    private const val COMPANION = "no_backup/remote-companion.json"
     private const val CHORES = "files/household_chores.json"
     private const val REMINDERS = "files/household_reminders.json"
     private const val LIST = "files/household_list.json"

@@ -549,17 +549,16 @@ def told(counts):
 
 
 def ask_bring_back(value):
-    """Asks before anything is sent that brings deleted entries back. False when there are none."""
+    """Asks before anything is sent that brings deleted entries back, unless there are none."""
     counts = brought_back(value)
     if not any(counts.values()):
         say("  nothing in this backup was deleted on this Portal since")
-        return False
+        return
     say("  Deleted on this Portal since the backup: %s." % told(counts))
     say("  Bringing them back puts them on every Portal again, also those somebody deleted on purpose.")
     say("  Bring them back? Type yes, or press Return to stop without restoring anything:")
     if sys.stdin.readline().strip().lower() not in ("y", "yes"):
         raise Declined("nothing was restored; without --bring-back-deleted, what was deleted may disappear again")
-    return True
 
 
 def import_backup(registry_path, directory, cross_device, same_serial, dry_run, bring_back=False):
@@ -581,7 +580,9 @@ def import_backup(registry_path, directory, cross_device, same_serial, dry_run, 
         preview = send_import(portal, snapshot["backup"], data_key, cross_device, same_serial, True, True)
         if brought_back(preview) is None:
             raise Failure("this Portal can't bring deleted entries back yet (update Hearthpane first); nothing was restored")
-        bring_back = dry_run or ask_bring_back(preview)
+        # Sent on even when nothing is deleted: a restore run again must keep what the first one brought back.
+        if not dry_run:
+            ask_bring_back(preview)
     value = preview if dry_run and bring_back else send_import(
         portal, snapshot["backup"], data_key, cross_device, same_serial, dry_run, bring_back)
     del data_key

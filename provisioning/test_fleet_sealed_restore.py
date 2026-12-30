@@ -162,12 +162,12 @@ class SealedRestoreTest(unittest.TestCase):
         self.assertEqual(portal.applied, [(False, False)])
         self.assertNotIn("Bring", output)
 
-    def test_with_nothing_deleted_it_is_a_plain_restore(self):
+    def test_with_nothing_deleted_nobody_is_asked(self):
         portal = self.change_portal()
         code, output = self.restore(SERIAL, "--prefs", "--bring-back-deleted")
         self.assertEqual(code, 0, output)
         self.assertIn("nothing in this backup was deleted on this Portal since", output)
-        self.assertEqual(portal.applied, [(True, True), (False, False)])
+        self.assertEqual(portal.applied, [(True, True), (False, True)], "what an earlier run brought back must stay")
 
     def test_a_portal_too_old_to_bring_back_restores_nothing(self):
         portal = self.change_portal()

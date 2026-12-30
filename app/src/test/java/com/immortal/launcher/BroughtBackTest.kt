@@ -70,6 +70,31 @@ class BroughtBackTest {
     assertEquals("The backup has it newer", BroughtBack.Result(newer, 0), back(newer, gone))
   }
 
+  /** A third Portal, off so far, still has the deletion when it meets this one after the second restore. */
+  @Test fun restoredTwiceItStillWinsOverADeletionAnotherPortalHolds() {
+    val saved = ReminderFixtures.state
+    val theirs = deleted(saved, "rbins0001")
+    val once = back(saved, theirs).state
+    val twice = back(saved, once)
+    assertEquals(BroughtBack.Result(once, 0), twice)
+    assertFalse(ReminderMerge.merge(theirs, twice.state).reminders.getValue("rbins0001").deleted)
+
+    val chores = ChoreFixtures.state
+    val noKid = chore(ChoreOps.deleteKid(chores, ChoreFixtures.mia.id, ChoreFixtures.LIVING))
+    val choresOnce = BroughtBack.chores(chores, noKid, ChoreFixtures.KITCHEN).state
+    val choresTwice = BroughtBack.chores(chores, choresOnce, ChoreFixtures.KITCHEN)
+    assertEquals(BroughtBack.Result(choresOnce, 0), choresTwice)
+    val met = ChoreMerge.merge(noKid, choresTwice.state)
+    assertFalse(met.kids.getValue(ChoreFixtures.mia.id).deleted)
+    assertFalse(met.chores.getValue(ChoreFixtures.bed.id).deleted)
+
+    val noMilk = HouseholdListOps.remove(savedList, milk, "Living", now).state
+    val listOnce = BroughtBack.list(savedList, noMilk, "Kitchen", now).state
+    val listTwice = BroughtBack.list(savedList, listOnce, "Kitchen", now)
+    assertEquals(BroughtBack.Result(listOnce, 0), listTwice)
+    assertEquals(2, HouseholdListMerge.merge(noMilk, listTwice.state).live().size)
+  }
+
   @Test fun aKidComesBackWithTheChores() {
     val saved = ChoreFixtures.state
     val kid = ChoreFixtures.mia.id
