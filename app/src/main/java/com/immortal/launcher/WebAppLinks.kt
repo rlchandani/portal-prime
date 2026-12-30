@@ -27,23 +27,31 @@ internal class WebAppLinks(private val nowMs: () -> Long) {
   }
 
   private val opened = ArrayDeque<Long>()
+  private val openedUntapped = ArrayDeque<Long>()
   private var toldMs: Long? = null
 
-  fun step(link: String, mainFrame: Boolean): Step {
+  /** [tapped]: somebody touched the page for it, rather than the page going there by itself. */
+  fun step(link: String, mainFrame: Boolean, tapped: Boolean): Step {
     if (link.substringBefore(':', "").lowercase(Locale.ROOT) in BROWSER_KINDS) return Step.Follow
     if (!mainFrame) return Step.Ignore
     val now = nowMs()
-    while (opened.isNotEmpty() && now - opened.first() !in 0 until OPEN_WINDOW_MS) opened.removeFirst()
+    opened.forget(now, OPEN_WINDOW_MS)
+    openedUntapped.forget(now, UNTAPPED_WINDOW_MS)
     val web = webAddress(link)
-    // The page behind the address may send us back here at once, and so on for ever.
-    if (web != null && opened.size < MAX_OPENED) {
+    // The page behind the address may send us back here, at once or after a while, and so on for ever.
+    if (web != null && opened.size < MAX_OPENED && (tapped || openedUntapped.size < MAX_UNTAPPED)) {
       opened.addLast(now)
+      if (!tapped) openedUntapped.addLast(now)
       return Step.Open(web)
     }
     // A page can try many times a second; the sentence is still on the screen then.
     if (toldMs?.let { now - it in 0 until TELL_AGAIN_MS } == true) return Step.Ignore
     toldMs = now
     return Step.Tell
+  }
+
+  private fun ArrayDeque<Long>.forget(now: Long, windowMs: Long) {
+    while (isNotEmpty() && now - first() !in 0 until windowMs) removeFirst()
   }
 
   companion object {
@@ -54,6 +62,8 @@ internal class WebAppLinks(private val nowMs: () -> Long) {
     private const val FALLBACK = "S.browser_fallback_url="
     private const val MAX_OPENED = 2
     private const val OPEN_WINDOW_MS = 10_000L
+    private const val MAX_UNTAPPED = 3
+    private const val UNTAPPED_WINDOW_MS = 10 * 60_000L
     private const val TELL_AGAIN_MS = 4_000L
     private val WEB = Regex("https?://[^/?#\\\\]+.*", RegexOption.IGNORE_CASE)
 

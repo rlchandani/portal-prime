@@ -234,7 +234,7 @@ class WebAppActivity : ComponentActivity() {
       settings.useWideViewPort = true
       webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-          when (val step = links.step(request.url.toString(), request.isForMainFrame)) {
+          when (val step = links.step(request.url.toString(), request.isForMainFrame, request.hasGesture())) {
             WebAppLinks.Step.Follow -> return false
             WebAppLinks.Step.Ignore -> if (request.isForMainFrame) staysHere(view, request, tell = false)
             WebAppLinks.Step.Tell -> staysHere(view, request, tell = true)
@@ -311,14 +311,17 @@ class WebAppActivity : ComponentActivity() {
     if (view !== web || isFinishing || isDestroyed) return
     if (request.isRedirect && failedUrl == null && opening.visibility == View.VISIBLE) {
       if (contentReveal.crashed()) showProblem(entryUrl, OTHER_APP, "Go back, or try again.")
-    } else if (tell) Toast.makeText(applicationContext, OTHER_APP, Toast.LENGTH_LONG).show()
+    } else if (tell && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+      // A page that plays on behind another screen says nothing there.
+      Toast.makeText(applicationContext, OTHER_APP, Toast.LENGTH_LONG).show()
+    }
   }
 
   /** The web address that a link for another app names itself. */
   private fun openInstead(view: WebView, url: String) {
     if (view !== web || isFinishing || isDestroyed) return
-    contentReveal.request(url, view.url, force = true)
-    showLoading()
+    // A part of the page that is open never starts a page: nothing would take the loading screen away again.
+    if (contentReveal.request(url, view.url, force = failedUrl != null)) showLoading()
     loads++
     WebAppOpeningDiagnostics.loadRequested()
     view.loadUrl(url)
