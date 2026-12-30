@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.immortal.launcher.ui.components.OnResume
@@ -55,9 +56,30 @@ internal fun DigitalWorldClockWidget(modifier: Modifier = Modifier) {
     else if (times != null) BoxWithConstraints(Modifier.fillMaxSize()) {
       // Portal firmware can under-report enlarged text in density alone; the larger of the two is always enough.
       val fontScale = maxOf(LocalDensity.current.fontScale, LocalConfiguration.current.fontScale)
-      val layout = DigitalWorldClockLayout.of(maxWidth.value, maxHeight.value, clocks.size, fontScale)
-      DigitalWorldClockGrid(clocks, layout, now, times, use24, maxWidth)
+      val lines = rememberDigitalClockLines(clocks)
+      val layout = DigitalWorldClockLayout.of(maxWidth.value, maxHeight.value, clocks.size, fontScale, lines)
+      DigitalWorldClockGrid(clocks, layout, lines.day, now, times, use24, maxWidth)
     }
+  }
+}
+
+/** The lines' real heights in this font; the day's is never less than its letters need. */
+@Composable
+private fun rememberDigitalClockLines(clocks: List<WorldClock>): DigitalClockLines {
+  val measurer = rememberTextMeasurer()
+  val style = LocalTextStyle.current
+  val density = LocalDensity.current
+  return remember(clocks, measurer, style, density) {
+    // Measured large, so that whole pixels hardly count.
+    fun height(text: String, sp: Float, line: Float?, weight: FontWeight? = null): Float {
+      val lineHeight = line?.let { (it * MEASURE_SCALE).sp } ?: TextUnit.Unspecified
+      val sized = style.merge(TextStyle(fontSize = (sp * MEASURE_SCALE).sp, fontWeight = weight)).copy(lineHeight = lineHeight)
+      return measurer.measure(text, sized, softWrap = false, maxLines = 1).size.height / with(density) { MEASURE_SCALE.sp.toPx() }
+    }
+    DigitalClockLines(
+        time = height(WIDEST_TIME, TIME_SP, DigitalWorldClockLayout.TIME_LINE),
+        name = clocks.maxOf { height(it.label, NAME_SP, DigitalWorldClockLayout.NAME_LINE, FontWeight.Medium) },
+        day = maxOf(DigitalWorldClockLayout.DAY_LINE, height(DAY_LETTERS, DAY_SP, DigitalWorldClockLayout.DAY_LINE), height(DAY_LETTERS, DAY_SP, null)))
   }
 }
 
@@ -72,8 +94,8 @@ private fun rememberUse24OnHome(): Boolean {
 }
 
 @Composable
-private fun DigitalWorldClockGrid(clocks: List<WorldClock>, layout: DigitalWorldClockLayout, now: Date, times: ZoneTimes,
-    use24: Boolean, width: Dp) {
+private fun DigitalWorldClockGrid(clocks: List<WorldClock>, layout: DigitalWorldClockLayout, dayLine: Float, now: Date,
+    times: ZoneTimes, use24: Boolean, width: Dp) {
   val locale = LocalConfiguration.current.locales[0]
   val gap = DigitalWorldClockLayout.GAP_DP.dp
   val shown = clocks.take(layout.shown)
@@ -86,7 +108,7 @@ private fun DigitalWorldClockGrid(clocks: List<WorldClock>, layout: DigitalWorld
       val cell = (width - gap * (layout.columns - 1)) / layout.columns
       faces.chunked(layout.columns).forEach { line ->
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-          line.forEach { DigitalClockCell(it, layout.scale, layout.showDay, cell, Modifier.width(cell).fillMaxHeight()) }
+          line.forEach { DigitalClockCell(it, layout.scale, layout.showDay, dayLine, cell, Modifier.width(cell).fillMaxHeight()) }
         }
       }
     } else Spacer(Modifier.weight(1f))
@@ -98,7 +120,7 @@ private fun DigitalWorldClockGrid(clocks: List<WorldClock>, layout: DigitalWorld
 
 /** One clock: the time with a small AM/PM, its name, and the day there. */
 @Composable
-private fun DigitalClockCell(face: DigitalClockFace, scale: Float, showDay: Boolean, width: Dp, modifier: Modifier) {
+private fun DigitalClockCell(face: DigitalClockFace, scale: Float, showDay: Boolean, dayLine: Float, width: Dp, modifier: Modifier) {
   val name = rememberDigitalNameFit(face.name, scale, showDay, width)
   val timeScale = rememberDigitalTimeScale(face, scale, width)
   Column(modifier.ccSpeak(face.spoken), verticalArrangement = Arrangement.Center) {
@@ -115,7 +137,7 @@ private fun DigitalClockCell(face: DigitalClockFace, scale: Float, showDay: Bool
         maxLines = name.lines, softWrap = name.lines > 1)
     // A name on two lines takes the day's line.
     if (showDay && name.lines == 1) Text(face.day, color = ApprovedHomePalette.Secondary, fontSize = (DAY_SP * scale).sp,
-        lineHeight = (DigitalWorldClockLayout.DAY_LINE * scale).sp, maxLines = 1, softWrap = false)
+        lineHeight = (dayLine * scale).sp, maxLines = 1, softWrap = false)
   }
 }
 
@@ -153,6 +175,8 @@ private fun rememberDigitalTimeScale(face: DigitalClockFace, scale: Float, width
 }
 
 private const val WIDEST_TIME = "00:00"
+private const val DAY_LETTERS = "Today"
+private const val MEASURE_SCALE = 4f
 private const val TIME_SP = 48f
 private const val MARKER_SP = 22f
 private const val MARKER_GAP_DP = 6f

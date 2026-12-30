@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import kotlin.math.ceil
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -16,7 +17,8 @@ import org.junit.Test
  * one slot 396x286, wide 876x286, tall 396x710, large 876x710.
  */
 class DigitalWorldClockLayoutTest {
-  private fun of(w: Float, h: Float, total: Int, font: Float = 1f) = DigitalWorldClockLayout.of(w, h, total, font)
+  private fun of(w: Float, h: Float, total: Int, font: Float = 1f, lines: DigitalClockLines = DigitalClockLines()) =
+      DigitalWorldClockLayout.of(w, h, total, font, lines)
 
   @Test fun oneSlotShowsFourClocksTwoByTwo() {
     val l = of(396f, 286f, 4)
@@ -47,11 +49,35 @@ class DigitalWorldClockLayoutTest {
       val footer = if (l.shown < n) DigitalWorldClockLayout.footerHeight(font) else 0f
       val cellW = (w - gap * (l.columns - 1)) / l.columns
       val cellH = (h - footer - gap * (l.rows - 1)) / l.rows
-      val need = (if (l.showDay) DigitalWorldClockLayout.FULL_HEIGHT else DigitalWorldClockLayout.COMPACT_HEIGHT) * font * l.scale
+      val need = DigitalClockLines().let { if (l.showDay) it.full else it.compact } * font * l.scale
       assertTrue("$w x $h, $n clocks, font $font: $l", need <= cellH + .01f)
       assertTrue("$w x $h, $n clocks, font $font: $l", DigitalWorldClockLayout.WIDTH * font * l.scale <= cellW + .01f)
       assertTrue(l.columns * l.rows >= l.shown)
     }
+  }
+
+  /** In whole pixels, as Android places them: the day is the last line, so it is the one that would be cut. */
+  @Test fun theDayKeepsItsWholeLineInEverySlotAndTextSize() {
+    val slots = listOf(396f to 286f, 876f to 286f, 396f to 710f, 876f to 710f) +
+        (200..1000 step 25).flatMap { w -> (120..800 step 7).map { h -> w.toFloat() to h.toFloat() } }
+    val fonts = listOf(DigitalClockLines(), DigitalClockLines(time = 56.3f, name = 25.8f, day = 26f), DigitalClockLines(64f, 30f, 28f))
+    var days = 0
+    for ((w, h) in slots) for (n in 1..5) for (text in listOf(1f, 1.15f, 1.3f)) for (density in listOf(1f, 1.125f, 1.5f)) for (lines in fonts) {
+      val l = of(w, h, n, text, lines)
+      if (!l.showDay) continue
+      days++
+      fun px(line: Float) = ceil(line * l.scale * text * density).toInt()
+      val footer = if (l.shown < n) ceil(DigitalWorldClockLayout.FOOTER_LINE * text * density).toInt() else 0
+      val gaps = ceil(DigitalWorldClockLayout.GAP_DP * density).toInt() * (l.rows - 1)
+      val cell = ((h * density).toInt() - footer - gaps) / l.rows
+      val left = cell - px(lines.time) - ceil(DigitalWorldClockLayout.NAME_GAP * l.scale * density).toInt() - px(lines.name)
+      assertTrue("$w x $h, $n clocks, text $text, density $density, $lines: $l leaves $left of ${px(lines.day)}", left >= px(lines.day))
+    }
+    assertTrue("the day is shown in most of them", days > 10_000)
+  }
+
+  @Test fun fourClocksInANarrowCardKeepTheDayAtEveryTextSize() {
+    for (text in listOf(1f, 1.15f, 1.3f)) for (h in listOf(286f, 710f)) assertTrue("$h, $text", of(396f, h, 4, text).let { it.showDay && it.shown == 4 })
   }
 
   @Test fun atMostFourAreShownAndTheRestAreCounted() {
