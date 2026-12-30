@@ -96,7 +96,10 @@ internal class PhotoSyncLibrary(
     known.values.filter { it.name in unreadable && it.hash !in present }.forEach { present[it.hash] = it }
     val deleted = previousKeys.filter { it !in present }
     // Not one whose file is still there, though it can't be read or has other bytes now.
-    val gone = deleted.filter { !File(folder, known.getValue(it).name).exists() }
+    // Nor one that sync moved to the trash, when the app ended before that was saved.
+    val moved = if (deleted.isEmpty()) emptySet() else movedUnsaved()
+    val gone = deleted.map { known.getValue(it) }
+        .filter { !File(folder, it.name).exists() && (it.name to it.size) !in moved }.map { it.hash }
     val tooMany = PhotoSyncIndex.tooManyAtOnce(gone.size, previousKeys.size)
     if (tooMany && deletesShared) {
       android.util.Log.w("HearthpanePhotoSync", "${gone.size} of ${previousKeys.size} photos gone at once: not deleted elsewhere")
@@ -215,6 +218,14 @@ internal class PhotoSyncLibrary(
     val bin = File(folder, TRASH_DIR).apply { mkdirs() }
     files.forEach { toBin(it, bin, nowMs) }
   }
+
+  /**
+   * Name and size of what is in the trash and not in the record. What the record has there it doesn't have in the album,
+   * unless it was added again, and then the owner may delete it.
+   */
+  private fun movedUnsaved(): Set<Pair<String, Long>> =
+      File(folder, TRASH_DIR).listFiles().orEmpty().filter { it.name !in trashedAt }
+          .mapTo(HashSet()) { it.name.substringAfter('-') to it.length() }
 
   private fun toBin(file: File, bin: File, nowMs: Long): Boolean {
     val name = "$nowMs-${file.name}"

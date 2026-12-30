@@ -190,6 +190,26 @@ class PhotoSyncDeletionsTest {
     assertTrue(trashedHere(mine, old.body(), 4_000).isEmpty())
   }
 
+  // --- what sync itself moved ---
+
+  @Test fun aPhotoSyncTrashedJustBeforeTheAppEndedIsNotDeletedByTheOwner() {
+    val album = tmp.newFolder("album")
+    names(1..3).forEach { photo(album, it) }
+    library(album).scan(1_000, true)
+    val bin = File(album, PhotoSyncLibrary.TRASH_DIR).apply { mkdirs() }
+    assertTrue(File(album, "p0001.jpg").renameTo(File(bin, "2000-p0001.jpg"))) // and nothing was saved
+    val lib = library(album)
+    lib.scan(3_000, true)
+    assertEquals(names(2..3), lib.index().entries.map { it.name })
+    assertTrue(lib.index().tombstones.isEmpty())
+    photo(album, "p0001.jpg")
+    lib.scan(4_000, true)
+    File(album, "p0001.jpg").delete()
+    lib.scan(5_000, true)
+    assertEquals("added again and deleted by the owner", listOf(Tombstone(entry("p0001.jpg").hash, 5_000, "me", true)),
+        lib.index().tombstones)
+  }
+
   // --- what an older version saved ---
 
   @Test fun deletionsAnOlderVersionSavedAreKeptButNotShared() {
