@@ -1,6 +1,6 @@
 {
-  "versionCode": 390,
-  "versionName": "1.397",
+  "versionCode": 391,
+  "versionName": "1.398",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Alarms ring even if their saved settings get damaged, and \"turn off all alarms\" also stops a ringing one. One-time countdowns move to the next date. Converter: spoons, rupees, remembers your units. Crypto shows how old its prices are. New, off: a note from Tools can show on Home."
+  "notes": "An alarm whose saved settings get damaged repairs itself: it shows in Tools again and keeps repeating. If in doubt, nothing is overwritten and it rings once. On a small Portal turned sideways, the list of other alarms is easier to read."
 }
