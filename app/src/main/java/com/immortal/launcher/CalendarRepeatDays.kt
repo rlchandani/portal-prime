@@ -22,6 +22,8 @@ import java.util.TimeZone
  * [CalendarFeed]'s original path. Pure.
  */
 internal class CalendarRepeatDays private constructor(
+    /** Where the rule's days are counted and the hour is kept. */
+    val zone: TimeZone,
     private val yearly: Boolean,
     private val first: LocalDate,
     private val months: Set<Int>,
@@ -42,6 +44,9 @@ internal class CalendarRepeatDays private constructor(
       val notBefore: Long?,
       val work: CalendarWork?,
   )
+
+  /** Whether the series begins on one of its own days. */
+  private fun fits(): Boolean = first in daysIn(0L)
 
   /** The rule's days in the [offset]th month (or year) after the one it began in, in order. */
   fun daysIn(offset: Long): List<LocalDate> {
@@ -78,7 +83,7 @@ internal class CalendarRepeatDays private constructor(
    * rule that doesn't fit it. With a COUNT everything since the start is counted; without one the months before
    * [Limits.notBefore] are skipped.
    */
-  fun expand(start: Long, zone: TimeZone, limits: Limits): List<Long> {
+  fun expand(start: Long, limits: Limits): List<Long> {
     val last = minOf(limits.horizonEnd, limits.until ?: Long.MAX_VALUE)
     if (start > last || (limits.count != null && limits.count <= 0)) return emptyList()
     val out = ArrayList<Long>()
@@ -89,7 +94,7 @@ internal class CalendarRepeatDays private constructor(
     var counted = 1
     val hour = Hour(start, zone)
     val end = periodsTo(dateOf(last, zone))
-    var offset = firstOffset(start, zone, limits)
+    var offset = firstOffset(start, limits)
     while (offset <= end && out.size < MAX_KEPT) {
       if (limits.work?.spend(CalendarWork.Kind.REPEAT_STEPS, if (yearly) YEAR_STEPS else MONTH_STEPS) == false) break
       for (date in daysIn(offset)) {
@@ -106,7 +111,7 @@ internal class CalendarRepeatDays private constructor(
   }
 
   /** One period early: a zone's offset can put [Limits.notBefore] on the other side of a month's end. */
-  private fun firstOffset(start: Long, zone: TimeZone, limits: Limits): Long {
+  private fun firstOffset(start: Long, limits: Limits): Long {
     val notBefore = limits.notBefore
     if (limits.count != null || notBefore == null || notBefore <= start) return 0L
     val before = (periodsTo(dateOf(notBefore, zone)) - 1).coerceAtLeast(0L)
@@ -146,8 +151,20 @@ internal class CalendarRepeatDays private constructor(
     private val DAYS = mapOf("MO" to DayOfWeek.MONDAY, "TU" to DayOfWeek.TUESDAY, "WE" to DayOfWeek.WEDNESDAY,
         "TH" to DayOfWeek.THURSDAY, "FR" to DayOfWeek.FRIDAY, "SA" to DayOfWeek.SATURDAY, "SU" to DayOfWeek.SUNDAY)
 
-    /** For a rule split into its [parts] that began at [start]; null when it isn't one of these, or can't be read. */
-    fun of(parts: Map<String, String>, start: Long, zone: TimeZone): CalendarRepeatDays? {
+    /**
+     * For a rule split into its [parts] that began at [start]; null when it isn't one of these, or can't be read.
+     *
+     * [portal] is given for a start written in UTC: some exporters do that and still mean local days, so 01:00Z on the
+     * 14th repeats on "the 13th". A start that isn't one of its rule's days in UTC is tried there, and is null when it
+     * fits neither.
+     */
+    fun of(parts: Map<String, String>, start: Long, zone: TimeZone, portal: TimeZone? = null): CalendarRepeatDays? {
+      val days = read(parts, start, zone) ?: return null
+      if (portal == null || days.fits()) return days
+      return read(parts, start, portal)?.takeIf { it.fits() }
+    }
+
+    private fun read(parts: Map<String, String>, start: Long, zone: TimeZone): CalendarRepeatDays? {
       val freq = parts["FREQ"]?.uppercase(Locale.US)
       if (freq != "MONTHLY" && freq != "YEARLY" || UNREAD.any { it in parts }) return null
       val months = numbers(parts["BYMONTH"], 1..12) ?: return null
@@ -157,12 +174,12 @@ internal class CalendarRepeatDays private constructor(
       val yearly = freq == "YEARLY"
       val first = dateOf(start, zone)
       if (monthDays.isNotEmpty() || weekdays.isNotEmpty()) {
-        return CalendarRepeatDays(yearly, first, months, monthDays, weekdays, positions)
+        return CalendarRepeatDays(zone, yearly, first, months, monthDays, weekdays, positions)
       }
       if (months.isEmpty() && first.dayOfMonth <= SHORTEST_MONTH) return null
       // Without a day of its own the rule repeats the day it began on. A position in a list of one says nothing more.
       val named = if (yearly && months.isEmpty()) setOf(first.monthValue) else months
-      return CalendarRepeatDays(yearly, first, named, setOf(first.dayOfMonth), emptySet(), emptySet())
+      return CalendarRepeatDays(zone, yearly, first, named, setOf(first.dayOfMonth), emptySet(), emptySet())
     }
 
     private fun dateOf(at: Long, zone: TimeZone): LocalDate = GregorianCalendar(zone).run {
