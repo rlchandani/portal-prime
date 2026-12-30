@@ -34,6 +34,22 @@ internal object ReminderOps {
   }
 
   /**
+   * Saves only what [draft] changes about [opened], the reminder as a sheet opened with it. Whatever was changed
+   * elsewhere meanwhile (put off, made private) stays, unless the sheet changed that very thing.
+   */
+  fun editChanged(s: ReminderState, opened: Reminder, draft: ReminderDraft, by: String, nowMs: Long): ReminderResult {
+    val now = s.reminders[opened.id]?.takeUnless { it.deleted } ?: return ReminderResult.Refused("unknown_reminder")
+    val sameTitle = ChoreText.clean(draft.title, ReminderLimits.TITLE_MAX) == opened.title
+    val due = if (draft.dueMs == opened.dueMs) now.dueMs else draft.dueMs
+    val merged = if (draft.person != opened.person) draft.copy(dueMs = due) else ReminderDraft(
+        title = draft.title, person = now.person,
+        personName = now.personName.ifBlank { if (now.person == draft.person) draft.personName else "" }, dueMs = due,
+        // The switch was about this owner; it says nothing about another one.
+        private = if (draft.private == opened.private || now.person != draft.person) now.private else draft.private)
+    return edit(s, opened.id, if (sameTitle) merged.copy(title = now.title) else merged, by, nowMs)
+  }
+
+  /**
    * Moves the open reminder that was due at [fromDueMs] to [delayMs] from now; nothing else about it changes. Refused
    * with [MOVED] when it was done or moved meanwhile: a tap on an old banner, or a second tap, must not move it again.
    */
