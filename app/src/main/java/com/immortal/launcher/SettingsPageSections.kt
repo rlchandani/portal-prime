@@ -101,6 +101,7 @@ internal object SettingsPageSections {
         ),
         P.CALENDAR to listOf(
             section("Feed", rows("calendar", "url")),
+            section(null, rows("calendarweek", "enabled")),
             section("Photo frame", rows("calendar", "widgetOn", "range", "size", "side")),
             section("Almanac", block(B.ALMANAC), advanced = true),
         ),

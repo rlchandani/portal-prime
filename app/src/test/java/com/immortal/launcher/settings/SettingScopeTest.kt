@@ -37,7 +37,8 @@ class SettingScopeTest {
         "controlcenter.portalMode", "controlcenter.planStyle", "controlcenter.planRoom", "mqtt.host", "mqtt.username", "calendar.url", "immortal.maPlayerId",
         "screensaver.darkRoomLux", "screensaver.batterySaver", "sunrise.enabled", "guests.ssid", "guests.welcome", "updates.waitDays",
         "alarmskip.enabled", "noteonhome.enabled", "weatherfull.enabled",
-        "newssource.enabled")
+        "newssource.enabled",
+        "calendarweek.enabled")
     val scopes = all.toMap()
     local.forEach { key ->
       val spec = scopes[key] ?: return@forEach fail("$key is not registered any more; update this test")

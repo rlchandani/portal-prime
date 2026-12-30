@@ -622,6 +622,8 @@ class SettingsDomainTest {
             "WeatherFullConfig",
             // NewsSourceSettings.domain (Settings › Widgets › News › Source and age under headlines).
             "NewsSourceConfig",
+            // CalendarWeekSettings.domain (Settings › Widgets › Calendar › The coming week).
+            "CalendarWeekConfig",
             // BriefingSettings.domain (Settings › Alarms & Wake › Morning briefing).
             "BriefingConfig",
             // DoorbellSettings.domain (Settings › Home Assistant › Doorbell).

@@ -29,6 +29,10 @@ and is fully navigable by remote on the [Portal TV](portal-tv.md).
 - **Source and age under headlines** (**Settings → Widgets → News**, off by default, Experimental, per Portal) adds a
   line such as "BBC · 2 h" under each headline of your own feeds on the News card. The age is left out when the feed
   gives no date. The card lists as many headlines as before; fewer are in view at once.
+- **The coming week** (**Settings → Widgets → Calendar**, off by default, Experimental, per Portal) opens a sheet from a
+  tap on the Calendar card: the events of the next 7 days with their end time and place, from the feed the card already
+  read. Like the card it is hidden while guests are here, and an event marked private shows only its time while private
+  items are hidden, always so in Kids mode.
 - **Now-playing mini-player** — a compact cover-art + play/pause control that appears whenever
   something is playing on the device, sourced from the device's own media session
   (`NowPlayingHub`). It stays out of the way when nothing's playing. See

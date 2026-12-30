@@ -81,7 +81,7 @@ internal fun ImmortalWidgetContent(
     HomeWidgetStore.KIND_WORLD_CLOCK -> ImmortalWorldClockWidget(modifier)
     HomeWidgetStore.KIND_WORLD_CLOCK_DIGITAL -> DigitalWorldClockWidget(modifier)
     HomeWidgetStore.KIND_TIMERS -> SharedTimersWidget(modifier)
-    HomeWidgetStore.KIND_CALENDAR -> ApprovedHomeCalendar(modifier)
+    HomeWidgetStore.KIND_CALENDAR -> ApprovedHomeCalendar(modifier, onEnterEdit)
     HomeWidgetStore.KIND_ALARM -> ImmortalAlarmWidget(modifier)
     HomeWidgetStore.KIND_CRYPTO -> ImmortalCryptoWidget(modifier, maxRows = listRows(widget.spanY))
     // The To-do kind now shows the shared household list (old To-do items merge in once).
