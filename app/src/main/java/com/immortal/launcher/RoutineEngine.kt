@@ -125,7 +125,9 @@ internal object RoutineEngine : RoutineActions {
     RoutineScheduler.arm(app, next?.let(repo.clock::toUtcMs))
   }
 
-  private fun clock(ms: Long) = RoutineDates.clock12(RoutineDates.minuteOfDay(ms))
+  /** Read when a text is made: no screen has to be open then. */
+  private fun use24() = ImmortalSettings.use24HourClock(app)
+  private fun clock(ms: Long) = RoutineDates.clock(RoutineDates.minuteOfDay(ms), use24())
   private fun quiet() = runCatching { ChimeConfig.isQuietNow(app, RoutineDates.minuteOfDay(now())) }.getOrDefault(false)
 
   private fun open(r: Routine, run: RoutineRun, chime: Boolean, preview: Boolean = false) {
@@ -176,7 +178,7 @@ internal object RoutineEngine : RoutineActions {
     screen = null
     val quiet = quiet()
     cheer = RoutineCheer(s.routine, "All done!",
-        if (s.preview) "That was a preview. Nothing was saved." else RoutineRunLogic.cheerLine(run, now), quiet)
+        if (s.preview) "That was a preview. Nothing was saved." else RoutineRunLogic.cheerLine(run, now, use24()), quiet)
     if (!quiet) runCatching { ChimePlayer.announce(app, "You did it!") }
     main.postDelayed({
       cheer = null

@@ -50,17 +50,17 @@ private const val HINT_MS = 2_200L
 
 /** The full-screen routine: picture cards, a time bar to Ready by, pips and hold-to-close. */
 @Composable
-internal fun RoutineTakeover(screen: RoutineScreen, kids: List<RoutineKid>, nowMs: Long) {
+internal fun RoutineTakeover(screen: RoutineScreen, kids: List<RoutineKid>, nowMs: Long, use24: Boolean) {
   val r = screen.routine
   val kid = screen.kidTab
   val ticked = screen.run.ticks[kid].orEmpty()
-  val line = RoutineRunLogic.timeLine(screen.run, nowMs)
+  val line = RoutineRunLogic.timeLine(screen.run, nowMs, use24)
   val upright = RoutineTakeoverLayout.upright(currentLayoutClass())
   var hint by remember { mutableStateOf<String?>(null) }
   Box(Modifier.fillMaxSize().background(RoutineColors.Bg)) {
     Column(Modifier.fillMaxSize().padding(start = RoutineTakeoverLayout.SIDE_DP.dp, end = RoutineTakeoverLayout.SIDE_DP.dp,
         top = RoutineTakeoverLayout.TOP_DP.dp, bottom = RoutineTakeoverLayout.BOTTOM_DP.dp)) {
-      if (upright) UprightHeader(screen, kids, nowMs) else TopRow(screen, kids, nowMs)
+      if (upright) UprightHeader(screen, kids, nowMs, use24) else TopRow(screen, kids, nowMs, use24)
       Spacer(Modifier.height(24.dp))
       TimeBar(line, upright)
       Spacer(Modifier.height(if (upright) 24.dp else 44.dp))
@@ -80,7 +80,7 @@ internal fun RoutineTakeover(screen: RoutineScreen, kids: List<RoutineKid>, nowM
 }
 
 @Composable
-private fun TopRow(screen: RoutineScreen, kids: List<RoutineKid>, nowMs: Long) {
+private fun TopRow(screen: RoutineScreen, kids: List<RoutineKid>, nowMs: Long, use24: Boolean) {
   Row(Modifier.fillMaxWidth().height(96.dp), verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(28.dp)) {
     Column(Modifier.weight(1f)) {
@@ -89,14 +89,14 @@ private fun TopRow(screen: RoutineScreen, kids: List<RoutineKid>, nowMs: Long) {
       if (screen.preview) Text("Preview, ticks are not saved", color = RoutineColors.Sun, fontSize = 26.sp)
     }
     KidTabs(screen, kids)
-    Text(RoutineDates.clock12(RoutineDates.minuteOfDay(nowMs)), color = RoutineColors.Text, fontSize = 84.sp,
+    Text(RoutineDates.face(RoutineDates.minuteOfDay(nowMs), use24), color = RoutineColors.Text, fontSize = 84.sp,
         lineHeight = 88.sp, letterSpacing = (-2).sp)
   }
 }
 
 /** The upright Mini: name and clock on the first line, the children's tabs below them. */
 @Composable
-private fun UprightHeader(screen: RoutineScreen, kids: List<RoutineKid>, nowMs: Long) {
+private fun UprightHeader(screen: RoutineScreen, kids: List<RoutineKid>, nowMs: Long, use24: Boolean) {
   val name = screen.routine.name
   val contentDp = (LocalConfiguration.current.screenWidthDp - 2 * RoutineTakeoverLayout.SIDE_DP).toFloat()
   val fontScale = LocalDensity.current.fontScale
@@ -108,7 +108,7 @@ private fun UprightHeader(screen: RoutineScreen, kids: List<RoutineKid>, nowMs: 
           fontWeight = FontWeight.Bold, maxLines = type.maxLines, overflow = TextOverflow.Ellipsis)
       if (screen.preview) Text("Preview, ticks are not saved", color = RoutineColors.Sun, fontSize = 26.sp)
     }
-    Text(RoutineDates.clock12(RoutineDates.minuteOfDay(nowMs)), color = RoutineColors.Text,
+    Text(RoutineDates.face(RoutineDates.minuteOfDay(nowMs), use24), color = RoutineColors.Text,
         fontSize = RoutineTakeoverLayout.CLOCK_SP.sp, lineHeight = 88.sp, letterSpacing = (-2).sp, textAlign = TextAlign.End,
         maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = RoutineTakeoverLayout.clockWidthDp(fontScale).dp))
   }
@@ -190,7 +190,9 @@ private fun TimeBar(line: RoutineRunLogic.TimeLine, upright: Boolean) {
   } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
     Text(line.main, color = if (line.late) RoutineColors.Sun else RoutineColors.Text, fontSize = 38.sp, fontWeight = FontWeight.SemiBold)
     Spacer(Modifier.width(16.dp))
-    Text(line.sub, color = RoutineColors.Muted, fontSize = 28.sp, modifier = Modifier.weight(1f))
+    // One line: with AM/PM in the goal it could wrap on the turned Mini with large text, and the cards would jump.
+    Text(line.sub, color = RoutineColors.Muted, fontSize = 28.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f))
     Text("⌂ ${line.goal}", color = RoutineColors.Muted, fontSize = 28.sp)
   }
   Spacer(Modifier.height(14.dp))

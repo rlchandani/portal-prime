@@ -97,7 +97,7 @@ internal object WhosThereKidDay {
    * The routines for the child called [name] that matter most at [nowMs]: the running one, then what still starts
    * today, then what ended today (latest first), then the coming days.
    */
-  fun routines(doc: RoutineDoc, runs: Map<String, RoutineRun>, nowMs: Long, name: String): List<RoutineRow> {
+  fun routines(doc: RoutineDoc, runs: Map<String, RoutineRun>, nowMs: Long, name: String, use24: Boolean): List<RoutineRow> {
     val kid = doc.kids.firstOrNull { sameName(it.name, name) }
     val todays = runs.filterValues { it.day == RoutineDates.day(nowMs) }
     val active = RoutineSchedule.active(todays)?.rid
@@ -107,7 +107,7 @@ internal object WhosThereKidDay {
         .take(ROUTINES_SHOWN)
         .map { (r, _) ->
           val key = if (kid != null && r.kids.size > 1) kid.id else RoutineRunLogic.ALL
-          RoutineRow(r, RoutineSchedule.widgetStatus(r, todays, nowMs),
+          RoutineRow(r, RoutineSchedule.widgetStatus(r, todays, nowMs, use24),
               done = todays[r.id]?.let { RoutineRunLogic.doneCount(r, it, key) } ?: 0, live = r.id == active)
         }
   }

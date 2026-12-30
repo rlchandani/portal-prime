@@ -82,8 +82,8 @@ class RoutineScheduleCoverageTest {
   @Test fun nothingWithinTheLookaheadIsNotScheduled() {
     val r = morning().copy(days = List(7) { false })
     assertNull(RoutineSchedule.nextOccurrence(r, emptyMap(), at(MON, 9, 0)))
-    assertEquals(RoutineSchedule.Status("Not scheduled", RoutineSchedule.Tone.NORMAL), RoutineSchedule.widgetStatus(r, emptyMap(), at(MON, 9, 0)))
-    assertEquals("Not scheduled", RoutineSchedule.statusLine(r, emptyMap(), at(MON, 9, 0)))
+    assertEquals(RoutineSchedule.Status("Not scheduled", RoutineSchedule.Tone.NORMAL), RoutineSchedule.widgetStatus(r, emptyMap(), at(MON, 9, 0), false))
+    assertEquals("Not scheduled", RoutineSchedule.statusLine(r, emptyMap(), at(MON, 9, 0), false))
     assertNull(RoutineSchedule.nextOccurrence(r.copy(enabled = false), emptyMap(), at(MON, 7, 0)))
   }
 
@@ -99,28 +99,28 @@ class RoutineScheduleCoverageTest {
     val base = RoutineSchedule.startRun(r, at(MON, 7, 15), manual = false)
     val doneNoTime = base.copy(status = RunStatus.DONE, endedAtMs = null)
     val closedNoTime = base.copy(status = RunStatus.CLOSED, endedAtMs = null)
-    assertEquals(RoutineSchedule.Status("Done at 7:50", RoutineSchedule.Tone.DONE), RoutineSchedule.widgetStatus(r, mapOf("r1" to doneNoTime), at(MON, 7, 50)))
-    assertEquals(RoutineSchedule.Status("Closed at 7:50", RoutineSchedule.Tone.NORMAL), RoutineSchedule.widgetStatus(r, mapOf("r1" to closedNoTime), at(MON, 7, 50)))
-    assertEquals("Done today at 7:50", RoutineSchedule.statusLine(r, mapOf("r1" to doneNoTime), at(MON, 7, 50)))
-    assertEquals("Closed today at 7:50", RoutineSchedule.statusLine(r, mapOf("r1" to closedNoTime), at(MON, 7, 50)))
+    assertEquals(RoutineSchedule.Status("Done at 7:50 AM", RoutineSchedule.Tone.DONE), RoutineSchedule.widgetStatus(r, mapOf("r1" to doneNoTime), at(MON, 7, 50), false))
+    assertEquals(RoutineSchedule.Status("Closed at 7:50 AM", RoutineSchedule.Tone.NORMAL), RoutineSchedule.widgetStatus(r, mapOf("r1" to closedNoTime), at(MON, 7, 50), false))
+    assertEquals("Done today at 7:50 AM", RoutineSchedule.statusLine(r, mapOf("r1" to doneNoTime), at(MON, 7, 50), false))
+    assertEquals("Closed today at 7:50 AM", RoutineSchedule.statusLine(r, mapOf("r1" to closedNoTime), at(MON, 7, 50), false))
     // Last week's run says nothing about today.
     val old = base.copy(day = MON - 7)
-    assertEquals("Today, 7:15", RoutineSchedule.widgetStatus(r, mapOf("r1" to old), at(MON, 7, 0)).text)
-    assertEquals("Next: Today, 7:15", RoutineSchedule.statusLine(r, mapOf("r1" to old), at(MON, 7, 0)))
+    assertEquals("Today, 7:15 AM", RoutineSchedule.widgetStatus(r, mapOf("r1" to old), at(MON, 7, 0), false).text)
+    assertEquals("Next: Today, 7:15 AM", RoutineSchedule.statusLine(r, mapOf("r1" to old), at(MON, 7, 0), false))
   }
 
   @Test fun statusLineSaysOnNowForARunningRun() {
     val run = RoutineSchedule.startRun(morning(), at(MON, 7, 15), manual = false)
-    assertEquals("On now", RoutineSchedule.statusLine(morning(), mapOf("r1" to run), at(MON, 7, 20)))
-    assertEquals("Next: Tomorrow, 7:15", RoutineSchedule.statusLine(morning(), emptyMap(), at(MON, 7, 55)))
+    assertEquals("On now", RoutineSchedule.statusLine(morning(), mapOf("r1" to run), at(MON, 7, 20), false))
+    assertEquals("Next: Tomorrow, 7:15 AM", RoutineSchedule.statusLine(morning(), emptyMap(), at(MON, 7, 55), false))
   }
 
   @Test fun aSkippedDateStopsSayingSkippedOnceItsWindowHasPassed() {
     val r = morning().copy(skips = listOf(MON))
-    assertEquals("Skipped today", RoutineSchedule.widgetStatus(r, emptyMap(), at(MON, 7, 54)).text)
-    assertEquals("Tomorrow, 7:15", RoutineSchedule.widgetStatus(r, emptyMap(), at(MON, 7, 55)).text)
+    assertEquals("Skipped today", RoutineSchedule.widgetStatus(r, emptyMap(), at(MON, 7, 54), false).text)
+    assertEquals("Tomorrow, 7:15 AM", RoutineSchedule.widgetStatus(r, emptyMap(), at(MON, 7, 55), false).text)
     // A weekday the routine doesn't run on just shows the next one.
-    assertEquals("Monday, 7:15", RoutineSchedule.widgetStatus(r.copy(skips = emptyList()), emptyMap(), at(MON + 5, 7, 0)).text)
+    assertEquals("Monday, 7:15 AM", RoutineSchedule.widgetStatus(r.copy(skips = emptyList()), emptyMap(), at(MON + 5, 7, 0), false).text)
   }
 
   @Test fun daysTextListsShortNamesForIrregularWeeks() {

@@ -81,8 +81,8 @@ internal object RoutineRunLogic {
       minOf(run.deadlineMs + GRACE_MIN * RoutineDates.MINUTE_MS, RoutineDates.localMs(run.day + 1, 0))
 
   /** The time bar: minutes left, or the warm "Time to go" once Ready by passes (README: no red). */
-  fun timeLine(run: RoutineRun, nowMs: Long): TimeLine {
-    val goal = RoutineDates.clock12(RoutineDates.minuteOfDay(run.deadlineMs))
+  fun timeLine(run: RoutineRun, nowMs: Long, use24: Boolean): TimeLine {
+    val goal = RoutineDates.clock(RoutineDates.minuteOfDay(run.deadlineMs), use24)
     if (nowMs >= run.deadlineMs) {
       val over = maxOf(1L, (nowMs - run.deadlineMs) / RoutineDates.MINUTE_MS)
       return TimeLine("Time to go", "Finish what you can on the way", "$over min past $goal", true, 0f)
@@ -94,8 +94,8 @@ internal object RoutineRunLogic {
         (leftMs.toFloat() / span).coerceIn(0f, 1f))
   }
 
-  fun cheerLine(run: RoutineRun, nowMs: Long): String {
-    val at = RoutineDates.clock12(RoutineDates.minuteOfDay(nowMs))
+  fun cheerLine(run: RoutineRun, nowMs: Long, use24: Boolean): String {
+    val at = RoutineDates.clock(RoutineDates.minuteOfDay(nowMs), use24)
     val early = Math.round((run.deadlineMs - nowMs) / RoutineDates.MINUTE_MS.toDouble())
     return if (early > 0) "Ready at $at, $early min early" else "Ready at $at"
   }
