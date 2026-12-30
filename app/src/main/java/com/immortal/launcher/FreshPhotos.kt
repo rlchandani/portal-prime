@@ -62,11 +62,13 @@ internal data class FreshPhotoQueue(
     private fun photoJson(p: FreshPhoto) = JSONObject().put("id", p.id).put("path", p.path).put("from", p.from).put("at", p.at)
     private fun photo(o: JSONObject) = FreshPhoto(o.getString("id"), o.getString("path"), o.getString("from"), o.getLong("at"))
 
-    fun fromJson(text: String?): FreshPhotoQueue = runCatching {
-      val root = JSONObject(text ?: return FreshPhotoQueue())
-      val pending = root.getJSONArray("pending").let { a -> (0 until a.length()).map { photo(a.getJSONObject(it)) } }
-      FreshPhotoQueue(pending, root.optJSONObject("showing")?.let(::photo), root.optLong("until"))
-    }.getOrDefault(FreshPhotoQueue())
+    /** A damaged photo costs only itself. */
+    fun fromJson(text: String?): FreshPhotoQueue {
+      val parts = SavedRows.readMembers(text) { it }.rows.toMap()
+      val showing = (parts["showing"] as? JSONObject)?.let { JSONArray().put(it).toString() }
+      return FreshPhotoQueue(SavedRows.read(parts["pending"]?.toString(), ::photo).rows,
+          SavedRows.read(showing, ::photo).rows.firstOrNull(), (parts["until"] as? Number)?.toLong() ?: 0L)
+    }
   }
 }
 
