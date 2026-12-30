@@ -316,7 +316,8 @@ object CalendarFeed {
       val starts = if (event.rrule.isNullOrBlank()) listOf(event.start)
           else if (event.rules != null) CalendarNamedZone.expand(event.rules, event.start, event.rrule, event.exdates,
               horizonEnd, earliestStart, work)
-          else expandRecurrence(event.start, event.rrule, event.exdates, horizonEnd, earliestStart, event.zone, work)
+          else expandRecurrence(event.start, event.rrule, event.exdates, horizonEnd, earliestStart, event.zone, work,
+              portal = document.zone.takeIf { !event.allDay && event.zone.id == "UTC" })
       for (start in starts) {
         if (!event.rrule.isNullOrBlank() && event.leavesOut(start)) continue
         val end = if (event.allDayDays != null) {
@@ -453,6 +454,8 @@ object CalendarFeed {
       zone: TimeZone = TimeZone.getDefault(),
       /** Stops the expansion, keeping what it has, when it runs out. */
       work: CalendarWork? = null,
+      /** The Portal's zone, only for a start written in UTC ([CalendarRepeatDays.of]). */
+      portal: TimeZone? = null,
   ): List<Long> =
       runCatching {
             val rules =
@@ -541,9 +544,11 @@ object CalendarFeed {
               return@runCatching out
             }
 
-            CalendarRepeatDays.of(rules, start, zone)?.let { days ->
-              return@runCatching days.expand(start, zone,
-                  CalendarRepeatDays.Limits(interval, count, until, exSet, horizonEnd, notBefore, work))
+            CalendarRepeatDays.of(rules, start, zone, portal)?.let { days ->
+              // An UNTIL that is only a date ends with that day where the days are counted.
+              val end = rules["UNTIL"]?.let { parseUntil(it, days.zone) }
+              return@runCatching days.expand(start,
+                  CalendarRepeatDays.Limits(interval, count, end, exSet, horizonEnd, notBefore, work))
             }
 
             val skipped = recurrencePeriodsBefore(cal, notBefore, freq, interval)

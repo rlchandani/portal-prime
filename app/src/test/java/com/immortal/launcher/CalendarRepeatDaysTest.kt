@@ -126,8 +126,46 @@ class CalendarRepeatDaysTest {
       assertEquals(listOf("2026-12-08", "2027-01-12"), dates("19940111", "FREQ=MONTHLY;BYDAY=2TU", "2026-12-01", 45))
 
   @Test fun theFirstEventIsShownEvenWhenItsRuleDoesNotFitIt() =
-      assertEquals(listOf("2026-10-07", "2026-10-13", "2026-11-10"),
-          dates("20261007", "FREQ=MONTHLY;BYDAY=2TU;COUNT=3", "2026-10-01", 120))
+      assertEquals(listOf("2026-10-07T13:00:00Z", "2026-10-13T13:00:00Z", "2026-11-10T14:00:00Z"),
+          starts("20261007T090000", "FREQ=MONTHLY;BYDAY=2TU;COUNT=3", "2026-10-01T00:00:00Z", 120, zone = "America/New_York"))
+
+  // --- a start in UTC with a rule in local days ---
+
+  private fun inLosAngeles(from: String, rule: String, now: String, days: Int): List<String> {
+    TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
+    return starts(from, rule, now, days)
+  }
+
+  /** 18:00 on the 13th there: UTC-7 in October, UTC-8 from 1 November. */
+  @Test fun aUtcStartOnTheNextDayRepeatsOnTheLocalDay() {
+    val expected = listOf("2026-10-14T01:00:00Z", "2026-11-14T02:00:00Z", "2026-12-14T02:00:00Z", "2027-01-14T02:00:00Z")
+    val rule = "FREQ=MONTHLY;BYMONTHDAY=13"
+    assertEquals(expected, inLosAngeles("20261014T010000Z", rule, "2026-10-01T00:00:00Z", 120))
+    assertEquals("until the end of that day there", expected.take(3),
+        inLosAngeles("20261014T010000Z", "$rule;UNTIL=20261213", "2026-10-01T00:00:00Z", 120))
+  }
+
+  @Test fun aUtcStartInTheNextYearRepeatsOnNewYearsEve() =
+      assertEquals(listOf("2026-01-01T04:00:00Z", "2027-01-01T04:00:00Z"),
+          inLosAngeles("20260101T040000Z", "FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=31", "2025-12-30T00:00:00Z", 400))
+
+  /** The 12th in Los Angeles, but the rule fits as it is written. */
+  @Test fun aUtcStartThatFitsItsRuleStaysInUtc() =
+      assertEquals(listOf("2026-10-13T01:00:00Z", "2026-11-13T01:00:00Z", "2026-12-13T01:00:00Z"),
+          inLosAngeles("20261013T010000Z", "FREQ=MONTHLY;BYMONTHDAY=13", "2026-10-01T00:00:00Z", 90))
+
+  @Test fun aUtcStartThatFitsNowhereRepeatsOnItsDate() =
+      assertEquals(listOf("2026-10-07T09:00:00Z", "2026-11-07T09:00:00Z"),
+          inLosAngeles("20261007T090000Z", "FREQ=MONTHLY;BYDAY=2TU", "2026-10-01T00:00:00Z", 45))
+
+  /** [CalendarNamedZone] hands over New York's own time as if it were UTC; that is not tried in Los Angeles. */
+  @Test fun aNamedZoneIsNeverReadInThePortalsZone() {
+    TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
+    val starts = CalendarNamedZone.expand(ZoneId.of("America/New_York").rules, ms("2026-10-14T05:00:00Z"),
+        "FREQ=MONTHLY;BYMONTHDAY=13", emptySet(), ms("2026-11-20T00:00:00Z"), ms("2026-10-01T00:00:00Z"))
+    // 01:00 on the 14th, then 01:00 on the 13th, both in New York.
+    assertEquals(listOf("2026-10-14T05:00:00Z", "2026-11-13T06:00:00Z"), starts.map { Instant.ofEpochMilli(it).toString() })
+  }
 
   // --- clocks ---
 
@@ -161,7 +199,8 @@ class CalendarRepeatDaysTest {
   }
 
   @Test fun aRuleWithoutAnyDayShowsItsStartOnly() =
-      assertEquals(listOf("2026-10-13"), dates("20261013", "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=31", "2026-10-01", 1500))
+      assertEquals(listOf("2026-10-13T13:00:00Z"), starts("20261013T090000", "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=31",
+          "2026-10-01T00:00:00Z", 1500, zone = "America/New_York"))
 
   @Test fun aHugeStepEndsAtOnce() =
       listOf("MONTHLY;BYDAY=2TU", "YEARLY;BYMONTH=10;BYDAY=2TU").forEach {
