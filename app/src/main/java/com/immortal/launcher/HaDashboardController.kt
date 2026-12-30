@@ -8,6 +8,7 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +37,18 @@ internal class HaDashboardController(context: Context, private val scope: Corout
   var session by mutableStateOf(HaDashboardSession())
     private set
 
+  /** The household's Control Center settings: what asks first and what kids mode hides. */
+  var settings by mutableStateOf(ControlCenterConfig.Settings())
+    private set
+
+  private val gate = HaDashboardGate(
+      // Read at the tap, so a change from the phone counts at once (in memory since the first refresh).
+      settings = { ControlCenterConfig.load(app).also { settings = it } },
+      house = { state.house }, now = SystemClock::uptimeMillis, send = ::send, refuse = ::refuse)
+
+  /** The question on the screen, null when none. */
+  val question: HaDashboardGuard.Question? get() = gate.question
+
   private var serial = 0L
   private var settleJob: Job? = null
 
@@ -50,10 +63,12 @@ internal class HaDashboardController(context: Context, private val scope: Corout
   }
 
   suspend fun refresh() {
+    settings = withContext(Dispatchers.IO) { ControlCenterConfig.load(app) }
     val result = withContext(Dispatchers.IO) { HaDashboardApi.fetchHouse(app) }
     if (result !is HaResult.Ok) Log.w(TAG, "house fetch: ${result.javaClass.simpleName}")
     state = HaDashboardState.after(state, result, System.currentTimeMillis())
     if (result is HaResult.Ok) session = session.fetched()
+    gate.recheck()
     loadHistory()
   }
 
@@ -68,9 +83,33 @@ internal class HaDashboardController(context: Context, private val scope: Corout
     loadHistory()
   }
 
+  /** The one way in for every tap: asks first where the household chose so ([HaDashboardGate]). */
   fun run(action: HaDashboardSession.Action) {
+    if (!refusedOffline(action)) gate.request(action)
+  }
+
+  fun confirm(question: HaDashboardGuard.Question) = gate.confirm(question)
+
+  fun cancelQuestion() = gate.cancel()
+
+  fun dismissQuestion() = gate.dismiss()
+
+  private fun refusedOffline(action: HaDashboardSession.Action): Boolean {
+    if (state !is HaDashboardState.Offline) return false
     val id = ++serial
-    if (state is HaDashboardState.Offline) { show(session.refusedOffline(action, id), id); return }
+    show(session.refusedOffline(action, id), id)
+    return true
+  }
+
+  private fun refuse(text: String) {
+    val id = ++serial
+    show(session.copy(toast = HaDashboardSession.Toast(text, "alert", serial = id)), id)
+  }
+
+  /** Only [gate] calls this. */
+  private fun send(action: HaDashboardSession.Action) {
+    if (refusedOffline(action)) return
+    val id = ++serial
     session = session.begin(action)
     scope.launch {
       val ok = withContext(Dispatchers.IO) { perform(action) }
@@ -79,7 +118,7 @@ internal class HaDashboardController(context: Context, private val scope: Corout
     }
   }
 
-  /** Repeat the toast's failed action. */
+  /** Repeat the toast's failed action; one that asks first asks again. */
   fun retryToast() {
     val action = session.toast?.retry ?: return
     session = session.dismissToast(session.toast?.serial ?: return)

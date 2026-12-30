@@ -104,14 +104,15 @@ internal fun HaNameStatus(name: String, status: String, tone: Tone, modifier: Mo
   }
 }
 
-/** Light, switch, fan, lock, cover: the whole tile toggles; the CC 88×50 switch shows the state. */
+/** Light, switch, fan, lock, cover: the whole tile toggles; the CC 88×50 switch shows the state. Unreachable: no tap. */
 @Composable
 internal fun HaToggleTile(d: HaDashboardApi.Detail, stale: Boolean, failed: Boolean, onTap: () -> Unit, modifier: Modifier) {
   val dims = LocalHaDims.current
   val tone = HaEntityLook.tone(d)
   val on = HaEntityLook.isActive(d)
-  Column(modifier.haTile(tone, stale, failed)
-      .toggleable(on, role = Role.Switch) { onTap() }
+  val reachable = HaEntityLook.reachable(d)
+  Column(modifier.haTile(tone, stale || !reachable, failed)
+      .toggleable(on, enabled = reachable, role = Role.Switch) { onTap() }
       .semantics { contentDescription = d.friendlyName; stateDescription = HaEntityLook.status(d) }
       .padding(dims.tilePad.dp)) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
@@ -141,34 +142,31 @@ internal fun HaDimmerTile(d: HaDashboardApi.Detail, stale: Boolean, failed: Bool
   val dims = LocalHaDims.current
   val tone = HaEntityLook.tone(d)
   val on = HaEntityLook.isActive(d)
-  Row(modifier.haTile(tone, stale, failed).padding(dims.tilePad.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-    Column(Modifier.fillMaxWidth(DIMMER_LEFT).fillMaxHeight().toggleable(on, role = Role.Switch) { onTap() }
+  val reachable = HaEntityLook.reachable(d)
+  Row(modifier.haTile(tone, stale || !reachable, failed).padding(dims.tilePad.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+    Column(Modifier.fillMaxWidth(DIMMER_LEFT).fillMaxHeight().toggleable(on, enabled = reachable, role = Role.Switch) { onTap() }
         .semantics { contentDescription = d.friendlyName; stateDescription = HaEntityLook.status(d) }) {
       HaWell(HaEntityLook.icon(d), tone)
       Spacer(Modifier.weight(1f))
       HaNameStatus(d.friendlyName, HaEntityLook.status(d), tone)
     }
     HaBrightnessTrack(name = d.friendlyName, pct = if (on) d.brightnessPct ?: 0 else 0, lit = tone == Tone.LIT,
-        onDim = onDim, modifier = Modifier.weight(1f).fillMaxHeight())
+        enabled = reachable, onDim = onDim, modifier = Modifier.weight(1f).fillMaxHeight())
   }
 }
 
 @Composable
-private fun HaBrightnessTrack(name: String, pct: Int, lit: Boolean, onDim: (Int) -> Unit, modifier: Modifier) {
+private fun HaBrightnessTrack(name: String, pct: Int, lit: Boolean, enabled: Boolean, onDim: (Int) -> Unit,
+    modifier: Modifier) {
   val c = LocalHaColors.current
   val dims = LocalHaDims.current
-  var dragging by remember { mutableStateOf<Float?>(null) }
+  var dragging by remember(enabled) { mutableStateOf<Float?>(null) }
   val commit by rememberUpdatedState(onDim)
   val shown = dragging ?: (pct / PERCENT)
   val shape = RoundedCornerShape(20.dp)
   val track = if (lit) c.amber.mix(TRACK_LIT, c.surface) else c.surface2
   val fill = if (lit) c.amber else c.amber.mix(FILL_OFF, c.surface2)
-  BoxWithConstraints(modifier.clip(shape).background(track)
-      .semantics {
-        contentDescription = "$name brightness"
-        progressBarRangeInfo = ProgressBarRangeInfo(shown * PERCENT, 0f..PERCENT)
-        setProgress { v -> commit(v.roundToInt().coerceIn(0, PERCENT.toInt())); true }
-      }
+  val touch = if (!enabled) Modifier else Modifier
       .pointerInput(Unit) { detectTapGestures { p -> commit(toPct(p.x / size.width)) } }
       .pointerInput(Unit) {
         detectHorizontalDragGestures(
@@ -176,7 +174,14 @@ private fun HaBrightnessTrack(name: String, pct: Int, lit: Boolean, onDim: (Int)
             onDragEnd = { dragging?.let { commit(toPct(it)) }; dragging = null },
             onDragCancel = { dragging = null },
             onHorizontalDrag = { ch, _ -> dragging = (ch.position.x / size.width).coerceIn(0f, 1f) })
-      }) {
+      }
+  BoxWithConstraints(modifier.clip(shape).background(track)
+      .semantics {
+        contentDescription = "$name brightness"
+        progressBarRangeInfo = ProgressBarRangeInfo(shown * PERCENT, 0f..PERCENT)
+        if (enabled) setProgress { v -> commit(v.roundToInt().coerceIn(0, PERCENT.toInt())); true }
+      }
+      .then(touch)) {
     Box(Modifier.fillMaxHeight().fillMaxWidth(shown).background(fill, RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp)))
     if (shown > KNOB_MIN) Box(Modifier.offset(x = maxWidth * shown - 12.dp).padding(vertical = 12.dp).width(6.dp)
         .fillMaxHeight().background(Color.White, RoundedCornerShape(3.dp)))

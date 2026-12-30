@@ -26,6 +26,11 @@ object HaEntityLook {
 
   private val GLOW_DOMAINS = setOf("light", "switch", "fan", "input_boolean")
   private const val UNAVAILABLE = "unavailable"
+  private const val UNKNOWN = "unknown"
+  private const val JAMMED = "jammed"
+
+  /** False while Home Assistant can't say what the entity is doing: its tile takes no tap. */
+  fun reachable(d: HaDashboardApi.Detail): Boolean = d.state.isNotBlank() && d.state != UNAVAILABLE && d.state != UNKNOWN
 
   /** True when the entity's switch shows "on": open cover, unlocked lock, on light/switch/fan. */
   fun isActive(d: HaDashboardApi.Detail): Boolean = when (d.domain) {
@@ -37,7 +42,7 @@ object HaEntityLook {
   }
 
   fun tone(d: HaDashboardApi.Detail): Tone = when {
-    d.domain == "lock" && isActive(d) -> Tone.ALERT
+    d.domain == "lock" && (isActive(d) || d.state == JAMMED) -> Tone.ALERT
     d.domain == "binary_sensor" && isActive(d) -> Tone.ALERT
     d.domain in GLOW_DOMAINS && isActive(d) -> Tone.LIT
     else -> Tone.PLAIN
@@ -46,6 +51,7 @@ object HaEntityLook {
   /** The tile's status words. */
   fun status(d: HaDashboardApi.Detail): String {
     if (d.state == UNAVAILABLE) return "Unavailable"
+    if (!reachable(d)) return "Unknown"
     return when (d.domain) {
       "lock" -> lockWord(d.state)
       "cover" -> coverWord(d.state)
@@ -57,7 +63,7 @@ object HaEntityLook {
 
   private fun lockWord(state: String) = when (state) {
     "locked" -> "Locked"; "unlocked" -> "Unlocked"; "locking" -> "Locking…"; "unlocking" -> "Unlocking…"
-    "jammed" -> "Jammed"; "open" -> "Open"; else -> title(state)
+    JAMMED -> "Jammed"; "open" -> "Open"; else -> title(state)
   }
 
   private fun coverWord(state: String) = when (state) {
@@ -101,16 +107,23 @@ object HaEntityLook {
     else -> "motion"
   }
 
-  /** The service a tap calls. Locks and covers have no `toggle` that works everywhere, so they get explicit ones. */
+  /**
+   * The service a tap calls. Locks and covers have no `toggle` that works everywhere, so they get explicit ones; a
+   * switch too, since it may drive the water and must do what the question said. A lock is unlocked only from
+   * locked: jammed and anything unclear gets "lock".
+   */
   fun tapService(d: HaDashboardApi.Detail): Service = when (d.domain) {
-    "lock" -> Service("lock", if (isActive(d)) "lock" else "unlock")
+    "lock" -> Service("lock", if (shut(d)) "unlock" else "lock")
+    "switch" -> Service("switch", if (isActive(d)) "turn_off" else "turn_on")
     "cover" -> Service("cover", if (isActive(d)) "close_cover" else "open_cover")
     else -> Service(d.domain, "toggle")
   }
 
+  private fun shut(d: HaDashboardApi.Detail) = d.state == "locked" || d.state == "locking"
+
   /** The state a tap shows straight away (reverted if HA refuses). */
   fun tapped(d: HaDashboardApi.Detail): HaDashboardApi.Detail = when (d.domain) {
-    "lock" -> d.copy(state = if (isActive(d)) "locked" else "unlocked")
+    "lock" -> d.copy(state = if (shut(d)) "unlocked" else if (isActive(d)) "locked" else "locking")
     "cover" -> d.copy(state = if (isActive(d)) "closed" else "open")
     "light" -> if (isActive(d)) d.copy(state = "off")
         else d.copy(state = "on", brightnessPct = d.brightnessPct?.takeIf { it > 0 } ?: d.brightnessPct?.let { DEFAULT_ON_PCT })

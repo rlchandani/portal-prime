@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -83,8 +84,8 @@ private fun HaDashboardHost(onBack: () -> Unit, onSettings: () -> Unit) {
   val use24h = remember(now / MINUTE_MS) { ImmortalSettings.use24HourClock(context) }
   // haDashboardView is a pure O(n) pass over the whole house; memoize on exactly its inputs so a nowPlaying media
   // push (passed separately to the screen) no longer rebuilds the entire dashboard view on every recomposition.
-  val view = remember(controller.state, controller.session, now, use24h) {
-    haDashboardView(controller.state, controller.session, now, use24h)
+  val view = remember(controller.state, controller.session, controller.settings, now, use24h) {
+    haDashboardView(controller.state, controller.session, now, use24h, controller.settings)
   }
   val actions = remember(controller) {
     HaDashboardActions(back = onBack, settings = onSettings, retry = controller::retry, select = controller::select,
@@ -97,7 +98,11 @@ private fun HaDashboardHost(onBack: () -> Unit, onSettings: () -> Unit) {
           }
         }))
   }
-  HaDashboardScreen(view, nowPlaying, actions)
+  HaQuestionLeaves(controller::dismissQuestion)
+  Box {
+    HaDashboardScreen(view, nowPlaying, actions)
+    controller.question?.let { HaQuestionCard(it, controller::cancelQuestion, controller::confirm) }
+  }
 }
 
 private const val MINUTE_MS = 60_000L
