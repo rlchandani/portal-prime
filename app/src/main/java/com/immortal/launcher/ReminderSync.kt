@@ -21,20 +21,26 @@ import java.util.concurrent.Executors
  * broadcasts a signed `reminders_rev` signal (keyed digest + LAN address); a Portal whose replica
  * differs POSTs its sealed replica to the sender's `/remote/reminderspeer` and merges the sealed,
  * signed reply, so both sides end up with the union. A Portal that starts announces itself, which
- * is the catch-up path after being off. Failed exchanges retry with backoff.
+ * is the catch-up path after being off; [beat] repairs what got lost. Failed exchanges are tried again ([PeerRetries]).
  */
 internal object ReminderSync {
   private const val TAG = "HearthpaneRemindersSync"
   private const val MAX_RESPONSE = 2 * 1024 * 1024
   private const val CONNECT_MS = 3_000
   private const val READ_MS = 5_000
-  private val RETRY_MS = longArrayOf(5_000L, 30_000L, 120_000L)
 
   private val net = Executors.newSingleThreadExecutor { r -> Thread(r, "hearthpane-reminders-net").apply { isDaemon = true } }
   private val main by lazy { Handler(Looper.getMainLooper()) }
   private val random = SecureRandom()
-  @Volatile private var retryStep = 0
-  @Volatile private var pending: Runnable? = null
+  @Volatile private var appContext: Context? = null
+  private val retries: PeerRetries = PeerRetries(later = { delayMs, retry -> main.postDelayed(retry, delayMs) },
+      cancel = { main.removeCallbacks(it) }, attempt = { signal -> appContext?.let { exchangeLater(it, signal) } })
+
+  /** Every quarter of an hour ([HouseholdBeat]): says what this Portal has and tries again what failed. */
+  fun beat(context: Context) {
+    signal(context)
+    retries.beat()
+  }
 
   fun signal(context: Context) {
     val app = context.applicationContext
@@ -51,19 +57,24 @@ internal object ReminderSync {
   fun onSignal(context: Context, message: HouseholdMessage) {
     val signal = HouseholdListPeerAuth.parseSignal(message.body) ?: return
     val key = HouseholdKey.get(context) ?: return
+    retries.clear(signal)
     if (signal.digest == ReminderCodec.digest(ReminderStore.current(context), key)) return
-    retryStep = 0
     exchangeLater(context.applicationContext, signal)
   }
 
   private fun exchangeLater(context: Context, signal: HouseholdListPeerAuth.Signal) {
+    appContext = context.applicationContext
     net.execute {
-      val ok = runCatching { exchange(context, signal) }
+      val ok = runCatching { same(context, signal) || exchange(context, signal) }
           .onFailure { Log.i(TAG, "reminders exchange failed: ${it.javaClass.simpleName}") }
           .getOrDefault(false)
-      if (ok) clearRetry() else scheduleRetry(context, signal)
+      if (ok) retries.clear(signal) else retries.failed(signal)
     }
   }
+
+  /** Another Portal may have brought us what this one has since it spoke. */
+  private fun same(context: Context, signal: HouseholdListPeerAuth.Signal): Boolean =
+      HouseholdKey.get(context)?.let { key -> signal.digest == ReminderCodec.digest(ReminderStore.current(context), key) } == true
 
   private fun exchange(context: Context, signal: HouseholdListPeerAuth.Signal): Boolean {
     val key = HouseholdKey.get(context) ?: return false
@@ -95,21 +106,5 @@ internal object ReminderSync {
     } finally {
       conn.disconnect()
     }
-  }
-
-  private fun clearRetry() {
-    retryStep = 0
-    pending?.let(main::removeCallbacks)
-    pending = null
-  }
-
-  private fun scheduleRetry(context: Context, signal: HouseholdListPeerAuth.Signal) {
-    val step = retryStep
-    if (step >= RETRY_MS.size) return
-    retryStep = step + 1
-    val retry = Runnable { exchangeLater(context, signal) }
-    pending?.let(main::removeCallbacks)
-    pending = retry
-    main.postDelayed(retry, RETRY_MS[step])
   }
 }
