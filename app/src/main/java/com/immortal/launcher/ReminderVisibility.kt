@@ -25,7 +25,10 @@ internal object ReminderVisibility {
     val listed: List<Row> get() = all.filterNot { it.redacted }
 
     /** How many are left when only the first [shown] are drawn, as far as anyone near may know. */
-    fun more(shown: Int): Int = all.drop(shown).count { !it.redacted }
+    fun more(shown: Int): Int = unseen(shown).size
+
+    /** Which ones those are, by id. */
+    fun unseen(shown: Int): List<String> = all.drop(shown).filterNot { it.redacted }.map { it.reminder.id }
   }
 
   /** Public (non-private) view for shared surfaces, plus how many private ones each person has. */

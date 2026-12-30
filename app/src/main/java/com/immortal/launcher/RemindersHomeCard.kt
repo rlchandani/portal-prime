@@ -99,7 +99,7 @@ internal fun PersonalRemindersCard(ui: WhosThereUi, p: WhosTherePerson, modifier
       Column(Modifier.fillMaxSize()) {
         Column(verticalArrangement = Arrangement.spacedBy(RemindersCardLayout.ROW_GAP_DP.dp)) {
           card.rows.take(layout.rows).forEach { row(it) }
-          layout.line?.let { MoreLine(it) { list = true } }
+          layout.line?.let { MoreLine(it, unseenTickProblem(ticks, card.unseen(layout.rows))) { list = true } }
         }
         if (card.privateHidden > 0) {
           Spacer(Modifier.weight(1f))
@@ -124,13 +124,16 @@ internal fun PersonalRemindersCard(ui: WhosThereUi, p: WhosTherePerson, modifier
   }
 }
 
-/** "and 3 more", under the titles and as high as a row. */
+/** "and 3 more", under the titles and as high as a row; [problem] takes its place while there is one. */
 @Composable
-private fun MoreLine(text: String, onOpen: () -> Unit) {
+private fun MoreLine(text: String, problem: String?, onOpen: () -> Unit) {
   Box(Modifier.fillMaxWidth().heightIn(min = RemindersCardLayout.ROW_DP.dp)
       .tvFocusable(RoundedCornerShape(14.dp), focusScale = 1f, ringColor = ApprovedHomePalette.Accent,
           onClickLabel = "Show all reminders", onClick = onOpen), contentAlignment = Alignment.CenterStart) {
-    Text(text, color = ApprovedHomePalette.Secondary, fontSize = 21.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+    // The rows' own letters and two lines: it must fit the narrow column with large type.
+    if (problem != null) Text(problem, color = ApprovedHomePalette.Text, fontSize = 17.sp, lineHeight = 20.sp, maxLines = 2,
+        overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 58.dp).semantics { liveRegion = LiveRegionMode.Polite })
+    else Text(text, color = ApprovedHomePalette.Secondary, fontSize = 21.sp, fontWeight = FontWeight.Medium, maxLines = 1,
         overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 58.dp))
   }
 }
@@ -162,6 +165,19 @@ internal fun rememberReminderTick(ticks: ReminderTicks, id: String, wait: suspen
   val state = ticks.of(id)
   ReminderProblemTimer(state, wait)
   return state
+}
+
+/** What went wrong with one of [ids], which have no row on the card; said for as long as a row would say it. */
+@Composable
+internal fun unseenTickProblem(ticks: ReminderTicks, ids: List<String>, wait: suspend (Long) -> Unit = { delay(it) }): String? {
+  var problem: String? = null
+  ids.forEach { id ->
+    androidx.compose.runtime.key(id) {
+      val said = rememberReminderTick(ticks, id, wait).value.problem(short = true)
+      if (problem == null) problem = said
+    }
+  }
+  return problem
 }
 
 @Composable

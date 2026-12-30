@@ -394,7 +394,32 @@ class ReminderSheetFormTest {
     }
   }
 
-  @Test fun aFailedTickOutsideTheCardWaitsForTheNextLook() {
+  @Test fun theLastLineSaysThatOneWithoutARowFailed() {
+    val ticks = ReminderTicks()
+    val waits = mutableListOf<CompletableDeferred<Unit>>()
+    var line: String? = null
+    HomeComposition().run({
+      line = unseenTickProblem(ticks, listOf("rbins0001", "rmilk0002")) { CompletableDeferred<Unit>().also { d -> waits += d }.await() }
+    }) { settle ->
+      settle()
+      assertNull(line)
+      ticks.of("rshown001").value = ReminderTick().tapped().answered(notSaved)
+      settle()
+      assertNull("that one has its own row", line)
+      val tick = ticks.of("rmilk0002")
+      tick.value = tick.value.tapped()
+      settle()
+      assertNull(line)
+      tick.value = tick.value.answered(notSaved)
+      settle()
+      assertEquals("Couldn’t save that.", line)
+      waits.single().complete(Unit)
+      settle()
+      assertNull("then it counts again", line)
+    }
+  }
+
+  @Test fun aFailedTickStaysWithItsReminder() {
     val ticks = ReminderTicks()
     val r = saved(null)
     ticks.of(r.id).value = ReminderTick().tapped().answered(notSaved)

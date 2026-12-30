@@ -64,6 +64,12 @@ class RemindersCardLayoutTest {
     assertNull("also when some don't fit", layout(card(open = 0, private = 9, hide = true), rows(3)).line)
   }
 
+  @Test fun theLineSpeaksOnlyForTheOnesItCounts() {
+    assertEquals(listOf("ropen0005", "ropen0006"), card(6).unseen(4))
+    assertEquals("never for a hidden private one", listOf("ropen0001", "ropen0002", "rhome0001"),
+        card(open = 2, private = 7, household = 1, hide = true).unseen(5))
+  }
+
   @Test fun theListHasEveryOneThatMayBeReadAndNoTraceOfTheOthers() {
     assertEquals(10, card(open = 2, private = 7, household = 1).listed.size)
     val hidden = card(open = 2, private = 7, household = 1, hide = true)
