@@ -19,8 +19,16 @@ class PhotoSyncPaceTest {
     assertTrue("then hourly", at.drop(9).zipWithNext().all { (a, b) -> b - a == 60 })
   }
 
-  @Test fun aFailedExchangeIsTriedAgainAtTheUsualPace() {
-    assertEquals(24 * 60, exchanges(PhotoSyncPace(), completed = false).size)
+  @Test fun aPhotoThatNeverArrivesIsTriedEveryTenMinutesAtMost() {
+    val pace = PhotoSyncPace()
+    val at = exchanges(pace, completed = false)
+    assertEquals(listOf(0, 1, 3, 7, 15, 25, 35), at.take(7))
+    assertTrue("then every ten minutes", at.drop(4).zipWithNext().all { (a, b) -> b - a == 10 })
+    val soon = at.last() * minute + PhotoSyncPace.MIN_GAP_MS
+    assertFalse(pace.due("peer", "a|b", soon))
+    assertTrue("at once when something changed", pace.due("peer", "c|b", soon))
+    pace.tried("peer", "c|b", soon, completed = false)
+    assertTrue("and from the start again", pace.due("peer", "c|b", soon + minute))
   }
 
   @Test fun anyChangeOrAnotherPeerIsNotHeldBack() {

@@ -101,6 +101,40 @@ class PhotoSyncClockTest {
     assertTrue(trashed(album).isEmpty())
   }
 
+  @Test fun aPortalThatIsNeverOnForLongEmptiesItsTrashToo() {
+    val album = tmp.newFolder("album")
+    photo(album, "a.jpg"); photo(album, "b.jpg")
+    library(album).apply { scan(monday, true, steadyMs = 0L); trash(listOf(hash("a.jpg")), monday) }
+    fun runs(range: IntRange) = range.forEach { run ->
+      val lib = library(album) // on for two and a half hours, then off
+      for (on in 2..152 step 30) lib.scan(monday + run * 180 * minute + on * minute, true, steadyMs = on * minute)
+    }
+    runs(1..300)
+    assertEquals("not thirty days yet, by what was saved", 1, trashed(album).size)
+    runs(301..400)
+    assertTrue(trashed(album).isEmpty())
+  }
+
+  @Test fun aTimeLoweredByAClockThatIsBehindIsRenewedUntilTheClockIsRight() {
+    val album = tmp.newFolder("album")
+    photo(album, "again.jpg")
+    val friday = monday + 4 * day
+    val wednesday = monday + 2 * day // deleted elsewhere, added again on Friday
+    fun seen(lib: PhotoSyncLibrary): Long = lib.index().entries.single().seen
+    library(album).scan(friday, true, steadyMs = day)
+    // Two power cuts without a network: the clock says Monday. Less time switched on is what tells a restart.
+    library(album).apply { scan(monday, true, steadyMs = 5 * minute); assertEquals(monday, seen(this)) }
+    library(album).apply { scan(monday + 60 * minute, true, steadyMs = 4 * minute); assertEquals(monday + 60 * minute, seen(this)) }
+    val sunday = friday + 2 * day
+    val lib = library(album)
+    lib.scan(sunday, true, steadyMs = 3 * minute)
+    assertTrue(taken(lib, listOf("again.jpg"), wednesday, sunday).isEmpty())
+    val next = library(album)
+    next.scan(sunday + day, true, steadyMs = 2 * minute)
+    assertEquals("then it stays", sunday, seen(next))
+    assertEquals("and a later deletion counts", listOf("again.jpg"), taken(next, listOf("again.jpg"), sunday + 60 * minute, sunday + day))
+  }
+
   @Test fun theUsualSmallCorrectionChangesNoTime() {
     val album = tmp.newFolder("album")
     photo(album, "a.jpg")
