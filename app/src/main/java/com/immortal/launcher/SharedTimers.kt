@@ -184,16 +184,18 @@ internal object SharedTimers {
   private fun correct(context: Context, newer: SharedTimer) {
     if (newer.settled) return // our own conclusion, no news for anybody
     val now = clock()
-    val last = lastCorrection[newer.id] ?: 0L
-    if (now - last < CORRECTION_MIN_MS) return
+    if (!due(lastCorrection[newer.id] ?: 0L, now, CORRECTION_MIN_MS)) return
     if (lastCorrection.size >= MAX_CORRECTION_ENTRIES) lastCorrection.clear() // ids of long-gone timers
     lastCorrection[newer.id] = now
     HouseholdBus.send(context, SharedTimerWire.UPDATE, SharedTimerWire.encode(newer, now))
   }
 
+  /** At most once per [everyMs]. A clock set back behind [lastMs] must not silence it until then. */
+  internal fun due(lastMs: Long, nowMs: Long, everyMs: Long): Boolean = nowMs - lastMs !in 0L until everyMs
+
   private fun onAsk(context: Context) {
     val now = clock()
-    if (now - lastAskReplyMs in 0L until ASK_REPLY_MIN_MS) return // a clock set back must not silence it for long
+    if (!due(lastAskReplyMs, now, ASK_REPLY_MIN_MS)) return
     lastAskReplyMs = now
     tell(context)
   }

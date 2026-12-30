@@ -62,6 +62,16 @@ class SharedTimerRulesTest {
     assertEquals(SharedTimerRequest.Invalid("invalid_action"), SharedTimerRequests.parse(JSONObject()))
   }
 
+  // --- answers to other Portals ---
+
+  @Test fun answersAreSpacedButAClockSetBackDoesNotSilenceThem() {
+    val last = at(12)
+    assertFalse(SharedTimers.due(last, last, 5_000L))
+    assertFalse(SharedTimers.due(last, last + 4_999L, 5_000L))
+    assertTrue(SharedTimers.due(last, last + 5_000L, 5_000L))
+    assertTrue(SharedTimers.due(last, last - 3_600_000L, 5_000L))
+  }
+
   // --- startup restore --------------------------------------------------------------------------
 
   private val now = 10_000_000L
