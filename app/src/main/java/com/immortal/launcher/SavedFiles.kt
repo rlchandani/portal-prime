@@ -22,7 +22,8 @@ internal object SavedFiles {
   private const val ASIDE = ".unreadable"
 
   /** Files in the app's folder whose damaged copy is kept. */
-  val NAMES = listOf("household_list.json", "household_chores.json", "household_reminders.json", "slideshow_positions.json")
+  val NAMES = listOf("household_list.json", "household_chores.json", "household_reminders.json", "slideshow_positions.json",
+      "photo_sync/state.json", "control_center_plan.json")
 
   fun aside(file: File) = File(file.path + ASIDE)
 

@@ -1,10 +1,14 @@
 package com.immortal.launcher.photosync
 
+import android.util.Log
+import com.immortal.launcher.SavedFiles
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.mockito.Mockito
 import java.io.File
+import java.io.IOException
 
 class PhotoSyncLibraryTest {
   @get:Rule val tmp = TemporaryFolder()
@@ -123,5 +127,47 @@ class PhotoSyncLibraryTest {
     a.appendBytes(byteArrayOf(1))
     assertNull("a file that changed since the scan is not served", lib.fileFor(hash))
     assertNull(lib.fileFor("f".repeat(64)))
+  }
+
+  @Test fun aDamagedRecordKeepsWhatWasDeletedHereAndTheOldText() {
+    val album = tmp.newFolder("album")
+    val state = File(tmp.root, "damaged.json")
+    val gone = "a".repeat(64)
+    val row = "[\"$gone\",2000,\"me\",0]"
+    for (raw in listOf("{\"tombs\":[$row],\"known\":[[\"b", "{\"tombs\":[$row,[\"bad\"],7],\"known\":[],\"cache\":{}}")) {
+      state.writeText(raw)
+      Mockito.mockStatic(Log::class.java).use {
+        library(album, state).scan(3_000, false)
+        assertEquals(raw, SavedFiles.aside(state).readText())
+        // Saved whole again, though the album itself didn't change.
+        assertEquals(listOf(PhotoSyncIndex.Tombstone(gone, 2_000, "me", false)), library(album, state).index().tombstones)
+        assertEquals(raw, SavedFiles.aside(state).readText())
+      }
+    }
+  }
+
+  @Test fun aRecordThatCannotBeReadIsNotSavedOver() {
+    val album = tmp.newFolder("album")
+    photo(album, "a.jpg", "one")
+    val state = File(tmp.root, "busy.json").apply { mkdirs() } // a folder: there, but reading it fails
+    val lib = library(album, state)
+    assertThrows(IOException::class.java) { lib.scan(1_000, false) }
+    assertFalse("No exchange with other Portals yet", lib.scanned)
+    state.delete()
+    assertTrue("Tried again", lib.scan(2_000, false))
+    assertTrue(state.isFile)
+  }
+
+  @Test fun aRecordThatCouldNotBeSavedIsSavedByTheNextScan() {
+    val album = tmp.newFolder("album")
+    photo(album, "a.jpg", "one")
+    val state = File(tmp.root, "full.json")
+    val inTheWay = File(tmp.root, "full.json.tmp").apply { mkdirs() }
+    val lib = library(album, state)
+    Mockito.mockStatic(Log::class.java).use { lib.scan(1_000, false) }
+    assertFalse(state.exists())
+    inTheWay.delete()
+    assertFalse("Nothing changed in the album", lib.scan(2_000, false))
+    assertEquals(1_000L, library(album, state).index().entries.single().seen)
   }
 }
