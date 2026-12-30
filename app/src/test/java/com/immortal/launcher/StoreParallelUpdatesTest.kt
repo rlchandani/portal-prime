@@ -86,14 +86,25 @@ class StoreParallelUpdatesTest {
     assertTrue(threads.getKeepAliveTime(TimeUnit.SECONDS) in 1..30)
   }
 
-  /** The measure of this change: drop it when it saves less than a second. */
-  @Test fun tenInstalledAppsAtThreeHundredMsPerAnswerSaveMoreThanASecond() {
+  @Test fun overRealConnectionsFourAreOpenAtOnceInsteadOfOne() {
+    assertEquals(1, mostOpenRequests(Executor { it.run() }, heldTogether = 1))
+    assertEquals(4, mostOpenRequests(threads, heldTogether = 4))
+  }
+
+  /** Ten apps against a local server that answers nobody until [heldTogether] requests are open. */
+  private fun mostOpenRequests(requests: Executor, heldTogether: Int): Int {
+    val open = AtomicInteger(); val most = AtomicInteger()
+    val together = CountDownLatch(heldTogether)
     val serverThreads = Executors.newCachedThreadPool()
     val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
     server.executor = serverThreads
     server.createContext("/") { exchange ->
-      Thread.sleep(300)
-      val body = """{"versionCode":9}""".toByteArray()
+      most.accumulateAndGet(open.incrementAndGet()) { a, b -> maxOf(a, b) }
+      together.countDown()
+      val met = together.await(30, TimeUnit.SECONDS)
+      // Before the answer: the client can only ask for the next one after it.
+      open.decrementAndGet()
+      val body = (if (met) """{"versionCode":9}""" else "{}").toByteArray()
       exchange.sendResponseHeaders(200, body.size.toLong())
       exchange.responseBody.use { it.write(body) }
     }
@@ -101,22 +112,15 @@ class StoreParallelUpdatesTest {
     try {
       val base = "http://127.0.0.1:${server.address.port}/"
       val apps = (1..10).map { app("fixture.$it", base + it) }
-      val oneByOne = timedScan(apps, Executor { it.run() })
-      val together = timedScan(apps, threads)
-      println("Store update scan, 10 apps at 300 ms: one by one $oneByOne ms, four at once $together ms")
-      assertTrue("Saved only ${oneByOne - together} ms", oneByOne - together >= 1_000)
+      val updates = catalogUpdates(CatalogUpdateRequest(apps, apps.associate { it.packageName to 1L }), OWN,
+          { throw AssertionError("The snapshot is enough") },
+          { candidate -> StoreCatalog.latestVersionCode(candidate) { URL(it).readText() } }, requests)
+      assertEquals(apps.map { it.packageName to 9L }, updates)
+      return most.get()
     } finally {
       server.stop(0)
       serverThreads.shutdownNow()
     }
-  }
-
-  private fun timedScan(apps: List<CatalogApp>, requests: Executor): Long {
-    val started = System.nanoTime()
-    val updates = catalogUpdates(CatalogUpdateRequest(apps, apps.associate { it.packageName to 1L }), OWN,
-        { null }, { candidate -> StoreCatalog.latestVersionCode(candidate) { URL(it).readText() } }, requests)
-    assertEquals(apps.map { it.packageName to 9L }, updates)
-    return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
   }
 
   private fun scan(apps: List<CatalogApp>, latest: (CatalogApp) -> Long?): List<Pair<String, Long>> =
