@@ -6,17 +6,16 @@
  */
 package com.immortal.launcher
 
-import java.io.BufferedInputStream
-import java.io.BufferedOutputStream
+import com.immortal.launcher.youtube.YtKeystoreSecureStore
+import com.immortal.launcher.youtube.YtSecureStore
+import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
-import java.io.DataOutputStream
 import java.io.File
-import java.io.FileInputStream
-import java.io.FileNotFoundException
-import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
-import java.util.zip.CRC32
+import java.util.Base64
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 
 /** The calendar addresses set up on this Portal. Not [complete] while the people here aren't read yet. */
 internal class CalendarAddresses(addresses: List<String>, val complete: Boolean) {
@@ -24,13 +23,14 @@ internal class CalendarAddresses(addresses: List<String>, val complete: Boolean)
 }
 
 /**
- * The last good download of each calendar as one file, for a restart without internet: at most [MAX_FILES], each up to
- * [maxBytes], used for a day.
+ * The last good download of each calendar as one file, for a restart without internet: at most [MAX_FILES], each of up to
+ * [maxBytes] of calendar, used for a day.
  *
- * A calendar is private and its address is the key to it. So a file is named by a hash of the address, neither the file
- * nor a [warn] line carries the address, the folder is the app's own cache (in no backup), and a file goes as soon as its
- * calendar is no longer [inUse]. A file is written beside its place, flushed and then renamed; a damaged one counts as
- * none. Its age needs the wall clock: with a clock that is wrong after a start, a file "from the future" isn't used.
+ * A calendar is private and its address is the key to it. So a file is sealed with a Keystore key ([storeOf], as the
+ * people of Who's there?) and named by a hash of the address, no [warn] line carries anything of either, the folder is
+ * the app's own cache (in no backup), and a file goes as soon as its calendar is no longer [inUse]. One that can't be
+ * opened is deleted and counts as none. Its age needs the wall clock: with a clock that is wrong after a start, a file
+ * "from the future" isn't used.
  *
  * Blocking: not for the main thread. Nothing here throws; the worst case is no file.
  */
@@ -40,19 +40,26 @@ internal class CalendarFeedDisk(
     private val warn: (String) -> Unit,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val maxBytes: Int = MAX_BYTES,
-    private val sync: (FileOutputStream) -> Unit = { it.fd.sync() },
+    private val storeOf: (File, sharing: () -> List<File>) -> YtSecureStore =
+        { file, sharing -> YtKeystoreSecureStore(file, ALIAS, sharing) },
 ) {
   private val dir by lazy(folder)
-  /** Guards every change to [dir]; reads need none, as a rename replaces a file whole. */
+  /** Guards [dir]: a file that can't be opened is deleted, which must not hit a newer one. */
   private val lock = Any()
 
   /** The last good download of [address], if it is less than a day old. */
-  fun get(address: String): String? = read(File(dir, nameOf(address))) { input, header ->
-    if (!isFresh(header.savedAtMs)) return@read null
-    val bytes = ByteArray(header.length)
-    input.readFully(bytes)
-    if (checksum(bytes) != header.checksum) throw IOException("damaged")
-    String(bytes, Charsets.UTF_8)
+  fun get(address: String): String? = synchronized(lock) {
+    val file = fileOf(address)
+    try {
+      store(file).load()?.let(::unpack)
+    } catch (e: InterruptedException) {
+      Thread.currentThread().interrupt() // The reader was stopped while the key was waited for: says nothing of the file.
+      null
+    } catch (e: Exception) {
+      warn("a saved calendar could not be opened (${e.javaClass.simpleName})")
+      remove(file)
+      null
+    }
   }
 
   /**
@@ -60,12 +67,11 @@ internal class CalendarFeedDisk(
    * that was removed during its download leaves nothing.
    */
   fun put(address: String, feed: String) = guarded("a calendar was not saved") {
-    val name = nameOf(address)
     // No text has fewer bytes than characters, so a far too large one isn't even encoded.
     val bytes = if (feed.length > maxBytes) null else feed.toByteArray(Charsets.UTF_8).takeIf { it.size <= maxBytes }
     synchronized(lock) {
-      if (name in inUse().names()) {
-        val file = File(dir, name)
+      val file = fileOf(address)
+      if (file.name in inUse().names()) {
         if (bytes == null) remove(file)
         else {
           write(file, bytes)
@@ -75,82 +81,50 @@ internal class CalendarFeedDisk(
     }
   }
 
-  /** Removes what is a day old or damaged, and every file whose calendar isn't set up here any more. */
+  /** Removes what is a day old or not sealed, and every file whose calendar isn't set up here any more. */
   fun tidy() = guarded("saved calendars were not tidied") {
     synchronized(lock) {
+      // Half-written ones, and those of the first version, which didn't seal.
+      files().filterNot(::isSealed).forEach(::remove)
       val used = inUse()
       val names = used.names()
       files().forEach { file ->
-        val savedAtMs = savedAt(file)
         // One from the future stays: the clock may be wrong only for the moment.
-        val over = savedAtMs == null || nowMs() - savedAtMs >= MAX_AGE_MS
+        val over = nowMs() - file.lastModified() >= MAX_AGE_MS
         if (over || (used.complete && file.name !in names)) remove(file)
       }
     }
   }
 
-  // ---- files ----
+  // ---- files, all with [lock] held ----
 
-  private class Header(val savedAtMs: Long, val length: Int, val checksum: Long)
+  private fun CalendarAddresses.names(): Set<String> = addresses.map { fileOf(it).name }.toSet()
 
-  private fun CalendarAddresses.names(): Set<String> = addresses.map(::nameOf).toSet()
-
-  private fun nameOf(address: String): String =
-      MessageDigest.getInstance("SHA-256").digest(CalendarFeed.normalizeUrl(address).toByteArray(Charsets.UTF_8))
-          .joinToString("") { "%02x".format(it) }
+  private fun fileOf(address: String): File {
+    val hash = MessageDigest.getInstance("SHA-256").digest(CalendarFeed.normalizeUrl(address).toByteArray(Charsets.UTF_8))
+    return File(dir, hash.joinToString("") { "%02x".format(it) } + SUFFIX)
+  }
 
   private fun files(): List<File> = dir.listFiles().orEmpty().toList()
 
+  private fun isSealed(file: File): Boolean = file.name.endsWith(SUFFIX)
+
+  private fun store(file: File): YtSecureStore = storeOf(file) { files().filter(::isSealed) }
+
   private fun isFresh(savedAtMs: Long): Boolean = nowMs() - savedAtMs in 0 until MAX_AGE_MS
 
-  private fun savedAt(file: File): Long? = read(file) { _, header -> header.savedAtMs }
-
-  private fun checksum(bytes: ByteArray): Long = CRC32().apply { update(bytes) }.value
-
-  /** [take] gets the open file after its header; null when there is no file or it is damaged. */
-  private fun <T : Any> read(file: File, take: (DataInputStream, Header) -> T?): T? =
-      try {
-        DataInputStream(BufferedInputStream(FileInputStream(file))).use { input ->
-          if (input.readInt() != FORMAT) throw IOException("damaged")
-          val header = Header(input.readLong(), input.readInt(), input.readLong())
-          if (header.length !in 0..maxBytes || input.available() != header.length) throw IOException("damaged")
-          take(input, header)
-        }
-      } catch (missing: FileNotFoundException) {
-        null
-      } catch (e: IOException) {
-        warn("a saved calendar was unreadable (${e.javaClass.simpleName})")
-        null
-      }
-
-  /** Call with [lock] held. */
   private fun write(file: File, bytes: ByteArray) {
-    val temporary = File(dir, file.name + TEMPORARY)
-    try {
-      if (!dir.isDirectory && !dir.mkdirs()) throw IOException("no folder")
-      FileOutputStream(temporary).use { out ->
-        DataOutputStream(BufferedOutputStream(out)).run {
-          writeInt(FORMAT)
-          writeLong(nowMs())
-          writeInt(bytes.size)
-          writeLong(checksum(bytes))
-          write(bytes)
-          flush()
-        }
-        sync(out)
-      }
-      if (!temporary.renameTo(file)) throw IOException("rename failed")
-    } catch (e: IOException) {
-      temporary.delete()
-      throw e
-    }
+    val savedAtMs = nowMs()
+    store(file).save(pack(savedAtMs, bytes))
+    // Only for [tidy] and [makeRoom], which open nothing; what [get] goes by is sealed inside.
+    file.setLastModified(savedAtMs)
   }
 
-  /** Removes the oldest beyond [MAX_FILES], those that can't be used first; never [keep]. With [lock] held. */
+  /** Removes the oldest beyond [MAX_FILES], those that can't be used first; never [keep]. */
   private fun makeRoom(keep: File) {
-    val others = files().filter { it != keep }
+    val others = files().filter { isSealed(it) && it != keep }
     if (others.size < MAX_FILES) return
-    others.map { it to (savedAt(it)?.takeIf(::isFresh) ?: Long.MIN_VALUE) }
+    others.map { it to (it.lastModified().takeIf(::isFresh) ?: Long.MIN_VALUE) }
         .sortedByDescending { it.second }.drop(MAX_FILES - 1).forEach { remove(it.first) }
   }
 
@@ -158,10 +132,33 @@ internal class CalendarFeedDisk(
     if (!file.delete() && file.exists()) warn("a saved calendar could not be deleted")
   }
 
+  // ---- what is sealed ----
+
+  /** When it was saved, its size, and the calendar compressed: a tenth or so to seal, to write and to hold meanwhile. */
+  private fun pack(savedAtMs: Long, bytes: ByteArray): String {
+    val packed = ByteArrayOutputStream()
+    GZIPOutputStream(packed).use { it.write(bytes) }
+    return "$savedAtMs$SEPARATOR${bytes.size}$SEPARATOR${Base64.getEncoder().encodeToString(packed.toByteArray())}"
+  }
+
+  /** Null when it is too old, or from the future. Throws when it isn't what [pack] made. */
+  private fun unpack(text: String): String? {
+    val parts = text.split(SEPARATOR, limit = 3)
+    val savedAtMs = parts[0].toLongOrNull()
+    val size = parts.getOrNull(1)?.toIntOrNull()
+    if (parts.size != 3 || savedAtMs == null || size == null || size !in 0..maxBytes) throw IOException("damaged")
+    if (!isFresh(savedAtMs)) return null
+    val bytes = ByteArray(size)
+    DataInputStream(GZIPInputStream(Base64.getDecoder().decode(parts[2]).inputStream())).use { it.readFully(bytes) }
+    return String(bytes, Charsets.UTF_8)
+  }
+
   /** A calendar that was read must still be shown when it can't be kept. */
   private fun guarded(problem: String, change: () -> Unit) {
     try {
       change()
+    } catch (e: InterruptedException) {
+      Thread.currentThread().interrupt()
     } catch (e: Exception) {
       warn("$problem (${e.javaClass.simpleName})")
     }
@@ -171,7 +168,9 @@ internal class CalendarFeedDisk(
     const val MAX_FILES = 4
     const val MAX_BYTES = 2 * 1024 * 1024
     const val MAX_AGE_MS = 24L * 60 * 60 * 1000
-    private const val FORMAT = 0x48434631 // "HCF1"
-    private const val TEMPORARY = ".tmp"
+    /** Its own key: "Delete all" in Who's there? deletes that one. */
+    private const val ALIAS = "hearthpane.calendar.saved"
+    private const val SUFFIX = ".sealed"
+    private const val SEPARATOR = '\n'
   }
 }
