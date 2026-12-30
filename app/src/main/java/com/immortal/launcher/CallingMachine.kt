@@ -60,7 +60,7 @@ internal data class ActiveCall(
     val shownAtMs: Long? = null,
     /** When it moved here: a pull is honoured only for [CallTimings.PULL_WINDOW_MS] after that. */
     val cameFromMs: Long? = null,
-    /** A ringing alarm or the sunrise light is over the call page: the camera pauses, the sound goes on. */
+    /** A ringing alarm is over the call page: the camera pauses, the sound goes on. */
     val covered: Boolean = false,
 ) {
   /** What the others really get: the camera runs only while the call page is in front. */
@@ -147,7 +147,7 @@ internal sealed interface CallEvent {
   data object ToggleCamera : CallEvent
   /** The call screen is on screen (resumed with the display on). */
   data class Shown(val now: Long) : CallEvent
-  /** An alarm or the sunrise light now covers the call page ([on]), or the page is back. */
+  /** A ringing alarm now covers the call page ([on]), or the page is back. */
   data class Covered(val on: Boolean) : CallEvent
   data class CameraProblem(val issue: CameraIssue) : CallEvent
   data class RemoteMedia(val id: String, val from: String, val cameraOn: Boolean, val micOn: Boolean,

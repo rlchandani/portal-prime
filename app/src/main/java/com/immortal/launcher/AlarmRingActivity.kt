@@ -62,7 +62,9 @@ class AlarmRingActivity : ComponentActivity() {
     /** Long enough for [AlarmScheduler.recover] to ring again after a crash; then a screen without a ring closes. */
     private const val ORPHAN_MS = 30_000L
 
+    /** No user action: the call page under it must be able to tell an alarm from somebody leaving ([CallUnderWaking]). */
     internal fun intent(context: Context, ring: AlarmRinging.Ring): Intent = Intent(context, AlarmRingActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION)
         .putExtra(EXTRA_LABEL, ring.label)
         .putExtra(AlarmRinging.EXTRA_ID, ring.id)
   }

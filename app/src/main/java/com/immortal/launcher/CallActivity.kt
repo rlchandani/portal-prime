@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
  * rules from the feasibility doc:
  * - media may open only while this screen is started, with the screen awake;
  * - leaving it (Back, Home, another app, screen off) ends the call and closes camera and mic now;
- * - a ringing alarm or the sunrise light over it only pauses the camera ([CallUnderWaking]).
+ * - a ringing alarm over it only pauses the camera ([CallUnderWaking]).
  */
 class CallActivity : ComponentActivity() {
   private val motion = mutableStateOf(false)
@@ -70,6 +70,7 @@ class CallActivity : ComponentActivity() {
   override fun onStart() {
     super.onStart()
     stopped = false
+    CallUnderWaking.callPageShown()
     CallMediaHub.foreground(true)
     Calling.dispatch(CallEvent.Covered(false))
     registerReceiver(screen, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON) })
@@ -78,6 +79,7 @@ class CallActivity : ComponentActivity() {
   override fun onResume() {
     super.onResume()
     resumed = true
+    CallUnderWaking.callPageShown()
     applyToolsDisplayBars(this)
     updateMotion()
     reportShown()
@@ -87,6 +89,11 @@ class CallActivity : ComponentActivity() {
   private fun reportShown() {
     if (resumed && getSystemService(android.os.PowerManager::class.java)?.isInteractive != false)
       Calling.dispatch(CallEvent.Shown(Calling.now()))
+  }
+
+  override fun onUserLeaveHint() {
+    super.onUserLeaveHint()
+    CallUnderWaking.callPageLeft()
   }
 
   override fun onPause() {

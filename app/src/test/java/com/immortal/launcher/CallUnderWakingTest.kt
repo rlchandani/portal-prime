@@ -20,7 +20,7 @@ import org.junit.Test
 import org.mockito.Mockito
 import org.mockito.Mockito.`when`
 
-/** An alarm or the sunrise light over a room call: the call goes on without its camera, and its page comes back. */
+/** An alarm over a room call: the call goes on without its camera, and its page comes back. */
 class CallUnderWakingTest {
   private val device = AlarmTestDevice()
   private val kitchen = CallContact("22222222-2222-2222-2222-222222222222", "Kitchen")
@@ -58,7 +58,48 @@ class CallUnderWakingTest {
     AlarmRinging.dismissForTest()
     assertFalse("no longer ringing", CallUnderWaking.keeps(live))
     WakeLightState.started(20, true)
-    assertTrue("the sunrise light", CallUnderWaking.keeps(live))
+    assertFalse("the sunrise light says nothing about an open microphone", CallUnderWaking.keeps(live))
+  }
+
+  /** The order on a Portal: the hint, Home's onResume (the ring comes back), and only then the call page's onStop. */
+  @Test fun homeFromTheCallPageEndsTheCallAlthoughTheRingComesBack() = device.use {
+    now(live)
+    AlarmRinging.started(0, "Work")
+    CallUnderWaking.callPageShown()
+    CallUnderWaking.callPageLeft()
+    assertTrue(ScreenOwner.reclaim(context))
+    CallUnderWaking.pageStarted()
+    assertFalse(CallUnderWaking.keeps(live))
+    assertNotNull("the alarm rings on", AlarmRinging.current())
+  }
+
+  @Test fun homeFromTheCallPageEndsTheCallUnderTheSunriseLightToo() = device.use {
+    now(live)
+    WakeLightState.started(20, true)
+    CallUnderWaking.callPageShown()
+    CallUnderWaking.callPageLeft()
+    assertTrue(ScreenOwner.reclaim(context))
+    assertFalse(CallUnderWaking.keeps(live))
+  }
+
+  @Test fun anAlarmAfterAPermissionQuestionOrAnEarlierCallKeepsTheCall() = device.use {
+    CallUnderWaking.callPageLeft()
+    CallUnderWaking.callPageShown()
+    cover()
+  }
+
+  /** Without the flag Android sends the leave hint for the alarm as well, and every alarm would end the call. */
+  @Test fun theRingPageOpensAsNobodysDoing() = device.use {
+    val intent = AlarmRingActivity.intent(context, AlarmRinging.started(0, "Work"))
+    Mockito.verify(intent).addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION)
+  }
+
+  @Test fun theCallPageComesBackWhenTheAlarmStopsWhileTheLightIsOn() = device.use {
+    cover()
+    WakeLightState.started(20, true)
+    AlarmRinging.dismiss(context)
+    assertEquals(listOf("activity"), effects)
+    assertEquals(0, hungUp)
   }
 
   @Test fun aCallThatWouldAnswerItselfUnseenIsNotKept() = device.use {
