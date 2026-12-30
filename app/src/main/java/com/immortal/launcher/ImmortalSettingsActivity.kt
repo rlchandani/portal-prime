@@ -370,7 +370,8 @@ class ImmortalSettingsActivity : ComponentActivity() {
         JarvisHighlight.current.collect { request ->
           val control = request?.target?.takeIf { it.startsWith(ScreenContext.SETTINGS_TARGET) }
               ?.removePrefix(ScreenContext.SETTINGS_TARGET) ?: return@collect
-          val page = SettingsJarvisContext.pageOf(control) ?: return@collect
+          // Off the main thread: the settings index may not have been built yet.
+          val page = withContext(Dispatchers.Default) { SettingsJarvisContext.pageOf(control) } ?: return@collect
           jarvisPulse = control
           // Replaced, like sidebar and search (it pushed: Back then returned to the page Jarvis left; 2026-12-05).
           show(if (stack.current == page) stack.copy(control = control) else SettingsBackStack.of(page, control))

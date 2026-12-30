@@ -119,8 +119,23 @@ private fun sectionResults(page: String, section: SettingsSection, pageAdvanced:
     }
 }
 
-/** Every page and row of the tree (not only composed pages), plus old names as aliases. */
-internal fun approvedSettingsSearchIndex(): List<ApprovedSettingsSearchResult> =
+/** An index built when first asked for, then kept: callers that arrive meanwhile wait for that one build. */
+internal fun settingsIndexBuiltOnce(
+    build: () -> List<ApprovedSettingsSearchResult>,
+): Lazy<List<ApprovedSettingsSearchResult>> =
+    lazy(LazyThreadSafetyMode.SYNCHRONIZED) { java.util.Collections.unmodifiableList(build()) }
+
+private val settingsSearchIndex = settingsIndexBuiltOnce(::buildApprovedSettingsSearchIndex)
+
+/**
+ * The index Home, Settings and Jarvis search in. It depends only on the program (pages, rows, aliases; no saved value,
+ * language or time), so it is built once per process. The first caller pays for that: ask away from the main thread,
+ * even where it is probably there already.
+ */
+internal fun approvedSettingsSearchIndex(): List<ApprovedSettingsSearchResult> = settingsSearchIndex.value
+
+/** Every page and row of the tree (not only composed pages), plus old names as aliases. Built anew on every call. */
+internal fun buildApprovedSettingsSearchIndex(): List<ApprovedSettingsSearchResult> =
     FramePerformanceCapture.measureSettingsSearchIndex {
         val entries = ArrayList<ApprovedSettingsSearchResult>()
         SettingsTree.pages.forEach { page ->

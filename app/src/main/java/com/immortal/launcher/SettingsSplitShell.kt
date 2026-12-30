@@ -110,7 +110,8 @@ internal fun SettingsSplitShell(
     var pending by remember(reopen) { mutableStateOf<ApprovedSettingsSearchResult?>(null) }
     var consent by remember(reopen) { mutableStateOf(false) }
     var applyError by remember(reopen) { mutableStateOf<String?>(null) }
-    // Built off the main thread once Settings is up; nothing reads it until a query is typed.
+    // Asked for off the main thread once Settings is up, as the first caller builds it; nothing reads it until a query
+    // is typed.
     val index by produceState<List<ApprovedSettingsSearchResult>?>(null) {
         value = withContext(Dispatchers.Default) { approvedSettingsSearchIndex() }
     }

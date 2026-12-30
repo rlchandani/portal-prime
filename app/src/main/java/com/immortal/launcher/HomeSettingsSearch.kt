@@ -12,14 +12,17 @@ import androidx.compose.runtime.produceState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** The settings index, built off the main thread: built while drawing, it held up the search dialog's first frame. */
+/**
+ * The settings index, asked for off the main thread: the first time it still has to be built, and built while drawing
+ * it held up the search dialog's first frame.
+ */
 internal suspend fun loadHomeSettingsIndex(
     build: () -> List<ApprovedSettingsSearchResult> = ::approvedSettingsSearchIndex,
 ): List<ApprovedSettingsSearchResult> = withContext(Dispatchers.Default) { build() }
 
 /**
- * The index for one opening of Home's search; null until it is ready. Nothing is kept between openings, so each one
- * sees the settings as they are then (a language change recreates Home, and this with it).
+ * The index for one opening of Home's search; null until it is ready. Each opening asks [load] again; the index itself
+ * is kept by [approvedSettingsSearchIndex].
  */
 @Composable
 internal fun rememberHomeSettingsIndex(
