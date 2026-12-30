@@ -45,12 +45,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 
 /** Quick controls / Tools tile for the integrator (QC(icon, label, description) on Home). */
@@ -89,8 +92,10 @@ internal fun DinnerCallSheet(onDismiss: () -> Unit) {
   val book by DinnerCall.book.collectAsState()
   val selfId = remember { DinnerCall.selfId(context) }
   val ready = remember { DinnerCall.householdReady(context) }
-  val offline = remember { !isOnline(context) }
-  LaunchedEffect(Unit) { DinnerCall.hello(context, force = true) }
+  val online = remember { DinnerOnline(ask = { isOnline(context) }, greet = { DinnerCall.hello(context, force = true) }) }
+  val offline by online.offline.collectAsState()
+  val owner = LocalLifecycleOwner.current
+  LaunchedEffect(online, owner) { owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { online.watch() } }
   val others = peers.filter { it.id != selfId }
   fun send(message: DinnerMessage) {
     val sent = DinnerCall.sendFromPortal(context, message) ?: return
@@ -124,6 +129,7 @@ internal fun DinnerCallSheet(onDismiss: () -> Unit) {
 
 private const val PING_TOAST_MS = 3_000L
 
+/** House Wi-Fi is enough: the other rooms are on it, so internet isn't needed. Asked off the main thread. */
 private fun isOnline(context: Context): Boolean = runCatching {
   val cm = context.getSystemService(ConnectivityManager::class.java) ?: return@runCatching true
   cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true ||
