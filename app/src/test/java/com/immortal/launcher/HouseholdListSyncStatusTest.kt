@@ -19,7 +19,7 @@ class HouseholdListSyncStatusTest {
   private val at804 = Calendar.getInstance(zone).apply { clear(); set(2026, Calendar.NOVEMBER, 7, 8, 4) }.timeInMillis
   private val now = at804 + 30 * 60_000
 
-  private fun status(i: Inputs) = HouseholdListSyncStatus.compute(i, now, zone)
+  private fun status(i: Inputs) = HouseholdListSyncStatus.compute(i, now, use24 = false, zone = zone)
   private val base = Inputs(online = true, lastUpAt = now, peers = listOf(Peer("Living Area", true)), phones = 2)
 
   @Test fun upToDate_namesWhoIsInSync() {
@@ -34,6 +34,9 @@ class HouseholdListSyncStatusTest {
     val s = status(base.copy(online = false, lastUpAt = at804))
     assertEquals(Kind.OFFLINE, s.kind)
     assertEquals("Not synced. Showing the list from 8:04.", s.short)
+    val evening = base.copy(online = false, lastUpAt = at804 + 11 * 3_600_000 + 60_000)
+    assertEquals("Not synced since 19:05", HouseholdListSyncStatus.compute(evening, now, use24 = true, zone = zone).long)
+    assertEquals("Not synced since 7:05", status(evening).long)
   }
 
   @Test fun failing_countsDownToTheRetry() {

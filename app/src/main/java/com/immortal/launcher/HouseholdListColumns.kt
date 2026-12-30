@@ -161,7 +161,7 @@ private fun BigRow(item: HouseholdItem, view: HouseholdListView, toast: Househol
                    onOpenItem: (String) -> Unit, dragModifier: Modifier) {
   val context = LocalContext.current
   val palette = LocalApprovedPalette.current
-  val fresh = view.sync.arrivalLine(item, view.now)
+  val fresh = view.sync.arrivalLine(item, view.now, view.use24)
   val note = HouseholdListNotes.note(item)
   val showWho = remember(view.list) { HouseholdListConfig.load(context).showWho }
   val done = item.done.value
@@ -181,8 +181,8 @@ private fun BigRow(item: HouseholdItem, view: HouseholdListView, toast: Househol
         fresh != null -> fresh to HouseholdListColors.Green
         note != null -> note.text to HouseholdListColors.Amber
         !showWho -> null to palette.secondary
-        done -> "Ticked by ${item.done.stamp.by}, ${HouseholdListTime.short(item.done.stamp.at, view.now)}" to palette.secondary
-        else -> "${item.added.by}, ${HouseholdListTime.short(item.added.at, view.now)}" to palette.secondary
+        done -> "Ticked by ${item.done.stamp.by}, ${HouseholdListTime.short(item.done.stamp.at, view.now, view.use24)}" to palette.secondary
+        else -> "${item.added.by}, ${HouseholdListTime.short(item.added.at, view.now, view.use24)}" to palette.secondary
       }
       meta?.let { Text(it, color = color, fontSize = 20.sp, lineHeight = 26.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }

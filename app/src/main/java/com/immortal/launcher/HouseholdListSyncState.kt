@@ -38,7 +38,8 @@ internal data class HouseholdListSyncState(
   data class CatchUp(val since: Long, val arrived: Int = 0, val sent: Int = 0)
   data class Notice(val text: String, val until: Long, val seq: Long)
 
-  fun status(nowMs: Long, list: HouseholdListState, zone: TimeZone = TimeZone.getDefault()): HouseholdListSyncStatus.Status =
+  fun status(nowMs: Long, list: HouseholdListState, use24: Boolean,
+             zone: TimeZone = TimeZone.getDefault()): HouseholdListSyncStatus.Status =
       HouseholdListSyncStatus.compute(HouseholdListSyncStatus.Inputs(
           online = online,
           lastUpAt = lastUpAt.takeIf { it > 0 } ?: nowMs,
@@ -47,17 +48,17 @@ internal data class HouseholdListSyncState(
           busy = busy > 0,
           retryAt = retryAt?.takeIf { it > nowMs },
           firstSyncFrom = if (busy > 0 && !everExchanged && list.items.isEmpty()) firstSource() else null,
-      ), nowMs, zone)
+      ), nowMs, use24, zone)
 
   private fun firstSource(): String = peers.values.firstOrNull()?.name ?: "the other Portal"
 
   /** The arrival line for an item ("Just now, Rohit’s Pixel"), within [FRESH_MS] of its arrival. */
-  fun arrivalLine(item: HouseholdItem, nowMs: Long, zone: TimeZone = TimeZone.getDefault()): String? {
+  fun arrivalLine(item: HouseholdItem, nowMs: Long, use24: Boolean, zone: TimeZone = TimeZone.getDefault()): String? {
     val a = arrivals[item.id] ?: return null
     if (nowMs - a.at > FRESH_MS) return null
     val whenText = when {
       a.whileOffline -> "While offline"
-      a.at - item.added.at > 90_000 -> "Added ${HouseholdListSyncStatus.clock(item.added.at, zone)}"
+      a.at - item.added.at > 90_000 -> "Added ${HouseholdListSyncStatus.clock(item.added.at, use24, zone)}"
       else -> "Just now"
     }
     return "$whenText, ${item.added.by}"

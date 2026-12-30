@@ -10,9 +10,50 @@ class ToolsSummaryTextTest {
   private val now = 1_800_000_000_000L
 
   @Test fun timersReadyOrCountWithAnEndTimeThatNeverGoesStale() {
-    assertEquals("Ready when you are", ToolsSummaryText.timers(0, null, now))
-    val s = ToolsSummaryText.timers(2, now + 4 * 60_000, now)
+    assertEquals("Ready when you are", ToolsSummaryText.timers(0, null, paused = 0, use24 = false))
+    val s = ToolsSummaryText.timers(2, now + 4 * 60_000, paused = 0, use24 = false)
     assertTrue(s, s.startsWith("2 running · next ends "))
+  }
+
+  private fun shared(id: String, endsIn: Long) =
+      requireNotNull(SharedTimerOps.create(id, "Tea", "Kitchen", "p1", endsIn, now, "p1"))
+  private fun paused(id: String) = requireNotNull(SharedTimerOps.pause(shared(id, 60_000), now, "p1"))
+  private fun armed(id: String, endsIn: Long) = TimerConfig.Timer(id, "Tea", endsIn, now + endsIn)
+  private fun ends(at: Long, use24: Boolean) = HouseholdClock.time(at, use24)
+
+  @Test fun aPausedTimerIsNotReadyWhenYouAre() {
+    assertEquals("1 paused", ToolsSummaryText.timers(emptyList(), listOf(paused("a")), now, use24 = false))
+    assertEquals("2 paused", ToolsSummaryText.timers(emptyList(), listOf(paused("a"), paused("b")), now, use24 = true))
+    assertNull("nothing counts down, so no dot", ToolsSummaryText.tone("1 paused"))
+  }
+
+  @Test fun aRunningTimerLeadsAndIsCountedOnceThoughArmedHereToo() {
+    val oven = shared("a", 120_000)
+    assertEquals("1 running · next ends ${ends(now + 120_000, false)}",
+        ToolsSummaryText.timers(listOf(armed("a", 120_000)), listOf(oven), now, use24 = false))
+    assertEquals("2 running · next ends ${ends(now + 60_000, true)}",
+        ToolsSummaryText.timers(listOf(armed("old", 60_000)), listOf(oven), now, use24 = true))
+  }
+
+  @Test fun runningAndPausedTimersAreBothCountedWithoutAnEndTime() {
+    val s = ToolsSummaryText.timers(listOf(armed("a", 120_000)), listOf(shared("a", 120_000), paused("b"), paused("c")), now, use24 = false)
+    assertEquals("1 running · 2 paused", s)
+    assertTrue("the running one keeps its dot", ToolsSummaryText.tone(s) != null)
+  }
+
+  @Test fun aFinishedTimerAndAStaleAlarmDoNotCount() {
+    val cancelled = requireNotNull(SharedTimerOps.cancel(shared("a", 60_000), now, "p1"))
+    assertEquals("Ready when you are", ToolsSummaryText.timers(listOf(armed("a", 60_000)), listOf(cancelled), now, use24 = false))
+    assertEquals("1 paused", ToolsSummaryText.timers(listOf(armed("b", 60_000)), listOf(paused("b")), now, use24 = false))
+    assertEquals("Ready when you are", ToolsSummaryText.timers(emptyList(), listOf(shared("c", 60_000)), now + 60_000, use24 = false))
+  }
+
+  @Test fun theIssCardFollowsTheClockFormat() {
+    val pass = IssPasses.Pass(now, now + 300_000, now + 600_000, maxElevationDeg = 60, startDir = "W", peakDir = "N", endDir = "E",
+        visible = true)
+    for (use24 in listOf(true, false)) {
+      assertEquals("Next visible: ${HouseholdClock.dayAndTime(now, use24)}", ToolsSummaryText.iss(listOf(pass), use24))
+    }
   }
 
   @Test fun remindersLeadWithOverdueThenToday() {
@@ -39,7 +80,7 @@ class ToolsSummaryTextTest {
   }
 
   @Test fun issPrefersTheNextVisiblePass() {
-    assertEquals("See when it flies over", ToolsSummaryText.iss(emptyList()))
+    assertEquals("See when it flies over", ToolsSummaryText.iss(emptyList(), use24 = false))
   }
 
   @Test fun speedShowsTheLastCompletedTestOrNotRunYet() {

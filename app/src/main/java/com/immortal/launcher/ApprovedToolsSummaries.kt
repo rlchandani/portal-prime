@@ -22,8 +22,8 @@ internal object ApprovedToolsSummaries {
         mapOf(
             "alarm" to summary { AlarmWords.tile(AlarmWords.facts(context, nowMillis)) },
             "timers" to summary {
-                val running = TimerConfig.load(context).map { it.endAtMillis }.filter { it > nowMillis }
-                ToolsSummaryText.timers(running.size, running.minOrNull(), nowMillis)
+                ToolsSummaryText.timers(TimerConfig.load(context), SharedTimers.snapshot(context), nowMillis,
+                    ImmortalSettings.use24HourClock(context))
             },
             "reminders" to summary {
                 val open = ReminderStore.current(context).reminders.values.filter { !it.done && !it.deleted }
@@ -50,7 +50,8 @@ internal object ApprovedToolsSummaries {
             "guests" to summary { if (GuestMode.isOn(nowMillis)) "Guests are here" else "Guest card ready" },
             "stories" to summary { "5 stories" },
             "iss" to summary {
-                ToolsSummaryText.iss(ToolsDiscoveryCache.passes.orEmpty().filter { it.endMillis > nowMillis })
+                ToolsSummaryText.iss(ToolsDiscoveryCache.passes.orEmpty().filter { it.endMillis > nowMillis },
+                    ImmortalSettings.use24HourClock(context))
             },
             "aurora" to summary { ToolsSummaryText.aurora(ToolsDiscoveryCache.aurora) },
             "speed" to summary { ToolsSummaryText.speed(ToolsSpeedStore.of(context).current(), nowMillis) },
@@ -68,10 +69,23 @@ internal object ApprovedToolsSummaries {
 
 /** The summary wording, pure and unit-tested (ToolsSummaryTextTest). */
 internal object ToolsSummaryText {
-    fun timers(running: Int, soonestEnd: Long?, nowMs: Long): String {
-        if (running == 0 || soonestEnd == null) return "Ready when you are"
+    /**
+     * [shared] owns every household timer's state; [armed] adds older timers only this Portal knows.
+     * A paused timer is not armed, so only [shared] has it.
+     */
+    fun timers(armed: List<TimerConfig.Timer>, shared: List<SharedTimer>, nowMs: Long, use24: Boolean): String {
+        val known = shared.map { it.id }.toSet()
+        val ends = (armed.filter { it.id !in known }.map { it.endAtMillis } +
+            shared.filter { it.state == SharedTimerState.RUNNING }.map { it.endAtMs }).filter { it > nowMs }
+        return timers(ends.size, ends.minOrNull(), shared.count { it.paused }, use24)
+    }
+
+    fun timers(running: Int, soonestEnd: Long?, paused: Int, use24: Boolean): String {
+        if (running == 0 || soonestEnd == null) return if (paused > 0) "$paused paused" else "Ready when you are"
+        // Both and an end time are too long for a card's one line.
+        if (paused > 0) return "$running running · $paused paused"
         // An end time, not a countdown: the card is read once per visit and must never go stale.
-        val at = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(soonestEnd))
+        val at = HouseholdClock.time(soonestEnd, use24)
         return "$running running · next ends $at"
     }
 
@@ -102,9 +116,9 @@ internal object ToolsSummaryText {
         0 -> "No Portals online"; 1 -> "1 Portal nearby"; else -> "$online Portals nearby"
     }
 
-    fun iss(upcoming: List<IssPasses.Pass>): String {
+    fun iss(upcoming: List<IssPasses.Pass>, use24: Boolean): String {
         val next = upcoming.firstOrNull { it.visible } ?: return if (upcoming.isEmpty()) "See when it flies over" else "No visible pass soon"
-        return "Next visible: " + IssPasses.timeLabel(next.startMillis)
+        return "Next visible: " + IssPasses.timeLabel(next.startMillis, use24)
     }
 
     /** A small dot before a state that needs a glance: green while something runs, red when overdue. */

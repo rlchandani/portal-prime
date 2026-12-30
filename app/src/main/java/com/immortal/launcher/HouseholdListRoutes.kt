@@ -50,7 +50,7 @@ internal object HouseholdListRoute {
 
   fun view(context: Context, s: HouseholdListState): JSONObject {
     val sync = HouseholdListSync.state.value
-    val status = sync.status(HouseholdListStore.clock(), s)
+    val status = sync.status(HouseholdListStore.clock(), s, use24 = false) // only its kind is sent, no text
     val peers = JSONArray()
     sync.peers.values.sortedBy { it.name }.forEach { peers.put(JSONObject().put("name", it.name).put("synced", it.reachable)) }
     return RemoteFeatureRoutes.ok()

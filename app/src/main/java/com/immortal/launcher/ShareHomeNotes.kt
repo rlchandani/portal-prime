@@ -98,7 +98,7 @@ internal fun HomeNoteCard(state: ShareHomeState, modifier: Modifier = Modifier) 
       Text(note.text ?: note.title ?: note.url.orEmpty(), color = ApprovedHomePalette.Text, fontSize = 30.sp, lineHeight = 40.sp,
           overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp).weight(1f))
       note.url?.let { url -> ApprovedHomeTextButton("Open", onClick = { ShareFeature.openLink(context, url) }) }
-      Text(HomeNoteTime.byline(note, zone), color = ApprovedHomePalette.Secondary, fontSize = 20.sp)
+      Text(HomeNoteTime.byline(note, zone, rememberUse24HourClock()), color = ApprovedHomePalette.Secondary, fontSize = 20.sp)
     }
   }
 }
@@ -116,7 +116,7 @@ internal fun HomeNoteStrip(state: ShareHomeState, modifier: Modifier = Modifier)
     Column(Modifier.weight(1f)) {
       Text(note.text ?: note.title ?: note.url.orEmpty(), color = ApprovedHomePalette.Text, fontSize = 26.sp,
           maxLines = 1, overflow = TextOverflow.Ellipsis)
-      Text(HomeNoteTime.byline(note, zone), color = ApprovedHomePalette.Secondary, fontSize = 20.sp)
+      Text(HomeNoteTime.byline(note, zone, rememberUse24HourClock()), color = ApprovedHomePalette.Secondary, fontSize = 20.sp)
     }
     note.url?.let { url -> ApprovedHomeTextButton("Open", onClick = { ShareFeature.openLink(context, url) }) }
     DismissButton { state.dismiss(note) }

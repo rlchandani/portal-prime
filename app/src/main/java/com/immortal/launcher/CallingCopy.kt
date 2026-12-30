@@ -192,14 +192,6 @@ internal object CallingCopy {
   /** Local calendar day number (days since the epoch in [zone]), continuous across years. */
   private fun dayIndex(ms: Long, zone: TimeZone): Long = Math.floorDiv(ms + zone.getOffset(ms), DAY_MS)
 
-  fun minuteLabel(minuteOfDay: Int, use24: Boolean): String {
-    val h = minuteOfDay / MIN_PER_H
-    val m = minuteOfDay % MIN_PER_H
-    if (use24) return "%d:%02d".format(h, m)
-    val h12 = if (h % HALF_DAY == 0) HALF_DAY else h % HALF_DAY
-    return "%d:%02d %s".format(h12, m, if (h < HALF_DAY) "AM" else "PM")
-  }
-
   /** Initials for a room avatar: "Living Area" → "LA", "Kitchen" → "K". */
   fun initials(name: String): String = name.split(' ', '-', '’', '\'').filter { it.isNotBlank() }
       .take(2).joinToString("") { it.first().uppercaseChar().toString() }.ifEmpty { "?" }
@@ -209,6 +201,5 @@ internal object CallingCopy {
   private const val S_PER_M = 60L
   private const val S_PER_H = 3_600L
   private const val MIN_PER_H = 60
-  private const val HALF_DAY = 12
   private const val DAY_MS = 24L * 60 * 60 * 1000
 }

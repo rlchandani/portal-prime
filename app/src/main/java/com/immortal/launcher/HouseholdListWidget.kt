@@ -89,7 +89,7 @@ internal fun HouseholdListWidget(modifier: Modifier = Modifier, small: Boolean =
 private fun WidgetRow(item: HouseholdItem, view: HouseholdListView, toast: HouseholdListToast) {
   val context = LocalContext.current
   val palette = LocalApprovedPalette.current
-  val fresh = view.sync.arrivalLine(item, view.now)
+  val fresh = view.sync.arrivalLine(item, view.now, view.use24)
   val kept = HouseholdListNotes.note(item) != null
   val shape = RoundedCornerShape(16.dp)
   Row(Modifier.fillMaxWidth().heightIn(min = 88.dp)

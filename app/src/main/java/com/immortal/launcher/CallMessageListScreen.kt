@@ -41,8 +41,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.immortal.launcher.ui.theme.LocalApprovedPalette
-import java.text.DateFormat
-import java.util.Date
 
 /** `missedScr`: missed calls and video messages in one list, with a preview card (Portal+) or rows (Mini). */
 @Composable
@@ -54,6 +52,7 @@ internal fun CallMessagesTab() {
   val items = remember(messages, history) { CallInbox.items(messages, history) }
   var selected by rememberSaveable { mutableStateOf<String?>(null) }
   val compact = currentLayoutClass().compact
+  val use24 = rememberUse24HourClock()
   if (items.isEmpty()) {
     CallsNotice("msg", "No missed calls or messages", "When nobody answers, callers can leave a video message here. " +
         "It stays on this Portal for 30 days.")
@@ -61,7 +60,7 @@ internal fun CallMessagesTab() {
   }
   if (compact) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 32.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      items(items, key = { it.key }) { InboxRow(it, selected = false, compact = true) { open(context, it) } }
+      items(items, key = { it.key }) { InboxRow(it, selected = false, compact = true, use24 = use24) { open(context, it) } }
       item(key = "footer") { Footer() }
     }
     return
@@ -69,10 +68,10 @@ internal fun CallMessagesTab() {
   val current = items.firstOrNull { it.key == selected } ?: items.first()
   Row(Modifier.fillMaxSize().padding(start = 56.dp, end = 56.dp, bottom = 40.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
     LazyColumn(Modifier.width(760.dp).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      items(items, key = { it.key }) { InboxRow(it, selected = it.key == current.key, compact = false) { selected = it.key } }
+      items(items, key = { it.key }) { InboxRow(it, selected = it.key == current.key, compact = false, use24 = use24) { selected = it.key } }
       item(key = "footer") { Footer() }
     }
-    Detail(current, Modifier.weight(1f).fillMaxSize())
+    Detail(current, use24, Modifier.weight(1f).fillMaxSize())
   }
 }
 
@@ -90,9 +89,9 @@ private fun Footer() {
 }
 
 @Composable
-private fun InboxRow(item: InboxItem, selected: Boolean, compact: Boolean, onClick: () -> Unit) {
+private fun InboxRow(item: InboxItem, selected: Boolean, compact: Boolean, use24: Boolean, onClick: () -> Unit) {
   val p = LocalApprovedPalette.current
-  val time = remember(item.atMs) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(item.atMs)) }
+  val time = remember(item.atMs, use24) { HouseholdClock.time(item.atMs, use24) }
   val unseen = (item as? InboxItem.Message)?.m?.seen == false
   Row(Modifier.fillMaxWidth().background(if (selected) p.surface2 else p.surface, RoundedCornerShape(24.dp))
       .callClick("${item.fromName}, ${line(item, time)}", true, onClick).padding(horizontal = if (compact) 22.dp else 32.dp, vertical = 16.dp),
@@ -118,10 +117,10 @@ private fun line(item: InboxItem, time: String): String = when (item) {
 
 /** The preview card: dark picture area (Play for a message), then name, line, Watch / Call back / Delete. */
 @Composable
-private fun Detail(item: InboxItem, modifier: Modifier) {
+private fun Detail(item: InboxItem, use24: Boolean, modifier: Modifier) {
   val context = LocalContext.current
   val p = LocalApprovedPalette.current
-  val time = remember(item.atMs) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(item.atMs)) }
+  val time = remember(item.atMs, use24) { HouseholdClock.time(item.atMs, use24) }
   var confirm by remember(item.key) { mutableStateOf(false) }
   Column(modifier.clip(RoundedCornerShape(32.dp)).background(p.surface)) {
     Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -169,7 +168,8 @@ private fun Detail(item: InboxItem, modifier: Modifier) {
 @Composable
 internal fun CallMessageStrip(m: CallMessage) {
   val context = LocalContext.current
-  val time = remember(m.atMs) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(m.atMs)) }
+  val use24 = rememberUse24HourClock()
+  val time = remember(m.atMs, use24) { HouseholdClock.time(m.atMs, use24) }
   Row(Modifier.fillMaxWidth().background(Color(0x33000000), RoundedCornerShape(28.dp)).padding(horizontal = 24.dp, vertical = 14.dp),
       verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
     CallRoomAvatar(m.fromName, 64.dp)

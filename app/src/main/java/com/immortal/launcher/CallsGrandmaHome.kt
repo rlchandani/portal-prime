@@ -118,11 +118,13 @@ internal fun CallsGrandmaHome() {
 @Composable
 private fun GrandmaClock(now: Long, modifier: Modifier, onHeld: () -> Unit) {
   val context = LocalContext.current
+  val use24 = rememberUse24HourClock()
   val p = LocalApprovedPalette.current
   val compact = currentLayoutClass().compact
   val cal = remember(now / CLOCK_STEP_MS) { Calendar.getInstance().apply { timeInMillis = now } }
-  val time = remember(cal.get(Calendar.MINUTE), cal.get(Calendar.HOUR_OF_DAY)) {
-    DateFormat.format(if (DateFormat.is24HourFormat(context)) "H:mm" else "h:mm", cal).toString()
+  val time = remember(cal.get(Calendar.MINUTE), cal.get(Calendar.HOUR_OF_DAY), use24) {
+    // Read again each minute: with Auto, a change in Android's own setting isn't announced to [use24].
+    HouseholdClock.face(cal.timeInMillis, ImmortalSettings.use24HourClock(context))
   }
   val day = DateFormat.format("EEEE", cal).toString() + " " + GrandmaCopy.partOfDay(cal.get(Calendar.HOUR_OF_DAY))
   Column(modifier.semantics { contentDescription = "$time, $day" }.pointerInput(Unit) {
