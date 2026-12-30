@@ -322,6 +322,18 @@ class AlarmUnreadableTest {
     }
   }
 
+  @Test fun aRepeatingLightThatCantBeReadIsArmedForItsNextDayAndAOneTimeOneIsOver() {
+    for (damaged in listOf(true, false)) for (days in listOf(AlarmDays.EVERY_DAY, emptySet())) AlarmTestDevice().use {
+      light(days)
+      if (damaged) damageFile(sunrise) else failToOpen(sunrise)
+      deliverLight()
+      assertNotNull(WakeLightState.current())
+      assertEquals("$damaged $days", first.takeIf { days.isNotEmpty() }, armed[SUNRISE_RC]?.atMs)
+      SunriseScheduler.reschedule(context)
+      assertEquals("$damaged $days", first.takeIf { days.isNotEmpty() }, armed[SUNRISE_RC]?.atMs)
+    }
+  }
+
   @Test fun aDamagedLightStaysArmedThroughARestart() = device.use {
     light()
     damageFile(sunrise)

@@ -51,6 +51,12 @@ object SunriseScheduler {
     set(context, AlarmLedger.spec(cfg), at, now)
   }
 
+  /** A light that can't be read came on as [rang]: only the ledger knows its next day. A one-time light is over. */
+  internal fun armNextDay(context: Context, rang: AlarmLedger.Armed) {
+    val now = AlarmLedgerStore.now(context)
+    set(context, rang.spec, nextDay(rang, now), now)
+  }
+
   /** Its time hasn't passed and this boot has armed it. */
   private fun stillArmed(context: Context, armed: AlarmLedger.Armed, now: AlarmLedger.Moment): Boolean =
       armed.atMs > now.wallMs && pi(context, 0L, create = false) != null

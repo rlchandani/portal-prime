@@ -33,6 +33,7 @@ class SunriseReceiver : BroadcastReceiver() {
       AlarmScheduler.recover(context)
       return
     }
+    val armed = AlarmLedgerStore.load(context).armed[WakeLightState.LEDGER_ID]
     AlarmLedgerStore.edit(context) { it.delivered(WakeLightState.LEDGER_ID) }
     if (cfg.enabled) {
       // A ringing alarm already wakes the room; the light would open over Dismiss and Snooze.
@@ -42,7 +43,7 @@ class SunriseReceiver : BroadcastReceiver() {
       if (cfg.days.isEmpty() && !unread) SunriseConfig.setEnabled(context, false)
     }
     // Cancel a consumed one-shot or arm the next matching weekday.
-    SunriseScheduler.reschedule(context)
+    if (unread && armed != null) SunriseScheduler.armNextDay(context, armed) else SunriseScheduler.reschedule(context)
   }
 
   private fun openLight(context: Context, cfg: SunriseConfig.Config) {
