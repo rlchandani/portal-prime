@@ -6,9 +6,11 @@
  */
 package com.immortal.launcher
 
+import android.util.Log
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.Mockito
 
 class MusicSuggestTest {
   private fun id(n: Int) = "vid" + n.toString().padStart(8, '0')
@@ -103,5 +105,27 @@ class MusicSuggestTest {
     assertEquals(recent, MusicRecentSearches.decode(MusicRecentSearches.encode(recent)))
     assertTrue(MusicRecentSearches.decode("{").isEmpty())
     assertEquals(1, MusicRecentSearches.decode("""[{"q":""},{"q":"ok","at":3},7]""").size)
+  }
+
+  @Test fun aDamagedSearchCostsOnlyItselfAndTheTextIsKeptUntilTheyAreCleared() {
+    fun restart() = MusicLocalSearch::class.java.getDeclaredField("cache").apply { isAccessible = true }.set(MusicLocalSearch, null)
+    val portal = PrefsPortal()
+    val prefs = portal.prefs("music_recent_searches")
+    val raw = "[{\"q\":\"secret song\",\"at\":3},7,{\"q\":\"jazz\",\"at\":2},{\"q\":\"ro"
+    prefs.edit().putString("searches_v1", raw).apply()
+    restart()
+    try {
+      Mockito.mockStatic(Log::class.java).use {
+        MusicLocalSearch.remember(portal.context, "blues")
+        restart()
+        assertEquals(listOf("blues", "secret song", "jazz"), MusicLocalSearch.recent(portal.context).map { it.query })
+        assertEquals(raw, prefs.getString("searches_v1_damaged", null))
+        MusicLocalSearch.clear(portal.context)
+        assertEquals(null, prefs.getString("searches_v1_damaged", null))
+        assertTrue("It goes after thirty days", "music_recent_searches" to "searches_v1" in SavedRows.PLACES)
+      }
+    } finally {
+      restart()
+    }
   }
 }

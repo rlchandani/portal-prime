@@ -55,8 +55,11 @@ internal object MusicLocalSearch {
 
   private fun write(context: Context, f: (List<MusicRecentSearch>) -> List<MusicRecentSearch>) {
     val next = synchronized(lock) { f(recent(context)).also { cache = it } }
-    runCatching { prefs(context).edit().putString(KEY, MusicRecentSearches.encode(next)).apply() }
-        .onFailure { Log.w(TAG, "recent searches save failed: ${it.javaClass.simpleName}") }
+    runCatching {
+      val p = prefs(context)
+      SavedRows.keepDamagedText(p, KEY, TAG, MusicRecentSearches::read, removal = next.isEmpty())
+      p.edit().putString(KEY, MusicRecentSearches.encode(next)).apply()
+    }.onFailure { Log.w(TAG, "recent searches save failed: ${it.javaClass.simpleName}") }
   }
 
   private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
