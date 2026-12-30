@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import androidx.compose.runtime.saveable.SaverScope
 import com.immortal.launcher.jarvis.AlarmDays
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -100,6 +101,63 @@ class AlarmHourFieldTest {
       assertTrue(name, "AlarmTimeFields(" in source)
       assertFalse(name, "EverydayNumberField(\"Hour\"" in source)
     }
+  }
+}
+
+/** The main alarm's Change time sheet, from opening to Save, Cancel or rotation. */
+class AlarmTimeDraftTest {
+  private fun saved(hour: Int) = AlarmConfig.Config(true, hour, 5, "Alarm", AlarmDays.WEEKDAYS)
+  private val scope = object : SaverScope { override fun canBeSaved(value: Any) = value is String || value is List<*> }
+  private fun rotated(draft: AlarmTimeDraft?): AlarmTimeDraft? =
+      with(AlarmTimeDraftSaver) { scope.save(draft) }?.let { AlarmTimeDraftSaver.restore(it) }
+  private fun AlarmTimeDraft.tap(pm: Boolean) = editHour { it.shownIn(false).half(pm) }
+
+  @Test fun openedUntouchedItIsTheSavedTime() {
+    for (hour in 0..23) {
+      val draft = AlarmTimeDraft.opened(null, saved(hour))
+      assertEquals(hour, draft.hour.hour())
+      assertEquals(5, draft.minuteOfHour())
+    }
+  }
+
+  @Test fun theChipsMoveTheHourThatIsSaved() {
+    val draft = AlarmTimeDraft.opened(null, saved(7))
+    assertEquals(19, draft.tap(pm = true).hour.hour())
+    assertEquals(7, draft.tap(pm = true).tap(pm = false).hour.hour())
+    assertEquals("the minute stays", "5", draft.tap(pm = true).minute)
+    assertEquals(0, AlarmTimeDraft.opened(null, saved(12)).tap(pm = false).hour.hour())
+  }
+
+  @Test fun afterCancelTheSheetOpensWithTheSavedHourAndNoLeftoverHalf() {
+    val typed = AlarmTimeDraft.opened(null, saved(7)).tap(pm = true)
+    assertEquals("only hidden: kept", typed, AlarmTimeDraft.opened(typed, saved(7)))
+    val reopened = AlarmTimeDraft.opened(null, saved(7))
+    assertEquals(AlarmTimeDraft(AlarmHourDraft("7"), "5"), reopened)
+    assertEquals(AlarmHourDraft("7", pm = false), reopened.hour.shownIn(false))
+  }
+
+  @Test fun rotationKeepsTheHourItsHalfAndTheMinute() {
+    for (pm in listOf(null, false, true)) for (text in listOf("7", "12", "", "13")) {
+      val draft = AlarmTimeDraft(AlarmHourDraft(text, pm), "5x")
+      assertEquals(draft, rotated(draft))
+    }
+    assertNull("no draft comes back as none", rotated(null))
+    assertNull(AlarmTimeDraft.ofParts(listOf("7", "5")))
+  }
+
+  @Test fun theSheetHoldsOneDraftAndForgetsItOnCancelAndSave() {
+    val sheet = File("src/main/java/com/immortal/launcher/ApprovedToolsEveryday.kt").readText()
+        .substringAfter("internal fun ToolsAlarmContent(").substringBefore("internal fun ToolsCountdownsContent(")
+    assertTrue("timeDraft = AlarmTimeDraft.opened(timeDraft, alarm)" in sheet)
+    assertTrue("timeDraft = timeDraft?.editHour(edit)" in sheet)
+    assertEquals("Cancel and Save", 2, sheet.split("timeDraft = null").size - 1)
+  }
+
+  @Test fun amAndPmAreAnnouncedAsRadioButtons() {
+    val chips = File("src/main/java/com/immortal/launcher/AlarmHourField.kt").readText()
+        .substringAfter("private fun HalfDayChips(")
+    assertTrue("role = Role.RadioButton" in chips)
+    assertTrue("selected = chosen" in chips)
   }
 }
 

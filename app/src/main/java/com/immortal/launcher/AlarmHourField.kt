@@ -19,9 +19,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -74,6 +78,35 @@ internal data class AlarmHourDraft(val text: String, val pm: Boolean? = null) {
   }
 }
 
+/** The main alarm's Change time sheet: its hour and minute as typed. Pure. */
+internal data class AlarmTimeDraft(val hour: AlarmHourDraft, val minute: String) {
+  fun minuteOfHour(): Int? = ApprovedToolsEverydayValidation.number(minute, 0, 59)
+
+  fun editHour(edit: (AlarmHourDraft) -> AlarmHourDraft) = copy(hour = edit(hour))
+
+  /** Saved across rotation as plain text; [ofParts] reads it back. */
+  fun parts(): List<String> = listOf(hour.text, minute, when (hour.pm) { null -> ""; true -> PM; false -> AM })
+
+  companion object {
+    private const val AM = "AM"
+    private const val PM = "PM"
+
+    /** What the sheet opens with: the draft [held] since it was only hidden, else [saved] afresh. */
+    fun opened(held: AlarmTimeDraft?, saved: AlarmConfig.Config): AlarmTimeDraft =
+        held ?: AlarmTimeDraft(AlarmHourDraft.of(saved.hour), saved.minute.toString())
+
+    fun ofParts(parts: List<String>): AlarmTimeDraft? {
+      if (parts.size != 3) return null
+      val pm = when (parts[2]) { AM -> false; PM -> true; else -> null }
+      return AlarmTimeDraft(AlarmHourDraft(parts[0], pm), parts[1])
+    }
+  }
+}
+
+/** No draft is saved as nothing, so it comes back as none. */
+internal val AlarmTimeDraftSaver = listSaver<AlarmTimeDraft?, String>(
+    save = { it?.parts().orEmpty() }, restore = { AlarmTimeDraft.ofParts(it) })
+
 /** Two columns need their − and + with the range between them; a narrower place puts Minute below Hour. */
 internal fun alarmTimeFieldsBeside(widthDp: Float, fontScale: Float): Boolean = widthDp >= 280f + 148f * fontScale
 
@@ -106,15 +139,15 @@ private fun AlarmHourField(draft: AlarmHourDraft, use24: Boolean, fallback: Int,
   EverydayNumberField("Hour", shown.text, if (use24) 0 else 1, if (use24) DAY - 1 else HALF_DAY, fallback,
       enabled = enabled,
       onStep = { increase -> onEdit { it.shownIn(use24).stepped(increase, fallback) } },
-      below = {
-        if (!use24) HalfDayChips(pm = shown.pm == true, enabled = enabled) { pm -> onEdit { it.shownIn(false).half(pm) } }
-      }) { text -> onEdit { it.shownIn(use24).typed(text) } }
+      errorAtField = true) { text -> onEdit { it.shownIn(use24).typed(text) } }
+  if (!use24) HalfDayChips(pm = shown.pm == true, enabled = enabled) { pm -> onEdit { it.shownIn(false).half(pm) } }
 }
 
 /** Exact minute offsets remain editable without rounding or a second sheet. */
 @Composable
 private fun AlarmMinuteField(minute: String, fallback: Int, enabled: Boolean, onChange: (String) -> Unit) {
-  EverydayNumberField("Minute", minute, 0, 59, fallback, wrap = true, enabled = enabled, onChange = onChange)
+  EverydayNumberField("Minute", minute, 0, 59, fallback, wrap = true, enabled = enabled,
+      errorAtField = true, onChange = onChange)
 }
 
 /** AM and PM, one of them chosen; they look like the day chips below them. */
@@ -132,7 +165,7 @@ private fun HalfDayChips(pm: Boolean, enabled: Boolean, onSelect: (Boolean) -> U
           shape = RoundedCornerShape(16.dp),
           color = if (chosen) palette.accent else palette.surface2,
           contentColor = if (chosen) chosenInk else palette.text,
-          modifier = Modifier.weight(1f).heightIn(min = 68.dp),
+          modifier = Modifier.weight(1f).heightIn(min = 68.dp).semantics { role = Role.RadioButton },
           border = BorderStroke(1.dp, palette.divider),
       ) {
         Text(
