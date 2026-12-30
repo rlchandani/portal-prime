@@ -17,8 +17,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -61,7 +63,8 @@ internal fun RoutineTakeover(screen: RoutineScreen, kids: List<RoutineKid>, nowM
   val kid = screen.kidTab
   val ticked = screen.run.ticks[kid].orEmpty()
   val line = RoutineRunLogic.timeLine(screen.run, nowMs, use24)
-  val upright = RoutineTakeoverLayout.upright(currentLayoutClass())
+  val cls = currentLayoutClass()
+  val upright = RoutineTakeoverLayout.upright(cls)
   var hint by remember { mutableStateOf<String?>(null) }
   Box(Modifier.fillMaxSize().background(RoutineColors.Bg)) {
     Column(Modifier.fillMaxSize().padding(start = RoutineTakeoverLayout.SIDE_DP.dp, end = RoutineTakeoverLayout.SIDE_DP.dp,
@@ -73,9 +76,9 @@ internal fun RoutineTakeover(screen: RoutineScreen, kids: List<RoutineKid>, nowM
         Column { TimeBar(line, upright) }
         if (upright) screen.chime?.let { ChimeBubble(it, screen.quiet, Modifier) }
       }
-      Spacer(Modifier.height(if (upright) 24.dp else 44.dp))
-      CardGrid(r, ticked, screen.lastTick, upright, Modifier.weight(1f)) { onTick(it, kid) }
-      Spacer(Modifier.height(24.dp))
+      Spacer(Modifier.height(RoutineTakeoverLayout.aboveCardsDp(cls).dp))
+      CardGrid(r, ticked, screen.lastTick, cls, Modifier.weight(1f)) { onTick(it, kid) }
+      Spacer(Modifier.height(RoutineTakeoverLayout.belowCardsDp(cls).dp))
       Footer(r, ticked, screen.preview, upright, hint, onHoldClose, onEndPreview) { hint = it }
     }
     // Upright there is no room beside the close button: the hint floats above it, so neither it nor the cards move.
@@ -215,14 +218,21 @@ private fun TimeBar(line: RoutineRunLogic.TimeLine, upright: Boolean) {
 }
 
 @Composable
-private fun CardGrid(r: Routine, ticked: List<String>, lastTick: String?, upright: Boolean, modifier: Modifier, onTick: (String) -> Unit) {
+private fun CardGrid(r: Routine, ticked: List<String>, lastTick: String?, cls: LayoutClass, modifier: Modifier, onTick: (String) -> Unit) {
   BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-    val grid = RoutineTakeoverLayout.grid(upright, maxWidth.value, maxHeight.value, r.cards.size)
+    val labels = r.cards.map { it.label }
+    val fontScale = LocalDensity.current.fontScale
+    val width = maxWidth.value
+    val height = maxHeight.value
+    val grid = remember(cls, width, height, labels, fontScale) { RoutineTakeoverLayout.grid(cls, width, height, labels, fontScale) }
+    val scroll = rememberScrollState()
     val gap = RoutineTakeoverLayout.GRID_GAP_DP.dp
     // One or two cards stay card-sized in the middle instead of stretching across the room.
-    Column(Modifier.width(grid.widthDp.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
+    Column(Modifier.width(grid.widthDp.dp).then(if (grid.scrolls) Modifier.verticalScroll(scroll) else Modifier.fillMaxHeight()),
+        verticalArrangement = Arrangement.spacedBy(gap)) {
       r.cards.chunked(grid.columns).forEach { row ->
-        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
+        Row(Modifier.fillMaxWidth().then(if (grid.scrolls) Modifier.height(grid.cardHeightDp.dp) else Modifier.weight(1f)),
+            horizontalArrangement = Arrangement.spacedBy(gap)) {
           row.forEach { c -> PictureCard(c, c.id in ticked, c.id == lastTick, grid, Modifier.weight(1f).fillMaxHeight()) { onTick(c.id) } }
           repeat(grid.columns - row.size) { Spacer(Modifier.weight(1f)) }
         }
@@ -244,14 +254,14 @@ private fun PictureCard(c: RoutineCard, done: Boolean, fresh: Boolean, grid: Rou
       .border(2.dp, if (done) RoutineColors.Green else RoutineColors.Border, shape)
       .semantics { contentDescription = c.label + if (done) ", done" else "" }
       .clickable(role = Role.Button, onClick = onTap)) {
-    Column(Modifier.fillMaxSize().padding(horizontal = grid.padXDp.dp, vertical = grid.padYDp.dp),
+    Column(Modifier.fillMaxSize().padding(start = grid.padXDp.dp, end = grid.padXDp.dp, top = grid.padTopDp.dp, bottom = grid.padYDp.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(grid.gapDp.dp, Alignment.CenterVertically)) {
       Image(painterResource(RoutinePictureRes.pic(c.pic)), null,
           Modifier.weight(1f, fill = false).sizeIn(maxWidth = pictureMax, maxHeight = pictureMax).aspectRatio(1f).scale(picScale),
           alpha = if (done) 0.5f else 1f)
-      // Labels stay 64 sp (PM: readable from 3 m) and wrap or ellipsize; only the upright Mini may go smaller.
+      // 64 sp (PM: readable from 3 m) wherever the words are whole under a picture that is clearly bigger.
       Text(c.label, color = if (done) RoutineColors.Muted else RoutineColors.Text, fontSize = label.sp.sp, lineHeight = label.lineSp.sp,
-          fontWeight = FontWeight.SemiBold, letterSpacing = (-1.6).sp, textAlign = TextAlign.Center,
+          fontWeight = FontWeight.SemiBold, letterSpacing = (label.sp * RoutineTakeoverLayout.LABEL_SPACING_EM).sp, textAlign = TextAlign.Center,
           maxLines = label.maxLines, overflow = TextOverflow.Ellipsis)
     }
     Box(Modifier.align(Alignment.TopEnd).padding(grid.checkPadDp.dp).size(grid.checkDp.dp).scale(pop.value).clip(CircleShape)

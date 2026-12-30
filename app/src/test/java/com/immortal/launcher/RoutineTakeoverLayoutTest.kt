@@ -13,18 +13,22 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The full-screen routine on every screen: unchanged on the large and turned ones, readable on the upright Mini. */
+/** The full-screen routine on every screen: as it always was on the Portal+, readable on the Mini both ways up. */
 class RoutineTakeoverLayoutTest {
   private val scales = listOf(1f, 1.15f, 1.3f)
   private val longLabels = listOf("Toothbrushing!", "Put on my coat", "Pack lunch bag", "Backpack ready", "Handwashing it")
   private val builtIn = RoutinePictures.all.map { it.label }
+  /** The cards of the emulator's pictures. */
+  private val ourLabels = listOf("Get dressed", "Eat breakfast", "Brush teeth", "Two warm socks", "Water bottle",
+      "Pack lunch box", "Kite backpack", "Shoes and coat")
+  private val endless = "MMMMMMMMMMMMMM"
   private val shortKids = listOf("Maya", "Leo", "Nora", "Sam")
   private val longKids = listOf("Maximiliana Rose", "Bartholomew Finn", "Wilhelmina Grace", "Christopher Jay")
   private val longName = "Grandmother's afternoons"
   private val content = 800f - 2 * Layout.SIDE_DP
 
   /** Both Portal+ orientations and the turned Mini: (width, height) of the window in dp. */
-  private val unchanged = listOf(1920 to 1219, 1280 to 1859, 1280 to 740)
+  private val notUpright = listOf(1920 to 1219, 1280 to 1859, 1280 to 740)
 
   @Test fun theLongestTextsHereAreTheLongestAllowed() {
     assertEquals(RoutineCodec.NAME_MAX, longName.length)
@@ -34,14 +38,14 @@ class RoutineTakeoverLayoutTest {
 
   @Test fun onlyTheMiniUprightIsLaidOutAnew() {
     assertTrue(Layout.upright(LayoutClass.of(800, 1220)))
-    unchanged.forEach { (w, h) -> assertFalse("$w x $h", Layout.upright(LayoutClass.of(w, h))) }
+    notUpright.forEach { (w, h) -> assertFalse("$w x $h", Layout.upright(LayoutClass.of(w, h))) }
     assertFalse("a TV", Layout.upright(LayoutClass.of(540, 960, television = true)))
   }
 
-  @Test fun theOtherScreensKeepTheirRowsAndSizes() {
+  @Test fun theOtherScreensKeepTheirRows() {
     val rows = mapOf(1 to listOf(1), 2 to listOf(2), 3 to listOf(3), 4 to listOf(4), 5 to listOf(5),
         6 to listOf(3, 3), 7 to listOf(4, 3), 8 to listOf(4, 4), 10 to listOf(5, 5))
-    for ((w, _) in unchanged) for ((n, expected) in rows) {
+    for ((w, _) in notUpright) for ((n, expected) in rows) {
       val width = w - 48f
       val g = Layout.grid(upright = false, widthDp = width, heightDp = 400f, cards = n)
       val what = "$w dp, $n cards"
@@ -51,10 +55,102 @@ class RoutineTakeoverLayoutTest {
       val sizes = listOf(g.cornerDp, g.padXDp, g.padYDp, g.gapDp, g.checkDp, g.checkPadDp, g.checkMarkSp)
       assertEquals(what, if (n > 5) listOf(28, 12, 18, 14, 72, 16, 40) else listOf(32, 6, 24, 30, 84, 22, 40), sizes)
       assertEquals(what, 250f, g.pictureMaxDp, 0f)
-      for (scale in scales) for (label in builtIn + longLabels)
-        assertEquals("$what, $label", Layout.Type(64, 70, if (n > 5) 1 else 2), Layout.label(g, label, scale))
     }
   }
+
+  /** A child who can't read well: the picture leads, the words are whole and the tick circle covers neither. */
+  @Test fun onEveryScreenThePictureIsTheBiggestAndTheWordsAreWhole() {
+    everyScreen { what, cls, scale, height, labels ->
+      val g = Layout.grid(cls, if (cls == LayoutClass.COMPACT_PORTRAIT) content else widthOf(cls, height), height, labels, scale)
+      val circle = g.checkPadDp + g.checkDp
+      for (label in labels) {
+        val type = Layout.label(g, label, scale)
+        val on = "$what: '$label' at ${type.sp} sp"
+        assertTrue("$on is cut", Layout.labelLines(g, label, type.sp, scale) <= type.maxLines)
+        if (label != endless) assertTrue("$on is too small to read", type.sp * scale >= 28f - 0.01f)
+        val words = Layout.labelHeightDp(g, label, type, scale)
+        val picture = Layout.pictureDp(g, label, type, scale)
+        assertTrue("$on has a picture of $picture dp over $words dp of words", picture >= maxOf(88f, 1.5f * words) - 0.1f)
+        val free = g.cardHeightDp - g.padTopDp - g.padYDp - g.gapDp - picture - words
+        assertTrue("$on needs ${-free} dp more", free >= -0.1f)
+        val top = g.padTopDp + free / 2
+        assertTrue("$on: the tick lies on the words", top + picture + g.gapDp >= circle)
+        if (cls.compact) assertTrue("$on: the tick lies on the picture",
+            top >= circle - 0.1f || (g.cardWidthDp - picture) / 2 >= circle - 0.1f)
+      }
+      val used = g.rows.size * g.cardHeightDp + (g.rows.size - 1) * Layout.GRID_GAP_DP
+      assertEquals("$what: $used of $height dp", used > height + 0.1f, g.scrolls)
+      if (labels.size <= RoutineCodec.MAX_CARDS) assertFalse("$what scrolls", g.scrolls)
+    }
+  }
+
+  @Test fun tooManyCardsScrollInsteadOfGettingTiny() {
+    val g = Layout.grid(LayoutClass.COMPACT_LANDSCAPE, 1232f, gridHeight(740, 1.3f, LayoutClass.COMPACT_LANDSCAPE),
+        ourLabels + ourLabels.take(4), 1.3f)
+    assertEquals(listOf(5, 5, 2), g.rows)
+    assertTrue(g.scrolls)
+    val low = Layout.grid(LayoutClass.COMPACT_PORTRAIT, content, 300f, ourLabels, 1f)
+    assertTrue("a low window", low.scrolls)
+  }
+
+  /** On the picture of the fault they were 15 dp, under the words "Get dres…". */
+  @Test fun eightCardsOnTheTurnedMiniStandInLine() {
+    for (scale in scales) {
+      val cls = LayoutClass.COMPACT_LANDSCAPE
+      val g = Layout.grid(cls, 1232f, gridHeight(740, scale, cls), ourLabels, scale)
+      assertEquals(listOf(4, 4), g.rows)
+      assertEquals("one size of words", 1, ourLabels.map { Layout.label(g, it, scale) }.toSet().size)
+      assertEquals("one size of pictures", 1,
+          ourLabels.map { Layout.pictureDp(g, it, Layout.label(g, it, scale), scale) }.toSet().size)
+      assertTrue("each on one line", ourLabels.all { Layout.labelLines(g, it, Layout.label(g, it, scale).sp, scale) == 1 })
+    }
+  }
+
+  @Test fun oneEndlessWordDoesNotMakeTheOthersSmall() {
+    val cls = LayoutClass.COMPACT_LANDSCAPE
+    val g = Layout.grid(cls, 1232f, gridHeight(740, 1f, cls), ourLabels.take(7) + endless, 1f)
+    assertTrue(Layout.label(g, endless, 1f).sp < 28)
+    assertTrue(Layout.label(g, "Get dressed", 1f).sp >= 34)
+  }
+
+  @Test fun thePortalPlusLooksTheSameButForTheLabelThatWasCut() {
+    val height = gridHeight(1219, 1f, LayoutClass.LARGE)
+    for (n in 1..8) {
+      val g = Layout.grid(LayoutClass.LARGE, 1872f, height, ourLabels.take(n), 1f)
+      assertEquals("$n cards", Layout.grid(false, 1872f, height, n), g)
+    }
+    val eight = Layout.grid(LayoutClass.LARGE, 1872f, height, ourLabels, 1f)
+    for (label in ourLabels - "Two warm socks") {
+      val type = Layout.label(eight, label, 1f)
+      assertEquals(label, 64 to 70, type.sp to type.lineSp)
+      assertEquals(label, 1, Layout.labelLines(eight, label, 64, 1f))
+      assertEquals(label, 250f, Layout.pictureDp(eight, label, type, 1f), 0f)
+    }
+    val socks = Layout.label(eight, "Two warm socks", 1f)
+    assertTrue("${socks.sp} sp", socks.sp >= 56)
+    assertEquals(2, Layout.labelLines(eight, "Two warm socks", socks.sp, 1f))
+    assertEquals(44, Layout.aboveCardsDp(LayoutClass.LARGE))
+    assertEquals(24, Layout.belowCardsDp(LayoutClass.LARGE))
+  }
+
+  private fun widthOf(cls: LayoutClass, height: Float): Float =
+      if (cls == LayoutClass.LARGE && height < 1000f) 1872f else 1232f // the upright Portal+ is as wide as the turned Mini
+
+  /** Both Portals, both ways up, every font size, 1 to 12 cards, with every label in turn. */
+  private fun everyScreen(check: (String, LayoutClass, Float, Float, List<String>) -> Unit) {
+    val all = builtIn + longLabels + ourLabels + endless
+    for ((w, h) in notUpright + (800 to 1220)) for (scale in scales) for (cards in 1..12) for (first in all.indices) {
+      val cls = LayoutClass.of(w, h)
+      val height = if (Layout.upright(cls)) gridHeight(h, scale, "School morning", shortKids.take(2), false)
+          else gridHeight(h, scale, cls)
+      check("$w x $h, font $scale, $cards cards", cls, scale, height, List(cards) { all[(first + it) % all.size] })
+    }
+  }
+
+  /** What the one-line header, the time bar and the footer leave for the cards sideways and on the Portal+. */
+  private fun gridHeight(window: Int, scale: Float, cls: LayoutClass): Float =
+      window - Layout.TOP_DP - Layout.BOTTOM_DP - 96 - 24 - (38 * 1.2f * scale + 14 + 40) -
+          Layout.aboveCardsDp(cls) - Layout.belowCardsDp(cls) - Layout.FOOTER_DP
 
   @Test fun uprightCardsStandTwoInARowAndThreeFromSevenOn() {
     val rows = (1..10).map { Layout.grid(true, content, 720f, it).rows }
@@ -68,30 +164,22 @@ class RoutineTakeoverLayoutTest {
     }
   }
 
+  /** Also with four children, the longest names and the preview line, which leave the cards the least. */
   @Test fun uprightEveryLabelIsWholeUnderAPictureThatCanBeSeen() {
-    everyUprightScreen { what, scale, g ->
-      for (label in builtIn + longLabels) {
+    everyUprightScreen { what, scale, g, labels ->
+      for (label in labels) {
         val type = Layout.label(g, label, scale)
-        val lines = Layout.lines(label, type.sp, scale, g.cardWidthDp - 2 * g.padXDp)
-        assertTrue("$what: '$label' at ${type.sp} sp takes $lines lines", lines <= type.maxLines)
+        assertTrue("$what: '$label' at ${type.sp} sp", Layout.labelLines(g, label, type.sp, scale) <= type.maxLines)
+        assertTrue("$what: '$label' at ${type.sp} sp", type.sp * scale >= 28f - 0.01f)
+        val words = Layout.labelHeightDp(g, label, type, scale)
         val picture = Layout.pictureDp(g, label, type, scale)
-        assertTrue("$what: the picture over '$label' is $picture dp", picture >= 56f)
-        val used = 2 * g.padYDp + g.gapDp + picture + lines * type.lineSp * scale
-        assertTrue("$what: '$label' needs $used of ${g.cardHeightDp} dp", used <= g.cardHeightDp + 0.01f)
-      }
-    }
-  }
-
-  @Test fun uprightThePictureNeverSlidesUnderTheTickCircle() {
-    everyUprightScreen { what, scale, g ->
-      for (label in builtIn + longLabels) {
-        val type = Layout.label(g, label, scale)
-        val picture = Layout.pictureDp(g, label, type, scale)
-        val lines = Layout.lines(label, type.sp, scale, g.cardWidthDp - 2 * g.padXDp)
-        val top = (g.cardHeightDp - picture - g.gapDp - lines * type.lineSp * scale) / 2
+        assertTrue("$what: the picture over '$label' is $picture dp", picture >= maxOf(88f, 1.5f * words) - 0.1f)
+        val used = g.padTopDp + g.padYDp + g.gapDp + picture + words
+        assertTrue("$what: '$label' needs $used of ${g.cardHeightDp} dp", used <= g.cardHeightDp + 0.1f)
+        val top = (g.cardHeightDp - picture - g.gapDp - words) / 2
         val circle = g.checkPadDp + g.checkDp
-        val beside = (g.cardWidthDp - picture) / 2 >= circle - 0.01f
-        assertTrue("$what: '$label' has a $picture dp picture $top dp from the top", beside || top >= circle - 0.01f)
+        assertTrue("$what: '$label' has a $picture dp picture $top dp from the top",
+            (g.cardWidthDp - picture) / 2 >= circle - 0.1f || top >= circle - 0.1f)
       }
     }
   }
@@ -99,7 +187,7 @@ class RoutineTakeoverLayoutTest {
   @Test fun uprightOneRowKeepsTheFullPictureWhereItIsClear() {
     val tall = Layout.grid(true, content, 660f, 2)
     assertEquals(250f, Layout.pictureDp(tall, "Shoes", Layout.label(tall, "Shoes", 1f), 1f), 0f)
-    val low = Layout.grid(true, content, 520f, 2)
+    val low = Layout.grid(true, content, 430f, 2)
     val type = Layout.label(low, "Brush teeth", 1.3f)
     assertEquals("beside the circle", 370f - 2 * (84 + 22), Layout.pictureDp(low, "Brush teeth", type, 1.3f), 0.01f)
     for (cards in 1..2) {
@@ -136,10 +224,6 @@ class RoutineTakeoverLayoutTest {
     assertEquals(64, Layout.label(two, "Backpack", 1f).sp)
     val oneWord = Layout.label(two, "Toothbrushing!", 1f).sp
     assertTrue("one long word: $oneWord sp", oneWord in 40..62)
-    everyUprightScreen { what, scale, g ->
-      val floor = if (g.columns == 3) 34 else 47 // as large as this on the glass, whatever the font setting
-      builtIn.forEach { assertTrue("$what: $it", Layout.label(g, it, scale).sp * scale >= floor - 0.5f) }
-    }
   }
 
   @Test fun uprightTheNameIsWholeBesideTheClock() {
@@ -169,13 +253,18 @@ class RoutineTakeoverLayoutTest {
   }
 
   /** Every upright window, font size, number of children and cards, with short and with the longest names. */
-  private fun everyUprightScreen(check: (String, Float, Layout.Grid) -> Unit) {
+  private fun everyUprightScreen(check: (String, Float, Layout.Grid, List<String>) -> Unit) {
     for (height in listOf(1220, 1280)) for (scale in scales) for (kids in 0..RoutineCodec.MAX_KIDS)
       for (long in listOf(false, true)) for (cards in 1..RoutineCodec.MAX_CARDS) {
         val name = if (long) longName else "School morning"
         val names = (if (long) longKids else shortKids).take(kids)
-        val grid = Layout.grid(true, content, gridHeight(height, scale, name, names, preview = long), cards)
-        check("$height dp, font $scale, $kids children, long $long, $cards cards", scale, grid)
+        val all = builtIn + longLabels + ourLabels
+        val room = gridHeight(height, scale, name, names, preview = long)
+        for (first in all.indices step 3) {
+          val labels = List(cards) { all[(first + it) % all.size] }
+          val grid = Layout.grid(LayoutClass.COMPACT_PORTRAIT, content, room, labels, scale)
+          check("$height dp, font $scale, $kids children, long $long, $cards cards", scale, grid, labels)
+        }
       }
   }
 

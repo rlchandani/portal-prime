@@ -46,14 +46,16 @@ class RoutineScreensWiringTest {
   @Test fun theTakeoverAsksTheScreenAndLaysEveryPartOutUpright() {
     val source = source("RoutineTakeoverScreen.kt")
     val takeover = function(source, "RoutineTakeover")
-    assertHas(takeover, "val upright = RoutineTakeoverLayout.upright(currentLayoutClass())", "if (upright) UprightHeader(",
-        "TimeBar(line, upright)", "CardGrid(r, ticked, screen.lastTick, upright,", "Footer(r, ticked, screen.preview, upright,",
+    assertHas(takeover, "val cls = currentLayoutClass()", "val upright = RoutineTakeoverLayout.upright(cls)", "if (upright) UprightHeader(",
+        "TimeBar(line, upright)", "CardGrid(r, ticked, screen.lastTick, cls,",
+        "RoutineTakeoverLayout.aboveCardsDp(cls).dp", "RoutineTakeoverLayout.belowCardsDp(cls).dp", "Footer(r, ticked, screen.preview, upright,",
         "if (upright) hint?.let { HintBubble(")
     assertHas(function(source, "UprightHeader"), "RoutineTakeoverLayout.name(", "RoutineTakeoverLayout.tabs(", "keys.chunked(tabs.perRow)")
     assertHas(function(source, "TimeBar"), "if (upright) {")
-    assertHas(function(source, "CardGrid"), "RoutineTakeoverLayout.grid(upright, maxWidth.value, maxHeight.value, r.cards.size)",
-        "r.cards.chunked(grid.columns)")
-    assertHas(function(source, "PictureCard"), "RoutineTakeoverLayout.label(grid, c.label, fontScale)", "fontSize = label.sp.sp")
+    assertHas(function(source, "CardGrid"), "RoutineTakeoverLayout.grid(cls, width, height, labels, fontScale)",
+        "r.cards.chunked(grid.columns)", "if (grid.scrolls) Modifier.verticalScroll(scroll)", "if (grid.scrolls) Modifier.height(grid.cardHeightDp.dp)")
+    assertHas(function(source, "PictureCard"), "RoutineTakeoverLayout.label(grid, c.label, fontScale)", "fontSize = label.sp.sp",
+        "top = grid.padTopDp.dp, bottom = grid.padYDp.dp")
     assertHas(function(source, "Footer"), "if (upright) Column(", "if (!upright) hint?.let {")
   }
 
