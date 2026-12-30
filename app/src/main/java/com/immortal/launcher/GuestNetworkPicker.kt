@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** Step 1: pick the guest network from a scan; typing a name is only the "isn't listed" path. */
@@ -55,6 +56,18 @@ internal fun GuestNetworkStep(draft: GuestSetupDraft, onDraft: (GuestSetupDraft)
     GuestManualNetwork(draft, onDraft) { manual = false }
   } else {
     GuestNetworkList(draft.settings.ssid, onPick = { onDraft(draft.pick(it)) }, onManual = { manual = true })
+  }
+}
+
+/** What the list says above its rows. Android limits how often an app may scan, so a search can stay without a result. */
+internal object GuestNetworkSearch {
+  /** An empty list this long after the search began is the answer. */
+  const val ANSWER_MS = 15_000L
+
+  fun line(empty: Boolean, waitedMs: Long): String = when {
+    !empty -> "Choose the network guests should join."
+    waitedMs < ANSWER_MS -> "Looking for networks…"
+    else -> "No networks found. Try Refresh, or type the name."
   }
 }
 
@@ -69,6 +82,12 @@ private fun GuestNetworkList(selected: String, onPick: (GuestNetworks.Nearby) ->
   var revision by remember { mutableStateOf(0) }
   var asked by remember { mutableStateOf(false) }
   var deniedForever by remember { mutableStateOf(false) }
+  var searches by remember { mutableStateOf(0) }
+  // Starts again with every search; networks that turn up later are still listed.
+  var waitedMs by remember(access, searches) { mutableStateOf(0L) }
+  LaunchedEffect(access, searches) {
+    if (access == Access.READY) { delay(GuestNetworkSearch.ANSWER_MS); waitedMs = GuestNetworkSearch.ANSWER_MS }
+  }
   fun recheck() {
     access = when (scanner.status()) {
       GuestWifiScanner.Status.NEEDS_PERMISSION -> if (deniedForever) Access.DENIED_FOREVER else Access.ASK
@@ -97,7 +116,8 @@ private fun GuestNetworkList(selected: String, onPick: (GuestNetworks.Nearby) ->
   }
   Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
     GuestAccessMessage(access, onAllow = { request.launch(GuestWifiScanner.PERMISSION) })
-    if (access == Access.READY) GuestNetworkRows(networks, selected, onPick, onRefresh = { scanner.scan(); revision++ })
+    if (access == Access.READY) GuestNetworkRows(networks, selected, waitedMs, onPick,
+        onRefresh = { scanner.scan(); revision++; searches++ })
     ToolsButton("My network isn't listed", modifier = Modifier.fillMaxWidth(), onClick = onManual)
   }
 }
@@ -124,12 +144,11 @@ private fun GuestAccessMessage(access: Access, onAllow: () -> Unit) {
 
 @Composable
 private fun GuestNetworkRows(
-    networks: List<GuestNetworks.Nearby>, selected: String,
+    networks: List<GuestNetworks.Nearby>, selected: String, waitedMs: Long,
     onPick: (GuestNetworks.Nearby) -> Unit, onRefresh: () -> Unit,
 ) {
   Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    GuestHint(if (networks.isEmpty()) "Looking for networks…" else "Choose the network guests should join.",
-        modifier = Modifier.weight(1f))
+    GuestHint(GuestNetworkSearch.line(networks.isEmpty(), waitedMs), modifier = Modifier.weight(1f))
     ToolsButton("Refresh", onClick = onRefresh)
   }
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -178,16 +197,16 @@ private fun GuestSignalBars(bars: Int) {
 private fun GuestManualNetwork(draft: GuestSetupDraft, onDraft: (GuestSetupDraft) -> Unit, onList: () -> Unit) {
   val s = draft.settings
   Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-    ApprovedEditorsField("Network name", s.ssid, { onDraft(draft.manual(it, s.wifiSecurity, s.hiddenNetwork)) },
+    ApprovedEditorsField("Network name", draft.networkName, { onDraft(draft.manual(it, s.wifiSecurity, s.hiddenNetwork)) },
         placeholder = "Exactly as it appears when joining")
     GuestSetupGroup("Security") {
       GuestChipRow {
         GuestWifi.Security.entries.forEach { sec ->
-          GuestChoiceChip(sec.label, s.wifiSecurity == sec) { onDraft(draft.manual(s.ssid, sec, s.hiddenNetwork)) }
+          GuestChoiceChip(sec.label, s.wifiSecurity == sec) { onDraft(draft.manual(draft.networkName, sec, s.hiddenNetwork)) }
         }
       }
     }
-    GuestToggleRow("Network is hidden", s.hiddenNetwork) { onDraft(draft.manual(s.ssid, s.wifiSecurity, it)) }
+    GuestToggleRow("Network is hidden", s.hiddenNetwork) { onDraft(draft.manual(draft.networkName, s.wifiSecurity, it)) }
     ToolsButton("Back to nearby networks", onClick = onList)
   }
 }
