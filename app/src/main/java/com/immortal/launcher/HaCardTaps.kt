@@ -7,16 +7,23 @@
 
 package com.immortal.launcher
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.immortal.launcher.HaDashboardGuard.Verdict
 import com.immortal.launcher.HaDashboardSession.Action
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Taps on Home's Home Assistant card. A garage, gate or house door, the water, and a scene or group that touches one ask
  * first, by the rules and in the words of the Home Assistant page ([HaDashboardGuard], [HaDashboardGate]); everything
- * else goes at once. Main thread only.
+ * else goes at once. Main thread only. [lookMs]: so long a tap waits for what must be read before it can be judged.
  */
-internal class HaCardTaps(private val port: Port) {
+internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOOK_MS) {
   /** What the card gives and does. */
   interface Port {
     val truth: HaTileTruth
@@ -38,18 +45,29 @@ internal class HaCardTaps(private val port: Port) {
 
   /** The tile the open question, or the last tap, is about. */
   private var tapped = ""
-  private var looking: Job? = null
-  /** What was read for the last tap, for members that neither a tile nor Control Center knows. */
-  private var found: Map<String, HaClient.EntityState> = emptyMap()
+  /** The tiles whose tap still waits for what must be read first; they say "Sending…" and take no other tap. */
+  var looking by mutableStateOf(emptySet<String>())
+    private set
+  private var lookups: Map<String, Job> = emptyMap()
+  /** By tile: what was read for its last tap, itself or members that neither a tile nor Control Center knows. */
+  private var found: Map<String, Map<String, HaClient.EntityState>> = emptyMap()
   private val gate = HaDashboardGate(decide = ::decide, now = port::now, send = ::send,
       refuse = { port.refuse(tapped, it == HaDashboardGuard.KIDS) })
 
   val question: HaDashboardGuard.Question? get() = gate.question
 
   fun tap(id: String) {
-    if (looking?.isActive == true) return
-    found = emptyMap()
-    if (unread(id).isEmpty()) judge(id) else looking = port.start { lookUp(id); judge(id) }
+    if (id in looking) return
+    found = found + (id to emptyMap())
+    if (unread(id).isEmpty()) return judge(id)
+    looking = looking + id
+    lookups = lookups + (id to port.start {
+      lookUp(id)
+      currentCoroutineContext().ensureActive()
+      lookups = lookups - id
+      looking = looking - id
+      judge(id)
+    })
   }
 
   private fun judge(id: String) {
@@ -58,6 +76,14 @@ internal class HaCardTaps(private val port: Port) {
     if (port.truth.busy(id) && decide(action) is Verdict.Ask) return
     tapped = id
     gate.request(action)
+    // What another tile's tap finds out later must not replace or close this question.
+    if (question != null) forgetLookups()
+  }
+
+  private fun forgetLookups() {
+    lookups.values.forEach { it.cancel() }
+    lookups = emptyMap()
+    looking = emptySet()
   }
 
   fun shown(q: HaDashboardGuard.Question) = gate.shown(q)
@@ -67,31 +93,58 @@ internal class HaCardTaps(private val port: Port) {
 
   /** The card went away: no answer is no, and a tap that is still being looked up is forgotten. */
   fun dismiss() {
-    looking?.cancel()
+    forgetLookups()
     gate.dismiss()
   }
 
-  private fun last(id: String): HaClient.EntityState? = port.truth.last(id) ?: found[id]
+  /** Something a tap on a tile changes, and what is in it when it is a group of its own. */
+  private class Member(val detail: HaDashboardApi.Detail, val members: List<String>)
 
-  private fun member(id: String): HaDashboardApi.Detail? = port.known(id)?.let { detail(it) } ?: last(id)?.let { detail(id, it) }
+  /** [id] as the card has it, or as it was read for the tap on [tile]. */
+  private fun last(id: String, tile: String = id): HaClient.EntityState? = port.truth.last(id) ?: found[tile]?.get(id)
 
-  /** What must be read before a tap on [id] can be judged: a scene or group itself, and the scene's covers nobody knows. */
-  private fun unread(id: String): List<String> {
-    if (!HaTileTruth.isScene(id) && !isGroup(id)) return emptyList()
-    val self = last(id) ?: return listOf(id)
-    // A group with a cover asks whatever kind it is.
-    return if (isGroup(id)) emptyList() else self.members.orEmpty().filter { HaTileTruth.isCover(it) && member(it) == null }
+  private fun member(id: String, tile: String): Member? = port.known(id)?.let { Member(detail(it), it.members) }
+      ?: last(id, tile)?.let { Member(detail(id, it), it.members.orEmpty()) }
+
+  /** Everything [tile] changes, with what is inside its groups of covers and switches; null when it lists nothing. */
+  private fun contents(tile: String): List<String>? {
+    var next = last(tile)?.members ?: return null
+    var all = emptyList<String>()
+    while (next.isNotEmpty()) {
+      val more = next.distinct() - all.toSet()
+      all = all + more
+      next = more.filter(::mayHide).flatMap { member(it, tile)?.members.orEmpty() }
+    }
+    return all
   }
 
-  /** At most two rounds, each id once: the tile, then its members. */
-  private suspend fun lookUp(id: String) {
-    var tried = emptySet<String>()
-    while (true) {
-      val ids = unread(id).filter { it !in tried }
-      if (ids.isEmpty()) return
-      tried = tried + ids
-      found = found + port.look(ids).associateBy { it.entityId }
+  /** What must be read before a tap on [tile] can be judged: itself, and the covers and switches in it nobody knows. */
+  private fun unread(tile: String): List<String> = when {
+    readsFirst(tile) && last(tile) == null -> listOf(tile)
+    HaTileTruth.isScene(tile) || isGroup(tile) || mayHide(tile) ->
+      contents(tile).orEmpty().filter { mayHide(it) && member(it, tile) == null }
+    else -> emptyList()
+  }
+
+  /** The tile, then what is in it, each id once and [lookMs] for all of it. What isn't there by then stays unknown. */
+  private suspend fun lookUp(tile: String) {
+    withTimeoutOrNull(lookMs) {
+      var tried = emptySet<String>()
+      var ids = unread(tile)
+      while (ids.isNotEmpty()) {
+        tried = tried + ids
+        val answers = read(ids).associateBy { it.entityId }
+        found = found + (tile to found[tile].orEmpty() + answers)
+        ids = unread(tile).filter { it !in tried }
+      }
     }
+  }
+
+  /** A request can't be stopped halfway, so it has a job of its own: only the waiting ends, and a late answer is lost. */
+  private suspend fun read(ids: List<String>): List<HaClient.EntityState> {
+    val answer = CompletableDeferred<List<HaClient.EntityState>>()
+    val request = port.start { answer.complete(port.look(ids)) }
+    try { return answer.await() } finally { request.cancel() }
   }
 
   private fun action(id: String): Action = last(id).let {
@@ -100,21 +153,30 @@ internal class HaCardTaps(private val port: Port) {
 
   private fun decide(action: Action): Verdict {
     val r = port.rules()
-    return when (action) {
-      is Action.Scene -> {
-        val members = (last(action.id) ?: return Verdict.Refuse("")).members
-        HaDashboardGuard.decide(action.copy(members = members), house(members.orEmpty().mapNotNull(::member)), r)
-      }
-      is Action.Tap -> when {
-        isGroup(action.detail.entityId) -> {
-          val members = (last(action.detail.entityId) ?: return Verdict.Refuse("")).members
-          HaDashboardGuard.group(action, members, members.orEmpty().mapNotNull(::member).associateBy { it.entityId }, r)
-        }
-        action.detail.domain == "script" -> HaDashboardGuard.script(action, r)
-        else -> device(action, r)
-      }
-      else -> Verdict.Refuse("") // the card has no other taps
+    val tile = when (action) {
+      is Action.Scene -> action.id
+      is Action.Tap -> action.detail.entityId
+      else -> return Verdict.Refuse("") // the card has no other taps
     }
+    if (readsFirst(tile) && last(tile) == null) return Verdict.Refuse("")
+    val ids = contents(tile)
+    val known = ids.orEmpty().mapNotNull { member(it, tile)?.detail }
+    val verdict = when {
+      action is Action.Scene -> HaDashboardGuard.decide(action.copy(members = ids), house(known), r)
+      action !is Action.Tap -> Verdict.Refuse("")
+      isGroup(tile) -> HaDashboardGuard.group(action, ids, known.associateBy { it.entityId }, r)
+      action.detail.domain == "script" -> HaDashboardGuard.script(action, r)
+      else -> device(action, r).let {
+        val now = detail(tile, last(tile))
+        // A group of covers or switches that looks harmless is as harmless as what is in it. Stopping it never asks.
+        if (it !is Verdict.Send || ids == null || !mayHide(tile) || moving(now) && !r.settings.kids || HaDashboardGuard.guarded(now, r.car)) it
+        else HaDashboardGuard.group(action, ids, known.associateBy { d -> d.entityId }, r)
+      }
+    }
+    // In kids mode a switch nobody could read may be one that is kept away.
+    val blind = r.settings.kids && verdict is Verdict.Send && (HaTileTruth.isScene(tile) || isGroup(tile) || mayHide(tile)) &&
+        ids.orEmpty().any { isSwitch(it) && member(it, tile) == null }
+    return if (blind) Verdict.Refuse("") else verdict
   }
 
   private fun device(action: Action.Tap, r: HaDashboardGuard.Rules): Verdict {
@@ -140,17 +202,26 @@ internal class HaCardTaps(private val port: Port) {
     else -> Unit
   }
 
-  /** A door goes the way the tile or the question said, or stops. What wasn't asked about is turned round. */
+  /**
+   * A tap does what was judged: a door goes the way the tile or the question said, or stops, and a script named after a
+   * lock or door is only ever stopped without a question. What wasn't asked about otherwise is turned round.
+   */
   private fun aim(d: HaDashboardApi.Detail, asked: Boolean): HaAim? {
     val door = HaTileTruth.moves(d.entityId) && HaDashboardGuard.guarded(d, port.rules().car)
+    val script = d.domain == "script" && HaDashboardGuard.namesDoor(d)
     return when {
-      door && moving(d) -> HaAim.STOP
+      moving(d) && (door || holdsDoor(d.entityId)) -> HaAim.STOP
+      script -> if (d.state == "on") HaAim.OFF else HaAim.ON
       !door && !asked -> null
-      d.domain == "script" -> HaAim.ON
       isGroup(d.entityId) -> when (d.state) { "on" -> HaAim.OFF; "off" -> HaAim.ON; else -> null }
       HaEntityLook.tapService(d).service in STARTS -> HaAim.ON
       else -> HaAim.OFF
     }
+  }
+
+  /** A door, or a cover nobody could read, is in the group [tile]. */
+  private fun holdsDoor(tile: String): Boolean = contents(tile).orEmpty().any { id ->
+    HaTileTruth.isCover(id) && member(id, tile)?.let { HaDashboardGuard.guarded(it.detail, port.rules().car) } != false
   }
 
   companion object {
@@ -161,7 +232,17 @@ internal class HaCardTaps(private val port: Port) {
     fun hidden(id: String, last: HaClient.EntityState?, r: HaDashboardGuard.Rules): Boolean =
         HaDashboardGuard.keptAway(detail(id, last), r)
 
+    const val LOOK_MS = 3_000L
+
     private fun isGroup(id: String) = id.startsWith("group.")
+
+    private fun isSwitch(id: String) = id.startsWith("switch.")
+
+    /** Its id alone doesn't tell a door, the water or the car, nor whether others are inside. */
+    private fun mayHide(id: String) = HaTileTruth.isCover(id) || isSwitch(id)
+
+    /** Nothing about these is known until they are read. */
+    private fun readsFirst(id: String) = HaTileTruth.isScene(id) || isGroup(id) || id.startsWith("script.")
 
     private fun moving(d: HaDashboardApi.Detail) = HaTileTruth.isCover(d.entityId) && d.state in MOVING
 

@@ -177,7 +177,11 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
                   val hidden = HaCardTaps.hidden(id, truth.last(id), HaDashboardGuard.Rules(settings, car = car))
                   HaTile(
                       name = displayName,
-                      view = if (hidden) HaTileTruth.NOT_HERE else view,
+                      view = when {
+                        hidden -> HaTileTruth.NOT_HERE
+                        id in taps.looking -> view.copy(status = HaTileTruth.SENDING, on = false, failed = false)
+                        else -> view
+                      },
                       enabled = !hidden,
                       // Scenes are momentary (no on/off) — a tap just runs them.
                       momentary = HaTileTruth.isScene(id),

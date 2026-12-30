@@ -11,9 +11,13 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -68,7 +72,7 @@ class HaCardTapsTest {
       override fun tap(id: String, to: HaAim?) { start { tiles.tap(id, to) } }
       override fun refuse(id: String, kids: Boolean) { start { tiles.refuse(id, kids) } }
       override fun agreed(scene: HaDashboardSession.Action.Scene) { agreed += scene }
-    })
+    }, lookMs = LOOK_MS)
 
     private fun note() { said += status() }
     fun status(id: String = found?.entityId ?: door) = tiles.truth.view(id).status
@@ -314,7 +318,7 @@ class HaCardTapsTest {
     }
   }
 
-  @Test fun `a scene of lamps runs at once and nothing is looked up`() = card(scene("light.a", "switch.b")) { c ->
+  @Test fun `a scene of lamps runs at once and nothing is looked up`() = card(scene("light.a", "fan.b")) { c ->
     c.sendsAtOnce("scene.x", "run")
     assertEquals(emptyList<List<String>>(), c.looked)
   }
@@ -391,7 +395,139 @@ class HaCardTapsTest {
         assertEquals(listOf("off"), c.sent)
       }
     }
+    card(group("light.a", "cover.a")) { c ->
+      c.house["cover.a"] = state("cover.a", "open", "blind")
+      c.sendsAtOnce("group.x", "off")
+    }
     card(state("group.x", "on", name = "Downstairs")) { c -> assertEquals("This page can't see what it controls.", c.text("group.x")) }
+  }
+
+  @Test fun `an answer that takes too long is not waited for, and starts nothing when it comes`() {
+    listOf(scene("cover.a") to null, null to "No answer").forEach { (found, said) ->
+      card(found, read = found != null) { c ->
+        val late = CompletableDeferred<Unit>()
+        c.house["cover.a"] = state("cover.a", "open", "blind")
+        c.house["scene.x"] = scene("light.a")
+        c.lookTakes = { withContext(NonCancellable) { late.await() } }
+        c.taps.tap("scene.x")
+        // For the status line only; the card itself hasn't read it.
+        c.found = c.house["scene.x"]
+        assertEquals(setOf("scene.x"), c.taps.looking)
+        withTimeout(5_000) { while (c.taps.looking.isNotEmpty()) delay(5) }
+        assertEquals("$found", found != null, c.taps.question != null)
+        if (said == null) assertEquals("This also opens or closes A.", c.taps.question?.text)
+        else assertEquals(said, c.said.first())
+        c.taps.dismiss()
+        late.complete(Unit)
+        c.done()
+        assertNull(c.taps.question)
+        assertEquals(emptyList<String>(), c.sent)
+      }
+    }
+  }
+
+  @Test fun `only the tile that is looked up waits, and a question elsewhere ends the waiting`() = card(scene("cover.a")) { c ->
+    val answer = CompletableDeferred<Unit>()
+    c.house["cover.a"] = state("cover.a", "open", "blind")
+    c.lookTakes = { answer.await() }
+    c.taps.tap("scene.x")
+    c.taps.tap("light.b")
+    assertEquals("another tile works", listOf("toggle"), c.sent)
+    assertEquals(setOf("scene.x"), c.taps.looking)
+    c.found = state(door, "closed", "door")
+    c.read()
+    val q = c.ask()
+    assertEquals(emptySet<String>(), c.taps.looking)
+    answer.complete(Unit)
+    c.done()
+    assertEquals(q, c.taps.question)
+    assertEquals(listOf("toggle"), c.sent)
+  }
+
+  @Test fun `a group of covers or switches is as harmless as what is in it`() {
+    val all = state("cover.all", "open", name = "All covers", members = listOf("cover.a", "cover.big"))
+    card(all) { c ->
+      c.house["cover.a"] = state("cover.a", "open", "blind")
+      c.house["cover.big"] = state("cover.big", "closed", "garage", "Big")
+      val q = c.ask("cover.all")
+      assertEquals("Close All covers?", q.title)
+      assertEquals("This also opens or closes Big.", q.text)
+      c.taps.confirm(q)
+      assertEquals(listOf("close"), c.sent)
+    }
+    card(all) { c ->
+      listOf("cover.a", "cover.big").forEach { c.house[it] = state(it, "open", "blind") }
+      c.sendsAtOnce("cover.all", "toggle")
+    }
+    val moving = state("cover.all", "opening", members = listOf("cover.big"))
+    listOf("garage" to "stop", "blind" to "toggle").forEach { (cls, want) ->
+      card(moving) { c ->
+        c.house["cover.big"] = state("cover.big", "opening", cls)
+        c.sendsAtOnce("cover.all", want)
+      }
+    }
+    card(moving, kids) { c ->
+      c.house["cover.big"] = state("cover.big", "opening", "garage")
+      c.taps.tap("cover.all")
+      assertEquals(emptyList<String>(), c.sent)
+      assertEquals("Not from here", c.said.first())
+    }
+    card(state("switch.all", "on", members = listOf("switch.lamp", "switch.water_main"))) { c ->
+      assertEquals("This also controls the water.", c.text("switch.all"))
+    }
+    // Inside a scene too.
+    card(scene("cover.all")) { c ->
+      c.house["cover.all"] = all
+      c.house["cover.a"] = state("cover.a", "open", "blind")
+      c.house["cover.big"] = state("cover.big", "closed", "garage", "Big")
+      assertEquals("This also opens or closes Big.", c.text("scene.x"))
+      assertEquals(listOf(listOf("cover.all"), listOf("cover.a", "cover.big")), c.looked)
+    }
+  }
+
+  @Test fun `kids mode reads the switches of a scene or group, and refuses when it can't`() {
+    listOf(scene("switch.a") to "run", state("group.x", "on", members = listOf("switch.a")) to "off").forEach { (found, want) ->
+      card(found, kids) { c ->
+        c.house["switch.a"] = state("switch.a", "on", name = "Lamp")
+        c.sendsAtOnce(found.entityId, want)
+      }
+      card(found, kids) { c ->
+        c.house["switch.a"] = state("switch.a", "on", name = "Tesla sentry mode")
+        c.taps.tap(found.entityId)
+        assertEquals("Not from here", c.said.first())
+        assertEquals(emptyList<String>(), c.sent)
+      }
+      card(found, kids) { c ->
+        c.taps.tap(found.entityId)
+        assertEquals("No answer", c.said.first())
+        assertEquals(emptyList<String>(), c.sent)
+      }
+      card(found) { it.sendsAtOnce(found.entityId, want) }
+    }
+  }
+
+  @Test fun `a double tap on a running script named after a door only stops it`() =
+      card(state("script.x", "on", name = "Front door")) { c ->
+        val answer = CompletableDeferred<HaReply>()
+        c.reply = { answer.await() }
+        c.taps.tap("script.x")
+        c.taps.tap("script.x")
+        answer.complete(HaReply.DONE)
+        c.done()
+        assertEquals(listOf("off"), c.sent)
+      }
+
+  @Test fun `a script not read yet is read at the tap, or refused`() {
+    card(null, read = false) { c ->
+      c.house["script.x"] = state("script.x", "off", name = "Unlock all")
+      assertEquals("Run Unlock all?", c.ask("script.x").title)
+    }
+    card(null, read = false) { c ->
+      c.taps.tap("script.x")
+      assertNull(c.taps.question)
+      assertEquals(emptyList<String>(), c.sent)
+      assertEquals(listOf(listOf("script.x")), c.looked)
+    }
   }
 
   @Test fun `a valve asks and goes the way the question said`() {
@@ -442,4 +578,6 @@ class HaCardTapsTest {
     assertNull(state("scene.x", "unknown").members)
     assertNull(HaClient.parseState(JSONObject("""{"entity_id":"scene.x","attributes":{"entity_id":"all"}}""")).members)
   }
+
+  private companion object { const val LOOK_MS = 200L }
 }
