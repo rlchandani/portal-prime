@@ -59,6 +59,12 @@ internal object ChoreStore {
     }
   }
 
+  /**
+   * Whether chores saved here couldn't be read, all or in part: the old file is still set aside. Reads the disk.
+   * True for up to 30 days, also after a restart, so say it only where chores are missing.
+   */
+  fun lostSome(context: Context): Boolean = SavedFiles.aside(File(context.filesDir, FILE)).isFile
+
   /** Applies [change] atomically; saves and announces only a real change. Returns the change's result. */
   fun <R> update(context: Context, source: Source, change: (ChoreState) -> Pair<ChoreState, R>): R {
     ensureLoaded(context)

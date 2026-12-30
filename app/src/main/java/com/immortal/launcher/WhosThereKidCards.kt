@@ -15,11 +15,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -43,11 +46,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -67,10 +73,13 @@ private const val MINUTE_MS = 60_000L
 internal fun WhosThereKidChoresCard(p: WhosTherePerson, modifier: Modifier) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
-  var loaded by remember { mutableStateOf(false) }
+  // Null until the chores are read; then whether some of them couldn't be.
+  var lost by remember { mutableStateOf<Boolean?>(null) }
   LaunchedEffect(Unit) {
-    withContext(Dispatchers.IO) { runCatching { ChoreStore.ensureLoaded(context.applicationContext) } }
-    loaded = true
+    lost = withContext(Dispatchers.IO) {
+      runCatching { ChoreStore.ensureLoaded(context.applicationContext) }
+      ChoreStore.lostSome(context.applicationContext)
+    }
   }
   val state by ChoreStore.state.collectAsState()
   val day by produceHomeState(ChoreStore.today()) {
@@ -84,14 +93,19 @@ internal fun WhosThereKidChoresCard(p: WhosTherePerson, modifier: Modifier) {
   ApprovedHomeSurface(modifier) {
     Column(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(if (mine == null) "Chores" else "Chores · ${mine.week.stars} ⭐", color = ApprovedHomePalette.Secondary,
-            fontSize = 23.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        // One line whatever the number: a tenth star must not wrap the title and push the list down.
+        Row(Modifier.weight(1f)) {
+          Text("Chores", color = ApprovedHomePalette.Secondary, fontSize = 23.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+              overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+          if (mine != null) Text(" · ${mine.week.stars} ⭐", color = ApprovedHomePalette.Secondary, fontSize = 23.sp,
+              fontWeight = FontWeight.Medium, maxLines = 1)
+        }
         OwnerChip(p)
       }
       when {
         mine != null -> KidChoreList(mine, day, visit) { item -> scope.launch { tapChore(context, mine.kid.id, item) } }
         // Until the chores are read nobody knows whether this child has any.
-        loaded -> ApprovedHomeWidgetMessage("Add ${p.name} to Chores in Portal Toolkit to see their jobs here")
+        else -> lost?.let { ApprovedHomeWidgetMessage(WhosThereKidDay.noChild(p.name, it)) }
       }
     }
   }
@@ -100,21 +114,30 @@ internal fun WhosThereKidChoresCard(p: WhosTherePerson, modifier: Modifier) {
 /** Every chore of today in a list that scrolls, under one line that says how the day stands. */
 @Composable
 private fun ColumnScope.KidChoreList(mine: ChoreBoard.KidToday, day: Int, visit: Int, onTap: (ChoreBoard.Item) -> Unit) {
-  val order = remember(mine.kid.id, day, visit) { WhosThereKidDay.order(mine.items) }
-  val chores = remember(mine.items, order) { WhosThereKidDay.arrange(mine.items, order) }
+  val order = remember { WhosThereKidDay.VisitOrder() }
+  val chores = remember(mine, day, visit) { order.arrange(mine.kid.id, day, visit, mine.items) }
   val list = rememberLazyListState()
   LaunchedEffect(mine.kid.id, day, visit) { list.scrollToItem(0) }
-  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    Box(Modifier.weight(1f)) { ApprovedHomeWidgetMessage(WhosThereKidDay.summary(chores)) }
-    if (chores.isNotEmpty() && (list.canScrollForward || list.canScrollBackward)) MoreChores(list)
+  if (chores.isEmpty()) {
+    ApprovedHomeWidgetMessage(WhosThereKidDay.summary(chores))
+    return
   }
-  if (chores.isEmpty()) return
+  // Two lines of room, with or without the button: the list below never moves when either text changes.
+  Row(Modifier.fillMaxWidth().height(atLeast(64.dp, 60.sp)), verticalAlignment = Alignment.CenterVertically) {
+    Text(WhosThereKidDay.summary(chores), color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp,
+        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    if (list.canScrollForward || list.canScrollBackward) MoreChores(list)
+  }
   LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list, verticalArrangement = Arrangement.spacedBy(12.dp)) {
     items(chores, key = { it.chore.id }) { item -> KidChoreRow(item) { onTap(item) } }
   }
 }
 
-/** "2 more" scrolls on to the chores that don't fit; at the end it leads back. */
+/** [text] grows with the font size; [least] is the touch size. */
+@Composable
+private fun atLeast(least: Dp, text: TextUnit): Dp = with(LocalDensity.current) { maxOf(least, text.toDp()) }
+
+/** "2 more" scrolls on to the chores that don't fit; at the end it leads back. As wide for both texts. */
 @Composable
 private fun MoreChores(list: LazyListState) {
   val scope = rememberCoroutineScope()
@@ -127,12 +150,12 @@ private fun MoreChores(list: LazyListState) {
     }
   }
   val shape = RoundedCornerShape(18.dp)
-  Box(Modifier.heightIn(min = 64.dp).clip(shape)
+  Box(Modifier.width(atLeast(64.dp, 94.sp)).fillMaxHeight().clip(shape)
       .tvFocusable(shape, focusScale = 1f, ringColor = ApprovedHomePalette.Accent, onClickLabel = "scroll") {
         val next = if (more > 0) list.layoutInfo.totalItemsCount - more else 0
         scope.launch { list.animateScrollToItem(next.coerceAtLeast(0)) }
-      }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-    Text(if (more > 0) "$more more" else "Back to top", color = ApprovedHomePalette.Accent, fontSize = 22.sp,
+      }, contentAlignment = Alignment.Center) {
+    Text(if (more > 0) "$more more" else "To top", color = ApprovedHomePalette.Accent, fontSize = 20.sp,
         fontWeight = FontWeight.Medium, maxLines = 1)
   }
 }
@@ -141,7 +164,8 @@ private fun MoreChores(list: LazyListState) {
 private fun KidChoreRow(item: ChoreBoard.Item, onTap: () -> Unit) {
   val done = item.done && !item.waiting
   val shape = RoundedCornerShape(18.dp)
-  Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(shape)
+  // The second line has its room from the start: a tick that waits doesn't push the rows below down.
+  Row(Modifier.fillMaxWidth().height(atLeast(64.dp, 56.sp)).clip(shape)
       .semantics { contentDescription = WhosThereKidDay.spoken(item) }
       .tvFocusable(shape, focusScale = 1f, ringColor = ApprovedHomePalette.Accent, onClick = onTap)
       .padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -155,10 +179,10 @@ private fun KidChoreRow(item: ChoreBoard.Item, onTap: () -> Unit) {
       if (item.waiting) Text("…", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
     }
     Column(Modifier.padding(start = 14.dp).weight(1f)) {
-      Text(item.chore.title, color = ApprovedHomePalette.Text, fontSize = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-          textDecoration = if (done) TextDecoration.LineThrough else null)
-      if (item.waiting) Text(WhosThereKidDay.WAITING, color = ApprovedHomePalette.Secondary, fontSize = 18.sp, maxLines = 1,
-          overflow = TextOverflow.Ellipsis)
+      Text(item.chore.title, color = ApprovedHomePalette.Text, fontSize = 24.sp, lineHeight = 30.sp, maxLines = 1,
+          overflow = TextOverflow.Ellipsis, textDecoration = if (done) TextDecoration.LineThrough else null)
+      if (item.waiting) Text(WhosThereKidDay.WAITING, color = ApprovedHomePalette.Secondary, fontSize = 18.sp, lineHeight = 24.sp,
+          maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     Text("+${item.chore.stars}", color = ApprovedHomePalette.Secondary, fontSize = 20.sp)
   }

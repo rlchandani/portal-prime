@@ -10,13 +10,33 @@ package com.immortal.launcher
 internal object WhosThereKidDay {
   const val NO_CHORES = "No chores today. Free day!"
   const val ALL_DONE = "All done for today 🎉"
-  const val ALL_WAITING = "Nothing left to do. Waiting for a parent."
   const val WAITING = "Waiting for a parent"
+  const val PARENT_SAID_YES = "Your parent has already said yes"
   const val ROUTINES_SHOWN = 3
 
   /** The chores row of the child called [name], or null when Chores has no such child (or not any more). */
   fun chores(state: ChoreState, day: Int, name: String): ChoreBoard.KidToday? =
       ChoreBoard.today(state, day).firstOrNull { sameName(it.kid.name, name) }
+
+  /** Instead of the list when Chores has no child called [name]; [lost] = saved chores couldn't be read. */
+  fun noChild(name: String, lost: Boolean): String =
+      if (lost) "Couldn't read the saved chores on this Portal. If they don't come back, add $name again in Portal Toolkit"
+      else "Add $name to Chores in Portal Toolkit to see their jobs here"
+
+  /** Keeps the order of one child's list for one day and one visit to Home; any of the three starts a new one. */
+  class VisitOrder {
+    private var key: Triple<String, Int, Int>? = null
+    private var ids: List<String> = emptyList()
+
+    fun arrange(kid: String, day: Int, visit: Int, items: List<ChoreBoard.Item>): List<ChoreBoard.Item> {
+      val now = Triple(kid, day, visit)
+      if (key != now) {
+        key = now
+        ids = WhosThereKidDay.order(items)
+      }
+      return WhosThereKidDay.arrange(items, ids)
+    }
+  }
 
   /** Chore ids as a visit starts: open ones first, then those waiting for a parent, then done. */
   fun order(items: List<ChoreBoard.Item>): List<String> = items.sortedBy(::group).map { it.chore.id }
@@ -36,7 +56,7 @@ internal object WhosThereKidDay {
     return when {
       items.isEmpty() -> NO_CHORES
       open > 0 -> "$open to do"
-      items.any { it.waiting } -> ALL_WAITING
+      items.any { it.waiting } -> WAITING
       else -> ALL_DONE
     }
   }
@@ -63,7 +83,10 @@ internal object WhosThereKidDay {
       onProblem("failed", e)
       Result.failure(e)
     }
-    (outcome.getOrNull() as? ChoreResult.Refused)?.let { onProblem("refused: ${it.code}", null) }
+    val refused = (outcome.getOrNull() as? ChoreResult.Refused)?.code
+    if (refused != null) onProblem("refused: $refused", null)
+    // The only tick a tap can't take back is one a parent approved, maybe on the phone a moment ago.
+    if (refused == "invalid_state") return PARENT_SAID_YES
     return ChoreTapFeedback.message(outcome)
   }
 
