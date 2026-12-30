@@ -160,7 +160,8 @@ internal object YtRemoteProtocol {
   fun nothingQueued(): JSONObject =
       JSONObject().put("ok", true).put("status", "declined").put("reason", REASON_NOTHING_QUEUED)
 
-  fun state(s: YtEngineState, nowElapsedMs: Long, room: YtRemoteRoom): JSONObject {
+  /** [nowWallMs] is the same moment as [nowElapsedMs] on the wall clock, which the phone counts the sleep timer by. */
+  fun state(s: YtEngineState, nowElapsedMs: Long, room: YtRemoteRoom, nowWallMs: Long = System.currentTimeMillis()): JSONObject {
     val current = s.queue.current
     val playing = MusicV3NowPlaying.from(s, "").playing
     val after = if (current == null) emptyList() else s.queue.entries.drop(s.queue.currentIndex + 1)
@@ -183,7 +184,7 @@ internal object YtRemoteProtocol {
         .put("quiet", room.quiet)
         .put("quietUntil", room.quietUntil?.takeIf { room.quiet } ?: JSONObject.NULL)
         .put("volume", room.volume?.toJson() ?: JSONObject.NULL)
-        .put("sleepUntilMs", s.sleep?.untilMs ?: JSONObject.NULL)
+        .put("sleepUntilMs", s.sleep?.untilMs?.let { nowWallMs + (it - nowElapsedMs) } ?: JSONObject.NULL)
         .put("sleepEndOfSong", s.sleep?.endOfSong == true)
         .put("nightCap", room.nightCap?.let { JSONObject().put("active", it.active).put("maxLevel", it.maxLevel) }
             ?: JSONObject.NULL)

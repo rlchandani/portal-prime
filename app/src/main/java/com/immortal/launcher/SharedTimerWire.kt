@@ -17,7 +17,7 @@ import org.json.JSONObject
  *   `timer_done` (rang here) all carry the full timer `{i, n, r, o, d, rem, s, q, by}`; receivers
  *   merge them the same way (dedupe by id, last writer wins by `q`), so a lost or reordered message
  *   is repaired by the next one. A ringing or ended timer also says how long ago that was (`age`, ms;
- *   absent from older Portals), so a Portal that comes back late neither rings past
+ *   absent from older Portals and from an ending that was only settled, [SharedTimer.settled]), so a Portal that comes back late neither rings past
  *   [SharedTimer.RING_TIMEOUT_MS] nor starts that time, or the memory of an ending, anew.
  * - `timer_ask` `{}`: a Portal that just started or got its network back asks the others to resend their live timers
  *   and recent endings ([SharedTimerMerge.toTell]).
@@ -41,7 +41,7 @@ internal object SharedTimerWire {
       .put("i", t.id).put("n", t.name).put("r", t.room).put("o", t.origin)
       .put("d", t.durationMs).put("rem", t.remaining(nowMs)).put("s", t.state.wire)
       .put("q", t.seq).put("by", t.by)
-      .apply { if (maxAge(t.state) != null) put("age", (nowMs - t.changedAtMs).coerceAtLeast(0L)) }
+      .apply { if (maxAge(t.state) != null && !t.settled) put("age", (nowMs - t.changedAtMs).coerceAtLeast(0L)) }
 
   /** Up to when a ring or an ending still matters; null for the states that don't end by age. */
   private fun maxAge(state: SharedTimerState): Long? = when (state) {
@@ -69,7 +69,7 @@ internal object SharedTimerWire {
         endAtMs = if (state == SharedTimerState.RUNNING) nowMs + remaining else 0L,
         remainingMs = if (state == SharedTimerState.PAUSED || state == SharedTimerState.RUNNING) remaining else 0L,
         state = state, seq = seq, by = by, changedAtMs = nowMs - age,
-        // Older Portals also send the endings they only settled by themselves, and can't say so.
+        // Nobody's doing, or from an older Portal, which also sends the endings it only settled and can't say so.
         settled = state == SharedTimerState.DONE && !b.has("age"))
   }
 

@@ -143,6 +143,18 @@ class CcEngineActionsTest {
     assertEquals(told, r.state.toast?.text)
   }
 
+  @Test fun aPlanThatCouldNotBeStoredIsNotLostSilentlyWithTheConnection() {
+    val told = "The floor plan couldn't be saved. Try again."
+    val losses = listOf<CcEngineRig.() -> Unit>({ fail() }, { closed(1006) }, { run { restart() } })
+    for (lose in losses) for (stored in listOf(false, true)) for (answered in listOf(false, true)) {
+      val r = live { full = !stored }
+      r.engine.queueSavePlan(CcEngineRig.PLAN); r.sched.runDue()
+      if (answered) r.reply("frontend/set_user_data")
+      r.lose()
+      assertEquals("$stored $answered", told.takeIf { !stored && !answered }, r.state.toast?.text)
+    }
+  }
+
   @Test fun aTestPlanOrDryRunNeverWritesTheHomeAssistantPlan() {
     val r = live()
     assertEquals("dryRun=true testPlan=false floors=0 rooms=0 haUnreachable=false", r.engine.debugCommand(true, null, null, null, null, 1_000))

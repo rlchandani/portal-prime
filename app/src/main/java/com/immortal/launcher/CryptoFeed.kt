@@ -35,7 +35,7 @@ object CryptoFeed {
   // Downsample the ~168-point 7d sparkline to this many points — plenty for a 50dp-wide chart.
   private const val SPARK_POINTS = 24
 
-  /** A priced coin: symbol, USD price, 24h % change, and a downsampled 7d sparkline (may be empty). */
+  /** A coin: symbol, USD price (NaN when there is none), 24h % change, and a downsampled 7d sparkline (may be empty). */
   data class Quote(
       val id: String,
       val symbol: String,
@@ -95,7 +95,7 @@ object CryptoFeed {
                   Quote(
                       id = id,
                       symbol = o.optString("symbol").uppercase(),
-                      usd = o.optDouble("current_price", 0.0),
+                      usd = o.optDouble("current_price", Double.NaN),
                       change24h = change.takeIf { it.isFinite() },
                       spark = downsample(sparkArr),
                   )
@@ -108,13 +108,11 @@ object CryptoFeed {
           }
           .getOrNull()
 
-  /** Evenly downsample a JSON price array to [SPARK_POINTS] doubles (empty when absent/short). */
+  /** Evenly downsample a JSON price array to [SPARK_POINTS] doubles (empty when absent/short); gaps are left out. */
   private fun downsample(arr: JSONArray?): List<Double> {
-    if (arr == null || arr.length() < 2) return emptyList()
-    val n = arr.length()
-    val count = minOf(SPARK_POINTS, n)
-    return (0 until count).map { i ->
-      arr.optDouble(i * (n - 1) / (count - 1), 0.0)
-    }
+    val prices = (0 until (arr?.length() ?: 0)).mapNotNull { i -> arr?.optDouble(i, Double.NaN)?.takeIf { it.isFinite() } }
+    if (prices.size < 2) return emptyList()
+    val count = minOf(SPARK_POINTS, prices.size)
+    return (0 until count).map { i -> prices[i * (prices.size - 1) / (count - 1)] }
   }
 }

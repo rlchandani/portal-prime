@@ -57,6 +57,12 @@ internal object SharedTimerMerge {
       (change.state == SharedTimerState.PAUSED || change.state == SharedTimerState.RUNNING)
 
   /**
+   * Whether the sender of the stale [incoming] should hear [ours]. An ending settled here alone is no news to a room
+   * where the timer runs or rings: that one ends it by itself. A paused copy never would: its room missed the resume.
+   */
+  fun answers(ours: SharedTimer, incoming: SharedTimer): Boolean = !ours.settled || incoming.state == SharedTimerState.PAUSED
+
+  /**
    * Drops tombstones older than [SharedTimer.TOMBSTONE_MS] (and any from a clock jump backwards), and the oldest past
    * [SharedTimer.MAX_TOMBSTONES].
    */

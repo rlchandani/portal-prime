@@ -70,6 +70,8 @@ class SharedTimerWireTest {
     assertTrue(fromOlder(stopped).settled)
     val cancelled = SharedTimerWire.encode(SharedTimerOps.cancel(pasta, sentAt, kitchen)!!, sentAt)
     assertFalse("nobody cancels by himself", fromOlder(cancelled).settled)
+    val settled = SharedTimerOps.settle(rung, sentAt, kitchen)!!
+    assertTrue("said as such", SharedTimerWire.decode(SharedTimerWire.encode(settled, sentAt), 0L)!!.settled)
   }
 
   @Test fun theStoreRemembersWhoEndedIt() {
