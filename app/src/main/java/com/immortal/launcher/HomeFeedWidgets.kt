@@ -267,8 +267,10 @@ internal fun ImmortalNewsWidget(modifier: Modifier = Modifier, maxRows: Int = 5)
           homeRefreshDelay(if (read.values.all { it.isEmpty() }) 60_000L else 30L * 60 * 1000)
         }
       }
+  val sourceTime = rememberNewsSourceTime()
+  val named = sourceTime != null
   // Interleave feeds so no single source dominates the (short) list.
-  val headlines = remember(feeds, news) { newsLists(feeds, news)?.let(::interleave) }
+  val headlines = remember(feeds, news, named) { newsLists(feeds, news, named)?.let(::interleave) }
   val openEditor: () -> Unit = { context.openApprovedHomeSettings("news") }
   val openArticle: (String?) -> Unit = { link ->
     if (link.isNullOrBlank()) openEditor()
@@ -285,17 +287,7 @@ internal fun ImmortalNewsWidget(modifier: Modifier = Modifier, maxRows: Int = 5)
       rows.isEmpty() -> ApprovedHomeWidgetMessage("No headlines")
       else ->
           Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            rows.take(maxRows).forEach { h ->
-              Text(
-                  h.title,
-                  color = ApprovedHomePalette.Text,
-                  fontSize = 26.sp,
-                  lineHeight = 35.sp,
-                  maxLines = 2,
-                  overflow = TextOverflow.Ellipsis,
-                  modifier = Modifier.fillMaxWidth().tvFocusableRow { openArticle(h.link) },
-              )
-            }
+            rows.take(maxRows).forEach { h -> NewsHeadlineRow(h, sourceTime) { openArticle(h.link) } }
           }
     }
   }

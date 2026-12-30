@@ -85,7 +85,8 @@ object SettingsPresentation {
       "controlcenter.askGarage", "controlcenter.mapPeople",
       "updates.waitDays", "alarmskip.enabled",
       "noteonhome.enabled",
-      "weatherfull.enabled")
+      "weatherfull.enabled",
+      "newssource.enabled")
 
   fun isAdvanced(domainId: String, key: String): Boolean = "$domainId.$key" in advancedControls
   fun isAdvancedOption(domainId: String, key: String, value: String): Boolean =

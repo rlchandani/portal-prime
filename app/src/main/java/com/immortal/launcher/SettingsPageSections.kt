@@ -110,7 +110,10 @@ internal object SettingsPageSections {
             section(null, block(B.TODO)),
             section("Shared list", rows("householdlist", "showWho", "widgetShowsDone")),
         ),
-        P.NEWS to listOf(section(null, block(B.NEWS))),
+        P.NEWS to listOf(
+            section(null, block(B.NEWS)),
+            section(null, rows("newssource", "enabled")),
+        ),
         P.STOCKS to listOf(section(null, block(B.STOCKS))),
         P.ALPACA to listOf(section(null, block(B.ALPACA))),
         P.CRYPTO to listOf(section(null, block(B.CRYPTO))),
