@@ -445,6 +445,34 @@ class AlarmUnreadableTest {
     assertTrue(ledger().missed.isEmpty())
   }
 
+  /** The power went before the ledger heard that they repeat now; it still says one-time. */
+  @Test fun aOneTimeAlarmThatRepeatsNowIsNotKeptOffByAnOlderLedger() {
+    for (savedByThisStart in listOf(false, true)) AlarmTestDevice().use {
+      AlarmConfig.save(context, once)
+      MoreAlarms.edit(context) { listOf(MoreAlarms.Alarm(1, once)) }
+      AlarmScheduler.reschedule(context)
+      AlarmConfig.save(context, daily)
+      MoreAlarms.edit(context) { listOf(MoreAlarms.Alarm(1, daily)) }
+      reboot()
+      if (savedByThisStart) { // one-time again, and the ledger hears of it
+        AlarmConfig.save(context, once.copy(label = "Once"))
+        MoreAlarms.edit(context) { listOf(MoreAlarms.Alarm(1, once.copy(label = "Once"))) }
+        AlarmScheduler.reschedule(context)
+      }
+      for ((id, name) in listOf(main to AlarmConfig.PREFS, 1 to MoreAlarms.PREFS)) {
+        failToOpen(name)
+        deliver(id)
+        assertEquals(id, AlarmRinging.current()?.id)
+        AlarmRinging.dismissForTest()
+        AlarmLedgerStore.edit(context) { it.ringAnswered() }
+        openAgain()
+      }
+      reboot()
+      AlarmScheduler.recover(context)
+      for (id in listOf(main, 1)) assertEquals("$savedByThisStart $id", first.takeIf { !savedByThisStart }, alarm(id)?.atMs)
+    }
+  }
+
   @Test fun anAlarmSetInThatSlotReallyRingsAlsoAfterARestart() {
     val change = { all: List<MoreAlarms.Alarm> -> MoreAlarms.put(all, MoreAlarms.Alarm(1, daily)) }
     for (removedFirst in listOf(true, false)) eachWayUnread {
