@@ -18,6 +18,7 @@ import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
@@ -1862,36 +1863,57 @@ class PhotoFrameController(
 
   // --- ambient dashboard (fork) -----------------------------------------------
 
-  private val refreshWeather =
-      object : Runnable {
-        override fun run() {
-          fetchWeather()
-          ui.postDelayed(this, weatherRefreshMs)
-        }
-      }
+  private val refreshWeather: Runnable = Runnable { askDashboardWeather() }
+  // The dashboard is off by default; its weather is then read as rarely as before.
+  private val dashboardWeather: FrameWeather = frameWeather(refreshWeather, eager = { settings.ambientDashboard },
+      read = { FrameWeather.Reading.of(Weather.fetch(context)) }, show = { dashboard.weatherText = it?.text.orEmpty() })
+
+  private fun askDashboardWeather() { if (!stopped) dashboardWeather.ask() }
+
+  private val refreshSplitWeather: Runnable = Runnable { askSplitWeather() }
+  private val splitWeather: FrameWeather = frameWeather(refreshSplitWeather, eager = { true },
+      read = {
+        if (settings.largeWeather) FrameWeather.Reading.of(Weather.fetchToday(context))
+        else FrameWeather.Reading.of(Weather.fetch(context))
+      }, show = ::showSplitWeather)
+
+  private fun askSplitWeather() { if (!stopped && splitPanel != null) splitWeather.ask() }
+
+  private fun showSplitWeather(reading: FrameWeather.Reading?) {
+    if (settings.largeWeather) splitPanel?.setToday(reading?.today, clock.wallMs())
+    else splitPanel?.setWeather(reading?.text.orEmpty())
+  }
+
+  private fun frameWeather(refresh: Runnable, eager: () -> Boolean, read: () -> FrameWeather.Reading?,
+      show: (FrameWeather.Reading?) -> Unit): FrameWeather =
+      FrameWeather(weatherRefreshMs, SystemClock::elapsedRealtime, refresh,
+          post = { task, delay -> ui.postDelayed(task, delay) }, remove = { ui.removeCallbacks(it) },
+          read = { answered ->
+            metaIo.execute {
+              val answer = FrameWeather.answer(context, SystemClock::elapsedRealtime, read)
+              ui.post { if (!stopped) answered(answer) }
+            }
+          }, show = show, eager = eager)
 
   private var stopPlaceWatch: (() -> Unit)? = null
 
   /** A new weather location (chosen here or on another Portal) shows at once, not at the next refresh. */
   private fun watchWeatherPlace() {
     stopPlaceWatch?.invoke()
-    stopPlaceWatch = Weather.observePlace {
+    val stopWatch = Weather.observePlace {
       ui.post {
         if (!stopped) {
-          dashboard.weatherText = ""
-          fetchWeather()
-          splitPanel?.setWeather("")
-          fetchSplitWeather()
+          dashboardWeather.forget()
+          askDashboardWeather()
+          if (splitPanel != null) splitWeather.forget()
+          askSplitWeather()
         }
       }
     }
-  }
-
-  private fun fetchWeather() {
-    metaIo.execute {
-      // Shared resilient fetch: cached location + multi-provider geolocation.
-      val w = Weather.fetch(context)
-      if (w.isNotBlank()) dashboard.weatherText = w
+    stopPlaceWatch = {
+      stopWatch()
+      dashboardWeather.end()
+      splitWeather.end()
     }
   }
 
@@ -1911,7 +1933,7 @@ class PhotoFrameController(
     panel.setHostActive(hostActive)
     panel.start()
     renderCalendar()
-    refreshSplitWeather()
+    refreshSplitWeather.run()
   }
 
   private fun placeSplitPanel(width: Int, height: Int) {
@@ -1926,27 +1948,6 @@ class PhotoFrameController(
     lp.width = area.width; lp.height = area.height; lp.leftMargin = area.left; lp.topMargin = area.top
     lp.gravity = Gravity.TOP or Gravity.START
     panel.view.layoutParams = lp
-  }
-
-  private fun refreshSplitWeather() {
-    if (stopped || splitPanel == null) return
-    fetchSplitWeather()
-    ui.postDelayed(::refreshSplitWeather, weatherRefreshMs)
-  }
-
-  private fun fetchSplitWeather() {
-    if (splitPanel == null) return
-    if (settings.largeWeather) {
-      metaIo.execute {
-        val today = Weather.fetchToday(context)
-        ui.post { if (!stopped) splitPanel?.setToday(today, clock.wallMs()) }
-      }
-      return
-    }
-    metaIo.execute {
-      val text = runCatching { Weather.fetch(context) }.getOrDefault("")
-      ui.post { if (!stopped) splitPanel?.setWeather(text) }
-    }
   }
 
   /**

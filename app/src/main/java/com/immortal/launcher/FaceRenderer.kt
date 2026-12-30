@@ -359,6 +359,7 @@ class FaceRenderer(
     if (oldBatteryReceiver != null) runCatching { context.unregisterReceiver(oldBatteryReceiver) }
     stopPlaceWatch?.invoke()
     stopPlaceWatch = null
+    frameWeather.end()
     ui.removeCallbacksAndMessages(null)
     npListener?.let { NowPlayingHub.removeListener(it) }
     npListener = null
@@ -1088,40 +1089,49 @@ class FaceRenderer(
         }
       }
 
-  private val refreshWeather =
-      object : Runnable {
-        override fun run() {
-          val token = work.token() ?: return
-          // Omitted weather has no consumer; do not admit IO or its periodic callback.
-          if (weatherView == null) return
-          val place = Weather.placeRevision
-          if (place != weatherPlace) {
-            // Another city's weather, shown or on its way: drop it rather than show it until the next answer.
-            weatherPlace = place
-            weatherRequest?.cancel(true)
-            weatherRequest = null
-            weatherText = ""
-            weatherToday = null
-          }
-          if (weatherRequest == null) {
-            weatherRequest = io.submit {
-              if (!work.isCurrent(token) || Thread.currentThread().isInterrupted) return@submit
-              val today = if (largeWeather) runCatching { todayFetch(context) }.getOrNull() else null
-              val w = if (largeWeather) today?.let(LargeWeather::now).orEmpty()
-                  else runCatching { weatherFetch(context) }.getOrDefault("")
-              if (!work.isCurrent(token) || Thread.currentThread().isInterrupted) return@submit
-              ui.post {
-                if (work.isCurrent(token) && place == Weather.placeRevision) {
-                  weatherRequest = null
-                  if (w.isNotBlank()) weatherText = w
-                  if (today != null) weatherToday = today
-                }
-              }
-            }
-          }
-          ui.postDelayed(this, weatherRefreshMs)
+  private val refreshWeather: Runnable = Runnable { askWeather() }
+
+  private val frameWeather: FrameWeather = FrameWeather(weatherRefreshMs, elapsedRealtime, refreshWeather,
+      post = { task, delay -> ui.postDelayed(task, delay) }, remove = { ui.removeCallbacks(it) },
+      read = ::readWeather, show = ::showWeather)
+
+  private fun askWeather() {
+    // Omitted weather has no consumer; do not admit IO or its periodic callback.
+    if (!work.isActive || weatherView == null) return
+    val place = Weather.placeRevision
+    if (place != weatherPlace) {
+      // Another city's weather, shown or on its way: drop it rather than show it until the next answer.
+      weatherPlace = place
+      weatherRequest?.cancel(true)
+      weatherRequest = null
+      frameWeather.forget()
+    }
+    frameWeather.ask()
+  }
+
+  /** The next tick writes it. */
+  private fun showWeather(reading: FrameWeather.Reading?) {
+    weatherText = reading?.text.orEmpty()
+    weatherToday = reading?.today
+  }
+
+  private fun readWeather(answered: (FrameWeather.Answer) -> Unit) {
+    val token = work.token() ?: return
+    val place = weatherPlace
+    weatherRequest = io.submit {
+      if (!work.isCurrent(token) || Thread.currentThread().isInterrupted) return@submit
+      val answer = FrameWeather.answer(context, elapsedRealtime) {
+        if (largeWeather) FrameWeather.Reading.of(todayFetch(context)) else FrameWeather.Reading.of(weatherFetch(context))
+      }
+      if (!work.isCurrent(token) || Thread.currentThread().isInterrupted) return@submit
+      ui.post {
+        if (work.isCurrent(token) && place == Weather.placeRevision) {
+          weatherRequest = null
+          answered(answer)
         }
       }
+    }
+  }
 
   // --- styling ----------------------------------------------------------------
   /** A styled text view (meta row) honouring the clock spec's font / colour / shadow / size. */
