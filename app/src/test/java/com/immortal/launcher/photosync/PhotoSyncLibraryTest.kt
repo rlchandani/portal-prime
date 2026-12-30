@@ -275,22 +275,23 @@ class PhotoSyncLibraryTest {
     assertTrue(PhotoSyncIndex.toTrash(reborn.index(), wednesday, "me", true, friday).isEmpty())
   }
 
-  @Test fun aPhotoDeletedElsewhereGoesHereAlsoWhenItsFirstSeenTimeWasLost() {
-    for ((i, record) in listOf("{\"tombs\":[],\"known\":[[\"b", "").withIndex()) goesWithSeenLost("album$i", record)
+  @Test fun aPhotoIsNotDeletedWhenItsFirstSeenTimeWasLost() {
+    for ((i, record) in listOf("{\"tombs\":[],\"known\":[[\"b", "").withIndex()) staysWithSeenLost("album$i", record)
   }
 
-  private fun goesWithSeenLost(name: String, record: String) {
+  private fun staysWithSeenLost(name: String, record: String) {
     val album = tmp.newFolder(name)
     val state = File(tmp.root, "$name.json").apply { writeText(record) }
     photo(album, "a.jpg", "one").setLastModified(1_000)
     val lib = library(album, state)
     Mockito.mockStatic(Log::class.java).use { lib.scan(5_000, true) }
     val entry = lib.index().entries.single()
-    assertEquals(1_000L, entry.seen)
+    assertEquals(5_000L, entry.seen)
+    // It may have been copied back after this deletion, with its old date.
     val deleted = listOf(PhotoSyncIndex.Tombstone(entry.hash, 3_000, "other", true))
-    assertEquals(listOf(entry.hash), PhotoSyncIndex.toTrash(lib.index(), deleted, "me", true, 5_000).map { it.hash })
-    photo(album, "new.jpg", "two").setLastModified(1_000)
-    lib.scan(6_000, true)
-    assertEquals("Later ones count from when they came", 6_000L, lib.index().entries.first { it.name == "new.jpg" }.seen)
+    assertTrue(PhotoSyncIndex.toTrash(lib.index(), deleted, "me", true, 5_000).isEmpty())
+    // The other Portal, whatever its version, takes it back.
+    val other = PhotoSyncIndex.Index(emptyList(), deleted)
+    assertEquals(listOf(entry.hash), PhotoSyncIndex.toFetch(other, lib.index(), "other", 5_000).map { it.hash })
   }
 }
