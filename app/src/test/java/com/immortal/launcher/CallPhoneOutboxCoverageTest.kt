@@ -60,6 +60,12 @@ class CallPhoneOutboxCoverageTest {
     assertEquals(listOf(edge, future, fresh), PhoneOutbox.prune(listOf(edge, future, fresh), 5_000L))
     val undated = fresh.copy(atMs = 5_000L)
     assertEquals("Its week starts when the clock is set", listOf(fresh), PhoneOutbox.prune(listOf(undated), now))
+    val day = 24 * 60 * 60_000L
+    val ahead = listOf(fresh.copy(atMs = now + day), fresh.copy(atMs = now + day + 1), fresh.copy(atMs = now + 400 * day))
+    assertEquals("Queued while the clock ran ahead", listOf(now + day, now, now), PhoneOutbox.prune(ahead, now).map { it.atMs })
+    assertEquals("Not told by a clock that is behind", ahead, PhoneOutbox.prune(ahead, 5_000L))
+    val beforeTheUpdate = fresh.copy(atMs = SavedRows.CLOCK_SET_MS - 1)
+    assertEquals("A right date stays", listOf(beforeTheUpdate), PhoneOutbox.prune(listOf(beforeTheUpdate), SavedRows.CLOCK_SET_MS + 1))
   }
 
   @Test fun findNeedsBothIdAndPhone() {

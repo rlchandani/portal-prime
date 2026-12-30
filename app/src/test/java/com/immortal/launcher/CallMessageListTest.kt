@@ -50,6 +50,18 @@ class CallMessageListTest {
     assertEquals(listOf(msg(3, now), msg(2, now - day)), CallMessageList.prune(list, now))
   }
 
+  @Test fun aMessageThatCameWhileTheClockWasBehindStaysForItsThirtyDays() {
+    val behind = msg(1, 5_000L)
+    val waiting = CallMessageList.add(listOf(msg(2, now - day)), behind, 5_000L)
+    assertEquals("The clock is still behind", setOf(behind, msg(2, now - day)), waiting.toSet())
+    val dated = CallMessageList.prune(waiting, now)
+    assertEquals(listOf(msg(1, now), msg(2, now - day)), dated)
+    assertEquals(listOf(msg(1, now)), CallMessageList.prune(dated, now + 30 * day))
+    assertTrue(CallMessageList.prune(dated, now + 31 * day).isEmpty())
+    val beforeTheUpdate = msg(3, SavedRows.CLOCK_SET_MS - 29 * day)
+    assertEquals("A right date stays", listOf(beforeTheUpdate), CallMessageList.prune(listOf(beforeTheUpdate), SavedRows.CLOCK_SET_MS))
+  }
+
   @Test fun addReplacesTheSameIdAndMarksSeen() {
     val list = CallMessageList.add(listOf(msg(1)), msg(1).copy(fromName = "Den"), now)
     assertEquals(1, list.size)

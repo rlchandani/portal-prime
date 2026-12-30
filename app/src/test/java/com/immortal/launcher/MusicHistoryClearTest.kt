@@ -71,6 +71,16 @@ class MusicHistoryClearTest {
     assertEquals("A play from the future still goes", listOf(song(1)), MusicHistoryCodec.decodeList(ahead, trueMs))
   }
 
+  @Test fun aClearWhileTheClockIsBehindEmptiesTheHistoryHere() {
+    val prefs = ScreensaverTestPrefs(mapOf("plays_v1" to MusicHistoryCodec.encodeList(listOf(song(1), song(2)))))
+    val behind = store(prefs, now = DAY).also { it.load() }
+    behind.receive(MusicHistoryCodec.CHANGE, MusicHistoryCodec.encodeChange(MusicHistoryCodec.Change.Clear(DAY)))
+    assertEquals("Another Portal's clear says until when", 2, ids(behind).size)
+    behind.clear()
+    assertTrue(ids(behind).isEmpty())
+    assertTrue(ids(store(prefs).also { it.load() }).isEmpty())
+  }
+
   @Test fun aDamagedHistoryKeepsItsReadableSongsAndTheTextUntilSomethingIsRemoved() {
     val raw = JSONArray().put(MusicHistoryCodec.encodeWire(song(1))).put("junk").put(MusicHistoryCodec.encodeWire(song(2))).toString()
     fun forgets(act: MusicHistoryStore.() -> Unit) {

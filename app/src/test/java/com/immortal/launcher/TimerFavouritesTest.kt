@@ -116,11 +116,21 @@ class TimerFavouritesTest {
     assertTrue("and stay gone", TimerFavouritesConfig.chips(portal.context).isEmpty())
   }
 
+  @Test fun aDamagedTimerCostsOnlyItself() {
+    val pasta = TimerFavourite("Pasta", 10 * MINUTE, 2)
+    val rice = TimerFavourite("Rice", 12 * MINUTE, 3)
+    val good = TimerFavourites.encode(listOf(pasta, rice))
+    assertEquals(SavedRows.Read(listOf(pasta, rice), false), TimerFavourites.read(good))
+    val junk = good.dropLast(1) + ",7,{\"name\":\"Tea\"}]"
+    val twice = good.dropLast(1) + "," + good.drop(1)
+    for (raw in listOf(junk, twice, good.dropLast(1), good.dropLast(1) + ",{\"na"))
+      assertEquals(raw, SavedRows.Read(listOf(pasta, rice), true), TimerFavourites.read(raw))
+  }
+
   @Test fun damagedDataIsNoChipsAndALogLineWithoutNames() {
     val good = TimerFavourites.encode(listOf(TimerFavourite("Pasta", 10 * MINUTE, 2)))
-    val twice = good.dropLast(1) + "," + good.drop(1)
     val damaged = listOf("Pasta", good.dropLast(3), "{}", good.replace("600000", "-1"), good.replace("\"Pasta\"", "\" \""),
-        good.replace("\"uses\"", "\"Pasta\""), twice)
+        good.replace("\"uses\"", "\"Pasta\""))
     for (raw in damaged) {
       val context = PrefsPortal().also {
         TimerFavouritesConfig.setEnabled(it.context, true)

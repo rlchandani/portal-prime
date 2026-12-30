@@ -32,7 +32,10 @@ import java.security.MessageDigest
  * Photos removed by a synced deletion go to [TRASH_DIR] inside the album and are purged after
  * [PhotoSyncIndex.TOMBSTONE_TTL_MS], never deleted outright.
  */
-internal class PhotoSyncLibrary(val folder: File, private val stateFile: File, private val self: String) {
+internal class PhotoSyncLibrary(
+    val folder: File, private val stateFile: File, private val self: String,
+    private val hashOf: (File) -> String = { file -> file.inputStream().use { sha256(it) } },
+) {
   private data class Known(val hash: String, val name: String, val size: Long, val seen: Long)
 
   private var known = LinkedHashMap<String, Known>()          // hash -> what was here at the last scan
@@ -41,6 +44,8 @@ internal class PhotoSyncLibrary(val folder: File, private val stateFile: File, p
   private var loaded = false
   /** What is in memory isn't in [stateFile] yet. */
   private var unsaved = false
+  /** When the photos were first seen was lost with a damaged [stateFile]; until the next scan. */
+  private var seenLost = false
   /** False until this process has scanned [folder] once: until then [index] would understate what is here. */
   @Volatile var scanned = false; private set
 
@@ -61,9 +66,14 @@ internal class PhotoSyncLibrary(val folder: File, private val stateFile: File, p
     val files = photoFiles()
     val nextCache = LinkedHashMap<String, String>()
     val present = LinkedHashMap<String, Known>()
+    val unreadable = HashSet<String>()
     val hashed = files.mapNotNull { file ->
       val cacheKey = "${file.name}|${file.length()}|${file.lastModified()}"
-      val hash = hashCache[cacheKey] ?: runCatching { file.inputStream().use(::sha256) }.getOrNull() ?: return@mapNotNull null
+      val hash = hashCache[cacheKey] ?: runCatching { hashOf(file) }.getOrNull()
+      if (hash == null) {
+        unreadable += file.name
+        return@mapNotNull null
+      }
       nextCache[cacheKey] = hash
       file to hash
     }
@@ -72,9 +82,12 @@ internal class PhotoSyncLibrary(val folder: File, private val stateFile: File, p
     for ((file, hash) in hashed) {
       if (file in clashCopies) continue
       if (hash in present) continue // the same photo twice under two names counts once
-      present[hash] = Known(hash, file.name, file.length(), known[hash]?.seen ?: nowMs)
+      present[hash] = Known(hash, file.name, file.length(), known[hash]?.seen ?: firstSeen(file, nowMs))
       if (present.size >= PhotoSyncIndex.MAX_ENTRIES) break
     }
+    // Still here, only not readable just now: not deleted.
+    known.values.filter { it.name in unreadable && it.hash !in present }.forEach { present[it.hash] = it }
+    seenLost = false
     val deleted = previousKeys.filter { it !in present }
     val newTombs = deleted.map { Tombstone(it, nowMs, self, deletesShared) }
     known = present
@@ -90,6 +103,9 @@ internal class PhotoSyncLibrary(val folder: File, private val stateFile: File, p
     if (changed || unsaved || nextCache != previousCache) save()
     return changed
   }
+
+  /** Taken for new, a photo from before the damage would outlive its deletion on another Portal. */
+  private fun firstSeen(file: File, nowMs: Long): Long = if (seenLost) file.lastModified().coerceIn(0L, nowMs) else nowMs
 
   /** Keeps other Portals' shared deletions (so they travel on) after an exchange. */
   @Synchronized fun mergeReceived(received: List<Tombstone>, nowMs: Long) {
@@ -201,6 +217,7 @@ internal class PhotoSyncLibrary(val folder: File, private val stateFile: File, p
     (parts["cache"] as? JSONObject)?.let { c ->
       c.keys().forEach { k -> c.optString(k).takeIf(PhotoSyncIndex::validHash)?.let { hashCache[k] = it } }
     }
+    seenLost = damaged
     val tombs = rows("tombs")
     tombstones = tombs.mapNotNull(::tombstone)
     if (damaged || tombstones.size < tombs.size) {

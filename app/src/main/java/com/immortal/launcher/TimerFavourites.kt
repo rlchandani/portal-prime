@@ -70,17 +70,17 @@ internal object TimerFavourites {
     used.forEach { array.put(JSONObject().put(NAME, it.name).put(DURATION, it.durationMs).put(USES, it.uses)) }
   }.toString()
 
-  /** Throws when anything in [raw] is damaged: half a list would show chips nobody chose. */
-  fun decode(raw: String): List<TimerFavourite> {
-    val array = JSONArray(raw)
-    val used = (0 until array.length()).map { i ->
-      val entry = array.getJSONObject(i)
-      TimerFavourite(entry.getString(NAME), entry.getLong(DURATION), entry.getInt(USES))
+  /** A damaged timer costs only itself: it is whole or left out. Of two that are the same the first counts. */
+  fun read(raw: String?): SavedRows.Read<TimerFavourite> {
+    val found = SavedRows.read(raw) { entry ->
+      TimerFavourite(entry.getString(NAME), entry.getLong(DURATION), entry.getInt(USES)).takeIf(::valid)
     }
-    require(used.all { it.name.isNotBlank() && it.name == DinnerWire.cleanName(it.name) && validLength(it.durationMs) && it.uses > 0 })
-    require(used.map { it.key }.toSet().size == used.size)
-    return used
+    val used = found.rows.distinctBy { it.key }
+    return SavedRows.Read(used, found.damaged || used.size < found.rows.size)
   }
+
+  private fun valid(one: TimerFavourite) =
+      one.name.isNotBlank() && one.name == DinnerWire.cleanName(one.name) && validLength(one.durationMs) && one.uses > 0
 
   private fun validLength(durationMs: Long) = durationMs in SharedTimer.MIN_DURATION_MS..SharedTimer.MAX_DURATION_MS
 }
