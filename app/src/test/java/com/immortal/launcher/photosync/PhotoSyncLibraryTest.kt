@@ -170,4 +170,41 @@ class PhotoSyncLibraryTest {
     assertFalse("Nothing changed in the album", lib.scan(2_000, false))
     assertEquals(1_000L, library(album, state).index().entries.single().seen)
   }
+
+  @Test fun aPhotoThatCannotBeReadAfterTheCacheWasLostIsNotDeleted() {
+    val album = tmp.newFolder("album")
+    val state = File(tmp.root, "cache.json")
+    photo(album, "a.jpg", "one"); photo(album, "b.jpg", "two")
+    library(album, state).scan(1_000, true)
+    val before = library(album, state).index().entries.toSet()
+    state.writeText(org.json.JSONObject(state.readText()).put("cache", org.json.JSONObject()).toString())
+    var busy = true
+    val lib = PhotoSyncLibrary(album, state, "me") { file ->
+      if (busy && file.name == "a.jpg") throw IOException("busy")
+      file.inputStream().use { PhotoSyncLibrary.sha256(it) }
+    }
+    lib.scan(2_000, true)
+    assertTrue(lib.index().tombstones.isEmpty())
+    assertEquals(before, lib.index().entries.toSet())
+    busy = false
+    File(album, "b.jpg").delete()
+    lib.scan(3_000, true)
+    assertEquals("One that is gone still is", 1, lib.index().tombstones.size)
+    assertEquals(listOf("a.jpg"), lib.index().entries.map { it.name })
+  }
+
+  @Test fun aPhotoDeletedElsewhereGoesHereAlsoWhenItsFirstSeenTimeWasLost() {
+    val album = tmp.newFolder("album")
+    val state = File(tmp.root, "seen.json").apply { writeText("{\"tombs\":[],\"known\":[[\"b") }
+    photo(album, "a.jpg", "one").setLastModified(1_000)
+    val lib = library(album, state)
+    Mockito.mockStatic(Log::class.java).use { lib.scan(5_000, true) }
+    val entry = lib.index().entries.single()
+    assertEquals(1_000L, entry.seen)
+    val deleted = listOf(PhotoSyncIndex.Tombstone(entry.hash, 3_000, "other", true))
+    assertEquals(listOf(entry.hash), PhotoSyncIndex.toTrash(lib.index(), deleted, "me", true, 5_000).map { it.hash })
+    photo(album, "new.jpg", "two").setLastModified(1_000)
+    lib.scan(6_000, true)
+    assertEquals("Later ones count from when they came", 6_000L, lib.index().entries.first { it.name == "new.jpg" }.seen)
+  }
 }
