@@ -17,6 +17,18 @@ internal object CallNow {
 }
 
 /**
+ * The call page's screen-off listener. It stays on while the call goes on under an alarm: the page itself has stopped
+ * by then, and a dark screen must still end the call.
+ */
+internal class CallScreenWatch(private val listen: () -> Unit, private val drop: () -> Unit) {
+  private var on = false
+
+  fun pageStarted() { if (!on) { on = true; listen() } }
+  fun pageStopped(covered: Boolean) { if (!covered) end() }
+  fun end() { if (on) { on = false; drop() } }
+}
+
+/**
  * A call whose page is covered by a ringing alarm goes on, sound only ([ActiveCall.covered]), and the ring page says so
  * ([AlarmCallBar]). It is kept only while that page is really in front: another app or the screen going off still ends
  * the call, and so does leaving the call page for Home, although Home then brings the ring back. The sunrise light keeps

@@ -206,6 +206,10 @@ object SleepScheduler {
   /** Puts the panel off for the dark overnight window. */
   internal fun darkenForWindow(context: Context) {
     if (ScreenOwner.interrupting() != null) return
+    if (callFirst(context)) {
+      restAfterCall(context)
+      return
+    }
     darkByWindow = ScreenControl.sleep(context)
   }
 
@@ -275,7 +279,7 @@ object SleepScheduler {
   private fun wouldWakeADarkPanel(context: Context, ownedElsewhere: Boolean): Boolean = OvernightEnd.wakesPanel(
       overnightEndFacts(context).copy(screenInteractive = false, screenOwnedElsewhere = ownedElsewhere))
 
-  private fun callActive(context: Context): Boolean = RoutineScheduler.inCall(context) ||
+  private fun callActive(context: Context): Boolean = CallInProgress.id != null || RoutineScheduler.inCall(context) ||
       // A handoff left over from last evening is not a call: it must not keep the panel black.
       (DreamPolicy.inStockHandoff && !DreamPolicy.bridgeIsStale(DreamPolicy.bridgeAt, System.currentTimeMillis()))
 
@@ -672,9 +676,7 @@ object SleepScheduler {
       return
     }
     if (rest == RestNow.CALL_FIRST) {
-      // Dark or the night clock would hang up. Ask again a little later, so the night begins after the call.
-      nightOwed = true
-      startNightSession(context, WAKING_RETRY_MS)
+      restAfterCall(context)
       return
     }
     nightOwed = false
@@ -685,6 +687,12 @@ object SleepScheduler {
     } else {
       darkenForWindow(context)
     }
+  }
+
+  /** Dark or the night clock would hang up. Ask again a little later, so the night begins after the call. */
+  private fun restAfterCall(context: Context) {
+    nightOwed = true
+    startNightSession(context, WAKING_RETRY_MS)
   }
 
   private fun pauseAudio(context: Context) {

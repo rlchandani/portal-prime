@@ -153,6 +153,23 @@ class CallUnderWakingTest {
     assertEquals(1, hungUp)
   }
 
+  @Test fun aDarkScreenIsStillNoticedWhileTheCallIsCovered() {
+    val seen = mutableListOf<String>()
+    val watch = CallScreenWatch({ seen += "on" }, { seen += "off" })
+    watch.pageStarted()
+    watch.pageStopped(covered = true)
+    assertEquals(listOf("on"), seen)
+    watch.pageStarted() // the page is back
+    assertEquals("not twice", listOf("on"), seen)
+    watch.pageStopped(covered = false)
+    watch.end()
+    assertEquals(listOf("on", "off"), seen)
+    watch.pageStarted()
+    watch.pageStopped(covered = true)
+    watch.end() // hung up from the ring page
+    assertEquals(listOf("on", "off", "on", "off"), seen)
+  }
+
   @Test fun turningThePortalOrASecondRingKeepsTheCall() = device.use {
     cover()
     CallUnderWaking.pageStopped(finishing = false, rebuilding = true)
