@@ -53,6 +53,8 @@ internal fun CallMessagesTab() {
   var selected by rememberSaveable { mutableStateOf<String?>(null) }
   val compact = currentLayoutClass().compact
   val use24 = rememberUse24HourClock()
+  // Read here, so the words change at midnight with the list open.
+  val today = rememberWallClockDay().value.index
   if (items.isEmpty()) {
     CallsNotice("msg", "No missed calls or messages", "When nobody answers, callers can leave a video message here. " +
         "It stays on this Portal for 30 days.")
@@ -60,7 +62,7 @@ internal fun CallMessagesTab() {
   }
   if (compact) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 32.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      items(items, key = { it.key }) { InboxRow(it, selected = false, compact = true, use24 = use24) { open(context, it) } }
+      items(items, key = { it.key }) { InboxRow(it, selected = false, compact = true, use24 = use24, today = today) { open(context, it) } }
       item(key = "footer") { Footer() }
     }
     return
@@ -68,10 +70,10 @@ internal fun CallMessagesTab() {
   val current = items.firstOrNull { it.key == selected } ?: items.first()
   Row(Modifier.fillMaxSize().padding(start = 56.dp, end = 56.dp, bottom = 40.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
     LazyColumn(Modifier.width(760.dp).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      items(items, key = { it.key }) { InboxRow(it, selected = it.key == current.key, compact = false, use24 = use24) { selected = it.key } }
+      items(items, key = { it.key }) { InboxRow(it, selected = it.key == current.key, compact = false, use24 = use24, today = today) { selected = it.key } }
       item(key = "footer") { Footer() }
     }
-    Detail(current, use24, Modifier.weight(1f).fillMaxSize())
+    Detail(current, use24, today, Modifier.weight(1f).fillMaxSize())
   }
 }
 
@@ -89,9 +91,9 @@ private fun Footer() {
 }
 
 @Composable
-private fun InboxRow(item: InboxItem, selected: Boolean, compact: Boolean, use24: Boolean, onClick: () -> Unit) {
+private fun InboxRow(item: InboxItem, selected: Boolean, compact: Boolean, use24: Boolean, today: Long, onClick: () -> Unit) {
   val p = LocalApprovedPalette.current
-  val time = remember(item.atMs, use24) { HouseholdClock.time(item.atMs, use24) }
+  val time = remember(item.atMs, use24, today) { CallDayLabel.text(item.atMs, today, use24) }
   val unseen = (item as? InboxItem.Message)?.m?.seen == false
   Row(Modifier.fillMaxWidth().background(if (selected) p.surface2 else p.surface, RoundedCornerShape(24.dp))
       .callClick("${item.fromName}, ${line(item, time)}", true, onClick).padding(horizontal = if (compact) 22.dp else 32.dp, vertical = 16.dp),
@@ -117,10 +119,10 @@ private fun line(item: InboxItem, time: String): String = when (item) {
 
 /** The preview card: dark picture area (Play for a message), then name, line, Watch / Call back / Delete. */
 @Composable
-private fun Detail(item: InboxItem, use24: Boolean, modifier: Modifier) {
+private fun Detail(item: InboxItem, use24: Boolean, today: Long, modifier: Modifier) {
   val context = LocalContext.current
   val p = LocalApprovedPalette.current
-  val time = remember(item.atMs, use24) { HouseholdClock.time(item.atMs, use24) }
+  val time = remember(item.atMs, use24, today) { CallDayLabel.text(item.atMs, today, use24) }
   var confirm by remember(item.key) { mutableStateOf(false) }
   Column(modifier.clip(RoundedCornerShape(32.dp)).background(p.surface)) {
     Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -148,8 +150,9 @@ private fun Detail(item: InboxItem, use24: Boolean, modifier: Modifier) {
         horizontalArrangement = Arrangement.spacedBy(20.dp)) {
       Column(Modifier.weight(1f)) {
         Text(item.fromName, color = p.text, fontSize = 32.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(when (item) { is InboxItem.Message -> CallMessageCopy.kind(item.m) + " · " + time; is InboxItem.Missed -> line(item, time) },
-            color = p.secondary, fontSize = 23.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(when (item) { is InboxItem.Message -> time + " · " + CallMessageCopy.kind(item.m); is InboxItem.Missed -> line(item, time) },
+            // Beside three buttons there is little room: the day comes first, the rest may take a second line.
+            color = p.secondary, fontSize = 23.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
       }
       if (item is InboxItem.Message) {
         CallPill("Watch", { CallMessages.play(context, item.m.id) }, icon = "play", style = CallButtonStyle.PRIMARY, size = CallButtonSize.SM,
@@ -169,7 +172,8 @@ private fun Detail(item: InboxItem, use24: Boolean, modifier: Modifier) {
 internal fun CallMessageStrip(m: CallMessage) {
   val context = LocalContext.current
   val use24 = rememberUse24HourClock()
-  val time = remember(m.atMs, use24) { HouseholdClock.time(m.atMs, use24) }
+  val today = rememberWallClockDay().value.index
+  val time = remember(m.atMs, use24, today) { CallDayLabel.text(m.atMs, today, use24) }
   Row(Modifier.fillMaxWidth().background(Color(0x33000000), RoundedCornerShape(28.dp)).padding(horizontal = 24.dp, vertical = 14.dp),
       verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
     CallRoomAvatar(m.fromName, 64.dp)
