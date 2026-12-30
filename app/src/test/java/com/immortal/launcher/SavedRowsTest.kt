@@ -156,6 +156,18 @@ class SavedRowsTest {
     assertEquals(listOf("c"), inGone.rows.single().gone.map { it.note.id })
   }
 
+  @Test fun `a damaged household timer costs only itself and the text is kept`() {
+    val timer = SharedTimerOps.create("a1b2c3d4e5f6", "Secret soup", "Kitchen", SharedTimer.PHONE_ORIGIN, 600_000L, 1_000_000L, "kitchen")!!
+    val raw = SharedTimerWire.encodeStore(listOf(timer)).dropLast(1) + ",{\"i\":\"b1b2c3d4e5f6\",\"n\":\"Secret tea\"}]"
+    val store = Store("immortal_shared_timers", "timers", raw)
+    store.logged { log ->
+      repeat(2) { assertEquals(listOf(timer), SharedTimers.saved(store.prefs)) }
+      assertEquals(raw, store.aside())
+      assertEquals(1, log.size)
+      assertFalse(log.single(), log.single().contains("Secret"))
+    }
+  }
+
   private class Store(file: String, private val key: String, raw: String) {
     val prefs = ScreensaverTestPrefs(mapOf(key to raw))
     val context: Context = Mockito.mock(Context::class.java)

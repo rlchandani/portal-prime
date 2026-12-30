@@ -94,7 +94,17 @@ class SharedTimerWireTest {
     assertEquals(saved, SharedTimerWire.decodeStore(SharedTimerWire.encodeStore(saved)))
     assertEquals(emptyList<SharedTimer>(), SharedTimerWire.decodeStore("{not json"))
     assertEquals(emptyList<SharedTimer>(), SharedTimerWire.decodeStore(null))
-    assertEquals(1, SharedTimerWire.decodeStore("""[{"i":"aaaaaaaa","s":"run"},{"i":"!!","s":"run"},{"i":"cccccccc","s":"?"}]""").size)
+    fun broken(change: (JSONObject) -> Unit): List<SharedTimer> {
+      val list = org.json.JSONArray(SharedTimerWire.encodeStore(saved))
+      change(list.getJSONObject(0))
+      return SharedTimerWire.decodeStore(list.toString())
+    }
+    assertEquals(saved, broken {})
+    // Never filled in: a timer without its end, order or owner would go to the other Portals as a change.
+    for (field in listOf("i", "n", "r", "o", "d", "end", "rem", "s", "q", "by", "at"))
+      assertEquals(field, listOf(paused), broken { it.remove(field) })
+    for ((field, value) in listOf("i" to "!!", "s" to "?", "end" to 0, "end" to "soon", "q" to 0))
+      assertEquals("$field=$value", listOf(paused), broken { it.put(field, value) })
   }
 
   @Test fun legacyKitchenTimerIdsAreAccepted() {

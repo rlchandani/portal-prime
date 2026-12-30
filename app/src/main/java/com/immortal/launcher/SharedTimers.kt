@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
 import java.security.SecureRandom
 import java.util.TimeZone
@@ -193,10 +194,15 @@ internal object SharedTimers {
     if (loaded) return
     synchronized(lock) {
       if (loaded) return
-      val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
-      mutable.value = SharedTimerWire.decodeStore(raw)
+      mutable.value = saved(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
       loaded = true
     }
+  }
+
+  /** Once per start, before anything is saved over what [prefs] hold. */
+  internal fun saved(prefs: SharedPreferences): List<SharedTimer> {
+    SavedRows.keepDamagedText(prefs, KEY, TAG, SharedTimerWire::readStore)
+    return SharedTimerWire.decodeStore(prefs.getString(KEY, null))
   }
 
   /** Caller holds [lock]. Prunes old tombstones on every write. */
