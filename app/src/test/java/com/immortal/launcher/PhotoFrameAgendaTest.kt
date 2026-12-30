@@ -117,6 +117,16 @@ class PhotoFrameAgendaTest {
     assertEquals("and the waits begin again", 1, rig.readsOut())
   }
 
+  @Test fun aNetworkThatCameAndWentWhileTheFrameWasDarkIsAnsweredOnce() = frame { rig ->
+    rig.readCalendar()
+    rig.hostActive(false)
+    repeat(5) { NetworkReturns.note() }
+    rig.advance(0)
+    assertEquals("not while dark", 0, rig.readsOut())
+    rig.hostActive(true); rig.advance(0)
+    assertEquals(1, rig.readsOut())
+  }
+
   @Test fun theAnswerOfTheFormerCalendarIsDropped() = frame { rig ->
     answer = { url -> if (url.endsWith("a.ics")) good(lunch) else good(dinner) }
     rig.reconfigure(mapOf("calendar_url" to "https://cal.test/b.ics"))

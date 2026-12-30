@@ -60,6 +60,11 @@ class PhotoFrameStagePolicyTest {
     assertNull(PhotoFrameStagePolicy.fetchCalendar(linked, testSource = true))
     assertNull(PhotoFrameStagePolicy.fetchCalendar(linked.copy(calendarEnabled = false), false))
     assertNull(PhotoFrameStagePolicy.fetchCalendar(Settings(calendarUrl = " "), false))
+    // The dashboard card needs it with the panel off as well.
+    val panelOff = linked.copy(calendarEnabled = false)
+    assertEquals("https://cal.test/a.ics", PhotoFrameStagePolicy.fetchCalendar(panelOff, false, dashboard = true))
+    assertNull(PhotoFrameStagePolicy.fetchCalendar(panelOff, testSource = true, dashboard = true))
+    assertNull(PhotoFrameStagePolicy.fetchCalendar(Settings(calendarUrl = " "), false, dashboard = true))
     assertTrue(PhotoFrameStagePolicy.calendarChanged(linked, linked.copy(calendarRange = CalendarFeed.RANGE_WEEK)))
     assertTrue(PhotoFrameStagePolicy.calendarChanged(linked, Settings()))
     assertFalse(PhotoFrameStagePolicy.calendarChanged(linked, linked.copy(mode = ScreensaverConfig.MODE_CLASSIC)))
