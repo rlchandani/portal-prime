@@ -28,6 +28,8 @@ internal data class HaTileTruth(
     val clock: Long = 0L,
     private val since: Long = 0L,
     private val tiles: Map<String, Tile> = emptyMap(),
+    /** The entities that have a tile now; null while nobody said. Only these are remembered. */
+    private val shown: Set<String>? = null,
 ) {
   /** [want] is null where a tap has no On or Off to promise: scenes, locks, covers, a state never read. */
   internal data class Tap(
@@ -71,7 +73,18 @@ internal data class HaTileTruth(
   /** Another server or key: nothing known so far counts any more, nor any answer still on its way. */
   fun forConnection(revision: Long): HaTileTruth =
       if (revision == connection) this
-      else HaTileTruth(connection = revision, clock = clock + 1, since = clock + 1)
+      else HaTileTruth(connection = revision, clock = clock + 1, since = clock + 1, shown = shown)
+
+  /**
+   * The card has tiles for [ids] and no others. One that left is not asked for any more, so all about it is
+   * forgotten, with the answers still on their way: when it is back it starts as unknown.
+   */
+  fun showing(ids: List<String>): HaTileTruth {
+    val now = ids.toSet()
+    if (now == shown) return this
+    val left = (tiles.keys + shown.orEmpty()) - now
+    return copy(clock = clock + 1, shown = now, tiles = tiles + left.associateWith { Tile(changedAt = clock + 1) })
+  }
 
   /** Marks the start of a read; hand the new [clock] back to [read]. */
   fun startRead(): HaTileTruth = copy(clock = clock + 1)
@@ -274,6 +287,7 @@ internal data class HaTileTruth(
       last(id)?.takeIf { known(it) }?.displayValue?.ifBlank { UNKNOWN } ?: UNKNOWN
 
   private fun accepts(id: String, started: Long): Boolean {
+    if (shown != null && id !in shown) return false
     val tile = tile(id)
     return started > since && started > tile.changedAt && started >= tile.readAt && tile.tap?.sending != true
   }
@@ -356,6 +370,9 @@ internal class HaTileRunner(
     private set
 
   fun connectionIs(revision: Long) { truth = truth.forConnection(revision) }
+
+  /** Which entities have a tile; see [HaTileTruth.showing]. */
+  fun shows(ids: List<String>) { truth = truth.showing(ids) }
 
   fun hidden() { truth = truth.hidden() }
 

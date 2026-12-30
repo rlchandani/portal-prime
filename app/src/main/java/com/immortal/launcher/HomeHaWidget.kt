@@ -56,8 +56,8 @@ import org.json.JSONObject
  * Home Assistant control widget ([HaConfig] + [HaClient]). Renders a tile per pinned entity showing
  * its on/off state; tapping toggles it via HA's REST service call. The tile flips at once, then
  * [HaTileTruth] holds it to what Home Assistant answers: a tap that failed goes back and says so.
- * Polls state every 30s. Requires a base URL + long-lived token — shows a "connect" prompt until
- * configured. This is the read/control path, distinct from the publish-only MQTT integration.
+ * Polls the state of the shown tiles every 30s ([HaCardTiles]) and says how many more there are.
+ * Requires a base URL + long-lived token — shows a "connect" prompt until configured. This is the read/control path, distinct from the publish-only MQTT integration.
  */
 @Composable
 internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 3) {
@@ -104,9 +104,12 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
     onDispose { watched.forEach { it.lifecycle.removeObserver(observer) } }
   }
   LaunchedEffect(haRevision) { tiles.connectionIs(haRevision) }
-  val ids = remember(entities) { entities.map { it.entityId } }
+  val card = remember(entities, maxTileRows) { HaCardTiles.of(entities, maxTileRows) }
+  val ids = card.ids
+  LaunchedEffect(tiles, ids) { tiles.shows(ids) }
   produceHomeState(Unit, ids, configured, haRevision) {
     tiles.connectionIs(haRevision)
+    tiles.shows(ids)
     while (true) {
       tiles.readAll(ids)
       homeRefreshDelay(30_000L)
@@ -114,17 +117,17 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
   }
   val open: () -> Unit = { context.openApprovedHomeSettings("ha") }
   val openDashboard: () -> Unit = { context.openApprovedHomeSettings("ha-dashboard") }
+  val openCard: () -> Unit = if (controlCenter) openControlCenter else open
   ImmortalWidgetShell(title = "Home Assistant", openPage = "ha", onOpen = if (controlCenter) openControlCenter else null,
-      modifier = modifier.tvFocusableRow { if (controlCenter) openControlCenter() else open() }) {
+      modifier = modifier.tvFocusableRow { openCard() }) {
     when {
       !configured -> HaConnectPrompt(open)
       entities.isEmpty() -> ApprovedHomeWidgetMessage("Add entities to control")
       else -> {
         val truth = tiles.truth
-        val visiblePairs = remember(entities, maxTileRows) { entities.chunked(2).take(maxTileRows) }
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
           // Two tiles per row; row count scales with the widget's height.
-          visiblePairs.forEach { pair ->
+          card.rows.forEach { pair ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
               pair.forEach { ent ->
                 val id = ent.entityId
@@ -151,10 +154,36 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
               if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
           }
+          // Below the tiles in the card's own scroll, so it never takes the place of one.
+          card.moreLine?.let { HaMoreLine(it, openCard) }
         }
       }
     }
   }
+}
+
+/** The tiles of the card, two a row: only these are asked for. [more] entities have none. */
+internal data class HaCardTiles(val rows: List<List<HaConfig.Entity>>, val more: Int) {
+  val ids: List<String> = rows.flatten().map { it.entityId }
+
+  /** "3 more"; null when all are shown. */
+  val moreLine: String? = if (more > 0) "$more more" else null
+
+  companion object {
+    private const val PER_ROW = 2
+
+    fun of(entities: List<HaConfig.Entity>, maxRows: Int): HaCardTiles {
+      val rows = entities.chunked(PER_ROW).take(maxRows)
+      return HaCardTiles(rows, entities.size - rows.sumOf { it.size })
+    }
+  }
+}
+
+/** A target of its own, so that a remote can reach it where the card scrolls. */
+@Composable
+private fun HaMoreLine(text: String, onOpen: () -> Unit) {
+  Text(text, color = ApprovedHomePalette.Secondary, fontSize = 20.sp, lineHeight = 27.sp, maxLines = 1,
+      modifier = Modifier.fillMaxWidth().tvFocusableRow { onOpen() }.padding(vertical = 11.dp))
 }
 
 /**
