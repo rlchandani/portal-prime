@@ -48,7 +48,7 @@ internal object OtaUpdater {
   private const val KEY_TIGHT_AT = "tight_at"
   /** Below the app's own files. */
   const val APK_DIR = "ota"
-  private const val APK_NAME = "hearthpane.apk"
+  const val APK_NAME = "hearthpane.apk"
 
   private val mutable = MutableStateFlow(OtaState())
   val state: StateFlow<OtaState> = mutable.asStateFlow()
@@ -115,6 +115,16 @@ internal object OtaUpdater {
         }
       })
     }.onFailure { running.set(false) }.getOrNull()
+  }
+
+  /** [work] while no update can start. Null, and nothing done, while one runs or waits for its confirmation. */
+  fun <T> whileIdle(context: Context, work: () -> T): T? {
+    if (!running.compareAndSet(false, true)) return null
+    return try {
+      if (confirmRetry != null || context.packageManager.packageInstaller.mySessions.isNotEmpty()) null else work()
+    } finally {
+      running.set(false)
+    }
   }
 
   private fun run(context: Context, trigger: OtaTrigger, force: Boolean): OtaState {

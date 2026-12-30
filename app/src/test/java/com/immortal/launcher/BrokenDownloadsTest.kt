@@ -7,6 +7,8 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.util.Log
 import java.io.File
 import java.nio.file.Files
@@ -25,6 +27,10 @@ class BrokenDownloadsTest {
   private val now = System.currentTimeMillis()
   private val part = ".immortal-upload-123.part"
   private val context: Context = Mockito.mock(Context::class.java)
+  private val installer: PackageInstaller = Mockito.mock(PackageInstaller::class.java)
+  private var fileVersion: Long? = 251
+  private var installed = 251L
+  private var filePackage = "com.immortal.launcher"
   private lateinit var files: File
   private lateinit var cache: File
   private lateinit var ota: File
@@ -35,6 +41,11 @@ class BrokenDownloadsTest {
     ota = File(files, "ota").apply { mkdirs() }
     Mockito.`when`(context.filesDir).thenReturn(files)
     Mockito.`when`(context.cacheDir).thenReturn(cache)
+    Mockito.`when`(context.packageName).thenReturn("com.immortal.launcher")
+    val packages = Mockito.mock(PackageManager::class.java)
+    Mockito.`when`(context.packageManager).thenReturn(packages)
+    Mockito.`when`(packages.packageInstaller).thenReturn(installer)
+    Mockito.`when`(installer.mySessions).thenReturn(emptyList())
   }
 
   private fun File.put(name: String, agoMs: Long): File = File(this, name).apply {
@@ -43,7 +54,11 @@ class BrokenDownloadsTest {
     check(setLastModified(now - agoMs))
   }
 
-  private fun clear() { Mockito.mockStatic(Log::class.java).use { BrokenDownloads.clear(context) } }
+  private fun clear() {
+    Mockito.mockStatic(Log::class.java).use {
+      BrokenDownloads.clear(context, { fileVersion?.let { OtaArchiveFacts(filePackage, it, emptyList()) } }, { installed })
+    }
+  }
   private fun left(folder: File) = folder.list()!!.sorted()
 
   @Test fun brokenDownloadsOlderThanADayGo() {
@@ -69,7 +84,7 @@ class BrokenDownloadsTest {
 
   @Test fun otherNamesAndPlacesStay() {
     val old = 90 * 24 * hour
-    val kept = listOf(ota.put("hearthpane.apk", old), ota.put("notes.part", old), ota.put(".immortal-upload-1.tmp", old),
+    val kept = listOf(ota.put("other.apk", old), ota.put("notes.part", old), ota.put(".immortal-upload-1.tmp", old),
         cache.put("home_photo_copy", old), cache.put("store_icons/$part", old), cache.put("list.apk.json", old),
         files.put(part, old), files.put("photos/$part", old), files.put("app.apk", old))
     File(cache, "folder.apk").mkdirs()
@@ -77,6 +92,48 @@ class BrokenDownloadsTest {
     clear()
     assertTrue(kept.all { it.exists() })
     assertTrue(File(cache, "folder.apk").isDirectory)
+  }
+
+  @Test fun theInstalledUpdateGoesAfterADay() {
+    for (version in listOf(251L, 252L)) {
+      installed = version
+      ota.put("hearthpane.apk", 23 * hour)
+      clear()
+      assertEquals(listOf("hearthpane.apk"), left(ota))
+      ota.put("hearthpane.apk", 25 * hour)
+      clear()
+      assertTrue(left(ota).isEmpty())
+    }
+  }
+
+  @Test fun anUpdateThatIsNotInstalledOrNotKnownStays() {
+    ota.put("hearthpane.apk", 25 * hour)
+    installed = 250
+    clear()
+    installed = 0
+    clear()
+    installed = 251
+    fileVersion = null
+    clear()
+    fileVersion = 251
+    filePackage = "com.example.other"
+    clear()
+    assertEquals(listOf("hearthpane.apk"), left(ota))
+  }
+
+  @Test fun itStaysWhileAnUpdateRunsOrWaitsForItsConfirmation() {
+    ota.put("hearthpane.apk", 25 * hour)
+    ota.put(part, 25 * hour)
+    OtaUpdater.whileIdle(context) { clear() } // as a run does, it keeps every other one out
+    assertEquals("only the broken one went", listOf("hearthpane.apk"), left(ota))
+    Mockito.`when`(installer.mySessions).thenReturn(listOf(Mockito.mock(PackageInstaller.SessionInfo::class.java)))
+    clear()
+    Mockito.`when`(installer.mySessions).thenThrow(SecurityException())
+    clear()
+    assertEquals("not known", listOf("hearthpane.apk"), left(ota))
+    Mockito.doReturn(emptyList<PackageInstaller.SessionInfo>()).`when`(installer).mySessions
+    clear()
+    assertTrue(left(ota).isEmpty())
   }
 
   @Test fun aLinkIsNotFollowed() {
@@ -96,7 +153,7 @@ class BrokenDownloadsTest {
   @Test fun itCountsWhatItCleared() {
     ota.put(part, 25 * hour)
     ota.put(".immortal-upload-9.part", 26 * hour)
-    assertEquals(BrokenDownloads.Cleared(2, 10L), BrokenDownloads.clear(ota, now, BrokenDownloads::isPart))
+    assertEquals(BrokenDownloads.Cleared(2, 10L), BrokenDownloads.clear(ota, now) { BrokenDownloads.isPart(it.name) })
   }
 
   /** The names the real writer uses. */
