@@ -120,6 +120,17 @@ class HaDashboardModelTest {
     }
   }
 
+  @Test fun `only sensor tiles on the page get a line, the rest once Show more is open`() {
+    val sensors = (1..30).map { detail("sensor.t$it").copy(unit = "°C") }
+    val others = listOf(detail("switch.plug"), detail("sensor.batt").copy(unit = "%", deviceClass = "battery"),
+        detail("binary_sensor.front").copy(deviceClass = "door"))
+    val room = others + sensors
+    // Twelve tiles: the switch, the door and ten sensors. The battery has no tile at all.
+    assertEquals((1..10).map { "sensor.t$it" }, HaDashboardModel.historyIds(room, open = false))
+    assertEquals((1..30).map { "sensor.t$it" }, HaDashboardModel.historyIds(room, open = true))
+    assertEquals(emptyList<String>(), HaDashboardModel.historyIds(others, open = true))
+  }
+
   @Test fun `spans follow the spec`() {
     assertEquals(HaDashboardModel.Span(2, 1), HaDashboardModel.span(HaDashboardModel.Kind.DIMMER))
     assertEquals(HaDashboardModel.Span(2, 1), HaDashboardModel.span(HaDashboardModel.Kind.MEDIA))

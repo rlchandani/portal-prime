@@ -55,6 +55,10 @@ object HaDashboardModel {
     return RoomTiles(shown, tiles.size - shown.size)
   }
 
+  /** The sensors among the tiles on the page, in their order: only these draw a day's line. */
+  fun historyIds(details: List<HaDashboardApi.Detail>, open: Boolean): List<String> =
+      roomTiles(tilesFor(details), open).shown.map { it.detail }.filter { it.domain == "sensor" }.map { it.entityId }
+
   private fun kindOf(d: HaDashboardApi.Detail): Kind? = when {
     d.domain == "light" && d.brightnessPct != null -> Kind.DIMMER
     d.domain == "climate" -> Kind.CLIMATE

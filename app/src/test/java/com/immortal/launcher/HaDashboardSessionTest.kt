@@ -170,6 +170,14 @@ class HaDashboardSessionTest {
     assertEquals(21.5f, HaDashboardSession().begin(Action.Temp(c, 21.5f)).effective(listOf(c)).single().targetTemp)
   }
 
+  @Test fun `Show more stays open in its room and is closed after another one`() {
+    val s = HaDashboardSession().showAll("living") // the first room, never chosen by a tap
+    assertEquals("living", s.fetched().openRoom)
+    assertEquals("living", s.select("living").openRoom)
+    assertNull(s.select("kitchen").openRoom)
+    assertNull(s.select("kitchen").select("living").openRoom)
+  }
+
   @Test fun `history is remembered per entity`() {
     assertEquals(listOf(1f, 2f), HaDashboardSession().withHistory("sensor.t", listOf(1f, 2f)).history["sensor.t"])
   }

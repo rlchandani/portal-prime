@@ -90,7 +90,7 @@ private fun HaDashboardHost(onBack: () -> Unit, onSettings: () -> Unit) {
   val actions = remember(controller) {
     HaDashboardActions(back = onBack, settings = onSettings, retry = controller::retry, select = controller::select,
         scene = { controller.run(HaDashboardSession.Action.Scene(it.id, it.name, it.members)) }, retryToast = controller::retryToast,
-        room = HaRoomCallbacks(run = controller::run, retry = controller::retry, media = { m ->
+        room = HaRoomCallbacks(run = controller::run, retry = controller::retry, showAll = controller::showAll, media = { m ->
           when (m) {
             HaMediaAction.PLAY_PAUSE -> NowPlayingHub.playPause()
             HaMediaAction.NEXT -> NowPlayingHub.next()

@@ -54,6 +54,10 @@ internal class HaDashboardController(context: Context, private val scope: Corout
   /** The question on the screen, null when none. */
   val question: HaDashboardGuard.Question? get() = gate.question
 
+  private val histories = HaHistoryQueue(scope,
+      fetch = { id -> withContext(Dispatchers.IO) { HaDashboardApi.fetchHistory(app, id) } },
+      store = { id, values -> session = session.withHistory(id, values) })
+
   private var serial = 0L
   private var settleJob: Job? = null
 
@@ -85,6 +89,12 @@ internal class HaDashboardController(context: Context, private val scope: Corout
 
   fun select(roomId: String) {
     session = session.select(roomId)
+    loadHistory()
+  }
+
+  /** "Show more" in room [roomId]: the rest of its tiles, and their lines. */
+  fun showAll(roomId: String) {
+    session = session.showAll(roomId)
     loadHistory()
   }
 
@@ -172,17 +182,11 @@ internal class HaDashboardController(context: Context, private val scope: Corout
 
   private fun reply(done: Boolean): HaReply = if (done) HaReply.DONE else HaReply.REFUSED
 
+  /** Asks for the lines of the sensor tiles on the page; the same tiles as [haDashboardView] and the room draw. */
   private fun loadHistory() {
-    val house = state.house ?: return
+    val house = state.house?.let { HaDashboardGuard.visible(it, settings) } ?: return
     val room = session.room(house) ?: return
-    room.details.filter { it.domain == "sensor" && it.entityId !in session.history }.forEach { d ->
-      // Mark as requested so a poll doesn't refetch; an empty series just draws no sparkline.
-      session = session.withHistory(d.entityId, emptyList())
-      scope.launch {
-        val values = withContext(Dispatchers.IO) { HaDashboardApi.fetchHistory(app, d.entityId) }
-        if (values.isNotEmpty()) session = session.withHistory(d.entityId, values)
-      }
-    }
+    histories.want(HaDashboardModel.historyIds(session.effective(room.details), open = session.openRoom == room.id))
   }
 
   companion object {

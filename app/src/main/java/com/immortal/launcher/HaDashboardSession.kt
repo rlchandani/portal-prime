@@ -24,6 +24,8 @@ data class HaDashboardSession(
     val history: Map<String, List<Float>> = emptyMap(),
     /** Overrides whose call got no reply: true or not, only the next read can tell. */
     val unsure: Set<String> = emptySet(),
+    /** The room whose "Show more" was tapped; kept here so that turning the Portal doesn't close it. */
+    val openRoom: String? = null,
 ) {
   /** A message pill; [retry] adds "Try again". [serial] makes two equal messages distinct. */
   data class Toast(val text: String, val icon: String, val retry: Action? = null, val serial: Long = 0)
@@ -49,7 +51,12 @@ data class HaDashboardSession(
   fun effective(details: List<HaDashboardApi.Detail>): List<HaDashboardApi.Detail> =
       if (overrides.isEmpty()) details else details.map { overrides[it.entityId] ?: it }
 
-  fun select(id: String): HaDashboardSession = copy(roomId = id, failedIds = emptySet())
+  /** Another room starts with "Show more" closed, and so does this one when it is chosen again later. */
+  fun select(id: String): HaDashboardSession =
+      copy(roomId = id, failedIds = emptySet(), openRoom = openRoom.takeIf { it == id })
+
+  /** "Show more" was tapped in room [id]. */
+  fun showAll(id: String): HaDashboardSession = copy(openRoom = id)
 
   /** The tiles [action] changes, as they should look straight away. */
   fun begin(action: Action): HaDashboardSession {
