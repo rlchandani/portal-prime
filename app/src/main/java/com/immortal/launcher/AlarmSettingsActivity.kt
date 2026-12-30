@@ -90,7 +90,7 @@ internal fun AlarmContent() {
       } catch (e: Exception) {
         Log.w("ImmortalAlarm", "couldn't save the alarm", e)
         Toast.makeText(application, "Couldn’t save the alarm. Try again.", Toast.LENGTH_SHORT).show()
-        withContext(Dispatchers.IO) { AlarmConfig.load(application) }
+        withContext(Dispatchers.IO) { AlarmConfig.loadForScreen(application) }
       }
     }
   }

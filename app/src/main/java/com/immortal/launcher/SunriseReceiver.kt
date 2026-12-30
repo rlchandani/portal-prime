@@ -22,7 +22,11 @@ import android.util.Log
 class SunriseReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent?) {
     if (intent?.action != SunriseScheduler.ACTION_FIRE) return
-    val cfg = SunriseConfig.load(context)
+    // Only an armed light is delivered, so one whose settings can't be opened comes on, as an alarm in doubt rings. Its
+    // days aren't empty: nothing is written over settings that can't be read.
+    val cfg = runCatching { SunriseConfig.load(context) }
+        .onFailure { Log.w("ImmortalSunrise", "the sunrise light can't be read; it comes on", it) }
+        .getOrElse { SunriseConfig.unread() }
     if (cfg.enabled && AlarmLateness.tooLate(intent, cfg.hour, cfg.minute)) {
       Log.i("ImmortalSunrise", "sunrise delivered too late; the light stays off")
       AlarmScheduler.recover(context)
