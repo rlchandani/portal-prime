@@ -84,6 +84,8 @@ class HaDashboardFallbackTest {
     val withScenes = asked.filter { "states.scene" in it }
     assertEquals(2, withScenes.size)
     withScenes.forEach { assertEquals(it, true, """state_attr(s.entity_id,"entity_id")""" in it) }
+    // Not every type can be written as JSON; one odd scene must not cost the page its answer.
+    withScenes.forEach { assertEquals(it, true, "m is not string" in it && "m | list | tojson" in it) }
   }
 
   @Test fun `a refused or unreadable scene request leaves the rooms`() {

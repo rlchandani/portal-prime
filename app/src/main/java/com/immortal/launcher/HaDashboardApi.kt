@@ -60,7 +60,7 @@ object HaDashboardApi {
       """["brightness","current_temperature","temperature","hvac_action","media_title","media_artist","unit_of_measurement","device_class","target_temp_step"]"""
 
   private const val SCENES_JSON =
-      """"scenes":[{% for s in states.scene %}{"id":{{ s.entity_id | tojson }},"name":{{ s.name | tojson }}{% set m = state_attr(s.entity_id,"entity_id") %}{% if m %},"entity_id":{{ m | tojson }}{% endif %}}{{ "," if not loop.last }}{% endfor %}]"""
+      """"scenes":[{% for s in states.scene %}{"id":{{ s.entity_id | tojson }},"name":{{ s.name | tojson }}{% set m = state_attr(s.entity_id,"entity_id") %}{% if m and m is not string %},"entity_id":{{ m | list | tojson }}{% endif %}}{{ "," if not loop.last }}{% endfor %}]"""
 
   // area_entities() lists plain ids; keep the domains the dashboard renders and drop diagnostic
   // suffixes. Attributes are emitted only when set, so a plain light never looks dimmable.

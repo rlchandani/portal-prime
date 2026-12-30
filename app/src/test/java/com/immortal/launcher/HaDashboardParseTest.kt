@@ -35,8 +35,9 @@ class HaDashboardParseTest {
 
   @Test fun `a scene's members come along, missing ones stay unknown`() {
     val scenes = HaDashboardParse.sceneList("""{"scenes":[{"id":"scene.home","name":"Home","entity_id":["light.a","lock.b"]},
-      {"id":"scene.hub","name":"Hub"},{"id":"scene.empty","name":"Empty","entity_id":[]}]}""")!!
-    assertEquals(listOf(listOf("light.a", "lock.b"), null, null), scenes.map { it.members })
+      {"id":"scene.hub","name":"Hub"},{"id":"scene.empty","name":"Empty","entity_id":[]},
+      {"id":"scene.odd","name":"Odd","entity_id":"light.a"}]}""")!!
+    assertEquals(listOf(listOf("light.a", "lock.b"), null, null, null), scenes.map { it.members })
     val chips = HaDashboardDay.scenes(scenes, HaDashboardDay.Part.MORNING)
     assertEquals(scenes.map { it.members }, chips.map { it.members })
   }

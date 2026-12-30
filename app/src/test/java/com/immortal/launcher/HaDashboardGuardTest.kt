@@ -156,6 +156,60 @@ class HaDashboardGuardTest {
     assertEquals("Run Arrive?", title(decide(scene("Arrive", "cover.big_door"), house, asks, seen)))
   }
 
+  private fun text(v: Verdict) = (v as Verdict.Ask).question.text
+
+  @Test fun `a scene asks for what its members' own tiles ask for, and says what`() {
+    val seen = setOf("scene.x")
+    val water = haDetail("switch.water_main", name = "Main")
+    val door = haDetail("cover.porch", cls = "door", name = "Porch")
+    val house = haHouse(haArea("hall", lock("locked"), garage("closed"), water, door))
+    fun about(vararg members: String) = text(decide(scene("Quiet", *members), house, asks, seen))
+    assertEquals("This also controls the water.", about("light.a", "switch.water_main"))
+    assertEquals("This also locks or unlocks Front door.", about("lock.front"))
+    assertEquals("This also opens or closes Big door and controls the water.", about("cover.big_door", "switch.water_main"))
+    assertEquals("This also opens or closes Porch.", about("cover.porch"))
+    assertEquals("Open Porch?", title(tap(door.copy(state = "closed"))))
+    assertEquals("This also changes the alarm.", about("alarm_control_panel.home"))
+    // In no room: known by its id alone.
+    assertEquals("This also controls the water.", text(decide(scene("Quiet", "switch.water_main"), haHouse(), asks, seen)))
+    assertEquals("This also locks or unlocks Front, opens or closes Big door, controls the water and 1 more.",
+        text(decide(scene("Quiet", "lock.front", "cover.big_door", "switch.water_main", "alarm_control_panel.home"),
+            haHouse(), asks, seen)))
+  }
+
+  @Test fun `a scene with a cover outside every room asks, a known blind does not`() {
+    val seen = setOf("scene.x")
+    val shade = scene("Quiet", "cover.blind")
+    assertEquals("This also opens or closes Blind.", text(decide(shade, haHouse(), asks, seen)))
+    assertEquals(Verdict.Send(shade), decide(shade, haHouse(haArea("hall", blind("open"))), asks, seen))
+  }
+
+  @Test fun `a scene with the car's lock asks with the unlock question off`() {
+    val relaxed = asks.copy(askUnlock = false, askGarage = false, askValve = false, askScenes = false)
+    val car = CcTeslaIds(name = "Bolt", car = mapOf(CcCarRole.LOCK to "lock.bolt", CcCarRole.TRUNK to "cover.bolt_rear",
+        CcCarRole.CHARGE_SWITCH to "switch.bolt"))
+    val rear = haHouse(haArea("drive", haDetail("cover.bolt_rear", state = "closed", cls = "shade", name = "Rear")))
+    assertEquals("This also locks or unlocks Bolt.", text(decide(scene("Quiet", "lock.bolt"), haHouse(), relaxed, car = car)))
+    assertEquals("This also opens or closes Rear.", text(decide(scene("Quiet", "cover.bolt_rear"), rear, relaxed, car = car)))
+    assertTrue(decide(scene("Quiet", "switch.bolt"), haHouse(), kids, car = car) is Verdict.Refuse)
+  }
+
+  @Test fun `kids mode refuses a scene with a member it hides or holds`() {
+    val heat = haDetail("climate.c", state = "heat", target = 20f)
+    val house = haHouse(haArea("hall", lock("locked"), garage("closed"), heat))
+    listOf("lock.front", "cover.big_door", "switch.water_main", "camera.door", "alarm_control_panel.home").forEach {
+      assertTrue(it, decide(scene("Quiet", "light.a", it), house, kids) is Verdict.Refuse)
+    }
+    val warm = scene("Quiet", "climate.c")
+    assertEquals(Verdict.Send(warm), decide(warm, house, kids))
+    assertTrue(decide(warm, house, kids.copy(kidsLockThermostat = true)) is Verdict.Refuse)
+  }
+
+  @Test fun `lamps, known blinds, heating and music in a scene stay one tap`() {
+    val calm = scene("Quiet", "light.a", "cover.blind", "climate.c", "media_player.m", "switch.lamp")
+    assertEquals(Verdict.Send(calm), decide(calm, haHouse(haArea("hall", blind("open"))), asks))
+  }
+
   @Test fun `a scene nobody knows the members of asks, the last read decides`() {
     val unknown = Action.Scene("scene.x", "Movie")
     val asked = decide(unknown, haHouse(), asks, setOf("scene.x"))

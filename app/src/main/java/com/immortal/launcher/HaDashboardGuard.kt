@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.immortal.launcher.HaDashboardSession.Action
+import com.immortal.launcher.HaEntityLook.Service
 
 /**
  * Which of the dashboard's actions may go, which ask first and which are refused. The rules are Control
@@ -40,39 +41,51 @@ internal object HaDashboardGuard {
 
   /** What becomes of [action] now, in [house] as last read. */
   fun decide(action: Action, house: HaDashboardApi.House?, r: Rules): Verdict = when (action) {
-    is Action.Tap -> one(action, action.detail, tapCall(action.detail, r.car), house, r)
-    is Action.Dim -> one(action, action.detail, CcCall("light", "turn_on", action.detail.entityId), house, r)
-    is Action.Temp -> one(action, action.detail, CcCall("climate", "set_temperature", action.detail.entityId,
-        guard = if (carRole(action.detail, r.car) != null) CcGuard.VEHICLE else CcGuard.NONE), house, r)
+    is Action.Tap -> one(action, action.detail, deviceCall(action.detail, HaEntityLook.tapService(action.detail), r.car), house, r)
+    is Action.Dim -> one(action, action.detail, deviceCall(action.detail, Service("light", "turn_on"), r.car), house, r)
+    is Action.Temp -> one(action, action.detail, deviceCall(action.detail, Service("climate", "set_temperature"), r.car), house, r)
     is Action.AllOff -> allOff(action, r)
     is Action.Scene -> scene(action, house, r)
   }
 
   private fun one(action: Action, d: HaDashboardApi.Detail, call: CcCall, house: HaDashboardApi.House?, r: Rules): Verdict {
-    val e = entity(d)
-    val s = r.settings
-    if (CcPolicy.hidden(e, s) || CcPolicy.readOnly(e, s) || s.kids && call.guard != CcGuard.NONE) return Verdict.Refuse(KIDS)
+    if (forbidden(d, call, r.settings)) return Verdict.Refuse(KIDS)
     val read = house?.areas?.firstNotNullOfOrNull { a -> a.details.firstOrNull { it.entityId == d.entityId } }
     if (read == null || !takesTap(read, r.car) || !takesTap(d, r.car))
       return Verdict.Refuse("Home Assistant can't reach ${d.friendlyName} right now")
-    val ask = CcPolicy.ask(e, call, s)
+    val e = entity(d)
+    val ask = CcPolicy.ask(e, call, r.settings)
     return if (ask == CcPolicy.Ask.NONE) Verdict.Send(action) else Verdict.Ask(question(action, e, call, ask, r.car))
   }
+
+  /** Kids mode keeps [call] on [d] from this Portal. The one such rule for tiles, "All off" and the members of a scene. */
+  private fun forbidden(d: HaDashboardApi.Detail, call: CcCall, s: ControlCenterConfig.Settings): Boolean {
+    val e = entity(d)
+    return CcPolicy.hidden(e, s) || CcPolicy.readOnly(e, s) || s.kids && call.guard != CcGuard.NONE
+  }
+
+  /**
+   * A lock, a garage, gate or door, a part of the car, the water or the alarm: [d]'s own tile would ask before the
+   * riskier of the things it can do. Asked with every question on, since a household that wants one tap on the door
+   * itself didn't say so for everything that touches it.
+   */
+  private fun guarded(d: HaDashboardApi.Detail, car: CcTeslaIds): Boolean =
+      CcPolicy.ask(entity(d), riskyCall(d, car), ControlCenterConfig.Settings()) != CcPolicy.Ask.NONE
+
+  private fun riskyCall(d: HaDashboardApi.Detail, car: CcTeslaIds): CcCall = deviceCall(d, Service(d.domain, when (d.domain) {
+    "lock" -> "unlock"
+    "cover" -> "open_cover"
+    "valve" -> "open_valve"
+    "alarm_control_panel" -> "alarm_disarm"
+    else -> "turn_off"
+  }), car)
 
   /**
    * Whether the tile acts at all. Without contact none does. In state "unknown" doors, locks and the water don't: nobody
    * could say what the tap would do. Radio blinds and lamps without feedback are always "unknown" and still work.
    */
   fun takesTap(d: HaDashboardApi.Detail, car: CcTeslaIds = CcTeslaIds.NONE): Boolean =
-      HaEntityLook.reachable(d) && !(HaEntityLook.unknown(d) && needsState(d, car))
-
-  private fun needsState(d: HaDashboardApi.Detail, car: CcTeslaIds): Boolean =
-      d.domain == "lock" || opens(d, car) || d.domain == "switch" && CcPolicy.ask(entity(d),
-          CcCall("switch", "turn_off", d.entityId), ControlCenterConfig.Settings()) != CcPolicy.Ask.NONE
-
-  /** A garage, a gate or a part of the car. */
-  private fun opens(d: HaDashboardApi.Detail, car: CcTeslaIds): Boolean =
-      d.domain == "cover" && (CcKind.of(entity(d)) == CcKind.GARAGE || carRole(d, car) != null)
+      HaEntityLook.reachable(d) && !(HaEntityLook.unknown(d) && guarded(d, car))
 
   private fun question(action: Action, e: CcEntity, call: CcCall, ask: CcPolicy.Ask, car: CcTeslaIds): Question {
     if (call.domain == "switch") { // the only switch that asks is the water main
@@ -86,53 +99,79 @@ internal object HaDashboardGuard {
   /** "All off" takes switches too; one that asks by itself makes the whole button ask. Kids mode leaves out what it hides. */
   private fun allOff(action: Action.AllOff, r: Rules): Verdict {
     val s = r.settings
-    val shown = action.copy(details = action.details.filterNot { CcPolicy.hidden(entity(it), s) || s.kids && carRole(it, r.car) != null })
-    val asking = shown.details.filter {
-      CcPolicy.ask(entity(it), CcCall(it.domain, "turn_off", it.entityId), s) != CcPolicy.Ask.NONE
-    }
+    fun off(d: HaDashboardApi.Detail) = deviceCall(d, Service(d.domain, "turn_off"), r.car)
+    val shown = action.copy(details = action.details.filterNot { forbidden(it, off(it), s) })
+    val asking = shown.details.filter { CcPolicy.ask(entity(it), off(it), s) != CcPolicy.Ask.NONE }
     if (asking.isEmpty()) return Verdict.Send(shown)
     return Verdict.Ask(Question(shown, "Turn off everything in ${action.roomName}?",
         "That includes ${asking.joinToString { it.friendlyName }}.", "Turn off"))
   }
 
   /**
-   * Scenes by Control Center's rules: one that touches a lock, a door or the alarm asks every time, one that changes
-   * many things asks once. One whose members nobody knows could be either, so it asks every time. In kids mode a
-   * scene that would ask doesn't run.
+   * A scene is judged by its members, each by the rule of its own tile: one that is [guarded] makes the scene ask every
+   * time, and so does one that nobody knows (a cover in no room, a group, a scene without a member list). Many
+   * harmless ones ask once, as in Control Center. In kids mode a scene that would ask doesn't run, nor one that
+   * touches what kids mode keeps away.
    */
   private fun scene(action: Action.Scene, house: HaDashboardApi.House?, r: Rules): Verdict {
     val read = house?.scenes?.firstOrNull { it.id == action.id }
-    val members = if (read != null) read.members else action.members
-    val now = action.copy(members = members)
-    val e = CcEntity(action.id, "", mapOf("friendly_name" to action.name, "entity_id" to members.orEmpty()))
+    val ids = if (read != null) read.members else action.members
+    val now = action.copy(members = ids)
+    val known = house?.areas.orEmpty().flatMap { it.details }.associateBy { it.entityId }
+    val members = ids.orEmpty().map { known[it] ?: bare(it) }
+    if (members.any { forbidden(it, riskyCall(it, r.car), r.settings) }) return Verdict.Refuse(KIDS)
+    val asking = members.filter { guarded(it, r.car) || it.domain == "group" || it.domain == "cover" && it.entityId !in known }
+    val e = CcEntity(action.id, "", mapOf("friendly_name" to action.name, "entity_id" to ids.orEmpty()))
     val call = CcCalls.run(e)
-    // Its door may carry a name the rules can't read; the rooms know what it is.
-    val door = house?.areas.orEmpty().any { a -> a.details.any { it.entityId in members.orEmpty() && opens(it, r.car) } }
-    val ask = CcPolicy.ask(e, call, r.settings, r.scenesSeen)
-    if (members != null && !door && ask == CcPolicy.Ask.NONE) return Verdict.Send(now)
+    if (ids != null && asking.isEmpty() && CcPolicy.ask(e, call, r.settings, r.scenesSeen) == CcPolicy.Ask.NONE)
+      return Verdict.Send(now)
     if (r.settings.kids) return Verdict.Refuse(KIDS)
     val plain = question(now, e, call, CcPolicy.Ask.CONFIRM, r.car)
     return Verdict.Ask(when {
-      CcPolicy.sensitive(e) -> plain
-      members == null -> plain.copy(text = "Home Assistant doesn't say what it changes.")
-      door -> plain.copy(text = "It opens or closes a door.")
+      asking.isNotEmpty() -> plain.copy(text = touches(asking))
+      ids == null && !CcPolicy.sensitive(e) -> plain.copy(text = "Home Assistant doesn't say what it changes.")
       else -> plain
     })
   }
 
+  /** "This also locks or unlocks Front door and controls the water." Home Assistant doesn't tell which way. */
+  private fun touches(asking: List<HaDashboardApi.Detail>): String {
+    val all = asking.map { d ->
+      when (d.domain) {
+        "lock" -> "locks or unlocks ${d.friendlyName}"
+        "cover" -> "opens or closes ${d.friendlyName}"
+        "switch", "valve" -> "controls the water"
+        "alarm_control_panel" -> "changes the alarm"
+        else -> "changes ${d.friendlyName}"
+      }
+    }.distinct()
+    val more = if (all.size > NAMED) " and ${all.size - NAMED} more" else ""
+    return "This also ${all.take(NAMED).joinToString(if (more.isEmpty()) " and " else ", ")}$more."
+  }
+
+  /** A scene's member that is in no room: only its id is known. */
+  private fun bare(id: String) = HaDashboardApi.Detail(entityId = id, domain = id.substringBefore('.', ""),
+      friendlyName = CcEntity.prettyId(id), state = "unknown", brightnessPct = null, currentTemp = null, targetTemp = null,
+      hvacAction = null, mediaTitle = null, mediaArtist = null, unit = "")
+
   /** The tile as Control Center's rules read it. */
   fun entity(d: HaDashboardApi.Detail): CcEntity = CcEntity(d.entityId, d.state,
-      mapOf("friendly_name" to d.friendlyName, "device_class" to (d.deviceClass ?: unnamedDoor(d))))
+      mapOf("friendly_name" to d.friendlyName, "device_class" to doorClass(d)))
 
-  /** A cover Home Assistant gave no class but somebody called a garage ("Garagentor" too) or a gate: treat it as one. */
-  private fun unnamedDoor(d: HaDashboardApi.Detail): String? {
-    if (d.domain != "cover") return null
+  /**
+   * The class the rules go by. A cover that is a door counts as a garage, and so does one Home Assistant gave no class
+   * but somebody called a garage ("Garagentor" too) or a gate.
+   */
+  private fun doorClass(d: HaDashboardApi.Detail): String? {
+    if (d.domain != "cover") return d.deviceClass
+    if (d.deviceClass != null) return if (d.deviceClass == "door") "garage" else d.deviceClass
     val text = "${d.entityId} ${d.friendlyName}".lowercase()
     return if ("garage" in text || "gate" in text.split(NOT_LETTERS)) "garage" else null
   }
 
-  private fun tapCall(d: HaDashboardApi.Detail, car: CcTeslaIds): CcCall {
-    val (domain, service) = HaEntityLook.tapService(d)
+  /** [s] on [d] as the rules read it, with Control Center's guard when it is the car's. */
+  private fun deviceCall(d: HaDashboardApi.Detail, s: Service, car: CcTeslaIds): CcCall {
+    val (domain, service) = s
     val e = entity(d)
     val open = service == "open_cover"
     return when (carRole(d, car)) {
@@ -161,6 +200,8 @@ internal object HaDashboardGuard {
       asked || action is Action.Tap && (action.detail.domain == "lock" || action.detail.domain == "cover")
 
   private const val KIDS = "Not available in kids mode"
+  /** So many things are named in a scene's question. */
+  private const val NAMED = 3
   private val NOT_LETTERS = Regex("[^a-z]+")
   private val CAR_COVERS = listOf("frunk" to CcCarRole.FRUNK, "trunk" to CcCarRole.TRUNK, "charge_port" to CcCarRole.CHARGE_PORT)
 }
