@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 
@@ -23,6 +24,8 @@ internal object ClockTrust {
   /** Since the Portal was switched on. */
   const val WAIT_MS = 2 * 60_000L
   private const val TAG = "HearthpaneTimers"
+  /** Far more than the decision takes; it lets go when done. */
+  private const val AWAKE_MS = 10_000L
 
   /** The clock may still be wrong: saved timers neither ring nor end by it. An alarm asks [holds] instead. */
   @Volatile var waiting = false
@@ -62,8 +65,18 @@ internal object ClockTrust {
   private fun decide(context: Context) {
     waiting = false
     val app = context.applicationContext
+    // Taken before the caller returns: Android may let the Portal sleep from then on, with no timer armed yet.
+    val awake = stayAwake(app)
     EndedTimers.background {
       runCatching { SharedTimerStartup.decideAgain(app) }.onFailure { Log.w(TAG, "saved timers not looked at again", it) }
+      runCatching { awake?.release() }
     }
   }
+
+  private fun stayAwake(context: Context): PowerManager.WakeLock? = runCatching {
+    context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "immortal:clock-trust").apply {
+      setReferenceCounted(false)
+      acquire(AWAKE_MS)
+    }
+  }.onFailure { Log.w(TAG, "no wake lock for the saved timers", it) }.getOrNull()
 }

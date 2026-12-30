@@ -6,10 +6,12 @@
  */
 package com.immortal.launcher
 
+import android.os.PowerManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.Mockito
 
 /** A power cut while a timer runs, and a Portal that comes back with a wrong clock. */
 class TimerClockTest {
@@ -203,6 +205,24 @@ class TimerClockTest {
     deliver("cf000001")
     assertRings("cf000001")
     assertEquals("the others are armed again", end - 7 * minute, armedAt("cf000002"))
+  }
+
+  @Test fun thePortalStaysAwakeUntilTheTimerIsArmed() = portal.use {
+    val lock = Mockito.mock(PowerManager.WakeLock::class.java)
+    val power = context.getSystemService(PowerManager::class.java)
+    Mockito.doReturn(lock).`when`(power).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "immortal:clock-trust")
+    val armed = mutableListOf<Long?>()
+    Mockito.doAnswer { armed += armedAt("d0000001"); null }.`when`(lock).release()
+    val work = mutableListOf<() -> Unit>()
+    running("d0000001", "Pasta", end)
+    boot(end + 3 * hour)
+    EndedTimers.background = { work += it }
+
+    setClock(end - 4 * minute)
+    Mockito.verify(lock).acquire(Mockito.anyLong())
+    assertTrue("held while it is decided", armed.isEmpty())
+    work.toList().forEach { it() }
+    assertEquals("let go once it is armed", listOf<Long?>(end), armed)
   }
 
   /** An update or a crash, long after the power came back. */
