@@ -63,9 +63,11 @@ class FaceFocusStore(context: Context) : AutoCloseable {
 
   /**
    * [link] gives the address to download a photo from now; its hints stay under its own URL. False when an earlier
-   * warm-up hasn't ended yet, which then goes on.
+   * warm-up hasn't ended yet, which then goes on. With nothing left to analyse no work starts, since that would stop
+   * the analysis of another visible frame.
    */
   fun startWarmUp(urls: List<String>, authHeaders: Map<String, String> = emptyMap(), link: (String) -> String = { it }): Boolean {
+    if (cache.isComplete(urls)) return true
     val photos = urls.toList()
     val headers = authHeaders.toMap()
     return work.start { request ->
@@ -206,6 +208,8 @@ internal class FaceFocusCache(file: File) {
   private val state = states.computeIfAbsent(file.absoluteFile.normalize().path) { State(file) }
   fun entry(url: String): String? = state.entry(url)
   fun needsAnalysis(url: String): Boolean = state.needsAnalysis(url)
+  /** Whether none of [urls] needs analysis. False while the file isn't loaded yet: this never reads it. */
+  fun isComplete(urls: List<String>): Boolean = state.isComplete(urls)
   fun record(url: String, entry: String): Boolean = state.record(url, entry)
   fun persist() { state.persist() }
 
@@ -237,6 +241,8 @@ internal class FaceFocusCache(file: File) {
       if (!loaded) load()
       return url !in noRegionAttempts && incomplete(entries[url])
     }
+
+    fun isComplete(urls: List<String>): Boolean = loaded && urls.none { needsAnalysis(it) }
 
     @Synchronized fun record(url: String, entry: String): Boolean {
       if (!loaded) load()

@@ -190,6 +190,23 @@ class FaceFocusStoreTest {
     }
   }
 
+  @Test fun `a frame with nothing left to analyse does not stop another frame's analysis`() {
+    val context = Mockito.mock(Context::class.java)
+    Mockito.`when`(context.filesDir).thenReturn(temporary.root)
+    temporary.root.resolve("face_focus.json").writeText("""{"a":"","b":""}""")
+    val store = FaceFocusStore(context)
+    val other = FaceFocusWork()
+    val started = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    try {
+      assertNull("hydrates the cache", store.focusFor("a"))
+      other.start { started.countDown(); release.await() }
+      assertTrue(started.await(10, TimeUnit.SECONDS))
+      store.startWarmUp(listOf("a", "b"))
+      assertFalse(other.request.cancelled)
+    } finally { release.countDown(); other.close(); store.close() }
+  }
+
   /** Static mocks only count on the thread that opened them, and warm-ups run on the one shared worker. */
   private fun onWorker(block: () -> Unit) {
     val done = CountDownLatch(1)
