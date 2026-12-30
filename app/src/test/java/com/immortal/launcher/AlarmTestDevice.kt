@@ -118,6 +118,7 @@ internal class AlarmTestDevice {
   fun reboot() {
     armed.clear(); live.clear(); boot++; elapsedMs = 20_000L
     AlarmRinging.dismissForTest(); WakeLightState.ended(); AlarmRefusals.clearForTest()
+    UnreadableFiles.restartForTest()
     // Opened anew by the next process, which then looks at its file again.
     prefs[AlarmLedgerStore.PREFS] = opened(AlarmLedgerStore.PREFS, prefs(AlarmLedgerStore.PREFS).all.toMap())
   }
