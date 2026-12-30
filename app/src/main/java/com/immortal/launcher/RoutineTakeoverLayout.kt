@@ -7,7 +7,14 @@
 package com.immortal.launcher
 
 import androidx.compose.runtime.Immutable
-import kotlin.math.ceil
+
+/**
+ * How large text of some sp is on the glass, in dp: ask the screen's own Density ([rememberGlass]). A larger font setting
+ * enlarges small text only; from 30 sp up Compose leaves it as it is, so sp times the setting is far too large.
+ */
+internal fun interface Glass {
+  fun dp(sp: Float): Float
+}
 
 /**
  * The sizes of the full-screen picture routine (pure, so every screen is JVM-tested).
@@ -130,108 +137,114 @@ internal object RoutineTakeoverLayout {
    * and the tick circle is on neither. Where that doesn't fit with the words at [LEAST_LABEL_DP], the rows get higher than
    * their share and the cards scroll.
    */
-  fun grid(cls: LayoutClass, widthDp: Float, heightDp: Float, labels: List<String>, fontScale: Float): Grid {
+  fun grid(cls: LayoutClass, widthDp: Float, heightDp: Float, labels: List<String>, glass: Glass): Grid {
     val shared = grid(upright(cls), widthDp, heightDp, labels.size)
-    if (cls != LayoutClass.COMPACT_LANDSCAPE) return highEnough(shared, labels, fontScale)
-    // The turned Mini is low: less air, a smaller circle, and one size for all, so that the pictures stand in line.
+    if (cls == LayoutClass.LARGE) return highEnough(shared, labels, glass)
+    // On the Mini all words have one size, so that the cards look alike and the pictures stand in line.
+    if (upright(cls)) return sameForAll(highEnough(shared, labels, glass), labels, glass)
+    // Turned it is low: less air and a smaller circle.
     val several = shared.rows.size > 1
     val low = shared.copy(padXDp = 12, padYDp = if (several) 10 else 14, gapDp = if (several) 6 else 10,
         checkDp = 56, checkPadDp = 10, checkMarkSp = 30)
     val circle = low.checkPadDp + low.checkDp
     val beside = low.copy(padTopDp = low.padYDp, pictureMaxDp = minOf(PICTURE_DP, low.cardWidthDp - 2 * circle))
     val below = low.copy(padTopDp = circle + 4, pictureMaxDp = minOf(PICTURE_DP, low.cardWidthDp - 2 * low.padXDp))
-    return listOf(beside, below).map { sameForAll(highEnough(it, labels, fontScale), labels, fontScale) }
+    return listOf(beside, below).map { sameForAll(highEnough(it, labels, glass), labels, glass) }
         .sortedWith(compareBy({ it.scrolls }, { -it.pictureMaxDp })).first()
   }
 
-  private fun highEnough(grid: Grid, labels: List<String>, fontScale: Float): Grid {
+  private fun highEnough(grid: Grid, labels: List<String>, glass: Glass): Grid {
     val needed = labels.maxOfOrNull { text ->
-      val words = labelHeightDp(grid, text, typeOf(leastSp(grid, text, fontScale)), fontScale)
+      val words = labelHeightDp(grid, text, typeOf(leastSp(grid, text, glass)), glass)
       grid.padTopDp + grid.padYDp + grid.gapDp + words + maxOf(LEAST_PICTURE_DP, BIGGEST * words)
     } ?: 0f
     return if (grid.cardHeightDp >= needed) grid else grid.copy(cardHeightDp = needed, scrolls = true)
   }
 
-  private fun sameForAll(grid: Grid, labels: List<String>, fontScale: Float): Grid {
+  private fun sameForAll(grid: Grid, labels: List<String>, glass: Glass): Grid {
     if (labels.isEmpty()) return grid
-    val least = leastSp(fontScale)
+    val least = leastSp(glass)
     // An endless word gets smaller alone ([label]).
-    val sp = labels.filter { leastSp(grid, it, fontScale) == least }.minOfOrNull { label(grid, it, fontScale).sp } ?: least
+    val sp = labels.filter { leastSp(grid, it, glass) == least }.minOfOrNull { label(grid, it, glass).sp } ?: least
     val same = grid.copy(labelSp = sp)
-    return same.copy(pictureMaxDp = labels.minOf { pictureDp(same, it, label(same, it, fontScale), fontScale) })
+    return same.copy(pictureMaxDp = labels.minOf { pictureDp(same, it, label(same, it, glass), glass) })
   }
 
   /**
    * A card's label, on at most two lines. It stays 64 sp (readable from 3 m) wherever it fits, and gets smaller only until
    * no word is broken, nothing is cut off and the picture is clearly the biggest thing on the card.
    */
-  fun label(grid: Grid, text: String, fontScale: Float): Type {
-    val least = leastSp(grid, text, fontScale)
+  fun label(grid: Grid, text: String, glass: Glass): Type {
+    val least = leastSp(grid, text, glass)
     // A word that is too wide even at the usual least size gets smaller alone.
-    grid.labelSp?.let { return typeOf(if (least < leastSp(fontScale)) least else it) }
-    return typeOf((LABEL_SP downTo least).firstOrNull { fits(grid, text, typeOf(it), fontScale) } ?: least)
+    grid.labelSp?.let { return typeOf(if (least < leastSp(glass)) least else it) }
+    return typeOf((LABEL_SP downTo least).firstOrNull { fits(grid, text, typeOf(it), glass) } ?: least)
   }
 
-  private fun fits(grid: Grid, text: String, type: Type, fontScale: Float): Boolean =
-      labelLines(grid, text, type.sp, fontScale) <= type.maxLines &&
-          pictureDp(grid, text, type, fontScale) >=
-              maxOf(LEAST_PICTURE_DP, BIGGEST * labelHeightDp(grid, text, type, fontScale)) - 0.01f
+  private fun fits(grid: Grid, text: String, type: Type, glass: Glass): Boolean =
+      labelLines(grid, text, type.sp, glass) <= type.maxLines &&
+          pictureDp(grid, text, type, glass) >=
+              maxOf(LEAST_PICTURE_DP, BIGGEST * labelHeightDp(grid, text, type, glass)) - 0.01f
 
   private fun typeOf(sp: Int) = Type(sp, lineOf(sp), 2)
 
   /** [LEAST_LABEL_DP] in sp: a larger font setting doesn't make the least size larger still. */
-  private fun leastSp(fontScale: Float): Int = ceil(LEAST_LABEL_DP / fontScale).toInt().coerceAtMost(LABEL_SP)
+  private fun leastSp(glass: Glass): Int =
+      (TINY_LABEL_SP..LABEL_SP).firstOrNull { glass.dp(it.toFloat()) >= LEAST_LABEL_DP - 0.01f } ?: LABEL_SP
 
-  private fun leastSp(grid: Grid, text: String, fontScale: Float): Int =
-      (leastSp(fontScale) downTo TINY_LABEL_SP).firstOrNull { labelLines(grid, text, it, fontScale) <= 2 } ?: TINY_LABEL_SP
+  private fun leastSp(grid: Grid, text: String, glass: Glass): Int =
+      (leastSp(glass) downTo TINY_LABEL_SP).firstOrNull { labelLines(grid, text, it, glass) <= 2 } ?: TINY_LABEL_SP
 
   /** The picture's side once [type] has taken its lines, dp. */
-  fun pictureDp(grid: Grid, text: String, type: Type, fontScale: Float): Float {
-    val room = grid.cardHeightDp - grid.padTopDp - grid.padYDp - grid.gapDp - labelHeightDp(grid, text, type, fontScale)
-    return room.coerceIn(0f, pictureMaxDp(grid, text, type, fontScale))
+  fun pictureDp(grid: Grid, text: String, type: Type, glass: Glass): Float {
+    val room = grid.cardHeightDp - grid.padTopDp - grid.padYDp - grid.gapDp - labelHeightDp(grid, text, type, glass)
+    return room.coerceIn(0f, pictureMaxDp(grid, text, type, glass))
   }
 
   /**
    * The largest picture over this label. A single upright row is high enough for the full size, but a tall label pushes
    * the picture up to the tick circle: then it stays below the circle, or gets small enough to stand beside it.
    */
-  fun pictureMaxDp(grid: Grid, text: String, type: Type, fontScale: Float): Float {
+  fun pictureMaxDp(grid: Grid, text: String, type: Type, glass: Glass): Float {
     if (!grid.upright || grid.rows.size > 1) return grid.pictureMaxDp
     val circle = grid.checkPadDp + grid.checkDp
     val beside = grid.cardWidthDp - 2 * circle
     // Picture and label stand in the middle of the card, so what is free above the picture is free below the label too.
-    val below = grid.cardHeightDp - 2 * circle - grid.gapDp - labelHeightDp(grid, text, type, fontScale)
+    val below = grid.cardHeightDp - 2 * circle - grid.gapDp - labelHeightDp(grid, text, type, glass)
     return maxOf(beside, below).coerceIn(0f, grid.pictureMaxDp)
   }
 
-  fun labelHeightDp(grid: Grid, text: String, type: Type, fontScale: Float): Float =
-      labelLines(grid, text, type.sp, fontScale).coerceAtMost(type.maxLines) * type.lineSp * fontScale
+  fun labelHeightDp(grid: Grid, text: String, type: Type, glass: Glass): Float =
+      labelLines(grid, text, type.sp, glass).coerceAtMost(type.maxLines) * lineDp(type, glass)
+
+  /** A line keeps its share of the letters' real size; Compose doesn't convert its sp on their own. */
+  private fun lineDp(type: Type, glass: Glass): Float = glass.dp(type.sp.toFloat()) * type.lineSp / type.sp
 
   /** How many lines a label takes inside its card; [DOES_NOT_FIT] when a word would be broken. */
-  fun labelLines(grid: Grid, text: String, sp: Int, fontScale: Float): Int =
+  fun labelLines(grid: Grid, text: String, sp: Int, glass: Glass): Int =
       wrap(text, grid.cardWidthDp - 2 * grid.padXDp, wordSpare = 1.03f) { part ->
-        part.sumOf { labelEm(it) }.toFloat() * sp * fontScale
+        part.sumOf { labelEm(it) }.toFloat() * glass.dp(sp.toFloat())
       }
 
   /** The width kept for the clock, the same at every hour, so the name beside it never wraps anew. */
-  fun clockWidthDp(fontScale: Float): Float = widthDp(WIDEST_CLOCK, CLOCK_SP, fontScale)
+  fun clockWidthDp(glass: Glass): Float = widthDp(WIDEST_CLOCK, CLOCK_SP, glass)
 
   /** The width the upright name gets beside the clock. */
-  fun nameWidthDp(contentDp: Float, fontScale: Float): Float = contentDp - HEADER_GAP_DP - clockWidthDp(fontScale)
+  fun nameWidthDp(contentDp: Float, glass: Glass): Float = contentDp - HEADER_GAP_DP - clockWidthDp(glass)
 
   /** The upright routine name: at most two lines, smaller only when a word or a third line wouldn't fit. */
-  fun name(text: String, contentDp: Float, fontScale: Float): Type {
-    val width = nameWidthDp(contentDp, fontScale)
-    val sp = (NAME_SP downTo MIN_NAME_SP step 2).firstOrNull { lines(text, it, fontScale, width) <= 2 } ?: MIN_NAME_SP
+  fun name(text: String, contentDp: Float, glass: Glass): Type {
+    val width = nameWidthDp(contentDp, glass)
+    val sp = (NAME_SP downTo MIN_NAME_SP step 2).firstOrNull { lines(text, it, glass, width) <= 2 } ?: MIN_NAME_SP
     return Type(sp, lineOf(sp), 2)
   }
 
   /** The upright tabs: as many in a row as show every name at full size, and at least two. */
   data class Tabs(val perRow: Int, val tabWidthDp: Float, val nameSp: Int)
 
-  fun tabs(names: List<String>, contentDp: Float, fontScale: Float): Tabs {
+  fun tabs(names: List<String>, contentDp: Float, glass: Glass): Tabs {
     fun tabWidth(perRow: Int) = (contentDp - TAB_GAP_DP * (perRow - 1)) / perRow
-    fun fits(perRow: Int, sp: Int) = names.all { widthDp(it, sp, fontScale) <= tabWidth(perRow) - TAB_CHROME_DP }
+    fun fits(perRow: Int, sp: Int) = names.all { widthDp(it, sp, glass) <= tabWidth(perRow) - TAB_CHROME_DP }
     val perRow = (names.size downTo 3).firstOrNull { fits(it, TAB_NAME_SP) } ?: 2
     val sp = (TAB_NAME_SP downTo MIN_TAB_NAME_SP).firstOrNull { fits(perRow, it) } ?: MIN_TAB_NAME_SP
     return Tabs(perRow, tabWidth(perRow), sp)
@@ -244,22 +257,22 @@ internal object RoutineTakeoverLayout {
    * Everything keeps its full size where it fits. Else the pictures get a little smaller in their one row, or, when that
    * would make them tiny, stand in two rows; the title gets smaller until it stays on one line.
    */
-  fun cheer(cards: Int, title: String, windowDp: Float, fontScale: Float): Cheer {
+  fun cheer(cards: Int, title: String, windowDp: Float, glass: Glass): Cheer {
     val content = windowDp - 2 * SIDE_DP
     fun side(columns: Int) = ((content - CHEER_GAP_DP * (columns - 1)) / columns).coerceIn(0f, CHEER_PICTURE_DP)
     val one = cards.coerceAtLeast(1)
     val columns = if (side(one) >= MIN_CHEER_PICTURE_DP) one else (one + 1) / 2
     // The estimate is on the wide side, so the title may use the whole window before it has to shrink.
-    val sp = if (widthDp(title, CHEER_TITLE_SP, fontScale) <= windowDp) CHEER_TITLE_SP
-        else (CHEER_TITLE_SP downTo MIN_CHEER_TITLE_SP).firstOrNull { widthDp(title, it, fontScale) <= content } ?: MIN_CHEER_TITLE_SP
+    val sp = if (widthDp(title, CHEER_TITLE_SP, glass) <= windowDp) CHEER_TITLE_SP
+        else (CHEER_TITLE_SP downTo MIN_CHEER_TITLE_SP).firstOrNull { widthDp(title, it, glass) <= content } ?: MIN_CHEER_TITLE_SP
     return Cheer(columns, side(columns), sp, (sp * 160 + CHEER_TITLE_SP - 1) / CHEER_TITLE_SP)
   }
 
   private fun lineOf(sp: Int) = (sp * 70 + LABEL_SP - 1) / LABEL_SP
 
   /** How many lines [text] takes when wrapped at its spaces; [DOES_NOT_FIT] when a single word is too wide. */
-  fun lines(text: String, sp: Int, fontScale: Float, roomDp: Float): Int =
-      wrap(text, roomDp, wordSpare = 1f) { widthDp(it, sp, fontScale) }
+  fun lines(text: String, sp: Int, glass: Glass, roomDp: Float): Int =
+      wrap(text, roomDp, wordSpare = 1f) { widthDp(it, sp, glass) }
 
   private fun wrap(text: String, roomDp: Float, wordSpare: Float, width: (String) -> Float): Int {
     val space = width(" ")
@@ -276,7 +289,11 @@ internal object RoutineTakeoverLayout {
   }
 
   /** The estimated width of [text] on one line, dp. */
-  fun widthDp(text: String, sp: Int, fontScale: Float): Float = text.sumOf { em(it) }.toFloat() * sp * fontScale
+  fun widthDp(text: String, sp: Int, glass: Glass): Float = text.sumOf { em(it) }.toFloat() * glass.dp(sp.toFloat())
+
+  /** For the small text of the Home cards, which the font setting does enlarge: a little too wide, never too narrow. */
+  fun widthDp(text: String, sp: Int, fontScale: Float): Float = widthDp(text, sp, Glass { it * fontScale })
+  fun lines(text: String, sp: Int, fontScale: Float, roomDp: Float): Int = lines(text, sp, Glass { it * fontScale }, roomDp)
 
   /**
    * The same for a card's label, closer to the real letters and with its tighter spacing ([LABEL_SPACING_EM]): the wide

@@ -52,9 +52,9 @@ class RoutineScreensWiringTest {
         "if (upright) hint?.let { HintBubble(")
     assertHas(function(source, "UprightHeader"), "RoutineTakeoverLayout.name(", "RoutineTakeoverLayout.tabs(", "keys.chunked(tabs.perRow)")
     assertHas(function(source, "TimeBar"), "if (upright) {")
-    assertHas(function(source, "CardGrid"), "RoutineTakeoverLayout.grid(cls, width, height, labels, fontScale)",
+    assertHas(function(source, "CardGrid"), "RoutineTakeoverLayout.grid(cls, width, height, labels, glass)",
         "r.cards.chunked(grid.columns)", "if (grid.scrolls) Modifier.verticalScroll(scroll)", "if (grid.scrolls) Modifier.height(grid.cardHeightDp.dp)")
-    assertHas(function(source, "PictureCard"), "RoutineTakeoverLayout.label(grid, c.label, fontScale)", "fontSize = label.sp.sp",
+    assertHas(function(source, "PictureCard"), "RoutineTakeoverLayout.label(grid, c.label, glass)", "fontSize = label.sp.sp",
         "top = grid.padTopDp.dp, bottom = grid.padYDp.dp")
     assertHas(function(source, "Footer"), "if (upright) Column(", "if (!upright) hint?.let {")
   }
@@ -65,6 +65,12 @@ class RoutineScreensWiringTest {
         "Column { TimeBar(line, upright) } if (upright) screen.chime?.let { ChimeBubble(it, screen.quiet, Modifier) }",
         "if (!upright) screen.chime?.let { ChimeBubble(it, screen.quiet, Modifier.align(Alignment.TopCenter).padding(top = 150.dp)) }")
     assertEquals("one bubble per layout", 2, Regex("ChimeBubble\\(").findAll(takeover).count())
+  }
+
+  @Test fun theSizesComeFromTheScreensOwnConversion() {
+    val source = source("RoutineTakeoverScreen.kt")
+    assertHas(function(source, "rememberGlass"), "Glass { sp -> with(density) { sp.sp.toDp().value } }")
+    assertFalse("sp times the font setting", "fontScale" in source)
   }
 
   @Test fun theDebugPicturesCloseOnlyThemselves() {
@@ -85,11 +91,11 @@ class RoutineScreensWiringTest {
 
   @Test fun theCheerUsesItsMeasuredSizes() =
       assertHas(function(source("RoutineTakeoverActivity.kt"), "RoutineCheerView"),
-          "RoutineTakeoverLayout.cheer(cards.size, cheer.title, maxWidth.value,", "cards.chunked(layout.columns)",
+          "RoutineTakeoverLayout.cheer(cards.size, cheer.title, maxWidth.value, rememberGlass())", "cards.chunked(layout.columns)",
           "Modifier.size(layout.pictureDp.dp)", "fontSize = layout.titleSp.sp",
           "Text(cheer.sub, color = RoutineColors.Muted, fontSize = 38.sp, textAlign = TextAlign.Center)")
 
   @Test fun theCardsPictureKeepsToTheSizeThatClearsTheTickCircle() =
       assertHas(function(source("RoutineTakeoverScreen.kt"), "PictureCard"),
-          "RoutineTakeoverLayout.pictureMaxDp(grid, c.label, label, fontScale).dp", "sizeIn(maxWidth = pictureMax, maxHeight = pictureMax)")
+          "RoutineTakeoverLayout.pictureMaxDp(grid, c.label, label, glass).dp", "sizeIn(maxWidth = pictureMax, maxHeight = pictureMax)")
 }
