@@ -93,8 +93,8 @@ class AlpacaClientTest {
   }
 
   @Test
-  fun `malformed options json yields empty + null token`() {
-    val (contracts, next) = AlpacaClient.parseOptionChain("garbage")
+  fun `an options answer without snapshots is empty and has no next page`() {
+    val (contracts, next) = AlpacaClient.parseOptionChain("{}")
     assertTrue(contracts.isEmpty())
     assertNull(next)
   }

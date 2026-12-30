@@ -70,7 +70,7 @@ class AlpacaPageTokenTest {
       val expected = listOf(
           AlpacaClient.OptionContract("SPY-FIRST", .25, .3, 1.0, 2.0, 1.5),
           AlpacaClient.OptionContract("SPY-SECOND", .25, .3, 1.0, 2.0, 1.5))
-      assertEquals(expected.take(if (maxPages == 1) 1 else 2), contracts)
+      assertEquals(AlpacaClient.OptionAnswer.Contracts(expected.take(if (maxPages == 1) 1 else 2)), contracts)
       val requests = AlpacaPageTokenProcess.requests
       assertEquals(if (maxPages == 1) 1 else 2, requests.size)
       assertEquals(requests.size, AlpacaPageTokenProcess.disconnections)

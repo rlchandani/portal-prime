@@ -117,13 +117,25 @@ object AlpacaClient {
 
   // --- options ----------------------------------------------------------------
 
+  /** How a request for an option chain ended, for a caller that keeps an earlier result. */
+  internal sealed interface OptionAnswer {
+    /** Alpaca answered, perhaps with nothing. Not [whole]: a later page failed, so there may be more. */
+    data class Contracts(val contracts: List<OptionContract>, val whole: Boolean = true) : OptionAnswer
+
+    /** There are no keys, or Alpaca does not accept them. */
+    data object Refused : OptionAnswer
+
+    /** No usable answer: offline, too slow, a server error or something that is not Alpaca's JSON. */
+    data object Failed : OptionAnswer
+  }
+
   /**
    * Fetch the option-chain snapshot for [underlying], narrowed server-side to [contractType]
    * ("call"/"put") within the expiry window [expiryGte]..[expiryLte] (ISO yyyy-MM-dd). Follows
    * `next_page_token` up to [maxPages] pages. Returns every contract (delta filtering is the
-   * caller's job). Empty if unconfigured or on failure.
+   * caller's job). Blocking.
    */
-  fun fetchOptionChain(
+  internal fun fetchOptionChain(
       context: Context,
       underlying: String,
       contractType: String,
@@ -131,14 +143,15 @@ object AlpacaClient {
       expiryLte: String,
       maxPages: Int = 5,
       checkCancelled: () -> Unit = {},
-  ): List<OptionContract> {
+  ): OptionAnswer {
     checkCancelled()
     val sym = underlying.trim().uppercase()
-    if (sym.isBlank() || !AlpacaConfig.isConfigured(context)) {
-      checkCancelled()
-      return emptyList()
-    }
+    if (sym.isBlank()) return OptionAnswer.Contracts(emptyList())
     val headers = AlpacaConfig.authHeaders(context)
+    if (headers.isEmpty()) {
+      checkCancelled()
+      return OptionAnswer.Refused
+    }
     val out = ArrayList<OptionContract>()
     var pageToken: String? = null
     var page = 0
@@ -153,43 +166,60 @@ object AlpacaClient {
         append("&limit=1000")
         pageToken?.let { append("&page_token=${URLEncoder.encode(it, "UTF-8")}") }
       }
-      val body = Http.getString(url, headers = headers)
+      val reply = Http.getForOutcome(url, headers)
       checkCancelled()
-      if (body == null) break
-      val (contracts, next) = parseOptionChain(body)
-      out.addAll(contracts)
-      pageToken = next
+      val read = optionPage(reply)
+      if (read.answer !is OptionAnswer.Contracts) {
+        return if (page == 0) read.answer else OptionAnswer.Contracts(out, whole = false)
+      }
+      out.addAll(read.answer.contracts)
+      pageToken = read.next
       page++
     } while (!pageToken.isNullOrBlank() && page < maxPages)
     checkCancelled()
-    return out
+    return OptionAnswer.Contracts(out)
+  }
+
+  /** One page of a chain, and the token of the [next] one if there is more. */
+  internal data class OptionPage(val answer: OptionAnswer, val next: String? = null)
+
+  /** Pure reading of one options/snapshots [reply]. */
+  internal fun optionPage(reply: Http.Outcome<String>): OptionPage {
+    if (reply.code == HTTP_UNAUTHORIZED || reply.code == HTTP_FORBIDDEN) return OptionPage(OptionAnswer.Refused)
+    val body = reply.value ?: return OptionPage(OptionAnswer.Failed)
+    return try {
+      val (contracts, next) = parseOptionChain(body)
+      OptionPage(OptionAnswer.Contracts(contracts), next)
+    } catch (e: JSONException) {
+      // The message quotes the body, which may be some login page's: only the kind of error is logged.
+      Log.w(TAG, "options could not be read: ${e.javaClass.simpleName}")
+      OptionPage(OptionAnswer.Failed)
+    }
   }
 
   /**
    * Pure parse of an options snapshot response. Returns the contracts plus the `next_page_token`
    * (null when there are no more pages). Greeks/IV are nullable per contract (Alpaca omits them for
    * contracts without priced quotes), so they flow through as null rather than dropping the contract.
+   * Throws [JSONException] if it is not JSON.
    */
-  internal fun parseOptionChain(body: String): Pair<List<OptionContract>, String?> =
-      runCatching {
-            val json = JSONObject(body)
-            val snapshots = json.optJSONObject("snapshots") ?: return@runCatching emptyList<OptionContract>() to null
-            val contracts =
-                snapshots.keys().asSequence().mapNotNull { key ->
-                  val snap = snapshots.optJSONObject(key) ?: return@mapNotNull null
-                  val greeks = snap.optJSONObject("greeks")
-                  val quote = snap.optJSONObject("latestQuote")
-                  OptionContract(
-                      symbol = key,
-                      delta = greeks?.optDouble("delta")?.takeUnless { it.isNaN() },
-                      impliedVolatility = snap.optDouble("impliedVolatility").takeUnless { it.isNaN() },
-                      bid = quote?.optDouble("bp")?.takeUnless { it.isNaN() },
-                      ask = quote?.optDouble("ap")?.takeUnless { it.isNaN() },
-                      last = snap.optJSONObject("latestTrade")?.optDouble("p")?.takeUnless { it.isNaN() },
-                  )
-                }.toList()
-            val next = json.optString("next_page_token", "").takeIf { it.isNotBlank() }
-            contracts to next
-          }
-          .getOrDefault(emptyList<OptionContract>() to null)
+  internal fun parseOptionChain(body: String): Pair<List<OptionContract>, String?> {
+    val json = JSONObject(body)
+    val snapshots = json.optJSONObject("snapshots") ?: return emptyList<OptionContract>() to null
+    val contracts =
+        snapshots.keys().asSequence().mapNotNull { key ->
+          val snap = snapshots.optJSONObject(key) ?: return@mapNotNull null
+          val greeks = snap.optJSONObject("greeks")
+          val quote = snap.optJSONObject("latestQuote")
+          OptionContract(
+              symbol = key,
+              delta = greeks?.optDouble("delta")?.takeUnless { it.isNaN() },
+              impliedVolatility = snap.optDouble("impliedVolatility").takeUnless { it.isNaN() },
+              bid = quote?.optDouble("bp")?.takeUnless { it.isNaN() },
+              ask = quote?.optDouble("ap")?.takeUnless { it.isNaN() },
+              last = snap.optJSONObject("latestTrade")?.optDouble("p")?.takeUnless { it.isNaN() },
+          )
+        }.toList()
+    return contracts to json.optString("next_page_token", "").takeIf { it.isNotBlank() }
+  }
 }

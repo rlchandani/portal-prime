@@ -9,6 +9,7 @@ package com.immortal.launcher
 
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.ui.input.key.type
@@ -29,7 +30,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,7 +55,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlin.math.abs
-import com.immortal.launcher.ui.components.OnResume
 import com.immortal.launcher.ui.components.OnResumeAfterFirstComposition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -368,57 +370,101 @@ internal fun StockRow(q: AlpacaClient.StockQuote) {
 /**
  * Options scanner widget ([OptionsScanConfig] + [AlpacaConfig]). Lists option contracts across the
  * configured underlyings whose Alpaca-computed delta falls in the user's band (default 0.20–0.30) —
- * a premium-selling shortlist. Refreshes on a slower 60-min/2-min cadence (option chains are heavier
- * and free data is 15-min delayed anyway). Requires Alpaca credentials; tap opens the editor.
+ * a premium-selling shortlist. Refreshes every 60 min (option chains are heavier and free data is
+ * 15-min delayed anyway), and after failures in the steps of Stocks. A failed refresh keeps the last
+ * result, with its time ([OptionsKeep]). Requires Alpaca credentials; tap opens the editor.
  */
 @Composable
 internal fun ImmortalOptionsWidget(modifier: Modifier = Modifier, maxRows: Int = 5) {
   val context = androidx.compose.ui.platform.LocalContext.current
-  var tickers by remember { mutableStateOf(OptionsScanConfig.tickers(context)) }
-  var configured by remember { mutableStateOf(AlpacaConfig.isConfigured(context)) }
-  var type by remember { mutableStateOf(OptionsScanConfig.type(context)) }
-  var deltaMin by remember { mutableStateOf(OptionsScanConfig.deltaMin(context)) }
-  var deltaMax by remember { mutableStateOf(OptionsScanConfig.deltaMax(context)) }
-  var expiryDays by remember { mutableStateOf(OptionsScanConfig.expiryDays(context)) }
-  OnResume {
-        tickers = OptionsScanConfig.tickers(context)
-        configured = AlpacaConfig.isConfigured(context)
-        type = OptionsScanConfig.type(context)
-        deltaMin = OptionsScanConfig.deltaMin(context)
-        deltaMax = OptionsScanConfig.deltaMax(context)
-        expiryDays = OptionsScanConfig.expiryDays(context)
+  var asked by remember { mutableStateOf(OptionsAsked.load(context)) }
+  var use24 by remember { mutableStateOf(ImmortalSettings.use24HourClock(context)) }
+  var drawnAtMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+  // First read happens in the remember inits above; only re-read on later resumes.
+  OnResumeAfterFirstComposition {
+    asked = OptionsAsked.load(context)
+    use24 = ImmortalSettings.use24HourClock(context)
+    drawnAtMs = SystemClock.elapsedRealtime()
   }
-  val hits by
-      produceHomeState<List<OptionsScanner.Hit>?>(initialValue = null, tickers, configured, type, deltaMin, deltaMax, expiryDays) {
-        while (true) {
-          value =
-              withContext(Dispatchers.IO) {
-                val worker = kotlinx.coroutines.currentCoroutineContext()
-                OptionsScanner.scan(context, tickers, type, deltaMin, deltaMax, expiryDays,
-                    checkCancelled = { worker.ensureActive() })
-              }
-          homeRefreshDelay(if (value.isNullOrEmpty()) 120_000L else 60L * 60 * 1000)
-        }
-      }
+  val kept = keptOptions(asked, online = { HomeConnectivity.isConnected(context) }) { now ->
+    withContext(Dispatchers.IO) {
+      val worker = kotlinx.coroutines.currentCoroutineContext()
+      OptionsScanner.scan(context, now.tickers, now.type, now.deltaMin, now.deltaMax, now.expiryDays,
+          checkCancelled = { worker.ensureActive() })
+    }
+  }
+  val nowMs = maxOf(drawnAtMs, SystemClock.elapsedRealtime())
+  val shown = kept?.current(nowMs)
+  LaunchedEffect(kept, drawnAtMs) {
+    val wait = kept?.redrawInMs(SystemClock.elapsedRealtime(), System.currentTimeMillis()) ?: return@LaunchedEffect
+    delay(wait)
+    drawnAtMs = SystemClock.elapsedRealtime()
+  }
+  val ready = asked.configured && asked.tickers.isNotEmpty()
   val open: () -> Unit = { context.openApprovedHomeSettings("options") }
   ImmortalWidgetShell(title = "Options", openPage = "options",
-      modifier = modifier.tvFocusableRow { open() }) {
-    Text("${"%.2f–%.2f".format(deltaMin, deltaMax)} delta band",
+      modifier = modifier.tvFocusableRow { open() },
+      asOf = if (ready) shown?.timeText(nowMs, System.currentTimeMillis(), use24) else null) {
+    Text("${"%.2f–%.2f".format(asked.deltaMin, asked.deltaMax)} delta band",
         color = ApprovedHomePalette.Secondary, fontSize = 18.sp, lineHeight = 24.sp,
         modifier = Modifier.padding(bottom = 12.dp))
-    val rows = hits
     when {
-      !configured -> ApprovedHomeWidgetMessage("Tap to connect Alpaca")
-      tickers.isEmpty() -> ApprovedHomeWidgetMessage("Add tickers to scan")
-      rows == null -> ApprovedHomeWidgetMessage("Scanning…")
-      rows.isEmpty() -> ApprovedHomeWidgetMessage("No contracts in band")
+      !asked.configured -> ApprovedHomeWidgetMessage("Tap to connect Alpaca")
+      asked.tickers.isEmpty() -> ApprovedHomeWidgetMessage("Add tickers to scan")
+      shown == null -> ApprovedHomeWidgetMessage("Scanning…")
+      shown.hits.isEmpty() -> ApprovedHomeWidgetMessage(shown.words)
       else ->
           Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            rows.take(maxRows).forEach { h -> OptionRow(h) }
+            shown.hits.take(maxRows).forEach { h -> OptionRow(h) }
           }
     }
   }
 }
+
+/** Everything a scan depends on, except the keys themselves. */
+internal data class OptionsAsked(
+    val tickers: List<String>,
+    val configured: Boolean,
+    val type: String,
+    val deltaMin: Double,
+    val deltaMax: Double,
+    val expiryDays: Int,
+) {
+  companion object {
+    fun load(context: android.content.Context) = OptionsAsked(OptionsScanConfig.tickers(context), AlpacaConfig.isConfigured(context),
+        OptionsScanConfig.type(context), OptionsScanConfig.deltaMin(context), OptionsScanConfig.deltaMax(context),
+        OptionsScanConfig.expiryDays(context))
+  }
+}
+
+/**
+ * The last good result of [scan], kept through failed ones. Other keys or anything else [asked] start from nothing, at
+ * once. A network that comes back ([online], looked at only while something is lacking) ends the wait.
+ */
+@Composable
+internal fun keptOptions(
+    asked: OptionsAsked,
+    online: suspend () -> Boolean,
+    scan: suspend (OptionsAsked) -> OptionsScanner.Answer,
+): OptionsKeep? =
+    // produceState keeps its value when only a key changes, so each question needs its own state.
+    key(AlpacaConfig.revision, asked) {
+      var returns by remember { mutableIntStateOf(0) }
+      val misses = remember(returns) { mutableIntStateOf(0) }
+      val kept by produceHomeState<OptionsKeep?>(initialValue = null, returns) {
+        while (true) {
+          value = value?.current(SystemClock.elapsedRealtime())
+          val answer = scan(asked)
+          val now = SystemClock.elapsedRealtime()
+          val next = OptionsKeep.after(value, answer, now)
+          value = next
+          misses.intValue = OptionsKeep.misses(misses.intValue, answer)
+          homeRefreshDelay(next.waitMs(misses.intValue, now))
+        }
+      }
+      OnNetworkReturn(failed = kept?.lacking == true, returns, online) { returns++ }
+      kept
+    }
 
 /** One scanner row: "AAPL 300C 12/20" · delta · mid price. */
 @Composable
