@@ -227,12 +227,16 @@ class FleetBackupRoutesTest {
   @Test fun anAlarmAndALightRestoredAsOnAreNoLongerKeptOff() {
     seedPortal()
     for (name in listOf(AlarmConfig.PREFS, SunriseConfig.PREFS)) seedPrefs(name, mapOf("enabled" to true, "hour" to 6))
+    val other = MoreAlarms.Alarm(3, AlarmConfig.Config(true, 9, 0, "Tea", setOf(7)))
+    seedPrefs(MoreAlarms.PREFS, mapOf(MoreAlarms.KEY to MoreAlarms.encode(listOf(other))))
     enrolAndConfirm()
     val (body, _) = exportAndOpen()
-    AlarmLedgerStore.edit(context) { it.turnedOff(MoreAlarms.MAIN_ID).turnedOff(WakeLightState.LEDGER_ID) }
+    AlarmLedgerStore.edit(context) { it.turnedOff(MoreAlarms.MAIN_ID).turnedOff(WakeLightState.LEDGER_ID).turnedOff(3) }
+    assertFalse(MoreAlarms.load(context).single().config.enabled)
     assertFalse(AlarmConfig.load(context).enabled || SunriseConfig.load(context).enabled)
     assertEquals(200, call("POST", "/backup/import", importBody(body.getJSONObject("backup"))).first)
     assertTrue(AlarmConfig.load(context).enabled && SunriseConfig.load(context).enabled)
+    assertEquals(listOf(other), MoreAlarms.load(context))
   }
 
   @Test fun theExportCarriesTheHouseholdKeyWhereverItIsStored() {

@@ -67,7 +67,9 @@ internal object AlarmLedgerStore {
       synchronized(lock) { behind === prefs(context) && keptOff(context, id) }
 
   /** See [AlarmLedger.keptOff]. A ledger that can't be read says nothing: in doubt it rings. */
-  fun keptOff(context: Context, id: Int): Boolean = runCatching { id in load(context).keptOff }.getOrDefault(false)
+  fun keptOff(context: Context, id: Int): Boolean = id in keptOff(context)
+
+  fun keptOff(context: Context): Set<Int> = runCatching { load(context).keptOff }.getOrDefault(emptySet())
 
   /**
    * [id] is being turned on, so its own settings count again; before those are written, so that in doubt it rings. Refused
