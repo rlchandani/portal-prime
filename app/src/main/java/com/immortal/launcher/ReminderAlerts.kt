@@ -70,20 +70,23 @@ internal object ReminderAlerts {
   /** Hides [a] here; does nothing when it has already made way for the next one, which nobody has read yet. */
   fun dismiss(a: Alert) = main.post { if (mutable.value?.moment == a.moment) advance() }
 
-  /** Any thread but main (writes the store). */
-  fun markDone(context: Context, id: String) {
-    RemindersFeature.setDone(context, id, true)
-    main.post { if (mutable.value?.moment?.id == id) advance() }
+  /** Ticks [a]'s reminder off (any thread but main: it writes the store). Refused, it is still to do and the banner stays. */
+  fun markDone(context: Context, a: Alert): ReminderResult {
+    val r = attempt("done") { RemindersFeature.setDone(context, a.moment.id, true) }
+    if (r is ReminderResult.Ok) dismiss(a)
+    return r
   }
 
   /**
    * Puts [a]'s reminder off (any thread but main: it writes the store). The banner leaves by itself once the store has
    * the new time ([onChanged]); a refusal is for the banner to tell ([ReminderBannerState.answered]).
    */
-  fun later(context: Context, a: Alert, later: ReminderLater): ReminderResult {
-    val r = runCatching { RemindersFeature.later(context, a.moment, later.delayMs) }
-        .getOrElse { ReminderResult.Refused(it.javaClass.simpleName) }
-    if (r is ReminderResult.Refused) Log.w(TAG, "reminder not put off: ${r.code}")
+  fun later(context: Context, a: Alert, later: ReminderLater): ReminderResult =
+      attempt("put off") { RemindersFeature.later(context, a.moment, later.delayMs) }
+
+  private fun attempt(what: String, change: () -> ReminderResult): ReminderResult {
+    val r = runCatching(change).getOrElse { ReminderResult.Refused(it.javaClass.simpleName) }
+    if (r is ReminderResult.Refused) Log.w(TAG, "reminder not $what: ${r.code}")
     return r
   }
 

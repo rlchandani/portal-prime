@@ -10,7 +10,7 @@ package com.immortal.launcher
 internal data class ReminderBannerState(
     /** False while it appears: a tap then was meant for the reminder that was here before it, and nobody has read this one. */
     val ready: Boolean = false,
-    /** It couldn't be put off and is still due: the banner says so. */
+    /** It couldn't be ticked off or put off and is still due: the banner says so. */
     val failed: Boolean = false,
 ) {
   /** Runs what a button does, for every button; not while the banner appears. */

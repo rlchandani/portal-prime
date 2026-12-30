@@ -72,7 +72,12 @@ internal fun ReminderAlertBanner(modifier: Modifier = Modifier) {
   val choices = ReminderLater.offered(laterOn, showTitle)
   val actions: @Composable () -> Unit = {
     if (showTitle) ApprovedHomePillButton("Done") {
-      banner.tap { scope.launch { withContext(Dispatchers.IO) { runCatching { ReminderAlerts.markDone(context, r.id) } } } }
+      banner.tap {
+        scope.launch {
+          val result = withContext(Dispatchers.IO) { ReminderAlerts.markDone(context, a) }
+          banner = banner.answered(result)
+        }
+      }
     }
     choices.forEach { choice ->
       ApprovedHomePillButton(choice.label) {
@@ -101,7 +106,7 @@ internal fun ReminderAlertBanner(modifier: Modifier = Modifier) {
               color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp, maxLines = 1)
           Text(if (showTitle) r.title else "A private reminder for $owner", color = ApprovedHomePalette.Text,
               fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-          if (banner.failed && choices.isNotEmpty()) Text("Couldn’t change the time. Try again.", color = ApprovedHomePalette.Text,
+          if (banner.failed && showTitle) Text("Couldn’t save that. Try again.", color = ApprovedHomePalette.Text,
               fontSize = 22.sp, lineHeight = 30.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
         if (choices.isEmpty()) actions()

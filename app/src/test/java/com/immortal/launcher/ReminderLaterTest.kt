@@ -139,8 +139,8 @@ class ReminderLaterTest {
         .resolve("com/immortal/launcher/ReminderAlertBanner.kt").readText()
     val buttons = Regex("""ApprovedHome(Pill|Text)Button\([^)]*\) \{\s*(\S+)""").findAll(banner).map { it.groupValues[2] }.toList()
     assertEquals(listOf("banner.tap", "banner.tap", "banner.tap"), buttons)
-    assertTrue("banner = banner.answered(result)" in banner)
-    assertTrue("if (banner.failed && choices.isNotEmpty()) Text(" in banner)
+    assertEquals("Done and the later buttons", 2, banner.split("banner = banner.answered(result)").size - 1)
+    assertTrue("if (banner.failed && showTitle) Text(" in banner)
   }
 
   // --- the switch ---
