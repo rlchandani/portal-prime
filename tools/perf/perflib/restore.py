@@ -5,7 +5,8 @@ Order (each step runs even when an earlier one failed; each is recorded):
   2. wm size reset + wm density reset
   3. auto-rotate back (accelerometer_rotation / user_rotation to their prior values, default 1 / 0)
   4. the latest OFFICIAL release installed (gh release download, sha256 verified on the Mac and on device)
-  5. fleet: orientation forget, screensaver test source off, cc_debug cleared (retried while the app restarts)
+  5. fleet: orientation forget, screensaver test source off, cc_debug cleared (retried while the app restarts);
+     the operator test person removed when the scenario added one
   6. STREAM_MUSIC back to its prior value
   7. keep-awake off: screen_off_timeout back to its exact prior (awake.py)
   8. Home as the default and on top (set-home-activity + HOME intent; a dream is woken, never tapped)
@@ -139,6 +140,8 @@ def restore(device, official, priors, log=print):
     _step(steps, "official release", official_install, log)
     for name, body in FLEET_CLEANUP:
         _step(steps, name, fleet_cleanup(body), log)
+    if priors.get("test_person"):
+        _step(steps, "test person removed", fleet_cleanup({"action": "whos_there_debug", "clearTestPerson": True}), log)
     _step(steps, "music volume", music, log)
     _step(steps, "keep-awake off", keep_awake_off, log)
     _step(steps, "home", home, log)
