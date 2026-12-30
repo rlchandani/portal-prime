@@ -156,8 +156,8 @@ class CallUnderWakingTest {
     cover()
     AlarmRinging.dismiss(context)
     assertEquals(listOf("activity"), effects)
+    now(live) // Android starts the call page, which uncovers the call, before it stops the ring page
     CallUnderWaking.pageStopped(finishing = true, rebuilding = false)
-    now(live)
     assertEquals(0, hungUp)
   }
 
