@@ -26,7 +26,8 @@ import org.json.JSONObject
  * - `enabled`: switches recognition on/off on this Portal (operator testing only).
  * - `simulate`: `"personal"`, `"near"`, `"family"`, `"confirm"` or `"shared"` puts the Home in that
  *   view for the operator test person(s), without the camera, to check layout and frame times. While the
- *   test person is there it is always theirs, never a real person's.
+ *   test person is there, every one-person view is theirs. `"family"` shows the test person together with the
+ *   first real person enrolled, if there is one (private items stay hidden in that view).
  */
 internal object WhosThereDebug {
   @Volatile var ignoreQuietHours: Boolean = false
