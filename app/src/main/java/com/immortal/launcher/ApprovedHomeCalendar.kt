@@ -29,16 +29,24 @@ import kotlinx.coroutines.withContext
 private data class HomeCalendarState(
     val url: String? = null,
     val rows: List<HomePresentationCalendar.Row> = emptyList(),
+    /** Everything the feed returned, for the coming week; [rows] are only the card's three days. */
+    val events: List<CalendarFeed.Event> = emptyList(),
     val unavailable: Boolean = false,
     val refreshing: Boolean = false,
 )
 
 /** Uses the existing feed and grouping rules, rendered with the approved card anatomy. */
 @Composable
-internal fun ApprovedHomeCalendar(modifier: Modifier = Modifier) {
+internal fun ApprovedHomeCalendar(modifier: Modifier = Modifier, onEnterEdit: (() -> Unit)? = null) {
   val context = LocalContext.current
   var url by remember { mutableStateOf(ScreensaverConfig.load(context).calendarUrl) }
   var use24 by remember { mutableStateOf(ImmortalSettings.use24HourClock(context)) }
+  // Followed live: it can be switched from the phone while Home is open.
+  val week by rememberPreferenceSnapshot(CalendarWeekConfig.PREFS) { CalendarWeekConfig.load(it).enabled }
+  val opens = week && !url.isNullOrBlank()
+  var showWeek by remember { mutableStateOf(false) }
+  // Switched off, or the calendar removed, while the sheet is open: it must not come back by itself later.
+  LaunchedEffect(opens) { if (!opens) showWeek = false }
   OnResume {
     url = ScreensaverConfig.load(context).calendarUrl
     use24 = ImmortalSettings.use24HourClock(context)
@@ -64,7 +72,7 @@ internal fun ApprovedHomeCalendar(modifier: Modifier = Modifier) {
         val now = System.currentTimeMillis()
         val result = CalendarFeed.read(sourceUrl, now, forceRefresh = forceRefresh)
         HomeCalendarState(sourceUrl, HomePresentationCalendar.prepare(result.events, now, clock24),
-            unavailable = result.unavailable)
+            events = result.events, unavailable = result.unavailable)
       }
       requestPending = false
       nextRefresh[0] = SystemClock.elapsedRealtime() + 30L * 60 * 1000
@@ -78,7 +86,9 @@ internal fun ApprovedHomeCalendar(modifier: Modifier = Modifier) {
   LaunchedEffect(current) {
     if (!current.refreshing) HomeWidgetSnapshots.publishCalendar(current.url.orEmpty(), current.rows, current.unavailable)
   }
-  Column(modifier.padding(30.dp)) {
+  // The card's own click takes the hold away from the card behind it, so it passes the hold on to Customize.
+  Column(modifier.then(if (!opens) Modifier else Modifier.tvFocusable(RoundedCornerShape(24.dp), focusScale = 1f,
+      ringColor = ApprovedHomePalette.Accent, onLongClick = onEnterEdit) { showWeek = true }).padding(30.dp)) {
     ApprovedHomeWidgetHeading("Calendar", "calendar") { context.openApprovedHomeSettings("calendar") }
     Spacer(Modifier.height(22.dp))
     LazyColumn(Modifier.weight(1f).fillMaxWidth(),
@@ -102,6 +112,8 @@ internal fun ApprovedHomeCalendar(modifier: Modifier = Modifier) {
         item(key = "refresh", contentType = "action") {
           ApprovedHomeTextButton(
               if (busy) "Refreshing…" else if (current.unavailable) "Try again" else "Refresh",
+              // A second tap on the resting button must not open the week behind it.
+              if (opens && busy) Modifier.blockScrimTaps() else Modifier,
               enabled = !busy,
           ) {
             if (!busy && !requestPending) {
@@ -113,6 +125,7 @@ internal fun ApprovedHomeCalendar(modifier: Modifier = Modifier) {
       }
     }
   }
+  if (opens && showWeek) CalendarWeekSheet(current.events, current.unavailable, current.refreshing, use24) { showWeek = false }
 }
 
 /** The calendar's empty state: what the card is for, and the one action that sets it up. */

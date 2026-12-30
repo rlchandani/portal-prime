@@ -620,6 +620,8 @@ class SettingsDomainTest {
             "NoteOnHomeConfig",
             // WeatherFullSettings.domain (Settings › Widgets › Weather › Weather in full).
             "WeatherFullConfig",
+            // CalendarWeekSettings.domain (Settings › Widgets › Calendar › The coming week).
+            "CalendarWeekConfig",
             // BriefingSettings.domain (Settings › Alarms & Wake › Morning briefing).
             "BriefingConfig",
             // DoorbellSettings.domain (Settings › Home Assistant › Doorbell).

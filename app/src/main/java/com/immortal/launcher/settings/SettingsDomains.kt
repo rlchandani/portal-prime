@@ -1571,7 +1571,8 @@ object SettingsDomains {
           ControlCenterSettings.domain, CallingSettings.domain, JarvisSettings.domain, AnnounceSettings.domain,
           UpdateSettings.domain, AlarmSkipSettings.domain,
           NoteOnHomeSettings.domain,
-          WeatherFullSettings.domain)
+          WeatherFullSettings.domain,
+          CalendarWeekSettings.domain)
 
   /**
    * Domains that exist only so household sync can carry settings edited on their own picker

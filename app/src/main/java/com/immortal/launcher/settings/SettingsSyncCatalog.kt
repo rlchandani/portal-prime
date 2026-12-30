@@ -147,6 +147,8 @@ internal class SettingsSyncCatalog(domains: List<SettingsDomain<*>>) {
         "noteonhome.enabled",
         // Whether a tap on this room's Weather card opens the sheet.
         "weatherfull.enabled",
+        // Whether a tap on this room's Calendar card opens the sheet.
+        "calendarweek.enabled",
     )
 
     val household: SettingsSyncCatalog by lazy { SettingsSyncCatalog(SettingsDomains.all + SettingsDomains.syncOnly) }
