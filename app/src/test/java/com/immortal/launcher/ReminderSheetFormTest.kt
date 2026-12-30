@@ -245,6 +245,66 @@ class ReminderSheetFormTest {
     assertFalse("ReminderDue.dueOn" in sheet)
   }
 
+  private val notSaved = ReminderResult.Refused("companion_storage_unavailable")
+  private val couldNotSave = "Couldn’t save that. Try again."
+
+  @Test fun anExceptionIsARefusalAndAnAnswerIsPassedOn() {
+    val logged = mutableListOf<String>()
+    val thrown = ReminderSheetForm.attempt("done", { logged += it }) { throw IllegalStateException("Bins out") }
+    assertEquals("the message may hold a title", ReminderResult.Refused("IllegalStateException"), thrown)
+    assertEquals(couldNotSave, ReminderTick().tapped().answered(thrown).problem())
+    assertEquals("Couldn’t delete that. Try again.", ReminderSheetForm.deleteProblem(thrown))
+    assertEquals(notSaved, ReminderSheetForm.attempt("done", { logged += it }) { notSaved })
+    val r = saved(null)
+    val ok = ReminderOps.setDone(ReminderState(mapOf(r.id to r)), r.id, true, "kitchen", NOW)
+    assertEquals(ok, ReminderSheetForm.attempt("done", { logged += it }) { ok })
+    assertEquals(listOf("reminder not done: IllegalStateException", "reminder not done: companion_storage_unavailable"), logged)
+  }
+
+  @Test fun aRefusedTickComesBackSaysSoAndCanBeTriedAgain() {
+    val tapped = ReminderTick().tapped()
+    assertTrue(tapped.ticked)
+    assertNull(tapped.problem())
+    val back = tapped.answered(notSaved)
+    assertFalse(back.ticked)
+    assertEquals(couldNotSave, back.problem())
+    assertEquals("a new try starts clean", tapped, back.tapped())
+  }
+
+  @Test fun aSavedTickAndOneThatIsGoneSayNothing() {
+    val r = saved(null)
+    val tapped = ReminderTick().tapped()
+    assertEquals(tapped, tapped.answered(ReminderOps.setDone(ReminderState(mapOf(r.id to r)), r.id, true, "kitchen", NOW)))
+    assertEquals(tapped, tapped.answered(ReminderOps.setDone(ReminderState(), r.id, true, "kitchen", NOW)))
+    // Tools keeps the row: the next answer takes the text away.
+    assertNull(ReminderTick(failed = true).answered(ReminderResult.Ok(ReminderState(), r)).problem())
+  }
+
+  @Test fun aCoveredRowSaysItWithoutOfferingABoxItDoesNotHave() {
+    assertEquals("Couldn’t save that.", ReminderTick(failed = true).problem(redacted = true))
+    assertNull(ReminderTick().problem(redacted = true))
+  }
+
+  @Test fun deleteClosesTheSheetUnlessItWasRefused() {
+    val r = saved(null)
+    val s = ReminderState(mapOf(r.id to r))
+    assertEquals("Couldn’t delete that. Try again.", ReminderSheetForm.deleteProblem(notSaved))
+    assertNull(ReminderSheetForm.deleteProblem(ReminderOps.delete(s, r.id, "kitchen", NOW)))
+    val gone = ReminderState(mapOf(r.id to r.copy(deleted = true)))
+    assertNull("somebody else was first", ReminderSheetForm.deleteProblem(ReminderOps.delete(gone, r.id, "kitchen", NOW)))
+  }
+
+  /** The screens can't be drawn here; this pins that each of them uses the answer. */
+  @Test fun everyDoneAndDeleteUsesItsAnswer() {
+    for (name in listOf("RemindersHomeCard.kt", "ToolsReminders.kt")) {
+      val screen = source(name)
+      assertTrue(name, "tick = tick.answered(result)" in screen)
+      assertTrue(name, "tick.problem(" in screen)
+      assertFalse(name, "runCatching" in screen)
+    }
+    assertTrue("if (problem == null) onDismiss() else error = problem" in source("ReminderEditSheet.kt"))
+  }
+
   private fun source(name: String): String {
     val path = "src/main/java/com/immortal/launcher/$name"
     return listOf(File(path), File("app/$path")).first { it.isFile }.readText()
