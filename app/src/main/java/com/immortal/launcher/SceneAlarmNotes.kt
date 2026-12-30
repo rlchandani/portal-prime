@@ -38,10 +38,13 @@ internal object SceneAlarmNotes {
   fun noteArmed(c: Context, id: String, plan: ScenePlan) = write(c, ARMED + id, plan)
   fun noteRan(c: Context, id: String, plan: ScenePlan) = write(c, RAN + id, plan)
 
-  /** A new list is saved: every alarm is made anew, and only the scenes in [ids] keep what they ran last. */
-  fun forNewList(c: Context, ids: Set<String>) {
+  /**
+   * A new list is saved, with the scenes in [ids], and every alarm is made anew. Those in [unchanged] keep what they
+   * were armed for, so one held back still comes; the others start afresh. All keep what they ran last.
+   */
+  fun forNewList(c: Context, ids: Set<String>, unchanged: Set<String>) {
     val saved = prefs(c)
-    val gone = saved.all.keys.filter { it.startsWith(ARMED) || it.removePrefix(RAN) !in ids }
+    val gone = saved.all.keys.filter { if (it.startsWith(ARMED)) it.removePrefix(ARMED) !in unchanged else it.removePrefix(RAN) !in ids }
     saved.edit().apply { gone.forEach { remove(it) } }.apply()
   }
 
