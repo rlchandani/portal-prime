@@ -108,7 +108,7 @@ internal fun ToolsTimersContent() {
       ToolsButton("Start timer", primary = true, enabled = duration != null && !operations.busy) {
         duration?.let { startTimer(name.ifBlank { SharedTimer.DEFAULT_NAME }, it, closeEditor = true) }
       }
-    }) {
+    }, aboveKeyboard = true) {
       ToolsField("Name (optional)", name, { name = it.take(DinnerWire.MAX_NAME) })
       Spacer(Modifier.height(20.dp))
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -116,9 +116,9 @@ internal fun ToolsTimersContent() {
         ToolsField("Minutes", minutes, { minutes = it }, numeric = true, modifier = Modifier.weight(1f))
         ToolsField("Seconds", seconds, { seconds = it }, numeric = true, modifier = Modifier.weight(1f))
       }
+      EverydayFieldError(if (duration == null) "Enter a duration greater than zero, with each field in range." else operations.error)
       Spacer(Modifier.height(20.dp))
       ToolsText("Hours 0–23 · Minutes and seconds 0–59", secondary = true)
-      EverydayError(if (duration == null) "Enter a duration greater than zero, with each field in range." else operations.error)
     }
   }
   cancelId?.let { id ->
