@@ -19,13 +19,13 @@ internal class HaCardTaps(
     private val truth: () -> HaTileTruth,
     private val rules: () -> HaDashboardGuard.Rules,
     now: () -> Long,
-    private val onTap: (id: String, to: Boolean?) -> Unit,
+    private val onTap: (id: String, to: HaAim?) -> Unit,
     private val onRefuse: (id: String, kids: Boolean) -> Unit,
 ) {
   /** The tile the open question, or the last tap, is about. */
   private var tapped = ""
   private val gate = HaDashboardGate(decide = { decide(it as Action.Tap, truth(), rules()) }, now = now,
-      send = { action, asked -> send(action as Action.Tap, asked) }, refuse = { onRefuse(tapped, rules().settings.kids) })
+      send = { action, asked -> send(action as Action.Tap, asked) }, refuse = { onRefuse(tapped, it == HaDashboardGuard.KIDS) })
 
   val question: HaDashboardGuard.Question? get() = gate.question
 
@@ -45,30 +45,37 @@ internal class HaCardTaps(
 
   private fun send(action: Action.Tap, asked: Boolean) {
     val d = action.detail
-    // A door goes the way the tile or the question said. Unasked, a tap on a moving one still stops it.
-    val exact = asked || HaTileTruth.isCover(d.entityId) && d.state !in MOVING && HaDashboardGuard.guarded(d, rules().car)
-    onTap(d.entityId, if (exact) HaEntityLook.tapService(d).service in STARTS else null)
+    // A door goes the way the tile or the question said, or stops. Everything else is turned round.
+    val door = HaTileTruth.isCover(d.entityId) && HaDashboardGuard.guarded(d, rules().car)
+    onTap(d.entityId, when {
+      door && moving(d) -> HaAim.STOP
+      !door && !asked -> null
+      HaEntityLook.tapService(d).service in STARTS -> HaAim.ON
+      else -> HaAim.OFF
+    })
   }
 
   companion object {
     private val MOVING = setOf("opening", "closing")
     private val STARTS = setOf("open_cover", "turn_on")
 
-    /** Only these can ask here. Locks are refused by the tile itself. */
-    private fun governed(id: String) = HaTileTruth.isCover(id) || id.startsWith("switch.")
-
     /** Kids mode keeps [id] from this Portal: the tile takes no tap and doesn't say how it stands. */
-    fun hidden(id: String, last: HaClient.EntityState?, s: ControlCenterConfig.Settings): Boolean =
-        governed(id) && CcPolicy.hidden(HaDashboardGuard.entity(detail(id, last)), s)
+    fun hidden(id: String, last: HaClient.EntityState?, r: HaDashboardGuard.Rules): Boolean =
+        HaDashboardGuard.keptAway(detail(id, last), r)
+
+    private fun moving(d: HaDashboardApi.Detail) = HaTileTruth.isCover(d.entityId) && d.state in MOVING
 
     fun decide(action: Action.Tap, truth: HaTileTruth, r: HaDashboardGuard.Rules): Verdict {
       val id = action.detail.entityId
-      if (!governed(id)) return Verdict.Send(action)
       val last = truth.last(id)
+      val now = detail(id, last)
+      if (HaDashboardGuard.keptAway(now, r)) return Verdict.Refuse(HaDashboardGuard.KIDS)
+      // The tile itself refuses a lock.
+      if (HaTileTruth.isLock(id)) return Verdict.Send(action)
       // Without an answer nobody can tell a blind from the front door.
       if (last == null && HaTileTruth.isCover(id)) return Verdict.Refuse("")
-      val now = detail(id, last)
-      if (!HaDashboardGuard.guarded(now, r.car)) return Verdict.Send(action)
+      // Stopping a door never asks.
+      if (!HaDashboardGuard.guarded(now, r.car) || moving(now)) return Verdict.Send(action)
       val house = HaDashboardApi.House(listOf(HaDashboardApi.Area("", "", listOf(id), listOf(now))), emptyList())
       return HaDashboardGuard.decide(action, house, r)
     }

@@ -150,7 +150,7 @@ class HaCardServerTest {
     override suspend fun runScene(id: String): HaReply { note(); return link.runScene(id) }
     override suspend fun turn(id: String, on: Boolean): HaReply { note(); return link.turn(id, on) }
     override suspend fun toggle(id: String): HaReply { note(); return link.toggle(id) }
-    override suspend fun move(id: String, open: Boolean): HaReply { note(); return link.move(id, open) }
+    override suspend fun move(id: String, to: HaAim): HaReply { note(); return link.move(id, to) }
   }
 
   private fun context(url: String): Context {
@@ -215,10 +215,17 @@ class HaCardServerTest {
       onCard("cover.example", "closed") { house, tiles, said ->
         house.answer = Answer.DROP
         house.lag = 60_000
-        tiles.tap("cover.example", to = true)
+        tiles.tap("cover.example", to = HaAim.ON)
         assertEquals(listOf("cover/open_cover"), house.posts)
         assertTrue("$said", "No answer" in said)
       }
+
+  @Test
+  fun `a moving door is stopped, closed by name`() = onCard("cover.example", "opening") { house, tiles, _ ->
+    tiles.tap("cover.example", to = HaAim.STOP)
+    tiles.tap("cover.example", to = HaAim.OFF)
+    assertEquals(listOf("cover/stop_cover", "cover/close_cover"), house.posts)
+  }
 
   @Test
   fun `an unread lamp gets one toggle, also when the reply is lost`() = onCard(lamp, "unavailable") { house, tiles, _ ->

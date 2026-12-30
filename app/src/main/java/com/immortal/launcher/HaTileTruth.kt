@@ -15,6 +15,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
+/** What a tap must do where it may not just turn round whatever is found. [ON]: on or open, [OFF]: off or closed. */
+internal enum class HaAim { ON, OFF, STOP }
+
 /** What became of a request. [LOST]: no reply, or a server error; it may well have been carried out. */
 internal enum class HaReply { DONE, REFUSED, LOST }
 
@@ -367,8 +370,8 @@ internal interface HaTileLink {
   suspend fun turn(id: String, on: Boolean): HaReply
   /** Only where the state to ask for is not known. */
   suspend fun toggle(id: String): HaReply
-  /** Opens or closes a cover, as its question said. */
-  suspend fun move(id: String, open: Boolean): HaReply
+  /** Opens, closes or stops a cover. */
+  suspend fun move(id: String, to: HaAim): HaReply
 }
 
 /** Sends taps and reads, and keeps [truth]. Main thread only. */
@@ -404,8 +407,8 @@ internal class HaTileRunner(
     truth.noteId(id)?.let { endNote(id, it) }
   }
 
-  /** [to]: open or on, where the tap must do just that and not turn round whatever is found; see [HaCardTaps]. */
-  suspend fun tap(id: String, to: Boolean? = null) {
+  /** [to]: see [HaAim] and [HaCardTaps]. */
+  suspend fun tap(id: String, to: HaAim? = null) {
     if (HaTileTruth.isLock(id)) {
       truth = truth.notFromHere(id)
       truth.noteId(id)?.let { endNote(id, it) }
@@ -413,7 +416,7 @@ internal class HaTileRunner(
     }
     tick(id)
     val alreadySending = truth.sending(id) != null
-    truth = truth.tap(id, time(), to)
+    truth = truth.tap(id, time(), to?.let { it == HaAim.ON })
     // The tap already on its way picks up the change of mind when it comes back.
     if (alreadySending) return
     val first = truth.sending(id) ?: return
@@ -435,7 +438,7 @@ internal class HaTileRunner(
   }
 
   /** Sends the tap [first] and what the person tapped meanwhile; returns the last one sent. */
-  private suspend fun sendAll(id: String, first: Long, to: Boolean?): Long {
+  private suspend fun sendAll(id: String, first: Long, to: HaAim?): Long {
     var tapId = first
     while (true) {
       val reply = send(id, to) // before reading truth: it moves on while this waits
@@ -456,7 +459,7 @@ internal class HaTileRunner(
     look(id, lastLook = false)
   }
 
-  private suspend fun send(id: String, to: Boolean?): HaReply {
+  private suspend fun send(id: String, to: HaAim?): HaReply {
     val want = truth.asked(id)
     return when {
       HaTileTruth.isScene(id) -> link.runScene(id)

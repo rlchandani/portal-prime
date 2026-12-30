@@ -42,7 +42,7 @@ class HaTileTruthTest {
     override suspend fun runScene(id: String) = send("run $id", id)
     override suspend fun turn(id: String, on: Boolean) = send(if (on) "on $id" else "off $id", id)
     override suspend fun toggle(id: String) = send("toggle $id", id)
-    override suspend fun move(id: String, open: Boolean) = send(if (open) "open $id" else "close $id", id)
+    override suspend fun move(id: String, to: HaAim) = send("$to $id", id)
     private suspend fun send(what: String, id: String): HaReply { sent += what; return onSend(id) }
   }
 
