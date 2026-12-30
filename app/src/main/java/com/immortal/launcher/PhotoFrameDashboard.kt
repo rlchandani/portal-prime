@@ -189,7 +189,7 @@ internal class PhotoFrameDashboard(
               if (ev.allDay) SimpleDateFormat("MMM d", Locale.getDefault()).format(cal.time)
               else SimpleDateFormat(if (ImmortalSettings.use24HourClock(context)) "HH:mm" else "h:mm a",
                   Locale.getDefault()).format(cal.time)
-          dashEvent.text = "Next: $whenStr · ${ev.title}"
+          dashEvent.text = nextLine(whenStr, ev.title)
           if (visible) dashEvent.visibility = View.VISIBLE
         }
       }, 0L)
@@ -214,6 +214,9 @@ internal class PhotoFrameDashboard(
   )
 
   companion object {
+    /** The next-event line; a private event keeps only its time. */
+    fun nextLine(whenStr: String, title: String): String = "Next: $whenStr · ${WhosThereContent.sharedTitle(title)}"
+
     /** Gaps above the weather, next-event and almanac lines on the Portal+ (dp). */
     val LINE_GAPS_DP = listOf(18, 10, 14)
     /** Gap between the info lines on the Mini (dp). */

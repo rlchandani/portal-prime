@@ -29,6 +29,11 @@ class PhotoFrameDashboardLayoutTest {
     assertEquals(48, a.infoTopDp)
   }
 
+  @Test fun theNextLineKeepsOnlyTheTimeOfAPrivateEvent() {
+    assertEquals("Next: 9:00 AM · Private", PhotoFrameDashboard.nextLine("9:00 AM", "🔒 Surprise"))
+    assertEquals("Next: 9:00 AM · Dentist", PhotoFrameDashboard.nextLine("9:00 AM", "Dentist"))
+  }
+
   @Test fun miniTurnedIsTwoColumns() {
     val a = PhotoFrameDashboard.layoutFor(LayoutClass.COMPACT_LANDSCAPE)
     assertTrue(a.columns); assertFalse(a.centred)

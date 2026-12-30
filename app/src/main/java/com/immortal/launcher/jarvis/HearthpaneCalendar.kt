@@ -26,7 +26,8 @@ import org.json.JSONObject
  * be a UTC date); a weekday name means its next occurrence, today's own name being today. Guest mode hides it, as it
  * hides the calendar on Home. "What's next on my calendar" (`day` next) is the soonest event still to start. When
  * Hearthpane recognises who is there, "my calendar" is that person's own ([mine]: their feed, else the household's
- * filtered to them, as their personal Home shows it), with private titles kept back while others may hear. Arguments
+ * filtered to them, as their personal Home shows it), with private titles kept back while others may hear. The household
+ * calendar never gives a private title or place ([WhosThereContent.forShared]). Arguments
  * are untrusted (model output). Pure apart from its seams, so every rule is JVM-tested.
  */
 internal class HearthpaneCalendar(
@@ -79,7 +80,7 @@ internal class HearthpaneCalendar(
     val person = if (household) null else mine()
     if (person != null) return Source(person.result, person.name, null)
     val note = if (whose in ME) "I can't tell who's asking, so this is the household calendar." else null
-    return Source(feed(), null, note)
+    return Source(feed()?.let { it.copy(events = it.events.map(WhosThereContent::forShared)) }, null, note)
   }
 
   private fun JSONObject.tagged(source: Source): JSONObject = apply {

@@ -40,6 +40,19 @@ class ApprovedHomeCalendarPreparationTest {
     assertEquals("Today · All-day", after[2].kicker)
   }
 
+  /** The whole row, key included: a key can end up in a saved state or a diagnostic. */
+  @Test fun privateEvents_keepTheirTimeButNoTitleOrPlaceAnywhereInTheRow() {
+    val start = millis("2026-10-04T09:00:00Z")
+    val input = listOf("Private: surprise", "🔒 surprise", "surprise #private").map {
+      CalendarFeed.Event(start, start + 3_600_000L, it, false, "Town hall")
+    } + event(start + 7_200_000L, "Dinner")
+    val rows = HomePresentationCalendar.prepare(input, start, true, utc, Locale.US)
+    assertEquals(listOf("Private", "Private", "Private", "Dinner"), rows.map { it.title })
+    assertEquals(listOf("Today · 09:00", "Today · 11:00"), rows.map { it.kicker }.distinct())
+    assertEquals("alike once redacted, still separate rows", 4, rows.map { it.key }.toSet().size)
+    assertFalse(rows.toString(), "surprise" in rows.toString() || "Town hall" in rows.toString())
+  }
+
   @Test fun exactDuplicates_haveDistinctStableLazyKeys() {
     val start = millis("2026-10-04T09:00:00Z")
     val input = List(3) { event(start, "Duplicate") }

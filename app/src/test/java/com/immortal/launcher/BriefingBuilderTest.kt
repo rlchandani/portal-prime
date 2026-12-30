@@ -164,6 +164,16 @@ class BriefingBuilderTest {
         " Chance of rain: 20 percent. One thing on the calendar today, starting with Dentist at 9:30.", b.spoken)
   }
 
+  @Test fun privateEvent_keepsItsTimeButIsNeitherShownNorSpoken() {
+    val timed = BriefingBuilder.build(inputs(events = BriefingPart.Ready(listOf(event(9.5, "Private: surprise"), event(13.0, "Lunch")))))
+    assertEquals(listOf("9:30  Private", "13:00  Lunch"), timed.section(BriefingSectionKind.CALENDAR)!!.lines)
+    assertTrue(timed.spoken!!, timed.spoken!!.endsWith("2 things on the calendar today, starting with something private at 9:30."))
+    val allDay = BriefingBuilder.build(inputs(events = BriefingPart.Ready(
+        listOf(event(0.0, "Surprise #private", allDay = true, lengthHours = 24)))))
+    assertEquals(listOf("All day  Private"), allDay.section(BriefingSectionKind.CALENDAR)!!.lines)
+    assertTrue(allDay.spoken!!, allDay.spoken!!.endsWith("starting with something private."))
+  }
+
   @Test fun stillLoading_showsCheckingAndIsIncomplete() {
     val b = BriefingBuilder.build(inputs(weather = BriefingPart.Loading, events = BriefingPart.Loading))
     assertFalse(b.complete)

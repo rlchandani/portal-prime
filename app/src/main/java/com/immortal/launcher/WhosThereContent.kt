@@ -42,6 +42,16 @@ internal object WhosThereContent {
 
   fun isPrivate(title: String): Boolean = PRIVATE_PREFIX.containsMatchIn(title) || PRIVATE_TAG.containsMatchIn(title)
 
+  /**
+   * [event] as every surface the household shares shows, says or publishes it: a private one keeps its time but not its
+   * title or place. Always, whoever is there: shared cards stay composed under a personal Home. Safe to apply twice.
+   */
+  fun forShared(event: CalendarFeed.Event): CalendarFeed.Event =
+      if (isPrivate(event.title)) event.copy(title = PRIVATE_LABEL, location = null) else event
+
+  /** [forShared] for a surface that has only a title. */
+  fun sharedTitle(title: String): String = if (isPrivate(title)) PRIVATE_LABEL else title
+
   /** Strip a leading "Name:" / "[Name]" / "#name" tag and the private marker for display. */
   fun displayTitle(title: String, name: String): String {
     var t = title.replace(PRIVATE_TAG, " ")
