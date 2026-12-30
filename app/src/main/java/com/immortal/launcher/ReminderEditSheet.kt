@@ -100,10 +100,14 @@ private fun ReminderSheetContent(current: Reminder?, forPerson: WhosTherePerson?
     }
     if (existing != null) ToolsButton("Delete", destructive = true, enabled = !busy) {
       busy = true
+      error = null
       scope.launch {
-        withContext(Dispatchers.IO) { runCatching { RemindersFeature.delete(context, existing.id) } }
+        val r = withContext(Dispatchers.IO) {
+          ReminderSheetForm.attempt("deleted") { RemindersFeature.delete(context, existing.id) }
+        }
         busy = false
-        onDismiss()
+        val problem = ReminderSheetForm.deleteProblem(r)
+        if (problem == null) onDismiss() else error = problem
       }
     }
     ToolsButton("Cancel", enabled = !busy) { onDismiss() }
