@@ -37,6 +37,8 @@ internal interface AlarmBook {
   fun wouldLose(id: Int): Boolean = false
   /** Turns off the alarms that are armed though their settings can't be read; returns when they would have rung. */
   fun turnOffUnreadable(): List<Long> = emptyList()
+  /** The main alarm was turned off, but that couldn't be saved. */
+  fun offUntilRestart(): Boolean = false
   fun ringing(): AlarmRinging.Ring?
   /** Alarms that will ring again after a snooze, soonest first; their own switch may already be off. */
   fun snoozed(): List<AlarmLedger.Snooze> = emptyList()
@@ -185,7 +187,7 @@ internal class HearthpaneAlarms(
         count > 1 -> "Turned off all $count alarms."
         on.isEmpty() -> "Turned off the alarm for ${ReminderDue.clock(unreadable.single(), zone(), use24())}."
         else -> "Turned off the alarm ${describe(on.single().config)}."
-      })
+      } + mayReturn())
     }
     val gone = when (val picked = pick(on, time, label)) {
       is Pick.One -> listOf(picked.alarm)
@@ -195,9 +197,13 @@ internal class HearthpaneAlarms(
     gone.forEach { book.remove(it.id) }
     snoozedHits.forEach { book.cancelSnooze(it.id) }
     return JSONObject().put("ok", true).put("message",
-        if (gone.size == 1) "Turned off the alarm ${describe(gone.single().config)}."
-        else "Turned off ${gone.size} alarms: ${HearthpaneLists.spoken(gone.map { short(it.config) })}.")
+        (if (gone.size == 1) "Turned off the alarm ${describe(gone.single().config)}."
+        else "Turned off ${gone.size} alarms: ${HearthpaneLists.spoken(gone.map { short(it.config) })}.") +
+        if (gone.any { it.id == MoreAlarms.MAIN_ID }) mayReturn() else "")
   }
+
+  private fun mayReturn(): String = if (!book.offUntilRestart()) "" else
+      " That couldn't be saved, so an alarm may be back after the Portal restarts."
 
   private fun snooze(args: JSONObject): JSONObject {
     val minutes = if (args.has("minutes")) args.optInt("minutes", -1) else AlarmSnooze.MINUTES

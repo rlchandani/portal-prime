@@ -16,7 +16,17 @@ internal data class ShownAlarm(val config: AlarmConfig.Config, val unread: Boole
     /** Where there is no room for [UNREAD]. */
     const val UNREAD_SHORT = "Can’t read this alarm; it may still ring"
     const val UNREAD = "Can’t read this alarm; it may still ring. Turn it off, then set it again."
+    const val NOT_SAVED = "Couldn’t save the alarm. Try again."
+    /** Trying again can't work before a restart. */
+    const val CANT_CHANGE = "This alarm can’t be read right now, so it can’t be changed. Restart the Portal and try again."
     const val SILENCED = "This alarm won’t ring now, but that couldn’t be saved. It may be back after a restart."
+
+    /** What to say when saving the main alarm failed with [e]. */
+    fun saveError(e: Exception): String = when (e) {
+      is AlarmSilencedException -> SILENCED
+      is AlarmsUnreadableException -> CANT_CHANGE
+      else -> NOT_SAVED
+    }
 
     /** Never closes the screen. Never arm or save from it. */
     fun of(context: Context): ShownAlarm {

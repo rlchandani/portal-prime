@@ -87,7 +87,7 @@ internal fun alarmSettingsEditor(
     context: Context, onReschedule: () -> Unit = { AlarmScheduler.reschedule(context) },
 ) =
     AlarmSettingsEditor(object : AlarmSettingsEditorBackend {
-      override fun read() = AlarmConfig.load(context)
+      override fun read() = runCatching { AlarmConfig.load(context) }.getOrElse { throw AlarmsUnreadableException(it) }
       override fun show() = ShownAlarm.of(context)
       override fun silenceUnreadable() = AlarmScheduler.silenceUnreadable(context)
       override fun setEnabled(value: Boolean) = AlarmConfig.setEnabled(context, value)

@@ -15,6 +15,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -111,6 +112,32 @@ class AlarmOverwriteTest {
     readsEmpty(AlarmConfig.PREFS)
     assertThrows(AlarmsUnreadableException::class.java) { ToolsAlarmEdits.toggleDay(context, Calendar.MONDAY) }
     assertEquals(following, alarm()!!.atMs)
+  }
+
+  @Test fun aFailedSaveSaysThatOnlyARestartHelps() = device.use {
+    start()
+    readsEmpty(AlarmConfig.PREFS)
+    val refused = assertThrows(AlarmsUnreadableException::class.java) { ToolsAlarmEdits.setTime(context, 6, 0) }
+    assertEquals(ShownAlarm.CANT_CHANGE, ShownAlarm.saveError(refused))
+    assertEquals(ShownAlarm.NOT_SAVED, ShownAlarm.saveError(AlarmNotSavedException()))
+    SunriseConfig.save(context, SunriseConfig.unread())
+    val failed = SettingsSaveState().beginEdit(0L).let { it.completeRead(it.revision, 1L, true) }
+    assertTrue(failed.failed && "Try again" in ShownSunrise.of(context).note(failed))
+    readsEmpty(SunriseConfig.PREFS)
+    assertTrue("Restart the Portal" in ShownSunrise.of(context).note(failed))
+  }
+
+  @Test fun removingTheOtherAlarmsThatCantBeReadLetsNewOnesIn() = device.use {
+    start()
+    AlarmScheduler.snooze(context, 1, "Work", 9)
+    readsEmpty(MoreAlarms.PREFS)
+    assertFalse(addOtherAlarm(context, wanted))
+    removeUnreadableAlarms(context)
+    assertNull(alarm(1))
+    assertNull(snooze(1))
+    assertEquals("the main alarm stays", first, alarm()!!.atMs)
+    assertTrue(addOtherAlarm(context, wanted))
+    assertEquals(listOf(MoreAlarms.Alarm(1, wanted)), MoreAlarms.load(context))
   }
 
   private val corrupt = "<map>\n<int name=hour value=7 />\n</map>\n"
