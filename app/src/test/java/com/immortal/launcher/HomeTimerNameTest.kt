@@ -52,7 +52,7 @@ class HomeTimerNameTest {
   @Test fun bothHomeTimerStartsSendTheTypedName() {
     val text = source("SharedTimersHome.kt")
     val dialogs = Regex("""CustomTimerDialog\(""").findAll(text).count()
-    val forwarded = Regex("""CustomTimerDialog\(onStart = \{ name, ms ->[^}]*sharedTimerStart\(context, name, ms\)""").findAll(text).count()
+    val forwarded = Regex("""CustomTimerDialog\(onStart = \{ name, ms ->[^}]*starts\.named\(name, ms\)""").findAll(text).count()
     assertEquals(2, dialogs)
     assertEquals("a dialog that drops the name", dialogs, forwarded)
   }

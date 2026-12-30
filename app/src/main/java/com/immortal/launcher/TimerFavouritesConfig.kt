@@ -26,19 +26,24 @@ internal object TimerFavouritesConfig {
 
   fun load(c: Context): Settings = Settings(prefs(c).getBoolean(KEY_ENABLED, false))
 
-  fun setEnabled(c: Context, on: Boolean) = prefs(c).edit().putBoolean(KEY_ENABLED, on).apply()
+  /** Switching off also forgets the names. */
+  fun setEnabled(c: Context, on: Boolean) = synchronized(lock) {
+    val edit = prefs(c).edit().putBoolean(KEY_ENABLED, on)
+    if (!on) edit.remove(KEY_USED)
+    edit.apply()
+  }
 
   /** The chips to show; none while switched off. */
   fun chips(c: Context): List<TimerFavourite> = if (load(c).enabled) TimerFavourites.chips(used(c)) else emptyList()
 
   /** Somebody started this timer by hand on Home. */
-  fun started(c: Context, name: String, durationMs: Long) {
-    if (load(c).enabled) change(c) { TimerFavourites.started(it, name, durationMs) }
-  }
+  fun started(c: Context, name: String, durationMs: Long) = change(c) { TimerFavourites.started(it, name, durationMs) }
 
   fun remove(c: Context, favourite: TimerFavourite) = change(c) { TimerFavourites.removed(it, favourite) }
 
   private fun change(c: Context, next: (List<TimerFavourite>) -> List<TimerFavourite>) = synchronized(lock) {
+    // Asked inside the lock: a start still under way must not bring a name back after switching off.
+    if (!load(c).enabled) return@synchronized
     val before = used(c)
     val after = next(before)
     if (after != before) prefs(c).edit().putString(KEY_USED, TimerFavourites.encode(after)).apply()
