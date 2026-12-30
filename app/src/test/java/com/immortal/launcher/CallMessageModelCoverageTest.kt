@@ -13,7 +13,7 @@ import org.junit.Test
 
 /** Video message store rules at their edges: duration slack, sent-copy budgets, 30-day expiry and codec. */
 class CallMessageModelCoverageTest {
-  private val now = 1_800_000_000_000L
+  private val now = SavedRows.CLOCK_SET_MS + 16L * 24 * 60 * 60_000
   private val day = 24 * 60 * 60_000L
   private val free = 2L * 1024 * 1024 * 1024
   private val kitchen = "11111111-1111-1111-1111-111111111111"

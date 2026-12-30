@@ -141,6 +141,16 @@ class MemoryProfileStoreTest {
     assertEquals("Done before the copy went: it doesn't count", MemoryRemovals(), store.loadRemovals())
   }
 
+  @Test fun whatOnlyTheDamagedListSaysIsToGoCountsBesideAWholeCopy() {
+    val late = MemoryScope.Person("p2")
+    val list = File(dir, MemoryProfileStore.REMOVALS)
+    store.saveRemovals(toGo)
+    list.writeText("{\"v\":1,\"profiles\":{\"${late.token}\":9},\"facts\":{\"house")
+    assertEquals(toGo.copy(profiles = mapOf(person to 5L, late to 9L)), store.loadRemovals())
+    list.writeText("{\"v\":1,\"wiped\":[\"foryou\"],\"x")
+    assertEquals("A file written since stays", setOf("usage", "foryou"), store.loadRemovals()!!.wiped)
+  }
+
   @Test fun aListOfWhatIsToGoThatCannotBeReadIsNotAnEmptyOne() {
     File(dir, MemoryProfileStore.REMOVALS).mkdirs()
     assertNull(store.loadRemovals())

@@ -97,13 +97,13 @@ internal class MemoryProfileStore(
     val first = readRemovals(REMOVALS)
     if (first?.damaged == false) return first.rows.single()
     val copy = readRemovals(REMOVALS_COPY)
-    if (copy?.damaged == false) {
-      log("memory removals: read from the copy")
-      return copy.rows.single()
-    }
-    if (first == null) return null
-    log("memory removals: damaged; what can be read of them counts")
-    return (copy?.rows.orEmpty() + first.rows).fold(MemoryRemovals()) { all, some -> all + some }
+    val whole = copy?.damaged == false
+    if (first == null && !whole) return null
+    log(if (whole) "memory removals: read from the copy" else "memory removals: damaged; what can be read of them counts")
+    // The copy is written last, so the first one can say more. What either spares of a "Forget all" is spared.
+    val found = copy?.rows.orEmpty() + first?.rows.orEmpty()
+    return found.fold(MemoryRemovals()) { all, some -> all + some }
+        .copy(wiped = found.mapNotNull { it.wiped }.reduceOrNull { all, some -> all + some })
   }
 
   /** Null when [name] isn't there or can't be read now. */

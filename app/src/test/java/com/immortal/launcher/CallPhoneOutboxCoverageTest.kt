@@ -15,7 +15,7 @@ import org.junit.Test
 class CallPhoneOutboxCoverageTest {
   private val phone = "ph0123456789abcdef"
   private val otherPhone = "phfedcba9876543210"
-  private val now = 1_800_000_000_000L
+  private val now = SavedRows.CLOCK_SET_MS + 16L * 24 * 60 * 60_000
   private val plenty = 10L * 1024 * 1024 * 1024
   private val sealed1k = CallMessageCrypto.sealedLength(1_000)
 
@@ -66,6 +66,17 @@ class CallPhoneOutboxCoverageTest {
     assertEquals("Not told by a clock that is behind", ahead, PhoneOutbox.prune(ahead, 5_000L))
     val beforeTheUpdate = fresh.copy(atMs = SavedRows.CLOCK_SET_MS - 1)
     assertEquals("A right date stays", listOf(beforeTheUpdate), PhoneOutbox.prune(listOf(beforeTheUpdate), SavedRows.CLOCK_SET_MS + 1))
+  }
+
+  @Test fun aMessageDatedAgainByAClockThatWasBehindGetsItsOwnDateBack() {
+    val day = 24 * 60 * 60_000L
+    val sent = out("00000000000000c4", at = now + 40 * day)
+    val dated = PhoneOutbox.decode(PhoneOutbox.encode(PhoneOutbox.prune(listOf(sent), now)))
+    assertEquals(now, dated.single().atMs)
+    assertFalse("Not for the phone", PhoneOutbox.announce(dated.single()).has("later"))
+    assertEquals("The clock is right again", listOf(sent), PhoneOutbox.prune(dated, now + 41 * day))
+    assertTrue(PhoneOutbox.prune(PhoneOutbox.prune(dated, now + 41 * day), now + 48 * day).isEmpty())
+    assertTrue("It was the date that was wrong", PhoneOutbox.prune(dated, now + 8 * day).isEmpty())
   }
 
   @Test fun findNeedsBothIdAndPhone() {

@@ -32,6 +32,8 @@ internal data class CallMessage(
     val outgoing: Boolean = false,
     /** The unanswered call this message was left after, when the sender said (links "Missed call · left a message"). */
     val callId: String? = null,
+    /** Its first date, while that is ahead of the clock ([SavedRows.dated]). */
+    val laterMs: Long? = null,
 )
 
 /** Named limits from the owner-approved mock and the 2a brief. */
@@ -95,8 +97,10 @@ internal object CallMessageList {
    * the clock wasn't set yet count from when it is.
    */
   fun prune(list: List<CallMessage>, nowMs: Long): List<CallMessage> {
-    val fresh = list.map { it.copy(atMs = SavedRows.dated(it.atMs, nowMs, CallMessageLimits.KEEP_MS)) }
-        .filter { nowMs - it.atMs <= CallMessageLimits.KEEP_MS }.sortedByDescending { it.atMs }
+    val fresh = list.map { m ->
+      val date = SavedRows.dated(SavedRows.Dated(m.atMs, m.laterMs), nowMs, CallMessageLimits.KEEP_MS)
+      m.copy(atMs = date.atMs, laterMs = date.laterMs)
+    }.filter { nowMs - it.atMs <= CallMessageLimits.KEEP_MS }.sortedByDescending { it.atMs }
     val (sent, received) = fresh.partition { it.outgoing }
     val kept = (received.take(CallMessageLimits.MAX_STORED) + sent.take(CallMessageLimits.MAX_SENT_KEPT)).toSet()
     return fresh.filter { it in kept }
@@ -114,7 +118,7 @@ internal object CallMessageList {
   fun encode(list: List<CallMessage>): String = JSONArray(list.map { m ->
     JSONObject().put("i", m.id).put("f", m.fromId).put("n", m.fromName).put("t", m.atMs).put("ms", m.durationMs)
         .put("z", m.sizeBytes).put("a", m.audioOnly).put("s", m.seen)
-        .apply { if (m.outgoing) put("o", true); m.callId?.let { put("ci", it) } }
+        .apply { if (m.outgoing) put("o", true); m.callId?.let { put("ci", it) }; m.laterMs?.let { put("later", it) } }
   }).toString()
 
   fun decode(raw: String?): List<CallMessage> = read(raw).rows.distinctBy { it.id }
@@ -131,7 +135,8 @@ internal object CallMessageList {
     val size = (o.opt("z") as? Number)?.toLong()?.takeIf { it > 0 } ?: return null
     val outgoing = o.optBoolean("o", false)
     val callId = o.optString("ci").takeIf(CallWire::isCallId)
-    return CallMessage(id, from, name, at, ms, size, o.optBoolean("a", false), outgoing || o.optBoolean("s", false), outgoing, callId)
+    return CallMessage(id, from, name, at, ms, size, o.optBoolean("a", false), outgoing || o.optBoolean("s", false), outgoing, callId,
+        (o.opt("later") as? Number)?.toLong())
   }
 
   /** MediaRecorder's own 2:00 cap can overshoot by a frame or two. */

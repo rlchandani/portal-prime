@@ -15,7 +15,7 @@ import org.junit.Test
 
 /** Shared play history: hostile peer fields, clock limits, change messages and stored-list parsing. */
 class MusicHistoryCodecCoverageTest {
-  private val now = 1_800_000_000_000L
+  private val now = SavedRows.CLOCK_SET_MS + 16L * 24 * 60 * 60_000
   private val play = MusicPlay("dQw4w9WgXcQ", "Song", "Artist", "https://i.example.invalid/t.jpg", now - 1_000, "Kitchen")
 
   private fun wire() = MusicHistoryCodec.encodeWire(play)
