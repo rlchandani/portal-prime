@@ -159,14 +159,52 @@ class CallMessageRoomTest {
     assertEquals(before, CallMessageStore.messages.value)
     assertTrue(before.all { exists(it.id) })
     assertFalse(exists(newId))
-    val later = now + CallMessageLimits.KEEP_MS + CallMessageLimits.LOOK_GAP_MS
-    File(CallMessageStore.dir(context), "clock").writeText("${later - 60_000L}") // no jump: all of them are too old
-    CallMessageStore.prune(context, later)
-    assertTrue("Nor does a prune delete what the index still names", before.all { exists(it.id) })
     index.deleteRecursively()
     assertNull(receive())
     assertTrue(CallMessageList.decode(index.readText()).any { it.id == newId })
     assertFalse(exists(before.last().id))
+  }
+
+  @Test fun whenTheIndexCannotBeWrittenOnlyExpiredMessagesGo() {
+    val day = 24 * 60 * 60_000L
+    val expired = msg(1, seen = false).copy(atMs = now - 31 * day)
+    val expiredToo = msg(2, seen = true).copy(atMs = now - 40 * day)
+    // Over the limit: the oldest watched one would go if the index could be written.
+    val rest = (3..CallMessageLimits.MAX_STORED + 3).map { msg(it, seen = true, from = "room-${it % 8}") }
+    fill(rest + expired + expiredToo)
+    val dir = CallMessageStore.dir(context)
+    val index = File(dir, "index.json")
+    File(index, "full").mkdirs() // a folder in the way: the rename fails
+    File(dir, "clock").writeText("${now - 60_000L}")
+    CallMessageStore.prune(context, now)
+    assertEquals(rest, CallMessageStore.messages.value)
+    assertTrue(rest.all { exists(it.id) })
+    assertFalse(exists(expired.id) || exists(expiredToo.id))
+
+    index.deleteRecursively()
+    CallMessageStore.prune(context, now + 60_000L)
+    assertEquals("As soon as it can be written", rest.dropLast(1).map { it.id }, CallMessageList.read(index.readText()).rows.map { it.id })
+    assertFalse(exists(rest.last().id))
+  }
+
+  @Test fun whenTheIndexCannotBeWrittenAJumpStillExpiresNothing() {
+    val unwatched = msg(1, seen = false)
+    fill(listOf(unwatched))
+    val dir = CallMessageStore.dir(context)
+    val index = File(dir, "index.json")
+    File(index, "full").mkdirs()
+    File(dir, "clock").writeText("$now")
+    val day = 24 * 60 * 60_000L
+    for (later in listOf(now + 1_000 * day, now + 1_000 * day + 60_000L, now + 120_000L)) {
+      CallMessageStore.prune(context, later)
+      assertEquals(listOf(unwatched.id), CallMessageStore.messages.value.map { it.id })
+      assertTrue(exists(unwatched.id))
+    }
+    index.deleteRecursively()
+    CallMessageStore.prune(context, now + 180_000L)
+    // The minute between the two jumps can't be told from them: it doesn't count.
+    assertEquals("${now + 180_000L} 60000", File(dir, "clock").readText())
+    assertEquals(listOf(unwatched.id), CallMessageList.read(index.readText()).rows.map { it.id })
   }
 
   @Test fun theStoreRemembersTheClockAcrossLooksSoAJumpDeletesNothing() {

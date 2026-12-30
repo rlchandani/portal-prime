@@ -7,8 +7,6 @@
 package com.immortal.launcher
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import android.util.AtomicFile
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,7 +18,9 @@ import java.io.FileOutputStream
 import java.io.OutputStream
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 
 /**
@@ -37,13 +37,13 @@ internal object CallMessageStore {
   private const val INDEX = SealedIndex.NAME
   private const val SEALED = ".hpv"
   private const val PART = ".part"
-  /** What the clock said at the last look ([CallMessageList.prune]). */
-  private const val CLOCK = "clock"
   private const val PRUNE_EVERY_MS = 6 * 60 * 60_000L
 
   private val lock = Any()
   private val index = SealedIndex(SEALED, CallMessageLimits.KEEP_MS, TAG)
   private val inflight = HashSet<String>()
+  /** The index on disk is behind [messages]: writing it failed. Under [lock]. */
+  private var unwritten = false
   /** Once per open player. Not under [lock], which a finishing upload may hold while the main thread opens one. */
   private val playing = CopyOnWriteArrayList<String>()
   private val mutable = MutableStateFlow<List<CallMessage>>(emptyList())
@@ -67,12 +67,10 @@ internal object CallMessageStore {
       sweepOutgoing(c)
     }
     runCatching { CallPhoneOutbox.prune(context) }
-    Handler(Looper.getMainLooper()).postDelayed(object : Runnable {
-      override fun run() {
-        app?.let { prune(it); CallPhoneOutbox.prune(it) }
-        Handler(Looper.getMainLooper()).postDelayed(this, PRUNE_EVERY_MS)
-      }
-    }, PRUNE_EVERY_MS)
+    // On a worker: it writes and syncs. The stores' own locks keep it apart from a save or a delete.
+    val c = context.applicationContext
+    CallMessageUpkeep.start(CoroutineScope(SupervisorJob() + Dispatchers.IO), PRUNE_EVERY_MS,
+        { Log.w(TAG, "messages not cleaned up: ${it.javaClass.simpleName}") }, { prune(c) }, { CallPhoneOutbox.prune(c) })
   }
 
   fun prune(context: Context, nowMs: Long = Calling.now()) = synchronized(lock) { pruneLocked(context.applicationContext, nowMs) }
@@ -120,7 +118,8 @@ internal object CallMessageStore {
         val leaving = CallMessageList.makeRoom(mutable.value, v.from, playing.toSet(), now)
             ?: run { sealed.delete(); return CallMessageRefusal.FULL }
         val stored = CallMessage(put.id, v.from, put.fromName, now, put.durationMs, sealed.length(), put.audioOnly, callId = put.callId)
-        if (!commit(c, CallMessageList.add(mutable.value.filterNot { it.id in leaving }, stored, now, lastLook(c)), now)) {
+        val look = index.look(dir(c), now)
+        if (!commit(c, CallMessageList.add(mutable.value.filterNot { it.id in leaving }, stored, now, look.lastMs), now, look)) {
           sealed.delete()
           throw java.io.IOException("message index not saved") // the sender still has it, and is told
         }
@@ -166,7 +165,8 @@ internal object CallMessageStore {
       synchronized(lock) {
         val copy = CallMessage(id, to.id, name, now, durationMs, sealed.length(), audioOnly,
             seen = true, outgoing = true, callId = callId?.takeIf(CallWire::isCallId))
-        if (!commit(c, CallMessageList.add(mutable.value, copy, now, lastLook(c)), now)) {
+        val look = index.look(dir(c), now)
+        if (!commit(c, CallMessageList.add(mutable.value, copy, now, look.lastMs), now, look)) {
           sealed.delete()
           throw java.io.IOException("message index not saved")
         }
@@ -220,25 +220,39 @@ internal object CallMessageStore {
 
   private fun pruneLocked(c: Context, nowMs: Long = Calling.now()) {
     // An index row whose file is gone is dropped too.
-    val kept = CallMessageList.prune(mutable.value, nowMs, lastLook(c)).filter { File(dir(c), it.id + SEALED).exists() }
-    if (!commit(c, kept, nowMs)) return // the index still names them: no file goes
-    val keep = kept.map { it.id + SEALED }.toSet() + "key.bin" + CLOCK
-    index.sweep(dir(c), keep, nowMs) { name -> name.endsWith(PART) && name.removeSuffix(PART) in inflight }
+    val look = index.look(dir(c), nowMs)
+    val kept = CallMessageList.prune(mutable.value, nowMs, look.lastMs).filter { File(dir(c), it.id + SEALED).exists() }
+    if (!commit(c, kept, nowMs, look) && !(freeExpired(c, nowMs, look) && commit(c, kept, nowMs, look))) return
+    val keep = kept.map { it.id + SEALED }.toSet() + "key.bin"
+    index.sweep(dir(c), keep, nowMs, look.uncountedMs) { name -> name.endsWith(PART) && name.removeSuffix(PART) in inflight }
+  }
+
+  /**
+   * The index can't be written, most likely because the storage is full. What is older than 30 days goes all the same:
+   * its row that stays behind in the index is dropped when it is read without its file. Nothing else goes. The new
+   * ages are only known here until the index is written. A restart before that goes back to the last ones written and
+   * their clock. True when that freed something.
+   */
+  private fun freeExpired(c: Context, nowMs: Long, look: SealedIndex.Look): Boolean {
+    val before = mutable.value.size
+    val left = CallMessageList.withoutExpired(mutable.value, nowMs, look.lastMs)
+    show(c, left)
+    index.looked(dir(c), nowMs, look, left.maxOfOrNull { it.uncountedMs } ?: 0L, rowsSaved = false)
+    return left.size < before
   }
 
   /** The index first: only once it is written do the files of rows that left go. False, and nothing changed, if it wasn't. */
-  private fun commit(c: Context, list: List<CallMessage>, nowMs: Long): Boolean {
-    if ((list != mutable.value || !File(dir(c), INDEX).exists()) && !write(c, list)) return false
+  private fun commit(c: Context, list: List<CallMessage>, nowMs: Long, look: SealedIndex.Look): Boolean {
+    if ((unwritten || list != mutable.value || !File(dir(c), INDEX).exists()) && !write(c, list)) return false
     show(c, list)
     // After the index, which has what this look found out about each message's age.
-    if (nowMs >= SavedRows.CLOCK_SET_MS) runCatching { replace(File(dir(c), CLOCK), nowMs.toString()) }
-        .onFailure { Log.w(TAG, "time of the last look not saved: ${it.javaClass.simpleName}") }
+    index.looked(dir(c), nowMs, look, list.maxOfOrNull { it.uncountedMs } ?: 0L, rowsSaved = true)
     return true
   }
 
   /** Someone watched or deleted a message: that counts here even while the index can't be written. */
   private fun save(c: Context, list: List<CallMessage>) {
-    if (list != mutable.value || !File(dir(c), INDEX).exists()) write(c, list)
+    if (unwritten || list != mutable.value || !File(dir(c), INDEX).exists()) write(c, list)
     show(c, list)
   }
 
@@ -250,26 +264,11 @@ internal object CallMessageStore {
   }
 
   private fun write(c: Context, list: List<CallMessage>): Boolean {
-    if (!index.mayWrite(dir(c))) return false
-    return runCatching { replace(File(dir(c), INDEX), CallMessageList.encode(list)) }
+    val written = index.mayWrite(dir(c)) && runCatching { SealedIndex.replace(File(dir(c), INDEX), CallMessageList.encode(list)) }
         .onFailure { Log.w(TAG, "message index not saved", it) }.isSuccess
+    unwritten = !written
+    return written
   }
-
-  /** There is always the old file or the whole new one. */
-  private fun replace(file: File, text: String) {
-    val temp = File(file.parentFile, file.name + ".tmp")
-    try {
-      FileOutputStream(temp).use { it.write(text.toByteArray()); it.fd.sync() }
-      if (!temp.renameTo(file)) throw java.io.IOException("rename failed")
-    } finally {
-      temp.delete()
-    }
-  }
-
-  /** The clock at the last look; before that was written down, when the index was last saved. */
-  private fun lastLook(c: Context): Long? =
-      runCatching { File(dir(c), CLOCK).takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull() }.getOrNull()
-          ?: File(dir(c), INDEX).lastModified().takeIf { it > 0L }
 
   /** Fails the upload once its time is up, whatever the sender's pace. */
   private class Deadline(private val out: CallMessageCrypto.Opener, private val atMs: Long) : OutputStream() {
