@@ -48,7 +48,7 @@ internal object MusicSleepDriver {
 
   /** Moon button / phone: arms [choice] from now ([MusicSleepChoice.OFF] cancels). */
   fun set(choice: MusicSleepChoice) =
-      YouTubeMusicEngine.dispatch(YtAction.SetSleep(MusicSleepPolicy.arm(choice, System.currentTimeMillis())))
+      YouTubeMusicEngine.dispatch(YtAction.SetSleep(MusicSleepPolicy.arm(choice, SystemClock.elapsedRealtime())))
 
   @MainThread
   private fun onTimer(timer: MusicSleepTimer?) {
@@ -67,7 +67,7 @@ internal object MusicSleepDriver {
     val timer = s.sleep ?: return
     val length = MusicV3NowPlaying.durationMs(s)
     val remaining = if (length > 0) length - MusicV3NowPlaying.livePositionMs(s, SystemClock.elapsedRealtime()) else null
-    when (val phase = MusicSleepPolicy.phase(timer, System.currentTimeMillis(), remaining)) {
+    when (val phase = MusicSleepPolicy.phase(timer, SystemClock.elapsedRealtime(), remaining)) {
       MusicSleepPhase.Waiting -> Unit
       is MusicSleepPhase.Fading -> if (s.isPlaying) fade(phase.fraction)
       MusicSleepPhase.Stop -> {
