@@ -55,6 +55,8 @@ internal class CcEngine(
   /** Registry answers so far by kind (null = refused or empty). */
   var parts: Map<CcProtocol.Kind, Any?> = emptyMap()
   var planResolved = false
+  /** The plan on screen is stored on this Portal. */
+  var planKept = true
   var calls: Map<String, CcCallInfo> = emptyMap()
   /** Waiting `camera/stream` answers by request key (engine thread only). */
   var streams: Map<String, (String?) -> Unit> = emptyMap()
