@@ -11,6 +11,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.util.Log
 import java.io.File
 import java.util.Calendar
@@ -22,8 +23,12 @@ internal object RemoteScenes {
   private const val TAG = "RemoteScenes"
   /** The planned time in a scene's alarm; missing in one armed by an older version. */
   internal const val EXTRA_PLANNED = "planned"
-  /** The alarm is inexact and may be some minutes late; one later than this was passed by a jump of the clock. */
+  /** The same moment by the clock that runs since the start of the Portal and that nobody can set. */
+  internal const val EXTRA_PLANNED_REAL = "planned_real"
+  /** This late a scene always runs. */
   internal const val LATE_MS = 10 * 60_000L
+  /** The alarm is inexact: when Android itself took this long to bring it, the scene still runs. */
+  internal const val HELD_BACK_MS = 60 * 60_000L
 
   fun validate(scenes: JSONArray): RemoteCompanionValidation = RemoteScenePolicy.validate(scenes) { id, values ->
     SettingsRegistry.domain(id)?.let { RemoteSnapshotPolicy.validateValues(it, values) } == true
@@ -86,8 +91,8 @@ internal object RemoteScenes {
     RemoteCompanionOperations.result(applied.isNotEmpty(), "source").put("source", step.optString("source").ifBlank { "folder" })
   }
 
-  private fun pending(c: Context, id: String, plannedMs: Long = 0L): PendingIntent = PendingIntent.getBroadcast(c, 0,
-      Intent(c, RemoteSceneReceiver::class.java).setAction("com.immortal.launcher.REMOTE_SCENE").setData(android.net.Uri.parse("immortal-scene://$id")).putExtra("id", id).putExtra(EXTRA_PLANNED, plannedMs),
+  private fun pending(c: Context, id: String, plannedMs: Long = 0L, plannedRealMs: Long = 0L): PendingIntent = PendingIntent.getBroadcast(c, 0,
+      Intent(c, RemoteSceneReceiver::class.java).setAction("com.immortal.launcher.REMOTE_SCENE").setData(android.net.Uri.parse("immortal-scene://$id")).putExtra("id", id).putExtra(EXTRA_PLANNED, plannedMs).putExtra(EXTRA_PLANNED_REAL, plannedRealMs),
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
   fun replace(c: Context, scenes: JSONArray) = synchronized(RemoteCompanionStore.mutationLock) {
@@ -110,33 +115,48 @@ internal object RemoteScenes {
   }
   fun rearm(c: Context, now: Long = System.currentTimeMillis()) {
     val scenes = RemoteCompanionStore.scenes(c)
-    val alarm = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
     val ids = mutableSetOf<String>()
     var damaged = 0
     // Each scene alone: a damaged one keeps none of the others from running. Of two with one id the first counts.
     for (i in 0 until scenes.length()) {
       val scene = scenes.optJSONObject(i)
       if (scene == null || !ids.add(scene.optString("id")) || !validate(JSONArray().put(scene)).valid) { damaged++; continue }
-      val schedule = scene.optJSONObject("schedule") ?: continue
-      if (!schedule.optBoolean("enabled")) continue
-      val at = nextTime(schedule, now)
-      alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(c, scene.getString("id"), at))
+      arm(c, scene, now)
     }
     if (damaged > 0) Log.w(TAG, "$damaged of ${scenes.length()} saved scenes are damaged and were not armed")
   }
 
+  /** Arms the next time of [scene], a valid one, if it has a schedule that is on. */
+  private fun arm(c: Context, scene: JSONObject, now: Long) {
+    val schedule = scene.optJSONObject("schedule")?.takeIf { it.optBoolean("enabled") } ?: return
+    val at = nextTime(schedule, now)
+    (c.getSystemService(Context.ALARM_SERVICE) as AlarmManager).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at,
+        pending(c, scene.getString("id"), at, SystemClock.elapsedRealtime() + (at - now)))
+  }
+
   /**
-   * The alarm of scene [id], planned for [plannedMs] (null: not known), arrived: arms the next one, and runs the scene
-   * unless that time is long past. An alarm ahead of its time means the clock was set back: the one just armed runs it.
+   * The alarm of scene [id], planned for [plannedMs] (null: not known), arrived: arms its next one, and runs the scene
+   * unless that time is long past ([inTime]). An alarm ahead of its time means the clock was set back: the one just
+   * armed runs it. The other scenes keep their alarms: one that Android still holds back would move to its next day.
    */
-  internal fun arrived(c: Context, id: String, plannedMs: Long?, now: Long = System.currentTimeMillis(),
+  internal fun arrived(c: Context, id: String, plannedMs: Long?, plannedRealMs: Long?, now: Long = System.currentTimeMillis(),
                        run: (JSONObject) -> Unit = { start(c, it, scheduled = true) }) {
     val scenes = RemoteCompanionStore.scenes(c)
     val scene = (0 until scenes.length()).mapNotNull { scenes.optJSONObject(it) }.firstOrNull { it.optString("id") == id } ?: return
     if (scene.optJSONObject("schedule")?.optBoolean("enabled") != true) return
-    rearm(c, now)
-    if (plannedMs == null || now - plannedMs in 0..LATE_MS) run(scene)
+    if (validate(JSONArray().put(scene)).valid) arm(c, scene, now)
+    if (plannedMs == null || inTime(now - plannedMs, plannedRealMs?.let { SystemClock.elapsedRealtime() - it })) run(scene)
     else Log.i(TAG, "a scene was left out: its alarm was planned ${(now - plannedMs) / 60_000L} min before now")
+  }
+  /**
+   * Whether a scene still runs [lateMs] after its time. Beyond [LATE_MS] it depends on why: [realLateMs], the lateness
+   * by the clock nobody can set, is as large when Android held the alarm back, and much smaller when the clock jumped.
+   * It is null when not known. A restart begins that clock anew, so it then reads as a jump.
+   */
+  internal fun inTime(lateMs: Long, realLateMs: Long?): Boolean = when {
+    lateMs < 0L -> false
+    lateMs <= LATE_MS -> true
+    else -> realLateMs != null && lateMs <= HELD_BACK_MS && lateMs - realLateMs <= LATE_MS
   }
   internal fun nextTime(schedule: JSONObject, now: Long = System.currentTimeMillis()): Long {
     val days = schedule.getJSONArray("days")
@@ -162,6 +182,7 @@ class RemoteSceneReceiver : BroadcastReceiver() {
     if (intent.action != "com.immortal.launcher.REMOTE_SCENE") return
     val id = intent.getStringExtra("id") ?: return
     val planned = intent.getLongExtra(RemoteScenes.EXTRA_PLANNED, 0L).takeIf { it > 0L }
-    runCatching { RemoteScenes.arrived(context, id, planned) }
+    val plannedReal = intent.getLongExtra(RemoteScenes.EXTRA_PLANNED_REAL, 0L).takeIf { it > 0L }
+    runCatching { RemoteScenes.arrived(context, id, planned, plannedReal) }
   }
 }
