@@ -22,19 +22,30 @@ class PhotoFrameAgendaTest {
   private fun good(vararg events: CalendarFeed.Event): CalendarFeed.Result = CalendarFeed.Result(events.toList())
 
   @Test fun failuresWaitLongerEachTimeAndTheNetworkStartsThemOver() {
-    var agenda = PhotoFrameAgenda("a").after(good(lunch))
+    var agenda = PhotoFrameAgenda("a").after(good(lunch), 0L)
     assertEquals(30 * minute, agenda.waitMs(30 * minute))
-    val waits = (1..6).map { agenda = agenda.after(failed); agenda.waitMs(30 * minute) / minute }
+    val waits = (1..6).map { agenda = agenda.after(failed, 0L); agenda.waitMs(30 * minute) / minute }
     assertEquals(listOf(1L, 2L, 4L, 8L, 15L, 15L), waits)
     agenda = agenda.networkReturned()
     assertTrue("still not read", agenda.unavailable)
-    assertEquals(minute, agenda.after(failed).waitMs(30 * minute))
+    assertEquals(minute, agenda.after(failed, 0L).waitMs(30 * minute))
     assertEquals(listOf(lunch), agenda.events)
-    assertEquals("the reader's own saved events count", listOf(dinner), agenda.after(failed.copy(events = listOf(dinner))).events)
+    assertEquals("the reader's own saved events count", listOf(dinner), agenda.after(failed.copy(events = listOf(dinner)), 0L).events)
+  }
+
+  @Test fun keptEventsGoADayAfterTheLastGoodRead() {
+    val day = 24 * 60 * minute
+    val good = PhotoFrameAgenda("a").after(good(lunch), 5 * minute)
+    val almost = good.after(failed, 5 * minute + day - 1)
+    assertEquals(listOf(lunch), almost.events)
+    assertEquals("failures don't renew it", emptyList<CalendarFeed.Event>(), almost.after(failed, 5 * minute + day).events)
+    val saved = PhotoFrameAgenda("a").after(failed.copy(events = listOf(dinner)), 0L)
+    assertEquals(listOf(dinner), saved.events)
+    assertEquals("the reader dropped its own", emptyList<CalendarFeed.Event>(), saved.after(failed, minute).events)
   }
 
   @Test fun anotherCalendarStartsEmpty() {
-    val agenda = PhotoFrameAgenda("a").after(good(lunch))
+    val agenda = PhotoFrameAgenda("a").after(good(lunch), 0L)
     assertEquals(agenda, agenda.of("a"))
     assertEquals(emptyList<CalendarFeed.Event>(), agenda.of("b").events)
     assertNull(agenda.of("b").emptyText(now))
@@ -97,6 +108,16 @@ class PhotoFrameAgendaTest {
     rig.readCalendar()
     rig.advance(minute)
     assertEquals("and the waits begin again", 1, rig.readsOut())
+  }
+
+  @Test fun aNetworkThatCameAndWentWhileTheFrameWasDarkIsAnsweredOnce() = frame { rig ->
+    rig.readCalendar()
+    rig.hostActive(false)
+    repeat(5) { NetworkReturns.note() }
+    rig.advance(0)
+    assertEquals("not while dark", 0, rig.readsOut())
+    rig.hostActive(true); rig.advance(0)
+    assertEquals(1, rig.readsOut())
   }
 
   @Test fun theAnswerOfTheFormerCalendarIsDropped() = frame { rig ->

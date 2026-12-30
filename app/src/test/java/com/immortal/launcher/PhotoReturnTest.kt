@@ -12,6 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.Mockito
 
 /** The household's own photos come back when they couldn't be read at the start, e.g. because Wi-Fi came up later. */
 class PhotoReturnTest {
@@ -49,6 +50,25 @@ class PhotoReturnTest {
     back.tookOver(24 * minute)
     back.standsIn(5 * hour)
     assertEquals("they were fine for hours", 1L, waits(back, 5 * hour, 1).single())
+  }
+
+  @Test fun photosThatKeepCrashingTheSlideshowWaitLongerEachTime() {
+    val back = PhotoReturn()
+    var now = 0L
+    val waits = (1..5).map {
+      back.standsIn(now, crashed = true)
+      assertFalse("the network was not what was missing", back.networkReturned(now))
+      val wait = waits(back, now, 1).single()
+      back.tookOver(now + wait * minute)
+      now += wait * minute + 2 * hour // They ran for two hours each time.
+      wait
+    }
+    assertEquals(listOf(1L, 2L, 5L, 15L, 15L), waits)
+    back.standsIn(now + 24 * hour, crashed = true)
+    assertEquals("a whole day without a crash", 1L, waits(back, now + 24 * hour, 1).single())
+    back.tookOver(now + 25 * hour)
+    back.standsIn(now + 26 * hour)
+    assertTrue("an outage", back.networkReturned(now + 26 * hour))
   }
 
   @Test fun onlyAChosenSourceOfPhotosIsAskedAgain() {
@@ -114,6 +134,49 @@ class PhotoReturnTest {
       rig.advance(minute)
       assertEquals("nobody asks any more", 5, rig.discoveries.size)
       assertTrue("no links in the log", rig.out.none { it.contains("log ") && it.contains(".test") })
+    }
+  }
+
+  @Test fun aSlowStartOfTheFoundPhotosIsNotInterrupted() = withoutAlbum { rig ->
+    rig.advance(minute)
+    rig.answer(trip)
+    assertEquals("the start is out", 3, rig.discoveries.size)
+    NetworkReturns.note()
+    rig.advance(5 * minute - 1)
+    assertEquals("nothing cuts it off", 3, rig.discoveries.size)
+    rig.advance(1)
+    assertEquals("it hangs", 4, rig.discoveries.size)
+    rig.answer(trip)
+    assertEquals(5, rig.discoveries.size)
+    NetworkReturns.note(); rig.advance(0)
+    rig.answer(null)
+    rig.advance(minute)
+    assertEquals("a start that failed is asked about again soon", 6, rig.discoveries.size)
+  }
+
+  @Test fun aShareThatStartsTwiceKeepsOneConnection() {
+    var up = false
+    Mockito.mockConstruction(SmbSource::class.java) { smb, _ ->
+      Mockito.`when`(smb.connect()).thenAnswer { up }
+      Mockito.`when`(smb.listImages(Mockito.anyInt())).thenReturn(listOf("a.jpg", "b.jpg"))
+      Mockito.`when`(smb.photoCacheKey(Mockito.anyString())).thenAnswer { it.getArgument<String>(0) }
+    }.use { shares ->
+      val rig = PhotoFrameGoldenRig(mapOf("mode" to ScreensaverConfig.MODE_SMART, "source" to ScreensaverConfig.SOURCE_SMB,
+          "smb_host" to "nas.test", "smb_share" to "photos"))
+      try {
+        rig.create(); rig.buildQuietly(); rig.start(); rig.deliver()
+        rig.drain("io"); rig.advance(0)
+        up = true
+        // The share answers, but its start hangs for longer than the next question waits.
+        val started = listOf(minute, 5 * minute).map { wait ->
+          rig.advance(wait)
+          rig.runDiscovery(); rig.advance(0)
+          shares.constructed().last()
+        }
+        rig.drain("io"); rig.advance(0)
+        Mockito.verify(started[0], Mockito.timeout(5_000)).close() // On a thread of its own.
+        Mockito.verify(started[1], Mockito.never()).close()
+      } finally { rig.close() }
     }
   }
 

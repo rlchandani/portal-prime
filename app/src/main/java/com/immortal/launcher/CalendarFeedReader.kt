@@ -127,8 +127,8 @@ internal class CalendarFeedReader(
     return true
   }
 
-  private companion object {
-    const val MAX_BYTES = 262_144
+  companion object {
+    private const val MAX_BYTES = 262_144
     const val MAX_AGE_MILLIS = 24 * 60 * 60 * 1_000L
   }
 }

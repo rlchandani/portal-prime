@@ -18,6 +18,7 @@ import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
@@ -790,6 +791,7 @@ class PhotoFrameController(
                     }
                     if (paths.size >= PhotoTurns.SHARE_PHOTOS) readTurnsSoon()
                     leaveWebFeed()
+                    smbSource?.takeIf { it !== connected }?.let(::closeSmbSourceAsync)
                     smbSource = connected
                     remoteUrls = PhotoFrameDeck.ordered(paths, source.shuffle)
                     remoteFetch = { p, edge -> fetchSmbImage(connected, p, edge) }
@@ -1338,6 +1340,7 @@ class PhotoFrameController(
     Log.w(TAG, "screensaver renderer gone; continuing with native photos")
     if (stopped || webView !== v) { runCatching { (v.parent as? android.view.ViewGroup)?.removeView(v); v.destroy() }; return true }
     if (engineActive) retireLegacyEngine() else retireWebView()
+    ownPhotosCrashed = true
     ui.post { startWeb() }
     return true
   }
@@ -2224,18 +2227,22 @@ class PhotoFrameController(
     if (stopped || read != calendarReads) return
     // Another calendar was chosen while this read was out.
     if (prefs.household().calendarUrl != settings.calendarUrl) { refreshCalendar.run(); return }
-    calendar.agenda = calendar.agenda.after(result)
+    calendar.agenda = calendar.agenda.after(result, SystemClock.elapsedRealtime())
     renderCalendar()
     if (!calendar.agenda.unavailable) { endCalendarWatch(); return }
     ui.removeCallbacks(refreshCalendar)
     ui.postDelayed(refreshCalendar, calendar.agenda.waitMs(calendarRefreshMs))
     if (stopCalendarWatch == null) stopCalendarWatch = NetworkReturns.listen {
-      ui.post {
-        if (stopped || stopCalendarWatch == null) return@post
-        calendar.agenda = calendar.agenda.networkReturned()
-        refreshCalendar.run()
-      }
+      // Once, however often the network came and went while the host was away.
+      ui.removeCallbacks(calendarNetworkBack)
+      ui.post(calendarNetworkBack)
     }
+  }
+
+  private val calendarNetworkBack = Runnable {
+    if (stopped || stopCalendarWatch == null) return@Runnable
+    calendar.agenda = calendar.agenda.networkReturned()
+    refreshCalendar.run()
   }
 
   private fun endCalendarWatch() {
@@ -2687,22 +2694,37 @@ class PhotoFrameController(
   /** Set while the built-in photos stand in; ends the wait for the network. */
   private var stopReturnWatch: (() -> Unit)? = null
   private val askOwnPhotos = Runnable { askForOwnPhotos() }
+  /** The own photos were found and their start is out: a question now would end it, or start them twice. */
+  private var ownPhotosStarting = false
+  /** What the built-in photos stand in for took the slideshow's web page down. */
+  private var ownPhotosCrashed = false
+  private val ownPhotosNetworkBack = Runnable {
+    val back = photoReturn
+    if (stopped || stopReturnWatch == null || back == null) return@Runnable
+    if (!back.networkReturned(clock.uptimeMs()) || ownPhotosStarting) return@Runnable
+    ui.removeCallbacks(askOwnPhotos)
+    askForOwnPhotos()
+  }
 
   private fun awaitOwnPhotos() {
+    val crashed = ownPhotosCrashed
+    ownPhotosCrashed = false
     val source = chosenSource?.first ?: return
     if (!PhotoReturn.isFor(source)) return
     sourceRefresh?.let { ui.removeCallbacks(it) }
     sourceRefresh = null
-    if (stopReturnWatch != null) return // Asking already; the own photos were listed but not shown.
     val back = photoReturn ?: PhotoReturn().also { photoReturn = it }
-    back.standsIn(clock.uptimeMs())
-    stopReturnWatch = NetworkReturns.listen {
-      ui.post {
-        if (stopped || stopReturnWatch == null) return@post
-        back.networkReturned(clock.uptimeMs())
-        ui.removeCallbacks(askOwnPhotos)
-        askForOwnPhotos()
+    if (stopReturnWatch != null) { // Asking already.
+      if (ownPhotosStarting) { // They were found, but the start failed.
+        ownPhotosStarting = false
+        askAgainIn(back.nextWaitMs(clock.uptimeMs()))
       }
+      return
+    }
+    back.standsIn(clock.uptimeMs(), crashed)
+    stopReturnWatch = NetworkReturns.listen {
+      ui.removeCallbacks(ownPhotosNetworkBack)
+      ui.post(ownPhotosNetworkBack)
     }
     ui.postDelayed(askOwnPhotos, back.nextWaitMs(clock.uptimeMs()))
   }
@@ -2711,6 +2733,7 @@ class PhotoFrameController(
   private fun askForOwnPhotos() {
     val (source, feedRoute) = chosenSource ?: return
     val back = photoReturn ?: return
+    ownPhotosStarting = false
     if (stopped || !webFeedActive) return
     // A viewer holding or adjusting a photo keeps it.
     fun held(): Boolean = (paused || viewerControls.isEditing).also { if (it) askAgainIn(PhotoReturn.MINUTE_MS) }
@@ -2721,9 +2744,11 @@ class PhotoFrameController(
         onResult = { found ->
           ui.post {
             if (stopped || !webFeedActive || held()) return@post
-            // Also after a good answer: only [leaveWebFeed] ends the questions.
-            askAgainIn(back.nextWaitMs(clock.uptimeMs()))
-            if (found == true) startSource(source, feedRoute)
+            // Also after a good answer: only [leaveWebFeed] ends the questions. But a slow start gets its time.
+            val wait = back.nextWaitMs(clock.uptimeMs())
+            ownPhotosStarting = found == true
+            askAgainIn(if (ownPhotosStarting) maxOf(wait, PhotoReturn.START_MS) else wait)
+            if (ownPhotosStarting) startSource(source, feedRoute)
           }
         })
   }
@@ -2817,6 +2842,7 @@ class PhotoFrameController(
   private fun leaveWebFeed() {
     if (!webFeedActive) return
     webFeedActive = false
+    ownPhotosStarting = false
     stopReturnWatch?.let { stopWatch ->
       stopWatch()
       stopReturnWatch = null
