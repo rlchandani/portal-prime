@@ -74,6 +74,25 @@ class MemoryRuntimeTest {
     assertTrue(store.saved.getValue(house).facts.isEmpty())
   }
 
+  @Test fun aScopeForgottenOnTheMainThreadIsGoneAtOnceAndFromTheDiskWithTheNextFlush() {
+    remember()
+    store.runtime.recordUsage { it.record(house, "jarvis", NOW, ZoneOffset.UTC) }
+    store.runTimers()
+    val saves = store.saves
+    store.runtime.forgetScopeInMemory(house)
+    assertTrue(store.runtime.profile(house).facts.isEmpty())
+    assertEquals("nothing is written on this thread", saves, store.saves)
+    store.runtime.flush()
+    assertEquals(MemoryProfile(house, pausedMs = NOW, forgotAllMs = NOW), store.saved[house])
+    assertTrue(store.usage.buckets.isEmpty())
+  }
+
+  @Test fun aWriteUnderWayDoesNotBringBackAScopeForgottenInMemory() {
+    forgetDuringAWrite { store.runtime.forgetScopeInMemory(house) }
+    store.runtime.flush()
+    assertTrue(store.saved.getValue(house).facts.isEmpty())
+  }
+
   @Test fun aWriteUnderWayDoesNotSurviveForgettingEverything() {
     forgetDuringAWrite { store.runtime.forgetAll() }
     assertTrue(store.saved.isEmpty())

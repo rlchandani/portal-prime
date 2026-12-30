@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import com.immortal.launcher.youtube.YtKeystoreSecureStore
+import com.immortal.launcher.youtube.replaceWith
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
@@ -207,6 +208,29 @@ class SealingKeysTest {
     assertTrue(source.created.isEmpty())
     store().saveRemoved(null)
     assertTrue(folder.root.list().isNullOrEmpty())
+  }
+
+  // --- a power cut -------------------------------------------------------------------------------------
+
+  @Test fun theNewFileIsWholeOnTheDiskBeforeItReplacesTheOldOne() {
+    file.writeText("old")
+    var flushed = 0
+    file.replaceWith("newer".toByteArray()) { out ->
+      flushed++
+      out.fd.sync() // still open
+      assertEquals("newer", File(folder.root, "one.bin.tmp").readText())
+      assertEquals("old", file.readText())
+    }
+    assertEquals(1, flushed)
+    assertEquals("newer", file.readText())
+    assertEquals(listOf("one.bin"), folder.root.list()?.toList())
+  }
+
+  @Test fun aFailedFlushKeepsTheOldFileAndLeavesNoOther() {
+    file.writeText("old")
+    assertThrows(IOException::class.java) { file.replaceWith("newer".toByteArray()) { throw IOException("no space") } }
+    assertEquals("old", file.readText())
+    assertEquals(listOf("one.bin"), folder.root.list()?.toList())
   }
 
   // --- sealing -----------------------------------------------------------------------------------------
