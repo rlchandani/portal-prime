@@ -314,6 +314,7 @@ private fun EditableTextRow(label: String, value: String, onChange: (String) -> 
   val pageActive = LocalApprovedLauncherPageActive.current
   var editing by remember { mutableStateOf(false) }
   var draft by remember { mutableStateOf(value) }
+  var opened by remember { mutableStateOf(value) }
   LaunchedEffect(pageActive) {
     if (!pageActive) {
       editing = false
@@ -324,6 +325,7 @@ private fun EditableTextRow(label: String, value: String, onChange: (String) -> 
   NavRow(label, value = value.ifBlank { "Not set" }) {
     if (pageActive) {
       draft = value
+      opened = value
       editing = true
     }
   }
@@ -336,7 +338,7 @@ private fun EditableTextRow(label: String, value: String, onChange: (String) -> 
     Row(Modifier.padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       ActionPill("Save") {
         if (editing && pageActive) {
-          onChange(draft)
+          if (!SettingDraft.untouched(draft, opened)) onChange(draft)
           dismiss()
         }
       }

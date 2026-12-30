@@ -65,6 +65,7 @@ internal fun ApprovedClockTimeSetting(
         ApprovedSettingsDialog(title, onDismiss = { open = false }, help = help) {
             // Allocate the selector and draft only while the dialog is visible.
             val clock = rememberTimePickerState(value / 60, value % 60, is24Hour = true)
+            val opened = remember { value }
             var keyboard by remember { mutableStateOf(false) }
             var draft by remember { mutableStateOf(ClockTimeDraft.fromMinutes(value)) }
             var error by remember { mutableStateOf<String?>(null) }
@@ -128,7 +129,7 @@ internal fun ApprovedClockTimeSetting(
                             val chosen = if (keyboard) draft.totalMinutesOrNull() else clock.hour * 60 + clock.minute
                             if (chosen == null) error = draft.errorOrNull()
                             else {
-                                applyNow(chosen)
+                                if (!SettingDraft.wouldUndo(chosen, opened, value)) applyNow(chosen)
                                 open = false
                             }
                         }

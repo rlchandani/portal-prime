@@ -290,10 +290,7 @@ internal fun <S> SettingControl(
             }
             NativeSettingsEditor.TEXT -> {
                 val s = spec as StringSpec<S>
-                ApprovedStringSetting(s, s.get(snapshot), help,
-                    preserveUneditedDraft = domainId == "fleet" && s.key == "name") {
-                    onApply(s.key, it)
-                }
+                ApprovedStringSetting(s, s.get(snapshot), help) { onApply(s.key, it) }
             }
             NativeSettingsEditor.NAVIGATION -> {
                 val s = spec as NavSpec<S>
@@ -354,6 +351,7 @@ internal fun <S> ApprovedIntDialog(spec: IntSpec<S>, value: Int, help: String?, 
     onDismiss: () -> Unit, onApply: (Int) -> Unit) {
     // Composed only while open: a value saved elsewhere meanwhile must not replace the number being entered.
     var draft by remember { mutableStateOf(value.toString()) }
+    val opened = remember { value }
     var error by remember { mutableStateOf<String?>(null) }
     ApprovedSettingsDialog(title, onDismiss = onDismiss, help = help) {
         if (spec.asText) {
@@ -382,7 +380,7 @@ internal fun <S> ApprovedIntDialog(spec: IntSpec<S>, value: Int, help: String?, 
                     // Wrapping is advertised by the spec; normalize only a wrapping draft.
                     val range = spec.max - spec.min + 1
                     val chosen = if (spec.wrap) Math.floorMod(number - spec.min, range) + spec.min else number
-                    onApply(chosen)
+                    if (!SettingDraft.wouldUndo(chosen, opened, value)) onApply(chosen)
                     onDismiss()
                 }
             }
@@ -393,12 +391,9 @@ internal fun <S> ApprovedIntDialog(spec: IntSpec<S>, value: Int, help: String?, 
 
 /** Scalar strings use a dialog. Atomic credential forms still use their original Activities. */
 @Composable
-private fun <S> ApprovedStringSetting(spec: StringSpec<S>, value: String, help: String?,
-    preserveUneditedDraft: Boolean = false, onApply: (String) -> Unit) {
+private fun <S> ApprovedStringSetting(spec: StringSpec<S>, value: String, help: String?, onApply: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    val openingValue = remember(open) { value }
-    // Only device-name drafts opt in; saved updates must not replace text being edited.
-    var draft by remember(open, if (preserveUneditedDraft) null else value) { mutableStateOf(if (spec.secret) "" else value) }
+    val draft = rememberSettingDraft(open, value, spec.secret)
     var error by remember(open) { mutableStateOf<String?>(null) }
     NavRow(spec.title, if (spec.secret) { if (value.isBlank()) "Not set" else "Entered" } else value.ifBlank { "Not set" }) {
         open = true
@@ -406,7 +401,7 @@ private fun <S> ApprovedStringSetting(spec: StringSpec<S>, value: String, help: 
     if (open) {
         ApprovedSettingsDialog(spec.title, onDismiss = { open = false }, help = help) {
             OutlinedTextField(
-                value = draft, onValueChange = { draft = it; error = null }, singleLine = true,
+                value = draft.text, onValueChange = { draft.text = it; error = null }, singleLine = true,
                 colors = iosTextFieldColors(), textStyle = TextStyle(fontSize = 26.sp, color = IosLabel),
                 visualTransformation = if (spec.secret) PasswordVisualTransformation() else VisualTransformation.None,
                 placeholder = { Text(if (spec.secret) "Enter a new value" else spec.title) },
@@ -415,14 +410,11 @@ private fun <S> ApprovedStringSetting(spec: StringSpec<S>, value: String, help: 
             error?.let { Text(it, color = IosRed, fontSize = Sizes.rowSub) }
             Row(Modifier.padding(top = 24.dp)) {
                 ActionPill("Save") {
-                    if (preserveUneditedDraft && draft.trim() == openingValue.trim()) {
-                        // Saving an untouched dialog must not overwrite a newer companion rename.
-                        open = false
-                    } else if ((spec.secret && draft.isBlank()) || spec.applyWhen(draft)) {
-                        // A blank secret is the registry's "keep existing" operation.
-                        if (!spec.secret || draft.isNotBlank()) onApply(draft)
-                        open = false
-                    } else error = "Enter a valid value for ${spec.title.lowercase()}."
+                    when (draft.save(spec.applyWhen)) {
+                        SettingDraft.Save.KEEP_STORED -> open = false
+                        SettingDraft.Save.APPLY -> { onApply(draft.text); open = false }
+                        SettingDraft.Save.INVALID -> error = "Enter a valid value for ${spec.title.lowercase()}."
+                    }
                 }
                 ApprovedSettingsTextButton("Cancel") { open = false }
             }
