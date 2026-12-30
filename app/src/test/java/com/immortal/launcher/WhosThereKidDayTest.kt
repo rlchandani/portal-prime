@@ -1,14 +1,20 @@
 package com.immortal.launcher
 
+import android.content.Context
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.mockito.Mockito
+import java.io.File
 import java.io.IOException
 
 /** A child's own Home: every chore, an honest "all done", and the routines that matter now. */
 class WhosThereKidDayTest {
+  @get:Rule val folder = TemporaryFolder()
   private val today = ChoreFixtures.MONDAY
   private val mia = ChoreFixtures.mia
 
@@ -44,7 +50,7 @@ class WhosThereKidDayTest {
     assertEquals("2 to do", WhosThereKidDay.summary(items(two)))
     assertEquals("1 to do", WhosThereKidDay.summary(items(two.ticked(2))))
     val waiting = two.ticked(1).ticked(2)
-    assertEquals(WhosThereKidDay.ALL_WAITING, WhosThereKidDay.summary(items(waiting)))
+    assertEquals(WhosThereKidDay.WAITING, WhosThereKidDay.summary(items(waiting)))
     val approved = ChoreFixtures.ok(ChoreOps.approve(waiting, "tick02", ChoreLimits.PHONE))
     assertEquals(WhosThereKidDay.ALL_DONE, WhosThereKidDay.summary(items(approved)))
   }
@@ -60,6 +66,51 @@ class WhosThereKidDayTest {
     val after = before.ticked(1)
     assertEquals(listOf(1, 2, 3), ids(WhosThereKidDay.arrange(items(after), order)))
     assertEquals(listOf(2, 3, 1), ids(arranged(after)))
+  }
+
+  @Test fun aNewVisitDayOrChildSortsAgainAndNothingElseDoes() {
+    val visits = WhosThereKidDay.VisitOrder()
+    fun shown(s: ChoreState, day: Int, visit: Int, kid: String = mia.id) = ids(visits.arrange(kid, day, visit, items(s, day)))
+    val before = chores(3)
+    val after = before.ticked(1)
+    assertEquals(listOf(1, 2, 3), shown(before, today, 1))
+    assertEquals(listOf(1, 2, 3), shown(after, today, 1))
+    assertEquals(listOf(2, 3, 1), shown(after, today, 2))
+    assertEquals("Taken back in the same visit", listOf(2, 3, 1), shown(before, today, 2))
+    assertEquals(listOf(1, 2, 3), shown(after, today + 1, 2))
+    assertEquals(listOf(1, 3, 2), shown(before.ticked(2, today + 1), today + 1, 2, kid = "another"))
+  }
+
+  @Test fun eachChildSeesTheirOwnChoresAndAnyoneChoresNobodyTook() {
+    val leo = ChoreFixtures.leo
+    val s = ChoreState(listOf(mia, leo).associateBy { it.id }, listOf(chore(1), chore(2).copy(kid = leo.id), chore(3).copy(kid = null),
+        chore(4).copy(kid = null)).associateBy { it.id })
+    fun row(state: ChoreState, name: String) = WhosThereKidDay.chores(state, today, name)?.items ?: error("no row")
+    assertEquals(listOf(1, 3, 4), ids(row(s, "Mia")))
+    assertEquals(listOf(2, 3, 4), ids(row(s, "Leo")))
+
+    val taken = ChoreFixtures.tick(s, "chore03", leo.id, today, "leos")
+    assertEquals("Leo took it", listOf(1, 4), ids(WhosThereKidDay.arrange(row(taken, "Mia"), WhosThereKidDay.order(row(s, "Mia")))))
+    assertEquals("2 to do", WhosThereKidDay.summary(row(taken, "Mia")))
+    assertEquals(listOf(2, 4, 3), ids(row(taken, "Leo").let { WhosThereKidDay.arrange(it, WhosThereKidDay.order(it)) }))
+  }
+
+  @Test fun aTapOnAnApprovedChoreSaysTheParentSaidYes() {
+    val waiting = state(chore(1, needsOk = true)).ticked(1)
+    assertNull("A waiting one can be taken back", WhosThereKidDay.tapMessage { ChoreOps.undo(waiting, "tick01", ChoreFixtures.LIVING) })
+    val approved = ChoreFixtures.ok(ChoreOps.approve(waiting, "tick01", ChoreLimits.PHONE))
+    assertEquals(WhosThereKidDay.PARENT_SAID_YES,
+        WhosThereKidDay.tapMessage { ChoreOps.undo(approved, "tick01", ChoreFixtures.LIVING) })
+  }
+
+  @Test fun choresThatCouldNotBeReadAreNotCalledMissing() {
+    val context = Mockito.mock(Context::class.java)
+    Mockito.`when`(context.filesDir).thenReturn(folder.root)
+    assertFalse(ChoreStore.lostSome(context))
+    assertTrue(WhosThereKidDay.noChild("Mia", ChoreStore.lostSome(context)).startsWith("Add Mia to Chores"))
+    File(folder.root, "household_chores.json.unreadable").writeText("{")
+    assertTrue(ChoreStore.lostSome(context))
+    assertTrue(WhosThereKidDay.noChild("Mia", ChoreStore.lostSome(context)).startsWith("Couldn't read the saved chores"))
   }
 
   @Test fun aNewChoreGoesToTheEndAndARemovedOneLeavesNoHole() {
