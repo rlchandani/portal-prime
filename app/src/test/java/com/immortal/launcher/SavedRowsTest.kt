@@ -168,6 +168,22 @@ class SavedRowsTest {
     }
   }
 
+  @Test fun `rooms and calls before a break are kept`() {
+    val rooms = listOf(CallPeer("22222222-2222-2222-2222-222222222222", "Kitchen", 5, favourite = true))
+    val cut = CallPeerCodec.encode(rooms).dropLast(1) + ",{\"id\":\"3333"
+    assertEquals(SavedRows.Read(rooms, true), CallPeerCodec.read(cut))
+    assertEquals(rooms, CallPeerCodec.decode(cut))
+    assertEquals(SavedRows.Read(rooms, false), CallPeerCodec.read(CallPeerCodec.encode(rooms)))
+    assertTrue(CallHistory.read("[{\"i\":\"bad\"}]").damaged)
+    assertFalse(CallHistory.read(null).damaged)
+    val store = Store("hearthpane_calling_data", "peers", cut)
+    store.logged { log ->
+      repeat(2) { SavedRows.keepDamagedText(store.prefs, "peers", "Test", CallPeerCodec::read) }
+      assertEquals(cut, store.aside())
+      assertFalse(log.single(), log.single().contains("Kitchen"))
+    }
+  }
+
   private class Store(file: String, private val key: String, raw: String) {
     val prefs = ScreensaverTestPrefs(mapOf(key to raw))
     val context: Context = Mockito.mock(Context::class.java)

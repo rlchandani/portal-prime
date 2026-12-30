@@ -72,10 +72,10 @@ internal object CallHistory {
         .put("r", e.reason.wire).put("t", e.atMs).put("ms", e.durationMs).put("s", e.seen)
   }).toString()
 
-  fun decode(raw: String?): List<CallHistoryEntry> {
-    val arr = runCatching { JSONArray(raw ?: "[]") }.getOrNull() ?: return emptyList()
-    return (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::entry) }.distinctBy { it.id }.take(CAPACITY)
-  }
+  fun decode(raw: String?): List<CallHistoryEntry> = read(raw).rows.distinctBy { it.id }.take(CAPACITY)
+
+  /** Every call that can be read; a damaged entry costs only itself. */
+  fun read(raw: String?): SavedRows.Read<CallHistoryEntry> = SavedRows.read(raw, ::entry)
 
   private fun entry(o: JSONObject): CallHistoryEntry? {
     val id = o.optString("i").takeIf(CallWire::isCallId) ?: return null
