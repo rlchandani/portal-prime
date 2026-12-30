@@ -64,9 +64,13 @@ internal class HaDashboardController(context: Context, private val scope: Corout
   suspend fun poll() {
     if (!HaConfig.isConfigured(app)) { state = HaDashboardState.NotConfigured; return }
     if (state == HaDashboardState.NotConfigured) state = HaDashboardState.Loading
-    while (true) {
-      refresh()
-      delay(POLL_MS)
+    try {
+      while (true) {
+        refresh()
+        delay(POLL_MS)
+      }
+    } finally {
+      histories.want(emptyList()) // the page is covered or left: what waits is asked for by the next refresh
     }
   }
 
