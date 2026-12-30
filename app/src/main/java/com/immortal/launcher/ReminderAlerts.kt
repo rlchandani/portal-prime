@@ -9,6 +9,8 @@ package com.immortal.launcher
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import java.util.TimeZone
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,6 +49,7 @@ internal object ReminderAlerts {
     app = c
     announced = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(KEY, emptySet()).orEmpty().toSet()
     check()
+    Log.i(StartupTimes.TAG, "startup_alerts since_process_ms=${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()}")
   }
 
   /** Store listener: a new or edited due time re-arms; a reminder done elsewhere clears its banner. */
