@@ -53,6 +53,8 @@ internal object StartupPrefsWarmup {
       "immortal_news_source",
       // So does the Calendar card.
       "immortal_calendar_week",
+      // The place beside the greeting reads it in the first frame.
+      "immortal_tomorrow_card",
   )
 
   @Volatile private var started = false

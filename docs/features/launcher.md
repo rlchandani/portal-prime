@@ -35,6 +35,11 @@ and is fully navigable by remote on the [Portal TV](portal-tv.md).
   marked private always shows as "Private" with only its time. Marked private means: its title starts with the word
   "Private" or a 🔒, or has the tag `#private`, in capitals or not. A calendar app's own "private" setting is not read.
   The card itself still shows these titles.
+- **Tomorrow card in the evening** (**Settings → Home Screen**, off by default, Experimental, per Portal) shows a
+  "Tomorrow" card beside the greeting from 18:00 to 23:00. A tap opens tomorrow's events, the high, low and chance of
+  rain, and the first alarm that will ring (a skipped one is left out). Nothing is asked from the internet until then. The
+  X hides it for that evening. An event marked private shows only its time. The card and its sheet are gone while guests
+  are here or a personal or Family Home is up, and an open sheet closes at midnight.
 - **Now-playing mini-player** — a compact cover-art + play/pause control that appears whenever
   something is playing on the device, sourced from the device's own media session
   (`NowPlayingHub`). It stays out of the way when nothing's playing. See

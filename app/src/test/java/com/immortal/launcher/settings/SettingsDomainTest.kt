@@ -624,6 +624,8 @@ class SettingsDomainTest {
             "NewsSourceConfig",
             // CalendarWeekSettings.domain (Settings › Widgets › Calendar › The coming week).
             "CalendarWeekConfig",
+            // TomorrowCardSettings.domain (Settings › Home Screen › Tomorrow card in the evening).
+            "TomorrowCardConfig",
             // BriefingSettings.domain (Settings › Alarms & Wake › Morning briefing).
             "BriefingConfig",
             // DoorbellSettings.domain (Settings › Home Assistant › Doorbell).

@@ -1,0 +1,158 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+package com.immortal.launcher
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.immortal.launcher.ui.components.OnResume
+import java.util.Locale
+import java.util.TimeZone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * The "Tomorrow" card beside the Home greeting, 18:00–23:00 while it is switched on and until hidden for the evening. A
+ * tap opens its sheet, which may stay open after 23:00 but not past midnight, when its "tomorrow" is over.
+ */
+@Composable
+internal fun TomorrowHomeCard(modifier: Modifier = Modifier) {
+  val context = LocalContext.current
+  // Followed live: it can be switched from the phone while Home is open.
+  val saved by rememberPreferenceSnapshot(TomorrowCardConfig.PREFS) {
+    TomorrowCardConfig.load(it).enabled to TomorrowCardConfig.hiddenDay(it)
+  }
+  val (enabled, hiddenDay) = saved
+  if (!enabled) return
+  val home by WhosThere.homeView.collectAsState()
+  val allowed = Tomorrow.allowed(enabled, home, guests = rememberGuestHides(GuestContent.CALENDAR))
+  var resumes by remember { mutableIntStateOf(0) }
+  OnResume { resumes++ }
+  // The system minute tick, not a delay loop: see [BriefingHomeCard].
+  val minute by rememberWallClockMinute()
+  val now = remember(minute, resumes) { System.currentTimeMillis() }
+  val zone = TimeZone.getDefault()
+  val day = TomorrowDay.of(now, zone)
+  // The day the sheet was opened for: another day, or another time zone, closes it.
+  var opened by remember { mutableStateOf<TomorrowDay?>(null) }
+  val open = allowed && opened == day
+  // Closed by midnight, guests or a personal Home, it must not come back by itself later.
+  LaunchedEffect(open) { if (!open) opened = null }
+  if (allowed && Tomorrow.cardVisible(now, zone, hiddenDay)) {
+    HomeGreetingCard(
+        title = "Tomorrow",
+        subtitle = "See what’s ahead",
+        openLabel = "Open tomorrow’s events, weather and first alarm",
+        hideLabel = "Hide Tomorrow for this evening",
+        onOpen = { opened = day },
+        onHide = {
+          TomorrowCardConfig.hideFor(context, BriefingPolicy.localDay(System.currentTimeMillis(), TimeZone.getDefault()))
+        },
+        modifier = modifier) {
+      ApprovedHomeIcon("moon", Modifier.size(40.dp), ApprovedHomePalette.Accent)
+    }
+  }
+  if (open) TomorrowSheet(day, zone) { opened = null }
+}
+
+/** What has been read so far; null is still loading. The forecast is wrapped because "no forecast" is an answer too. */
+private data class TomorrowFacts(
+    val events: Tomorrow.Events? = null,
+    val weather: TomorrowForecast? = null,
+    val alarm: String? = null,
+)
+
+private data class TomorrowForecast(val day: Tomorrow.DayWeather?)
+
+/** Each part appears when it has been read, so a slow forecast doesn't hold up the alarm. */
+@Composable
+private fun TomorrowSheet(day: TomorrowDay, zone: TimeZone, onDismiss: () -> Unit) {
+  val context = LocalContext.current.applicationContext
+  var facts by remember(day) { mutableStateOf(TomorrowFacts()) }
+  LaunchedEffect(day) {
+    launch {
+      val events = withContext(Dispatchers.IO) { TomorrowLoader.events(context, day, zone) }
+      facts = facts.copy(events = events)
+    }
+    launch {
+      val weather = withContext(Dispatchers.IO) { TomorrowLoader.weather(context, day) }
+      facts = facts.copy(weather = TomorrowForecast(weather))
+    }
+    launch {
+      val alarm = withContext(Dispatchers.IO) { TomorrowLoader.alarm(context, day, zone) }
+      facts = facts.copy(alarm = alarm)
+    }
+  }
+  ApprovedHomeDialog("Tomorrow", onDismiss) {
+    ApprovedHomeWidgetMessage(BriefingCopy.dayLine(day.startMs, zone, Locale.getDefault()))
+    TomorrowPart("Calendar") { TomorrowEvents(facts.events) }
+    TomorrowPart("Weather") { TomorrowWeather(facts.weather) }
+    TomorrowPart("First alarm") { TomorrowLine(facts.alarm ?: "Checking the alarms…", muted = facts.alarm == null) }
+  }
+}
+
+@Composable
+private fun TomorrowPart(title: String, content: @Composable ColumnScope.() -> Unit) {
+  Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Text(title, color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp,
+        fontWeight = FontWeight.Medium, modifier = Modifier.semantics { heading() })
+    content()
+  }
+}
+
+@Composable
+private fun TomorrowEvents(events: Tomorrow.Events?) {
+  if (events == null) return TomorrowLine("Loading calendar…", muted = true)
+  events.note?.let { TomorrowLine(it, muted = true) }
+  events.entries.forEach { CalendarWeekRow(it) }
+  if (events.more > 0) TomorrowLine("And ${events.more} more", muted = true)
+}
+
+@Composable
+private fun TomorrowWeather(weather: TomorrowForecast?) {
+  if (weather == null) return TomorrowLine("Checking the weather…", muted = true)
+  val day = weather.day ?: return TomorrowLine("Weather isn’t available right now", muted = true)
+  Row(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = day.spoken }.remoteScrollStop().padding(8.dp),
+      verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+    Text(day.emoji, fontSize = 32.sp, lineHeight = 42.sp)
+    // Under each other, so a narrow column or large text wraps instead of squeezing.
+    Column(Modifier.weight(1f)) {
+      Text(day.range, color = ApprovedHomePalette.Text, fontSize = 24.sp, lineHeight = 32.sp)
+      if (day.rain != null) Text(day.rain, color = ApprovedHomePalette.Secondary, fontSize = 20.sp, lineHeight = 28.sp)
+    }
+  }
+}
+
+@Composable
+private fun TomorrowLine(text: String, muted: Boolean) {
+  Text(text, color = if (muted) ApprovedHomePalette.Secondary else ApprovedHomePalette.Text, fontSize = 24.sp,
+      lineHeight = 32.sp, modifier = Modifier.fillMaxWidth().remoteScrollStop().padding(8.dp))
+}
