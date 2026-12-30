@@ -8,6 +8,7 @@ package com.immortal.launcher
 
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -29,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.immortal.launcher.jarvis.AlarmDays
 import java.util.Locale
@@ -291,14 +293,19 @@ internal fun OtherAlarmRow(alarm: MoreAlarms.Alarm, enabled: Boolean, use24: Boo
     onUndoSkip: () -> Unit = {}) {
   val c = alarm.config
   Column(Modifier.fillMaxWidth().heightIn(min = 100.dp).padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-      Column(Modifier.weight(1f)) {
-        EverydayTitle(otherAlarmSubtitle(c))
-        ToolsStatus(if (c.enabled) "Alarm enabled" else "Alarm off", active = c.enabled)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+      if (otherAlarmTimeBeside(maxWidth.value, LocalDensity.current.fontScale)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+          OtherAlarmWords(c, Modifier.weight(1f))
+          EverydayValue(clockText(c, use24), size = 56)
+        }
+      } else {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          EverydayValue(clockText(c, use24), size = 56)
+          OtherAlarmWords(c, Modifier.fillMaxWidth())
+        }
       }
-      EverydayValue(clockText(c, use24), size = 56)
     }
-    SkippedRing(skip, enabled = enabled, onUndo = onUndoSkip)
     // On one line where they fit. The turned Mini's right column is too narrow for three: Remove goes below.
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -309,3 +316,14 @@ internal fun OtherAlarmRow(alarm: MoreAlarms.Alarm, enabled: Boolean, use24: Boo
     }
   }
 }
+
+@Composable
+private fun OtherAlarmWords(config: AlarmConfig.Config, modifier: Modifier) {
+  Column(modifier) {
+    EverydayTitle(otherAlarmSubtitle(config))
+    ToolsStatus(if (config.enabled) "Alarm enabled" else "Alarm off", active = config.enabled)
+  }
+}
+
+/** "10:45 PM" takes about 230 dp. In the turned Mini's column (322 dp) the days beside it would break inside a word. */
+internal fun otherAlarmTimeBeside(widthDp: Float, fontScale: Float): Boolean = widthDp >= 400f * fontScale

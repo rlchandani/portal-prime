@@ -220,4 +220,13 @@ class ChangeAlarmSheetTest {
     assertNull(keptOpened(held = on, tapped = on.copy(id = 2)))
     assertNull(keptOpened(held = on, tapped = on.copy(config = on.config.copy(hour = 8))))
   }
+
+  @Test fun theTimeStandsAboveTheDaysOnlyInTheNarrowColumn() {
+    // Panel widths without their 32 dp edges: the turned Mini, a Portal+, the upright Mini.
+    for (scale in listOf(1f, 1.15f, 1.3f)) {
+      assertFalse(otherAlarmTimeBeside(386f - 64f, scale))
+      assertTrue(otherAlarmTimeBeside(637f - 64f, scale))
+      assertTrue(otherAlarmTimeBeside(736f - 64f, scale))
+    }
+  }
 }
