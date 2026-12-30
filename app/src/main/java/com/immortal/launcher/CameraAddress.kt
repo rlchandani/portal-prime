@@ -46,6 +46,7 @@ internal object CameraAddress {
   /** Starts with a host, not with a user: it has a dot or is IPv6, and only a port follows. */
   private val HOST_FIRST = Regex("(?:\\[[^\\]@]*\\]?|[^:/?#@]*\\.[^:/?#@]*)(?::\\d{0,5})?(?:[/?#].*)?", RegexOption.DOT_MATCHES_ALL)
   private val PORT = Regex("\\d{0,5}")
+  private val IPV4 = Regex("\\d{1,3}(?:\\.\\d{1,3}){3}")
   private val PORT_AND_PATH = Regex("[^:/?#@]+:\\d{1,5}/.*", RegexOption.DOT_MATCHES_ALL)
 
   /** The host alone, without user, password, port, path or key; [UNCLEAR] when in doubt. */
@@ -95,11 +96,13 @@ internal object CameraAddress {
       colon >= 0 && !hostFirst && !PORT_AND_PATH.matches(body) -> colon + 1 until body.length
       else -> IntRange.EMPTY
     }
-    // An e-mail as user: its "@" isn't the last one yet, and what follows the colon is no port but the password.
+    // A user with a dot or an e-mail, "john.doe:1234": the "@" is still to come, and what follows the colon may be the
+    // password. It is a port once the login or the path is there, or after an IP address.
     val host = body.substring(at + 1).takeWhile { it !in "/?#" }
     val hostColon = host.indexOf(':')
-    val typed = if (at >= 0 && hostColon >= 0 && !host.startsWith('[') && !PORT.matches(host.substring(hostColon + 1)))
-        at + 1 + hostColon + 1 until body.length else IntRange.EMPTY
+    val port = hostColon < 0 || host.startsWith('[') || (PORT.matches(host.substring(hostColon + 1)) &&
+        (colon in 0 until at || IPV4.matches(host.substring(0, hostColon)) || body.getOrNull(at + 1 + host.length) == '/'))
+    val typed = if (port) IntRange.EMPTY else at + 1 + hostColon + 1 until body.length
     val rest = if (key >= 0) key + 1 until body.length else IntRange.EMPTY
     return listOf(login, typed, rest).filterNot { it.isEmpty() }.map { it.first + start..it.last + start }
   }

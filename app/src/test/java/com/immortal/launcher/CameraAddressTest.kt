@@ -90,6 +90,27 @@ class CameraAddressTest {
     }
   }
 
+  /** "john.doe:1234" looks like a host with its port until the "@" is there. */
+  @Test fun aNumberAsPasswordHasDotsWhileItIsTyped() {
+    for (user in listOf("john.doe", "me@mail.example")) {
+      val address = "rtsp://$user:1234@door.example:554/live"
+      val start = "rtsp://$user:".length
+      for (typed in start + 1..address.length) {
+        val shown = CameraAddress.dotted(address.take(typed))
+        assertEquals(shown, dots(minOf(typed - start, 4)), shown.substring(start, minOf(typed, start + 4)))
+      }
+      assertEquals("rtsp://$user:${dots(4)}@door.example:554/live", CameraAddress.dotted(address))
+    }
+    assertEquals("rtsp://john.doe:${dots(18)}", CameraAddress.dotted("rtsp://john.doe:12?34@door.example"))
+  }
+
+  @Test fun aPortIsReadableOnceItIsClearlyOne() {
+    assertEquals("rtsp://door.example:${dots(3)}", CameraAddress.dotted("rtsp://door.example:554"))
+    for (address in listOf("rtsp://door.example:554/", "rtsp://192.0.2.7:554", "rtsp://[2001:db8::7]:554",
+        "rtsp://user:@door.example:554", "rtsp://door.example:"))
+      assertEquals(address, CameraAddress.dotted(address))
+  }
+
   @Test fun camerasThatLookTheSameAreCounted() {
     fun camera(id: Long, name: String, path: String): CameraConfig.Camera =
         CameraConfig.Camera(id, name, "rtsp://user:secret@$path")
