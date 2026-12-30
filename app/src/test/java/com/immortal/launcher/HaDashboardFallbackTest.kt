@@ -1,0 +1,89 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+package com.immortal.launcher
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.util.Log
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.mockito.ArgumentMatchers.anyInt
+import org.mockito.ArgumentMatchers.anyString
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.mockStatic
+import org.mockito.Mockito.`when`
+
+/** An older Home Assistant that rejects the full template, played by a server on this machine. */
+class HaDashboardFallbackTest {
+  private val scenes = """{"scenes":[{"id":"scene.movie","name":"Movie"},{"id":"scene.dinner","name":"Dinner"}]}"""
+
+  /** The house [HaDashboardApi.fetchHouse] gives when the scene request is answered by [sceneAnswer] (code, body). */
+  private fun fetch(sceneAnswer: () -> Pair<Int, String>): HaResult<HaDashboardApi.House> {
+    val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    server.createContext("/api/") { ex ->
+      val asked = ex.requestBody.use { it.readBytes().toString(Charsets.UTF_8) }
+      val template = if (asked.isBlank()) "" else JSONObject(asked).getString("template")
+      val (code, body) = when {
+        template.isEmpty() -> 200 to """{"entity_id":"light.a","state":"on","attributes":{"friendly_name":"Lamp"}}"""
+        "areas()" in template && "states.scene" in template -> 400 to """{"message":"bad template"}"""
+        "areas()" in template -> 200 to """[{"id":"den","name":"Den","entities":["light.a"]}]"""
+        else -> sceneAnswer()
+      }
+      val bytes = body.toByteArray(Charsets.UTF_8)
+      try {
+        ex.sendResponseHeaders(code, bytes.size.toLong())
+        ex.responseBody.use { it.write(bytes) }
+      } catch (_: java.io.IOException) {
+        // The app stopped waiting.
+      } finally {
+        ex.close()
+      }
+    }
+    server.start()
+    try {
+      return mockStatic(Log::class.java).use { HaDashboardApi.fetchHouse(context(server.address.port)) }
+    } finally {
+      server.stop(0)
+    }
+  }
+
+  private fun context(port: Int): Context {
+    val prefs = mock(SharedPreferences::class.java)
+    `when`(prefs.getString(anyString(), anyString())).thenAnswer {
+      when (it.getArgument<String>(0)) {
+        "base_url" -> "http://127.0.0.1:$port"
+        "token" -> "test"
+        else -> it.getArgument<String>(1)
+      }
+    }
+    return mock(Context::class.java).also { `when`(it.getSharedPreferences(anyString(), anyInt())).thenReturn(prefs) }
+  }
+
+  private fun assertRooms(result: HaResult<HaDashboardApi.House>, sceneNames: List<String>) {
+    val house = (result as HaResult.Ok).value
+    assertEquals(listOf("Den"), house.areas.map { it.name })
+    assertEquals(listOf("light.a"), house.areas.single().details.map { it.entityId })
+    assertEquals(sceneNames, house.scenes.map { it.name })
+  }
+
+  @Test fun `the fallback asks for the scenes too`() = assertRooms(fetch { 200 to scenes }, listOf("Movie", "Dinner"))
+
+  @Test fun `a refused or unreadable scene request leaves the rooms`() {
+    assertRooms(fetch { 400 to "{}" }, emptyList())
+    assertRooms(fetch { 500 to scenes }, emptyList())
+    assertRooms(fetch { 200 to "not json" }, emptyList())
+  }
+
+  @Test fun `a slow scene request is given up, the rooms stay`() {
+    // Longer than the app's two seconds; an app that waited would get the scenes.
+    assertRooms(fetch { Thread.sleep(3_500); 200 to scenes }, emptyList())
+  }
+}

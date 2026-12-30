@@ -27,6 +27,10 @@ internal object HaDashboardParse {
     HaDashboardApi.House(areas = objects(areasJson).map(::area), scenes = scenes(root.optJSONArray("scenes")))
   }.getOrNull()
 
+  /** The scenes-only template's `{"scenes":[…]}`. Null when the body isn't that shape. */
+  fun sceneList(body: String): List<HaDashboardApi.Scene>? =
+      runCatching { JSONObject(body).optJSONArray("scenes") }.getOrNull()?.let(::scenes)
+
   private fun area(o: JSONObject): HaDashboardApi.Area {
     val details = objects(o.optJSONArray("entities") ?: JSONArray()).map(::detail).filter { it.entityId.isNotBlank() }
     val id = o.optString("id")

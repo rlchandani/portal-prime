@@ -8,6 +8,7 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -19,7 +20,8 @@ import org.json.JSONObject
  *
  * Reads return [HaResult] so the screen can tell "sign in again" from "can't reach it" from "no
  * rooms" (it used to get an empty list for all three). If an older HA rejects the rich template
- * (HTTP 400) the legacy ids-only template plus one `/api/states/<id>` per entity is used instead.
+ * (HTTP 400) the legacy ids-only template plus one `/api/states/<id>` per entity is used instead,
+ * and the scenes come from a short template of their own.
  * Pure JSON parsing lives in [HaDashboardParse] and is unit-tested.
  */
 object HaDashboardApi {
@@ -57,6 +59,9 @@ object HaDashboardApi {
   private const val KEYS =
       """["brightness","current_temperature","temperature","hvac_action","media_title","media_artist","unit_of_measurement","device_class","target_temp_step"]"""
 
+  private const val SCENES_JSON =
+      """"scenes":[{% for s in states.scene %}{"id":{{ s.entity_id | tojson }},"name":{{ s.name | tojson }}}{{ "," if not loop.last }}{% endfor %}]"""
+
   // area_entities() lists plain ids; keep the domains the dashboard renders and drop diagnostic
   // suffixes. Attributes are emitted only when set, so a plain light never looks dimmable.
   private val HOUSE_TEMPLATE =
@@ -66,12 +71,18 @@ object HaDashboardApi {
           """{% for k in $KEYS %}{% set v = state_attr(e,k) %}{% if v is not none %},{{ k | tojson }}:{{ v | tojson }}{% endif %}{% endfor %}""" +
           """{% set cm = state_attr(e,"supported_color_modes") %}{% if cm %},"supported_color_modes":{{ cm | list | tojson }}{% endif %}}}""" +
           """{{ "," if not loop.last }}{% endfor %}]}{{ "," if not loop.last }}{% endfor %}],""" +
-          """"scenes":[{% for s in states.scene %}{"id":{{ s.entity_id | tojson }},"name":{{ s.name | tojson }}}{{ "," if not loop.last }}{% endfor %}]}"""
+          "$SCENES_JSON}"
 
   // The pre-1.327 ids-only template, kept as the fallback for installs that reject the one above.
   private const val LEGACY_AREAS_TEMPLATE = """[{% for a in areas() %}{"id":{{ a | tojson }},"name":{{ area_name(a) | tojson }},"entities":{{ area_entities(a) | select("match","^(light|switch|climate|media_player|fan|cover|lock|input_boolean)\\.") | reject("match",".*_(led|motion_sensor|occupancy|tamper|battery|rssi|consumption|voltage|current|energy|power)$") | list | tojson }}}{{ "," if not loop.last }}{% endfor %}]"""
 
+  /** The scenes alone, for the same installs. */
+  private const val LEGACY_SCENES_TEMPLATE = "{$SCENES_JSON}"
+
+  private const val TAG = "HaDashboardApi"
   private const val HTTP_BAD_REQUEST = 400
+  /** The rooms are already here and wait for this one, so it gets less time than other requests. */
+  private const val SCENES_TIMEOUT_MS = 2_000
 
   // --- reads ------------------------------------------------------------------
 
@@ -88,7 +99,18 @@ object HaDashboardApi {
     if (ids !is HaResult.Ok) return ids.cast()
     val areas = ids.value.map { a -> a.copy(details = a.entityIds.mapNotNull { fetchDetail(context, it) }) }
     val anyAnswered = areas.isEmpty() || areas.any { it.details.isNotEmpty() }
-    return if (anyAnswered) HaResult.Ok(House(areas, emptyList())) else HaResult.Unreachable
+    return if (anyAnswered) HaResult.Ok(House(areas, fetchLegacyScenes(context))) else HaResult.Unreachable
+  }
+
+  /** The scenes, or none when that request fails: the rooms are shown either way. */
+  private fun fetchLegacyScenes(context: Context): List<Scene> {
+    val answer = Http.postForOutcome("${HaConfig.baseUrl(context)}/api/template",
+        JSONObject().put("template", LEGACY_SCENES_TEMPLATE).toString(), HaConfig.authHeaders(context),
+        connectTimeoutMs = SCENES_TIMEOUT_MS, readTimeoutMs = SCENES_TIMEOUT_MS)
+    val result = HaResult.of(answer) { HaDashboardParse.sceneList(it) }
+    if (result is HaResult.Ok) return result.value
+    Log.w(TAG, "fallback: no scene list (HTTP ${answer.code})")
+    return emptyList()
   }
 
   private fun template(context: Context, template: String): Http.Outcome<String> =
