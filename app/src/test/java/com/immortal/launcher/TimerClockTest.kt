@@ -150,6 +150,27 @@ class TimerClockTest {
     assertRings("c9000001")
   }
 
+  /** Android's boot message comes after the app's start, maybe before the late alarm. */
+  @Test fun theBootMessageKeepsWhatTheStartKept() = portal.use {
+    for ((id, late) in listOf("cb000001" to 5L, "cb000002" to 11L)) {
+      nowMs = end - 8 * minute
+      running(id, "Pasta", end)
+      boot(end + late * minute, sinceBootMs = ClockTrust.WAIT_MS)
+      TimerConfig.rearmAll(context)
+      deliver(id)
+      if (late == 5L) assertRings(id) else assertQuietlyOver(id)
+    }
+  }
+
+  @Test fun theBootMessageWaitsForTheClockToo() = portal.use {
+    val pasta = running("cb000003", "Pasta", end)
+    boot(end + 3 * hour)
+    TimerConfig.rearmAll(context)
+    assertRunsOn(pasta)
+    setClock(end - minute)
+    assertEquals(end, armedAt(pasta.id))
+  }
+
   @Test fun oneStartedWhileTheClockIsWrongRings() = portal.use {
     boot(end - 20 * hour)
     running("ca000001", "Tea", nowMs + minute / 2)

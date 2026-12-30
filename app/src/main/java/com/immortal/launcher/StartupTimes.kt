@@ -13,7 +13,8 @@ import android.util.Log
  * How long Home's setup after the first frame keeps the main thread. Durations and step names only.
  *
  * Always, once per process, tag [TAG]: `startup_steps` (every deferred step) and `startup_alerts` (when reminders were
- * first checked, since the process started). After `adb shell setprop log.tag.StartupTimes DEBUG` also
+ * first checked, since the process started). At boot `boot_again`: the four alarm setups [BootReceiver] repeats.
+ * After `adb shell setprop log.tag.StartupTimes DEBUG` also
  * `main_blocks`: the longest single main-thread message in the [MainBlockProbe.WINDOW_MS] after setup began.
  */
 internal object StartupTimes {

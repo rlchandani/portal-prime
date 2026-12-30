@@ -61,7 +61,7 @@ internal class TimerPortal(var nowMs: Long) {
     device.elapsedMs = sinceBootMs
     forget()
     ClockTrust.start(context)
-    TimerConfig.rearmAll(context, dropExpired = false)
+    TimerConfig.rearmAll(context)
     SharedTimerStartup.reconcile(context)
   }
 

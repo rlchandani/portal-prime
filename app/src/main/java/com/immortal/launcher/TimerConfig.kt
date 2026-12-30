@@ -131,18 +131,16 @@ object TimerConfig {
     save(context, load(context).filterNot { it.id == id })
   }
 
-  /** Boot drops missed timers. Process startup also re-arms due timers: it may be starting
+  /** At the app's start and again at boot. Due timers are armed too: the app may be starting
    *  to deliver that very alarm, and the receiver must still be able to claim it once. One due longer ago than a
    *  ring lasts ([SharedTimer.RING_TIMEOUT_MS]) never rings: it may come from a list that couldn't be read before.
    *  Until the clock is [trusted] all are kept, and only those still to come are armed. */
   @Synchronized fun rearmAll(
-      context: Context, dropExpired: Boolean = true, nowMillis: Long = SharedTimers.clock(),
-      trusted: Boolean = !ClockTrust.waiting,
+      context: Context, nowMillis: Long = SharedTimers.clock(), trusted: Boolean = !ClockTrust.waiting,
   ) {
     keepDamaged(context) // also when nothing is saved below, so the log tells of it from the first start on
     val timers = load(context)
-    val lateMs = if (dropExpired) 0L else SharedTimer.RING_TIMEOUT_MS
-    val (live, dead) = timers.partition { !trusted || startedHere(it.id) || it.endAtMillis > nowMillis - lateMs }
+    val (live, dead) = timers.partition { !trusted || !longOver(it, nowMillis) }
     if (dead.isNotEmpty()) {
       save(context, live)
       dead.forEach { TimerScheduler.cancel(context, it) }

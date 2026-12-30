@@ -83,7 +83,7 @@ internal object SharedTimerStartup {
    */
   @Synchronized fun decideAgain(context: Context) {
     val now = SharedTimers.clock()
-    TimerConfig.rearmAll(context, dropExpired = false, nowMillis = now, trusted = true)
+    TimerConfig.rearmAll(context, nowMillis = now, trusted = true)
     val self = SharedTimers.selfId(context) ?: return
     val ended = EndedTimers.saved(context)
     val plan = SharedTimers.restore(context) { saved ->

@@ -115,7 +115,7 @@ class ImmortalApp : Application() {
     // Before the timers: their clock may not be set yet.
     ClockTrust.start(this)
     // Restore kitchen timer ownership, including a due timer waking this cold process.
-    TimerConfig.rearmAll(this, dropExpired = false)
+    TimerConfig.rearmAll(this)
   }
 
   /** In the original onCreate order; each runs once, one main-thread message apiece. */
