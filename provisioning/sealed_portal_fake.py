@@ -62,6 +62,8 @@ class FakeSealedPortal:
         self.created_at = 1763600000000
         self.unreadable = []  # data files the export leaves out and names
         self.newer_elsewhere = 0
+        self.deleted_here = {"chores": 0, "list": 0, "reminders": 0}  # None: too old to know bringBackDeleted
+        self.applied = []  # the apply calls: (dryRun, bringBackDeleted)
         self.drop_apply = False  # apply, then close the connection without an answer
         self.tamper_export = False
         self.export_key = None  # seal exports to this public key instead of the enrolled one
@@ -217,6 +219,9 @@ class FakeSealedPortal:
         plan = {"prefFiles": len(prefs), "prefValues": sum(len(v) for v in prefs.values()),
                 "dataFiles": sorted(files), "householdSettings": len(household), "skipped": []}
         reply = {"ok": True, "sameDevice": archive["device"] == self.device, "plan": plan}
+        self.applied.append((body.get("dryRun") is True, body.get("bringBackDeleted") is True))
+        if body.get("bringBackDeleted") is True and self.deleted_here is not None:
+            reply["broughtBack"] = self.deleted_here
         if body.get("dryRun") is True:
             return 200, dict(reply, dryRun=True)
         self.prefs.update(prefs)

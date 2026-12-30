@@ -24,6 +24,9 @@
 #   --same-serial  with a sealed snapshot of THIS serial: restore everything although the
 #              Portal reports a different app identity (a reinstall with another signing key
 #              gives the app a new ANDROID_ID). You vouch it is the same Portal.
+#   --bring-back-deleted  with a sealed snapshot of THIS Portal: chores, reminders and list
+#              items deleted on it since the backup come back on every Portal, instead of being
+#              deleted again when the Portals next meet. Says how many and asks first.
 #   --config   instead of raw prefs, re-apply only the endpoint-covered screensaver
 #              + calendar subset (no stored credentials). Older plaintext snapshots only.
 #   --dry-run  print what would happen, change nothing (a sealed snapshot is opened and
@@ -45,7 +48,7 @@ FLEETCTL="${FLEETCTL:-./fleetctl}"
 FLEET_DIR="${IMMORTAL_FLEET_DIR:-./fleet}"
 PYTHON3="${PYTHON3:-python3}"
 
-usage() { sed -n '2,41p' "$0"; exit 2; }
+usage() { sed -n '2,44p' "$0"; exit 2; }
 
 target="${1:-}"; [ -n "$target" ] || usage; shift || true
 
@@ -57,7 +60,7 @@ command -v "$PYTHON3" >/dev/null 2>&1 || {
 serial="$("$PYTHON3" "$here/fleet-backup-data.py" restore-target "$FLEET_DIR" "$target")" || exit 1
 
 backup="backups/$serial/latest"
-do_apps=0; do_prefs=0; do_config=0; dry=0; cross=0; same_serial=0
+do_apps=0; do_prefs=0; do_config=0; dry=0; cross=0; same_serial=0; bring_back=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --backup) backup="$2"; shift 2;;
@@ -67,6 +70,7 @@ while [ $# -gt 0 ]; do
     --dry-run) dry=1; shift;;
     --cross-device) cross=1; shift;;
     --same-serial) same_serial=1; shift;;
+    --bring-back-deleted) bring_back=1; shift;;
     *) echo "unknown option: $1" >&2; usage;;
   esac
 done
@@ -83,6 +87,10 @@ if [ $((cross + same_serial)) -gt 0 ] && { [ $sealed -eq 0 ] || [ $do_prefs -eq 
 fi
 if [ $cross -eq 1 ] && [ $same_serial -eq 1 ]; then
   report "error: --cross-device and --same-serial can't be combined" >&2
+  exit 2
+fi
+if [ $bring_back -eq 1 ] && { [ $sealed -eq 0 ] || [ $do_prefs -eq 0 ] || [ $cross -eq 1 ]; }; then
+  report "error: --bring-back-deleted needs --prefs and a sealed snapshot of the same Portal (not --cross-device)" >&2
   exit 2
 fi
 if [ $do_prefs -eq 1 ] && [ $sealed -eq 0 ]; then
@@ -183,11 +191,17 @@ if [ $do_prefs -eq 1 ]; then
   seal_args=()
   [ $cross -eq 1 ] && seal_args+=(--cross-device)
   [ $same_serial -eq 1 ] && seal_args+=(--same-serial)
+  [ $bring_back -eq 1 ] && seal_args+=(--bring-back-deleted)
   if [ $dry -eq 1 ]; then
     report "  + import the sealed backup${seal_args[*]:+ (${seal_args[*]})}"
-  elif ! "$PYTHON3" "$here/fleet-backup-seal.py" import "$scratch/registry/$serial.json" "$backup" ${seal_args[@]+"${seal_args[@]}"}; then
-    report "error: sealed import unconfirmed; inspect the device before retrying" >&2
-    exit 1
+  else
+    sealed_rc=0
+    "$PYTHON3" "$here/fleet-backup-seal.py" import "$scratch/registry/$serial.json" "$backup" ${seal_args[@]+"${seal_args[@]}"} || sealed_rc=$?
+    if [ $sealed_rc -eq 3 ]; then exit 3; fi  # the person said no; the Portal is as it was
+    if [ $sealed_rc -ne 0 ]; then
+      report "error: sealed import unconfirmed; inspect the device before retrying" >&2
+      exit 1
+    fi
   fi
 fi
 

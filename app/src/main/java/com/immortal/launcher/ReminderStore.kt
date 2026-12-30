@@ -99,9 +99,10 @@ internal object ReminderStore {
    * Other Portals: a restore replaces this Portal's copy only. The entries keep the versions they were saved with, so
    * what another Portal has that is newer, a deletion too, wins at the next exchange: a restore here brings nothing back
    * that was deleted there. The price: a deletion made here that the others have heard of comes back from them as well.
+   * [bringBack] gives, from what is here now, what to restore instead of [saved]: see [BroughtBack].
    */
-  fun restore(context: Context, saved: ReminderState): ReminderState =
-      replace(context, Source.RESTORE) { now -> keepPrivate(saved, now) }
+  fun restore(context: Context, saved: ReminderState, bringBack: ((ReminderState) -> ReminderState)? = null): ReminderState =
+      replace(context, Source.RESTORE) { now -> keepPrivate(bringBack?.invoke(now) ?: saved, now) }
 
   /** Undoes [restore], which returned [before]. */
   fun putBack(context: Context, before: ReminderState): ReminderState = replace(context, Source.PEER) { before }

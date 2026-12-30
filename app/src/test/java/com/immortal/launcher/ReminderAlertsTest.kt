@@ -103,6 +103,32 @@ class ReminderAlertsTest {
     assertEquals(emptyList<Any>(), announced)
   }
 
+  /** Another Portal's restore brings back what was deleted here as well. */
+  @Test fun oneBroughtBackAfterItWasDueRingsOnNoPortal() = rig.use {
+    val overdue = reminder("rbins0001", "Bins out", maya, due = NOW - 5 * MINUTE)
+    val before = ReminderState(listOf(overdue, milk).associate { it.id to it.copy(deleted = true, seq = 2) })
+    val after = ReminderState(listOf(overdue, milk).associate { it.id to it.copy(seq = 3) })
+    save(*before.reminders.values.toTypedArray())
+    start()
+    save(*after.reminders.values.toTypedArray())
+    ReminderAlerts.onChanged(context, before, after, ReminderStore.Source.PEER)
+    pass(10 * MINUTE)
+    restart()
+    pass(5 * MINUTE)
+    assertEquals(emptyList<Any>(), announced)
+    pass(10 * MINUTE)
+    assertEquals("One still to come rings", listOf(moment(milk)), announced.map { it.second })
+  }
+
+  @Test fun oneThatIsNewHereStillRingsLate() = rig.use {
+    start()
+    val overdue = reminder("rbins0001", "Bins out", maya, due = NOW - 5 * MINUTE)
+    save(overdue)
+    ReminderAlerts.onChanged(context, ReminderState(), ReminderState(mapOf(overdue.id to overdue)), ReminderStore.Source.PEER)
+    pass(MINUTE)
+    assertEquals(listOf(moment(overdue)), announced.map { it.second })
+  }
+
   @Test fun aRestoreUnderAWrongClockSilencesNothing() = rig.use {
     save(milk)
     start()

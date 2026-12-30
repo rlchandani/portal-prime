@@ -53,9 +53,8 @@ internal object ReminderAlerts {
     if (app != null) return@post
     val c = context.applicationContext
     app = c
-    val saved = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    announced = saved.getStringSet(KEY, emptySet()).orEmpty().toSet()
-    restoredMs = saved.getLong(KEY_RESTORED, 0L)
+    announced = saved(c)
+    restoredMs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_RESTORED, 0L)
     check()
     Log.i(StartupTimes.TAG, "startup_alerts since_process_ms=${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()}")
   }
@@ -66,6 +65,19 @@ internal object ReminderAlerts {
   fun onChanged(context: Context, source: ReminderStore.Source) {
     if (source == ReminderStore.Source.RESTORE) onRestored(context) else onChanged()
   }
+
+  fun onChanged(context: Context, before: ReminderState, after: ReminderState, source: ReminderStore.Source) {
+    val late = if (source == ReminderStore.Source.RESTORE) emptySet() else ReminderMoment.backTooLate(before, after, ReminderStore.clock())
+    if (late.isEmpty()) onChanged(context, source)
+    else main.post {
+      val c = context.applicationContext
+      remember(c, saved(c) + announced + late)
+      check()
+    }
+  }
+
+  private fun saved(c: Context): Set<String> =
+      c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(KEY, emptySet()).orEmpty().toSet()
 
   /**
    * Reminders came back from a backup: what was due before now makes no banner and no sound any more, here or after a

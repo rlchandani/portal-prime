@@ -109,13 +109,14 @@ internal object ChoreStore {
    * Other Portals: a restore replaces this Portal's copy only. The entries keep the versions they were saved with, so
    * what another Portal has that is newer, a deletion too, wins at the next exchange: a restore here brings nothing back
    * that was deleted there. The price: a deletion made here that the others have heard of comes back from them as well.
+   * [bringBack] gives, from what is here now, what to restore instead of [saved]: see [BroughtBack].
    */
-  fun restore(context: Context, saved: ChoreState): ChoreState {
+  fun restore(context: Context, saved: ChoreState, bringBack: ((ChoreState) -> ChoreState)? = null): ChoreState {
     ensureLoaded(context)
     val app = context.applicationContext
     val (before, after) = synchronized(lock) {
       val before = flow.value
-      val after = ChoreOps.prune(saved, today())
+      val after = ChoreOps.prune(bringBack?.invoke(before) ?: saved, today())
       persistNow(app, after)
       flow.value = after
       before to after

@@ -19,6 +19,14 @@ internal data class ReminderMoment(val id: String, val dueMs: Long) {
 
   companion object {
     fun of(r: Reminder): ReminderMoment? = r.dueMs?.let { ReminderMoment(r.id, it) }
+
+    /**
+     * The [key]s of those a restore brought back ([BroughtBack], also on another Portal) after they were due. Nothing else
+     * makes a deleted reminder live again, and an old one must not ring for it.
+     */
+    fun backTooLate(before: ReminderState, after: ReminderState, nowMs: Long): Set<String> =
+        after.reminders.values.filter { it.open && before.reminders[it.id]?.deleted == true }
+            .mapNotNull(::of).filter { it.dueMs <= nowMs }.map { it.key }.toSet()
   }
 }
 

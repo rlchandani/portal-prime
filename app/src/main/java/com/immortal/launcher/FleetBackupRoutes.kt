@@ -38,6 +38,8 @@ import org.json.JSONObject
  *   scoped ([FleetBackupArchive.plan]) before anything is written. When a part can't be stored,
  *   the parts before it are put back ([write]); `restore_incomplete` when that fails too.
  *   `newerElsewhere` in the answer: entries other Portals may change again ([RestoredEntries]).
+ *   With `"bringBackDeleted":true`, only for this Portal's own backup, what was deleted here since comes back on every
+ *   Portal ([BroughtBack]); `broughtBack` says how many of each, in a dry run too, so the person can be asked first.
  *
  * The device binding guards against restoring one room's secrets onto another by mistake. It is
  * not a boundary against the fleet token, which could seal an archive of its own anyway.
@@ -57,6 +59,8 @@ internal class FleetBackupRoutes(
     fun read(file: File): ByteArray?
     fun write(file: File, bytes: ByteArray)
     fun household(c: Context): Map<String, Any>
+    /** Who writes the new version of what is brought back; null while that can't be read. */
+    fun selfId(c: Context): String? = ChoresFeature.selfId(c)
     fun householdWellFormed(key: String, value: Any?): Any?
     fun applyHousehold(c: Context, values: Map<String, Any>): Set<String>
     /** What was saved about past announcements is the backup's now, so what is due already must not ring. */
@@ -219,7 +223,7 @@ internal class FleetBackupRoutes(
     val unreadable = ArrayList<String>()
     for (path in FleetBackupArchive.DATA_FILES) {
       val bytes = platform.read(dataFile(path)) ?: continue
-      if (runCatching { storeStep(path, bytes, System.currentTimeMillis()) }.isSuccess) out[path] = bytes
+      if (runCatching { storeStep(path, bytes, System.currentTimeMillis(), by = null) }.isSuccess) out[path] = bytes
       else unreadable += path
     }
     return out to unreadable
@@ -267,32 +271,49 @@ internal class FleetBackupRoutes(
     val confirmed = body.opt("sameSerial") == true
     if (crossDevice && confirmed) return resp(400, err("bad_scope"))
     val plan = FleetBackupArchive.plan(archive, here, crossDevice, operatorConfirmed = confirmed)
-    val stores = storesOf(plan.files, archive.createdAt)
+    val bringBack = body.opt("bringBackDeleted") == true
+    if (bringBack && crossDevice) return resp(400, err("bad_scope"))
+    val by = if (bringBack) platform.selfId(context) ?: return resp(503, err("companion_storage_unavailable")) else null
+    val stores = storesOf(plan.files, archive.createdAt, by)
     val result = ok().put("sameDevice", archive.device == here).put("plan", plan.summary())
-    if (body.opt("dryRun") == true) return resp(200, result.put("dryRun", true))
+    if (body.opt("dryRun") == true) {
+      if (bringBack) result.put("broughtBack", broughtBack(stores.mapValues { it.value.deletedHere() }))
+      return resp(200, result.put("dryRun", true))
+    }
     val written = write(plan, stores)
     platform.log("backup imported: ${plan.prefs.size} preference files, ${plan.files.size} data files, " +
         "${plan.household.size} household settings (sameDevice=${archive.device == here})")
+    if (bringBack) {
+      result.put("broughtBack", broughtBack(written.broughtBack))
+      platform.log("backup import brought back ${written.broughtBack.values.sum()} entries deleted here")
+    }
     return resp(200, result.put("dryRun", false).put("applied", written.applied)
         .put("newerElsewhere", written.newerElsewhere).put("rebootRecommended", true))
   }
 
-  /** One store restored: [RestoredEntries] of it, and what puts back what it had. */
-  private class Restored(val newerElsewhere: Int, val undo: () -> Unit)
+  private fun broughtBack(counts: Map<String, Int>): JSONObject = JSONObject().put("chores", counts[CHORES] ?: 0)
+      .put("list", counts[LIST] ?: 0).put("reminders", counts[REMINDERS] ?: 0)
 
-  private class Written(val applied: JSONObject, val newerElsewhere: Int)
+  /** How to restore one store, and how many entries that would bring back ([BroughtBack]; 0 when nobody asked for it). */
+  private class Step(val deletedHere: () -> Int, val run: () -> Restored)
+
+  /** One store restored: [RestoredEntries] of it, how many it brought back, and what puts back what it had. */
+  private class Restored(val newerElsewhere: Int, val broughtBack: Int, val undo: () -> Unit)
+
+  private class Written(val applied: JSONObject, val newerElsewhere: Int, val broughtBack: Map<String, Int>)
 
   /**
    * How to restore those of [files] a store keeps in memory: through the store, or it would go on showing its old
    * entries and save them over the file. All are read here, so one that can't be is refused before anything is written.
    * Reminders come last: once restored, those already due are over, and nothing after them can fail and call them back.
+   * [by]: this Portal, when what was deleted here is to come back; else null.
    */
-  private fun storesOf(files: Map<String, ByteArray>, madeMs: Long): Map<String, () -> Restored> {
-    val steps = LinkedHashMap<String, () -> Restored>()
+  private fun storesOf(files: Map<String, ByteArray>, madeMs: Long, by: String?): Map<String, Step> {
+    val steps = LinkedHashMap<String, Step>()
     for (path in listOf(CHORES, LIST, REMINDERS)) {
       val bytes = files[path] ?: continue
       val found = try {
-        storeStep(path, bytes, madeMs)
+        storeStep(path, bytes, madeMs, by)
       } catch (_: Exception) {
         throw FleetBackupArchive.ArchiveException("bad_data_file")
       }
@@ -302,26 +323,41 @@ internal class FleetBackupRoutes(
   }
 
   /** Null when no store keeps [path]. Throws when [bytes] aren't what its store saves. */
-  private fun storeStep(path: String, bytes: ByteArray, madeMs: Long): (() -> Restored)? = when (path) {
-    CHORES -> step(ChoreStore.fromBackup(bytes), ChoreStore::restore, ChoreStore::restore, RestoredEntries::chores)
-    LIST -> step(HouseholdListStore.fromBackup(bytes, madeMs), HouseholdListStore::restore, HouseholdListStore::restore,
-        RestoredEntries::list)
-    REMINDERS -> step(ReminderStore.fromBackup(bytes), ReminderStore::restore, ReminderStore::putBack) { before, saved ->
-      RestoredEntries.reminders(before, saved, ReminderStore.clock())
+  private fun storeStep(path: String, bytes: ByteArray, madeMs: Long, by: String?): Step? {
+    // One time for counting and restoring alike.
+    val at = HouseholdListStore.clock()
+    val now = ReminderStore.clock()
+    return when (path) {
+      CHORES -> step(ChoreStore.fromBackup(bytes), ChoreStore::current, ChoreStore::restore,
+          { c: Context, before: ChoreState -> ChoreStore.restore(c, before) }, RestoredEntries::chores,
+          by?.let { me -> { saved: ChoreState, here: ChoreState -> BroughtBack.chores(saved, here, me) } })
+      LIST -> step(HouseholdListStore.fromBackup(bytes, madeMs), HouseholdListStore::current, HouseholdListStore::restore,
+          { c: Context, before: HouseholdListState -> HouseholdListStore.restore(c, before) }, RestoredEntries::list,
+          by?.let { me -> { saved: HouseholdListState, here: HouseholdListState -> BroughtBack.list(saved, here, me, at) } })
+      REMINDERS -> step(ReminderStore.fromBackup(bytes), ReminderStore::current, ReminderStore::restore,
+          ReminderStore::putBack, { before: ReminderState, saved: ReminderState -> RestoredEntries.reminders(before, saved, now) },
+          by?.let { me -> { saved: ReminderState, here: ReminderState -> BroughtBack.reminders(saved, here, me, now) } })
+      else -> null
     }
-    else -> null
   }
 
-  private fun <S> step(saved: S, restore: (Context, S) -> S, putBack: (Context, S) -> S, newer: (S, S) -> Int): () -> Restored = {
-    val before = restore(context, saved)
-    Restored(newer(before, saved), undo = { putBack(context, before) })
-  }
+  private fun <S> step(
+      saved: S, current: (Context) -> S, restore: (Context, S, ((S) -> S)?) -> S, putBack: (Context, S) -> S,
+      newer: (S, S) -> Int, bringBack: ((S, S) -> BroughtBack.Result<S>)?,
+  ): Step = Step(
+      deletedHere = { bringBack?.invoke(saved, current(context))?.count ?: 0 },
+      run = {
+        // From what the store has at that moment, not from what a dry run saw.
+        val before = restore(context, saved, bringBack?.let { bring -> { here: S -> bring(saved, here).state } })
+        val brought = bringBack?.invoke(saved, before)
+        Restored(newer(before, brought?.state ?: saved), brought?.count ?: 0, undo = { putBack(context, before) })
+      })
 
   /**
    * Writes [plan]. Every input is already validated, so a failure here is a storage failure; what was written before it
    * is then put back, the last first. A part that can't be is told apart: `restore_incomplete`, and not just failed.
    */
-  private fun write(plan: FleetBackupArchive.Plan, stores: Map<String, () -> Restored>): Written {
+  private fun write(plan: FleetBackupArchive.Plan, stores: Map<String, Step>): Written {
     val undo = ArrayList<() -> Unit>()
     try {
       return write(plan, stores, undo)
@@ -335,7 +371,7 @@ internal class FleetBackupRoutes(
     }
   }
 
-  private fun write(plan: FleetBackupArchive.Plan, stores: Map<String, () -> Restored>, undo: MutableList<() -> Unit>): Written {
+  private fun write(plan: FleetBackupArchive.Plan, stores: Map<String, Step>, undo: MutableList<() -> Unit>): Written {
     var prefFiles = 0
     val ledger = prefsNow(AlarmLedgerStore.PREFS)
     undo.add {
@@ -378,10 +414,12 @@ internal class FleetBackupRoutes(
     }
     // Last: these are on screen, and on their way to the other Portals, at once.
     var newer = 0
-    for (restore in stores.values) {
-      val restored = restore()
+    val back = HashMap<String, Int>()
+    for ((path, step) in stores) {
+      val restored = step.run()
       undo.add(restored.undo)
       newer += restored.newerElsewhere
+      back[path] = restored.broughtBack
     }
     // Restored reminders tell it themselves.
     if (ReminderAlerts.PREFS in plan.prefs && REMINDERS !in stores) platform.announcementsRestored(context)
@@ -391,7 +429,7 @@ internal class FleetBackupRoutes(
     }
     val settings = if (plan.household.isEmpty()) 0 else platform.applyHousehold(context, plan.household).size
     return Written(JSONObject().put("prefFiles", prefFiles).put("dataFiles", plan.files.size)
-        .put("householdSettings", settings), newer)
+        .put("householdSettings", settings), newer, back)
   }
 
   private fun prefsNow(name: String): Map<String, PrefValue> {

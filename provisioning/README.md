@@ -435,6 +435,11 @@ that may be. A backup older than the Portals remember deletions (household list 
 reminders 45) brings such entries back on every Portal. Reminders already due at the
 restore don't ring again. When a restore fails, the Portal puts back what it had written.
 
+If something was deleted by accident, add `--bring-back-deleted`: what is in the backup and
+was deleted on this Portal since comes back on every Portal, as it was when it was deleted.
+The command says how many entries that is and asks first, because those deleted on purpose
+come back too. It can't undo a deletion this Portal has not heard of yet.
+
 `--dry-run` opens and checks a sealed snapshot locally without contacting the
 Portal. An older plaintext snapshot (`shared_prefs/*.xml`, taken before 1.275) can't
 restore preferences: the Portal no longer accepts raw writes into `shared_prefs`, so

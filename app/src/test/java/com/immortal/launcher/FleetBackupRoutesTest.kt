@@ -38,6 +38,7 @@ class FleetBackupRoutesTest {
   private val prefs = HashMap<String, ScreensaverTestPrefs>()
   private var androidId: String? = "a1b2c3d4e5f60718"
   private var now = 1_000_000L
+  private var selfId: String? = "Kitchen"
   private val household = HashMap<String, Any>(mapOf("screensaver.shuffle" to true))
   private val appliedHousehold = ArrayList<Map<String, Any>>()
 
@@ -46,6 +47,7 @@ class FleetBackupRoutesTest {
   private val platform = object : FleetBackupRoutes.Platform {
     override fun androidId(c: Context) = androidId
     override fun log(message: String) = Unit
+    override fun selfId(c: Context) = selfId
     override fun read(file: File) = file.takeIf { it.isFile }?.readBytes()
     override fun write(file: File, bytes: ByteArray) { file.parentFile?.mkdirs(); file.writeBytes(bytes) }
     override fun household(c: Context): Map<String, Any> = HashMap(household)
@@ -274,6 +276,49 @@ class FleetBackupRoutesTest {
     val backup = call("POST", "/backup/export").second.getJSONObject("backup")
     assertEquals(200, call("POST", "/backup/import", importBody(backup)).first)
     assertEquals(1, announcementsRestored)
+  }
+
+  @Test fun askedForWhatWasDeletedHereComesBackForGood() {
+    seedPortal()
+    enrolAndConfirm()
+    val backup = call("POST", "/backup/export").second.getJSONObject("backup")
+    val milk = MILK.items.keys.single()
+    onDisk { HouseholdListStore.edit(context) { HouseholdListOps.remove(it, milk, "Kitchen", 2_000L) } }
+    val deleted = list()
+    val asked = { dryRun: Boolean -> importBody(backup, dryRun = dryRun).put("bringBackDeleted", true) }
+    val preview = call("POST", "/backup/import", asked(true)).second
+    assertEquals(1, preview.getJSONObject("broughtBack").getInt("list"))
+    assertEquals(0, preview.getJSONObject("broughtBack").getInt("reminders"))
+    assertEquals("A dry run changes nothing", deleted, list())
+    val (status, body) = call("POST", "/backup/import", asked(false))
+    assertEquals(body.toString(), 200, status)
+    assertEquals(1, body.getJSONObject("broughtBack").getInt("list"))
+    assertEquals("It stays now", 0, body.getInt("newerElsewhere"))
+    assertEquals(listOf("Milk"), HouseholdListMerge.merge(deleted, list()).live().map { it.text.value })
+    assertEquals(list(), savedList())
+  }
+
+  @Test fun nothingIsBroughtBackUnlessAskedFor() {
+    seedPortal()
+    enrolAndConfirm()
+    val backup = call("POST", "/backup/export").second.getJSONObject("backup")
+    onDisk { HouseholdListStore.edit(context) { HouseholdListOps.remove(it, MILK.items.keys.single(), "Kitchen", 2_000L) } }
+    val deleted = list()
+    for (flag in listOf<Any?>(null, false, "true")) {
+      val body = call("POST", "/backup/import", importBody(backup).put("bringBackDeleted", flag)).second
+      assertFalse(body.has("broughtBack"))
+      assertTrue(HouseholdListMerge.merge(deleted, list()).live().isEmpty())
+    }
+  }
+
+  @Test fun bringingBackIsRefusedForAnotherPortalAndWithoutAnIdentity() {
+    seedPortal()
+    enrolAndConfirm()
+    val backup = call("POST", "/backup/export").second.getJSONObject("backup")
+    assertEquals(400, call("POST", "/backup/import", importBody(backup, crossDevice = true).put("bringBackDeleted", true)).first)
+    selfId = null
+    assertEquals(503, call("POST", "/backup/import", importBody(backup).put("bringBackDeleted", true)).first)
+    assertEquals(200, call("POST", "/backup/import", importBody(backup)).first)
   }
 
   @Test fun aBackupWithAListThatCannotBeReadChangesNothing() {
