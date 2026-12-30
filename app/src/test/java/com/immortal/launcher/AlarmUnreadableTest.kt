@@ -236,7 +236,8 @@ class AlarmUnreadableTest {
     assertEquals("already open", daily, open.refresh())
     assertEquals("opened now", daily, alarmSettingsEditor(context).snapshot)
     assertTrue(open.unread)
-    assertThrows(IllegalStateException::class.java) { open.toggleDay(Calendar.MONDAY) }
+    assertEquals(ShownAlarm.CANT_CHANGE, ShownAlarm.saveError(
+        assertThrows(AlarmsUnreadableException::class.java) { open.toggleDay(Calendar.MONDAY) }))
     assertEquals(saved, prefs(AlarmConfig.PREFS).getAll())
     assertEquals(first, alarm()!!.atMs)
     failToOpen("immortal_sunrise")
@@ -293,6 +294,30 @@ class AlarmUnreadableTest {
     assertThrows(AlarmNotSavedException::class.java) { alarmSettingsEditor(context).setEnabled(true) }
     assertEquals(false, AlarmConfig.load(context).enabled)
     assertNull(alarm())
+  }
+
+  /** The mark that keeps it off is still on the disk: called on now, it would be silent after a restart. */
+  @Test fun turningItOnFailsWhenTheLedgerCantForgetThatItWasOff() = device.use {
+    start(); light()
+    for (name in listOf(AlarmConfig.PREFS, sunrise)) {
+      failToOpen(name)
+      if (name == sunrise) SunriseConfig.setEnabled(context, false) else alarmSettingsEditor(context).setEnabled(false)
+      openAgain()
+    }
+    val off = setOf(main, WakeLightState.LEDGER_ID)
+    prefs(AlarmLedgerStore.PREFS).failCommits = true
+    assertThrows(AlarmNotSavedException::class.java) { alarmSettingsEditor(context).setEnabled(true) }
+    assertThrows(AlarmNotSavedException::class.java) {
+      applySunriseSettingEdit(context, SunriseSettingEdit.Scalar("enabled", true))
+    }
+    assertEquals(off, ledger().keptOff)
+    assertEquals(false, AlarmConfig.load(context).enabled || SunriseConfig.load(context).enabled)
+    prefs(AlarmLedgerStore.PREFS).failCommits = false
+    assertTrue(alarmSettingsEditor(context).setEnabled(true).enabled)
+    assertTrue(applySunriseSettingEdit(context, SunriseSettingEdit.Scalar("enabled", true)))
+    assertTrue(ledger().keptOff.isEmpty())
+    assertEquals(first, alarm()!!.atMs)
+    assertEquals(first, armed[SUNRISE_RC]!!.atMs)
   }
 
   @Test fun onlyWhenTheLedgerIsNotSavedEitherDoesTheSwitchWarn() = device.use {
@@ -366,6 +391,23 @@ class AlarmUnreadableTest {
       assertEquals("$damaged $days", first.takeIf { days.isNotEmpty() }, armed[SUNRISE_RC]?.atMs)
       SunriseScheduler.reschedule(context)
       assertEquals("$damaged $days", first.takeIf { days.isNotEmpty() }, armed[SUNRISE_RC]?.atMs)
+    }
+  }
+
+  @Test fun aOneTimeLightThatRangUnreadDoesNotComeOnAgainWhenItCanBeRead() {
+    for (days in listOf(emptySet(), AlarmDays.EVERY_DAY)) AlarmTestDevice().use {
+      light(days)
+      failToOpen(sunrise)
+      deliverLight()
+      assertNotNull(WakeLightState.current())
+      openAgain()
+      reboot()
+      AlarmScheduler.recover(context)
+      assertEquals("$days", first.takeIf { days.isNotEmpty() }, armed[SUNRISE_RC]?.atMs)
+      assertEquals("$days", days.isNotEmpty(), SunriseConfig.load(context).enabled)
+      SunriseConfig.setEnabled(context, true)
+      SunriseScheduler.reschedule(context)
+      assertEquals("set again", first, armed[SUNRISE_RC]!!.atMs)
     }
   }
 
@@ -446,7 +488,7 @@ class AlarmUnreadableTest {
     AlarmScheduler.recover(context)
     assertNull(armed[SUNRISE_RC])
     assertTrue(ledger().armed.isEmpty() && ledger().missed.isEmpty())
-    assertThrows(IllegalStateException::class.java) {
+    assertThrows(AlarmsUnreadableException::class.java) {
       applySunriseSettingEdit(context, SunriseSettingEdit.Scalar("enabled", true))
     }
     openAgain()
@@ -456,6 +498,23 @@ class AlarmUnreadableTest {
     assertEquals(false, ShownSunrise.of(context).config.enabled)
     assertTrue(applySunriseSettingEdit(context, SunriseSettingEdit.Scalar("enabled", true)))
     assertEquals(first, armed[SUNRISE_RC]!!.atMs)
+  }
+
+  @Test fun onlyTurningOffIsSavedOverALightThatReadsEmpty() {
+    for (on in listOf(true, false)) AlarmTestDevice().use {
+      light()
+      if (!on) applySunriseSettingEdit(context, SunriseSettingEdit.Scalar("enabled", false))
+      put(sunrise)
+      for (edit in listOf(SunriseSettingEdit.Scalar("enabled", true), SunriseSettingEdit.Scalar("chime", true),
+          SunriseSettingEdit.Scalar("rampMinutes", 10), SunriseSettingEdit.Time(6, 0), SunriseSettingEdit.Days(setOf(1))))
+        assertThrows("$on $edit", AlarmsUnreadableException::class.java) { applySunriseSettingEdit(context, edit) }
+      assertThrows(AlarmsUnreadableException::class.java) { SunriseConfig.save(context, SunriseConfig.unread()) }
+      assertEquals(0, prefs(sunrise).writeCount)
+      assertEquals(first.takeIf { on }, armed[SUNRISE_RC]?.atMs)
+      assertTrue(applySunriseSettingEdit(context, SunriseSettingEdit.Scalar("enabled", false)))
+      assertNull(armed[SUNRISE_RC])
+      assertTrue(applySunriseSettingEdit(context, SunriseSettingEdit.Time(6, 0)))
+    }
   }
 
   @Test fun aLightTurnedOffBeforeTheDamageStaysOff() = device.use {

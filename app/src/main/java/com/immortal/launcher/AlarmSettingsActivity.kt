@@ -90,8 +90,7 @@ internal fun AlarmContent() {
         throw e
       } catch (e: Exception) {
         Log.w("ImmortalAlarm", "couldn't save the alarm", e)
-        if (e is AlarmSilencedException) Toast.makeText(application, ShownAlarm.SILENCED, Toast.LENGTH_LONG).show()
-        else Toast.makeText(application, "Couldn’t save the alarm. Try again.", Toast.LENGTH_SHORT).show()
+        Toast.makeText(application, ShownAlarm.saveError(e), Toast.LENGTH_LONG).show()
         withContext(Dispatchers.IO) { editor.refresh() }
       }
       unread = editor.unread

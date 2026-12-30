@@ -149,7 +149,7 @@ internal fun ToolsAlarmContent() {
   val scope = rememberCoroutineScope()
 
   fun changeAlarm(change: (Context) -> AlarmConfig.Config, closeEditor: Boolean = false) {
-    operations.run("Couldn’t save the alarm. Try again.", task = {
+    operations.run(ShownAlarm.NOT_SAVED, unreadable = ShownAlarm.CANT_CHANGE, task = {
       // The shared editor writes only the requested field and reads back after scheduling.
       change(appContext)
     }) { saved ->
@@ -214,7 +214,8 @@ internal fun ToolsAlarmContent() {
             editing = true
           }
           ToolsButton(if (alarm.enabled) "Turn off" else "Turn on", enabled = !operations.busy) {
-            operations.run("Couldn’t save the alarm. Try again.", task = { ToolsAlarmEdits.turn(appContext, !alarm.enabled) }) { (now, note) ->
+            operations.run(ShownAlarm.NOT_SAVED, unreadable = ShownAlarm.CANT_CHANGE,
+                task = { ToolsAlarmEdits.turn(appContext, !alarm.enabled) }) { (now, note) ->
               load.value = now
               operations.error = note
             }
@@ -855,7 +856,8 @@ internal class EverydayOperations(private val scope: CoroutineScope) {
     private set
   var error by mutableStateOf<String?>(null)
 
-  fun <T> run(errorMessage: String, task: () -> T, onSuccess: (T) -> Unit) {
+  /** [unreadable] is said instead when the saved alarms can't be read: then trying again doesn't help. */
+  fun <T> run(errorMessage: String, unreadable: String = errorMessage, task: () -> T, onSuccess: (T) -> Unit) {
     if (busy) return
     busy = true
     error = null
@@ -869,8 +871,8 @@ internal class EverydayOperations(private val scope: CoroutineScope) {
         onSuccess(result)
       } catch (cancelled: CancellationException) {
         throw cancelled
-      } catch (_: Exception) {
-        error = errorMessage
+      } catch (e: Exception) {
+        error = if (e is AlarmsUnreadableException) unreadable else errorMessage
       } finally {
         busy = false
       }

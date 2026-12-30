@@ -7,19 +7,14 @@
 package com.immortal.launcher
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
-import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.platform.InspectableValue
-import androidx.compose.ui.platform.LocalInputModeManager
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,22 +71,6 @@ class KeyboardCardTest {
     assertEquals(1, closed)
   }
 
-  /** What the modifier around the fields does with a key that is on its way to the keyboard. */
-  private fun keyFilter(card: KeyboardCard): (KeyEvent) -> Boolean {
-    var modifier: Modifier = Modifier
-    HomeComposition().run({
-      CompositionLocalProvider(LocalInputModeManager provides Mockito.mock(InputModeManager::class.java)) {
-        modifier = card.watching()
-      }
-    }) { settle -> settle() }
-    val filters = modifier.foldIn(emptyList<Any?>()) { found, element ->
-      found + (element as? InspectableValue)?.takeIf { "Keyboard" in element.javaClass.simpleName }
-          ?.inspectableElements?.map { it.value }?.toList().orEmpty()
-    }.filterIsInstance<Function1<*, *>>()
-    @Suppress("UNCHECKED_CAST")
-    return filters.single() as (KeyEvent) -> Boolean
-  }
-
   private fun keyEvent(code: Int, action: Int): KeyEvent {
     val native = Mockito.mock(android.view.KeyEvent::class.java)
     Mockito.`when`(native.keyCode).thenReturn(code)
@@ -101,14 +80,13 @@ class KeyboardCardTest {
 
   @Test fun onlyBackIsTakenFromTheKeyboardAndItsReleaseEndsTheTyping() {
     val card = typing()
-    val takes = keyFilter(card)
     val (down, up) = android.view.KeyEvent.ACTION_DOWN to android.view.KeyEvent.ACTION_UP
-    assertFalse("a letter is typed", takes(keyEvent(android.view.KeyEvent.KEYCODE_A, up)))
-    assertTrue("the press", takes(keyEvent(android.view.KeyEvent.KEYCODE_BACK, down)))
+    assertFalse("a letter is typed", card.keyBeforeKeyboard(keyEvent(android.view.KeyEvent.KEYCODE_A, up)))
+    assertTrue("the press", card.keyBeforeKeyboard(keyEvent(android.view.KeyEvent.KEYCODE_BACK, down)))
     assertTrue("still typing until the release", card.typing)
-    assertTrue("the release", takes(keyEvent(android.view.KeyEvent.KEYCODE_BACK, up)))
+    assertTrue("the release", card.keyBeforeKeyboard(keyEvent(android.view.KeyEvent.KEYCODE_BACK, up)))
     assertFalse(card.typing)
-    assertFalse("left to the dialog", takes(keyEvent(android.view.KeyEvent.KEYCODE_BACK, down)))
+    assertFalse("left to the dialog", card.keyBeforeKeyboard(keyEvent(android.view.KeyEvent.KEYCODE_BACK, down)))
   }
 
   @Test fun aRemoteOnAFieldIsNoTyping() {
