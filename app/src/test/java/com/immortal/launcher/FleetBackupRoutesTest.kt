@@ -204,6 +204,18 @@ class FleetBackupRoutesTest {
     assertTrue(appliedHousehold.isEmpty())
   }
 
+  @Test fun aBackupMadeWhileTheAlarmsCouldNotBeReadErasesNone() {
+    seedPortal()
+    val alarms = listOf(AlarmConfig.PREFS, MoreAlarms.PREFS)
+    (alarms + "immortal_other").forEach { seedPrefs(it, emptyMap()) }
+    enrolAndConfirm()
+    val (body, _) = exportAndOpen()
+    (alarms + "immortal_other").forEach { seedPrefs(it, mapOf("enabled" to true)) }
+    assertEquals(200, call("POST", "/backup/import", importBody(body.getJSONObject("backup"))).first)
+    alarms.forEach { assertTrue(it, prefs.getValue(it).contains("enabled")) }
+    assertFalse("any other file is restored as it was", prefs.getValue("immortal_other").contains("enabled"))
+  }
+
   @Test fun theExportCarriesTheHouseholdKeyWhereverItIsStored() {
     seedPortal()
     // Sealed in the Keystore, the key is no longer a prefs file the export would list on its own.
