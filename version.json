@@ -2,5 +2,5 @@
   "versionCode": 389,
   "versionName": "1.396",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "New, off at first (Settings, Alarms): skip the next ring of a repeating alarm. \"Skip next\" in Tools leaves out one ring, Undo brings it back, and Home, Today and Jarvis name the ring after it. If a sunrise light still comes on, the screen says so."
+  "notes": "Calendar events marked private show only as \"Private\" on shared screens. New, off at first (Settings, Alarms): skip the next ring of a repeating alarm. \"Skip next\" in Tools leaves out one ring, Undo brings it back, and Home, Today and Jarvis name the ring after it."
 }
