@@ -289,6 +289,7 @@ internal object ImmortalDreamNavigation {
     val service = active.get()
     val activity = preview.get()
     val hadOverlay = PinnedAppScreensaver.hasFrame()
+    val overlay = PinnedAppScreensaver.frameContext() // gone after the release
     PinnedAppScreensaver.release()
     if (service == null && activity == null && !hadOverlay) return false
     active.clear()
@@ -299,7 +300,7 @@ internal object ImmortalDreamNavigation {
     service?.finish()
     activity?.finish()
     // What opens now is in use. Housekeeping only: it must never stop the navigation.
-    (service ?: activity)?.let { context -> runCatching { SleepScheduler.onReturnedToApp(context) } }
+    (service ?: activity ?: overlay)?.let { context -> runCatching { SleepScheduler.onReturnedToApp(context) } }
     return true
   }
 }
