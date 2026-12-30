@@ -76,6 +76,24 @@ class ReminderTurnsTest {
     assertEquals(1, room.announced.count { it.id == waiting.id })
   }
 
+  @Test fun oneMovedWhileItWaitsAndMovedBackIsStillShown() {
+    val room = Room(bins, milk).at(NOW)
+    val waiting = room.state.reminders.getValue(room.turns.waiting.single().id)
+    room.put(waiting.copy(dueMs = NOW + 60 * MINUTE)).at(NOW + MINUTE).put(waiting).dismiss()
+    assertEquals(waiting.id, room.banner)
+    assertEquals(1, room.announced.count { it.id == waiting.id })
+  }
+
+  @Test fun anEmptyReplicaFilledAgainAnnouncesNothingTwice() {
+    val room = Room(bins).at(NOW).restart()
+    room.state = ReminderState()
+    room.at(NOW + MINUTE).put(bins)
+    assertNull(room.banner)
+    room.state = ReminderState()
+    room.at(NOW + ReminderDue.LATE_LIMIT_MS + 1)
+    assertEquals("not kept for ever", emptySet<String>(), room.turns.announced)
+  }
+
   @Test fun losingItsTimeEndsItToo() {
     val room = Room(bins).at(NOW).put(bins.copy(dueMs = null))
     assertNull(room.banner)

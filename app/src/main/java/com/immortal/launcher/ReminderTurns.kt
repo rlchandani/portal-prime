@@ -30,11 +30,13 @@ internal data class ReminderTurns(
 ) {
   /** After any change, and as time passes: what is over leaves, and what has come due joins once. */
   fun check(s: ReminderState, nowMs: Long): ReminderTurns {
-    val due = ReminderDue.dueNow(s, nowMs, announced)
+    // Every time: a moment moved away is forgotten at once, so moved back it is announced like any other.
+    val known = existing(s, nowMs)
+    val due = ReminderDue.dueNow(s, nowMs, known)
     val still = shown?.takeIf { it.moment.reminderIn(s) != null && nowMs - it.shownAtMs <= ReminderAlerts.SHOW_MS }
     val next = ReminderTurns(still,
         (waiting + due.mapNotNull { ReminderMoment.of(it) }).distinct().filter { it != still?.moment && it.reminderIn(s) != null },
-        if (due.isEmpty()) announced else existing(s, announced + due.map(ReminderDue::key)))
+        known + due.map(ReminderDue::key))
     return if (still == null) next.advance(s, nowMs) else next
   }
 
@@ -44,9 +46,13 @@ internal data class ReminderTurns(
     return copy(shown = left.firstOrNull()?.let { ReminderAlerts.Alert(it, nowMs, chimed = false) }, waiting = left.drop(1))
   }
 
-  /** Only the keys of reminders that still exist, so the set stays small. */
-  private fun existing(s: ReminderState, keys: Set<String>): Set<String> {
-    val live = s.live.map(ReminderDue::key).toSet()
-    return keys.filter { it in live }.toSet()
-  }
+  /**
+   * The announced moments that still are one, so the set stays small. One of a reminder unknown here stays as long as it
+   * could be announced: after an unreadable file the replica is empty until the other Portals send it again.
+   */
+  private fun existing(s: ReminderState, nowMs: Long): Set<String> = announced.filter { key ->
+    val r = s.reminders[key.substringBeforeLast('@')]
+    if (r != null) !r.deleted && ReminderDue.key(r) == key
+    else key.substringAfterLast('@').toLongOrNull()?.let { nowMs - it <= ReminderDue.LATE_LIMIT_MS } == true
+  }.toSet()
 }
