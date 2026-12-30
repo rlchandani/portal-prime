@@ -11,7 +11,9 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,21 +54,24 @@ internal fun CallApp(motion: Boolean, lowMemory: Int, onClose: () -> Unit, onNee
   LaunchedEffect(lowMemory) { if (lowMemory > 0) toast.show(CallingCopy.LOW_MEMORY, "info") }
   LaunchedEffect(call == null, ended == null) { if (call == null && ended == null) onClose() }
 
-  Box(Modifier.fillMaxSize().background(CallColors.VideoBg)) {
-    when {
-      call == null && ended != null && ended.reason == CallEndReason.MOVED ->
-        CallMovedScreen(ended, onDone = { Calling.dismissEnded(); onClose() })
-      call == null && ended != null -> CallEndedScreen(ended, motion,
-          onCallBack = { kind -> Calling.dismissEnded(); if (!Calling.dial(context, ended.peer.deviceId, kind, video = true)) onClose() },
-          onDone = { Calling.dismissEnded(); onClose() })
-      call == null -> Unit
-      grandma.grandmaMode && GrandmaScreens.handles(call) -> CallGrandma(call, media, motion)
-      call.direction == CallDirection.INCOMING && call.phase.beforeAnswer ->
-        if (call.kind == CallKind.DROP_IN) CallDropInIncoming(call, motion) else CallIncomingScreen(call, motion)
-      call.direction == CallDirection.OUTGOING && call.phase.beforeAnswer -> CallOutgoingScreen(call, media, motion)
-      else -> CallLiveScreen(call, media, motion, toast)
+  Column(Modifier.fillMaxSize().background(CallColors.VideoBg)) {
+    CallAlarmBar()
+    Box(Modifier.weight(1f).fillMaxWidth()) {
+      when {
+        call == null && ended != null && ended.reason == CallEndReason.MOVED ->
+          CallMovedScreen(ended, onDone = { Calling.dismissEnded(); onClose() })
+        call == null && ended != null -> CallEndedScreen(ended, motion,
+            onCallBack = { kind -> Calling.dismissEnded(); if (!Calling.dial(context, ended.peer.deviceId, kind, video = true)) onClose() },
+            onDone = { Calling.dismissEnded(); onClose() })
+        call == null -> Unit
+        grandma.grandmaMode && GrandmaScreens.handles(call) -> CallGrandma(call, media, motion)
+        call.direction == CallDirection.INCOMING && call.phase.beforeAnswer ->
+          if (call.kind == CallKind.DROP_IN) CallDropInIncoming(call, motion) else CallIncomingScreen(call, motion)
+        call.direction == CallDirection.OUTGOING && call.phase.beforeAnswer -> CallOutgoingScreen(call, media, motion)
+        else -> CallLiveScreen(call, media, motion, toast)
+      }
+      CallToastHost(toast, Modifier.align(Alignment.TopCenter).padding(top = 40.dp))
     }
-    CallToastHost(toast, Modifier.align(Alignment.TopCenter).padding(top = 40.dp))
   }
 }
 

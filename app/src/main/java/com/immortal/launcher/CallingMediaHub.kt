@@ -50,7 +50,7 @@ internal object CallMediaHub {
   private var audio: SavedAudio? = null
   private var statsCount = 0
 
-  private data class SavedAudio(val mode: Int, val speaker: Boolean)
+  private data class SavedAudio(val speaker: Boolean)
 
   /**
    * A call screen started (true) or stopped (false). Counted, because the last call's screen can stop
@@ -232,7 +232,7 @@ internal object CallMediaHub {
 
   private fun useCommunicationAudio(context: Context) {
     val am = context.getSystemService(AudioManager::class.java) ?: return
-    if (audio == null) audio = SavedAudio(am.mode, am.isSpeakerphoneOn)
+    if (audio == null) audio = SavedAudio(am.isSpeakerphoneOn)
     runCatching {
       am.mode = AudioManager.MODE_IN_COMMUNICATION
       @Suppress("DEPRECATION") am.isSpeakerphoneOn = true
@@ -243,10 +243,18 @@ internal object CallMediaHub {
     val saved = audio ?: return
     audio = null
     val am = context.getSystemService(AudioManager::class.java) ?: return
-    runCatching {
-      am.mode = saved.mode
-      @Suppress("DEPRECATION") am.isSpeakerphoneOn = saved.speaker
-    }.onFailure { Log.w(TAG, "audio mode not restored", it) }
+    runCatching { CallAudio.giveBack(am, saved.speaker) }.onFailure { Log.w(TAG, "audio mode not restored", it) }
+  }
+}
+
+internal object CallAudio {
+  /**
+   * Lets go of the call mode. Always to normal: Android then goes back to another app's call by itself, while writing the
+   * mode found at the start would make that app's call ours, and this Portal busy until its next restart.
+   */
+  fun giveBack(am: AudioManager, speaker: Boolean) {
+    am.mode = AudioManager.MODE_NORMAL
+    @Suppress("DEPRECATION") am.isSpeakerphoneOn = speaker
   }
 }
 

@@ -61,6 +61,16 @@ internal object CallsCompactLayout {
         endedTitle = 46f, sub = 26f, big = 136, bigIcon = 56, toggle = 92, toggleIcon = 40, gap = 20, buttonsGap = 72)
   }
 
+  /** The strip over the call page while an alarm rings ([CallAlarmBar]): a 72 dp button and its margins. */
+  const val ALARM_BAR = 88
+
+  /** [ring] with the strip on top: turned, the Mini has no height to spare, so the avatar gives it up. */
+  fun ring(layout: LayoutClass, alarmRinging: Boolean): Ring = ring(layout).let {
+    if (alarmRinging && layout.compactLandscape)
+      it.copy(outgoingAvatar = it.outgoingAvatar - ALARM_BAR, incomingAvatar = it.incomingAvatar - ALARM_BAR)
+    else it
+  }
+
   /** The other room's avatar while its picture hasn't arrived. */
   fun remoteAvatar(layout: LayoutClass): Int = when (layout) {
     LayoutClass.LARGE -> 260

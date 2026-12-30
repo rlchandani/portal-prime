@@ -23,19 +23,23 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 /**
  * The call screen: outgoing, incoming (over anything, the photo frame included), drop-in banner,
  * in call and ended. It owns the capture lifecycle rules from the camera spike and the privacy
  * rules from the feasibility doc:
  * - media may open only while this screen is started, with the screen awake;
- * - leaving it (Back, Home, another app, screen off) ends the call and closes camera and mic now.
+ * - leaving it (Back, Home, another app, screen off) ends the call and closes camera and mic now;
+ * - a ringing alarm or the sunrise light over it only pauses the camera ([CallUnderWaking]).
  */
 class CallActivity : ComponentActivity() {
   private val motion = mutableStateOf(false)
   /** Bumped when Android says memory is low, so the screen can say why the picture got lighter. */
   private val lowMemory = mutableIntStateOf(0)
   private var resumed = false
+  private var stopped = false
   private val screen = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
       if (intent.action == Intent.ACTION_SCREEN_OFF) endIfActive("screen off") else { updateMotion(); reportShown() }
@@ -59,11 +63,15 @@ class CallActivity : ComponentActivity() {
       }
     }
     window.setBackgroundDrawable(null)
+    // Ended under an alarm: as when it stops without a call, nothing old may be waiting here later.
+    lifecycleScope.launch { Calling.state.collect { if (stopped && it.call == null && !isFinishing) finish() } }
   }
 
   override fun onStart() {
     super.onStart()
+    stopped = false
     CallMediaHub.foreground(true)
+    Calling.dispatch(CallEvent.Covered(false))
     registerReceiver(screen, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON) })
   }
 
@@ -90,9 +98,13 @@ class CallActivity : ComponentActivity() {
   override fun onStop() {
     runCatching { unregisterReceiver(screen) }
     CallMediaHub.foreground(false)
+    stopped = true
     // A finishing screen (the last call's ended card closing) can stop after the next call's screen
     // has started: it must not end that new call. Leaving a live call (Home, another app) still does.
-    if (!isChangingConfigurations && !isFinishing) endIfActive("left the call screen")
+    if (!isChangingConfigurations && !isFinishing) {
+      if (CallUnderWaking.keeps(Calling.state.value.call)) Calling.dispatch(CallEvent.Covered(true))
+      else endIfActive("left the call screen")
+    }
     if (Calling.state.value.call == null) finish()
     super.onStop()
   }

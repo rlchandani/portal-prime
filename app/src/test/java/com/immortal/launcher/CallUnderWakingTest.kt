@@ -1,0 +1,164 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+package com.immortal.launcher
+
+import android.content.Intent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.mockito.Mockito
+import org.mockito.Mockito.`when`
+
+/** An alarm or the sunrise light over a room call: the call goes on without its camera, and its page comes back. */
+class CallUnderWakingTest {
+  private val device = AlarmTestDevice()
+  private val kitchen = CallContact("22222222-2222-2222-2222-222222222222", "Kitchen")
+  private val den = CallContact("33333333-3333-3333-3333-333333333333", "Den")
+  private val live = ActiveCall("0123456789abcdef", kitchen, CallDirection.INCOMING, CallKind.CALL, true, CallPhase.LIVE, 0L, 0L,
+      cameraOn = true)
+  private val ringing = live.copy(phase = CallPhase.RINGING)
+  private var hungUp = 0
+
+  @Before fun fresh() { CallUnderWaking.resetForTest(); CallUnderWaking.hangUp = { hungUp++; now(null) } }
+  @After fun clear() {
+    CallUnderWaking.resetForTest(); AlarmRinging.dismissForTest(); WakeLightState.ended()
+    SunriseReceiver.waiting = { CoroutineScope(Dispatchers.Main) }
+  }
+
+  private fun now(call: ActiveCall?) { CallNow.flow.value = CallState(call = call) }
+  private fun reduce(call: ActiveCall, e: CallEvent) = CallMachine.reduce(CallState(call = call), e)
+
+  /** The ring page opens over [call] and the call page stops. */
+  private fun cover(call: ActiveCall = live) {
+    now(call)
+    AlarmRinging.started(0, "Work")
+    CallUnderWaking.pageStarted()
+    assertTrue(CallUnderWaking.keeps(call))
+    now(call.copy(covered = true))
+  }
+
+  @Test fun onlyAnAlarmPageInFrontKeepsTheCall() = device.use {
+    assertFalse("Home or another app", CallUnderWaking.keeps(live))
+    AlarmRinging.started(0, "Work")
+    assertFalse("it rings, but something else covers the call", CallUnderWaking.keeps(live))
+    CallUnderWaking.pageStarted()
+    assertTrue(CallUnderWaking.keeps(live))
+    assertTrue("one still ringing can be answered afterwards", CallUnderWaking.keeps(ringing))
+    AlarmRinging.dismissForTest()
+    assertFalse("no longer ringing", CallUnderWaking.keeps(live))
+    WakeLightState.started(20, true)
+    assertTrue("the sunrise light", CallUnderWaking.keeps(live))
+  }
+
+  @Test fun aCallThatWouldAnswerItselfUnseenIsNotKept() = device.use {
+    AlarmRinging.started(0, "Work")
+    CallUnderWaking.pageStarted()
+    assertFalse(CallUnderWaking.keeps(ringing.copy(autoAnswerAtMs = 10_000L)))
+    assertFalse(CallUnderWaking.keeps(live.copy(kind = CallKind.DROP_IN, phase = CallPhase.COUNTDOWN)))
+  }
+
+  @Test fun theCameraPausesTheSoundGoesOnAndBothSidesAreTold() {
+    val call = live.copy(legs = listOf(CallLeg(den, LegPhase.LIVE, 0L, offerer = false)))
+    val under = reduce(call, CallEvent.Covered(true))
+    val hidden = under.state.call!!
+    assertTrue("what the person chose stays", hidden.cameraOn && hidden.micOn)
+    assertEquals(listOf(CallEffect.SetCamera(false), CallEffect.SendMediaState(call.id, kitchen.deviceId, false, true),
+        CallEffect.SendMediaState(call.id, den.deviceId, false, true)), under.effects)
+    assertTrue("told once", reduce(hidden, CallEvent.Covered(true)).effects.isEmpty())
+    val back = reduce(hidden, CallEvent.Covered(false))
+    assertEquals(call, back.state.call)
+    assertEquals(listOf(CallEffect.SetCamera(true), CallEffect.SendMediaState(call.id, kitchen.deviceId, true, true),
+        CallEffect.SendMediaState(call.id, den.deviceId, true, true)), back.effects)
+  }
+
+  @Test fun theCameraNeverOpensUnderTheAlarmNorComesBackIfItWasOff() {
+    val off = live.copy(cameraOn = false)
+    assertTrue(reduce(off, CallEvent.Covered(true)).effects.isEmpty())
+    assertTrue(reduce(off.copy(covered = true), CallEvent.Covered(false)).effects.isEmpty())
+    assertTrue(CallEffect.SetCamera(false) in reduce(off.copy(covered = true), CallEvent.ToggleCamera).effects)
+  }
+
+  @Test fun theCallPageComesBackWhenTheAlarmIsStopped() = device.use {
+    cover()
+    AlarmRinging.dismiss(context)
+    assertEquals(listOf("activity"), effects)
+    CallUnderWaking.pageStopped(finishing = true, rebuilding = false)
+    now(live)
+    assertEquals(0, hungUp)
+  }
+
+  @Test fun theCallPageComesBackAfterASnoozeAndARingNobodyAnswered() = device.use {
+    cover()
+    AlarmRinging.snooze(context)
+    assertEquals(1, effects.count { it == "activity" })
+    AlarmRinging.unanswered(context, AlarmRinging.started(0, "Work"))
+    assertEquals(2, effects.count { it == "activity" })
+  }
+
+  @Test fun leavingTheAlarmPageForHomeOrADarkScreenEndsTheCall() = device.use {
+    cover()
+    CallUnderWaking.pageStopped(finishing = false, rebuilding = false)
+    assertEquals(1, hungUp)
+  }
+
+  @Test fun turningThePortalOrASecondRingKeepsTheCall() = device.use {
+    cover()
+    CallUnderWaking.pageStopped(finishing = false, rebuilding = true)
+    CallUnderWaking.pageStarted()
+    CallUnderWaking.pageStopped(finishing = true, rebuilding = false)
+    assertEquals(0, hungUp)
+    AlarmRinging.dismiss(context)
+    assertEquals("no page ever came for the second ring", 1, hungUp)
+  }
+
+  @Test fun theBriefingDoesNotOpenOverACall() = device.use {
+    put("immortal_briefing", "enabled" to true, "trigger" to "alarm")
+    now(live)
+    BriefingLauncher.afterWake(context)
+    assertTrue(effects.isEmpty())
+  }
+
+  @Test fun theSunriseLightStaysOffDuringACall() = device.use {
+    now(live)
+    sunrise()
+    assertNull(WakeLightState.current())
+    now(null)
+    assertNull("nor does it come late", WakeLightState.current())
+    assertTrue(effects.isEmpty())
+    assertNotNull("tomorrow's is armed", ledger().armed[WakeLightState.LEDGER_ID])
+  }
+
+  @Test fun theSunriseLightWaitsForARingAndComesOnIfNobodyAnswers() = device.use {
+    SunriseReceiver.waiting = { CoroutineScope(Dispatchers.Unconfined) }
+    now(ringing)
+    sunrise()
+    assertNull(WakeLightState.current())
+    now(null)
+    assertNotNull(WakeLightState.current())
+    WakeLightState.ended()
+    now(ringing)
+    sunrise()
+    now(live)
+    now(null)
+    assertNull("somebody answered", WakeLightState.current())
+  }
+
+  private fun AlarmTestDevice.sunrise() {
+    put("immortal_sunrise", "enabled" to true, "hour" to 7, "minute" to 0, "days" to setOf("1", "2", "3", "4", "5", "6", "7"))
+    val fire = Mockito.mock(Intent::class.java)
+    `when`(fire.action).thenReturn(SunriseScheduler.ACTION_FIRE)
+    `when`(fire.getLongExtra(AlarmLateness.EXTRA_DUE, 0L)).thenReturn(System.currentTimeMillis())
+    SunriseReceiver().onReceive(context, fire)
+  }
+}

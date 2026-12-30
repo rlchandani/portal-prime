@@ -60,7 +60,11 @@ internal data class ActiveCall(
     val shownAtMs: Long? = null,
     /** When it moved here: a pull is honoured only for [CallTimings.PULL_WINDOW_MS] after that. */
     val cameFromMs: Long? = null,
+    /** A ringing alarm or the sunrise light is over the call page: the camera pauses, the sound goes on. */
+    val covered: Boolean = false,
 ) {
+  /** What the others really get: the camera runs only while the call page is in front. */
+  val cameraLive: Boolean get() = cameraOn && !covered
   /** Everyone else in (or being added to) this call, [peer] first. */
   val members: List<CallContact> get() = listOf(peer) + legs.map { it.peer }
   /** People in the call including this Portal (ringing legs count: they hold a tile). */
@@ -143,6 +147,8 @@ internal sealed interface CallEvent {
   data object ToggleCamera : CallEvent
   /** The call screen is on screen (resumed with the display on). */
   data class Shown(val now: Long) : CallEvent
+  /** An alarm or the sunrise light now covers the call page ([on]), or the page is back. */
+  data class Covered(val on: Boolean) : CallEvent
   data class CameraProblem(val issue: CameraIssue) : CallEvent
   data class RemoteMedia(val id: String, val from: String, val cameraOn: Boolean, val micOn: Boolean,
                          val autoAnswered: Boolean = false) : CallEvent
@@ -241,6 +247,7 @@ internal object CallMachine {
     is CallEvent.ToggleCamera -> toggleCamera(state, call)
     is CallEvent.Shown -> if (call.shownAtMs == null) CallStep(state.copy(call = call.copy(shownAtMs = event.now)))
     else CallStep(state)
+    is CallEvent.Covered -> covered(state, call, event.on)
     is CallEvent.CameraProblem -> call.copy(cameraOn = false, cameraIssue = event.issue).let { next ->
       CallStep(state.copy(call = next), listOf(CallEffect.SetCamera(false), media(next)) + CallGroupMachine.mediaEffects(next))
     }
@@ -283,6 +290,8 @@ internal object CallMachine {
       is IncomingDecision.Reject -> CallStep(state, buildList {
         add(CallEffect.SendReply(e.id, e.peer.deviceId, d.reply))
         if (d.reply == CallReply.QUIET) add(CallEffect.Log(CallHistory.missed(e.id, e.peer, e.kind, e.now, CallEndReason.QUIET)))
+        // Another app's call; one of ours is answered above, and is kept as missed too.
+        if (d.reply == CallReply.BUSY) add(CallEffect.Log(CallHistory.missed(e.id, e.peer, e.kind, e.now, CallEndReason.BUSY)))
       })
       is IncomingDecision.Ring -> {
         val call = ActiveCall(e.id, e.peer, CallDirection.INCOMING, e.kind, e.video, CallPhase.RINGING, e.now, e.now,
@@ -430,15 +439,27 @@ internal object CallMachine {
     val next = call.copy(cameraOn = on, cameraIssue = if (on) null else call.cameraIssue)
     val blocked = call.direction == CallDirection.OUTGOING && call.kind == CallKind.DROP_IN && call.phase == CallPhase.RINGING
     val effects = buildList {
-      if (!blocked) add(if (call.phase.beforeAnswer) CallEffect.OpenPreview(on) else CallEffect.SetCamera(on))
+      if (!blocked) add(if (call.phase.beforeAnswer) CallEffect.OpenPreview(on) else CallEffect.SetCamera(next.cameraLive))
       if (call.phase.connected || call.phase == CallPhase.CONNECTING) add(media(next))
       addAll(CallGroupMachine.mediaEffects(next))
     }
     return CallStep(state.copy(call = next), effects)
   }
 
+  /** The camera pauses or resumes and the others are told; whether the person has it on ([ActiveCall.cameraOn]) stays. */
+  private fun covered(state: CallState, call: ActiveCall, on: Boolean): CallStep {
+    if (call.covered == on) return CallStep(state)
+    val next = call.copy(covered = on)
+    if (!call.cameraOn) return CallStep(state.copy(call = next))
+    return CallStep(state.copy(call = next), buildList {
+      add(CallEffect.SetCamera(next.cameraLive))
+      if (!call.phase.beforeAnswer) add(media(next))
+      addAll(CallGroupMachine.mediaEffects(next))
+    })
+  }
+
   private fun media(call: ActiveCall) =
-      CallEffect.SendMediaState(call.id, call.peer.deviceId, call.cameraOn, call.micOn, call.autoAnswered)
+      CallEffect.SendMediaState(call.id, call.peer.deviceId, call.cameraLive, call.micOn, call.autoAnswered)
 
   internal fun end(state: CallState, call: ActiveCall, reason: CallEndReason, now: Long, first: CallEffect? = null,
                    quietEndMin: Int? = null): CallStep {

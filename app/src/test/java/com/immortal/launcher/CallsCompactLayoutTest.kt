@@ -87,6 +87,17 @@ class CallsCompactLayoutTest {
     assertTrue("incoming $incoming", incoming <= 740)
   }
 
+  @Test fun theTurnedRingScreenStillFitsUnderTheAlarmStrip() {
+    val r = CallsCompactLayout.ring(landscape, alarmRinging = true)
+    val rows = 2 * CallsCompactLayout.edge(landscape) + r.gap + HEADLINE_GAP + (r.sub * LINE).toInt() + r.big + BIG_LABEL
+    val outgoing = rows + 72 + r.outgoingAvatar + (r.outgoingTitle * LINE).toInt() + r.gap + 64
+    val incoming = rows + 64 + r.incomingAvatar + (r.incomingTitle * LINE).toInt() + 20 + 72
+    assertTrue("outgoing $outgoing", outgoing + CallsCompactLayout.ALARM_BAR <= 740)
+    assertTrue("incoming $incoming", incoming + CallsCompactLayout.ALARM_BAR <= 740)
+    for (layout in listOf(LayoutClass.LARGE, portrait)) assertEquals(CallsCompactLayout.ring(layout), CallsCompactLayout.ring(layout, true))
+    assertEquals(CallsCompactLayout.ring(landscape), CallsCompactLayout.ring(landscape, false))
+  }
+
   @Test fun theRoomsGoOneColumnUpright() {
     assertEquals(1, CallsCompactLayout.roomColumns(portrait))
     assertEquals(2, CallsCompactLayout.roomColumns(landscape))
