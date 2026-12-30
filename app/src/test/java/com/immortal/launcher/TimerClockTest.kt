@@ -117,6 +117,51 @@ class TimerClockTest {
     assertNull(armedAt(pasta.id))
   }
 
+  /** Its ending there may be forgotten here by the time the clock is right: it was dated ahead. */
+  @Test fun oneStoppedInAnotherRoomStaysStoppedOnceThatIsForgotten() = portal.use {
+    val pasta = running("cc000001", "Pasta", end)
+    boot(end + 3 * hour)
+    nobodySetsTheClock()
+    val stopped = SharedTimerOps.stop(SharedTimerOps.ring(pasta, nowMs, "den-id")!!, nowMs, "den-id")!!
+    assertEquals(stopped, SharedTimers.commit(context, stopped, SharedTimerWire.UPDATE, broadcast = false))
+    nowMs = end - 4 * minute
+    running("cc000002", "Tea", end + hour)
+    assertNull("forgotten", timer(pasta.id))
+    setClock(end - 4 * minute)
+    assertNull(timer(pasta.id))
+    assertNull(armedAt(pasta.id))
+  }
+
+  /** The note of a timer that was really over, from before the last power cut. */
+  @Test fun anOldNoteBringsNothingBackWhileTheClockIsBehind() = portal.use {
+    for ((id, ok) in listOf("cd000001" to true, "cd000002" to false)) {
+      nowMs = end - 8 * minute
+      running(id, "Pasta", end)
+      boot(end + 11 * minute, sinceBootMs = ClockTrust.WAIT_MS)
+      assertQuietlyOver(id)
+      if (ok) EndedTimers.seen(context, EndedTimers.known.value!!.timers, nowMs)
+      boot(end - 20 * hour)
+      nobodySetsTheClock()
+      assertTrue(SharedTimers.snapshot(context).none { it.state.live })
+      assertNull(armedAt(id))
+      setClock(end + hour)
+      assertTrue(SharedTimers.snapshot(context).none { it.state.live })
+      assertEquals("a line that was put away stays away", if (ok) emptyList<String>() else listOf("Pasta"), told())
+      device.prefs("immortal_ended_timers").edit().clear().commit()
+    }
+  }
+
+  /** The app was started anew in between, for example by an update. */
+  @Test fun aheadItRunsAgainAlsoAfterAnotherStartOfTheApp() = portal.use {
+    val pasta = running("ce000001", "Pasta", end)
+    boot(end + 3 * hour)
+    nobodySetsTheClock()
+    startApp()
+    setClock(end - 4 * minute)
+    assertRunsOn(pasta)
+    assertEquals(end, armedAt(pasta.id))
+  }
+
   @Test fun aRingGoesOnWhenTheClockIsSet() = portal.use {
     val pasta = running("c7000001", "Pasta", end)
     boot(end - 20 * hour)

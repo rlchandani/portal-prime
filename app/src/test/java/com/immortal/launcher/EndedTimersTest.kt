@@ -136,7 +136,7 @@ class EndedTimersTest {
   @Test fun aClockBehindAtTheStartIsMadeUpForOnceItIsSet() {
     timers = listOf(pasta); start(ended - 20 * hour)
     assertTrue(names().isEmpty())
-    EndedTimers.clockSet(context, SharedTimerStartup.due(timers, now), self, now, elapsedMs = 60_000L)
+    EndedTimers.clockSet(context, SharedTimerStartup.due(timers, now), self, emptySet(), elapsedMs = 60_000L)
     assertEquals(listOf("Pasta"), names())
     assertEquals("the others get their time again", EndedTimers.WAIT_MS, EndedTimers.waitMs(EndedTimers.known.value!!, 60_000L))
   }
@@ -145,7 +145,7 @@ class EndedTimersTest {
     val bread = timer("bbbbbbbb", "Bread", now + 5 * minute)
     timers = listOf(pasta, bread); start(now + 40 * 24 * hour)
     assertTrue(names(now + 40 * 24 * hour).isEmpty())
-    EndedTimers.clockSet(context, SharedTimerStartup.due(timers, now), self, now, elapsedMs = 60_000L)
+    EndedTimers.clockSet(context, SharedTimerStartup.due(timers, now), self, back = setOf(bread.id), elapsedMs = 60_000L)
     timers = SharedTimerMerge.prune(timers, now)
     assertEquals(listOf("Pasta"), names())
     assertEquals("its time was still to come", listOf("Pasta"), names(now + 10 * minute))
