@@ -27,12 +27,54 @@ internal object CountdownCard {
         .map { CountdownCardLine(name(it), it.phrase(today)) }
   }
 
+  /** Whether a tap anywhere on the card opens the countdowns: once they are read, empty or not, but not in Customize. */
+  fun opens(lines: List<CountdownCardLine>?, editing: Boolean): Boolean = lines != null && !editing
+
   private fun name(event: CountdownConfig.Event): String =
       "${event.emoji} ${event.label.ifBlank { "Event" }}".replace(Regex("\\s+"), " ").trim()
 
   /** The local date of [day], held in UTC, where every day has 24 hours. */
   private fun calendar(day: WallClockDay): Calendar =
       GregorianCalendar(TimeZone.getTimeZone("UTC")).apply { time = Date(day.index * DAY_MS) }
+}
+
+/**
+ * What the empty card says above its "Add a countdown" button, from the room under its heading. The button always
+ * stays whole: a low card gets a shorter sentence or none. Pure; sizes are the ones [ApprovedHomeWidgetMessage] and
+ * [ApprovedHomePillButton] draw.
+ */
+internal object CountdownEmptyLayout {
+  const val ADD = "Add a countdown"
+  const val GAP_DP = 18f
+  val SENTENCES = listOf("Birthdays, trips and other days to look forward to.", "Birthdays, trips and more.")
+  private const val TEXT_SP = 22f
+  private const val LINE_SP = 30f
+  private const val BUTTON_MIN_DP = 52f
+  private const val BUTTON_PADDING_DP = 20f
+  private const val BUTTON_SIDES_DP = 44f
+  private const val GLYPH_SHARE = 0.58f
+
+  /** The longest sentence that fits above the button, or null for the button alone. */
+  fun sentence(widthDp: Float, heightDp: Float, fontScale: Float): String? =
+      SENTENCES.firstOrNull { needed(it, widthDp, fontScale) <= heightDp }
+
+  /** The height of [sentence] (null for none) with the button under it. */
+  fun needed(sentence: String?, widthDp: Float, fontScale: Float): Float {
+    val button = maxOf(BUTTON_MIN_DP, lines(ADD, widthDp - BUTTON_SIDES_DP, fontScale) * LINE_SP * fontScale + BUTTON_PADDING_DP)
+    return button + if (sentence == null) 0f else GAP_DP + lines(sentence, widthDp, fontScale) * LINE_SP * fontScale
+  }
+
+  /** Lines [text] takes when it wraps between its words. */
+  private fun lines(text: String, widthDp: Float, fontScale: Float): Int {
+    val perLine = widthDp / (TEXT_SP * GLYPH_SHARE * fontScale)
+    var lines = 1
+    var used = 0
+    for (word in text.split(' ')) {
+      val wanted = if (used == 0) word.length else used + 1 + word.length
+      if (used > 0 && wanted > perLine) { lines++; used = word.length } else used = wanted
+    }
+    return lines
+  }
 }
 
 /**
@@ -45,6 +87,9 @@ internal data class CountdownCardLayout(val scale: Float, val phraseSp: Float, v
   fun heightDp(fontScale: Float): Float = height(scale, fontScale, nameLines, next)
 
   companion object {
+    /** What [ImmortalWidgetShell] takes of a card: its padding on both sides, and also its heading from the height. */
+    const val SHELL_WIDTH = 60f
+    const val SHELL_HEIGHT = 114f
     const val NAME_SP = 28f
     const val NAME_LINE = 36f
     const val PHRASE_SP = 64f

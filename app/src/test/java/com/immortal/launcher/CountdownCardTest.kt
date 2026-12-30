@@ -8,11 +8,14 @@ package com.immortal.launcher
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.Mockito
@@ -70,7 +73,7 @@ class CountdownCardTest {
       val prefs = ScreensaverTestPrefs(mapOf("events" to raw))
       val context = Mockito.mock(Context::class.java)
       Mockito.`when`(context.getSharedPreferences("immortal_countdown", Context.MODE_PRIVATE)).thenReturn(prefs)
-      return CountdownConfig.load(context)
+      return Mockito.mockStatic(Log::class.java).use { CountdownConfig.load(context) }
     }
     assertEquals(listOf("🎂 Birthday" to "tomorrow"),
         said(saved("""[7,{"id":1,"label":"Birthday","emoji":"🎂","month":6,"day":16,"year":0},"x"]"""), day(2026, 6, 15)))
@@ -117,9 +120,43 @@ class CountdownCardTest {
     assertEquals(1, CountdownCardLayout.of(396f, 700f, 1f, 1f, "today", waiting = 1).next)
   }
 
+  @Test fun theLowCardOfTheTurnedSmallPortalKeepsTheNearestWhole() {
+    val scale = HomeWidgetScale.of(322f, 229f)
+    val low = CountdownCardLayout.of(262f, 115f, scale, fontScale = 1f, phrase = "in 12 days", waiting = 2)
+    assertEquals("not made smaller, one more below", scale to 1, low.scale to low.next)
+    assertEquals(0, CountdownCardLayout.of(262f, 115f, scale, fontScale = 1.3f, phrase = "in 12 days", waiting = 2).next)
+  }
+
+  @Test fun theEmptyCardAlwaysShowsItsWholeButton() {
+    for ((width, height) in listOf(322f to 229f, 456f to 229f, 322f to 260f, 322f to 560f, 456f to 400f, 936f to 812f))
+      for (font in listOf(1f, 1.15f, 1.3f)) {
+        val inner = width - CountdownCardLayout.SHELL_WIDTH
+        val under = height - CountdownCardLayout.SHELL_HEIGHT
+        val sentence = CountdownEmptyLayout.sentence(inner, under, font)
+        assertTrue("$width x $height, text $font: $sentence", CountdownEmptyLayout.needed(sentence, inner, font) <= under)
+      }
+  }
+
+  @Test fun theEmptyCardSaysLessWhenItIsLow() {
+    val (long, short) = CountdownEmptyLayout.SENTENCES
+    assertEquals(long, CountdownEmptyLayout.sentence(396f, 286f, fontScale = 1f))
+    assertEquals(long, CountdownEmptyLayout.sentence(396f, 286f, fontScale = 1.3f))
+    assertEquals(short, CountdownEmptyLayout.sentence(396f, 115f, fontScale = 1f))
+    assertNull(CountdownEmptyLayout.sentence(262f, 115f, fontScale = 1f))
+    assertNull(CountdownEmptyLayout.sentence(262f, 115f, fontScale = 1.3f))
+  }
+
+  @Test fun aTapOpensTheCountdownsOnceReadEvenWhenThereAreNone() {
+    val one = listOf(CountdownCardLine("Birthday", "today"))
+    assertTrue(CountdownCard.opens(one, editing = false))
+    assertTrue("the empty card too", CountdownCard.opens(emptyList(), editing = false))
+    assertFalse("not read yet", CountdownCard.opens(null, editing = false))
+    assertFalse("in Customize", CountdownCard.opens(one, editing = true))
+  }
+
   /** Every slot, down to the turned small Portal's 322 dp column, with normal and enlarged text. */
   @Test fun nothingIsEverCutOff() {
-    for ((width, height) in listOf(322f to 260f, 322f to 560f, 456f to 400f, 456f to 812f, 936f to 400f, 936f to 812f))
+    for ((width, height) in listOf(322f to 229f, 456f to 229f, 322f to 260f, 322f to 560f, 456f to 400f, 456f to 812f, 936f to 400f, 936f to 812f))
       for (font in listOf(1f, 1.15f, 1.3f)) for (waiting in 0..3) for (phrase in listOf("today", "in 12 days", "in 26000 days")) {
         val inner = width - 60f
         val under = height - 114f

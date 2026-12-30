@@ -66,6 +66,8 @@ internal object RemoteLayoutPolicy {
       } else {
         val id = w.opt("customId")
         if (kind !in kinds || id !is String || !id.text(120) || id.isBlank() || !id.startsWith("$kind:") || (w.has("id") && w.opt("id").integer() != 0L) || w.optString("package").isNotEmpty() || w.optString("class").isNotEmpty()) errors += "invalid_custom_widget"
+        // Beside the code above, which older phone pages may know: most likely a card from a newer version.
+        if (kind != null && kind.isNotBlank() && kind.text(64) && kind !in kinds) errors += "unknown_widget_kind"
         "custom:$id"
       }
       if (!widgetKeys.add(key)) errors += "duplicate_widget"

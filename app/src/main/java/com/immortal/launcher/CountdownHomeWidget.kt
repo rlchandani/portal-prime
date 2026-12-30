@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -40,13 +41,52 @@ import kotlinx.coroutines.withContext
 
 /**
  * The Countdown card: the nearest countdown large, the next two below when there is room. It only reads; a tap opens
- * the list with its Add form. The words change with the local day (at midnight, on return) and with the saved list,
- * and nothing runs in between. While guests are here [ImmortalWidgetContent] shows the neutral card instead.
+ * the list with its Add form, also while the card is empty. While guests are here [ImmortalWidgetContent] shows the
+ * neutral card instead.
  */
 @Composable
 internal fun CountdownHomeWidget(modifier: Modifier = Modifier, onEnterEdit: (() -> Unit)? = null) {
   val context = LocalContext.current
-  // Null until the first read, so an unread list never says that there are no countdowns.
+  val tick by rememberWallClockDay(running = LocalApprovedLauncherPageActive.current)
+  val lines = rememberCountdownLines(context, tick)
+  val open = { context.openApprovedHomeSettings(HomeWidgetSettingsPage.of(HomeWidgetStore.KIND_COUNTDOWN).page) }
+  // The card's own click takes the hold away from the card behind it, so it passes the hold on to Customize.
+  // In Customize the card is only moved and sized.
+  val opens = CountdownCard.opens(lines, editing = LocalWidgetEditing.current)
+  BoxWithConstraints(modifier.then(if (!opens) Modifier else Modifier.tvFocusable(RoundedCornerShape(24.dp), focusScale = 1f,
+      ringColor = ApprovedHomePalette.Accent, onLongClick = onEnterEdit, onLongClickLabel = "Customize Home") { open() })) {
+    val scale = HomeWidgetScale.of(maxWidth.value, maxHeight.value)
+    val sentence = CountdownEmptyLayout.sentence(maxWidth.value - CountdownCardLayout.SHELL_WIDTH,
+        maxHeight.value - CountdownCardLayout.SHELL_HEIGHT, countdownFontScale())
+    val empty = lines?.isEmpty() == true
+    ImmortalWidgetShell(title = "Countdown", openPage = "countdowns", modifier = Modifier.fillMaxSize(),
+        scrollContent = empty, duplicatesBodyAction = empty) {
+      when {
+        lines == null -> Unit
+        lines.isEmpty() -> {
+          if (sentence != null) {
+            ApprovedHomeWidgetMessage(sentence)
+            Spacer(Modifier.height(CountdownEmptyLayout.GAP_DP.dp))
+          }
+          ApprovedHomePillButton(CountdownEmptyLayout.ADD, onClick = open)
+        }
+        else -> CountdownLines(lines, scale)
+      }
+    }
+  }
+}
+
+/**
+ * The card's lines; null until the first read, so an unread list never says that there are no countdowns. They change
+ * with the local day ([tick], at midnight), on each return and with the saved list; nothing runs in between.
+ */
+@Composable
+internal fun rememberCountdownLines(
+    context: Context,
+    tick: WallClockDay,
+    nowMs: () -> Long = System::currentTimeMillis,
+    load: suspend () -> List<CountdownConfig.Event> = { withContext(Dispatchers.IO) { CountdownConfig.load(context) } },
+): List<CountdownCardLine>? {
   var events by remember { mutableStateOf<List<CountdownConfig.Event>?>(null) }
   var resumes by remember { mutableIntStateOf(0) }
   var changes by remember { mutableIntStateOf(0) }
@@ -55,42 +95,23 @@ internal fun CountdownHomeWidget(modifier: Modifier = Modifier, onEnterEdit: (()
     val stop = CountdownConfig.observe(context) { changes++ }
     onDispose { stop() }
   }
-  LaunchedEffect(context, resumes, changes) { events = withContext(Dispatchers.IO) { CountdownConfig.load(context) } }
-  val tick by rememberWallClockDay(running = LocalApprovedLauncherPageActive.current)
+  LaunchedEffect(context, resumes, changes) { events = load() }
   // Also on return: with the screen off no tick arrives, and the next one can be a minute away.
-  val day = remember(tick, resumes) { WallClockDay.of(System.currentTimeMillis()) }
-  val lines = remember(events, day) { events?.let { CountdownCard.lines(it, day) } }
-  val open = { context.openApprovedHomeSettings("countdowns") }
-  // The card's own click takes the hold away from the card behind it, so it passes the hold on to Customize.
-  // In Customize the card is only moved and sized; an empty card has its own button.
-  val opens = !lines.isNullOrEmpty() && !LocalWidgetEditing.current
-  BoxWithConstraints(modifier.then(if (!opens) Modifier else Modifier.tvFocusable(RoundedCornerShape(24.dp), focusScale = 1f,
-      ringColor = ApprovedHomePalette.Accent, onLongClick = onEnterEdit, onLongClickLabel = "Customize Home") { open() })) {
-    val scale = HomeWidgetScale.of(maxWidth.value, maxHeight.value)
-    val empty = lines?.isEmpty() == true
-    ImmortalWidgetShell(title = "Countdown", openPage = "countdowns", modifier = Modifier.fillMaxSize(),
-        scrollContent = empty, duplicatesBodyAction = empty) {
-      when {
-        lines == null -> Unit
-        lines.isEmpty() -> {
-          ApprovedHomeWidgetMessage("Birthdays, trips and other days to look forward to.")
-          Spacer(Modifier.height(18.dp))
-          ApprovedHomePillButton("Add a countdown", onClick = open)
-        }
-        else -> CountdownLines(lines, scale)
-      }
-    }
-  }
+  val day = remember(tick, resumes) { WallClockDay.of(nowMs()) }
+  return remember(events, day) { events?.let { CountdownCard.lines(it, day) } }
 }
+
+/** Portal firmware can under-report enlarged text in density alone; the larger of the two is always enough. */
+@Composable
+private fun countdownFontScale(): Float = maxOf(LocalDensity.current.fontScale, LocalConfiguration.current.fontScale)
 
 /** [lines] is never empty. */
 @Composable
 private fun CountdownLines(lines: List<CountdownCardLine>, cardScale: Float) {
   val nearest = lines.firstOrNull() ?: return
   BoxWithConstraints(Modifier.fillMaxSize()) {
-    // Portal firmware can under-report enlarged text in density alone; the larger of the two is always enough.
-    val fontScale = maxOf(LocalDensity.current.fontScale, LocalConfiguration.current.fontScale)
-    val layout = CountdownCardLayout.of(maxWidth.value, maxHeight.value, cardScale, fontScale, nearest.phrase, lines.size - 1)
+    val layout = CountdownCardLayout.of(maxWidth.value, maxHeight.value, cardScale, countdownFontScale(), nearest.phrase,
+        lines.size - 1)
     val scale = layout.scale
     Column(Modifier.fillMaxWidth()) {
       Text(nearest.name, color = ApprovedHomePalette.Text, fontSize = (CountdownCardLayout.NAME_SP * scale).sp,
