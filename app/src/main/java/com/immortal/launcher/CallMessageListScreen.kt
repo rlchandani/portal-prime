@@ -123,7 +123,7 @@ private fun Detail(item: InboxItem, use24: Boolean, today: WallClockDay, modifie
   val context = LocalContext.current
   val p = LocalApprovedPalette.current
   val time = remember(item.atMs, use24, today) { CallDayLabel.text(item.atMs, today.index, use24) }
-  var confirm by remember(item.key) { mutableStateOf(false) }
+  var confirm by rememberTapAgain(item.key)
   Column(modifier.clip(RoundedCornerShape(32.dp)).background(p.surface)) {
     Box(Modifier.weight(1f).fillMaxWidth()) {
       // A video message shows its first frame (decoded in memory from the sealed file); until then,
