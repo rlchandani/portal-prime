@@ -45,6 +45,7 @@ internal object OtaUpdater {
   private const val KEY_PENDING_INSTALLED = "pending_installed_code"
   private const val KEY_PENDING_WAITED = "pending_waited_ms"
   private const val KEY_PENDING_COUNTED_AT = "pending_counted_at"
+  private const val KEY_TIGHT_AT = "tight_at"
   private const val APK_DIR = "ota"
   private const val APK_NAME = "hearthpane.apk"
 
@@ -63,6 +64,8 @@ internal object OtaUpdater {
   @Volatile private var missingLatest: Long? = null
   /** A version whose confirmation didn't go through is retried sooner, with backoff. */
   @Volatile private var confirmRetry: OtaConfirmRetry? = null
+  /** Free space and broken downloads. A check doesn't clear it, unlike [autoInstallBlockedFor]. Worker thread only. */
+  private var downloadGate: OtaDownloadGate? = null
 
   /** Arms the background tick once per process (called from [ImmortalApp]). */
   fun start(context: Context) {
@@ -138,7 +141,7 @@ internal object OtaUpdater {
   }
 
   private fun installNow(context: Context, manifest: OtaManifest): OtaState = try {
-    install(context, manifest)
+    install(context, manifest, manual = true)
   } catch (e: OtaGoneException) {
     Log.w(TAG, "download failed: ${e.message}")
     fail(OtaError.DOWNLOAD)
@@ -169,13 +172,35 @@ internal object OtaUpdater {
   private fun installWhenIdle(context: Context, choice: OtaChoice): OtaState {
     val manifest = choice.manifest
     if (autoInstallBlockedFor == manifest.versionCode) return mutable.value
+    showSpace(gate(context).fits(manifest.size))
+    if (gate(context).paused(manifest.versionCode)) return mutable.value
     if (!OtaRetryPolicy.due(confirmRetry, manifest.versionCode, SystemClock.elapsedRealtime())) return mutable.value
     val pendingForMs = choice.overdueMs ?: pendingFor(context)
     val wait = OtaIdlePolicy.waitReason(OtaDevice.signals(context, pendingForMs), manual = false)
     mutable.update { it.copy(waitingFor = wait) }
     if (wait != null) return mutable.value
-    return install(context, manifest)
+    return install(context, manifest, manual = false)
   }
+
+  /** Said as soon as it is known, not only once the Portal is idle; and taken back once there is room. */
+  private fun showSpace(fits: Boolean) = mutable.update {
+    when {
+      !fits -> it.copy(phase = OtaPhase.FAILED, error = OtaError.NO_SPACE)
+      it.error == OtaError.NO_SPACE -> it.copy(phase = OtaPhase.AVAILABLE, error = null)
+      else -> it
+    }
+  }
+
+  private fun gate(context: Context): OtaDownloadGate = downloadGate ?: OtaDownloadGate(
+      freeBytes = { context.filesDir.usableSpace },
+      elapsedMs = SystemClock::elapsedRealtime,
+      wallMs = System::currentTimeMillis,
+      loadTightAt = { prefs(context).getLong(KEY_TIGHT_AT, 0L).takeIf { it > 0L } },
+      saveTightAt = { at ->
+        val edit = prefs(context).edit()
+        (if (at == null) edit.remove(KEY_TIGHT_AT) else edit.putLong(KEY_TIGHT_AT, at)).apply()
+      },
+  ).also { downloadGate = it }
 
   /** Fetches and validates the manifest; returns it only when a newer, valid build is published. */
   private fun check(context: Context): OtaManifest? {
@@ -213,8 +238,12 @@ internal object OtaUpdater {
   }
 
   /** Throws [OtaGoneException] when the release was deleted; every other failure ends in the returned state. */
-  private fun install(context: Context, manifest: OtaManifest): OtaState {
+  private fun install(context: Context, manifest: OtaManifest, manual: Boolean): OtaState {
     if (InstallDaemon.installPaused(context)) return fail(OtaError.PAUSED)
+    gate(context).refusal(manifest.size, manual)?.let {
+      Log.w(TAG, "not downloaded: ${it.code}, needs ${OtaDownloadGate.neededBytes(manifest.size)} bytes")
+      return fail(it)
+    }
     mutable.update { it.copy(phase = OtaPhase.DOWNLOADING, error = null, waitingFor = null, installing = manifest) }
     val apk = File(File(context.filesDir, APK_DIR), APK_NAME)
     try {
@@ -227,8 +256,9 @@ internal object OtaUpdater {
         throw e
       } catch (e: IOException) {
         Log.w(TAG, "download failed: ${e.javaClass.simpleName}")
-        return fail(OtaError.DOWNLOAD)
+        return fail(gate(context).failed(manifest.versionCode, manifest.size, manual))
       }
+      gate(context).downloaded()
       OtaIntegrity.checkDownload(manifest, downloaded.bytes, downloaded.sha256)?.let { return blocked(manifest, it) }
       OtaIntegrity.checkArchive(manifest, OtaDevice.archiveFacts(context, apk))?.let { return blocked(manifest, it) }
       mutable.update { it.copy(phase = OtaPhase.INSTALLING) }
