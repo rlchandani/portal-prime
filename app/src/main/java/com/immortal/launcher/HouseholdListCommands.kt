@@ -19,7 +19,7 @@ internal class HouseholdListCommands(private val by: String, private val online:
     data class SetDone(val id: String, val done: Boolean, val wrote: Stamp) : Undo()
     data class Remove(val id: String, val wroteText: Stamp, val wroteDone: Stamp) : Undo()
     data class Restore(val ids: List<String>) : Undo()
-    data class Rename(val id: String, val text: String) : Undo()
+    data class Rename(val id: String, val text: String, val wrote: Stamp) : Undo()
     /** One tap that did several things is also taken back with one. */
     data class Several(val steps: List<Undo>) : Undo()
   }
@@ -126,7 +126,8 @@ internal class HouseholdListCommands(private val by: String, private val online:
     val r = HouseholdListOps.rename(s, id, raw, by, now, local = true)
     if (r.outcome == HouseholdListOps.Outcome.Invalid) return same(s, "That name is too long.")
     if (r.state === s) return same(s)
-    return Result(r.state, Feedback("Renamed to ${r.state.items.getValue(id).text.value}.", Undo.Rename(id, item.text.value)))
+    val renamed = r.state.items.getValue(id).text
+    return Result(r.state, Feedback("Renamed to ${renamed.value}.", Undo.Rename(id, item.text.value, renamed.stamp)))
   }
 
   fun useAlt(s: HouseholdListState, id: String, now: Long): Result {
@@ -185,7 +186,8 @@ internal class HouseholdListCommands(private val by: String, private val online:
     is Undo.SetDone -> s.items[undo.id]?.takeIf { it.alive }?.let { it.done.stamp != undo.wrote } ?: false
     is Undo.Remove -> s.items[undo.id]?.takeIf { it.alive }
         ?.let { it.text.stamp != undo.wroteText || it.done.stamp != undo.wroteDone } ?: false
-    is Undo.Restore, is Undo.Rename, is Undo.Several -> false
+    is Undo.Rename -> s.items[undo.id]?.takeIf { it.alive }?.let { it.text.stamp != undo.wrote } ?: false
+    is Undo.Restore, is Undo.Several -> false
   }
 
   private fun takeBack(s: HouseholdListState, undo: Undo, now: Long): HouseholdListState = when (undo) {

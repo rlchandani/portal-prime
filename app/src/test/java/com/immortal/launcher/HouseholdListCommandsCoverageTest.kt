@@ -91,7 +91,7 @@ class HouseholdListCommandsCoverageTest {
     assertEquals("", same.feedback.text)
     val renamed = online.rename(s, id, "Oat milk", now + 1)
     assertEquals("Renamed to Oat milk.", renamed.feedback.text)
-    assertEquals(Undo.Rename(id, "Milk"), renamed.feedback.undo)
+    assertEquals(Undo.Rename(id, "Milk", Stamp(now + 1, "Kitchen")), renamed.feedback.undo)
     assertEquals("Milk", online.undo(renamed.state, renamed.feedback.undo!!, now + 2).state.items.getValue(id).text.value)
   }
 

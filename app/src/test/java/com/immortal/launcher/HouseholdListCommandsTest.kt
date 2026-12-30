@@ -66,6 +66,20 @@ class HouseholdListCommandsTest {
     assertSame("ticked there too", again, c.undo(again, ticked.feedback.undo!!, now + 10).state)
   }
 
+  @Test fun undoOfARename_leavesANewerName() {
+    val renamed = c.rename(start, eggs, "Six eggs", now)
+    val undo = renamed.feedback.undo!!
+    val again = HouseholdListOps.rename(renamed.state, eggs, "Brown eggs", "Kitchen", now + 5).state
+    val r = c.undo(again, undo, now + 10)
+    assertSame(again, r.state)
+    assertEquals("It was changed meanwhile, so it stays as it is.", r.feedback.text)
+    val ticked = HouseholdListOps.setDone(renamed.state, eggs, true, "Kitchen", now + 5).state
+    val undone = c.undo(ticked, undo, now + 10)
+    assertEquals("a tick is not a new name", "Eggs", undone.state.items.getValue(eggs).text.value)
+    assertTrue(undone.state.items.getValue(eggs).done.value)
+    assertEquals("Undone.", undone.feedback.text)
+  }
+
   @Test fun clearDone_countsAndUndoes() {
     var s = HouseholdListOps.add(start, "Rice", fa, now - 900).state
     s = c.toggle(s, eggs, now - 800).state
@@ -80,7 +94,7 @@ class HouseholdListCommandsTest {
     assertEquals("A name can’t be empty. Use Remove to take it off the list.", c.rename(start, eggs, " ", now).feedback.text)
     val r = c.rename(start, eggs, "Free-range eggs", now)
     assertEquals("Renamed to Free-range eggs.", r.feedback.text)
-    assertEquals(Undo.Rename(eggs, "Eggs"), r.feedback.undo)
+    assertEquals(Undo.Rename(eggs, "Eggs", Stamp(now, fa)), r.feedback.undo)
     assertEquals("Kept “Eggs”.", c.keepName(start, eggs, now).feedback.text)
   }
 
