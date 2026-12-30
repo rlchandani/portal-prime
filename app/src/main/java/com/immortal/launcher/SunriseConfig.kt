@@ -62,7 +62,7 @@ object SunriseConfig {
       minute = now.get(Calendar.MINUTE), rampMinutes = DEFAULT_RAMP, chime = true, days = defaultDays())
 
   fun save(context: Context, c: Config) {
-    if (c.enabled) turnedOn(context)
+    if (c.enabled) AlarmLedgerStore.turnOn(context, WakeLightState.LEDGER_ID)
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
         .putBoolean("enabled", c.enabled)
         .putInt("hour", c.hour)
@@ -81,18 +81,12 @@ object SunriseConfig {
   fun setEnabled(c: Context, on: Boolean) {
     try {
       val editor = prefs(c).edit().putBoolean("enabled", on)
-      if (on) turnedOn(c)
+      if (on) AlarmLedgerStore.turnOn(c, WakeLightState.LEDGER_ID)
       editor.apply()
     } catch (e: Exception) {
       if (on || SunriseScheduler.silenceUnreadable(c) != true) throw e
       Log.w("ImmortalSunrise", "the sunrise light is off, but its settings can't be opened to save that", e)
     }
-  }
-
-  /** Its own settings count again ([AlarmLedger.keptOff]); before they are written, so that in doubt it comes on. */
-  private fun turnedOn(c: Context) {
-    if (AlarmLedgerStore.keptOff(c, WakeLightState.LEDGER_ID))
-      AlarmLedgerStore.edit(c) { it.turnedOn(WakeLightState.LEDGER_ID) }
   }
 
   fun setHour(c: Context, h: Int) =

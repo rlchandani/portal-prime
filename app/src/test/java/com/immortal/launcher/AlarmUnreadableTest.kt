@@ -295,6 +295,30 @@ class AlarmUnreadableTest {
     assertNull(alarm())
   }
 
+  /** The mark that keeps it off is still on the disk: called on now, it would be silent after a restart. */
+  @Test fun turningItOnFailsWhenTheLedgerCantForgetThatItWasOff() = device.use {
+    start(); light()
+    for (name in listOf(AlarmConfig.PREFS, sunrise)) {
+      failToOpen(name)
+      if (name == sunrise) SunriseConfig.setEnabled(context, false) else alarmSettingsEditor(context).setEnabled(false)
+      openAgain()
+    }
+    val off = setOf(main, WakeLightState.LEDGER_ID)
+    prefs(AlarmLedgerStore.PREFS).failCommits = true
+    assertThrows(AlarmNotSavedException::class.java) { alarmSettingsEditor(context).setEnabled(true) }
+    assertThrows(AlarmNotSavedException::class.java) {
+      applySunriseSettingEdit(context, SunriseSettingEdit.Scalar("enabled", true))
+    }
+    assertEquals(off, ledger().keptOff)
+    assertEquals(false, AlarmConfig.load(context).enabled || SunriseConfig.load(context).enabled)
+    prefs(AlarmLedgerStore.PREFS).failCommits = false
+    assertTrue(alarmSettingsEditor(context).setEnabled(true).enabled)
+    assertTrue(applySunriseSettingEdit(context, SunriseSettingEdit.Scalar("enabled", true)))
+    assertTrue(ledger().keptOff.isEmpty())
+    assertEquals(first, alarm()!!.atMs)
+    assertEquals(first, armed[SUNRISE_RC]!!.atMs)
+  }
+
   @Test fun onlyWhenTheLedgerIsNotSavedEitherDoesTheSwitchWarn() = device.use {
     start()
     failToOpen(AlarmConfig.PREFS)
