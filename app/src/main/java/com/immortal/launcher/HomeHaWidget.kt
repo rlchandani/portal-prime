@@ -8,6 +8,7 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -32,10 +34,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.immortal.launcher.ui.components.OnResume
 import java.net.URL
 import kotlin.coroutines.CoroutineContext
@@ -85,7 +90,19 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
         configured = HaConfig.isConfigured(context)
   }
   LaunchedEffect(haRevision) { configured = HaConfig.isConfigured(context) }
-  val tiles = remember { HaTileRunner(haRevision, HaCardLink(context.applicationContext)) }
+  val tiles = remember {
+    HaTileRunner(haRevision, HaCardLink(context.applicationContext), time = { SystemClock.elapsedRealtime() })
+  }
+  // The page's own lifecycle stops for another tab or widget page. The host's is watched too (another app, screen
+  // off): the page learns of that by composing, which has stopped by then.
+  val page = LocalLifecycleOwner.current
+  val host = LocalApprovedLauncherHostOwner.current
+  DisposableEffect(page, host, tiles) {
+    val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) tiles.hidden() }
+    val watched = listOfNotNull(page, host).distinct()
+    watched.forEach { it.lifecycle.addObserver(observer) }
+    onDispose { watched.forEach { it.lifecycle.removeObserver(observer) } }
+  }
   LaunchedEffect(haRevision) { tiles.connectionIs(haRevision) }
   val ids = remember(entities) { entities.map { it.entityId } }
   produceHomeState(Unit, ids, configured, haRevision) {
