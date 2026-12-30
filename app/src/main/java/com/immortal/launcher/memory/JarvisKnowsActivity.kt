@@ -139,7 +139,10 @@ private fun KnowsScreen(onClose: () -> Unit) {
   }
 }
 
-/** The screen's changes, each immediate (Forget writes at once) and each reported with its Undo. */
+/**
+ * The screen's changes, each immediate and each reported with its Undo. They are made in memory here, so they keep their
+ * order; what is forgotten is written at once too, but on the memory thread: the disk can take a while.
+ */
 private class KnowsActions(
     private val context: Context,
     private val runtime: MemoryRuntime,
@@ -155,12 +158,18 @@ private class KnowsActions(
   /** No Undo without a [before]: the saved profile wasn't readable, and an empty one would replace it. */
   private fun undoTo(before: MemoryProfile?, immediate: Boolean): (() -> Unit)? {
     if (before == null) return null
-    return { runtime.update(scope, immediate) { _ -> before } }
+    return {
+      runtime.update(scope) { _ -> before }
+      if (immediate) writeNow()
+    }
   }
+
+  private fun writeNow() = JarvisMemory.background { runtime.flush() }
 
   fun forget(row: KnowsRows.Row) {
     val before = runtime.snapshot(scope)
-    runtime.update(scope, immediate = true) { MemoryLearner.forget(it, setOf(row.id), now()) }
+    runtime.update(scope) { MemoryLearner.forget(it, setOf(row.id), now()) }
+    writeNow()
     report(Undoable(KnowsText.forgot(row.title), undoTo(before, immediate = true)))
   }
 
@@ -182,7 +191,8 @@ private class KnowsActions(
 
   fun forgetAll() {
     val before = runtime.snapshot(scope)
-    runtime.forgetScope(scope)
+    runtime.forgetScopeInMemory(scope)
+    writeNow()
     report(Undoable(KnowsText.forgotAll(scope is MemoryScope.Household, access.firstName), undoTo(before, immediate = true)))
   }
 }

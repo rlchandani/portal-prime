@@ -12,6 +12,7 @@ import com.immortal.launcher.Http
 import com.immortal.launcher.SealedFileDamagedException
 import com.immortal.launcher.SealingKeys
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
@@ -112,15 +113,24 @@ internal class YtKeystoreSecureStore(
   }
 }
 
-/** Writes [bytes] through a temp file, so there is always the old file or the new one. Throws when that fails. */
-internal fun File.replaceWith(bytes: ByteArray) {
+/**
+ * Writes [bytes] through a temp file, so there is always the old file or the new one. Throws when that fails. They are
+ * flushed to the disk before the rename: a power cut just after it could otherwise leave an empty file. That can take a
+ * while, so not for the main thread.
+ */
+internal fun File.replaceWith(bytes: ByteArray, sync: (FileOutputStream) -> Unit = { it.fd.sync() }) {
   val dir = parentFile
   if (dir != null && !dir.isDirectory && !dir.mkdirs()) throw IOException("cannot create directory")
   val temp = File(dir, "$name.tmp")
-  temp.writeBytes(bytes)
-  if (!temp.renameTo(this)) {
+  try {
+    FileOutputStream(temp).use {
+      it.write(bytes)
+      sync(it)
+    }
+    if (!temp.renameTo(this)) throw IOException("cannot replace file")
+  } catch (e: IOException) {
     temp.delete()
-    throw IOException("cannot replace file")
+    throw e
   }
 }
 

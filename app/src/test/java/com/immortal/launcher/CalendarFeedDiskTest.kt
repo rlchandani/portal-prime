@@ -198,6 +198,34 @@ class CalendarFeedDiskTest {
     assertEquals("the clock was set back", 6, writes.size)
   }
 
+  @Test fun aDownloadThatDiffersOnlyInItsDownloadTimesIsNotWritten() {
+    fun stamped(stamp: String, title: String = "Dentist"): String = feed.replace("Dentist", title)
+        .replace("SUMMARY:", "DTSTAMP:$stamp\nSUMMARY:").replace("\n", "\r\n")
+    val writes = mutableListOf<Long>()
+    val disk = counting(writes)
+    disk.put(url, stamped("20231114T221320Z"))
+    disk.put(url, stamped("20231114T224320Z"))
+    disk.put(url, stamped("20231114T2313\n 20Z"))
+    assertEquals(1, writes.size)
+    disk.put(url, stamped("20231114T231320Z", title = "Doctor!"))
+    assertEquals("but an event that changed is", 2, writes.size)
+  }
+
+  @Test fun onlyTheLinesOfTheDownloadTimeAreLeftOutOfTheFingerprint() {
+    fun print(vararg lines: String, end: String = "\r\n"): CalendarFingerprint =
+        CalendarFingerprint.of(lines.joinToString("") { it + end }.toByteArray())
+    val plain = print("A:1", "B:2")
+    assertEquals(plain, print("A:1", "DTSTAMP:3", "B:2"))
+    assertEquals("folded", plain, print("A:1", "DTSTAMP;X=4", " 5:6", "\t7", "B:2"))
+    assertEquals("the last line", plain, CalendarFingerprint.of("A:1\r\nB:2\r\nDTSTAMP:3".toByteArray()))
+    for (end in listOf("\n", "\r")) assertEquals(print("A:1", "B:2", end = end), print("A:1", "DTSTAMP:3", " 4", "B:2", end = end))
+    for (other in listOf(print("A:1", " 3", "B:2"), print("A:1", "DTSTAMPS:3", "B:2"), print("A:1", " DTSTAMP:3", "B:2"),
+        print("A:1", "DTSTART:3", "B:2"), print("A:1", "DTSTAMP", "B:2"), print("A:1", "B:3"), print("A:1"))) {
+      assertFalse(plain == other)
+    }
+    assertEquals(CalendarFingerprint(0, 0L), CalendarFingerprint.of(ByteArray(0)))
+  }
+
   @Test fun aCalendarThatWasNotWrittenAgainIsStillGivenUpAfterADay() {
     val beginMs = nowMs
     val disk = start()
@@ -325,6 +353,32 @@ class CalendarFeedDiskTest {
     assertEquals(5, warnings.size)
     disk.put(url, feed)
     assertEquals(feed, disk.get(url))
+  }
+
+  @Test fun aFileThatIsFarTooLongIsNotReadButGoes() {
+    start().put(url, feed)
+    val file = saved().single()
+    java.io.RandomAccessFile(file, "rw").use { it.setLength(CalendarFeedDisk.MAX_BYTES * 2L) }
+    var loads = 0
+    val disk = CalendarFeedDisk({ dir }, { used }, { warnings += it }, { nowMs }, storeOf = { target, sharing ->
+      object : YtSecureStore by storeOf(target, sharing) {
+        override fun load(): String? {
+          loads++
+          return null
+        }
+      }
+    })
+    assertNull(disk.get(url))
+    assertEquals(0, loads)
+    assertEquals(emptyList<File>(), saved())
+  }
+
+  @Test fun aCalendarOfTheFullSizeThatDoesNotCompressIsStillRead() {
+    val random = java.util.Random(1)
+    val noise = String(CharArray(CalendarFeedDisk.MAX_BYTES) { (random.nextInt(95) + 32).toChar() })
+    val disk = start()
+    disk.put(url, noise)
+    assertTrue(noise == disk.get(url))
   }
 
   @Test fun aSealedTextOfAnotherKindCountsAsNone() {

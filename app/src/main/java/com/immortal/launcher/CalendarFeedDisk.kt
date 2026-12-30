@@ -24,6 +24,53 @@ internal class CalendarAddresses(addresses: List<String>, val complete: Boolean)
 }
 
 /**
+ * Tells whether two downloads of a calendar say the same. Without the DTSTAMP lines: Google puts the time of the download
+ * into each of them, and nothing here reads them.
+ */
+internal data class CalendarFingerprint(val size: Int, val checksum: Long) {
+  companion object {
+    private val STAMP = "DTSTAMP".toByteArray(Charsets.US_ASCII)
+    private const val LF: Byte = 10
+    private const val CR: Byte = 13
+    private const val SPACE: Byte = 32
+    private const val TAB: Byte = 9
+    private const val COLON: Byte = 58
+    private const val SEMICOLON: Byte = 59
+
+    fun of(calendar: ByteArray): CalendarFingerprint {
+      val checksum = CRC32()
+      var size = 0
+      var stamp = false
+      var start = 0
+      while (start < calendar.size) {
+        val end = nextLine(calendar, start)
+        // A line that begins with a blank goes on with the one before.
+        if (calendar[start] != SPACE && calendar[start] != TAB) stamp = isStamp(calendar, start)
+        if (!stamp) {
+          checksum.update(calendar, start, end - start)
+          size += end - start
+        }
+        start = end
+      }
+      return CalendarFingerprint(size, checksum.value)
+    }
+
+    private fun nextLine(calendar: ByteArray, start: Int): Int {
+      var at = start
+      while (at < calendar.size && calendar[at] != LF && calendar[at] != CR) at++
+      if (at + 1 < calendar.size && calendar[at] == CR && calendar[at + 1] == LF) at++
+      return minOf(at + 1, calendar.size)
+    }
+
+    private fun isStamp(calendar: ByteArray, start: Int): Boolean {
+      val after = start + STAMP.size
+      if (after >= calendar.size || (calendar[after] != COLON && calendar[after] != SEMICOLON)) return false
+      return STAMP.indices.all { calendar[start + it] == STAMP[it] }
+    }
+  }
+}
+
+/**
  * The last good download of each calendar as one file, for a restart without internet: at most [MAX_FILES], each of up to
  * [maxBytes] of calendar, used for a day.
  *
@@ -46,6 +93,8 @@ internal class CalendarFeedDisk(
         { file, sharing -> YtKeystoreSecureStore(file, ALIAS, sharing) },
 ) {
   private val dir by lazy(folder)
+  /** A calendar that doesn't compress at all still grows by a third as text, and a little for the rest. */
+  private val maxFileBytes = maxBytes * 3L / 2 + 1024
   /** Guards [dir]: a file that can't be opened is deleted, which must not hit a newer one. */
   private val lock = Any()
   /** By file name: what this process last wrote. Guarded by [lock]. */
@@ -55,6 +104,8 @@ internal class CalendarFeedDisk(
   fun get(address: String): String? = synchronized(lock) {
     val file = fileOf(address)
     val text = try {
+      // Before it is read whole. Nothing written here is that long.
+      if (file.length() > maxFileBytes) throw SealedFileDamagedException("too long")
       store(file).load()
     } catch (e: InterruptedException) {
       Thread.currentThread().interrupt() // The reader was stopped while the key was waited for.
@@ -108,7 +159,7 @@ internal class CalendarFeedDisk(
     }
   }
 
-  private class Written(val savedAtMs: Long, val size: Int, val checksum: Long)
+  private class Written(val savedAtMs: Long, val content: CalendarFingerprint)
 
   // ---- files, all with [lock] held ----
 
@@ -129,16 +180,13 @@ internal class CalendarFeedDisk(
 
   private fun isWritten(file: File, bytes: ByteArray): Boolean {
     val last = written[file.name] ?: return false
-    return nowMs() - last.savedAtMs in 0 until REWRITE_MS && last.size == bytes.size && file.isFile &&
-        last.checksum == checksum(bytes)
+    return nowMs() - last.savedAtMs in 0 until REWRITE_MS && file.isFile && last.content == CalendarFingerprint.of(bytes)
   }
-
-  private fun checksum(bytes: ByteArray): Long = CRC32().apply { update(bytes) }.value
 
   private fun write(file: File, bytes: ByteArray) {
     val savedAtMs = nowMs()
     store(file).save(pack(savedAtMs, bytes))
-    written[file.name] = Written(savedAtMs, bytes.size, checksum(bytes))
+    written[file.name] = Written(savedAtMs, CalendarFingerprint.of(bytes))
     // Only for [tidy] and [makeRoom], which open nothing; what [get] goes by is sealed inside.
     file.setLastModified(savedAtMs)
   }
