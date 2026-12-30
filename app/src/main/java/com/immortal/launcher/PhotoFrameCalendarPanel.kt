@@ -43,8 +43,9 @@ internal class PhotoFrameCalendarPanel(
   private lateinit var panel: LinearLayout
   private lateinit var header: TextView
   private lateinit var rows: LinearLayout
-  /** The household calendar's events, as last fetched. */
+  /** The household calendar's events, as last fetched; private ones are redacted before anything here can draw them. */
   var events: List<CalendarFeed.Event> = emptyList()
+    set(value) { field = value.map(WhosThereContent::forShared) }
   // Text/padding scale for the current calendar size (0/1/2 → small/medium/large),
   // applied as the panel is (re)rendered so a size change takes effect live.
   private var scale: Float = 1f

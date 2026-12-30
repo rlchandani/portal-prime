@@ -61,6 +61,14 @@ class HearthpaneBriefingTest {
     assertFalse(text, text.contains("Secret gift"))
   }
 
+  @Test fun aPrivateEventReachesTheModelOnlyAsItsTime() {
+    inputs = inputs.copy(events = BriefingPart.Ready(
+        listOf(CalendarFeed.Event(now + hour, now + 2 * hour, "Private: surprise", false, "Town hall"))))
+    val r = call()
+    assertTrue(r.toString(), "starting with something private at 8:05" in r.getString("briefing"))
+    assertFalse(r.toString(), "surprise" in r.toString() || "Town hall" in r.toString())
+  }
+
   @Test fun missingWeatherIsNoted() {
     inputs = inputs.copy(weather = BriefingPart.Loading)
     assertTrue(call().getString("note").contains("weather"))

@@ -74,8 +74,10 @@ internal object BriefingSpeech {
     if ((inputs.events as? BriefingPart.Ready)?.value == null) return null
     if (today.isNullOrEmpty()) return "Nothing on the calendar today."
     val first = today.first()
-    val firstText = if (first.allDay) first.title
-        else "${first.title} at ${BriefingCopy.clock(first.startMillis, inputs.zone, inputs.locale, inputs.use24Hour)}"
+    // Worded as in the personal summary.
+    val name = if (first.title == WhosThereContent.PRIVATE_LABEL) "something private" else first.title
+    val firstText = if (first.allDay) name
+        else "$name at ${BriefingCopy.clock(first.startMillis, inputs.zone, inputs.locale, inputs.use24Hour)}"
     val count = if (today.size == 1) "One thing on the calendar today" else "${today.size} things on the calendar today"
     return "$count, starting with $firstText."
   }
