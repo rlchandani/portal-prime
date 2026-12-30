@@ -265,9 +265,13 @@ internal class FleetBackupRoutes(
   /** Writes [plan]. Every input is already validated, so a failure here is a storage failure. */
   private fun write(plan: FleetBackupArchive.Plan): JSONObject {
     var prefFiles = 0
+    // One restored as on must not stay off because of something this Portal remembers. Before the files: the archive's own
+    // ledger, if it has one, knows what was off when the backup was made.
+    for ((name, id) in listOf(AlarmConfig.PREFS to MoreAlarms.MAIN_ID, SunriseConfig.PREFS to WakeLightState.LEDGER_ID))
+      if ((plan.prefs[name]?.get("enabled") as? PrefValue.Bool)?.v == true) AlarmLedgerStore.turnOn(context, id)
     plan.prefs.forEach { (name, values) ->
       // Saved alarms are never empty: that backup was made while they couldn't be read. The ones here stay.
-      if (values.isEmpty() && (name == AlarmConfig.PREFS || name == MoreAlarms.PREFS)) return@forEach
+      if (values.isEmpty() && name in listOf(AlarmConfig.PREFS, MoreAlarms.PREFS, SunriseConfig.PREFS)) return@forEach
       // Through the SharedPreferences API, so the in-memory copy the app reads changes with the
       // file and a later commit elsewhere can't write the old values back.
       val editor = context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()
