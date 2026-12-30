@@ -2,16 +2,35 @@
 <!-- Copyright (c) 2026 Starbright Lab.
      This source code is licensed under the MIT license found in the
      LICENSE file in the root directory of this source tree. -->
-<!--
-   Sample backup rules file; uncomment and customize as necessary.
-   See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older than API 31
-   See https://developer.android.com/about/versions/12/backup-restore
--->
+<!-- Android's own backup, up to Android 11: cloud and device transfer. It would hold these unsealed.
+     no_backup and the caches are never in it. Our fleet backup doesn't use these rules.
+     Keep both files the same: CredentialBackupTest. -->
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <!-- What signs in or opens something: passwords, tokens and keys. -->
+    <exclude domain="sharedpref" path="fleet_agent.xml" />
+    <exclude domain="sharedpref" path="fleet_backup_key.xml" />
+    <exclude domain="sharedpref" path="hearthpane_control_center.xml" />
+    <exclude domain="sharedpref" path="immortal_alpaca.xml" />
+    <exclude domain="sharedpref" path="immortal_cameras.xml" />
+    <exclude domain="sharedpref" path="immortal_guest.xml" />
+    <exclude domain="sharedpref" path="immortal_ha.xml" />
+    <exclude domain="sharedpref" path="immortal_household.xml" />
+    <exclude domain="sharedpref" path="immortal_screensaver.xml" />
+    <exclude domain="sharedpref" path="immortal_settings.xml" />
+    <exclude domain="sharedpref" path="mqtt_publisher.xml" />
+    <exclude domain="sharedpref" path="remote_pairing.xml" />
+    <exclude domain="sharedpref" path="remote_presets.xml" />
+    <exclude domain="sharedpref" path="remote_roster.xml" />
+    <!-- Private addresses: of the home, its devices and its feeds. -->
+    <exclude domain="sharedpref" path="hearthpane_calling_data.xml" />
+    <exclude domain="sharedpref" path="immortal_home_dashboard.xml" />
+    <exclude domain="sharedpref" path="immortal_http_cache.xml" />
+    <exclude domain="sharedpref" path="immortal_news.xml" />
+    <exclude domain="sharedpref" path="immortal_weather.xml" />
+    <!-- The settings sync ledger belongs to the settings above: alone, it would send the defaults to the other Portals as changes. -->
+    <exclude domain="sharedpref" path="immortal_settings_sync.xml" />
+    <!-- Photo addresses, web sign-ins, and the fleet token for the setup kit. -->
+    <exclude domain="file" path="face_focus.json" />
+    <exclude domain="root" path="app_webview" />
+    <exclude domain="external" path="fleet" />
 </full-backup-content>
