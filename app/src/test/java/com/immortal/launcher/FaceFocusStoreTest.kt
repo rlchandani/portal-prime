@@ -121,6 +121,17 @@ class FaceFocusStoreTest {
     assertEquals("", disk.getString(b))
   }
 
+  @Test fun `a photo with a newer link is read from there and keeps its own entry`() {
+    val context = Mockito.mock(Context::class.java)
+    Mockito.`when`(context.filesDir).thenReturn(temporary.root)
+    val newest = "file://${temporary.newFile("newest.jpg").apply { writeBytes(byteArrayOf(1)) }.path}"
+    val name = "unsupported://first-link"
+    withDetector { FaceFocusStore(context).warmUp(listOf(name), link = { if (it == name) newest else it }) }
+    val disk = JSONObject(temporary.root.resolve("face_focus.json").readText())
+    assertTrue(disk.has(name))
+    assertFalse(disk.has(newest))
+  }
+
   @Test fun `failed analysis does not rewrite or create a cache snapshot`() {
     val context = Mockito.mock(Context::class.java)
     Mockito.`when`(context.filesDir).thenReturn(temporary.root)

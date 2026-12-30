@@ -896,8 +896,9 @@ class PhotoFrameController(
       forceLegacy: Boolean = false,
   ) {
     if (stopped) return
+    val links = AlbumLinks().also { engineLinks = it }
     if (BuildConfig.PORTAL_NATIVE_FILMSTRIP && settings.mode == "filmstrip" && !forceLegacy) {
-      startNativeFilmstrip(photoUrls, dims, authHeaders, warmLocalCopies)
+      startNativeFilmstrip(photoUrls, dims, authHeaders, warmLocalCopies, links)
       return
     }
     if (legacyPreparationDelegate.isInitialized()) legacyPreparation.cancel()
@@ -954,9 +955,10 @@ class PhotoFrameController(
                   download = { url, target, current ->
                     val generation = transport.generation.get()
                     runCatching {
-                      EngineRemoteHttp.download(url, headers, USER_AGENT, target, remoteTransports!!) {
+                      EngineRemoteHttp.download(links.newest(url), headers, USER_AGENT, target, remoteTransports!!) {
                         current() && photoRequestCurrent(generation)
                       }.also { whole ->
+                        if (whole) links.downloaded(target.length())
                         // The download still has its own data here; the scaled copy the page shows doesn't.
                         if (whole && showDates) captureDates.readFile(url, target.path)
                       }
@@ -1053,7 +1055,7 @@ class PhotoFrameController(
               val hybrid = if (BuildConfig.PORTAL_NATIVE_FILMSTRIP && mode == "shuffle" && !forceLegacy) {
                 HybridFilmstripHost(view as FrameLayout,wv,catalog.urls,intervalSec.toLong()*1000,
                     decode={ url,edge ->
-                      decodeNativeFilmstrip(url, edge, headers, frozenFetch)
+                      decodeNativeFilmstrip(url, edge, headers, frozenFetch, links)
                     },
                     isCurrent={ !stopped && owner == legacyEngineRevision && webView === wv && legacyFaceStore === faceStore },
                     liftOverlays={
@@ -1072,7 +1074,7 @@ class PhotoFrameController(
                   isCurrent = { !stopped && owner == legacyEngineRevision &&
                       legacyFaceStore === faceStore && engineActive && webView === wv },
                   mayRun = { hostActive && !paused },
-                  startWarm = { faceStore.startWarmUp(catalog.urls.toList(), headers) },
+                  startWarm = { faceStore.startWarmUp(catalog.urls.toList(), headers, links::newest) },
               ).also { legacyWarmup = it }
               val liveFocus = LegacyPhotoFocusBridge(catalog.urls,
                   isCurrent = { !stopped && owner == legacyEngineRevision &&
@@ -1220,12 +1222,12 @@ class PhotoFrameController(
 
   @androidx.annotation.MainThread
   private fun startNativeFilmstrip(photoUrls: List<String>, dims: Map<String, Pair<Int, Int>>,
-      authHeaders: Map<String, String>, warmLocalCopies: Boolean) {
+      authHeaders: Map<String, String>, warmLocalCopies: Boolean, links: AlbumLinks) {
     val urls = photoUrls.toList()
     val headers = authHeaders.toMap()
     val fetch = remoteFetch
     val decoder: (String, Int) -> Bitmap? = { url, edge ->
-      decodeNativeFilmstrip(url, edge, headers, fetch)
+      decodeNativeFilmstrip(url, edge, headers, fetch, links)
     }
     val input = NativeFilmstripInput(urls,dims.toMap(),headers,warmLocalCopies)
     nativeFilmstrip?.let {
@@ -1254,7 +1256,7 @@ class PhotoFrameController(
               else -> SlideshowStyleHost.UNKNOWN
             }
             FramePerformanceCapture.prepareSlideshowStyleReport(host, SlideshowStyle.FILMSTRIP)?.accept()
-            nativeFilmstripInput?.let { faceStore.startWarmUp(it.urls, it.headers) }
+            nativeFilmstripInput?.let { faceStore.startWarmUp(it.urls, it.headers, engineLinks::newest) }
             enginePresented()
           }
         },
@@ -1262,9 +1264,10 @@ class PhotoFrameController(
           if (!stopped && owner == legacyEngineRevision && nativeFilmstrip != null) {
             val current = nativeFilmstripInput ?: input
             val refresh = engineAlbumPlan
+            val newest = engineLinks::newest // The next engine starts with links that still work.
             retireLegacyEngine()
-            startEngine(current.urls, current.dims, current.headers, current.warmLocal, forceLegacy = true)
-            refresh?.let { scheduleEngineAlbumRefresh(it.shareUrl,it.current,it.shuffle,it.headers) }
+            startEngine(current.urls.map(newest), current.dims, current.headers, current.warmLocal, forceLegacy = true)
+            refresh?.let { scheduleEngineAlbumRefresh(it.shareUrl,it.current.map(newest),it.shuffle,it.headers) }
           }
         })
     nativeFilmstrip = stage // Main owns the stage before layout/start can fail.
@@ -2489,7 +2492,8 @@ class PhotoFrameController(
 
   // --- engine-mode album auto-refresh ------------------------------------------
   // The engine snapshots its photo list at startEngine(); this re-fetches the share on the
-  // user's refresh interval and restarts the engine ONLY when the set actually changed —
+  // user's refresh interval and restarts the engine ONLY when the set of photos actually changed
+  // (new links for the same photos are handed to the running one, see [AlbumPhotoIdentity]) —
   // so albums stay live (new photos appear, removed ones drop) without ever interrupting
   // the show for a no-op. The restart itself is cheap: the engine rebuilds from cache-warm
   // URLs, and the shuffle-beat crossfade hides the swap.
@@ -2497,6 +2501,8 @@ class PhotoFrameController(
   private data class EngineAlbumPlan(val shareUrl: String, val current: List<String>, val shuffle: Boolean,
       val headers: Map<String, String>)
   private var engineAlbumPlan: EngineAlbumPlan? = null
+  /** Main replaces it with every engine; that engine's workers keep their own. */
+  private var engineLinks = AlbumLinks()
 
   private fun scheduleEngineAlbumRefresh(
       shareUrl: String, current: List<String>, shuffle: Boolean,
@@ -2515,8 +2521,10 @@ class PhotoFrameController(
           val headers = album?.headers.orEmpty()
           ui.post {
             if (!engineActive || stopped || owner != legacyEngineRevision) return@post
-            if (fresh.isNotEmpty() && (fresh.toSet() != current.toSet() || headers != currentHeaders)) {
-              Log.i(TAG, "album changed (${current.size} -> ${fresh.size} photos); restarting engine")
+            val change = AlbumPhotoIdentity.change(current, fresh, sameHeaders = headers == currentHeaders)
+            if (change is AlbumPhotoIdentity.Change.SamePhotos) renewEngineLinks(change.links, current, headers)
+            if (change is AlbumPhotoIdentity.Change.OtherPhotos) {
+              Log.i(TAG, "album changed (${current.size} -> ${fresh.size} photos); restarting engine; ${engineLinks.takeTraffic()}")
               val ordered = PhotoFrameDeck.ordered(fresh, shuffle)
               startEngine(ordered, authHeaders = headers)
               scheduleEngineAlbumRefresh(shareUrl, ordered, shuffle, headers)
@@ -2530,6 +2538,15 @@ class PhotoFrameController(
     }
     engineAlbumRefresh = task
     ui.postDelayed(task, PhotoFrameSchedule.albumRefreshMs(settings.albumRefreshMin))
+  }
+
+  /** The running engine keeps its photos and downloads with these links from now on. */
+  private fun renewEngineLinks(newest: Map<String, String>, photos: List<String>, headers: Map<String, String>) {
+    val links = engineLinks
+    val moved = links.renew(newest)
+    Log.i(TAG, "album has the same ${photos.size} photos, $moved new links; engine goes on; ${links.takeTraffic()}")
+    // Face analysis that stopped at expired links goes on; photos already analysed are skipped.
+    if (moved > 0) legacyFaceStore?.startWarmUp(photos, headers, links::newest)
   }
 
   // --- Folder / Immich / WebDAV / SMB list refresh -----------------------------
@@ -3381,7 +3398,7 @@ class PhotoFrameController(
   /** Inspect encoded content once, on the worker, without changing any other slideshow mode. */
   private fun decodeNativeFilmstrip(
       url: String, maxEdge: Int, headers: Map<String, String>,
-      fetch: ((String, Int) -> Bitmap?)?,
+      fetch: ((String, Int) -> Bitmap?)?, links: AlbumLinks? = null,
   ): Bitmap? {
     if (url.startsWith("file://")) {
       return SlideshowDecoder.nativeFilmstripFile(android.net.Uri.parse(url).path ?: "", maxEdge)
@@ -3399,7 +3416,8 @@ class PhotoFrameController(
         return null
       }
     }
-    val encoded = runCatching { downloadBytes(url, headers, generation) }.getOrNull() ?: return null
+    val encoded = runCatching { downloadBytes(links?.newest(url) ?: url, headers, generation) }.getOrNull() ?: return null
+    links?.downloaded(encoded.size.toLong())
     if (!photoRequestCurrent(generation)) return null
     cache?.putImage(url, encoded)
     if (!photoRequestCurrent(generation)) return null
