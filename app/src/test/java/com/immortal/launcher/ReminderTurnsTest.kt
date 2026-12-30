@@ -105,6 +105,18 @@ class ReminderTurnsTest {
     assertEquals(2, room.announced.size)
   }
 
+  @Test fun anAnswerToTheOneThatJustLeftNeverHidesTheNext() {
+    val s = ReminderState(listOf(bins, milk).associateBy { it.id })
+    val first = ReminderTurns().check(s, NOW)
+    val answered = first.shown!!.moment
+    val second = first.answered(answered, s, NOW + 1)
+    assertEquals(first.waiting.single(), second.shown?.moment)
+    assertSame("a second Dismiss of the first one", second, second.answered(answered, s, NOW + 2))
+    val moved = second.shown!!.moment.let { it.copy(dueMs = it.dueMs - MINUTE) }
+    assertSame("the same reminder at another time", second, second.answered(moved, s, NOW + 2))
+    assertNull(second.answered(second.shown!!.moment, s, NOW + 3).shown)
+  }
+
   @Test fun losingItsTimeEndsItToo() {
     val room = Room(bins).at(NOW).put(bins.copy(dueMs = null))
     assertNull(room.banner)

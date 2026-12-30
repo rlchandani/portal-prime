@@ -51,6 +51,9 @@ internal data class ReminderTurns(
     return ReminderTurns(ReminderAlerts.Alert(first, nowMs, chimed = false), left.drop(1), announced + first.key)
   }
 
+  /** [m] was answered here. Changes nothing when it has already made way for the next one, which nobody has read yet. */
+  fun answered(m: ReminderMoment, s: ReminderState, nowMs: Long): ReminderTurns = if (shown?.moment == m) advance(s, nowMs) else this
+
   /**
    * The announced moments that still are one, so the set stays small. One of a reminder unknown here stays as long as it
    * could be announced: after an unreadable file the replica is empty until the other Portals send it again.
