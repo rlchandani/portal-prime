@@ -383,7 +383,9 @@ internal object CallMachine {
     if (!matches(call, e.id, e.from) || call.direction != CallDirection.OUTGOING || !call.phase.beforeAnswer) return CallStep(state)
     // An Ask drop-in that was accepted: the camera may open now (the call was placed with video).
     val camera = call.cameraOn || (call.kind == CallKind.DROP_IN && call.video)
-    return CallStep(state.copy(call = call.copy(phase = CallPhase.CONNECTING, phaseSinceMs = e.now, cameraOn = camera)))
+    val next = call.copy(phase = CallPhase.CONNECTING, phaseSinceMs = e.now, cameraOn = camera)
+    // Answered while an alarm covers our page: they get no picture yet, and are told so.
+    return CallStep(state.copy(call = next), if (next.covered && camera) listOf(media(next)) else emptyList())
   }
 
   private fun tick(state: CallState, call: ActiveCall, now: Long): CallStep {

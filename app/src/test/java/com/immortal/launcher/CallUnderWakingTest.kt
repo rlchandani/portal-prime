@@ -34,6 +34,7 @@ class CallUnderWakingTest {
   @After fun clear() {
     CallUnderWaking.resetForTest(); AlarmRinging.dismissForTest(); WakeLightState.ended()
     SunriseReceiver.waiting = { CoroutineScope(Dispatchers.Main) }
+    SunriseReceiver.clock = MonotonicMs::now
   }
 
   private fun now(call: ActiveCall?) { CallNow.flow.value = CallState(call = call) }
@@ -130,6 +131,27 @@ class CallUnderWakingTest {
     assertTrue(CallEffect.SetCamera(false) in reduce(off.copy(covered = true), CallEvent.ToggleCamera).effects)
   }
 
+  @Test fun aCallAnsweredOrJoinedUnderTheAlarmConnectsWithoutItsCamera() {
+    val out = ringing.copy(direction = CallDirection.OUTGOING, covered = true)
+    val step = reduce(out, CallEvent.RemoteAccepted(out.id, kitchen.deviceId, 5_000L))
+    val answered = step.state.call!!
+    assertEquals(CallPhase.CONNECTING, answered.phase)
+    assertEquals(listOf(CallEffect.SendMediaState(out.id, kitchen.deviceId, false, true)), step.effects)
+    assertTrue(CallCapture.allowed(foreground = false, call = answered))
+    assertFalse("camera", answered.cameraLive)
+    val joined = reduce(live.copy(covered = true), CallEvent.RemoteJoin(live.id, kitchen.deviceId, den, 5_000L)).state.call!!
+    assertEquals(LegPhase.JOINING, joined.leg(den.deviceId)?.phase)
+    assertTrue(CallCapture.allowed(foreground = false, call = joined))
+  }
+
+  @Test fun withoutItsPageOrAnAlarmOverItACallOpensNothing() {
+    assertFalse(CallCapture.allowed(foreground = false, call = live))
+    assertFalse(CallCapture.allowed(foreground = false, call = null))
+    assertTrue(CallCapture.allowed(foreground = true, call = live))
+    val out = ringing.copy(direction = CallDirection.OUTGOING)
+    assertTrue(reduce(out, CallEvent.RemoteAccepted(out.id, kitchen.deviceId, 5_000L)).effects.isEmpty())
+  }
+
   @Test fun theCallPageComesBackWhenTheAlarmIsStopped() = device.use {
     cover()
     AlarmRinging.dismiss(context)
@@ -187,29 +209,56 @@ class CallUnderWakingTest {
     assertTrue(effects.isEmpty())
   }
 
-  @Test fun theSunriseLightStaysOffDuringACall() = device.use {
+  @Test fun theSunriseLightWaitsForTheEndOfACall() = device.use {
+    SunriseReceiver.waiting = { CoroutineScope(Dispatchers.Unconfined) }
     now(live)
     sunrise()
     assertNull(WakeLightState.current())
-    now(null)
-    assertNull("nor does it come late", WakeLightState.current())
     assertTrue(effects.isEmpty())
     assertNotNull("tomorrow's is armed", ledger().armed[WakeLightState.LEDGER_ID])
+    now(null)
+    assertNotNull(WakeLightState.current())
+    assertTrue("activity" in effects)
+    assertTrue(ledger().missed.isEmpty())
   }
 
-  @Test fun theSunriseLightWaitsForARingAndComesOnIfNobodyAnswers() = device.use {
+  @Test fun theSunriseLightWaitsForARingAndTheCallItBecomes() = device.use {
     SunriseReceiver.waiting = { CoroutineScope(Dispatchers.Unconfined) }
     now(ringing)
     sunrise()
     assertNull(WakeLightState.current())
     now(null)
-    assertNotNull(WakeLightState.current())
+    assertNotNull("nobody answered", WakeLightState.current())
     WakeLightState.ended()
     now(ringing)
     sunrise()
     now(live)
-    now(null)
     assertNull("somebody answered", WakeLightState.current())
+    now(null)
+    assertNotNull(WakeLightState.current())
+  }
+
+  @Test fun aSunriseLightWhoseRampPassedDuringTheCallIsReportedAsMissed() = device.use {
+    SunriseReceiver.waiting = { CoroutineScope(Dispatchers.Unconfined) }
+    var time = 1_000L
+    SunriseReceiver.clock = { time }
+    now(live)
+    sunrise()
+    time += SunriseConfig.load(context).rampMinutes * 60_000L
+    now(null)
+    assertNull(WakeLightState.current())
+    assertTrue(effects.isEmpty())
+    assertEquals(listOf(WakeLightState.LEDGER_ID), ledger().missed.map { it.id })
+  }
+
+  @Test fun noLightFollowsACallWhileAnAlarmRings() = device.use {
+    SunriseReceiver.waiting = { CoroutineScope(Dispatchers.Unconfined) }
+    now(live)
+    sunrise()
+    AlarmRinging.started(0, "Work")
+    now(null)
+    assertNull(WakeLightState.current())
+    assertTrue(ledger().missed.isEmpty())
   }
 
   private fun AlarmTestDevice.sunrise() {

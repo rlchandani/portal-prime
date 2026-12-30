@@ -55,6 +55,23 @@ class CallBusyElsewhereTest {
     assertTrue(busy(ours = "fedcba9876543210"))
   }
 
+  @Test fun anotherAppsRingingCallIsBusyToo() {
+    `when`(audio.mode).thenReturn(AudioManager.MODE_RINGTONE)
+    assertTrue(busy())
+    assertTrue("a routine waits as well", RoutineScheduler.inCall(context))
+  }
+
+  @Test fun theMomentAfterOurOwnCallIsNotBusy() {
+    `when`(audio.mode).thenReturn(AudioManager.MODE_IN_COMMUNICATION)
+    CallInProgress.follow(CallState())
+    try {
+      CallAudio.held = true
+      assertFalse("ours, about to be given back", busy())
+      CallAudio.giveBack(audio, speaker = false)
+      assertTrue("whatever holds it now is another app's", busy())
+    } finally { CallAudio.held = false }
+  }
+
   @Test fun ourCallNeverKeepsAnotherAppsCallModeAsItsOwn() {
     `when`(audio.mode).thenReturn(AudioManager.MODE_IN_COMMUNICATION)
     CallAudio.giveBack(audio, speaker = false)
