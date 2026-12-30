@@ -13,6 +13,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
 import java.util.Calendar
@@ -108,9 +110,17 @@ object Weather {
     return Today(current.temp, current.code, first("temperature_2m_max"), first("temperature_2m_min"), firstDayEnd(root))
   }
 
-  /** The location's midnight at the end of the response's first day, or null when that day can't be read. */
+  /**
+   * The location's midnight at the end of the response's first day, or null when that day can't be read. By the
+   * location's zone when the response names one: its UTC offset is that of the moment of the answer, an hour off by the
+   * end of a day on which the clock changes.
+   */
   private fun firstDayEnd(root: JSONObject): Long? =
       root.optJSONObject("daily")?.optJSONArray("time")?.optString(0)?.let { day ->
+        val zone = runCatching { ZoneId.of(root.optString("timezone")) }.getOrNull()
+        if (zone != null) return@let runCatching {
+          LocalDate.parse(day).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        }.getOrNull()
         val format = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = responseZone(root); isLenient = false }
         runCatching { format.parse(day)!!.time + DAY_MS }.getOrNull()
       }

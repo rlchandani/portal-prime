@@ -416,6 +416,17 @@ class WeatherTest {
   }
 
   @Test
+  fun `a day on which the clock changes ends at midnight, not an hour beside it`() {
+    fun end(day: String, offset: Int, zone: String) = Weather.parseToday(
+        """{"utc_offset_seconds":$offset,"timezone":"$zone","current":{"temperature_2m":50.0,"weather_code":0},
+          "daily":{"time":["$day"],"temperature_2m_max":[60.0],"temperature_2m_min":[40.0]}}""").endsAt
+    // Read just after midnight, before the change.
+    assertEquals(utc("2026-03-09T07:00"), end("2026-03-08", -28800, "America/Los_Angeles"))
+    assertEquals(utc("2026-11-02T08:00"), end("2026-11-01", -25200, "America/Los_Angeles"))
+    assertEquals("an unknown zone: by the offset", utc("2026-03-09T08:00"), end("2026-03-08", -28800, "Nowhere/Land"))
+  }
+
+  @Test
   fun `sun times end at their location's midnight`() {
     val west = Weather.parseSunTimes(solar(-25200, "2026-06-07T06:30", "2026-06-07T20:30"))
     assertEquals(60_000L, west.leftMs(utc("2026-06-08T06:59")))
