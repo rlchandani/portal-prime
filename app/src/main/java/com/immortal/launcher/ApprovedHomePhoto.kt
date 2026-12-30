@@ -43,6 +43,7 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.time.ZoneId
 
 /** Three short recovery attempts, then one check every half hour until success or resume. */
 private fun homePhotoRetryDelay(failures: Int): Long = when (failures) {
@@ -343,7 +344,9 @@ private fun decodeHomePhoto(open: () -> InputStream?): DecodedHomePhoto? {
   }
   val orientation = exif?.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
       ?: ExifInterface.ORIENTATION_NORMAL
-  val takenMs = exif?.let { PhotoCaption.read(it, withPlace = false).dateMillis }
+  // Only the capture tag counts: EXIF's plain DateTime is the day of the last edit. Noon keeps the day the photo's own.
+  val takenMs = exif?.let { PhotoCaptureDate.of(it) }
+      ?.atTime(12, 0)?.atZone(ZoneId.systemDefault())?.toInstant()?.toEpochMilli()
   return DecodedHomePhoto(oriented(bitmap, orientation), takenMs)
 }
 

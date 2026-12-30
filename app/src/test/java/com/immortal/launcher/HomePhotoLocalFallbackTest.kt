@@ -181,16 +181,24 @@ class HomePhotoLocalFallbackTest {
     }
   }
 
-  private fun withPick(files: List<Pair<String, String>>, hour: Long = 0L, taken: String? = null,
+  @Test fun aPhotoThatOnlyKnowsWhenItWasEditedShowsNoDate() {
+    withPick(listOf("01_good.png" to "good"), edited = "2021:05:05 12:00:00") { pick, _ ->
+      assertNotNull(pick)
+      assertNull(pick?.takenMs)
+    }
+  }
+
+  private fun withPick(files: List<Pair<String, String>>, hour: Long = 0L, taken: String? = null, edited: String? = null,
       check: (HomePhotoPick?, File) -> Unit) {
     var pick: HomePhotoPick? = null
-    withPhotos(files, hour, taken, onPick = { pick = it }) { _, _, _, folder -> check(pick, folder) }
+    withPhotos(files, hour, taken, edited, onPick = { pick = it }) { _, _, _, folder -> check(pick, folder) }
   }
 
   private fun withPhotos(
       files: List<Pair<String, String>>,
       hour: Long = 0L,
       taken: String? = null,
+      edited: String? = null,
       onPick: (HomePhotoPick?) -> Unit = {},
       check: (Bitmap?, Bitmap, List<String>, File) -> Unit,
   ) {
@@ -198,7 +206,7 @@ class HomePhotoLocalFallbackTest {
     files.forEach { (name, marker) -> File(folder, name).writeText(marker) }
     val settings = ScreensaverConfig.Settings(
         source = ScreensaverConfig.SOURCE_FOLDER, folderPath = folder.path)
-    load(Mockito.mock(Context::class.java), settings, hour, taken) { pick, good, attempts ->
+    load(Mockito.mock(Context::class.java), settings, hour, taken, edited) { pick, good, attempts ->
       onPick(pick)
       check(pick?.bitmap, good, attempts, folder)
     }
@@ -206,6 +214,7 @@ class HomePhotoLocalFallbackTest {
 
   /** Runs the real loader for [settings]; each photo's text says how the substituted decoder treats it. */
   private fun load(context: Context, settings: ScreensaverConfig.Settings, hour: Long, taken: String? = null,
+      edited: String? = null,
       check: (HomePhotoPick?, Bitmap, List<String>) -> Unit) {
     val good = Mockito.mock(Bitmap::class.java)
     val attempts = mutableListOf<String>()
@@ -217,6 +226,7 @@ class HomePhotoLocalFallbackTest {
             Mockito.`when`(exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL))
                 .thenReturn(ExifInterface.ORIENTATION_NORMAL)
             Mockito.`when`(exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)).thenReturn(taken)
+            Mockito.`when`(exif.getAttribute(ExifInterface.TAG_DATETIME)).thenReturn(edited)
           }.use {
             Mockito.mockStatic(BitmapFactory::class.java).use { decoding ->
               decoding.`when`<Bitmap> {
