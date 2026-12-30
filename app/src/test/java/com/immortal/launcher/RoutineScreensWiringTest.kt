@@ -47,13 +47,16 @@ class RoutineScreensWiringTest {
     val source = source("RoutineTakeoverScreen.kt")
     val takeover = function(source, "RoutineTakeover")
     assertHas(takeover, "val cls = currentLayoutClass()", "val upright = RoutineTakeoverLayout.upright(cls)", "if (upright) UprightHeader(",
-        "TimeBar(line, upright)", "CardGrid(r, ticked, screen.lastTick, cls,",
-        "RoutineTakeoverLayout.aboveCardsDp(cls).dp", "RoutineTakeoverLayout.belowCardsDp(cls).dp", "Footer(r, ticked, screen.preview, upright,",
+        "TimeBar(line, upright)", "CardGrid(r, kid, ticked, screen.lastTick, cls,",
+        "RoutineTakeoverLayout.aboveCardsDp(cls).dp", "Footer(r, ticked, screen.preview, upright,",
         "if (upright) hint?.let { HintBubble(")
     assertHas(function(source, "UprightHeader"), "RoutineTakeoverLayout.name(", "RoutineTakeoverLayout.tabs(", "keys.chunked(tabs.perRow)")
     assertHas(function(source, "TimeBar"), "if (upright) {")
     assertHas(function(source, "CardGrid"), "RoutineTakeoverLayout.grid(cls, width, height, labels, fontScale)",
-        "r.cards.chunked(grid.columns)", "if (grid.scrolls) Modifier.verticalScroll(scroll)", "if (grid.scrolls) Modifier.height(grid.cardHeightDp.dp)")
+        "r.cards.chunked(grid.columns)", "val scroll = rememberCardScroll(r.id, kid)",
+        "val strip = RoutineTakeoverLayout.belowCardsDp(cls).dp", "val height = (maxHeight - strip).value", ".padding(bottom = strip)",
+        "RoutineTakeoverLayout.moreBelow(scroll.value, scroll.maxValue, size.height)", "if (grid.scrolls) Modifier.verticalScroll(scroll)",
+        "if (grid.scrolls) Modifier.height(grid.cardHeightDp.dp)")
     assertHas(function(source, "PictureCard"), "RoutineTakeoverLayout.label(grid, c.label, fontScale)", "fontSize = label.sp.sp",
         "top = grid.padTopDp.dp, bottom = grid.padYDp.dp")
     assertHas(function(source, "Footer"), "if (upright) Column(", "if (!upright) hint?.let {")

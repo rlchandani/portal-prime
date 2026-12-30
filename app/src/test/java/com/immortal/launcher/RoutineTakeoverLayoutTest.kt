@@ -93,6 +93,14 @@ class RoutineTakeoverLayoutTest {
     assertTrue("a low window", low.scrolls)
   }
 
+  @Test fun theShadeSaysThereIsMoreBelowAndIsGoneAtTheEnd() {
+    assertEquals("at the top", 1f, Layout.moreBelow(0, 120, 24f), 0f)
+    assertEquals("nearly there", 0.5f, Layout.moreBelow(108, 120, 24f), 0.001f)
+    assertEquals("at the end", 0f, Layout.moreBelow(120, 120, 24f), 0f)
+    assertEquals("nothing to scroll", 0f, Layout.moreBelow(0, 0, 24f), 0f)
+    assertEquals("not laid out yet", 1f, Layout.moreBelow(0, Int.MAX_VALUE, 24f), 0f)
+  }
+
   /** On the picture of the fault they were 15 dp, under the words "Get dres…". */
   @Test fun eightCardsOnTheTurnedMiniStandInLine() {
     for (scale in scales) {
