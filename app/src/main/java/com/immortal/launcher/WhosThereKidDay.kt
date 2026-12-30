@@ -20,7 +20,7 @@ internal object WhosThereKidDay {
 
   /** Instead of the list when Chores has no child called [name]; [lost] = saved chores couldn't be read. */
   fun noChild(name: String, lost: Boolean): String =
-      if (lost) "Couldn't read the saved chores on this Portal. If they don't come back, add $name again in Portal Toolkit"
+      if (lost) "Some saved chores couldn't be read on this Portal. If $name is missing, add them in Portal Toolkit"
       else "Add $name to Chores in Portal Toolkit to see their jobs here"
 
   /** Keeps the order of one child's list for one day and one visit to Home; any of the three starts a new one. */

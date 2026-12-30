@@ -110,7 +110,7 @@ class WhosThereKidDayTest {
     assertTrue(WhosThereKidDay.noChild("Mia", ChoreStore.lostSome(context)).startsWith("Add Mia to Chores"))
     File(folder.root, "household_chores.json.unreadable").writeText("{")
     assertTrue(ChoreStore.lostSome(context))
-    assertTrue(WhosThereKidDay.noChild("Mia", ChoreStore.lostSome(context)).startsWith("Couldn't read the saved chores"))
+    assertTrue(WhosThereKidDay.noChild("Mia", ChoreStore.lostSome(context)).startsWith("Some saved chores couldn't be read"))
   }
 
   @Test fun aNewChoreGoesToTheEndAndARemovedOneLeavesNoHole() {
