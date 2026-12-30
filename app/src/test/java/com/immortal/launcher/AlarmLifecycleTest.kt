@@ -298,6 +298,7 @@ class AlarmLifecycleTest {
   @Test fun anAlarmSavedJustBeforeItsOldRingArrivesStaysOnAndArmed() {
     for (armedAgain in listOf(false, true)) AlarmTestDevice().use {
       val due = System.currentTimeMillis()
+      MoreAlarms.edit(context) { listOf(MoreAlarms.Alarm(2, once(0))) }
       AlarmLedgerStore.edit(context) {
         it.armedFor(2, "Work", AlarmLedger.spec(once(0)), due, AlarmLedger.Moment(due - 1, 5L, boot))
       }

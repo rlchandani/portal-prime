@@ -112,7 +112,7 @@ class AlarmUnreadableTest {
   @Test fun whatIsSavedAfterwardsCountsAgain() = device.use {
     start(); damage()
     AlarmConfig.setEnabled(context, false)
-    MoreAlarms.edit(context) { emptyList() }
+    MoreAlarms.edit(context, always = true) { emptyList() }
     AlarmScheduler.reschedule(context)
     for (id in 0..2) assertNull("$id", alarm(id))
     assertTrue(ledger().armed.isEmpty())

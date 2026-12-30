@@ -100,7 +100,7 @@ object AlarmScheduler {
     }
     if (kept.any { it.id != MoreAlarms.MAIN_ID }) {
       // A list that can't be read is saved as an empty one; one saved again meanwhile is not lost.
-      MoreAlarms.edit(context) { it }
+      MoreAlarms.edit(context, always = true) { it }
       rescheduleMore(context)
     }
     return kept.map { it.atMs }
@@ -223,7 +223,8 @@ object AlarmScheduler {
       val result = runCatching { save { forgotten = forgetSkip(context, id) || asked != null || forgotten } }
       if (forgotten && (result.isFailure || reschedule == null)) {
         val cfg = savedConfig(context, id)
-        arm(context, id, cfg, now = clock(), owedMs = owed(asked, cfg, started))
+        val now = clock()
+        if (!keptUnread(context, id, cfg, now)) arm(context, id, cfg, now = now, owedMs = owed(asked, cfg, started))
       }
       result
     }.getOrThrow()
