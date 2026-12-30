@@ -36,8 +36,17 @@ class StorageHealthPolicyTest {
     assertTrue(StorageHealthPolicy.GETTING_FULL_BELOW_BYTES < MediaCache.HEADROOM_BYTES)
   }
 
-  @Test fun unknownOrZeroIsNotAvailableAndNeverAlmostFull() {
-    for (free in listOf(null, 0L, -1L)) {
+  @Test fun aFullDiskWithAKnownSizeIsAlmostFullWithAdvice() {
+    val free = StorageHealthPolicy.measured(totalBytes = 16_000 * mb, freeBytes = 0L)
+    assertEquals(Status.ALMOST_FULL, StorageHealthPolicy.status(free))
+    assertEquals("Less than 1 MB, almost full", StorageHealthPolicy.label(free))
+    assertEquals("Remove an app or some downloaded photos. New chores and reminders may not be saved.",
+        StorageHealthPolicy.advice(free))
+  }
+
+  @Test fun unknownIsNotAvailableAndNeverAlmostFull() {
+    assertNull(StorageHealthPolicy.measured(totalBytes = 0L, freeBytes = 0L))
+    for (free in listOf(StorageHealthPolicy.measured(totalBytes = 0L, freeBytes = 0L), null, -1L)) {
       assertEquals(Status.UNKNOWN, StorageHealthPolicy.status(free))
       assertEquals("Not available", StorageHealthPolicy.label(free))
       assertNull(StorageHealthPolicy.advice(free))

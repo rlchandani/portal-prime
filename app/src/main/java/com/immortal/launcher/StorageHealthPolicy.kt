@@ -22,9 +22,12 @@ internal object StorageHealthPolicy {
 
   enum class Status { ROOMY, GETTING_FULL, ALMOST_FULL, UNKNOWN }
 
-  /** Null, zero or less means the space could not be read. That is never called "almost full". */
+  /** The reading to judge by: a disk without a known total size could not be read at all. */
+  fun measured(totalBytes: Long, freeBytes: Long): Long? = freeBytes.takeIf { totalBytes > 0L }
+
+  /** Null or less than zero means unknown, never "almost full". Zero is a disk that is really full. */
   fun status(freeBytes: Long?): Status = when {
-    freeBytes == null || freeBytes <= 0L -> Status.UNKNOWN
+    freeBytes == null || freeBytes < 0L -> Status.UNKNOWN
     freeBytes < ALMOST_FULL_BELOW_BYTES -> Status.ALMOST_FULL
     freeBytes < GETTING_FULL_BELOW_BYTES -> Status.GETTING_FULL
     else -> Status.ROOMY

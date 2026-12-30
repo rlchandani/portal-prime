@@ -110,7 +110,11 @@ private fun StorageHealthRow() {
   val owner = LocalLifecycleOwner.current
   val reading by produceState<StorageReading?>(null, context, owner) {
     owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-      value = withContext(Dispatchers.IO) { StorageReading(runCatching { context.filesDir.usableSpace }.getOrNull()) }
+      value = withContext(Dispatchers.IO) {
+        StorageReading(runCatching {
+          context.filesDir.let { StorageHealthPolicy.measured(it.totalSpace, it.usableSpace) }
+        }.getOrNull())
+      }
     }
   }
   val current = reading
