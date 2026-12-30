@@ -184,6 +184,21 @@ class SavedRowsTest {
     }
   }
 
+  @Test fun `a damaged coin list keeps the other coins`() {
+    val raw = """[{"id":"bitcoin","symbol":"BTC"},{"symbol":"?"},{"id":"solana","symbol":"SOL"}]"""
+    val store = Store("immortal_crypto", "coins", raw)
+    store.logged { log ->
+      assertEquals(listOf("bitcoin", "solana"), CryptoConfig.load(store.context).map { it.id })
+      CryptoConfig.remove(store.context, "bitcoin")
+      assertEquals(listOf("solana"), CryptoConfig.load(store.context).map { it.id })
+      assertEquals(raw, store.aside())
+      assertFalse(log.single(), log.single().contains("solana"))
+      CryptoConfig.remove(store.context, "solana")
+      assertTrue("Emptied by hand", CryptoConfig.load(store.context).isEmpty())
+    }
+    assertEquals(CryptoConfig.DEFAULTS, CryptoConfig.load(Store("immortal_crypto", "coins", "not-json").context))
+  }
+
   private class Store(file: String, private val key: String, raw: String) {
     val prefs = ScreensaverTestPrefs(mapOf(key to raw))
     val context: Context = Mockito.mock(Context::class.java)
