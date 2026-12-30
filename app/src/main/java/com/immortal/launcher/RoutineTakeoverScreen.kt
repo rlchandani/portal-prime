@@ -96,6 +96,13 @@ internal fun RoutineTakeover(screen: RoutineScreen, kids: List<RoutineKid>, nowM
   }
 }
 
+/** What sp really are on this screen, with its font setting. */
+@Composable
+internal fun rememberGlass(): Glass {
+  val density = LocalDensity.current
+  return remember(density) { Glass { sp -> with(density) { sp.sp.toDp().value } } }
+}
+
 @Composable
 private fun TopRow(screen: RoutineScreen, kids: List<RoutineKid>, nowMs: Long, use24: Boolean) {
   Row(Modifier.fillMaxWidth().height(96.dp), verticalAlignment = Alignment.CenterVertically,
@@ -116,8 +123,8 @@ private fun TopRow(screen: RoutineScreen, kids: List<RoutineKid>, nowMs: Long, u
 private fun UprightHeader(screen: RoutineScreen, kids: List<RoutineKid>, nowMs: Long, use24: Boolean) {
   val name = screen.routine.name
   val contentDp = (LocalConfiguration.current.screenWidthDp - 2 * RoutineTakeoverLayout.SIDE_DP).toFloat()
-  val fontScale = LocalDensity.current.fontScale
-  val type = remember(name, contentDp, fontScale) { RoutineTakeoverLayout.name(name, contentDp, fontScale) }
+  val glass = rememberGlass()
+  val type = remember(name, contentDp, glass) { RoutineTakeoverLayout.name(name, contentDp, glass) }
   Row(Modifier.fillMaxWidth().heightIn(min = 96.dp), verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(RoutineTakeoverLayout.HEADER_GAP_DP.dp)) {
     Column(Modifier.weight(1f)) {
@@ -127,14 +134,14 @@ private fun UprightHeader(screen: RoutineScreen, kids: List<RoutineKid>, nowMs: 
     }
     Text(RoutineDates.face(RoutineDates.minuteOfDay(nowMs), use24), color = RoutineColors.Text,
         fontSize = RoutineTakeoverLayout.CLOCK_SP.sp, lineHeight = 88.sp, letterSpacing = (-2).sp, textAlign = TextAlign.End,
-        maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = RoutineTakeoverLayout.clockWidthDp(fontScale).dp))
+        maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = RoutineTakeoverLayout.clockWidthDp(glass).dp))
   }
   if (screen.routine.kids.isEmpty()) return
   Spacer(Modifier.height(RoutineTakeoverLayout.TABS_GAP_DP.dp))
   val keys = RoutineRunLogic.kidKeys(screen.routine)
   if (keys.size < 2) { KidTabs(screen, kids); return }
   val names = keys.map { kidOf(kids, it).name }
-  val tabs = remember(names, contentDp, fontScale) { RoutineTakeoverLayout.tabs(names, contentDp, fontScale) }
+  val tabs = remember(names, contentDp, glass) { RoutineTakeoverLayout.tabs(names, contentDp, glass) }
   Column(verticalArrangement = Arrangement.spacedBy(RoutineTakeoverLayout.TAB_GAP_DP.dp)) {
     keys.chunked(tabs.perRow).forEach { row ->
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(RoutineTakeoverLayout.TAB_GAP_DP.dp)) {
@@ -229,11 +236,11 @@ private fun CardGrid(r: Routine, kid: String, ticked: List<String>, lastTick: St
     onTick: (String) -> Unit) {
   BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
     val labels = r.cards.map { it.label }
-    val fontScale = LocalDensity.current.fontScale
+    val glass = rememberGlass()
     val width = maxWidth.value
     val strip = RoutineTakeoverLayout.belowCardsDp(cls).dp
     val height = (maxHeight - strip).value
-    val grid = remember(cls, width, height, labels, fontScale) { RoutineTakeoverLayout.grid(cls, width, height, labels, fontScale) }
+    val grid = remember(cls, width, height, labels, glass) { RoutineTakeoverLayout.grid(cls, width, height, labels, glass) }
     val scroll = rememberCardScroll(r.id, kid)
     val gap = RoutineTakeoverLayout.GRID_GAP_DP.dp
     // One or two cards stay card-sized in the middle instead of stretching across the room.
@@ -259,9 +266,9 @@ private val MORE_BELOW = Brush.verticalGradient(listOf(RoutineColors.Bg.copy(alp
 @Composable
 private fun PictureCard(c: RoutineCard, done: Boolean, fresh: Boolean, grid: RoutineTakeoverLayout.Grid, modifier: Modifier, onTap: () -> Unit) {
   val shape = RoundedCornerShape(grid.cornerDp.dp)
-  val fontScale = LocalDensity.current.fontScale
-  val label = remember(grid, c.label, fontScale) { RoutineTakeoverLayout.label(grid, c.label, fontScale) }
-  val pictureMax = remember(grid, c.label, label, fontScale) { RoutineTakeoverLayout.pictureMaxDp(grid, c.label, label, fontScale).dp }
+  val glass = rememberGlass()
+  val label = remember(grid, c.label, glass) { RoutineTakeoverLayout.label(grid, c.label, glass) }
+  val pictureMax = remember(grid, c.label, label, glass) { RoutineTakeoverLayout.pictureMaxDp(grid, c.label, label, glass).dp }
   val picScale by animateFloatAsState(if (done) 0.9f else 1f, tween(300), label = "pic")
   val pop = remember(c.id) { Animatable(1f) }
   LaunchedEffect(done, fresh) { if (done && fresh) { pop.snapTo(0.6f); pop.animateTo(1f, tween(350)) } }
