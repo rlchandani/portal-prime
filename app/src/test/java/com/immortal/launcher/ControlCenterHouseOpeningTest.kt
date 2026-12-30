@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,7 +27,8 @@ class ControlCenterHouseOpeningTest {
   private val openings = listOf(door, cover("big", "garage", "Big"), cover("drive", "gate", "Drive"),
       cover("a", null, "Garagentor"), cover("side_gate", null, "Side"), cover("b", "", "Garage"))
   private val oneTap = listOf("blind", "shade", "curtain", "shutter", "window", "awning", "damper")
-      .map { cover("garage_$it", it, "Garage $it") } + cover("navigate", null, "Navigate") + cover("living", null, "Living room")
+      .map { cover("garage_$it", it, "Garage $it") } + cover("navigate", null, "Navigate") + cover("living", null, "Living room") +
+      listOf("Garage window blind", "Garage shades", "Gate curtain", "Garage shutters", "Garage awning").map { cover("x", null, it) }
 
   private fun state(vararg es: CcEntity, s: ControlCenterConfig.Settings = asks) =
       CcUiState(settings = s, entities = es.associateBy { it.id })
@@ -57,8 +59,9 @@ class ControlCenterHouseOpeningTest {
     }
     assertFalse(e.name, CcPolicy.hidden(e, kids))
     assertEquals(e.name, CcKind.COVER, CcPolicy.controlKind(e))
-    val run = scene(e)
-    assertEquals(e.name, CcPolicy.Ask.NONE, CcPolicy.ask(run, CcCalls.run(run), asks, entities = mapOf(e.id to e)))
+    val member = e.copy(id = "cover.x")
+    val run = scene(member)
+    assertEquals(e.name, CcPolicy.Ask.NONE, CcPolicy.ask(run, CcCalls.run(run), asks, entities = mapOf(member.id to member)))
   }
 
   @Test fun onlyCoversAreHouseOpenings() {
@@ -92,18 +95,48 @@ class ControlCenterHouseOpeningTest {
     assertTrue(CcRemoteSlices.scenesJson(s).getJSONObject(0).getBoolean("sensitive"))
   }
 
-  @Test fun aMemberMissingFromTheMapIsLookedUpInTheRegistryElseItAsks() {
-    val blind = cover("blind", "blind", "Blind")
-    fun refused(member: String, classes: Map<String, String>): String? {
-      val run = CcEntity("scene.quiet", "x", mapOf("friendly_name" to "Quiet", "entity_id" to listOf("light.a", member)))
-      return ccSendRefusal(state(run).copy(registry = CcRegistry(entityClass = classes)), CcCalls.run(run), confirmed = false) { emptySet() }
+  /** The registry list has no classes, so the covers' are asked for: hidden ones too, which the subscription leaves out. */
+  @Test fun aHiddenSceneMemberIsJudgedByTheClassHomeAssistantIsAskedFor() {
+    val rig = CcEngineRig()
+    rig.engine.setVisible(true)
+    rig.sched.runDue()
+    rig.authenticate()
+    rig.reply("config/floor_registry/list", CcEngineRig.FLOORS)
+    rig.reply("config/area_registry/list", CcEngineRig.AREAS)
+    rig.reply("config/device_registry/list", JSONArray())
+    rig.reply("config/entity_registry/list", JSONArray("""[{"entity_id":"light.kitchen"},
+      {"entity_id":"cover.big","hidden_by":null},{"entity_id":"cover.blind","hidden_by":"user"},
+      {"entity_id":"cover.back","hidden_by":"user"},{"entity_id":"cover.odd","hidden_by":"integration"}]"""))
+    val asked = rig.ws.last("config/entity_registry/get_entries").getJSONArray("entity_ids")
+    assertEquals(listOf("cover.back", "cover.big", "cover.blind", "cover.odd"), (0 until asked.length()).map { asked.getString(it) })
+    rig.reply("config/entity_registry/get_entries", JSONObject("""{
+      "cover.big":{"device_class":null,"original_device_class":"garage"},
+      "cover.blind":{"device_class":null,"original_device_class":"blind"},
+      "cover.back":{"device_class":"door","original_device_class":null},
+      "cover.odd":{"device_class":null,"original_device_class":null}}"""))
+    rig.reply("frontend/get_user_data", JSONObject().put("value", JSONObject.NULL))
+    rig.reply("subscribe_entities")
+    rig.event("subscribe_entities", CcEngineRig.ENTITIES)
+    rig.advance(CcEngine.FLUSH_MS)
+
+    fun refused(member: String): String? {
+      val run = CcEntity("scene.quiet", "x", mapOf("friendly_name" to "Quiet", "entity_id" to listOf("light.kitchen", member)))
+      val s = rig.state.copy(settings = asks, entities = rig.state.entities + (run.id to run))
+      return ccSendRefusal(s, CcCalls.run(run), confirmed = false) { emptySet() }
     }
-    val asked = "needs confirm first"
-    assertEquals("a hidden door", asked, refused(door.id, mapOf(door.id to "door")))
-    assertEquals("nobody knows it", asked, refused(door.id, emptyMap()))
-    assertEquals(asked, refused("group.downstairs", emptyMap()))
-    assertNull("a hidden blind", refused(blind.id, mapOf(blind.id to "blind")))
-    assertNull("no cover", refused("light.b", emptyMap()))
+    assertNull("a hidden blind", refused("cover.blind"))
+    assertEquals("a hidden door", "needs confirm first", refused("cover.back"))
+    assertEquals("no class anywhere", "needs confirm first", refused("cover.odd"))
+    assertEquals("not in the registry", "needs confirm first", refused("cover.gone"))
+    assertEquals("a group", "needs confirm first", refused("group.downstairs"))
+    assertNull("no cover", refused("light.b"))
+    assertEquals("a garage left open can warn", setOf("cover.big"), CcInterest.background(rig.state.registry))
+  }
+
+  @Test fun aSceneWithACoverWhoseIdStartsWithGarageAlwaysAsks() {
+    val blind = cover("garage_blind", "blind", "Blind")
+    assertFalse(CcPolicy.houseOpening(blind))
+    assertTrue(CcPolicy.sensitive(scene(blind), mapOf(blind.id to blind)))
   }
 
   @Test fun theScenePreviewCallsItADoorAndSaysItAsksEveryTime() {
@@ -125,6 +158,9 @@ class ControlCenterHouseOpeningTest {
     val garage = cover("big", "garage", "Big")
     assertEquals("Open the garage door?", CcModalLogic.openingWords(garage, CcCalls.coverOpen(garage), true).title)
     assertEquals("Close garage", CcModalLogic.openingWords(garage, CcCalls.coverClose(garage), true).confirm)
+    val gate = cover("drive", "gate", "Drive")
+    assertEquals("Open Drive?", CcModalLogic.openingWords(gate, CcCalls.coverOpen(gate), true).title)
+    assertEquals("Close", CcModalLogic.openingWords(gate, CcCalls.coverClose(gate), true).confirm)
     assertEquals("Open Back door?", CcPhonePolicy.prompt(door, CcCalls.coverOpen(door), CcPolicy.Ask.CAMERA_CONFIRM, "Y").first)
   }
 

@@ -50,11 +50,11 @@ internal object CcModalLogic {
       if (CcPolicy.sensitive(scene, entities)) "Here's what will happen. It changes locks, doors or the alarm, so it asks every time."
       else "Here's what will happen. After the first run it's one tap, with Undo."
 
-  /** The question before [call] moves [e]: garages keep their own words, everything else is asked by name. */
+  /** The question before [call] moves [e]: a garage keeps its own words, a gate or door is asked by name. */
   fun openingWords(e: CcEntity, call: CcCall, camera: Boolean): CcOpeningWords {
     val closing = call.service == "close_cover"
     val verb = if (closing) "Close" else "Open"
-    if (CcKind.of(e) == CcKind.GARAGE) return CcOpeningWords("$verb the garage door?",
+    if (e.deviceClass == "garage") return CcOpeningWords("$verb the garage door?",
         if (closing) "Here's the garage camera — make sure the doorway is clear. Stop is always one tap away."
         else "Here's the garage camera. It will stay open until someone closes it.",
         "$verb garage", "Garage", "No garage camera in Home Assistant")

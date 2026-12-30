@@ -200,14 +200,16 @@ internal object CcPolicy {
    * Whether [e] is a cover that lets people into the house: a garage, a gate or a motor-driven door, and one Home
    * Assistant gave no class but somebody called a garage ("Garagentor" too) or a gate. The one such rule: Control
    * Center, the phone page, remote actions and the Home Assistant page ([HaDashboardGuard]) all go by it. Blinds,
-   * shades, curtains, shutters and windows never are, whatever they are called.
+   * shades, curtains, shutters and windows never are, whatever they are called; without a class the name says it
+   * ("Garage window blind").
    */
   fun houseOpening(e: CcEntity): Boolean {
     if (e.domain != "cover") return false
     val cls = e.deviceClass
     if (!cls.isNullOrEmpty()) return cls in HOUSE_OPENING_CLASSES
     val text = "${e.id} ${e.name}".lowercase()
-    return "garage" in text || "gate" in text.split(NON_LETTERS)
+    val words = text.split(NON_LETTERS)
+    return words.none { it.removeSuffix("s") in WINDOW_COVERINGS } && ("garage" in text || "gate" in words)
   }
 
   /** The kind whose rules and control page [e] gets: every [houseOpening] is treated as the garage. */
@@ -278,22 +280,23 @@ internal object CcPolicy {
   /**
    * Names or members that mark a scene/script as touching security (alarm, locks, garage, doors, water). A cover among
    * the members is judged by [houseOpening], as [entities] has it; one that isn't there could be a door, and a group
-   * could hold one, so those count too (as on the Home Assistant page).
+   * could hold one, so those count too (as on the Home Assistant page). An id that starts with "garage" always counts.
    */
   fun sensitive(e: CcEntity, entities: Map<String, CcEntity> = emptyMap()): Boolean {
     val words = "${e.id} ${e.name}".lowercase().split(NON_LETTERS).toSet()
     return words.any { it in SENSITIVE_WORDS } || e.members.any { m ->
-      SENSITIVE_DOMAINS.any { m.startsWith(it) } || m.startsWith("cover.") && entities[m]?.let(::houseOpening) != false
+      SENSITIVE_PREFIXES.any { m.startsWith(it) } || m.startsWith("cover.") && entities[m]?.let(::houseOpening) != false
     }
   }
 
   /** Domains [ask] can stop: a call into one of these for an entity we don't know needs a confirmation. */
   private val ASKING_DOMAINS = setOf("lock", "cover", "valve", "alarm_control_panel", "scene", "script")
   private val HOUSE_OPENING_CLASSES = setOf("garage", "gate", "door")
+  private val WINDOW_COVERINGS = setOf("blind", "shade", "curtain", "shutter", "awning")
   private val NON_LETTERS = Regex("[^a-z]+")
   private val SENSITIVE_WORDS = setOf("arm", "arming", "armed", "disarm", "alarm", "lock", "unlock", "garage", "gate", "valve",
       "security", "away")
-  private val SENSITIVE_DOMAINS = listOf("lock.", "alarm_control_panel.", "valve.", "group.")
+  private val SENSITIVE_PREFIXES = listOf("lock.", "alarm_control_panel.", "valve.", "group.", "cover.garage")
 
   /** A scene touching this many entities is "whole house" and gets a first-run preview. */
   const val WHOLE_HOUSE = 6

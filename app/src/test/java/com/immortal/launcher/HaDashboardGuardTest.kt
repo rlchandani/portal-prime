@@ -202,7 +202,7 @@ class HaDashboardGuardTest {
     assertEquals(Verdict.Send(shade), decide(shade, haHouse(haArea("hall", blind("open"))), asks, seen))
     val garageBlind = scene("Quiet", "cover.garage_blind")
     val garage = haHouse(haArea("garage", haDetail("cover.garage_blind", state = "open", cls = "blind")))
-    assertEquals(Verdict.Send(garageBlind), decide(garageBlind, garage, asks, seen))
+    assertTrue("an id that starts with garage asks", decide(garageBlind, garage, asks, seen) is Verdict.Ask)
   }
 
   @Test fun `a scene with the car's lock asks with the unlock question off`() {
