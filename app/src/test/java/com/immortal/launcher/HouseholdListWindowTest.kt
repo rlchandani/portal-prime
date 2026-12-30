@@ -94,6 +94,35 @@ class HouseholdListWindowTest {
   private fun line(item: HouseholdItem, at: Long = now, sync: HouseholdListSyncState = HouseholdListSyncState(), showWho: Boolean = true) =
       HouseholdRowLine.of(item, sync, at, use24 = false, showWho = showWho)
 
+  @Test fun aScrollStepWorksOutOnlyTheNewRowsLines() {
+    val items = (0 until 200).map { item().copy(id = "h%015x".format(it)) }
+    val made = mutableListOf<String>()
+    val lines = HouseholdRowLines { item, sync, at, use24, showWho -> made += item.id; HouseholdRowLine.of(item, sync, at, use24, showWho) }
+    val sync = HouseholdListSyncState()
+    fun pass(scroll: Int, list: List<HouseholdItem> = items, at: Long = now): List<String> {
+      made.clear()
+      HouseholdListWindow.build(200, 2, near(scroll, 0, 100), none, -1).forEach { lines.line(list[it], sync, at, use24 = false, showWho = true) }
+      return made.toList()
+    }
+    assertEquals("rows 2..26 in both columns", 50, pass(1_000).size)
+    assertEquals("one row further, in both columns", listOf(items[27].id, items[127].id), pass(1_100))
+    assertEquals("nothing to do for the same rows", emptyList<String>(), pass(1_100))
+    val ticked = items.toMutableList().also { it[20] = it[20].copy(done = Reg(true, Stamp(now, "Kitchen"))) }
+    assertEquals("a tick changes one line", listOf(items[20].id), pass(1_100, ticked))
+    assertEquals("a passing second can change every line", 50, pass(1_100, ticked, at = now + 1_000).size)
+  }
+
+  @Test fun rowsAreThereInTheSameFrameAfterManyWentAtOnce() {
+    val oldScroll = 300 * 100 - screen // at the end of 300 rows
+    for (left in listOf(1, 5, 30, 200)) {
+      val place = HouseholdListWindow.within(oldScroll, left, rowPx)
+      val built = near(place, top = 0, rows = left)
+      val firstShown = (left - screen / 100).coerceAtLeast(0) // the new end of the list
+      assertTrue("left=$left built=$built", (firstShown until left).all { it in built })
+    }
+    assertEquals("an ordinary place is untouched", 2_000, HouseholdListWindow.within(2_000, 300, rowPx))
+  }
+
   @Test fun aPassingSecondLeavesARowAsItWas() {
     assertEquals(line(item()), line(item(), at = now + 1_000))
     assertNotEquals("a minute later it no longer says just now", line(item()), line(item(), at = now + 60_000))

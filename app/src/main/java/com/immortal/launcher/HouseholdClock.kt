@@ -6,7 +6,6 @@
  */
 package com.immortal.launcher
 
-import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -37,5 +36,5 @@ internal object HouseholdClock {
   private const val MS_PER_MINUTE = 60_000L
 
   private fun format(pattern: String, atMs: Long, zone: TimeZone, locale: Locale): String =
-      SimpleDateFormat(pattern, locale).apply { timeZone = zone }.format(Date(atMs))
+      CcDateFormats.formatter(pattern, locale).apply { timeZone = zone }.format(Date(atMs)) // reused: a new one costs ~0.5 ms
 }

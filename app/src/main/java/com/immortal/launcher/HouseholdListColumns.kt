@@ -62,6 +62,8 @@ private fun ListSections(view: HouseholdListView, toast: HouseholdListToast, sin
   val showWho = rememberShowWho()
   var doneOpen by remember { mutableStateOf(true) }
   val cols = if (singleColumn) 1 else 2
+  val openRows = HouseholdListWindow.rowCount(open.size, cols)
+  val rowsInAll = openRows + if (doneOpen) HouseholdListWindow.rowCount(done.size, cols) else 0
   if (open.isEmpty() && done.isEmpty()) {
     Text("The list is empty", color = palette.text, fontSize = 34.sp, lineHeight = 42.sp)
     Spacer(Modifier.height(10.dp))
@@ -71,7 +73,7 @@ private fun ListSections(view: HouseholdListView, toast: HouseholdListToast, sin
   }
   if (open.isEmpty()) Text("Everything’s ticked off", color = palette.text, fontSize = 34.sp, lineHeight = 42.sp,
       modifier = Modifier.padding(vertical = 24.dp))
-  else ItemGrid(open, cols, view, showWho, toast, onOpenItem, draggable = true, scroll, rowsAbove = 0)
+  else ItemGrid(open, cols, view, showWho, toast, onOpenItem, draggable = true, scroll, rowsAbove = 0, rowsInAll)
   if (done.isEmpty()) return
   Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
     Row(Modifier.heightIn(min = 64.dp).tvFocusableRow { doneOpen = !doneOpen }.padding(horizontal = 8.dp),
@@ -83,7 +85,7 @@ private fun ListSections(view: HouseholdListView, toast: HouseholdListToast, sin
     ApprovedHomePillButton("Clear done", onClick = onClearDone)
   }
   if (doneOpen) ItemGrid(done, cols, view, showWho, toast, onOpenItem, draggable = false, scroll,
-      rowsAbove = HouseholdListWindow.rowCount(open.size, cols))
+      rowsAbove = openRows, rowsInAll)
 }
 
 /** "Who and when under each item", read once for the whole list and followed while it is open. */
@@ -123,25 +125,30 @@ private class RowDrag {
 /**
  * [items] at fixed places in a box of their full height, so scrolling, dragging and keys work as if every row were
  * there; only rows near the visible part are built ([HouseholdListWindow]). [rowsAbove]: rows of the grid before this
- * one, its first guess of where it starts until it has been placed.
+ * one; with what else is above it, measured when placed, they say where it starts. [rowsInAll]: both grids' rows.
  */
 @Composable
 private fun ItemGrid(items: List<HouseholdItem>, cols: Int, view: HouseholdListView, showWho: Boolean, toast: HouseholdListToast,
-                     onOpenItem: (String) -> Unit, draggable: Boolean, scroll: ScrollState, rowsAbove: Int) {
+                     onOpenItem: (String) -> Unit, draggable: Boolean, scroll: ScrollState, rowsAbove: Int,
+                     rowsInAll: Int) {
   val context = LocalContext.current
   val density = LocalDensity.current
   val rows = HouseholdListWindow.rowCount(items.size, cols)
   val rowPx = with(density) { ROW.toPx() }
   val screenPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.roundToPx() }
-  var top by remember { mutableIntStateOf((rowsAbove * rowPx).roundToInt()) }
+  val rowsAbovePx = (rowsAbove * rowPx).roundToInt()
+  var extraAbove by remember { mutableIntStateOf(0) }
   var focused by remember { mutableStateOf<String?>(null) }
   val drag = remember { RowDrag() }
+  val lines = remember { HouseholdRowLines() }
   // The list changed under the finger: the row goes back, as its place may be another now.
   LaunchedEffect(items) { drag.cancel() }
-  val near by remember(scroll, screenPx, rowPx, rows) {
-    derivedStateOf { HouseholdListWindow.near(scroll.value, top, screenPx, rowPx, rows) }
+  val near by remember(scroll, screenPx, rowPx, rows, rowsAbovePx, rowsInAll) {
+    derivedStateOf {
+      HouseholdListWindow.near(HouseholdListWindow.within(scroll.value, rowsInAll, rowPx), rowsAbovePx + extraAbove, screenPx, rowPx, rows)
+    }
   }
-  BoxWithConstraints(Modifier.onPlaced { top = it.positionInParent().y.roundToInt() }.fillMaxWidth().height(ROW * rows)) {
+  BoxWithConstraints(Modifier.onPlaced { extraAbove = it.positionInParent().y.roundToInt() - rowsAbovePx }.fillMaxWidth().height(ROW * rows)) {
     val cellW = (maxWidth - COL_GAP * (cols - 1)) / cols
     val pitchX = with(density) { (cellW + COL_GAP).toPx() }
     SideEffect {
@@ -166,7 +173,7 @@ private fun ItemGrid(items: List<HouseholdItem>, cols: Int, view: HouseholdListV
             .width(cellW).height(ROW).zIndex(if (isDragged) 1f else 0f)
             .then(if (isDragged) Modifier.shadow(12.dp, RoundedCornerShape(18.dp)) else Modifier)
             .onFocusChanged { if (it.hasFocus) { focused = item.id } else if (focused == item.id) { focused = null } }) {
-          BigRow(item, HouseholdRowLine.of(item, view.sync, view.now, view.use24, showWho), toast, onOpenItem,
+          BigRow(item, lines.line(item, view.sync, view.now, view.use24, showWho), toast, onOpenItem,
               drag.takeIf { draggable })
         }
       }

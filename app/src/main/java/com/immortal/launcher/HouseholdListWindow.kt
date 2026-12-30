@@ -28,6 +28,12 @@ internal object HouseholdListWindow {
     return if (first > last) IntRange.EMPTY else first..last
   }
 
+  /**
+   * [scroll], no further than the end of all [rowsInAll] rows. After many rows went at once the old place lies far
+   * below the shorter list until it is measured; without this that frame would show no rows.
+   */
+  fun within(scroll: Int, rowsInAll: Int, rowPx: Float): Int = minOf(scroll, (rowsInAll * rowPx).toInt())
+
   /** The rows around the item at [index] (-1: none). */
   fun around(index: Int, rows: Int): IntRange {
     if (index < 0) return IntRange.EMPTY
@@ -69,5 +75,26 @@ internal data class HouseholdRowLine(val text: String?, val tone: Tone) {
           if (item.done.value) "Ticked by ${done.by}, ${HouseholdListTime.short(done.at, now, use24)}"
           else "${item.added.by}, ${HouseholdListTime.short(item.added.at, now, use24)}", Tone.PLAIN)
     }
+  }
+}
+
+/**
+ * The built rows' lines, kept while what they are made of stays the same: a scroll step works out only the lines of the
+ * rows it adds, and a tick only the ticked item's. Composition only (main thread).
+ */
+internal class HouseholdRowLines(
+    private val make: (HouseholdItem, HouseholdListSyncState, Long, Boolean, Boolean) -> HouseholdRowLine = HouseholdRowLine.Companion::of,
+) {
+  private data class Basis(val sync: HouseholdListSyncState, val now: Long, val use24: Boolean, val showWho: Boolean)
+  private class Kept(val item: HouseholdItem, val line: HouseholdRowLine)
+
+  private var basis: Basis? = null
+  private val kept = HashMap<String, Kept>()
+
+  fun line(item: HouseholdItem, sync: HouseholdListSyncState, now: Long, use24: Boolean, showWho: Boolean): HouseholdRowLine {
+    val wanted = Basis(sync, now, use24, showWho)
+    if (wanted != basis) { basis = wanted; kept.clear() }
+    kept[item.id]?.takeIf { it.item == item }?.let { return it.line }
+    return make(item, sync, now, use24, showWho).also { kept[item.id] = Kept(item, it) }
   }
 }
