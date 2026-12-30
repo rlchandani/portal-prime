@@ -41,7 +41,7 @@ class TimerCardFitTest {
   @Test fun withoutChipsNothingChanges() = assertEquals(0, favourites(1_000, often = emptyList()))
 
   /** The standard card at font 1: 108 below the first timer, 45 for a line, 40 for "2 more timers". */
-  private fun others(count: Int, room: Int) = TimerCardFit.others(List(count) { 45 }, more = 40, room = room)
+  private fun others(count: Int, room: Int) = TimerCardFit.others(count, line = 45, more = 40, room = room)
 
   @Test fun everyTimerThatFitsWholeIsShown() {
     assertEquals("no line about more is needed", 2, others(2, 108))
@@ -61,7 +61,4 @@ class TimerCardFitTest {
       assertEquals("$count timers in $room", true, used <= room || shown == 0)
     }
   }
-
-  /** A taller line (a larger clock text) is measured, not assumed. */
-  @Test fun linesOfDifferentHeights() = assertEquals(1, TimerCardFit.others(listOf(45, 60, 45), more = 40, room = 130))
 }

@@ -6,7 +6,7 @@
  */
 package com.immortal.launcher
 
-/** What fits on the Timers card, from measured sizes in pixels. Pure (TimerCardFitTest). */
+/** What fits on the Timers card, from sizes in pixels. Pure (TimerCardFitTest). */
 internal object TimerCardFit {
   /** The indices of [widths] on each line, filled from the start like a FlowRow. */
   fun lines(widths: List<Int>, gap: Int, maxWidth: Int): List<List<Int>> {
@@ -33,12 +33,9 @@ internal object TimerCardFit {
       } ?: 0
 
   /**
-   * How many of the other timers ([heights], in order) get a whole line in [room]. When not all do, the line that
-   * says how many are left ([more] high) keeps its place too.
+   * How many of [count] other timers get a whole line ([line] high) in [room]. When not all do, the line that says
+   * how many are left ([more] high) keeps its place too.
    */
-  fun others(heights: List<Int>, more: Int, room: Int): Int {
-    if (heights.sum() <= room) return heights.size
-    var left = room - more
-    return heights.takeWhile { height -> left -= height; left >= 0 }.size
-  }
+  fun others(count: Int, line: Int, more: Int, room: Int): Int =
+      if (count * line <= room) count else ((room - more) / line).coerceIn(0, count)
 }

@@ -111,6 +111,9 @@ class TimerFavouritesTest {
     repeat(2) { TimerFavouritesConfig.started(portal.context, "Pasta", 10 * MINUTE) }
     TimerFavouritesConfig.setEnabled(portal.context, false)
     assertTrue(TimerFavouritesConfig.chips(portal.context).isEmpty())
+    assertFalse("the names are gone", portal.prefs(TimerFavouritesConfig.PREFS).contains(TimerFavouritesConfig.KEY_USED))
+    TimerFavouritesConfig.setEnabled(portal.context, true)
+    assertTrue("and stay gone", TimerFavouritesConfig.chips(portal.context).isEmpty())
   }
 
   @Test fun damagedDataIsNoChipsAndALogLineWithoutNames() {

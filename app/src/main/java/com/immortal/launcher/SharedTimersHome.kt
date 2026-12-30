@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,8 +51,10 @@ import kotlinx.coroutines.withContext
 
 private val WidgetPresetMinutes = listOf(1, 5, 10)
 private val DialogPresetMinutes = listOf(1, 5, 10, 15, 30)
-private const val MINUTE_MS = 60_000L
 private val ChipMinHeight = 64.dp
+/** The tallest text on an other timer's line is its 26 sp clock. */
+private val OtherTimerLineHeight = 33.sp
+private val OtherTimerGap = 12.dp
 private val MoreTimersLine = 28.sp
 private val MoreTimersGap = 12.dp
 
@@ -66,6 +70,7 @@ internal fun SharedTimersWidget(modifier: Modifier = Modifier) {
   val context = LocalContext.current
   val view = rememberSharedTimers(context)
   val scope = rememberCoroutineScope()
+  val starts = rememberHomeTimerStarts(context)
   var showCustom by remember { mutableStateOf(false) }
   var showAll by remember { mutableStateOf(false) }
   val first = view.timers.firstOrNull()
@@ -73,20 +78,15 @@ internal fun SharedTimersWidget(modifier: Modifier = Modifier) {
   ImmortalWidgetShell(title = "Timers", openPage = "timers", modifier = modifier, onOpen = { showAll = true },
       scrollContent = false) {
     TimerCardBody { room ->
-      if (first == null) {
-        TimerCardStarts(often, room, onStart = { name, ms -> scope.launch { sharedTimerStart(context, name, ms) } },
-            onOften = { scope.launch { startOften(context, it) } }, onRemove = { scope.launch { removeOften(context, it) } },
-            onCustom = { showCustom = true })
-      } else {
-        TimerCardRunning(first, view.timers.drop(1), view.clock, room) { action ->
-          scope.launch { sharedTimerAct(context, action, first.id) }
-        }
-      }
+      TimerCardPlace(first, often, starts, onAct = { action, id -> scope.launch { sharedTimerAct(context, action, id) } },
+          remove = { scope.launch { removeOften(context, it) } }, ask = { it, yes, no -> RemoveOftenDialog(it, yes, no) },
+          ready = { hold -> TimerCardStarts(often, room, starts, onHold = hold, onCustom = { showCustom = true }) },
+          running = { timer, onAct -> TimerCardRunning(timer, view.timers.drop(1), view.clock, room, onAct) })
     }
   }
   if (showCustom) CustomTimerDialog(onStart = { name, ms ->
     showCustom = false
-    if (ms > 0L) scope.launch { if (sharedTimerStart(context, name, ms) != null) countStart(context, name, ms) }
+    starts.named(name, ms)
   }, onDismiss = { showCustom = false })
   if (showAll) ApprovedHomeTimersPage { showAll = false }
 }
@@ -106,15 +106,14 @@ private fun TimerCardBody(content: @Composable ColumnScope.(room: Int) -> Unit) 
  */
 @Composable
 private fun TimerCardStarts(
-    often: List<TimerFavourite>, room: Int, onStart: (String, Long) -> Unit, onOften: (TimerFavourite) -> Unit,
-    onRemove: (TimerFavourite) -> Unit, onCustom: () -> Unit,
+    often: List<TimerFavourite>, room: Int, starts: TimerStarts, onHold: (TimerFavourite) -> Unit, onCustom: () -> Unit,
 ) {
   Layout(content = {
     Text("Ready", color = ApprovedHomePalette.Text, fontSize = 48.sp, lineHeight = 60.sp)
     Text("Set a timer for every room", color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp,
         modifier = Modifier.padding(top = 8.dp))
-    often.forEach { key(it.key) { OftenTimerChip(it, onRemove = { onRemove(it) }) { onOften(it) } } }
-    WidgetPresetMinutes.forEach { m -> SharedTimerChip("${m}m") { onStart("$m min", m * MINUTE_MS) } }
+    often.forEach { key(it.key) { OftenTimerChip(it, starts, onHold) } }
+    WidgetPresetMinutes.forEach { m -> SharedTimerChip("${m}m") { starts.preset(m) } }
     SharedTimerChip("Custom", onCustom)
   }, modifier = Modifier.fillMaxWidth()) { measurables, constraints ->
     val width = constraints.maxWidth
@@ -168,14 +167,16 @@ private fun TimerCardRunning(
         }
       }
     }.map { it.measure(width) }
-    val lines = subcompose(RunningPart.OTHERS) { others.forEach { key(it.id) { OtherTimerLine(it, clock) } } }.map { it.measure(width) }
-    val topHeight = top.sumOf { it.height }
-    // One line of text is never taller than its line height.
+    // Known before composing: a line that isn't drawn isn't composed either, so it doesn't tick.
+    val lineHeight = OtherTimerGap.roundToPx() + ceil(OtherTimerLineHeight.toPx()).toInt()
     val moreHeight = MoreTimersGap.roundToPx() + ceil(MoreTimersLine.toPx()).toInt()
-    val shown = TimerCardFit.others(lines.map { it.height }, moreHeight, room - topHeight)
-    val more = if (shown == lines.size) emptyList()
-        else subcompose(RunningPart.MORE) { MoreTimers(lines.size - shown) }.map { it.measure(width) }
-    val parts = top + lines.take(shown) + more
+    val shown = TimerCardFit.others(others.size, lineHeight, moreHeight, room - top.sumOf { it.height })
+    val lines = subcompose(RunningPart.OTHERS) {
+      others.take(shown).forEach { key(it.id) { OtherTimerLine(it, clock) } }
+    }.map { it.measure(width) }
+    val more = if (shown == others.size) emptyList()
+        else subcompose(RunningPart.MORE) { MoreTimers(others.size - shown) }.map { it.measure(width) }
+    val parts = top + lines + more
     layout(constraints.maxWidth, parts.sumOf { it.height }) {
       var y = 0
       parts.forEach { part ->
@@ -186,17 +187,29 @@ private fun TimerCardRunning(
   }
 }
 
-/** "Pasta · Kitchen   04:12" */
+/** "Pasta · Kitchen   04:12", or "Pasta · Kitchen   Paused": in a narrow card the name needs the room. */
 @Composable
 private fun OtherTimerLine(timer: SharedTimer, clock: State<Long>) {
-  Row(Modifier.fillMaxWidth().padding(top = 12.dp).semantics(mergeDescendants = true) { },
+  val height = with(LocalDensity.current) { OtherTimerLineHeight.toDp() }
+  Row(Modifier.fillMaxWidth().padding(top = OtherTimerGap).height(height).semantics(mergeDescendants = true) { },
       verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
     Text("${timer.name} · ${timer.room}", color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp,
         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-    // Outside the shortened text: a clock that stands still must say why.
-    if (timer.paused) Text("Paused", color = ApprovedHomePalette.Secondary, fontSize = 20.sp, lineHeight = 28.sp, maxLines = 1)
-    SharedTimerClockText(timer, clock, 26)
+    OtherTimerEnd(timer) { clock.value }
   }
+}
+
+@Composable
+private fun OtherTimerEnd(timer: SharedTimer, now: () -> Long) {
+  Text(otherTimerEnd(timer, now), color = if (timer.paused) ApprovedHomePalette.Secondary else ApprovedHomePalette.Text,
+      fontSize = if (timer.paused) 20.sp else 26.sp, lineHeight = if (timer.paused) 28.sp else 32.5.sp, maxLines = 1)
+}
+
+/** The end of an other timer's line. Only a running one reads the clock ([now]), so only that one ticks. */
+internal fun otherTimerEnd(timer: SharedTimer, now: () -> Long): String = when (timer.state) {
+  SharedTimerState.RINGING -> "Time’s up"
+  SharedTimerState.PAUSED -> "Paused"
+  else -> ApprovedToolsEverydayValidation.timerClock(timer.remaining(now()))
 }
 
 @Composable
@@ -212,11 +225,12 @@ internal fun ApprovedHomeTimerEditor(onDismiss: () -> Unit) {
   val context = LocalContext.current
   val view = rememberSharedTimers(context)
   val scope = rememberCoroutineScope()
+  val starts = rememberHomeTimerStarts(context)
   var showCustom by remember { mutableStateOf(false) }
   if (showCustom) {
     CustomTimerDialog(onStart = { name, ms ->
       showCustom = false
-      if (ms > 0L) scope.launch { if (sharedTimerStart(context, name, ms) != null) countStart(context, name, ms) }
+      starts.named(name, ms)
     }, onDismiss = { showCustom = false })
     return
   }
@@ -224,39 +238,38 @@ internal fun ApprovedHomeTimerEditor(onDismiss: () -> Unit) {
   // The page stays open after a start, so its buttons must not trade places under the finger.
   val places = remember { OftenPlaces() }
   val often = places.of(saved)
-  ApprovedHomeDialog("Timers", onDismiss) {
-    Text("Timers show in every room and on your phone.", color = ApprovedHomePalette.Secondary,
-        fontSize = 22.sp, lineHeight = 30.sp)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-      often.forEach { favourite ->
-        key(favourite.key) {
-          OftenTimerChip(favourite, onRemove = { scope.launch { removeOften(context, favourite) } }) {
-            scope.launch { startOften(context, favourite) }
-          }
+  OftenTimersPlace(often, remove = { scope.launch { removeOften(context, it) } },
+      ask = { it, yes, no -> RemoveOftenDialog(it, yes, no) }) { hold ->
+    ApprovedHomeDialog("Timers", onDismiss) {
+      Text("Timers show in every room and on your phone.", color = ApprovedHomePalette.Secondary,
+          fontSize = 22.sp, lineHeight = 30.sp)
+      FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        often.forEach { favourite ->
+          key(favourite.key) { OftenTimerChip(favourite, starts, hold) }
         }
-      }
-      DialogPresetMinutes.forEach { m ->
-        SharedTimerChip("$m min") { scope.launch { sharedTimerStart(context, "$m min", m * MINUTE_MS) } }
-      }
-      SharedTimerChip("Custom") { showCustom = true }
-    }
-    if (often.isNotEmpty()) Text("Touch and hold a timer you named to remove its button.", color = ApprovedHomePalette.Secondary,
-        fontSize = 20.sp, lineHeight = 28.sp)
-    if (view.timers.isEmpty()) {
-      Text("No timers running.", color = ApprovedHomePalette.Secondary, fontSize = 24.sp, lineHeight = 32.sp)
-    }
-    view.timers.forEach { timer ->
-      Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-          Column(Modifier.weight(1f)) {
-            Text(timer.name, color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.Medium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sharedTimerSubtitle(timer), color = ApprovedHomePalette.Secondary, fontSize = 20.sp, lineHeight = 28.sp)
-          }
-          SharedTimerClockText(timer, view.clock, 40)
+        DialogPresetMinutes.forEach { m ->
+          SharedTimerChip("$m min") { starts.preset(m) }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          SharedTimerControls(timer, withCancel = true) { action -> scope.launch { sharedTimerAct(context, action, timer.id) } }
+        SharedTimerChip("Custom") { showCustom = true }
+      }
+      if (often.isNotEmpty()) Text("Touch and hold a timer you named to remove its button.", color = ApprovedHomePalette.Secondary,
+          fontSize = 20.sp, lineHeight = 28.sp)
+      if (view.timers.isEmpty()) {
+        Text("No timers running.", color = ApprovedHomePalette.Secondary, fontSize = 24.sp, lineHeight = 32.sp)
+      }
+      view.timers.forEach { timer ->
+        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+              Text(timer.name, color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.Medium,
+                  maxLines = 1, overflow = TextOverflow.Ellipsis)
+              Text(sharedTimerSubtitle(timer), color = ApprovedHomePalette.Secondary, fontSize = 20.sp, lineHeight = 28.sp)
+            }
+            SharedTimerClockText(timer, view.clock, 40)
+          }
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SharedTimerControls(timer, withCancel = true) { action -> scope.launch { sharedTimerAct(context, action, timer.id) } }
+          }
         }
       }
     }
@@ -293,12 +306,14 @@ private fun SharedTimerChip(label: String, onClick: () -> Unit) {
   }
 }
 
-/** "Pasta 10 min": a long name is shortened, the length never. Holding it removes it. */
+/** "Pasta 10 min": a long name is shortened, the length never. Holding it asks to remove it. */
 @Composable
-private fun OftenTimerChip(favourite: TimerFavourite, onRemove: () -> Unit, onStart: () -> Unit) {
+private fun OftenTimerChip(favourite: TimerFavourite, starts: TimerStarts, onHold: (TimerFavourite) -> Unit) {
   val shape = RoundedCornerShape(16.dp)
   Surface(color = ApprovedHomePalette.Chrome, shape = shape, modifier = Modifier.heightIn(min = ChipMinHeight)
-      .tvFocusable(shape, onLongClick = onRemove, onLongClickLabel = "Remove this button") { onStart() }) {
+      .tvFocusable(shape, onLongClick = { onHold(favourite) }, onLongClickLabel = "Remove this button") {
+        starts.named(favourite.name, favourite.durationMs)
+      }) {
     Row(Modifier.padding(horizontal = 18.dp, vertical = 17.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       Text(favourite.name, color = ApprovedHomePalette.Accent, fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.Medium,
           maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -315,11 +330,21 @@ private class OftenPlaces {
   fun of(now: List<TimerFavourite>): List<TimerFavourite> = TimerFavourites.inPlace(shown, now).also { shown = it }
 }
 
-private suspend fun startOften(context: Context, favourite: TimerFavourite) {
-  if (sharedTimerStart(context, favourite.name, favourite.durationMs) != null) {
-    countStart(context, favourite.name, favourite.durationMs)
+@Composable
+private fun RemoveOftenDialog(favourite: TimerFavourite, onRemove: () -> Unit, onCancel: () -> Unit) {
+  ApprovedHomeDialog("Remove ${favourite.name} ${TimerFavourites.length(favourite.durationMs)}?", onCancel) {
+    Text("Start it by name twice and the button is back. A running timer keeps running.",
+        color = ApprovedHomePalette.Secondary, fontSize = 23.sp, lineHeight = 31.sp)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+      ApprovedHomeTextButton("Cancel", onClick = onCancel)
+      ApprovedHomeTextButton("Remove", onClick = onRemove)
+    }
   }
 }
+
+@Composable
+private fun rememberHomeTimerStarts(context: Context): TimerStarts = rememberTimerStarts(
+    start = { name, ms -> sharedTimerStart(context, name, ms) != null }, count = { name, ms -> countStart(context, name, ms) })
 
 /** Only starts by hand on Home are counted; voice and the phone go to [SharedTimers] directly. */
 private suspend fun countStart(context: Context, name: String, durationMs: Long) =

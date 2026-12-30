@@ -24,7 +24,7 @@ internal object TimerFavouritesSettings {
                       get = { it.enabled },
                       set = TimerFavouritesConfig::setEnabled,
                       help = "A timer you named and started twice on Home gets its own button on the Timers card, at most three. " +
-                          "Touch and hold a button to remove it. The names stay on this Portal.",
+                          "Touch and hold a button to remove it. The names stay on this Portal; switching this off forgets them.",
                       scope = SettingScope.DEVICE,
                       feature = FeatureRegistry.TIMER_FAVOURITES),
               ),
