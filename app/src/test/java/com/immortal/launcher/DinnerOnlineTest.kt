@@ -49,16 +49,21 @@ class DinnerOnlineTest {
 
   private val step = DinnerOnline.EVERY_MS
 
-  @Test fun openedWithoutWifiItWakesUpAndGreetsOnceWifiIsBack() {
-    val seen = watch(false, false, true, true)
-    assertEquals(listOf(true, true, false, false), seen.offline)
-    assertEquals(listOf(2 * step), seen.greetedAt)
+  @Test fun openedWithoutWifiItWakesUpAndGreetsTwiceWhenWifiIsBack() {
+    val seen = watch(false, false, true, true, true)
+    assertEquals(listOf(true, true, false, false, false), seen.offline)
+    assertEquals(listOf(2 * step, 3 * step), seen.greetedAt)
   }
 
   @Test fun losingWifiSwitchesItOffAndEveryReturnGreetsAgain() {
-    val seen = watch(true, false, true, false, true)
-    assertEquals(listOf(false, true, false, true, false), seen.offline)
-    assertEquals(listOf(0L, 2 * step, 4 * step), seen.greetedAt)
+    val seen = watch(true, false, true, true, false, true, true)
+    assertEquals(listOf(false, true, false, false, true, false, false), seen.offline)
+    assertEquals(listOf(0L, 2 * step, 3 * step, 5 * step, 6 * step), seen.greetedAt)
+  }
+
+  @Test fun wifiLostBeforeTheSecondGreetingDropsItAndTheNextReturnGetsItsOwnTwo() {
+    val seen = watch(true, false, true, false, false, true, true, true)
+    assertEquals(listOf(0L, 2 * step, 5 * step, 6 * step), seen.greetedAt)
   }
 
   @Test fun whileNothingChangesItAsksEveryFewSecondsButGreetsOnlyOnOpening() {

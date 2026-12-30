@@ -16,8 +16,9 @@ import kotlinx.coroutines.withContext
 
 /**
  * Whether Call everyone can send, followed while its sheet is open. [ask] says whether this Portal is
- * online (house Wi-Fi is enough, internet isn't needed); [greet] says hello to the other rooms, on
- * opening and each time the network is back, so that their names appear. Both run on [io].
+ * online (house Wi-Fi is enough, internet isn't needed); [greet] says hello to the other rooms so that
+ * their names appear: once on opening, and twice each time the network is back, as a room can miss the
+ * first one while the network settles. Both run on [io].
  */
 internal class DinnerOnline(
     private val ask: suspend () -> Boolean,
@@ -30,18 +31,22 @@ internal class DinnerOnline(
   /** False until the first answer, so that opening the sheet never flashes the offline line. */
   val offline: StateFlow<Boolean> = mutableOffline.asStateFlow()
 
-  /** Kept across a pause of [watch]: coming back to an open sheet is no return of the network. */
-  private var wasOnline = false
+  /** The last answer, null before the first. Kept across a pause of [watch], which is no return of the network. */
+  private var wasOnline: Boolean? = null
+
+  /** The network came back at the last answer: greet once more if it is still there at the next. */
+  private var greetAgain = false
 
   /** Asks again every [EVERY_MS] until cancelled. */
   suspend fun watch() {
     withContext(io) {
       while (true) {
         val online = ask()
-        val returned = online && !wasOnline
+        val greetNow = online && (wasOnline != true || greetAgain)
+        greetAgain = online && wasOnline == false
         wasOnline = online
         mutableOffline.value = !online
-        if (returned) greet()
+        if (greetNow) greet()
         wait(EVERY_MS)
       }
     }
