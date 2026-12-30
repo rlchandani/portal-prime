@@ -304,6 +304,32 @@ class HomeAfterMidnightTest {
     }
   }
 
+  @Test fun offlineAfterMidnightYesterdaysSunTimesStayUp() {
+    val clock = mutableStateOf(Date(System.currentTimeMillis()))
+    val active = mutableStateOf(true)
+    val yesterday = sunEndingIn(600_000L)
+    var online = true
+    var failed = 0
+    var shown: Weather.SunTimes? = null
+    val home = HomeComposition()
+    home.run({
+      CompositionLocalProvider(LocalApprovedLauncherPageActive provides active.value) {
+        shown = homeSunTimes(clock) { if (online) yesterday else { failed++; null } }
+      }
+    }) { settle ->
+      settle()
+      assertEquals(yesterday, shown)
+      online = false
+      active.value = false
+      settle()
+      home.elapsed = 660_000L // their day ended a minute ago
+      active.value = true
+      settle()
+      assertEquals("asked, without an answer", 1, failed)
+      assertEquals(yesterday, shown)
+    }
+  }
+
   @Test fun sunTimesAreReadAgainWhenTheClockChanges() = inZone("America/Los_Angeles") {
     val clock = mutableStateOf(Date(ms("2026-03-08T09:58:00Z")))
     var reads = 0
