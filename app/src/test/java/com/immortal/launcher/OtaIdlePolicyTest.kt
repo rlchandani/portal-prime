@@ -59,6 +59,21 @@ class OtaIdlePolicyTest {
     assertFalse(OtaIdlePolicy.intercomHolds(grace, grace))
   }
 
+  /** The updater asks with whatever is newest that day; only the installed version matters to the count. */
+  @Test fun aReleaseADayStillReachesTheGrace() {
+    val day = 24 * 60 * minute
+    var saved: OtaPending? = null
+    fun pendingOn(dayNumber: Int, installed: Long = 10L) =
+        OtaPending.at(saved, installed, dayNumber * day).also { saved = it }.forMs(dayNumber * day)
+    assertEquals(listOf(0L, day, 2 * day, 3 * day), (1..4).map { pendingOn(it) })
+    assertFalse("a stuck intercom no longer holds it", OtaIdlePolicy.intercomHolds(3 * day, pendingOn(4)))
+    assertNull("nor does the window, after a monitor that ran every night",
+        wait(idleNight.copy(minuteOfDay = 12 * 60, pendingForMs = pendingOn(4))))
+    assertEquals("installed: the next one starts anew", 0L, pendingOn(5, installed = 14L))
+    assertEquals("the clock went back", 0L, pendingOn(2, installed = 14L))
+    assertEquals(day, pendingOn(3, installed = 14L))
+  }
+
   @Test fun manualUpdateBypassesIdle() {
     val busy = idleNight.copy(musicPlaying = true, inCall = true, routineOnScreen = true,
         sinceTouchMs = 0, minuteOfDay = 12 * 60)
