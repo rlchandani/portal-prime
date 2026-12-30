@@ -70,6 +70,7 @@ class CallKeepsScreenTest {
 
   private fun portal(block: AlarmTestDevice.() -> Unit) = device.use {
     SleepScheduler.onScreenOn(context); SleepScheduler.onReturnedToApp(context)
+    day(); interactive = false; SleepScheduler.onScreenOff(context); interactive = true // forgets a night an earlier test put off
     effects.clear()
     block()
     SleepScheduler.cancelSleepTimer(context); SleepScheduler.onReturnedToApp(context)
@@ -168,6 +169,48 @@ class CallKeepsScreenTest {
     elapsedMs += 24 * 60 * minuteMs
     ring("second")
     SleepScheduler.onWindowStart(context)
+    assertTrue("$effects", effects.isEmpty())
+  }
+
+  /** A call at bedtime, hung up; then Home and from there an app. */
+  private fun AlarmTestDevice.appAfterTheCall(clock: Boolean) {
+    night("overnight_night_clock" to clock)
+    ring("bedtime-$clock")
+    SleepScheduler.onWindowStart(context)
+    hangUp()
+    SleepScheduler.onReturnedToLauncher(context)
+    SleepScheduler.onLeftLauncher()
+  }
+
+  @Test fun theNightBeginsOnceTheAppOpenedAfterTheCallIsNoLongerUsed() = portal {
+    for (clock in listOf(false, true)) {
+      interactive = true; effects.clear()
+      appAfterTheCall(clock)
+      SleepScheduler.onScreenOff(context) // stale: the panel is lit again
+      assertTrue("the app is in use: $effects", effects.isEmpty())
+      interactive = false
+      SleepScheduler.onScreenOff(context)
+      val begun = if (clock) listOf("wake", "activity") else listOf("lock")
+      assertEquals(begun, effects)
+      SleepScheduler.onScreenOff(context)
+      assertEquals("once", begun, effects)
+    }
+  }
+
+  @Test fun aNightPutOffForACallIsForgottenInTheMorning() = portal {
+    appAfterTheCall(clock = true)
+    day()
+    interactive = false
+    SleepScheduler.onScreenOff(context)
+    night("overnight_night_clock" to true)
+    SleepScheduler.onScreenOff(context)
+    assertTrue("$effects", effects.isEmpty())
+  }
+
+  @Test fun aScreenThatGoesOffAtNightWithoutACallStaysOff() = portal {
+    night("overnight_night_clock" to true)
+    interactive = false
+    SleepScheduler.onScreenOff(context)
     assertTrue("$effects", effects.isEmpty())
   }
 

@@ -98,6 +98,8 @@ object SleepScheduler {
   private class CallWait(val call: String, val sinceMs: Long, val askedMs: Long)
   /** The call something is waiting for, also after [MAX_CALL_WAIT_MS]; null once there is no call. */
   @Volatile private var callWait: CallWait? = null
+  /** The night was put off for a call and hasn't begun yet; leaving Home for an app stops the retry, not this. */
+  @Volatile private var nightOwed = false
   /** The armed idle alarm is a retry because of a call, not a frame's own count. */
   @Volatile private var idleWaitsForCall = false
   private const val TIMER_PREFS = "immortal_sleep_timer"
@@ -190,6 +192,15 @@ object SleepScheduler {
     if (!isInteractive(context)) return
     darkByWindow = false
     SettingsGuard.reaffirmScreensaver(context) // stays off inside the window, or when the user turned it off
+  }
+
+  /**
+   * The panel went off. If a call put the night off and an app then dropped the retry, nobody is using that app any
+   * more, so the night begins now. While the app keeps the screen on, it is left alone. Once per night put off.
+   */
+  fun onScreenOff(context: Context) {
+    if (!nightOwed || nightSessionActive || isInteractive(context)) return // a session has its own timer
+    if (isOvernightNow(context)) enterOvernightRest(context) else nightOwed = false
   }
 
   /** Puts the panel off for the dark overnight window. */
@@ -662,9 +673,11 @@ object SleepScheduler {
     }
     if (rest == RestNow.CALL_FIRST) {
       // Dark or the night clock would hang up. Ask again a little later, so the night begins after the call.
+      nightOwed = true
       startNightSession(context, WAKING_RETRY_MS)
       return
     }
+    nightOwed = false
     if (ScreensaverConfig.load(context).overnightNightClock) {
       cancelIdle(context) // the bedside clock stays up; no stray daytime idle alarm may blank it
       ScreenControl.wake(context) // the window may start while the screen is already off
