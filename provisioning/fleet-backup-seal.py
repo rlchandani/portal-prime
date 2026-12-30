@@ -563,9 +563,9 @@ def ask_bring_back(value):
         return
     say("  Deleted on this Portal since the backup: %s." % told(counts))
     say("  Bringing them back puts them on every Portal again, also those somebody deleted on purpose.")
-    say("  Bring them back? Type yes, or press Return to stop without restoring anything:")
+    say("  Bring them back? Type yes, or press Return to stop here:")
     if sys.stdin.readline().strip().lower() not in ("y", "yes"):
-        raise Declined("nothing was restored; without --bring-back-deleted, what was deleted may disappear again")
+        raise Declined("no settings or entries were restored; without --bring-back-deleted, what was deleted may disappear again")
 
 
 def import_backup(registry_path, directory, cross_device, same_serial, dry_run, bring_back=False):
@@ -586,7 +586,8 @@ def import_backup(registry_path, directory, cross_device, same_serial, dry_run, 
         # The Portal counts first, and changes nothing for it.
         preview = send_import(portal, snapshot["backup"], data_key, cross_device, same_serial, True, True)
         if brought_back(preview) is None:
-            raise Failure("this Portal can't bring deleted entries back yet (update Hearthpane first); nothing was restored")
+            raise Failure("this Portal can't bring deleted entries back yet (update Hearthpane first); "
+                          "no settings or entries were restored")
         left = left_deleted(preview)
         if left:
             say("  %d deleted %s can't be brought back: moved to a child this backup doesn't have. What the backup "

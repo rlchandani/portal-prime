@@ -33,6 +33,14 @@ with open(os.environ["FAKE_CALLS"], "a") as stream:
 sys.exit(95)
 '''
 
+APPS_CLI = r'''#!/usr/bin/env python3
+import json, sys
+if sys.argv[1] == "install":
+    print(json.dumps({"ok": True, "packageName": sys.argv[2], "result": "installed"}))
+else:
+    print(json.dumps({"ok": True, "apps": [{"packageName": "org.alpha", "installed": True}]}))
+'''
+
 
 class SealedRestoreTest(unittest.TestCase):
     def setUp(self):
@@ -143,7 +151,8 @@ class SealedRestoreTest(unittest.TestCase):
             self.assertEqual(code, 3, output)
             self.assertIn("Deleted on this Portal since the backup: 2 list items, 1 reminder.", output)
             self.assertIn("on purpose", output)
-            self.assertIn("nothing was restored", output)
+            self.assertIn("no settings or entries were restored", output)
+            self.assertNotIn("stay installed", output)
             self.assertNotIn("unconfirmed", output)
         self.assertEqual(portal.applied, [(True, True)] * 4, "only counted")
         self.assertEqual(portal.files, {})
@@ -153,6 +162,22 @@ class SealedRestoreTest(unittest.TestCase):
         self.assertEqual(portal.applied, [(True, True), (False, True)])
         self.assertIn("brought back on every Portal: 2 list items, 1 reminder", output)
         self.assertIn("files/household_list.json", portal.files)
+
+    def test_after_a_no_the_apps_installed_in_the_same_run_are_told(self):
+        portal = self.change_portal()
+        portal.deleted_here = {"chores": 1, "list": 0, "reminders": 0}
+        (self.backup / "apps.json").write_text(json.dumps(
+            {"ok": True, "apps": [{"packageName": "org.alpha", "installed": True}]}))
+        self.cli.write_text(APPS_CLI)
+        result = subprocess.run(["/bin/bash", str(self.kit / "fleet-restore.sh"), SERIAL, "--apps", "--prefs",
+                                 "--bring-back-deleted"], env=self.env(), capture_output=True, text=True, timeout=60,
+                                cwd=self.kit, input="no\n")
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertIn("confirmed present: org.alpha", result.stdout)
+        self.assertIn("no settings or entries were restored", result.stdout)
+        self.assertIn("the apps installed before in this run stay installed", result.stdout)
+        self.assertNotIn("nothing was restored", result.stdout + result.stderr)
+        self.assertEqual(portal.files, {})
 
     def test_without_the_flag_nobody_is_asked_and_nothing_is_sent(self):
         portal = self.change_portal()

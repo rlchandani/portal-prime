@@ -197,7 +197,10 @@ if [ $do_prefs -eq 1 ]; then
   else
     sealed_rc=0
     "$PYTHON3" "$here/fleet-backup-seal.py" import "$scratch/registry/$serial.json" "$backup" ${seal_args[@]+"${seal_args[@]}"} || sealed_rc=$?
-    if [ $sealed_rc -eq 3 ]; then exit 3; fi  # the person said no; the Portal is as it was
+    if [ $sealed_rc -ne 0 ] && [ -n "$pkgs" ]; then
+      report "  the apps installed before in this run stay installed"
+    fi
+    if [ $sealed_rc -eq 3 ]; then exit 3; fi  # the person said no; no settings or entries were changed
     if [ $sealed_rc -ne 0 ]; then
       report "error: sealed import unconfirmed; inspect the device before retrying" >&2
       exit 1
