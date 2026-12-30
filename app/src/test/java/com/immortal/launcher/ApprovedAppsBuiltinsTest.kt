@@ -30,6 +30,12 @@ class ApprovedAppsBuiltinsTest {
     assertEquals(listOf("control", "dashboard"), ApprovedAppsBuiltins.tiles(setOf("control", "dashboard"), " home ").map { it.first })
   }
 
+  @Test fun search_forgivesOrderAndSpaces_butStillHidesWhatHomeDidNotPrepare() {
+    assertEquals(listOf("ha_dashboard"), ApprovedAppsBuiltins.tiles(setOf("control", "ha_dashboard"), "assistant home").map { it.first })
+    assertEquals(listOf("store"), ApprovedAppsBuiltins.tiles(emptySet(), "appstore").map { it.first })
+    assertTrue(ApprovedAppsBuiltins.tiles(emptySet(), "assistant home").isEmpty())
+  }
+
   @Test fun homeAssistant_isListedOnlyOnceHomePreparedIt() {
     assertTrue(ApprovedAppsBuiltins.tiles(emptySet()).none { it.first == ApprovedAppsBuiltins.HA_DASHBOARD })
     assertTrue(ApprovedAppsBuiltins.HA_DASHBOARD to "Home Assistant" in

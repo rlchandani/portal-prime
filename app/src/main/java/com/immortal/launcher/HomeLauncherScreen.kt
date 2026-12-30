@@ -907,8 +907,14 @@ internal fun LauncherScreen(
       if (showSearch) ApprovedHomeDialog("Search apps and settings", { showSearch = false }) {
         androidx.compose.material3.OutlinedTextField(value = search, onValueChange = { search = it },
             singleLine = true, placeholder = { Text("Search apps") }, modifier = Modifier.fillMaxWidth())
-        val results = remember(orderedApps, search) { orderedApps.filter { it.label.contains(search.trim(), true) } }
-        Text("Apps", color = ApprovedHomePalette.Secondary, fontSize = 22.sp)
+        val names = remember(orderedApps) { SearchList(orderedApps) { it.label } }
+        val results = remember(names, search) { names.find(search) }
+        val index by rememberHomeSettingsIndex()
+        val settingsResults = remember(index, search) { homeSettingsResults(index, search) }
+        val nothing = homeSearchNothing(search, appsKnown = orderedApps.isNotEmpty(), results, settingsResults)
+        if (nothing != null) Text(nothing, color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp,
+            maxLines = 3, overflow = TextOverflow.Ellipsis)
+        if (nothing == null) Text("Apps", color = ApprovedHomePalette.Secondary, fontSize = 22.sp)
         results.take(6).forEach { app ->
           ApprovedHomeTextButton(app.label, Modifier.fillMaxWidth()) { showSearch = false; onLaunch(app.component) }
         }
@@ -918,10 +924,8 @@ internal fun LauncherScreen(
           appsSearchHandoff.offer(search)
           onSelectTab(ApprovedLauncherTab.APPS)
         }
-        val index by rememberHomeSettingsIndex()
-        val settingsResults = remember(index, search) { homeSettingsResults(index, search) }
         val advanced = LocalAdvancedSettings.current
-        Text("Settings", color = ApprovedHomePalette.Secondary, fontSize = 22.sp)
+        if (nothing == null) Text("Settings", color = ApprovedHomePalette.Secondary, fontSize = 22.sp)
         settingsResults.orEmpty().forEach { result ->
           ApprovedHomeTextButton(if (result.advanced) "Advanced · ${result.title}" else result.title,
               Modifier.fillMaxWidth()) {

@@ -23,9 +23,11 @@ internal object ApprovedAppsBuiltins {
   /** Drawn from the approved icon catalog ([approvedAppIdentity]), never from legacy tile artwork. */
   private val CATALOG_ICON = setOf(HA_DASHBOARD)
 
+  private val SEARCH = SearchList(ALWAYS + OPTIONAL) { it.second }
+  private val OPTIONAL_KEYS = OPTIONAL.map { it.first }.toSet()
+
   fun tiles(shortcutKeys: Set<String>, query: String = ""): List<Pair<String, String>> =
-      (ALWAYS + OPTIONAL.filter { it.first in shortcutKeys })
-          .filter { query.isBlank() || it.second.contains(query.trim(), ignoreCase = true) }
+      SEARCH.find(query).filter { it.first !in OPTIONAL_KEYS || it.first in shortcutKeys }
 
   /** The artwork a built-in tile shows: [prepared] Home artwork, or null for the catalog glyph. */
   fun <T> artwork(key: String?, prepared: T?): T? = prepared.takeUnless { key in CATALOG_ICON }
