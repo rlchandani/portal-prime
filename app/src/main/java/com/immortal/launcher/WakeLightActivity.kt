@@ -34,6 +34,8 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -177,6 +179,21 @@ private val DAY = Color(0xFFFFF4E0)
 internal fun wakeLightColour(progress: Float): Color =
     if (progress < 0.5f) lerp(EMBER, AMBER, progress * 2f) else lerp(AMBER, DAY, (progress - 0.5f) * 2f)
 
+/** The line at the bottom of the light: [ink] on a [pill] that lets some of the page through. */
+internal enum class WakeLineLook(val ink: Color, val pill: Color) {
+  /** While the page is dark: a dim warm line, so the text is not the brightest thing in the bedroom. */
+  DIM(ink = Color(0xA6FFD9B8), pill = Color(0x99000000)),
+  /** Once the page itself gives light. */
+  LIT(ink = EMBER, pill = Color(0x66FFFFFF)),
+}
+
+/** How light the page is when the line turns from [WakeLineLook.DIM] to [WakeLineLook.LIT]; both read well there. */
+private const val LIT_PAGE_LUMINANCE = 0.18f
+
+/** The page only ever gets lighter, so the line changes once in a sunrise. */
+internal fun wakeLineLook(page: Color): WakeLineLook =
+    if (page.luminance() < LIT_PAGE_LUMINANCE) WakeLineLook.DIM else WakeLineLook.LIT
+
 /**
  * How long to leave [light] alone after a look at [now]: never long enough to skip a step of brightness or colour.
  * The looks before the chime and before full brightness stay close together, so neither comes later.
@@ -235,11 +252,16 @@ private fun WakeLightScreen(light: WakeLightState.Light, stillOn: () -> Boolean,
       modifier = Modifier.fillMaxSize().background(colour).dismissScrim("Dismiss") { onDismiss() },
       contentAlignment = Alignment.BottomCenter,
   ) {
-    Surface(color = Color(0x33000000), shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.padding(28.dp)) {
-      Text("☀ Good morning — tap to dismiss",
-          color = Color(0xCCFFFFFF), fontSize = 16.sp,
-          modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
-    }
+    WakeLine(wakeLineLook(colour))
+  }
+}
+
+/** Its own composable: the page's many colours leave it alone until the look changes. */
+@Composable
+private fun WakeLine(look: WakeLineLook) {
+  Surface(color = look.pill, shape = RoundedCornerShape(24.dp), modifier = Modifier.padding(28.dp)) {
+    Text("☀ Good morning — tap to dismiss",
+        color = look.ink, fontSize = 30.sp, lineHeight = 38.sp, textAlign = TextAlign.Center,
+        modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp))
   }
 }
