@@ -36,7 +36,7 @@ internal enum class OtaWait(val wire: String) {
 }
 
 /**
- * Automatic installs never interrupt anyone: no call, alarm, routine, music or touch in the last
+ * Automatic installs never interrupt anyone: no call, intercom, alarm, routine, music or touch in the last
  * [OtaConstants.TOUCH_IDLE_MS], and preferably 02:00 to 05:00 or quiet hours. An update pending
  * longer than [OtaConstants.WINDOW_GRACE_MS] may install at any idle moment. "Update now" skips all of
  * this (never the integrity checks).
@@ -53,6 +53,14 @@ internal object OtaIdlePolicy {
     inWindow(s.minuteOfDay) || s.quietHours || s.pendingForMs >= OtaConstants.WINDOW_GRACE_MS -> null
     else -> OtaWait.INSTALL_WINDOW
   }
+
+  /**
+   * An intercom session holds an update like a call: a Portal that broadcasts (a baby monitor) plays nothing and is in
+   * no call mode, and does not start again after the restart. Only one that has run for [OtaConstants.WINDOW_GRACE_MS]
+   * while the update waited as long is taken for stuck. [newestSessionMs]: [LanAudioSessions.newestAgeMs].
+   */
+  fun intercomHolds(newestSessionMs: Long?, pendingForMs: Long): Boolean = newestSessionMs != null &&
+      (newestSessionMs < OtaConstants.WINDOW_GRACE_MS || pendingForMs < OtaConstants.WINDOW_GRACE_MS)
 
   fun inWindow(minuteOfDay: Int): Boolean =
       minuteOfDay >= OtaConstants.WINDOW_START_MIN && minuteOfDay < OtaConstants.WINDOW_END_MIN

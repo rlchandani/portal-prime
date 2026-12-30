@@ -36,6 +36,29 @@ class OtaIdlePolicyTest {
     assertNull(wait(idleNight.copy(alarmNear = true), manual = true))
   }
 
+  @Test fun aBroadcastingPortalWaitsLikeOneInACall() = AlarmTestDevice().use {
+    DreamPolicy.inStockHandoff = false // whatever an earlier test left
+    val sessions = LanAudioSessions()
+    assertFalse(OtaDevice.signals(context, 0L).inCall)
+    sessions.start()
+    try {
+      assertTrue("a baby monitor makes no sound here", OtaDevice.signals(context, 0L).inCall)
+      assertTrue("a fresh one also holds an update that has long waited",
+          OtaDevice.signals(context, OtaConstants.WINDOW_GRACE_MS * 2).inCall)
+    } finally {
+      sessions.stop()
+    }
+    assertFalse(OtaDevice.signals(context, 0L).inCall)
+  }
+
+  @Test fun aStuckIntercomSessionCannotHoldUpdatesForEver() {
+    val grace = OtaConstants.WINDOW_GRACE_MS
+    assertFalse(OtaIdlePolicy.intercomHolds(null, 0L))
+    assertTrue(OtaIdlePolicy.intercomHolds(grace - 1, grace * 2))
+    assertTrue(OtaIdlePolicy.intercomHolds(grace * 2, grace - 1))
+    assertFalse(OtaIdlePolicy.intercomHolds(grace, grace))
+  }
+
   @Test fun manualUpdateBypassesIdle() {
     val busy = idleNight.copy(musicPlaying = true, inCall = true, routineOnScreen = true,
         sinceTouchMs = 0, minuteOfDay = 12 * 60)

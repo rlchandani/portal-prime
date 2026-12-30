@@ -10,10 +10,15 @@ package com.immortal.launcher
 /** Each start owns its cancellation flag and handles; retiring it cannot affect a later start. */
 internal class LanAudioSessions {
   companion object {
-    private val live = java.util.concurrent.atomic.AtomicInteger()
+    private val live = java.util.concurrent.ConcurrentHashMap.newKeySet<LanAudioSessions.Session>()
 
     /** Any intercom session in the app is running, sending or listening: the night must not cut it off. */
-    val anyLive: Boolean get() = live.get() > 0
+    val anyLive: Boolean get() = live.isNotEmpty()
+
+    /** How long the newest running session has run, or null without one: an old one that got stuck can't hide it. */
+    fun newestAgeMs(nowMs: Long = monotonicMs()): Long? = live.minOfOrNull { nowMs - it.startedMs }
+
+    private fun monotonicMs(): Long = System.nanoTime() / 1_000_000
   }
 
   private val lock = Any()
@@ -53,8 +58,9 @@ internal class LanAudioSessions {
     @Volatile var isActive = true
       private set
     private val resources = linkedSetOf<Resource>()
+    internal val startedMs = monotonicMs()
 
-    init { live.incrementAndGet() }
+    init { live.add(this) }
 
     /** Register before blocking IO; constructors completing after stop must close instead. */
     fun own(cleanup: () -> Unit): Resource? {
@@ -71,7 +77,7 @@ internal class LanAudioSessions {
 
     // Called only with the owner lock held; cleanup itself runs outside that lock.
     internal fun cancelLocked(): List<Resource> {
-      if (isActive) live.decrementAndGet()
+      live.remove(this)
       isActive = false
       return resources.toList().also { resources.clear() }
     }
