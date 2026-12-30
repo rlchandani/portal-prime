@@ -93,7 +93,7 @@ class CameraAddressTest {
   @Test fun camerasThatLookTheSameAreCounted() {
     fun camera(id: Long, name: String, path: String): CameraConfig.Camera =
         CameraConfig.Camera(id, name, "rtsp://user:secret@$path")
-    assertEquals(mapOf(1L to "Camera 1", 2L to "Camera 2", 3L to "Camera", 4L to "Door"), CameraAddress.labels(listOf(
+    assertEquals(mapOf(1L to "Camera 1", 2L to "Camera 2", 3L to "Camera 3", 4L to "Door"), CameraAddress.labels(listOf(
         camera(1, "Camera", "recorder.example/1"), camera(2, "Camera", "recorder.example/2"),
         camera(3, "Camera", "other.example/1"), camera(4, "Door", "recorder.example/3"))))
     assertEquals("a name somebody gave is not used twice", mapOf(1L to "Camera 2", 2L to "Camera 1", 3L to "Camera 3"),
@@ -176,6 +176,8 @@ class CameraAddressTest {
     assertTrue(Regex("ApprovedEditorsField\\(\"RTSP URL\".*cameraAddress = true\\)").containsMatchIn(direct))
     val tools = source("ApprovedToolsHome.kt")
     assertFalse("camera.url" in tools)
+    assertFalse("a name that two cameras can have", "\${camera.name}" in tools || "ToolsText(camera.name)" in tools)
+    assertFalse("a name that two cameras can have", "ToolsDisplayHeader(\"‹ Cameras\", camera.name" in direct)
     assertTrue(Regex("ToolsField\\(\"Stream address\"[^\\n]*\\n?[^\\n]*cameraAddress = true\\)").containsMatchIn(tools))
   }
 }

@@ -222,6 +222,7 @@ internal fun ToolsCamerasContent() {
         if (active) draft.refresh(appContext)
     }
     val cameras = draft.cameras
+    val labels = remember(cameras) { CameraAddress.labels(cameras.orEmpty()) }
     val listState = rememberLazyListState()
     // ToolsTwoPane's outer vertical scroll measures panels with infinite height.
     // This finite dp viewport bounds the inner lazy list even on that measurement path.
@@ -242,7 +243,7 @@ internal fun ToolsCamerasContent() {
                 ToolsCameraPlaceholder(empty = true)
             } else if (cameras.size == 1) {
                 // Keep the approved one-camera geometry, without an extra scroll viewport.
-                ToolsCameraEntry(cameras.single(), enabled = !draft.busy,
+                ToolsCameraEntry(cameras.single(), labels, enabled = !draft.busy,
                     onView = { context.startActivity(cameraStreamIntent(context, it.id)) },
                     onRemove = { draft.removal = it })
             } else {
@@ -252,7 +253,7 @@ internal fun ToolsCamerasContent() {
                     // giving the lazy layout duplicate keys or changing stored data.
                     itemsIndexed(cameras, key = { index, camera -> "${camera.id}:$index" }) { _, camera ->
                         Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                            ToolsCameraEntry(camera, enabled = !draft.busy,
+                            ToolsCameraEntry(camera, labels, enabled = !draft.busy,
                                 onView = { context.startActivity(cameraStreamIntent(context, it.id)) },
                                 onRemove = { draft.removal = it })
                         }
@@ -284,7 +285,7 @@ internal fun ToolsCamerasContent() {
         draft.operationError?.let { ToolsHomeError(it) }
     }
     draft.removal?.let { camera ->
-        ToolsConfirm("Remove camera?", "Remove ${camera.name} from your saved cameras?",
+        ToolsConfirm("Remove camera?", "Remove ${labels[camera.id] ?: camera.name} from your saved cameras?",
             confirmLabel = "Remove", onDismiss = { draft.removal = null },
             onConfirm = { draft.remove(appContext) })
     }
@@ -293,18 +294,19 @@ internal fun ToolsCamerasContent() {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ToolsCameraEntry(
-    camera: CameraConfig.Camera, enabled: Boolean,
+    camera: CameraConfig.Camera, labels: Map<Long, String>, enabled: Boolean,
     onView: (CameraConfig.Camera) -> Unit, onRemove: (CameraConfig.Camera) -> Unit,
 ) {
+    val name = labels[camera.id] ?: camera.name
     ToolsCameraPlaceholder()
-    ToolsText(camera.name)
+    ToolsText(name)
     ToolsText("Saved network camera", secondary = true)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ToolsButton("View camera", primary = true, enabled = enabled,
-            modifier = Modifier.semantics { contentDescription = "View ${camera.name} camera" }) { onView(camera) }
+            modifier = Modifier.semantics { contentDescription = "View $name camera" }) { onView(camera) }
         ToolsButton("Remove", destructive = true, enabled = enabled,
-            modifier = Modifier.semantics { contentDescription = "Remove ${camera.name}" }) { onRemove(camera) }
+            modifier = Modifier.semantics { contentDescription = "Remove $name" }) { onRemove(camera) }
     }
 }
 

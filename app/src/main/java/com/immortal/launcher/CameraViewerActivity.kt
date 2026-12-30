@@ -113,9 +113,11 @@ private fun CameraViewerScreen(
     val context = LocalContext.current
     val activity = context as? Activity
     if (streamId != null) {
-        val current = remember(streamId) { CameraConfig.load(context).firstOrNull { it.id == streamId } }
+        val cameras = remember(streamId) { CameraConfig.load(context) }
+        val current = cameras.firstOrNull { it.id == streamId }
         if (current != null) {
-            CameraLiveStream(current, onBack = { activity?.finish() },
+            val label = remember(cameras) { CameraAddress.labels(cameras)[current.id] ?: current.name }
+            CameraLiveStream(current, label, onBack = { activity?.finish() },
                 onVideoCreated = onVideoCreated, onVideoReleased = onVideoReleased, canPlay = canPlay)
         } else {
             // A removed camera must not fall through to a second settings host during viewing.
@@ -187,7 +189,7 @@ internal fun CameraControlsContent(onDismiss: () -> Unit) {
 
 @Composable
 private fun CameraLiveStream(
-    camera: CameraConfig.Camera, onBack: () -> Unit,
+    camera: CameraConfig.Camera, label: String, onBack: () -> Unit,
     onVideoCreated: (CameraStreamPlayer) -> Unit, onVideoReleased: (CameraStreamPlayer) -> Unit,
     canPlay: () -> Boolean,
 ) {
@@ -198,7 +200,7 @@ private fun CameraLiveStream(
     val canPlayNow by rememberUpdatedState(canPlay)
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(palette.background)) {
-        ToolsDisplayHeader("‹ Cameras", camera.name, onBack)
+        ToolsDisplayHeader("‹ Cameras", label, onBack)
         Surface(color = Color.Black, shape = RoundedCornerShape(16.dp),
             border = BorderStroke(1.dp, palette.divider),
             modifier = Modifier.weight(1f).fillMaxWidth().padding(40.dp)) {

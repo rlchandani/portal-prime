@@ -59,10 +59,10 @@ internal object CameraAddress {
     return AUTHORITY.matchEntire(authority.substringAfterLast('@'))?.groupValues?.get(1) ?: UNCLEAR
   }
 
-  /** Each camera's name by its id; those with the same name and host, as on one recorder, are counted: "Camera 1". */
+  /** Each camera's name by its id; those with the same name are counted, "Camera 1": not every place shows the host too. */
   fun labels(cameras: List<CameraConfig.Camera>): Map<Long, String> {
     val names = cameras.mapTo(HashSet()) { it.name }
-    val alike = cameras.groupBy { it.name to host(it.url) }.values
+    val alike = cameras.groupBy { it.name }.values
     return alike.flatMap { group ->
       if (group.size == 1) return@flatMap listOf(group[0].id to group[0].name)
       val free = generateSequence(1) { it + 1 }.map { "${group[0].name} $it" }.filter { it !in names }
