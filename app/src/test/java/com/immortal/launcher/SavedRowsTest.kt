@@ -9,7 +9,7 @@ package com.immortal.launcher
 
 import android.content.Context
 import android.util.Log
-import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -127,6 +127,33 @@ class SavedRowsTest {
       assertEquals(1, log.size)
       assertFalse(log.single(), log.single().contains("example"))
     }
+  }
+
+  @Test fun `a damaged home note costs only itself and the text is kept`() {
+    val notes = HomeNotes(active = listOf(HomeNote("a", "Example", 1, text = "Secret \"active\": [soup]"), HomeNote("b", "Example", 2, text = "Tea")),
+        gone = listOf(GoneNote(HomeNote("c", "Example", 3, text = "Pie"), HomeNotes.DISMISSED, 4)), links = mapOf("l" to "opened"))
+    assertEquals(SavedRows.Read(listOf(notes), false), HomeNotes.read(notes.toJson()))
+    assertEquals(SavedRows.Read(emptyList<HomeNotes>(), false), HomeNotes.read(null))
+    val raw = JSONObject(notes.toJson()).apply { getJSONArray("active").put(1, JSONObject().put("id", "b")) }.toString()
+    val store = Store("immortal_share_notes", "notes", raw)
+    store.logged { log ->
+      repeat(2) { assertEquals(notes.copy(active = notes.active.take(1)), HomeNoteStore.saved(store.prefs)) }
+      assertEquals(raw, store.aside())
+      assertEquals(1, log.size)
+      for (told in listOf("Secret", "Example")) assertFalse(log.single(), log.single().contains(told))
+    }
+  }
+
+  @Test fun `home notes before a break are kept`() {
+    val a = """{"id":"a","from":"Example","at":1,"text":"Say \\"active\\": now"}"""
+    val gone = """{"note":{"id":"c","from":"Example","at":3,"text":"Pie"},"why":"dismissed","at":4}"""
+    val inActive = HomeNotes.read("""{"active":[$a,{"id":"b","fr""")
+    assertTrue(inActive.damaged)
+    assertEquals(listOf("a"), inActive.rows.single().active.map { it.id })
+    val inGone = HomeNotes.read("""{"active":[$a],"gone":[$gone,{"no""")
+    assertTrue(inGone.damaged)
+    assertEquals(listOf("a"), inGone.rows.single().active.map { it.id })
+    assertEquals(listOf("c"), inGone.rows.single().gone.map { it.note.id })
   }
 
   private class Store(file: String, private val key: String, raw: String) {

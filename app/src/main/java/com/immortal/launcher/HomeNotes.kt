@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.time.Instant
 import java.time.ZoneId
@@ -131,14 +132,29 @@ internal data class HomeNotes(
     private fun note(o: JSONObject) = HomeNote(o.getString("id"), o.getString("from"), o.getLong("at"),
         o.str("text"), o.str("url"), o.str("title"))
 
-    fun fromJson(text: String?): HomeNotes = runCatching {
-      val root = JSONObject(text ?: return HomeNotes())
-      val active = root.getJSONArray("active").let { a -> (0 until a.length()).map { note(a.getJSONObject(it)) } }
-      val gone = root.getJSONArray("gone").let { a -> (0 until a.length()).map {
-        val g = a.getJSONObject(it); GoneNote(note(g.getJSONObject("note")), g.getString("why"), g.getLong("at")) } }
-      val links = root.optJSONObject("links")?.let { o -> o.keys().asSequence().associateWith { o.getString(it) } }.orEmpty()
-      HomeNotes(active, gone, links)
-    }.getOrDefault(HomeNotes())
+    fun fromJson(text: String?): HomeNotes = read(text).rows.firstOrNull() ?: HomeNotes()
+
+    /**
+     * The saved notes (one row; none when nothing is saved). A damaged note costs only itself, and of a text that
+     * breaks off, the notes before the break still count.
+     */
+    fun read(text: String?): SavedRows.Read<HomeNotes> {
+      if (text.isNullOrBlank()) return SavedRows.Read(emptyList(), damaged = false)
+      val root = try { JSONObject(text) } catch (_: JSONException) { null }
+      fun <T : Any> list(name: String, row: (JSONObject) -> T): SavedRows.Read<T> =
+          SavedRows.read(if (root != null) root.optJSONArray(name)?.toString() else afterName(text, name), row)
+      val active = list("active", ::note)
+      val gone = list("gone") { GoneNote(note(it.getJSONObject("note")), it.getString("why"), it.getLong("at")) }
+      val links = root?.optJSONObject("links")?.let { o ->
+        o.keys().asSequence().mapNotNull { key -> (o.opt(key) as? String)?.let { key to it } }.toMap() }.orEmpty()
+      val damaged = root == null || !root.has("active") || !root.has("gone") || active.damaged || gone.damaged ||
+          links.size < (root.optJSONObject("links")?.length() ?: 0)
+      return SavedRows.Read(listOf(HomeNotes(active.rows, gone.rows, links)), damaged)
+    }
+
+    /** A quote inside a note is saved with a backslash before it, so this only ever finds the name itself. */
+    private fun afterName(text: String, name: String): String? =
+        text.substringAfter("\"$name\":", "").ifEmpty { null }
   }
 }
 

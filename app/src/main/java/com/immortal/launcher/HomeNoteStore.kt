@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,9 +37,15 @@ internal object HomeNoteStore {
     synchronized(this) {
       if (loaded) return
       val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-      state.value = HomeNotes.fromJson(prefs.getString(KEY, null))
+      state.value = saved(prefs)
       loaded = true
     }
+  }
+
+  /** Once per start, before anything is saved over what [prefs] hold. */
+  internal fun saved(prefs: SharedPreferences): HomeNotes {
+    SavedRows.keepDamagedText(prefs, KEY, "HomeNotes", HomeNotes::read)
+    return HomeNotes.fromJson(prefs.getString(KEY, null))
   }
 
   private fun change(context: Context, transform: (HomeNotes) -> HomeNotes): HomeNotes = synchronized(this) {

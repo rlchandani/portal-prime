@@ -25,7 +25,10 @@ internal object SavedRows {
   data class Read<T>(val rows: List<T>, val damaged: Boolean)
 
   /** [row] says what an entry is; null or a [JSONException] means it can't be used. */
-  fun <T : Any> read(raw: String?, row: (JSONObject) -> T?): Read<T> {
+  fun <T : Any> read(raw: String?, row: (JSONObject) -> T?): Read<T> = readValues(raw) { (it as? JSONObject)?.let(row) }
+
+  /** [read] for a list of anything, such as names. */
+  fun <T : Any> readValues(raw: String?, value: (Any?) -> T?): Read<T> {
     if (raw.isNullOrBlank()) return Read(emptyList(), damaged = false)
     val whole = try {
       JSONArray(raw).let { array -> List(array.length()) { array.opt(it) } }
@@ -35,7 +38,7 @@ internal object SavedRows {
     val entries = whole ?: beforeTheBreak(raw)
     val rows = entries.mapNotNull { entry ->
       try {
-        (entry as? JSONObject)?.let(row)
+        value(entry)
       } catch (_: JSONException) {
         null
       }
@@ -47,12 +50,16 @@ internal object SavedRows {
    * Before the list under [key] is saved over: a damaged text is kept as it is next to it, and logged, once for each
    * such text. Only the newest is kept. The log never has what was saved.
    */
-  fun <T : Any> keepDamaged(prefs: SharedPreferences, key: String, tag: String, row: (JSONObject) -> T?) {
+  fun <T : Any> keepDamaged(prefs: SharedPreferences, key: String, tag: String, row: (JSONObject) -> T?) =
+      keepDamagedText(prefs, key, tag) { read(it, row) }
+
+  /** [keepDamaged] for a text that is more than a list of objects: [read] tells what it holds. */
+  fun keepDamagedText(prefs: SharedPreferences, key: String, tag: String, read: (String?) -> Read<*>) {
     val raw = prefs.getString(key, null)
-    val read = read(raw, row)
-    if (!read.damaged || prefs.getString(key + ASIDE, null) == raw) return
+    val found = read(raw)
+    if (!found.damaged || prefs.getString(key + ASIDE, null) == raw) return
     prefs.edit().putString(key + ASIDE, raw).apply()
-    Log.w(tag, "the saved list $key is damaged: ${read.rows.size} entries could be read, the old text is kept as $key$ASIDE")
+    Log.w(tag, "what is saved as $key is damaged: ${found.rows.size} entries could be read, the old text is kept as $key$ASIDE")
   }
 
   private fun beforeTheBreak(raw: String): List<Any?> {
