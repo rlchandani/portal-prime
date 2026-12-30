@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.immortal.launcher.ui.components.OnResume
 import kotlin.math.roundToInt
+import java.util.Date
+import java.util.TimeZone
 import kotlinx.coroutines.delay
 
 @Composable
@@ -103,23 +105,42 @@ internal fun ApprovedHomeWeather(modifier: Modifier = Modifier, onEnterEdit: (()
 
 /**
  * What a Home card shows of one weather request: the last good answer, kept through failed refreshes for at most
- * [HomeWeatherKeep.KEEP_MS]. Another place ([produceHomeWeather]) or another [unit] starts from nothing.
+ * [HomeWeatherKeep.KEEP_MS], or with [outlasts] until the next answer. Another place ([produceHomeWeather]) or another [unit] starts from nothing.
  */
 @Composable
 internal fun <T : Any> keptHomeWeather(
     unit: Any?,
     once: Boolean = false,
     leftMs: (T) -> Long? = { null },
+    outlasts: Boolean = false,
     load: suspend () -> T?,
 ): T? {
   // produceState keeps its value when only a key changes, so the unit also needs its own state.
   val kept = key(unit) {
     produceHomeWeather<HomeWeatherKeep<T>>(unit) {
       keepHomeWeather(once, nowMs = { SystemClock.elapsedRealtime() }, wait = { homeRefreshDelay(it) },
-          leftMs = leftMs, load = load)
+          leftMs = leftMs, outlasts = outlasts, load = load)
     }
   }
   return kept.value?.reading
+}
+
+/**
+ * The forecast of a card that reads it once per visit, and again when its day is over. High and low are that day's, so
+ * they go with it: nothing on the card would say that they are yesterday's.
+ */
+@Composable
+internal fun homeDayForecast(unit: Any?, load: suspend () -> Weather.Forecast?): Weather.Forecast? =
+    keptHomeWeather(unit, once = true, leftMs = { it.leftMs() }, load = load)
+
+/**
+ * Sunrise and sunset, read once per visit and again when their day is over. Yesterday's stay up until then: they differ
+ * by a minute or two. The answer is in the UTC offset of the moment it was read, so it is read anew when that changes.
+ */
+@Composable
+internal fun homeSunTimes(clock: State<Date>, load: suspend () -> Weather.SunTimes?): Weather.SunTimes? {
+  val utcOffset = rememberByMinute(clock) { TimeZone.getDefault().getOffset(it) }.value
+  return keptHomeWeather(utcOffset, once = true, leftMs = { it.leftMs() }, outlasts = true, load = load)
 }
 
 /**

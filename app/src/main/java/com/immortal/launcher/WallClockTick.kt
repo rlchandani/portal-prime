@@ -60,6 +60,14 @@ internal fun rememberWallClockMinute(running: Boolean = true): State<Date> {
   return now
 }
 
+/**
+ * [words] of the wall clock and [keys] (everything else it uses): worked out again on every tick of [clock], while a
+ * reader recomposes only when the outcome differs.
+ */
+@Composable
+internal fun <T> rememberByMinute(clock: State<Date>, vararg keys: Any?, words: (nowMillis: Long) -> T): State<T> =
+    remember(clock, *keys) { derivedStateOf { words(clock.value.time) } }
+
 /** A local calendar day: days since the epoch in [zoneId]. */
 internal data class WallClockDay(val index: Long, val zoneId: String) {
   companion object {
