@@ -36,6 +36,28 @@ class CallKeepsScreenTest {
     assertEquals(id, CallInProgress.id)
   }
 
+  /** The other room answers and the call connects. */
+  private fun answered(id: String) {
+    for (event in listOf(CallEvent.RemoteAccepted(id, "kitchen", 2_000L), CallEvent.MediaUp(id, 3_000L)))
+      calls = CallMachine.reduce(calls, event).state
+    CallInProgress.follow(calls)
+    assertTrue(CallInProgress.connected)
+  }
+
+  private fun AlarmTestDevice.audioMode(mode: Int) {
+    val audio = Mockito.mock(AudioManager::class.java)
+    `when`(context.getSystemService(AudioManager::class.java)).thenReturn(audio)
+    `when`(audio.mode).thenReturn(mode)
+  }
+
+  /** "Hey Jarvis" over Spotify leaves this set; nobody is in a call. */
+  private fun withLeftoverHandoff(block: () -> Unit) {
+    val before = DreamPolicy.bridgeAt to DreamPolicy.inStockHandoff
+    DreamPolicy.bridgeAt = System.currentTimeMillis() - minuteMs
+    DreamPolicy.inStockHandoff = true
+    try { block() } finally { DreamPolicy.bridgeAt = before.first; DreamPolicy.inStockHandoff = before.second }
+  }
+
   private fun night(vararg more: Pair<String, Any?>) {
     val now = Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }
     device.put("immortal_screensaver", "enabled" to true, "overnight_enabled" to true, "overnight_night_clock" to false,
@@ -48,6 +70,7 @@ class CallKeepsScreenTest {
 
   private fun portal(block: AlarmTestDevice.() -> Unit) = device.use {
     SleepScheduler.onScreenOn(context); SleepScheduler.onReturnedToApp(context)
+    day(); interactive = false; SleepScheduler.onScreenOff(context); interactive = true // forgets a night an earlier test put off
     effects.clear()
     block()
     SleepScheduler.cancelSleepTimer(context); SleepScheduler.onReturnedToApp(context)
@@ -97,6 +120,40 @@ class CallKeepsScreenTest {
     assertEquals(listOf("lock"), effects)
   }
 
+  @Test fun theNightWaitsForARingingCallOfAnotherApp() = portal {
+    audioMode(AudioManager.MODE_RINGTONE)
+    night()
+    SleepScheduler.onWindowStart(context)
+    assertTrue("$effects", effects.isEmpty())
+  }
+
+  @Test fun aHandoffLeftFromJarvisDoesNotHoldTheNight() = portal {
+    night()
+    withLeftoverHandoff { SleepScheduler.onWindowStart(context) }
+    assertEquals(listOf("lock"), effects)
+  }
+
+  @Test fun theTimeLimitNeverCutsAConnectedCall() = portal {
+    night()
+    ring("long")
+    SleepScheduler.onWindowStart(context)
+    answered("long")
+    repeat(36) { // three hours
+      elapsedMs += 5 * minuteMs
+      SleepScheduler.onWindowStart(context)
+    }
+    assertTrue("$effects", effects.isEmpty())
+    hangUp()
+    SleepScheduler.onWindowStart(context)
+    assertEquals(listOf("lock"), effects)
+  }
+
+  @Test fun anotherAppsCallStillHasTheTimeLimit() = portal {
+    audioMode(AudioManager.MODE_IN_COMMUNICATION)
+    night()
+    assertEquals(SleepScheduler.MAX_CALL_WAIT_MS / minuteMs, minutesUntilDark { SleepScheduler.onWindowStart(context) })
+  }
+
   @Test fun aStuckCallDoesNotKeepTheScreenOnAllNight() = portal {
     night()
     ring("stuck-night")
@@ -115,6 +172,48 @@ class CallKeepsScreenTest {
     assertTrue("$effects", effects.isEmpty())
   }
 
+  /** A call at bedtime, hung up; then Home and from there an app. */
+  private fun AlarmTestDevice.appAfterTheCall(clock: Boolean) {
+    night("overnight_night_clock" to clock)
+    ring("bedtime-$clock")
+    SleepScheduler.onWindowStart(context)
+    hangUp()
+    SleepScheduler.onReturnedToLauncher(context)
+    SleepScheduler.onLeftLauncher()
+  }
+
+  @Test fun theNightBeginsOnceTheAppOpenedAfterTheCallIsNoLongerUsed() = portal {
+    for (clock in listOf(false, true)) {
+      interactive = true; effects.clear()
+      appAfterTheCall(clock)
+      SleepScheduler.onScreenOff(context) // stale: the panel is lit again
+      assertTrue("the app is in use: $effects", effects.isEmpty())
+      interactive = false
+      SleepScheduler.onScreenOff(context)
+      val begun = if (clock) listOf("wake", "activity") else listOf("lock")
+      assertEquals(begun, effects)
+      SleepScheduler.onScreenOff(context)
+      assertEquals("once", begun, effects)
+    }
+  }
+
+  @Test fun aNightPutOffForACallIsForgottenInTheMorning() = portal {
+    appAfterTheCall(clock = true)
+    day()
+    interactive = false
+    SleepScheduler.onScreenOff(context)
+    night("overnight_night_clock" to true)
+    SleepScheduler.onScreenOff(context)
+    assertTrue("$effects", effects.isEmpty())
+  }
+
+  @Test fun aScreenThatGoesOffAtNightWithoutACallStaysOff() = portal {
+    night("overnight_night_clock" to true)
+    interactive = false
+    SleepScheduler.onScreenOff(context)
+    assertTrue("$effects", effects.isEmpty())
+  }
+
   @Test fun withoutACallTheNightBeginsAtOnce() = portal {
     night()
     SleepScheduler.onWindowStart(context)
@@ -125,6 +224,69 @@ class CallKeepsScreenTest {
     assertEquals(RestNow.WAKING_FIRST, SleepScheduler.classifyRest(waking = true, intercomLive = false, callLive = true))
     assertEquals(RestNow.INTERCOM_FIRST, SleepScheduler.classifyRest(waking = false, intercomLive = true, callLive = true))
     assertEquals(RestNow.CALL_FIRST, SleepScheduler.classifyRest(waking = false, intercomLive = false, callLive = true))
+  }
+
+  // ----- an alarm over a call, at night
+
+  /** A connected call at night, its page under a ringing alarm. */
+  private fun AlarmTestDevice.ringOverACall(clock: Boolean): AlarmRinging.Ring {
+    val id = "alarm-$clock"
+    ring(id); answered(id)
+    CallNow.flow.value = calls
+    night("overnight_night_clock" to clock)
+    val ring = AlarmRinging.started(0, "Work")
+    SleepScheduler.onWakingStarted(context)
+    CallUnderWaking.pageStarted()
+    assertTrue(CallUnderWaking.keeps(calls.call))
+    CallNow.flow.value = CallMachine.reduce(calls, CallEvent.Covered(true)).state
+    return ring
+  }
+
+  @Test fun theNightWaitsForTheCallWhenTheAlarmOverItIsStoppedOrNobodyAnswers() {
+    for (clock in listOf(false, true)) for (answered in listOf(true, false)) try {
+      device.use {
+        SleepScheduler.onScreenOn(context); SleepScheduler.onReturnedToApp(context); effects.clear()
+        val ring = ringOverACall(clock)
+        SleepScheduler.onWindowStart(context) // due during the ring
+        if (answered) AlarmRinging.dismiss(context) else AlarmRinging.unanswered(context, ring)
+        assertEquals("only the call page: clock=$clock answered=$answered", listOf("activity"), effects)
+        SleepScheduler.onWindowStart(context) // the session is over
+        assertEquals(listOf("activity"), effects)
+        hangUp()
+        SleepScheduler.onWindowStart(context)
+        assertEquals(listOf("activity") + if (clock) listOf("wake", "activity") else listOf("lock"), effects)
+        SleepScheduler.onLeftLauncher()
+      }
+    } finally { CallUnderWaking.resetForTest(); hangUp() }
+  }
+
+  @Test fun nothingElseDarkensTheNightUnderACall() = portal {
+    night()
+    ring("dream")
+    assertTrue("a stray dream stop", SleepScheduler.handleRedreamDuringOvernight(context))
+    SleepScheduler.darkenForWindow(context)
+    assertTrue("$effects", effects.isEmpty())
+    hangUp()
+    SleepScheduler.darkenForWindow(context)
+    assertEquals(listOf("lock"), effects)
+  }
+
+  @Test fun theMorningFrameDoesNotOpenOverARingingCall() = portal {
+    night("overnight_night_clock" to false)
+    interactive = false
+    ring("morning")
+    AlarmRinging.started(0, "Work")
+    SleepScheduler.onWakingStarted(context)
+    day("overnight_enabled" to true, "presence_mode" to FrameMode.ALWAYS_ON.name,
+        "overnight_start_min" to minuteFromNow(-120), "overnight_end_min" to minuteFromNow(-1))
+    SleepScheduler.onWindowEnd(context)
+    AlarmRinging.dismissForTest()
+    SleepScheduler.onWakingEnded(context, attended = false)
+    assertTrue("$effects", effects.isEmpty())
+  }
+
+  private fun minuteFromNow(delta: Int): Int = Calendar.getInstance().let {
+    Math.floorMod(it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) + delta, 1440)
   }
 
   // ----- the sleep timer
@@ -142,6 +304,24 @@ class CallKeepsScreenTest {
     SleepScheduler.onSleepTimerElapsed(context)
     assertEquals(listOf("lock"), effects)
     assertEquals(0L, SleepScheduler.sleepTimerEndsAtMs)
+  }
+
+  @Test fun aHandoffLeftFromJarvisDoesNotHoldTheSleepTimer() = portal {
+    timer()
+    withLeftoverHandoff { SleepScheduler.onSleepTimerElapsed(context) }
+    assertEquals(listOf("lock"), effects)
+    assertEquals(0L, SleepScheduler.sleepTimerEndsAtMs)
+  }
+
+  @Test fun theSleepTimerNeverCutsAConnectedCall() = portal {
+    timer()
+    ring("long-timer")
+    answered("long-timer")
+    repeat(36) {
+      SleepScheduler.onSleepTimerElapsed(context)
+      elapsedMs += 5 * minuteMs
+    }
+    assertTrue("$effects", effects.isEmpty())
   }
 
   @Test fun aStuckCallDoesNotSwallowTheSleepTimer() = portal {

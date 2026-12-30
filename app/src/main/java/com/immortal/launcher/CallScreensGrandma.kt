@@ -70,6 +70,18 @@ internal object GrandmaLayout {
     LayoutClass.COMPACT_LANDSCAPE -> Ring(150, 56f, 30f, 52, 1100)
   }
 
+  /** [ring] under the alarm strip: only the turned Mini is short of its height. */
+  fun ring(layout: LayoutClass, alarmRinging: Boolean): Ring = ring(layout).let {
+    if (alarmRinging && layout.compactLandscape) it.copy(avatar = 110) else it
+  }
+
+  /** The other side's avatar in a call. */
+  fun remoteAvatar(layout: LayoutClass, alarmRinging: Boolean): Int = if (alarmRinging && layout.compactLandscape) 180 else 260
+
+  /** Room is kept for the volume flash, except where the faces of a group need it. The buttons below never move. */
+  fun keepsFlashRow(layout: LayoutClass, alarmRinging: Boolean, group: Boolean): Boolean =
+      !(alarmRinging && group && layout.compactLandscape)
+
   /** Upright Mini (800 wide) can't fit three 160 dp buttons with their words: Hang up gets its own row. */
   fun inCall(layout: LayoutClass): InCall = when (layout) {
     LayoutClass.LARGE -> InCall(CallsCompactLayout.Box(420, 280), stackButtons = false, edge = 40)
@@ -87,7 +99,7 @@ internal object GrandmaLayout {
 internal fun CallGrandmaIncoming(call: ActiveCall, motion: Boolean) {
   val p = LocalApprovedPalette.current
   val layout = currentLayoutClass()
-  val r = GrandmaLayout.ring(layout)
+  val r = GrandmaLayout.ring(layout, callAlarmBarShown())
   val sizes = GrandmaSizes.of(layout)
   val (a1, _) = remember(call.peer.name) { CallColors.avatar(call.peer.name) }
   val bg = Brush.verticalGradient(listOf(lerpColor(p.background, a1, BG_TINT), p.background))
@@ -149,10 +161,12 @@ internal fun CallGrandmaLive(call: ActiveCall, media: CallMedia?, motion: Boolea
   var level by remember { mutableIntStateOf(volume.level()) }
   var shownAt by remember { mutableStateOf(0L) }
   val step: (Int) -> Unit = { delta -> level = volume.step(level, delta); shownAt = Calling.now() }
-  val controls: @Composable (Modifier) -> Unit = { m ->
-    GrandmaControls(g, sizes, shownAt, CallVolumeMath.percent(level, volume.max), step, m)
-  }
   val group = call.group
+  val alarm = callAlarmBarShown()
+  val flashRow = GrandmaLayout.keepsFlashRow(layout, alarm, group)
+  val controls: @Composable (Modifier) -> Unit = { m ->
+    GrandmaControls(g, sizes, shownAt, CallVolumeMath.percent(level, volume.max), step, flashRow, m)
+  }
   val with = if (group) GrandmaGroup.with(GrandmaGroup.members(call).map { it.contact.name }) else call.peer.name
   val bar = GrandmaCopy.liveBar(call.cameraOn, call.micOn, with)
   Box(Modifier.fillMaxSize().background(CallColors.VideoBg)) {
@@ -167,7 +181,7 @@ internal fun CallGrandmaLive(call: ActiveCall, media: CallMedia?, motion: Boolea
         controls(Modifier.fillMaxWidth())
       }
     } else {
-      GrandmaRemote(call, media, motion)
+      GrandmaRemote(call, media, motion, GrandmaLayout.remoteAvatar(layout, alarm).dp)
       CallLiveBar(bar, CallingCopy.liveDotActive(call.cameraOn, call.micOn),
           motion, Modifier.align(Alignment.TopStart).padding(start = g.edge.dp, top = g.edge.dp,
               end = (g.edge * 2 + g.self.widthDp).dp))
@@ -185,9 +199,9 @@ internal fun CallGrandmaLive(call: ActiveCall, media: CallMedia?, motion: Boolea
 /** Quieter, Hang up and Louder (upright Mini: Hang up on its own row), with the volume flash above. */
 @Composable
 private fun GrandmaControls(g: GrandmaLayout.InCall, sizes: GrandmaSizes, shownAt: Long, percent: Int, step: (Int) -> Unit,
-                            modifier: Modifier) {
+                            flashRow: Boolean, modifier: Modifier) {
   Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(sizes.gap)) {
-    VolumeFlash(shownAt, percent)
+    VolumeFlash(shownAt, percent, flashRow)
     val quieter: @Composable (Modifier) -> Unit = { m ->
       GrandmaButton(GrandmaCopy.QUIETER, "volLow", CallColors.Controls, Color.White, sizes, { step(-1) }, m)
     }
@@ -210,7 +224,7 @@ private fun GrandmaControls(g: GrandmaLayout.InCall, sizes: GrandmaSizes, shownA
 
 /** "Volume 70 %" for a moment after Quieter or Louder, so the step is visible as well as audible. */
 @Composable
-private fun VolumeFlash(shownAt: Long, percent: Int) {
+private fun VolumeFlash(shownAt: Long, percent: Int, keepRow: Boolean) {
   var visible by remember { mutableStateOf(false) }
   LaunchedEffect(shownAt) {
     if (shownAt == 0L) return@LaunchedEffect
@@ -218,11 +232,11 @@ private fun VolumeFlash(shownAt: Long, percent: Int) {
     delay(VOLUME_FLASH_MS)
     visible = false
   }
-  Box(Modifier.height(64.dp)) { if (visible) CallGlassChip("Volume $percent%", if (percent == 0) "volLow" else "vol") }
+  if (visible || keepRow) Box(Modifier.height(64.dp)) { if (visible) CallGlassChip("Volume $percent%", if (percent == 0) "volLow" else "vol") }
 }
 
 @Composable
-private fun GrandmaRemote(call: ActiveCall, media: CallMedia?, motion: Boolean) {
+private fun GrandmaRemote(call: ActiveCall, media: CallMedia?, motion: Boolean, avatar: Dp) {
   // Real calls key each peer's picture by its device id (like the 1:1 screen); the unkeyed
   // `media.remote` sink is only fed by the loopback test.
   val sink = media?.sink(call.peer.deviceId)
@@ -235,7 +249,7 @@ private fun GrandmaRemote(call: ActiveCall, media: CallMedia?, motion: Boolean) 
     CallRingBackground(call.peer.name, motion && call.phase != CallPhase.LIVE)
     Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(26.dp)) {
-      CallRoomAvatar(call.peer.name, AVATAR)
+      CallRoomAvatar(call.peer.name, avatar)
       if (call.phase == CallPhase.LIVE && !call.remoteCameraOn) CallGlassChip("${call.peer.name}’s camera is off", "videoOff")
     }
   }
@@ -251,4 +265,3 @@ private const val START_ANGLE = -90f
 private const val HANG_UP_WEIGHT = 1.6f
 private const val VOLUME_FLASH_MS = 1_800L
 private const val FRAME_POLL_MS = 150L
-private val AVATAR: Dp = 260.dp

@@ -64,22 +64,27 @@ internal object CallsCompactLayout {
   /** The strip over the call page while an alarm rings ([CallAlarmBar]): a 72 dp button and its margins. */
   const val ALARM_BAR = 88
 
-  /** [ring] with the strip on top: turned, the Mini has no height to spare, so the avatar gives it up. */
+  /**
+   * [ring] with the strip on top: turned, the Mini has no height to spare, so the avatar gives it up. On the Portal+ the
+   * incoming screen's lowest line would touch its buttons.
+   */
   fun ring(layout: LayoutClass, alarmRinging: Boolean): Ring = ring(layout).let {
     if (alarmRinging && layout.compactLandscape)
       it.copy(outgoingAvatar = it.outgoingAvatar - ALARM_BAR, incomingAvatar = it.incomingAvatar - ALARM_BAR)
+    else if (alarmRinging && !layout.compact) it.copy(incomingAvatar = it.incomingAvatar - ALARM_BAR)
     else it
   }
 
   /** The other room's avatar while its picture hasn't arrived. */
-  fun remoteAvatar(layout: LayoutClass): Int = when (layout) {
+  fun remoteAvatar(layout: LayoutClass, alarmRinging: Boolean = false): Int = when (layout) {
     LayoutClass.LARGE -> 260
     LayoutClass.COMPACT_PORTRAIT -> 240
-    LayoutClass.COMPACT_LANDSCAPE -> 180
+    LayoutClass.COMPACT_LANDSCAPE -> if (alarmRinging) 140 else 180
   }
 
   /** How far below the centre the connecting / reconnecting chip sits (its top padding). */
-  fun connectionChipOffset(layout: LayoutClass): Int = if (layout.compactLandscape) 280 else 360
+  fun connectionChipOffset(layout: LayoutClass, alarmRinging: Boolean = false): Int =
+      if (!layout.compactLandscape) 360 else if (alarmRinging) 232 else 280
 
   /** Rooms grid columns in the Calls app. */
   fun roomColumns(layout: LayoutClass): Int = if (layout.compactPortrait) 1 else 2

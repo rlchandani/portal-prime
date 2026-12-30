@@ -87,7 +87,10 @@ object SleepScheduler {
   internal const val MAX_SLEEP_TIMER_RETRIES = 6
   @Volatile private var sleepTimerRetries = 0
 
-  /** Turning the screen off ends a call, so it waits for one, but no longer than this: by then the call state is stuck. */
+  /**
+   * Turning the screen off ends a call, so it waits for one, but no longer than this: by then the call state is stuck.
+   * A connected Hearthpane call has no such limit ([CallInProgress.connected]).
+   */
   internal const val MAX_CALL_WAIT_MS = 2 * 60 * 60_000L
   /** A call that isn't Hearthpane's has no id; asked about after a longer gap than this, it is taken for a new one. */
   private const val CALL_GAP_MS = 3 * WAKING_RETRY_MS
@@ -95,6 +98,8 @@ object SleepScheduler {
   private class CallWait(val call: String, val sinceMs: Long, val askedMs: Long)
   /** The call something is waiting for, also after [MAX_CALL_WAIT_MS]; null once there is no call. */
   @Volatile private var callWait: CallWait? = null
+  /** The night was put off for a call and hasn't begun yet; leaving Home for an app stops the retry, not this. */
+  @Volatile private var nightOwed = false
   /** The armed idle alarm is a retry because of a call, not a frame's own count. */
   @Volatile private var idleWaitsForCall = false
   private const val TIMER_PREFS = "immortal_sleep_timer"
@@ -189,9 +194,22 @@ object SleepScheduler {
     SettingsGuard.reaffirmScreensaver(context) // stays off inside the window, or when the user turned it off
   }
 
+  /**
+   * The panel went off. If a call put the night off and an app then dropped the retry, nobody is using that app any
+   * more, so the night begins now. While the app keeps the screen on, it is left alone. Once per night put off.
+   */
+  fun onScreenOff(context: Context) {
+    if (!nightOwed || nightSessionActive || isInteractive(context)) return // a session has its own timer
+    if (isOvernightNow(context)) enterOvernightRest(context) else nightOwed = false
+  }
+
   /** Puts the panel off for the dark overnight window. */
   internal fun darkenForWindow(context: Context) {
     if (ScreenOwner.interrupting() != null) return
+    if (callFirst(context)) {
+      restAfterCall(context)
+      return
+    }
     darkByWindow = ScreenControl.sleep(context)
   }
 
@@ -261,16 +279,17 @@ object SleepScheduler {
   private fun wouldWakeADarkPanel(context: Context, ownedElsewhere: Boolean): Boolean = OvernightEnd.wakesPanel(
       overnightEndFacts(context).copy(screenInteractive = false, screenOwnedElsewhere = ownedElsewhere))
 
-  private fun callActive(context: Context): Boolean = RoutineScheduler.inCall(context) ||
+  private fun callActive(context: Context): Boolean = CallInProgress.id != null || RoutineScheduler.inCall(context) ||
       // A handoff left over from last evening is not a call: it must not keep the panel black.
       (DreamPolicy.inStockHandoff && !DreamPolicy.bridgeIsStale(DreamPolicy.bridgeAt, System.currentTimeMillis()))
 
   /**
    * Whether a call that is ringing or running comes before turning the screen off. After [MAX_CALL_WAIT_MS] of waiting
-   * for the same call it no longer does, so a call state that got stuck can't keep the screen on all night.
+   * for the same call it no longer does, so a call state that got stuck can't keep the screen on all night. Another
+   * app's call counts by its audio alone: a handoff is also left behind by "Hey Jarvis" over an app, with no call at all.
    */
   private fun callFirst(context: Context): Boolean {
-    val call = CallInProgress.id ?: if (callActive(context)) OTHER_CALL else null
+    val call = CallInProgress.id ?: if (RoutineScheduler.inCall(context)) OTHER_CALL else null
     if (call == null) {
       callWait = null
       return false
@@ -279,7 +298,7 @@ object SleepScheduler {
     val before = callWait?.takeIf { it.call == call && (call != OTHER_CALL || now - it.askedMs in 0..CALL_GAP_MS) }
     val since = before?.sinceMs ?: now
     callWait = CallWait(call, since, now)
-    val first = now - since < MAX_CALL_WAIT_MS
+    val first = CallInProgress.connected || now - since < MAX_CALL_WAIT_MS
     Log.i(TAG, if (first) "screen-off waits: a call is on" else "screen-off waited long enough for a call")
     return first
   }
@@ -657,10 +676,10 @@ object SleepScheduler {
       return
     }
     if (rest == RestNow.CALL_FIRST) {
-      // Dark or the night clock would hang up. Ask again a little later, so the night begins after the call.
-      startNightSession(context, WAKING_RETRY_MS)
+      restAfterCall(context)
       return
     }
+    nightOwed = false
     if (ScreensaverConfig.load(context).overnightNightClock) {
       cancelIdle(context) // the bedside clock stays up; no stray daytime idle alarm may blank it
       ScreenControl.wake(context) // the window may start while the screen is already off
@@ -668,6 +687,12 @@ object SleepScheduler {
     } else {
       darkenForWindow(context)
     }
+  }
+
+  /** Dark or the night clock would hang up. Ask again a little later, so the night begins after the call. */
+  private fun restAfterCall(context: Context) {
+    nightOwed = true
+    startNightSession(context, WAKING_RETRY_MS)
   }
 
   private fun pauseAudio(context: Context) {

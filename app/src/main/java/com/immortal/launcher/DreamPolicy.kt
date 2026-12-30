@@ -229,7 +229,9 @@ object DreamPolicy {
     PresenceHub.onDreamStopped(context, verdict)
     if (!recoverImmortalFrame) return
     if (verdict != DreamStopVerdict.REDREAM) {
-      endIdleCount(context)
+      // SUPPRESSED says nothing about who is here: a handoff left over from hours ago is one too. Whatever really opens
+      // over the frame ends the count itself (dismissForNavigation); without it the screen would stay lit all night.
+      if (verdict != DreamStopVerdict.SUPPRESSED) endIdleCount(context)
       return
     }
     // Before the overnight rule: an alarm inside the dark window must be neither covered nor blanked. A relaunched
