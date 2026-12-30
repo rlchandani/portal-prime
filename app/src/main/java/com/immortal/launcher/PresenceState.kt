@@ -154,6 +154,13 @@ object PresenceHub {
   /** The camera service's last word was "nobody", also while a touch outweighs it. Written under [lock]. */
   @Volatile private var cameraNobody = false
 
+  /**
+   * The camera service sees somebody right now. Unlike [current] neither the screen nor the dream changes it, and it ends
+   * when the service goes quiet, so it is never an old answer.
+   */
+  @Volatile var cameraSeesSomebody = false
+    private set
+
   private val main by lazy { Handler(Looper.getMainLooper()) }
 
   /** Replaced in tests. The handler's clock stands still while the Portal sleeps, so this never wakes it. */
@@ -291,8 +298,14 @@ object PresenceHub {
     synchronized(lock) {
       forgetNobody() // whatever it says now, no old touch outweighs it
       cameraNobody = !present
+      cameraSeesSomebody = present
       update(c) { it.copy(presence = presence, confident = true, source = PresenceSource.PORTAL) }
     }
+  }
+
+  /** The camera service has said nothing for so long that its "somebody" is no longer true for sure. No news by itself. */
+  fun onMetaQuiet() {
+    cameraSeesSomebody = false
   }
 
   /**

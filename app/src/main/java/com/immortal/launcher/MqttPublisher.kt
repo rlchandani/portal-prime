@@ -44,27 +44,14 @@ object MqttStatus {
 /**
  * The presence entity's `source` attribute: `portal` is Meta's camera-based detector, `proxy` the
  * dream/sleep/touch inference, `screen` the "is the panel on" guess used while neither has an answer.
+ * [cameraSees]: the detector sees somebody, which counts also when the state says nothing ([MqttPresence]).
  */
-internal fun mqttPresenceSource(st: PresenceState): String =
+internal fun mqttPresenceSource(st: PresenceState, cameraSees: Boolean = false): String =
     when {
+      st.presence == Presence.UNKNOWN && cameraSees -> "portal"
       st.presence == Presence.UNKNOWN -> "screen"
       st.source == PresenceSource.PORTAL -> "portal"
       else -> "proxy"
-    }
-
-/** What Home Assistant's MQTT binary sensor reads as "unknown" (since 2022.3; older versions keep the last state). */
-internal const val MQTT_UNKNOWN = "None"
-
-/**
- * The presence entity's state. Until something is known (just after boot) [screenOn] is asked instead, a coarse "panel
- * in use", so the entity is never just "unavailable". A "nobody" that is no longer sure is unknown while the screen
- * is on: an automation would switch the lights off on somebody sitting there. A dark screen takes nothing away from it.
- */
-internal fun mqttPresencePayload(st: PresenceState, screenOn: () -> Boolean): String =
-    when (st.presence) {
-      Presence.PRESENT -> "ON"
-      Presence.ABSENT -> if (st.confident || st.screen == ScreenState.OFF) "OFF" else MQTT_UNKNOWN
-      Presence.UNKNOWN -> if (screenOn()) "ON" else "OFF"
     }
 
 /**
@@ -107,6 +94,8 @@ class MqttPublisher(private val appContext: Context) {
   private class PendingClear(val client: MqttClient, val ping: Long, val keys: Set<String>)
   private var pendingClear: PendingClear? = null
 
+  /** Outbox only. */
+  private val presence = MqttPresence()
   private val presenceListener = PresenceHub.Listener { st -> outbox.send { publishPresence(st) } }
   private val nowPlayingListener = NowPlayingHub.Listener { st -> outbox.send { publishMedia(st) } }
   private var batteryReceiver: BroadcastReceiver? = null
@@ -115,6 +104,8 @@ class MqttPublisher(private val appContext: Context) {
   fun start() {
     if (running) return
     running = true
+    // From start to stop, not only while connected: the answer depends on what came before ([MqttPresence]).
+    PresenceHub.addListener(presenceListener)
     worker = Thread { loop() }.apply {
       isDaemon = true
       name = "mqtt-publisher"
@@ -137,6 +128,7 @@ class MqttPublisher(private val appContext: Context) {
       client = null
     }
     Log.i(TAG, "stop(removeFromHa=$removeFromHa) connected=${c != null}")
+    PresenceHub.removeListener(presenceListener)
     detach()
     if (removeFromHa && c != null) {
       // stop() runs on the main thread (Service.onDestroy). Queued last on the outbox, the removal
@@ -261,7 +253,7 @@ class MqttPublisher(private val appContext: Context) {
             outbox.send {
               runCatching { announce(c) }.onFailure { c.close(); throw it }
             }
-            attach() // hub listeners + battery receiver replay current state immediately
+            attach() // publishes everything as it is now
             // Until the link closes, not until `running` drops: stop() still needs its answers, and
             // leaving early would close the socket under the removal it is sending.
             while (true) {
@@ -371,8 +363,8 @@ class MqttPublisher(private val appContext: Context) {
       }
 
   private fun attach() {
-    // Each addListener replays current state immediately, so this also does the initial publish.
-    PresenceHub.addListener(presenceListener)
+    outbox.send { publishPresence(PresenceHub.current) }
+    // addListener replays the current state immediately, so this also does the initial publish.
     NowPlayingHub.addListener(nowPlayingListener)
     val r =
         object : BroadcastReceiver() {
@@ -403,7 +395,6 @@ class MqttPublisher(private val appContext: Context) {
 
   private fun detach() {
     extras.stop()
-    runCatching { PresenceHub.removeListener(presenceListener) }
     runCatching { NowPlayingHub.removeListener(nowPlayingListener) }
     batteryReceiver?.let { r -> runCatching { appContext.unregisterReceiver(r) } }
     batteryReceiver = null
@@ -478,13 +469,14 @@ class MqttPublisher(private val appContext: Context) {
   // --- state (device → broker) ------------------------------------------------
 
   private fun publishPresence(st: PresenceState) {
+    val payload = presence.payload(st) { isScreenOn() } // also without a connection: it remembers
     val c = client ?: return
-    c.publish("$base/presence/state", mqttPresencePayload(st) { isScreenOn() }, retain = true)
+    c.publish("$base/presence/state", payload, retain = true)
     c.publish(
         "$base/presence/attributes",
         JSONObject()
             .put("confident", st.confident)
-            .put("source", mqttPresenceSource(st))
+            .put("source", mqttPresenceSource(st, PresenceHub.cameraSeesSomebody))
             .put("raw", st.presence.name.lowercase())
             .toString(),
         retain = true,

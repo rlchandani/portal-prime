@@ -13,6 +13,7 @@ import android.util.Log
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.mockito.Mockito
 import org.mockito.Mockito.`when`
@@ -38,8 +39,18 @@ class PresenceEmptyRoomTest {
     clockMs = end
   }
 
-  /** What Home Assistant's entity shows; the screen is lit, as it was that night. */
-  private fun homeAssistant() = mqttPresencePayload(PresenceHub.current) { true }
+  /** Another test may have left the camera seeing somebody. */
+  @Before fun theCameraIsQuiet() = PresenceHub.onMetaQuiet()
+
+  /** As it was that night. */
+  private var lit = true
+  private val entity = MqttPresence()
+  /** All that Home Assistant's entity was told, change by change. */
+  private val told = mutableListOf<String>()
+  private val connection = PresenceHub.Listener { told += entity.payload(it) { lit } }
+
+  /** What it shows; asked anew, as at each heartbeat. */
+  private fun homeAssistant(): String = entity.payload(PresenceHub.current) { lit }
 
   /** An always-on Portal whose photo frame is running, with nothing known yet. */
   private fun onAPinnedFrame(action: (Context) -> Unit) {
@@ -47,7 +58,7 @@ class PresenceEmptyRoomTest {
         mapOf("enabled" to true, "presence_mode" to FrameMode.ALWAYS_ON.name, "battery_saver" to false,
             "overnight_enabled" to false)).context
     val power = Mockito.mock(PowerManager::class.java)
-    `when`(power.isInteractive).thenReturn(true)
+    `when`(power.isInteractive).thenAnswer { lit }
     `when`(context.getSystemService(PowerManager::class.java)).thenReturn(power)
     `when`(context.applicationContext).thenReturn(context)
     val current = PresenceHub::class.java.getDeclaredField("current").apply { isAccessible = true }
@@ -62,10 +73,14 @@ class PresenceEmptyRoomTest {
       DreamPolicy.userExitAt = 0L
       DreamPolicy.bridgeAt = 0L
       DreamPolicy.inStockHandoff = false
+      PresenceHub.addListener(connection)
       Mockito.mockStatic(Log::class.java).use { action(context) }
+      assertEquals("never a third answer", emptySet<String>(), told.toSet() - setOf("ON", "OFF"))
     } finally {
+      PresenceHub.removeListener(connection)
       // Forgets the camera's last word for the tests after this one; Log is no longer there for the change itself.
       runCatching { PresenceHub.onMetaPresence(context, present = true) }
+      PresenceHub.onMetaQuiet()
       PresenceHub.touchHold = hold
       current.set(PresenceHub, before)
       DreamPolicy.userExitAt = policy.first
@@ -84,15 +99,16 @@ class PresenceEmptyRoomTest {
     DreamPolicy.onDreamingStopped(context)
     assertEquals(Presence.ABSENT, PresenceHub.current.presence)
     assertFalse("not sure any more", PresenceHub.current.confident)
-    assertEquals("None", homeAssistant())
+    assertEquals("still empty there", "OFF", homeAssistant())
     assertEquals("portal", mqttPresenceSource(PresenceHub.current))
     assertFalse("the photo frame opens again as before", IdleFramePolicy.roomEmpty(PresenceHub.current))
 
     // The frame that opens again reports a start too.
     PresenceHub.onDreamStarted(context)
-    assertEquals("None", homeAssistant())
+    assertEquals("OFF", homeAssistant())
     DreamPolicy.onDreamingStopped(context)
-    assertEquals("None", homeAssistant())
+    assertEquals("OFF", homeAssistant())
+    assertEquals("one change that night", setOf("OFF"), told.dropWhile { it == "ON" }.toSet())
   }
 
   @Test fun theServiceOrATapSaysSomebodyIsBack() = onAPinnedFrame { context ->
@@ -121,7 +137,7 @@ class PresenceEmptyRoomTest {
         PresenceHub.onMetaPresence(context, present = false)
         if (!sure) DreamPolicy.onDreamingStopped(context)
         PresenceHub.onAppFocused(context) // Home is in front
-        assertEquals(if (sure) "OFF" else "None", homeAssistant())
+        assertEquals("sure $sure", "OFF", homeAssistant())
         SleepScheduler.onInteraction(context)
         assertEquals("sure $sure", "ON", homeAssistant())
         assertEquals(PresenceSource.PROXY, PresenceHub.current.source)
@@ -145,7 +161,9 @@ class PresenceEmptyRoomTest {
     assertEquals("counted from the last touch", "ON", homeAssistant())
     PresenceHub.onAppFocused(context)
     pass(minutes = 1)
-    assertEquals("nobody again, but not sure", "None", homeAssistant())
+    assertEquals("nobody again for the launcher", Presence.ABSENT, PresenceHub.current.presence)
+    assertFalse("but not sure, and somebody may sit there", PresenceHub.current.confident)
+    assertEquals("ON", homeAssistant())
     assertEquals("portal", mqttPresenceSource(PresenceHub.current))
     PresenceHub.onTouched(context)
     assertEquals("ON", homeAssistant())
@@ -160,7 +178,9 @@ class PresenceEmptyRoomTest {
       pass(minutes = 14)
       assertEquals("ON", homeAssistant())
       pass(minutes = 1)
-      assertEquals("None", homeAssistant())
+      assertEquals("unsure is no reason for lights off", "ON", homeAssistant())
+      PresenceHub.onMetaPresence(context, present = false)
+      assertEquals("a sure one is", "OFF", homeAssistant())
     }
   }
 
@@ -180,22 +200,24 @@ class PresenceEmptyRoomTest {
     repeat(20) { PresenceHub.onTouched(context) }
     assertEquals(1, waiting.size)
     DreamPolicy.userExitAt = 0L
+    lit = false
     PresenceHub.onDreamStopped(context, DreamStopVerdict.SLEEP)
     pass(minutes = 8 * 60)
     assertEquals(1, checks)
     assertTrue(waiting.isEmpty())
     assertEquals("OFF", homeAssistant())
-    assertEquals("lit again by something else: not somebody", "None",
-        mqttPresencePayload(presenceAfterScreenOn(PresenceHub.current, confident = false)) { true })
+    lit = true
+    assertEquals("lit again by something else: not somebody", "OFF",
+        entity.payload(presenceAfterScreenOn(PresenceHub.current, confident = false)) { lit })
   }
 
   /** "Lights off after 15 minutes empty" at bedtime: the screen going dark must not restart that. */
   @Test fun aSureNobodyStaysOffWhenTheScreenGoesDark() {
-    assertEquals("OFF", mqttPresencePayload(nobody) { true })
+    assertEquals("OFF", entity.payload(nobody) { true })
     val dark = presenceAfterGuess(nobody, Presence.UNKNOWN, ScreenState.OFF, confident = false)
-    assertEquals("OFF", mqttPresencePayload(dark) { false })
-    assertEquals("lit again without a sign of anybody", "None",
-        mqttPresencePayload(presenceAfterScreenOn(dark, confident = false)) { true })
+    assertEquals("OFF", entity.payload(dark) { false })
+    assertEquals("lit again without a sign of anybody", "OFF",
+        entity.payload(presenceAfterScreenOn(dark, confident = false)) { true })
   }
 
   @Test fun aTouchChangesNothingElse() {
@@ -215,6 +237,22 @@ class PresenceEmptyRoomTest {
     assertEquals(Presence.PRESENT, presenceAfterGuess(slept, Presence.PRESENT, ScreenState.DREAMING, confident = false).presence)
     assertEquals(Presence.PRESENT, presenceAfterDreamStarted(slept, confident = false).presence)
     assertEquals(Presence.UNKNOWN, presenceAfterScreenOn(slept, confident = false).presence)
+  }
+
+  /** An always-on screen that goes dark says nothing about who is in the room; the camera does. */
+  @Test fun somebodyTheCameraSeesKeepsTheLightsOnInTheDark() = onAPinnedFrame { context ->
+    PresenceHub.onMetaPresence(context, present = true)
+    lit = false
+    PresenceHub.onDreamStopped(context, DreamStopVerdict.SLEEP)
+    assertFalse(PresenceHub.current.confident)
+    assertEquals("ON", homeAssistant())
+    PresenceHub.onMetaQuiet()
+    assertEquals("the camera says nothing any more: the dark screen counts as before", "OFF", homeAssistant())
+
+    PresenceHub.onMetaPresence(context, present = true)
+    PresenceHub.onDreamStopped(context, DreamStopVerdict.SLEEP)
+    PresenceHub.onMetaPresence(context, present = false)
+    assertEquals("a sure nobody", "OFF", homeAssistant())
   }
 
   /** Home Assistant takes "unknown" with the screen on for "somebody". */
@@ -244,11 +282,11 @@ class PresenceEmptyRoomTest {
 
   @Test fun homeAssistantAsksTheScreenOnlyWhenNothingIsKnown() {
     fun payload(presence: Presence, confident: Boolean, screenOn: Boolean) =
-        mqttPresencePayload(nobody.copy(presence = presence, confident = confident)) { screenOn }
+        MqttPresence { false }.payload(nobody.copy(presence = presence, confident = confident)) { screenOn }
     assertEquals("ON", payload(Presence.UNKNOWN, confident = false, screenOn = true))
     assertEquals("OFF", payload(Presence.UNKNOWN, confident = false, screenOn = false))
     assertEquals("ON", payload(Presence.PRESENT, confident = false, screenOn = false))
     assertEquals("OFF", payload(Presence.ABSENT, confident = true, screenOn = true))
-    assertEquals("None", payload(Presence.ABSENT, confident = false, screenOn = true))
+    assertEquals("nothing said before", "ON", payload(Presence.ABSENT, confident = false, screenOn = true))
   }
 }

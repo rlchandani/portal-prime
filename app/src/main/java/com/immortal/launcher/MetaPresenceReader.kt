@@ -32,9 +32,8 @@ class MetaPresenceReader(private val context: Context) {
   @Volatile private var running = false
   private var worker: Thread? = null
   private val tracker = MetaPresence.Tracker()
-  private val delivery = MetaPresenceDelivery(tracker) { present ->
-    PresenceHub.onMetaPresence(context, present)
-  }
+  private val delivery = MetaPresenceDelivery(tracker,
+      publish = { present -> PresenceHub.onMetaPresence(context, present) }, quiet = PresenceHub::onMetaQuiet)
 
   fun start() {
     if (running) return

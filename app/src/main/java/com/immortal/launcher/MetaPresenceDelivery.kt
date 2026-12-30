@@ -14,6 +14,8 @@ internal class MetaPresenceDelivery(
     private val tracker: MetaPresence.Tracker,
     private val now: () -> Long = System::currentTimeMillis,
     private val publish: (Boolean) -> Unit,
+    /** The last verdict has run out and there is no new one, or nobody listens any more. */
+    private val quiet: () -> Unit = {},
 ) {
   private var timer: Timer? = null
   private var generation = 0L
@@ -38,6 +40,7 @@ internal class MetaPresenceDelivery(
     generation++
     timer?.cancel()
     timer = null
+    lastReported?.let { quiet() }
   }
 
   @Synchronized fun onSignal(signal: MetaPresence.Signal) {
@@ -55,6 +58,6 @@ internal class MetaPresenceDelivery(
     val state = tracker.state(now())
     if (state == lastReported) return
     lastReported = state
-    if (state != null) publish(state)
+    if (state != null) publish(state) else quiet()
   }
 }
