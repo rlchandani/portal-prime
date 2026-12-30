@@ -242,6 +242,10 @@ class FaceRenderer(
   /** "Larger weather" is on: [weatherView] is its own line under the clock, with today's high and low beside it. */
   private var largeWeather = false
   private var weatherRangeView: TextView? = null
+  /** The texts of the line under the clock with their sizes in px; null when it wraps at the clock's width instead. */
+  private var metaRow: List<Pair<TextView, Float>>? = null
+  /** What [metaRow] was last fitted for. */
+  private var metaRowFitted: Any? = null
   private var weatherToday: Weather.Today? = null
   private var blinkOn = true
 
@@ -305,6 +309,7 @@ class FaceRenderer(
     if (work.isStopped) return
     clockFace?.refreshForReveal(now, blinkOn)
     if (face.clock.showDate) dateView?.setMetadataText(face.clock.dateFormat.format(now))
+    fitMetaRow()
   }
 
   private fun resumeHostWork() {
@@ -403,6 +408,7 @@ class FaceRenderer(
     captionPlace = null
     captionDate = null
     weatherRangeView = null
+    metaRow = null
     val screensaver = ScreensaverConfig.load(context)
     largeWeather = screensaver.largeWeather
 
@@ -484,6 +490,8 @@ class FaceRenderer(
       it.ellipsize = if (compactMeta) TextUtils.TruncateAt.END else null
     }
     applyCentreDate(cls)
+    metaRowFitted = null
+    fitMetaRow()
     timerView?.let { t ->
       if (grid?.topStack == true) {
         t.background = GradientDrawable().apply { cornerRadius = dp(99).toFloat(); setColor(0x8C141210.toInt()) }
@@ -751,8 +759,6 @@ class FaceRenderer(
       weatherDivider = divider().also { row.addView(it) }
       weatherView = textView(baseSp = 22f, spec = clock, light = false).also { row.addView(it) }
     }
-    // MATCH_PARENT width so the row spans the clock width; CENTER_HORIZONTAL centers
-    // the date+weather group within that width
     val largeWeatherHere = largeWeather && face.weather.enabled && face.weather.position == clock.position
     // The large weather can be wider than the clock: the lines then share the clock's edge, not a centre it isn't on.
     val side = horizontalGravity(clock.position)
@@ -761,7 +767,11 @@ class FaceRenderer(
       wrapper.gravity = if (largeWeatherHere) side else Gravity.CENTER_HORIZONTAL
       paperForegrounds[wrapper] = FaceStyle.colorWithOpacity(clock.color, clock.opacity)
       wrapper.addView(row, LinearLayout.LayoutParams(WRAP, LinearLayout.LayoutParams.WRAP_CONTENT))
-      col.addView(wrapper, clusterLine(ownWidth = largeWeatherHere))
+      val texts = (0 until row.childCount).mapNotNull { row.getChildAt(it) as? TextView }
+      val wraps = !largeWeatherHere && ClockMetaRow.wrapsUnderClock(ScreensaverLayout.of(context), clock, texts.size)
+      if (!wraps) metaRow = texts.map { it to it.textSize }
+      // A line narrower than the clock is centred under it; a wider one makes the column wider.
+      col.addView(wrapper, clusterLine(ownWidth = !wraps, centred = !largeWeatherHere))
     }
     if (largeWeatherHere) {
       col.addView(buildLargeWeather(side or Gravity.CENTER_VERTICAL), clusterLine(ownWidth = true))
@@ -770,10 +780,30 @@ class FaceRenderer(
 
   /**
    * A line under the clock. A MATCH_PARENT line in this wrapping column gets the clock's width and is cut off there, so
-   * one that may be wider than the clock ([ownWidth]) has to bring its own.
+   * one that may be wider than the clock ([ownWidth]) has to bring its own. [centred]: in the column, not on its edge.
    */
-  private fun clusterLine(ownWidth: Boolean): LinearLayout.LayoutParams =
-      LinearLayout.LayoutParams(if (ownWidth) WRAP else MATCH, LinearLayout.LayoutParams.WRAP_CONTENT)
+  private fun clusterLine(ownWidth: Boolean, centred: Boolean): LinearLayout.LayoutParams =
+      LinearLayout.LayoutParams(if (ownWidth) WRAP else MATCH, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+        if (centred) gravity = Gravity.CENTER_HORIZONTAL
+      }
+
+  /** The line under the clock keeps its size while the screen has room for it, else its texts shrink together. */
+  private fun fitMetaRow() {
+    val row = metaRow ?: return
+    val screen = context.resources.displayMetrics
+    val cls = gridClass ?: return
+    val shown = row.filter { it.first.visibility == View.VISIBLE }
+    val key = listOf(shown.map { it.first.text?.toString() }, screen.widthPixels, cls)
+    if (key == metaRowFitted) return
+    metaRowFitted = key
+    val sizes = shown.map { (view, px) -> view to (if (view === dateView) centreDatePx ?: px else px) }
+    val widths = sizes.map { (view, px) ->
+      TextPaint(view.paint).apply { textSize = px }.measureText(view.text?.toString().orEmpty())
+    }
+    val share = ClockMetaRow.share(widths,
+        ClockMetaRow.availablePx(cls, face.clock.position, screen.widthPixels, screen.density))
+    sizes.forEach { (view, px) -> view.setTextSize(TypedValue.COMPLEX_UNIT_PX, px * share) }
+  }
 
   /** [weatherView]'s wanted size in px, and the texts and screen it was last fitted for. */
   private var largeWeatherPx = 0f
@@ -1057,7 +1087,7 @@ class FaceRenderer(
           val minute = Math.floorDiv(now.time, 60_000L)
           val inputs = MetaInputs(minute, TimeZone.getDefault(), Locale.getDefault(), face,
               if (batteryView != null) batteryInfo() else null, weatherText, weatherToday, gridClass,
-              if (weatherRangeView != null) context.resources.displayMetrics.widthPixels else 0)
+              if (weatherRangeView != null || metaRow != null) context.resources.displayMetrics.widthPixels else 0)
           if (inputs != shownMeta) {
             shownMeta = inputs
             showMeta(inputs, now)
@@ -1087,6 +1117,7 @@ class FaceRenderer(
     weatherView?.setMetadataText(weatherText)
     weatherView?.visibility = if (hasWeather) View.VISIBLE else View.GONE
     weatherDivider?.visibility = if (hasWeather) View.VISIBLE else View.GONE
+    fitMetaRow()
     weatherRangeView?.let { view ->
       val range = LargeWeather.range(weatherToday, now.time)
       view.setMetadataText(range.orEmpty())
