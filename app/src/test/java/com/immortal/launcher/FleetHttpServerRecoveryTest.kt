@@ -37,8 +37,8 @@ class FleetHttpServerRecoveryTest {
   private val opened = LinkedBlockingQueue<Listener>()
   private val log = CopyOnWriteArrayList<String>()
 
-  private fun serverOn(open: () -> Listener) = FleetHttpServer(0, { FleetHttpServer.Response(200, "{}") },
-      { open().also(opened::add) }, { message, _ -> log += message })
+  private fun serverOn(acceptRetryMs: Long = 1_000L, open: () -> Listener) = FleetHttpServer(0,
+      { FleetHttpServer.Response(200, "{}") }, { open().also(opened::add) }, { message, _ -> log += message }, acceptRetryMs)
 
   private fun nextOpened(): Listener = checkNotNull(opened.poll(10, TimeUnit.SECONDS)) { "not opened; log: $log" }
 
@@ -59,6 +59,27 @@ class FleetHttpServerRecoveryTest {
       assertTrue(answers(nextOpened()))
       assertTrue(log.toString(), "accept failed" in log)
       assertEquals("the socket was fine and stays", 0, opened.size)
+    }
+  }
+
+  @Test fun aSocketThatOnlyFailsIsOpenedAnew() {
+    val tries = AtomicInteger()
+    val server = serverOn(acceptRetryMs = 1L) { Listener(failing = if (tries.incrementAndGet() == 1) Int.MAX_VALUE else 0) }
+    server.use {
+      server.start()
+      val broken = nextOpened()
+      assertTrue(answers(nextOpened()))
+      assertTrue(broken.isClosed)
+      assertEquals("logged once, not each time", 1, log.count { it == "accept failed" })
+    }
+  }
+
+  @Test fun aSocketThatRecoversBeforeThatIsKept() {
+    val server = serverOn(acceptRetryMs = 1L) { Listener(failing = FleetHttpServer.ACCEPT_FAILURES_TO_REOPEN - 1) }
+    server.use {
+      server.start()
+      assertTrue(answers(nextOpened()))
+      assertEquals(0, opened.size)
     }
   }
 
