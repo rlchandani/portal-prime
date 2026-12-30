@@ -184,6 +184,7 @@ class CameraConfigLegacyIdentityTest {
           edits++
           editor()
         }
+        "contains" -> false // no damaged text is kept aside
         "toString" -> "GeneratedCameraPreferences"
         else -> refuse("Unexpected preferences method: ${call.method.name}")
       }

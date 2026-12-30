@@ -150,6 +150,7 @@ class NewsConfigIdentityTest {
           edits++
           editor()
         }
+        "contains" -> false // no damaged text is kept aside
         "toString" -> "GeneratedNewsPreferences"
         else -> refuse("Unexpected preferences method: ${call.method.name}")
       }
