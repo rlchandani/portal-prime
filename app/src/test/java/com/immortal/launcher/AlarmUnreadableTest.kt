@@ -349,6 +349,23 @@ class AlarmUnreadableTest {
     assertNull(WakeLightState.current())
   }
 
+  @Test fun openingTheSunrisePageIsNoFailedSave() {
+    for (damaged in listOf(true, false)) AlarmTestDevice().use {
+      light()
+      if (damaged) damageFile(sunrise) else failToOpen(sunrise)
+      val shown = ShownSunrise.of(context)
+      assertTrue(shown.unread && shown.config.enabled)
+      assertEquals(Triple(daily.hour, daily.minute, daily.days), Triple(shown.config.hour, shown.config.minute, shown.config.days))
+      assertTrue(shown.note(SettingsSaveState().completeRead(0, 0L)).startsWith("Can’t read these settings"))
+      if (damaged) {
+        SunriseConfig.setEnabled(context, false)
+        SunriseScheduler.reschedule(context)
+        assertEquals(false, ShownSunrise.of(context).let { it.unread || it.config.enabled })
+        assertNull(armed[SUNRISE_RC])
+      }
+    }
+  }
+
   @Test fun aLightTurnedOffBeforeTheDamageStaysOff() = device.use {
     light()
     SunriseConfig.setEnabled(context, false)
