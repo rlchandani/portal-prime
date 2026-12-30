@@ -75,6 +75,9 @@ internal object HaDashboardGuard {
   fun guarded(d: HaDashboardApi.Detail, car: CcTeslaIds): Boolean =
       CcPolicy.ask(entity(d), riskyCall(d, car), ControlCenterConfig.Settings()) != CcPolicy.Ask.NONE
 
+  /** Kids mode keeps [d] from this Portal whatever its state, the car's switches included. */
+  fun keptAway(d: HaDashboardApi.Detail, r: Rules): Boolean = forbidden(d, riskyCall(d, r.car), r.settings)
+
   private fun riskyCall(d: HaDashboardApi.Detail, car: CcTeslaIds): CcCall = deviceCall(d, Service(d.domain, when (d.domain) {
     "lock" -> "unlock"
     "cover" -> "open_cover"
@@ -198,7 +201,8 @@ internal object HaDashboardGuard {
   fun once(action: Action, asked: Boolean): Boolean =
       asked || action is Action.Tap && (action.detail.domain == "lock" || action.detail.domain == "cover")
 
-  private const val KIDS = "Not available in kids mode"
+  /** The refusal that is kids mode's; every other one is about contact. */
+  const val KIDS = "Not available in kids mode"
   /** So many things are named in a scene's question. */
   private const val NAMED = 3
   /** Whole words, with "_" between words as in ids: never "card" or "cargo". */

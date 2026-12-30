@@ -96,14 +96,17 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
   }
   // The household's Control Center settings: what asks first and what kids mode hides.
   var settings by remember { mutableStateOf(ControlCenterConfig.load(context)) }
-  OnResume { settings = ControlCenterConfig.load(context) }
+  // The car Control Center found: its switches are kept away in kids mode too.
+  var car by remember { mutableStateOf(CcTeslaIds.NONE) }
+  val readRules = { now: ControlCenterConfig.Settings ->
+    settings = now
+    car = ControlCenter.state(context.applicationContext).value.registry?.tesla ?: CcTeslaIds.NONE
+    HaDashboardGuard.Rules(now, car = car)
+  }
+  OnResume { readRules(ControlCenterConfig.load(context)) }
   val taps = remember(tiles) {
     HaCardTaps(truth = { tiles.truth },
-        rules = {
-          settings = ControlCenterConfig.load(context)
-          HaDashboardGuard.Rules(settings,
-              car = ControlCenter.state(context.applicationContext).value.registry?.tesla ?: CcTeslaIds.NONE)
-        },
+        rules = { readRules(ControlCenterConfig.load(context)) },
         now = SystemClock::uptimeMillis,
         onTap = { id, to -> scope.launch { tiles.tap(id, to) } },
         onRefuse = { id, kids -> scope.launch { tiles.refuse(id, kids) } })
@@ -131,7 +134,7 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
   produceHomeState(Unit, ids, configured, haRevision) {
     tiles.connectionIs(haRevision)
     while (true) {
-      settings = withContext(Dispatchers.IO) { ControlCenterConfig.load(context) }
+      readRules(withContext(Dispatchers.IO) { ControlCenterConfig.load(context) })
       tiles.readAll(ids)
       taps.recheck()
       homeRefreshDelay(30_000L)
@@ -165,7 +168,7 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
                       modifier = Modifier.weight(1f).tvFocusableRow { openDashboard() },
                   )
                 } else {
-                  val hidden = HaCardTaps.hidden(id, truth.last(id), settings)
+                  val hidden = HaCardTaps.hidden(id, truth.last(id), HaDashboardGuard.Rules(settings, car = car))
                   HaTile(
                       name = displayName,
                       view = if (hidden) HaTileTruth.NOT_HERE else view,
@@ -219,7 +222,11 @@ internal class HaCardLink(
 
   override suspend fun toggle(id: String): HaReply = call(id, "toggle")
 
-  override suspend fun move(id: String, open: Boolean): HaReply = call(id, if (open) "open_cover" else "close_cover")
+  override suspend fun move(id: String, to: HaAim): HaReply = call(id, when (to) {
+    HaAim.ON -> "open_cover"
+    HaAim.OFF -> "close_cover"
+    HaAim.STOP -> "stop_cover"
+  })
 
   private suspend fun call(id: String, service: String): HaReply = withContext(io) {
     if (!HaConfig.isConfigured(context)) return@withContext HaReply.REFUSED

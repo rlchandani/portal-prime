@@ -33,7 +33,8 @@ class HaCardTapsTest {
           .put("attributes", JSONObject().put("friendly_name", name).putOpt("device_class", cls)))
 
   /** The card with one tile, its question and a server that notes what it gets. */
-  private inner class Card(scope: CoroutineScope, var found: HaClient.EntityState?, var settings: ControlCenterConfig.Settings = asks) :
+  private inner class Card(scope: CoroutineScope, var found: HaClient.EntityState?, var settings: ControlCenterConfig.Settings = asks,
+      val car: CcTeslaIds = CcTeslaIds.NONE) :
       HaTileLink {
     val sent = mutableListOf<String>()
     private val jobs = mutableListOf<Job>()
@@ -41,7 +42,7 @@ class HaCardTapsTest {
     var clock = 10_000L
     val said = mutableListOf<String>()
     val tiles: HaTileRunner = HaTileRunner(0, this, pause = { note() })
-    val taps = HaCardTaps({ tiles.truth }, { HaDashboardGuard.Rules(settings) }, { clock },
+    val taps = HaCardTaps({ tiles.truth }, { HaDashboardGuard.Rules(settings, car = car) }, { clock },
         onTap = { id, to -> jobs += scope.launch(start = CoroutineStart.UNDISPATCHED) { tiles.tap(id, to) } },
         onRefuse = { id, kids -> jobs += scope.launch(start = CoroutineStart.UNDISPATCHED) { tiles.refuse(id, kids) } })
 
@@ -51,7 +52,7 @@ class HaCardTapsTest {
     override suspend fun runScene(id: String) = send("run")
     override suspend fun turn(id: String, on: Boolean) = send(if (on) "on" else "off")
     override suspend fun toggle(id: String) = send("toggle")
-    override suspend fun move(id: String, open: Boolean) = send(if (open) "open" else "close")
+    override suspend fun move(id: String, to: HaAim) = send(when (to) { HaAim.ON -> "open"; HaAim.OFF -> "close"; HaAim.STOP -> "stop" })
     private suspend fun send(what: String): HaReply { sent += what; return reply() }
 
     /** Until every tap has run its course. */
@@ -69,8 +70,8 @@ class HaCardTapsTest {
   }
 
   private fun card(found: HaClient.EntityState?, s: ControlCenterConfig.Settings = asks, read: Boolean = true,
-      block: suspend CoroutineScope.(Card) -> Unit) = runBlocking {
-    val card = Card(this, found, s)
+      car: CcTeslaIds = CcTeslaIds.NONE, block: suspend CoroutineScope.(Card) -> Unit) = runBlocking {
+    val card = Card(this, found, s, car)
     if (read) card.read()
     block(card)
   }
@@ -109,9 +110,25 @@ class HaCardTapsTest {
         }
   }
 
+  @Test fun `a moving door stops at once, a moving blind is turned round as before`() {
+    listOf("opening", "closing").forEach { now ->
+      listOf("door" to "stop", "blind" to "toggle").forEach { (cls, want) ->
+        card(state(door, now, cls)) { c ->
+          c.taps.tap(door)
+          assertNull(c.taps.question)
+          assertEquals("$cls $now", listOf(want), c.sent)
+        }
+      }
+    }
+    card(state(door, "opening", "door"), kids) { c ->
+      c.taps.tap(door)
+      assertEquals(emptyList<String>(), c.sent)
+    }
+  }
+
   @Test fun `with the garage question off a door is one tap, and a moving one can be stopped`() {
     val off = asks.copy(askGarage = false)
-    listOf("closed" to "open", "open" to "close", "opening" to "toggle").forEach { (now, want) ->
+    listOf("closed" to "open", "open" to "close", "opening" to "stop").forEach { (now, want) ->
       card(state(door, now, "door"), off) { c ->
         c.taps.tap(door)
         assertNull(c.taps.question)
@@ -183,19 +200,46 @@ class HaCardTapsTest {
     c.read()
     c.taps.recheck()
     assertNull(c.taps.question)
+    c.said.clear()
     c.taps.tap(door)
     assertNull(c.taps.question)
     assertEquals(emptyList<String>(), c.sent)
+    assertEquals("No answer", c.said.first())
+  }
+
+  @Test fun `kids mode says No answer for what is only out of reach`() =
+      card(null, kids, read = false) { c ->
+        c.taps.tap(door)
+        assertEquals("No answer", c.said.first())
+      }
+
+  @Test fun `kids mode keeps the car's own switches away`() {
+    val car = CcTeslaIds(car = mapOf(CcCarRole.SENTRY to "switch.guard", CcCarRole.CHARGE_SWITCH to "switch.plug"))
+    listOf("switch.guard", "switch.plug").forEach { id ->
+      card(state(id, "on"), kids, car = car) { c ->
+        c.taps.tap(id)
+        assertEquals(id, emptyList<String>(), c.sent)
+        assertEquals("Not from here", c.said.first())
+      }
+      assertTrue(id, HaCardTaps.hidden(id, state(id, "on"), HaDashboardGuard.Rules(kids, car = car)))
+      card(state(id, "on"), car = car) { c ->
+        c.taps.tap(id)
+        assertEquals(id, listOf("off"), c.sent)
+      }
+    }
   }
 
   @Test fun `kids mode takes the door and the water away, not the blinds`() {
+    fun hidden(id: String, last: HaClient.EntityState?, s: ControlCenterConfig.Settings) =
+        HaCardTaps.hidden(id, last, HaDashboardGuard.Rules(s))
     val closed = state(door, "closed", "door")
-    assertTrue(HaCardTaps.hidden(door, closed, kids))
-    assertFalse(HaCardTaps.hidden(door, closed, asks))
-    assertFalse(HaCardTaps.hidden(door, closed, kids.copy(kidsHideGarage = false)))
-    assertTrue(HaCardTaps.hidden("switch.water_main", null, kids))
-    assertFalse(HaCardTaps.hidden("cover.x", state("cover.x", "open", "blind"), kids))
-    assertFalse(HaCardTaps.hidden("light.x", null, kids))
+    assertTrue(hidden(door, closed, kids))
+    assertFalse(hidden(door, closed, asks))
+    assertFalse(hidden(door, closed, kids.copy(kidsHideGarage = false)))
+    assertTrue(hidden("switch.water_main", null, kids))
+    assertFalse(hidden("cover.x", state("cover.x", "open", "blind"), kids))
+    assertFalse(hidden("light.x", null, kids))
+    assertTrue(hidden("lock.front", state("lock.front", "locked"), kids))
     // Switched on from the phone a moment ago, the tile not drawn again yet.
     card(closed, kids) { c ->
       c.taps.tap(door)
