@@ -37,6 +37,8 @@ internal object CallMessageStore {
   private const val INDEX = SealedIndex.NAME
   private const val SEALED = ".hpv"
   private const val PART = ".part"
+  /** What the clock said at the last look ([CallMessageList.prune]). */
+  private const val CLOCK = "clock"
   private const val PRUNE_EVERY_MS = 6 * 60 * 60_000L
 
   private val lock = Any()
@@ -118,7 +120,10 @@ internal object CallMessageStore {
         val leaving = CallMessageList.makeRoom(mutable.value, v.from, playing.toSet(), now)
             ?: run { sealed.delete(); return CallMessageRefusal.FULL }
         val stored = CallMessage(put.id, v.from, put.fromName, now, put.durationMs, sealed.length(), put.audioOnly, callId = put.callId)
-        save(c, CallMessageList.add(mutable.value.filterNot { it.id in leaving }, stored, now))
+        if (!commit(c, CallMessageList.add(mutable.value.filterNot { it.id in leaving }, stored, now, lastLook(c)), now)) {
+          sealed.delete()
+          throw java.io.IOException("message index not saved") // the sender still has it, and is told
+        }
         leaving.forEach { CallMessagePosters.forget(it) }
       }
       Log.i(TAG, "message ${put.id.take(4)}… stored (${sealed.length() / 1024} KiB)")
@@ -159,8 +164,12 @@ internal object CallMessageStore {
       val sealed = File(dir(c), id + SEALED)
       if (!part.renameTo(sealed)) throw java.io.IOException("rename failed")
       synchronized(lock) {
-        save(c, CallMessageList.add(mutable.value, CallMessage(id, to.id, name, now, durationMs, sealed.length(), audioOnly,
-            seen = true, outgoing = true, callId = callId?.takeIf(CallWire::isCallId)), now))
+        val copy = CallMessage(id, to.id, name, now, durationMs, sealed.length(), audioOnly,
+            seen = true, outgoing = true, callId = callId?.takeIf(CallWire::isCallId))
+        if (!commit(c, CallMessageList.add(mutable.value, copy, now, lastLook(c)), now)) {
+          sealed.delete()
+          throw java.io.IOException("message index not saved")
+        }
       }
       Log.i(TAG, "sent copy ${id.take(4)}… kept (${sealed.length() / 1024} KiB)")
       true
@@ -210,26 +219,57 @@ internal object CallMessageStore {
   fun outgoingCount(context: Context): Int = outDir(context).listFiles()?.size ?: 0
 
   private fun pruneLocked(c: Context, nowMs: Long = Calling.now()) {
-    val kept = CallMessageList.prune(mutable.value, nowMs)
-    val keep = kept.map { it.id + SEALED }.toSet() + "key.bin"
-    index.sweep(dir(c), keep, nowMs) { name -> name.endsWith(PART) && name.removeSuffix(PART) in inflight }
     // An index row whose file is gone is dropped too.
-    save(c, kept.filter { File(dir(c), it.id + SEALED).exists() })
+    val kept = CallMessageList.prune(mutable.value, nowMs, lastLook(c)).filter { File(dir(c), it.id + SEALED).exists() }
+    if (!commit(c, kept, nowMs)) return // the index still names them: no file goes
+    val keep = kept.map { it.id + SEALED }.toSet() + "key.bin" + CLOCK
+    index.sweep(dir(c), keep, nowMs) { name -> name.endsWith(PART) && name.removeSuffix(PART) in inflight }
   }
 
+  /** The index first: only once it is written do the files of rows that left go. False, and nothing changed, if it wasn't. */
+  private fun commit(c: Context, list: List<CallMessage>, nowMs: Long): Boolean {
+    if ((list != mutable.value || !File(dir(c), INDEX).exists()) && !write(c, list)) return false
+    show(c, list)
+    // After the index, which has what this look found out about each message's age.
+    if (nowMs >= SavedRows.CLOCK_SET_MS) runCatching { replace(File(dir(c), CLOCK), nowMs.toString()) }
+        .onFailure { Log.w(TAG, "time of the last look not saved: ${it.javaClass.simpleName}") }
+    return true
+  }
+
+  /** Someone watched or deleted a message: that counts here even while the index can't be written. */
   private fun save(c: Context, list: List<CallMessage>) {
-    if (list == mutable.value && File(dir(c), INDEX).exists()) return
+    if (list != mutable.value || !File(dir(c), INDEX).exists()) write(c, list)
+    show(c, list)
+  }
+
+  private fun show(c: Context, list: List<CallMessage>) {
     // Out of the list (too old, too many, deleted): the file goes with its row, not only at the next sweep.
     val ids = list.mapTo(HashSet()) { it.id }
     mutable.value.filterNot { it.id in ids }.forEach { file(c, it.id)?.delete() }
     mutable.value = list
-    if (!index.mayWrite(dir(c))) return
-    runCatching {
-      val f = AtomicFile(File(dir(c), INDEX))
-      val out = f.startWrite()
-      try { out.write(CallMessageList.encode(list).toByteArray()); f.finishWrite(out) } catch (e: Exception) { f.failWrite(out); throw e }
-    }.onFailure { Log.w(TAG, "message index not saved", it) }
   }
+
+  private fun write(c: Context, list: List<CallMessage>): Boolean {
+    if (!index.mayWrite(dir(c))) return false
+    return runCatching { replace(File(dir(c), INDEX), CallMessageList.encode(list)) }
+        .onFailure { Log.w(TAG, "message index not saved", it) }.isSuccess
+  }
+
+  /** There is always the old file or the whole new one. */
+  private fun replace(file: File, text: String) {
+    val temp = File(file.parentFile, file.name + ".tmp")
+    try {
+      FileOutputStream(temp).use { it.write(text.toByteArray()); it.fd.sync() }
+      if (!temp.renameTo(file)) throw java.io.IOException("rename failed")
+    } finally {
+      temp.delete()
+    }
+  }
+
+  /** The clock at the last look; before that was written down, when the index was last saved. */
+  private fun lastLook(c: Context): Long? =
+      runCatching { File(dir(c), CLOCK).takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull() }.getOrNull()
+          ?: File(dir(c), INDEX).lastModified().takeIf { it > 0L }
 
   /** Fails the upload once its time is up, whatever the sender's pace. */
   private class Deadline(private val out: CallMessageCrypto.Opener, private val atMs: Long) : OutputStream() {

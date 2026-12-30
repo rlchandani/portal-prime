@@ -34,6 +34,8 @@ internal data class CallMessage(
     val callId: String? = null,
     /** Its first date, while that is ahead of the clock ([SavedRows.dated]). */
     val laterMs: Long? = null,
+    /** Part of its age that no running clock measured (a jump, or time switched off): it doesn't count for the 30 days. */
+    val uncountedMs: Long = 0L,
 )
 
 /** Named limits from the owner-approved mock and the 2a brief. */
@@ -55,6 +57,8 @@ internal object CallMessageLimits {
   const val MIN_FREE_BYTES = 200L * 1024 * 1024
   /** Auto-delete after 30 days. */
   const val KEEP_MS = 30L * 24 * 60 * 60_000L
+  /** The store looks every few hours; when the clock moved more than this since, it jumped or the Portal was off. */
+  const val LOOK_GAP_MS = 24L * 60 * 60_000L
   /** Plaintext bytes per sealed chunk. */
   const val CHUNK = 64 * 1024
 }
@@ -109,14 +113,14 @@ internal object CallMessageList {
 
   /**
    * Newest first; anything older than 30 days drops off (the store deletes its file). The days of one that came while
-   * the clock wasn't set yet count from when it is. Over the limit only watched ones go.
+   * the clock wasn't set yet count from when it is. Over the limit only watched ones go. [lastMs]: the clock at the last
+   * look. Nothing gets old by a jump since then, forward or back, and nothing goes while the clock isn't set.
    */
-  fun prune(list: List<CallMessage>, nowMs: Long): List<CallMessage> {
-    val fresh = list.map { m ->
-      val date = SavedRows.dated(SavedRows.Dated(m.atMs, m.laterMs), nowMs, CallMessageLimits.KEEP_MS)
-      m.copy(atMs = date.atMs, laterMs = date.laterMs)
-    }.filter { nowMs - it.atMs <= CallMessageLimits.KEEP_MS }.sortedByDescending { it.atMs }
-    if (nowMs < SavedRows.CLOCK_SET_MS) return fresh // which one is the oldest can't be told yet
+  fun prune(list: List<CallMessage>, nowMs: Long, lastMs: Long? = null): List<CallMessage> {
+    if (nowMs < SavedRows.CLOCK_SET_MS) return list.sortedByDescending { it.atMs }
+    val jump = lastMs?.let { nowMs - it }?.takeIf { it !in 0..CallMessageLimits.LOOK_GAP_MS } ?: 0L
+    val fresh = list.map { aged(it, nowMs, jump) }
+        .filter { nowMs - it.atMs - it.uncountedMs <= CallMessageLimits.KEEP_MS }.sortedByDescending { it.atMs }
     val (sent, received) = fresh.partition { it.outgoing }
     val over = (received.size - CallMessageLimits.MAX_STORED).coerceAtLeast(0)
     val cut = received.filter { it.seen }.takeLast(over).toSet()
@@ -124,10 +128,18 @@ internal object CallMessageList {
     return fresh.filter { it in kept }
   }
 
+  /** [m] with its right date, and without [jumpMs] in its age. A new date starts the 30 days again. */
+  private fun aged(m: CallMessage, nowMs: Long, jumpMs: Long): CallMessage {
+    val date = SavedRows.dated(SavedRows.Dated(m.atMs, m.laterMs), nowMs, CallMessageLimits.KEEP_MS)
+    val uncounted = if (date.atMs != m.atMs) 0L else (m.uncountedMs + jumpMs).coerceIn(0L, (nowMs - m.atMs).coerceAtLeast(0L))
+    return m.copy(atMs = date.atMs, laterMs = date.laterMs, uncountedMs = uncounted)
+  }
+
   /** Received messages only: what "Missed & messages", badges and the Home card are about. */
   fun received(list: List<CallMessage>): List<CallMessage> = list.filterNot { it.outgoing }
 
-  fun add(list: List<CallMessage>, m: CallMessage, nowMs: Long): List<CallMessage> = prune(listOf(m) + list.filterNot { it.id == m.id }, nowMs)
+  fun add(list: List<CallMessage>, m: CallMessage, nowMs: Long, lastMs: Long? = null): List<CallMessage> =
+      prune(listOf(m) + list.filterNot { it.id == m.id }, nowMs, lastMs)
 
   fun unseen(list: List<CallMessage>): Int = list.count { !it.seen && !it.outgoing }
 
@@ -136,7 +148,8 @@ internal object CallMessageList {
   fun encode(list: List<CallMessage>): String = JSONArray(list.map { m ->
     JSONObject().put("i", m.id).put("f", m.fromId).put("n", m.fromName).put("t", m.atMs).put("ms", m.durationMs)
         .put("z", m.sizeBytes).put("a", m.audioOnly).put("s", m.seen)
-        .apply { if (m.outgoing) put("o", true); m.callId?.let { put("ci", it) }; m.laterMs?.let { put("later", it) } }
+        .apply { if (m.outgoing) put("o", true); m.callId?.let { put("ci", it) }; m.laterMs?.let { put("later", it) }
+          if (m.uncountedMs > 0) put("off", m.uncountedMs) }
   }).toString()
 
   fun decode(raw: String?): List<CallMessage> = read(raw).rows.distinctBy { it.id }
@@ -154,7 +167,7 @@ internal object CallMessageList {
     val outgoing = o.optBoolean("o", false)
     val callId = o.optString("ci").takeIf(CallWire::isCallId)
     return CallMessage(id, from, name, at, ms, size, o.optBoolean("a", false), outgoing || o.optBoolean("s", false), outgoing, callId,
-        (o.opt("later") as? Number)?.toLong())
+        (o.opt("later") as? Number)?.toLong(), (o.opt("off") as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L)
   }
 
   /** MediaRecorder's own 2:00 cap can overshoot by a frame or two. */

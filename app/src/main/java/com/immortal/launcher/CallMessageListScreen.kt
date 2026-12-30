@@ -54,7 +54,7 @@ internal fun CallMessagesTab() {
   val compact = currentLayoutClass().compact
   val use24 = rememberUse24HourClock()
   // Read here, so the words change at midnight with the list open.
-  val today = rememberWallClockDay().value.index
+  val today = rememberWallClockDay().value
   if (items.isEmpty()) {
     CallsNotice("msg", "No missed calls or messages", "When nobody answers, callers can leave a video message here. " +
         "It stays on this Portal for 30 days.")
@@ -91,9 +91,9 @@ private fun Footer() {
 }
 
 @Composable
-private fun InboxRow(item: InboxItem, selected: Boolean, compact: Boolean, use24: Boolean, today: Long, onClick: () -> Unit) {
+private fun InboxRow(item: InboxItem, selected: Boolean, compact: Boolean, use24: Boolean, today: WallClockDay, onClick: () -> Unit) {
   val p = LocalApprovedPalette.current
-  val time = remember(item.atMs, use24, today) { CallDayLabel.text(item.atMs, today, use24) }
+  val time = remember(item.atMs, use24, today) { CallDayLabel.text(item.atMs, today.index, use24) }
   val unseen = (item as? InboxItem.Message)?.m?.seen == false
   Row(Modifier.fillMaxWidth().background(if (selected) p.surface2 else p.surface, RoundedCornerShape(24.dp))
       .callClick("${item.fromName}, ${line(item, time)}", true, onClick).padding(horizontal = if (compact) 22.dp else 32.dp, vertical = 16.dp),
@@ -119,10 +119,10 @@ private fun line(item: InboxItem, time: String): String = when (item) {
 
 /** The preview card: dark picture area (Play for a message), then name, line, Watch / Call back / Delete. */
 @Composable
-private fun Detail(item: InboxItem, use24: Boolean, today: Long, modifier: Modifier) {
+private fun Detail(item: InboxItem, use24: Boolean, today: WallClockDay, modifier: Modifier) {
   val context = LocalContext.current
   val p = LocalApprovedPalette.current
-  val time = remember(item.atMs, use24, today) { CallDayLabel.text(item.atMs, today, use24) }
+  val time = remember(item.atMs, use24, today) { CallDayLabel.text(item.atMs, today.index, use24) }
   var confirm by remember(item.key) { mutableStateOf(false) }
   Column(modifier.clip(RoundedCornerShape(32.dp)).background(p.surface)) {
     Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -172,8 +172,8 @@ private fun Detail(item: InboxItem, use24: Boolean, today: Long, modifier: Modif
 internal fun CallMessageStrip(m: CallMessage) {
   val context = LocalContext.current
   val use24 = rememberUse24HourClock()
-  val today = rememberWallClockDay().value.index
-  val time = remember(m.atMs, use24, today) { CallDayLabel.text(m.atMs, today, use24) }
+  val today = rememberWallClockDay().value
+  val time = remember(m.atMs, use24, today) { CallDayLabel.text(m.atMs, today.index, use24) }
   Row(Modifier.fillMaxWidth().background(Color(0x33000000), RoundedCornerShape(28.dp)).padding(horizontal = 24.dp, vertical = 14.dp),
       verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
     CallRoomAvatar(m.fromName, 64.dp)
