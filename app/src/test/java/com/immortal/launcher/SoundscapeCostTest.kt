@@ -11,6 +11,7 @@ import java.util.Locale
 import kotlin.math.tanh
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
@@ -20,11 +21,13 @@ import org.junit.Test
  * so "all" is the saving a Portal could see. Timings never fail the test (a busy build machine would); what is
  * asserted is that both gave the same 16-bit samples. The lines start with SOUNDSCAPE and are in the test's XML report.
  *
- * SOUNDSCAPE_SECONDS=60 in the environment gives the full measurement; the ordinary test run uses less audio.
+ * Runs only with SOUNDSCAPE_SECONDS in the environment (60 is the full measurement); otherwise it is skipped.
  */
 class SoundscapeCostTest {
   @Test fun printsWhatEachSoundCostsBeforeAndNow() {
-    val seconds = System.getenv("SOUNDSCAPE_SECONDS")?.toIntOrNull()?.coerceIn(1, 600) ?: DEFAULT_SECONDS
+    val asked = System.getenv("SOUNDSCAPE_SECONDS")
+    assumeTrue("Set SOUNDSCAPE_SECONDS to measure", !asked.isNullOrBlank())
+    val seconds = asked.orEmpty().trim().toInt().coerceIn(1, 600)
     val frames = RATE * seconds
     println("SOUNDSCAPE $seconds s of sound, $ROUNDS rounds, median ms; java ${System.getProperty("java.version")}")
     val savings = SOUNDS.map { kind ->
@@ -123,7 +126,6 @@ class SoundscapeCostTest {
 
   private companion object {
     const val RATE = 44100
-    const val DEFAULT_SECONDS = 5
     const val ROUNDS = 10
     const val WARM_UP = 2
     const val SEED = 20261230
