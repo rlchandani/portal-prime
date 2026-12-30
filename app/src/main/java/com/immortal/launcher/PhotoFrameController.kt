@@ -1551,6 +1551,7 @@ class PhotoFrameController(
     stopPhotoPlaceWatch = null
     splitPanel?.stop()
     nightPhotoOverlay?.setActive(false)
+    endCalendarWatch()
     stopReturnWatch?.invoke()
     stopReturnWatch = null
     if (sourceDiscoveryDelegate.isInitialized()) sourceDiscovery.close()
@@ -2187,33 +2188,61 @@ class PhotoFrameController(
         }
       }
 
-  private val refreshCalendar =
+  private val refreshCalendar: Runnable =
       object : Runnable {
         override fun run() {
+          ui.removeCallbacks(this) // Asked early: a failed read, or the network is back.
           // Pick up calendar changes pushed over the fleet API (or via in-app
           // settings) without restarting the dream: reload just the calendar fields,
           // leaving the live slideshow state untouched.
           val fresh = prefs.household()
-          if (PhotoFrameStagePolicy.calendarChanged(settings, fresh)) {
-            settings = settings.copy(calendarUrl = fresh.calendarUrl, calendarRange = fresh.calendarRange)
-            renderCalendar()
-          }
+          val changed = PhotoFrameStagePolicy.calendarChanged(settings, fresh)
+          if (changed) settings = settings.copy(calendarUrl = fresh.calendarUrl, calendarRange = fresh.calendarRange)
           val url = PhotoFrameStagePolicy.fetchCalendar(settings, testSourceOn)
+          calendar.agenda = calendar.agenda.of(url)
+          if (changed) renderCalendar()
+          val read = ++calendarReads
           if (url != null) {
             metaIo.execute {
-              val events = CalendarFeed.fetch(url)
-              ui.post {
-                calendar.events = events
-                renderCalendar()
-              }
+              val result = runCatching { CalendarFeed.read(url) }
+                  .getOrElse { CalendarFeed.Result(emptyList(), unavailable = true) }
+              ui.post { calendarAnswered(read, result) }
             }
           } else {
-            calendar.events = emptyList()
+            endCalendarWatch()
             renderCalendar()
           }
           ui.postDelayed(this, calendarRefreshMs)
         }
       }
+  /** The newest calendar read; the answer of an older one is dropped. */
+  private var calendarReads = 0
+  /** Set while the calendar can't be read; ends the wait for the network. */
+  private var stopCalendarWatch: (() -> Unit)? = null
+
+  private fun calendarAnswered(read: Int, result: CalendarFeed.Result) {
+    if (stopped || read != calendarReads) return
+    // Another calendar was chosen while this read was out.
+    if (prefs.household().calendarUrl != settings.calendarUrl) { refreshCalendar.run(); return }
+    calendar.agenda = calendar.agenda.after(result)
+    renderCalendar()
+    if (!calendar.agenda.unavailable) { endCalendarWatch(); return }
+    ui.removeCallbacks(refreshCalendar)
+    ui.postDelayed(refreshCalendar, calendar.agenda.waitMs(calendarRefreshMs))
+    if (stopCalendarWatch == null) stopCalendarWatch = NetworkReturns.listen {
+      ui.post {
+        if (stopped || stopCalendarWatch == null) return@post
+        calendar.agenda = calendar.agenda.networkReturned()
+        refreshCalendar.run()
+      }
+    }
+  }
+
+  private fun endCalendarWatch() {
+    stopCalendarWatch?.invoke()
+    stopCalendarWatch = null
+  }
+
   // --- navigation (branches on the active source) -----------------------------
   fun next() {
     if (stopped || webPageActive) return

@@ -43,9 +43,9 @@ internal class PhotoFrameCalendarPanel(
   private lateinit var panel: LinearLayout
   private lateinit var header: TextView
   private lateinit var rows: LinearLayout
-  /** The household calendar's events, as last fetched; private ones are redacted before anything here can draw them. */
-  var events: List<CalendarFeed.Event> = emptyList()
-    set(value) { field = value.map(WhosThereContent::forShared) }
+  /** The household calendar, as far as it is known; private events are redacted before anything here can draw them. */
+  var agenda: PhotoFrameAgenda = PhotoFrameAgenda()
+    set(value) { field = value.copy(events = value.events.map(WhosThereContent::forShared)) }
   // Text/padding scale for the current calendar size (0/1/2 → small/medium/large),
   // applied as the panel is (re)rendered so a size change takes effect live.
   private var scale: Float = 1f
@@ -114,7 +114,7 @@ internal class PhotoFrameCalendarPanel(
       panel.visibility = View.GONE
       val now = clock.wallMs()
       val events = if (testSourceOn) ScreensaverTestSource.events(now)
-          else if (settings.usesCalendar) events else emptyList()
+          else if (settings.usesCalendar) agenda.events else emptyList()
       val next = SplitGlancePanel.nextEvent(events, now)
       val pattern = if (ImmortalSettings.use24HourClock(context)) "H:mm" else "h:mm a"
       splitPanel()?.setNext(next?.title, next?.let { SimpleDateFormat(pattern, Locale.getDefault()).format(Date(it.startMillis)) })
@@ -125,9 +125,14 @@ internal class PhotoFrameCalendarPanel(
       return
     }
     val now = clock.wallMs()
+    val emptyText = if (testSourceOn) "Nothing scheduled" else agenda.emptyText(now)
+    if (emptyText == null) {
+      panel.visibility = View.GONE // The first read is still out.
+      return
+    }
     // The verification source shows synthetic events, never the household's own agenda.
     val shown = if (testSourceOn) CalendarFeed.window(ScreensaverTestSource.events(now), CalendarFeed.RANGE_3DAY, now)
-        else CalendarFeed.window(events, settings.calendarRange, now)
+        else CalendarFeed.window(agenda.events, settings.calendarRange, now)
     // Size + position can change at runtime (settings screen or a fleet push), so
     // (re)apply the chrome each render. Scale drives text/padding; side drives the edge.
     scale = scaleFor(settings.calendarSize)
@@ -139,7 +144,7 @@ internal class PhotoFrameCalendarPanel(
 
     if (shown.isEmpty()) {
       val empty = views.text(17f * scale, 0xCCFFFFFF.toInt(), false)
-      empty.text = "Nothing scheduled"
+      empty.text = emptyText
       rows.addView(empty)
       return
     }
