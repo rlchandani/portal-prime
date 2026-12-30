@@ -9,8 +9,10 @@ package com.immortal.launcher
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -78,8 +80,8 @@ class HaTileTruthTest {
   @Test
   fun `a lost reply is no failure while the lamp may still come on`() {
     val off = HaTileTruth().startRead().let { it.read(lamp, it.clock, state(lamp, "off")) }
-    val tapped = off.tap(lamp)
-    val lost = tapped.answered(lamp, tapped.sending(lamp)!!, HaReply.LOST).startRead()
+    val tapped = off.tap(lamp, 0)
+    val lost = tapped.answered(lamp, tapped.sending(lamp)!!, HaReply.LOST, 0).startRead()
     assertFalse(lost.view(lamp).failed)
     assertEquals("On", lost.read(lamp, lost.clock, state(lamp, "on")).view(lamp).status)
     val never = lost.read(lamp, lost.clock, state(lamp, "off"), lastLook = true)
@@ -90,8 +92,8 @@ class HaTileTruthTest {
   fun `heat and idle count as switched on`() {
     for ((id, raw) in listOf("climate.example" to "heat", "media_player.example" to "idle")) {
       val off = HaTileTruth().startRead().let { it.read(id, it.clock, state(id, "off")) }
-      val tapped = off.tap(id)
-      val sent = tapped.answered(id, tapped.sending(id)!!, HaReply.DONE).startRead()
+      val tapped = off.tap(id, 0)
+      val sent = tapped.answered(id, tapped.sending(id)!!, HaReply.DONE, 0).startRead()
       val seen = sent.read(id, sent.clock, state(id, raw), lastLook = true)
       assertFalse(seen.view(id).failed)
       assertEquals(raw.replaceFirstChar { it.uppercase() }, seen.view(id).status)
@@ -137,8 +139,8 @@ class HaTileTruthTest {
   @Test
   fun `a round that overtakes the last look does not leave the tile on for good`() {
     val off = HaTileTruth().startRead().let { it.read(lamp, it.clock, state(lamp, "off")) }
-    val tapped = off.tap(lamp)
-    val look = tapped.answered(lamp, tapped.sending(lamp)!!, HaReply.DONE).startRead()
+    val tapped = off.tap(lamp, 0)
+    val look = tapped.answered(lamp, tapped.sending(lamp)!!, HaReply.DONE, 0).startRead()
     val round = look.startRead()
     val after = round.readAll(round.clock, listOf(lamp), listOf(state(lamp, "off")))
         .read(lamp, look.clock, state(lamp, "off"), lastLook = true)
@@ -273,6 +275,114 @@ class HaTileTruthTest {
     one.join()
     assertEquals(1, house.sent.size)
     assertEquals("No answer", said.last())
+  }
+
+  /** On, then off while the first is on its way. */
+  private fun tappedTwice(second: Long = 1_000): HaTileTruth {
+    val off = HaTileTruth().startRead().let { it.read(lamp, it.clock, state(lamp, "off")) }
+    return off.tap(lamp, 0).tap(lamp, second)
+  }
+
+  @Test
+  fun `a waiting second tap expires ten seconds after it was made`() {
+    val twice = tappedTwice()
+    val id = twice.sending(lamp)!!
+    assertEquals("Off", twice.view(lamp).status)
+    // Still in time: sent as soon as the lamp can be read.
+    val lost = twice.answered(lamp, id, HaReply.LOST, 9_000).startRead()
+    val seen = lost.read(lamp, lost.clock, state(lamp, "on"))
+    assertEquals(false, seen.tick(lamp, 10_999).let { it.sendOwed(lamp, id, 10_999).asked(lamp) })
+    // Too late, whether the reply was lost, came late or is still out.
+    val late = seen.tick(lamp, 11_000)
+    assertEquals("No answer", late.view(lamp).status)
+    assertEquals(null, late.sendOwed(lamp, id, 11_000).sending(lamp))
+    for (reply in HaReply.values()) {
+      val after = twice.tick(lamp, 11_000).also { assertEquals("No answer", it.view(lamp).status) }
+          .answered(lamp, id, reply, 11_500)
+      assertEquals("No answer", after.view(lamp).status)
+      assertEquals(null, after.nextAfter(lamp, id))
+      assertEquals(null, after.sending(lamp))
+      assertTrue(after.failed(lamp, id))
+    }
+  }
+
+  @Test
+  fun `a waiting second tap is dropped when the page is hidden, the first one is not`() = runBlocking {
+    for (reply in listOf(HaReply.DONE, HaReply.LOST)) {
+      val house = FakeHouse().apply { put(state(lamp, "off")) }
+      val tiles = HaTileRunner(0, house, pause = {})
+      tiles.readAll(listOf(lamp))
+      val first = CompletableDeferred<Unit>()
+      house.onSend = { first.await(); house.put(state(lamp, "on")); reply }
+      val one = launch { tiles.tap(lamp) }
+      yield()
+      tiles.tap(lamp)
+      tiles.hidden()
+      first.complete(Unit)
+      one.join()
+      assertEquals(listOf("on $lamp"), house.sent)
+      assertEquals("On", tiles.status(lamp))
+    }
+    // A single tap goes on as before.
+    val single = HaTileTruth().tap(lamp, 0)
+    assertEquals(single, single.hidden())
+  }
+
+  @Test
+  fun `after three seconds without an answer the tile claims nothing`() {
+    val off = HaTileTruth().startRead().let { it.read(lamp, it.clock, state(lamp, "off")) }
+    val tapped = off.tap(lamp, 0)
+    val id = tapped.sending(lamp)!!
+    assertEquals("On", tapped.tick(lamp, 2_999).view(lamp).status)
+    val slow = tapped.tick(lamp, 3_000)
+    assertEquals(HaTileTruth.View("Sending…", on = false, dim = false, failed = false), slow.view(lamp))
+    assertEquals(slow, slow.tap(lamp, 4_000)) // nothing to turn round
+    assertEquals("Sending…", slow.answered(lamp, id, HaReply.LOST, 5_000).view(lamp).status)
+    // Home Assistant said yes: On is what was asked for and accepted.
+    val done = slow.answered(lamp, id, HaReply.DONE, 5_000)
+    assertEquals("On", done.view(lamp).status)
+    assertEquals("On", done.tick(lamp, 9_000).view(lamp).status)
+  }
+
+  @Test
+  fun `a request that hangs is said to be on its way while it hangs`() = runBlocking {
+    val house = FakeHouse().apply { put(state(lamp, "off")) }
+    var now = 0L
+    val tiles = HaTileRunner(0, house, pause = {}, time = { now })
+    tiles.readAll(listOf(lamp))
+    val hang = CompletableDeferred<Unit>()
+    house.onSend = { hang.await(); house.put(state(lamp, "on")); HaReply.DONE }
+    val tap = launch { tiles.tap(lamp) }
+    yield()
+    assertEquals("On", tiles.status(lamp))
+    now = 3_000
+    withTimeout(10_000) { while (tiles.status(lamp) != "Sending…") delay(20) }
+    hang.complete(Unit)
+    tap.join()
+    assertEquals("On", tiles.status(lamp))
+  }
+
+  @Test
+  fun `an accepted toggle that changed nothing says so`() {
+    val cover = "cover.example"
+    val open = HaTileTruth().startRead().let { it.read(cover, it.clock, state(cover, "open")) }
+    val tapped = open.tap(cover, 0)
+    val sent = tapped.answered(cover, tapped.sending(cover)!!, HaReply.DONE, 0).startRead()
+    assertEquals("No change", sent.read(cover, sent.clock, state(cover, "open"), lastLook = true).view(cover).status)
+    assertEquals("Closing", sent.read(cover, sent.clock, state(cover, "closing"), lastLook = true).view(cover).status)
+  }
+
+  @Test
+  fun `a player asked to go off is not off while paused`() {
+    val player = "media_player.example"
+    val playing = HaTileTruth().startRead().let { it.read(player, it.clock, state(player, "playing")) }
+    val tapped = playing.tap(player, 0)
+    val sent = tapped.answered(player, tapped.sending(player)!!, HaReply.DONE, 0).startRead()
+    fun ends(raw: String) = sent.read(player, sent.clock, state(player, raw), lastLook = true).view(player).status
+    assertEquals("Didn't switch", ends("paused"))
+    assertEquals("Idle", ends("idle"))
+    assertEquals("Standby", ends("standby"))
+    assertEquals("Off", ends("off"))
   }
 
   @Test
