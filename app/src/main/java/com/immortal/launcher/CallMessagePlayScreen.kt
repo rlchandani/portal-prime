@@ -11,6 +11,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -51,6 +53,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** `msgPlayScr`: full-screen playback with play/pause, progress, Reply, Call back and Delete. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CallMessagePlayScreen(m: CallMessage, onClose: () -> Unit) {
   val context = LocalContext.current
@@ -111,7 +114,8 @@ internal fun CallMessagePlayScreen(m: CallMessage, onClose: () -> Unit) {
         .background(CallColors.Controls, RoundedCornerShape(48.dp)).padding(horizontal = 32.dp, vertical = 24.dp)
     if (layout.compactPortrait) Column(bar, verticalArrangement = Arrangement.spacedBy(20.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) { controls.progress(this) }
-      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)) { controls.actions(this) }
+      FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+          verticalArrangement = Arrangement.spacedBy(16.dp)) { controls.actions(this) }
     } else Row(bar, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
       controls.progress(this); controls.actions(this)
     }

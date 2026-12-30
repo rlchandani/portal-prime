@@ -11,6 +11,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -83,7 +85,8 @@ internal fun CallEndedScreen(ended: EndedCall, motion: Boolean, onCallBack: (Cal
   }
 }
 
-/** Compact ended: the same content, smaller icon and title, medium buttons, kept off the edges. */
+/** Compact ended: the same content, smaller icon and title, medium buttons that wrap when they do not fit, kept off the edges. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.EndedCompact(ended: EndedCall, copy: CallingCopy.Ended, closing: State<Int>?,
     layout: LayoutClass, onCallBack: (CallKind) -> Unit, onDone: () -> Unit) {
@@ -93,7 +96,8 @@ private fun androidx.compose.foundation.layout.BoxScope.EndedCompact(ended: Ende
     Box(Modifier.size(ENDED_ICON_COMPACT).background(if (copy.warn) CallColors.WarnTint else CallColors.Glass, CircleShape),
         contentAlignment = Alignment.Center) { CallIcon(copy.icon, if (copy.warn) CallColors.WarnIcon else Color.White, 56.dp) }
     CallHeadline(copy.title, copy.body, titleSize = r.endedTitle.sp, subSize = r.sub.sp)
-    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+    FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(16.dp)) {
       when {
         ended.reason == CallEndReason.DROP_INS_OFF -> CallPill("Ring ${ended.peer.name}", { onCallBack(CallKind.CALL) },
             icon = "phone", style = CallButtonStyle.OK)
