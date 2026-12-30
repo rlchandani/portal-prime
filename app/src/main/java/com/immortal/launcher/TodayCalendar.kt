@@ -91,8 +91,10 @@ internal fun prepareTodayCalendarState(
     set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
   }
   val today = day(nowMillis)
-  val tomorrow = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }
-  val nextWeek = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 7) }
+  // Hour 0 again: where the clock changes at midnight today can begin at 1 AM.
+  fun daysOn(days: Int) = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, days); set(Calendar.HOUR_OF_DAY, 0) }
+  val tomorrow = daysOn(1)
+  val nextWeek = daysOn(7)
   val time = SimpleDateFormat(if (use24) "HH:mm" else "h:mm a", locale).apply { this.timeZone = timeZone }
   fun dateLabel(millis: Long): String {
     val date = day(millis)

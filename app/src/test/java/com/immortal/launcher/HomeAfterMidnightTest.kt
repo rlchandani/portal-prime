@@ -102,6 +102,17 @@ class HomeAfterMidnightTest {
     }
   }
 
+  /** Beirut's clock goes from 00:00 to 01:00, so that Sunday begins at 1 AM. */
+  @Test fun aDayThatBeginsAtOneDoesNotShiftTheDaysAfterIt() {
+    val beirut = TimeZone.getTimeZone("Asia/Beirut")
+    val now = "2026-03-29T12:00:00+03:00"
+    val early = event("2026-03-31T00:30:00+03:00", "2026-03-31T01:30:00+03:00", "Flight")
+    assertEquals(listOf("Flight: Tuesday · 00:30"), card(early).linesAt(now, beirut))
+    val monday = event("2026-03-30T09:00:00+03:00", "2026-03-30T10:00:00+03:00")
+    assertEquals("Tomorrow · 09:00", prepareTodayCalendarState(URL, CalendarFeed.Result(listOf(monday)), ms(now), true,
+        beirut, Locale.US).kicker)
+  }
+
   @Test fun allDayEventsChangePlacesAtMidnight() {
     val state = card(
         event("2026-12-30T00:00:00Z", "2026-12-31T00:00:00Z", "Bins", allDay = true),

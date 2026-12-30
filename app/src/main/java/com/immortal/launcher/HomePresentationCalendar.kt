@@ -34,6 +34,8 @@ internal object HomePresentationCalendar {
     val starts = LongArray(4) {
       val start = day.timeInMillis
       day.add(Calendar.DAY_OF_YEAR, 1)
+      // Where the clock changes at midnight a day can begin at 1 AM; that hour must not carry over to the days after it.
+      day.set(Calendar.HOUR_OF_DAY, 0)
       start
     }
     val time = SimpleDateFormat(if (use24) "HH:mm" else "h:mm a", locale).apply {
