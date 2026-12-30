@@ -140,6 +140,8 @@ object MaMusicProtocol {
       internal val players: List<Player> = emptyList(),
       internal val selectableItems: Set<String> = emptySet(),
       internal val queueTransport: Boolean = false,
+      /** The id the server uses now, when the saved one is a former id of exactly one player. */
+      val renamedPlayerId: String? = null,
   )
 
   fun parsePlayers(json: String, expectedMessageId: String? = null): Reply<List<Player>> =
@@ -339,10 +341,14 @@ object MaMusicProtocol {
         rooms = rooms,
         controlPlayerId = "ma:${control.playerId}",
         queueId = q?.queueId.takeIf { queueOwnsPlayback },
+        queueTotal = if (queueOwnsPlayback) q!!.itemCount else 0,
     )
     return Selection(snapshot, q?.queueId, control, list,
         if (queueOwnsPlayback && q!!.itemCount > 0) page?.items?.filter { it.available }?.map { it.item.id }?.toSet()
-            ?: emptySet() else emptySet(), queueTransport)
+            ?: emptySet() else emptySet(), queueTransport,
+        renamedPlayerId = selected.playerId.takeIf { id ->
+          id != rawId && list.count { rawId in it.legacyIds } == 1
+        })
   }
 
   fun playersCommand(messageId: String): JSONObject? = command(messageId, "players/all", JSONObject())
@@ -364,6 +370,10 @@ object MaMusicProtocol {
   ): JSONObject? = if (!validId(queueId) || limit !in 1..MAX_QUEUE_ITEMS || offset < 0) null else
     command(messageId, "player_queues/items",
         JSONObject().put("queue_id", queueId).put("limit", limit).put("offset", offset))
+
+  /** Where a page starts so that it has the current song, a quarter of it played before. */
+  fun queuePageOffset(queue: Queue, limit: Int): Int =
+      ((queue.currentIndex ?: 0) - limit / 4).coerceIn(0, (queue.itemCount - limit).coerceAtLeast(0))
 
   fun transportCommand(messageId: String, selection: Selection, action: MusicCommand): JSONObject? {
     val name = when (action) {

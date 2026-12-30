@@ -17,4 +17,11 @@ class MusicNoticeTextTest {
     assertEquals("Music server is incompatible" to
         "Update Hearthpane or Music Assistant, then close and reopen music.", notice)
   }
+
+  @Test fun aTooLongQueueDoesNotAskForAnUpdate() {
+    val notice = musicNoticeText(MusicPlayerSnapshot(connection = MusicConnection.INCOMPATIBLE,
+        sourceId = "ma:family", problem = MUSIC_REPLY_TOO_LARGE))
+    assertEquals("The music queue is too long" to
+        "Make the queue shorter in Music Assistant, then close and reopen music.", notice)
+  }
 }

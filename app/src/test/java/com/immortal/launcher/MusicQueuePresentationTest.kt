@@ -46,6 +46,13 @@ class MusicQueuePresentationTest {
     }
   }
 
+  @Test fun aPageOfALongQueueNamesTheWholeLength() {
+    val two = snapshot().copy(queue = listOf(currentItem, currentItem.copy(id = "next")))
+    assertEquals("2 of 640 tracks", musicQueueCountText(two.copy(queueTotal = 640)))
+    assertEquals("2 tracks", musicQueueCountText(two.copy(queueTotal = 2)))
+    assertEquals("2 tracks", musicQueueCountText(two))
+  }
+
   @Test fun otherRowsKeepTheirArtistWithoutBorrowingSelectedTrackStatus() {
     val row = musicQueueRowPresentation(snapshot(),
         currentItem.copy(id = "next", artist = "Next artist"))

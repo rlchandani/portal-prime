@@ -46,6 +46,7 @@ class MaMusicClientTest {
         readFence = next
         throw SocketTimeoutException()
       }
+      if (next is IOException) throw next
       return if (next == "CLOSE") null else next as String
     }
     override fun close() { closed = true; received.offer("CLOSE") }
@@ -126,6 +127,7 @@ class MaMusicClientTest {
     val items = fake.next("player_queues/items")
     assertEquals("shared", items.getJSONObject("args").getString("queue_id"))
     assertEquals(500, items.getJSONObject("args").getInt("limit"))
+    assertEquals(0, items.getJSONObject("args").getInt("offset"))
     fake.reply(items, JSONArray().put(item()).put(item("two")))
   }
 
@@ -385,6 +387,46 @@ class MaMusicClientTest {
       assertEquals(213_500L, snapshot.track?.durationMs)
       assertEquals("ma:family", snapshot.controlPlayerId)
     } finally { client.close() }
+  }
+
+  @Test fun server211IsAskedForASmallerPageAroundTheCurrentSong() {
+    val fake = Fake().apply { greeting = """{"server_version":"2.11.3","schema_version":133}""" }
+    val seen = Seen(); val client = client(fake, seen)
+    try {
+      client.config(config()); auth(fake)
+      fake.reply(fake.next("players/all"), JSONArray().put(player()))
+      fake.reply(fake.next("player_queues/get_active_queue"), queue().put("items", 640).put("current_index", 300))
+      val request = fake.next("player_queues/items")
+      assertEquals(200, request.getJSONObject("args").getInt("limit"))
+      assertEquals(250, request.getJSONObject("args").getInt("offset"))
+      fake.reply(request, JSONArray(List(200) { item(if (it == 50) "one" else "item-$it") }))
+      val snapshot = seen.ready().second.snapshot
+      assertEquals(200, snapshot.queue.size)
+      assertEquals(640, snapshot.queueTotal)
+      assertEquals("one", snapshot.track?.id)
+      assertTrue(snapshot.queue.any { it.id == snapshot.track?.id })
+    } finally { client.close() }
+  }
+
+  @Test fun anOversizedMessageIsFinalAndIsNotAskedForAgain() {
+    for (schema in listOf(65, 133)) {
+      val fake = Fake().apply { greeting = """{"server_version":"2.10.7","schema_version":$schema}""" }
+      val seen = Seen(); val client = client(fake, seen)
+      try {
+        client.config(config()); auth(fake)
+        fake.reply(fake.next("players/all"), JSONArray().put(player()))
+        fake.reply(fake.next("player_queues/get_active_queue"), queue())
+        fake.next("player_queues/items")
+        fake.received.add(MaWebSocket.MessageTooLarge())
+        val failed = seen.selections.poll(2, TimeUnit.SECONDS)!!.second.snapshot
+        assertEquals(MusicConnection.INCOMPATIBLE, failed.connection)
+        assertEquals(MUSIC_REPLY_TOO_LARGE, failed.problem)
+        assertTrue(fake.closed)
+        // Several times the longest reconnect delay of these limits.
+        assertNull(seen.selections.poll(400, TimeUnit.MILLISECONDS))
+        assertEquals(1, fake.connects)
+      } finally { client.close() }
+    }
   }
 
   @Test fun server210StillRefusesALeaderThatIsNotListed() {

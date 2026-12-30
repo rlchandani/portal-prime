@@ -17,6 +17,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 
+/** The problem of a snapshot whose server sent a message above the size limit. */
+internal const val MUSIC_REPLY_TOO_LARGE = "Music Assistant sent more at once than Hearthpane can read."
+
 /**
  * Persistent authenticated Music Assistant client for API schemas 65 (server 2.10) and 133
  * (server 2.11), tested with server 2.10.7. The schema number decides: another server version with
@@ -314,6 +317,11 @@ class MaMusicClient(
           else receive(text)
         } catch (_: SocketTimeoutException) {
           // Idle poll only. Partial-frame timeouts close MaWebSocket, then fail on the next read.
+        } catch (_: MaWebSocket.MessageTooLarge) {
+          // Asking again would bring the same answer, so this one is final.
+          if (!closed && desired === wanted) {
+            disconnect(MusicConnection.INCOMPATIBLE, MUSIC_REPLY_TOO_LARGE, terminal = true)
+          }
         } catch (_: Exception) {
           if (!closed && desired === wanted) disconnect(MusicConnection.OFFLINE, "Music Assistant connection failed")
         }
@@ -551,7 +559,11 @@ class MaMusicClient(
         if (refresh.progressOnly || q == null || refresh.queue is MaMusicProtocol.Reply.Failure) {
           finish(MaMusicProtocol.select(e.config.sourceId, refresh.players!!, refresh.queue,
               if (q == null) null else refresh.items, elapsedMs(), unixMs(), schema == SCHEMA_2_11))
-        } else send(Kind.ITEMS, MaMusicProtocol.queueItemsCommand(nextId(), q.queueId, limit = 500))
+        } else {
+          val limit = if (schema == SCHEMA_2_11) PAGE_2_11 else MaMusicProtocol.MAX_QUEUE_ITEMS
+          send(Kind.ITEMS, MaMusicProtocol.queueItemsCommand(nextId(), q.queueId, limit,
+              MaMusicProtocol.queuePageOffset(q, limit)))
+        }
       }
       Kind.ITEMS -> {
         val refresh = refreshing ?: return
@@ -578,7 +590,7 @@ class MaMusicClient(
     }
     p.bytes += text.toByteArray(Charsets.UTF_8).size
     if (++p.parts > 16 || p.bytes > MaWebSocket.MAX_MESSAGE_BYTES) {
-      disconnect(MusicConnection.INCOMPATIBLE, "Music Assistant reply exceeds limit", true); return null
+      disconnect(MusicConnection.INCOMPATIBLE, MUSIC_REPLY_TOO_LARGE, true); return null
     }
     if (envelope.has("error_code")) return text
     if (partial == true || p.chunks != null) {
@@ -766,6 +778,8 @@ class MaMusicClient(
   private companion object {
     const val SCHEMA_2_10 = 65
     const val SCHEMA_2_11 = 133
+    /** 2.11 sends a page as one message with larger items; 500 of them can pass the message limit. */
+    const val PAGE_2_11 = 200
     const val TESTED_SERVER_VERSION = "2.10.7"
   }
 

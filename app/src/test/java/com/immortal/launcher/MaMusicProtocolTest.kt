@@ -461,6 +461,48 @@ class MaMusicProtocolTest {
     assertTrue(bounded.title.length <= 1024)
   }
 
+  @Test fun aNegativeFractionIsRefusedAndALengthBelowAMillisecondIsUnknown() {
+    failed(MaMusicProtocol.parseQueue(reply(
+        queue211().put("current_item", item211().put("duration", -0.5)))))
+    for (duration in listOf(0.0, 0.0004)) {
+      val entry = item211().put("duration", duration)
+      val snapshot = selection(listOf(player211()), queue211().put("current_item", entry), listOf(entry)).snapshot
+      assertEquals(MusicConnection.READY, snapshot.connection)
+      assertEquals("item-1", snapshot.track?.id)
+      assertNull("$duration", snapshot.track?.durationMs)
+      assertNull("$duration", snapshot.queue.single().durationMs)
+      assertFalse("$duration", snapshot.can(MusicCommand.SEEK))
+    }
+  }
+
+  @Test fun aPageOfALongQueueAlwaysHasTheCurrentSong() {
+    fun offset(count: Int, index: Int?, limit: Int): Int {
+      val parsed = MaMusicProtocol.parseQueue(reply(queue().put("items", count)
+          .put("current_index", index ?: JSONObject.NULL))) as MaMusicProtocol.Reply.Success
+      return MaMusicProtocol.queuePageOffset(parsed.value!!, limit)
+    }
+    assertEquals(0, offset(640, null, 200))
+    assertEquals(0, offset(150, 149, 200))
+    assertEquals(250, offset(640, 300, 200))
+    assertEquals(440, offset(640, 639, 200))
+    for (index in 0 until 640) {
+      val start = offset(640, index, 200)
+      assertTrue("$index", index in start until start + 200 && start + 200 <= 640)
+    }
+  }
+
+  @Test fun onlyAnUnambiguousFormerIdIsReportedAsRenamed() {
+    fun renamed(vararg players: JSONObject): String? {
+      val selected = selection(players.toList(), queue211(), listOf(item211()))
+      assertEquals(MusicConnection.READY, selected.snapshot.connection)
+      return selected.renamedPlayerId
+    }
+    fun former(id: String): JSONObject = player211(id).put("legacy_ids", JSONArray(listOf("family")))
+    assertEquals("kept", renamed(player211("other"), former("kept")))
+    assertNull(renamed(former("kept"), player211()))
+    assertNull(renamed(former("kept"), former("second")))
+  }
+
   @Test fun commandPayloadsUseTheExactReleasedQueueSchemaAndRefuseBadArguments() {
     val selected = selection(q = queue().put("current_index", 1).put("elapsed_time", 8)
         .put("items", 3))

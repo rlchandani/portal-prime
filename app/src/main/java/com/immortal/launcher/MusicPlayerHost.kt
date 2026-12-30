@@ -95,6 +95,14 @@ internal class MusicPlayerController(context: Context) {
     store.publish(generation, next.copy(presentationRevision = sourceRevision))
   }
 
+  private fun publishSelection(selected: MaMusicProtocol.Selection) {
+    val config = maConfig
+    val renamed = selected.renamedPlayerId
+    // With the new id saved, the next selection is an exact match, so this happens once.
+    if (config != null && renamed != null && saveRenamedMusicPlayer(context, config, renamed)) reconcileConnection()
+    else publishSnapshot(selected.snapshot)
+  }
+
   private fun reloadConnection() {
     val saved = synchronized(com.immortal.launcher.settings.SettingsDomains.immortal) {
       ImmortalSettings.load(context)
@@ -104,8 +112,7 @@ internal class MusicPlayerController(context: Context) {
       publishLocal()
       return
     }
-    val config = MaMusicClient.Config(saved.snapcastHost, saved.maPort,
-        saved.maApiToken, saved.maPlayerId)
+    val config = musicAssistantConfig(saved)
     if (config == maConfig && ma != null) return
     selectSource(config.sourceId)
     if (ma == null) {
@@ -113,7 +120,7 @@ internal class MusicPlayerController(context: Context) {
       client = MaMusicClient(onSelection = { epoch, selected ->
         main.post {
           if (attached && ma === client && epoch == maGeneration)
-            publishSnapshot(selected.snapshot)
+            publishSelection(selected)
         }
       }, onConnection = { epoch, connection ->
         main.post {
@@ -238,6 +245,23 @@ internal class MusicPlayerController(context: Context) {
     return true
   }
 }
+
+private fun musicAssistantConfig(saved: ImmortalSettings.Settings) = MaMusicClient.Config(
+    saved.snapcastHost, saved.maPort, saved.maApiToken, saved.maPlayerId)
+
+/**
+ * Follows a player to its new id, only while [config] is still what is saved. It writes the setting
+ * directly: the registry's Apply also starts the audio service again, which nobody asked for here.
+ */
+internal fun saveRenamedMusicPlayer(context: Context, config: MaMusicClient.Config, playerId: String): Boolean =
+    synchronized(com.immortal.launcher.settings.SettingsDomains.immortal) {
+      val current = musicAssistantConfig(ImmortalSettings.load(context)) == config
+      if (!current || playerId.isBlank() || playerId.length > 256 || playerId.any { it !in ' '..'~' }) false
+      else {
+        ImmortalSettings.setMaPlayerId(context, playerId)
+        true
+      }
+    }
 
 /** Collect here so playback updates do not invalidate Home's widget/layout composition. */
 @Composable
