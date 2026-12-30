@@ -113,6 +113,55 @@ class AlarmOverwriteTest {
     assertEquals(following, alarm()!!.atMs)
   }
 
+  private val corrupt = "<map>\n<int name=hour value=7 />\n</map>\n"
+
+  /** Whole, but Android can't make sense of it: it reads as empty at every start. */
+  @Test fun aCorruptFileIsReplacedOnlyAfterARestartAndACopyStays() = device.use {
+    start(on = false)
+    SunriseConfig.save(context, SunriseConfig.unread().copy(enabled = false))
+    val names = listOf(AlarmConfig.PREFS, MoreAlarms.PREFS, SunriseConfig.PREFS)
+    for (name in names) damageFile(name, corrupt)
+    repeat(2) {
+      assertThrows(AlarmsUnreadableException::class.java) { AlarmConfig.setEnabled(context, true) }
+      assertFalse(addOtherAlarm(context, wanted))
+      assertThrows(AlarmsUnreadableException::class.java) { SunriseConfig.setEnabled(context, true) }
+    }
+    reboot()
+    AlarmScheduler.recover(context)
+    AlarmConfig.setEnabled(context, true)
+    assertTrue(addOtherAlarm(context, wanted))
+    SunriseConfig.setEnabled(context, true)
+    assertTrue(AlarmConfig.load(context).enabled && SunriseConfig.load(context).enabled)
+    reboot()
+    AlarmScheduler.recover(context)
+    for (name in names) assertEquals(name, corrupt, UnreadableFiles.copy(context, name).readText())
+  }
+
+  @Test fun aFileThatReadsAgainAfterARestartIsStillProtectedTheNextTime() = device.use {
+    start(on = false)
+    readsEmpty(AlarmConfig.PREFS)
+    assertThrows(AlarmsUnreadableException::class.java) { AlarmConfig.setEnabled(context, true) }
+    put(AlarmConfig.PREFS, "enabled" to false, "hour" to 7)
+    reboot()
+    AlarmScheduler.recover(context)
+    assertFalse(UnreadableFiles.copy(context, AlarmConfig.PREFS).exists())
+    readsEmpty(AlarmConfig.PREFS)
+    reboot()
+    assertThrows(AlarmsUnreadableException::class.java) { AlarmConfig.setEnabled(context, true) }
+  }
+
+  @Test fun aCorruptFileOfArmedAlarmsIsSavedAgainFromTheLedgerAfterASecondStart() = device.use {
+    start()
+    for (name in listOf(AlarmConfig.PREFS, MoreAlarms.PREFS)) damageFile(name, corrupt)
+    for (start in 1..2) {
+      reboot()
+      AlarmScheduler.recover(context)
+      assertEquals("$start", start == 2, AlarmConfig.load(context) == daily)
+      assertEquals("$start", start == 2, MoreAlarms.load(context) == listOf(MoreAlarms.Alarm(1, daily)))
+      for (id in 0..1) assertEquals("$start $id", first, alarm(id)!!.atMs)
+    }
+  }
+
   @Test fun aNewPortalAndAFileLostForGoodTakeAlarms() {
     for (lost in listOf(false, true)) AlarmTestDevice().use {
       if (lost) {
