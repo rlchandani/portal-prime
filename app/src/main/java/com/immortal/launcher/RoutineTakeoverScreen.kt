@@ -62,7 +62,11 @@ internal fun RoutineTakeover(screen: RoutineScreen, kids: List<RoutineKid>, nowM
         top = RoutineTakeoverLayout.TOP_DP.dp, bottom = RoutineTakeoverLayout.BOTTOM_DP.dp)) {
       if (upright) UprightHeader(screen, kids, nowMs) else TopRow(screen, kids, nowMs)
       Spacer(Modifier.height(24.dp))
-      TimeBar(line, upright)
+      // Upright the tabs stand where the chime's text would be: it covers the time bar instead, wherever that is.
+      Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        Column { TimeBar(line, upright) }
+        if (upright) screen.chime?.let { ChimeBubble(it, screen.quiet, Modifier) }
+      }
       Spacer(Modifier.height(if (upright) 24.dp else 44.dp))
       CardGrid(r, ticked, screen.lastTick, upright, Modifier.weight(1f)) { RoutineEngine.tick(it, kid) }
       Spacer(Modifier.height(24.dp))
@@ -74,7 +78,9 @@ internal fun RoutineTakeover(screen: RoutineScreen, kids: List<RoutineKid>, nowM
           end = RoutineTakeoverLayout.SIDE_DP.dp,
           bottom = (RoutineTakeoverLayout.BOTTOM_DP + RoutineTakeoverLayout.FOOTER_DP + 12).dp))
     }
-    screen.chime?.let { ChimeBubble(it, screen.quiet, Modifier.align(Alignment.TopCenter)) }
+    if (!upright) screen.chime?.let {
+      ChimeBubble(it, screen.quiet, Modifier.align(Alignment.TopCenter).padding(top = 150.dp))
+    }
     screen.kidCheer?.let { KidCheer(r, screen.run, it, kids) }
   }
 }
@@ -339,7 +345,7 @@ private fun HoldToClose(onHint: (String?) -> Unit) {
 @Composable
 private fun ChimeBubble(text: String, quiet: Boolean, modifier: Modifier) {
   Text(if (quiet) "Quiet hours, no chime" else "Chime: “$text”", color = RoutineColors.Text, fontSize = 28.sp,
-      modifier = modifier.padding(top = 150.dp).clip(RoundedCornerShape(40.dp)).background(RoutineColors.Sheet)
+      modifier = modifier.clip(RoundedCornerShape(40.dp)).background(RoutineColors.Sheet)
           .border(1.dp, RoutineColors.Border, RoundedCornerShape(40.dp)).padding(horizontal = 34.dp, vertical = 20.dp))
 }
 

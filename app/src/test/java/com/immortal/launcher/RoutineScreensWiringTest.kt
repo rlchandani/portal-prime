@@ -1,0 +1,37 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+package com.immortal.launcher
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The routine screens need a display to run, so only their text can tell that they use the tested rules. */
+class RoutineScreensWiringTest {
+  private fun source(name: String, set: String = "main"): String {
+    val rel = "src/$set/java/com/immortal/launcher/$name"
+    return listOf(File(rel), File("app/$rel")).first { it.exists() }.readText()
+  }
+
+  /** The text of one top-level function, on one line with single spaces. */
+  private fun function(source: String, name: String): String {
+    val start = source.indexOf("fun $name(")
+    assertTrue("$name is gone", start >= 0)
+    return source.substring(start, source.indexOf("\n}", start)).replace(Regex("\\s+"), " ")
+  }
+
+  private fun assertHas(text: String, vararg parts: String) = parts.forEach { assertTrue("missing: $it", it in text) }
+
+  @Test fun uprightTheChimeCoversTheTimeBarAndNotTheChildrensTabs() {
+    val takeover = function(source("RoutineTakeoverScreen.kt"), "RoutineTakeover")
+    assertHas(takeover,
+        "Column { TimeBar(line, upright) } if (upright) screen.chime?.let { ChimeBubble(it, screen.quiet, Modifier) }",
+        "if (!upright) screen.chime?.let { ChimeBubble(it, screen.quiet, Modifier.align(Alignment.TopCenter).padding(top = 150.dp)) }")
+    assertEquals("one bubble per layout", 2, Regex("ChimeBubble\\(").findAll(takeover).count())
+  }
+}
