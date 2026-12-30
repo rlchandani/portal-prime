@@ -30,10 +30,12 @@ internal object HaDashboardGuard {
 
   /**
    * What [decide] goes by: the household's settings, the big scenes confirmed once anywhere, the scenes without a member
-   * list confirmed on this page ([approves]), and the car Control Center found.
+   * list confirmed on this page ([approves]), the car Control Center found, and the members of a scene or group that were
+   * looked up without an answer ([unread]): each of those makes it ask.
    */
   data class Rules(val settings: ControlCenterConfig.Settings, val scenesSeen: Set<String> = emptySet(),
-      val car: CcTeslaIds = CcTeslaIds.NONE, val approved: Set<String> = emptySet())
+      val car: CcTeslaIds = CcTeslaIds.NONE, val approved: Set<String> = emptySet(),
+      val unread: Set<String> = emptySet())
 
   /** [house] without what kids mode hides on this Portal. */
   fun visible(house: HaDashboardApi.House, s: ControlCenterConfig.Settings): HaDashboardApi.House =
@@ -127,7 +129,8 @@ internal object HaDashboardGuard {
     val known = house?.areas.orEmpty().flatMap { it.details }.associateBy { it.entityId }
     val members = ids.orEmpty().map { known[it] ?: bare(it) }
     if (members.any { forbidden(it, riskyCall(it, r.car), r.settings) }) return Verdict.Refuse(KIDS)
-    val asking = members.filter { guarded(it, r.car) || it.domain == "group" || it.domain == "cover" && it.entityId !in known }
+    val asking = members.filter { guarded(it, r.car) || it.entityId in r.unread || it.domain == "group" ||
+        it.domain == "cover" && it.entityId !in known }
     val e = CcEntity(action.id, "", mapOf("friendly_name" to action.name, "entity_id" to ids.orEmpty()))
     val call = CcCalls.run(e)
     val clear = ids != null || action.id in r.approved
@@ -155,7 +158,8 @@ internal object HaDashboardGuard {
   fun group(action: Action.Tap, members: List<String>?, known: Map<String, HaDashboardApi.Detail>, r: Rules): Verdict {
     val all = members.orEmpty().map { known[it] ?: bare(it) }
     if (all.any { forbidden(it, riskyCall(it, r.car), r.settings) }) return Verdict.Refuse(KIDS)
-    val asking = all.filter { guarded(it, r.car) || it.domain !in HARMLESS && !(it.domain == "cover" && it.entityId in known) }
+    val asking = all.filter { guarded(it, r.car) || it.entityId in r.unread ||
+        it.domain !in HARMLESS && !(it.domain == "cover" && it.entityId in known) }
     if (members != null && asking.isEmpty()) return Verdict.Send(action)
     if (r.settings.kids) return Verdict.Refuse(KIDS)
     val verb = when {
@@ -184,7 +188,9 @@ internal object HaDashboardGuard {
       when (d.domain) {
         "lock" -> "locks or unlocks ${d.friendlyName}"
         "cover" -> "opens or closes ${d.friendlyName}"
-        "switch", "valve" -> "controls the water"
+        "valve" -> "controls the water"
+        // The only switch that asks by itself is the water main; another one is here because nobody could read it.
+        "switch" -> if (guarded(d, CcTeslaIds.NONE)) "controls the water" else "changes ${d.friendlyName}"
         "alarm_control_panel" -> "changes the alarm"
         else -> "changes ${d.friendlyName}"
       }
