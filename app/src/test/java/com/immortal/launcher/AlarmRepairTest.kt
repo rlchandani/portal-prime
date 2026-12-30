@@ -397,12 +397,14 @@ class AlarmRepairTest {
     assertEquals("the main alarm has its own file", daily, AlarmConfig.load(context))
   }
 
-  @Test fun aTimeSavedOverTheDamageIsNotOverwritten() = device.use {
+  @Test fun aTimeIsNotSavedOverTheDamageAndTheRepairBringsTheAlarmBack() = device.use {
     start(); damage()
-    AlarmConfig.setHour(context, (daily.hour + 5) % 24)
+    val refused = runCatching { AlarmConfig.setHour(context, (daily.hour + 5) % 24) }.exceptionOrNull()
+    assertTrue("$refused", refused is AlarmsUnreadableException)
+    assertEquals("nothing written", 0, prefs(AlarmConfig.PREFS).writeCount)
     restart()
-    assertEquals((daily.hour + 5) % 24, AlarmConfig.load(context).hour)
-    assertEquals(1, prefs(AlarmConfig.PREFS).writeCount)
+    assertEquals(daily, AlarmConfig.load(context))
+    assertEquals("only the repair", 1, prefs(AlarmConfig.PREFS).writeCount)
     assertEquals("armed as before", first, alarm()!!.atMs)
   }
 
