@@ -40,6 +40,18 @@ class HomeTouchRenewalTest {
     assertEquals(2, renewals)
   }
 
+  @Test fun anUnbrokenLongGestureRenewsEveryTenSeconds() {
+    val touches = touches()
+    touches.onTouch(MotionEvent.ACTION_DOWN)
+    repeat(350) { // 35 seconds, ten moves a second
+      clockNs += 100_000_000
+      touches.onTouch(MotionEvent.ACTION_MOVE)
+    }
+    assertEquals("the finger down, then after 10, 20 and 30 seconds", 4, renewals)
+    touches.onTouch(MotionEvent.ACTION_UP)
+    assertEquals(5, renewals)
+  }
+
   @Test fun aGestureTakenAwayRenewsAtItsEndToo() {
     touches().swipe(MotionEvent.ACTION_CANCEL)
     assertEquals(2, renewals)
