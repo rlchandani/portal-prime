@@ -60,6 +60,7 @@ internal object Calling {
         ?.takeIf { it.to == selfId(ctx) && it.newcomer.deviceId != it.to }
         ?.let { dispatch(CallEvent.RemoteJoin(it.id, m.from, it.newcomer, now(), CallingConfig.load(ctx).groupsOn)) } }
     main.post { announce(c, ask = true) }
+    CallRinger.keepReady(c)
   }
 
   fun selfId(context: Context): String? = DinnerCall.selfId(context)
