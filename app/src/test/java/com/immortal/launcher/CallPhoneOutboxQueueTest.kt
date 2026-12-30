@@ -9,9 +9,12 @@ package com.immortal.launcher
 import android.content.Context
 import android.util.Log
 import java.io.File
+import java.io.IOException
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -50,6 +53,30 @@ class CallPhoneOutboxQueueTest {
   private fun take(): File = File(folder.root, "take.mp4").apply { writeBytes(ByteArray(plain) { 3 }) }
 
   private fun sealed(m: PhoneOutMessage): File = File(CallPhoneOutbox.dir(context), m.id + ".hpt")
+
+  @Test fun anIndexThatCannotBeWrittenIsAFailureAndLeavesNothingOfTheMessage() {
+    val old = message(1)
+    val expired = message(2, at = now - PhoneOutbox.KEEP_MS)
+    val dir = CallPhoneOutbox.dir(context)
+    val index = File(dir, "index.json")
+    for (m in listOf(old, expired)) sealed(m).writeText("seal")
+    index.writeText(PhoneOutbox.encode(listOf(old, expired)))
+    File(dir, "clock").writeText("$now 0") // no jump since
+    assertEquals(listOf(old, expired), CallPhoneOutbox.list(context))
+    index.delete()
+    File(index, "full").mkdirs() // a folder in the way: the rename fails
+    val new = message(3, at = now + 60_000L)
+    assertThrows(IOException::class.java) { CallPhoneOutbox.enqueue(context, key, take(), new) }
+    assertEquals(listOf(old, expired), CallPhoneOutbox.list(context))
+    assertTrue(sealed(old).exists() && sealed(expired).exists())
+    assertFalse(sealed(new).exists() || File(dir, new.id + ".part").exists())
+
+    index.deleteRecursively()
+    assertNull(CallPhoneOutbox.enqueue(context, key, take(), new))
+    restart()
+    assertEquals(listOf(old, new), CallPhoneOutbox.list(context))
+    assertFalse("Past its week", sealed(expired).exists())
+  }
 
   @Test fun aPruneAtAnyMomentOfTheQueueingDeletesNothing() {
     val m = message(1)

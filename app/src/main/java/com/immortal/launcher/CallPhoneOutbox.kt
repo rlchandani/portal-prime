@@ -179,7 +179,14 @@ internal object CallPhoneOutbox {
         if (!part.renameTo(sealed)) throw java.io.IOException("rename failed")
         val waiting = loadLocked(c) + m // before the look: a damaged index is found here
         val look = index.look(dir(c), m.atMs)
-        saveLocked(c, PhoneOutbox.prune(waiting, m.atMs, look.lastMs), m.atMs, look)
+        val next = PhoneOutbox.prune(waiting, m.atMs, look.lastMs)
+        // The index first: without its row the message would be gone after a restart, and its sender must know.
+        if (!write(c, next)) {
+          sealed.delete()
+          throw java.io.IOException("phone outbox index not saved")
+        }
+        show(c, next)
+        index.looked(dir(c), m.atMs, look, next.maxOfOrNull { it.uncountedMs } ?: 0L, rowsSaved = true)
       }
       return null
     } finally {
@@ -225,10 +232,19 @@ internal object CallPhoneOutbox {
     index.looked(dir(c), nowMs, look, list.maxOfOrNull { it.uncountedMs } ?: 0L, saved)
   }
 
+  /** Collected or expired: that counts here even while the index can't be written. */
   private fun saveLocked(c: Context, list: List<PhoneOutMessage>): Boolean {
+    show(c, list)
+    return write(c, list)
+  }
+
+  private fun show(c: Context, list: List<PhoneOutMessage>) {
     val ids = list.mapTo(HashSet()) { it.id }
     cache.orEmpty().filterNot { it.id in ids }.forEach { file(c, it.id)?.delete() }
     cache = list
+  }
+
+  private fun write(c: Context, list: List<PhoneOutMessage>): Boolean {
     if (!index.mayWrite(dir(c))) return false
     return runCatching { SealedIndex.replace(File(dir(c), INDEX), PhoneOutbox.encode(list)) }
         .onFailure { Log.w(TAG, "phone outbox index not saved: ${it.javaClass.simpleName}") }.isSuccess
