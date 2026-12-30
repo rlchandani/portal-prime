@@ -44,7 +44,7 @@ internal object HomeNoteStore {
 
   /** Once per start, before anything is saved over what [prefs] hold. */
   internal fun saved(prefs: SharedPreferences): HomeNotes {
-    SavedRows.keepDamagedText(prefs, KEY, "HomeNotes", HomeNotes::read)
+    SavedRows.keepDamagedText(prefs, KEY, "HomeNotes", { HomeNotes.read(it) })
     return HomeNotes.fromJson(prefs.getString(KEY, null))
   }
 

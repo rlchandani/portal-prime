@@ -100,9 +100,9 @@ internal object HomeRoutines {
   fun decode(raw: String?): List<HomeRoutine> = read(raw).rows.take(MAX_ROUTINES)
 
   /** Every routine that can be read; a damaged entry costs only itself. */
-  private fun read(raw: String?): SavedRows.Read<HomeRoutine> = SavedRows.read(raw) { o ->
-    val name = o.optString("name").trim().take(MAX_NAME).ifEmpty { return@read null }
-    val stepsJson = o.optJSONArray("steps") ?: return@read null
+  private fun read(raw: String?): SavedRows.Read<HomeRoutine> = SavedRows.read(raw) row@{ o ->
+    val name = o.optString("name").trim().take(MAX_NAME).ifEmpty { return@row null }
+    val stepsJson = o.optJSONArray("steps") ?: return@row null
     val steps = (0 until stepsJson.length()).mapNotNull { j ->
       when (val s = stepsJson.optString(j)) {
         "#$QUIET" -> RoutineStep.Quiet

@@ -100,9 +100,9 @@ internal object CallPeerCodec {
   fun decode(raw: String?): List<CallPeer> = read(raw).rows.distinctBy { it.id }.take(CallPeers.CAPACITY)
 
   /** Every room that can be read; a damaged entry costs only itself. */
-  fun read(raw: String?): SavedRows.Read<CallPeer> = SavedRows.read(raw) { o ->
-    val id = o.optString("id").takeIf(DinnerWire::isDeviceId) ?: return@read null
-    val name = DinnerWire.cleanName(o.optString("n")) ?: return@read null
+  fun read(raw: String?): SavedRows.Read<CallPeer> = SavedRows.read(raw) row@{ o ->
+    val id = o.optString("id").takeIf(DinnerWire::isDeviceId) ?: return@row null
+    val name = DinnerWire.cleanName(o.optString("n")) ?: return@row null
     val host = o.optString("h").takeIf(HouseholdListPeerAuth::isPrivateLan)
     val port = o.optInt("pt", 0).takeIf { it in 1..65535 }
     CallPeer(id, name, o.optLong("s", 0L), o.optBoolean("c"), o.optBoolean("q"), o.optBoolean("rc", true),
