@@ -135,4 +135,21 @@ class FleetManifestTest {
     assertNull(FleetConfig.retireManifest(p.context, now))
     assertFalse(manifest.exists())
   }
+
+  @Test fun aSetupFileThatCannotBeReadIsKeptUntilItCan() {
+    val file = File(external, "fleet/provision.json")
+    val p = prefs("name" to "Den")
+    for (raw in listOf("", "{\"enabled\":tr", "{\"name\":\"Kitchen\",\"enabled\":\"perhaps\"}")) {
+      file.writeText(raw)
+      assertFalse(raw, FleetConfig.applyPendingProvisioning(p.context))
+      assertEquals(raw, file.readText())
+      assertEquals("Nothing of it is applied", "Den", FleetConfig.name(p.context))
+      assertFalse(FleetConfig.isEnabled(p.context))
+    }
+    file.writeText("{\"name\":\"Kitchen\",\"enabled\":true}")
+    assertTrue(FleetConfig.applyPendingProvisioning(p.context))
+    assertFalse(file.exists())
+    assertEquals("Kitchen", FleetConfig.name(p.context))
+    assertTrue(FleetConfig.isEnabled(p.context))
+  }
 }
