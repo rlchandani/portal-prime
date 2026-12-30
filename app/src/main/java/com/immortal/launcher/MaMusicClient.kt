@@ -18,9 +18,10 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 /**
- * Persistent authenticated Music Assistant client for API schema 65, tested with server 2.10.7.
- * The schema number decides: another server version with the same schema is accepted and reported
- * once through onUntestedServer, another schema or a greeting without a version is refused.
+ * Persistent authenticated Music Assistant client for API schemas 65 (server 2.10) and 133
+ * (server 2.11), tested with server 2.10.7. The schema number decides: another server version with
+ * one of these schemas is accepted and reported once through onUntestedServer. Every other schema,
+ * also one in between (betas nobody checked), or a greeting without a version is refused.
  * MaMusicProtocol still checks every reply. Providers (including YouTube Music)
  * and their credentials remain on the server. No Android APIs, logs, or preference access.
  *
@@ -152,6 +153,7 @@ class MaMusicClient(
   private var epoch: Epoch? = null // below: worker-owned state
   private var sessionConfig: Config? = null
   private var helloVerified = false
+  private var schema = SCHEMA_2_10
   private var reportedVersion: String? = null
   private var authenticated = false
   private var blocked = false
@@ -485,10 +487,12 @@ class MaMusicClient(
     if (messageId == null) {
       if (envelope.has("server_version")) {
         val version = envelope.opt("server_version") as? String
-        if (version.isNullOrBlank() || envelope.opt("schema_version") != SUPPORTED_SCHEMA) {
+        val offered = envelope.opt("schema_version") as? Int
+        if (version.isNullOrBlank() || offered == null || (offered != SCHEMA_2_10 && offered != SCHEMA_2_11)) {
           disconnect(MusicConnection.INCOMPATIBLE, "Music Assistant server version is unsupported", true)
         } else {
           helloVerified = true
+          schema = offered
           reportUntested(e, version)
         }
       } else if (authenticated) event(envelope)
@@ -534,7 +538,8 @@ class MaMusicClient(
         val refresh = refreshing ?: return
         refresh.players = MaMusicProtocol.parsePlayers(complete, p.id)
         if (refresh.players is MaMusicProtocol.Reply.Success) lastValidatedAt = elapsedMs()
-        val provisional = MaMusicProtocol.select(e.config.sourceId, refresh.players!!)
+        val provisional = MaMusicProtocol.select(e.config.sourceId, refresh.players!!,
+            unknownLeaderIsIgnored = schema == SCHEMA_2_11)
         if (provisional.snapshot.connection != MusicConnection.READY) finish(provisional)
         else send(Kind.QUEUE, MaMusicProtocol.activeQueueCommand(nextId(), e.config.sourceId))
       }
@@ -545,7 +550,7 @@ class MaMusicClient(
         val q = (refresh.queue as? MaMusicProtocol.Reply.Success)?.value
         if (refresh.progressOnly || q == null || refresh.queue is MaMusicProtocol.Reply.Failure) {
           finish(MaMusicProtocol.select(e.config.sourceId, refresh.players!!, refresh.queue,
-              if (q == null) null else refresh.items, elapsedMs(), unixMs()))
+              if (q == null) null else refresh.items, elapsedMs(), unixMs(), schema == SCHEMA_2_11))
         } else send(Kind.ITEMS, MaMusicProtocol.queueItemsCommand(nextId(), q.queueId, limit = 500))
       }
       Kind.ITEMS -> {
@@ -554,7 +559,7 @@ class MaMusicClient(
         refresh.items = MaMusicProtocol.parseQueueItems(complete, q.queueId, p.id)
         if (refresh.items is MaMusicProtocol.Reply.Success) lastValidatedAt = elapsedMs()
         finish(MaMusicProtocol.select(e.config.sourceId, refresh.players!!, refresh.queue, refresh.items,
-            elapsedMs(), unixMs()))
+            elapsedMs(), unixMs(), schema == SCHEMA_2_11))
       }
       Kind.LIVENESS -> when (val reply = MaMusicProtocol.parsePlayers(complete, p.id)) {
         is MaMusicProtocol.Reply.Failure -> disconnect(reply.connection, reply.problem, true)
@@ -632,7 +637,8 @@ class MaMusicClient(
     val objectId = event.opt("object_id") as? String ?: return
     val selected = selection
     val observedControl = selected?.controlPlayer ?: refreshing?.players?.let {
-      MaMusicProtocol.select(epoch?.config?.sourceId.orEmpty(), it).controlPlayer
+      MaMusicProtocol.select(epoch?.config?.sourceId.orEmpty(), it,
+          unknownLeaderIsIgnored = schema == SCHEMA_2_11).controlPlayer
     }
     val observedQueue = selected?.queueId
         ?: (refreshing?.queue as? MaMusicProtocol.Reply.Success)?.value?.queueId
@@ -758,7 +764,8 @@ class MaMusicClient(
   } catch (_: Exception) { null }
 
   private companion object {
-    const val SUPPORTED_SCHEMA = 65
+    const val SCHEMA_2_10 = 65
+    const val SCHEMA_2_11 = 133
     const val TESTED_SERVER_VERSION = "2.10.7"
   }
 

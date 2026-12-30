@@ -787,7 +787,7 @@ private fun MusicNotice(snapshot: MusicPlayerSnapshot) {
   }
 }
 
-private fun musicNoticeText(snapshot: MusicPlayerSnapshot): Pair<String, String>? = when {
+internal fun musicNoticeText(snapshot: MusicPlayerSnapshot): Pair<String, String>? = when {
   snapshot.audioOwnedByOther -> "Playback restricted" to
       "Starting or repositioning music is unavailable during this interruption. " +
           "Pause, volume, player selection and browsing remain available where supported."
@@ -800,7 +800,7 @@ private fun musicNoticeText(snapshot: MusicPlayerSnapshot): Pair<String, String>
   snapshot.connection == MusicConnection.AUTH_REQUIRED -> "Music authorization required" to
       "Open Music settings to authorize the connection."
   snapshot.connection == MusicConnection.INCOMPATIBLE -> "Music server is incompatible" to
-      "Check the supported server version in Music settings."
+      "Update Hearthpane or Music Assistant, then close and reopen music."
   snapshot.track != null && musicCoherentTrack(snapshot) == null -> "Waiting for track details" to
       "The player has not supplied matching track information."
   else -> null

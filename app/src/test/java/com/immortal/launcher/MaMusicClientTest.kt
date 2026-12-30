@@ -369,6 +369,34 @@ class MaMusicClientTest {
     } finally { client.close() }
   }
 
+  @Test fun server211ConnectsAndIgnoresALeaderItDoesNotKnow() {
+    val fake = Fake().apply {
+      greeting = """{"server_id":"fixture","server_version":"2.11.3","schema_version":133,""" +
+          """"min_supported_schema_version":28,"unsupported_install":false,"dev_mode":false}"""
+    }
+    val seen = Seen(); val client = client(fake, seen)
+    try {
+      client.config(config()); auth(fake)
+      fake.reply(fake.next("players/all"), JSONArray().put(player().put("synced_to", "unknown-device")))
+      fake.reply(fake.next("player_queues/get_active_queue"),
+          queue().put("current_item", item().put("duration", 213.5)))
+      fake.reply(fake.next("player_queues/items"), JSONArray().put(item().put("duration", 213.5)))
+      val snapshot = seen.ready().second.snapshot
+      assertEquals(213_500L, snapshot.track?.durationMs)
+      assertEquals("ma:family", snapshot.controlPlayerId)
+    } finally { client.close() }
+  }
+
+  @Test fun server210StillRefusesALeaderThatIsNotListed() {
+    val fake = Fake(); val seen = Seen(); val client = client(fake, seen)
+    try {
+      client.config(config()); auth(fake)
+      fake.reply(fake.next("players/all"), JSONArray().put(player().put("synced_to", "unknown-device")))
+      assertEquals(MusicConnection.INCOMPATIBLE,
+          seen.selections.poll(2, TimeUnit.SECONDS)!!.second.snapshot.connection)
+    } finally { client.close() }
+  }
+
   @Test fun theTestedServerVersionIsNotReported() {
     val fake = Fake(); val seen = Seen(); val reported = CopyOnWriteArrayList<String>()
     val client = client(fake, seen) { reported.add(it) }
@@ -396,6 +424,9 @@ class MaMusicClientTest {
         """{"server_version":"2.10.7","schema_version":64}""",
         """{"server_version":"2.10.7","schema_version":66}""",
         """{"server_version":"2.10.8","schema_version":66}""",
+        """{"server_version":"2.11.0b1","schema_version":132}""",
+        """{"server_version":"2.12.0","schema_version":134}""",
+        """{"server_version":"2.11.3","schema_version":"133"}""",
         """{"server_version":"2.10.8"}""",
         """{"server_version":"","schema_version":65}""",
         """{"server_version":" ","schema_version":65}""",

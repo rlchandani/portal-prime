@@ -51,12 +51,12 @@ browser and destroys its instance when closed.
 
 ## Current compatibility and recommendation
 
-The current `MaMusicClient.kt` greeting check accepts only **2.10.7 / schema65**.
-Official MA documentation now advertises **2.10.9**. A 2.10.9 greeting would be
-rejected by that exact version check even if its schema were 65. Its actual API
-schema and adapter compatibility have not been inspected. Do not install the
-latest server and promise that it works with this client, or weaken the guard
-without protocol evidence.
+The `MaMusicClient.kt` greeting check goes by the API schema and accepts exactly
+**65** (server 2.10.7 to 2.10.16) and **133** (server 2.11.0 to 2.11.3). The
+published source of both was read for every command, event and field the client
+uses (2026-12-30). Every other schema is refused, also the betas in between. Only
+2.10.7 has been used with a real server. Do not promise a newer server or widen
+the guard without the same check.
 
 For the full approved native experience, a standalone server outside HA remains
 the best architectural fit. Its host and account dependencies still need to be

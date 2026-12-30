@@ -13,12 +13,19 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 /**
- * Pure, bounded adapter for MA 2.10.7 (schema 65, music-assistant-models 1.1.205).
+ * Pure, bounded adapter for two API schemas of Music Assistant, checked against their source:
+ * 65 (server 2.10.7 to 2.10.16, music-assistant-models 1.1.205) and 133 (server 2.11.0 to 2.11.3,
+ * models 1.1.264). The commands used here are the same in both. In 133 a duration can be a fraction
+ * of a second, a merged player lists its former ids in legacy_ids, and synced_to can name a leader
+ * the server does not know.
  *
  * Contract sources:
  * https://github.com/music-assistant/server/blob/2.10.7/music_assistant/controllers/players/controller.py
  * https://github.com/music-assistant/server/blob/2.10.7/music_assistant/controllers/player_queues/controller.py
  * https://pypi.org/project/music-assistant-models/1.1.205/
+ * https://github.com/music-assistant/server/tree/2.11.3/music_assistant/controllers/players
+ * https://github.com/music-assistant/server/blob/2.11.3/music_assistant/controllers/player_queues/controller.py
+ * https://pypi.org/project/music-assistant-models/1.1.264.post1/
  *
  * A transport owns authentication, request correlation, partial-message assembly and refreshes.
  * This adapter never connects, stores credentials, changes state on an acknowledgement, or
@@ -87,6 +94,7 @@ object MaMusicProtocol {
       val media: Media?,
       val elapsedUpdatedUnixMs: Long?,
       val providerId: String? = null,
+      val legacyIds: Set<String> = emptySet(),
   ) {
     internal val canSetVolume: Boolean
       get() = available && "volume_set" in features && volumeControl != "none"
@@ -211,6 +219,8 @@ object MaMusicProtocol {
    * Authentication acknowledgements and socket hellos cannot make this selection READY.
    * Supply both observation clocks for corrected position; without Unix time the server's
    * reported position is retained. The shared snapshot currently extrapolates only at 1x.
+   * With [unknownLeaderIsIgnored] a leader that is not in the player list is skipped, as the
+   * server does from schema 133 on; otherwise it is refused.
    */
   fun select(
       sourceId: String,
@@ -219,6 +229,7 @@ object MaMusicProtocol {
       items: Reply<QueueItems>? = null,
       observedAtElapsedMs: Long = 0,
       observedAtUnixMs: Long? = null,
+      unknownLeaderIsIgnored: Boolean = false,
   ): Selection {
     fun fail(connection: MusicConnection, problem: String) = Selection(
         MusicPlayerSnapshot(connection = connection, sourceId = sourceId, problem = problem))
@@ -230,7 +241,7 @@ object MaMusicProtocol {
     val list = (players as Reply.Success).value.asSequence()
         .distinctBy { it.playerId }.take(MAX_ROOMS).toList()
     val byId = list.associateBy { it.playerId }
-    val selected = byId[rawId]
+    val selected = byId[rawId] ?: list.firstOrNull { rawId in it.legacyIds }
         ?: return fail(MusicConnection.OFFLINE, "Music Assistant player is unavailable")
     if (!selected.available) return fail(MusicConnection.OFFLINE, "Music Assistant player is unavailable")
     var control = selected
@@ -240,9 +251,11 @@ object MaMusicProtocol {
         return fail(MusicConnection.INCOMPATIBLE, "Invalid Music Assistant group")
       }
       // Matches the released server's get_active_queue redirect ordering.
-      val leader = control.syncedTo?.takeIf { it != control.playerId }
-          ?: control.activeGroup?.takeIf { it != control.playerId } ?: break
-      control = byId[leader]
+      val leaders = listOfNotNull(control.syncedTo, control.activeGroup).filter { it != control.playerId }
+      if (leaders.isEmpty()) break
+      val known = if (unknownLeaderIsIgnored) leaders.firstNotNullOfOrNull { byId[it] } else byId[leaders.first()]
+      if (known == null && unknownLeaderIsIgnored) break
+      control = known
           ?: return fail(MusicConnection.INCOMPATIBLE, "Music Assistant group leader is unavailable")
     }
     if (!control.available) return fail(MusicConnection.OFFLINE, "Music Assistant group is unavailable")
@@ -479,7 +492,7 @@ object MaMusicProtocol {
         p.optionalBoolean("volume_muted"),
         if (p.has("volume_control")) p.requiredText("volume_control") else "none",
         p.secondsMs("elapsed_time") ?: 0, p.obj("current_media")?.let(::readMedia),
-        elapsedUpdated, providerId)
+        elapsedUpdated, providerId, p.strings("legacy_ids", MAX_ROOMS))
   }
 
   private fun readMedia(m: JSONObject): Media? {
@@ -490,7 +503,7 @@ object MaMusicProtocol {
     val artist = m.text("artist") ?: ""
     val album = m.text("album") ?: ""
     val artUrl = safeUrl(m.rawText("image_url"))
-    val duration = m.secondsMs("duration", integral = true)?.takeIf { it > 0 }
+    val duration = m.secondsMs("duration")?.takeIf { it > 0 }
     val type = m.text("media_type") ?: "unknown"
     if (title.isBlank() || (queueItem ?: uri).isNullOrBlank()) return null
     return Media(queueItem ?: uri!!, title, artist, album, artUrl, duration, type, sourceId)
@@ -503,7 +516,7 @@ object MaMusicProtocol {
     val name = q.requiredText("name")
     val available = q.boolean("available", true)
     q.integer("index")?.also { require(it >= 0) }
-    val duration = q.secondsMs("duration", integral = true)?.takeIf { it > 0 }
+    val duration = q.secondsMs("duration")?.takeIf { it > 0 }
     val media = q.obj("media_item")
     val stream = q.obj("streamdetails")
     val title = media?.let { if (it.has("name")) it.requiredText("name") else null } ?: name
@@ -613,12 +626,10 @@ object MaMusicProtocol {
 
   private fun JSONObject.secondsMs(
       key: String,
-      integral: Boolean = false,
       nullable: Boolean = true,
   ): Long? {
     val value = number(key, nullable) ?: return null
-    require(value.isFinite() && value >= 0 && value <= Int.MAX_VALUE &&
-        (!integral || value == value.toLong().toDouble()))
+    require(value.isFinite() && value >= 0 && value <= Int.MAX_VALUE)
     return (value * 1000).toLong()
   }
 
