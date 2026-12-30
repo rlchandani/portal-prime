@@ -9,11 +9,17 @@ package com.immortal.launcher
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 
 /**
  * How the lamp was last set on this Portal: brightness, warmth and red light. Never whether it was on, so
@@ -56,12 +62,58 @@ internal object LampStore {
       context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }
 
-/** The controls' state, as last left; read again on resume, because the lamp display and the other controls save too. */
+/**
+ * The light on one screen, as last left. Another lamp screen can be open under it, so each one saves only a
+ * change made here, before the next screen reads it (pause), and reads the store again when it is back (resume).
+ */
+internal class LampKeep(
+    private val load: () -> ApprovedLampState,
+    private val save: (ApprovedLampState) -> Unit,
+) : LifecycleEventObserver {
+  constructor(context: Context) : this({ LampStore.load(context) }, { LampStore.save(context, it) })
+
+  var state by mutableStateOf(load())
+    private set
+  private var unsaved = false
+
+  /** Every step of a slide, or a whole change; [finishChange] saves it. */
+  fun change(next: ApprovedLampState) {
+    if (next == state) return
+    state = next
+    unsaved = true
+  }
+
+  /** Does nothing without a change made here, so an old light never overwrites a newer one. */
+  fun finishChange() {
+    if (!unsaved) return
+    unsaved = false
+    save(state)
+  }
+
+  override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
+    if (event == Lifecycle.Event.ON_PAUSE) finishChange()
+    if (event == Lifecycle.Event.ON_RESUME && !unsaved) state = load()
+  }
+}
+
 @Composable
-internal fun rememberKeptLampState(): MutableState<ApprovedLampState> {
+internal fun rememberLampKeep(): LampKeep {
   val context = LocalContext.current.applicationContext
-  val state = remember { mutableStateOf(LampStore.load(context)) }
-  val resume = rememberApprovedResume()
-  LaunchedEffect(resume) { state.value = LampStore.load(context) }
-  return state
+  val owner = LocalLifecycleOwner.current
+  val lamp = remember { LampKeep(context) }
+  DisposableEffect(owner, lamp) {
+    owner.lifecycle.addObserver(lamp)
+    onDispose {
+      owner.lifecycle.removeObserver(lamp)
+      lamp.finishChange()
+    }
+  }
+  return lamp
+}
+
+/** A slider that is hidden or left in the middle of a slide never reports its end; leaving ends the change. */
+@Composable
+internal fun FinishLampChangeOnLeave(onChangeFinished: () -> Unit) {
+  val finish by rememberUpdatedState(onChangeFinished)
+  DisposableEffect(Unit) { onDispose { finish() } }
 }

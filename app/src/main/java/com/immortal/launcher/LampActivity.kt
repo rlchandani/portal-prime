@@ -12,9 +12,7 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -52,9 +50,6 @@ import com.immortal.launcher.ui.theme.PortalPrimeTheme
 import kotlin.math.roundToInt
 
 internal const val LAMP_PREVIEW = "approved_lamp_preview"
-private const val LAMP_BRIGHTNESS = "approved_lamp_brightness"
-private const val LAMP_WARMTH = "approved_lamp_warmth"
-private const val LAMP_RED = "approved_lamp_red"
 
 internal data class ApprovedLampState(
     val brightness: Float = .9f, val warmth: Float = .6f, val red: Boolean = false,
@@ -62,7 +57,7 @@ internal data class ApprovedLampState(
 
 /** Lamp controls and real panel preview, both as last left ([LampStore]); the window override is released on exit. */
 class LampActivity : ComponentActivity() {
-    private var state by mutableStateOf(ApprovedLampState())
+    private val lamp by lazy { LampKeep(applicationContext) }
     private var preview = false
     private var panelActive = false
     private var originalBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
@@ -73,19 +68,18 @@ class LampActivity : ComponentActivity() {
         preview = intent.getBooleanExtra(LAMP_PREVIEW, false)
         originalBrightness = window.attributes.screenBrightness
         originallyKeptAwake = window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
-        state = if (savedInstanceState != null) ApprovedLampState(
-            savedInstanceState.getFloat(LAMP_BRIGHTNESS, .9f),
-            savedInstanceState.getFloat(LAMP_WARMTH, .6f), savedInstanceState.getBoolean(LAMP_RED))
-            else intent.lampState()
-        if (preview) applyToolsDisplayBars(this)
+        if (preview) {
+            lifecycle.addObserver(lamp)
+            applyToolsDisplayBars(this)
+        }
         setContent {
             PortalPrimeTheme(darkTheme = preview) {
-                if (preview) LampPreview(state, onChange = { state = it },
-                    onChangeFinished = { LampStore.save(this@LampActivity, state) }, onBack = ::finishPreview)
+                if (preview) LampPreview(lamp.state, onChange = lamp::change,
+                    onChangeFinished = lamp::finishChange, onBack = ::finishPreview)
                 else SettingsScaffold(title = "Lamp", onBack = { finish() }) {
                     LampControlsContent()
                 }
-                if (preview) LaunchedEffect(state.brightness) { applyBrightness(state.brightness) }
+                if (preview) LaunchedEffect(lamp.state.brightness) { applyBrightness(lamp.state.brightness) }
             }
         }
     }
@@ -96,7 +90,7 @@ class LampActivity : ComponentActivity() {
             panelActive = true
             applyToolsDisplayBars(this)
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            applyBrightness(state.brightness)
+            applyBrightness(lamp.state.brightness)
         }
     }
 
@@ -107,12 +101,6 @@ class LampActivity : ComponentActivity() {
 
     override fun onStop() { panelActive = false; restoreWindow(); super.onStop() }
     override fun onDestroy() { panelActive = false; restoreWindow(); super.onDestroy() }
-    override fun onSaveInstanceState(outState: Bundle) {
-        outState.putFloat(LAMP_BRIGHTNESS, state.brightness)
-        outState.putFloat(LAMP_WARMTH, state.warmth)
-        outState.putBoolean(LAMP_RED, state.red)
-        super.onSaveInstanceState(outState)
-    }
 
     /** Retain the original direct window brightness behavior and 5% lower bound. */
     private fun applyBrightness(level: Float) {
@@ -125,31 +113,19 @@ class LampActivity : ComponentActivity() {
         if (!originallyKeptAwake) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
     private fun finishPreview() {
-        LampStore.save(this, state) // Back in the middle of a slide ends that change
-        setResult(RESULT_OK, Intent().withLampState(state))
         panelActive = false
         restoreWindow()
         finish()
     }
 }
 
-internal fun Intent.lampState() = ApprovedLampState(
-    getFloatExtra(LAMP_BRIGHTNESS, .9f).coerceIn(.05f, 1f),
-    getFloatExtra(LAMP_WARMTH, .6f).coerceIn(0f, 1f), getBooleanExtra(LAMP_RED, false))
-internal fun Intent.withLampState(state: ApprovedLampState): Intent =
-    putExtra(LAMP_BRIGHTNESS, state.brightness).putExtra(LAMP_WARMTH, state.warmth).putExtra(LAMP_RED, state.red)
-
 /** Only Preview takes ownership of panel brightness. */
 @Composable
 internal fun LampControlsContent() {
     val context = LocalContext.current
-    var state by rememberKeptLampState()
-    val previewLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == android.app.Activity.RESULT_OK) result.data?.let { state = it.lampState() }
-    }
-    LampSettings(state, onChange = { state = it }, onChangeFinished = { LampStore.save(context, state) }, onPreview = {
-        previewLauncher.launch(Intent(context, LampActivity::class.java)
-            .putExtra(LAMP_PREVIEW, true).withLampState(state))
+    val lamp = rememberLampKeep()
+    LampSettings(lamp.state, onChange = lamp::change, onChangeFinished = lamp::finishChange, onPreview = {
+        context.startActivity(Intent(context, LampActivity::class.java).putExtra(LAMP_PREVIEW, true))
     })
 }
 
@@ -273,6 +249,7 @@ private fun LampSliderRow(
     onEdit: () -> Unit, onChange: (Float) -> Unit, onChangeFinished: () -> Unit,
 ) {
     val palette = LocalApprovedPalette.current
+    FinishLampChangeOnLeave(onChangeFinished)
     Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 100.dp)
         .tvFocusableRow(focusFill = palette.selected, onClick = onEdit)
         .padding(horizontal = 28.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically,
