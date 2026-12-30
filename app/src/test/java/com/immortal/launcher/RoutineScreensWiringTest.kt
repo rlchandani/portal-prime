@@ -36,6 +36,13 @@ class RoutineScreensWiringTest {
     assertFalse("the card sorts for itself", "sortedBy" in card || ".take(" in card)
   }
 
+  @Test fun theChildsOwnCardFitsItsStatusLinesToo() {
+    val source = source("WhosThereKidCards.kt")
+    assertHas(function(source, "KidRoutines"), "WhosThereKidDay.statusRoomDp(rows, maxWidth.value, fontScale)",
+        "RoutinesCardText.fit(rows.map { it.status.text }, room, fontScale)", "KidRoutineRow(row, fitted.lines[i], fitted.sp)")
+    assertHas(function(source, "KidRoutineRow"), "Text(status, color =", "fontSize = statusSp.sp")
+  }
+
   @Test fun theTakeoverAsksTheScreenAndLaysEveryPartOutUpright() {
     val source = source("RoutineTakeoverScreen.kt")
     val takeover = function(source, "RoutineTakeover")

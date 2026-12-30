@@ -169,6 +169,20 @@ class RoutinesCardPickTest {
     assertEquals("smaller before shorter", listOf("Wednesday, 12:45 PM"), fit("Wednesday, 12:45 PM", scale = 1f).lines)
   }
 
+  @Test fun onAChildsOwnCardTheTimeIsWholeBesideTheCount() {
+    val rows = longTexts.map {
+      WhosThereKidDay.RoutineRow(morning, RoutineSchedule.Status(it, RoutineSchedule.Tone.NORMAL), done = 0, live = false)
+    }
+    for (card in listOf(322f, 456f)) for (scale in listOf(1f, 1.3f)) {
+      val room = WhosThereKidDay.statusRoomDp(rows, card - 2 * 28, scale)
+      val count = RoutineTakeoverLayout.widthDp(rows[0].count, WhosThereKidDay.COUNT_SP, scale)
+      assertEquals(card - 2 * 28, 2 * WhosThereKidDay.ROW_PADDING_DP + room + count, 0.01f)
+      val fitted = RoutinesCardText.fit(longTexts, room, scale)
+      assertTrue("$card dp at $scale: $fitted", fitted.sp >= 16)
+      fitted.lines.forEach { assertTrue("$it, $card dp at $scale", RoutineTakeoverLayout.lines(it, fitted.sp, scale, room) <= 2) }
+    }
+  }
+
   @Test fun largeTextShortensOnlyTheLineThatIsTooLong() {
     assertEquals(RoutinesCardText.Fitted(20, listOf("Today, 19:15", "Wed, 12:45 PM")), fit("Today, 19:15", "Wednesday, 12:45 PM"))
     assertEquals(listOf("16 Nov, 12:45 PM", "\u2713 Done 12:45 PM", "Closed 12:45 PM", "Tomorrow 7:15 AM"),
