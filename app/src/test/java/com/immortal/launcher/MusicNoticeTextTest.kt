@@ -20,8 +20,15 @@ class MusicNoticeTextTest {
 
   @Test fun aTooLongQueueDoesNotAskForAnUpdate() {
     val notice = musicNoticeText(MusicPlayerSnapshot(connection = MusicConnection.INCOMPATIBLE,
-        sourceId = "ma:family", problem = MUSIC_REPLY_TOO_LARGE))
+        sourceId = "ma:family", problem = MUSIC_QUEUE_TOO_LARGE))
     assertEquals("The music queue is too long" to
         "Make the queue shorter in Music Assistant, then close and reopen music.", notice)
+  }
+
+  @Test fun anotherTooLargeAnswerDoesNotBlameTheQueue() {
+    val notice = musicNoticeText(MusicPlayerSnapshot(connection = MusicConnection.INCOMPATIBLE,
+        sourceId = "ma:family", problem = MUSIC_REPLY_TOO_LARGE))
+    assertEquals("Music is unavailable" to
+        "Close and reopen music. If this comes back, restart Music Assistant.", notice)
   }
 }

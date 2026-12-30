@@ -408,25 +408,74 @@ class MaMusicClientTest {
     } finally { client.close() }
   }
 
-  @Test fun anOversizedMessageIsFinalAndIsNotAskedForAgain() {
-    for (schema in listOf(65, 133)) {
-      val fake = Fake().apply { greeting = """{"server_version":"2.10.7","schema_version":$schema}""" }
-      val seen = Seen(); val client = client(fake, seen)
+  /** A new transport for each connection, as in the app; a closed one can't be used again. */
+  private fun reconnecting(fakes: List<Fake>, made: AtomicLong, seen: Seen): MaMusicClient = MaMusicClient(
+      onSelection = { g, s -> seen.selections.add(g to s) },
+      transportFactory = { _, _ -> fakes[made.getAndIncrement().toInt()] }, limits = limits,
+      elapsedMs = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) }, unixMs = { 1_700_000_000_000 })
+
+  private fun songsRequest(fake: Fake): JSONObject {
+    fake.reply(fake.next("players/all"), JSONArray().put(player()))
+    fake.reply(fake.next("player_queues/get_active_queue"), queue())
+    return fake.next("player_queues/items")
+  }
+
+  private fun limitOf(request: JSONObject): Int = request.getJSONObject("args").getInt("limit")
+
+  @Test fun aTooLargePageOfSongsIsAskedForOnceMoreWithFiftyAndStaysAtFifty() {
+    for ((schema, first) in listOf(65 to 500, 133 to 200)) {
+      val fakes = List(3) { Fake().apply { greeting = """{"server_version":"2.10.7","schema_version":$schema}""" } }
+      val made = AtomicLong(); val seen = Seen(); val client = reconnecting(fakes, made, seen)
       try {
-        client.config(config()); auth(fake)
-        fake.reply(fake.next("players/all"), JSONArray().put(player()))
-        fake.reply(fake.next("player_queues/get_active_queue"), queue())
-        fake.next("player_queues/items")
-        fake.received.add(MaWebSocket.MessageTooLarge())
-        val failed = seen.selections.poll(2, TimeUnit.SECONDS)!!.second.snapshot
-        assertEquals(MusicConnection.INCOMPATIBLE, failed.connection)
-        assertEquals(MUSIC_REPLY_TOO_LARGE, failed.problem)
-        assertTrue(fake.closed)
-        // Several times the longest reconnect delay of these limits.
-        assertNull(seen.selections.poll(400, TimeUnit.MILLISECONDS))
-        assertEquals(1, fake.connects)
+        client.config(config()); auth(fakes[0])
+        assertEquals(first, limitOf(songsRequest(fakes[0])))
+        fakes[0].received.add(MaWebSocket.MessageTooLarge())
+        assertEquals(MusicConnection.CONNECTING,
+            seen.selections.poll(2, TimeUnit.SECONDS)!!.second.snapshot.connection)
+        auth(fakes[1])
+        val short = songsRequest(fakes[1])
+        assertEquals(50, limitOf(short))
+        fakes[1].reply(short, JSONArray().put(item()).put(item("two")))
+        assertEquals("one", seen.ready().second.snapshot.track?.id)
+        assertTrue(client.refresh())
+        assertEquals(50, limitOf(songsRequest(fakes[1])))
+        assertEquals(2L, made.get())
       } finally { client.close() }
     }
+  }
+
+  @Test fun aShortPageThatIsTooLargeIsFinal() {
+    val fakes = List(4) { Fake() }
+    val made = AtomicLong(); val seen = Seen(); val client = reconnecting(fakes, made, seen)
+    try {
+      client.config(config())
+      for (fake in fakes.take(2)) {
+        auth(fake); songsRequest(fake)
+        fake.received.add(MaWebSocket.MessageTooLarge())
+      }
+      assertEquals(MusicConnection.CONNECTING, seen.selections.poll(2, TimeUnit.SECONDS)!!.second.snapshot.connection)
+      val failed = seen.selections.poll(2, TimeUnit.SECONDS)!!.second.snapshot
+      assertEquals(MusicConnection.INCOMPATIBLE, failed.connection)
+      assertEquals(MUSIC_QUEUE_TOO_LARGE, failed.problem)
+      // Several times the longest reconnect delay of these limits.
+      assertNull(seen.selections.poll(400, TimeUnit.MILLISECONDS))
+      assertEquals(2L, made.get())
+    } finally { client.close() }
+  }
+
+  @Test fun anotherTooLargeAnswerIsFinalAtOnceAndDoesNotNameTheQueue() {
+    val fakes = List(3) { Fake() }
+    val made = AtomicLong(); val seen = Seen(); val client = reconnecting(fakes, made, seen)
+    try {
+      client.config(config()); auth(fakes[0])
+      fakes[0].next("players/all")
+      fakes[0].received.add(MaWebSocket.MessageTooLarge())
+      val failed = seen.selections.poll(2, TimeUnit.SECONDS)!!.second.snapshot
+      assertEquals(MusicConnection.INCOMPATIBLE, failed.connection)
+      assertEquals(MUSIC_REPLY_TOO_LARGE, failed.problem)
+      assertNull(seen.selections.poll(400, TimeUnit.MILLISECONDS))
+      assertEquals(1L, made.get())
+    } finally { client.close() }
   }
 
   @Test fun server210StillRefusesALeaderThatIsNotListed() {
