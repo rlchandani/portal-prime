@@ -72,7 +72,7 @@ private fun HaRoomTiles(tiles: List<HaDashboardModel.Tile>, session: HaDashboard
     nowPlaying: NowPlayingState?, cb: HaRoomCallbacks) {
   tiles.forEach { t ->
     val d = t.detail
-    val failed = session.failedId == d.entityId
+    val failed = d.entityId in session.failedIds
     val tap = { cb.run(HaDashboardSession.Action.Tap(d)) }
     when (t.kind) {
       HaDashboardModel.Kind.TOGGLE -> HaToggleTile(d, stale, failed, tap, Modifier)

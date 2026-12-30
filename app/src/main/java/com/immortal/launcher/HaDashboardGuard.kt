@@ -104,6 +104,7 @@ internal object HaDashboardGuard {
     val s = r.settings
     fun off(d: HaDashboardApi.Detail) = deviceCall(d, Service(d.domain, "turn_off"), r.car)
     val shown = action.copy(details = action.details.filterNot { forbidden(it, off(it), s) })
+    if (shown.details.isEmpty() && action.details.isNotEmpty()) return Verdict.Refuse(KIDS)
     val asking = shown.details.filter { CcPolicy.ask(entity(it), off(it), s) != CcPolicy.Ask.NONE }
     if (asking.isEmpty()) return Verdict.Send(shown)
     return Verdict.Ask(Question(shown, "Turn off everything in ${action.roomName}?",
