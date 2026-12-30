@@ -236,7 +236,7 @@ private fun loadApprovedHomePhoto(context: Context, settings: ScreensaverConfig.
 private fun loadFolderPhoto(folder: String, settings: ScreensaverConfig.Settings, hour: Long): HomePhotoPick? {
   if (!LocalMedia.isAccessible(folder)) return null
   val photos = LocalMedia.enumerate(folder, includeVideo = false, max = FOLDER_CAP).filterNot { it.isVideo }
-  return pickFirst(photos, hour, HomePhotoMemory.sourceName(settings)) { item ->
+  return pickFirst(photos, hour, HomePhotoMemory.sourceName(settings), FOLDER_ATTEMPTS) { item ->
     // The file's own date is no stand-in for a missing one: on a copied photo it is the day of the copy.
     decodeHomePhoto { File(item.path).inputStream() }
   }
@@ -368,4 +368,6 @@ private fun oriented(bitmap: Bitmap, orientation: Int): Bitmap {
 private const val SOURCE_CAP = 60
 /** A local folder costs no request. Only the paths are listed, and only while the hour's photo is being picked. */
 private const val FOLDER_CAP = 2000
+/** Files opened per pass, so a folder of unreadable photos isn't read from end to end on every retry. */
+private const val FOLDER_ATTEMPTS = 60
 private const val PHOTO_TAG = "HomePhoto"

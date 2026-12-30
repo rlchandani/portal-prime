@@ -98,6 +98,13 @@ class HomePhotoLocalFallbackTest {
     }
   }
 
+  @Test fun aFolderOfUnreadablePhotosIsGivenUpAfterSixtyTries() {
+    withPhotos((1..100).map { "%03d.jpg".format(it) to "bad" }, hour = 70) { actual, _, attempts, _ ->
+      assertNull(actual)
+      assertEquals(List(60) { "bad:bounds" }, attempts)
+    }
+  }
+
   @Test fun aSinglePhotoStaysEveryHour() {
     withPhotos(listOf("only.jpg" to "good"), hour = 61, onPick = { assertEquals(0, it?.index); assertEquals(1, it?.size) }) {
         actual, good, _, _ -> assertSame(good, actual)
