@@ -17,6 +17,9 @@ internal object PhotoTurns {
   /** What the frame takes from a folder, and from a network share. */
   const val FOLDER_PHOTOS = 2000
   const val SHARE_PHOTOS = 1000
+  /** Immich: the first page and the page of the day. */
+  const val IMMICH_PHOTOS = 2000
+  const val IMMICH_PAGE = 1000
   /** A walk stops here, so a huge drive can't hold the photo worker. */
   const val WALK_LIMIT = 20_000
   /** The last Immich page looked for, at 1000 photos a page. */
@@ -60,6 +63,16 @@ internal object PhotoTurns {
       if (exists(middle)) known = middle else beyond = middle
     }
     return known
+  }
+
+  /**
+   * After the first read of a start, which stops at [limit] so that photos show soon: true when the library may have
+   * more, and the turns are still to be read. Logs how long the first photos took.
+   */
+  fun moreThan(source: String, found: Int, limit: Int, startedNs: Long): Boolean {
+    if (found < limit) return false
+    Log.i(TAG, "photo turns: $source, first $found in ${(System.nanoTime() - startedNs) / 1_000_000} ms; the rest comes later")
+    return true
   }
 
   /** One line per read of a library that is too big, for measuring the walk. Counts only, no names. */

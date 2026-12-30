@@ -95,6 +95,96 @@ class PhotoTurnsTest {
     assertEquals("path order", names.sorted(), names)
     assertTrue("a photo after number 2000", names.last() >= "p02000.jpg")
     assertTrue(listing.complete)
+    assertEquals(2000, listing.limit)
+    assertTrue("a choice of a day", listing.day != null)
+  }
+
+  private fun deck(names: Iterable<Int>): List<MediaItem> = names.map { MediaItem("p$it", false) }
+
+  @Test fun aFolderThatIsNeverReadableDoesNotGrowTheDeckEveryDay() {
+    val readable = (0 until 5000).map { MediaItem("/photos/$it.jpg", false) }
+    var shown = readable.take(2000)
+    var day: Long? = null
+    for (now in today until today + 30) repeat(3) {
+      val fresh = PhotoListing(PhotoTurns.choose(readable, 2000, now) { it.path }, complete = false, day = now, limit = 2000)
+      shown = PhotoListRefresh.merged(shown, fresh, shuffle = true, day = day) ?: shown
+      day = now
+      assertEquals("the photos of the day only", fresh.items.toSet(), shown.toSet())
+    }
+  }
+
+  @Test fun anIncompleteReadKeepsMissingPhotosOfTheDayOnlyWhileThereIsRoom() {
+    fun merge(fresh: PhotoListing, day: Long?): List<MediaItem>? =
+        PhotoListRefresh.merged(deck(0..4), fresh, shuffle = false, pinned = setOf("p4"), day = day)
+    val partial = PhotoListing(deck(10..12), complete = false, day = today, limit = 5)
+    assertEquals("two places left; the phone's photo is extra", deck(listOf(10, 11, 12, 0, 1, 4)), merge(partial, today))
+    assertEquals("another day", deck(listOf(10, 11, 12, 4)), merge(partial, today - 1))
+    assertEquals("the first photos of the start", deck(listOf(10, 11, 12, 4)), merge(partial, null))
+    assertEquals("a small library has no days", deck(listOf(10, 11, 12, 0, 1, 4)), merge(partial.copy(day = null), null))
+  }
+
+  @Test fun theEngineDropsAnotherDaysPhotosToo() {
+    fun update(deckDay: Long?): PhotoListRefresh.EngineUpdate =
+        PhotoListRefresh.engineUpdate(PhotoListRefresh.EngineDeck(listOf("p0", "p1"), setOf("p0", "p1"), day = deckDay),
+            PhotoListing(deck(1..2), complete = false, day = today), url = { it.path },
+            select = { items -> PhotoFrameDeck.EnginePool(items.map { it.path }, HashMap()) })!!
+    assertEquals(emptyList<String>(), update(today).removed)
+    val next = update(today - 1)
+    assertEquals(listOf("p0"), next.removed)
+    assertEquals(setOf("p1", "p2"), next.known)
+    assertEquals("the deck remembers its day", today, next.deck(listOf("p1", "p2")).day)
+  }
+
+  private fun frame(settings: Map<String, Any?>, block: (PhotoFrameGoldenRig) -> Unit) {
+    val rig = PhotoFrameGoldenRig(mapOf("mode" to ScreensaverConfig.MODE_SMART, "interval_sec" to 3600, "album_refresh_min" to 60))
+    try {
+      rig.reconfigure(settings)
+      rig.create(); rig.buildQuietly(); rig.start(); rig.deliver()
+      block(rig)
+    } finally { rig.close() }
+  }
+
+  private val sixMinutes = 6 * 60_000L
+
+  private fun startedOnFolder(files: Int, block: (PhotoFrameGoldenRig) -> Unit) {
+    val dir = Files.createTempDirectory("photo-turns-frame").toFile()
+    try {
+      repeat(files) { File(dir, "p%05d.jpg".format(it)).writeText("x") }
+      frame(mapOf("source" to ScreensaverConfig.SOURCE_FOLDER, "folder_path" to dir.path, "shuffle" to false)) { rig ->
+        rig.drain("io"); rig.advance(0)
+        block(rig)
+      }
+    } finally { dir.deleteRecursively() }
+  }
+
+  @Test fun aBigFolderShowsItsFirstPhotosBeforeTheWholeWalk() = startedOnFolder(2100) { rig ->
+    assertTrue("a photo of the folder is asked for", rig.loads.last().asset.key.contains("p00000.jpg"))
+    assertEquals("the walk hasn't begun", 0, rig.discoveries.size)
+    rig.deliver()
+    rig.advance(sixMinutes)
+    assertEquals("one early read", 1, rig.discoveries.size)
+    rig.runDiscovery(); rig.advance(0)
+    assertTrue(rig.out.any { it.contains("photo folder changed (2000 -> 2000)") })
+    assertTrue("then the usual interval", rig.main.pending().contains(60 * 60_000L))
+    rig.advance(sixMinutes)
+    assertEquals(1, rig.discoveries.size)
+  }
+
+  @Test fun aSmallFolderIsNotReadTwice() = startedOnFolder(3) { rig ->
+    rig.deliver(); rig.advance(sixMinutes)
+    assertEquals(0, rig.discoveries.size)
+  }
+
+  @Test fun immichShowsItsFirstPageBeforeItLooksForMore() {
+    val immich = mapOf<String, Any?>("source" to ScreensaverConfig.SOURCE_IMMICH, "immich_url" to "https://immich.test", "immich_key" to "k1")
+    for ((photos, reads) in listOf(999 to 1, 1000 to 2)) frame(immich) { rig ->
+      rig.discover((0 until photos).map { ImmichSource.Media("https://immich.test/$it", false) })
+      rig.advance(0)
+      assertTrue(rig.loads.last().asset.key.contains("https://immich.test/"))
+      assertEquals(1, rig.discoveries.size)
+      rig.deliver(); rig.advance(sixMinutes)
+      assertEquals("$photos photos", reads, rig.discoveries.size)
+    }
   }
 
   @Test fun aFolderTakesTurnsButAnExplicitLimitStillMeansTheFirstOnes() = folder(9) { dir ->

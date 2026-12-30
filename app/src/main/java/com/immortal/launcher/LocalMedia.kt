@@ -126,18 +126,20 @@ object LocalMedia {
     return out
   }
 
-  /** The frame's list: every photo of a folder that fits in [max], else the ones whose turn it is on [day]. */
+  /** The frame's list: every photo of a folder that fits in [max], else the ones whose turn it is on [day] ([onTurn]). */
   internal fun enumerateInTurns(
       path: String,
       includeVideo: Boolean,
       day: Long = PhotoTurns.today(),
       max: Int = PhotoTurns.FOLDER_PHOTOS,
       onSkipped: () -> Unit = {},
+      onTurn: (Long) -> Unit = {},
   ): List<MediaItem> {
     val started = System.nanoTime()
     var cut = false
     val found = enumerate(path, includeVideo, max = PhotoTurns.WALK_LIMIT, onSkipped = onSkipped, onCut = { cut = true })
     val chosen = PhotoTurns.choose(found, max, day) { it.path }
+    if (chosen.size < found.size) onTurn(day)
     if (cut || chosen.size < found.size) PhotoTurns.report("folder", found.size, chosen.size, cut, started)
     return chosen
   }

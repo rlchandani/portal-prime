@@ -37,7 +37,7 @@ import org.json.JSONObject
 object ImmichSource {
   private const val TAG = "ImmortalImmich"
   private const val MAX_SEARCH_PAGES = 100
-  private const val PAGE_SIZE = 1000
+  private const val PAGE_SIZE = PhotoTurns.IMMICH_PAGE
 
   /** A library album, for the connection picker. */
   data class Album(val id: String, val name: String, val count: Int)
@@ -114,8 +114,8 @@ object ImmichSource {
           .getOrNull()
 
   /**
-   * The frame's list: what [listMedia] gives, and for a bigger library one more page, another one each [day]. When
-   * only that page can't be read, [onSkipped] says so and the first photos stay.
+   * The frame's list: what [listMedia] gives, and for a bigger library one more page, another one each [day]
+   * ([onTurn]). When only that page can't be read, [onSkipped] says so and the first photos stay.
    */
   internal fun listInTurns(
       base: String,
@@ -124,11 +124,12 @@ object ImmichSource {
       includeVideo: Boolean = false,
       day: Long = PhotoTurns.today(),
       onSkipped: () -> Unit = {},
+      onTurn: (Long) -> Unit = {},
   ): List<Media>? =
       runCatching {
             val search = Search(normalizeBase(base), authHeaders(apiKey), albumId?.takeIf { it.isNotBlank() }, includeVideo)
             val first = searchAssets(search, PAGE_SIZE, onSkipped)
-            media(search, if (first.more) first.assets + turnPage(search, first, day, onSkipped) else first.assets)
+            media(search, if (first.more) first.assets + turnPage(search, first, day, onSkipped, onTurn) else first.assets)
           }
           .onFailure { Log.w(TAG, "media list failed (album=${albumId ?: "library"})", it) }
           .getOrNull()
@@ -140,7 +141,8 @@ object ImmichSource {
     }
   }
 
-  private fun turnPage(search: Search, first: Found, day: Long, onSkipped: () -> Unit): List<Pair<String, Boolean>> {
+  private fun turnPage(search: Search, first: Found, day: Long, onSkipped: () -> Unit,
+      onTurn: (Long) -> Unit): List<Pair<String, Boolean>> {
     val started = System.nanoTime()
     return try {
       val from = maxOf(2, first.lastPage)
@@ -148,6 +150,7 @@ object ImmichSource {
       val last = PhotoTurns.lastPage(from) { page -> items(search, size = 1, page = (page - 1) * PAGE_SIZE + 1).length() > 0 }
       val page = PhotoTurns.page(day, from, last)
       assetsFrom(items(search, PAGE_SIZE, page), PAGE_SIZE, search.includeVideo, first.seen).also {
+        onTurn(day)
         Log.i(TAG, "photo turns: page $page of $last, ${it.size} more, read in ${(System.nanoTime() - started) / 1_000_000} ms")
       }
     } catch (e: Exception) {

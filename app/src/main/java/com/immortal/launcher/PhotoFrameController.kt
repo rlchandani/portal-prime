@@ -607,9 +607,12 @@ class PhotoFrameController(
       }
       is PhotoFrameSource.Folder -> {
         io.execute {
+          val started = System.nanoTime()
           val list =
-              if (LocalMedia.isAccessible(source.path)) LocalMedia.enumerateInTurns(source.path, source.includeVideo)
+              if (LocalMedia.isAccessible(source.path))
+                  LocalMedia.enumerate(source.path, source.includeVideo, max = PhotoTurns.FOLDER_PHOTOS)
               else emptyList()
+          val more = PhotoTurns.moreThan("folder", list.size, PhotoTurns.FOLDER_PHOTOS, started)
           val ordered = PhotoFrameDeck.ordered(list, source.shuffle)
           val deckKeys = if (ScreensaverConfig.isNativeStage(settings.mode)) {
             ordered.map { localKey(it.path) }
@@ -620,6 +623,7 @@ class PhotoFrameController(
           val pool = if (useEngine) PhotoFrameDeck.enginePool(ordered, decodePlan::orientedSize) else null
           ui.post {
             if (stopped) return@post
+            if (more) readTurnsSoon()
             if (pool != null && pool.urls.isNotEmpty()) {
               leaveWebFeed()
               startEngine(pool.urls, dims = pool.dims, warmLocalCopies = true)
@@ -677,15 +681,18 @@ class PhotoFrameController(
       }
       is PhotoFrameSource.Immich -> {
         sourceDiscovery.load(block = {
+          val started = System.nanoTime()
           val media =
-              ImmichSource.listInTurns(source.url, source.key, source.albumId, source.includeVideo)
+              ImmichSource.listMedia(source.url, source.key, source.albumId, source.includeVideo, cap = PhotoTurns.IMMICH_PAGE)
                   .orEmpty()
+          PhotoTurns.moreThan("Immich", media.size, PhotoTurns.IMMICH_PAGE, started)
           if (!stopped && media.isNotEmpty() && !ScreensaverConfig.usesEngine(settings.mode)) enableMediaCache()
           media
         }, onResult = { discovered ->
           val media = discovered.orEmpty()
           ui.post {
             if (stopped) return@post
+            if (media.size >= PhotoTurns.IMMICH_PAGE) readTurnsSoon()
             if (media.isNotEmpty()) {
               leaveWebFeed()
               val ordered = PhotoFrameDeck.ordered(media, source.shuffle)
@@ -765,7 +772,9 @@ class PhotoFrameController(
             prepareSlideshowSource(
                 source = src,
                 prepare = { connected ->
-                  if (connected.connect()) connected.listInTurnsOrNull()?.takeIf { it.isNotEmpty() }?.also {
+                  val started = System.nanoTime()
+                  if (connected.connect()) connected.listImages(PhotoTurns.SHARE_PHOTOS).takeIf { it.isNotEmpty() }?.also {
+                    PhotoTurns.moreThan("share", it.size, PhotoTurns.SHARE_PHOTOS, started)
                     enableMediaCache()
                   }
                   else null
@@ -777,6 +786,7 @@ class PhotoFrameController(
                       discard()
                       return@Runnable
                     }
+                    if (paths.size >= PhotoTurns.SHARE_PHOTOS) readTurnsSoon()
                     leaveWebFeed()
                     smbSource = connected
                     remoteUrls = PhotoFrameDeck.ordered(paths, source.shuffle)
@@ -2554,6 +2564,8 @@ class PhotoFrameController(
   // ones, and stayed on the built-in photos for good when the source was empty at start (found 2026-12-05). The source
   // is re-read on the household's album interval, on the photo source worker, and the show carries on around it.
   private var sourceRefresh: Runnable? = null
+  /** The day whose turns the native deck shows; null while it has the first photos of the source, or all of them. */
+  private var turnDay: Long? = null
   /** The built-in feed is what plays (chosen, or as the fallback). */
   private var webFeedActive = false
 
@@ -2584,6 +2596,7 @@ class PhotoFrameController(
   private fun scheduleSourceRefresh(source: PhotoFrameSource, feedRoute: PhotoFrameFeedRoute) {
     sourceRefresh?.let { ui.removeCallbacks(it) }
     sourceRefresh = null
+    turnDay = null
     if (!PhotoSourceListing.refreshes(source)) return
     val task = object : Runnable {
       override fun run() {
@@ -2602,6 +2615,19 @@ class PhotoFrameController(
     }
     sourceRefresh = task
     ui.postDelayed(task, PhotoFrameSchedule.albumRefreshMs(settings.albumRefreshMin))
+  }
+
+  /**
+   * A start reads only the first photos of a big library. Its whole walk, for the turns of the day, is an early
+   * refresh once a photo is up; the usual interval goes on after it.
+   */
+  private fun readTurnsSoon(tries: Int = TURNS_TRIES) {
+    val task = sourceRefresh ?: return
+    ui.postDelayed({
+      if (stopped || sourceRefresh !== task) return@postDelayed
+      if (!photoShown && tries > 1) readTurnsSoon(tries - 1)
+      else { ui.removeCallbacks(task); task.run() }
+    }, TURNS_DELAY_MS)
   }
 
   private fun applyListing(source: PhotoFrameSource, feedRoute: PhotoFrameFeedRoute, found: Relisted) {
@@ -2628,7 +2654,8 @@ class PhotoFrameController(
   private fun applyLocalListing(found: Relisted, shuffle: Boolean) {
     val native = ScreensaverConfig.isNativeStage(settings.mode)
     val shown = nativeNavigation.lastShownKey?.let { localDeckKeys.indexOf(it) }?.takeIf { native && it >= 0 } ?: localIndex
-    val deck = PhotoListRefresh.merged(playlist, found.listing, shuffle, sharedPaths, shown) ?: playlist
+    val deck = PhotoListRefresh.merged(playlist, found.listing, shuffle, sharedPaths, shown, turnDay) ?: playlist
+    turnDay = found.listing.day ?: turnDay
     val oldKeys = if (native) playlist.indices.associate { playlist[it].path to localDeckKeys[it] } else emptyMap()
     val keys = if (native) deck.map { found.keys[it.path] ?: oldKeys.getValue(it.path) } else emptyList()
     if (deck === playlist && keys == localDeckKeys) return
@@ -2649,7 +2676,9 @@ class PhotoFrameController(
     val current = remoteUrls.map { MediaItem(it, it in remoteVideos) }
     val shown = nativeNavigation.lastShownKey?.let { key -> remoteUrls.indexOfFirst { remoteKey(it) == key } }
         ?.takeIf { it >= 0 } ?: remoteIndex
-    val deck = PhotoListRefresh.merged(current, found.listing, shuffle, shown = shown) ?: return
+    val merged = PhotoListRefresh.merged(current, found.listing, shuffle, shown = shown, day = turnDay)
+    turnDay = found.listing.day ?: turnDay
+    val deck = merged ?: return
     Log.i(TAG, "photo source changed (${current.size} -> ${deck.size})")
     val oldUrls = remoteUrls
     val oldIndex = remoteIndex
@@ -3567,6 +3596,9 @@ class PhotoFrameController(
     }
 
     const val TAG = "ImmortalPhotoFrame"
+    /** The turns of a big library are read this long after the start, or later while no photo is up yet. */
+    const val TURNS_DELAY_MS = 30_000L
+    const val TURNS_TRIES = 10
     const val MB = 1024L * 1024L
     // Below this computed budget the cache isn't worth enabling: every write would evict
     // something at least as warm, so it would only add churn. See [enableMediaCache].

@@ -78,19 +78,21 @@ class SmbSource(
       walk(onSkipped) { found, _ -> found >= cap }?.images
 
   /**
-   * The frame's list: every photo of a share that fits in [max], else the ones whose turn it is on [day]. The walk
+   * The frame's list: every photo of a share that fits in [max], else the ones whose turn it is on [day] ([onTurn]). The walk
    * always goes on until [max] photos are found; only what it looks at beyond that is limited.
    */
   internal fun listInTurnsOrNull(
       day: Long = PhotoTurns.today(),
       max: Int = PhotoTurns.SHARE_PHOTOS,
       onSkipped: () -> Unit = {},
+      onTurn: (Long) -> Unit = {},
   ): List<String>? {
     val started = System.nanoTime()
     val read = walk(onSkipped) { found, seen ->
       found >= PhotoTurns.WALK_LIMIT || (found >= max && seen >= PhotoTurns.WALK_LIMIT)
     } ?: return null
     val chosen = PhotoTurns.choose(read.images, max, day) { it }
+    if (chosen.size < read.images.size) onTurn(day)
     if (read.cut || chosen.size < read.images.size)
         PhotoTurns.report("share", read.images.size, chosen.size, read.cut, started)
     return chosen
