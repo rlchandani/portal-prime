@@ -28,6 +28,16 @@ class ControlCenterHeadingTest {
   }
   @After fun restore() { Locale.setDefault(locale); TimeZone.setDefault(zone) }
 
+  @Test fun aChangedClockFormatMakesARememberedHeadingNew() {
+    try {
+      CcClock.use24 = false
+      val before = inputs()
+      assertEquals(before, inputs())
+      CcClock.use24 = true
+      org.junit.Assert.assertNotEquals("same minute, other format", before, inputs())
+    } finally { CcClock.use24 = false }
+  }
+
   private fun inputs(kids: Boolean = false, at: Long = now) = CcHeadingInputs.of(CcUiState(now = at, plan = plan, settings = ControlCenterConfig.Settings(portalMode = if (kids) ControlCenterConfig.MODE_KIDS else ControlCenterConfig.MODE_FULL)))
 
   @Test fun mapShowsDayPartTimeAndFloor() {

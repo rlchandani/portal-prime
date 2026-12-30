@@ -108,6 +108,9 @@ class CcClockTest {
         fun save(format: String) = h.prefs(ImmortalSettings.PREFS).edit().putString("clock_format", format).apply()
         save(ImmortalSettings.CLOCK_24)
         h.start()
+        ControlCenter.install(h.context)
+        assertTrue("the app started", CcClock.use24)
+        CcClock.use24 = false
         ControlCenter.setVisible(h.context, true)
         assertTrue("a screen opened", CcClock.use24)
         save(ImmortalSettings.CLOCK_12)

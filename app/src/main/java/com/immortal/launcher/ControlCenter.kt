@@ -34,7 +34,10 @@ internal object ControlCenter {
   fun state(context: Context): StateFlow<CcUiState> = engine(context).flow
 
   /** App start: keep the background alert subscription if this Portal shows banners. */
-  fun install(context: Context) = engine(context).install()
+  fun install(context: Context) {
+    CcClock.follow(context) // so the first screen is already composed with the household's format
+    engine(context).install()
+  }
 
   fun setVisible(context: Context, visible: Boolean) {
     if (visible) CcClock.follow(context) // before the engine publishes the times this screen opens with
