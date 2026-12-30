@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalTextStyle
@@ -142,7 +141,7 @@ internal fun LauncherScreen(
   val addFlow = remember { HomeAddFlowState() }
   LaunchedEffect(editMode) { if (!editMode) addFlow.reset() }
   LaunchedEffect(addFlow.ring) { if (addFlow.ring != null) { delay(ADD_RING_MS); addFlow.ring = null } }
-  val musicLayoutState = rememberSaveable { mutableStateOf<MusicPlayerLayout?>(null) }
+  val musicLayoutState = rememberSaveable(stateSaver = MusicLayoutSaver) { mutableStateOf<MusicPlayerLayout?>(null) }
   // Written here; composition reads go through homeMusicLayout and MusicFullScreenSlot only, so opening
   // full-screen Music recomposes nothing of Home (see HomeMusicCover).
   var musicLayout by musicLayoutState
@@ -639,9 +638,8 @@ internal fun LauncherScreen(
         }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-        ApprovedHomeTabs(selectedTab, Modifier.fillMaxSize().padding(
-            bottom = if (homeTabsMusicLayout == MusicPlayerLayout.COMPACT) 210.dp else 0.dp),
-            contentActive = homeTabsMusicLayout == null || homeTabsMusicLayout == MusicPlayerLayout.COMPACT,
+        ApprovedHomeTabs(selectedTab, Modifier.fillMaxSize(),
+            contentActive = homeTabsMusicLayout == null,
             prefetch = LauncherTabPrefetch.HOME_TABS, spoken = spokenTab,
             wakeFrames = HOME_TAB_WAKE_FRAMES) { tab ->
           when (tab) {
@@ -757,15 +755,6 @@ internal fun LauncherScreen(
               onExit = { onSelectTab(ApprovedLauncherTab.HOME) }, embedded = true,
               libraryRequest = toolsLibraryRequest)
           }
-        }
-        // FULL is music v3, drawn over the whole launcher (own header) after this column.
-        if (homeMusicLayout != MusicPlayerLayout.FULL) homeMusicLayout?.let { layout ->
-          MusicPlayerHost(layout,
-              modifier = if (layout == MusicPlayerLayout.COMPACT)
-                Modifier.align(Alignment.BottomCenter).widthIn(max = 720.dp).fillMaxWidth()
-                    .padding(horizontal = 24.dp)
-              else Modifier.fillMaxSize().padding(horizontal = 32.dp),
-              onDismiss = { musicLayout = null }, onLayoutChange = { musicLayout = it })
         }
         // Draggable over the content area only: never onto the header, the favourites or the dock.
         if (musicCard) MusicHomeFloatingPlayer(room, onOpenMusic, sideInset = LauncherEdge,
