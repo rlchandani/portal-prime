@@ -91,11 +91,9 @@ private fun JarvisMuteSheet(onDone: () -> Unit) {
   LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(15_000) } }
   val muted = WakeMute.isMuted(until, now)
   val on = remember { WakeHere.allowed(context) }
-  val use24 = remember { android.text.format.DateFormat.is24HourFormat(context) }
-  val morning = remember(now) {
-    val at = WakeMute.until(WakeMute.Choice.MORNING, now)
-    val fmt = java.text.SimpleDateFormat(if (use24) "HH:mm" else "h:mm a", java.util.Locale.getDefault())
-    fmt.format(java.util.Date(at))
+  val use24 = rememberUse24HourClock()
+  val morning = remember(now, use24) {
+    HouseholdClock.time(WakeMute.until(WakeMute.Choice.MORNING, now), use24)
   }
   Box(Modifier.fillMaxSize().background(Color(0xCC14161B))
       .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button,

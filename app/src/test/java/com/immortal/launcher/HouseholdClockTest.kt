@@ -49,7 +49,18 @@ class HouseholdClockTest {
     assertTrue("Use HouseholdClock with ImmortalSettings.use24HourClock in: $bad", bad.isEmpty())
   }
 
+  /**
+   * Android's own 12/24-hour setting counts only where the household chose Automatic, and [ImmortalSettings] decides
+   * that. The Digital world clock hands it Android's setting itself, to follow it live.
+   */
+  @Test fun onlyTheHouseholdsSettingAsksAndroidForItsClock() {
+    val root = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher")).first { it.exists() }
+    val asking = root.walkTopDown().filter { it.extension == "kt" && DEVICE_CLOCK.containsMatchIn(it.readText()) }.map { it.name }.toSet()
+    assertEquals(setOf("ImmortalSettings.kt", "DigitalWorldClockWidget.kt"), asking)
+  }
+
   private companion object {
+    val DEVICE_CLOCK = Regex("getTimeInstance|getTimeFormat|is24HourFormat")
     val OWN_CLOCK = Regex("""getTimeInstance|is24HourFormat|"[^"\n]*h:mm[^"\n]*"""")
     val FOLLOWERS = listOf("ApprovedToolsSummaries.kt", "ApprovedToolsDiscovery.kt", "CallMessageListScreen.kt", "CallMessagePlayScreen.kt",
         "CallScreensEnded.kt", "CallsScreens.kt", "CallsGrandmaHome.kt", "HouseholdListTime.kt", "IssPasses.kt", "HomeNotes.kt",

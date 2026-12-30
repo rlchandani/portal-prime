@@ -6,7 +6,6 @@
  */
 package com.immortal.launcher
 
-import android.text.format.DateFormat
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -37,7 +36,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.util.Calendar
 import kotlinx.coroutines.delay
 
 /**
@@ -114,15 +112,11 @@ internal fun MusicV3PlayerCaption(modifier: Modifier) {
 @Composable
 internal fun rememberQuietNote(now: Long): String? {
   val context = LocalContext.current
-  return remember(now) {
+  val use24 = rememberUse24HourClock()
+  return remember(now, use24) {
     runCatching {
       if (MusicNightGuard.state(context)?.active != true) return@runCatching null
-      val end = ChimeConfig.load(context).quietEndMin
-      val at = Calendar.getInstance().apply {
-        set(Calendar.HOUR_OF_DAY, end / 60)
-        set(Calendar.MINUTE, end % 60)
-      }
-      MusicV3StageCopy.quietNote(DateFormat.getTimeFormat(context).format(at.time))
+      MusicV3StageCopy.quietNote(HouseholdClock.minuteOfDay(ChimeConfig.load(context).quietEndMin, use24))
     }.getOrNull()
   }
 }

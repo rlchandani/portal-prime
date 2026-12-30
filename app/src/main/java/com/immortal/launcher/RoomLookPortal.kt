@@ -9,7 +9,6 @@ package com.immortal.launcher
 import android.content.Context
 import android.os.Process
 import android.os.SystemClock
-import android.text.format.DateFormat
 import android.view.WindowManager
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
@@ -134,7 +133,7 @@ internal object RoomLookPortal {
     val zone = ZoneId.systemDefault()
     val until = parts?.gate?.allowedUntil(RoomLookStore.now(context), quiet, zone)
     if (until == null) allowedState.value = false
-    return until?.let { RoomLookCopy.allowedUntil(it, zone, DateFormat.is24HourFormat(context)) }
+    return until?.let { RoomLookCopy.allowedUntil(it, zone, ImmortalSettings.use24HourClock(context)) }
   }
 
   /** "Try a picture here". Null when the screen may be started now: it finds its pass. */
