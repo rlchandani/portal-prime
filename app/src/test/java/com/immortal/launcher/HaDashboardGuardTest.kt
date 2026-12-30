@@ -215,6 +215,16 @@ class HaDashboardGuardTest {
     assertTrue(decide(scene("Quiet", "switch.bolt"), haHouse(), kids, car = car) is Verdict.Refuse)
   }
 
+  @Test fun `kids mode knows the car's switches by name before Control Center does`() {
+    fun switch(id: String, name: String = id) = haDetail("switch.$id", state = "on", name = name)
+    listOf(switch("tesla_sentry_mode"), switch("tesla_charge"), switch("model_y_charger"), switch("plug", "Car charging")).forEach {
+      assertTrue(it.entityId, tap(it, kids) is Verdict.Refuse)
+      sends(it, tap(it))
+    }
+    listOf(switch("phone_charger"), switch("lamp"), switch("car_port_light"), switch("discharge", "Car discharge"),
+        switch("cargo_charger")).forEach { sends(it, tap(it, kids)) }
+  }
+
   @Test fun `kids mode refuses a scene with a member it hides or holds`() {
     val heat = haDetail("climate.c", state = "heat", target = 20f)
     val house = haHouse(haArea("hall", lock("locked"), garage("closed"), heat))

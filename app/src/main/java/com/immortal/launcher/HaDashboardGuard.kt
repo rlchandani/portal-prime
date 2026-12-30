@@ -215,10 +215,14 @@ internal object HaDashboardGuard {
   private fun carRole(d: HaDashboardApi.Detail, car: CcTeslaIds): CcCarRole? =
       car.car.entries.firstOrNull { it.value == d.entityId }?.key ?: when (d.domain) {
         "cover" -> CAR_COVERS.firstOrNull { (word, _) -> word in d.entityId }?.second
-        "lock" -> if ("tesla" in d.entityId || CAR_WORDS.containsMatchIn("${d.entityId} ${d.friendlyName}".lowercase()))
-          CcCarRole.LOCK else null
+        "lock" -> CcCarRole.LOCK.takeIf { namesCar(d) }
+        "switch" -> CAR_SWITCHES.firstOrNull { (word, _) -> word.containsMatchIn(words(d)) }?.second?.takeIf { namesCar(d) }
         else -> null
       }
+
+  private fun words(d: HaDashboardApi.Detail) = "${d.entityId} ${d.friendlyName}".lowercase()
+
+  private fun namesCar(d: HaDashboardApi.Detail) = "tesla" in d.entityId || CAR_WORDS.containsMatchIn(words(d))
 
   /** Whether the platform must be kept from repeating [action] by itself: anything that was asked, and every door. */
   fun once(action: Action, asked: Boolean): Boolean =
@@ -234,6 +238,8 @@ internal object HaDashboardGuard {
   private const val NAMED = 3
   /** Whole words, with "_" between words as in ids: never "card" or "cargo". */
   private val CAR_WORDS = Regex("(?<![a-z0-9])(car|vehicle|tesla|model[ _-]?[3ysx])(?![a-z0-9])")
+  private val CAR_SWITCHES = listOf(Regex("(?<![a-z])sentry(?![a-z])") to CcCarRole.SENTRY,
+      Regex("(?<![a-z])(charge|charger|charging)(?![a-z])") to CcCarRole.CHARGE_SWITCH)
   private val CAR_COVERS = listOf("frunk" to CcCarRole.FRUNK, "trunk" to CcCarRole.TRUNK, "charge_port" to CcCarRole.CHARGE_PORT)
 }
 
