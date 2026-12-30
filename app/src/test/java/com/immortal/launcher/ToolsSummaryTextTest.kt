@@ -30,9 +30,15 @@ class ToolsSummaryTextTest {
   @Test fun aRunningTimerLeadsAndIsCountedOnceThoughArmedHereToo() {
     val oven = shared("a", 120_000)
     assertEquals("1 running · next ends ${ends(now + 120_000, false)}",
-        ToolsSummaryText.timers(listOf(armed("a", 120_000)), listOf(oven, paused("b")), now, use24 = false))
+        ToolsSummaryText.timers(listOf(armed("a", 120_000)), listOf(oven), now, use24 = false))
     assertEquals("2 running · next ends ${ends(now + 60_000, true)}",
         ToolsSummaryText.timers(listOf(armed("old", 60_000)), listOf(oven), now, use24 = true))
+  }
+
+  @Test fun runningAndPausedTimersAreBothCountedWithoutAnEndTime() {
+    val s = ToolsSummaryText.timers(listOf(armed("a", 120_000)), listOf(shared("a", 120_000), paused("b"), paused("c")), now, use24 = false)
+    assertEquals("1 running · 2 paused", s)
+    assertTrue("the running one keeps its dot", ToolsSummaryText.tone(s) != null)
   }
 
   @Test fun aFinishedTimerAndAStaleAlarmDoNotCount() {

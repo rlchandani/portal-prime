@@ -36,46 +36,48 @@ class HouseholdListSyncStateCoverageTest {
 
   @Test fun firstSyncNamesThePeerOrAFallback() {
     val busy = HouseholdListSyncState(busy = 1)
-    assertEquals("Getting the list from the other Portal…", busy.status(now, HouseholdListState(), zone).long)
+    assertEquals("Getting the list from the other Portal…", busy.status(now, HouseholdListState(), use24 = false, zone = zone).long)
     val named = busy.withPeer("p", PeerInfo("Den", true, now))
-    assertEquals("Getting the list from Den…", named.status(now, HouseholdListState(), zone).long)
-    assertEquals(HouseholdListSyncStatus.Kind.BUSY, named.status(now, list("Milk" to "Den"), zone).kind)
+    assertEquals("Getting the list from Den…", named.status(now, HouseholdListState(), use24 = false, zone = zone).long)
+    assertEquals(HouseholdListSyncStatus.Kind.BUSY, named.status(now, list("Milk" to "Den"), use24 = false, zone = zone).kind)
   }
 
   @Test fun offlineUsesLastUpOrNow() {
     val never = HouseholdListSyncState(online = false)
-    assertEquals(HouseholdListSyncStatus.Kind.OFFLINE, never.status(now, HouseholdListState(), zone).kind)
-    assertTrue(never.status(now, HouseholdListState(), zone).long.endsWith(HouseholdListSyncStatus.clock(now, zone)))
+    assertEquals(HouseholdListSyncStatus.Kind.OFFLINE, never.status(now, HouseholdListState(), use24 = false, zone = zone).kind)
+    assertTrue(never.status(now, HouseholdListState(), use24 = false, zone = zone).long.endsWith(HouseholdListSyncStatus.clock(now, false, zone)))
     val seen = HouseholdListSyncState(online = false, lastUpAt = now - 3_600_000)
-    assertTrue(seen.status(now, HouseholdListState(), zone).long.endsWith(HouseholdListSyncStatus.clock(now - 3_600_000, zone)))
+    assertTrue(seen.status(now, HouseholdListState(), use24 = false, zone = zone).long.endsWith(HouseholdListSyncStatus.clock(now - 3_600_000, false, zone)))
+    assertTrue(seen.status(now, HouseholdListState(), use24 = true, zone = zone).long
+        .endsWith(HouseholdClock.time(now - 3_600_000, true, zone, java.util.Locale.US)))
   }
 
   @Test fun pastRetryTimesAreIgnored() {
     assertEquals(HouseholdListSyncStatus.Kind.FAILING,
-        HouseholdListSyncState(retryAt = now + 5_000).status(now, HouseholdListState(), zone).kind)
+        HouseholdListSyncState(retryAt = now + 5_000).status(now, HouseholdListState(), use24 = false, zone = zone).kind)
     assertEquals(HouseholdListSyncStatus.Kind.OK,
-        HouseholdListSyncState(retryAt = now).status(now, HouseholdListState(), zone).kind)
+        HouseholdListSyncState(retryAt = now).status(now, HouseholdListState(), use24 = false, zone = zone).kind)
   }
 
   @Test fun phonesSeenOutsideTheWindowAreNotCounted() {
     val s = HouseholdListSyncState(phones = mapOf("a" to now - HouseholdListSyncState.PHONE_WINDOW_MS, "b" to now - 1 - HouseholdListSyncState.PHONE_WINDOW_MS))
-    assertEquals("Up to date with 1 phone", s.status(now, HouseholdListState(), zone).long)
+    assertEquals("Up to date with 1 phone", s.status(now, HouseholdListState(), use24 = false, zone = zone).long)
   }
 
   @Test fun arrivalLineVariants() {
     val l = list("Milk" to "Den")
     val item = l.live().single()
     val base = HouseholdListSyncState()
-    assertNull("no arrival", base.arrivalLine(item, now, zone))
+    assertNull("no arrival", base.arrivalLine(item, now, use24 = false, zone = zone))
     val offline = base.copy(arrivals = mapOf(item.id to Arrival(now, whileOffline = true)))
-    assertEquals("While offline, Den", offline.arrivalLine(item, now, zone))
+    assertEquals("While offline, Den", offline.arrivalLine(item, now, use24 = false, zone = zone))
     val late = base.copy(arrivals = mapOf(item.id to Arrival(item.added.at + 90_001, whileOffline = false)))
-    assertEquals("Added ${HouseholdListSyncStatus.clock(item.added.at, zone)}, Den", late.arrivalLine(item, item.added.at + 90_001, zone))
+    assertEquals("Added ${HouseholdListSyncStatus.clock(item.added.at, false, zone)}, Den", late.arrivalLine(item, item.added.at + 90_001, use24 = false, zone = zone))
     val prompt = base.copy(arrivals = mapOf(item.id to Arrival(item.added.at + 90_000, whileOffline = false)))
-    assertEquals("Just now, Den", prompt.arrivalLine(item, item.added.at + 90_000, zone))
+    assertEquals("Just now, Den", prompt.arrivalLine(item, item.added.at + 90_000, use24 = false, zone = zone))
     val edge = base.copy(arrivals = mapOf(item.id to Arrival(now, false)))
-    assertTrue(edge.arrivalLine(item, now + HouseholdListSyncState.FRESH_MS, zone) != null)
-    assertNull(edge.arrivalLine(item, now + HouseholdListSyncState.FRESH_MS + 1, zone))
+    assertTrue(edge.arrivalLine(item, now + HouseholdListSyncState.FRESH_MS, use24 = false, zone = zone) != null)
+    assertNull(edge.arrivalLine(item, now + HouseholdListSyncState.FRESH_MS + 1, use24 = false, zone = zone))
   }
 
   @Test fun newArrivalsSkipOwnItemsUnchangedOnesButIncludeRevivals() {
@@ -114,8 +116,8 @@ class HouseholdListSyncStateCoverageTest {
     val s = HouseholdListSyncState(arrivals = mapOf(item.id to Arrival(now, whileOffline = true)),
         catchUp = HouseholdListSyncState.CatchUp(since = now - 1, arrived = 2, sent = 1),
         notice = HouseholdListSyncState.Notice("Back online.", now + HouseholdListSyncState.NOTICE_MS, 1))
-    assertEquals("While offline, Den", s.arrivalLine(item, now))
-    assertEquals(HouseholdListSyncStatus.Kind.OK, s.status(now, l).kind)
+    assertEquals("While offline, Den", s.arrivalLine(item, now, use24 = false))
+    assertEquals(HouseholdListSyncStatus.Kind.OK, s.status(now, l, use24 = false).kind)
     assertEquals(2, s.catchUp!!.arrived)
     assertEquals(0, HouseholdListSyncState.CatchUp(now).sent)
   }

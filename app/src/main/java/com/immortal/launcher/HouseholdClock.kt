@@ -30,6 +30,12 @@ internal object HouseholdClock {
   fun face(atMs: Long, use24: Boolean, zone: TimeZone = TimeZone.getDefault(), locale: Locale = Locale.getDefault()): String =
       format(if (use24) "H:mm" else "h:mm", atMs, zone, locale)
 
+  /** A saved minute of the day (quiet hours), in the same style as [time]. */
+  fun minuteOfDay(minute: Int, use24: Boolean, locale: Locale = Locale.getDefault()): String =
+      time(minute * MS_PER_MINUTE, use24, TimeZone.getTimeZone("UTC"), locale)
+
+  private const val MS_PER_MINUTE = 60_000L
+
   private fun format(pattern: String, atMs: Long, zone: TimeZone, locale: Locale): String =
       SimpleDateFormat(pattern, locale).apply { timeZone = zone }.format(Date(atMs))
 }

@@ -82,6 +82,8 @@ internal object ToolsSummaryText {
 
     fun timers(running: Int, soonestEnd: Long?, paused: Int, use24: Boolean): String {
         if (running == 0 || soonestEnd == null) return if (paused > 0) "$paused paused" else "Ready when you are"
+        // Both and an end time are too long for a card's one line.
+        if (paused > 0) return "$running running · $paused paused"
         // An end time, not a countdown: the card is read once per visit and must never go stale.
         val at = HouseholdClock.time(soonestEnd, use24)
         return "$running running · next ends $at"

@@ -6,13 +6,11 @@
  */
 package com.immortal.launcher
 
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.ceil
 
-/** The widget's last line and the sheet's header line. Pure: time and zone are passed in. */
+/** The widget's last line and the sheet's header line. Pure: time, clock format and zone are passed in. */
 internal object HouseholdListSyncStatus {
   enum class Kind { OK, PARTIAL, BUSY, OFFLINE, FAILING, FIRST }
 
@@ -34,10 +32,10 @@ internal object HouseholdListSyncStatus {
     val warning: Boolean get() = kind == Kind.OFFLINE || kind == Kind.FAILING
   }
 
-  fun compute(i: Inputs, nowMs: Long, zone: TimeZone = TimeZone.getDefault()): Status {
+  fun compute(i: Inputs, nowMs: Long, use24: Boolean, zone: TimeZone = TimeZone.getDefault()): Status {
     i.firstSyncFrom?.let { return Status(Kind.FIRST, "Getting the list…", "Getting the list from $it…") }
     if (!i.online) {
-      val t = clock(i.lastUpAt, zone)
+      val t = clock(i.lastUpAt, use24, zone)
       return Status(Kind.OFFLINE, "Not synced. Showing the list from $t.", "Not synced since $t")
     }
     i.retryAt?.let { at ->
@@ -67,8 +65,9 @@ internal object HouseholdListSyncStatus {
     return if (sent > 0) "$head Your $sent sent." else head
   }
 
-  fun clock(ms: Long, zone: TimeZone): String =
-      SimpleDateFormat("h:mm", Locale.US).apply { timeZone = zone }.format(Date(ms))
+  /** "7:05" (these sentences have never said AM or PM), or "19:05" like the rows beside them. */
+  fun clock(ms: Long, use24: Boolean, zone: TimeZone): String =
+      if (use24) HouseholdClock.time(ms, use24, zone, Locale.US) else HouseholdClock.face(ms, use24, zone, Locale.US)
 
   private fun joinAnd(parts: List<String>): String = when (parts.size) {
     0 -> ""

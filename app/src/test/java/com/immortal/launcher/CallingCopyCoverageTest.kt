@@ -152,10 +152,10 @@ class CallingCopyCoverageTest {
   }
 
   @Test fun minuteLabelAtMidnightAndNoon() {
-    assertEquals("12:00 AM", CallingCopy.minuteLabel(0, false))
-    assertEquals("12:05 PM", CallingCopy.minuteLabel(725, false))
-    assertEquals("11:59 PM", CallingCopy.minuteLabel(1439, false))
-    assertEquals("0:00", CallingCopy.minuteLabel(0, true))
+    assertEquals("12:00 AM", HouseholdClock.minuteOfDay(0, false, java.util.Locale.US))
+    assertEquals("12:05 PM", HouseholdClock.minuteOfDay(725, false, java.util.Locale.US))
+    assertEquals("11:59 PM", HouseholdClock.minuteOfDay(1439, false, java.util.Locale.US))
+    assertEquals("00:00", HouseholdClock.minuteOfDay(0, true, java.util.Locale.US))
   }
 
   @Test fun initialsSplitOnHyphensAndApostrophes() {

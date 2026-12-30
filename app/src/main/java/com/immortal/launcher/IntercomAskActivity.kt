@@ -51,8 +51,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.text.DateFormat
-import java.util.Date
 import kotlinx.coroutines.delay
 import com.immortal.launcher.ui.theme.ProvideHearthpaneTouchTargets
 
@@ -129,8 +127,9 @@ private fun IntercomAskDialog(incoming: IntercomAsk.Incoming, onDecline: () -> U
   var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
   LaunchedEffect(incoming.sid) { while (true) { now = System.currentTimeMillis(); delay(250) } }
   val left = ((incoming.deadlineMs - now).coerceAtLeast(0) / 1000f)
-  val askedAt = remember(incoming.sid) {
-    DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(incoming.deadlineMs - IntercomAskBook.ANSWER_WINDOW_MS))
+  val use24 = rememberUse24HourClock()
+  val askedAt = remember(incoming.sid, use24) {
+    HouseholdClock.time(incoming.deadlineMs - IntercomAskBook.ANSWER_WINDOW_MS, use24)
   }
   // Android 10 cannot blur another app's window; a deep dim keeps the sheet the only thing to read.
   Box(Modifier.fillMaxSize().background(Color(0xE014161B)), contentAlignment = Alignment.Center) {

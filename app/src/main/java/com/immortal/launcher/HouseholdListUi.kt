@@ -38,7 +38,7 @@ internal data class HouseholdListView(
     /** Display & Brightness › Time format; read once here, not per row. */
     val use24: Boolean,
 ) {
-  val status: HouseholdListSyncStatus.Status get() = sync.status(now, list)
+  val status: HouseholdListSyncStatus.Status get() = sync.status(now, list, use24)
   val notice: HouseholdListSyncState.Notice? get() = sync.notice?.takeIf { it.until > now }
 }
 

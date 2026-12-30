@@ -161,7 +161,7 @@ private fun BigRow(item: HouseholdItem, view: HouseholdListView, toast: Househol
                    onOpenItem: (String) -> Unit, dragModifier: Modifier) {
   val context = LocalContext.current
   val palette = LocalApprovedPalette.current
-  val fresh = view.sync.arrivalLine(item, view.now)
+  val fresh = view.sync.arrivalLine(item, view.now, view.use24)
   val note = HouseholdListNotes.note(item)
   val showWho = remember(view.list) { HouseholdListConfig.load(context).showWho }
   val done = item.done.value
