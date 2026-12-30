@@ -7,7 +7,6 @@
 package com.immortal.launcher
 
 import android.content.Context
-import android.util.Log
 import java.security.SecureRandom
 
 /**
@@ -18,7 +17,6 @@ import java.security.SecureRandom
  * [HomeWidgetStore.KIND_CHORES] and overlays [ChoresCelebrationBanner].
  */
 internal object ChoresFeature {
-  private const val TAG = "HearthpaneChores"
   private const val ID_BYTES = 6
   private val random = SecureRandom()
   @Volatile private var installed = false
@@ -33,8 +31,7 @@ internal object ChoresFeature {
     }
     RemoteFeatureRoutes.register(ChoresRoute.PATH, ChoresRoute)
     HouseholdBus.register(ChorePeerAuth.SIGNAL_TYPE) { ctx, message -> ChoreSync.onSignal(ctx, message) }
-    runCatching { ChoreStore.ensureLoaded(app) }.onFailure { Log.w(TAG, "could not load chores", it) }
-    ChoreSync.signal(app)
+    StartupLoad().run("Chores", load = { ChoreStore.ensureLoaded(app) }, after = { ChoreSync.signal(app) })
   }
 
   fun selfId(context: Context): String? = RemoteCompanionStore.cachedId(context)
