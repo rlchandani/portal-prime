@@ -91,7 +91,9 @@ private fun HaRoomTiles(tiles: List<HaDashboardModel.Tile>, session: HaDashboard
 private fun HaMoreTile(more: Int, onClick: () -> Unit) {
   val d = LocalHaDims.current
   val c = LocalHaColors.current
-  Column(Modifier.haCard(c, HaShape.Tile).clickable(role = Role.Button, onClick = onClick).padding(d.tilePad.dp)) {
+  Column(Modifier.haCard(c, HaShape.Tile)
+      .clickable(role = Role.Button, onClickLabel = "Show everything in this room", onClick = onClick)
+      .padding(d.tilePad.dp)) {
     HaWell("down", HaEntityLook.Tone.PLAIN)
     Spacer(Modifier.weight(1f))
     HaText("Show $more more", d.name, c.text, weight = FontWeight.SemiBold)
