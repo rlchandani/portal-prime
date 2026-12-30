@@ -126,6 +126,8 @@ internal fun ImmortalWidgetShell(
     provenance: String? = null,
     /** The time of older values in the card. Outside the scroll, so they are never seen without it; null takes no space. */
     asOf: String? = null,
+    /** Entries the card has no room for, named in the heading so that they are seen without scrolling. */
+    more: Int = 0,
     content: @Composable ColumnScope.() -> Unit,
 ) {
   val context = androidx.compose.ui.platform.LocalContext.current
@@ -145,7 +147,7 @@ internal fun ImmortalWidgetShell(
     else -> "tools"
   }
   Column(modifier = modifier.padding(30.dp)) {
-    ApprovedHomeWidgetHeading(title, icon, action) {
+    ApprovedHomeWidgetHeading(title, icon, action, more = more) {
       if (onOpen != null) onOpen() else context.openApprovedHomeSettings(openPage)
     }
     if (provenance != null) LearnedProvenance(provenance, Modifier.padding(top = 10.dp))

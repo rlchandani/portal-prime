@@ -491,6 +491,8 @@ internal fun ApprovedHomeWidgetHeading(
     action: HomeRefinements.HeaderAction? = HomeRefinements.HeaderAction.SETTINGS,
     /** The card's name in the action's spoken name, where [title] says something else. */
     spokenTitle: String = title,
+    /** Entries the card has no room for; see [HomeRefinements.headerActionLabel]. */
+    more: Int = 0,
     onOpen: () -> Unit,
 ) {
   Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically,
@@ -505,7 +507,7 @@ internal fun ApprovedHomeWidgetHeading(
           else ApprovedHomePalette.Secondary
       // The negative vertical margin in the approved CSS gives this action a 68dp minimum target.
       // Every card says "Settings"/"Open": the spoken name says whose ("Weather settings").
-      val spoken = HomeRefinements.headerActionSpoken(action, spokenTitle)
+      val spoken = HomeRefinements.headerMoreSpoken(HomeRefinements.headerActionSpoken(action, spokenTitle), more)
       // A subtle chrome chip (not bare text) so the action reads as tappable at rest, not just when the
       // TV focus ring lands on it — the "Settings" variant was the same muted gray as the title above it
       // and vanished. Chip stays quiet (chrome fill, not accent) to keep the minimalist card calm.
@@ -516,8 +518,8 @@ internal fun ApprovedHomeWidgetHeading(
           .ccSpeak(spoken)
           .padding(horizontal = 14.dp),
           contentAlignment = Alignment.Center) {
-        Text(action.label, color = color, fontSize = 18.sp, lineHeight = 24.sp,
-            fontWeight = FontWeight.Medium)
+        Text(HomeRefinements.headerActionLabel(action, more), color = color, fontSize = 18.sp, lineHeight = 24.sp,
+            fontWeight = FontWeight.Medium, maxLines = 1)
       }
     }
   }

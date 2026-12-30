@@ -8,7 +8,6 @@
 package com.immortal.launcher
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** Which entities the Home Assistant card shows and asks for, and what it says about the others. */
@@ -40,10 +39,20 @@ class HaCardTilesTest {
   }
 
   @Test
-  fun `the line names the number and is missing when all are shown`() {
-    assertEquals("7 more", HaCardTiles.of(entities(9), 1).moreLine)
-    assertEquals("1 more", HaCardTiles.of(entities(3), 1).moreLine)
-    assertNull(HaCardTiles.of(entities(2), 1).moreLine)
-    assertNull(HaCardTiles.of(entities(0), 1).moreLine)
+  fun `the heading's button names the number, and is as before when all are shown`() {
+    for (action in HomeRefinements.HeaderAction.entries) {
+      fun label(count: Int): String = HomeRefinements.headerActionLabel(action, HaCardTiles.of(entities(count), 1).more)
+      assertEquals("7 more", label(9))
+      assertEquals("1 more", label(3))
+      assertEquals(action.label, label(2))
+      assertEquals(action.label, label(0))
+    }
+  }
+
+  @Test
+  fun `a screen reader hears the number and where the button leads`() {
+    val spoken = HomeRefinements.headerActionSpoken(HomeRefinements.HeaderAction.SETTINGS, "Home Assistant")
+    assertEquals("7 more, Home Assistant settings", HomeRefinements.headerMoreSpoken(spoken, 7))
+    assertEquals("Home Assistant settings", HomeRefinements.headerMoreSpoken(spoken, 0))
   }
 }
