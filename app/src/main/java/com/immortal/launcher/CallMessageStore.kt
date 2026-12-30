@@ -42,6 +42,8 @@ internal object CallMessageStore {
   private val lock = Any()
   private val index = SealedIndex(SEALED, CallMessageLimits.KEEP_MS, TAG)
   private val inflight = HashSet<String>()
+  /** The index on disk is behind [messages]: writing it failed. Under [lock]. */
+  private var unwritten = false
   /** Once per open player. Not under [lock], which a finishing upload may hold while the main thread opens one. */
   private val playing = CopyOnWriteArrayList<String>()
   private val mutable = MutableStateFlow<List<CallMessage>>(emptyList())
@@ -220,14 +222,28 @@ internal object CallMessageStore {
     // An index row whose file is gone is dropped too.
     val look = index.look(dir(c), nowMs)
     val kept = CallMessageList.prune(mutable.value, nowMs, look.lastMs).filter { File(dir(c), it.id + SEALED).exists() }
-    if (!commit(c, kept, nowMs, look)) return // the index still names them: no file goes
+    if (!commit(c, kept, nowMs, look) && !(freeExpired(c, nowMs, look) && commit(c, kept, nowMs, look))) return
     val keep = kept.map { it.id + SEALED }.toSet() + "key.bin"
     index.sweep(dir(c), keep, nowMs, look.uncountedMs) { name -> name.endsWith(PART) && name.removeSuffix(PART) in inflight }
   }
 
+  /**
+   * The index can't be written, most likely because the storage is full. What is older than 30 days goes all the same:
+   * its row that stays behind in the index is dropped when it is read without its file. Nothing else goes. The new
+   * ages are only known here until the index is written. A restart before that goes back to the last ones written and
+   * their clock. True when that freed something.
+   */
+  private fun freeExpired(c: Context, nowMs: Long, look: SealedIndex.Look): Boolean {
+    val before = mutable.value.size
+    val left = CallMessageList.withoutExpired(mutable.value, nowMs, look.lastMs)
+    show(c, left)
+    index.looked(dir(c), nowMs, look, left.maxOfOrNull { it.uncountedMs } ?: 0L, rowsSaved = false)
+    return left.size < before
+  }
+
   /** The index first: only once it is written do the files of rows that left go. False, and nothing changed, if it wasn't. */
   private fun commit(c: Context, list: List<CallMessage>, nowMs: Long, look: SealedIndex.Look): Boolean {
-    if ((list != mutable.value || !File(dir(c), INDEX).exists()) && !write(c, list)) return false
+    if ((unwritten || list != mutable.value || !File(dir(c), INDEX).exists()) && !write(c, list)) return false
     show(c, list)
     // After the index, which has what this look found out about each message's age.
     index.looked(dir(c), nowMs, look, list.maxOfOrNull { it.uncountedMs } ?: 0L, rowsSaved = true)
@@ -236,7 +252,7 @@ internal object CallMessageStore {
 
   /** Someone watched or deleted a message: that counts here even while the index can't be written. */
   private fun save(c: Context, list: List<CallMessage>) {
-    if (list != mutable.value || !File(dir(c), INDEX).exists()) write(c, list)
+    if (unwritten || list != mutable.value || !File(dir(c), INDEX).exists()) write(c, list)
     show(c, list)
   }
 
@@ -248,9 +264,10 @@ internal object CallMessageStore {
   }
 
   private fun write(c: Context, list: List<CallMessage>): Boolean {
-    if (!index.mayWrite(dir(c))) return false
-    return runCatching { SealedIndex.replace(File(dir(c), INDEX), CallMessageList.encode(list)) }
+    val written = index.mayWrite(dir(c)) && runCatching { SealedIndex.replace(File(dir(c), INDEX), CallMessageList.encode(list)) }
         .onFailure { Log.w(TAG, "message index not saved", it) }.isSuccess
+    unwritten = !written
+    return written
   }
 
   /** Fails the upload once its time is up, whatever the sender's pace. */

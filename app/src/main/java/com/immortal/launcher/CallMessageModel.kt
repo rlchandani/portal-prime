@@ -118,13 +118,18 @@ internal object CallMessageList {
    */
   fun prune(list: List<CallMessage>, nowMs: Long, lastMs: Long? = null): List<CallMessage> {
     if (nowMs < SavedRows.CLOCK_SET_MS) return list.sortedByDescending { it.atMs }
-    val fresh = aged(list, nowMs, lastMs)
-        .filter { nowMs - it.atMs - it.uncountedMs <= CallMessageLimits.KEEP_MS }.sortedByDescending { it.atMs }
+    val fresh = withoutExpired(list, nowMs, lastMs).sortedByDescending { it.atMs }
     val (sent, received) = fresh.partition { it.outgoing }
     val over = (received.size - CallMessageLimits.MAX_STORED).coerceAtLeast(0)
     val cut = received.filter { it.seen }.takeLast(over).toSet()
     val kept = (received.filterNot { it in cut } + sent.take(CallMessageLimits.MAX_SENT_KEPT)).toSet()
     return fresh.filter { it in kept }
+  }
+
+  /** Only what the 30 days take, with new ages for the rest: [prune] without its other limits. */
+  fun withoutExpired(list: List<CallMessage>, nowMs: Long, lastMs: Long? = null): List<CallMessage> {
+    if (nowMs < SavedRows.CLOCK_SET_MS) return list
+    return aged(list, nowMs, lastMs).filter { nowMs - it.atMs - it.uncountedMs <= CallMessageLimits.KEEP_MS }
   }
 
   private fun aged(list: List<CallMessage>, nowMs: Long, lastMs: Long?): List<CallMessage> {
