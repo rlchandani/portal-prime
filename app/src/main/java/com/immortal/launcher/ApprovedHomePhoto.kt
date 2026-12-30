@@ -221,7 +221,7 @@ private fun loadApprovedHomePhoto(context: Context, settings: ScreensaverConfig.
                 HomePhotoMemory.sourceName(settings)) }
         settings.usesUrl -> RemoteAlbum.fetch(settings.albumUrl.orEmpty())?.let { album ->
           val title = album.title ?: RemoteAlbum.providerName(settings.albumUrl.orEmpty())
-          pickRemote(context, album.photoUrls.take(SOURCE_CAP), hour, album.headers, HomePhotoMemory.sourceName(settings, title))
+          pickRemote(context, album.photoUrls, hour, album.headers, HomePhotoMemory.sourceName(settings, title))
         }
         settings.usesWebUrl -> null
         else -> loadBundledPhoto(context, hour, HomePhotoMemory.sourceName(settings))
@@ -235,7 +235,7 @@ private fun loadApprovedHomePhoto(context: Context, settings: ScreensaverConfig.
 
 private fun loadFolderPhoto(folder: String, settings: ScreensaverConfig.Settings, hour: Long): HomePhotoPick? {
   if (!LocalMedia.isAccessible(folder)) return null
-  val photos = LocalMedia.enumerate(folder, includeVideo = false, max = SOURCE_CAP).filterNot { it.isVideo }
+  val photos = LocalMedia.enumerate(folder, includeVideo = false, max = FOLDER_CAP).filterNot { it.isVideo }
   return pickFirst(photos, hour, HomePhotoMemory.sourceName(settings)) { item ->
     // The file's own date is no stand-in for a missing one: on a copied photo it is the day of the copy.
     decodeHomePhoto { File(item.path).inputStream() }
@@ -364,6 +364,8 @@ private fun oriented(bitmap: Bitmap, orientation: Int): Bitmap {
   }
 }
 
-/** The existing per-source listing cap: Home looks at no more photos than it always has. */
+/** Immich, WebDAV and network shares: listing more would cost more requests. A shared album's list comes whole. */
 private const val SOURCE_CAP = 60
+/** A local folder costs no request. Only the paths are listed, and only while the hour's photo is being picked. */
+private const val FOLDER_CAP = 2000
 private const val PHOTO_TAG = "HomePhoto"

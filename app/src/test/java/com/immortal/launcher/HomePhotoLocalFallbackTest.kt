@@ -12,9 +12,13 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.graphics.Rect
 import androidx.exifinterface.media.ExifInterface
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
 import java.util.Locale
 import org.junit.Assert.*
 import org.junit.Rule
@@ -76,17 +80,66 @@ class HomePhotoLocalFallbackTest {
     }
   }
 
-  @Test fun validImageBeyondExistingSixtyItemLimitIsNotDecoded() {
-    val files = (1..60).map { index -> index.toString().padStart(2, '0') + "_bad.jpg" to "bad" } +
-        listOf("61_good.png" to "good")
-    withPhotos(files) { actual, _, attempts, folder ->
-      val admitted = LocalMedia.enumerate(folder.path, includeVideo = false, max = 60)
-      assertEquals(60, admitted.size)
-      assertEquals("01_bad.jpg", File(admitted.first().path).name)
-      assertEquals("60_bad.jpg", File(admitted.last().path).name)
-      assertNull(actual)
-      assertFalse(attempts.any { it.startsWith("good:") })
+  @Test fun aFolderPhotoAfterNumberSixtyGetsItsHour() {
+    val files = (1..60).map { "%02d_bad.jpg".format(it) to "bad" } + ("61_good.png" to "good")
+    withPhotos(files, hour = 60, onPick = { assertEquals(60, it?.index); assertEquals(61, it?.size) }) {
+        actual, good, attempts, _ ->
+      assertSame(good, actual)
+      assertEquals("only the hour's own photo is read", listOf("good:bounds", "good:full"), attempts)
     }
+  }
+
+  @Test fun aBigFolderIsListedUpToItsLimitAndOneBrokenPhotoCostsOneStep() {
+    val files = (1..2001).map { "%04d.jpg".format(it) to if (it == 1501) "bad" else "good" }
+    withPhotos(files, hour = 1500, onPick = { assertEquals(1501, it?.index); assertEquals(2000, it?.size) }) {
+        actual, good, attempts, _ ->
+      assertSame(good, actual)
+      assertEquals(listOf("bad:bounds", "good:bounds", "good:full"), attempts)
+    }
+  }
+
+  @Test fun aSinglePhotoStaysEveryHour() {
+    withPhotos(listOf("only.jpg" to "good"), hour = 61, onPick = { assertEquals(0, it?.index); assertEquals(1, it?.size) }) {
+        actual, good, _, _ -> assertSame(good, actual)
+    }
+  }
+
+  @Test fun aSharedAlbumPhotoAfterNumberSixtyGetsItsHourWithoutAnotherRequest() {
+    val names = (1..61).map { "https://lh3.googleusercontent.com/pw/photo$it" }
+    val page = "<title>Trip - Google Photos</title>\n" + names.joinToString("\n") { "$it=w400-h300-no" }
+    // The 61st photo is already on the device, so any download would show up as an extra request.
+    val files = temporary.newFolder()
+    val url = names.last() + "=w1920-h1920-no"
+    val hash = MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
+    File(files, MediaCache.DIR).apply { mkdirs() }.resolve("$hash.jpg").writeText("good")
+    val context = Mockito.mock(Context::class.java)
+    Mockito.`when`(context.filesDir).thenReturn(files)
+    val settings = ScreensaverConfig.Settings(
+        source = ScreensaverConfig.SOURCE_URL, albumUrl = "https://photos.app.goo.gl/fixture")
+    var requests = 0
+    Mockito.mockStatic(Class.forName("com.immortal.launcher.PhotoSourceWorkKt")) { call ->
+      check(call.method.name == "openPhotoSourceConnection") { call.method.name }
+      requests++
+      Page(call.arguments[0] as URL, page)
+    }.use {
+      load(context, settings, hour = 60) { pick, good, attempts ->
+        assertSame(good, pick?.bitmap)
+        assertEquals(60, pick?.index)
+        assertEquals(61, pick?.size)
+        assertEquals(listOf("good:bounds", "good:full"), attempts)
+      }
+    }
+    assertEquals("the share link and the album page, as before", 2, requests)
+  }
+
+  private class Page(url: URL, private val body: String) : HttpURLConnection(url) {
+    override fun getInputStream() = ByteArrayInputStream(body.toByteArray())
+    override fun getContentLengthLong() = -1L
+    override fun getResponseCode() = 200
+    override fun getHeaderField(name: String): String? = null
+    override fun connect() {}
+    override fun disconnect() {}
+    override fun usingProxy() = false
   }
 
   // Home UX #3: the hour picks which photo the step starts at; a broken one falls through to the next.
@@ -138,7 +191,15 @@ class HomePhotoLocalFallbackTest {
     files.forEach { (name, marker) -> File(folder, name).writeText(marker) }
     val settings = ScreensaverConfig.Settings(
         source = ScreensaverConfig.SOURCE_FOLDER, folderPath = folder.path)
-    val context = Mockito.mock(Context::class.java)
+    load(Mockito.mock(Context::class.java), settings, hour, taken) { pick, good, attempts ->
+      onPick(pick)
+      check(pick?.bitmap, good, attempts, folder)
+    }
+  }
+
+  /** Runs the real loader for [settings]; each photo's text says how the substituted decoder treats it. */
+  private fun load(context: Context, settings: ScreensaverConfig.Settings, hour: Long, taken: String? = null,
+      check: (HomePhotoPick?, Bitmap, List<String>) -> Unit) {
     val good = Mockito.mock(Bitmap::class.java)
     val attempts = mutableListOf<String>()
     // Options and Matrix constructors are Android stubs on the host. No transform is selected.
@@ -174,9 +235,7 @@ class HomePhotoLocalFallbackTest {
                   .getDeclaredMethod("loadApprovedHomePhoto", Context::class.java,
                       ScreensaverConfig.Settings::class.java, java.lang.Long.TYPE).apply { isAccessible = true }
               val pick = loader.invoke(null, context, settings, hour) as HomePhotoPick?
-              onPick(pick)
-              val actual = pick?.bitmap
-              check(actual, good, attempts.toList(), folder)
+              check(pick, good, attempts.toList())
             }
           }
         }
