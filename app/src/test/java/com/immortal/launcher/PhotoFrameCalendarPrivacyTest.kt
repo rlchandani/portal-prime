@@ -33,16 +33,16 @@ class PhotoFrameCalendarPrivacyTest {
   }
 
   @Test fun theCardSaysNothingScheduledOnlyWhenThatIsKnown() {
-    val good = PhotoFrameAgenda().after(CalendarFeed.Result(emptyList()), 0L)
+    val good = PhotoFrameAgenda().after(CalendarFeed.Result(emptyList()))
     val failed = CalendarFeed.Result(emptyList(), unavailable = true)
     val breakfast = CalendarFeed.Event(noon - 3 * HOUR, noon - HOUR, "Breakfast", false)
     assertEquals(listOf("Nothing scheduled"), card(good))
     assertEquals("the first read is out", emptyList<String>(), card(PhotoFrameAgenda()))
-    assertEquals(listOf("Calendar unavailable"), card(PhotoFrameAgenda().after(failed, 0L)))
+    assertEquals(listOf("Calendar unavailable"), card(PhotoFrameAgenda().after(failed)))
     assertEquals("a kept event", listOf(time(lunch), "Lunch"),
-        card(good.after(CalendarFeed.Result(listOf(breakfast, lunch)), 0L).after(failed, 0L)))
+        card(good.after(CalendarFeed.Result(listOf(breakfast, lunch))).after(failed)))
     assertEquals("over by now", listOf("Calendar unavailable"),
-        card(good.after(CalendarFeed.Result(listOf(breakfast)), 0L).after(failed, 0L)))
+        card(good.after(CalendarFeed.Result(listOf(breakfast))).after(failed)))
   }
 
   /** What the card over the photos writes below its header. */

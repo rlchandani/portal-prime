@@ -22,30 +22,37 @@ class PhotoFrameAgendaTest {
   private fun good(vararg events: CalendarFeed.Event): CalendarFeed.Result = CalendarFeed.Result(events.toList())
 
   @Test fun failuresWaitLongerEachTimeAndTheNetworkStartsThemOver() {
-    var agenda = PhotoFrameAgenda("a").after(good(lunch), 0L)
+    var agenda = PhotoFrameAgenda("a").after(good(lunch))
     assertEquals(30 * minute, agenda.waitMs(30 * minute))
-    val waits = (1..6).map { agenda = agenda.after(failed, 0L); agenda.waitMs(30 * minute) / minute }
+    val waits = (1..6).map { agenda = agenda.after(failed); agenda.waitMs(30 * minute) / minute }
     assertEquals(listOf(1L, 2L, 4L, 8L, 15L, 15L), waits)
     agenda = agenda.networkReturned()
     assertTrue("still not read", agenda.unavailable)
-    assertEquals(minute, agenda.after(failed, 0L).waitMs(30 * minute))
+    assertEquals(minute, agenda.after(failed).waitMs(30 * minute))
     assertEquals(listOf(lunch), agenda.events)
-    assertEquals("the reader's own saved events count", listOf(dinner), agenda.after(failed.copy(events = listOf(dinner)), 0L).events)
+    assertEquals("the reader's own saved events count", listOf(dinner), agenda.after(failed.copy(events = listOf(dinner))).events)
   }
 
-  @Test fun keptEventsGoADayAfterTheLastGoodRead() {
-    val day = 24 * 60 * minute
-    val good = PhotoFrameAgenda("a").after(good(lunch), 5 * minute)
-    val almost = good.after(failed, 5 * minute + day - 1)
-    assertEquals(listOf(lunch), almost.events)
-    assertEquals("failures don't renew it", emptyList<CalendarFeed.Event>(), almost.after(failed, 5 * minute + day).events)
-    val saved = PhotoFrameAgenda("a").after(failed.copy(events = listOf(dinner)), 0L)
-    assertEquals(listOf(dinner), saved.events)
-    assertEquals("the reader dropped its own", emptyList<CalendarFeed.Event>(), saved.after(failed, minute).events)
+  @Test fun eventsStayForADayAfterTheLastGoodReadAndNotLonger() {
+    val day = CalendarFeedDisk.MAX_AGE_MS
+    val nextWeek = CalendarFeed.Event(now + 7 * day, now + 7 * day + minute, "Trip", false)
+    var agenda = PhotoFrameAgenda("a").after(good(nextWeek), nowMs = 5L)
+    agenda = agenda.after(failed, nowMs = 5L + day - 1)
+    assertEquals(listOf(nextWeek), agenda.events)
+    agenda = agenda.after(failed, nowMs = 5L + day)
+    assertEquals("a failure doesn't make them younger", emptyList<CalendarFeed.Event>(), agenda.events)
+    assertEquals("Calendar unavailable", agenda.emptyText(now))
+  }
+
+  @Test fun savedEventsAfterARestartGoWhenTheReaderLetsThemGo() {
+    val restarted = PhotoFrameAgenda("a").after(failed.copy(events = listOf(dinner)), nowMs = 5L)
+    assertEquals(listOf(dinner), restarted.events)
+    assertTrue(restarted.unavailable)
+    assertEquals(emptyList<CalendarFeed.Event>(), restarted.after(failed, nowMs = 6L).events)
   }
 
   @Test fun anotherCalendarStartsEmpty() {
-    val agenda = PhotoFrameAgenda("a").after(good(lunch), 0L)
+    val agenda = PhotoFrameAgenda("a").after(good(lunch))
     assertEquals(agenda, agenda.of("a"))
     assertEquals(emptyList<CalendarFeed.Event>(), agenda.of("b").events)
     assertNull(agenda.of("b").emptyText(now))

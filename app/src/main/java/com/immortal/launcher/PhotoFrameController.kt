@@ -18,7 +18,6 @@ import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
-import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
@@ -2227,7 +2226,7 @@ class PhotoFrameController(
     if (stopped || read != calendarReads) return
     // Another calendar was chosen while this read was out.
     if (prefs.household().calendarUrl != settings.calendarUrl) { refreshCalendar.run(); return }
-    calendar.agenda = calendar.agenda.after(result, SystemClock.elapsedRealtime())
+    calendar.agenda = calendar.agenda.after(result)
     renderCalendar()
     if (!calendar.agenda.unavailable) { endCalendarWatch(); return }
     ui.removeCallbacks(refreshCalendar)

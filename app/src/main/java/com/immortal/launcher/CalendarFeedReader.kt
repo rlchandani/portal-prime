@@ -6,10 +6,14 @@
  */
 package com.immortal.launcher
 
-/** Worker-only feed sharing. Time and horizon filtering remains fresh for every caller. */
+/**
+ * Worker-only feed sharing. Time and horizon filtering remains fresh for every caller. The last good download of each
+ * source is kept for a day: a small one in memory, and any up to 2 MB on [disk], which also outlives a restart.
+ */
 internal class CalendarFeedReader(
     private val load: (String) -> String?,
     nowMillis: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val disk: () -> CalendarFeedDisk? = { null },
 ) {
   private class Unavailable : Exception()
   private data class Saved(val feed: String, val completedAt: Long)
@@ -30,7 +34,7 @@ internal class CalendarFeedReader(
     val feed = try { freshLoad(normalized, forceRefresh) }
     catch (error: InterruptedException) { throw error }
     catch (_: Exception) {
-      val fallback = savedFeed(normalized)
+      val fallback = savedFeed(normalized) ?: disk()?.get(normalized)
       return CalendarFeed.Result(
           fallback?.let { CalendarFeed.parse(it, nowMillis, horizonDays) } ?: emptyList(),
           unavailable = true)
@@ -61,6 +65,7 @@ internal class CalendarFeedReader(
           while (saved.size > 4) saved.remove(saved.keys.first())
         }
       }
+      disk()?.put(normalized, feed)
       feed
     }
   } catch (error: InterruptedException) {
@@ -127,8 +132,8 @@ internal class CalendarFeedReader(
     return true
   }
 
-  companion object {
-    private const val MAX_BYTES = 262_144
+  private companion object {
+    const val MAX_BYTES = 262_144
     const val MAX_AGE_MILLIS = 24 * 60 * 60 * 1_000L
   }
 }

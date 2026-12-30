@@ -11,6 +11,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.util.AtomicFile
 import android.util.Log
 import java.io.File
@@ -43,12 +44,19 @@ class RemoteScenesArmingTest {
   private class Platform(val context: Context, val file: File) {
     /** Each alarm's scene, time and the planned time it carries. */
     val armed = mutableListOf<Triple<String, Long, Long>>()
+    /** The planned time by the clock since start that each of [armed] carries. */
+    val armedReal = mutableListOf<Long>()
+    /** Now, by the clock since start. */
+    var real = 5 * 60 * 60_000L
     val cancelled = mutableListOf<String>()
     val log = mutableListOf<String>()
     val ran = mutableListOf<String>()
 
-    fun arrive(id: String, planned: Long?, now: Long): Unit =
-        RemoteScenes.arrived(context, id, planned, now) { ran += it.getString("id") }
+    fun arrive(id: String, planned: Long?, now: Long, plannedReal: Long? = null): Unit =
+        RemoteScenes.arrived(context, id, planned, plannedReal, now) { ran += it.getString("id") }
+
+    /** The alarm armed last arrives, with what it carries. */
+    fun arriveArmed(now: Long): Unit = armed.last().let { arrive(it.first, it.third, now, armedReal.last()) }
   }
 
   private fun withScenes(vararg scenes: JSONObject, block: (Platform) -> Unit) {
@@ -63,8 +71,10 @@ class RemoteScenesArmingTest {
       val pending = call.arguments.lastOrNull()
       val carried = intents[pending]?.let { extras[it] }.orEmpty()
       when (call.method.name) {
-        "setAndAllowWhileIdle" ->
-            platform.armed += Triple(carried["id"] as String, call.getArgument<Long>(1), carried["planned"] as Long)
+        "setAndAllowWhileIdle" -> {
+          platform.armed += Triple(carried["id"] as String, call.getArgument<Long>(1), carried["planned"] as Long)
+          platform.armedReal += carried["planned_real"] as Long
+        }
         "cancel" -> platform.cancelled += carried["id"] as String
       }
       null
@@ -80,7 +90,7 @@ class RemoteScenesArmingTest {
       }.use { Mockito.mockStatic(Uri::class.java).use { Mockito.mockStatic(Log::class.java, Answer<Any?> { call ->
         platform.log += call.arguments.joinToString(" ")
         0
-      }).use {
+      }).use { Mockito.mockStatic(SystemClock::class.java, Answer<Any?> { platform.real }).use {
         Mockito.mockConstruction(Intent::class.java, Mockito.withSettings().defaultAnswer(Answer<Any?> { call ->
           if (call.method.name == "putExtra") extras.getOrPut(call.mock) { mutableMapOf() }[call.getArgument(0)] = call.getArgument(1)
           if (call.method.returnType == Intent::class.java) call.mock else Mockito.RETURNS_DEFAULTS.answer(call)
@@ -90,7 +100,7 @@ class RemoteScenesArmingTest {
             Mockito.mock(PendingIntent::class.java).also { intents[it] = intent }
           }).use { block(platform) }
         }
-      } } }
+      } } } }
     } finally { directory.deleteRecursively() }
   }
 
@@ -133,6 +143,45 @@ class RemoteScenesArmingTest {
     p.arrive("morning", seven, seven + 5 * 60 * minute)
     assertEquals(emptyList<String>(), p.ran)
     assertEquals(listOf(tomorrow, tomorrow), p.armed.map { it.second })
+  }
+
+  /** Armed a day ahead, Android may bring it far later than some minutes. */
+  @Test fun heldBackByAndroidItStillRunsForAnHour() = withScenes(scene("morning")) { p ->
+    for ((late, runs) in listOf(25 * minute to 1, 60 * minute to 2, 61 * minute to 2)) {
+      RemoteScenes.rearm(p.context, seven - 60 * minute)
+      p.real += 60 * minute + late
+      p.arriveArmed(seven + late)
+      assertEquals("$late ms late", runs, p.ran.size)
+      assertEquals(tomorrow, p.armed.last().second)
+    }
+  }
+
+  @Test fun asLateByAJumpOfTheClockItDoesNotRun() = withScenes(scene("morning")) { p ->
+    RemoteScenes.rearm(p.context, seven - 60 * minute)
+    p.real += minute
+    p.arriveArmed(seven + 25 * minute)
+    assertEquals(emptyList<String>(), p.ran)
+    assertEquals(tomorrow, p.armed.last().second)
+  }
+
+  /** The clock since start began again, so it says nothing about how late the alarm is. */
+  @Test fun afterARestartOnlySomeMinutesLateRun() = withScenes(scene("morning")) { p ->
+    RemoteScenes.rearm(p.context, seven - 60 * minute)
+    p.real = minute
+    p.arriveArmed(seven + 25 * minute)
+    assertEquals(emptyList<String>(), p.ran)
+    RemoteScenes.rearm(p.context, seven - 60 * minute)
+    p.real = 30_000L
+    p.arriveArmed(seven + 5 * minute)
+    assertEquals(listOf("morning"), p.ran)
+  }
+
+  @Test fun anArrivingSceneLeavesTheAlarmOfAnotherAlone() = withScenes(scene("a"), scene("b")) { p ->
+    p.arrive("a", seven, seven + minute)
+    assertEquals("b is still on its way", listOf("a"), p.armed.map { it.first })
+    p.arrive("b", seven, seven + 5 * minute)
+    assertEquals(listOf("a", "b"), p.ran)
+    assertEquals(listOf("a", "b"), p.armed.map { it.first })
   }
 
   @Test fun anAlarmOfTheVersionBeforeRuns() = withScenes(scene("morning")) { p ->
