@@ -11,6 +11,7 @@ import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.geometry.Rect
 import com.immortal.launcher.jarvis.AlarmDays
 import java.io.File
+import kotlin.math.ceil
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -105,9 +106,9 @@ class AlarmHourFieldTest {
   private val messagePadding = 16f
 
   /** Where the form ends up, scrolled by Compose's own rule. */
-  private fun scrolled(from: Float, room: Float, views: List<Rect>): Float =
+  private fun scrolled(from: Float, room: Float, views: List<Rect>, bottom: Float = fieldBottom): Float =
       views.fold(from) { at, view ->
-        at + object : BringIntoViewSpec {}.calculateScrollDistance(fieldBottom + view.top - at, view.height, room)
+        at + object : BringIntoViewSpec {}.calculateScrollDistance(bottom + view.top - at, view.height, room)
       }
 
   /** The turned Mini, typing: 159 dp between the card's top and its buttons. */
@@ -120,6 +121,34 @@ class AlarmHourFieldTest {
       assertTrue("from $from: the typed hour starts at ${typedTop - at}", typedTop >= at)
       assertTrue("from $from: the reason ends at ${textEnd - at} of $room", textEnd - at <= room)
     }
+  }
+
+  /**
+   * The turned Mini at font scale 1.3, typing, with Hour and Minute side by side. Text grows with the scale, gaps and
+   * padding don't. A letter counts as .6 of the text size, wider than these words are on average.
+   */
+  @Test fun atLargeTextTheReasonFitsOnOneLineUnderTheTypedNumber() {
+    val scale = 1.3f
+    val room = 277f - 2f - (24f + 24f + 32f + 32f * scale) // the card without its two lines and its buttons
+    val textWidth = (816f - 24f) / 2 - 40f
+    val line = 36f * scale
+    val bottom = 16f + 32f * scale + 12f + line + 32f
+    for ((min, max) in listOf(1 to 12, 0 to 23, 0 to 59, 1 to 31, 2000 to 2100)) {
+      val reason = numberFieldReason(min, max)
+      val lines = ceil(reason.length * .6f * 22f * scale / textWidth)
+      assertEquals(reason, 1f, lines)
+      val message = 20f + 16f + lines * 32f * scale + 16f
+      for (from in listOf(0f, 80f, 200f)) {
+        val at = scrolled(from, room, fieldErrorViews(line, 16f, message), bottom)
+        assertTrue("$reason from $from: what was typed", bottom - 16f - line >= at - .01f)
+        assertTrue("$reason from $from: the reason", bottom + message - messagePadding - at <= room)
+      }
+    }
+  }
+
+  @Test fun theReasonNamesTheRange() {
+    assertEquals("Use 1 to 12.", numberFieldReason(1, 12))
+    assertEquals("Use 0 to 23.", numberFieldReason(0, 23))
   }
 
   @Test fun withTooLittleRoomTheTypedHourStays() {

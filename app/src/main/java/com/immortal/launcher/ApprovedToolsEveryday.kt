@@ -662,6 +662,9 @@ internal fun EverydayDayChips(selected: Set<Int>, enabled: Boolean, onToggle: (I
   }
 }
 
+/** One line in half a sheet, also at font scale 1.3: above the keyboard of a turned Mini there is no room for a second. */
+internal fun numberFieldReason(min: Int, max: Int): String = "Use $min to $max."
+
 /** Numbers are draft fields in the parent sheet; only its final action persists changes. */
 @Composable
 internal fun EverydayNumberField(
@@ -676,7 +679,7 @@ internal fun EverydayNumberField(
     else onChange(ApprovedToolsEverydayValidation.stepNumber(value, fallback, min, max, increase = increase, wrap = wrap))
   }
   val error = if (ApprovedToolsEverydayValidation.number(value, min, max) == null)
-      "Enter a whole number from $min to $max." else null
+      numberFieldReason(min, max) else null
   Column(Modifier.fillMaxWidth()) {
     ToolsField(title, value, onChange, numeric = true, integer = true, enabled = enabled)
     EverydayFieldError(error)
