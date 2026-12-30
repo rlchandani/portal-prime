@@ -40,7 +40,7 @@ import java.util.concurrent.Executors
  * lacks from a peer and never writes another Portal's disk.
  *
  * Cadence: a scan + signal every [TICK_MS] and soon after a phone upload/delete; a peer whose
- * signalled digest differs gets an index exchange (at most one per [EXCHANGE_MIN_GAP_MS] per peer);
+ * signalled digest differs gets an index exchange, less and less often while that changes nothing ([PhotoSyncPace]);
  * missing photos are fetched one at a time on the single worker. Every network call is bounded.
  */
 internal object PhotoSync {
@@ -48,7 +48,6 @@ internal object PhotoSync {
   const val ALBUM = "/sdcard/Pictures/Immortal"
   private const val TICK_MS = 60_000L
   private const val CHANGE_DEBOUNCE_MS = 3_000L
-  private const val EXCHANGE_MIN_GAP_MS = 15_000L
   private const val FETCH_DEADLINE_MS = 120_000L
   private const val MIN_FREE_BYTES = 512L * 1024 * 1024
   private const val MAX_EXCHANGE_REPLY = 1_536 * 1024
@@ -67,7 +66,7 @@ internal object PhotoSync {
   private val main = Handler(Looper.getMainLooper())
   private val random = SecureRandom()
   private val peers = ConcurrentHashMap<String, Peer>()
-  private val lastExchange = ConcurrentHashMap<String, Long>()
+  private val pace = PhotoSyncPace()
   private val inFlight = ConcurrentHashMap.newKeySet<String>()
   /** Peers without [PhotoSyncIndex.MARK], so each is logged once. */
   private val notBelieved = ConcurrentHashMap.newKeySet<String>()
@@ -136,15 +135,17 @@ internal object PhotoSync {
       if (!clockSure()) return@execute
       val lib = lib(context) ?: return@execute
       val index = try { lib.index() } catch (e: IOException) { fail("signal", e); return@execute }
-      if (PhotoSyncIndex.digest(index) == signal.digest) {
+      val digest = PhotoSyncIndex.digest(index)
+      if (digest == signal.digest) {
         // Same album as that Portal: in sync now, so an older problem is no longer current.
         publish { it.copy(lastSyncAt = System.currentTimeMillis(), lastError = null) }
         return@execute
       }
-      val last = lastExchange[peer.id] ?: 0L
-      if (System.currentTimeMillis() - last < EXCHANGE_MIN_GAP_MS) return@execute
-      lastExchange[peer.id] = System.currentTimeMillis()
-      runCatching { exchange(context, peer) }.onFailure { fail("exchange with ${peer.host}", it) }
+      val state = "$digest|${signal.digest}|${deletesOn(context)}"
+      val startMs = SystemClock.elapsedRealtime()
+      if (!pace.due(peer.id, state, startMs)) return@execute
+      val done = runCatching { exchange(context, peer) }.onFailure { fail("exchange with ${peer.host}", it) }
+      pace.tried(peer.id, state, startMs, completed = done.isSuccess)
     }
   }
 
