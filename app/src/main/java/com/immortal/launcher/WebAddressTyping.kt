@@ -53,9 +53,12 @@ internal object WebAddressTyping {
       if (bytes.size != 4) return null
       return isHomeAddress(InetAddress.getByAddress(ByteArray(4) { bytes[it].toByte() }))
     }
-    return labels.size == 1 || labels.last() == "local"
+    // Endings that only home networks use. ".box" is not one of them: it exists on the internet.
+    return labels.size == 1 || labels.last() in HOME_ENDINGS || name.endsWith(".home.arpa")
   }
 
   private fun isHomeAddress(address: InetAddress): Boolean =
       LanUrlPolicy.isPrivateLan(address) || address.isLinkLocalAddress || address.isLoopbackAddress
+
+  private val HOME_ENDINGS = setOf("local", "lan", "internal")
 }
