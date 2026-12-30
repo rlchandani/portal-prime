@@ -8,8 +8,11 @@ package com.immortal.launcher
 
 import android.content.Context
 import android.os.SystemClock
+import android.util.Log
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,6 +39,10 @@ internal object EndedTimers {
   private const val PREFS = "immortal_ended_timers"
   private const val KEY = "timers"
   private val lock = Any()
+  /** By id, the [SharedTimer.seq] with which it rang here. In memory: from then on it isn't saved as running either. */
+  private val rang = ConcurrentHashMap<String, Long>()
+  /** For what reads and writes the file. Injectable for tests. */
+  @Volatile internal var background: (() -> Unit) -> Unit = { work -> thread(name = "timers-ended", isDaemon = true) { work() } }
   private val mutable = MutableStateFlow<Known?>(null)
 
   /** Null until this Portal's timers are restored. */
@@ -54,11 +61,31 @@ internal object EndedTimers {
       val saved = load(context)
       val kept = keep(saved)
       val new = due.filter { t -> kept.none { it.id == t.id && it.seq == t.seq } }.map { Ended(it.id, it.name, it.endAtMs, it.seq, self) }
-      val next = (kept + new).takeLast(MAX)
+      val next = (kept + new).filterNot(::rangHere).takeLast(MAX)
       if (next != saved) save(context, next)
       mutable.value = Known(next, elapsedMs)
     }
   }
+
+  /**
+   * It rings in this room, so it did not end while this Portal was off, whatever becomes of the ring: one nobody answers
+   * is settled here too. Holds for a note of its end that is made only after this. Returns at once.
+   */
+  fun rings(context: Context, ringing: SharedTimer) {
+    rang[ringing.id] = ringing.seq
+    background {
+      runCatching {
+        synchronized(lock) {
+          val saved = load(context)
+          val next = saved.filterNot(::rangHere)
+          if (next.size != saved.size) save(context, next)
+          mutable.value = mutable.value?.let { known -> known.copy(timers = known.timers.filterNot(::rangHere)) }
+        }
+      }.onFailure { Log.w("HearthpaneTimers", "ended timers not cleaned", it) }
+    }
+  }
+
+  private fun rangHere(e: Ended): Boolean = e.seq < (rang[e.id] ?: 0L)
 
   /** OK: [shown] stay known, or one that never rang would be found again at the next start. */
   fun seen(context: Context, shown: List<Ended>, nowMs: Long) {

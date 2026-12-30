@@ -65,10 +65,10 @@ internal object SharedTimerStartup {
     val plan = plan(SharedTimers.snapshot(context), TimerConfig.load(context), now, self, SharedTimers.selfName(context))
     SharedTimers.replaceAll(context, plan.timers)
     // Off the main thread: it reads and writes a file.
-    Thread({
+    EndedTimers.background {
       runCatching { EndedTimers.started(context, plan.ended, self) }
           .onFailure { Log.w("HearthpaneTimers", "ended timers not noted", it) }
-    }, "timers-ended").apply { isDaemon = true; start() }
+    }
     plan.arm.forEach { TimerConfig.arm(context, TimerConfig.Timer(it.id, it.name, it.durationMs, it.endAtMs)) }
     plan.reshow.forEach { SharedTimerPresenter.reshow(context, it) }
     plan.adopted.forEach { HouseholdBus.send(context, SharedTimerWire.SET, SharedTimerWire.encode(it, now)) }
