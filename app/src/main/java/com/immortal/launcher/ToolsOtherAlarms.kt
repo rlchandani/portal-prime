@@ -306,6 +306,7 @@ internal fun OtherAlarmRow(alarm: MoreAlarms.Alarm, enabled: Boolean, use24: Boo
         }
       }
     }
+    SkippedRing(skip, enabled = enabled, onUndo = onUndoSkip)
     // On one line where they fit. The turned Mini's right column is too narrow for three: Remove goes below.
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {

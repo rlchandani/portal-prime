@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import com.immortal.launcher.jarvis.AlarmDays
+import java.io.File
 import java.util.Calendar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -228,5 +229,12 @@ class ChangeAlarmSheetTest {
       assertTrue(otherAlarmTimeBeside(637f - 64f, scale))
       assertTrue(otherAlarmTimeBeside(736f - 64f, scale))
     }
+  }
+
+  @Test fun theRowShowsASkippedRingAndItsUndo() {
+    val row = File("src/main/java/com/immortal/launcher/ToolsOtherAlarms.kt").readText()
+        .substringAfter("internal fun OtherAlarmRow(").substringBefore("private fun OtherAlarmWords(")
+    assertTrue("SkippedRing(skip, enabled = enabled, onUndo = onUndoSkip)" in row)
+    assertTrue("otherAlarmTimeBeside(maxWidth.value" in row)
   }
 }
