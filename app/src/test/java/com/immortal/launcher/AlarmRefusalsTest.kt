@@ -81,6 +81,20 @@ class AlarmRefusalsTest {
     assertTrue(AlarmRefusals.all.value.isEmpty())
   }
 
+  @Test fun noNextRingIsNamedBesideAnAlarmThatWontRing() = AlarmTestDevice().use {
+    refuse(all = true)
+    start()
+    var f = facts()
+    assertNull(AlarmWords.next(f))
+    assertNull(AlarmWords.nextMinuteOfDay(f))
+    assertTrue(AlarmWords.upcoming(listOf(main, other), f, f.nowMs).all { it.nextMs == null })
+    accept()
+    AlarmScheduler.rescheduleMore(context)
+    f = facts()
+    assertTrue("the other one still rings", AlarmWords.next(f)!!.startsWith("Next: "))
+    assertEquals(listOf(true, false), AlarmWords.upcoming(listOf(main, other), f, f.nowMs).map { it.nextMs == null })
+  }
+
   @Test fun anAlarmWithoutAnExactTimeSaysItMayBeLate() = AlarmTestDevice().use {
     refuse(all = false)
     start()

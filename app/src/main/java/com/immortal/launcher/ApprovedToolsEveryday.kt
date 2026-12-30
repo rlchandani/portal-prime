@@ -191,7 +191,7 @@ internal fun ToolsAlarmContent() {
         val nextText = remember(next) {
           next?.let { "Next: " + SimpleDateFormat(if (use24) "EEE d MMM, HH:mm" else "EEE d MMM, h:mm a", Locale.getDefault()).format(Date(it)) }
         }
-        ToolsText(nextText ?: "This alarm is turned off", secondary = true,
+        if (nextText != null || refused == null) ToolsText(nextText ?: "This alarm is turned off", secondary = true,
             modifier = Modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally))
         refused?.let { ToolsText(it) }
         SkippedRing(skip, enabled = !operations.busy) { operations.undoSkip(appContext, MoreAlarms.MAIN_ID) }
