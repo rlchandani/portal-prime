@@ -101,6 +101,20 @@ class PhotoSyncClockTest {
     assertTrue(trashed(album).isEmpty())
   }
 
+  @Test fun aPortalThatIsNeverOnForLongEmptiesItsTrashToo() {
+    val album = tmp.newFolder("album")
+    photo(album, "a.jpg"); photo(album, "b.jpg")
+    library(album).apply { scan(monday, true, steadyMs = 0L); trash(listOf(hash("a.jpg")), monday) }
+    fun runs(range: IntRange) = range.forEach { run ->
+      val lib = library(album) // on for two and a half hours, then off
+      for (on in 2..152 step 30) lib.scan(monday + run * 180 * minute + on * minute, true, steadyMs = on * minute)
+    }
+    runs(1..300)
+    assertEquals("not thirty days yet, by what was saved", 1, trashed(album).size)
+    runs(301..400)
+    assertTrue(trashed(album).isEmpty())
+  }
+
   @Test fun theUsualSmallCorrectionChangesNoTime() {
     val album = tmp.newFolder("album")
     photo(album, "a.jpg")

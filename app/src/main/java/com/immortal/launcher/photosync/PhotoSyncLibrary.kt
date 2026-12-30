@@ -328,7 +328,7 @@ internal class PhotoSyncLibrary(
     const val TRASH_DIR = ".photosync-trash"
     const val SAVE_EVERY = 20
     /** Lost with the app, that much only keeps the trash longer. */
-    private const val SAVE_WATCHED_MS = 6 * 60 * 60_000L
+    private const val SAVE_WATCHED_MS = 60 * 60_000L
     private val CLASH_COPY = Regex("^(.*) \\((\\d{1,3})\\)(\\.[A-Za-z0-9]+)$")
     fun sha256(input: InputStream): String {
       val md = MessageDigest.getInstance("SHA-256")
