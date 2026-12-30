@@ -47,6 +47,7 @@ internal object SavedRows {
       "immortal_layout" to "home_order",
       "immortal_layout" to "grid_order",
       "immortal_layout" to "grid_slots",
+      "immortal_settings" to "world_clock_labels",
   )
 
   /** [damaged]: something in the text gave no row. */
