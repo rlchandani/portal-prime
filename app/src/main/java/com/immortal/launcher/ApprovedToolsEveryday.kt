@@ -60,6 +60,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -680,9 +681,10 @@ internal fun EverydayNumberField(
   }
   val error = if (ApprovedToolsEverydayValidation.number(value, min, max) == null)
       numberFieldReason(min, max) else null
-  Column(Modifier.fillMaxWidth()) {
+  var typing by remember { mutableStateOf(false) }
+  Column(Modifier.fillMaxWidth().onFocusChanged { typing = it.hasFocus }) {
     ToolsField(title, value, onChange, numeric = true, integer = true, enabled = enabled)
-    EverydayFieldError(error)
+    EverydayFieldError(error, typing)
   }
   Spacer(Modifier.height(16.dp))
   Row(
@@ -703,20 +705,35 @@ internal fun EverydayNumberField(
 
 /**
  * An [EverydayError] right under a [ToolsField], scrolled clear of the keyboard together with what is typed there. The
- * field's title is not asked for: above the keyboard of a turned Mini there is no room for all three.
+ * field's title is not asked for: above the keyboard of a turned Mini there is no room for all three. [typing]: the
+ * field has the focus.
  */
 @Composable
-internal fun EverydayFieldError(error: String?) {
+internal fun EverydayFieldError(error: String?, typing: Boolean) {
   if (error == null) return
   val message = remember { BringIntoViewRequester() }
   var height by remember { mutableIntStateOf(0) }
   val density = LocalDensity.current
-  LaunchedEffect(error) {
-    withFrameNanos { } // measured and placed first
+  FieldErrorShown(error, typing) {
     val (line, padding) = with(density) { TOOLS_FIELD_LINE.toPx() to TOOLS_FIELD_PADDING.toPx() }
     fieldErrorViews(line, padding, height.toFloat()).forEach { message.bringIntoView(it) }
   }
   Box(Modifier.fillMaxWidth().bringIntoViewRequester(message).onSizeChanged { height = it.height }) { EverydayError(error) }
+}
+
+/**
+ * Calls [show] for each new [error], and again when typing starts in the field that still has it: the keyboard makes the
+ * sheet small then. Not when the typing ends, or starts in another field, which would be scrolled away.
+ */
+@Composable
+internal fun FieldErrorShown(error: String, typing: Boolean, show: suspend () -> Unit) {
+  var shown by remember { mutableStateOf<String?>(null) }
+  LaunchedEffect(error, typing) {
+    if (!typing && error == shown) return@LaunchedEffect
+    withFrameNanos { } // measured and placed first
+    shown = error
+    show()
+  }
 }
 
 /**

@@ -19,11 +19,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -111,12 +113,13 @@ internal fun ToolsTimersContent() {
     }, aboveKeyboard = true) {
       ToolsField("Name (optional)", name, { name = it.take(DinnerWire.MAX_NAME) })
       Spacer(Modifier.height(20.dp))
-      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+      var typing by remember { mutableStateOf(false) }
+      Row(Modifier.fillMaxWidth().onFocusChanged { typing = it.hasFocus }, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         ToolsField("Hours", hours, { hours = it }, numeric = true, modifier = Modifier.weight(1f))
         ToolsField("Minutes", minutes, { minutes = it }, numeric = true, modifier = Modifier.weight(1f))
         ToolsField("Seconds", seconds, { seconds = it }, numeric = true, modifier = Modifier.weight(1f))
       }
-      EverydayFieldError(ApprovedToolsEverydayValidation.timerProblem(hours, minutes, seconds) ?: operations.error)
+      EverydayFieldError(ApprovedToolsEverydayValidation.timerProblem(hours, minutes, seconds) ?: operations.error, typing)
       Spacer(Modifier.height(20.dp))
       ToolsText("Hours 0–23 · Minutes and seconds 0–59", secondary = true)
     }

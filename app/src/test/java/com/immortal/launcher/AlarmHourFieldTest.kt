@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.geometry.Rect
 import com.immortal.launcher.jarvis.AlarmDays
@@ -146,6 +147,28 @@ class AlarmHourFieldTest {
     }
   }
 
+  /** Closed with Done, the keyboard makes the sheet small again when the same wrong number is tapped. */
+  @Test fun theReasonIsShownAgainWhenTypingStartsInTheWrongField() {
+    val error = mutableStateOf("Use 1 to 12.")
+    val typing = mutableStateOf(true)
+    var times = 0
+    HomeComposition().run({ FieldErrorShown(error.value, typing.value) { times++ } }) { settle ->
+      settle()
+      assertEquals("a new reason", 1, times)
+      typing.value = false
+      settle()
+      assertEquals("the keyboard closed, or another field is typed in", 1, times)
+      typing.value = true
+      settle()
+      assertEquals("back in the field", 2, times)
+      typing.value = false
+      settle()
+      error.value = "Couldn’t start the timer. Try again."
+      settle()
+      assertEquals("another reason, also when nothing is typed", 3, times)
+    }
+  }
+
   @Test fun theReasonNamesTheRange() {
     assertEquals("Use 1 to 12.", numberFieldReason(1, 12))
     assertEquals("Use 0 to 23.", numberFieldReason(0, 23))
@@ -166,7 +189,7 @@ class AlarmHourFieldTest {
   @Test fun theReasonIsRightUnderTheField() {
     val field = File("src/main/java/com/immortal/launcher/ApprovedToolsEveryday.kt").readText()
         .substringAfter("internal fun EverydayNumberField(").substringBefore("\n}\n")
-    assertTrue("EverydayFieldError(error)" in field.substringAfter("ToolsField(title").substringBefore("Spacer("))
+    assertTrue("EverydayFieldError(error, typing)" in field.substringAfter("ToolsField(title").substringBefore("Spacer("))
   }
 
   @Test fun bothAlarmSheetsUseTheSharedField() {
