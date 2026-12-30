@@ -49,6 +49,8 @@ internal object StartupPrefsWarmup {
       "immortal_lamp",
       // The Weather card on Home reads its switch in the first frame.
       "immortal_weather_full",
+      // So does the News card.
+      "immortal_news_source",
   )
 
   @Volatile private var started = false

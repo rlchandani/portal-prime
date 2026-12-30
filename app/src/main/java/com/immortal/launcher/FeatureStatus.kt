@@ -144,11 +144,19 @@ object FeatureRegistry {
           stage = FeatureStage.EXPERIMENTAL,
           note = "Automated tests cover it; nobody has opened it on a Portal yet.")
 
+  val NEWS_SOURCE =
+      FeatureStatus(
+          id = "news_source",
+          title = "Source and age under headlines",
+          stage = FeatureStage.EXPERIMENTAL,
+          note = "Automated tests cover it; nobody has seen it on a Portal's Home yet.")
+
   val all: List<FeatureStatus> =
       listOf(HOME_ASSISTANT_EXTRAS, WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK, SPOKEN_ANNOUNCEMENTS, SWIPE_PHOTOS,
           PHOTO_DATE, LARGE_WEATHER, RAIN_CHANCE, WAVE_PHOTO, ROOM_PICTURE, SKIP_NEXT_RING,
           NOTE_ON_HOME,
-          WEATHER_FULL)
+          WEATHER_FULL,
+          NEWS_SOURCE)
 
   /** Not a registered switch (someone has to use, add or allow them here); their status is shown where they are found. */
   val withoutSwitch: Set<FeatureStatus> = setOf(WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK, ROOM_PICTURE)

@@ -79,9 +79,13 @@ internal class NewsLoader(
 
 /**
  * The headlines of [feeds] in their own order, so a feed removed in Settings is gone at once. Null while there is
- * nothing to show and a feed is still unread ("Loading…").
+ * nothing to show and a feed is still unread ("Loading…"). [named] headlines also carry their feed's name.
  */
-internal fun newsLists(feeds: List<NewsConfig.Feed>, news: NewsByFeed): List<List<NewsFeed.Headline>>? {
-  val lists = feeds.mapNotNull { news[it.url] }
+internal fun newsLists(
+    feeds: List<NewsConfig.Feed>,
+    news: NewsByFeed,
+    named: Boolean = false,
+): List<List<NewsFeed.Headline>>? {
+  val lists = feeds.mapNotNull { feed -> news[feed.url]?.let { if (named) NewsSource.named(feed, it) else it } }
   return lists.takeIf { it.size == feeds.size || it.any { list -> list.isNotEmpty() } }
 }
