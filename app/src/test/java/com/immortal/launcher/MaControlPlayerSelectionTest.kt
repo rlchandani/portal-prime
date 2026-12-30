@@ -41,6 +41,21 @@ class MaControlPlayerSelectionTest {
     }
   }
 
+  @Test fun aFormerIdOfAMergedPlayerWinsOverANameButNotOverALiveId() {
+    val decoy = player("other-b", "Family", "Other track")
+    val merged = player("kept", "Kitchen", "Merged track")
+        .put("legacy_ids", JSONArray(listOf("older", "portal-a")))
+    for (rows in listOf(listOf(merged, decoy), listOf(decoy, merged))) {
+      assertEquals("Merged track", metadata(reply(rows), "portal-a", "Family").title)
+      assertEquals("kept", target(reply(rows), "portal-a", "Family"))
+    }
+    val live = player("portal-a", "Den", "Own track")
+    for (rows in listOf(listOf(merged, live), listOf(live, merged))) {
+      assertEquals("Own track", metadata(reply(rows), "portal-a", "Family").title)
+      assertEquals("portal-a", target(reply(rows), "portal-a", "Family"))
+    }
+  }
+
   @Test fun metadataRenamedExactIdWinsOverStaleName() {
     val json = reply(listOf(
         player("portal-a", "Renamed room", "Own track"),
