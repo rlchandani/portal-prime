@@ -46,23 +46,37 @@ internal object RoutinesCardPick {
   }
 }
 
-/** The line under each name on the Home card (pure, JVM-tested). */
+/** The line under each routine's name on the Home card and on a child's own card (pure, JVM-tested). */
 internal object RoutinesCardText {
   const val PICTURE_DP = 48
   const val GAP_DP = 14
   const val STATUS_SP = 20
-  private const val MIN_STATUS_SP = 13
+  const val MIN_STATUS_SP = 16
+  private val LONG_DAY = Regex("^(${RoutineDates.DAY_NAMES.joinToString("|")}), ")
+  private val DATED_DAY = Regex("^[A-Z][a-z]{2} (?=\\d)")
+  private val BEFORE_AM_PM = Regex(" (?=[AP]M$)")
+
+  /** [lines] in the order of the texts, all in one size. */
+  data class Fitted(val sp: Int, val lines: List<String>)
 
   /**
-   * One size for all [texts] in rows of [rowWidthDp]. It is smaller than [STATUS_SP] only where the end of a text, its
-   * AM or PM, would be cut off: the turned small Portal's narrow column.
+   * One size for all [texts], so that no end, its AM or PM, is cut off in [roomDp]. Where [MIN_STATUS_SP] is still too
+   * wide only that text gets shorter ("Wed, 12:45 PM"), and as a last resort it takes a second line for the time.
    */
-  fun statusSp(texts: List<String>, rowWidthDp: Float, fontScale: Float): Int {
-    val room = rowWidthDp - PICTURE_DP - GAP_DP
-    return (STATUS_SP downTo MIN_STATUS_SP).firstOrNull { sp ->
-      texts.all { RoutineTakeoverLayout.widthDp(it, sp, fontScale) <= room }
+  fun fit(texts: List<String>, roomDp: Float, fontScale: Float): Fitted {
+    fun lines(text: String, sp: Int) = RoutineTakeoverLayout.lines(text, sp, fontScale, roomDp)
+    val shown = texts.map { text ->
+      listOf(text, shorter(text)).firstOrNull { lines(it, MIN_STATUS_SP) == 1 } ?: shorter(text).replace(BEFORE_AM_PM, "\u00A0")
+    }
+    val sp = (STATUS_SP downTo MIN_STATUS_SP).firstOrNull { sp ->
+      shown.all { lines(it, sp) <= if (lines(it, MIN_STATUS_SP) == 1) 1 else 2 }
     } ?: MIN_STATUS_SP
+    return Fitted(sp, shown)
   }
+
+  /** "Wed, 12:45 PM", "16 Nov, 12:45 PM", "Tomorrow 7:15 AM", "Closed 12:45 PM". */
+  private fun shorter(text: String): String = text.replace(LONG_DAY) { "${it.groupValues[1].take(3)}, " }
+      .replace(DATED_DAY, "").replace("Tomorrow, ", "Tomorrow ").replace(" at ", " ")
 }
 
 /**

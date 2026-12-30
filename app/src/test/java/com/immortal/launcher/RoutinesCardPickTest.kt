@@ -145,18 +145,34 @@ class RoutinesCardPickTest {
 
   private val longTexts = listOf("Today, 7:15 PM", "Wednesday, 12:45 PM", "Wed 16 Nov, 12:45 PM", "✓ Done at 12:45 PM", "Closed at 12:45 PM")
 
-  @Test fun onTheStandardCardTheStatusKeepsItsSize() {
-    listOf(1f, 1.3f).forEach { assertEquals(20, RoutinesCardText.statusSp(longTexts, 456f - 60f, it)) }
+  /** The text beside the picture, from the card's width. */
+  private fun room(cardDp: Float) = cardDp - 60f - RoutinesCardText.PICTURE_DP - RoutinesCardText.GAP_DP
+  private fun fit(vararg texts: String, card: Float = 322f, scale: Float = 1.3f) = RoutinesCardText.fit(texts.toList(), room(card), scale)
+
+  @Test fun onTheStandardCardTheStatusKeepsItsSizeAndWords() {
+    listOf(1f, 1.3f).forEach {
+      assertEquals(RoutinesCardText.Fitted(20, longTexts), RoutinesCardText.fit(longTexts, room(456f), it))
+    }
   }
 
-  @Test fun inTheNarrowColumnAmOrPmIsNeverCutOff() {
-    val row = 322f - 60f
-    val room = row - RoutinesCardText.PICTURE_DP - RoutinesCardText.GAP_DP
-    for (scale in listOf(1f, 1.3f)) {
-      val sp = RoutinesCardText.statusSp(longTexts, row, scale)
-      longTexts.forEach { assertTrue("$it at $scale", RoutineTakeoverLayout.widthDp(it, sp, scale) <= room) }
+  @Test fun inTheNarrowColumnNoTextIsCutOffOrTiny() {
+    for (roomDp in listOf(room(322f), 197f, 140f)) for (scale in listOf(1f, 1.15f, 1.3f)) {
+      val fitted = RoutinesCardText.fit(longTexts + "Tomorrow, 12:45 PM", roomDp, scale)
+      assertTrue("$roomDp dp at $scale: $fitted", fitted.sp >= 16)
+      fitted.lines.forEach {
+        assertTrue("$it, $roomDp dp at $scale", RoutineTakeoverLayout.lines(it, fitted.sp, scale, roomDp) <= 2)
+        assertTrue(it, it.endsWith("PM"))
+      }
     }
-    assertEquals(20, RoutinesCardText.statusSp(listOf("Today, 7:15 PM"), row, 1f))
-    assertEquals("24 hours need less room", 20, RoutinesCardText.statusSp(listOf("Today, 19:15"), row, 1.3f))
+    assertEquals(20, fit("Today, 7:15 PM", scale = 1f).sp)
+    assertEquals("24 hours need less room", 20, fit("Today, 19:15").sp)
+    assertEquals("smaller before shorter", listOf("Wednesday, 12:45 PM"), fit("Wednesday, 12:45 PM", scale = 1f).lines)
+  }
+
+  @Test fun largeTextShortensOnlyTheLineThatIsTooLong() {
+    assertEquals(RoutinesCardText.Fitted(20, listOf("Today, 19:15", "Wed, 12:45 PM")), fit("Today, 19:15", "Wednesday, 12:45 PM"))
+    assertEquals(listOf("16 Nov, 12:45 PM", "\u2713 Done 12:45 PM", "Closed 12:45 PM", "Tomorrow 7:15 AM"),
+        fit("Wed 16 Nov, 12:45 PM", "\u2713 Done at 12:45 PM", "Closed at 12:45 PM", "Tomorrow, 7:15 AM").lines)
+    assertEquals("the time stays whole on the second line", listOf("Tomorrow 12:45\u00A0PM"), fit("Tomorrow, 12:45 PM").lines)
   }
 }
