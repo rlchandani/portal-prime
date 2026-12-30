@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,7 +74,8 @@ internal fun CallMessagePlayScreen(m: CallMessage, onClose: () -> Unit) {
   LaunchedEffect(player) { while (player != null) { position = player.currentPosition; delay(POSITION_MS) } }
   BackHandler(onBack = onClose)
   val use24 = rememberUse24HourClock()
-  val time = remember(m.atMs, use24) { HouseholdClock.time(m.atMs, use24) }
+  val today = rememberWallClockDay().value
+  val time = remember(m.atMs, use24, today) { CallDayLabel.text(m.atMs, today.index, use24) }
   Box(Modifier.fillMaxSize()) {
     if (player != null && !m.audioOnly) CallMessageVideo(player, Modifier.fillMaxSize())
     else Box(Modifier.fillMaxSize()) {
@@ -89,7 +91,8 @@ internal fun CallMessagePlayScreen(m: CallMessage, onClose: () -> Unit) {
         .background(CallColors.Bar, RoundedCornerShape(36.dp)).padding(horizontal = 30.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
       Text(m.fromName, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      Text("${CallMessageCopy.kind(m)} · $time", color = Color.White.copy(alpha = 0.75f), fontSize = 24.sp, maxLines = 1)
+      Text("$time · ${CallMessageCopy.kind(m)}", color = Color.White.copy(alpha = 0.75f), fontSize = 24.sp, maxLines = 2,
+          overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
     if (!layout.compact) Box(Modifier.align(Alignment.TopEnd).padding(edge)) { CallGlassChip(CallMessageCopy.STORED, "lock") }
     val controls = playControls(m, playing, position, confirmDelete,
