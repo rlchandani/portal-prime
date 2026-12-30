@@ -318,7 +318,7 @@ private fun OtherAlarmSheet(title: String, draft: OtherAlarmDraft, use24: Boolea
   EverydaySheet(title, onDismiss = { if (!operations.busy) onDismiss() }, actions = {
     ToolsButton("Cancel", enabled = enabled, onClick = onCancel)
     ToolsButton("Save", primary = true, enabled = enabled && draft.config() != null, onClick = onSave)
-  }) {
+  }, aboveKeyboard = true) {
     if (note != null) {
       ToolsText(note, secondary = true)
       Spacer(Modifier.height(24.dp))

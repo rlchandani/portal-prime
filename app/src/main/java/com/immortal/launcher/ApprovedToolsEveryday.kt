@@ -254,7 +254,7 @@ internal fun ToolsAlarmContent() {
           changeAlarm({ ToolsAlarmEdits.setTime(it, hour, minute) }, closeEditor = true)
         }
       }
-    }) {
+    }, aboveKeyboard = true) {
       AlarmTimeFields(draft.hour, draft.minute, use24, enabled = !operations.busy,
           fallbackHour = alarm.hour, fallbackMinute = alarm.minute,
           onHour = { edit -> timeDraft = timeDraft?.editHour(edit) },
