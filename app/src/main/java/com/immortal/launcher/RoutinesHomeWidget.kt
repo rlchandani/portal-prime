@@ -142,7 +142,10 @@ private fun SheetHeading(stacked: Boolean, onClose: () -> Unit) {
   if (stacked) hint(Modifier.padding(top = 8.dp))
 }
 
-/** One routine: pictures, name and times, Start now. Stacked, the pictures go under the rest and the name may wrap. */
+/**
+ * One routine: pictures, name and times, Start now. Stacked, the pictures go under the rest and the name may wrap;
+ * with large text Start now goes last, so the name has the whole width.
+ */
 @Composable
 private fun SheetRow(r: Routine, status: String, layout: RoutinesListLayout, canStart: Boolean, onStart: () -> Unit) {
   Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(RoutineColors.Card)
@@ -156,9 +159,12 @@ private fun SheetRow(r: Routine, status: String, layout: RoutinesListLayout, can
         Text("${RoutineSchedule.daysText(r.days)}, ${RoutineDates.clock12(r.start)} to ${RoutineDates.clock12(r.end)}. " +
             status, color = RoutineColors.Muted, fontSize = 22.sp)
       }
-      SheetButton("Start now", solid = true, enabled = canStart, onClick = onStart)
+      if (!layout.buttonBelow) SheetButton("Start now", solid = true, enabled = canStart, onClick = onStart)
     }
     if (layout.stacked) SheetPictures(r, layout.pictures)
+    if (layout.buttonBelow) Box(Modifier.align(Alignment.End)) {
+      SheetButton("Start now", solid = true, enabled = canStart, onClick = onStart)
+    }
   }
 }
 

@@ -115,16 +115,29 @@ class RoutinesCardPickTest {
   private fun rowIn(windowDp: Int) = windowDp * 0.8f - 2 * 48 - 2 * RoutinesListLayout.ROW_PADDING_DP
 
   @Test fun uprightSmallPortalPutsThePicturesOnTheirOwnLine() {
-    listOf(1f, 1.3f).forEach { assertEquals(RoutinesListLayout(true, 6), RoutinesListLayout.of(rowIn(800), it)) }
+    assertEquals(RoutinesListLayout(true, 6), RoutinesListLayout.of(rowIn(800), 1f))
+    assertEquals(RoutinesListLayout(true, 6, buttonBelow = true), RoutinesListLayout.of(rowIn(800), 1.3f))
+  }
+
+  /** "Start now" takes 64 dp and 130 sp, and the name is 34 sp. */
+  @Test fun aLongWordOfTheNameIsNeverBrokenOnTheSmallPortal() {
+    for (window in listOf(800, 1280)) for (scale in listOf(1f, 1.15f, 1.3f)) {
+      val row = rowIn(window)
+      val layout = RoutinesListLayout.of(row, scale)
+      val pictures = if (layout.stacked) 0f else 366f + RoutinesListLayout.ROW_GAP_DP
+      val button = if (layout.buttonBelow) 0f else 64 + 130 * scale + RoutinesListLayout.ROW_GAP_DP
+      val word = RoutineTakeoverLayout.widthDp("Grandmother's", 34, scale)
+      assertTrue("$window dp at $scale: $layout", word <= row - pictures - button)
+    }
   }
 
   @Test fun turnedSmallPortalStaysSideBySideUntilTheTextIsLarge() {
     assertFalse(RoutinesListLayout.of(rowIn(1280), 1f).stacked)
-    assertTrue(RoutinesListLayout.of(rowIn(1280), 1.3f).stacked)
+    assertEquals("Start now stays beside the name", RoutinesListLayout(true, 6), RoutinesListLayout.of(rowIn(1280), 1.3f))
   }
 
   @Test fun aVeryNarrowRowShowsOnlyThePicturesThatFit() {
-    assertEquals(RoutinesListLayout(true, 3), RoutinesListLayout.of(180f, 1f))
-    assertEquals(RoutinesListLayout(true, 1), RoutinesListLayout.of(20f, 1f))
+    assertEquals(RoutinesListLayout(true, 3, buttonBelow = true), RoutinesListLayout.of(180f, 1f))
+    assertEquals(RoutinesListLayout(true, 1, buttonBelow = true), RoutinesListLayout.of(20f, 1f))
   }
 }

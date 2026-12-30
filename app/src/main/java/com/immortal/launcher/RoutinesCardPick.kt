@@ -46,8 +46,11 @@ internal object RoutinesCardPick {
   }
 }
 
-/** How a row of the Routines list sits, from its width inside the padding (pure, JVM-tested). */
-internal data class RoutinesListLayout(val stacked: Boolean, val pictures: Int) {
+/**
+ * How a row of the Routines list sits, from its width inside the padding (pure, JVM-tested). [stacked]: the pictures
+ * have their own line; [buttonBelow]: Start now too, because beside it a long word of the name would break.
+ */
+internal data class RoutinesListLayout(val stacked: Boolean, val pictures: Int, val buttonBelow: Boolean = false) {
   companion object {
     const val PICTURE_DP = 56
     const val PICTURE_GAP_DP = 6
@@ -65,7 +68,8 @@ internal data class RoutinesListLayout(val stacked: Boolean, val pictures: Int) 
       val nameRoom = rowWidthDp - pictures - button - 2 * ROW_GAP_DP
       if (nameRoom >= NAME_MIN_SP * fontScale) return RoutinesListLayout(stacked = false, pictures = MAX_PICTURES)
       val fitting = ((rowWidthDp + PICTURE_GAP_DP) / (PICTURE_DP + PICTURE_GAP_DP)).toInt()
-      return RoutinesListLayout(stacked = true, pictures = fitting.coerceIn(1, MAX_PICTURES))
+      return RoutinesListLayout(stacked = true, pictures = fitting.coerceIn(1, MAX_PICTURES),
+          buttonBelow = rowWidthDp - button - ROW_GAP_DP < NAME_MIN_SP * fontScale)
     }
   }
 }

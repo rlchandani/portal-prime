@@ -46,6 +46,12 @@ class RoutineScreensWiringTest {
     assertHas(source("RoutineTakeoverPreviewActivity.kt", set = "debug"), "onHoldClose = ::finish, onEndPreview = ::finish")
   }
 
+  @Test fun theListShowsStartNowOnceAndWhereTheLayoutSays() {
+    val row = function(source("RoutinesHomeWidget.kt"), "SheetRow")
+    assertHas(row, "if (!layout.buttonBelow) SheetButton(", "if (layout.buttonBelow) Box(Modifier.align(Alignment.End)) { SheetButton(")
+    assertEquals(2, Regex("SheetButton\\(").findAll(row).count())
+  }
+
   @Test fun theCheerUsesItsMeasuredSizes() =
       assertHas(function(source("RoutineTakeoverActivity.kt"), "RoutineCheerView"),
           "RoutineTakeoverLayout.cheer(cards.size, cheer.title, maxWidth.value,", "cards.chunked(layout.columns)",
