@@ -43,6 +43,7 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.time.ZoneId
 
 /** Three short recovery attempts, then one check every half hour until success or resume. */
 private fun homePhotoRetryDelay(failures: Int): Long = when (failures) {
@@ -54,7 +55,7 @@ private fun homePhotoRetryDelay(failures: Int): Long = when (failures) {
 
 /**
  * The hour's photo with what its caption needs: where it sits in the source ([index] of [size]),
- * when it was taken (EXIF, else the file's modified date; null when unknown) and the source's name.
+ * when it was taken (only what the photo itself says; null when unknown) and the source's name.
  */
 internal class HomePhotoPick(
     val bitmap: Bitmap,
@@ -221,7 +222,7 @@ private fun loadApprovedHomePhoto(context: Context, settings: ScreensaverConfig.
                 HomePhotoMemory.sourceName(settings)) }
         settings.usesUrl -> RemoteAlbum.fetch(settings.albumUrl.orEmpty())?.let { album ->
           val title = album.title ?: RemoteAlbum.providerName(settings.albumUrl.orEmpty())
-          pickRemote(context, album.photoUrls.take(SOURCE_CAP), hour, album.headers, HomePhotoMemory.sourceName(settings, title))
+          pickRemote(context, album.photoUrls, hour, album.headers, HomePhotoMemory.sourceName(settings, title))
         }
         settings.usesWebUrl -> null
         else -> loadBundledPhoto(context, hour, HomePhotoMemory.sourceName(settings))
@@ -235,12 +236,10 @@ private fun loadApprovedHomePhoto(context: Context, settings: ScreensaverConfig.
 
 private fun loadFolderPhoto(folder: String, settings: ScreensaverConfig.Settings, hour: Long): HomePhotoPick? {
   if (!LocalMedia.isAccessible(folder)) return null
-  val photos = LocalMedia.enumerate(folder, includeVideo = false, max = SOURCE_CAP).filterNot { it.isVideo }
-  return pickFirst(photos, hour, HomePhotoMemory.sourceName(settings)) { item ->
-    val file = File(item.path)
-    decodeHomePhoto { file.inputStream() }?.let { decoded ->
-      DecodedHomePhoto(decoded.bitmap, decoded.takenMs ?: file.lastModified().takeIf { it > 0L })
-    }
+  val photos = LocalMedia.enumerate(folder, includeVideo = false, max = FOLDER_CAP).filterNot { it.isVideo }
+  return pickFirst(photos, hour, HomePhotoMemory.sourceName(settings), FOLDER_ATTEMPTS) { item ->
+    // The file's own date is no stand-in for a missing one: on a copied photo it is the day of the copy.
+    decodeHomePhoto { File(item.path).inputStream() }
   }
 }
 
@@ -345,7 +344,9 @@ private fun decodeHomePhoto(open: () -> InputStream?): DecodedHomePhoto? {
   }
   val orientation = exif?.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
       ?: ExifInterface.ORIENTATION_NORMAL
-  val takenMs = exif?.let { PhotoCaption.read(it, withPlace = false).dateMillis }
+  // Only the capture tag counts: EXIF's plain DateTime is the day of the last edit. Noon keeps the day the photo's own.
+  val takenMs = exif?.let { PhotoCaptureDate.of(it) }
+      ?.atTime(12, 0)?.atZone(ZoneId.systemDefault())?.toInstant()?.toEpochMilli()
   return DecodedHomePhoto(oriented(bitmap, orientation), takenMs)
 }
 
@@ -366,6 +367,10 @@ private fun oriented(bitmap: Bitmap, orientation: Int): Bitmap {
   }
 }
 
-/** The existing per-source listing cap: Home looks at no more photos than it always has. */
+/** Immich, WebDAV and network shares: listing more would cost more requests. A shared album's list comes whole. */
 private const val SOURCE_CAP = 60
+/** A local folder costs no request. Only the paths are listed, and only while the hour's photo is being picked. */
+private const val FOLDER_CAP = 2000
+/** Files opened per pass, so a folder of unreadable photos isn't read from end to end on every retry. */
+private const val FOLDER_ATTEMPTS = 60
 private const val PHOTO_TAG = "HomePhoto"

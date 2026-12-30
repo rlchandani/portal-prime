@@ -96,7 +96,7 @@ internal fun ApprovedHomeDialog(
 
 /** Where the dialog's window sits: in the middle, or just below the top edge. */
 @Composable
-private fun HomeDialogPlace(atTop: Boolean) {
+internal fun HomeDialogPlace(atTop: Boolean) {
   val view = LocalView.current
   DisposableEffect(view, atTop) {
     (view.parent as? DialogWindowProvider)?.window?.let { window ->

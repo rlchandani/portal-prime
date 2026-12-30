@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
@@ -75,7 +76,7 @@ internal fun ApprovedHomeWeather(modifier: Modifier = Modifier, onEnterEdit: (()
     Spacer(Modifier.height(22.dp))
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
       ApprovedWeatherNow(current, forecast?.days?.firstOrNull(), missingCity = "Weather unavailable",
-          rain = rain, viewportPx = { scroll.viewportSize })
+          rain = rain, viewportPx = { scroll.viewportSize }, scrolledPx = { scroll.value })
       if (mode != ImmortalSettings.WIDGET_OFF) {
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -123,7 +124,8 @@ internal fun <T : Any> keptHomeWeather(
 
 /**
  * The card's headline: temperature and sky, the place, and today's high and low, with the chance of [rain] beside them
- * when there is one and it can be seen whole in the [viewportPx] of the scrolling part around it.
+ * when there is one and it can be seen whole in the [viewportPx] of the scrolling part around it. The place is left out
+ * where that part would cut it, until it is scrolled by [scrolledPx].
  */
 @Composable
 internal fun ApprovedWeatherNow(
@@ -132,7 +134,9 @@ internal fun ApprovedWeatherNow(
     missingCity: String,
     rain: Int? = null,
     viewportPx: () -> Int = { 0 },
+    scrolledPx: () -> Int = { 0 },
 ) {
+  var placeBottomPx by remember { mutableIntStateOf(0) }
   Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Text(current?.let { "${it.temp}°" } ?: "—", color = ApprovedHomePalette.Text,
         fontSize = 94.sp, lineHeight = 100.sp, fontWeight = FontWeight.Normal,
@@ -145,12 +149,20 @@ internal fun ApprovedWeatherNow(
   }
   Text(current?.city?.ifBlank { "Weather" } ?: missingCity,
       color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 34.sp,
-      modifier = Modifier.padding(top = 18.dp))
+      // Its room stays, so the lines below don't move up and get cut instead. A message is always shown.
+      modifier = Modifier.onPlaced { placeBottomPx = it.positionInParent().y.roundToInt() + it.size.height }
+          .drawWithContent {
+            if (current == null || weatherPlaceShown(placeBottomPx, viewportPx(), scrolledPx())) drawContent()
+          }.padding(top = 18.dp))
   today?.let {
     val range = "H: ${it.hi}° · L: ${it.lo}°"
     if (rain == null) WeatherRange(range) else WeatherRangeWithRain(range, rain, viewportPx)
   }
 }
+
+/** Whether the place's name ending at [bottomPx] is drawn: not where [viewportPx] cuts it, unless scrolled there. */
+internal fun weatherPlaceShown(bottomPx: Int, viewportPx: Int, scrolledPx: Int): Boolean =
+    viewportPx <= 0 || scrolledPx > 0 || bottomPx <= viewportPx
 
 @Composable
 private fun WeatherRange(text: String, modifier: Modifier = Modifier) {

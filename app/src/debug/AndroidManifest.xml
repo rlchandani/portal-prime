@@ -48,6 +48,18 @@
             android:label="Generated extra alarm row check"
             android:theme="@style/Theme.SampleApp" />
         <activity
+            android:name=".StartupSeedActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="Generated full household files (emulator only)"
+            android:theme="@style/Theme.SampleApp" />
+        <activity
+            android:name=".HttpCacheBenchActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="Saved downloads measurement"
+            android:theme="@style/Theme.SampleApp" />
+        <activity
             android:name=".LauncherTabsPreviewActivity"
             android:exported="true"
             android:label="Launcher fallback native check"

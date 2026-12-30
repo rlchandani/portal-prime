@@ -159,11 +159,12 @@ internal fun ToolsAlarmContent() {
   }
 
   val skip = alarm?.let { AlarmSkipChoice.of(facts, MoreAlarms.Alarm(MoreAlarms.MAIN_ID, it)) }
+  val refused = alarm?.let { AlarmWords.refused(facts, MoreAlarms.Alarm(MoreAlarms.MAIN_ID, it)) }
   // Owner-approved 2026-12-04 (tools-review/ux item 2): one full-height panel with a much larger time
   // and Repeat inside it, the other alarms filling the right-hand column.
   ToolsTwoPane(fill = true, left = {
-    // Skipping adds a button and up to two lines: they scroll where the panel is too short for them.
-    EverydayPanel("Your next alarm", toolsFillWeight(), fill = true, scroll = skip != null) {
+    // Skipping adds a button and up to two lines, a refusal by Android two: they scroll where the panel is too short for them.
+    EverydayPanel("Your next alarm", toolsFillWeight(), fill = true, scroll = skip != null || refused != null) {
       EverydayLoadStatus(load)
       if (alarm != null) {
         EverydayValue(
@@ -178,8 +179,9 @@ internal fun ToolsAlarmContent() {
         val nextText = remember(next) {
           next?.let { "Next: " + SimpleDateFormat(if (use24) "EEE d MMM, HH:mm" else "EEE d MMM, h:mm a", Locale.getDefault()).format(Date(it)) }
         }
-        ToolsText(nextText ?: "This alarm is turned off", secondary = true,
+        if (nextText != null || refused == null) ToolsText(nextText ?: "This alarm is turned off", secondary = true,
             modifier = Modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally))
+        refused?.let { ToolsText(it) }
         SkippedRing(skip, enabled = !operations.busy) { operations.undoSkip(appContext, MoreAlarms.MAIN_ID) }
         facts?.let { f ->
           AlarmWords.snoozed(f)?.let { text ->
@@ -447,7 +449,7 @@ private fun CountdownSheet(
   EverydaySheet(title, onDismiss = { if (!operations.busy) onDismiss() }, actions = {
     ToolsButton("Cancel", enabled = enabled, onClick = onCancel)
     ToolsButton(saveLabel, primary = true, enabled = enabled, onClick = onSave)
-  }) {
+  }, aboveKeyboard = true) {
     ToolsField("Name", draft.name, { text -> onEdit { it.copy(name = text) } })
     Spacer(Modifier.height(24.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -480,6 +482,12 @@ private fun CountdownSheet(
       Spacer(Modifier.height(20.dp))
       EverydayNumberField("Year", draft.year, 2000, 2100, initialDate.get(Calendar.YEAR).coerceIn(2000, 2100),
           enabled = enabled) { text -> onEdit { it.withYear(text) } }
+    }
+    draft.nextIfOver(Calendar.getInstance())?.let { next ->
+      Spacer(Modifier.height(20.dp))
+      ToolsText(CountdownText.OVER, secondary = true)
+      Spacer(Modifier.height(12.dp))
+      ToolsButton(CountdownText.use(next), enabled = enabled) { onEdit { it.nextIfOver(Calendar.getInstance()) ?: it } }
     }
     Spacer(Modifier.height(24.dp))
     ToolsChoice("Icon", draft.emoji, EverydayIcons) { icon -> onEdit { it.copy(emoji = icon) } }
@@ -719,9 +727,10 @@ internal fun EverydayPanel(
 internal fun EverydaySheet(
     title: String, onDismiss: () -> Unit,
     actions: @Composable RowScope.() -> Unit,
+    aboveKeyboard: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-  ToolsSheet(title, onDismiss, actions) { Column(Modifier.fillMaxWidth(), content = content) }
+  ToolsSheet(title, onDismiss, actions, aboveKeyboard) { Column(Modifier.fillMaxWidth(), content = content) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

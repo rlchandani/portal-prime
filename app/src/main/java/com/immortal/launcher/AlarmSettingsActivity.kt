@@ -78,6 +78,7 @@ internal fun AlarmContent() {
   val pageActive = LocalApprovedLauncherPageActive.current
   val editor = remember(application) { alarmSettingsEditor(application) }
   var config by remember(editor) { mutableStateOf(editor.snapshot) }
+  var unread by remember(editor) { mutableStateOf(editor.unread) }
   val scope = rememberCoroutineScope()
   val saving = remember(editor) { Mutex() }
   // Saving re-arms every alarm through AlarmManager: off the main thread and one at a time, as Tools does.
@@ -89,16 +90,20 @@ internal fun AlarmContent() {
         throw e
       } catch (e: Exception) {
         Log.w("ImmortalAlarm", "couldn't save the alarm", e)
-        Toast.makeText(application, "Couldn’t save the alarm. Try again.", Toast.LENGTH_SHORT).show()
-        withContext(Dispatchers.IO) { AlarmConfig.load(application) }
+        if (e is AlarmSilencedException) Toast.makeText(application, ShownAlarm.SILENCED, Toast.LENGTH_LONG).show()
+        else Toast.makeText(application, "Couldn’t save the alarm. Try again.", Toast.LENGTH_SHORT).show()
+        withContext(Dispatchers.IO) { editor.refresh() }
       }
+      unread = editor.unread
     }
   }
   DisposableEffect(application, owner, editor, pageActive) {
     var active = false
     var stopObserving: (() -> Unit)? = null
     fun refresh() {
-      if (active) config = editor.refresh()
+      if (!active) return
+      config = editor.refresh()
+      unread = editor.unread
     }
     fun stop() {
       active = false
@@ -154,21 +159,25 @@ internal fun AlarmContent() {
             title = "Alarm time",
             value = hour * 60 + minute,
             help = "Choose when this alarm rings.",
-            enabled = true,
+            enabled = !unread,
             onApply = { minutes -> edit { setTime(minutes / 60, minutes % 60) } },
         )
         Divider()
-        SettingsDayChipsRow("Repeat", ALARM_DAY_LABELS, days, weekdayNames) { day -> edit { toggleDay(day) } }
+        SettingsDayChipsRow("Repeat", ALARM_DAY_LABELS, days, weekdayNames, enabled = !unread) { day -> edit { toggleDay(day) } }
       }
       FooterNote(repeatNote)
 
-      AlarmStatusLines(pageActive)
+      if (unread) SettingsStatusLine(ShownAlarm.UNREAD)
+      AlarmStatusLines(pageActive, next = !unread)
     }
 }
 
-/** What will really ring: a snooze, a missed alarm, the next of every alarm (not only this page's) and the others on. */
+/**
+ * What will really ring: a snooze, a missed alarm, the next of every alarm (not only this page's) and the others on.
+ * [next] is false when the main alarm can't be read, as the next ring isn't known then.
+ */
 @Composable
-private fun AlarmStatusLines(pageActive: Boolean) {
+private fun AlarmStatusLines(pageActive: Boolean, next: Boolean) {
   val context = LocalContext.current.applicationContext
   val scope = rememberCoroutineScope()
   val facts by rememberAlarmFacts(pageActive)
@@ -181,6 +190,7 @@ private fun AlarmStatusLines(pageActive: Boolean) {
     Spacer(Modifier.height(16.dp))
     Card { NavRow(text, value = "OK") { scope.markMissedSeen(context) } }
   }
-  SettingsStatusLine(AlarmWords.next(f))
+  AlarmWords.refusals(f).forEach { SettingsStatusLine(it) }
+  if (next) AlarmWords.next(f)?.let { SettingsStatusLine(it) }
   AlarmWords.others(f)?.let { SettingsStatusLine(it) }
 }

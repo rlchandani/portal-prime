@@ -66,6 +66,9 @@ internal object CryptoWidgetStatus {
     else -> null
   }
 
+  /** Whether the latest request brought nothing, with or without saved prices to show. */
+  fun failed(load: CryptoLoad): Boolean = load is CryptoLoad.Failed || (load is CryptoLoad.Loaded && load.failed)
+
   /** Requests in a row without new prices, [before] this [load]. */
   fun misses(before: Int, load: CryptoLoad): Int =
       if (load is CryptoLoad.Loaded && load.quotes.isNotEmpty() && !load.failed) 0 else before + 1

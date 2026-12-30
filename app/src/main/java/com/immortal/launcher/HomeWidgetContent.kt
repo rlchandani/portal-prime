@@ -85,7 +85,7 @@ internal fun ImmortalWidgetContent(
     HomeWidgetStore.KIND_ALARM -> ImmortalAlarmWidget(modifier)
     HomeWidgetStore.KIND_CRYPTO -> ImmortalCryptoWidget(modifier, maxRows = listRows(widget.spanY))
     // The To-do kind now shows the shared household list (old To-do items merge in once).
-    HomeWidgetStore.KIND_TODO -> HouseholdListWidget(modifier, small = widget.spanY < 2)
+    HomeWidgetStore.KIND_TODO -> HouseholdListWidget(modifier)
     HomeWidgetStore.KIND_ROUTINES -> RoutinesHomeWidget(modifier)
     HomeWidgetStore.KIND_CHORES -> ChoresHomeWidget(modifier)
     HomeWidgetStore.KIND_CALLS -> CallsHomeWidget(modifier)

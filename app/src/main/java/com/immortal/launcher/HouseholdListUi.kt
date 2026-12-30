@@ -28,7 +28,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.immortal.launcher.ui.theme.LocalApprovedPalette
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** Everything a list surface renders, at one instant. */
 internal data class HouseholdListView(
@@ -49,7 +51,7 @@ internal data class HouseholdListView(
 @Composable
 internal fun rememberHouseholdListView(): HouseholdListView {
   val context = LocalContext.current
-  LaunchedEffect(Unit) { HouseholdListStore.ensureLoaded(context) }
+  LaunchedEffect(Unit) { withContext(Dispatchers.IO) { HouseholdListStore.ensureLoaded(context) } }
   val list by HouseholdListStore.state.collectAsState()
   val sync by HouseholdListSync.state.collectAsState()
   var now by remember { mutableStateOf(HouseholdListStore.clock()) }

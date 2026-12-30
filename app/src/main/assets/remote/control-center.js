@@ -369,6 +369,13 @@ function message(error) {
       ? `Too many tries. Wait ${wait} s, then try again.`
       : 'Too many tries. Wait a moment, then try again.';
   }
+  if (code === 'validation_failed' && Array.isArray(error?.data?.errors)) {
+    if (error.data.errors.includes('unknown_widget_kind'))
+      return 'This Portal’s version does not know one of the cards. Nothing was saved. Update Hearthpane on the Portal, or remove the card, then save again.';
+    // All a Portal from before that code says.
+    if (error.data.errors.includes('invalid_custom_widget'))
+      return 'The Portal did not accept one of the cards. Nothing was saved. If the card is new, update Hearthpane on the Portal first.';
+  }
   const messages = {
     unauthorized: 'Pairing expired or was revoked. Pair this Portal again with a fresh PIN.',
     bad_pin: 'That PIN expired or was already used. Show a fresh PIN on the Portal.',

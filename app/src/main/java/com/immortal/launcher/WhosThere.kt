@@ -496,7 +496,7 @@ internal object WhosThere {
   /** Operator-only (see [WhosThereDebug]): show a view for the enrolled people without a glance. */
   fun simulate(kind: String) {
     if (Looper.myLooper() != Looper.getMainLooper()) { main.post { simulate(kind) }; return }
-    val ids = WhosThereStore.householdState.value.enrolled.map { it.id }
+    val ids = WhosThereViewPolicy.simulated(WhosThereStore.householdState.value.enrolled.map { it.id })
     val first = ids.firstOrNull() ?: return
     view = when (kind) {
       "personal" -> WhosThereView.Personal(first, othersNear = false)
@@ -524,6 +524,7 @@ internal object WhosThere {
         .put("enrolled", WhosThereStore.householdState.value.enrolled.size)
         .put("models", models != null).put("modelsError", modelsError ?: JSONObject.NULL).put("modelsLoadMs", modelsLoadMs)
         .put("indicator", u.indicator.javaClass.simpleName).put("view", u.view.javaClass.simpleName)
+        .put("personalHome", u.view != WhosThereView.Shared) // class names are shortened in minified builds
         .put("homeVisible", homeVisible).put("lastSkip", lastSkip?.log ?: JSONObject.NULL)
         .put("lastGlance", lastTimings?.log() ?: JSONObject.NULL).put("glanceToGreetingMs", lastGreetingMs)
         .put("lastBestScore", lastBestScore.toDouble())

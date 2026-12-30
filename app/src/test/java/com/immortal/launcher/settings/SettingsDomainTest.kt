@@ -624,6 +624,8 @@ class SettingsDomainTest {
             "NewsSourceConfig",
             // CalendarWeekSettings.domain (Settings › Widgets › Calendar › The coming week).
             "CalendarWeekConfig",
+            // ReminderLaterSettings.domain (Settings › Home Screen › Later buttons on a due reminder).
+            "ReminderLaterConfig",
             // BriefingSettings.domain (Settings › Alarms & Wake › Morning briefing).
             "BriefingConfig",
             // DoorbellSettings.domain (Settings › Home Assistant › Doorbell).

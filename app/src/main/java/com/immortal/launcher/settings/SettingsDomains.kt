@@ -1573,7 +1573,8 @@ object SettingsDomains {
           NoteOnHomeSettings.domain,
           WeatherFullSettings.domain,
           NewsSourceSettings.domain,
-          CalendarWeekSettings.domain)
+          CalendarWeekSettings.domain,
+          ReminderLaterSettings.domain)
 
   /**
    * Domains that exist only so household sync can carry settings edited on their own picker

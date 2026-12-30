@@ -66,7 +66,7 @@ class HomeWidgetUnknownKindTest {
   /** From the phone the whole layout is refused, so it is never saved without the card. */
   @Test fun aPhonesLayoutWithItIsRefusedWholeNotTrimmed() {
     val layout = RemoteLayoutStore.read(context).put("widgets", JSONArray(HomeWidgetStore.serialize(listOf(weather, newer))))
-    assertEquals(listOf("invalid_custom_widget"), RemoteLayoutPolicy.validate(layout, emptyList()).errors)
+    assertEquals(listOf("invalid_custom_widget", "unknown_widget_kind"), RemoteLayoutPolicy.validate(layout, emptyList()).errors)
     assertEquals(listOf(weather, newer), RemoteLayoutPolicy.widgets(layout))
   }
 

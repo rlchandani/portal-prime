@@ -25,7 +25,7 @@ import org.json.JSONObject
 internal interface AlarmBook {
   /** The main alarm (id [MoreAlarms.MAIN_ID]) first, then the others. */
   fun all(): List<MoreAlarms.Alarm>
-  /** When [alarm] rings next; one that skips a ring overrides this with the following one. */
+  /** When [alarm] rings next: the following ring when it skips one, none when Android refused it. */
   fun upcoming(alarm: MoreAlarms.Alarm, nowMs: Long, zone: TimeZone): AlarmSkip.Upcoming = AlarmSkip.plain(alarm, nowMs, zone)
   /** Saves [alarm] in its slot and re-arms it. */
   fun save(alarm: MoreAlarms.Alarm)
@@ -95,7 +95,8 @@ internal class HearthpaneAlarms(
         label ?: target.config.label.takeIf { slot != null || target.id == MoreAlarms.MAIN_ID }?.ifEmpty { null } ?: DEFAULT_LABEL,
         days))
     book.save(wanted)
-    val next = nextText(wanted) ?: return error("couldn't schedule that alarm")
+    val next = nextText(wanted) ?: return JSONObject().put("ok", false).put("message", refusal(wanted) +
+        " It can be turned off and on again in Tools › Alarm to try once more.")
     val count = book.all().count { it.config.enabled }
     return JSONObject().put("ok", true).put("message", "Alarm set ${describe(wanted.config)}. Next one: $next." +
         if (count > 1) " You have $count alarms on." else "")
@@ -116,12 +117,13 @@ internal class HearthpaneAlarms(
 
   private fun read(): JSONObject {
     val on = sorted(book.all().filter { it.config.enabled })
-    val extra = listOfNotNull(
+    val refused = on.filter { nextText(it) == null }.map(::refusal)
+    val extra = (refused + listOfNotNull(
         book.snoozed().firstOrNull()?.let { "An alarm is snoozed until ${ReminderDue.clock(it.atMs, zone(), use24())}." },
         book.missed().ifEmpty { null }?.let { all ->
           val times = HearthpaneLists.spoken(all.map { ReminderDue.clock(it.atMs, zone(), use24()) })
           if (all.size == 1) "The alarm at $times was missed." else "The alarms at $times were missed."
-        })
+        }))
         .joinToString("") { " $it" }
     if (on.isEmpty()) return JSONObject().put("ok", true).put("set", book.snoozed().isNotEmpty())
         .put("message", if (extra.isEmpty()) "No alarm is on." else extra.trim())
@@ -249,10 +251,13 @@ internal class HearthpaneAlarms(
     }
   }
 
-  /** When the next alarm rings ("tomorrow at 7 am"), null when none is on; for the Good night routine. */
+  /** When the next alarm rings ("tomorrow at 7 am"), null when none will; for the Good night routine. */
   fun nextSpoken(): String? = runCatching {
     sorted(book.all().filter { it.config.enabled }).firstOrNull()?.let { nextText(it) }
   }.getOrNull()
+
+  /** An alarm that is on always has a next ring, unless Android refused it. */
+  private fun refusal(alarm: MoreAlarms.Alarm) = "Android refused the alarm ${describe(alarm.config)}, so it won't ring."
 
   /** "for 7 am on weekdays", "for 6:30 am" (one-off). */
   private fun describe(c: AlarmConfig.Config): String {
