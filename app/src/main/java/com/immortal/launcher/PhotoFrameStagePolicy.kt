@@ -72,9 +72,12 @@ internal object PhotoFrameStagePolicy {
   fun calendarChanged(current: ScreensaverConfig.Settings, fresh: ScreensaverConfig.Settings): Boolean =
       fresh.calendarUrl != current.calendarUrl || fresh.calendarRange != current.calendarRange
 
-  /** The household calendar is fetched only when it is in use, linked, and not under the test source. */
-  fun fetchCalendar(settings: ScreensaverConfig.Settings, testSource: Boolean): String? =
-      settings.calendarUrl.takeIf { !testSource && settings.usesCalendar && !it.isNullOrBlank() }
+  /**
+   * The household calendar is fetched only when it is in use, linked, and not under the test source. The [dashboard]
+   * card uses it too, also with the calendar panel switched off.
+   */
+  fun fetchCalendar(settings: ScreensaverConfig.Settings, testSource: Boolean, dashboard: Boolean = false): String? =
+      settings.calendarUrl.takeIf { !testSource && (settings.usesCalendar || dashboard) && !it.isNullOrBlank() }
 
   /** Occlusion margin around the calendar panel, in dp. */
   const val CALENDAR_MARGIN_DP = 20

@@ -286,7 +286,9 @@ class PhotoFrameController(
       testSource = { testSourceOn }, featureOwnsScreen = { splitGlance || nightPhotoOn }, splitPanel = { splitPanel },
       topStackBottom = { if (faceRendererDelegate.isInitialized()) faceRenderer.topStackBottom() else 0 })
   private val dashboard = PhotoFrameDashboard(context, views, io = { io }, post = { r, d -> ui.postDelayed(r, d) },
-      enabled = { settings.ambientDashboard }, nightPhoto = { nightPhotoOn })
+      enabled = { settings.ambientDashboard }, nightPhoto = { nightPhotoOn }, linked = ::dashboardCalendar)
+  /** The dashboard card comes up in this show. */
+  private var dashboardPlanned = false
   private val welcome = PhotoFrameWelcome(context, views, post = { r, d -> ui.postDelayed(r, d) },
       remove = { ui.removeCallbacks(it) })
 
@@ -519,6 +521,7 @@ class PhotoFrameController(
     val plan = PhotoFrameStartPlan.plan(settings, host(), prefs, welcomeCfg.enableTts)
     // Verification builds only: generated scenes replace every configured (household) source.
     testSourceOn = plan.testSource
+    dashboardPlanned = plan.dashboard
     if (testSourceOn) Log.i(TAG, "screensaver test source active: generated scenes only")
     if (plan.darkRoomSensor) {
       darkRoomObserver = DarkRoomObserver(context, settings.darkRoomLux.toFloat(),
@@ -1868,6 +1871,13 @@ class PhotoFrameController(
   private val dashboardWeather: FrameWeather = frameWeather(refreshWeather, eager = { settings.ambientDashboard },
       read = { FrameWeather.Reading.of(Weather.fetch(context)) }, show = { dashboard.weatherText = it?.text.orEmpty() })
 
+  /** The dashboard's next event by the rule of the Today card; private ones are covered already. A guest sees none. */
+  private fun dashboardCalendar(): PhotoFrameDashboard.Linked? = when {
+    GuestMode.hides(GuestContent.CALENDAR) -> PhotoFrameDashboard.Linked(null)
+    !settings.hasCalendarLink -> null
+    else -> PhotoFrameDashboard.Linked(TodayNextEvent.of(calendar.agenda.events, clock.wallMs()))
+  }
+
   private fun askDashboardWeather() { if (!stopped) dashboardWeather.ask() }
 
   private val refreshSplitWeather: Runnable = Runnable { askSplitWeather() }
@@ -2201,7 +2211,7 @@ class PhotoFrameController(
           val fresh = prefs.household()
           val changed = PhotoFrameStagePolicy.calendarChanged(settings, fresh)
           if (changed) settings = settings.copy(calendarUrl = fresh.calendarUrl, calendarRange = fresh.calendarRange)
-          val url = PhotoFrameStagePolicy.fetchCalendar(settings, testSourceOn)
+          val url = PhotoFrameStagePolicy.fetchCalendar(settings, testSourceOn, dashboardPlanned)
           calendar.agenda = calendar.agenda.of(url)
           if (changed) renderCalendar()
           val read = ++calendarReads
