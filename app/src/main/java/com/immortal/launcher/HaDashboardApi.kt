@@ -51,8 +51,6 @@ object HaDashboardApi {
   /** Everything the dashboard shows, fetched in one call. */
   data class House(val areas: List<Area>, val scenes: List<Scene>)
 
-  internal const val MAX_ENTITIES_PER_ROOM = 12
-
   private const val DOMAINS = "^(light|switch|climate|media_player|fan|cover|lock|input_boolean|sensor|binary_sensor)\\."
   private const val NOISE =
       ".*_(led|motion_sensor|occupancy|tamper|battery|rssi|consumption|voltage|current|energy|power|signal_strength|linkquality)$"
