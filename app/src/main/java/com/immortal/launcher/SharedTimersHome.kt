@@ -8,6 +8,7 @@ package com.immortal.launcher
 
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -22,10 +23,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -35,13 +38,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.ceil
@@ -57,6 +66,15 @@ private val OtherTimerLineHeight = 33.sp
 private val OtherTimerGap = 12.dp
 private val MoreTimersLine = 28.sp
 private val MoreTimersGap = 12.dp
+private val ChipGap = 8.dp
+private val NameGap = 8.dp
+private val ButtonsGap = 16.dp
+private val NameLine = 30.sp
+private const val TIME_SP = 48
+private const val CLOCK_LINE = 1.25f
+/** Where the card is too low for its usual time and name, or the time too wide. */
+private const val TIGHT_TIME_SP = 36
+private val TightNameLine = 27.sp
 
 /**
  * Home "Timers" widget: the household timers (started here, in another room or on the phone).
@@ -64,7 +82,6 @@ private val MoreTimersGap = 12.dp
  * as fit whole and how many are left. When none runs: quick 1/5/10 minute starts, behind the timers used
  * often here if that is switched on ([TimerFavouritesConfig]). The header opens [ApprovedHomeTimerEditor].
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SharedTimersWidget(modifier: Modifier = Modifier) {
   val context = LocalContext.current
@@ -101,8 +118,8 @@ private fun TimerCardBody(content: @Composable ColumnScope.(room: Int) -> Unit) 
 }
 
 /**
- * "Ready" and the starts: the timers used [often], the fixed minutes, then Custom. Only as many of [often] are
- * drawn as leave the minutes and Custom in sight; the line below "Ready" goes only when that makes room for one more.
+ * "Ready" and the starts: the timers used [often], the fixed minutes, then Custom. Only whole rows are drawn, and only
+ * as many of [often] as leave the minutes and Custom in sight ([TimerCardFit.starts]).
  */
 @Composable
 private fun TimerCardStarts(
@@ -110,8 +127,7 @@ private fun TimerCardStarts(
 ) {
   Layout(content = {
     Text("Ready", color = ApprovedHomePalette.Text, fontSize = 48.sp, lineHeight = 60.sp)
-    Text("Set a timer for every room", color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp,
-        modifier = Modifier.padding(top = 8.dp))
+    Text("Set a timer for every room", color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp)
     often.forEach { key(it.key) { OftenTimerChip(it, starts, onHold) } }
     WidgetPresetMinutes.forEach { m -> SharedTimerChip("${m}m") { starts.preset(m) } }
     SharedTimerChip("Custom", onCustom)
@@ -120,71 +136,128 @@ private fun TimerCardStarts(
     val parts = measurables.map { it.measure(Constraints(maxWidth = width)) }
     val ready = parts[0]
     val hint = parts[1]
-    val fixed = parts.takeLast(WidgetPresetMinutes.size + 1)
-    val favourites = parts.subList(2, parts.size - fixed.size)
-    val gap = 8.dp.roundToPx()
-    val above = 16.dp.roundToPx()
-    val lineHeight = (favourites + fixed).maxOf { it.height }
-    fun fitting(height: Int) = TimerCardFit.favourites(favourites.map { it.width }, fixed.map { it.width }, gap, width,
-        lineHeight, height)
-    val roomBelowReady = room - ready.height - above
-    val count = fitting(roomBelowReady)
-    val showHint = fitting(roomBelowReady - hint.height) == count
-    val chips = favourites.take(count) + fixed
+    val custom = parts.last()
+    val minutes = parts.dropLast(1).takeLast(WidgetPresetMinutes.size)
+    val favourites = parts.subList(2, parts.size - minutes.size - 1)
+    val gap = ChipGap.roundToPx()
+    val sizes = TimerCardFit.StartsSizes(ready = ready.height, hint = hint.height, hintGap = NameGap.roundToPx(),
+        above = ButtonsGap.roundToPx(), chip = parts.drop(2).maxOf { it.height }, gap = gap)
+    val plan = TimerCardFit.starts(favourites.map { it.width }, minutes.map { it.width }, custom.width, sizes, width, room)
+    val chips = favourites.take(plan.favourites) + minutes.take(plan.minutes) + custom
     val lines = TimerCardFit.lines(chips.map { it.width }, gap, width)
-    val top = ready.height + (if (showHint) hint.height else 0) + above
-    layout(width, top + TimerCardFit.linesHeight(lines.size, lineHeight, gap)) {
-      ready.placeRelative(0, 0)
-      if (showHint) hint.placeRelative(0, ready.height)
-      lines.forEachIndexed { row, line ->
-        var x = 0
-        line.forEach { index ->
-          chips[index].placeRelative(x, top + row * (lineHeight + gap))
-          x += chips[index].width + gap
-        }
-      }
+    val top = sizes.top(plan.head)
+    layout(width, top + TimerCardFit.linesHeight(lines.size, sizes.chip, gap)) {
+      if (plan.head.ready) ready.placeRelative(0, 0)
+      if (plan.head.hint) hint.placeRelative(0, if (plan.head.ready) ready.height + sizes.hintGap else 0)
+      placeChips(chips, lines, top, sizes.chip, gap)
     }
   }
 }
 
-private enum class RunningPart { FIRST, OTHERS, MORE }
+/** [lines] of [chips] (their indices) from [top] down. */
+private fun Placeable.PlacementScope.placeChips(chips: List<Placeable>, lines: List<List<Int>>, top: Int, lineHeight: Int, gap: Int) {
+  lines.forEachIndexed { row, line ->
+    var x = 0
+    line.forEach { index ->
+      chips[index].placeRelative(x, top + row * (lineHeight + gap))
+      x += chips[index].width + gap
+    }
+  }
+}
 
-/** The next timer to end with its controls, then a line for each of the [others] that fits whole, then how many are left. */
-@OptIn(ExperimentalLayoutApi::class)
+private enum class RunningPart { BUTTONS, TIME, NAME, OTHERS, MORE }
+
+/**
+ * The next timer to end with its controls, then a line for each of the [others] that fits whole, then how many are left.
+ * What doesn't fit whole in [room] isn't drawn ([TimerCardFit.running]).
+ */
 @Composable
 private fun TimerCardRunning(
     first: SharedTimer, others: List<SharedTimer>, clock: State<Long>, room: Int, onAct: (SharedTimerAction) -> Unit,
 ) {
   SubcomposeLayout(Modifier.fillMaxWidth()) { constraints ->
-    val width = Constraints(maxWidth = constraints.maxWidth)
-    val top = subcompose(RunningPart.FIRST) {
-      Column(Modifier.fillMaxWidth()) {
-        SharedTimerClockText(first, clock, 48)
-        Text("${first.name} · ${sharedTimerSubtitle(first)}", color = ApprovedHomePalette.Secondary, fontSize = 22.sp,
-            lineHeight = 30.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          SharedTimerControls(first, onAct = onAct)
-        }
-      }
-    }.map { it.measure(width) }
+    val cardWidth = constraints.maxWidth
+    val width = Constraints(maxWidth = cardWidth)
+    val buttons = subcompose(RunningPart.BUTTONS) { SharedTimerControls(first, onAct = onAct) }.map { it.measure(width) }
+    val sizes = runningSizes(chip = buttons.maxOf { it.height })
+    val rows = TimerCardFit.lines(buttons.map { it.width }, sizes.gap, cardWidth)
     // Known before composing: a line that isn't drawn isn't composed either, so it doesn't tick.
-    val lineHeight = OtherTimerGap.roundToPx() + ceil(OtherTimerLineHeight.toPx()).toInt()
-    val moreHeight = MoreTimersGap.roundToPx() + ceil(MoreTimersLine.toPx()).toInt()
-    val shown = TimerCardFit.others(others.size, lineHeight, moreHeight, room - top.sumOf { it.height })
-    val pausedTime = TimerCardFit.showsPausedTime(constraints.maxWidth.toDp().value, fontScale)
-    val lines = subcompose(RunningPart.OTHERS) {
-      others.take(shown).forEach { key(it.id) { OtherTimerLine(it, clock, pausedTime) } }
+    val plan = TimerCardFit.running(sizes, rows.size, first.state == SharedTimerState.RINGING, others.size, room)
+    val hidden = others.size - plan.others
+    val beside = buttons.first().takeIf { plan.buttonBeside }
+    val timeWidth = if (beside == null) cardWidth else (cardWidth - beside.width - sizes.gap).coerceAtLeast(0)
+    val time = subcompose(RunningPart.TIME) {
+      FirstTimerTime(first, clock, plan.tight, timeWidth)
+    }.map { it.measure(Constraints(maxWidth = timeWidth)) }
+    val name = if (!plan.name) emptyList() else subcompose(RunningPart.NAME) {
+      FirstTimerName(first, plan.tight, behind = if (plan.countWithName) hidden else 0)
     }.map { it.measure(width) }
-    val more = if (shown == others.size) emptyList()
-        else subcompose(RunningPart.MORE) { MoreTimers(others.size - shown) }.map { it.measure(width) }
-    val parts = top + lines + more
-    layout(constraints.maxWidth, parts.sumOf { it.height }) {
-      var y = 0
-      parts.forEach { part ->
+    val pausedTime = TimerCardFit.showsPausedTime(cardWidth.toDp().value, fontScale)
+    val lines = subcompose(RunningPart.OTHERS) {
+      others.take(plan.others).forEach { key(it.id) { OtherTimerLine(it, clock, pausedTime) } }
+    }.map { it.measure(width) }
+    val more = if (hidden == 0 || plan.countWithName) emptyList()
+        else subcompose(RunningPart.MORE) { MoreTimers(hidden) }.map { it.measure(width) }
+
+    val headHeight = maxOf(if (plan.tight) sizes.tightTime else sizes.time, beside?.height ?: 0)
+    val nameTop = headHeight + if (plan.tight) 0 else sizes.nameGap
+    val nameEnd = if (plan.name) nameTop + (if (plan.tight) sizes.tightName else sizes.name) else headHeight
+    val buttonsTop = nameEnd + sizes.above
+    val buttonsEnd = if (plan.buttonRows == 0) nameEnd
+        else buttonsTop + TimerCardFit.linesHeight(plan.buttonRows, sizes.chip, sizes.gap)
+    val below = lines + more
+    layout(cardWidth, buttonsEnd + below.sumOf { it.height }) {
+      time.forEach { it.placeRelative(0, (headHeight - it.height) / 2) }
+      beside?.placeRelative(cardWidth - beside.width, (headHeight - beside.height) / 2)
+      name.forEach { it.placeRelative(0, nameTop) }
+      placeChips(buttons, rows.take(plan.buttonRows), buttonsTop, sizes.chip, sizes.gap)
+      var y = buttonsEnd
+      below.forEach { part ->
         part.placeRelative(0, y)
         y += part.height
       }
     }
+  }
+}
+
+private fun Density.runningSizes(chip: Int): TimerCardFit.RunningSizes {
+  fun line(height: TextUnit) = ceil(height.toPx()).toInt()
+  return TimerCardFit.RunningSizes(
+      time = line((TIME_SP * CLOCK_LINE).sp), tightTime = line((TIGHT_TIME_SP * CLOCK_LINE).sp),
+      nameGap = NameGap.roundToPx(), name = line(NameLine), tightName = line(TightNameLine),
+      above = ButtonsGap.roundToPx(), chip = chip, gap = ChipGap.roundToPx(),
+      other = OtherTimerGap.roundToPx() + line(OtherTimerLineHeight), more = MoreTimersGap.roundToPx() + line(MoreTimersLine))
+}
+
+/**
+ * The time in [width] pixels, smaller where "1:23:45" would be cut. The box keeps its width, so a tick measures the text
+ * and not the whole card.
+ */
+@Composable
+private fun FirstTimerTime(timer: SharedTimer, clock: State<Long>, tight: Boolean, width: Int) {
+  val measurer = rememberTextMeasurer()
+  val usual = LocalTextStyle.current.merge(TextStyle(fontSize = TIME_SP.sp, lineHeight = (TIME_SP * CLOCK_LINE).sp))
+  // Changes with the number of digits only, not with every tick.
+  val digits by remember(timer, clock) { derivedStateOf { sharedTimerClock(timer, clock.value).replace(AnyDigit, "0") } }
+  val fits = remember(measurer, usual, digits, width) {
+    measurer.measure(digits, usual, softWrap = false, maxLines = 1).size.width <= width
+  }
+  Box(Modifier.fillMaxWidth()) {
+    SharedTimerClockText(timer, clock, if (tight || !fits) TIGHT_TIME_SP else TIME_SP, maxLines = 1)
+  }
+}
+
+/** "Kettle · Kitchen", and "+4 more" after it when the others have no line of their own ([behind] of them). */
+@Composable
+private fun FirstTimerName(timer: SharedTimer, tight: Boolean, behind: Int) {
+  val line = if (tight) TightNameLine else NameLine
+  val size = if (tight) 20.sp else 22.sp
+  Row(Modifier.fillMaxWidth().height(with(LocalDensity.current) { line.toDp() }),
+      verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Text("${timer.name} · ${sharedTimerSubtitle(timer)}", color = ApprovedHomePalette.Secondary, fontSize = size,
+        lineHeight = line, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+    if (behind > 0) Text("+$behind more", color = ApprovedHomePalette.Text, fontSize = size, lineHeight = line, maxLines = 1,
+        modifier = Modifier.semantics { contentDescription = moreTimers(behind) })
   }
 }
 
@@ -214,9 +287,11 @@ internal fun otherTimerEnd(timer: SharedTimer, pausedTime: Boolean, now: () -> L
   else -> ApprovedToolsEverydayValidation.timerClock(timer.remaining(now()))
 }
 
+private fun moreTimers(count: Int) = if (count == 1) "1 more timer" else "$count more timers"
+
 @Composable
 private fun MoreTimers(count: Int) {
-  Text(if (count == 1) "1 more timer" else "$count more timers", color = ApprovedHomePalette.Secondary, fontSize = 20.sp,
+  Text(moreTimers(count), color = ApprovedHomePalette.Secondary, fontSize = 20.sp,
       lineHeight = MoreTimersLine, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = MoreTimersGap))
 }
 
@@ -289,13 +364,17 @@ private fun SharedTimerControls(timer: SharedTimer, withCancel: Boolean = false,
   if (withCancel && timer.state != SharedTimerState.RINGING) SharedTimerChip("Cancel") { onAct(SharedTimerAction.CANCEL) }
 }
 
+private val AnyDigit = Regex("[0-9]")
+
+private fun sharedTimerClock(timer: SharedTimer, now: Long): String =
+    if (timer.state == SharedTimerState.RINGING) "Time’s up" else ApprovedToolsEverydayValidation.timerClock(timer.remaining(now))
+
 /** Only this text reads the ticking clock. */
 @Composable
-private fun SharedTimerClockText(timer: SharedTimer, clock: State<Long>, sizeSp: Int) {
+private fun SharedTimerClockText(timer: SharedTimer, clock: State<Long>, sizeSp: Int, maxLines: Int = Int.MAX_VALUE) {
   val now by clock
-  val text = if (timer.state == SharedTimerState.RINGING) "Time’s up"
-      else ApprovedToolsEverydayValidation.timerClock(timer.remaining(now))
-  Text(text, color = ApprovedHomePalette.Text, fontSize = sizeSp.sp, lineHeight = (sizeSp * 1.25f).sp)
+  Text(sharedTimerClock(timer, now), color = ApprovedHomePalette.Text, fontSize = sizeSp.sp, lineHeight = (sizeSp * CLOCK_LINE).sp,
+      maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
