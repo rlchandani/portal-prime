@@ -394,6 +394,23 @@ class AlarmUnreadableTest {
     }
   }
 
+  @Test fun aOneTimeLightThatRangUnreadDoesNotComeOnAgainWhenItCanBeRead() {
+    for (days in listOf(emptySet(), AlarmDays.EVERY_DAY)) AlarmTestDevice().use {
+      light(days)
+      failToOpen(sunrise)
+      deliverLight()
+      assertNotNull(WakeLightState.current())
+      openAgain()
+      reboot()
+      AlarmScheduler.recover(context)
+      assertEquals("$days", first.takeIf { days.isNotEmpty() }, armed[SUNRISE_RC]?.atMs)
+      assertEquals("$days", days.isNotEmpty(), SunriseConfig.load(context).enabled)
+      SunriseConfig.setEnabled(context, true)
+      SunriseScheduler.reschedule(context)
+      assertEquals("set again", first, armed[SUNRISE_RC]!!.atMs)
+    }
+  }
+
   @Test fun aDamagedLightStaysArmedThroughARestart() = device.use {
     light()
     damageFile(sunrise)

@@ -34,7 +34,11 @@ class SunriseReceiver : BroadcastReceiver() {
       return
     }
     val armed = AlarmLedgerStore.load(context).armed[WakeLightState.LEDGER_ID]
-    AlarmLedgerStore.edit(context) { it.delivered(WakeLightState.LEDGER_ID) }
+    // A one-time light has had its day, also when its settings can't take that now: they may be read again tomorrow.
+    val overUnsaved = unread && armed?.let(AlarmLedger::config)?.days?.isEmpty() == true
+    AlarmLedgerStore.edit(context) {
+      if (overUnsaved) it.turnedOff(WakeLightState.LEDGER_ID) else it.delivered(WakeLightState.LEDGER_ID)
+    }
     if (cfg.enabled) {
       // A ringing alarm already wakes the room; the light would open over Dismiss and Snooze.
       if (AlarmRinging.current() == null) openLight(context, cfg)
