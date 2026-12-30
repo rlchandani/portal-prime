@@ -30,6 +30,9 @@ internal object AlarmLedgerStore {
   /** The settings first read by this process, and when their file was last written before that. */
   private var firstRead: Pair<SharedPreferences, Long>? = null
 
+  /** The ledger's settings while the disk has refused their newest values: only this process knows those. */
+  private var behind: SharedPreferences? = null
+
   /** Null until the first [load]. */
   val ledger: StateFlow<AlarmLedger?> = state.asStateFlow()
 
@@ -62,10 +65,25 @@ internal object AlarmLedgerStore {
   /** See [AlarmLedger.keptOff]. A ledger that can't be read says nothing: in doubt it rings. */
   fun keptOff(context: Context, id: Int): Boolean = runCatching { id in load(context).keptOff }.getOrDefault(false)
 
+  /**
+   * [id] is being turned on, so its own settings count again; before those are written, so that in doubt it rings. Refused
+   * by the disk, a restart would silence it: it stays off, with an [AlarmNotSavedException]. True when it was [keptOff].
+   */
+  fun turnOn(context: Context, id: Int): Boolean = synchronized(lock) {
+    if (!keptOff(context, id)) return@synchronized false
+    if (!saved(context) { it.turnedOn(id) }) {
+      edit(context) { it.turnedOff(id) }
+      throw AlarmNotSavedException()
+    }
+    true
+  }
+
   private fun write(context: Context, change: (AlarmLedger) -> AlarmLedger): Pair<AlarmLedger, Boolean> = synchronized(lock) {
+    val prefs = prefs(context)
     val before = load(context)
     val next = change(before)
-    val saved = next == before || prefs(context).edit().putString(KEY, AlarmLedgerCodec.encode(next)).commit()
+    val saved = (next == before && behind !== prefs) || prefs.edit().putString(KEY, AlarmLedgerCodec.encode(next)).commit()
+    behind = if (saved) null else prefs
     if (!saved) Log.w(TAG, "alarm ledger not saved")
     state.value = next
     next to saved
