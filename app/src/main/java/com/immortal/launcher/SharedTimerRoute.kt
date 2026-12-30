@@ -49,7 +49,7 @@ internal object SharedTimerRoute : RemoteFeatureRoutes.Route {
     val selfId = SharedTimers.selfId(context)
     val all = SharedTimers.snapshot(context)
     val live = SharedTimerMerge.display(all, now)
-    val ended = all.filterNot { it.state.live }.sortedByDescending { it.changedAtMs }
+    val ended = SharedTimerMerge.endedWithin(all, now, SharedTimer.ENDED_SHOWN_MS)
     val quiet = runCatching { SharedTimerRing.isQuiet(ChimeConfig.load(context), now, SharedTimers.zone()) }.getOrDefault(false)
     val self = JSONObject().put("id", selfId ?: JSONObject.NULL).put("name", SharedTimers.selfName(context)).put("quiet", quiet)
     return RemoteFeatureRoutes.ok().put("ready", HouseholdKey.get(context) != null).put("self", self)
