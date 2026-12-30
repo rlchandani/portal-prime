@@ -14,8 +14,9 @@ import java.io.File
  * This Portal's cached last-known Control Center states (`files/control_center_last_known.json`),
  * written atomically (see [CcLastKnownJson]). Mirrors the in-memory cache so a cold open draws at
  * once; Home Assistant's first full answer still confirms or drops every restored entity. The file
- * never holds secrets (entity ids, states and attributes only) and is read/written on the engine
- * thread, never the main thread.
+ * is private: it says who is home and what is on. Camera tokens and positions are left out
+ * ([CcLastKnownJson]), but another attribute may hold something like them, so it also stays out of
+ * Android's backup. Read and written on the engine thread, never the main thread.
  */
 internal object CcLastKnownStore {
   private const val TAG = "HearthpaneControl"

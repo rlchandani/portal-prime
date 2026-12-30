@@ -38,6 +38,9 @@ internal object CcLastKnownJson {
   private const val KEY_USER_ID = "userId"
   private const val KEY_ATTRS = "attrs"
 
+  /** Never on the disk: a camera's token (also inside its picture's address) and where somebody is. Nothing here reads them. */
+  private val PRIVATE_ATTRS = setOf("access_token", "entity_picture", "latitude", "longitude")
+
   fun encode(entities: Map<String, CcEntity>, savedAt: Long): JSONObject {
     val array = JSONArray()
     entities.values.forEach { array.put(encodeEntity(it)) }
@@ -77,16 +80,16 @@ internal object CcLastKnownJson {
         userId = o.optString(KEY_USER_ID).takeIf { it.isNotBlank() })
   }
 
-  private fun encodeAttrs(attrs: Map<String, Any?>): JSONObject {
+  private fun encodeAttrs(attrs: Map<*, *>): JSONObject {
     val o = JSONObject()
-    attrs.forEach { (k, v) -> o.put(k, toJson(v)) }
+    attrs.forEach { (k, v) -> if (k is String && k !in PRIVATE_ATTRS) o.put(k, toJson(v)) }
     return o
   }
 
   /** Attribute values originate from JSON ([CcEntityParser.plain]): null, nested maps, lists, primitives. */
   private fun toJson(v: Any?): Any = when (v) {
     null -> JSONObject.NULL
-    is Map<*, *> -> JSONObject().also { o -> v.forEach { (k, value) -> if (k is String) o.put(k, toJson(value)) } }
+    is Map<*, *> -> encodeAttrs(v)
     is List<*> -> JSONArray().also { a -> v.forEach { a.put(toJson(it)) } }
     else -> v
   }

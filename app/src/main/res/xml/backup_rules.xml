@@ -29,8 +29,9 @@
     <exclude domain="sharedpref" path="immortal_weather.xml" />
     <!-- The settings sync ledger belongs to the settings above: alone, it would send the defaults to the other Portals as changes. -->
     <exclude domain="sharedpref" path="immortal_settings_sync.xml" />
-    <!-- Photo addresses, web sign-ins, and the fleet token for the setup kit. -->
+    <!-- Photo addresses, states from Home Assistant, web sign-ins, and the fleet token for the setup kit. -->
     <exclude domain="file" path="face_focus.json" />
+    <exclude domain="file" path="control_center_last_known.json" />
     <exclude domain="root" path="app_webview" />
     <exclude domain="external" path="fleet" />
     <!-- Voices of the household: profiles, personal wake words and recordings. -->

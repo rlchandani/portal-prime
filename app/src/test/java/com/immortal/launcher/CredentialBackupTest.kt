@@ -71,8 +71,8 @@ class CredentialBackupTest {
         "remote_presets", "remote_roster", "hearthpane_calling_data", "immortal_home_dashboard",
         "immortal_http_cache", "immortal_news", "immortal_weather", "immortal_settings_sync",
     )
-    /** Photo addresses, web sign-ins, the fleet token for the setup kit. */
-    val OTHER_PLACES = setOf("file/face_focus.json", "root/app_webview", "external/fleet")
+    /** Photo addresses, states from Home Assistant, web sign-ins, the fleet token for the setup kit. */
+    val OTHER_PLACES = setOf("file/face_focus.json", "file/control_center_last_known.json", "root/app_webview", "external/fleet")
     /** Voice profiles, personal wake words and recordings of the household; each may be in either place. */
     val VOICES = setOf("file/wake", "file/leave_note.m4a", "file/room-capture", "external/wake",
         "external/wake-capture", "external/room-capture")

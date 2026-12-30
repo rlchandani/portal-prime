@@ -41,6 +41,20 @@ class CcLastKnownJsonTest {
     assertEquals(1_999_999_000_000L, lock.lastChanged)
   }
 
+  @Test fun tokensAndPositionsAreNotWritten() {
+    val position = mapOf("latitude" to 51.5, "longitude" to -0.1)
+    val saved = listOf(
+        CcEntity("camera.door", "idle", mapOf("friendly_name" to "Door", "access_token" to "SECRET",
+            "entity_picture" to "/api/camera_proxy/camera.door?token=SECRET")),
+        CcEntity("person.sam", "home", position + mapOf("friendly_name" to "Sam", "last" to listOf(position + ("k" to 1)))))
+        .associateBy { it.id }
+    val text = CcLastKnownJson.encode(saved, savedAt = now).toString()
+    for (part in listOf("SECRET", "access_token", "51.5", "latitude", "longitude")) assertTrue(text, part !in text)
+    val read = CcLastKnownJson.decode(text, now)
+    assertEquals(mapOf("friendly_name" to "Door"), read.getValue("camera.door").attrs)
+    assertEquals(mapOf("friendly_name" to "Sam", "last" to listOf(mapOf("k" to 1))), read.getValue("person.sam").attrs)
+  }
+
   @Test fun aStaleCacheIsIgnoredSoDaysOldStatesAreNotPaintedAsCurrent() {
     val text = CcLastKnownJson.encode(sample, savedAt = now).toString()
     assertEquals("just inside the window still restores", sample,
