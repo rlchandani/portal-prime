@@ -23,7 +23,7 @@ class TimerReceiver : BroadcastReceiver() {
     DeferredStartup.ensureStarted()
     val id = intent.getStringExtra(TimerScheduler.EXTRA_ID)
     // Stays saved; it is armed again when the clock is set, or taken as right.
-    if (ClockTrust.waiting && !TimerConfig.startedHere(id)) return
+    if (!TimerConfig.startedHere(id) && ClockTrust.holds(context)) return
     val now = SharedTimers.clock()
     val timer = TimerConfig.consumeDue(context, id, now) ?: return
     if (TimerConfig.longOver(timer, now)) {

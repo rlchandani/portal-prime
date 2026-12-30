@@ -234,7 +234,7 @@ internal object SharedTimers {
         TimerConfig.disarm(context, after.id)
       }
     }.onFailure { Log.w(TAG, "could not update the timer alarm", it) }
-    if (after.state == SharedTimerState.RINGING) EndedTimers.rings(context, after)
+    if (!after.settled) EndedTimers.changed(context, after)
     SharedTimerPresenter.changed(context, before, after)
   }
 

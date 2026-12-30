@@ -79,18 +79,22 @@ internal object SharedTimerStartup {
 
   /**
    * The clock was set, or is taken as right: running timers are looked at once more. One that was ended here by a clock
-   * ahead of the time runs again. Nothing is sent. Call off the main thread.
+   * ahead of the time runs again, if the clock was set back since. Nothing is sent. Call off the main thread.
    */
   @Synchronized fun decideAgain(context: Context) {
     val now = SharedTimers.clock()
     TimerConfig.rearmAll(context, nowMillis = now, trusted = true)
     val self = SharedTimers.selfId(context) ?: return
     val ended = EndedTimers.saved(context)
+    val at = EndedTimers.powerOn(context)
+    var back = emptySet<String>()
     val plan = SharedTimers.restore(context) { saved ->
-      planAgain(EndedTimers.putBack(ended, saved, now), TimerConfig.load(context), now, self, TimerConfig::startedHere)
+      val early = EndedTimers.endedTooEarly(ended, saved, now, at)
+      back = early.map { it.id }.toSet()
+      planAgain(saved.filterNot { it.id in back } + early, TimerConfig.load(context), now, self, TimerConfig::startedHere)
     }
     arm(context, plan)
-    EndedTimers.clockSet(context, plan.ended, self, now)
+    EndedTimers.clockSet(context, plan.ended, self, back)
   }
 
   private fun arm(context: Context, plan: Plan) = plan.arm.forEach {

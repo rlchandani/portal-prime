@@ -59,6 +59,11 @@ internal class TimerPortal(var nowMs: Long) {
     nowMs = atMs
     device.reboot()
     device.elapsedMs = sinceBootMs
+    startApp()
+  }
+
+  /** The app's process starts, with what is saved. */
+  fun startApp() {
     forget()
     ClockTrust.start(context)
     TimerConfig.rearmAll(context)
