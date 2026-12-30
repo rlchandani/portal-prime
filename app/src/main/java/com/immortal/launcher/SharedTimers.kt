@@ -74,8 +74,11 @@ internal object SharedTimers {
     HouseholdBus.register(SharedTimerWire.ASK) { c, _ -> onAsk(c) }
     RemoteFeatureRoutes.register(ROUTE, SharedTimerRoute)
     runCatching { SharedTimerStartup.reconcile(app) }.onFailure { Log.w(TAG, "could not restore timers", it) }
-    HouseholdBus.send(app, SharedTimerWire.ASK, JSONObject())
+    ask(app)
   }
+
+  /** Asks the other Portals for their live timers: after a start, and when the network is back. */
+  fun ask(context: Context) { HouseholdBus.send(context, SharedTimerWire.ASK, JSONObject()) }
 
   fun selfId(context: Context): String? = RemoteCompanionStore.cachedId(context)
   fun selfName(context: Context): String = DinnerCall.selfName(context)

@@ -42,6 +42,19 @@ class SharedTimerWireTest {
     assertEquals(SharedTimerState.RINGING, SharedTimerWire.decode(SharedTimerWire.encode(ringing, sentAt), 0L)!!.state)
   }
 
+  @Test fun aRingSaysHowLongItHasRungSoALateOneEndsOnTime() {
+    val ringing = SharedTimerOps.ring(pasta, sentAt, kitchen)!!
+    val body = SharedTimerWire.encode(ringing, sentAt + 240_000L)
+    val late = SharedTimerWire.decode(body, 9_000_000L)!!
+    assertEquals(9_000_000L - 240_000L, late.changedAtMs)
+    assertNull("nobody rings for one that is over",
+        SharedTimerWire.decode(SharedTimerWire.encode(ringing, sentAt + SharedTimer.RING_TIMEOUT_MS), 9_000_000L))
+    assertNull(SharedTimerWire.decode(JSONObject(body.toString()).put("age", -1), 0L))
+    val fromOlder = JSONObject(body.toString()).apply { remove("age") }
+    assertEquals(9_000_000L, SharedTimerWire.decode(fromOlder, 9_000_000L)!!.changedAtMs)
+    assertFalse("only a ring has an age", SharedTimerWire.encode(pasta, sentAt).has("age"))
+  }
+
   @Test fun longestTimerFitsOneSignedDatagram() {
     val long = pasta.copy(name = "N".repeat(DinnerWire.MAX_NAME), room = "R".repeat(DinnerWire.MAX_NAME),
         origin = "o".repeat(64), by = "b".repeat(64), seq = Long.MAX_VALUE / 4, durationMs = SharedTimer.MAX_DURATION_MS)

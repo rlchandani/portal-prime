@@ -92,8 +92,9 @@ internal object HouseholdListSync {
     exchangeLater(context, signal, message.from)
   }
 
-  fun onNetwork(context: Context, available: Boolean) {
-    val was = flow.value.online
+  /** True when the network came back just now: once per return, so the other shared features catch up then too. */
+  fun onNetwork(context: Context, available: Boolean): Boolean {
+    val back = flow.value.returns(available)
     flow.update { s ->
       when {
         available && !s.online -> s.copy(online = true, offlineEdits = 0,
@@ -102,8 +103,9 @@ internal object HouseholdListSync {
         else -> s
       }
     }
-    if (available && !was) { signal(context); rearmCatchUp() }
+    if (back) { signal(context); rearmCatchUp() }
     if (!available) main.removeCallbacks(retry)
+    return back
   }
 
   /** "Try now" on the failing banner. */

@@ -33,7 +33,12 @@ internal object SharedTimerMerge {
     }
     val c = compare(incoming, local)
     return when {
-      c > 0 -> Result(timers.map { if (it.id == incoming.id) incoming else it }, Outcome.APPLIED, local, incoming)
+      c > 0 -> {
+        // The same ring, heard from another room: it goes on from when it began here, or it would never time out.
+        val sameRing = local.seq == incoming.seq && local.state == SharedTimerState.RINGING && incoming.state == SharedTimerState.RINGING
+        val next = if (sameRing) incoming.copy(changedAtMs = minOf(local.changedAtMs, incoming.changedAtMs)) else incoming
+        Result(timers.map { if (it.id == next.id) next else it }, Outcome.APPLIED, local, next)
+      }
       c == 0 -> Result(timers, Outcome.DUPLICATE, local, local)
       else -> Result(timers, Outcome.STALE, local, local)
     }
