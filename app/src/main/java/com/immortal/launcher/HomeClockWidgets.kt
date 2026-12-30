@@ -240,7 +240,7 @@ internal fun ImmortalAlarmWidget(modifier: Modifier = Modifier) {
       }
     }
     Text(
-        facts?.let(AlarmWords::snoozed) ?: HomeAlarmSummary.caption(shown),
+        facts?.let { AlarmWords.snoozed(it) ?: AlarmWords.wontRing(it) } ?: HomeAlarmSummary.caption(shown),
         color = ApprovedHomePalette.Secondary,
         fontSize = 22.sp,
         lineHeight = 30.sp,

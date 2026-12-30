@@ -181,6 +181,7 @@ private fun AlarmStatusLines(pageActive: Boolean) {
     Spacer(Modifier.height(16.dp))
     Card { NavRow(text, value = "OK") { scope.markMissedSeen(context) } }
   }
+  AlarmWords.refusals(f).forEach { SettingsStatusLine(it) }
   SettingsStatusLine(AlarmWords.next(f))
   AlarmWords.others(f)?.let { SettingsStatusLine(it) }
 }

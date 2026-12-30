@@ -171,11 +171,12 @@ internal fun ToolsAlarmContent() {
   }
 
   val skip = alarm?.let { AlarmSkipChoice.of(facts, MoreAlarms.Alarm(MoreAlarms.MAIN_ID, it)) }
+  val refused = alarm?.let { AlarmWords.refused(facts, MoreAlarms.Alarm(MoreAlarms.MAIN_ID, it)) }
   // Owner-approved 2026-12-04 (tools-review/ux item 2): one full-height panel with a much larger time
   // and Repeat inside it, the other alarms filling the right-hand column.
   ToolsTwoPane(fill = true, left = {
-    // Skipping adds a button and up to two lines: they scroll where the panel is too short for them.
-    EverydayPanel("Your next alarm", toolsFillWeight(), fill = true, scroll = skip != null) {
+    // Skipping adds a button and up to two lines, a refusal by Android two: they scroll where the panel is too short for them.
+    EverydayPanel("Your next alarm", toolsFillWeight(), fill = true, scroll = skip != null || refused != null) {
       EverydayLoadStatus(load)
       if (alarm != null) {
         EverydayValue(
@@ -192,6 +193,7 @@ internal fun ToolsAlarmContent() {
         }
         ToolsText(nextText ?: "This alarm is turned off", secondary = true,
             modifier = Modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally))
+        refused?.let { ToolsText(it) }
         SkippedRing(skip, enabled = !operations.busy) { operations.undoSkip(appContext, MoreAlarms.MAIN_ID) }
         facts?.let { f ->
           AlarmWords.snoozed(f)?.let { text ->
