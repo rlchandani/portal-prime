@@ -53,6 +53,17 @@ internal fun mqttPresenceSource(st: PresenceState): String =
     }
 
 /**
+ * The presence entity's state. Until something is known (just after boot) [screenOn] is asked instead, a coarse "panel
+ * in use", so the entity is never just "unavailable". The `confident` attribute says how far to trust it.
+ */
+internal fun mqttPresenceOn(presence: Presence, screenOn: () -> Boolean): Boolean =
+    when (presence) {
+      Presence.PRESENT -> true
+      Presence.ABSENT -> false
+      Presence.UNKNOWN -> screenOn()
+    }
+
+/**
  * Publishes this Portal to Home Assistant over MQTT Discovery, reusing the state immortal
  * already holds: [PresenceHub] (presence + screen), [NowPlayingHub] (media), the battery
  * broadcast, and [ScreenControl] for the one command we can honour. Owns a worker thread
@@ -464,16 +475,7 @@ class MqttPublisher(private val appContext: Context) {
 
   private fun publishPresence(st: PresenceState) {
     val c = client ?: return
-    // Use immortal's presence proxy when it has a reading; when it doesn't yet (UNKNOWN —
-    // e.g. just after boot, before the first screensaver cycle) fall back to whether the
-    // screen is on, a coarse "panel in use" signal, so the entity is never just
-    // "unavailable". The `confident` attribute tells HA how far to trust it.
-    val on =
-        when (st.presence) {
-          Presence.PRESENT -> true
-          Presence.ABSENT -> false
-          Presence.UNKNOWN -> isScreenOn()
-        }
+    val on = mqttPresenceOn(st.presence) { isScreenOn() }
     c.publish("$base/presence/state", if (on) "ON" else "OFF", retain = true)
     c.publish(
         "$base/presence/attributes",

@@ -15,13 +15,37 @@ internal fun initialPresenceScreen(interactive: Boolean?, fallback: ScreenState)
       null -> fallback
     }
 
-/** Screen-on is not occupancy evidence; the runtime owner sets the transition timestamp. */
-internal fun presenceAfterScreenOn(previous: PresenceState, confident: Boolean): PresenceState =
+/**
+ * The camera service said nobody is here, and neither it nor a touch has said otherwise since. Never true on a Portal
+ * without that service, nor after a restart. It outlasts [PresenceState.confident]: the service may rest meanwhile.
+ */
+internal fun cameraSaysNobody(state: PresenceState): Boolean =
+    state.presence == Presence.ABSENT && state.source == PresenceSource.PORTAL
+
+/** The dream or the screen changed and only hints at [presence]: that doesn't outweigh the camera's "nobody". */
+internal fun presenceAfterGuess(previous: PresenceState, presence: Presence, screen: ScreenState, confident: Boolean): PresenceState =
+    if (cameraSaysNobody(previous)) previous.copy(screen = screen, confident = confident)
+    else previous.copy(presence = presence, screen = screen, confident = confident, source = PresenceSource.PROXY)
+
+/**
+ * A dream began. Where the screen follows presence ([confident]) Android starts it because it saw someone; an always-on
+ * frame also starts by itself in an empty room.
+ */
+internal fun presenceAfterDreamStarted(previous: PresenceState, confident: Boolean): PresenceState =
+    if (confident) previous.copy(presence = Presence.PRESENT, screen = ScreenState.DREAMING, confident = true, source = PresenceSource.PROXY)
+    else presenceAfterGuess(previous, Presence.PRESENT, ScreenState.DREAMING, confident = false)
+
+/** Whether the dream and sleep events can be trusted has changed: without that only the camera's "nobody" still counts. */
+internal fun presenceAfterConfidence(previous: PresenceState, confident: Boolean): PresenceState =
     previous.copy(
-        presence = if (confident) previous.presence else Presence.UNKNOWN,
-        screen = if (previous.screen == ScreenState.DREAMING) ScreenState.DREAMING else ScreenState.INTERACTIVE,
+        presence = if (confident || cameraSaysNobody(previous)) previous.presence else Presence.UNKNOWN,
         confident = confident,
     )
+
+/** Screen-on is not occupancy evidence; the runtime owner sets the transition timestamp. */
+internal fun presenceAfterScreenOn(previous: PresenceState, confident: Boolean): PresenceState =
+    presenceAfterConfidence(previous, confident).copy(
+        screen = if (previous.screen == ScreenState.DREAMING) ScreenState.DREAMING else ScreenState.INTERACTIVE)
 
 /**
  * An app window took input focus with the screen on, so no dream window is above it (Android 10
