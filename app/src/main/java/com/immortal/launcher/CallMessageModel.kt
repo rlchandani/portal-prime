@@ -90,9 +90,13 @@ internal object CallMessageList {
         else -> null
       }
 
-  /** Newest first; anything older than 30 days drops off (the store deletes its file). */
+  /**
+   * Newest first; anything older than 30 days drops off (the store deletes its file). The days of one that came while
+   * the clock wasn't set yet count from when it is.
+   */
   fun prune(list: List<CallMessage>, nowMs: Long): List<CallMessage> {
-    val fresh = list.filter { nowMs - it.atMs <= CallMessageLimits.KEEP_MS }.sortedByDescending { it.atMs }
+    val fresh = list.map { it.copy(atMs = SavedRows.dated(it.atMs, nowMs, CallMessageLimits.KEEP_MS)) }
+        .filter { nowMs - it.atMs <= CallMessageLimits.KEEP_MS }.sortedByDescending { it.atMs }
     val (sent, received) = fresh.partition { it.outgoing }
     val kept = (received.take(CallMessageLimits.MAX_STORED) + sent.take(CallMessageLimits.MAX_SENT_KEPT)).toSet()
     return fresh.filter { it in kept }
