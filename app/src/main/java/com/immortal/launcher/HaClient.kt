@@ -132,27 +132,38 @@ object HaClient {
    * Activate a momentary entity (scene/script) via `POST /api/services/<domain>/turn_on`. Returns
    * true on a 2xx. Blocking. Scenes have no on/off state — this just fires them.
    */
-  fun activate(context: Context, entityId: String, once: Boolean = false): Boolean {
+  fun activate(context: Context, entityId: String): Boolean {
     if (!HaConfig.isConfigured(context)) return false
     val domain = domainOf(entityId).ifBlank { "homeassistant" }
-    return callService(context, domain, "turn_on", entityId, once)
+    return callService(context, domain, "turn_on", entityId)
   }
 
   /** Fire the right service for [entity] based on its kind: toggle if toggleable, else activate. */
   fun trigger(context: Context, entity: EntityState): Boolean =
       if (entity.toggleable) toggle(context, entity.entityId) else activate(context, entity.entityId)
 
-  /**
-   * Call an arbitrary service with `{"entity_id": …}`. Returns true on a 2xx. Blocking. [once]: the platform must
-   * not send it again by itself when the connection drops ([Http.postForOutcome]); for doors and locks.
-   */
-  fun callService(context: Context, domain: String, service: String, entityId: String, once: Boolean = false): Boolean {
+  /** Call an arbitrary service with `{"entity_id": …}`. Returns true on a 2xx. Blocking. */
+  fun callService(context: Context, domain: String, service: String, entityId: String): Boolean {
     if (!HaConfig.isConfigured(context)) return false
     val url = "${HaConfig.baseUrl(context)}/api/services/$domain/$service"
     val body = JSONObject().put("entity_id", entityId).toString()
-    if (once) return Http.postForOutcome(url, body, HaConfig.authHeaders(context), once = true).code in 200..299
     // Http.postString returns null on non-2xx, so a non-null result means success.
     return Http.postString(url, body, headers = HaConfig.authHeaders(context)) != null
+  }
+
+  /**
+   * [callService] for doors, locks and whatever was asked first: the platform must not send it again by itself when
+   * the connection drops ([Http.postForOutcome]), and a lost reply is not a refusal: it may have been carried out.
+   */
+  internal fun callOnce(context: Context, domain: String, service: String, entityId: String): HaReply {
+    if (!HaConfig.isConfigured(context)) return HaReply.REFUSED
+    val url = "${HaConfig.baseUrl(context)}/api/services/$domain/$service"
+    val body = JSONObject().put("entity_id", entityId).toString()
+    return when (Http.postForOutcome(url, body, HaConfig.authHeaders(context), once = true).code) {
+      in 200..299 -> HaReply.DONE
+      in 400..499 -> HaReply.REFUSED
+      else -> HaReply.LOST
+    }
   }
 
   /** True if `GET /api/` returns the expected running message — used by the settings "Test" action. */

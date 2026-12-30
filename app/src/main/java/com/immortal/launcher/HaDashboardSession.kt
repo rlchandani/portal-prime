@@ -21,6 +21,8 @@ data class HaDashboardSession(
     val toast: Toast? = null,
     val firedScene: String? = null,
     val history: Map<String, List<Float>> = emptyMap(),
+    /** Overrides whose call got no reply: true or not, only the next read can tell. */
+    val unsure: Set<String> = emptySet(),
 ) {
   /** A message pill; [retry] adds "Try again". [serial] makes two equal messages distinct. */
   data class Toast(val text: String, val icon: String, val retry: Action? = null, val serial: Long = 0)
@@ -49,7 +51,7 @@ data class HaDashboardSession(
   fun begin(action: Action): HaDashboardSession {
     val shown = optimistic(action)
     return copy(overrides = overrides + shown.associateBy { it.entityId },
-        pending = pending + shown.map { it.entityId }, failedId = null,
+        pending = pending + shown.map { it.entityId }, failedId = null, unsure = unsure - shown.map { it.entityId }.toSet(),
         firedScene = (action as? Action.Scene)?.id ?: firedScene)
   }
 
@@ -72,6 +74,19 @@ data class HaDashboardSession(
         toast = Toast("Couldn't change ${action.label} · Home Assistant didn't answer", "alert", action, serial))
   }
 
+  /**
+   * No reply to [action]: it may well have been carried out, so the tile doesn't jump back, nothing offers to send it
+   * again, and the household is told to look. The next read decides.
+   */
+  fun unanswered(action: Action, serial: Long): HaDashboardSession {
+    val ids = optimistic(action).map { it.entityId }.toSet()
+    return copy(pending = pending - ids, unsure = unsure + ids,
+        toast = Toast("No answer · check ${action.label}", "alert", serial = serial))
+  }
+
+  /** The next read failed too: back to what was last known instead of a guess. */
+  fun unread(): HaDashboardSession = copy(overrides = overrides - unsure, unsure = emptySet())
+
   /** Offline: nothing is sent; say why. */
   fun refusedOffline(action: Action, serial: Long): HaDashboardSession {
     val text = when (action) {
@@ -84,7 +99,7 @@ data class HaDashboardSession(
   }
 
   /** A fresh fetch landed: drop the optimistic states it now answers for (not ones still in flight). */
-  fun fetched(): HaDashboardSession = copy(overrides = overrides.filterKeys { it in pending })
+  fun fetched(): HaDashboardSession = copy(overrides = overrides.filterKeys { it in pending }, unsure = emptySet())
 
   fun dismissToast(serial: Long): HaDashboardSession =
       if (toast?.serial == serial) copy(toast = null, failedId = null) else this

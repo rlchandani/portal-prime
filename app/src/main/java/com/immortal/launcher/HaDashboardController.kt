@@ -72,7 +72,7 @@ internal class HaDashboardController(context: Context, private val scope: Corout
     val result = withContext(Dispatchers.IO) { HaDashboardApi.fetchHouse(app) }
     if (result !is HaResult.Ok) Log.w(TAG, "house fetch: ${result.javaClass.simpleName}")
     state = HaDashboardState.after(state, result, System.currentTimeMillis())
-    if (result is HaResult.Ok) session = session.fetched()
+    session = if (result is HaResult.Ok) session.fetched() else session.unread()
     gate.recheck()
     loadHistory()
   }
@@ -121,9 +121,15 @@ internal class HaDashboardController(context: Context, private val scope: Corout
     val id = ++serial
     session = session.begin(action)
     scope.launch {
-      val ok = withContext(Dispatchers.IO) { perform(action, once) }
-      if (ok) show(session.succeeded(action, id), id) else show(session.failed(action, id), id)
-      if (ok) settleSoon()
+      val reply = withContext(Dispatchers.IO) {
+        if (once) performOnce(action) else if (perform(action)) HaReply.DONE else HaReply.REFUSED
+      }
+      show(when (reply) {
+        HaReply.DONE -> session.succeeded(action, id)
+        HaReply.REFUSED -> session.failed(action, id)
+        HaReply.LOST -> session.unanswered(action, id)
+      }, id)
+      if (reply != HaReply.REFUSED) settleSoon()
     }
   }
 
@@ -146,17 +152,30 @@ internal class HaDashboardController(context: Context, private val scope: Corout
     settleJob = scope.launch { delay(SETTLE_MS); refresh() }
   }
 
-  private fun perform(action: HaDashboardSession.Action, once: Boolean): Boolean {
+  /** [perform] for what must arrive once at most ([HaDashboardGuard.once]). */
+  private fun performOnce(action: HaDashboardSession.Action): HaReply = when {
+    CcDebugStore.dryRun(app) -> HaReply.DONE.also { Log.i(TAG, "dry run: ${action.javaClass.simpleName} not sent") }
+    action is HaDashboardSession.Action.Tap -> HaEntityLook.tapService(action.detail).let {
+      HaClient.callOnce(app, it.domain, it.service, action.detail.entityId)
+    }
+    action is HaDashboardSession.Action.Scene -> HaClient.callOnce(app, "scene", "turn_on", action.id)
+    // The worst answer counts: one lost reply means somebody has to look.
+    action is HaDashboardSession.Action.AllOff ->
+      action.details.map { HaClient.callOnce(app, it.domain, "turn_off", it.entityId) }.maxByOrNull { it.ordinal } ?: HaReply.DONE
+    else -> if (perform(action)) HaReply.DONE else HaReply.REFUSED // dimmer and thermostat never ask
+  }
+
+  private fun perform(action: HaDashboardSession.Action): Boolean {
     if (CcDebugStore.dryRun(app)) return true.also { Log.i(TAG, "dry run: ${action.javaClass.simpleName} not sent") }
     return when (action) {
       is HaDashboardSession.Action.Tap -> HaEntityLook.tapService(action.detail).let {
-        HaClient.callService(app, it.domain, it.service, action.detail.entityId, once)
+        HaClient.callService(app, it.domain, it.service, action.detail.entityId)
       }
       is HaDashboardSession.Action.Dim -> HaDashboardApi.setBrightness(app, action.detail.entityId, action.pct)
       is HaDashboardSession.Action.Temp -> HaDashboardApi.setTemperature(app, action.detail.entityId, action.target)
       is HaDashboardSession.Action.AllOff ->
-        action.details.map { HaClient.callService(app, it.domain, "turn_off", it.entityId, once) }.all { it }
-      is HaDashboardSession.Action.Scene -> HaClient.activate(app, action.id, once)
+        action.details.map { HaClient.callService(app, it.domain, "turn_off", it.entityId) }.all { it }
+      is HaDashboardSession.Action.Scene -> HaClient.activate(app, action.id)
     }
   }
 

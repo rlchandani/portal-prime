@@ -15,11 +15,10 @@ import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URL
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.anyString
@@ -27,15 +26,19 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockStatic
 import org.mockito.Mockito.`when`
 
-/** A connection that drops after the command arrived, played by a server on this machine. */
+/** One attempt, and what became of it, against a server on this machine. */
 class HaServiceOnceTest {
   private val arrived = CopyOnWriteArrayList<String>()
+  /** Whether that command came over a connection that had served a request before. */
+  private val reused = CopyOnWriteArrayList<Boolean>()
+  /** The status every command is answered with; null hangs up without a reply. */
+  @Volatile private var status: Int? = null
 
-  /** Answers the first request on each connection and hangs up on the next one, as a restarting server does. */
   private fun serve(socket: Socket) {
     val input: BufferedReader = socket.getInputStream().bufferedReader()
-    repeat(2) { turn ->
-      val path = (input.readLine() ?: return).split(' ')[1]
+    var served = 0
+    while (true) {
+      val (method, path) = (input.readLine() ?: return).split(' ')
       var length = 0
       while (true) {
         val header = input.readLine() ?: return
@@ -43,9 +46,14 @@ class HaServiceOnceTest {
         if (header.startsWith("Content-Length:", ignoreCase = true)) length = header.substringAfter(':').trim().toInt()
       }
       repeat(length) { input.read() }
-      arrived += path.removePrefix("/api/services/")
-      if (turn == 1) return
-      socket.getOutputStream().run { write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n[]".toByteArray()); flush() }
+      var code = 200
+      if (method == "POST") {
+        arrived += path.removePrefix("/api/services/")
+        reused += served > 0
+        code = status ?: return
+      }
+      socket.getOutputStream().run { write("HTTP/1.1 $code X\r\nContent-Length: 2\r\n\r\n[]".toByteArray()); flush() }
+      served++
     }
   }
 
@@ -61,21 +69,29 @@ class HaServiceOnceTest {
     return mock(Context::class.java).also { `when`(it.getSharedPreferences(anyString(), anyInt())).thenReturn(prefs) }
   }
 
-  @Test fun `an unlock that got no reply arrives once`() {
-    ServerSocket(0, 50, InetAddress.getLoopbackAddress()).use { server ->
-      thread(isDaemon = true) {
-        try {
-          while (true) server.accept().let { s -> thread(isDaemon = true) { try { s.use(::serve) } catch (_: IOException) { } } }
-        } catch (_: IOException) {
-          // closed
-        }
+  private fun serving(block: (Int) -> Unit) = ServerSocket(0, 50, InetAddress.getLoopbackAddress()).use { server ->
+    thread(isDaemon = true) {
+      try {
+        while (true) server.accept().let { s -> thread(isDaemon = true) { try { s.use(::serve) } catch (_: IOException) { } } }
+      } catch (_: IOException) {
+        // closed
       }
-      val context = context(server.localPort)
-      mockStatic(Log::class.java).use {
-        assertTrue(HaClient.callService(context, "light", "turn_on", "light.a", once = true))
-        assertFalse(HaClient.callService(context, "lock", "unlock", "lock.front", once = true))
-      }
-      assertEquals(listOf("light/turn_on", "lock/unlock"), arrived.toList())
+    }
+    mockStatic(Log::class.java).use { block(server.localPort) }
+  }
+
+  @Test fun `an unlock whose reply is lost arrives once and is not called refused`() = serving { port ->
+    URL("http://127.0.0.1:$port/api/").openStream().use { it.readBytes() } // leaves its connection open for the next
+    assertEquals(HaReply.LOST, HaClient.callOnce(context(port), "lock", "unlock", "lock.front"))
+    assertEquals(listOf("lock/unlock"), arrived.toList())
+    assertEquals("must go over the open connection", listOf(true), reused.toList())
+  }
+
+  @Test fun `done, refused and lost are told apart`() = serving { port ->
+    val context = context(port)
+    for ((code, reply) in listOf(200 to HaReply.DONE, 400 to HaReply.REFUSED, 504 to HaReply.LOST)) {
+      status = code
+      assertEquals("$code", reply, HaClient.callOnce(context, "cover", "open_cover", "cover.big_door"))
     }
   }
 }
