@@ -67,8 +67,10 @@ internal fun ApprovedHomeWeather(modifier: Modifier = Modifier, onEnterEdit: (()
   val rain = if (showRain) RainChance.today(forecast, quarter) else null
   val scroll = rememberScrollState()
   // The card's own click takes the hold away from the card behind it, so it passes the hold on to Customize.
-  Column(modifier.then(if (!full) Modifier else Modifier.tvFocusable(RoundedCornerShape(24.dp), focusScale = 1f,
-      ringColor = ApprovedHomePalette.Accent, onLongClick = onEnterEdit) { showFull = true }).padding(30.dp)) {
+  // In Customize the card is only moved and sized.
+  val opens = full && !LocalWidgetEditing.current
+  Column(modifier.then(if (!opens) Modifier else Modifier.tvFocusable(RoundedCornerShape(24.dp), focusScale = 1f,
+      ringColor = ApprovedHomePalette.Accent, onLongClick = onEnterEdit, onLongClickLabel = "Customize Home") { showFull = true }).padding(30.dp)) {
     ApprovedHomeWidgetHeading("Weather", "weather") { context.openApprovedHomeSettings("weather") }
     Spacer(Modifier.height(22.dp))
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {

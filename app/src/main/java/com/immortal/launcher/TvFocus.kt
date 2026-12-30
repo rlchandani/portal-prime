@@ -51,6 +51,8 @@ fun Modifier.tvFocusable(
     onLongClick: (() -> Unit)? = null,
     /** What the element is to an accessibility service; a wrapper's outer `semantics` role wins. */
     role: Role? = Role.Button,
+    /** What a screen reader says holding it does; null says only that it can be held. */
+    onLongClickLabel: String? = null,
     onClick: () -> Unit,
 ): Modifier {
   // Keep disabled actions inert while exposing their label and state together.
@@ -82,7 +84,7 @@ fun Modifier.tvFocusable(
     base.combinedClickable(
         interactionSource = source, indication = null, enabled = clickEnabled, role = role,
         hapticFeedbackEnabled = gate == null,
-        onClick = click, onLongClick = {
+        onLongClickLabel = onLongClickLabel, onClick = click, onLongClick = {
           if (gate?.acceptsAction() ?: clickEnabled) {
             onLongClick()
             // CombinedClickable otherwise requests feedback even for a rejected hold.

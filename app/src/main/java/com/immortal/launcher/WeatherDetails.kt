@@ -6,6 +6,8 @@
  */
 package com.immortal.launcher
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,11 +15,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -86,7 +97,7 @@ internal fun WeatherDetailsSheet(
 /** Shares of the width, not fixed widths, so nothing is cut at a large text size on the Mini. */
 @Composable
 private fun WeatherDayRow(day: WeatherDetails.Day) {
-  Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clearAndSetSemantics { contentDescription = day.spoken },
+  Row(Modifier.fillMaxWidth().remoteStop().heightIn(min = 52.dp).clearAndSetSemantics { contentDescription = day.spoken },
       verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
     Text(day.label, color = ApprovedHomePalette.Text, fontSize = 24.sp, lineHeight = 32.sp, modifier = Modifier.weight(1.2f))
     Text(day.emoji, fontSize = 26.sp, lineHeight = 34.sp, modifier = Modifier.weight(.6f))
@@ -101,7 +112,7 @@ private fun WeatherDayRow(day: WeatherDetails.Day) {
 
 @Composable
 private fun WeatherHoursRow(hours: List<WeatherDetails.Hour>) {
-  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+  Row(Modifier.fillMaxWidth().remoteStop(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     hours.forEach { hour ->
       Column(Modifier.weight(1f).clearAndSetSemantics { contentDescription = hour.spoken },
           horizontalAlignment = Alignment.CenterHorizontally) {
@@ -113,6 +124,17 @@ private fun WeatherHoursRow(hours: List<WeatherDetails.Hour>) {
     // A short last row keeps the columns of the row above.
     repeat(HOURS_PER_ROW - hours.size) { Spacer(Modifier.weight(1f)) }
   }
+}
+
+/** A row a remote can step to, which scrolls the sheet to it. By touch it is never focused, so nothing lights up. */
+@Composable
+private fun Modifier.remoteStop(): Modifier {
+  val input = LocalInputModeManager.current
+  var focused by remember { mutableStateOf(false) }
+  return background(if (focused) ApprovedHomePalette.Chrome else Color.Transparent, RoundedCornerShape(12.dp))
+      .onFocusChanged { focused = it.isFocused }
+      .focusProperties { canFocus = input.inputMode != InputMode.Touch }
+      .focusable()
 }
 
 private const val HOURS_PER_ROW = 6

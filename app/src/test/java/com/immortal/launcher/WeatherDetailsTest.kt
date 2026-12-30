@@ -129,13 +129,30 @@ class WeatherDetailsTest {
     val sheet = source("WeatherDetails.kt")
     assertFalse("no request of its own", "fetch" in sheet)
     assertFalse("the forecast can go while the sheet closes", "!!" in sheet || ".first()" in sheet)
+    assertEquals("a tap opens it with the card's own forecast", 1, cardLines().count {
+      it == "if (full && showFull) WeatherDetailsSheet(current?.city, forecast, quarter, use24Hour) { showFull = false }"
+    })
+    assertEquals("only the tap opens it", 1, cardLines().count { "showFull = true" in it })
+  }
+
+  @Test fun switchingOffClosesTheSheetForGood() =
+      assertEquals(1, cardLines().count { it == "LaunchedEffect(full) { if (!full) showFull = false }" })
+
+  /** One stop per day and per row of hours: a remote has nothing else to move to below Close. */
+  @Test fun aRemoteCanStepThroughTheWholeSheet() {
+    val sheet = source("WeatherDetails.kt")
+    for (row in listOf("WeatherDayRow", "WeatherHoursRow")) {
+      val body = sheet.substringAfter("private fun $row(").substringBefore("\n}\n")
+      assertTrue(row, "Modifier.fillMaxWidth().remoteStop()" in body)
+    }
   }
 
   /** Off, the card has no click of its own; on, holding it still opens Customize. */
   @Test fun onlyTheSwitchMakesTheCardAButtonAndHoldingItStillCustomizes() {
-    val card = source("ApprovedHomeWeather.kt")
-    assertTrue("if (!full) Modifier" in card)
-    assertTrue("onLongClick = onEnterEdit" in card)
+    val card = cardLines()
+    assertTrue("never in Customize", "val opens = full && !LocalWidgetEditing.current" in card)
+    assertTrue(card.any { "if (!opens) Modifier else Modifier.tvFocusable(" in it })
+    assertTrue(card.any { "onLongClick = onEnterEdit, onLongClickLabel = \"Customize Home\") { showFull = true }" in it })
     assertTrue("KIND_WEATHER -> ApprovedHomeWeather(modifier, onEnterEdit)" in source("HomeWidgetContent.kt"))
   }
 
@@ -159,6 +176,10 @@ class WeatherDetailsTest {
     assertEquals(spec.help, SettingsPresentation.conciseHelp("weatherfull", spec.key, spec.help))
     assertTrue("Home reads it in its first frame", WeatherFullConfig.PREFS in StartupPrefsWarmup.FILES)
   }
+
+  /** The card's code, trimmed, without comment lines, so code that is commented out counts as removed. */
+  private fun cardLines(): List<String> =
+      source("ApprovedHomeWeather.kt").lines().map { it.trim() }.filterNot { it.startsWith("//") }
 
   private fun source(name: String): String =
       File(listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher"))
