@@ -69,8 +69,10 @@ object HaConfig {
 
   // --- pinned entities --------------------------------------------------------
 
+  /** One saved twice counts once: ids are row keys. */
   fun entities(context: Context): List<Entity> =
-      SavedRows.read(prefs(context).getString(KEY_ENTITIES, null), ::entity).rows.filter { it.entityId.isNotBlank() }
+      SavedRows.read(prefs(context).getString(KEY_ENTITIES, null), ::entity).rows
+          .filter { it.entityId.isNotBlank() }.distinctBy { it.entityId }
 
   private fun entity(o: JSONObject): Entity? =
       if (o.has("id")) Entity(o.optString("id", "").trim(), o.optString("name", "").trim()) else null

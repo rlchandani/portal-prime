@@ -71,7 +71,10 @@ class YtFileCacheStore(private val dir: File) : YtCacheStore {
   }
 }
 
-/** JSON codecs for the cached model lists. Decoding never throws; bad data → null. */
+/**
+ * JSON codecs for the cached model lists. Decoding never throws; bad data → null. A playlist or an artist saved twice is
+ * read once: their ids are row keys. A song may well be in a list twice.
+ */
 internal object YtModelCodec {
   fun encodeTracks(tracks: List<YtTrack>): String = array(tracks) {
     JSONObject().put("v", it.videoId).put("t", it.title).put("a", it.artist).putOpt("i", it.thumbnailUrl)
@@ -90,7 +93,7 @@ internal object YtModelCodec {
   fun decodePlaylists(text: String): List<YtPlaylist>? = objects(text) {
     val id = it.optString("id").ifEmpty { return@objects null }
     YtPlaylist(id, it.optString("t"), opt(it, "i"), if (it.has("n")) it.optInt("n") else null)
-  }
+  }?.distinctBy { it.id }
 
   fun encodeArtists(list: List<YtArtist>): String = array(list) {
     JSONObject().put("id", it.channelId).put("t", it.name).putOpt("i", it.thumbnailUrl)
@@ -99,7 +102,7 @@ internal object YtModelCodec {
   fun decodeArtists(text: String): List<YtArtist>? = objects(text) {
     val id = it.optString("id").ifEmpty { return@objects null }
     YtArtist(id, it.optString("t"), opt(it, "i"))
-  }
+  }?.distinctBy { it.channelId }
 
   private fun opt(json: JSONObject, key: String): String? = if (json.has(key)) json.optString(key) else null
 

@@ -93,6 +93,18 @@ class YtLibraryCacheTest {
     assertTrue("expired entry deleted", cache.entries.keys.none { it.endsWith("playlists") })
   }
 
+  @Test fun aRowSavedTwiceIsReadOnceButASongAsOftenAsItWasSaved() {
+    val one = YtPlaylist("PL1", "One", null, 1)
+    val two = YtPlaylist("PL2", "Two", null, 2)
+    assertEquals(listOf(one, two),
+        YtModelCodec.decodePlaylists(YtModelCodec.encodePlaylists(listOf(one, two, one.copy(title = "One again")))))
+    val band = YtArtist("UC-1", "Band", null)
+    val duo = YtArtist("UC-2", "Duo", null)
+    assertEquals(listOf(band, duo), YtModelCodec.decodeArtists(YtModelCodec.encodeArtists(listOf(band, duo, band.copy(name = "Band again")))))
+    val song = YtTrack("v1", "Song", "Band", null)
+    assertEquals(listOf(song, song), YtModelCodec.decodeTracks(YtModelCodec.encodeTracks(listOf(song, song))))
+  }
+
   @Test fun cacheIsPerAccount() = runBlocking {
     val clock = FakeClock()
     val cache = MemoryCacheStore()

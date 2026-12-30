@@ -94,6 +94,27 @@ class YtLibraryTest {
     assertEquals("UC-BAND", transport.requests.first { it.url.contains("/channels") }.param("id"))
   }
 
+  @Test fun aPlaylistOrArtistOnTwoPagesIsListedOnceAndASongAsOftenAsItIsThere() = runBlocking {
+    fun artist(id: String, name: String) = """{"snippet":{"title":"$name","resourceId":{"channelId":"$id"}}}"""
+    fun playlist(id: String, title: String) = """{"id":"$id","snippet":{"title":"$title"}}"""
+    val (lib, transport) = library { req ->
+      val first = req.param("pageToken") == null
+      val items = when {
+        req.url.contains("/subscriptions") ->
+            if (first) listOf(artist("UC-1", "One"), artist("UC-2", "Two")) else listOf(artist("UC-2", "Two again"), artist("UC-3", "Three"))
+        req.url.contains("/playlists") ->
+            if (first) listOf(playlist("PL1", "One"), playlist("PL2", "Two")) else listOf(playlist("PL1", "One again"), playlist("PL3", "Three"))
+        else -> if (first) listOf(item("v1", "Song"), item("v1", "Song")) else listOf(item("v2", "Other"), item("v1", "Song"))
+      }
+      ok(page(items, next = if (first) "N" else null))
+    }
+    assertEquals(listOf("One", "Two", "Three"), lib.artists().last().value().map { it.name })
+    assertEquals(listOf("One", "Two", "Three"), lib.playlists().last().value().map { it.title })
+    assertEquals(listOf("v1", "v1", "v2", "v1"), lib.playlistTracks("PL1").last().value().map { it.videoId })
+    assertEquals("Every page is still read", listOf(2, 2, 2),
+        listOf("/subscriptions", "/playlists", "/playlistItems").map { transport.count(it) })
+  }
+
   @Test fun playableAddsDurationsAndDropsNonEmbeddable() = runBlocking {
     val (lib, transport) = library {
       ok("""{"items":[
