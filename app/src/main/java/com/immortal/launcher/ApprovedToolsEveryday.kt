@@ -31,6 +31,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
@@ -51,6 +53,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -655,7 +658,7 @@ internal fun EverydayNumberField(
     wrap: Boolean = false, enabled: Boolean = true,
     /** Replaces the plain step of − (false) and + (true). */
     onStep: ((Boolean) -> Unit)? = null,
-    /** The error right under the field, where the keyboard hides it least, instead of below − and +. */
+    /** The error right under the field, scrolled clear of the keyboard, instead of below − and +. */
     errorAtField: Boolean = false,
     onChange: (String) -> Unit,
 ) {
@@ -663,10 +666,17 @@ internal fun EverydayNumberField(
     if (onStep != null) onStep(increase)
     else onChange(ApprovedToolsEverydayValidation.stepNumber(value, fallback, min, max, increase = increase, wrap = wrap))
   }
-  ToolsField(title, value, onChange, numeric = true, integer = true, enabled = enabled)
   val error = if (ApprovedToolsEverydayValidation.number(value, min, max) == null)
       "Enter a whole number from $min to $max." else null
-  if (errorAtField) EverydayError(error)
+  val fieldAndError = remember { BringIntoViewRequester() }
+  if (errorAtField && error != null) LaunchedEffect(error) {
+    withFrameNanos { } // placed first, so all of it is brought into view
+    fieldAndError.bringIntoView()
+  }
+  Column(Modifier.fillMaxWidth().bringIntoViewRequester(fieldAndError)) {
+    ToolsField(title, value, onChange, numeric = true, integer = true, enabled = enabled)
+    if (errorAtField) EverydayError(error)
+  }
   Spacer(Modifier.height(16.dp))
   Row(
       Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp),
