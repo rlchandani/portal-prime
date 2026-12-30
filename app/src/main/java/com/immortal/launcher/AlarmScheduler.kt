@@ -311,12 +311,13 @@ object AlarmScheduler {
   fun recover(context: Context): Unit = recover(context) { AlarmLedgerStore.now(context) }
 
   internal fun recover(context: Context, clock: () -> AlarmLedger.Moment) {
-    // It must not stop the alarms from being armed; [SunriseScheduler.arm] leaves an unreadable light as it is.
+    // It must not stop the alarms from being armed; [SunriseScheduler.arm] keeps an unreadable light as it was armed.
+    val light = AlarmLedgerStore.load(context).armed[WakeLightState.LEDGER_ID]
     val sunrise = runCatching { SunriseConfig.load(context) }
         .onFailure { Log.w(TAG, "the sunrise light can't be read", it) }.getOrNull()
     val read = specsOn(context)
     val on = (if (repairDamaged(context, read.keys)) specsOn(context) else read) +
-        sunrise?.takeIf { it.enabled }?.let { mapOf(WakeLightState.LEDGER_ID to AlarmLedger.spec(it)) }.orEmpty()
+        lightSpec(context, sunrise, light)?.let { mapOf(WakeLightState.LEDGER_ID to it) }.orEmpty()
     val now = clock()
     var recovery = AlarmLedger.Recovery(AlarmLedger(), emptyMap(), emptySet())
     val before = AlarmLedgerStore.load(context)
@@ -332,8 +333,15 @@ object AlarmScheduler {
     val late = on.filterKeys { it in recovery.late }
     armMain(context, late[MoreAlarms.MAIN_ID], clock)
     rescheduleMore(context, late, clock)
-    SunriseScheduler.arm(context, late = WakeLightState.LEDGER_ID in recovery.late)
+    SunriseScheduler.arm(context, late = WakeLightState.LEDGER_ID in recovery.late, armed = light)
     if (recovery.ledger.missed.any { it !in before.missed }) MissedAlarms.notify(context, recovery.ledger)
+  }
+
+  /** The spec of the sunrise light when it is on, or when it can't be read but is [armed]; else null. */
+  private fun lightSpec(context: Context, saved: SunriseConfig.Config?, armed: AlarmLedger.Armed?): String? = when {
+    saved?.enabled == true -> AlarmLedger.spec(saved)
+    armed != null && SunriseConfig.unreadable(context) -> armed.spec
+    else -> null
   }
 
   /** Every alarm that is on, by id. Read one by one, so one that can't be read doesn't hide the others or stop the app. */

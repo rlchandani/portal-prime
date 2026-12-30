@@ -296,6 +296,58 @@ class AlarmUnreadableTest {
     for (id in 0..2) assertEquals("$id", first, alarm(id)!!.atMs)
   }
 
+  private val sunrise = "immortal_sunrise"
+
+  /** The light at the alarms' time, on [days], armed. */
+  private fun AlarmTestDevice.light(days: Set<Int> = AlarmDays.EVERY_DAY) {
+    SunriseConfig.save(context, SunriseConfig.Config(true, daily.hour, daily.minute, 35, false, days))
+    SunriseScheduler.reschedule(context)
+  }
+
+  private fun AlarmTestDevice.deliverLight() {
+    armed.remove(SUNRISE_RC)
+    val fire = Mockito.mock(android.content.Intent::class.java)
+    Mockito.`when`(fire.action).thenReturn(SunriseScheduler.ACTION_FIRE)
+    Mockito.`when`(fire.getLongExtra(AlarmLateness.EXTRA_DUE, 0L)).thenReturn(System.currentTimeMillis())
+    SunriseReceiver().onReceive(context, fire)
+  }
+
+  @Test fun anArmedLightWithADamagedFileComesOnAndSavesNothing() {
+    for (days in listOf(AlarmDays.EVERY_DAY, emptySet())) AlarmTestDevice().use {
+      light(days)
+      damageFile(sunrise)
+      deliverLight()
+      assertEquals("$days", 20, WakeLightState.current()?.rampMinutes)
+      assertEquals(0, prefs(sunrise).writeCount)
+    }
+  }
+
+  @Test fun aDamagedLightStaysArmedThroughARestart() = device.use {
+    light()
+    damageFile(sunrise)
+    reboot()
+    SunriseScheduler.reschedule(context)
+    AlarmScheduler.recover(context)
+    assertEquals(first, armed[SUNRISE_RC]!!.atMs)
+    // Turned off by hand now, it stays off.
+    SunriseConfig.setEnabled(context, false)
+    SunriseScheduler.reschedule(context)
+    assertNull(armed[SUNRISE_RC])
+    deliverLight()
+    assertNull(WakeLightState.current())
+  }
+
+  @Test fun aLightTurnedOffBeforeTheDamageStaysOff() = device.use {
+    light()
+    SunriseConfig.setEnabled(context, false)
+    SunriseScheduler.reschedule(context)
+    damageFile(sunrise)
+    reboot()
+    SunriseScheduler.reschedule(context)
+    AlarmScheduler.recover(context)
+    assertNull(armed[SUNRISE_RC])
+  }
+
   /** A change the disk is about to refuse is in memory for a moment; the ring must not take that for the truth. */
   @Test fun theRingReadsItsAlarmUnderTheLockItIsArmedWith() {
     for (id in listOf(main, 1)) AlarmTestDevice().use {
