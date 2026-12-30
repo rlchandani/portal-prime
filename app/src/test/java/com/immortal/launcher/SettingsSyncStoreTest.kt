@@ -58,6 +58,17 @@ class SettingsSyncStoreTest {
   }
 
   @Test
+  fun aClockBehindItsOwnRecordsIsMovedUpToThem() {
+    val ledger = SyncLedger(phase = SyncPhase.SYNCED, clock = 2, records = mapOf("theme" to rec("theme", "dark", 7)),
+        lastKnown = mapOf("theme" to "dark"))
+    val back = SettingsSyncStore.decode(SettingsSyncStore.encode(ledger).toString(), wellFormed)!!
+    assertEquals(7L, back.clock)
+    val (_, changed) = SettingsSyncEngine.detectLocal(back, mapOf("theme" to "light"), "dev-B", 9L)
+    assertEquals("The next change wins", 8L, changed.single().version.counter)
+    assertEquals(9L, SettingsSyncStore.decode(SettingsSyncStore.encode(ledger.copy(clock = 9)).toString(), wellFormed)!!.clock)
+  }
+
+  @Test
   fun anUnreadableLedgerStartsOver() {
     assertNull(SettingsSyncStore.decode("{", wellFormed))
     assertEquals(SyncPhase.JOINING, SettingsSyncStore.decode("{}", wellFormed)!!.phase)
