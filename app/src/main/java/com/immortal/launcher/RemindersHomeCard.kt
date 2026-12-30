@@ -74,10 +74,12 @@ internal fun PersonalRemindersCard(ui: WhosThereUi, p: WhosTherePerson, modifier
   var list by remember(p.id) { mutableStateOf(false) }
   // The card's own: a tick in the list is still carried out when the list closes at once.
   val scope = rememberCoroutineScope()
+  val ticks = remember { ReminderTicks() }
+  SideEffect { ticks.keepOpen(state) }
   val clock = rememberReminderScreenClock(state)
   val row: @Composable (ReminderVisibility.Row) -> Unit = { r ->
     androidx.compose.runtime.key(r.reminder.id) {
-      ReminderRow(r, ReminderDue.homeTag(r, clock.nowMs, clock.zone, clock.use24), scope, onEdit = {
+      ReminderRow(r, ReminderDue.homeTag(r, clock.nowMs, clock.zone, clock.use24), ticks, scope, onEdit = {
         sheet = ReminderVisibility.OpenSheet.over(r.reminder, ui)
       })
     }
@@ -137,6 +139,33 @@ private fun MoreLine(text: String, onOpen: () -> Unit) {
 @Composable
 internal fun rememberReminderTick(key: Any? = null, wait: suspend (Long) -> Unit = { delay(it) }): MutableState<ReminderTick> {
   val state = remember(key) { mutableStateOf(ReminderTick()) }
+  ReminderProblemTimer(state, wait)
+  return state
+}
+
+/**
+ * The ticks of the card, by reminder. The card and its open list draw the same reminder in two rows, and the list
+ * can close before the answer is there: what went wrong is then still said by the row on the card.
+ */
+internal class ReminderTicks {
+  private val byId = mutableMapOf<String, MutableState<ReminderTick>>()
+
+  fun of(id: String): MutableState<ReminderTick> = byId.getOrPut(id) { mutableStateOf(ReminderTick()) }
+
+  /** Forgets those that are done or gone, so one that is opened again comes back with an empty box. */
+  fun keepOpen(s: ReminderState) { byId.keys.retainAll { s.reminders[it]?.open == true } }
+}
+
+/** The same for a row whose tick is kept in [ticks], where it outlives the row. */
+@Composable
+internal fun rememberReminderTick(ticks: ReminderTicks, id: String, wait: suspend (Long) -> Unit = { delay(it) }): MutableState<ReminderTick> {
+  val state = ticks.of(id)
+  ReminderProblemTimer(state, wait)
+  return state
+}
+
+@Composable
+private fun ReminderProblemTimer(state: MutableState<ReminderTick>, wait: suspend (Long) -> Unit) {
   val now = state.value
   LaunchedEffect(state, now) {
     if (now.failed) {
@@ -145,13 +174,12 @@ internal fun rememberReminderTick(key: Any? = null, wait: suspend (Long) -> Unit
       if (state.value == now) state.value = now.shown()
     }
   }
-  return state
 }
 
 @Composable
-private fun ReminderRow(row: ReminderVisibility.Row, tag: String?, scope: CoroutineScope, onEdit: () -> Unit) {
+private fun ReminderRow(row: ReminderVisibility.Row, tag: String?, ticks: ReminderTicks, scope: CoroutineScope, onEdit: () -> Unit) {
   val context = LocalContext.current
-  var tick by rememberReminderTick()
+  var tick by rememberReminderTick(ticks, row.reminder.id)
   val ticked = tick.ticked
   // The box that is empty again says "try again"; the longer text is cut in a narrow column with large type.
   val problem = tick.problem(short = true)

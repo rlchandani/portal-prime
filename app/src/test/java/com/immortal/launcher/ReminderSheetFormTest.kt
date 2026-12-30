@@ -368,6 +368,51 @@ class ReminderSheetFormTest {
     assertEquals(ReminderTick(), state.value)
   } }
 
+  @Test fun aTickThatFailsAfterTheListClosedIsStillSaidOnTheCard() {
+    val ticks = ReminderTicks()
+    val waits = mutableListOf<CompletableDeferred<Unit>>()
+    var list by mutableStateOf(true)
+    lateinit var card: MutableState<ReminderTick>
+    lateinit var inList: MutableState<ReminderTick>
+    val wait: suspend (Long) -> Unit = { CompletableDeferred<Unit>().also { d -> waits += d }.await() }
+    HomeComposition().run({
+      card = rememberReminderTick(ticks, "rbins0001", wait)
+      if (list) inList = rememberReminderTick(ticks, "rbins0001", wait)
+    }) { settle ->
+      settle()
+      inList.value = inList.value.tapped()
+      list = false
+      settle()
+      assertTrue("the card shows the tick too", card.value.ticked)
+      inList.value = inList.value.answered(notSaved)
+      settle()
+      assertFalse(card.value.ticked)
+      assertEquals(couldNotSave, card.value.problem())
+      waits.single().complete(Unit)
+      settle()
+      assertNull("and only for its time", card.value.problem())
+    }
+  }
+
+  @Test fun aFailedTickOutsideTheCardWaitsForTheNextLook() {
+    val ticks = ReminderTicks()
+    val r = saved(null)
+    ticks.of(r.id).value = ReminderTick().tapped().answered(notSaved)
+    ticks.keepOpen(ReminderState(mapOf(r.id to r)))
+    assertEquals(couldNotSave, ticks.of(r.id).value.problem())
+    assertNull("no other row says it", ticks.of("rother001").value.problem())
+  }
+
+  @Test fun oneThatIsOpenedAgainHasAnEmptyBox() {
+    val r = saved(null)
+    for (over in listOf(mapOf(r.id to r.copy(done = true)), mapOf(r.id to r.copy(deleted = true)), emptyMap())) {
+      val ticks = ReminderTicks()
+      ticks.of(r.id).value = ReminderTick().tapped()
+      ticks.keepOpen(ReminderState(over))
+      assertEquals(ReminderTick(), ticks.of(r.id).value)
+    }
+  }
+
   /** The sheet can't be drawn here either: what went wrong stands in its fixed footer, before the fields that scroll. */
   @Test fun theSheetSaysWhatWentWrongBesideItsButtons() {
     val sheet = source("ReminderEditSheet.kt")
