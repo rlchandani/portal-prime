@@ -106,6 +106,19 @@ object AlarmScheduler {
     return kept.map { it.atMs }
   }
 
+  /**
+   * The household turned the main alarm off, but its settings can neither be read nor saved: it is no longer armed, nor
+   * its snooze. False, and nothing changed, when they can be read.
+   */
+  internal fun silenceUnreadable(context: Context): Boolean = synchronized(AlarmConfig.lock) {
+    val unreadable = AlarmConfig.unreadable(context)
+    if (unreadable) {
+      arm(context, MoreAlarms.MAIN_ID, null, now = AlarmLedgerStore.now(context))
+      cancelSnooze(context, MoreAlarms.MAIN_ID)
+    }
+    unreadable
+  }
+
   internal fun unreadable(context: Context, id: Int): Boolean =
       if (id == MoreAlarms.MAIN_ID) AlarmConfig.unreadable(context) else MoreAlarms.unreadable(context)
 

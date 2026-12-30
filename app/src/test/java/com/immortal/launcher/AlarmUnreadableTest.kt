@@ -233,13 +233,50 @@ class AlarmUnreadableTest {
     assertTrue(open.snapshot.enabled)
     val saved = prefs(AlarmConfig.PREFS).getAll()
     failToOpen(AlarmConfig.PREFS)
-    assertEquals("already open", AlarmConfig.loadForScreen(context), open.refresh())
-    assertEquals("opened now", AlarmConfig.loadForScreen(context), alarmSettingsEditor(context).snapshot)
+    assertEquals("already open", daily, open.refresh())
+    assertEquals("opened now", daily, alarmSettingsEditor(context).snapshot)
+    assertTrue(open.unread)
     assertThrows(IllegalStateException::class.java) { open.toggleDay(Calendar.MONDAY) }
     assertEquals(saved, prefs(AlarmConfig.PREFS).getAll())
     assertEquals(first, alarm()!!.atMs)
     failToOpen("immortal_sunrise")
     assertEquals(false, SunriseConfig.loadForScreen(context).enabled)
+  }
+
+  @Test fun theSwitchSilencesADamagedAlarmAndTheOthersStay() = device.use {
+    start()
+    damageFile(AlarmConfig.PREFS)
+    val page = alarmSettingsEditor(context)
+    assertEquals("on, at its real time", daily, page.snapshot)
+    assertTrue(page.unread)
+    assertEquals(false, page.setEnabled(false).enabled)
+    assertEquals(false, page.unread)
+    assertNull(alarm())
+    for (id in 1..2) assertEquals("$id", first, alarm(id)!!.atMs)
+    reboot()
+    AlarmScheduler.recover(context)
+    assertNull(alarm())
+  }
+
+  @Test fun theSwitchSilencesAnAlarmThatCantBeOpenedAndSaysItIsNotSaved() = device.use {
+    start()
+    failToOpen(AlarmConfig.PREFS)
+    val page = alarmSettingsEditor(context)
+    assertThrows(AlarmSilencedException::class.java) { page.setEnabled(false) }
+    assertEquals(false, page.snapshot.enabled)
+    assertEquals(false, page.unread)
+    AlarmScheduler.reschedule(context)
+    assertNull(alarm())
+    assertEquals(first, alarm(1)!!.atMs)
+  }
+
+  @Test fun anAlarmThatCanBeReadStaysOnWhenTurningItOffIsNotSaved() = device.use {
+    start()
+    prefs(AlarmConfig.PREFS).failCommits = true
+    val page = alarmSettingsEditor(context)
+    assertThrows(AlarmNotSavedException::class.java) { page.setEnabled(false) }
+    assertTrue(page.refresh().enabled)
+    assertEquals(first, alarm()!!.atMs)
   }
 
   @Test fun aSunriseThatCantBeOpenedStopsNoAlarmAndStaysArmed() = device.use {
