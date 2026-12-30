@@ -33,11 +33,22 @@ internal class MusicHistoryStore(
   /** Newest first. */
   val plays: StateFlow<List<MusicPlay>> = flow.asStateFlow()
 
-  /** Reads the saved list. Plays that arrived while loading are kept; the merged list is saved back. */
+  private var loaded = false // guarded by this
+
+  /**
+   * Reads the saved list, once. Every change does so first: one from another Portal can come before the start-up load,
+   * and must not be saved over the list. A damaged one is kept aside ([SavedRows]).
+   */
+  @Synchronized
   fun load() {
-    val saved = runCatching { MusicHistoryCodec.decodeList(prefs().getString(KEY, null), now()) }
-        .onFailure { Log.w(TAG, "history unreadable: ${it.javaClass.simpleName}") }.getOrDefault(emptyList())
-    if (saved.isNotEmpty()) change { MusicHistory.mergeAll(it, saved) }
+    if (loaded) return
+    val saved = runCatching {
+      val p = prefs()
+      SavedRows.keepDamagedText(p, KEY, TAG, MusicHistoryCodec::readList)
+      MusicHistoryCodec.decodeList(p.getString(KEY, null), now())
+    }.onFailure { Log.w(TAG, "history unreadable: ${it.javaClass.simpleName}") }.getOrDefault(emptyList())
+    flow.value = saved
+    loaded = true
   }
 
   /** A song started here. */
@@ -61,7 +72,10 @@ internal class MusicHistoryStore(
   private fun apply(change: MusicHistoryCodec.Change) = when (change) {
     is MusicHistoryCodec.Change.Clear -> clearTo(change.atMs, again = false)
     is MusicHistoryCodec.Change.ClearAgain -> clearTo(change.atMs, again = true)
-    is MusicHistoryCodec.Change.Remove -> change { MusicHistory.remove(it, change.videoId) }
+    is MusicHistoryCodec.Change.Remove -> {
+      change { MusicHistory.remove(it, change.videoId) }
+      SavedRows.dropKept(prefs(), KEY)
+    }
   }
 
   @Synchronized
@@ -76,6 +90,7 @@ internal class MusicHistoryStore(
     if (atMs > (noted(p) ?: 0L)) edit.putLong(KEY_CLEARED, atMs).putLong(KEY_CLEARED_BOOT, now() - elapsed())
     edit.apply()
     change { MusicHistory.clearedAt(it, atMs) }
+    SavedRows.dropKept(p, KEY)
   }
 
   @Synchronized
@@ -96,6 +111,7 @@ internal class MusicHistoryStore(
 
   /** Atomic update + asynchronous save. */
   private fun change(f: (List<MusicPlay>) -> List<MusicPlay>) {
+    load()
     val next = flow.updateAndGet(f)
     runCatching { prefs().edit().putString(KEY, MusicHistoryCodec.encodeList(next)).apply() }
         .onFailure { Log.w(TAG, "history save failed: ${it.javaClass.simpleName}") }

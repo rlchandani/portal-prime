@@ -48,6 +48,7 @@ internal object SavedRows {
       "immortal_layout" to "grid_order",
       "immortal_layout" to "grid_slots",
       "immortal_settings" to "world_clock_labels",
+      "music_history" to "plays_v1",
   )
 
   /** [damaged]: something in the text gave no row. */
