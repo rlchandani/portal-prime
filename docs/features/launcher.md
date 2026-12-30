@@ -34,6 +34,11 @@ and is fully navigable by remote on the [Portal TV](portal-tv.md).
   read. Like the card it is hidden while guests are here, and it closes when a personal or Family Home appears. An event
   marked private always shows as "Private" with only its time. Marked private means: its title starts with the word
   "Private" or a 🔒, or has the tag `#private`, in capitals or not. A calendar app's own "private" setting is not read.
+  read. Like the card it is hidden while guests are here, and an event marked private shows only its time while private
+  items are hidden, always so in Kids mode.
+- **Later buttons on a due reminder** (**Settings → Home Screen**, off by default, Experimental, per Portal) adds
+  "In 10 min" and "In an hour" to the banner of a due reminder, wherever that banner may show the title. The new time
+  goes to every Portal and the phone, and the reminder announces itself again then by the usual rules.
 - **Now-playing mini-player** — a compact cover-art + play/pause control that appears whenever
   something is playing on the device, sourced from the device's own media session
   (`NowPlayingHub`). It stays out of the way when nothing's playing. See

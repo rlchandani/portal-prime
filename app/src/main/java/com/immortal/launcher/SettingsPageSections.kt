@@ -82,6 +82,7 @@ internal object SettingsPageSections {
                 "Touch and hold a widget on Home to move, resize or remove it.", "edit layout arrange widgets")),
             section("Layout", rows(IMMORTAL, "tileSize", "showMiniPlayer", "toolsMotion")),
             section(null, rows("noteonhome", "enabled")),
+            section(null, rows("reminderlater", "enabled")),
             section(null, block(B.QUICK_BUTTONS)),
         ),
         P.WIDGETS to listOf(
