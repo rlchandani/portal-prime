@@ -24,6 +24,13 @@ class MemoryRuntimeTest {
     MemoryLearner.confirm(it, amd, Evidence.Source.EXPLICIT, null, "Kitchen", NOW)
   }
 
+  /** "Forget all" as the screen does it. True when nothing of it is left to be written. */
+  private fun forgetScope(scope: MemoryScope): Boolean {
+    store.runtime.forgetScopeInMemory(scope)
+    store.runtime.flush()
+    return store.removals.isEmpty
+  }
+
   @Test fun manyChangesMakeOneScheduledWrite() {
     remember()
     remember()
@@ -54,7 +61,7 @@ class MemoryRuntimeTest {
     remember()
     store.runtime.recordUsage { it.record(house, "jarvis", NOW, ZoneOffset.UTC) }
     store.runTimers()
-    assertTrue(store.runtime.forgetScope(house))
+    assertTrue(forgetScope(house))
     assertEquals(MemoryProfile(house, pausedMs = NOW, forgotAllMs = NOW), store.saved[house])
     assertTrue(store.usage.buckets.isEmpty())
     assertTrue(store.runtime.profile(house).facts.isEmpty())
@@ -70,7 +77,7 @@ class MemoryRuntimeTest {
   }
 
   @Test fun aWriteUnderWayDoesNotBringBackAForgottenScope() {
-    forgetDuringAWrite { store.runtime.forgetScope(house) }
+    forgetDuringAWrite { forgetScope(house) }
     assertTrue(store.saved.getValue(house).facts.isEmpty())
   }
 
@@ -87,12 +94,6 @@ class MemoryRuntimeTest {
     assertTrue(store.usage.buckets.isEmpty())
   }
 
-  @Test fun aWriteUnderWayDoesNotBringBackAScopeForgottenInMemory() {
-    forgetDuringAWrite { store.runtime.forgetScopeInMemory(house) }
-    store.runtime.flush()
-    assertTrue(store.saved.getValue(house).facts.isEmpty())
-  }
-
   @Test fun aWriteUnderWayDoesNotSurviveForgettingEverything() {
     forgetDuringAWrite { store.runtime.forgetAll() }
     assertTrue(store.saved.isEmpty())
@@ -105,7 +106,7 @@ class MemoryRuntimeTest {
     assertTrue(store.feedback.events.isEmpty())
     store.runTimers()
     assertEquals(2, store.feedback.events.size)
-    assertTrue(store.runtime.forgetScope(house))
+    assertTrue(forgetScope(house))
     assertEquals(listOf(alex.token), store.feedback.events.map { it.scope })
     assertTrue(store.runtime.forgetAll())
     assertTrue(store.runtime.feedback().events.isEmpty())
@@ -160,7 +161,7 @@ class MemoryRuntimeTest {
     remember()
     store.runTimers()
     store.failSaves = true
-    store.runtime.forgetScope(house)
+    forgetScope(house)
     store.runTimers()
     store.failSaves = false
     store.runTimers()
@@ -169,7 +170,7 @@ class MemoryRuntimeTest {
 
   @Test fun forgetAllWhileTheCountsCannotBeReadIsNotReportedDoneAndFollowsLater() {
     savedBefore()
-    assertEquals(false, store.runtime.forgetScope(house))
+    assertEquals(false, forgetScope(house))
     store.unreadable = false
     assertTrue(store.runtime.usage().buckets.isEmpty())
     assertTrue(store.runtime.feedback().events.isEmpty())
@@ -180,7 +181,7 @@ class MemoryRuntimeTest {
 
   @Test fun countsForgottenWhileUnreadableGoByThemselvesOnceTheyCanBeRead() {
     savedBefore()
-    store.runtime.forgetScope(house)
+    forgetScope(house)
     store.runTimers()
     store.unreadable = false
     store.runTimers() // nobody asked for the counts in between
@@ -208,7 +209,7 @@ class MemoryRuntimeTest {
     store.usage = UsageCounts().record(house, "jarvis", NOW, zone).record(alex, "jarvis", NOW, zone)
     store.feedback = ForYouFeedback().with(house, "app:a", ForYouFeedback.Kind.NEVER, NOW)
     store.unreadable = true
-    store.runtime.forgetScope(house)
+    forgetScope(house)
     store.restart()
     store.unreadable = false
     assertEquals(listOf(alex.token), store.runtime.usage().buckets.map { it.scope })
@@ -224,7 +225,7 @@ class MemoryRuntimeTest {
   @Test fun aForgetAllThatCouldNotBeSealedIsDoneAfterARestart() {
     savedBefore()
     store.keyAway(true)
-    assertEquals(false, store.runtime.forgetScope(house))
+    assertEquals(false, forgetScope(house))
     assertEquals("nothing could be written", listOf(amd.factId), savedFacts())
     store.restart()
     assertTrue(store.runtime.profile(house).facts.isEmpty())
@@ -258,7 +259,7 @@ class MemoryRuntimeTest {
     store.keyAway(true)
     store.runtime.update(house, immediate = true) { MemoryLearner.forget(it, setOf(amd.factId), NOW) }
     store.runtime.update(house, immediate = true) { before }
-    store.runtime.forgetScope(house)
+    forgetScope(house)
     store.runtime.update(house, immediate = true) { before }
     store.restart()
     store.keyAway(false)
@@ -271,7 +272,7 @@ class MemoryRuntimeTest {
     store.broken = alex
     assertTrue(store.runtime.profile(alex).facts.isEmpty())
     assertEquals(2, store.runtime.usage().buckets.size)
-    assertTrue(store.runtime.forgetScope(house))
+    assertTrue(forgetScope(house))
     assertEquals(listOf(alex.token), store.usage.buckets.map { it.scope })
   }
 
@@ -286,7 +287,7 @@ class MemoryRuntimeTest {
 
   @Test fun useRightAfterTheForgetSurvivesARestart() {
     store.usage = UsageCounts().record(house, "jarvis", NOW, zone)
-    assertTrue(store.runtime.forgetScope(house))
+    assertTrue(forgetScope(house))
     store.runtime.recordUsage { it.record(house, "music", NOW, zone) }
     store.runTimers()
     store.restart()
@@ -374,7 +375,7 @@ class MemoryRuntimeTest {
 
   @Test fun theScreenDoesNotWaitWhileForgottenCountsAreRead() {
     savedBefore()
-    store.runtime.forgetScope(house)
+    forgetScope(house)
     var waited = true
     store.whileLoadingCounts = {
       val screen = thread { store.runtime.profile(house) }

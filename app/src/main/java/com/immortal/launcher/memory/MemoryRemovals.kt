@@ -32,8 +32,6 @@ internal data class MemoryRemovals(
   /** The scopes whose profile has something to go. */
   val inProfiles: Set<MemoryScope> get() = profiles.keys + facts.keys
 
-  fun concerns(scope: MemoryScope): Boolean = scope in inProfiles || scope in usage || scope in feedback
-
   /** Whether the file [name] is only waiting to be deleted, so what it has doesn't count. */
   fun awaitsWipe(name: String): Boolean = wiped != null && name !in wiped
 
