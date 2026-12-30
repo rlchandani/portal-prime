@@ -41,7 +41,9 @@ internal class SlideshowFramingStore(directory: File) {
   }
 
   fun save(assetKey: String, adjustment: SlideshowAdjustment?) = synchronized(lock) {
-    val data = read()
+    val saved = saved()
+    if (saved == null) SavedFiles.keepDamaged(file, "SlideshowFraming")
+    val data = saved ?: JSONObject()
     val key = hash(assetKey)
     if (adjustment == null) data.remove(key)
     else {
@@ -65,9 +67,14 @@ internal class SlideshowFramingStore(directory: File) {
     check(temp.renameTo(file)) { "Could not save photo position" }
   }
 
-  private fun read(): JSONObject = runCatching {
-    if (!file.isFile || file.length() > 128 * 1024) JSONObject() else JSONObject(file.readText())
-  }.getOrElse { JSONObject() }
+  private fun read(): JSONObject = saved() ?: JSONObject()
+
+  /** Null when there is a file that can't be read. */
+  private fun saved(): JSONObject? = when {
+    !file.isFile -> JSONObject()
+    file.length() > 128 * 1024 -> null
+    else -> runCatching { JSONObject(file.readText()) }.getOrNull()
+  }
 
   private fun hash(key: String): String =
       MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))

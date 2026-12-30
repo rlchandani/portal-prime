@@ -9,6 +9,7 @@ package com.immortal.launcher
 import java.nio.file.Files
 import org.junit.Assert.*
 import org.junit.Test
+import org.mockito.Mockito
 
 class SlideshowFramingTest {
   @Test fun wholePhotoAndZoomedEdgePositionsStayWithinValidImageTravel() {
@@ -51,7 +52,8 @@ class SlideshowFramingTest {
       assertNotNull(SlideshowFramingStore(dir).get("second"))
       dir.listFiles()!!.single().writeText("{")
       assertNull(SlideshowFramingStore(dir).get("first"))
-      one.save("recovered", SlideshowAdjustment())
+      Mockito.mockStatic(android.util.Log::class.java).use { one.save("recovered", SlideshowAdjustment()) }
+      assertEquals("{", java.io.File(dir, "slideshow_positions.json.unreadable").readText())
       assertNotNull(SlideshowFramingStore(dir).get("recovered"))
     } finally { dir.deleteRecursively() }
   }
