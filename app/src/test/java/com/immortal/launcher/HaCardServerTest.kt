@@ -228,6 +228,12 @@ class HaCardServerTest {
   }
 
   @Test
+  fun `a valve is closed by its own service`() = onCard("valve.example", "open") { house, tiles, _ ->
+    tiles.tap("valve.example", to = HaAim.OFF)
+    assertEquals(listOf("valve/close_valve"), house.posts)
+  }
+
+  @Test
   fun `an unread lamp gets one toggle, also when the reply is lost`() = onCard(lamp, "unavailable") { house, tiles, _ ->
     house.answer = Answer.DROP
     tiles.tap(lamp)

@@ -91,8 +91,9 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
         configured = HaConfig.isConfigured(context)
   }
   LaunchedEffect(haRevision) { configured = HaConfig.isConfigured(context) }
+  val link = remember { HaCardLink(context.applicationContext) }
   val tiles = remember {
-    HaTileRunner(haRevision, HaCardLink(context.applicationContext), time = { SystemClock.elapsedRealtime() })
+    HaTileRunner(haRevision, link, time = { SystemClock.elapsedRealtime() })
   }
   // The household's Control Center settings: what asks first and what kids mode hides.
   var settings by remember { mutableStateOf(ControlCenterConfig.load(context)) }
@@ -100,16 +101,21 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
   var car by remember { mutableStateOf(CcTeslaIds.NONE) }
   val readRules = { now: ControlCenterConfig.Settings ->
     settings = now
-    car = ControlCenter.state(context.applicationContext).value.registry?.tesla ?: CcTeslaIds.NONE
-    HaDashboardGuard.Rules(now, car = car)
+    haHouseRules(context.applicationContext, now).also { car = it.car }
   }
   OnResume { readRules(ControlCenterConfig.load(context)) }
   val taps = remember(tiles) {
-    HaCardTaps(truth = { tiles.truth },
-        rules = { readRules(ControlCenterConfig.load(context)) },
-        now = SystemClock::uptimeMillis,
-        onTap = { id, to -> scope.launch { tiles.tap(id, to) } },
-        onRefuse = { id, kids -> scope.launch { tiles.refuse(id, kids) } })
+    HaCardTaps(object : HaCardTaps.Port {
+      override val truth get() = tiles.truth
+      override fun rules() = readRules(ControlCenterConfig.load(context))
+      override fun now() = SystemClock.uptimeMillis()
+      override fun known(id: String) = ControlCenter.state(context.applicationContext).value.sceneMembers[id]
+      override suspend fun look(ids: List<String>) = link.read(ids)
+      override fun start(work: suspend () -> Unit) = scope.launch { work() }
+      override fun tap(id: String, to: HaAim?) { scope.launch { tiles.tap(id, to) } }
+      override fun refuse(id: String, kids: Boolean) { scope.launch { tiles.refuse(id, kids) } }
+      override fun agreed(scene: HaDashboardSession.Action.Scene) = rememberSceneYes(context.applicationContext, scene)
+    })
   }
   // No answer is no: the screen turned, the screensaver came, or Home shows another tab or widget page.
   HaQuestionLeaves(taps::dismiss)
@@ -223,10 +229,10 @@ internal class HaCardLink(
   override suspend fun toggle(id: String): HaReply = call(id, "toggle")
 
   override suspend fun move(id: String, to: HaAim): HaReply = call(id, when (to) {
-    HaAim.ON -> "open_cover"
-    HaAim.OFF -> "close_cover"
-    HaAim.STOP -> "stop_cover"
-  })
+    HaAim.ON -> "open"
+    HaAim.OFF -> "close"
+    HaAim.STOP -> "stop"
+  } + "_" + id.substringBefore('.'))
 
   private suspend fun call(id: String, service: String): HaReply = withContext(io) {
     if (!HaConfig.isConfigured(context)) return@withContext HaReply.REFUSED

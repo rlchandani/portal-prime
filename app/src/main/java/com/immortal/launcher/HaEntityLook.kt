@@ -38,7 +38,7 @@ object HaEntityLook {
   /** True when the entity's switch shows "on": open cover, unlocked lock, on light/switch/fan. */
   fun isActive(d: HaDashboardApi.Detail): Boolean = when (d.domain) {
     "lock" -> d.state == "unlocked" || d.state == "unlocking" || d.state == "open"
-    "cover" -> d.state == "open" || d.state == "opening"
+    "cover", "valve" -> d.state == "open" || d.state == "opening"
     "binary_sensor" -> d.state == "on"
     "media_player" -> d.state == "playing"
     else -> d.state.equals("on", true)
@@ -119,6 +119,7 @@ object HaEntityLook {
     "lock" -> Service("lock", if (shut(d)) "unlock" else "lock")
     "switch" -> Service("switch", when { unknown(d) -> "toggle"; isActive(d) -> "turn_off"; else -> "turn_on" })
     "cover" -> Service("cover", if (isActive(d)) "close_cover" else "open_cover")
+    "valve" -> Service("valve", if (isActive(d)) "close_valve" else "open_valve")
     else -> Service(d.domain, "toggle")
   }
 

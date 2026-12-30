@@ -47,8 +47,7 @@ internal class HaDashboardController(context: Context, private val scope: Corout
   /** Read at the tap, so a change from the phone counts at once (in memory since the first refresh). */
   private fun rules(): HaDashboardGuard.Rules {
     settings = ControlCenterConfig.load(app)
-    return HaDashboardGuard.Rules(settings, ControlCenterConfig.scenesSeen(app),
-        ControlCenter.state(app).value.registry?.tesla ?: CcTeslaIds.NONE, ControlCenterConfig.blindScenesApproved(app))
+    return haHouseRules(app, settings)
   }
 
   /** The question on the screen, null when none. */
@@ -116,10 +115,7 @@ internal class HaDashboardController(context: Context, private val scope: Corout
   /** Only [gate] calls this; [asked]: the household answered a question first. */
   private fun send(action: HaDashboardSession.Action, asked: Boolean) {
     if (refusedOffline(action)) return
-    if (asked && action is HaDashboardSession.Action.Scene) {
-      if (HaDashboardGuard.approves(action)) ControlCenterConfig.approveBlindScene(app, action.id)
-      else if (action.members != null) ControlCenterConfig.markSceneSeen(app, action.id)
-    }
+    if (asked && action is HaDashboardSession.Action.Scene) rememberSceneYes(app, action)
     val once = HaDashboardGuard.once(action, asked)
     val id = ++serial
     session = session.begin(action)
@@ -201,4 +197,15 @@ internal class HaDashboardController(context: Context, private val scope: Corout
     private const val TOAST_MS = 3_200L
     private const val SETTLE_MS = 1_500L
   }
+}
+
+/** What the Home Assistant page and Home's card go by: [settings], and what the household said yes to before. */
+internal fun haHouseRules(app: Context, settings: ControlCenterConfig.Settings) =
+    HaDashboardGuard.Rules(settings, ControlCenterConfig.scenesSeen(app),
+        ControlCenter.state(app).value.registry?.tesla ?: CcTeslaIds.NONE, ControlCenterConfig.blindScenesApproved(app))
+
+/** The household said yes to [action], on the Home Assistant page or on Home's card. */
+internal fun rememberSceneYes(app: Context, action: HaDashboardSession.Action.Scene) {
+  if (HaDashboardGuard.approves(action)) ControlCenterConfig.approveBlindScene(app, action.id)
+  else if (action.members != null) ControlCenterConfig.markSceneSeen(app, action.id)
 }

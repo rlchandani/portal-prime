@@ -45,7 +45,7 @@ internal object HaDashboardParse {
       }
 
   /** A scene's `entity_id` attribute; null when it is missing or empty, so nobody takes it for "changes nothing". */
-  private fun members(o: JSONObject): List<String>? {
+  fun members(o: JSONObject): List<String>? {
     val list = o.optJSONArray("entity_id") ?: return null
     return (0 until list.length()).map { list.optString(it) }.filter { it.isNotBlank() }.ifEmpty { null }
   }

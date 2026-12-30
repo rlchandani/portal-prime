@@ -14,6 +14,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,9 +29,12 @@ class HaCardTapsTest {
   private val kids = asks.copy(portalMode = ControlCenterConfig.MODE_KIDS)
   private val door = "cover.back"
 
-  private fun state(id: String, raw: String, cls: String? = null, name: String = "Back door") =
+  private fun state(id: String, raw: String, cls: String? = null, name: String = "Back door", members: List<String>? = null) =
       HaClient.parseState(JSONObject().put("entity_id", id).put("state", raw)
-          .put("attributes", JSONObject().put("friendly_name", name).putOpt("device_class", cls)))
+          .put("attributes", JSONObject().put("friendly_name", name).putOpt("device_class", cls)
+              .putOpt("entity_id", members?.let { JSONArray(it) })))
+
+  private fun scene(vararg members: String, name: String = "Movie") = state("scene.x", "unknown", name = name, members = members.toList())
 
   /** The card with one tile, its question and a server that notes what it gets. */
   private inner class Card(scope: CoroutineScope, var found: HaClient.EntityState?, var settings: ControlCenterConfig.Settings = asks,
@@ -42,9 +46,29 @@ class HaCardTapsTest {
     var clock = 10_000L
     val said = mutableListOf<String>()
     val tiles: HaTileRunner = HaTileRunner(0, this, pause = { note() })
-    val taps = HaCardTaps({ tiles.truth }, { HaDashboardGuard.Rules(settings, car = car) }, { clock },
-        onTap = { id, to -> jobs += scope.launch(start = CoroutineStart.UNDISPATCHED) { tiles.tap(id, to) } },
-        onRefuse = { id, kids -> jobs += scope.launch(start = CoroutineStart.UNDISPATCHED) { tiles.refuse(id, kids) } })
+    /** What the engine, and Home Assistant itself, know beside the tile; [looked]: what was asked for at a tap. */
+    val registry = mutableMapOf<String, CcEntity>()
+    val house = mutableMapOf<String, HaClient.EntityState>()
+    val looked = mutableListOf<List<String>>()
+    var lookTakes: suspend () -> Unit = {}
+    val agreed = mutableListOf<HaDashboardSession.Action.Scene>()
+    val taps = HaCardTaps(object : HaCardTaps.Port {
+      override val truth get() = tiles.truth
+      override fun rules() = HaDashboardGuard.Rules(settings, car = car,
+          scenesSeen = agreed.filter { it.members != null }.map { it.id }.toSet(),
+          approved = agreed.filter { it.members == null }.map { it.id }.toSet())
+      override fun now() = clock
+      override fun known(id: String) = registry[id]
+      override suspend fun look(ids: List<String>): List<HaClient.EntityState> {
+        looked += ids
+        lookTakes()
+        return ids.mapNotNull { house[it] }
+      }
+      override fun start(work: suspend () -> Unit) = scope.launch(start = CoroutineStart.UNDISPATCHED) { work() }.also { jobs += it }
+      override fun tap(id: String, to: HaAim?) { start { tiles.tap(id, to) } }
+      override fun refuse(id: String, kids: Boolean) { start { tiles.refuse(id, kids) } }
+      override fun agreed(scene: HaDashboardSession.Action.Scene) { agreed += scene }
+    })
 
     private fun note() { said += status() }
     fun status(id: String = found?.entityId ?: door) = tiles.truth.view(id).status
@@ -254,5 +278,156 @@ class HaCardTapsTest {
     assertNull(c.taps.question)
     assertEquals(emptyList<String>(), c.sent)
     assertEquals("Not from here", c.said.first())
+  }
+
+  // --- scenes, groups, valves, scripts ------------------------------------------------------
+
+  private fun Card.sendsAtOnce(id: String, want: String) {
+    taps.tap(id)
+    assertNull("$found", taps.question)
+    assertEquals("$found", listOf(want), sent)
+  }
+
+  private fun Card.text(id: String) = ask(id).text
+
+  @Test fun `a scene with a lock or a door asks every time`() = card(scene("light.a", "lock.front")) { c ->
+    repeat(2) {
+      val q = c.ask("scene.x")
+      assertEquals("Run Movie?", q.title)
+      assertEquals("This also locks or unlocks Front.", q.text)
+      c.sent.clear()
+      c.taps.confirm(q)
+      assertEquals(listOf("run"), c.sent)
+      c.done()
+    }
+  }
+
+  @Test fun `a scene of lamps runs at once and nothing is looked up`() = card(scene("light.a", "switch.b")) { c ->
+    c.sendsAtOnce("scene.x", "run")
+    assertEquals(emptyList<List<String>>(), c.looked)
+  }
+
+  @Test fun `a scene's covers are looked up once at the tap, a blind doesn't ask, a door does`() {
+    card(scene("cover.a", "cover.b", "light.c")) { c ->
+      c.house["cover.a"] = state("cover.a", "open", "blind")
+      c.house["cover.b"] = state("cover.b", "open", "shade")
+      c.sendsAtOnce("scene.x", "run")
+      assertEquals(listOf(listOf("cover.a", "cover.b")), c.looked)
+    }
+    card(scene("cover.a")) { c ->
+      c.house["cover.a"] = state("cover.a", "closed", "door", "Porch")
+      assertEquals("This also opens or closes Porch.", c.text("scene.x"))
+    }
+    card(scene("cover.a")) { c -> assertEquals("nobody knows it", "This also opens or closes A.", c.text("scene.x")) }
+  }
+
+  @Test fun `covers Control Center knows are not looked up`() = card(scene("cover.a")) { c ->
+    c.registry["cover.a"] = CcEntity("cover.a", "", mapOf("device_class" to "blind"))
+    c.sendsAtOnce("scene.x", "run")
+    assertEquals(emptyList<List<String>>(), c.looked)
+  }
+
+  @Test fun `a scene without a member list asks once`() = card(state("scene.x", "unknown", name = "Movie")) { c ->
+    val q = c.ask("scene.x")
+    assertEquals("This page can't see what it controls. It asks only once.", q.text)
+    c.taps.confirm(q)
+    c.done()
+    assertEquals(listOf<List<String>?>(null), c.agreed.map { it.members })
+    c.sent.clear()
+    c.sendsAtOnce("scene.x", "run")
+  }
+
+  @Test fun `a scene not read yet is read at the tap, or refused`() {
+    card(null, read = false) { c ->
+      c.house["scene.x"] = scene("lock.front")
+      assertEquals("This also locks or unlocks Front.", c.text("scene.x"))
+      assertEquals(listOf(listOf("scene.x")), c.looked)
+    }
+    card(null, read = false) { c ->
+      c.taps.tap("scene.x")
+      assertNull(c.taps.question)
+      assertEquals(emptyList<String>(), c.sent)
+      assertEquals(listOf(listOf("scene.x")), c.looked)
+    }
+  }
+
+  @Test fun `leaving while the covers are looked up, or a second tap, sends nothing`() = card(scene("cover.a")) { c ->
+    val answer = CompletableDeferred<Unit>()
+    c.house["cover.a"] = state("cover.a", "open", "blind")
+    c.lookTakes = { answer.await() }
+    c.taps.tap("scene.x")
+    c.taps.tap("scene.x")
+    assertEquals(1, c.looked.size)
+    c.taps.dismiss()
+    answer.complete(Unit)
+    c.done()
+    assertNull(c.taps.question)
+    assertEquals(emptyList<String>(), c.sent)
+  }
+
+  @Test fun `a group of lamps is one tap, one with a cover, a lock or something unknown asks`() {
+    fun group(vararg members: String) = state("group.x", "on", name = "Downstairs", members = members.toList())
+    card(group("light.a", "light.b")) { c -> c.sendsAtOnce("group.x", "off") }
+    listOf("cover.a" to "This also opens or closes A.", "lock.front" to "This also locks or unlocks Front.",
+        "group.more" to "This also changes More.", "switch.water_main" to "This also controls the water.").forEach { (id, want) ->
+      card(group("light.a", id)) { c ->
+        val q = c.ask("group.x")
+        assertEquals("Turn off Downstairs?", q.title)
+        assertEquals(want, q.text)
+        assertEquals(emptyList<String>(), c.sent)
+        c.taps.confirm(q)
+        assertEquals(listOf("off"), c.sent)
+      }
+    }
+    card(state("group.x", "on", name = "Downstairs")) { c -> assertEquals("This page can't see what it controls.", c.text("group.x")) }
+  }
+
+  @Test fun `a valve asks and goes the way the question said`() {
+    listOf(Triple("open", "Shut off Main?", "close"), Triple("closed", "Turn Main back on?", "open")).forEach { (now, title, want) ->
+      card(state("valve.main", now, "water", "Main")) { c ->
+        val q = c.ask("valve.main")
+        assertEquals(title, q.title)
+        c.taps.confirm(q)
+        assertEquals(listOf(want), c.sent)
+      }
+    }
+    card(null, read = false) { c ->
+      c.taps.tap("valve.main")
+      assertEquals(emptyList<String>(), c.sent)
+    }
+  }
+
+  @Test fun `a script asks only by its name`() {
+    listOf("Front door", "Unlock all", "Alarm on").forEach { name ->
+      card(state("script.x", "off", name = name)) { c ->
+        val q = c.ask("script.x")
+        assertEquals("Run $name?", q.title)
+        c.taps.confirm(q)
+        assertEquals(listOf("on"), c.sent)
+      }
+    }
+    listOf("Good night", "Doorbell light").forEach { name -> card(state("script.x", "off", name = name)) { it.sendsAtOnce("script.x", "on") } }
+    card(state("script.x", "on", name = "Front door")) { it.sendsAtOnce("script.x", "off") }
+  }
+
+  @Test fun `kids mode refuses what would ask`() {
+    listOf(scene("lock.front"), scene("cover.a"), state("scene.x", "unknown", name = "Movie"),
+        state("group.x", "on", members = listOf("cover.a")), state("group.x", "on"), state("valve.main", "open"),
+        state("script.x", "off", name = "Front door")).forEach { found ->
+      card(found, kids) { c ->
+        c.taps.tap(found.entityId)
+        assertNull("$found", c.taps.question)
+        assertEquals("$found", emptyList<String>(), c.sent)
+        assertEquals("$found", "Not from here", c.said.first())
+      }
+    }
+    card(scene("light.a"), kids) { it.sendsAtOnce("scene.x", "run") }
+    card(state("group.x", "on", members = listOf("light.a")), kids) { it.sendsAtOnce("group.x", "off") }
+  }
+
+  @Test fun `only a real list counts as members`() {
+    assertEquals(listOf("light.a", "cover.b"), scene("light.a", "cover.b").members)
+    assertNull(state("scene.x", "unknown").members)
+    assertNull(HaClient.parseState(JSONObject("""{"entity_id":"scene.x","attributes":{"entity_id":"all"}}""")).members)
   }
 }
