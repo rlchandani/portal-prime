@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -113,7 +114,8 @@ internal fun CallSideToggle(icon: String, label: String, off: Boolean, enabled: 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CallOutgoingCompact(call: ActiveCall, media: CallMedia?, motion: Boolean, ask: Boolean, layout: LayoutClass) {
-  val r = CallsCompactLayout.ring(layout)
+  val alarm by AlarmRinging.ringing.collectAsState()
+  val r = CallsCompactLayout.ring(layout, alarmRinging = alarm != null)
   val edge = CallsCompactLayout.edge(layout).dp
   Box(Modifier.fillMaxSize()) {
     if (media != null && call.cameraOn) {
@@ -190,7 +192,8 @@ internal fun CallIncomingScreen(call: ActiveCall, motion: Boolean) {
 @Composable
 private fun CallIncomingCompact(call: ActiveCall, motion: Boolean, layout: LayoutClass) {
   val context = LocalContext.current
-  val r = CallsCompactLayout.ring(layout)
+  val alarm by AlarmRinging.ringing.collectAsState()
+  val r = CallsCompactLayout.ring(layout, alarmRinging = alarm != null)
   val edge = CallsCompactLayout.edge(layout).dp
   val privacyOnTop = layout.compactLandscape
   Box(Modifier.fillMaxSize()) {
