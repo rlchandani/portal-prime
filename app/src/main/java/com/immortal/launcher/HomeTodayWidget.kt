@@ -119,9 +119,10 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
   // Countdowns and alarms are prefs JSON: read them on IO (both rows start hidden, so the first frame is unchanged).
   var resumes by remember { mutableStateOf(0) }
   OnResume { resumes++ }
-  // Also when an alarm is armed for another time, e.g. after its next ring is skipped.
+  // Also when an alarm is armed for another time, e.g. after its next ring is skipped, and when the day turns ("tomorrow").
   val alarmLedger by AlarmLedgerStore.ledger.collectAsState()
-  LaunchedEffect(resumes, use24, alarmLedger?.armed) {
+  val day = rememberByMinute(clock) { WallClockDay.of(it) }.value
+  LaunchedEffect(resumes, use24, alarmLedger?.armed, day) {
     val (nextCountdown, nextAlarm) = withContext(Dispatchers.IO) { readTodayLines(context, use24) }
     countdown = nextCountdown
     alarmLine = nextAlarm

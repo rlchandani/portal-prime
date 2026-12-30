@@ -12,10 +12,13 @@ import androidx.compose.runtime.AbstractApplier
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Composition
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
+import java.io.File
 import java.time.ZonedDateTime
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -183,6 +186,34 @@ class HomeAfterMidnightTest {
     val state = read.stateAt("2026-12-31T00:00:00Z")
     assertEquals("Private", state.event?.title)
     assertFalse("surprise" in "$read $state" || "Town hall" in "$read $state")
+  }
+
+  @Test fun theCountdownIsReadAgainWhenTheDayTurnsAndOnlyThen() {
+    val trip = CountdownConfig.Event(1L, "Trip", "", month = 12, day = 31, year = 2026)
+    val clock = mutableStateOf(Date(ms("2026-12-30T23:58:00Z")))
+    val read = mutableListOf<String>()
+    composed({
+      val day = rememberByMinute(clock) { WallClockDay.of(it, utc) }.value
+      LaunchedEffect(day) {
+        read.add(trip.phrase(Calendar.getInstance(utc).apply { time = clock.value }))
+      }
+    }) { settle ->
+      settle()
+      for (minute in listOf("30T23:59", "31T00:00", "31T00:01")) {
+        clock.value = Date(ms("2026-12-$minute:00Z"))
+        settle()
+      }
+    }
+    assertEquals(listOf("tomorrow", "today"), read)
+  }
+
+  /** The cards need a screen, so only the text can tell that they hang on the clock. */
+  @Test fun theCardsHangOnTheClock() {
+    val root = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher")).first { it.exists() }
+    assertTrue("rememberByMinute(clock, current.events, use24)" in File(root, "ApprovedHomeCalendar.kt").readText())
+    val today = File(root, "HomeTodayWidget.kt").readText()
+    assertTrue("rememberByMinute(clock, calendarRead, use24)" in today)
+    assertTrue("LaunchedEffect(resumes, use24, alarmLedger?.armed, day)" in today)
   }
 
   // --- a composition without a screen ---
