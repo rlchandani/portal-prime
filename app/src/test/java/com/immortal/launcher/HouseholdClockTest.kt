@@ -11,6 +11,7 @@ import java.time.ZonedDateTime
 import java.util.Locale
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -55,12 +56,27 @@ class HouseholdClockTest {
    */
   @Test fun onlyTheHouseholdsSettingAsksAndroidForItsClock() {
     val root = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher")).first { it.exists() }
-    val asking = root.walkTopDown().filter { it.extension == "kt" && DEVICE_CLOCK.containsMatchIn(it.readText()) }.map { it.name }.toSet()
+    val asking = root.walkTopDown().filter { it.extension == "kt" && DEVICE_CLOCK.containsMatchIn(withoutComments(it.readText())) }.map { it.name }.toSet()
     assertEquals(setOf("ImmortalSettings.kt", "DigitalWorldClockWidget.kt"), asking)
   }
 
+  /** A comment may name what the code must not use; a web address or a file type in a text starts no comment. */
+  @Test fun commentsAreNoCodeAndTextsAreNoComments() {
+    val comments = "/** [DateFormat.is24HourFormat] */\nval a = 1 // getTimeInstance\n/* getTimeFormat\n */"
+    assertFalse(DEVICE_CLOCK.containsMatchIn(withoutComments(comments)))
+    for (use in listOf("DateUtils.formatDateTime(c, t, DateUtils.FORMAT_SHOW_TIME)", "DateTimeFormatter.ofLocalizedTime(SHORT)",
+        "DateTimeFormatter.ofLocalizedDateTime(SHORT)", "DateFormat.getTimeInstance()", "DateFormat.getDateTimeInstance()"))
+      for (before in listOf("", "open(\"https://a.example\"); ", "type(\"image/*\"); ", "quote('\"'); ", "say(\"\\\"//\"); ", "raw(\"\"\"//\"\"\"); "))
+        assertTrue(before + use, DEVICE_CLOCK.containsMatchIn(withoutComments(before + use)))
+  }
+
+  private fun withoutComments(source: String): String =
+      TEXT_OR_COMMENT.replace(source) { if (it.value.startsWith("/")) " " else it.value }
+
   private companion object {
-    val DEVICE_CLOCK = Regex("getTimeInstance|getTimeFormat|is24HourFormat")
+    val DEVICE_CLOCK = Regex("get(Date)?TimeInstance|getTimeFormat|is24HourFormat|formatDateTime|ofLocalized(Date)?Time")
+    /** Texts are matched too, so that what looks like a comment inside one stays. */
+    val TEXT_OR_COMMENT = Regex("\"\"\"[\\s\\S]*?\"\"\"|\"[^\"\\\\\\n]*+(?:\\\\.[^\"\\\\\\n]*+)*+\"|'(?:\\\\.|[^'\\\\\\n])'|/\\*[\\s\\S]*?\\*/|//[^\\n]*")
     val OWN_CLOCK = Regex("""getTimeInstance|is24HourFormat|"[^"\n]*h:mm[^"\n]*"""")
     val FOLLOWERS = listOf("ApprovedToolsSummaries.kt", "ApprovedToolsDiscovery.kt", "CallMessageListScreen.kt", "CallMessagePlayScreen.kt",
         "CallScreensEnded.kt", "CallsScreens.kt", "CallsGrandmaHome.kt", "HouseholdListTime.kt", "IssPasses.kt", "HomeNotes.kt",
