@@ -14,7 +14,7 @@ import java.io.IOException
 /** The disk refused an alarm; the old one is still saved. */
 internal class AlarmNotSavedException : IOException("alarm not saved")
 
-/** The saved alarms can't be read, so a change would have replaced them. Nothing was written. */
+/** The saved alarms (or the sunrise light) can't be read, so a change would have replaced them. Nothing was written. */
 internal class AlarmsUnreadableException : IOException("alarms can't be read; nothing saved over them")
 
 /**

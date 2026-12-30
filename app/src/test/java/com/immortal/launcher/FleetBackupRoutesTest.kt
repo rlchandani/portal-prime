@@ -206,7 +206,7 @@ class FleetBackupRoutesTest {
 
   @Test fun aBackupMadeWhileTheAlarmsCouldNotBeReadErasesNone() {
     seedPortal()
-    val alarms = listOf(AlarmConfig.PREFS, MoreAlarms.PREFS)
+    val alarms = listOf(AlarmConfig.PREFS, MoreAlarms.PREFS, SunriseConfig.PREFS)
     (alarms + "immortal_other").forEach { seedPrefs(it, emptyMap()) }
     enrolAndConfirm()
     val (body, _) = exportAndOpen()
@@ -214,6 +214,17 @@ class FleetBackupRoutesTest {
     assertEquals(200, call("POST", "/backup/import", importBody(body.getJSONObject("backup"))).first)
     alarms.forEach { assertTrue(it, prefs.getValue(it).contains("enabled")) }
     assertFalse("any other file is restored as it was", prefs.getValue("immortal_other").contains("enabled"))
+  }
+
+  @Test fun anAlarmAndALightRestoredAsOnAreNoLongerKeptOff() {
+    seedPortal()
+    for (name in listOf(AlarmConfig.PREFS, SunriseConfig.PREFS)) seedPrefs(name, mapOf("enabled" to true, "hour" to 6))
+    enrolAndConfirm()
+    val (body, _) = exportAndOpen()
+    AlarmLedgerStore.edit(context) { it.turnedOff(MoreAlarms.MAIN_ID).turnedOff(WakeLightState.LEDGER_ID) }
+    assertFalse(AlarmConfig.load(context).enabled || SunriseConfig.load(context).enabled)
+    assertEquals(200, call("POST", "/backup/import", importBody(body.getJSONObject("backup"))).first)
+    assertTrue(AlarmConfig.load(context).enabled && SunriseConfig.load(context).enabled)
   }
 
   @Test fun theExportCarriesTheHouseholdKeyWhereverItIsStored() {
