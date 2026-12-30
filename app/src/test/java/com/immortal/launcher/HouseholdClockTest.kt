@@ -54,6 +54,6 @@ class HouseholdClockTest {
     val FOLLOWERS = listOf("ApprovedToolsSummaries.kt", "ApprovedToolsDiscovery.kt", "CallMessageListScreen.kt", "CallMessagePlayScreen.kt",
         "CallScreensEnded.kt", "CallsScreens.kt", "CallsGrandmaHome.kt", "HouseholdListTime.kt", "IssPasses.kt", "HomeNotes.kt",
         "HouseholdListSyncStatus.kt", "IntercomAskActivity.kt", "ControlCenterChrome.kt", "FreshPhotos.kt",
-        "WhosTherePersonalHome.kt", "GuestUi.kt")
+        "WhosTherePersonalHome.kt", "GuestUi.kt", "CallDayLabel.kt", "CallsHomeWidget.kt")
   }
 }

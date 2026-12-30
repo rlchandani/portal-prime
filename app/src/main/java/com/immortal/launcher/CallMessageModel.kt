@@ -77,28 +77,46 @@ internal object CallMessageList {
   fun isId(text: String?): Boolean = text != null && ID.matches(text)
 
   fun canAccept(list: List<CallMessage>, id: String, plainBytes: Long, durationMs: Long, freeBytes: Long, on: Boolean,
-                from: String = ""): CallMessageRefusal? =
+                from: String = "", playing: Set<String> = emptySet(), nowMs: Long = SavedRows.CLOCK_SET_MS): CallMessageRefusal? =
       when {
         !on -> CallMessageRefusal.MESSAGES_OFF
         list.any { it.id == id } -> CallMessageRefusal.DUPLICATE
         plainBytes <= 0 || plainBytes > CallMessageLimits.MAX_BYTES -> CallMessageRefusal.TOO_LARGE
         durationMs <= 0 || durationMs > CallMessageLimits.MAX_DURATION_MS + DURATION_SLACK_MS -> CallMessageRefusal.TOO_LONG
         // Sent copies have their own small budget: they never make this Portal refuse a message.
-        list.count { !it.outgoing } >= CallMessageLimits.MAX_STORED ||
-            list.count { !it.outgoing && it.fromId == from } >= CallMessageLimits.MAX_PER_SENDER -> CallMessageRefusal.FULL
+        makeRoom(list, from, playing, nowMs) == null -> CallMessageRefusal.FULL
         freeBytes - plainBytes < CallMessageLimits.MIN_FREE_BYTES -> CallMessageRefusal.NO_SPACE
         else -> null
       }
 
   /**
+   * The received messages that go so that one more from [from] fits: none while there is room, else the oldest watched
+   * ones, of that room for its limit and of all for the whole store's. Null when that isn't enough: one that nobody
+   * watched never goes, nor one that is [playing], nor any while the clock isn't set.
+   */
+  fun makeRoom(list: List<CallMessage>, from: String, playing: Set<String>, nowMs: Long): Set<String>? {
+    val received = received(list)
+    val watched = if (nowMs < SavedRows.CLOCK_SET_MS) emptyList()
+        else received.filter { it.seen && it.id !in playing }.sortedBy { it.atMs }
+    val ofRoom = (received.count { it.fromId == from } - CallMessageLimits.MAX_PER_SENDER + 1).coerceAtLeast(0)
+    val first = watched.filter { it.fromId == from }.take(ofRoom)
+    val ofAll = (received.size - first.size - CallMessageLimits.MAX_STORED + 1).coerceAtLeast(0)
+    val more = (watched - first.toSet()).take(ofAll)
+    return if (first.size < ofRoom || more.size < ofAll) null else (first + more).mapTo(HashSet()) { it.id }
+  }
+
+  /**
    * Newest first; anything older than 30 days drops off (the store deletes its file). The days of one that came while
-   * the clock wasn't set yet count from when it is.
+   * the clock wasn't set yet count from when it is. Over the limit only watched ones go.
    */
   fun prune(list: List<CallMessage>, nowMs: Long): List<CallMessage> {
     val fresh = list.map { it.copy(atMs = SavedRows.dated(it.atMs, nowMs, CallMessageLimits.KEEP_MS)) }
         .filter { nowMs - it.atMs <= CallMessageLimits.KEEP_MS }.sortedByDescending { it.atMs }
+    if (nowMs < SavedRows.CLOCK_SET_MS) return fresh // which one is the oldest can't be told yet
     val (sent, received) = fresh.partition { it.outgoing }
-    val kept = (received.take(CallMessageLimits.MAX_STORED) + sent.take(CallMessageLimits.MAX_SENT_KEPT)).toSet()
+    val over = (received.size - CallMessageLimits.MAX_STORED).coerceAtLeast(0)
+    val cut = received.filter { it.seen }.takeLast(over).toSet()
+    val kept = (received.filterNot { it in cut } + sent.take(CallMessageLimits.MAX_SENT_KEPT)).toSet()
     return fresh.filter { it in kept }
   }
 
