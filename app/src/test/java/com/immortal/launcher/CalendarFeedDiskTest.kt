@@ -80,6 +80,18 @@ class CalendarFeedDiskTest {
     assertEquals(emptyList<String>(), warnings)
   }
 
+  @Test fun thePhotoFrameHasTheLastCalendarAfterARestartWithoutInternetForADay() {
+    val frame = PhotoFrameAgenda(url)
+    read(feed)
+    val restarted = frame.after(read(null))
+    assertEquals(listOf("Dentist"), restarted.events.map { it.title })
+    assertTrue(restarted.unavailable)
+    nowMs += CalendarFeedDisk.MAX_AGE_MS
+    // Asked for the days from before, so that only the file's age decides.
+    val dayLater = reader(null).read(url, nowMs - CalendarFeedDisk.MAX_AGE_MS, 45)
+    assertTrue(restarted.after(dayLater).events.isEmpty())
+  }
+
   @Test fun aCalendarOfOneMegabyteIsKeptAndOneOfThreeEndsTheOlderOne() {
     val megabyte = large(1024 * 1024)
     assertEquals(1024 * 1024, megabyte.length)
