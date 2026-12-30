@@ -47,6 +47,8 @@ internal data class BriefingInputs(
     val weather: BriefingPart<BriefingWeather?> = BriefingPart.Loading,
     /** Ready(null): no calendar added. */
     val events: BriefingPart<List<CalendarFeed.Event>?> = BriefingPart.Loading,
+    /** The calendar couldn't be read just now: [events] are those of an earlier read, or none ([withCalendar]). */
+    val eventsUnavailable: Boolean = false,
     /** Open (unticked) shared-list item names, in list order. */
     val listItems: List<String> = emptyList(),
     val timers: List<BriefingTimer> = emptyList(),
@@ -64,6 +66,10 @@ internal data class BriefingInputs(
     /** The household's reminders and countdowns; empty while their switch is off. Shown, never spoken. */
     val due: BriefingDue = BriefingDue.NONE,
 ) {
+  /** The answer of [BriefingLoader.events]; null: no calendar added. */
+  fun withCalendar(read: CalendarFeed.Result?): BriefingInputs =
+      copy(events = BriefingPart.Ready(read?.events), eventsUnavailable = read?.unavailable == true)
+
   /**
    * What a guest may see and hear: no household calendar, no shared list, no reminders or countdowns, nobody's personal
    * briefing. [hides] is [GuestMode.hides]; with Guest mode off these inputs come back unchanged. Pure.

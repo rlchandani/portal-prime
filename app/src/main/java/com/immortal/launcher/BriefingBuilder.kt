@@ -83,7 +83,7 @@ internal object BriefingBuilder {
     if (part.value == null) return BriefingSection(BriefingSectionKind.CALENDAR, heading,
         listOf("No calendar added. Add one in Settings › Widgets & Calendar."), muted = true)
     if (today.isNullOrEmpty()) return BriefingSection(BriefingSectionKind.CALENDAR, heading,
-        listOf("Nothing on the calendar today"), muted = true)
+        listOf(if (inputs.eventsUnavailable) BriefingCopy.CALENDAR_UNREAD else "Nothing on the calendar today"), muted = true)
     val lines = today.map { e ->
       val time = if (e.allDay) "All day" else BriefingCopy.clock(e.startMillis, inputs.zone, inputs.locale, inputs.use24Hour)
       "$time  ${e.title}"

@@ -57,6 +57,14 @@ class HearthpaneBriefingTest {
     assertFalse(text, text.contains("Milk"))
   }
 
+  @Test fun aCalendarThatCannotBeReadIsSaidUnlessGuestsAreHere() {
+    inputs = inputs.withCalendar(CalendarFeed.Result(emptyList(), unavailable = true))
+    val text = call().getString("briefing")
+    assertTrue(text, "I couldn't read the calendar." in text)
+    hidden = setOf(GuestContent.CALENDAR)
+    assertFalse("alendar" in call().getString("briefing"))
+  }
+
   @Test fun personalInputsNeverReachTheModel() {
     inputs = inputs.copy(personal = BriefingPersonalInputs("Maya", hidePrivate = false, reminders = listOf("Secret gift")))
     val text = call().getString("briefing")
