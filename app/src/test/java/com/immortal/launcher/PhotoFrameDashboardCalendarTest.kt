@@ -139,6 +139,16 @@ class PhotoFrameDashboardCalendarTest {
     assertTrue("not linked", card(null, device).single().endsWith(" · Device"))
   }
 
+  @Test fun aTripOnTheDeviceDoesNotHideTonightsDinner() {
+    val now = at(20, 12)
+    val dinner = CalendarEvent(2L, "Dinner", at(20, 19), at(20, 21), false)
+    for (allDay in listOf(true, false)) {
+      val trip = CalendarEvent(1L, "Trip", at(18, 8), at(24, 8), allDay)
+      assertEquals("all day: $allDay", dinner, PhotoFrameDashboard.nextOnDevice(listOf(trip, dinner), now))
+      assertEquals("only the trip, all day: $allDay", trip, PhotoFrameDashboard.nextOnDevice(listOf(trip), now))
+    }
+  }
+
   @Test fun theDevicesEventSaysItsDayToo() {
     val now = System.currentTimeMillis()
     fun line(begin: Long, end: Long, title: String = "Dentist") = card(null, CalendarEvent(1L, title, begin, end, false)).single()

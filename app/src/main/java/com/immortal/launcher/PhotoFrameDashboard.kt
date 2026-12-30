@@ -284,9 +284,11 @@ internal class PhotoFrameDashboard(
       return CalendarFeed.Event(midnight(first), midnight(maxOf(date(event.end), first.plusDays(1))), event.title, true, event.location)
     }
 
-    /** The first of the device's [events] by its day here; an all-day one that is over here is left out. */
-    fun nextOnDevice(events: List<CalendarEvent>, nowMs: Long, zone: TimeZone = TimeZone.getDefault()): CalendarEvent? =
-        events.filter { !it.allDay || fromDevice(it, zone).endMillis > nowMs }.minByOrNull { fromDevice(it, zone).startMillis }
+    /** The one of the device's [events] this line shows, by the linked calendar's rule ([TodayNextEvent]). */
+    fun nextOnDevice(events: List<CalendarEvent>, nowMs: Long, zone: TimeZone = TimeZone.getDefault()): CalendarEvent? {
+      val next = TodayNextEvent.of(events.map { fromDevice(it, zone) }, nowMs, zone) ?: return null
+      return events.first { fromDevice(it, zone) == next }
+    }
 
     /** From this many days ahead a weekday alone is ambiguous. */
     private const val WEEK_DAYS = 7L
