@@ -116,9 +116,14 @@ internal object HomeRoutines {
   fun load(context: Context): List<HomeRoutine> =
       decode(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
 
-  fun save(context: Context, routines: List<HomeRoutine>) {
+  /** Waits for the disk: off the main thread. False when it couldn't be stored; what was saved before then stays. */
+  fun save(context: Context, routines: List<HomeRoutine>): Boolean {
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     SavedRows.keepDamagedText(prefs, KEY, "HomeRoutines", ::read, removal = routines.size < load(context).size)
-    prefs.edit().putString(KEY, encode(routines)).apply()
+    val before = prefs.getString(KEY, null)
+    if (prefs.edit().putString(KEY, encode(routines)).commit()) return true
+    // In memory it has changed all the same.
+    prefs.edit().putString(KEY, before).apply()
+    return false
   }
 }
