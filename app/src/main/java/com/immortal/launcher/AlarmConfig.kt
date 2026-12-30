@@ -42,7 +42,7 @@ object AlarmConfig {
     val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     val days = p.getStringSet("days", null)?.mapNotNull { it.toIntOrNull() }?.toSet() ?: emptySet()
     return Config(
-        enabled = p.getBoolean("enabled", false),
+        enabled = p.getBoolean("enabled", false) && !AlarmLedgerStore.keptOff(context, MoreAlarms.MAIN_ID),
         hour = p.getInt("hour", 7),
         minute = p.getInt("minute", 0),
         label = p.getString("label", "Alarm") ?: "Alarm",
@@ -62,6 +62,14 @@ object AlarmConfig {
   internal fun unreadable(context: Context): Boolean =
       runCatching { load(context); !prefs(context).contains("enabled") }.getOrDefault(true)
 
+  /** [unreadable], and saving over it could lose the alarm. Only turning it off, or [repair], may then write. */
+  internal fun wouldLose(context: Context): Boolean = runCatching {
+    load(context)
+    val p = prefs(context)
+    !p.contains("enabled") &&
+        alarmsAtStake(context, PREFS, MoreAlarms.MAIN_ID..MoreAlarms.MAIN_ID, readsEmpty = p.all.isEmpty())
+  }.getOrDefault(true)
+
   /**
    * Saves [c] in place of a damaged alarm. False, and nothing written, when anything at all is saved (that counts) or
    * without [AlarmRepairProof].
@@ -70,11 +78,13 @@ object AlarmConfig {
   internal fun repair(context: Context, c: Config): Boolean = synchronized(lock) {
     val damaged = prefs(context).all.isEmpty() &&
         AlarmRepairProof.holds(context, PREFS, MoreAlarms.MAIN_ID..MoreAlarms.MAIN_ID)
-    if (damaged) save(context, c)
+    if (damaged) write(context, always = true, turnsOn = c.enabled) { putAll(c) }
     damaged
   }
 
-  fun save(context: Context, c: Config) = write(context) {
+  fun save(context: Context, c: Config) = write(context, turnsOn = c.enabled) { putAll(c) }
+
+  private fun SharedPreferences.Editor.putAll(c: Config) {
     putBoolean("enabled", c.enabled)
     putInt("hour", c.hour)
     putInt("minute", c.minute)
@@ -86,7 +96,8 @@ object AlarmConfig {
   // The `days` Set<Int> has no scalar setter — it's managed by a bespoke day-picker
   // (the registry models scalars, not sets).
 
-  fun setEnabled(c: Context, on: Boolean) = write(c) { putBoolean("enabled", on) }
+  /** Off also silences an alarm that can't be read. */
+  fun setEnabled(c: Context, on: Boolean) = write(c, always = !on, turnsOn = on) { putBoolean("enabled", on) }
 
   /** Turns the alarm off only while it is still [rang]: one saved again meanwhile has yet to ring. */
   internal fun turnOffIfStill(context: Context, rang: Config): Unit = synchronized(lock) {
@@ -108,9 +119,23 @@ object AlarmConfig {
 
   fun setDays(c: Context, days: Set<Int>) = write(c) { putStringSet("days", days.map { it.toString() }.toSet()) }
 
-  /** On the disk when it returns; else unchanged, with an [AlarmNotSavedException]. */
-  private fun write(c: Context, change: SharedPreferences.Editor.() -> Unit): Unit = synchronized(lock) {
-    prefs(c).saveAlarm(change)
+  /**
+   * On the disk when it returns; else unchanged, with an [AlarmNotSavedException], or an [AlarmsUnreadableException] when
+   * that [wouldLose] the alarm and not [always]. [turnsOn] ends [AlarmLedger.keptOff], and first: cut off in between, the
+   * alarm rings.
+   */
+  private fun write(c: Context, always: Boolean = false, turnsOn: Boolean = false,
+      change: SharedPreferences.Editor.() -> Unit): Unit = synchronized(lock) {
+    if (!always && wouldLose(c)) throw AlarmsUnreadableException()
+    val store = prefs(c)
+    val wasKeptOff = turnsOn && AlarmLedgerStore.keptOff(c, MoreAlarms.MAIN_ID)
+    if (wasKeptOff) AlarmLedgerStore.edit(c) { it.turnedOn(MoreAlarms.MAIN_ID) }
+    try {
+      store.saveAlarm(change)
+    } catch (e: AlarmNotSavedException) {
+      if (wasKeptOff) AlarmLedgerStore.edit(c) { it.turnedOff(MoreAlarms.MAIN_ID) }
+      throw e
+    }
   }
 
   private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

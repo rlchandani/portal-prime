@@ -134,13 +134,15 @@ private val LocalEverydayCollectionHeight = staticCompositionLocalOf { 576.dp }
 internal fun ToolsAlarmContent() {
   val context = LocalContext.current
   val appContext = context.applicationContext
-  val load = rememberEverydayLoad { AlarmConfig.load(appContext) }
+  val load = rememberEverydayLoad { ShownAlarm.of(appContext) }
   val operations = rememberEverydayOperations()
   val paneActive = LocalApprovedLauncherPageActive.current
   var editing by rememberSaveable { mutableStateOf(false) }
   // Null until Change time is tapped, and again after Cancel or Save.
   var timeDraft by rememberSaveable(stateSaver = AlarmTimeDraftSaver) { mutableStateOf<AlarmTimeDraft?>(null) }
-  val alarm = load.value
+  val alarm = load.value?.config
+  // Its settings can't be read: only turning it off is offered.
+  val unread = load.value?.unread == true
   val facts by rememberAlarmFacts(paneActive)
   val use24 = facts?.use24 ?: remember { ImmortalSettings.use24HourClock(appContext) }
   val scope = rememberCoroutineScope()
@@ -150,7 +152,7 @@ internal fun ToolsAlarmContent() {
       // The shared editor writes only the requested field and reads back after scheduling.
       change(appContext)
     }) { saved ->
-      load.value = saved
+      load.value = ShownAlarm(saved, unread = false)
       if (closeEditor) {
         editing = false
         timeDraft = null
@@ -158,13 +160,13 @@ internal fun ToolsAlarmContent() {
     }
   }
 
-  val skip = alarm?.let { AlarmSkipChoice.of(facts, MoreAlarms.Alarm(MoreAlarms.MAIN_ID, it)) }
+  val skip = alarm?.takeUnless { unread }?.let { AlarmSkipChoice.of(facts, MoreAlarms.Alarm(MoreAlarms.MAIN_ID, it)) }
   val refused = alarm?.let { AlarmWords.refused(facts, MoreAlarms.Alarm(MoreAlarms.MAIN_ID, it)) }
   // Owner-approved 2026-12-04 (tools-review/ux item 2): one full-height panel with a much larger time
   // and Repeat inside it, the other alarms filling the right-hand column.
   ToolsTwoPane(fill = true, left = {
     // Skipping adds a button and up to two lines, a refusal by Android two: they scroll where the panel is too short for them.
-    EverydayPanel("Your next alarm", toolsFillWeight(), fill = true, scroll = skip != null || refused != null) {
+    EverydayPanel("Your next alarm", toolsFillWeight(), fill = true, scroll = skip != null || refused != null || unread) {
       EverydayLoadStatus(load)
       if (alarm != null) {
         EverydayValue(
@@ -179,7 +181,8 @@ internal fun ToolsAlarmContent() {
         val nextText = remember(next) {
           next?.let { "Next: " + SimpleDateFormat(if (use24) "EEE d MMM, HH:mm" else "EEE d MMM, h:mm a", Locale.getDefault()).format(Date(it)) }
         }
-        if (nextText != null || refused == null) ToolsText(nextText ?: "This alarm is turned off", secondary = true,
+        if (unread) ToolsText(ShownAlarm.UNREAD)
+        else if (nextText != null || refused == null) ToolsText(nextText ?: "This alarm is turned off", secondary = true,
             modifier = Modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally))
         refused?.let { ToolsText(it) }
         SkippedRing(skip, enabled = !operations.busy) { operations.undoSkip(appContext, MoreAlarms.MAIN_ID) }
@@ -200,17 +203,20 @@ internal fun ToolsAlarmContent() {
         Spacer(toolsFillWeight())
         ToolsText("Repeat", secondary = true)
         Spacer(Modifier.height(12.dp))
-        EverydayDayChips(alarm.days, enabled = !operations.busy) { day ->
+        EverydayDayChips(alarm.days, enabled = !operations.busy && !unread) { day ->
           changeAlarm({ ToolsAlarmEdits.toggleDay(it, day) })
         }
         EverydayActions {
-          ToolsButton("Change time", primary = true, enabled = !operations.busy) {
+          ToolsButton("Change time", primary = true, enabled = !operations.busy && !unread) {
             timeDraft = AlarmTimeDraft.opened(timeDraft, alarm)
             operations.error = null
             editing = true
           }
           ToolsButton(if (alarm.enabled) "Turn off" else "Turn on", enabled = !operations.busy) {
-            changeAlarm({ ToolsAlarmEdits.setEnabled(it, !alarm.enabled) })
+            operations.run("Couldn’t save the alarm. Try again.", task = { ToolsAlarmEdits.turn(appContext, !alarm.enabled) }) { (now, note) ->
+              load.value = now
+              operations.error = note
+            }
           }
           SkipNextButton(skip, enabled = !operations.busy) { atMs -> skip?.let { operations.skipNext(appContext, it.alarm, atMs) } }
           ToolsButton("Preview ringing", enabled = !operations.busy) {

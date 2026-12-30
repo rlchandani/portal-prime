@@ -36,7 +36,7 @@ object SunriseConfig {
     val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     val days = p.getStringSet("days", null)?.mapNotNull { it.toIntOrNull() }?.toSet() ?: defaultDays()
     return Config(
-        enabled = p.getBoolean("enabled", false),
+        enabled = p.getBoolean("enabled", false) && !AlarmLedgerStore.keptOff(context, WakeLightState.LEDGER_ID),
         hour = p.getInt("hour", 7),
         minute = p.getInt("minute", 0),
         rampMinutes = p.getInt("ramp", DEFAULT_RAMP),
@@ -62,6 +62,7 @@ object SunriseConfig {
       minute = now.get(Calendar.MINUTE), rampMinutes = DEFAULT_RAMP, chime = true, days = defaultDays())
 
   fun save(context: Context, c: Config) {
+    if (c.enabled) turnedOn(context)
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
         .putBoolean("enabled", c.enabled)
         .putInt("hour", c.hour)
@@ -76,8 +77,23 @@ object SunriseConfig {
   // The `days` Set<Int> has no scalar setter — it's managed by the bespoke day-picker in
   // SunriseSettingsActivity (the registry models scalars, not sets).
 
-  fun setEnabled(c: Context, on: Boolean) =
-      prefs(c).edit().putBoolean("enabled", on).apply()
+  /** Off also puts out a light whose settings can't be opened; the ledger then keeps it off. */
+  fun setEnabled(c: Context, on: Boolean) {
+    try {
+      val editor = prefs(c).edit().putBoolean("enabled", on)
+      if (on) turnedOn(c)
+      editor.apply()
+    } catch (e: Exception) {
+      if (on || SunriseScheduler.silenceUnreadable(c) != true) throw e
+      Log.w("ImmortalSunrise", "the sunrise light is off, but its settings can't be opened to save that", e)
+    }
+  }
+
+  /** Its own settings count again ([AlarmLedger.keptOff]); before they are written, so that in doubt it comes on. */
+  private fun turnedOn(c: Context) {
+    if (AlarmLedgerStore.keptOff(c, WakeLightState.LEDGER_ID))
+      AlarmLedgerStore.edit(c) { it.turnedOn(WakeLightState.LEDGER_ID) }
+  }
 
   fun setHour(c: Context, h: Int) =
       prefs(c).edit().putInt("hour", h.coerceIn(0, 23)).apply()

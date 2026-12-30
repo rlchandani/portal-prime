@@ -42,7 +42,9 @@ object SunriseScheduler {
         .onFailure { Log.w("ImmortalSunrise", "the sunrise light can't be read; what is armed stays", it) }.getOrNull()
     val now = AlarmLedgerStore.now(context)
     if (cfg?.enabled != true && armed != null && SunriseConfig.unreadable(context)) {
-      if (late || !stillArmed(context, armed, now)) set(context, armed.spec, unreadTime(armed, late, now), now)
+      // A one-time light long past has no next day. It stays in the ledger for [AlarmScheduler.recover] to report missed.
+      if (late || !stillArmed(context, armed, now))
+        unreadTime(armed, late, now)?.let { set(context, armed.spec, it, now) }
       return
     }
     if (cfg == null) return
@@ -55,6 +57,13 @@ object SunriseScheduler {
   internal fun armNextDay(context: Context, rang: AlarmLedger.Armed) {
     val now = AlarmLedgerStore.now(context)
     set(context, rang.spec, nextDay(rang, now), now)
+  }
+
+  /** No longer armed, and kept off; the result is that of [AlarmScheduler.silenceUnreadable]. */
+  internal fun silenceUnreadable(context: Context): Boolean? {
+    if (!SunriseConfig.unreadable(context)) return null
+    set(context, "", null, AlarmLedgerStore.now(context))
+    return AlarmLedgerStore.saved(context) { it.turnedOff(WakeLightState.LEDGER_ID) }
   }
 
   /** Its time hasn't passed and this boot has armed it. */

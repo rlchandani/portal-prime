@@ -205,6 +205,8 @@ class AlarmLedgerTest {
   @Test fun theLedgerSurvivesSavingAndDamage() {
     val l = armedAt(seven, moment(seven - minute)).snoozed(2, "Gym", 9, moment(seven))
         .ringStarted(1, "Tea", moment(seven)).withMissed(AlarmLedger.Missed(3, "Nap", seven))
+        .turnedOff(4).turnedOff(-1)
+    assertEquals(setOf(4, -1), l.keptOff)
     assertEquals(l, AlarmLedgerCodec.decode(AlarmLedgerCodec.encode(l)))
     assertEquals(AlarmLedger(), AlarmLedgerCodec.decode(null))
     assertEquals(AlarmLedger(), AlarmLedgerCodec.decode("{not json"))

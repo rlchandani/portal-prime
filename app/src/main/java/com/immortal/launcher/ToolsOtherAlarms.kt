@@ -40,6 +40,7 @@ import kotlinx.coroutines.withContext
 private const val SAVE_ERROR = "Couldn’t save the alarm. Try again."
 private const val FULL = "You have ${MoreAlarms.MAX} other alarms. Remove one to add another."
 private const val GONE = "This alarm is gone."
+private const val UNREADABLE = "Your other alarms can’t be read right now, so none can be added. Restart the Portal and try again."
 private const val DIFFERENT = "This alarm was changed. Check the list."
 private const val MAX_LABEL = 40
 
@@ -113,6 +114,19 @@ internal fun saveChangedAlarm(context: Context, opened: MoreAlarms.Alarm, config
   return result
 }
 
+/** Saves and arms a new alarm. False, with nothing changed, when the list can't be read. */
+internal fun addOtherAlarm(context: Context, config: AlarmConfig.Config): Boolean {
+  var added = false
+  try {
+    MoreAlarms.edit(context) { all -> MoreAlarms.add(all, config)?.also { added = true } ?: all }
+  } catch (_: AlarmsUnreadableException) {
+    return false
+  }
+  check(added) { "no free alarm slot" }
+  AlarmScheduler.rescheduleMore(context)
+  return true
+}
+
 /** Why a change was not saved; null when it was. Pure. */
 internal fun changeError(change: MoreAlarms.Change): String? = when (change) {
   is MoreAlarms.Change.Saved -> null
@@ -159,6 +173,9 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
   val alarms by produceState<List<MoreAlarms.Alarm>?>(null, revision) {
     value = withContext(Dispatchers.IO) { runCatching { MoreAlarms.load(context) }.getOrDefault(emptyList()) }
   }
+  val unread by produceState(false, revision) {
+    value = withContext(Dispatchers.IO) { MoreAlarms.wouldLose(context) }
+  }
   var removeId by rememberSaveable { mutableStateOf<Int?>(null) }
   var adding by rememberSaveable { mutableStateOf(false) }
   var addDraft by rememberSaveable(stateSaver = OtherAlarmDraftSaver) { mutableStateOf(OtherAlarmDraft()) }
@@ -170,7 +187,7 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
 
   fun change(turnedOff: Int?, edit: (List<MoreAlarms.Alarm>) -> List<MoreAlarms.Alarm>) {
     operations.run(SAVE_ERROR, task = {
-      MoreAlarms.edit(context, edit)
+      MoreAlarms.edit(context, change = edit)
       turnedOff?.let { AlarmScheduler.cancelSnooze(context, it) }
       AlarmScheduler.rescheduleMore(context)
     }) {
@@ -190,7 +207,8 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
   EverydayPanel("Other alarms", modifier, fill = fill, scroll = fill) {
     val list = alarms.orEmpty()
     if (list.isEmpty()) {
-      ToolsText("Add one here, or ask Jarvis, e.g. “also wake me at 9 on Saturdays”.", secondary = true)
+      ToolsText(if (unread) "Your other alarms can’t be read right now; they may still ring."
+          else "Add one here, or ask Jarvis, e.g. “also wake me at 9 on Saturdays”.", secondary = true)
     }
     list.forEachIndexed { index, alarm ->
       if (index > 0) EverydayDivider()
@@ -223,11 +241,11 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
         onDismiss = { adding = false }, onCancel = { adding = false; addDraft = OtherAlarmDraft() }) {
       addDraft.config()?.let { config ->
         operations.run(SAVE_ERROR, task = {
-          var added = false
-          MoreAlarms.edit(context) { all -> MoreAlarms.add(all, config)?.also { added = true } ?: all }
-          check(added) { "no free alarm slot" }
-          AlarmScheduler.rescheduleMore(context)
-        }) { revision++; adding = false; addDraft = OtherAlarmDraft() }
+          addOtherAlarm(context, config)
+        }) { added ->
+          revision++
+          if (added) { adding = false; addDraft = OtherAlarmDraft() } else operations.error = UNREADABLE
+        }
       }
     }
   }

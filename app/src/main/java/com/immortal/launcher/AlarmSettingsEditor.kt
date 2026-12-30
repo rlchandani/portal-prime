@@ -22,8 +22,11 @@ internal interface AlarmSettingsEditorBackend {
   fun saving(change: () -> Unit) { change(); reschedule() }
   /** The household saved the time the alarm already has: nothing to write, but it expects a ring. */
   fun savedUnchanged() {}
-  /** Turning it off couldn't be saved. True when it can't be read either, and is now no longer armed. */
-  fun silenceUnreadable(): Boolean = false
+  /**
+   * Turning it off couldn't be saved. When it can't be read either, it is now no longer armed: true when it also stays
+   * off, false when a restart may bring it back. Null when it can be read.
+   */
+  fun silenceUnreadable(): Boolean? = null
   /** The alarm was turned off: its pending snooze goes too. Any other edit keeps the snooze. */
   fun cancelSnooze() {}
 }
@@ -37,16 +40,20 @@ internal class AlarmSettingsEditor(private val backend: AlarmSettingsEditorBacke
 
   fun refresh(): AlarmConfig.Config = backend.show().also { shown = it }.config
 
-  /** Off is off: an alarm that can't be read or saved is silenced all the same, with an [AlarmSilencedException]. */
+  /**
+   * Off is off: an alarm that can't be read or saved is silenced all the same, with an [AlarmSilencedException] when it
+   * may be back after a restart.
+   */
   fun setEnabled(value: Boolean): AlarmConfig.Config = try {
     edit {
       backend.setEnabled(value)
       if (!value) backend.cancelSnooze()
     }
   } catch (e: Exception) {
-    if (value || !backend.silenceUnreadable()) throw e
-    refresh()
-    throw AlarmSilencedException(e)
+    val staysOff = (if (value) null else backend.silenceUnreadable()) ?: throw e
+    val now = refresh()
+    if (!staysOff) throw AlarmSilencedException(e)
+    now
   }
   fun stepHour(delta: Int) = edit {
     backend.setHour((backend.read().hour + delta + 24) % 24)
