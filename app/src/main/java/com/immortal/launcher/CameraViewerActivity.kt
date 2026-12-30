@@ -149,9 +149,10 @@ internal fun CameraControlsContent(onDismiss: () -> Unit) {
     var url by remember { mutableStateOf("rtsp://") }
     var error by remember { mutableStateOf<String?>(null) }
     var removal by remember { mutableStateOf<CameraConfig.Camera?>(null) }
+    val labels = remember(cameras) { CameraAddress.labels(cameras) }
     Column {
         ApprovedEditorsCollection("Your cameras", cameras, key = { it.id }) { camera ->
-            ApprovedEditorsCollectionRow(camera.name, CameraAddress.host(camera.url),
+            ApprovedEditorsCollectionRow(labels[camera.id] ?: camera.name, CameraAddress.host(camera.url),
                 onRemove = { removal = camera }, action = "View", onAction = {
                     context.startActivity(cameraStreamIntent(context, camera.id))
                 })
@@ -177,7 +178,7 @@ internal fun CameraControlsContent(onDismiss: () -> Unit) {
         }
     }
     removal?.let { camera ->
-        ApprovedEditorsRemoveDialog(camera.name, onCancel = { removal = null }) {
+        ApprovedEditorsRemoveDialog(labels[camera.id] ?: camera.name, onCancel = { removal = null }) {
             CameraConfig.remove(context, camera.id)
             cameras = CameraConfig.load(context); removal = null
         }

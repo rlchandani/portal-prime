@@ -7,7 +7,9 @@
 package com.immortal.launcher
 
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.Lifecycle
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -58,6 +60,11 @@ class CameraAddressTest {
         "rtsp://door.example/live?token=abc" to "rtsp://door.example/live?${dots(9)}",
         "rtsp://door.example/live?user=a@b" to "rtsp://door.example/live?${dots(8)}",
         "user:secret@door.example" to "user:${dots(6)}@door.example",
+        "rtsp://door.example/user=me_password=secret" to "rtsp://door.example/user=${dots(18)}",
+        "rtsp://door.example:554/user=me_password=p@ss?x" to "rtsp://door.example:554/user=${dots(18)}",
+        "rtsp://me@mail.example:secret@door.example/live" to "rtsp://me@mail.example:${dots(6)}@door.example/live",
+        "rtsp://user:secret@door.example:554/live" to "rtsp://user:${dots(6)}@door.example:554/live",
+        "rtsp://user:secret@[2001:db8::7]:554/live" to "rtsp://user:${dots(6)}@[2001:db8::7]:554/live",
     )) assertEquals(address, shown, CameraAddress.dotted(address))
   }
 
@@ -71,6 +78,39 @@ class CameraAddressTest {
       assertEquals(shown, dots(minOf(typed - start, 8)), shown.substring(start, minOf(typed, start + 8)))
       assertFalse(shown, "a" in shown.substringAfter('?', ""))
     }
+  }
+
+  /** The "@" of the user's own address is not the one before the host. */
+  @Test fun anEmailAsUserHidesThePasswordWhileItIsTyped() {
+    val address = "rtsp://me@mail.example:secret@door.example"
+    val start = address.indexOf(":secret") + 1
+    for (typed in start + 1..address.length) {
+      val shown = CameraAddress.dotted(address.take(typed))
+      assertEquals(shown, dots(minOf(typed - start, 6)), shown.substring(start, minOf(typed, start + 6)))
+    }
+  }
+
+  @Test fun camerasThatLookTheSameAreCounted() {
+    fun camera(id: Long, name: String, path: String): CameraConfig.Camera =
+        CameraConfig.Camera(id, name, "rtsp://user:secret@$path")
+    assertEquals(mapOf(1L to "Camera 1", 2L to "Camera 2", 3L to "Camera", 4L to "Door"), CameraAddress.labels(listOf(
+        camera(1, "Camera", "recorder.example/1"), camera(2, "Camera", "recorder.example/2"),
+        camera(3, "Camera", "other.example/1"), camera(4, "Door", "recorder.example/3"))))
+    assertEquals("a name somebody gave is not used twice", mapOf(1L to "Camera 2", 2L to "Camera 1", 3L to "Camera 3"),
+        CameraAddress.labels(listOf(camera(1, "Camera", "recorder.example/1"), camera(2, "Camera 1", "recorder.example/2"),
+            camera(3, "Camera", "recorder.example/3"))))
+    assertEquals(emptyMap<Long, String>(), CameraAddress.labels(emptyList()))
+  }
+
+  /** Copy and Cut need a selection; there is none while there are dots. */
+  @Test fun nothingCanBeSelectedWhileThereAreDots() {
+    val password = CameraPasswordShown()
+    val selected = TextFieldValue("rtsp://user:secret@door.example", TextRange(3, 12))
+    assertEquals(selected.copy(selection = TextRange(12)), password.guard(selected))
+    password.toggle()
+    assertEquals(selected, password.guard(selected))
+    password.hide()
+    assertTrue(password.guard(selected).selection.collapsed)
   }
 
   /** Whatever stands in the password, no later letter of it is readable. */
@@ -131,7 +171,7 @@ class CameraAddressTest {
   @Test fun bothPagesHideTheAddress() {
     fun source(name: String): String = File("src/main/java/com/immortal/launcher/$name").readText()
     val direct = source("CameraViewerActivity.kt")
-    assertTrue("ApprovedEditorsCollectionRow(camera.name, CameraAddress.host(camera.url)," in direct)
+    assertTrue("ApprovedEditorsCollectionRow(labels[camera.id] ?: camera.name, CameraAddress.host(camera.url)," in direct)
     assertEquals("the row's host and the player", 2, direct.split("camera.url").size - 1)
     assertTrue(Regex("ApprovedEditorsField\\(\"RTSP URL\".*cameraAddress = true\\)").containsMatchIn(direct))
     val tools = source("ApprovedToolsHome.kt")

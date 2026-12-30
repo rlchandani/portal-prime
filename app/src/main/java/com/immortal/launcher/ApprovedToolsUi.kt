@@ -14,7 +14,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -200,7 +199,7 @@ internal fun ToolsField(
         ToolsText(label, secondary = true)
         Surface(color = p.background, shape = RoundedCornerShape(16.dp),
             border = BorderStroke(1.dp, p.divider), modifier = if (grow) Modifier.weight(1f) else Modifier) {
-            BasicTextField(value, onChange, singleLine = !multiline, enabled = enabled,
+            CameraAddressTextField(value, onChange, password, singleLine = !multiline, enabled = enabled,
                 decorationBox = { inner ->
                     Box {
                         if (value.isEmpty() && placeholder != null)
@@ -213,8 +212,7 @@ internal fun ToolsField(
                 keyboardOptions = KeyboardOptions(keyboardType =
                     if (cameraAddress) KeyboardType.Password else if (integer) KeyboardType.Number
                     else if (numeric) KeyboardType.Decimal else KeyboardType.Text),
-                visualTransformation = if (password != null && !password.shown) CameraAddressDots
-                    else VisualTransformation.None,
+                visualTransformation = VisualTransformation.None,
                 keyboardActions = if (doneEndsTyping) KeyboardActions(onDone = { focus.clearFocus() })
                     else KeyboardActions.Default,
                 modifier = Modifier.fillMaxWidth()

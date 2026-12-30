@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Surface
@@ -67,7 +66,7 @@ internal fun ApprovedEditorsField(
             Surface(color = LocalApprovedPalette.current.background,
                 shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, IosDivider),
                 modifier = Modifier.weight(1f)) {
-                BasicTextField(value, { onChange(it.replace("\n", "").replace("\r", "")) },
+                CameraAddressTextField(value, { onChange(it.replace("\n", "").replace("\r", "")) }, password,
                     enabled = enabled, singleLine = true,
                     textStyle = TextStyle(color = IosLabel, fontSize = 26.sp, lineHeight = 36.sp),
                     keyboardOptions = KeyboardOptions(keyboardType = when {
@@ -77,11 +76,8 @@ internal fun ApprovedEditorsField(
                     }),
                     keyboardActions = if (doneEndsTyping) KeyboardActions(onDone = { focus.clearFocus() })
                         else KeyboardActions.Default,
-                    visualTransformation = when {
-                        secret && !revealed -> PasswordVisualTransformation()
-                        password != null && !password.shown -> CameraAddressDots
-                        else -> VisualTransformation.None
-                    },
+                    visualTransformation = if (secret && !revealed) PasswordVisualTransformation()
+                        else VisualTransformation.None,
                     cursorBrush = SolidColor(IosBlue),
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 78.dp)
                         .semantics { contentDescription = label }

@@ -93,7 +93,8 @@ private class ToolsCameraDraft : ViewModel() {
     fun clear() { name = ""; url = "rtsp://"; error = null }
 
     fun openAdd() { addSession++; adding = true; operationError = null }
-    fun dismissAdd() { addSession++; adding = false }
+    /** Also when the page is left: an address with its password isn't kept unsaved. */
+    fun dismissAdd() { addSession++; adding = false; clear() }
 
     fun refresh(context: Context) {
         // At most one read and one explicitly accepted mutation can be pending.
