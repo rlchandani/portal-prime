@@ -34,6 +34,13 @@
         <exclude domain="file" path="face_focus.json" />
         <exclude domain="root" path="app_webview" />
         <exclude domain="external" path="fleet" />
+        <!-- Voices of the household: profiles, personal wake words and recordings. -->
+        <exclude domain="file" path="wake" />
+        <exclude domain="file" path="leave_note.m4a" />
+        <exclude domain="file" path="room-capture" />
+        <exclude domain="external" path="wake" />
+        <exclude domain="external" path="wake-capture" />
+        <exclude domain="external" path="room-capture" />
     </cloud-backup>
     <device-transfer>
         <!-- What signs in or opens something: passwords, tokens and keys. -->
@@ -63,5 +70,12 @@
         <exclude domain="file" path="face_focus.json" />
         <exclude domain="root" path="app_webview" />
         <exclude domain="external" path="fleet" />
+        <!-- Voices of the household: profiles, personal wake words and recordings. -->
+        <exclude domain="file" path="wake" />
+        <exclude domain="file" path="leave_note.m4a" />
+        <exclude domain="file" path="room-capture" />
+        <exclude domain="external" path="wake" />
+        <exclude domain="external" path="wake-capture" />
+        <exclude domain="external" path="room-capture" />
     </device-transfer>
 </data-extraction-rules>
