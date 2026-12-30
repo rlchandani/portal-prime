@@ -89,14 +89,14 @@ internal object SharedTimers {
     return mutable.value
   }
 
-  /** Starts a timer here, or for the phone, whose name is then the [room]. */
+  /** Starts a timer here (or for the phone, with its [room] and [SharedTimer.PHONE_ORIGIN]). */
   fun start(
       context: Context, name: String, durationMs: Long,
-      room: String = selfName(context),
+      room: String = selfName(context), origin: String? = null,
   ): SharedTimer? {
     val self = selfId(context) ?: return null
     val clean = DinnerWire.cleanName(name) ?: SharedTimer.DEFAULT_NAME
-    val timer = SharedTimerOps.create(newId(), clean, room, self, durationMs, clock(), self) ?: return null
+    val timer = SharedTimerOps.create(newId(), clean, room, origin ?: self, durationMs, clock(), self) ?: return null
     return commit(context, timer, SharedTimerWire.SET, broadcast = true)
   }
 
