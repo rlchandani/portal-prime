@@ -44,6 +44,10 @@ internal class PhotoSyncLibrary(
   private var loaded = false
   /** What is in memory isn't in [stateFile] yet. */
   private var unsaved = false
+  /** Received photos that are only in memory. */
+  private var unsavedPhotos = 0
+  /** When the record that was read had been written; null without one. */
+  private var recordAtMs: Long? = null
   /** When the photos were first seen was lost with a damaged [stateFile]; until the next scan. */
   private var seenLost = false
   /** False until this process has scanned [folder] once: until then [index] would understate what is here. */
@@ -104,8 +108,16 @@ internal class PhotoSyncLibrary(
     return changed
   }
 
-  /** Taken for new, a photo from before the damage would outlive its deletion on another Portal. */
-  private fun firstSeen(file: File, nowMs: Long): Long = if (seenLost) file.lastModified().coerceIn(0L, nowMs) else nowMs
+  /**
+   * Taken for new, a photo from before the damage would outlive its deletion on another Portal. So would one that was
+   * received just before the app ended, without its entry: that one is as old as its file, which is newer than the record.
+   */
+  private fun firstSeen(file: File, nowMs: Long): Long {
+    val fileAtMs = file.lastModified()
+    if (seenLost) return fileAtMs.coerceIn(0L, nowMs)
+    val sinceMs = recordAtMs.takeUnless { scanned } ?: return nowMs
+    return if (fileAtMs in sinceMs - FILE_TIME_SLACK_MS..nowMs) fileAtMs else nowMs
+  }
 
   /** Keeps other Portals' shared deletions (so they travel on) after an exchange. */
   @Synchronized fun mergeReceived(received: List<Tombstone>, nowMs: Long) {
@@ -124,14 +136,30 @@ internal class PhotoSyncLibrary(
     return File(folder, k.name).takeIf { it.isFile && it.length() == k.size }
   }
 
-  /** Records a photo sync just stored as [name], so the next scan does not hash it again. */
+  /**
+   * Runs [receive], during which [noteStored] writes the record only now and then, and writes the rest however it ends.
+   * Should the app die meanwhile, the next scan finds the photos themselves and hashes them again.
+   */
+  fun <T> receiving(receive: () -> T): T = try {
+    receive()
+  } finally {
+    saveReceived()
+  }
+
+  @Synchronized private fun saveReceived() { if (unsavedPhotos > 0) save() }
+
+  /**
+   * Records a photo sync just stored as [name], so the next scan does not hash it again. Only within [receiving]: the
+   * whole record is written for it, so not for each photo.
+   */
   @Synchronized fun noteStored(hash: String, name: String, nowMs: Long) {
     load()
     val file = File(folder, name)
     if (!file.isFile) return
     known[hash] = Known(hash, name, file.length(), nowMs)
     hashCache["$name|${file.length()}|${file.lastModified()}"] = hash
-    save()
+    unsaved = true
+    if (++unsavedPhotos >= SAVE_EVERY) save()
   }
 
   /**
@@ -201,6 +229,7 @@ internal class PhotoSyncLibrary(
     }
     loaded = true
     if (raw == null) return
+    recordAtMs = stateFile.lastModified().takeIf { it > 0L }
     if (raw.isBlank()) { // cut off before a byte was written
       seenLost = true
       unsaved = true
@@ -236,6 +265,7 @@ internal class PhotoSyncLibrary(
 
   /** The old file stays when this fails; the next scan tries again. */
   private fun save() {
+    unsavedPhotos = 0 // also when it fails: tried again with the next ones, and by the next scan
     val json = JSONObject()
         // First: of a file that breaks off, what stands before the break still counts.
         .put("tombs", PhotoSyncIndex.encode(Index(emptyList(), tombstones)).getJSONArray("x"))
@@ -253,6 +283,9 @@ internal class PhotoSyncLibrary(
   companion object {
     private const val TAG = "HearthpanePhotoSync"
     const val TRASH_DIR = ".photosync-trash"
+    const val SAVE_EVERY = 20
+    /** Some file systems keep whole or even seconds only. */
+    private const val FILE_TIME_SLACK_MS = 2_000L
     private val CLASH_COPY = Regex("^(.*) \\((\\d{1,3})\\)(\\.[A-Za-z0-9]+)$")
     fun sha256(input: InputStream): String {
       val md = MessageDigest.getInstance("SHA-256")
