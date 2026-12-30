@@ -39,6 +39,7 @@ internal object SavedRows {
       "immortal_options" to "tickers",
       "immortal_home_routines" to "routines",
       "immortal_routines" to "runs",
+      "immortal_settings_sync" to "ledger",
       "immortal_home_widgets" to "widgets",
       "immortal_layout" to "assignments",
       "immortal_layout" to "home_order",

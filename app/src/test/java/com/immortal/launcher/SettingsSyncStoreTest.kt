@@ -1,9 +1,13 @@
 package com.immortal.launcher
 
+import android.content.Context
+import android.util.Log
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.Mockito
 
 class SettingsSyncStoreTest {
   private val known = setOf("theme", "level")
@@ -29,6 +33,28 @@ class SettingsSyncStoreTest {
     val back = SettingsSyncStore.decode(SettingsSyncStore.encode(ledger).toString(), wellFormed)!!
     assertEquals(setOf("theme"), back.records.keys)
     assertTrue(back.lastKnown.isEmpty())
+  }
+
+  @Test
+  fun aDamagedRecordOrPeerCostsOnlyItselfAndTheTextIsKept() {
+    val ledger = SyncLedger(phase = SyncPhase.SYNCED, clock = 9, records = mapOf("theme" to rec("theme", "Secret", 7)),
+        lastKnown = mapOf("theme" to "Secret"), peers = mapOf("dev-B" to SyncPeer("dev-B", "Family", 100, 90)), lastSyncAt = 90)
+    assertEquals(SavedRows.Read(listOf(ledger), false), SettingsSyncStore.read(SettingsSyncStore.encode(ledger).toString(), wellFormed))
+    val o = SettingsSyncStore.encode(ledger)
+    o.getJSONArray("records").put(JSONObject().put("key", "level").put("value", 4)) // no version: never offered to a peer
+    o.getJSONArray("peers").put(JSONObject().put("name", "Half"))
+    o.remove("clock")
+    val prefs = ScreensaverTestPrefs(mapOf("ledger" to o.toString()))
+    val context = Mockito.mock(Context::class.java)
+    Mockito.`when`(context.getSharedPreferences("immortal_settings_sync", Context.MODE_PRIVATE)).thenReturn(prefs)
+    Mockito.mockStatic(Log::class.java).use {
+      assertEquals("Still joined, and its next change is newer than its records", ledger.copy(clock = 7),
+          SettingsSyncStore.load(context, wellFormed))
+    }
+    assertEquals(o.toString(), prefs.getString("ledger_damaged", null))
+    assertTrue("immortal_settings_sync" to "ledger" in SavedRows.PLACES)
+    SettingsSyncStore.clear(context)
+    assertTrue("Left the household: nothing of it stays", prefs.all.isEmpty())
   }
 
   @Test
