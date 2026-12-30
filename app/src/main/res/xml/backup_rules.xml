@@ -41,4 +41,7 @@
     <exclude domain="external" path="wake" />
     <exclude domain="external" path="wake-capture" />
     <exclude domain="external" path="room-capture" />
+    <exclude domain="external" path="nogap" />
+    <!-- The private photos of the photo frame. -->
+    <exclude domain="file" path="screensaver-media-cache" />
 </full-backup-content>

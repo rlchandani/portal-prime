@@ -16,7 +16,7 @@ import org.w3c.dom.Element
 /** Android's own backup would keep passwords, tokens, keys, private addresses and voices unsealed, so they stay out of it. */
 class CredentialBackupTest {
   @Test fun everyStoreWithACredentialStaysOutOfAndroidsBackup() {
-    val expected = STORES.map { "sharedpref/$it.xml" } + OTHER_PLACES + VOICES
+    val expected = STORES.map { "sharedpref/$it.xml" } + OTHER_PLACES + VOICES + PHOTOS
     for ((rules, section) in listOf("backup_rules" to "full-backup-content", "data_extraction_rules" to "cloud-backup",
         "data_extraction_rules" to "device-transfer"))
       assertEquals("$rules, $section", expected.sorted(), excluded(rules, section).sorted())
@@ -34,7 +34,9 @@ class CredentialBackupTest {
     for (store in STORES) assertTrue(store, sources.any { "\"$store\"" in it })
   }
 
-  @Test fun theVoicesAreWhereTheRulesSay() {
+  @Test fun theVoicesAndPhotosAreWhereTheRulesSay() {
+    assertEquals("screensaver-media-cache", MediaCache.DIR)
+    assertTrue(sources().values.any { "const val DIR = \"nogap\"" in it })
     assertEquals("wake", com.immortal.launcher.jarvis.wake.WakeModelStore.DIR)
     assertTrue(sources().values.any { "File(context.getExternalFilesDir(null) ?: context.filesDir, \"room-capture\")" in it })
     assertTrue(sources().values.any { "File(context.filesDir, \"leave_note.m4a\")" in it })
@@ -75,10 +77,12 @@ class CredentialBackupTest {
     val OTHER_PLACES = setOf("file/face_focus.json", "file/control_center_last_known.json", "root/app_webview", "external/fleet")
     /** Voice profiles, personal wake words and recordings of the household; each may be in either place. */
     val VOICES = setOf("file/wake", "file/leave_note.m4a", "file/room-capture", "external/wake",
-        "external/wake-capture", "external/room-capture")
+        "external/wake-capture", "external/room-capture", "external/nogap")
+    /** Private photos, as the photo frame keeps them. */
+    val PHOTOS = setOf("file/screensaver-media-cache")
     /** Looked at: a camera's name in Home Assistant, and what somebody is called. */
     val NOT_SECRET = setOf("immortal_doorbell", "immortal_welcome")
     val CREDENTIAL = Regex("putString(Set)?\\(\\s*\"?\\w*(pass|token|secret|pin_hash|_key|key_id|url|host|user|session|roster|camera)", RegexOption.IGNORE_CASE)
-    val STORE_NAME = Regex("\\bPREFS = \"(\\w+)\"")
+    val STORE_NAME = Regex("\\b\\w*PREFS = \"(\\w+)\"")
   }
 }

@@ -42,6 +42,9 @@
         <exclude domain="external" path="wake" />
         <exclude domain="external" path="wake-capture" />
         <exclude domain="external" path="room-capture" />
+        <exclude domain="external" path="nogap" />
+        <!-- The private photos of the photo frame. -->
+        <exclude domain="file" path="screensaver-media-cache" />
     </cloud-backup>
     <device-transfer>
         <!-- What signs in or opens something: passwords, tokens and keys. -->
@@ -79,5 +82,8 @@
         <exclude domain="external" path="wake" />
         <exclude domain="external" path="wake-capture" />
         <exclude domain="external" path="room-capture" />
+        <exclude domain="external" path="nogap" />
+        <!-- The private photos of the photo frame. -->
+        <exclude domain="file" path="screensaver-media-cache" />
     </device-transfer>
 </data-extraction-rules>
