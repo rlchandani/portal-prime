@@ -174,7 +174,8 @@ internal fun BoxScope.HomeWidgetCarryOverlay(
     // Longer only where Android's accessibility settings ask for more time.
     val accessibility = LocalAccessibilityManager.current
     LaunchedEffect(undo) {
-      delay(accessibility?.calculateRecommendedTimeoutMillis(UNDO_MS, containsText = true, containsControls = true) ?: UNDO_MS)
+      delay((accessibility?.calculateRecommendedTimeoutMillis(UNDO_MS, containsText = true, containsControls = true) ?: UNDO_MS)
+          .coerceAtMost(UNDO_LIMIT_MS))
       if (carry.undo == undo) carry.undo = null
     }
     Row(Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 18.dp).heightIn(min = 64.dp)
@@ -197,3 +198,5 @@ internal fun BoxScope.HomeWidgetCarryOverlay(
 }
 
 private const val UNDO_MS = 8_000L
+/** Old Androids answer "without end" while a screen reader is on. */
+private const val UNDO_LIMIT_MS = 60_000L
