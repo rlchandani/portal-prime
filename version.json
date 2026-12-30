@@ -1,6 +1,6 @@
 {
-  "versionCode": 392,
-  "versionName": "1.399",
+  "versionCode": 393,
+  "versionName": "1.400",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Times follow your 12 or 24-hour setting in more places. Private events stay hidden on shared screens. The photo card shows the whole album and no false dates. Home Assistant says when something didn't switch. Alarms that can't be read are reported and never saved over."
+  "notes": "Home is right after midnight: the calendar, the sunrise and the weather change with the day. Weather returns as soon as the internet is back. New to try: a Question of the day card, added by hand."
 }
