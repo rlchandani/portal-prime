@@ -29,9 +29,10 @@ internal class CalendarAddresses(addresses: List<String>, val complete: Boolean)
  *
  * A calendar is private and its address is the key to it. So a file is sealed with a Keystore key ([storeOf], as the
  * people of Who's there?) and named by a hash of the address, no [warn] line carries anything of either, the folder is
- * the app's own cache (in no backup), and a file goes as soon as its calendar is no longer [inUse]. One that can't be
- * opened is deleted and counts as none. Its age needs the wall clock: with a clock that is wrong after a start, a file
- * "from the future" isn't used.
+ * the app's own cache (in no backup), and a file goes as soon as its calendar is no longer [inUse]. One that can never be
+ * opened again is deleted; while only the Keystore doesn't answer, as after a power cut, it waits for the next read.
+ *
+ * Its age needs the wall clock: with a clock that is wrong after a start, a file "from the future" isn't used.
  *
  * Blocking: not for the main thread. Nothing here throws; the worst case is no file.
  */
@@ -53,13 +54,20 @@ internal class CalendarFeedDisk(
   /** The last good download of [address], if it is less than a day old. */
   fun get(address: String): String? = synchronized(lock) {
     val file = fileOf(address)
-    try {
-      store(file).load()?.let(::unpack)
+    val text = try {
+      store(file).load()
     } catch (e: InterruptedException) {
-      Thread.currentThread().interrupt() // The reader was stopped while the key was waited for: says nothing of the file.
+      Thread.currentThread().interrupt() // The reader was stopped while the key was waited for.
       null
     } catch (e: Exception) {
       warn("a saved calendar could not be opened (${e.javaClass.simpleName})")
+      if (SealingKeys.isGone(e)) remove(file)
+      null
+    }
+    try {
+      text?.let(::unpack)
+    } catch (e: Exception) {
+      warn("a saved calendar was damaged (${e.javaClass.simpleName})")
       remove(file)
       null
     }
