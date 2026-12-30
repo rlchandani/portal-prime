@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -63,13 +64,13 @@ internal fun RoutinesHomeWidget(modifier: Modifier = Modifier) {
   Column(modifier.padding(30.dp).clickable(role = Role.Button) { onOpen() }) {
     ApprovedHomeWidgetHeading("Routines", "tools", HomeRefinements.HeaderAction.OPEN) { onOpen() }
     Spacer(Modifier.height(22.dp))
-    val list = read.routines.sortedBy { it.start }
+    val list = remember(read, now) { RoutinesCardPick.pick(read.routines, runs, now) }
     val empty = RoutinesHomeRead.emptyCopy(read)
     if (empty != null) {
       Text(empty.first, color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 34.sp)
       ApprovedHomeWidgetMessage(empty.second)
     } else Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-      list.take(3).forEach { r -> WidgetRow(r, RoutineSchedule.widgetStatus(r, runs, now)) }
+      list.forEach { r -> WidgetRow(r, RoutineSchedule.widgetStatus(r, runs, now)) }
     }
   }
   if (sheet) RoutinesSheet(read.doc ?: RoutineDoc(0, emptyList(), emptyList()), runs, now, unreadable = read.doc == null) {
@@ -98,40 +99,76 @@ internal fun RoutinesSheet(doc: RoutineDoc, runs: Map<String, RoutineRun>, now: 
     onClose: () -> Unit) {
   val busy = RoutineSchedule.active(runs) != null
   Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) { ProvideHearthpaneTouchTargets {
-    Column(Modifier.widthIn(max = 1400.dp).fillMaxWidth(0.8f).clip(RoundedCornerShape(40.dp))
+    BoxWithConstraints(Modifier.widthIn(max = 1400.dp).fillMaxWidth(0.8f).clip(RoundedCornerShape(40.dp))
         .background(RoutineColors.Sheet).border(1.dp, RoutineColors.Border, RoundedCornerShape(40.dp)).padding(48.dp)) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Routines", color = RoutineColors.Text, fontSize = 48.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.width(20.dp))
-        Text("Edit them in Portal Toolkit on your phone", color = RoutineColors.Muted, fontSize = 24.sp, modifier = Modifier.weight(1f))
-        SheetButton("Close", solid = false, enabled = true, onClose)
-      }
-      Spacer(Modifier.height(28.dp))
-      if (unreadable) {
-        Text("Couldn't read the routines on this Portal", color = RoutineColors.Text, fontSize = 34.sp)
-        Text("Nothing was deleted.", color = RoutineColors.Muted, fontSize = 22.sp)
-      } else if (doc.routines.isEmpty()) {
-        Text("No routines on this Portal", color = RoutineColors.Text, fontSize = 34.sp)
-        Text("Open Portal Toolkit on your phone, then Home › Routines › New routine.", color = RoutineColors.Muted, fontSize = 22.sp)
-      }
-      Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        doc.routines.sortedBy { it.start }.forEach { r ->
-          Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(RoutineColors.Card).padding(24.dp),
-              verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              r.cards.take(6).forEach { Image(painterResource(RoutinePictureRes.pic(it.pic)), null, Modifier.size(56.dp)) }
+      val layout = RoutinesListLayout.of(maxWidth.value - 2 * RoutinesListLayout.ROW_PADDING_DP, LocalDensity.current.fontScale)
+      Column(Modifier.fillMaxWidth()) {
+        SheetHeading(layout.stacked, onClose)
+        Spacer(Modifier.height(28.dp))
+        if (unreadable) {
+          Text("Couldn't read the routines on this Portal", color = RoutineColors.Text, fontSize = 34.sp)
+          Text("Nothing was deleted.", color = RoutineColors.Muted, fontSize = 22.sp)
+        } else if (doc.routines.isEmpty()) {
+          Text("No routines on this Portal", color = RoutineColors.Text, fontSize = 34.sp)
+          Text("Open Portal Toolkit on your phone, then Home › Routines › New routine.", color = RoutineColors.Muted, fontSize = 22.sp)
+        }
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+          // By start time, unlike the card: these rows have buttons and must not move under a finger.
+          doc.routines.sortedBy { it.start }.forEach { r ->
+            SheetRow(r, RoutineSchedule.statusLine(r, runs, now), layout, canStart = !busy && r.enabled) {
+              onClose()
+              RoutineEngine.startNow(r.id)
             }
-            Column(Modifier.weight(1f)) {
-              Text(r.name, color = RoutineColors.Text, fontSize = 34.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-              Text("${RoutineSchedule.daysText(r.days)}, ${RoutineDates.clock12(r.start)} to ${RoutineDates.clock12(r.end)}. " +
-                  RoutineSchedule.statusLine(r, runs, now), color = RoutineColors.Muted, fontSize = 22.sp)
-            }
-            SheetButton("Start now", solid = true, enabled = !busy && r.enabled) { onClose(); RoutineEngine.startNow(r.id) }
           }
         }
       }
     }
   }}
+}
+
+/** Title, hint and Close; [stacked] gives the hint its own line under them. */
+@Composable
+private fun SheetHeading(stacked: Boolean, onClose: () -> Unit) {
+  val hint: @Composable (Modifier) -> Unit = {
+    Text("Edit them in Portal Toolkit on your phone", color = RoutineColors.Muted, fontSize = 24.sp, modifier = it)
+  }
+  Row(verticalAlignment = Alignment.CenterVertically) {
+    Text("Routines", color = RoutineColors.Text, fontSize = 48.sp, fontWeight = FontWeight.Bold,
+        modifier = if (stacked) Modifier.weight(1f) else Modifier)
+    Spacer(Modifier.width(20.dp))
+    if (!stacked) hint(Modifier.weight(1f))
+    SheetButton("Close", solid = false, enabled = true, onClose)
+  }
+  if (stacked) hint(Modifier.padding(top = 8.dp))
+}
+
+/** One routine: pictures, name and times, Start now. Stacked, the pictures go under the rest and the name may wrap. */
+@Composable
+private fun SheetRow(r: Routine, status: String, layout: RoutinesListLayout, canStart: Boolean, onStart: () -> Unit) {
+  Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(RoutineColors.Card)
+      .padding(RoutinesListLayout.ROW_PADDING_DP.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(RoutinesListLayout.ROW_GAP_DP.dp)) {
+      if (!layout.stacked) SheetPictures(r, layout.pictures)
+      Column(Modifier.weight(1f)) {
+        Text(r.name, color = RoutineColors.Text, fontSize = 34.sp, maxLines = if (layout.stacked) 3 else 1,
+            overflow = TextOverflow.Ellipsis)
+        Text("${RoutineSchedule.daysText(r.days)}, ${RoutineDates.clock12(r.start)} to ${RoutineDates.clock12(r.end)}. " +
+            status, color = RoutineColors.Muted, fontSize = 22.sp)
+      }
+      SheetButton("Start now", solid = true, enabled = canStart, onClick = onStart)
+    }
+    if (layout.stacked) SheetPictures(r, layout.pictures)
+  }
+}
+
+@Composable
+private fun SheetPictures(r: Routine, count: Int) {
+  Row(horizontalArrangement = Arrangement.spacedBy(RoutinesListLayout.PICTURE_GAP_DP.dp)) {
+    r.cards.take(count).forEach {
+      Image(painterResource(RoutinePictureRes.pic(it.pic)), null, Modifier.size(RoutinesListLayout.PICTURE_DP.dp))
+    }
+  }
 }
 
 @Composable
