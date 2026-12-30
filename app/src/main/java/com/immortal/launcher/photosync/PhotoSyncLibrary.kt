@@ -36,7 +36,9 @@ internal class PhotoSyncLibrary(
     val folder: File, private val stateFile: File, private val self: String,
     private val hashOf: (File) -> String = { file -> file.inputStream().use { sha256(it) } },
 ) {
-  private data class Known(val hash: String, val name: String, val size: Long, val seen: Long)
+  private data class Known(val hash: String, val name: String, val size: Long, val seen: Long,
+      /** What [seen] was before a clock that is behind lowered it; until the clock is past it, [seen] is provisional. */
+      val laterMs: Long? = null)
 
   private var known = LinkedHashMap<String, Known>()          // hash -> what was here at the last scan
   private var hashCache = LinkedHashMap<String, String>()     // "name|size|mtime" -> hash
@@ -90,7 +92,8 @@ internal class PhotoSyncLibrary(
     for ((file, hash) in hashed) {
       if (file in clashCopies) continue
       if (hash in present) continue // the same photo twice under two names counts once
-      present[hash] = Known(hash, file.name, file.length(), known[hash]?.seen ?: nowMs)
+      val before = known[hash]
+      present[hash] = Known(hash, file.name, file.length(), before?.seen ?: nowMs, before?.laterMs)
     }
     // Still here, only not readable just now: not deleted.
     known.values.filter { it.name in unreadable && it.hash !in present }.forEach { present[it.hash] = it }
@@ -121,8 +124,11 @@ internal class PhotoSyncLibrary(
 
   /**
    * A photo that came while the clock was behind would be older than a deletion from before it came, and go. So once the
-   * clock is set, all that got a time since the Portal was switched on count as new, as do those from the future. A
-   * deletion from the future would take photos added later: one made here is only remembered, others are dropped.
+   * clock is set, all that got a time since the Portal was switched on count as new, as do those from the future. The
+   * latter only for now: maybe this clock is behind, so they count as new again at each start and change of the clock, and
+   * a last time when it has reached what they had.
+   *
+   * A deletion from the future would take photos added later: one made here is only remembered, others are dropped.
    */
   private fun followClock(nowMs: Long, steadyMs: Long) {
     val last = clock
@@ -131,8 +137,11 @@ internal class PhotoSyncLibrary(
     clock = next
     val restarted = last == null || next.steadyMs < last.steadyMs
     if (restarted || wrongSince != null || next.watchedMs - savedWatchedMs >= SAVE_WATCHED_MS) unsaved = true
-    val wrong = known.values.filter { it.seen > nowMs || (wrongSince != null && it.seen >= wrongSince) }
-    wrong.forEach { known[it.hash] = it.copy(seen = nowMs) }
+    val wrong = known.values.filter { k ->
+      k.seen > nowMs || (wrongSince != null && k.seen >= wrongSince) ||
+          (k.laterMs != null && (restarted || wrongSince != null || k.laterMs <= nowMs))
+    }
+    wrong.forEach { known[it.hash] = it.copy(seen = nowMs, laterMs = maxOf(it.seen, it.laterMs ?: 0L).takeIf { at -> at > nowMs }) }
     val (right, ahead) = tombstones.partition { it.at <= nowMs + PhotoSyncClock.JUMP_MS }
     tombstones = right + ahead.filter { it.by == self }.map { it.copy(at = nowMs, shared = false) }
     if (wrong.isNotEmpty() || ahead.isNotEmpty()) unsaved = true
@@ -288,7 +297,9 @@ internal class PhotoSyncLibrary(
     }
     rows("known").forEach { r ->
       val hash = r.optString(0)
-      if (PhotoSyncIndex.validHash(hash)) known[hash] = Known(hash, r.optString(1), r.optLong(2), r.optLong(3)) else damaged = true
+      if (PhotoSyncIndex.validHash(hash)) {
+        known[hash] = Known(hash, r.optString(1), r.optLong(2), r.optLong(3), r.optLong(4).takeIf { it > 0L })
+      } else damaged = true
     }
     (parts["clock"] as? JSONArray)?.takeIf { it.length() == 3 }?.let { c ->
       clock = PhotoSyncClock(c.optLong(0), c.optLong(1), c.optLong(2))
@@ -313,13 +324,16 @@ internal class PhotoSyncLibrary(
   private fun tombstone(row: JSONArray): Tombstone? =
       PhotoSyncIndex.decode(JSONObject().put("e", JSONArray()).put("x", JSONArray().put(row)))?.tombstones?.singleOrNull()
 
+  private fun row(k: Known): JSONArray =
+      JSONArray().put(k.hash).put(k.name).put(k.size).put(k.seen).apply { k.laterMs?.let { put(it) } }
+
   /** The old file stays when this fails; the next scan tries again. */
   private fun save() {
     unsavedPhotos = 0 // also when it fails: tried again with the next ones, and by the next scan
     val json = JSONObject()
         // First: of a file that breaks off, what stands before the break still counts.
         .put("tombs", PhotoSyncIndex.encode(Index(emptyList(), tombstones)).getJSONArray("x"))
-        .put("known", JSONArray().apply { known.values.forEach { put(JSONArray().put(it.hash).put(it.name).put(it.size).put(it.seen)) } })
+        .put("known", JSONArray().apply { known.values.forEach { put(row(it)) } })
         .put(PhotoSyncIndex.MARK, PhotoSyncIndex.JUDGED)
         .put("trash", JSONObject().apply { trashedAt.forEach { (name, atMs) -> put(name, atMs) } })
         .put("cache", JSONObject().apply { hashCache.forEach { (k, v) -> put(k, v) } })

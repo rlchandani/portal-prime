@@ -115,6 +115,26 @@ class PhotoSyncClockTest {
     assertTrue(trashed(album).isEmpty())
   }
 
+  @Test fun aTimeLoweredByAClockThatIsBehindIsRenewedUntilTheClockIsRight() {
+    val album = tmp.newFolder("album")
+    photo(album, "again.jpg")
+    val friday = monday + 4 * day
+    val wednesday = monday + 2 * day // deleted elsewhere, added again on Friday
+    fun seen(lib: PhotoSyncLibrary): Long = lib.index().entries.single().seen
+    library(album).scan(friday, true, steadyMs = day)
+    // Two power cuts without a network: the clock says Monday. Less time switched on is what tells a restart.
+    library(album).apply { scan(monday, true, steadyMs = 5 * minute); assertEquals(monday, seen(this)) }
+    library(album).apply { scan(monday + 60 * minute, true, steadyMs = 4 * minute); assertEquals(monday + 60 * minute, seen(this)) }
+    val sunday = friday + 2 * day
+    val lib = library(album)
+    lib.scan(sunday, true, steadyMs = 3 * minute)
+    assertTrue(taken(lib, listOf("again.jpg"), wednesday, sunday).isEmpty())
+    val next = library(album)
+    next.scan(sunday + day, true, steadyMs = 2 * minute)
+    assertEquals("then it stays", sunday, seen(next))
+    assertEquals("and a later deletion counts", listOf("again.jpg"), taken(next, listOf("again.jpg"), sunday + 60 * minute, sunday + day))
+  }
+
   @Test fun theUsualSmallCorrectionChangesNoTime() {
     val album = tmp.newFolder("album")
     photo(album, "a.jpg")
