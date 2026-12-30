@@ -200,16 +200,18 @@ internal object CcPolicy {
    * Whether [e] is a cover that lets people into the house: a garage, a gate or a motor-driven door, and one Home
    * Assistant gave no class but somebody called a garage ("Garagentor" too) or a gate. The one such rule: Control
    * Center, the phone page, remote actions and the Home Assistant page ([HaDashboardGuard]) all go by it. Blinds,
-   * shades, curtains, shutters and windows never are, whatever they are called; without a class the name says it
-   * ("Garage window blind").
+   * shades, curtains, shutters and windows never are, whatever they are called. Without a class only a name that says
+   * so ("Garage window blind") is let off; in doubt it is a door.
    */
   fun houseOpening(e: CcEntity): Boolean {
     if (e.domain != "cover") return false
     val cls = e.deviceClass
     if (!cls.isNullOrEmpty()) return cls in HOUSE_OPENING_CLASSES
-    val text = "${e.id} ${e.name}".lowercase()
-    val words = text.split(NON_LETTERS)
-    return words.none { it.removeSuffix("s") in WINDOW_COVERINGS } && ("garage" in text || "gate" in words)
+    val texts = listOf(e.id, e.name).map { it.lowercase() }
+    fun says(text: String, words: Set<String>) = text.split(NON_LETTERS).any { it.removeSuffix("s") in words }
+    val door = texts.any { says(it, DOOR_WORDS) }
+    // Each by itself: a door's id isn't undone by a name like "Blind", nor the other way round.
+    return texts.any { ("garage" in it || says(it, GATE_WORDS)) && (door || !says(it, WINDOW_COVERINGS)) }
   }
 
   /** The kind whose rules and control page [e] gets: every [houseOpening] is treated as the garage. */
@@ -292,7 +294,10 @@ internal object CcPolicy {
   /** Domains [ask] can stop: a call into one of these for an entity we don't know needs a confirmation. */
   private val ASKING_DOMAINS = setOf("lock", "cover", "valve", "alarm_control_panel", "scene", "script")
   private val HOUSE_OPENING_CLASSES = setOf("garage", "gate", "door")
-  private val WINDOW_COVERINGS = setOf("blind", "shade", "curtain", "shutter", "awning")
+  /** Not "shutter": a garage door can be one. */
+  private val WINDOW_COVERINGS = setOf("blind", "shade", "curtain", "awning")
+  private val GATE_WORDS = setOf("gate")
+  private val DOOR_WORDS = GATE_WORDS + setOf("door", "tor", "garagentor", "roller")
   private val NON_LETTERS = Regex("[^a-z]+")
   private val SENSITIVE_WORDS = setOf("arm", "arming", "armed", "disarm", "alarm", "lock", "unlock", "garage", "gate", "valve",
       "security", "away")

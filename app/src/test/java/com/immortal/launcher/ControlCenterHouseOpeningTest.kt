@@ -25,10 +25,14 @@ class ControlCenterHouseOpeningTest {
 
   private val door = cover("back", "door", "Back door")
   private val openings = listOf(door, cover("big", "garage", "Big"), cover("drive", "gate", "Drive"),
-      cover("a", null, "Garagentor"), cover("side_gate", null, "Side"), cover("b", "", "Garage"))
+      cover("a", null, "Garagentor"), cover("side_gate", null, "Side"), cover("b", "", "Garage"),
+      cover("s", null, "Garage door shutter"), cover("roller_shutter_3", null, "Garage door"), cover("garage_door", null, "Blind"),
+      cover("garage", null, "Blind"), cover("blind", null, "Garage"), cover("t", null, "Garage shutter"),
+      cover("u", null, "Garage roller blind"), cover("v", null, "Gate curtain"), cover("side_door", null, "Garage blind"))
   private val oneTap = listOf("blind", "shade", "curtain", "shutter", "window", "awning", "damper")
       .map { cover("garage_$it", it, "Garage $it") } + cover("navigate", null, "Navigate") + cover("living", null, "Living room") +
-      listOf("Garage window blind", "Garage shades", "Gate curtain", "Garage shutters", "Garage awning").map { cover("x", null, it) }
+      cover("garage_window_blind", null, "Garage window blind") +
+      listOf("Garage window blind", "Garage shades", "Garage curtains", "Garage awning").map { cover("x", null, it) }
 
   private fun state(vararg es: CcEntity, s: ControlCenterConfig.Settings = asks) =
       CcUiState(settings = s, entities = es.associateBy { it.id })
