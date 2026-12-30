@@ -18,7 +18,10 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 /**
- * Persistent authenticated MA 2.10.7/schema 65 client. Providers (including YouTube Music)
+ * Persistent authenticated Music Assistant client for API schema 65, tested with server 2.10.7.
+ * The schema number decides: another server version with the same schema is accepted and reported
+ * once through onUntestedServer, another schema or a greeting without a version is refused.
+ * MaMusicProtocol still checks every reply. Providers (including YouTube Music)
  * and their credentials remain on the server. No Android APIs, logs, or preference access.
  *
  * Callbacks run on one background worker; marshal to the UI/store as needed. Generation
@@ -38,6 +41,8 @@ class MaMusicClient(
     private val limits: Limits = Limits(),
     private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000 },
     private val unixMs: () -> Long = { System.currentTimeMillis() },
+    /** Gets the version, cut to characters that are safe in a log line. Never shown to a person. */
+    private val onUntestedServer: (String) -> Unit = {},
 ) : AutoCloseable {
   data class Config(val host: String, val port: Int, val token: String, val selectedPlayer: String) {
     override fun toString() = "MaMusicClient.Config(port=$port, token=<redacted>)"
@@ -147,6 +152,7 @@ class MaMusicClient(
   private var epoch: Epoch? = null // below: worker-owned state
   private var sessionConfig: Config? = null
   private var helloVerified = false
+  private var reportedVersion: String? = null
   private var authenticated = false
   private var blocked = false
   private var pending: Pending? = null
@@ -478,9 +484,13 @@ class MaMusicClient(
     val messageId = envelope.opt("message_id")
     if (messageId == null) {
       if (envelope.has("server_version")) {
-        if (envelope.opt("server_version") != "2.10.7" || envelope.opt("schema_version") != 65) {
+        val version = envelope.opt("server_version") as? String
+        if (version.isNullOrBlank() || envelope.opt("schema_version") != SUPPORTED_SCHEMA) {
           disconnect(MusicConnection.INCOMPATIBLE, "Music Assistant server version is unsupported", true)
-        } else helloVerified = true
+        } else {
+          helloVerified = true
+          reportUntested(e, version)
+        }
       } else if (authenticated) event(envelope)
       return
     }
@@ -703,6 +713,14 @@ class MaMusicClient(
     Unit
   }
 
+  /** Once per version, so a server that keeps reconnecting does not fill the log. */
+  private fun reportUntested(e: Epoch, version: String) {
+    if (version == TESTED_SERVER_VERSION || version == reportedVersion) return
+    reportedVersion = version
+    val safe = version.filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in ".+-" }.take(32)
+    callback(e) { onUntestedServer(safe) }
+  }
+
   private fun waitForWork(ms: Long) = synchronized(gate) { if (!closed) gate.wait(ms) }
 
   private fun bounded(action: Action): Boolean = (action.expectedTarget?.let { target ->
@@ -738,6 +756,11 @@ class MaMusicClient(
     require(tokener.nextClean() == '\u0000')
     value
   } catch (_: Exception) { null }
+
+  private companion object {
+    const val SUPPORTED_SCHEMA = 65
+    const val TESTED_SERVER_VERSION = "2.10.7"
+  }
 
   private class SocketTransport(host: String, port: Int, private val pollMs: Int) : Transport {
     private val socket = MaWebSocket(host, port)

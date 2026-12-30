@@ -11,6 +11,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -121,6 +122,8 @@ internal class MusicPlayerController(context: Context) {
             publishSnapshot(store.current.copy(connection = connection))
           }
         }
+      }, onUntestedServer = { version ->
+        Log.i("ImmortalMusic", "Music Assistant $version is not the tested version; its schema is supported")
       })
       ma = client
     }

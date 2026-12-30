@@ -28,11 +28,12 @@ class MaMusicClientTest {
     private var readFence: CountDownLatch? = null
     var connects = 0
     var failConnect = false
+    var greeting = """{"server_version":"2.10.7","schema_version":65}"""
     override fun connect(timeoutMs: Int): Boolean {
       worker = Thread.currentThread()
       connects++
       if (failConnect) return false
-      received.add("""{"server_version":"2.10.7","schema_version":65}""")
+      received.add(greeting)
       return true
     }
     override fun sendText(text: String) { if (closed) throw IOException(); sent.add(JSONObject(text)) }
@@ -103,11 +104,12 @@ class MaMusicClientTest {
     }
   }
 
-  private fun client(fake: Fake, seen: Seen = Seen()) = MaMusicClient(
+  private fun client(fake: Fake, seen: Seen = Seen(), untested: (String) -> Unit = {}): MaMusicClient = MaMusicClient(
       onSelection = { g, s -> seen.selections.add(g to s) },
       onConnection = { g, s -> seen.connections.add(g to s) },
       transportFactory = { _, _ -> fake }, limits = limits,
-      elapsedMs = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) }, unixMs = { 1_700_000_000_000 })
+      elapsedMs = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) }, unixMs = { 1_700_000_000_000 },
+      onUntestedServer = untested)
 
   private fun config(player: String = "ma:family") = MaMusicClient.Config("ma.example", 8095, "fixture-token", player)
 
@@ -346,6 +348,80 @@ class MaMusicClientTest {
       val request = fake.next("auth")
       fake.received.add("""{"server_version":"2.10.7","schema_version":64}""")
       fake.reply(request, JSONObject().put("authenticated", true))
+      assertEquals(MusicConnection.INCOMPATIBLE,
+          seen.selections.poll(2, TimeUnit.SECONDS)!!.second.snapshot.connection)
+      assertTrue(fake.closed)
+      assertNull(fake.sent.poll(30, TimeUnit.MILLISECONDS))
+    } finally { client.close() }
+  }
+
+  @Test fun anotherServerVersionWithTheSameSchemaConnectsAndIsReportedOnce() {
+    val fake = Fake().apply { greeting = """{"server_version":"2.10.8","schema_version":65}""" }
+    val seen = Seen(); val reported = CopyOnWriteArrayList<String>()
+    val client = client(fake, seen) { reported.add(it) }
+    try {
+      client.config(config()); auth(fake); refresh(fake)
+      assertEquals("one", seen.ready().second.snapshot.track?.id)
+      fake.received.add(fake.greeting)
+      fake.cycle()
+      assertEquals(listOf("2.10.8"), reported.toList())
+      assertFalse(fake.closed)
+    } finally { client.close() }
+  }
+
+  @Test fun theTestedServerVersionIsNotReported() {
+    val fake = Fake(); val seen = Seen(); val reported = CopyOnWriteArrayList<String>()
+    val client = client(fake, seen) { reported.add(it) }
+    try {
+      client.config(config()); auth(fake); refresh(fake); seen.ready()
+      assertEquals(emptyList<String>(), reported.toList())
+    } finally { client.close() }
+  }
+
+  @Test fun aReportedVersionCannotForgeALogLine() {
+    val fake = Fake().apply {
+      greeting = JSONObject().put("server_version", "2.10.8\nforged: line" + "9".repeat(100))
+          .put("schema_version", 65).toString()
+    }
+    val seen = Seen(); val reported = CopyOnWriteArrayList<String>()
+    val client = client(fake, seen) { reported.add(it) }
+    try {
+      client.config(config()); auth(fake); refresh(fake); seen.ready()
+      assertEquals(listOf("2.10.8forgedline" + "9".repeat(16)), reported.toList())
+    } finally { client.close() }
+  }
+
+  @Test fun anotherSchemaOrAnUnusableVersionIsRefusedWithoutNamingTheVersion() {
+    for (greeting in listOf(
+        """{"server_version":"2.10.7","schema_version":64}""",
+        """{"server_version":"2.10.7","schema_version":66}""",
+        """{"server_version":"2.10.8","schema_version":66}""",
+        """{"server_version":"2.10.8"}""",
+        """{"server_version":"","schema_version":65}""",
+        """{"server_version":" ","schema_version":65}""",
+        """{"server_version":null,"schema_version":65}""",
+        """{"server_version":2.1,"schema_version":65}""")) {
+      val fake = Fake().also { it.greeting = greeting }
+      val seen = Seen(); val reported = CopyOnWriteArrayList<String>()
+      val client = client(fake, seen) { reported.add(it) }
+      try {
+        client.config(config())
+        val refused = seen.selections.poll(2, TimeUnit.SECONDS)
+        assertNotNull(greeting, refused)
+        val snapshot = refused!!.second.snapshot
+        assertEquals(greeting, MusicConnection.INCOMPATIBLE, snapshot.connection)
+        assertEquals("Music Assistant server version is unsupported", snapshot.problem)
+        assertTrue(greeting, fake.closed)
+        assertEquals(greeting, emptyList<String>(), reported.toList())
+      } finally { client.close() }
+    }
+  }
+
+  @Test fun aGreetingWithoutAServerVersionIsRefusedAfterSignIn() {
+    val fake = Fake().apply { greeting = """{"schema_version":65}""" }
+    val seen = Seen(); val client = client(fake, seen)
+    try {
+      client.config(config()); auth(fake)
       assertEquals(MusicConnection.INCOMPATIBLE,
           seen.selections.poll(2, TimeUnit.SECONDS)!!.second.snapshot.connection)
       assertTrue(fake.closed)
