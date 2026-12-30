@@ -769,12 +769,18 @@ class FaceRenderer(
       wrapper.addView(row, LinearLayout.LayoutParams(WRAP, LinearLayout.LayoutParams.WRAP_CONTENT))
       val texts = (0 until row.childCount).mapNotNull { row.getChildAt(it) as? TextView }
       val wraps = !largeWeatherHere && ClockMetaRow.wrapsUnderClock(ScreensaverLayout.of(context), clock, texts.size)
-      if (!wraps) metaRow = texts.map { it to it.textSize }
+      if (!wraps) {
+        metaRow = texts.map { it to it.textSize }
+        // The line may be as wide as the clock, which is known once it is laid out.
+        made.view.addOnLayoutChangeListener { _, l, _, r, _, ol, _, orr, _ ->
+          if (r - l != orr - ol) ui.post { if (!work.isStopped) fitMetaRow() }
+        }
+      }
       // A line narrower than the clock is centred under it; a wider one makes the column wider.
       col.addView(wrapper, clusterLine(ownWidth = !wraps, centred = !largeWeatherHere))
     }
     if (largeWeatherHere) {
-      col.addView(buildLargeWeather(side or Gravity.CENTER_VERTICAL), clusterLine(ownWidth = true))
+      col.addView(buildLargeWeather(side or Gravity.CENTER_VERTICAL), clusterLine(ownWidth = true, centred = false))
     }
   }
 
@@ -793,7 +799,8 @@ class FaceRenderer(
     val screen = context.resources.displayMetrics
     val cls = gridClass ?: return
     val shown = row.filter { it.first.visibility == View.VISIBLE }
-    val key = listOf(shown.map { it.first.text?.toString() }, screen.widthPixels, cls)
+    val clockPx = clockFace?.view?.measuredWidth ?: 0
+    val key = listOf(shown.map { it.first.text?.toString() }, screen.widthPixels, cls, clockPx)
     if (key == metaRowFitted) return
     metaRowFitted = key
     val sizes = shown.map { (view, px) -> view to (if (view === dateView) centreDatePx ?: px else px) }
@@ -801,7 +808,7 @@ class FaceRenderer(
       TextPaint(view.paint).apply { textSize = px }.measureText(view.text?.toString().orEmpty())
     }
     val share = ClockMetaRow.share(widths,
-        ClockMetaRow.availablePx(cls, face.clock.position, screen.widthPixels, screen.density))
+        ClockMetaRow.availablePx(cls, face.clock.position, screen.widthPixels, screen.density, clockPx))
     sizes.forEach { (view, px) -> view.setTextSize(TypedValue.COMPLEX_UNIT_PX, px * share) }
   }
 

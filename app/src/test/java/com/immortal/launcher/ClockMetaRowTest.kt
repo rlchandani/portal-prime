@@ -49,8 +49,14 @@ class ClockMetaRowTest {
 
   private fun widths(s: Screen, fontScale: Float): List<Float> = row.map { width(it, 22f * fontScale * s.density) }
 
-  private fun available(s: Screen, position: GridPosition): Float =
-      ClockMetaRow.availablePx(s.cls, position, (s.widthDp * s.density).toInt(), s.density)
+  /** "11:51" at the clock's normal size, in px. */
+  private fun narrowClock(s: Screen): Int = width("11:51", 85f * s.density).toInt()
+
+  private fun available(s: Screen, position: GridPosition, clockPx: Int = narrowClock(s)): Float =
+      ClockMetaRow.availablePx(s.cls, position, (s.widthDp * s.density).toInt(), s.density, clockPx)
+
+  /** At the bottom centre the corners on both sides limit it; see its own test. */
+  private val roomy = GridPosition.entries - GridPosition.BOTTOM_CENTER
 
   @Test fun theWholeLineFitsOnEveryScreenAtEveryTextSizeWhereverTheClockIs() {
     for (s in screens) for (fontScale in fontScales) for (position in GridPosition.entries) {
@@ -59,7 +65,7 @@ class ClockMetaRowTest {
       val room = available(s, position)
       val share = ClockMetaRow.share(widths, room)
       assertTrue(at, widths.sumOf { kotlin.math.ceil(it * share).toDouble() } <= room + .01)
-      assertTrue("$at stays readable: $share", share * fontScale >= .99f)
+      if (position in roomy) assertTrue("$at stays readable: $share", share * fontScale >= .99f)
       // The column's own cap on the small Portal.
       ScreensaverLayout.grid(s.cls)?.takeIf { position != GridPosition.MIDDLE_CENTER }?.let {
         assertTrue(at, room <= it.clockMaxFraction * s.widthDp * s.density + .01f)
@@ -71,7 +77,22 @@ class ClockMetaRowTest {
     for (s in screens) {
       val widths = widths(s, 1f)
       assertTrue(s.name, widths.sum() > width("11:51", 85f * s.density))
-      for (position in GridPosition.entries) assertEquals("${s.name} $position", 1f, ClockMetaRow.share(widths, available(s, position)), 0f)
+      for (position in roomy) assertEquals("${s.name} $position", 1f, ClockMetaRow.share(widths, available(s, position)), 0f)
+    }
+  }
+
+  @Test fun atTheBottomCentreItMeetsNeitherCorner() {
+    val big = screens.first()
+    assertEquals("40 dp, the 702 dp card and 16 dp on each side", (1920 - 2 * 758) * big.density,
+        available(big, GridPosition.BOTTOM_CENTER), .1f)
+    for (s in screens.drop(1)) assertEquals("${s.name}: no room beside it but the clock's own",
+        narrowClock(s).toFloat(), available(s, GridPosition.BOTTOM_CENTER), 0f)
+  }
+
+  @Test fun aClockWiderThanThatRoomLendsTheLineItsWidth() {
+    for (s in screens) for (position in GridPosition.entries) {
+      val room = available(s, position)
+      assertEquals("${s.name} $position", room + 50f, available(s, position, clockPx = room.toInt() + 50), 1f)
     }
   }
 
@@ -113,7 +134,7 @@ class ClockMetaRowTest {
             set("metaRow", views.map { it to px })
             fit.invoke(renderer)
             val share = ClockMetaRow.share(row.map { width(it, px) },
-                ClockMetaRow.availablePx(LayoutClass.COMPACT_PORTRAIT, GridPosition.BOTTOM_LEFT, 800, 1f))
+                ClockMetaRow.availablePx(LayoutClass.COMPACT_PORTRAIT, GridPosition.BOTTOM_LEFT, 800, 1f, clockPx = 0))
             assertTrue("$share", share < 1f)
             views.forEach { Mockito.verify(it).setTextSize(TypedValue.COMPLEX_UNIT_PX, px * share) }
             fit.invoke(renderer)
@@ -122,6 +143,15 @@ class ClockMetaRowTest {
             views.subList(1, 3).forEach { Mockito.`when`(it.visibility).thenReturn(View.GONE) }
             fit.invoke(renderer)
             listOf(views[0], views[3], views[4]).forEach { Mockito.verify(it).setTextSize(TypedValue.COMPLEX_UNIT_PX, px) }
+            // The battery is back, under a clock that was laid out wider than the line.
+            views.subList(1, 3).forEach { Mockito.`when`(it.visibility).thenReturn(View.VISIBLE) }
+            val clockView = Mockito.mock(View::class.java)
+            Mockito.`when`(clockView.measuredWidth).thenReturn(600)
+            val clock = Mockito.mock(ClockFaceView::class.java)
+            Mockito.`when`(clock.view).thenReturn(clockView)
+            set("clockFace", clock)
+            fit.invoke(renderer)
+            views.subList(1, 3).forEach { Mockito.verify(it).setTextSize(TypedValue.COMPLEX_UNIT_PX, px) }
           } finally { renderer.stop() }
         }
       }

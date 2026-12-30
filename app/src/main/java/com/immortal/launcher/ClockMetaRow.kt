@@ -15,10 +15,19 @@ internal object ClockMetaRow {
   fun wrapsUnderClock(cls: LayoutClass, clock: ClockSpec, texts: Int): Boolean =
       !cls.compact && texts == 1 && ScreensaverFaceLayout.centreKind(clock) != null
 
-  /** The widest the line may be, in px: in the middle the screen between its margins, else up to its neighbours. */
-  fun availablePx(cls: LayoutClass, position: GridPosition, widthPx: Int, density: Float): Float =
-      if (position != GridPosition.MIDDLE_CENTER) LargeWeather.availablePx(cls, widthPx, density)
-      else widthPx - 2f * (ScreensaverLayout.grid(cls)?.sideDp ?: LARGE_SIDE_DP) * density
+  /**
+   * The widest the line may be, in px: in the middle the screen between its margins, else up to its neighbours. At the
+   * bottom centre it grows to both sides, so it leaves the corner's room on both. The clock's own width ([clockPx]) is
+   * always free.
+   */
+  fun availablePx(cls: LayoutClass, position: GridPosition, widthPx: Int, density: Float, clockPx: Int): Float {
+    val room = when (position) {
+      GridPosition.MIDDLE_CENTER -> widthPx - 2f * (ScreensaverLayout.grid(cls)?.sideDp ?: LARGE_SIDE_DP) * density
+      GridPosition.BOTTOM_CENTER -> widthPx - 2f * LargeWeather.besideDp(cls, widthPx / density) * density
+      else -> LargeWeather.availablePx(cls, widthPx, density)
+    }
+    return maxOf(room, clockPx.toFloat())
+  }
 
   /** How much of its size the line keeps to fit [availablePx] whole: 1 while there is room for it. */
   fun share(textsPx: List<Float>, availablePx: Float): Float {
