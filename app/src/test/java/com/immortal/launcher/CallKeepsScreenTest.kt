@@ -28,6 +28,8 @@ class CallKeepsScreenTest {
   @Before @After fun hangUp() {
     calls = CallState()
     CallInProgress.follow(calls)
+    // A touch counts for 4 s for every test in this process; the next one starts untouched.
+    SleepScheduler::class.java.getDeclaredField("lastUserWakeAt").apply { isAccessible = true }.setLong(null, 0L)
   }
 
   private fun ring(id: String) {
