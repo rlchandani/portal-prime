@@ -87,7 +87,7 @@ class NetworkPhotoCopyTest {
     val full: (File) -> OutputStream = { file ->
       val disk = file.outputStream()
       object : OutputStream() {
-        override fun write(b: Int) = throw AssertionError("Whole pieces only")
+        override fun write(b: Int): Unit = throw AssertionError("Whole pieces only")
         override fun write(b: ByteArray, off: Int, len: Int) {
           room -= len
           if (room < 0) throw IOException("No space left on device")
