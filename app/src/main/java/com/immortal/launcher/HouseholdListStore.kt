@@ -47,7 +47,7 @@ internal object HouseholdListStore {
 
   fun current(context: Context): HouseholdListState { ensureLoaded(context); return flow.value }
 
-  /** Loads the saved replica once (small file; called from install()). */
+  /** Loads the saved replica once (small file; [HouseholdListFeature] does it off the main thread). */
   fun ensureLoaded(context: Context) {
     if (loaded) return
     synchronized(lock) {

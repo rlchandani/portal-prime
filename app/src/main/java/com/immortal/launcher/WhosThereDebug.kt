@@ -20,11 +20,14 @@ import org.json.JSONObject
  * - `benchmark`: runs both models on a synthetic, non-person input and reports timings.
  * - `seedTestPerson` / `clearTestPerson`: adds or removes an operator test person whose template
  *   is a synthetic random vector (no face), so the glance pipeline can be exercised at night
- *   with nobody in front of the camera. It can never match a real face.
+ *   with nobody in front of the camera. It can never match a real face. `testRole` (`ADULT`, `TEEN`,
+ *   `KID`) picks which cards its Home has; a teen's has the most.
  * - `testOnMap`: the operator test person's "Show my room on the home map" (people-in-rooms tests).
  * - `enabled`: switches recognition on/off on this Portal (operator testing only).
  * - `simulate`: `"personal"`, `"near"`, `"family"`, `"confirm"` or `"shared"` puts the Home in that
- *   view for the operator test person(s), without the camera, to check layout and frame times.
+ *   view for the operator test person(s), without the camera, to check layout and frame times. While the
+ *   test person is there, every one-person view is theirs. `"family"` shows the test person together with the
+ *   first real person enrolled, if there is one (private items stay hidden in that view).
  */
 internal object WhosThereDebug {
   @Volatile var ignoreQuietHours: Boolean = false
@@ -39,7 +42,7 @@ internal object WhosThereDebug {
       val random = java.util.Random(7)
       val vector = Embedding.of(FloatArray(WhosThereLimits.EMBEDDING_SIZE) { random.nextGaussian().toFloat() })!!
       WhosThereStore.updateHousehold(context, { h ->
-        h.upsert(WhosTherePerson(TEST_ID, "Test", WhosThereRole.ADULT, 5, System.currentTimeMillis()))
+        h.upsert(WhosTherePerson(TEST_ID, "Test", WhosThereRole.parse(body.optString("testRole")), 5, System.currentTimeMillis()))
             .withTemplates(FaceTemplates(TEST_ID, listOf(vector)))
       })
     }

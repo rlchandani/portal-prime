@@ -33,8 +33,17 @@ and is fully navigable by remote on the [Portal TV](portal-tv.md).
   tap on the Calendar card: the events of the next 7 days with their end time and place, from the feed the card already
   read. Like the card it is hidden while guests are here, and it closes when a personal or Family Home appears. An event
   marked private always shows as "Private" with only its time. Marked private means: its title starts with the word
-  "Private" or a 🔒, or has the tag `#private`, in capitals or not. A calendar app's own "private" setting is not read.
-  The card itself still shows these titles.
+  "Private", also after a name ("Maya: Private: dentist"), or has a 🔒 or the tag `#private` anywhere. A calendar app's own "private" setting is not read.
+- **Tomorrow card in the evening** (**Settings → Home Screen**, off by default, Experimental, per Portal) shows a
+  "Tomorrow" card beside the greeting from 18:00 to 23:00. A tap opens tomorrow's events, the high, low and chance of
+  rain, and the first alarm that will ring (a skipped one is left out). Nothing is asked from the internet until then. The
+  X hides it for that evening. An event marked private shows only its time. The card and its sheet are gone while guests
+  are here or a personal or Family Home is up, and an open sheet
+  closes at midnight or when you leave Home. While it is open it follows a changed alarm and reads the rest again every
+  10 minutes.
+- **Later buttons on a due reminder** (**Settings → Home Screen**, off by default, Experimental, per Portal) adds
+  "In 10 min" and "In an hour" to the banner of a due reminder, wherever that banner may show the title. The new time
+  goes to every Portal and the phone, and the reminder announces itself again then by the usual rules.
 - **Now-playing mini-player** — a compact cover-art + play/pause control that appears whenever
   something is playing on the device, sourced from the device's own media session
   (`NowPlayingHub`). It stays out of the way when nothing's playing. See

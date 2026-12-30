@@ -53,6 +53,10 @@ internal object StartupPrefsWarmup {
       "immortal_news_source",
       // So does the Calendar card.
       "immortal_calendar_week",
+      // The place beside the greeting reads it in the first frame.
+      "immortal_tomorrow_card",
+      // The banner of a due reminder reads it when it appears, on the main thread.
+      "immortal_reminder_later",
   )
 
   @Volatile private var started = false

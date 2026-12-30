@@ -671,6 +671,7 @@ internal fun LauncherScreen(
                 WhosThereIndicatorChip(use24, { whoSheet = true }, Modifier.align(Alignment.TopEnd))
               }
               BriefingHomeCard(Modifier.padding(top = 10.dp))
+              TomorrowHomeCard(Modifier.padding(top = 10.dp))
             } else {
               Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
@@ -678,6 +679,7 @@ internal fun LauncherScreen(
                 }
                 WhosThereIndicatorChip(use24, { whoSheet = true }, Modifier.padding(start = 24.dp), fixedSlot = true)
                 BriefingHomeCard(Modifier.padding(start = 24.dp))
+                TomorrowHomeCard(Modifier.padding(start = 24.dp))
               }
             }
             if (notePlacement == HomeNotePlacement.STRIP) HomeNoteStrip(shareHome, Modifier.fillMaxWidth().padding(top = 8.dp))

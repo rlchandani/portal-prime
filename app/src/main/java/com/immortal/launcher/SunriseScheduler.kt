@@ -34,16 +34,49 @@ object SunriseScheduler {
 
   /**
    * As [reschedule], or now when [late]: it came due moments ago while the Portal was off ([AlarmScheduler.recover]).
-   * Settings that can't be opened leave whatever is armed.
+   * Settings that can't be read leave whatever is armed: [armed], as the ledger had it before it was called late.
    */
-  internal fun arm(context: Context, late: Boolean) {
+  internal fun arm(context: Context, late: Boolean,
+      armed: AlarmLedger.Armed? = AlarmLedgerStore.load(context).armed[WakeLightState.LEDGER_ID]) {
     val cfg = runCatching { SunriseConfig.load(context) }
-        .onFailure { Log.w("ImmortalSunrise", "the sunrise light can't be read; what is armed stays", it) }.getOrNull() ?: return
-    pi(context, 0L, create = false)?.let { alarms(context).cancel(it); it.cancel() }
+        .onFailure { Log.w("ImmortalSunrise", "the sunrise light can't be read; what is armed stays", it) }.getOrNull()
     val now = AlarmLedgerStore.now(context)
+    if (cfg?.enabled != true && armed != null && SunriseConfig.unreadable(context)) {
+      if (late || !stillArmed(context, armed, now)) set(context, armed.spec, unreadTime(armed, late, now), now)
+      return
+    }
+    if (cfg == null) return
     val at = SunriseConfig.nextTrigger(cfg, Calendar.getInstance().apply { timeInMillis = now.wallMs })
         ?.let { if (late) now.wallMs else it }
-    AlarmLedgerStore.edit(context) { it.armedFor(WakeLightState.LEDGER_ID, WakeLightState.LABEL, AlarmLedger.spec(cfg), at, now) }
+    set(context, AlarmLedger.spec(cfg), at, now)
+  }
+
+  /** A light that can't be read came on as [rang]: only the ledger knows its next day. A one-time light is over. */
+  internal fun armNextDay(context: Context, rang: AlarmLedger.Armed) {
+    val now = AlarmLedgerStore.now(context)
+    set(context, rang.spec, nextDay(rang, now), now)
+  }
+
+  /** Its time hasn't passed and this boot has armed it. */
+  private fun stillArmed(context: Context, armed: AlarmLedger.Armed, now: AlarmLedger.Moment): Boolean =
+      armed.atMs > now.wallMs && pi(context, 0L, create = false) != null
+
+  /** When a light that can't be read comes on: now, at the time it was armed for, or (long past) on its next day. */
+  private fun unreadTime(armed: AlarmLedger.Armed, late: Boolean, now: AlarmLedger.Moment): Long? = when {
+    late -> now.wallMs
+    now.wallMs - armed.atMs <= AlarmLedger.LATE_MS -> armed.atMs
+    else -> nextDay(armed, now)
+  }
+
+  /** Null for a one-time light: it has had its day. */
+  private fun nextDay(armed: AlarmLedger.Armed, now: AlarmLedger.Moment): Long? =
+      AlarmLedger.config(armed)?.takeIf { it.days.isNotEmpty() }
+          ?.let { AlarmConfig.nextTrigger(it, Calendar.getInstance().apply { timeInMillis = now.wallMs }) }
+
+  /** Arms the light for [at] in place of what is armed; null only cancels that. */
+  private fun set(context: Context, spec: String, at: Long?, now: AlarmLedger.Moment) {
+    pi(context, 0L, create = false)?.let { alarms(context).cancel(it); it.cancel() }
+    AlarmLedgerStore.edit(context) { it.armedFor(WakeLightState.LEDGER_ID, WakeLightState.LABEL, spec, at, now) }
     if (at == null) return
     val p = pi(context, at, create = true) ?: return
     WakeAlarmClock.set(context, at, p, SunriseSettingsActivity::class.java)

@@ -85,7 +85,8 @@ def run_session(*, serial, scenario_name, builds, options, out_dir, lock, fleetc
         signal.signal(s, _raise_interrupted)
     session = None
     path = None
-    priors = {}  # filled by preflight; restore reads it (music volume, rotation)
+    # Filled by preflight; restore reads it (music volume, rotation).
+    priors = {"test_person": True} if scenario.get("test_person") else {}
     try:
         lock.check()
         preflight(device, priors, log, out_dir)

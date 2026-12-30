@@ -81,7 +81,9 @@ internal object SettingsPageSections {
             section(null, ext("Customize Home…", E.CUSTOMIZE_HOME,
                 "Touch and hold a widget on Home to move, resize or remove it.", "edit layout arrange widgets")),
             section("Layout", rows(IMMORTAL, "tileSize", "showMiniPlayer", "toolsMotion")),
+            section(null, rows("tomorrowcard", "enabled")),
             section(null, rows("noteonhome", "enabled")),
+            section(null, rows("reminderlater", "enabled")),
             section(null, block(B.QUICK_BUTTONS)),
         ),
         P.WIDGETS to listOf(

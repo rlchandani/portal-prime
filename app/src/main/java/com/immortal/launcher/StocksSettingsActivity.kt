@@ -53,7 +53,7 @@ internal fun StocksSettingsContent() {
         ApprovedEditorsCollection("Your stocks", tickers, key = { it }) { ticker ->
             ApprovedEditorsCollectionRow(ticker, onRemove = { removal = ticker })
         }
-        ApprovedEditorsForm(actions = {
+        ApprovedEditorsForm("Add a stock", actions = {
             ApprovedEditorsActions(error = error, onCancel = {
                 manual = ""; error = null; onBack()
             }) {

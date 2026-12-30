@@ -202,7 +202,7 @@ private fun CalendarWeekDay(day: CalendarWeek.Day) {
 
 /** Title, time and place under each other, so a narrow column or large text wraps instead of squeezing. */
 @Composable
-private fun CalendarWeekRow(entry: CalendarWeek.Entry) {
+internal fun CalendarWeekRow(entry: CalendarWeek.Entry) {
   Row(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = entry.spoken }.remoteScrollStop()
       .padding(horizontal = 8.dp, vertical = 8.dp).height(IntrinsicSize.Min),
       horizontalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -219,7 +219,7 @@ private fun CalendarWeekRow(entry: CalendarWeek.Entry) {
 
 /** A row with no action that a TV remote can still stop at: that is what scrolls a long week. Touch never focuses it. */
 @Composable
-private fun Modifier.remoteScrollStop(): Modifier {
+internal fun Modifier.remoteScrollStop(): Modifier {
   val source = remember { MutableInteractionSource() }
   val focused by source.collectIsFocusedAsState()
   val input = LocalInputModeManager.current

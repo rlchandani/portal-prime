@@ -34,6 +34,10 @@ internal class PhotoFrameDashboard(
     private val enabled: () -> Boolean,
     /** The night photo is showing: never pop the bright card over it. */
     private val nightPhoto: () -> Boolean,
+    /** The device calendar's next event; blocking, called on [io]. */
+    private val nextEvent: () -> CalendarEvent? = {
+      if (CalendarHelper.hasPermission(context)) CalendarHelper.upcoming(context).firstOrNull() else null
+    },
 ) {
   var panel: View? = null
     private set
@@ -181,9 +185,7 @@ internal class PhotoFrameDashboard(
       }, 0L)
     }
     io().execute {
-      val ev = runCatching {
-        if (CalendarHelper.hasPermission(context)) CalendarHelper.upcoming(context).firstOrNull() else null
-      }.getOrNull()
+      val ev = runCatching { nextEvent() }.getOrNull()
       post(Runnable {
         if (ev != null) {
           val cal = Calendar.getInstance().apply { timeInMillis = ev.begin }
