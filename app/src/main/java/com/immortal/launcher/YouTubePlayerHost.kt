@@ -77,12 +77,13 @@ internal class YouTubePlayerHost(
   @MainThread
   fun attach(target: ViewGroup) {
     if (released) return
-    val view = web ?: return
     if (container !== target) {
       container?.removeOnLayoutChangeListener(layoutListener)
       container = target
       target.addOnLayoutChangeListener(layoutListener)
     }
+    // Given up: [newPlayer] puts the next one here.
+    val view = web ?: return
     wrapper.baseContext = target.context
     val parent = view.parent as? ViewGroup
     if (parent !== target) {
@@ -118,6 +119,16 @@ internal class YouTubePlayerHost(
   @MainThread fun cuePlaylist(listId: String) = YtPlayerPage.cuePlaylist(listId)?.let(::run)
   /** Player volume 0–100 (the IFrame API's own volume, not the device stream). */
   @MainThread fun setVolume(level: Int) = run(YtPlayerPage.volume(level))
+
+  /** One new player where the last one was given up, because somebody asked for music. Its quick end gives up again. */
+  @MainThread
+  fun newPlayer() {
+    if (released) return
+    Log.i(TAG, "asked for again: new player")
+    destroyWebView()
+    web = createWebView()
+    container?.let(::attach)
+  }
 
   /** Stops the player and destroys the WebView. The host is unusable afterwards. */
   @MainThread

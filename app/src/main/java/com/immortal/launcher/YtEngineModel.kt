@@ -70,6 +70,8 @@ data class YtEngineState(
     val playlistLookup: YtPlaylistLookup? = null,
     /** The moon button's sleep timer; any pause, Clear or Move cancels it (not persisted). */
     val sleep: MusicSleepTimer? = null,
+    /** The player was given up ([YtPlayerEvent.ApiUnavailable]): only somebody asking for music gets a new one. */
+    val playerGone: Boolean = false,
 ) {
   val ready: Boolean get() = status != YtPlayerStatus.NOT_READY
   val isPlaying: Boolean get() = status == YtPlayerStatus.PLAYING || status == YtPlayerStatus.BUFFERING
@@ -166,6 +168,8 @@ sealed interface YtEffect {
   data class Seek(val positionMs: Long) : YtEffect
   data object Stop : YtEffect
   data class CuePlaylist(val listId: String) : YtEffect
+  /** Build a new player in place of the one given up; its Ready then starts the current entry. */
+  data object NewPlayer : YtEffect
   /** Save queue + position so the queue survives process death. */
   data object Persist : YtEffect
 }

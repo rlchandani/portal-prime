@@ -257,6 +257,7 @@ object YouTubeMusicEngine : MusicTransport {
       YtEffect.Stop -> h?.stop()
       is YtEffect.Seek -> h?.seek(effect.positionMs)
       is YtEffect.CuePlaylist -> h?.cuePlaylist(effect.listId)
+      YtEffect.NewPlayer -> h?.newPlayer()
       YtEffect.Persist -> mutableState.value.let { store?.save(it.queue, it.positionMs) }
     }
   }

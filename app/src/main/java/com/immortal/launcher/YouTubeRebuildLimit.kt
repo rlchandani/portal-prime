@@ -8,7 +8,8 @@ package com.immortal.launcher
 
 /**
  * How often a YouTube player whose render process died is built again by itself. Being ready doesn't clear the count: a
- * player that dies on its video is ready each time before it does. Main thread only; times are elapsedRealtime.
+ * player that dies on its video is ready each time before it does. Nor does a person's tap, which gets one player and
+ * no more. Main thread only; times are elapsedRealtime.
  */
 internal class YouTubeRebuildLimit {
   private var rebuilds = 0
