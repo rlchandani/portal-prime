@@ -78,9 +78,10 @@ internal data class HaTileTruth(
 
   /**
    * A second tap while the first is on its way only changes what is wanted; see [answered]. While the tile says
-   * "Sending…" it shows no state to turn round, so a tap then does nothing.
+   * "Sending…" it shows no state to turn round, so a tap then does nothing. [to]: what the person agreed to, where
+   * there was a question.
    */
-  fun tap(id: String, at: Long): HaTileTruth {
+  fun tap(id: String, at: Long, to: Boolean? = null): HaTileTruth {
     val tile = tile(id)
     val tap = tile.tap
     if (waitsLong(tile)) return this
@@ -89,7 +90,7 @@ internal data class HaTileTruth(
           else with(id, tile.copy(tap = tap.copy(want = !tap.want, wantedAt = at), failed = null))
     }
     val shown = tap?.want ?: tile.last?.takeIf { knowsOnOff(it) }?.on
-    val want = if (promisesOnOff(id) && shown != null) !shown else null
+    val want = if (promisesOnOff(id)) to ?: shown?.let { !it } else null
     val now = clock + 1
     return with(id, tile.copy(tap = Tap(now, want, want, sending = true, before = tile.last?.rawState, sentAt = at),
         failed = null, changedAt = now), now)
@@ -97,6 +98,9 @@ internal data class HaTileTruth(
 
   /** The tap being sent for [id], if any. */
   fun sending(id: String): Long? = tiles[id]?.tap?.takeIf { it.sending }?.id
+
+  /** A tap on [id] is on its way, or nobody knows yet what became of it. */
+  fun busy(id: String): Boolean = tiles[id]?.tap?.let { it.sending || it.unsure } == true
 
   /** The state to ask for with the tap being sent; null when there is none to name. */
   fun asked(id: String): Boolean? = tiles[id]?.tap?.sent
@@ -111,9 +115,14 @@ internal data class HaTileTruth(
   fun unsure(id: String, tapId: Long): Boolean = settling(id, tapId) && tiles[id]?.tap?.unsure == true
 
   /** A lock is never opened or closed by a tap on Home; the tile says so. */
-  fun notFromHere(id: String): HaTileTruth {
+  fun notFromHere(id: String): HaTileTruth = untouched(id, Note.NOT_FROM_HERE)
+
+  /** Nothing was sent: Home Assistant didn't say what [id] is or how it stands. */
+  fun noContact(id: String): HaTileTruth = untouched(id, Note.NO_ANSWER)
+
+  private fun untouched(id: String, note: Note): HaTileTruth {
     val now = clock + 1
-    return with(id, tile(id).copy(failed = Failed(now, null, null, Note.NOT_FROM_HERE)), now)
+    return with(id, tile(id).copy(failed = Failed(now, null, null, note)), now)
   }
 
   /** The note on [id], by its tap. */
@@ -288,6 +297,8 @@ internal data class HaTileTruth(
   companion object {
     const val UNKNOWN = "—"
     const val OLD_AFTER_MISSES = 2
+    /** The tile of something kids mode keeps away; the same whatever its state. */
+    val NOT_HERE = View("Not from here", on = false, dim = true, failed = false)
 
     /** Tapping these promises nothing: the tile shows only what was read. */
     private val NEVER_PROMISED = setOf("scene", "cover")
@@ -299,7 +310,7 @@ internal data class HaTileTruth(
     /** By domain alone, so a sensor that can't be read never becomes a switch. */
     fun isReadOnly(id: String): Boolean = HaClient.parseState(JSONObject().put("entity_id", id)).readable
 
-    private fun isCover(id: String) = domain(id) == "cover"
+    fun isCover(id: String) = domain(id) == "cover"
 
     private fun promisesOnOff(id: String) = domain(id) !in NEVER_PROMISED
 
@@ -342,6 +353,8 @@ internal interface HaTileLink {
   suspend fun turn(id: String, on: Boolean): HaReply
   /** Only where the state to ask for is not known. */
   suspend fun toggle(id: String): HaReply
+  /** Opens or closes a cover, as its question said. */
+  suspend fun move(id: String, open: Boolean): HaReply
 }
 
 /** Sends taps and reads, and keeps [truth]. Main thread only. */
@@ -368,7 +381,14 @@ internal class HaTileRunner(
     truth = truth.readAll(started, ids, answers)
   }
 
-  suspend fun tap(id: String) {
+  /** Says for a moment why a tap on [id] did nothing: [kids] mode, or Home Assistant doesn't know its state. */
+  suspend fun refuse(id: String, kids: Boolean) {
+    truth = if (kids) truth.notFromHere(id) else truth.noContact(id)
+    truth.noteId(id)?.let { endNote(id, it) }
+  }
+
+  /** [to]: open or on, where the tap must do just that and not turn round whatever is found; see [HaCardTaps]. */
+  suspend fun tap(id: String, to: Boolean? = null) {
     if (HaTileTruth.isLock(id)) {
       truth = truth.notFromHere(id)
       truth.noteId(id)?.let { endNote(id, it) }
@@ -376,7 +396,7 @@ internal class HaTileRunner(
     }
     tick(id)
     val alreadySending = truth.sending(id) != null
-    truth = truth.tap(id, time())
+    truth = truth.tap(id, time(), to)
     // The tap already on its way picks up the change of mind when it comes back.
     if (alreadySending) return
     val first = truth.sending(id) ?: return
@@ -388,7 +408,7 @@ internal class HaTileRunner(
           tick(id)
         }
       }
-      try { sendAll(id, first) } finally { ticks.cancel() }
+      try { sendAll(id, first, to) } finally { ticks.cancel() }
     }
     if (truth.failed(id, tapId)) endNote(id, tapId)
     if (HaTileTruth.endsByItself(id)) {
@@ -398,10 +418,10 @@ internal class HaTileRunner(
   }
 
   /** Sends the tap [first] and what the person tapped meanwhile; returns the last one sent. */
-  private suspend fun sendAll(id: String, first: Long): Long {
+  private suspend fun sendAll(id: String, first: Long, to: Boolean?): Long {
     var tapId = first
     while (true) {
-      val reply = send(id) // before reading truth: it moves on while this waits
+      val reply = send(id, to) // before reading truth: it moves on while this waits
       tick(id)
       truth = truth.answered(id, tapId, reply, time())
       if (truth.settling(id, tapId)) {
@@ -419,11 +439,12 @@ internal class HaTileRunner(
     look(id, lastLook = false)
   }
 
-  private suspend fun send(id: String): HaReply {
+  private suspend fun send(id: String, to: Boolean?): HaReply {
     val want = truth.asked(id)
     return when {
       HaTileTruth.isScene(id) -> link.runScene(id)
       want != null -> link.turn(id, want)
+      to != null && HaTileTruth.isCover(id) -> link.move(id, to)
       else -> link.toggle(id)
     }
   }

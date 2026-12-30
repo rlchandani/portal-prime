@@ -32,6 +32,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -93,22 +94,46 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
   val tiles = remember {
     HaTileRunner(haRevision, HaCardLink(context.applicationContext), time = { SystemClock.elapsedRealtime() })
   }
+  // The household's Control Center settings: what asks first and what kids mode hides.
+  var settings by remember { mutableStateOf(ControlCenterConfig.load(context)) }
+  OnResume { settings = ControlCenterConfig.load(context) }
+  val taps = remember(tiles) {
+    HaCardTaps(truth = { tiles.truth },
+        rules = {
+          settings = ControlCenterConfig.load(context)
+          HaDashboardGuard.Rules(settings,
+              car = ControlCenter.state(context.applicationContext).value.registry?.tesla ?: CcTeslaIds.NONE)
+        },
+        now = SystemClock::uptimeMillis,
+        onTap = { id, to -> scope.launch { tiles.tap(id, to) } },
+        onRefuse = { id, kids -> scope.launch { tiles.refuse(id, kids) } })
+  }
+  // No answer is no: the screen turned, the screensaver came, or Home shows another tab or widget page.
+  HaQuestionLeaves(taps::dismiss)
+  val inFront = LocalApprovedLauncherPageActive.current && LocalApprovedWidgetPageInput.current
+  LaunchedEffect(taps, inFront) { if (!inFront) taps.dismiss() }
   // The page's own lifecycle stops for another tab or widget page. The host's is watched too (another app, screen
   // off): the page learns of that by composing, which has stopped by then.
   val page = LocalLifecycleOwner.current
   val host = LocalApprovedLauncherHostOwner.current
   DisposableEffect(page, host, tiles) {
-    val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) tiles.hidden() }
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) taps.dismiss()
+      if (event == Lifecycle.Event.ON_STOP) tiles.hidden()
+    }
     val watched = listOfNotNull(page, host).distinct()
     watched.forEach { it.lifecycle.addObserver(observer) }
     onDispose { watched.forEach { it.lifecycle.removeObserver(observer) } }
   }
-  LaunchedEffect(haRevision) { tiles.connectionIs(haRevision) }
+  LaunchedEffect(haRevision) { taps.dismiss(); tiles.connectionIs(haRevision) }
   val ids = remember(entities) { entities.map { it.entityId } }
+  LaunchedEffect(tiles, ids) { taps.dismiss() }
   produceHomeState(Unit, ids, configured, haRevision) {
     tiles.connectionIs(haRevision)
     while (true) {
+      settings = withContext(Dispatchers.IO) { ControlCenterConfig.load(context) }
       tiles.readAll(ids)
+      taps.recheck()
       homeRefreshDelay(30_000L)
     }
   }
@@ -122,6 +147,7 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
       else -> {
         val truth = tiles.truth
         val visiblePairs = remember(entities, maxTileRows) { entities.chunked(2).take(maxTileRows) }
+        taps.question?.let { HaCardQuestion(it, taps) }
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
           // Two tiles per row; row count scales with the widget's height.
           visiblePairs.forEach { pair ->
@@ -139,13 +165,15 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
                       modifier = Modifier.weight(1f).tvFocusableRow { openDashboard() },
                   )
                 } else {
+                  val hidden = HaCardTaps.hidden(id, truth.last(id), settings)
                   HaTile(
                       name = displayName,
-                      view = view,
+                      view = if (hidden) HaTileTruth.NOT_HERE else view,
+                      enabled = !hidden,
                       // Scenes are momentary (no on/off) — a tap just runs them.
                       momentary = HaTileTruth.isScene(id),
                       modifier = Modifier.weight(1f),
-                  ) { scope.launch { tiles.tap(id) } }
+                  ) { taps.tap(id) }
                 }
               }
               if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -154,6 +182,20 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
         }
       }
     }
+  }
+}
+
+/** "Open Back door?" as on the Home Assistant page, in Home's own dialog. No Close button: here that word moves the door. */
+@Composable
+private fun HaCardQuestion(q: HaDashboardGuard.Question, taps: HaCardTaps) {
+  ApprovedHomeDialog(q.title, onDismiss = taps::cancel, closeButton = false, actions = {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+      ApprovedHomeTextButton("Cancel", onClick = taps::cancel)
+      ApprovedHomeTextButton(q.confirm) { taps.confirm(q) }
+    }
+  }) {
+    Text(q.text, color = ApprovedHomePalette.Secondary, fontSize = 23.sp, lineHeight = 32.sp,
+        modifier = Modifier.drawBehind { taps.shown(q) })
   }
 }
 
@@ -176,6 +218,8 @@ internal class HaCardLink(
   override suspend fun turn(id: String, on: Boolean): HaReply = call(id, if (on) "turn_on" else "turn_off")
 
   override suspend fun toggle(id: String): HaReply = call(id, "toggle")
+
+  override suspend fun move(id: String, open: Boolean): HaReply = call(id, if (open) "open_cover" else "close_cover")
 
   private suspend fun call(id: String, service: String): HaReply = withContext(io) {
     if (!HaConfig.isConfigured(context)) return@withContext HaReply.REFUSED
@@ -229,6 +273,7 @@ private fun HaTile(
     view: HaTileTruth.View,
     momentary: Boolean,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onToggle: () -> Unit,
 ) {
   val palette = com.immortal.launcher.ui.theme.LocalApprovedPalette.current
@@ -244,7 +289,8 @@ private fun HaTile(
   // as an object (a lamp, a scene) rather than a labelled button.
   Column(
       modifier = modifier.heightIn(min = 150.dp).clip(RoundedCornerShape(17.dp)).background(bg)
-          .tvFocusableRow { onToggle() }
+          // Switched off, it keeps the tap from the card behind it, which would open the settings.
+          .then(if (enabled) Modifier.tvFocusableRow { onToggle() } else Modifier.blockScrimTaps())
           .padding(20.dp),
       verticalArrangement = Arrangement.SpaceBetween,
   ) {

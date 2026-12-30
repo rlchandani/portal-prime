@@ -53,7 +53,7 @@ import java.util.Locale
 /**
  * A Home dialog card. [actions] stay put below the scrolling [content]; without them everything scrolls together.
  * [onBackOrOutside] answers Back and a tap beside the card; the Close button always calls [onDismiss].
- * [atTop] moves the card to the top edge, out of the keyboard's way.
+ * [atTop] moves the card to the top edge, out of the keyboard's way. Without [closeButton] the [actions] must offer a way out.
  */
 @Composable
 internal fun ApprovedHomeDialog(
@@ -61,6 +61,7 @@ internal fun ApprovedHomeDialog(
     onDismiss: () -> Unit,
     onBackOrOutside: () -> Unit = onDismiss,
     atTop: Boolean = false,
+    closeButton: Boolean = true,
     actions: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -76,14 +77,14 @@ internal fun ApprovedHomeDialog(
     ApprovedHomeSurface(frame, radius = 28.dp) {
       if (actions == null) {
         Column(Modifier.padding(36.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-          HomeDialogHeader(title, onDismiss)
+          HomeDialogHeader(title, onDismiss, closeButton)
           content()
         }
       } else {
         // The Mini turned: a slimmer edge, so the card is short enough to sit above the keyboard.
         Column(Modifier.padding(if (currentLayoutClass().compactLandscape) 24.dp else 36.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)) {
-          HomeDialogHeader(title, onDismiss)
+          HomeDialogHeader(title, onDismiss, closeButton)
           Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
               verticalArrangement = Arrangement.spacedBy(18.dp), content = content)
           actions()
@@ -110,11 +111,11 @@ private fun HomeDialogPlace(atTop: Boolean) {
 }
 
 @Composable
-private fun HomeDialogHeader(title: String, onDismiss: () -> Unit) {
+private fun HomeDialogHeader(title: String, onDismiss: () -> Unit, closeButton: Boolean) {
   Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Text(title, color = ApprovedHomePalette.Text, fontSize = 32.sp, lineHeight = 42.sp,
         fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-    ApprovedHomeTextButton("Close", onClick = onDismiss)
+    if (closeButton) ApprovedHomeTextButton("Close", onClick = onDismiss)
   }
 }
 

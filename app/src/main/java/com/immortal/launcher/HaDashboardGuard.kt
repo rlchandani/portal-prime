@@ -72,7 +72,7 @@ internal object HaDashboardGuard {
    * riskier of the things it can do. Asked with every question on, since a household that wants one tap on the door
    * itself didn't say so for everything that touches it.
    */
-  private fun guarded(d: HaDashboardApi.Detail, car: CcTeslaIds): Boolean =
+  fun guarded(d: HaDashboardApi.Detail, car: CcTeslaIds): Boolean =
       CcPolicy.ask(entity(d), riskyCall(d, car), ControlCenterConfig.Settings()) != CcPolicy.Ask.NONE
 
   private fun riskyCall(d: HaDashboardApi.Detail, car: CcTeslaIds): CcCall = deviceCall(d, Service(d.domain, when (d.domain) {

@@ -150,6 +150,7 @@ class HaCardServerTest {
     override suspend fun runScene(id: String): HaReply { note(); return link.runScene(id) }
     override suspend fun turn(id: String, on: Boolean): HaReply { note(); return link.turn(id, on) }
     override suspend fun toggle(id: String): HaReply { note(); return link.toggle(id) }
+    override suspend fun move(id: String, open: Boolean): HaReply { note(); return link.move(id, open) }
   }
 
   private fun context(url: String): Context {
@@ -208,6 +209,16 @@ class HaCardServerTest {
       assertTrue("$id must go over the open connection", house.reused.single())
     }
   }
+
+  @Test
+  fun `a door that was asked about gets the one service it was asked for, also when the reply is lost`() =
+      onCard("cover.example", "closed") { house, tiles, said ->
+        house.answer = Answer.DROP
+        house.lag = 60_000
+        tiles.tap("cover.example", to = true)
+        assertEquals(listOf("cover/open_cover"), house.posts)
+        assertTrue("$said", "No answer" in said)
+      }
 
   @Test
   fun `an unread lamp gets one toggle, also when the reply is lost`() = onCard(lamp, "unavailable") { house, tiles, _ ->
