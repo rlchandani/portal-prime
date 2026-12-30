@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
+import java.time.Instant
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -95,13 +96,36 @@ internal class TodayCalendarRefreshGate {
   }
 }
 
+/**
+ * The one event a single line shows ("Today" on Home, the split screen). An appointment comes before what lasts for days:
+ *  1. an event of less than a day that is on now (of several, the one that began last), else the first still to begin
+ *     today. A longer one that begins later today is news as well, until it has begun;
+ *  2. else what is on for days, the one that began last;
+ *  3. else the next one.
+ */
+internal object TodayNextEvent {
+  private const val DAY_MS = 24L * 60 * 60 * 1000
+
+  fun of(events: List<CalendarFeed.Event>, nowMillis: Long, timeZone: TimeZone = TimeZone.getDefault()): CalendarFeed.Event? {
+    val zone = timeZone.toZoneId()
+    val tomorrow = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    val (begun, coming) = events.filter { it.endMillis > nowMillis }.partition { it.startMillis <= nowMillis }
+    val next = coming.minByOrNull { it.startMillis }
+    return begun.filterNot(::lastsDays).maxByOrNull { it.startMillis }
+        ?: next?.takeIf { it.startMillis < tomorrow }
+        ?: begun.maxByOrNull { it.startMillis }
+        ?: next
+  }
+
+  private fun lastsDays(event: CalendarFeed.Event): Boolean = event.allDay || event.endMillis - event.startMillis >= DAY_MS
+}
+
 internal fun prepareTodayCalendarState(
     url: String?, result: CalendarFeed.Result, nowMillis: Long, use24: Boolean,
     timeZone: TimeZone = TimeZone.getDefault(), locale: Locale = Locale.getDefault(),
 ): TodayCalendarState {
   if (url.isNullOrBlank()) return TodayCalendarState(url)
-  val next = result.events.asSequence().filter { it.endMillis > nowMillis }.minByOrNull { it.startMillis }
-      ?.let(WhosThereContent::forShared)
+  val next = TodayNextEvent.of(result.events, nowMillis, timeZone)?.let(WhosThereContent::forShared)
   if (next == null) return TodayCalendarState(url, unavailable = result.unavailable)
   fun day(millis: Long) = Calendar.getInstance(timeZone, locale).apply {
     timeInMillis = millis

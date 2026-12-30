@@ -108,7 +108,7 @@ internal suspend fun <T : Any> MutableState<HomeWeatherKeep<T>?>.keepHomeWeather
 }
 
 /** [wait], cut short when [returns] is no longer [seen]; true when it was. */
-private suspend fun untilNetworkReturns(returns: StateFlow<Int>, seen: Int, wait: suspend () -> Unit): Boolean = coroutineScope {
+internal suspend fun untilNetworkReturns(returns: StateFlow<Int>, seen: Int, wait: suspend () -> Unit): Boolean = coroutineScope {
   if (returns.value != seen) return@coroutineScope true
   val waiting = launch(start = CoroutineStart.UNDISPATCHED) { wait() }
   if (!waiting.isActive) return@coroutineScope false

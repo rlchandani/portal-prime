@@ -83,6 +83,7 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
   val calendarRead by produceHomeCalendar(TodayCalendarRead(), calendarUrl, zoneId, calendarRefresh.revision,
       none = { calendarRefresh.consume(it); TodayCalendarRead(it) },
       reading = { held, source -> (if (held.url == source) held else TodayCalendarRead(source)).copy(refreshing = true) },
+      failed = { it.result.unavailable },
   ) { source, _ ->
     val forceRefresh = calendarRefresh.consume(source)
     withContext(Dispatchers.IO) {
