@@ -47,6 +47,10 @@ internal object WhosThereStore {
   val auditState: StateFlow<List<AuditEvent>> = audit.asStateFlow()
   val loaded: StateFlow<Boolean> = loadedFlow.asStateFlow()
 
+  /** The names set up here; null while they aren't read yet or couldn't be, which is not the same as nobody. */
+  fun knownNames(): List<String>? =
+      if (loadedFlow.value && mutableLoadProblem.value == null) householdState.value.people.map { it.name } else null
+
   fun init(context: Context) {
     if (app != null) return
     app = context.applicationContext

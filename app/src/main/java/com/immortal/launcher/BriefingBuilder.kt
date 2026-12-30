@@ -38,12 +38,13 @@ internal object BriefingBuilder {
     )
   }
 
-  /** Events still to come or under way today, soonest first, at most [MAX_EVENTS]. */
+  /** Events still to come or under way today, soonest first, at most [MAX_EVENTS]; private ones without their title. */
   fun todaysEvents(events: List<CalendarFeed.Event>, inputs: BriefingInputs): List<CalendarFeed.Event> {
     val endOfDay = endOfDay(inputs)
     return events.filter { it.endMillis > inputs.nowMs && it.startMillis < endOfDay }
         .sortedWith(compareBy<CalendarFeed.Event> { !it.allDay }.thenBy { it.startMillis })
         .take(MAX_EVENTS)
+        .map(WhosThereContent::forShared)
   }
 
   /** Local midnight at the end of [BriefingInputs.nowMs]'s day. */

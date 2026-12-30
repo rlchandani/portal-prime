@@ -47,6 +47,7 @@ internal object HomePresentationCalendar {
     return events.asSequence()
         .filter { it.startMillis < starts[3] && isUpcoming(it, nowMillis) }
         .sortedBy { it.startMillis }
+        .map(WhosThereContent::forShared) // before the key too: it holds the title and the place
         .map { event ->
           val label = when {
             event.startMillis < starts[1] -> "Today"
