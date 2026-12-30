@@ -65,7 +65,7 @@ class SavedRowsTest {
   @Test fun `a start with an unreadable timer list keeps the text and logs it once`() {
     val store = Store("immortal_timers", "timers", "not-json")
     store.logged { log ->
-      repeat(3) { TimerConfig.rearmAll(store.context, dropExpired = false) }
+      repeat(3) { TimerConfig.rearmAll(store.context) }
       assertEquals("not-json", store.aside())
       assertEquals("not-json", store.saved())
       assertEquals(1, log.size)

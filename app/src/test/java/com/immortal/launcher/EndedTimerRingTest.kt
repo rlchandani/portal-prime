@@ -42,7 +42,7 @@ class EndedTimerRingTest {
     assertTrue(SharedTimers.onAlarm(context, pasta.id))
     note(pasta)
     ringsOut(pasta.id)
-    EndedTimers.clockSet(context, listOf(pasta), TimerPortal.SELF, nowMs, elapsedMs = 6_000L)
+    EndedTimers.clockSet(context, listOf(pasta), TimerPortal.SELF, emptySet(), elapsedMs = 6_000L)
     assertTrue(told().isEmpty())
   }
 

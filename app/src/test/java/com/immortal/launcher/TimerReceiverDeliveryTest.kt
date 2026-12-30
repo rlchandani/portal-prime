@@ -195,10 +195,10 @@ class TimerReceiverDeliveryTest {
   }
 
   private companion object {
-    // Literal past/future deadlines keep receiver tests independent of millisecond timing.
+    // Due a second ago: long past ones no longer ring (TimerClockTest).
     // Exact-deadline eligibility belongs in consumeDue tests with an explicit clock value.
-    const val DUE_AND_KEEP = """[
-      {"id":"due","label":"Pasta","dur":1000,"end":1},
+    val DUE_AND_KEEP = """[
+      {"id":"due","label":"Pasta","dur":1000,"end":${System.currentTimeMillis() - 1_000L}},
       {"id":"keep","label":"Tea","dur":60000,"end":4102444800000}
     ]"""
     const val FUTURE_AND_KEEP = """[

@@ -200,34 +200,21 @@ internal class MemoryRuntime(
 
   /**
    * "Forget all" on the screen: everything about [scope] (its profile, Recent topics, usage counts and what was done
-   * with its suggestions), at once. Its pause setting goes with it. What stays is only the tombstone
-   * ([MemoryLearner.forgotAll]), so every other Portal forgets the same when it syncs. True when it is all written.
+   * with its suggestions). Its pause setting goes with it. What stays is only the tombstone ([MemoryLearner.forgotAll]),
+   * so every other Portal forgets the same when it syncs. Gone from memory at once, as this is for the main thread, but
+   * from the disk only with the [flush] that must follow on another.
    */
-  fun forgetScope(scope: MemoryScope): Boolean {
-    val saved = synchronized(writing) {
-      synchronized(lock) { drop(scope) }
-      writeChanged()
+  fun forgetScopeInMemory(scope: MemoryScope) {
+    synchronized(lock) {
+      val atMs = now()
+      profiles = profiles + (scope to MemoryLearner.forgotAll(scope, atMs))
+      unread = unread - scope // whatever the file has is to go
+      dirty = dirty + scope
+      removals = removals.withProfile(scope, atMs)
+      wipeCounts(scope)
     }
     revisions.value++
-    if (saved) profilesSaved()
-    return synchronized(lock) { !removals.concerns(scope) }
-  }
-
-  /** [forgetScope] for the main thread: gone from memory at once, but on disk only after the [flush] that must follow. */
-  fun forgetScopeInMemory(scope: MemoryScope) {
-    synchronized(lock) { drop(scope) }
-    revisions.value++
     scheduleWrite()
-  }
-
-  /** Under [lock]. */
-  private fun drop(scope: MemoryScope) {
-    val atMs = now()
-    profiles = profiles + (scope to MemoryLearner.forgotAll(scope, atMs))
-    unread = unread - scope // whatever the file has is to go
-    dirty = dirty + scope
-    removals = removals.withProfile(scope, atMs)
-    wipeCounts(scope)
   }
 
   /**
