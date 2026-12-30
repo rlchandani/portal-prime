@@ -76,15 +76,18 @@ class SealedRestoreTest(unittest.TestCase):
                 "FAKE_ADB_CALLS": str(self.root / "adb-calls.jsonl"),
                 "FAKE_ADB_PORTS": json.dumps({s: p.port for s, p in getattr(self, "portals", {}).items()})}
 
-    def snapshot(self, serial):
-        directory = self.kit / "backups" / serial / "snap"
+    def snapshot(self, serial, name="snap"):
+        directory = self.kit / "backups" / serial / name
         directory.mkdir(parents=True)
         (directory / "registry.json").write_text(json.dumps({"serial": serial, "token": "old"}))
         result = subprocess.run([sys.executable, str(self.kit / "fleet-backup-seal.py"), "export",
                                  str(self.registry / (serial + ".json")), str(directory)],
                                 env=self.env(), capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
-        (directory.parent / "latest").symlink_to("snap")
+        self.exported = result.stdout + result.stderr
+        latest = directory.parent / "latest"
+        latest.unlink(missing_ok=True)
+        latest.symlink_to(name)
         self.portals[serial].calls.clear()
         return directory
 
@@ -116,6 +119,61 @@ class SealedRestoreTest(unittest.TestCase):
         self.assertIn("restored 4 preference files", output)
         self.assertIn("reboot the Portal", output)
         self.assertEqual(portal.calls, [("/backup/import", "begin"), ("/backup/import", "apply")])
+
+    def test_entries_other_portals_may_change_again_are_told(self):
+        portal = self.portals[SERIAL]
+        portal.created_at = int(time.time() * 1000)
+        self.snapshot(SERIAL, "fresh")
+        code, output = self.restore(SERIAL, "--prefs")
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("since the backup", output)
+        self.assertNotIn("days old", output)
+        portal.newer_elsewhere = 4
+        time.sleep(2)  # the routes' minimum gap
+        code, output = self.restore(SERIAL, "--prefs")
+        self.assertEqual(code, 0, output)
+        self.assertIn("4 entries were changed or deleted since the backup; other Portals may change or delete them again", output)
+
+    def test_an_old_backup_says_that_deleted_entries_come_back_everywhere(self):
+        portal = self.portals[SERIAL]
+        portal.files["files/household_reminders.json"] = base64.b64encode(b"{}").decode()
+        for days, told in ((40, "(household list: 30 days)"), (50, "(household list: 30 days, reminders: 45 days)")):
+            portal.created_at = int(time.time() * 1000) - days * 24 * 60 * 60 * 1000 - 60_000
+            time.sleep(2)
+            self.snapshot(SERIAL, "old-%d" % days)
+            code, output = self.restore(SERIAL, "--prefs")
+            self.assertEqual(code, 0, output)
+            self.assertIn("this backup is %d days old" % days, output)
+            self.assertIn(told, output)
+            self.assertIn("comes back on every Portal", output)
+
+    def test_a_dropped_connection_asks_to_run_it_again(self):
+        portal = self.change_portal()
+        portal.drop_apply = True
+        code, output = self.restore(SERIAL, "--prefs")
+        self.assertNotEqual(code, 0)
+        self.assertIn("may or may not have finished; run it again", output)
+        self.assertNotIn("could not reach", output)
+        portal.drop_apply = False
+        time.sleep(2)
+        code, output = self.restore(SERIAL, "--prefs")
+        self.assertEqual(code, 0, output)
+
+    def test_a_restore_that_could_not_be_undone_asks_to_run_it_again(self):
+        portal = self.change_portal()
+        portal.apply = lambda body: (500, {"ok": False, "error": "restore_incomplete"})
+        code, output = self.restore(SERIAL, "--prefs")
+        self.assertNotEqual(code, 0)
+        self.assertIn("could not be undone completely", output)
+        self.assertIn("run it again", output)
+
+    def test_a_list_left_out_of_the_backup_is_named(self):
+        self.assertNotIn("can't be read", self.exported)
+        self.portals[SERIAL].unreadable = ["files/household_list.json", "files/unknown\nname"]
+        time.sleep(2)
+        self.snapshot(SERIAL, "partial")
+        self.assertIn("warning: the household list on this Portal can't be read, so this backup has none", self.exported)
+        self.assertNotIn("unknown", self.exported)
 
     def test_a_rate_limited_step_is_retried_after_its_wait(self):
         portal = self.change_portal()

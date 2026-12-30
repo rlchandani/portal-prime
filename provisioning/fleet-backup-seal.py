@@ -56,11 +56,23 @@ HEX_ID = re.compile(r"[0-9a-f]{16}|[0-9a-f]{32}", re.ASCII)
 SERIAL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*", re.ASCII)
 PACKAGES = ("com.immortal.launcher", "com.immortal.launcher.debug")
 CONFIRM_ACTION = "com.immortal.launcher.action.CONFIRM_BACKUP_KEY"
+DAY_MS = 24 * 60 * 60 * 1000
+# The files a restore puts back into the household's shared lists: their name, and how many days
+# the Portals remember a deletion in them (HouseholdListOps, ReminderLimits; chores have no limit in days).
+SHARED = {
+    "files/household_chores.json": ("chores", None),
+    "files/household_list.json": ("household list", 30),
+    "files/household_reminders.json": ("reminders", 45),
+}
 FORGET_ACTION = "com.immortal.launcher.action.FORGET_BACKUP_KEY"
 
 
 class Failure(Exception):
     """A failure whose message is safe to print (no secrets, no device content)."""
+
+
+class Unreachable(Failure):
+    """No complete reply came: the Portal may or may not have done what was asked."""
 
 
 def emit(text, stream):
@@ -259,7 +271,7 @@ class Portal:
             data = response.read(MAX_REPLY_BYTES + 1)
             status = response.status
         except (OSError, http.client.HTTPException):
-            raise Failure("could not reach the Portal's fleet agent")
+            raise Unreachable("could not reach the Portal's fleet agent")
         finally:
             connection.close()
         if len(data) > MAX_REPLY_BYTES:
@@ -447,6 +459,10 @@ def export(registry_path, directory):
         "versionCode": header.get("versionCode"), "summary": summary, "backup": value["backup"],
     })
     say("  sealed export: " + describe(summary))
+    counts = value.get("summary") if isinstance(value.get("summary"), dict) else {}
+    left_out = counts.get("unreadable") if isinstance(counts.get("unreadable"), list) else []
+    for name in [SHARED[path][0] for path in SHARED if path in left_out]:
+        complain("  warning: the %s on this Portal can't be read, so this backup has none" % name)
 
 
 def inspect(directory):
@@ -457,6 +473,21 @@ def inspect(directory):
         snapshot["serial"] if SERIAL.fullmatch(snapshot["serial"]) else "unknown",
         snapshot.get("keyId") if isinstance(snapshot.get("keyId"), str) and HEX_ID.fullmatch(snapshot["keyId"]) else "unknown",
         describe(summary)))
+
+
+def later_changes(newer, files, created_ms, now_ms):
+    """What the other Portals may still do to restored entries, in one line; None when nothing is to be said."""
+    parts = []
+    if type(newer) is int and newer > 0:
+        parts.append("%d %s changed or deleted since the backup; other Portals may change or delete %s again"
+                     % ((newer, "entry was", "it") if newer == 1 else (newer, "entries were", "them")))
+    age = (now_ms - created_ms) // DAY_MS if type(created_ms) is int else 0
+    old = ["%s: %d days" % (name, days) for path, (name, days) in SHARED.items()
+           if days is not None and path in files and age > days]
+    if old:
+        parts.append("this backup is %d days old, so what was deleted longer ago than the Portals remember (%s) "
+                     "comes back on every Portal" % (age, ", ".join(old)))
+    return "; ".join(parts) or None
 
 
 def import_backup(registry_path, directory, cross_device, same_serial, dry_run):
@@ -482,9 +513,16 @@ def import_backup(registry_path, directory, cross_device, same_serial, dry_run):
         raise Failure("the Portal sent an invalid import key")
     backup = dict(snapshot["backup"], wrappedKey=b64(one_time.encrypt(data_key, oaep)))
     del data_key
-    status, value = portal.call("POST", "/backup/import", {
-        "op": "apply", "session": value["session"], "backup": backup,
-        "crossDevice": bool(cross_device), "sameSerial": bool(same_serial), "dryRun": bool(dry_run)})
+    try:
+        status, value = portal.call("POST", "/backup/import", {
+            "op": "apply", "session": value["session"], "backup": backup,
+            "crossDevice": bool(cross_device), "sameSerial": bool(same_serial), "dryRun": bool(dry_run)})
+    except Unreachable:
+        raise Failure("the connection to the Portal dropped during the restore, so it may or may not have "
+                      "finished; run it again")
+    if value.get("error") == "restore_incomplete":
+        raise Failure("the restore failed on the Portal and could not be undone completely, so some of it is "
+                      "restored and some is not; run it again")
     if status == 409 and value.get("error") == "different_device":
         raise Failure("the Portal's app identity differs from the backup's (a reinstall with another "
                       "signing key changes it). This snapshot has the same serial; if this really is "
@@ -500,6 +538,10 @@ def import_backup(registry_path, directory, cross_device, same_serial, dry_run):
     say("  %s %d preference files (%d values), %d data files, %d household settings%s" % (
         verb, counts["prefFiles"], counts["prefValues"], len(files), counts["householdSettings"],
         " (cross-device: device-local and secret items skipped)" if cross_device else ""))
+    note = None if dry_run else later_changes(value.get("newerElsewhere"), files,
+                                              parts["headerJson"].get("createdAt"), int(time.time() * 1000))
+    if note:
+        say("  " + note)
     if not dry_run and value.get("rebootRecommended") is True:
         say("  reboot the Portal to finish (some screens read their settings at start)")
     return summary

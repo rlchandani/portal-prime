@@ -59,6 +59,10 @@ class FakeSealedPortal:
         self.sessions = {}
         self.calls = []
         self.override = {}  # path -> (status, body): a canned reply
+        self.created_at = 1763600000000
+        self.unreadable = []  # data files the export leaves out and names
+        self.newer_elsewhere = 0
+        self.drop_apply = False  # apply, then close the connection without an answer
         self.tamper_export = False
         self.export_key = None  # seal exports to this public key instead of the enrolled one
         self.last_call = {}  # (path, method, op) -> time, for the agent's per-route minimum gap
@@ -102,6 +106,9 @@ class FakeSealedPortal:
                     status, reply = portal.override[self.path]
                 else:
                     status, reply = portal.route(method, self.path, body)
+                if portal.drop_apply and isinstance(body, dict) and body.get("op") == "apply":
+                    self.close_connection = True
+                    return
                 data = json.dumps(reply).encode() if not isinstance(reply, bytes) else reply
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
@@ -169,14 +176,14 @@ class FakeSealedPortal:
         return 404, {"ok": False, "error": "not_found"}
 
     def archive(self):
-        return {"format": "hearthpane-backup", "version": 1, "device": self.device, "createdAt": 1763600000000,
+        return {"format": "hearthpane-backup", "version": 1, "device": self.device, "createdAt": self.created_at,
                 "app": {"versionCode": 269, "versionName": "1.275"}, "prefs": self.prefs,
                 "files": self.files, "household": self.household}
 
     def export(self):
         recipient = self.export_key or serialization.load_der_public_key(self.enrolled)
         header = json.dumps({"format": "hearthpane-sealed-backup", "version": 1, "alg": "RSA-OAEP-256/A256GCM/gzip",
-                             "keyId": key_id(self.enrolled), "device": self.device, "createdAt": 1763600000000,
+                             "keyId": key_id(self.enrolled), "device": self.device, "createdAt": self.created_at,
                              "versionCode": 269}).encode()
         data_key, nonce = os.urandom(32), os.urandom(12)
         ciphertext = bytearray(AESGCM(data_key).encrypt(nonce, gzip.compress(json.dumps(self.archive()).encode()), header))
@@ -187,7 +194,8 @@ class FakeSealedPortal:
                     "ciphertext": b64(bytes(ciphertext))}
         return {"ok": True, "keyId": key_id(self.enrolled), "device": self.device, "backup": envelope,
                 "summary": {"prefFiles": len(self.prefs), "dataFiles": len(self.files),
-                            "householdSettings": len(self.household)}}
+                            "householdSettings": len(self.household),
+                            **({"unreadable": self.unreadable} if self.unreadable else {})}}
 
     def apply(self, body):
         private = self.sessions.pop(body.get("session"), None)
@@ -215,7 +223,7 @@ class FakeSealedPortal:
         self.files.update(files)
         if household:
             self.applied_household.append(household)
-        return 200, dict(reply, dryRun=False, rebootRecommended=True,
+        return 200, dict(reply, dryRun=False, rebootRecommended=True, newerElsewhere=self.newer_elsewhere,
                          applied={"prefFiles": len(prefs), "dataFiles": len(files), "householdSettings": len(household)})
 
 
