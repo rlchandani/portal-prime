@@ -6,6 +6,9 @@
  */
 package com.immortal.launcher
 
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.util.TimeZone
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -18,6 +21,10 @@ class MusicHistoryTest {
   private fun id(n: Int) = "vid" + n.toString().padStart(8, '0')
   private fun play(n: Int, at: Long, room: String = "Living Area", title: String = "Song $n") =
       MusicPlay(id(n), title, "Artist $n", "https://i.ytimg.com/vi/${id(n)}/hqdefault.jpg", at, room)
+
+  private val newYork = TimeZone.getTimeZone("America/New_York")
+  private fun at(local: String) = LocalDateTime.parse(local).atZone(ZoneId.of("America/New_York")).toInstant().toEpochMilli()
+  private fun ago(played: String, now: String) = MusicHistory.ago(at(played), at(now), newYork)
 
   @Test fun recordKeepsNewestFirst() {
     val history = MusicHistory.record(MusicHistory.record(emptyList(), play(1, 1_000)), play(2, 2_000))
@@ -78,15 +85,52 @@ class MusicHistoryTest {
   }
 
   @Test fun agoReadsNaturally() {
-    val now = 10L * 24 * 60 * minute
+    val now = at("2026-12-09T12:00")
     assertEquals("just now", MusicHistory.ago(now - 30_000, now))
     assertEquals("just now", MusicHistory.ago(now + minute, now))
     assertEquals("5 min ago", MusicHistory.ago(now - 5 * minute, now))
     assertEquals("2 h ago", MusicHistory.ago(now - 150 * minute, now))
-    assertEquals("yesterday", MusicHistory.ago(now - 30 * 60 * minute, now))
-    assertEquals("3 days ago", MusicHistory.ago(now - 3 * 24 * 60 * minute, now))
+    assertEquals("yesterday", MusicHistory.ago(now - 30 * 60 * minute, now, newYork))
+    assertEquals("3 days ago", MusicHistory.ago(now - 3 * 24 * 60 * minute, now, newYork))
     assertEquals("Living Area · 2 h ago", MusicHistory.where(play(1, now - 120 * minute), now))
     assertEquals("5 min ago", MusicHistory.where(play(1, now - 5 * minute, room = ""), now))
+  }
+
+  @Test fun fromADayOnItCountsMidnightsNotHours() {
+    // Monday 8 PM on Wednesday 9 AM: 37 hours, two midnights.
+    assertEquals("2 days ago", ago("2026-12-07T20:00", "2026-12-09T09:00"))
+    // 30 hours over one midnight, and over two.
+    assertEquals("yesterday", ago("2026-12-08T09:00", "2026-12-09T15:00"))
+    assertEquals("2 days ago", ago("2026-12-07T23:00", "2026-12-09T05:00"))
+    // Nearly 48 hours over one midnight, then the next midnight passes.
+    assertEquals("yesterday", ago("2026-12-08T00:01", "2026-12-09T23:59"))
+    assertEquals("2 days ago", ago("2026-12-08T00:01", "2026-12-10T00:00"))
+    assertEquals("Kitchen · 2 days ago", MusicHistory.where(
+        play(1, at("2026-12-07T20:00"), room = "Kitchen"), at("2026-12-09T09:00"), newYork))
+  }
+
+  @Test fun belowADayItStaysHoursEvenOverMidnight() {
+    assertEquals("9 h ago", ago("2026-12-08T23:00", "2026-12-09T08:00"))
+    assertEquals("23 h ago", ago("2026-12-08T12:00", "2026-12-09T11:59"))
+    assertEquals("yesterday", ago("2026-12-08T12:00", "2026-12-09T12:00"))
+  }
+
+  @Test fun daysFollowTheGivenTimeZone() {
+    val played = at("2026-12-07T20:00")
+    val now = at("2026-12-09T09:00")
+    assertEquals("2 days ago", MusicHistory.ago(played, now, newYork))
+    // The same 37 hours in Tokyo: Tuesday 10 AM to Wednesday 11 PM.
+    assertEquals("yesterday", MusicHistory.ago(played, now, TimeZone.getTimeZone("Asia/Tokyo")))
+  }
+
+  @Test fun clockChangesDoNotMoveTheDay() {
+    // 8 March 2026 has 23 hours: 47.5 hours over two midnights, and 71 hours over three.
+    assertEquals("2 days ago", ago("2026-03-07T12:00", "2026-03-09T12:30"))
+    assertEquals("3 days ago", ago("2026-03-06T12:00", "2026-03-09T12:00"))
+    // 1 November 2026 has 25 hours: 48.5 hours over one midnight.
+    assertEquals("yesterday", ago("2026-10-31T00:10", "2026-11-01T23:40"))
+    // More than 24 hours inside that one day.
+    assertEquals("yesterday", ago("2026-11-01T00:10", "2026-11-01T23:40"))
   }
 
   @Test fun detectorCountsTheRealSongOnceAndNeverAnAd() {
