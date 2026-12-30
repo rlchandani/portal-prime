@@ -6,10 +6,16 @@
  */
 package com.immortal.launcher
 
+import android.text.format.DateFormat
+import android.view.View
+import android.view.ViewPropertyAnimator
+import android.widget.TextView
+import java.util.concurrent.Executor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.Mockito
 
 /** The ambient dashboard's arrangement per window class, and the shipped line gaps it now applies. */
 class PhotoFrameDashboardLayoutTest {
@@ -27,6 +33,35 @@ class PhotoFrameDashboardLayoutTest {
     assertFalse(a.centred); assertFalse(a.columns)
     assertEquals(56, a.sideDp); assertEquals(168f, a.clockSp, 0f); assertEquals(560, a.quoteMaxDp)
     assertEquals(48, a.infoTopDp)
+  }
+
+  @Test fun theNextLineKeepsOnlyTheTimeOfAPrivateEvent() {
+    assertEquals("Next: 9:00 AM · Private", PhotoFrameDashboard.nextLine("9:00 AM", "🔒 Surprise"))
+    assertEquals("Next: 9:00 AM · Dentist", PhotoFrameDashboard.nextLine("9:00 AM", "Dentist"))
+  }
+
+  /** The real card coming up: what it writes for a private device event. */
+  @Test fun theCardItselfNeverWritesAPrivateTitle() {
+    val work = ArrayList<Runnable>()
+    val event = CalendarEvent(1L, "Private: surprise", 1_794_899_100_000L, 1_794_902_700_000L, false, "Town hall")
+    val card = PhotoFrameDashboard(PrefsPortal().context, Mockito.mock(PhotoFrameViews::class.java), io = { Executor { work += it } },
+        post = { r, delay -> if (delay == 0L) r.run() }, enabled = { true }, nightPhoto = { false }, nextEvent = { event })
+    fun set(name: String, value: Any) =
+        PhotoFrameDashboard::class.java.getDeclaredField(name).apply { isAccessible = true }.set(card, value)
+    val line = Mockito.mock(TextView::class.java)
+    listOf("dashClock", "dashDate", "dashWeather", "dashAlmanac").forEach { set(it, Mockito.mock(TextView::class.java)) }
+    set("dashEvent", line)
+    set("laidOut", LayoutClass.LARGE)
+    val animator = Mockito.mock(ViewPropertyAnimator::class.java, Mockito.RETURNS_SELF)
+    set("panel", Mockito.mock(View::class.java).also { Mockito.`when`(it.animate()).thenReturn(animator) })
+    Mockito.mockStatic(DateFormat::class.java).use { formats ->
+      formats.`when`<String> { DateFormat.getBestDateTimePattern(Mockito.any(), Mockito.anyString()) }.thenReturn("EEEE, MMMM d") // the real one: DateFormatter keeps it for this thread
+      card.cycle.run()
+      work.last().run() // the event's read; the one before it is the almanac's
+    }
+    val written = Mockito.mockingDetails(line).invocations.filter { it.method.name == "setText" }.map { it.arguments[0].toString() }
+    assertEquals(1, written.size)
+    assertTrue(written.single(), written.single().startsWith("Next: ") && written.single().endsWith(" · Private"))
   }
 
   @Test fun miniTurnedIsTwoColumns() {

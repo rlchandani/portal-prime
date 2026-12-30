@@ -83,6 +83,7 @@ internal fun prepareTodayCalendarState(
 ): TodayCalendarState {
   if (url.isNullOrBlank()) return TodayCalendarState(url)
   val next = result.events.asSequence().filter { it.endMillis > nowMillis }.minByOrNull { it.startMillis }
+      ?.let(WhosThereContent::forShared)
   if (next == null) return TodayCalendarState(url, unavailable = result.unavailable)
   fun day(millis: Long) = Calendar.getInstance(timeZone, locale).apply {
     timeInMillis = millis
