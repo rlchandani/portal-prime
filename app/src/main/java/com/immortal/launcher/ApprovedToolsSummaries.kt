@@ -32,7 +32,7 @@ internal object ApprovedToolsSummaries {
             "countdowns" to summary {
                 val today = Calendar.getInstance().apply { timeInMillis = nowMillis }
                 val next = CountdownConfig.load(context).mapNotNull { e ->
-                    CountdownDates.daysUntil(e.month, e.day, e.year, today)?.let { e.label to it }
+                    CountdownDates.daysUntil(e.month, e.day, e.year, today)?.let { WhosThereContent.sharedTitle(e.label) to it }
                 }.filter { it.second >= 0 }.minByOrNull { it.second }
                 ToolsSummaryText.countdown(next?.first, next?.second)
             },
