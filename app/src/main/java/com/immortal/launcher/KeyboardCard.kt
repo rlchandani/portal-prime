@@ -20,6 +20,7 @@ import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
@@ -73,8 +74,12 @@ internal class KeyboardCard {
   fun watching(): Modifier {
     val input = LocalInputModeManager.current
     return Modifier.onFocusChanged { focused(it.hasFocus, input.inputMode == InputMode.Touch) }
-        .onPreInterceptKeyBeforeSoftKeyboard { it.key == Key.Back && backBeforeKeyboard(it.type == KeyEventType.KeyUp) }
+        .onPreInterceptKeyBeforeSoftKeyboard { keyBeforeKeyboard(it) }
   }
+
+  /** Only Back is kept from the keyboard. */
+  internal fun keyBeforeKeyboard(event: KeyEvent): Boolean =
+      event.key == Key.Back && backBeforeKeyboard(event.type == KeyEventType.KeyUp)
 
   companion object {
     /** The keyboard leaves about this much of the screen: 325 dp on the Portal Mini turned, as the custom timer has. */
