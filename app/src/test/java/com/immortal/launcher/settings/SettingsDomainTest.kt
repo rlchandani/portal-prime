@@ -628,6 +628,8 @@ class SettingsDomainTest {
             "TomorrowCardConfig",
             // ReminderLaterSettings.domain (Settings › Home Screen › Later buttons on a due reminder).
             "ReminderLaterConfig",
+            // TimerFavouritesSettings.domain (Settings › Home Screen › Timers you use often).
+            "TimerFavouritesConfig",
             // BriefingSettings.domain (Settings › Alarms & Wake › Morning briefing).
             "BriefingConfig",
             // DoorbellSettings.domain (Settings › Home Assistant › Doorbell).

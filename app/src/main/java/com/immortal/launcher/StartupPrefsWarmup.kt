@@ -57,6 +57,8 @@ internal object StartupPrefsWarmup {
       "immortal_tomorrow_card",
       // The banner of a due reminder reads it when it appears, on the main thread.
       "immortal_reminder_later",
+      // The Timers card on Home reads its switch and its own buttons in the first frame.
+      "immortal_timer_favourites",
   )
 
   @Volatile private var started = false
