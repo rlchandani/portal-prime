@@ -53,6 +53,14 @@ class TodayCalendarStateTest {
     val e = event("2026-10-18T23:00:00Z", "2026-10-19T09:00:00Z")
     assertEquals("Until Tomorrow · 09:00", state(e).detail)
   }
+  @Test fun privateEventKeepsItsTimeButNotItsTitleOrPlace() {
+    val secret = event("2026-10-18T09:00:00Z", "2026-10-18T10:00:00Z").copy(title = "Private: surprise", location = "Town hall")
+    val s = state(secret)
+    assertEquals("Private", s.event?.title)
+    assertEquals("Today · 09:00", s.kicker)
+    assertEquals("Until 10:00", s.detail)
+    assertFalse(s.toString(), "surprise" in s.toString() || "Town hall" in s.toString())
+  }
   @Test fun unavailableEmptyFeedDoesNotClaimNothingIsScheduled() {
     val s = state(null, unavailable = true)
     assertTrue(s.unavailable)

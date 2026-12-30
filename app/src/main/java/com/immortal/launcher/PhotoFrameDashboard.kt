@@ -34,6 +34,10 @@ internal class PhotoFrameDashboard(
     private val enabled: () -> Boolean,
     /** The night photo is showing: never pop the bright card over it. */
     private val nightPhoto: () -> Boolean,
+    /** The device calendar's next event; blocking, called on [io]. */
+    private val nextEvent: () -> CalendarEvent? = {
+      if (CalendarHelper.hasPermission(context)) CalendarHelper.upcoming(context).firstOrNull() else null
+    },
 ) {
   var panel: View? = null
     private set
@@ -181,9 +185,7 @@ internal class PhotoFrameDashboard(
       }, 0L)
     }
     io().execute {
-      val ev = runCatching {
-        if (CalendarHelper.hasPermission(context)) CalendarHelper.upcoming(context).firstOrNull() else null
-      }.getOrNull()
+      val ev = runCatching { nextEvent() }.getOrNull()
       post(Runnable {
         if (ev != null) {
           val cal = Calendar.getInstance().apply { timeInMillis = ev.begin }
@@ -191,7 +193,7 @@ internal class PhotoFrameDashboard(
               if (ev.allDay) SimpleDateFormat("MMM d", Locale.getDefault()).format(cal.time)
               else SimpleDateFormat(if (ImmortalSettings.use24HourClock(context)) "HH:mm" else "h:mm a",
                   Locale.getDefault()).format(cal.time)
-          dashEvent.text = "Next: $whenStr · ${ev.title}"
+          dashEvent.text = nextLine(whenStr, ev.title)
           if (visible) dashEvent.visibility = View.VISIBLE
         }
       }, 0L)
@@ -216,6 +218,9 @@ internal class PhotoFrameDashboard(
   )
 
   companion object {
+    /** The next-event line; a private event keeps only its time. */
+    fun nextLine(whenStr: String, title: String): String = "Next: $whenStr · ${WhosThereContent.sharedTitle(title)}"
+
     /** Gaps above the weather, next-event and almanac lines on the Portal+ (dp). */
     val LINE_GAPS_DP = listOf(18, 10, 14)
     /** Gap between the info lines on the Mini (dp). */

@@ -174,6 +174,22 @@ class HearthpaneCalendarTest {
     assertFalse(call("for" to "me").getBoolean("ok"))
   }
 
+  @Test fun theHouseholdCalendarNeverGivesAPrivateTitleOrPlace() {
+    events(event(midnight + 9 * hour, "Private: surprise", location = "Town hall"))
+    fun check(expected: String, vararg args: Pair<String, Any>) {
+      val r = call(*args)
+      assertEquals(expected, r.getString("message"))
+      assertEquals("Private", r.getJSONArray("events").getJSONObject(0).getString("title"))
+      assertFalse(r.toString(), "surprise" in r.toString() || "Town hall" in r.toString())
+    }
+    check("Today you have 1 thing: Private at 9:00 AM.")
+    check("This week you have 1 thing: today, Private at 9:00 AM.", "day" to "week")
+    check("Next on the calendar: Private today at 9:00 AM.", "day" to "next")
+    // Someone recognised who asks for the family's calendar still gets the shared one.
+    mine = HearthpaneCalendar.Mine("Maya", CalendarFeed.Result(emptyList()))
+    check("Today you have 1 thing: Private at 9:00 AM.", "for" to "household")
+  }
+
   @Test fun privatePersonalEventsAreKeptBackWhileOthersMayHear() {
     val events = listOf(
         com.immortal.launcher.PersonalEvent(now, now + hour, "Therapy", false, "Clinic", com.immortal.launcher.EventOwner.MINE, private = true),
