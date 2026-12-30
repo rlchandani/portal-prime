@@ -158,8 +158,12 @@ private fun ToolWorkspace(
     tool: ApprovedTool, advanced: Boolean, embedded: Boolean, layoutClass: LayoutClass, holder: SaveableStateHolder,
     onBack: () -> Unit, onSelect: (ApprovedTool) -> Unit,
 ) {
+    // One set of panes for all three layouts, so turning the Portal keeps a form being filled in. All three must use it:
+    // panes composed anew elsewhere would claim their saved state before the moved ones have let go of it, and crash.
+    val turning = rememberTurningContent()
+    val panes: @Composable () -> Unit = { turning { ToolsWorkspacePanes(tool.id, holder) } }
     if (layoutClass.compact) {
-        CompactToolWorkspace(tool, advanced, embedded, layoutClass.compactPortrait, holder, onSelect)
+        CompactToolWorkspace(tool, advanced, embedded, layoutClass.compactPortrait, panes, onSelect)
         return
     }
     // Embedded under the Home dock, the workspace stops above it so full-height panels never sit beneath it.
@@ -181,7 +185,7 @@ private fun ToolWorkspace(
             Box(Modifier.fillMaxWidth().height(1.dp).background(IosDivider))
             Box(Modifier.weight(1f).fillMaxWidth()
                 .padding(start = 40.dp, end = 40.dp, top = 32.dp, bottom = 8.dp)) {
-                ToolsWorkspacePanes(tool.id, holder)
+                panes()
             }
         }
     }
@@ -244,12 +248,10 @@ private val COMPACT_RAIL_W = 260.dp
  */
 @Composable
 private fun CompactToolWorkspace(
-    tool: ApprovedTool, advanced: Boolean, embedded: Boolean, portrait: Boolean, holder: SaveableStateHolder,
+    tool: ApprovedTool, advanced: Boolean, embedded: Boolean, portrait: Boolean, panes: @Composable () -> Unit,
     onSelect: (ApprovedTool) -> Unit,
 ) {
     val edge = if (embedded) LauncherEdge else COMPACT_PORTRAIT_EDGE
-    // One set of panes moved between the two layouts, so turning the Portal keeps a form being filled in.
-    val panes = rememberTurningContent()
     val heading: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().padding(horizontal = if (portrait) 8.dp else 28.dp, vertical = 20.dp)) {
             Text(tool.title, color = IosLabel, fontSize = 36.sp, lineHeight = 45.sp,
@@ -264,7 +266,7 @@ private fun CompactToolWorkspace(
             heading()
             Box(Modifier.fillMaxWidth().height(1.dp).background(IosDivider))
             Box(Modifier.weight(1f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 24.dp, bottom = 8.dp)) {
-                panes { ToolsWorkspacePanes(tool.id, holder) }
+                panes()
             }
         }
     } else {
@@ -274,7 +276,7 @@ private fun CompactToolWorkspace(
                 heading()
                 Box(Modifier.fillMaxWidth().height(1.dp).background(IosDivider))
                 Box(Modifier.weight(1f).fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 24.dp, bottom = 8.dp)) {
-                    panes { ToolsWorkspacePanes(tool.id, holder) }
+                    panes()
                 }
             }
         }

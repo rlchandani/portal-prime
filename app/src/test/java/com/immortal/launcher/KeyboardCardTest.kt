@@ -96,9 +96,12 @@ class KeyboardCardTest {
     assertFalse(card.backBeforeKeyboard(released = true))
   }
 
-  @Test fun bothLayoutsOfToolsAndSettingsMoveTheirContent() {
-    val tools = source("ApprovedToolsHost.kt").substringAfter("private fun CompactToolWorkspace(").substringBefore("\n}\n")
-    assertEquals(2, tools.split("panes { ToolsWorkspacePanes(tool.id, holder) }").size - 1)
+  /** Panes composed anew in one of the three claimed their saved state before the moved ones let go of it: a crash. */
+  @Test fun everyLayoutOfToolsAndSettingsMovesItsContent() {
+    val tools = source("ApprovedToolsHost.kt")
+    assertEquals("the panes are composed in one place", 1, tools.split("ToolsWorkspacePanes(tool.id, holder)").size - 1)
+    assertTrue("turning { ToolsWorkspacePanes(tool.id, holder) }" in tools)
+    assertEquals("Portal+, Mini upright, Mini turned", 3, Regex("(?m)^ +panes\\(\\)$").findAll(tools).count())
     assertTrue("page(detail)" in source("SettingsSplitShell.kt"))
   }
 
