@@ -8,6 +8,7 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.util.Log
 import java.util.Calendar
 
 /**
@@ -19,6 +20,7 @@ import java.util.Calendar
 object SunriseConfig {
 
   private const val PREFS = "immortal_sunrise"
+  private const val DEFAULT_RAMP = 20
 
   data class Config(
       val enabled: Boolean,
@@ -37,11 +39,27 @@ object SunriseConfig {
         enabled = p.getBoolean("enabled", false),
         hour = p.getInt("hour", 7),
         minute = p.getInt("minute", 0),
-        rampMinutes = p.getInt("ramp", 20),
+        rampMinutes = p.getInt("ramp", DEFAULT_RAMP),
         chime = p.getBoolean("chime", true),
         days = days,
     )
   }
+
+  /** [load] for a screen: settings that can't be opened show as off instead of closing the app. Never arm or save from it. */
+  internal fun loadForScreen(context: Context): Config = runCatching { load(context) }
+      .onFailure { Log.w("ImmortalSunrise", "the sunrise light can't be shown", it) }
+      .getOrDefault(Config(enabled = false, hour = 7, minute = 0, rampMinutes = DEFAULT_RAMP, chime = true, days = defaultDays()))
+
+  /**
+   * Whether the saved light can't be told, as [AlarmConfig.unreadable]: Android gives an empty file for a damaged one,
+   * and turning the light on or off always writes "enabled". Also true before the first such save.
+   */
+  internal fun unreadable(context: Context): Boolean =
+      runCatching { load(context); !prefs(context).contains("enabled") }.getOrDefault(true)
+
+  /** Stands in for a delivered light whose settings can't be read: due now, with the ramp and chime of a new one. */
+  internal fun unread(now: Calendar = Calendar.getInstance()) = Config(enabled = true, hour = now.get(Calendar.HOUR_OF_DAY),
+      minute = now.get(Calendar.MINUTE), rampMinutes = DEFAULT_RAMP, chime = true, days = defaultDays())
 
   fun save(context: Context, c: Config) {
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()

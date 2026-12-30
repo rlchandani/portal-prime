@@ -199,7 +199,7 @@ class HomeAfterMidnightTest {
     assertTrue("rememberByMinute(clock, current.events, use24)" in File(root, "ApprovedHomeCalendar.kt").readText())
     val today = File(root, "HomeTodayWidget.kt").readText()
     assertTrue("rememberByMinute(clock, calendarRead, use24)" in today)
-    assertTrue("LaunchedEffect(resumes, use24, alarmLedger?.armed, day)" in today)
+    assertTrue("LaunchedEffect(resumes, use24, alarmLedger?.armed, refusals, day)" in today)
   }
 
   private companion object {

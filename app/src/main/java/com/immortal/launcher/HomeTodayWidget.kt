@@ -123,8 +123,9 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
   OnResume { resumes++ }
   // Also when an alarm is armed for another time, e.g. after its next ring is skipped, and when the day turns ("tomorrow").
   val alarmLedger by AlarmLedgerStore.ledger.collectAsState()
+  val refusals by AlarmRefusals.all.collectAsState()
   val day = rememberByMinute(clock) { WallClockDay.of(it) }.value
-  LaunchedEffect(resumes, use24, alarmLedger?.armed, day) {
+  LaunchedEffect(resumes, use24, alarmLedger?.armed, refusals, day) {
     val (nextCountdown, nextAlarm) = withContext(Dispatchers.IO) { readTodayLines(context, use24) }
     countdown = nextCountdown
     alarmLine = nextAlarm

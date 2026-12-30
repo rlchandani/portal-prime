@@ -122,6 +122,19 @@ class SunriseReceiverDeliveryTest {
     }
   }
 
+  @Test fun aLightWhoseSettingsCantBeOpenedComesOnAndNothingIsWritten() {
+    val fixture = Fixture()
+    fixture.withPlatform {
+      Mockito.doThrow(IllegalStateException("can't be opened")).`when`(fixture.context)
+          .getSharedPreferences("immortal_sunrise", Context.MODE_PRIVATE)
+      SunriseReceiver().onReceive(fixture.context, fixture.delivery())
+      Mockito.verify(fixture.wakes.single()).putExtra(WakeLightActivity.EXTRA_RAMP_MIN, 20)
+      Mockito.verify(fixture.wakes.single()).putExtra(WakeLightActivity.EXTRA_CHIME, true)
+      assertEquals(fixture.initial, fixture.prefs.getAll())
+      assertEquals(0, fixture.prefs.writeCount)
+    }
+  }
+
   private class Fixture(enabled: Boolean = true, days: Set<Int> = emptySet()) {
     val initial = mapOf<String, Any?>(
         "enabled" to enabled, "hour" to 7, "minute" to 13, "ramp" to 35,

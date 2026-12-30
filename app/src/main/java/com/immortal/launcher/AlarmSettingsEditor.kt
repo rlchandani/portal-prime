@@ -10,6 +10,8 @@ import android.content.Context
 
 internal interface AlarmSettingsEditorBackend {
   fun read(): AlarmConfig.Config
+  /** [read] to show it only: settings that can't be read must not close the screen. Never save from it. */
+  fun show(): ShownAlarm = ShownAlarm(read(), unread = false)
   fun setEnabled(value: Boolean)
   fun setHour(value: Int)
   fun setMinute(value: Int)
@@ -20,19 +22,31 @@ internal interface AlarmSettingsEditorBackend {
   fun saving(change: () -> Unit) { change(); reschedule() }
   /** The household saved the time the alarm already has: nothing to write, but it expects a ring. */
   fun savedUnchanged() {}
+  /** Turning it off couldn't be saved. True when it can't be read either, and is now no longer armed. */
+  fun silenceUnreadable(): Boolean = false
   /** The alarm was turned off: its pending snooze goes too. Any other edit keeps the snooze. */
   fun cancelSnooze() {}
 }
 
 /** Immediate field edits never replay a stale enabled flag, label or repeat selection. */
 internal class AlarmSettingsEditor(private val backend: AlarmSettingsEditorBackend) {
-  var snapshot: AlarmConfig.Config = backend.read()
-    private set
+  private var shown: ShownAlarm = backend.show()
+  val snapshot: AlarmConfig.Config get() = shown.config
+  /** [snapshot] is what will ring, not what is saved: that can't be read. */
+  val unread: Boolean get() = shown.unread
 
-  fun refresh(): AlarmConfig.Config = backend.read().also { snapshot = it }
-  fun setEnabled(value: Boolean) = edit {
-    backend.setEnabled(value)
-    if (!value) backend.cancelSnooze()
+  fun refresh(): AlarmConfig.Config = backend.show().also { shown = it }.config
+
+  /** Off is off: an alarm that can't be read or saved is silenced all the same, with an [AlarmSilencedException]. */
+  fun setEnabled(value: Boolean): AlarmConfig.Config = try {
+    edit {
+      backend.setEnabled(value)
+      if (!value) backend.cancelSnooze()
+    }
+  } catch (e: Exception) {
+    if (value || !backend.silenceUnreadable()) throw e
+    refresh()
+    throw AlarmSilencedException(e)
   }
   fun stepHour(delta: Int) = edit {
     backend.setHour((backend.read().hour + delta + 24) % 24)
@@ -45,7 +59,7 @@ internal class AlarmSettingsEditor(private val backend: AlarmSettingsEditorBacke
     require(minute in 0..59) { "Minute must be between 0 and 59" }
     val latest = backend.read()
     if (latest.hour == hour && latest.minute == minute) {
-      snapshot = latest
+      shown = ShownAlarm(latest, unread = false)
       backend.savedUnchanged()
       return latest
     }
@@ -58,7 +72,7 @@ internal class AlarmSettingsEditor(private val backend: AlarmSettingsEditorBacke
 
   private fun edit(change: () -> Unit): AlarmConfig.Config {
     backend.saving(change)
-    return refresh()
+    return backend.read().also { shown = ShownAlarm(it, unread = false) }
   }
 }
 
@@ -67,6 +81,8 @@ internal fun alarmSettingsEditor(
 ) =
     AlarmSettingsEditor(object : AlarmSettingsEditorBackend {
       override fun read() = AlarmConfig.load(context)
+      override fun show() = ShownAlarm.of(context)
+      override fun silenceUnreadable() = AlarmScheduler.silenceUnreadable(context)
       override fun setEnabled(value: Boolean) = AlarmConfig.setEnabled(context, value)
       override fun setHour(value: Int) = AlarmConfig.setHour(context, value)
       override fun setMinute(value: Int) = AlarmConfig.setMinute(context, value)

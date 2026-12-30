@@ -35,6 +35,7 @@ import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -44,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
@@ -168,19 +170,27 @@ internal fun ApprovedSettingsDialog(
     onDismiss: () -> Unit,
     help: String? = null,
     secure: Boolean = false,
+    /** Stay put below the scrolling [content], also while the keyboard is up ([KeyboardCard]). */
+    actions: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     if (!LocalApprovedLauncherPageActive.current) return
     val secrecy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = secrecy)) { ProvideHearthpaneTouchTargets {
+    val card = remember { KeyboardCard() }
+    val typing = card.typing
+    val maxHeight = if (typing) KeyboardCard.maxDp(LocalConfiguration.current.screenHeightDp) else 1096
+    Dialog(onDismissRequest = { card.back(onDismiss) }, properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = secrecy)) { ProvideHearthpaneTouchTargets {
+        if (actions != null) card.Place()
         Surface(
             color = IosCard,
             shape = RoundedCornerShape(28.dp),
             border = BorderStroke(1.dp, IosDivider),
-            modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth().heightIn(max = 1096.dp),
+            modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth().heightIn(max = maxHeight.dp),
         ) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(36.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(if (actions == null) Modifier.verticalScroll(rememberScrollState()).padding(36.dp)
+                else Modifier.padding(if (typing) 16.dp else 36.dp)) {
+                // The field and the buttons need the room more than the title does.
+                if (!typing) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(title, color = IosLabel, fontSize = 32.sp, lineHeight = 42.sp,
                         fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                     Box(
@@ -193,13 +203,19 @@ internal fun ApprovedSettingsDialog(
                         ApprovedIcon("x", tint = IosLabel, modifier = Modifier.size(30.dp))
                     }
                 }
-                if (!help.isNullOrBlank()) {
+                if (typing) Unit else if (!help.isNullOrBlank()) {
                     Text(help, color = IosSecondary, fontSize = 23.sp, lineHeight = 34.sp,
                         modifier = Modifier.padding(top = 18.dp, bottom = 24.dp))
                 } else {
                     Spacer(Modifier.size(18.dp))
                 }
-                content()
+                if (actions == null) content() else {
+                    CompositionLocalProvider(LocalDoneEndsTyping provides true) {
+                        Column(Modifier.weight(1f, fill = false).then(card.watching())
+                            .verticalScroll(rememberScrollState())) { content() }
+                    }
+                    actions()
+                }
             }
         }
     }}

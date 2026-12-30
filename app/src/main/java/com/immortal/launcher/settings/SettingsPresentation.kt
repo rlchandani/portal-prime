@@ -87,7 +87,8 @@ object SettingsPresentation {
       "noteonhome.enabled",
       "weatherfull.enabled",
       "newssource.enabled",
-      "calendarweek.enabled")
+      "calendarweek.enabled",
+      "reminderlater.enabled")
 
   fun isAdvanced(domainId: String, key: String): Boolean = "$domainId.$key" in advancedControls
   fun isAdvancedOption(domainId: String, key: String, value: String): Boolean =

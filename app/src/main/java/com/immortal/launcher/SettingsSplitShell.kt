@@ -180,6 +180,8 @@ internal fun SettingsSplitShell(
             }
         }
     }
+    // Moved between the split view and the single pane, so turning the Mini keeps a form being filled in.
+    val page = rememberTurningContent()
     // The detail column: the nav bar and the page, capped and centred.
     val detailColumn = @Composable { modifier: Modifier, navHeading: SettingsDetailHeading ->
         Column(modifier.fillMaxHeight().settingsUiWorkMeasure(SettingsUiWorkStage.DETAIL_MEASURE)
@@ -187,7 +189,7 @@ internal fun SettingsSplitShell(
                 Modifier.settingsUiDrawn(diagnosticsScope, diagnosticsControl) else Modifier)) {
             SettingsNavBar(navHeading)
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                Box(Modifier.widthIn(max = PageMaxWidth).fillMaxSize().focusGroup()) { detail() }
+                Box(Modifier.widthIn(max = PageMaxWidth).fillMaxSize().focusGroup()) { page(detail) }
             }
         }
     }
