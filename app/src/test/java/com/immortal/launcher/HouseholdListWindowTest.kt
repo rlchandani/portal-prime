@@ -110,6 +110,11 @@ class HouseholdListWindowTest {
     val ticked = items.toMutableList().also { it[20] = it[20].copy(done = Reg(true, Stamp(now, "Kitchen"))) }
     assertEquals("a tick changes one line", listOf(items[20].id), pass(1_100, ticked))
     assertEquals("a passing second can change every line", 50, pass(1_100, ticked, at = now + 1_000).size)
+    val before = java.util.TimeZone.getDefault()
+    try {
+      java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Kolkata".takeIf { it != before.id } ?: "UTC"))
+      assertEquals("so does another time zone", 50, pass(1_100, ticked, at = now + 1_000).size)
+    } finally { java.util.TimeZone.setDefault(before) }
   }
 
   @Test fun rowsAreThereInTheSameFrameAfterManyWentAtOnce() {

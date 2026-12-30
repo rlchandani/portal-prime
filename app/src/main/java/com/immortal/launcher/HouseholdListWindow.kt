@@ -85,14 +85,15 @@ internal data class HouseholdRowLine(val text: String?, val tone: Tone) {
 internal class HouseholdRowLines(
     private val make: (HouseholdItem, HouseholdListSyncState, Long, Boolean, Boolean) -> HouseholdRowLine = HouseholdRowLine.Companion::of,
 ) {
-  private data class Basis(val sync: HouseholdListSyncState, val now: Long, val use24: Boolean, val showWho: Boolean)
+  private data class Basis(val sync: HouseholdListSyncState, val now: Long, val use24: Boolean, val showWho: Boolean,
+      val zone: String)
   private class Kept(val item: HouseholdItem, val line: HouseholdRowLine)
 
   private var basis: Basis? = null
   private val kept = HashMap<String, Kept>()
 
   fun line(item: HouseholdItem, sync: HouseholdListSyncState, now: Long, use24: Boolean, showWho: Boolean): HouseholdRowLine {
-    val wanted = Basis(sync, now, use24, showWho)
+    val wanted = Basis(sync, now, use24, showWho, java.util.TimeZone.getDefault().id)
     if (wanted != basis) { basis = wanted; kept.clear() }
     kept[item.id]?.takeIf { it.item == item }?.let { return it.line }
     return make(item, sync, now, use24, showWho).also { kept[item.id] = Kept(item, it) }
