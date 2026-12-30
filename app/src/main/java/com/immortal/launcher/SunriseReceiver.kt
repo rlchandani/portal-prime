@@ -22,25 +22,28 @@ import android.util.Log
 class SunriseReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent?) {
     if (intent?.action != SunriseScheduler.ACTION_FIRE) return
-    // Only an armed light is delivered, so one whose settings can't be opened comes on, as an alarm in doubt rings. Its
-    // days aren't empty: nothing is written over settings that can't be read.
-    val cfg = runCatching { SunriseConfig.load(context) }
-        .onFailure { Log.w("ImmortalSunrise", "the sunrise light can't be read; it comes on", it) }
-        .getOrElse { SunriseConfig.unread() }
+    val saved = runCatching { SunriseConfig.load(context) }
+        .onFailure { Log.w("ImmortalSunrise", "the sunrise light can't be read; it comes on", it) }.getOrNull()
+    // Only an armed light is delivered, so one that reads as off because its settings can't be read comes on, as an alarm
+    // in doubt rings; one that was turned off doesn't.
+    val unread = saved == null || (!saved.enabled && SunriseConfig.unreadable(context))
+    val cfg = if (saved == null || unread) SunriseConfig.unread() else saved
     if (cfg.enabled && AlarmLateness.tooLate(intent, cfg.hour, cfg.minute)) {
       Log.i("ImmortalSunrise", "sunrise delivered too late; the light stays off")
       AlarmScheduler.recover(context)
       return
     }
+    val armed = AlarmLedgerStore.load(context).armed[WakeLightState.LEDGER_ID]
     AlarmLedgerStore.edit(context) { it.delivered(WakeLightState.LEDGER_ID) }
     if (cfg.enabled) {
       // A ringing alarm already wakes the room; the light would open over Dismiss and Snooze.
       if (AlarmRinging.current() == null) openLight(context, cfg)
       // Empty repeat days mean one-shot: retain its settings but stop tomorrow's rearm.
-      if (cfg.days.isEmpty()) SunriseConfig.setEnabled(context, false)
+      // Nothing is written over settings that can't be read.
+      if (cfg.days.isEmpty() && !unread) SunriseConfig.setEnabled(context, false)
     }
     // Cancel a consumed one-shot or arm the next matching weekday.
-    SunriseScheduler.reschedule(context)
+    if (unread && armed != null) SunriseScheduler.armNextDay(context, armed) else SunriseScheduler.reschedule(context)
   }
 
   private fun openLight(context: Context, cfg: SunriseConfig.Config) {

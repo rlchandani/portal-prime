@@ -13,10 +13,13 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusManager
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.Mockito
 
 /** A countdown being changed: turning the screen keeps the draft, and the keyboard never covers Save. */
 class KeyboardCardTest {
@@ -44,6 +47,34 @@ class KeyboardCardTest {
     var closed = 0
     KeyboardCard().back { closed++ }
     assertEquals(1, closed)
+  }
+
+  /** A card with a field being typed in, whose focus goes when it is cleared. */
+  private fun typing() = KeyboardCard().also { card ->
+    val manager = Mockito.mock(FocusManager::class.java)
+    Mockito.doAnswer { card.focused(hasFocus = false, touch = true); null }.`when`(manager).clearFocus(Mockito.anyBoolean())
+    card.focus = manager
+    card.focused(hasFocus = true, touch = true)
+    assertTrue(card.typing)
+  }
+
+  @Test fun backThatHidesTheKeyboardBringsTheWholeCardBackAndTheNextOneCloses() {
+    var closed = 0
+    val card = typing()
+    assertTrue("the press", card.backBeforeKeyboard(released = false))
+    assertTrue("still typing until the release", card.typing)
+    assertTrue("the release", card.backBeforeKeyboard(released = true))
+    assertFalse(card.typing)
+    assertFalse("left to the dialog", card.backBeforeKeyboard(released = false))
+    card.back { closed++ }
+    assertEquals(1, closed)
+  }
+
+  @Test fun aRemoteOnAFieldIsNoTyping() {
+    val card = typing()
+    card.focused(hasFocus = true, touch = false)
+    assertFalse(card.typing)
+    assertFalse(card.backBeforeKeyboard(released = true))
   }
 
   @Test fun bothLayoutsOfToolsAndSettingsMoveTheirContent() {

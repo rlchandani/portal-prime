@@ -50,7 +50,14 @@ object SunriseConfig {
       .onFailure { Log.w("ImmortalSunrise", "the sunrise light can't be shown", it) }
       .getOrDefault(Config(enabled = false, hour = 7, minute = 0, rampMinutes = DEFAULT_RAMP, chime = true, days = defaultDays()))
 
-  /** Stands in for a delivered light whose settings can't be opened: due now, with the ramp and chime of a new one. */
+  /**
+   * Whether the saved light can't be told, as [AlarmConfig.unreadable]: Android gives an empty file for a damaged one,
+   * and turning the light on or off always writes "enabled". Also true before the first such save.
+   */
+  internal fun unreadable(context: Context): Boolean =
+      runCatching { load(context); !prefs(context).contains("enabled") }.getOrDefault(true)
+
+  /** Stands in for a delivered light whose settings can't be read: due now, with the ramp and chime of a new one. */
   internal fun unread(now: Calendar = Calendar.getInstance()) = Config(enabled = true, hour = now.get(Calendar.HOUR_OF_DAY),
       minute = now.get(Calendar.MINUTE), rampMinutes = DEFAULT_RAMP, chime = true, days = defaultDays())
 

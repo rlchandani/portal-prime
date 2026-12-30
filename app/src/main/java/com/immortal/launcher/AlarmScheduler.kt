@@ -106,6 +106,19 @@ object AlarmScheduler {
     return kept.map { it.atMs }
   }
 
+  /**
+   * The household turned the main alarm off, but its settings can neither be read nor saved: it is no longer armed, nor
+   * its snooze. False, and nothing changed, when they can be read.
+   */
+  internal fun silenceUnreadable(context: Context): Boolean = synchronized(AlarmConfig.lock) {
+    val unreadable = AlarmConfig.unreadable(context)
+    if (unreadable) {
+      arm(context, MoreAlarms.MAIN_ID, null, now = AlarmLedgerStore.now(context))
+      cancelSnooze(context, MoreAlarms.MAIN_ID)
+    }
+    unreadable
+  }
+
   internal fun unreadable(context: Context, id: Int): Boolean =
       if (id == MoreAlarms.MAIN_ID) AlarmConfig.unreadable(context) else MoreAlarms.unreadable(context)
 
@@ -240,14 +253,16 @@ object AlarmScheduler {
     stored
   }
 
-  /** For each of [alarms]: the ring it skips, if any, and the next one that will be heard. */
+  /** For each of [alarms]: the ring it skips, if any, and the next one that will be heard (none when Android refused it). */
   internal fun upcoming(context: Context, alarms: List<MoreAlarms.Alarm> = MoreAlarms.all(context),
       nowMs: Long = System.currentTimeMillis()): List<AlarmSkip.Upcoming> {
     val skips = if (AlarmSkipConfig.load(context).enabled) AlarmSkipStore.load(context) else emptyMap()
-    if (skips.isEmpty()) return alarms.map { AlarmSkip.plain(it, nowMs) }
+    if (skips.isEmpty()) return alarms.map { heard(AlarmSkip.plain(it, nowMs)) }
     val now = AlarmLedgerStore.now(context)
-    return alarms.map { AlarmSkip.upcoming(it, skips[it.id], now) }
+    return alarms.map { heard(AlarmSkip.upcoming(it, skips[it.id], now)) }
   }
+
+  private fun heard(u: AlarmSkip.Upcoming) = if (AlarmRefusals.refused(u.alarm.id)) u.copy(nextMs = null) else u
 
   /** Under the lock [id] is armed with, so a skip and a re-arm never overlap. */
   private fun <T> locked(id: Int, block: () -> T): T =
@@ -298,12 +313,13 @@ object AlarmScheduler {
   fun recover(context: Context): Unit = recover(context) { AlarmLedgerStore.now(context) }
 
   internal fun recover(context: Context, clock: () -> AlarmLedger.Moment) {
-    // It must not stop the alarms from being armed; [SunriseScheduler.arm] leaves an unreadable light as it is.
+    // It must not stop the alarms from being armed; [SunriseScheduler.arm] keeps an unreadable light as it was armed.
+    val light = AlarmLedgerStore.load(context).armed[WakeLightState.LEDGER_ID]
     val sunrise = runCatching { SunriseConfig.load(context) }
         .onFailure { Log.w(TAG, "the sunrise light can't be read", it) }.getOrNull()
     val read = specsOn(context)
     val on = (if (repairDamaged(context, read.keys)) specsOn(context) else read) +
-        sunrise?.takeIf { it.enabled }?.let { mapOf(WakeLightState.LEDGER_ID to AlarmLedger.spec(it)) }.orEmpty()
+        lightSpec(context, sunrise, light)?.let { mapOf(WakeLightState.LEDGER_ID to it) }.orEmpty()
     val now = clock()
     var recovery = AlarmLedger.Recovery(AlarmLedger(), emptyMap(), emptySet())
     val before = AlarmLedgerStore.load(context)
@@ -319,8 +335,15 @@ object AlarmScheduler {
     val late = on.filterKeys { it in recovery.late }
     armMain(context, late[MoreAlarms.MAIN_ID], clock)
     rescheduleMore(context, late, clock)
-    SunriseScheduler.arm(context, late = WakeLightState.LEDGER_ID in recovery.late)
+    SunriseScheduler.arm(context, late = WakeLightState.LEDGER_ID in recovery.late, armed = light)
     if (recovery.ledger.missed.any { it !in before.missed }) MissedAlarms.notify(context, recovery.ledger)
+  }
+
+  /** The spec of the sunrise light when it is on, or when it can't be read but is [armed]; else null. */
+  private fun lightSpec(context: Context, saved: SunriseConfig.Config?, armed: AlarmLedger.Armed?): String? = when {
+    saved?.enabled == true -> AlarmLedger.spec(saved)
+    armed != null && SunriseConfig.unreadable(context) -> armed.spec
+    else -> null
   }
 
   /** Every alarm that is on, by id. Read one by one, so one that can't be read doesn't hide the others or stop the app. */

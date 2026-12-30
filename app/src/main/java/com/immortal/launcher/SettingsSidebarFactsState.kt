@@ -28,7 +28,10 @@ internal fun loadSettingsSidebarFacts(context: Context): SettingsSidebarFacts {
     val alarms = alarmFactsOrNull(context)
     val next = alarms?.let(AlarmWords::nextMinuteOfDay)
     val wallpaper = wallpaperHintLabel(WallpaperConfig.load(context).mode, WallpaperChoices)
-    return SettingsSidebarFacts(frameOn, alarms?.let { next != null }, next ?: 0, wallpaper,
+    // Refused by Android, an alarm is neither off nor coming: the sidebar then says nothing.
+    val refused = alarms?.let(AlarmWords::wontRing) != null
+    val alarmOn = if (next == null && refused) null else alarms?.let { next != null }
+    return SettingsSidebarFacts(frameOn, alarmOn, next ?: 0, wallpaper,
         alarms?.use24 ?: ImmortalSettings.use24HourClock(context))
 }
 
