@@ -43,6 +43,7 @@ object OptionsScanConfig {
   }
 
   private fun saveTickers(context: Context, tickers: List<String>) {
+    SavedRows.keepDamagedText(prefs(context), KEY_TICKERS, "OptionsScanConfig", TickerSymbol::read)
     val arr = JSONArray()
     tickers.forEach { arr.put(it) }
     prefs(context).edit().putString(KEY_TICKERS, arr.toString()).apply()

@@ -199,6 +199,28 @@ class SavedRowsTest {
     assertEquals(CryptoConfig.DEFAULTS, CryptoConfig.load(Store("immortal_crypto", "coins", "not-json").context))
   }
 
+  @Test fun `damaged ticker lists keep the other tickers`() {
+    val raw = """["AAPL",7,"T&X","BRK.B","MS"""
+    val stocks = Store("immortal_stocks", "tickers", raw)
+    val options = Store("immortal_options", "tickers", raw)
+    stocks.logged { log ->
+      assertEquals(listOf("AAPL", "BRK.B"), StocksConfig.load(stocks.context))
+      StocksConfig.remove(stocks.context, "AAPL")
+      assertEquals(listOf("BRK.B"), StocksConfig.load(stocks.context))
+      OptionsScanConfig.removeTicker(options.context, "AAPL")
+      assertEquals(listOf("BRK.B"), OptionsScanConfig.tickers(options.context))
+      assertEquals(listOf(raw, raw), listOf(stocks.aside(), options.aside()))
+      assertEquals(2, log.size)
+      assertTrue(log.none { "BRK" in it })
+    }
+    val old = Store("immortal_stocks", "tickers", """["T&X","AAPL"]""")
+    old.logged { log ->
+      StocksConfig.remove(old.context, "AAPL")
+      assertNull("Refused by today's rule, not damaged", old.aside())
+      assertTrue(log.isEmpty())
+    }
+  }
+
   private class Store(file: String, private val key: String, raw: String) {
     val prefs = ScreensaverTestPrefs(mapOf(key to raw))
     val context: Context = Mockito.mock(Context::class.java)

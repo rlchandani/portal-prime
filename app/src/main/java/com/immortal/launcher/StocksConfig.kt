@@ -32,6 +32,7 @@ object StocksConfig {
   }
 
   private fun save(context: Context, tickers: List<String>) {
+    SavedRows.keepDamagedText(prefs(context), KEY, "StocksConfig", TickerSymbol::read)
     val arr = JSONArray()
     tickers.forEach { arr.put(it) }
     prefs(context).edit().putString(KEY, arr.toString()).apply()
@@ -57,8 +58,8 @@ internal object TickerSymbol {
   fun clean(raw: String): String? = raw.trim().uppercase(java.util.Locale.ROOT).takeIf(SHAPE::matches)
 
   /** The symbols in a saved list. One saved before [clean] was checked is left out, so it can't stop the others' prices. */
-  fun decodeList(raw: String): List<String> = runCatching {
-    val saved = JSONArray(raw)
-    (0 until saved.length()).mapNotNull { i -> (saved.opt(i) as? String)?.let(::clean) }
-  }.getOrDefault(emptyList())
+  fun decodeList(raw: String): List<String> = read(raw).rows.mapNotNull(::clean)
+
+  /** What is saved, checked or not: an old symbol that [clean] refuses is no damage. */
+  fun read(raw: String?): SavedRows.Read<String> = SavedRows.readValues(raw) { it as? String }
 }
