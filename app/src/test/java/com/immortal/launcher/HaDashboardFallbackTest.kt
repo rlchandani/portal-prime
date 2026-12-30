@@ -23,7 +23,8 @@ import org.mockito.Mockito.`when`
 
 /** An older Home Assistant that rejects the full template, played by a server on this machine. */
 class HaDashboardFallbackTest {
-  private val scenes = """{"scenes":[{"id":"scene.movie","name":"Movie"},{"id":"scene.dinner","name":"Dinner"}]}"""
+  private val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+  private val scenes = """{"scenes":[{"id":"scene.movie","name":"Movie","entity_id":["light.a"]},{"id":"scene.dinner","name":"Dinner"}]}"""
 
   /** The house [HaDashboardApi.fetchHouse] gives when the scene request is answered by [sceneAnswer] (code, body). */
   private fun fetch(sceneAnswer: () -> Pair<Int, String>): HaResult<HaDashboardApi.House> {
@@ -31,6 +32,7 @@ class HaDashboardFallbackTest {
     server.createContext("/api/") { ex ->
       val asked = ex.requestBody.use { it.readBytes().toString(Charsets.UTF_8) }
       val template = if (asked.isBlank()) "" else JSONObject(asked).getString("template")
+      if (template.isNotEmpty()) this.asked += template
       val (code, body) = when {
         template.isEmpty() -> 200 to """{"entity_id":"light.a","state":"on","attributes":{"friendly_name":"Lamp"}}"""
         "areas()" in template && "states.scene" in template -> 400 to """{"message":"bad template"}"""
@@ -75,6 +77,14 @@ class HaDashboardFallbackTest {
   }
 
   @Test fun `the fallback asks for the scenes too`() = assertRooms(fetch { 200 to scenes }, listOf("Movie", "Dinner"))
+
+  @Test fun `both requests ask what a scene changes`() {
+    val house = (fetch { 200 to scenes } as HaResult.Ok).value
+    assertEquals(listOf(listOf("light.a"), null), house.scenes.map { it.members })
+    val withScenes = asked.filter { "states.scene" in it }
+    assertEquals(2, withScenes.size)
+    withScenes.forEach { assertEquals(it, true, """state_attr(s.entity_id,"entity_id")""" in it) }
+  }
 
   @Test fun `a refused or unreadable scene request leaves the rooms`() {
     assertRooms(fetch { 400 to "{}" }, emptyList())

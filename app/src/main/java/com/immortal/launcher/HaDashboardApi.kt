@@ -48,7 +48,7 @@ object HaDashboardApi {
   )
 
   /** A `scene.*` entity HA actually has. */
-  data class Scene(val id: String, val name: String)
+  data class Scene(val id: String, val name: String, /** What it changes; null when HA doesn't say. */ val members: List<String>? = null)
 
   /** Everything the dashboard shows, fetched in one call. */
   data class House(val areas: List<Area>, val scenes: List<Scene>)
@@ -60,7 +60,7 @@ object HaDashboardApi {
       """["brightness","current_temperature","temperature","hvac_action","media_title","media_artist","unit_of_measurement","device_class","target_temp_step"]"""
 
   private const val SCENES_JSON =
-      """"scenes":[{% for s in states.scene %}{"id":{{ s.entity_id | tojson }},"name":{{ s.name | tojson }}}{{ "," if not loop.last }}{% endfor %}]"""
+      """"scenes":[{% for s in states.scene %}{"id":{{ s.entity_id | tojson }},"name":{{ s.name | tojson }}{% set m = state_attr(s.entity_id,"entity_id") %}{% if m %},"entity_id":{{ m | tojson }}{% endif %}}{{ "," if not loop.last }}{% endfor %}]"""
 
   // area_entities() lists plain ids; keep the domains the dashboard renders and drop diagnostic
   // suffixes. Attributes are emitted only when set, so a plain light never looks dimmable.

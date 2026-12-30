@@ -32,7 +32,7 @@ data class HaDashboardSession(
     data class Dim(val detail: HaDashboardApi.Detail, val pct: Int) : Action { override val label get() = detail.friendlyName }
     data class Temp(val detail: HaDashboardApi.Detail, val target: Float) : Action { override val label get() = detail.friendlyName }
     data class AllOff(val roomName: String, val details: List<HaDashboardApi.Detail>) : Action { override val label get() = roomName }
-    data class Scene(val id: String, val name: String) : Action { override val label get() = name }
+    data class Scene(val id: String, val name: String, val members: List<String>? = null) : Action { override val label get() = name }
   }
 
   /** The chosen room, or the first one when nothing (or a vanished room) is chosen. */

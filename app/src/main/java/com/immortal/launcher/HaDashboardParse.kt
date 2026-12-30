@@ -41,8 +41,14 @@ internal object HaDashboardParse {
       objects(arr ?: JSONArray()).mapNotNull { o ->
         val id = o.optString("id")
         if (!id.startsWith("scene.")) null
-        else HaDashboardApi.Scene(id, o.optString("name").ifBlank { id.substringAfter('.').replace('_', ' ') })
+        else HaDashboardApi.Scene(id, o.optString("name").ifBlank { id.substringAfter('.').replace('_', ' ') }, members(o))
       }
+
+  /** A scene's `entity_id` attribute; null when it is missing or empty, so nobody takes it for "changes nothing". */
+  private fun members(o: JSONObject): List<String>? {
+    val list = o.optJSONArray("entity_id") ?: return null
+    return (0 until list.length()).map { list.optString(it) }.filter { it.isNotBlank() }.ifEmpty { null }
+  }
 
   /** One `/api/states`-shaped object. A light is dimmable when it reports brightness or a non-onoff colour mode. */
   fun detail(o: JSONObject): HaDashboardApi.Detail {
