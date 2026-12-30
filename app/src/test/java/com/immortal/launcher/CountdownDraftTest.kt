@@ -111,6 +111,20 @@ class CountdownDraftTest {
     assertEquals(typed, CountdownDraft.ofParts(typed.parts()))
   }
 
+  @Test fun aDateThatIsOverOffersItsNextTime() {
+    val past = CountdownDraft.of(trip.copy(year = 2020))
+    assertEquals(trip.copy(year = 2027), past.nextIfOver(today)?.event(trip.copy(year = 2020)))
+    assertEquals("Use 20 June 2027", past.nextIfOver(today)?.let { CountdownText.use(it, java.util.Locale.ENGLISH) })
+    assertEquals("the next leap year", "2028",
+        CountdownDraft.of(trip.copy(month = 2, day = 29, year = 2024)).nextIfOver(today)?.year)
+    assertNull("still ahead", CountdownDraft.of(trip).nextIfOver(today))
+    assertNull("today", CountdownDraft.of(trip.copy(month = 12, day = 29, year = 2026)).nextIfOver(today))
+    assertNull("yearly", past.repeating(true, today).nextIfOver(today))
+    assertNull("half typed", past.withYear("202").nextIfOver(today))
+    assertNull("no such date", past.copy(day = "31").nextIfOver(today))
+    assertNull("accepted once", past.nextIfOver(today)?.nextIfOver(today))
+  }
+
   @Test fun aYearlyCountdownGetsNoYearFromAnEditedDate() {
     assertEquals("", CountdownDraft.of(birthday).dated(month = "5", today = today).year)
   }

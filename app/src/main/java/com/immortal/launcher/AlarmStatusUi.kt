@@ -48,6 +48,7 @@ import kotlinx.coroutines.withContext
 internal fun rememberAlarmFacts(active: Boolean = true): State<AlarmWords.Facts?> {
   val context = LocalContext.current.applicationContext
   val ledger by AlarmLedgerStore.ledger.collectAsState()
+  val refusals by AlarmRefusals.all.collectAsState()
   var revision by remember { mutableIntStateOf(0) }
   DisposableEffect(context, active) {
     val stopMain = if (active) AlarmConfig.observeSnapshot(context) { revision++ } else null
@@ -55,7 +56,7 @@ internal fun rememberAlarmFacts(active: Boolean = true): State<AlarmWords.Facts?
     val stopSkips = if (active) AlarmSkipConfig.observe(context) { revision++ } else null
     onDispose { stopMain?.invoke(); stopMore?.invoke(); stopSkips?.invoke() }
   }
-  return produceState<AlarmWords.Facts?>(null, active, revision, ledger, ClockChangeAlarms.revision) {
+  return produceState<AlarmWords.Facts?>(null, active, revision, ledger, refusals, ClockChangeAlarms.revision) {
     while (active) {
       try {
         value = withContext(Dispatchers.IO) { AlarmWords.facts(context) }

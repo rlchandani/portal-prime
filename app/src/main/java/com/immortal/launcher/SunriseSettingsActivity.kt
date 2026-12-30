@@ -81,7 +81,7 @@ internal fun SunriseContent() {
   val context = LocalContext.current
   val application = context.applicationContext
   val writes = remember(application) { SunriseSettingsWrites.queue(application) }
-  var settings by remember(application) { mutableStateOf(SunriseConfig.load(application)) }
+  var settings by remember(application) { mutableStateOf(SunriseConfig.loadForScreen(application)) }
   var saveState by remember { mutableStateOf(SettingsSaveState()) }
   val applying = saveState.saving
   val completion = rememberCoroutineScope()
@@ -115,7 +115,7 @@ internal fun SunriseContent() {
   }
   ReloadOnDomainChanges(pageActive, setOf(SettingsDomains.sunrise.id), idle = { writes.isIdle && !saveState.saving }) {
     val revision = saveState.revision
-    val loaded = withContext(Dispatchers.IO) { SunriseConfig.load(application) }
+    val loaded = withContext(Dispatchers.IO) { SunriseConfig.loadForScreen(application) }
     if (revision == saveState.revision && writes.isIdle) settings = loaded
   }
   fun submit(edit: () -> Unit) {

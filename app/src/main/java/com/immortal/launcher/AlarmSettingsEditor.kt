@@ -10,6 +10,8 @@ import android.content.Context
 
 internal interface AlarmSettingsEditorBackend {
   fun read(): AlarmConfig.Config
+  /** [read] to show it only: settings that can't be read must not close the screen. Never save from it. */
+  fun show(): AlarmConfig.Config = read()
   fun setEnabled(value: Boolean)
   fun setHour(value: Int)
   fun setMinute(value: Int)
@@ -26,10 +28,10 @@ internal interface AlarmSettingsEditorBackend {
 
 /** Immediate field edits never replay a stale enabled flag, label or repeat selection. */
 internal class AlarmSettingsEditor(private val backend: AlarmSettingsEditorBackend) {
-  var snapshot: AlarmConfig.Config = backend.read()
+  var snapshot: AlarmConfig.Config = backend.show()
     private set
 
-  fun refresh(): AlarmConfig.Config = backend.read().also { snapshot = it }
+  fun refresh(): AlarmConfig.Config = backend.show().also { snapshot = it }
   fun setEnabled(value: Boolean) = edit {
     backend.setEnabled(value)
     if (!value) backend.cancelSnooze()
@@ -58,7 +60,7 @@ internal class AlarmSettingsEditor(private val backend: AlarmSettingsEditorBacke
 
   private fun edit(change: () -> Unit): AlarmConfig.Config {
     backend.saving(change)
-    return refresh()
+    return backend.read().also { snapshot = it }
   }
 }
 
@@ -67,6 +69,7 @@ internal fun alarmSettingsEditor(
 ) =
     AlarmSettingsEditor(object : AlarmSettingsEditorBackend {
       override fun read() = AlarmConfig.load(context)
+      override fun show() = AlarmConfig.loadForScreen(context)
       override fun setEnabled(value: Boolean) = AlarmConfig.setEnabled(context, value)
       override fun setHour(value: Int) = AlarmConfig.setHour(context, value)
       override fun setMinute(value: Int) = AlarmConfig.setMinute(context, value)

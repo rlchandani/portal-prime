@@ -227,6 +227,21 @@ class AlarmUnreadableTest {
     }
   }
 
+  @Test fun theAlarmAndSunrisePagesStayOpenAndSaveNothingOverSettingsTheyCantRead() = device.use {
+    start()
+    val open = alarmSettingsEditor(context)
+    assertTrue(open.snapshot.enabled)
+    val saved = prefs(AlarmConfig.PREFS).getAll()
+    failToOpen(AlarmConfig.PREFS)
+    assertEquals("already open", AlarmConfig.loadForScreen(context), open.refresh())
+    assertEquals("opened now", AlarmConfig.loadForScreen(context), alarmSettingsEditor(context).snapshot)
+    assertThrows(IllegalStateException::class.java) { open.toggleDay(Calendar.MONDAY) }
+    assertEquals(saved, prefs(AlarmConfig.PREFS).getAll())
+    assertEquals(first, alarm()!!.atMs)
+    failToOpen("immortal_sunrise")
+    assertEquals(false, SunriseConfig.loadForScreen(context).enabled)
+  }
+
   @Test fun aSunriseThatCantBeOpenedStopsNoAlarmAndStaysArmed() = device.use {
     start()
     put("immortal_sunrise", "enabled" to true, "hour" to daily.hour, "minute" to daily.minute,
