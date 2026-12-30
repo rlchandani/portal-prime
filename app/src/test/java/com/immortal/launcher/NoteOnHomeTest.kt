@@ -158,7 +158,8 @@ class NoteOnHomeTest {
     }
     val home = source("ShareHomeNotes.kt")
     assertTrue("val guestsHideNotes = rememberGuestHides(GuestContent.SHARED_PHOTO_NOTES)" in home)
-    assertTrue("ShareHomeState(notes.newest.takeUnless { guestsHideNotes }" in home)
+    assertTrue("HomeNoteDeck.of(notes.active, pick, guestsHide = guestsHideNotes)" in home)
+    assertEquals(HomeNoteDeck(), HomeNoteDeck.of(listOf(phoneNote), HomeNotePick(), guestsHide = true))
   }
 
   @Test fun theSwitchIsExperimentalOnThisPortalOnlyAndExplainsItself() {
