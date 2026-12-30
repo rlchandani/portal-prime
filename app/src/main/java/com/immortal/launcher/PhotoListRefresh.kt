@@ -27,10 +27,10 @@ internal object PhotoSourceListing {
     val skipped = { complete = false }
     val items = when (source) {
       is PhotoFrameSource.Folder ->
-          if (LocalMedia.isAccessible(source.path)) LocalMedia.enumerate(source.path, source.includeVideo, onSkipped = skipped)
+          if (LocalMedia.isAccessible(source.path)) LocalMedia.enumerateInTurns(source.path, source.includeVideo, onSkipped = skipped)
           else null
       is PhotoFrameSource.Immich ->
-          ImmichSource.listMedia(source.url, source.key, source.albumId, source.includeVideo, onSkipped = skipped)
+          ImmichSource.listInTurns(source.url, source.key, source.albumId, source.includeVideo, onSkipped = skipped)
               ?.map { MediaItem(it.url, it.isVideo) }
       is PhotoFrameSource.WebDav ->
           DavSource.listMedia(source.url, source.user, source.pass, source.includeVideo, onSkipped = skipped)
@@ -47,7 +47,7 @@ internal object PhotoSourceListing {
     val smb = SmbSource(host = source.host, shareName = source.share, basePath = source.path,
         user = source.user, password = source.pass)
     return try {
-      if (smb.connect()) smb.listImagesOrNull(onSkipped = onSkipped)?.map { MediaItem(it, isVideo = false) } else null
+      if (smb.connect()) smb.listInTurnsOrNull(onSkipped = onSkipped)?.map { MediaItem(it, isVideo = false) } else null
     } finally {
       smb.close()
     }

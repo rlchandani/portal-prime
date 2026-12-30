@@ -608,7 +608,7 @@ class PhotoFrameController(
       is PhotoFrameSource.Folder -> {
         io.execute {
           val list =
-              if (LocalMedia.isAccessible(source.path)) LocalMedia.enumerate(source.path, source.includeVideo)
+              if (LocalMedia.isAccessible(source.path)) LocalMedia.enumerateInTurns(source.path, source.includeVideo)
               else emptyList()
           val ordered = PhotoFrameDeck.ordered(list, source.shuffle)
           val deckKeys = if (ScreensaverConfig.isNativeStage(settings.mode)) {
@@ -678,7 +678,7 @@ class PhotoFrameController(
       is PhotoFrameSource.Immich -> {
         sourceDiscovery.load(block = {
           val media =
-              ImmichSource.listMedia(source.url, source.key, source.albumId, source.includeVideo)
+              ImmichSource.listInTurns(source.url, source.key, source.albumId, source.includeVideo)
                   .orEmpty()
           if (!stopped && media.isNotEmpty() && !ScreensaverConfig.usesEngine(settings.mode)) enableMediaCache()
           media
@@ -765,7 +765,7 @@ class PhotoFrameController(
             prepareSlideshowSource(
                 source = src,
                 prepare = { connected ->
-                  if (connected.connect()) connected.listImages().takeIf { it.isNotEmpty() }?.also {
+                  if (connected.connect()) connected.listInTurnsOrNull()?.takeIf { it.isNotEmpty() }?.also {
                     enableMediaCache()
                   }
                   else null

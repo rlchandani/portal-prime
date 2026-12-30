@@ -74,21 +74,50 @@ class SmbSource(
   fun listImages(cap: Int = 1000): List<String> = listImagesOrNull(cap).orEmpty()
 
   /** Null when the starting folder is unreadable; child folders remain best-effort ([onSkipped]). */
-  fun listImagesOrNull(cap: Int = 1000, onSkipped: () -> Unit = {}): List<String>? {
+  fun listImagesOrNull(cap: Int = 1000, onSkipped: () -> Unit = {}): List<String>? =
+      walk(onSkipped) { found, _ -> found >= cap }?.images
+
+  /**
+   * The frame's list: every photo of a share that fits in [max], else the ones whose turn it is on [day]. The walk
+   * always goes on until [max] photos are found; only what it looks at beyond that is limited.
+   */
+  internal fun listInTurnsOrNull(
+      day: Long = PhotoTurns.today(),
+      max: Int = PhotoTurns.SHARE_PHOTOS,
+      onSkipped: () -> Unit = {},
+  ): List<String>? {
+    val started = System.nanoTime()
+    val read = walk(onSkipped) { found, seen ->
+      found >= PhotoTurns.WALK_LIMIT || (found >= max && seen >= PhotoTurns.WALK_LIMIT)
+    } ?: return null
+    val chosen = PhotoTurns.choose(read.images, max, day) { it }
+    if (read.cut || chosen.size < read.images.size)
+        PhotoTurns.report("share", read.images.size, chosen.size, read.cut, started)
+    return chosen
+  }
+
+  /** [cut]: part of the share was left unread. */
+  private class Walk(val images: List<String>, val cut: Boolean)
+
+  /** Until [enough] says so, given the photos found and the entries looked at. Null: the starting folder is unreadable. */
+  private fun walk(onSkipped: () -> Unit, enough: (Int, Int) -> Boolean): Walk? {
     val sh = share ?: return null
     val out = ArrayList<String>()
+    var seen = 0
+    var cut = false
     val stack = ArrayDeque<String>()
     val rootPath = normalize(basePath)
     stack.addLast(rootPath)
-    while (stack.isNotEmpty() && out.size < cap) {
+    while (stack.isNotEmpty() && !enough(out.size, seen)) {
       PhotoSourceWork.checkpoint()
       val dir = stack.removeLast()
       val entries = runCatching { sh.list(dir) }.getOrNull() ?: if (dir == rootPath) return null else { onSkipped(); continue }
       for (e in entries) {
         PhotoSourceWork.checkpoint()
-        if (out.size >= cap) break
+        if (enough(out.size, seen)) { cut = true; break }
         val name = e.fileName
         if (name == "." || name == "..") continue
+        seen++
         val full = if (dir.isEmpty()) name else "$dir\\$name"
         val isDir =
             (e.fileAttributes and FileAttributes.FILE_ATTRIBUTE_DIRECTORY.value) != 0L
@@ -99,7 +128,7 @@ class SmbSource(
         }
       }
     }
-    return out
+    return Walk(out, cut || stack.isNotEmpty())
   }
 
   /** Open a read stream for one file (share-relative path). Caller closes it (use `.use {}`). */

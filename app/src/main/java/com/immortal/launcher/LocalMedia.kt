@@ -83,7 +83,7 @@ object LocalMedia {
    * at [max] media items and [maxScan] directory entries. Each physical directory
    * is visited once, including when aliases or parent links appear in the tree.
    * Stable order by path; the caller shuffles if the user asked for it.
-   * [onSkipped] reports a folder that could not be read.
+   * [onSkipped] reports a folder that could not be read, [onCut] that a limit left part of the tree unread.
    */
   fun enumerate(
       path: String,
@@ -91,6 +91,7 @@ object LocalMedia {
       max: Int = 2000,
       maxScan: Int = 20_000,
       onSkipped: () -> Unit = {},
+      onCut: () -> Unit = {},
   ): List<MediaItem> {
     val out = ArrayList<MediaItem>()
     if (max <= 0 || maxScan <= 0) return out
@@ -99,6 +100,7 @@ object LocalMedia {
     val stack = ArrayDeque<File>()
     val visited = HashSet<String>()
     var scanned = 0
+    var cut = false
     stack.addLast(root)
     while (stack.isNotEmpty() && out.size < max && scanned < maxScan) {
       PhotoSourceWork.checkpoint()
@@ -107,7 +109,7 @@ object LocalMedia {
       val children = runCatching { dir.listFiles() }.getOrNull() ?: run { onSkipped(); null } ?: continue
       for (f in children.sortedBy { it.name.lowercase() }) {
         PhotoSourceWork.checkpoint()
-        if (out.size >= max || scanned >= maxScan) break
+        if (out.size >= max || scanned >= maxScan) { cut = true; break }
         scanned++
         when {
           f.isDirectory -> if (!isJunkDir(f.name)) stack.addLast(f)
@@ -120,7 +122,24 @@ object LocalMedia {
         }
       }
     }
+    if (cut || stack.isNotEmpty()) onCut()
     return out
+  }
+
+  /** The frame's list: every photo of a folder that fits in [max], else the ones whose turn it is on [day]. */
+  internal fun enumerateInTurns(
+      path: String,
+      includeVideo: Boolean,
+      day: Long = PhotoTurns.today(),
+      max: Int = PhotoTurns.FOLDER_PHOTOS,
+      onSkipped: () -> Unit = {},
+  ): List<MediaItem> {
+    val started = System.nanoTime()
+    var cut = false
+    val found = enumerate(path, includeVideo, max = PhotoTurns.WALK_LIMIT, onSkipped = onSkipped, onCut = { cut = true })
+    val chosen = PhotoTurns.choose(found, max, day) { it.path }
+    if (cut || chosen.size < found.size) PhotoTurns.report("folder", found.size, chosen.size, cut, started)
+    return chosen
   }
 
   /**

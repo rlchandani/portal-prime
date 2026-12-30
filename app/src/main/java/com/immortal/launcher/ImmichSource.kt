@@ -37,6 +37,7 @@ import org.json.JSONObject
 object ImmichSource {
   private const val TAG = "ImmortalImmich"
   private const val MAX_SEARCH_PAGES = 100
+  private const val PAGE_SIZE = 1000
 
   /** A library album, for the connection picker. */
   data class Album(val id: String, val name: String, val count: Int)
@@ -106,58 +107,112 @@ object ImmichSource {
       onSkipped: () -> Unit = {},
   ): List<Media>? =
       runCatching {
-            val b = normalizeBase(base)
-            val headers = authHeaders(apiKey)
-            val assets = searchAssets(b, headers, cap, albumId?.takeIf { it.isNotBlank() }, includeVideo, onSkipped)
-            if (assets.isEmpty()) {
-              Log.w(TAG, "search returned no assets (album=${albumId ?: "library"})")
-            }
-            assets.map { (id, isVideo) ->
-              Media(if (isVideo) playbackUrl(b, id) else previewUrl(b, id), isVideo)
-            }
+            val search = Search(normalizeBase(base), authHeaders(apiKey), albumId?.takeIf { it.isNotBlank() }, includeVideo)
+            media(search, searchAssets(search, cap, onSkipped).assets)
           }
           .onFailure { Log.w(TAG, "media list failed (album=${albumId ?: "library"})", it) }
           .getOrNull()
 
   /**
-   * Asset (id, isVideo) pairs via the paged `POST /api/search/metadata` endpoint. When [albumId]
+   * The frame's list: what [listMedia] gives, and for a bigger library one more page, another one each [day]. When
+   * only that page can't be read, [onSkipped] says so and the first photos stay.
+   */
+  internal fun listInTurns(
+      base: String,
+      apiKey: String,
+      albumId: String?,
+      includeVideo: Boolean = false,
+      day: Long = PhotoTurns.today(),
+      onSkipped: () -> Unit = {},
+  ): List<Media>? =
+      runCatching {
+            val search = Search(normalizeBase(base), authHeaders(apiKey), albumId?.takeIf { it.isNotBlank() }, includeVideo)
+            val first = searchAssets(search, PAGE_SIZE, onSkipped)
+            media(search, if (first.more) first.assets + turnPage(search, first, day, onSkipped) else first.assets)
+          }
+          .onFailure { Log.w(TAG, "media list failed (album=${albumId ?: "library"})", it) }
+          .getOrNull()
+
+  private fun media(search: Search, assets: List<Pair<String, Boolean>>): List<Media> {
+    if (assets.isEmpty()) Log.w(TAG, "search returned no assets (album=${search.albumId ?: "library"})")
+    return assets.map { (id, isVideo) ->
+      Media(if (isVideo) playbackUrl(search.base, id) else previewUrl(search.base, id), isVideo)
+    }
+  }
+
+  private fun turnPage(search: Search, first: Found, day: Long, onSkipped: () -> Unit): List<Pair<String, Boolean>> {
+    val started = System.nanoTime()
+    return try {
+      val from = maxOf(2, first.lastPage)
+      // A page of one asset is enough to see whether the page of 1000 starting there has any.
+      val last = PhotoTurns.lastPage(from) { page -> items(search, size = 1, page = (page - 1) * PAGE_SIZE + 1).length() > 0 }
+      val page = PhotoTurns.page(day, from, last)
+      assetsFrom(items(search, PAGE_SIZE, page), PAGE_SIZE, search.includeVideo, first.seen).also {
+        Log.i(TAG, "photo turns: page $page of $last, ${it.size} more, read in ${(System.nanoTime() - started) / 1_000_000} ms")
+      }
+    } catch (e: Exception) {
+      PhotoSourceWork.checkpoint() // A cancelled read ends here instead of counting as a missing page.
+      Log.w(TAG, "photo turns: the page of the day could not be read (${e.javaClass.simpleName})")
+      onSkipped()
+      emptyList()
+    }
+  }
+
+  /** The assets on a page; throws when it can't be read. */
+  private fun items(search: Search, size: Int, page: Int): JSONArray {
+    PhotoSourceWork.checkpoint()
+    val body = searchPage(search, size, page) ?: throw java.io.IOException("Immich page unavailable")
+    return JSONObject(body).getJSONObject("assets").getJSONArray("items")
+  }
+
+  private fun searchPage(search: Search, size: Int, page: Int): String? {
+    val req = JSONObject().put("size", size).put("page", page)
+    if (!search.includeVideo) req.put("type", "IMAGE")
+    if (search.albumId != null) req.put("albumIds", JSONArray().put(search.albumId))
+    return httpPostJson("${search.base}/api/search/metadata", search.headers, req.toString())
+  }
+
+  private class Search(val base: String, val headers: Map<String, String>, val albumId: String?, val includeVideo: Boolean)
+
+  /** [more]: the library goes on after [lastPage], the last page read, or in the middle of it. */
+  private class Found(val assets: List<Pair<String, Boolean>>, val seen: MutableSet<String>, val lastPage: Int, val more: Boolean)
+
+  /**
+   * Asset (id, isVideo) pairs via the paged `POST /api/search/metadata` endpoint. When an album
    * is given the search is filtered to that album (`albumIds`), otherwise it covers the whole
    * library. This one path replaces the old album `GET /api/albums/{id}` embed, which stopped
    * returning an `assets` array in Immich 3.0 (#135). Images only searches keep the server-side
-   * `type: IMAGE` filter; with [includeVideo] the type filter is dropped and IMAGE/VIDEO are
+   * `type: IMAGE` filter; with videos the type filter is dropped and IMAGE/VIDEO are
    * accepted client-side, preserving the library's natural ordering.
    */
-  private fun searchAssets(
-      base: String,
-      headers: Map<String, String>,
-      cap: Int,
-      albumId: String?,
-      includeVideo: Boolean,
-      onSkipped: () -> Unit,
-  ): List<Pair<String, Boolean>> {
+  private fun searchAssets(search: Search, cap: Int, onSkipped: () -> Unit): Found {
     val out = ArrayList<Pair<String, Boolean>>()
     val seen = HashSet<String>()
     var page = 1
+    var lastPage = 1
+    var more = false
     var pagesFetched = 0
     while (out.size < cap && pagesFetched < MAX_SEARCH_PAGES) {
       PhotoSourceWork.checkpoint()
-      val req = JSONObject().put("size", 1000).put("page", page)
-      if (!includeVideo) req.put("type", "IMAGE")
-      if (albumId != null) req.put("albumIds", JSONArray().put(albumId))
       pagesFetched++
-      val body = httpPostJson("$base/api/search/metadata", headers, req.toString())
+      more = false
+      lastPage = page
+      val body = searchPage(search, PAGE_SIZE, page)
       if (body == null) { onSkipped(); break }
       val assets = JSONObject(body).optJSONObject("assets") ?: break
       val items = assets.optJSONArray("items") ?: break
       if (items.length() == 0) break
-      out.addAll(assetsFrom(items, cap - out.size, includeVideo, seen))
+      out.addAll(assetsFrom(items, cap - out.size, search.includeVideo, seen))
+      // The cap can fall in the middle of a later page, when an earlier one held assets we don't show.
+      more = page > 1 && out.size >= cap
       val next = assets.opt("nextPage")
       if (next == null || next == JSONObject.NULL) break
       val nextPage = (next as? String)?.toIntOrNull() ?: (next as? Int) ?: break
       if (nextPage <= page) break
+      more = true
       page = nextPage
     }
-    return out
+    return Found(out, seen, lastPage, more)
   }
 
   private fun assetsFrom(
