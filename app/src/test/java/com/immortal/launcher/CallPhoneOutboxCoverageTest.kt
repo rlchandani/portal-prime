@@ -90,6 +90,13 @@ class CallPhoneOutboxCoverageTest {
         now + 402 * day, lastMs = now + 401 * day).isEmpty())
   }
 
+  @Test fun nothingChangesWhileTheClockIsNotSet() {
+    val day = 24 * 60 * 60_000L
+    val list = listOf(out("00000000000000c6", at = now).copy(uncountedMs = 3 * day), out("00000000000000c7", at = 1_000L))
+    for (behind in listOf(5_000L, 5_000L + 8 * day, SavedRows.CLOCK_SET_MS - 1))
+      assertEquals(list, PhoneOutbox.prune(list, behind, lastMs = now))
+  }
+
   @Test fun findNeedsBothIdAndPhone() {
     val m = out("00000000000000d1")
     assertEquals(m, PhoneOutbox.find(listOf(m), phone, m.id))

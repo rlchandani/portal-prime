@@ -112,8 +112,9 @@ internal object CallMessageStore {
         fos.fd.sync()
       }
       val sealed = File(dir(c), put.id + SEALED)
-      if (!part.renameTo(sealed)) throw java.io.IOException("rename failed")
       synchronized(lock) {
+        // Under the lock, with its row: a prune in between would take it for a leftover.
+        if (!part.renameTo(sealed)) throw java.io.IOException("rename failed")
         // Asked again: the one that was to go may have been opened during the upload.
         val leaving = CallMessageList.makeRoom(mutable.value, v.from, playing.toSet(), now)
             ?: run { sealed.delete(); return CallMessageRefusal.FULL }
@@ -161,8 +162,8 @@ internal object CallMessageStore {
         fos.fd.sync()
       }
       val sealed = File(dir(c), id + SEALED)
-      if (!part.renameTo(sealed)) throw java.io.IOException("rename failed")
       synchronized(lock) {
+        if (!part.renameTo(sealed)) throw java.io.IOException("rename failed")
         val copy = CallMessage(id, to.id, name, now, durationMs, sealed.length(), audioOnly,
             seen = true, outgoing = true, callId = callId?.takeIf(CallWire::isCallId))
         val look = index.look(dir(c), now)
@@ -221,7 +222,7 @@ internal object CallMessageStore {
   private fun pruneLocked(c: Context, nowMs: Long = Calling.now()) {
     // An index row whose file is gone is dropped too.
     val look = index.look(dir(c), nowMs)
-    val kept = CallMessageList.prune(mutable.value, nowMs, look.lastMs).filter { File(dir(c), it.id + SEALED).exists() }
+    val kept = CallMessageList.prune(mutable.value, nowMs, look.lastMs).filter { hasFile(c, it) }
     if (!commit(c, kept, nowMs, look) && !(freeExpired(c, nowMs, look) && commit(c, kept, nowMs, look))) return
     val keep = kept.map { it.id + SEALED }.toSet() + "key.bin"
     index.sweep(dir(c), keep, nowMs, look.uncountedMs) { name -> name.endsWith(PART) && name.removeSuffix(PART) in inflight }
@@ -235,11 +236,14 @@ internal object CallMessageStore {
    */
   private fun freeExpired(c: Context, nowMs: Long, look: SealedIndex.Look): Boolean {
     val before = mutable.value.size
-    val left = CallMessageList.withoutExpired(mutable.value, nowMs, look.lastMs)
+    // Without its file it was deleted before, and only the old index still names it.
+    val left = CallMessageList.withoutExpired(mutable.value, nowMs, look.lastMs).filter { hasFile(c, it) }
     show(c, left)
     index.looked(dir(c), nowMs, look, left.maxOfOrNull { it.uncountedMs } ?: 0L, rowsSaved = false)
     return left.size < before
   }
+
+  private fun hasFile(c: Context, m: CallMessage): Boolean = File(dir(c), m.id + SEALED).exists()
 
   /** The index first: only once it is written do the files of rows that left go. False, and nothing changed, if it wasn't. */
   private fun commit(c: Context, list: List<CallMessage>, nowMs: Long, look: SealedIndex.Look): Boolean {

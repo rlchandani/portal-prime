@@ -12,6 +12,8 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -187,6 +189,21 @@ class CallMessageRoomTest {
     assertFalse(exists(rest.last().id))
   }
 
+  @Test fun whenTheIndexCannotBeWrittenADeletedMessageStaysAway() {
+    val kept = msg(1, seen = true)
+    val deleted = msg(2, seen = true)
+    fill(listOf(kept, deleted)) // as read from an index that was never written after the delete
+    val dir = CallMessageStore.dir(context)
+    File(dir, deleted.id + ".hpv").delete()
+    val index = File(dir, "index.json")
+    File(index, "full").mkdirs()
+    CallMessageStore.prune(context, now)
+    assertEquals(listOf(kept.id), CallMessageStore.messages.value.map { it.id })
+    index.deleteRecursively()
+    CallMessageStore.prune(context, now + 60_000L)
+    assertEquals(listOf(kept.id), CallMessageList.read(index.readText()).rows.map { it.id })
+  }
+
   @Test fun whenTheIndexCannotBeWrittenAJumpStillExpiresNothing() {
     val unwatched = msg(1, seen = false)
     fill(listOf(unwatched))
@@ -217,6 +234,27 @@ class CallMessageRoomTest {
       assertEquals(listOf(unwatched.id), CallMessageStore.messages.value.map { it.id })
       assertTrue(exists(unwatched.id))
     }
+  }
+
+  @Test fun aPruneBetweenTheUploadAndItsRowDeletesNothing() {
+    val lock = field(CallMessageStore::class.java, "lock").get(CallMessageStore)
+    val locked = CountDownLatch(1)
+    // Gets the lock before the upload does and holds it until the upload waits for it.
+    val pruner = Thread {
+      synchronized(lock) {
+        locked.countDown()
+        val until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500)
+        while (!exists(newId) && System.nanoTime() < until) Thread.sleep(5)
+        CallMessageStore.prune(context, now)
+      }
+    }
+    assertNull(receive(during = {
+      pruner.start()
+      assertTrue(locked.await(5, TimeUnit.SECONDS))
+    }))
+    pruner.join()
+    assertEquals(listOf(newId), CallMessageStore.messages.value.map { it.id })
+    assertTrue("Stored is what the sender was told", exists(newId))
   }
 
   @Test fun oneOpenedDuringTheUploadStaysAndTheNewOneIsRefused() {
