@@ -92,6 +92,7 @@ class CallMessageListTest {
     assertEquals("Recording · Camera on · Mic on", CallMessageCopy.liveBar(ComposePhase.RECORDING, true))
     assertEquals("Camera off · Mic off", CallMessageCopy.liveBar(ComposePhase.READY, false))
     assertEquals("None right now", CallMessageCopy.storedLine(0, 0))
+    assertEquals("None to play · 24.0 MB still stored", CallMessageCopy.storedLine(0, 24L * 1024 * 1024))
     assertEquals("2 messages · 24.0 MB", CallMessageCopy.storedLine(2, 24L * 1024 * 1024))
     assertEquals("1 message · 1 KB", CallMessageCopy.storedLine(1, 10))
     assertEquals("That Portal is taking another message. Try again in a moment", CallMessageCopy.failure("busy"))

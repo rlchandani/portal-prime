@@ -113,10 +113,10 @@ internal object CallMessageList {
         .apply { if (m.outgoing) put("o", true); m.callId?.let { put("ci", it) } }
   }).toString()
 
-  fun decode(raw: String?): List<CallMessage> {
-    val arr = runCatching { JSONArray(raw ?: "[]") }.getOrNull() ?: return emptyList()
-    return (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::entry) }.distinctBy { it.id }
-  }
+  fun decode(raw: String?): List<CallMessage> = read(raw).rows.distinctBy { it.id }
+
+  /** Every message that can be read; a damaged entry costs only itself. */
+  fun read(raw: String?): SavedRows.Read<CallMessage> = SavedRows.read(raw, ::entry)
 
   private fun entry(o: JSONObject): CallMessage? {
     val id = o.optString("i").takeIf(::isId) ?: return null

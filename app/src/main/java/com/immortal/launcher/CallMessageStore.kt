@@ -33,12 +33,13 @@ internal object CallMessageStore {
   private const val TAG = "HearthpaneCallMsg"
   const val DIR = "hearthpane_vmsg"
   const val OUT_DIR = "hearthpane_vmsg_out"
-  private const val INDEX = "index.json"
+  private const val INDEX = SealedIndex.NAME
   private const val SEALED = ".hpv"
   private const val PART = ".part"
   private const val PRUNE_EVERY_MS = 6 * 60 * 60_000L
 
   private val lock = Any()
+  private val index = SealedIndex(SEALED, CallMessageLimits.KEEP_MS, TAG)
   private val inflight = HashSet<String>()
   private val mutable = MutableStateFlow<List<CallMessage>>(emptyList())
   val messages: StateFlow<List<CallMessage>> = mutable.asStateFlow()
@@ -54,7 +55,8 @@ internal object CallMessageStore {
     synchronized(lock) {
       if (app != null) return
       val c = context.applicationContext
-      mutable.value = CallMessageList.decode(runCatching { String(AtomicFile(File(dir(c), INDEX)).readFully()) }.getOrNull())
+      mutable.value = index.load(dir(c), { String(AtomicFile(File(dir(c), INDEX)).readFully()) }, CallMessageList::read)
+          .distinctBy { it.id }
       app = c
       pruneLocked(c)
       sweepOutgoing(c)
@@ -171,6 +173,7 @@ internal object CallMessageStore {
     val c = context.applicationContext
     file(c, id)?.delete()
     CallMessagePosters.forget(id)
+    index.forgetText(dir(c))
     save(c, mutable.value.filterNot { it.id == id })
   }
 
@@ -178,6 +181,7 @@ internal object CallMessageStore {
   fun deleteAll(context: Context) = synchronized(lock) {
     val c = context.applicationContext
     dir(c).listFiles()?.forEach { it.delete() }
+    index.reset()
     CallMessageKeys.forget(dir(c))
     CallMessagePosters.forgetAll()
     save(c, emptyList())
@@ -194,18 +198,19 @@ internal object CallMessageStore {
 
   private fun pruneLocked(c: Context) {
     val kept = CallMessageList.prune(mutable.value, Calling.now())
-    val keep = kept.map { it.id + SEALED }.toSet() + setOf(INDEX, "key.bin")
-    dir(c).listFiles()?.forEach { f ->
-      val busy = f.name.endsWith(PART) && f.name.removeSuffix(PART) in inflight
-      if (f.name !in keep && !busy) f.delete()
-    }
+    val keep = kept.map { it.id + SEALED }.toSet() + "key.bin"
+    index.sweep(dir(c), keep, Calling.now()) { name -> name.endsWith(PART) && name.removeSuffix(PART) in inflight }
     // An index row whose file is gone is dropped too.
     save(c, kept.filter { File(dir(c), it.id + SEALED).exists() })
   }
 
   private fun save(c: Context, list: List<CallMessage>) {
     if (list == mutable.value && File(dir(c), INDEX).exists()) return
+    // Out of the list (too old, too many, deleted): the file goes with its row, not only at the next sweep.
+    val ids = list.mapTo(HashSet()) { it.id }
+    mutable.value.filterNot { it.id in ids }.forEach { file(c, it.id)?.delete() }
     mutable.value = list
+    if (!index.mayWrite(dir(c))) return
     runCatching {
       val f = AtomicFile(File(dir(c), INDEX))
       val out = f.startWrite()
