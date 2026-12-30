@@ -16,10 +16,11 @@ import org.json.JSONObject
  * - `timer_set` (started), `timer_update` (paused/resumed/+1 min/cancelled/stopped) and
  *   `timer_done` (rang here) all carry the full timer `{i, n, r, o, d, rem, s, q, by}`; receivers
  *   merge them the same way (dedupe by id, last writer wins by `q`), so a lost or reordered message
- *   is repaired by the next one. A ringing timer also says how long it has rung (`age`, ms; absent
- *   from older Portals), so a Portal that comes back late neither rings past
- *   [SharedTimer.RING_TIMEOUT_MS] nor starts that time anew.
- * - `timer_ask` `{}`: a Portal that just started or got its network back asks the others to resend their live timers.
+ *   is repaired by the next one. A ringing or ended timer also says how long ago that was (`age`, ms;
+ *   absent from older Portals), so a Portal that comes back late neither rings past
+ *   [SharedTimer.RING_TIMEOUT_MS] nor starts that time, or the memory of an ending, anew.
+ * - `timer_ask` `{}`: a Portal that just started or got its network back asks the others to resend their live timers
+ *   and recent endings ([SharedTimerMerge.toTell]).
  * The bus already checks signature, freshness and replay; decoders still treat every field as untrusted.
  */
 internal object SharedTimerWire {
@@ -40,7 +41,14 @@ internal object SharedTimerWire {
       .put("i", t.id).put("n", t.name).put("r", t.room).put("o", t.origin)
       .put("d", t.durationMs).put("rem", t.remaining(nowMs)).put("s", t.state.wire)
       .put("q", t.seq).put("by", t.by)
-      .apply { if (t.state == SharedTimerState.RINGING) put("age", (nowMs - t.changedAtMs).coerceAtLeast(0L)) }
+      .apply { if (maxAge(t.state) != null) put("age", (nowMs - t.changedAtMs).coerceAtLeast(0L)) }
+
+  /** Up to when a ring or an ending still matters; null for the states that don't end by age. */
+  private fun maxAge(state: SharedTimerState): Long? = when (state) {
+    SharedTimerState.RINGING -> SharedTimer.RING_TIMEOUT_MS
+    SharedTimerState.DONE, SharedTimerState.CANCELLED -> SharedTimer.TOMBSTONE_MS
+    SharedTimerState.RUNNING, SharedTimerState.PAUSED -> null
+  }
 
   /** A peer's timer re-anchored to this device's clock at [nowMs], or null when anything is off. */
   fun decode(b: JSONObject, nowMs: Long): SharedTimer? {
@@ -53,13 +61,14 @@ internal object SharedTimerWire {
     val duration = number(b.opt("d"))?.takeIf { it in SharedTimer.MIN_DURATION_MS..SharedTimer.MAX_DURATION_MS } ?: return null
     val remaining = number(b.opt("rem"))?.takeIf { it in 0L..SharedTimer.MAX_DURATION_MS } ?: return null
     val seq = number(b.opt("q"))?.takeIf { it in 1L..MAX_SEQ } ?: return null
-    val rungFor = if (state == SharedTimerState.RINGING && b.has("age")) {
-      number(b.opt("age"))?.takeIf { it in 0L until SharedTimer.RING_TIMEOUT_MS } ?: return null
+    val maxAge = maxAge(state)
+    val age = if (maxAge != null && b.has("age")) {
+      number(b.opt("age"))?.takeIf { it in 0L until maxAge } ?: return null
     } else 0L
     return SharedTimer(id, name, room, origin, duration,
         endAtMs = if (state == SharedTimerState.RUNNING) nowMs + remaining else 0L,
         remainingMs = if (state == SharedTimerState.PAUSED || state == SharedTimerState.RUNNING) remaining else 0L,
-        state = state, seq = seq, by = by, changedAtMs = nowMs - rungFor)
+        state = state, seq = seq, by = by, changedAtMs = nowMs - age)
   }
 
   fun isOrigin(text: String?): Boolean = text == SharedTimer.PHONE_ORIGIN || DinnerWire.isDeviceId(text)

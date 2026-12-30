@@ -273,12 +273,8 @@ private fun loadWhosThereCalendar(context: Context, person: WhosTherePerson?, pe
 }
 
 /** Network: call off the main thread. What is left of today, for the personal briefing. */
-internal fun loadWhosThereDay(context: Context, person: WhosTherePerson?, people: List<WhosTherePerson>): DayData {
-  val calendar = loadWhosThereCalendar(context, person, people)
-  val now = System.currentTimeMillis()
-  val dayEnd = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0) }.timeInMillis
-  return calendar.copy(events = WhosThereContent.upcoming(calendar.events, now, dayEnd))
-}
+internal fun loadWhosThereDay(context: Context, person: WhosTherePerson?, people: List<WhosTherePerson>): DayData =
+    loadWhosThereCalendar(context, person, people).at(System.currentTimeMillis())
 
 @Composable
 private fun DayCard(ui: WhosThereUi, p: WhosTherePerson, use24: Boolean, modifier: Modifier) {

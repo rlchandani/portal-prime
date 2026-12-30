@@ -74,25 +74,40 @@ class RoutineRunLogicTest {
   }
 
   @Test fun timeBarCopy() {
-    assertEquals("25 min left", RoutineRunLogic.timeLine(run, at(MON, 7, 30)).main)
-    assertEquals("Ready by 7:55", RoutineRunLogic.timeLine(run, at(MON, 7, 30)).sub)
-    assertEquals("Almost time", RoutineRunLogic.timeLine(run, at(MON, 7, 54, 30)).main)
-    val late = RoutineRunLogic.timeLine(run, at(MON, 7, 58))
+    assertEquals("25 min left", RoutineRunLogic.timeLine(run, at(MON, 7, 30), false).main)
+    assertEquals("Ready by 7:55 AM", RoutineRunLogic.timeLine(run, at(MON, 7, 30), false).sub)
+    assertEquals("Almost time", RoutineRunLogic.timeLine(run, at(MON, 7, 54, 30), false).main)
+    val late = RoutineRunLogic.timeLine(run, at(MON, 7, 58), false)
     assertTrue(late.late)
     assertEquals("Time to go", late.main)
-    assertEquals("3 min past 7:55", late.goal)
+    assertEquals("3 min past 7:55 AM", late.goal)
     assertEquals(0f, late.fraction)
-    assertEquals(0.625f, RoutineRunLogic.timeLine(run, at(MON, 7, 30)).fraction, 0.001f)
+    assertEquals(0.625f, RoutineRunLogic.timeLine(run, at(MON, 7, 30), false).fraction, 0.001f)
   }
 
   @Test fun cheerCopy() {
-    assertEquals("Ready at 7:41, 14 min early", RoutineRunLogic.cheerLine(run, at(MON, 7, 41)))
-    assertEquals("Ready at 7:58", RoutineRunLogic.cheerLine(run, at(MON, 7, 58)))
+    assertEquals("Ready at 7:41 AM, 14 min early", RoutineRunLogic.cheerLine(run, at(MON, 7, 41), false))
+    assertEquals("Ready at 7:58 AM", RoutineRunLogic.cheerLine(run, at(MON, 7, 58), false))
   }
 
   @Test fun runJsonRoundTrips_andRejectsGarbage() {
     val t = RoutineRunLogic.toggle(r, run, "c1", "all", now).run
     assertEquals(t, RoutineRunLogic.parseRun(RoutineRunLogic.runJson(t)))
     assertNull(RoutineRunLogic.parseRun(org.json.JSONObject().put("rid", "r1")))
+  }
+
+  @Test fun timeBarAndCheerFollowTheHouseholdsClock() {
+    val evening = RoutineSchedule.startRun(RoutineFixtures.bedtime(), at(MON, 19, 30), manual = false)
+    val before = at(MON, 19, 40)
+    val after = at(MON, 20, 3)
+    val early = RoutineRunLogic.timeLine(evening, before, true)
+    assertEquals("Ready by 20:00", early.sub)
+    assertEquals("20:00", early.goal)
+    assertEquals("Ready by 8:00 PM", RoutineRunLogic.timeLine(evening, before, false).sub)
+    assertEquals("3 min past 20:00", RoutineRunLogic.timeLine(evening, after, true).goal)
+    assertEquals("3 min past 8:00 PM", RoutineRunLogic.timeLine(evening, after, false).goal)
+    assertEquals("Ready at 19:40, 20 min early", RoutineRunLogic.cheerLine(evening, before, true))
+    assertEquals("Ready at 7:40 PM, 20 min early", RoutineRunLogic.cheerLine(evening, before, false))
+    assertEquals("Ready at 20:03", RoutineRunLogic.cheerLine(evening, after, true))
   }
 }

@@ -184,9 +184,9 @@ class HomeWeatherKeepTest {
 
   @Test fun aNewDaysSunTimesReplaceYesterdays() {
     val midnight = 50 * MINUTE
-    val run = refreshes(untilMs = 24 * HOUR, once = true, outlasts = true,
-        leftMs = { at -> if (at < midnight) midnight - at else 24 * HOUR + midnight - at }) { at ->
-      if (at < midnight) "6:12" else "6:13"
+    var ends = midnight // of the answer on screen, not of the day it is by now
+    val run = refreshes(untilMs = 24 * HOUR, once = true, outlasts = true, leftMs = { at -> ends - at }) { at ->
+      if (at < midnight) "6:12" else "6:13".also { ends = midnight + 24 * HOUR }
     }
     assertEquals(mapOf(0L to null, midnight to "6:12", midnight + 24 * HOUR to "6:13"), run.shownAt)
   }

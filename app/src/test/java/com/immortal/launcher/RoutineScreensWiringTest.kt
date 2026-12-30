@@ -31,7 +31,7 @@ class RoutineScreensWiringTest {
   @Test fun theHomeCardShowsThePickedRoutinesAndNotTheEarliestThree() {
     val card = function(source("RoutinesHomeWidget.kt"), "RoutinesHomeWidget")
     assertHas(card, "val list = remember(read, now) { RoutinesCardPick.pick(read.routines, runs, now) }",
-        "list.forEach { r -> WidgetRow(r,")
+        "list.map { r -> r to RoutineSchedule.widgetStatus(r,")
     assertFalse("the card sorts for itself", "sortedBy" in card || ".take(" in card)
   }
 

@@ -128,8 +128,7 @@ object AlarmConfig {
       change: SharedPreferences.Editor.() -> Unit): Unit = synchronized(lock) {
     if (!always && wouldLose(c)) throw AlarmsUnreadableException()
     val store = prefs(c)
-    val wasKeptOff = turnsOn && AlarmLedgerStore.keptOff(c, MoreAlarms.MAIN_ID)
-    if (wasKeptOff) AlarmLedgerStore.edit(c) { it.turnedOn(MoreAlarms.MAIN_ID) }
+    val wasKeptOff = turnsOn && AlarmLedgerStore.turnOn(c, MoreAlarms.MAIN_ID)
     try {
       store.saveAlarm(change)
     } catch (e: AlarmNotSavedException) {

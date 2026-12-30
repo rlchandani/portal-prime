@@ -66,6 +66,20 @@ internal object OtaIdlePolicy {
       minuteOfDay >= OtaConstants.WINDOW_START_MIN && minuteOfDay < OtaConstants.WINDOW_END_MIN
 }
 
+/**
+ * Since when an update has been waiting: the first release newer than [installedCode]. A newer one doesn't start the
+ * count again, or with a release a day [OtaConstants.WINDOW_GRACE_MS] would never be reached.
+ */
+internal data class OtaPending(val installedCode: Long, val sinceMs: Long) {
+  fun forMs(nowMs: Long): Long = nowMs - sinceMs
+
+  companion object {
+    /** [saved] while it still counts; anew after an install, and when the clock went back behind it. */
+    fun at(saved: OtaPending?, installedCode: Long, nowMs: Long): OtaPending =
+        saved?.takeIf { it.installedCode == installedCode && it.sinceMs <= nowMs } ?: OtaPending(installedCode, nowMs)
+  }
+}
+
 internal object OtaSchedule {
   /** Fetch at the first tick after start, then every [OtaConstants.CHECK_INTERVAL_MS] (sooner after a failure). */
   fun fetchDue(lastFetchElapsedMs: Long?, lastFetchFailed: Boolean, nowElapsedMs: Long): Boolean {

@@ -46,6 +46,7 @@ class FleetHttpServer internal constructor(
     /** Opens the listening socket on the port; replaceable so tests can make it fail. */
     private val openSocket: (Int) -> ServerSocket,
     private val log: (String, Throwable?) -> Unit,
+    private val acceptRetryMs: Long = ACCEPT_RETRY_MS,
 ) {
   constructor(port: Int, handler: (Request) -> Response) : this(port, handler, { listenOn(it) },
       { message, error -> if (error == null) Log.i(TAG, message) else Log.w(TAG, message, error) })
@@ -255,9 +256,10 @@ class FleetHttpServer internal constructor(
     while (running && !s.isClosed) {
       val socket = runCatching { s.accept() }.getOrElse {
         if (!running) return
-        // One failure (no free file handle, say) must not end the server. A lasting one is logged once a minute.
-        if (failures++ % ACCEPT_LOG_EVERY == 0) log("accept failed", it)
-        pause(ACCEPT_RETRY_MS)
+        // One failure (no free file handle, say) must not end the server. A lasting one is logged once a minute,
+        // as the socket is then opened anew: it may be broken without being closed.
+        if (failures++ == 0) log("accept failed", it)
+        if (failures >= ACCEPT_FAILURES_TO_REOPEN) runCatching { s.close() } else pause(acceptRetryMs)
         null
       } ?: continue
       failures = 0
@@ -381,7 +383,7 @@ class FleetHttpServer internal constructor(
     internal const val DRAIN_BUDGET_MS = 5_000L
 
     private const val ACCEPT_RETRY_MS = 1_000L
-    private const val ACCEPT_LOG_EVERY = 60
+    internal const val ACCEPT_FAILURES_TO_REOPEN = 60
     private val START_RETRY_MS = longArrayOf(1_000L, 5_000L, 30_000L, 60_000L)
 
     /** How long to wait after a failed start that followed [failures] others. */

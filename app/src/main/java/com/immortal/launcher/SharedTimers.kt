@@ -78,7 +78,23 @@ internal object SharedTimers {
     ask(app)
   }
 
-  /** Asks the other Portals for their live timers: after a start, and when the network is back. */
+  /**
+   * The network is back: tells the others what this Portal has, which they can't know to ask for, and asks for theirs.
+   * What they are told is never answered with a telling of their own, so this can't go round.
+   */
+  fun onReturn(context: Context) {
+    tell(context)
+    ask(context)
+  }
+
+  private fun tell(context: Context) {
+    val now = clock()
+    SharedTimerMerge.toTell(snapshot(context), now).forEach {
+      HouseholdBus.send(context, SharedTimerWire.UPDATE, SharedTimerWire.encode(it, now))
+    }
+  }
+
+  /** Asks the other Portals for their live timers and recent endings. */
   fun ask(context: Context) { HouseholdBus.send(context, SharedTimerWire.ASK, JSONObject()) }
 
   fun selfId(context: Context): String? = RemoteCompanionStore.cachedId(context)
@@ -176,11 +192,9 @@ internal object SharedTimers {
 
   private fun onAsk(context: Context) {
     val now = clock()
-    if (now - lastAskReplyMs < ASK_REPLY_MIN_MS) return
+    if (now - lastAskReplyMs in 0L until ASK_REPLY_MIN_MS) return // a clock set back must not silence it for long
     lastAskReplyMs = now
-    snapshot(context).filter { it.state.live }.forEach {
-      HouseholdBus.send(context, SharedTimerWire.UPDATE, SharedTimerWire.encode(it, now))
-    }
+    tell(context)
   }
 
   /** Keeps this Portal's alarm in step and shows/hides the "Timer done" card. */

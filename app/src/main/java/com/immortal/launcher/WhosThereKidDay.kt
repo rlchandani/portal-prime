@@ -20,7 +20,7 @@ internal object WhosThereKidDay {
 
   /** Instead of the list when Chores has no child called [name]; [lost] = saved chores couldn't be read. */
   fun noChild(name: String, lost: Boolean): String =
-      if (lost) "Couldn't read the saved chores on this Portal. If they don't come back, add $name again in Portal Toolkit"
+      if (lost) "Some saved chores couldn't be read on this Portal. If $name is missing, add them in Portal Toolkit"
       else "Add $name to Chores in Portal Toolkit to see their jobs here"
 
   /** Keeps the order of one child's list for one day and one visit to Home; any of the three starts a new one. */
@@ -97,7 +97,7 @@ internal object WhosThereKidDay {
    * The routines for the child called [name] that matter most at [nowMs]: the running one, then what still starts
    * today, then what ended today (latest first), then the coming days.
    */
-  fun routines(doc: RoutineDoc, runs: Map<String, RoutineRun>, nowMs: Long, name: String): List<RoutineRow> {
+  fun routines(doc: RoutineDoc, runs: Map<String, RoutineRun>, nowMs: Long, name: String, use24: Boolean): List<RoutineRow> {
     val kid = doc.kids.firstOrNull { sameName(it.name, name) }
     val todays = runs.filterValues { it.day == RoutineDates.day(nowMs) }
     val active = RoutineSchedule.active(todays)?.rid
@@ -107,7 +107,7 @@ internal object WhosThereKidDay {
         .take(ROUTINES_SHOWN)
         .map { (r, _) ->
           val key = if (kid != null && r.kids.size > 1) kid.id else RoutineRunLogic.ALL
-          RoutineRow(r, RoutineSchedule.widgetStatus(r, todays, nowMs),
+          RoutineRow(r, RoutineSchedule.widgetStatus(r, todays, nowMs, use24),
               done = todays[r.id]?.let { RoutineRunLogic.doneCount(r, it, key) } ?: 0, live = r.id == active)
         }
   }

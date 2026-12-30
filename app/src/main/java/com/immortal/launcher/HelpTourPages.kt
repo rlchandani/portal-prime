@@ -51,10 +51,10 @@ internal val helpPages: List<HelpPage> =
             title = "Make Home yours",
             body =
                 "Choose Customize at the top of Home (a pencil on a small Portal held upright), " +
-                    "then tap an empty place with a + to add a card, such as " +
+                    "then tap an empty place with a +, or Add widget, to add a widget such as " +
                     "${HomeWidgetPicker.label(HomeWidgetStore.KIND_WEATHER)} or the " +
                     "${HomeWidgetPicker.label(HomeWidgetStore.KIND_TODO)}. Move, resize or remove " +
-                    "cards there too, then choose Done. ${HelpNames.tool("timers")} and " +
+                    "widgets there too, then choose Done. ${HelpNames.tool("timers")} and " +
                     "${HelpNames.tool("reminders")} are in Tools.",
         ),
         HelpPage(

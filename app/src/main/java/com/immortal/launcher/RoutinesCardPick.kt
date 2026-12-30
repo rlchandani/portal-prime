@@ -46,6 +46,25 @@ internal object RoutinesCardPick {
   }
 }
 
+/** The line under each name on the Home card (pure, JVM-tested). */
+internal object RoutinesCardText {
+  const val PICTURE_DP = 48
+  const val GAP_DP = 14
+  const val STATUS_SP = 20
+  private const val MIN_STATUS_SP = 13
+
+  /**
+   * One size for all [texts] in rows of [rowWidthDp]. It is smaller than [STATUS_SP] only where the end of a text, its
+   * AM or PM, would be cut off: the turned small Portal's narrow column.
+   */
+  fun statusSp(texts: List<String>, rowWidthDp: Float, fontScale: Float): Int {
+    val room = rowWidthDp - PICTURE_DP - GAP_DP
+    return (STATUS_SP downTo MIN_STATUS_SP).firstOrNull { sp ->
+      texts.all { RoutineTakeoverLayout.widthDp(it, sp, fontScale) <= room }
+    } ?: MIN_STATUS_SP
+  }
+}
+
 /**
  * How a row of the Routines list sits, from its width inside the padding (pure, JVM-tested). [stacked]: the pictures
  * have their own line; [buttonBelow]: Start now too, because beside it a long word of the name would break.

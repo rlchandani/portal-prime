@@ -85,11 +85,12 @@ private fun TakeoverRoot(onFinished: () -> Unit) {
   var now by remember { mutableLongStateOf(RoutineEngine.repo.clock.nowLocalMs()) }
   // A visible-only ticker for the clock and time bar; it stops with the Activity.
   LaunchedEffect(Unit) { while (true) { now = RoutineEngine.repo.clock.nowLocalMs(); delay(1_000) } }
+  val use24 = rememberUse24HourClock()
   val kids = remember(RoutineEngine.revision) { RoutineEngine.repo.doc().kids }
   LaunchedEffect(screen == null && cheer == null) { if (screen == null && cheer == null) onFinished() }
   when {
     cheer != null -> RoutineCheerView(cheer)
-    screen != null -> RoutineTakeover(screen, kids, now)
+    screen != null -> RoutineTakeover(screen, kids, now, use24)
     else -> Box(Modifier.fillMaxSize().background(RoutineColors.Bg))
   }
 }

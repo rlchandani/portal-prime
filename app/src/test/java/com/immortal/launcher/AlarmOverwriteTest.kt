@@ -15,6 +15,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -111,6 +112,81 @@ class AlarmOverwriteTest {
     readsEmpty(AlarmConfig.PREFS)
     assertThrows(AlarmsUnreadableException::class.java) { ToolsAlarmEdits.toggleDay(context, Calendar.MONDAY) }
     assertEquals(following, alarm()!!.atMs)
+  }
+
+  @Test fun aFailedSaveSaysThatOnlyARestartHelps() = device.use {
+    start()
+    readsEmpty(AlarmConfig.PREFS)
+    val refused = assertThrows(AlarmsUnreadableException::class.java) { ToolsAlarmEdits.setTime(context, 6, 0) }
+    assertEquals(ShownAlarm.CANT_CHANGE, ShownAlarm.saveError(refused))
+    assertEquals(ShownAlarm.NOT_SAVED, ShownAlarm.saveError(AlarmNotSavedException()))
+    SunriseConfig.save(context, SunriseConfig.unread())
+    val failed = SettingsSaveState().beginEdit(0L).let { it.completeRead(it.revision, 1L, true) }
+    assertTrue(failed.failed && "Try again" in ShownSunrise.of(context).note(failed))
+    readsEmpty(SunriseConfig.PREFS)
+    assertTrue("Restart the Portal" in ShownSunrise.of(context).note(failed))
+  }
+
+  @Test fun removingTheOtherAlarmsThatCantBeReadLetsNewOnesIn() = device.use {
+    start()
+    AlarmScheduler.snooze(context, 1, "Work", 9)
+    readsEmpty(MoreAlarms.PREFS)
+    assertFalse(addOtherAlarm(context, wanted))
+    removeUnreadableAlarms(context)
+    assertNull(alarm(1))
+    assertNull(snooze(1))
+    assertEquals("the main alarm stays", first, alarm()!!.atMs)
+    assertTrue(addOtherAlarm(context, wanted))
+    assertEquals(listOf(MoreAlarms.Alarm(1, wanted)), MoreAlarms.load(context))
+  }
+
+  private val corrupt = "<map>\n<int name=hour value=7 />\n</map>\n"
+
+  /** Whole, but Android can't make sense of it: it reads as empty at every start. */
+  @Test fun aCorruptFileIsReplacedOnlyAfterARestartAndACopyStays() = device.use {
+    start(on = false)
+    SunriseConfig.save(context, SunriseConfig.unread().copy(enabled = false))
+    val names = listOf(AlarmConfig.PREFS, MoreAlarms.PREFS, SunriseConfig.PREFS)
+    for (name in names) damageFile(name, corrupt)
+    repeat(2) {
+      assertThrows(AlarmsUnreadableException::class.java) { AlarmConfig.setEnabled(context, true) }
+      assertFalse(addOtherAlarm(context, wanted))
+      assertThrows(AlarmsUnreadableException::class.java) { SunriseConfig.setEnabled(context, true) }
+    }
+    reboot()
+    AlarmScheduler.recover(context)
+    AlarmConfig.setEnabled(context, true)
+    assertTrue(addOtherAlarm(context, wanted))
+    SunriseConfig.setEnabled(context, true)
+    assertTrue(AlarmConfig.load(context).enabled && SunriseConfig.load(context).enabled)
+    reboot()
+    AlarmScheduler.recover(context)
+    for (name in names) assertEquals(name, corrupt, UnreadableFiles.copy(context, name).readText())
+  }
+
+  @Test fun aFileThatReadsAgainAfterARestartIsStillProtectedTheNextTime() = device.use {
+    start(on = false)
+    readsEmpty(AlarmConfig.PREFS)
+    assertThrows(AlarmsUnreadableException::class.java) { AlarmConfig.setEnabled(context, true) }
+    put(AlarmConfig.PREFS, "enabled" to false, "hour" to 7)
+    reboot()
+    AlarmScheduler.recover(context)
+    assertFalse(UnreadableFiles.copy(context, AlarmConfig.PREFS).exists())
+    readsEmpty(AlarmConfig.PREFS)
+    reboot()
+    assertThrows(AlarmsUnreadableException::class.java) { AlarmConfig.setEnabled(context, true) }
+  }
+
+  @Test fun aCorruptFileOfArmedAlarmsIsSavedAgainFromTheLedgerAfterASecondStart() = device.use {
+    start()
+    for (name in listOf(AlarmConfig.PREFS, MoreAlarms.PREFS)) damageFile(name, corrupt)
+    for (start in 1..2) {
+      reboot()
+      AlarmScheduler.recover(context)
+      assertEquals("$start", start == 2, AlarmConfig.load(context) == daily)
+      assertEquals("$start", start == 2, MoreAlarms.load(context) == listOf(MoreAlarms.Alarm(1, daily)))
+      for (id in 0..1) assertEquals("$start $id", first, alarm(id)!!.atMs)
+    }
   }
 
   @Test fun aNewPortalAndAFileLostForGoodTakeAlarms() {

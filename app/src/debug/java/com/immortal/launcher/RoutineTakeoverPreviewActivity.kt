@@ -20,7 +20,7 @@ import com.immortal.launcher.ui.theme.ProvideHearthpaneTouchTargets
 
 /**
  * Debug-only pictures of the shipped full-screen routine with made-up children. Silent: nothing is saved, started or
- * announced, and the clock stands still at 12:45. Cards and tabs do nothing; the close button
+ * announced, and the clock stands still (12:45 unless `at` says otherwise). Cards and tabs do nothing; the close button
  * closes only these pictures, never a routine that is really running.
  *
  * Set the screen first (emulator only; `wm size reset` and `wm density reset` afterwards):
@@ -29,8 +29,10 @@ import com.immortal.launcher.ui.theme.ProvideHearthpaneTouchTargets
  *     adb -s <emulator> shell am start -S -n \
  *       com.immortal.launcher.debug/com.immortal.launcher.RoutineTakeoverPreviewActivity --ei kids 2 --ei cards 5
  *
- * More: `--ei kids 0..4`, `--ei cards 1..8`, `--ei done 2`, `--ef fontScale 1.3`, and `--ez <name> true` for
- * `longNames`, `late`, `preview` (the "ticks are not saved" line), `chime` (the bubble) and `cheer` (one child is done).
+ * More: `--ei kids 0..4`, `--ei cards 1..8`, `--ei done 2`, `--ef fontScale 1.3`,
+ * `--ei at 1155` (minute of the day, here 7:15 PM), and `--ez <name> true` for
+ * `use24`, `longNames`, `late`, `preview` (the "ticks are not saved" line), `chime` (the bubble) and `cheer` (one
+ * child is done).
  */
 class RoutineTakeoverPreviewActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,9 +46,10 @@ class RoutineTakeoverPreviewActivity : ComponentActivity() {
     val labels = if (long) LONG_LABELS else PICTURES.map(RoutinePictures::defaultLabel)
     val cards = PICTURES.zip(labels).take(intent.getIntExtra("cards", 5).coerceIn(1, 8))
         .mapIndexed { i, (pic, label) -> RoutineCard("c$i", pic, label) }
+    val at = intent.getIntExtra("at", NOON_45).coerceIn(60, 1380)
     val routine = Routine("preview", if (long) "Grandmother's afternoons" else "School morning", kids.map { it.id }, cards,
-        List(7) { true }, NOON_45 - 20, NOON_45 + 20, enabled = true, skips = emptyList())
-    val now = RoutineDates.localMs(DAY, NOON_45)
+        List(7) { true }, at - 20, at + 20, enabled = true, skips = emptyList())
+    val now = RoutineDates.localMs(DAY, at)
     val deadline = now + (if (flag("late")) -12 else 20) * RoutineDates.MINUTE_MS
     val tab = RoutineRunLogic.kidKeys(routine).first()
     val ticks = mapOf(tab to cards.take(intent.getIntExtra("done", 0).coerceIn(0, 8)).map { it.id })
@@ -55,7 +58,9 @@ class RoutineTakeoverPreviewActivity : ComponentActivity() {
         chime = "Time for ${routine.name}".takeIf { flag("chime") })
     setContent {
       CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
-        ProvideHearthpaneTouchTargets { RoutineTakeover(screen, kids, now, onHoldClose = ::finish, onEndPreview = ::finish) }
+        ProvideHearthpaneTouchTargets {
+          RoutineTakeover(screen, kids, now, flag("use24"), onHoldClose = ::finish, onEndPreview = ::finish)
+        }
       }
     }
   }

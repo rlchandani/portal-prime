@@ -79,6 +79,18 @@ class UnreadAlarmViewTest {
       }
   }
 
+  @Test fun jarvisWarnsWhenOffCouldNotBeSavedAnywhere() {
+    for (saved in listOf(true, false)) for (which in listOf<Pair<String, Any>>("time" to time, "all" to true)) AlarmTestDevice().use {
+      start()
+      cantOpen(AlarmConfig.PREFS)
+      prefs(AlarmLedgerStore.PREFS).failCommits = !saved
+      val message = jarvis("action" to "cancel", which).getString("message")
+      assertTrue(message, message.startsWith("Turned off the alarm"))
+      assertEquals(message, !saved, "may be back after the Portal restarts" in message)
+      assertNull(alarm())
+    }
+  }
+
   @Test fun jarvisSaysThatAnotherUnreadAlarmMayStillRing() = AlarmTestDevice().use {
     start(others = true)
     AlarmConfig.setEnabled(context, false)

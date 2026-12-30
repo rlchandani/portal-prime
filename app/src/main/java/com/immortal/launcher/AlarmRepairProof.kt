@@ -20,8 +20,8 @@ internal object AlarmRepairProof {
   private val EMPTY_MAP = Regex("<map\\s*/>")
 
   /**
-   * True when [name]'s file is there, can be read now and isn't a whole settings file, and the ledger is not older than
-   * it. [textDamaged]: the file opened but what it says makes no sense, which is proof enough of the first part.
+   * True when [name]'s file is there, can be read now and isn't a whole settings file (or is one that no restart makes
+   * readable, [UnreadableFiles]), and the ledger is not older than it. [textDamaged]: the file opened but what it says makes no sense, which is proof enough of the first part.
    *
    * Every change writes the settings first and the ledger second, so an older ledger may not know that an alarm was
    * turned off or moved. That is kept with its alarms [ids], because the ledger's file is soon newer again.
@@ -33,13 +33,14 @@ internal object AlarmRepairProof {
       AlarmLedgerStore.edit(context) { it.doubted(ids) }
       return false
     }
-    return textDamaged || (!File(file.path + ".bak").exists() && cutOff(file))
+    return textDamaged || (!File(file.path + ".bak").exists() && damaged(context, name, file))
   }
 
   /** A read error is not proof, unlike in [WakeHereCopy.intact]. */
-  private fun cutOff(file: File): Boolean {
+  private fun damaged(context: Context, name: String, file: File): Boolean {
     val text = runCatching { file.readText() }
         .onFailure { Log.w(TAG, "${file.name} can't be read now; not saved again", it) }.getOrNull() ?: return false
-    return "</map>" !in text && !EMPTY_MAP.containsMatchIn(text)
+    if ("</map>" in text) return UnreadableFiles.damagedForGood(context, name)
+    return !EMPTY_MAP.containsMatchIn(text)
   }
 }

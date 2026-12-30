@@ -115,6 +115,7 @@ internal object HearthpaneHouseholdTools {
     override fun unread() = ShownAlarm.unread(ctx)
     override fun wouldLose(id: Int) = if (id == MoreAlarms.MAIN_ID) AlarmConfig.wouldLose(ctx) else MoreAlarms.wouldLose(ctx)
     override fun turnOffUnreadable() = AlarmScheduler.turnOffUnreadable(ctx)
+    override fun offUntilRestart() = AlarmLedgerStore.offUntilRestart(ctx, MoreAlarms.MAIN_ID)
     override fun ringing() = AlarmRinging.current()
     override fun snoozed() = AlarmLedgerStore.load(ctx).snoozes.values.sortedBy { it.atMs }
     override fun cancelSnooze(id: Int) = AlarmScheduler.cancelSnooze(ctx, id)

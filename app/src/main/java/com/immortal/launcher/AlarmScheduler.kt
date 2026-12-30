@@ -342,6 +342,7 @@ object AlarmScheduler {
     rescheduleMore(context, late, clock)
     SunriseScheduler.arm(context, late = WakeLightState.LEDGER_ID in recovery.late, armed = light)
     if (recovery.ledger.missed.any { it !in before.missed }) MissedAlarms.notify(context, recovery.ledger)
+    for (name in listOf(AlarmConfig.PREFS, MoreAlarms.PREFS, SunriseConfig.PREFS)) UnreadableFiles.forgetGood(context, name)
   }
 
   /** The spec of the sunrise light when it is on, or when it can't be read but is [armed]; else null. */

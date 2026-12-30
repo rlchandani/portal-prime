@@ -216,7 +216,7 @@ class OtaReleaseWaitTest {
     assertTrue("if (waits) OtaReleaseStore.count(" in text)
     assertTrue("if (waits) OtaReleaseStore.sighted(" in text)
     assertTrue("if (days == OtaWaitConfig.NO_WAIT) return null\n    return OtaReleaseWait.state(" in text)
-    assertTrue("choice.overdueMs ?: pendingFor(context, manifest)" in text)
+    assertTrue("choice.overdueMs ?: pendingFor(context)" in text)
     assertTrue(text.indexOf("if (trigger == OtaTrigger.INSTALL) return installNow(context, manifest)") in
         0 until text.indexOf("return installWaited("))
   }

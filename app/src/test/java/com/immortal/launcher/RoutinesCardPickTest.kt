@@ -140,4 +140,23 @@ class RoutinesCardPickTest {
     assertEquals(RoutinesListLayout(true, 3, buttonBelow = true), RoutinesListLayout.of(180f, 1f))
     assertEquals(RoutinesListLayout(true, 1, buttonBelow = true), RoutinesListLayout.of(20f, 1f))
   }
+
+  // --- The line under each name ---
+
+  private val longTexts = listOf("Today, 7:15 PM", "Wednesday, 12:45 PM", "Wed 16 Nov, 12:45 PM", "✓ Done at 12:45 PM", "Closed at 12:45 PM")
+
+  @Test fun onTheStandardCardTheStatusKeepsItsSize() {
+    listOf(1f, 1.3f).forEach { assertEquals(20, RoutinesCardText.statusSp(longTexts, 456f - 60f, it)) }
+  }
+
+  @Test fun inTheNarrowColumnAmOrPmIsNeverCutOff() {
+    val row = 322f - 60f
+    val room = row - RoutinesCardText.PICTURE_DP - RoutinesCardText.GAP_DP
+    for (scale in listOf(1f, 1.3f)) {
+      val sp = RoutinesCardText.statusSp(longTexts, row, scale)
+      longTexts.forEach { assertTrue("$it at $scale", RoutineTakeoverLayout.widthDp(it, sp, scale) <= room) }
+    }
+    assertEquals(20, RoutinesCardText.statusSp(listOf("Today, 7:15 PM"), row, 1f))
+    assertEquals("24 hours need less room", 20, RoutinesCardText.statusSp(listOf("Today, 19:15"), row, 1.3f))
+  }
 }

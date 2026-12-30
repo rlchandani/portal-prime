@@ -148,7 +148,9 @@ class RoutineTakeoverLayoutTest {
       val room = Layout.nameWidthDp(content, scale)
       assertTrue("$name at $scale", Layout.lines(name, type.sp, scale, room) <= type.maxLines)
       assertTrue("$name at $scale is ${type.sp} sp", type.sp >= 40)
-      assertTrue(room + Layout.HEADER_GAP_DP + Layout.widthDp("12:45", Layout.CLOCK_SP, scale) <= content + 0.01f)
+      listOf("12:45", "20:45").forEach {
+        assertTrue(room + Layout.HEADER_GAP_DP + Layout.widthDp(it, Layout.CLOCK_SP, scale) <= content + 0.01f)
+      }
     }
     assertEquals(54, Layout.name("School morning", content, 1.3f).sp)
   }

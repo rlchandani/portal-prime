@@ -179,13 +179,13 @@ private fun CallsHeader(tab: CallsTab, badges: CallsBadges, onTab: (CallsTab) ->
           horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         CallsSegmented(CallsTab.entries.map(badges::label), tab.ordinal) { onTab(CallsTab.entries[it]) }
         CallsTestPills(onLoopback, onTestMessage, surface)
-        CallPill("Messenger & WhatsApp", { PortalHomeBridge.launch(context) }, icon = "phone", surface = surface, size = CallButtonSize.SM)
+        CallPill(CallsHeaderLayout.HANDOFF_LABEL, { PortalHomeBridge.launch(context) }, icon = "phone", surface = surface, size = CallButtonSize.SM)
       }
     } else {
       Spacer(Modifier.weight(1f))
       CallsSegmented(CallsTab.entries.map(badges::label),
           tab.ordinal) { onTab(CallsTab.entries[it]) }
-      CallPill("Messenger & WhatsApp", { PortalHomeBridge.launch(context) }, icon = "phone", surface = surface, size = CallButtonSize.SM)
+      CallPill(CallsHeaderLayout.HANDOFF_LABEL, { PortalHomeBridge.launch(context) }, icon = "phone", surface = surface, size = CallButtonSize.SM)
     }
     CallRoundButton("gear", "Call settings", { context.startActivity(settingsPageIntent(context, SettingsPageIds.CALLS)) },
         surface = surface)

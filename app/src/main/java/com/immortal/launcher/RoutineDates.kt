@@ -6,10 +6,13 @@
  */
 package com.immortal.launcher
 
+import java.util.Locale
+import java.util.TimeZone
+
 /**
  * Picture routines: calendar math on local wall-clock milliseconds (UTC millis plus the zone
  * offset). Pure and API-24 safe (no java.time): epoch days, ISO dates, Monday-first weekdays and
- * the prototype's 12-hour clock strings.
+ * clock texts.
  */
 internal object RoutineDates {
   const val DAY_MS = 86_400_000L
@@ -37,8 +40,16 @@ internal object RoutineDates {
     return daysFromCivil(y, mo, d)
   }
 
-  /** "7:15" — the Portal's 12-hour clock without a suffix. */
-  fun clock12(minuteOfDay: Int): String {
+  private val UTC = TimeZone.getTimeZone("UTC")
+
+  /** "7:15 PM" or "19:15", as the household set it. English like the sentences around it. */
+  fun clock(minuteOfDay: Int, use24: Boolean): String = HouseholdClock.minuteOfDay(minuteOfDay, use24, Locale.US)
+
+  /** The big clock on the picture routine, never with AM/PM: "7:15" or "19:15". */
+  fun face(minuteOfDay: Int, use24: Boolean): String =
+      HouseholdClock.face(minuteOfDay * MINUTE_MS, use24, UTC, Locale.US)
+
+  private fun clock12(minuteOfDay: Int): String {
     val m = Math.floorMod(minuteOfDay, DAY_MIN)
     return "${(m / 60 + 11) % 12 + 1}:%02d".format(m % 60)
   }
