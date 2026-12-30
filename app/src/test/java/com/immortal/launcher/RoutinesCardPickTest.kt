@@ -147,7 +147,8 @@ class RoutinesCardPickTest {
 
   /** The text beside the picture, from the card's width. */
   private fun room(cardDp: Float) = cardDp - 60f - RoutinesCardText.PICTURE_DP - RoutinesCardText.GAP_DP
-  private fun fit(vararg texts: String, card: Float = 322f, scale: Float = 1.3f) = RoutinesCardText.fit(texts.toList(), room(card), scale)
+  private fun fit(vararg texts: String, card: Float = 322f, scale: Float = 1.3f): RoutinesCardText.Fitted =
+      RoutinesCardText.fit(texts.toList(), room(card), scale)
 
   @Test fun onTheStandardCardTheStatusKeepsItsSizeAndWords() {
     listOf(1f, 1.3f).forEach {

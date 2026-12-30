@@ -50,11 +50,13 @@ private const val HINT_MS = 2_200L
 
 /**
  * The full-screen routine: picture cards, a time bar to Ready by, pips and hold-to-close. [onHoldClose] and
- * [onEndPreview] are what the close button does; the debug pictures pass their own, so they never close a real routine.
+ * [onEndPreview] are what the close button does; the debug pictures pass their own and [onTick], so they never touch a real
+ * routine.
  */
 @Composable
 internal fun RoutineTakeover(screen: RoutineScreen, kids: List<RoutineKid>, nowMs: Long, use24: Boolean,
-    onHoldClose: () -> Unit = { RoutineEngine.holdClose() }, onEndPreview: () -> Unit = { RoutineEngine.endPreview() }) {
+    onHoldClose: () -> Unit = { RoutineEngine.holdClose() }, onEndPreview: () -> Unit = { RoutineEngine.endPreview() },
+    onTick: (card: String, kid: String) -> Unit = { card, kid -> RoutineEngine.tick(card, kid) }) {
   val r = screen.routine
   val kid = screen.kidTab
   val ticked = screen.run.ticks[kid].orEmpty()
@@ -72,7 +74,7 @@ internal fun RoutineTakeover(screen: RoutineScreen, kids: List<RoutineKid>, nowM
         if (upright) screen.chime?.let { ChimeBubble(it, screen.quiet, Modifier) }
       }
       Spacer(Modifier.height(if (upright) 24.dp else 44.dp))
-      CardGrid(r, ticked, screen.lastTick, upright, Modifier.weight(1f)) { RoutineEngine.tick(it, kid) }
+      CardGrid(r, ticked, screen.lastTick, upright, Modifier.weight(1f)) { onTick(it, kid) }
       Spacer(Modifier.height(24.dp))
       Footer(r, ticked, screen.preview, upright, hint, onHoldClose, onEndPreview) { hint = it }
     }

@@ -59,7 +59,7 @@ class RoutineTakeoverPreviewActivity : ComponentActivity() {
     setContent {
       CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
         ProvideHearthpaneTouchTargets {
-          RoutineTakeover(screen, kids, now, flag("use24"), onHoldClose = ::finish, onEndPreview = ::finish)
+          RoutineTakeover(screen, kids, now, flag("use24"), onHoldClose = ::finish, onEndPreview = ::finish, onTick = { _, _ -> })
         }
       }
     }
