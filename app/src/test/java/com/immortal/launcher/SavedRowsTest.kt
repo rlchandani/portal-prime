@@ -145,7 +145,7 @@ class SavedRowsTest {
   }
 
   @Test fun `home notes before a break are kept`() {
-    val a = """{"id":"a","from":"Example","at":1,"text":"Say \\"active\\": now"}"""
+    val a = """{"id":"a","from":"Example","at":1,"text":"Say \"active\": now"}"""
     val gone = """{"note":{"id":"c","from":"Example","at":3,"text":"Pie"},"why":"dismissed","at":4}"""
     val inActive = HomeNotes.read("""{"active":[$a,{"id":"b","fr""")
     assertTrue(inActive.damaged)
