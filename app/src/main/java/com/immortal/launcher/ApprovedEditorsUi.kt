@@ -35,11 +35,12 @@ import com.immortal.launcher.ui.theme.LocalApprovedPalette
 /** Editor-only form controls; the shared settings shell and registry rows remain the host APIs. */
 @Composable
 internal fun ApprovedEditorsForm(
+    title: String = "Options",
     actions: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // One card of fields under its own section title, the actions below it: no card inside a card.
-    SectionLabel("Options")
+    SectionLabel(title)
     Card { Column(content = content) }
     actions()
 }
