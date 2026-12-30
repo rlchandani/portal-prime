@@ -47,10 +47,10 @@ internal object RoutineScheduler {
    */
   fun busy(c: Context): Boolean = ScreenOwner.interrupting() != null || inCall(c) || DreamPolicy.inStockHandoff
 
-  /** A call is using the audio right now. */
+  /** A call is using the audio right now, or another app's (WhatsApp, Messenger) is ringing. */
   fun inCall(c: Context): Boolean {
     val mode = runCatching { c.getSystemService(AudioManager::class.java)?.mode }.getOrNull()
-    return mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION
+    return mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_RINGTONE
   }
 
   /**

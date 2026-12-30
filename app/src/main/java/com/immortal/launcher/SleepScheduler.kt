@@ -87,7 +87,10 @@ object SleepScheduler {
   internal const val MAX_SLEEP_TIMER_RETRIES = 6
   @Volatile private var sleepTimerRetries = 0
 
-  /** Turning the screen off ends a call, so it waits for one, but no longer than this: by then the call state is stuck. */
+  /**
+   * Turning the screen off ends a call, so it waits for one, but no longer than this: by then the call state is stuck.
+   * A connected Hearthpane call has no such limit ([CallInProgress.connected]).
+   */
   internal const val MAX_CALL_WAIT_MS = 2 * 60 * 60_000L
   /** A call that isn't Hearthpane's has no id; asked about after a longer gap than this, it is taken for a new one. */
   private const val CALL_GAP_MS = 3 * WAKING_RETRY_MS
@@ -267,10 +270,11 @@ object SleepScheduler {
 
   /**
    * Whether a call that is ringing or running comes before turning the screen off. After [MAX_CALL_WAIT_MS] of waiting
-   * for the same call it no longer does, so a call state that got stuck can't keep the screen on all night.
+   * for the same call it no longer does, so a call state that got stuck can't keep the screen on all night. Another
+   * app's call counts by its audio alone: a handoff is also left behind by "Hey Jarvis" over an app, with no call at all.
    */
   private fun callFirst(context: Context): Boolean {
-    val call = CallInProgress.id ?: if (callActive(context)) OTHER_CALL else null
+    val call = CallInProgress.id ?: if (RoutineScheduler.inCall(context)) OTHER_CALL else null
     if (call == null) {
       callWait = null
       return false
@@ -279,7 +283,7 @@ object SleepScheduler {
     val before = callWait?.takeIf { it.call == call && (call != OTHER_CALL || now - it.askedMs in 0..CALL_GAP_MS) }
     val since = before?.sinceMs ?: now
     callWait = CallWait(call, since, now)
-    val first = now - since < MAX_CALL_WAIT_MS
+    val first = CallInProgress.connected || now - since < MAX_CALL_WAIT_MS
     Log.i(TAG, if (first) "screen-off waits: a call is on" else "screen-off waited long enough for a call")
     return first
   }
