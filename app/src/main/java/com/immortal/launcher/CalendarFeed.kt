@@ -442,7 +442,7 @@ object CalendarFeed {
   /**
    * Expand an RRULE into occurrence start-times up to [horizonEnd]. Supports the
    * common shapes (FREQ DAILY/WEEKLY/MONTHLY/YEARLY, INTERVAL, COUNT, UNTIL,
-   * weekly BYDAY, and the days [CalendarRepeatDays] reads); on anything unexpected it
+   * weekly BYDAY with WKST, and the days [CalendarRepeatDays] reads); on anything unexpected it
    * falls back to a single occurrence so the event still shows once.
    */
   internal fun expandRecurrence(
@@ -503,22 +503,29 @@ object CalendarFeed {
               val hour = cal.get(Calendar.HOUR_OF_DAY)
               val min = cal.get(Calendar.MINUTE)
               val sec = cal.get(Calendar.SECOND)
-              // Move to the Sunday that starts this event's week.
+              // Move to the day that starts this event's week: Monday, unless the rule says otherwise.
+              val firstDay = rules["WKST"]?.let { weekdayOf(it.trim()) } ?: Calendar.MONDAY
+              val offsets = byDay.map { Math.floorMod(it - firstDay, 7) }.sorted()
               val weekStart = Calendar.getInstance(zone)
               weekStart.timeInMillis = start
               weekStart.set(Calendar.HOUR_OF_DAY, hour)
               weekStart.set(Calendar.MINUTE, min)
               weekStart.set(Calendar.SECOND, sec)
               weekStart.set(Calendar.MILLISECOND, 0)
-              weekStart.add(Calendar.DAY_OF_MONTH, -(weekStart.get(Calendar.DAY_OF_WEEK) - 1))
+              weekStart.add(Calendar.DAY_OF_MONTH, -Math.floorMod(weekStart.get(Calendar.DAY_OF_WEEK) - firstDay, 7))
+              fun occurrence(offset: Int): Long = (weekStart.clone() as Calendar).run {
+                add(Calendar.DAY_OF_MONTH, offset)
+                // A clock change can have moved the start of a week to another hour; that must not carry over.
+                if (get(Calendar.HOUR_OF_DAY) != hour || get(Calendar.MINUTE) != min) {
+                  set(Calendar.HOUR_OF_DAY, hour)
+                  set(Calendar.MINUTE, min)
+                }
+                timeInMillis
+              }
               val skipped = recurrencePeriodsBefore(weekStart, notBefore, "WEEKLY", interval)
               if (!step(1 + skipped.coerceAtMost(366L).toInt())) return@runCatching out
               if (skipped > 0) {
-                val firstWeek = byDay.count { dow ->
-                  (weekStart.clone() as Calendar).apply {
-                    add(Calendar.DAY_OF_MONTH, dow - 1)
-                  }.timeInMillis >= start
-                }
+                val firstWeek = offsets.count { occurrence(it) >= start }
                 generated = firstWeek.toLong() + (skipped - 1) * byDay.size
                 advanceRecurrence(weekStart, "WEEKLY", interval, skipped)
               }
@@ -527,10 +534,8 @@ object CalendarFeed {
               while (weeks < cap && attemptedWeeks++ < cap + 4) {
                 if (!step(byDay.size)) return@runCatching out
                 var anyInHorizon = false
-                for (dow in byDay.sorted()) {
-                  val occ = weekStart.clone() as Calendar
-                  occ.add(Calendar.DAY_OF_MONTH, dow - 1) // dow: 1=Sun..7=Sat
-                  val t = occ.timeInMillis
+                for (offset in offsets) {
+                  val t = occurrence(offset)
                   if (t < start) continue // skip days before the series actually begins
                   anyInHorizon = anyInHorizon || t <= horizonEnd
                   if (count != null && generated >= count.toLong()) return@runCatching out
