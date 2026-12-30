@@ -89,7 +89,8 @@ class HaServiceOnceTest {
 
   @Test fun `done, refused and lost are told apart`() = serving { port ->
     val context = context(port)
-    for ((code, reply) in listOf(200 to HaReply.DONE, 400 to HaReply.REFUSED, 504 to HaReply.LOST)) {
+    for ((code, reply) in listOf(200 to HaReply.DONE, 400 to HaReply.REFUSED,
+        302 to HaReply.REFUSED, 504 to HaReply.LOST)) {
       status = code
       assertEquals("$code", reply, HaClient.callOnce(context, "cover", "open_cover", "cover.big_door"))
     }

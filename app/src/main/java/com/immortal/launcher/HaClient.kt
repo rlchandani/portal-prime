@@ -161,7 +161,7 @@ object HaClient {
     val body = JSONObject().put("entity_id", entityId).toString()
     return when (Http.postForOutcome(url, body, HaConfig.authHeaders(context), once = true).code) {
       in 200..299 -> HaReply.DONE
-      in 400..499 -> HaReply.REFUSED
+      in 300..499 -> HaReply.REFUSED // a redirect isn't followed, so nothing was carried out
       else -> HaReply.LOST
     }
   }

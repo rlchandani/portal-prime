@@ -26,7 +26,8 @@ class HaDashboardGuardTest {
   private fun blind(state: String) = haDetail("cover.blind", state = state, cls = "blind", name = "Blind")
 
   private fun decide(a: Action, house: HaDashboardApi.House?, s: ControlCenterConfig.Settings, seen: Set<String> = emptySet(),
-      car: CcTeslaIds = CcTeslaIds.NONE) = HaDashboardGuard.decide(a, house, HaDashboardGuard.Rules(s, seen, car))
+      car: CcTeslaIds = CcTeslaIds.NONE, approved: Set<String> = emptySet()) =
+      HaDashboardGuard.decide(a, house, HaDashboardGuard.Rules(s, seen, car, approved))
 
   private fun tap(d: HaDashboardApi.Detail, s: ControlCenterConfig.Settings = asks, car: CcTeslaIds = CcTeslaIds.NONE) =
       decide(Action.Tap(d), haHouse(haArea("hall", d)), s, car = car)
@@ -128,6 +129,11 @@ class HaDashboardGuardTest {
     listOf("Family car", "My vehicle", "Model 3", "model_y doors", "Tesla").forEach {
       assertEquals(it, "Unlock the car?", title(tap(haDetail("lock.x1", state = "locked", name = it), relaxed)))
     }
+    listOf("lock.mytesla", "lock.tesla2_doors").forEach {
+      assertEquals(it, "Unlock the car?", title(tap(haDetail(it, state = "locked", name = "Doors"), relaxed)))
+    }
+    // A second car, which the mapping doesn't have, doesn't get the first one's name.
+    assertEquals("Unlock the car?", title(tap(haDetail("lock.tesla_two", state = "locked"), relaxed, car)))
     listOf("Card reader", "Cargo room", "Carport", "Model 5").forEach {
       val other = haDetail("lock.x1", state = "locked", name = it)
       sends(other, tap(other, relaxed))
@@ -223,13 +229,18 @@ class HaDashboardGuardTest {
     val asked = decide(unknown, haHouse(), asks)
     assertEquals("Run Movie?", title(asked))
     assertEquals("This page can't see what it controls. It asks only once.", text(asked))
-    assertEquals(Verdict.Send(unknown), decide(unknown, haHouse(), asks, seen))
+    assertEquals(Verdict.Send(unknown), decide(unknown, haHouse(), asks, approved = seen))
+    assertEquals("Run Movie?", title(decide(unknown, haHouse(), asks, seen))) // run in Control Center: not a yes here
     assertEquals("Run Movie?", title(decide(unknown, haHouse(), asks.copy(askScenes = false))))
     val named = Action.Scene("scene.x", "Unlock all")
-    assertEquals("Run Unlock all?", title(decide(named, haHouse(), asks, seen)))
+    assertEquals("Run Unlock all?", title(decide(named, haHouse(), asks, seen, approved = seen)))
     assertTrue(decide(unknown, haHouse(), kids) is Verdict.Refuse)
-    assertEquals(Verdict.Send(unknown), decide(unknown, haHouse(), kids, seen))
-    assertTrue(decide(named, haHouse(), kids, seen) is Verdict.Refuse)
+    assertTrue(decide(unknown, haHouse(), kids, seen) is Verdict.Refuse)
+    assertEquals(Verdict.Send(unknown), decide(unknown, haHouse(), kids, approved = seen))
+    assertTrue(decide(named, haHouse(), kids, seen, approved = seen) is Verdict.Refuse)
+    assertTrue(HaDashboardGuard.approves(unknown))
+    assertFalse(HaDashboardGuard.approves(named))
+    assertFalse(HaDashboardGuard.approves(scene("Movie", "light.a")))
     val changed = haHouse(scenes = listOf(HaDashboardApi.Scene("scene.x", "Movie", listOf("lock.front"))))
     assertEquals("Run Movie?", title(decide(scene("Movie", "light.a"), changed, asks)))
   }

@@ -51,6 +51,13 @@ class HaDashboardSessionTest {
     assertEquals(s, s.dismissToast(6)) // an older toast's timer doesn't clear a newer one
   }
 
+  @Test fun `a refusal is called one`() {
+    val lock = Action.Tap(haDetail("lock.front", state = "locked", name = "Front door"))
+    val s = HaDashboardSession().begin(lock).failed(lock, serial = 1, refused = true)
+    assertEquals("Couldn't change Front door · Home Assistant refused", s.toast?.text)
+    assertEquals(lock, s.toast?.retry)
+  }
+
   @Test fun `without a reply the tile stays, nothing offers a repeat, the next read decides`() {
     val door = haDetail("cover.big_door", state = "closed", cls = "garage", name = "Big door")
     val s = HaDashboardSession().begin(Action.Tap(door)).unanswered(Action.Tap(door), serial = 5)

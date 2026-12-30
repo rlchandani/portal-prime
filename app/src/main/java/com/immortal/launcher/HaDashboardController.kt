@@ -48,7 +48,7 @@ internal class HaDashboardController(context: Context, private val scope: Corout
   private fun rules(): HaDashboardGuard.Rules {
     settings = ControlCenterConfig.load(app)
     return HaDashboardGuard.Rules(settings, ControlCenterConfig.scenesSeen(app),
-        ControlCenter.state(app).value.registry?.tesla ?: CcTeslaIds.NONE)
+        ControlCenter.state(app).value.registry?.tesla ?: CcTeslaIds.NONE, ControlCenterConfig.blindScenesApproved(app))
   }
 
   /** The question on the screen, null when none. */
@@ -116,7 +116,10 @@ internal class HaDashboardController(context: Context, private val scope: Corout
   /** Only [gate] calls this; [asked]: the household answered a question first. */
   private fun send(action: HaDashboardSession.Action, asked: Boolean) {
     if (refusedOffline(action)) return
-    if (asked && action is HaDashboardSession.Action.Scene) ControlCenterConfig.markSceneSeen(app, action.id)
+    if (asked && action is HaDashboardSession.Action.Scene) {
+      if (HaDashboardGuard.approves(action)) ControlCenterConfig.approveBlindScene(app, action.id)
+      else if (action.members != null) ControlCenterConfig.markSceneSeen(app, action.id)
+    }
     val once = HaDashboardGuard.once(action, asked)
     val id = ++serial
     session = session.begin(action)
@@ -126,7 +129,7 @@ internal class HaDashboardController(context: Context, private val scope: Corout
       }
       show(when (reply) {
         HaReply.DONE -> session.succeeded(action, id)
-        HaReply.REFUSED -> session.failed(action, id)
+        HaReply.REFUSED -> session.failed(action, id, refused = once)
         HaReply.LOST -> session.unanswered(action, id)
       }, id)
       if (reply != HaReply.REFUSED) settleSoon()

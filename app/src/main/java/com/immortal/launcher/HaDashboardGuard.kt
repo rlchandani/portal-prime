@@ -28,9 +28,12 @@ internal object HaDashboardGuard {
     data class Refuse(val text: String) : Verdict
   }
 
-  /** What [decide] goes by: the household's settings, the scenes confirmed once, and the car Control Center found. */
+  /**
+   * What [decide] goes by: the household's settings, the big scenes confirmed once anywhere, the scenes without a member
+   * list confirmed on this page ([approves]), and the car Control Center found.
+   */
   data class Rules(val settings: ControlCenterConfig.Settings, val scenesSeen: Set<String> = emptySet(),
-      val car: CcTeslaIds = CcTeslaIds.NONE)
+      val car: CcTeslaIds = CcTeslaIds.NONE, val approved: Set<String> = emptySet())
 
   /** [house] without what kids mode hides on this Portal. */
   fun visible(house: HaDashboardApi.House, s: ControlCenterConfig.Settings): HaDashboardApi.House =
@@ -92,7 +95,7 @@ internal object HaDashboardGuard {
       val verb = if (call.service == "turn_off") "Turn off" else "Turn on"
       return Question(action, "$verb ${e.name}?", "It controls the water.", verb)
     }
-    val (title, text, confirm) = CcPhonePolicy.prompt(e, call, ask, if (car.hasCar) car.label else "the car")
+    val (title, text, confirm) = CcPhonePolicy.prompt(e, call, ask, if (e.id in car.car.values) car.label else "the car")
     return Question(action, title, text, confirm)
   }
 
@@ -123,7 +126,7 @@ internal object HaDashboardGuard {
     val asking = members.filter { guarded(it, r.car) || it.domain == "group" || it.domain == "cover" && it.entityId !in known }
     val e = CcEntity(action.id, "", mapOf("friendly_name" to action.name, "entity_id" to ids.orEmpty()))
     val call = CcCalls.run(e)
-    val clear = ids != null || action.id in r.scenesSeen
+    val clear = ids != null || action.id in r.approved
     if (clear && asking.isEmpty() && CcPolicy.ask(e, call, r.settings, r.scenesSeen) == CcPolicy.Ask.NONE)
       return Verdict.Send(now)
     if (r.settings.kids) return Verdict.Refuse(KIDS)
@@ -134,6 +137,10 @@ internal object HaDashboardGuard {
       else -> plain
     })
   }
+
+  /** A yes to [action] is a yes to "This page can't see what it controls", to be remembered for this page only. */
+  fun approves(action: Action.Scene): Boolean = action.members == null &&
+      !CcPolicy.sensitive(CcEntity(action.id, "", mapOf("friendly_name" to action.name)))
 
   /** "This also locks or unlocks Front door and controls the water." Home Assistant doesn't tell which way. */
   private fun touches(asking: List<HaDashboardApi.Detail>): String {
@@ -192,7 +199,8 @@ internal object HaDashboardGuard {
   private fun carRole(d: HaDashboardApi.Detail, car: CcTeslaIds): CcCarRole? =
       car.car.entries.firstOrNull { it.value == d.entityId }?.key ?: when (d.domain) {
         "cover" -> CAR_COVERS.firstOrNull { (word, _) -> word in d.entityId }?.second
-        "lock" -> if (CAR_WORDS.containsMatchIn("${d.entityId} ${d.friendlyName}".lowercase())) CcCarRole.LOCK else null
+        "lock" -> if ("tesla" in d.entityId || CAR_WORDS.containsMatchIn("${d.entityId} ${d.friendlyName}".lowercase()))
+          CcCarRole.LOCK else null
         else -> null
       }
 

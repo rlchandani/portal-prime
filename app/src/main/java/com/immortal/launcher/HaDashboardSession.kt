@@ -66,12 +66,16 @@ data class HaDashboardSession(
     }
   }
 
-  /** HA refused [action]: revert at once, ring the tile red and offer "Try again". */
-  fun failed(action: Action, serial: Long): HaDashboardSession {
+  /**
+   * [action] didn't happen: revert at once, ring the tile red and offer "Try again". [refused]: Home Assistant did
+   * answer, and said no.
+   */
+  fun failed(action: Action, serial: Long, refused: Boolean = false): HaDashboardSession {
     val ids = optimistic(action).map { it.entityId }.toSet()
     return copy(overrides = overrides - ids, pending = pending - ids,
         failedId = ids.firstOrNull(), firedScene = if (action is Action.Scene) null else firedScene,
-        toast = Toast("Couldn't change ${action.label} · Home Assistant didn't answer", "alert", action, serial))
+        toast = Toast("Couldn't change ${action.label} · Home Assistant ${if (refused) "refused" else "didn't answer"}",
+            "alert", action, serial))
   }
 
   /**
