@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.immortal.launcher.ui.theme.LocalApprovedPalette
+import java.util.TimeZone
 import kotlinx.coroutines.delay
 
 /** Rooms tab: every other Portal in this home with presence, Video call and Drop in. */
@@ -258,12 +259,22 @@ private fun EveryoneCard(onEveryone: () -> Unit) {
   }
 }
 
-/** As long as a "tap again" question stands. */
-internal suspend fun waitTapAgain() = delay(TAP_AGAIN_MS)
+/** One day of Recent. [key] is its first row's, so at midnight, when the names move on, the list stays where it is. */
+internal data class CallDayGroup(val day: String, val rows: List<RecentItem>) {
+  val key: String get() = "h-${rows.first().key}"
+}
+
+/** Recent by day in one time zone; the times in the rows are of that zone too. */
+internal data class CallDays(val groups: List<CallDayGroup>, val zoneId: String) {
+  companion object {
+    fun of(rows: List<RecentItem>, nowMs: Long, zone: TimeZone) =
+        CallDays(rows.groupBy { CallingCopy.historyDay(it.atMs, nowMs, zone) }.map { (day, list) -> CallDayGroup(day, list) }, zone.id)
+  }
+}
 
 /** Whether a button asks to be tapped again. After [wait], or when [about] changes, it no longer does. */
 @Composable
-internal fun rememberTapAgain(about: Any?, wait: suspend () -> Unit = { waitTapAgain() }): MutableState<Boolean> {
+internal fun rememberTapAgain(about: Any?, wait: suspend () -> Unit = { delay(TAP_AGAIN_MS) }): MutableState<Boolean> {
   val asks = remember(about) { mutableStateOf(false) }
   LaunchedEffect(asks, asks.value) {
     if (asks.value) {
@@ -284,8 +295,8 @@ internal fun CallsRecent(history: List<CallHistoryEntry>) {
   var filter by rememberSaveable { mutableStateOf(CallHistoryFilter.ALL) }
   var confirm by rememberTapAgain(filter)
   val rows = remember(history, messages, filter) { CallRecent.items(history, messages, filter) }
-  val now = Calling.now()
-  val zone = Calling.zone()
+  // Every minute, and when the clock or the zone is set; drawn again only when a day changes.
+  val days by rememberByMinute(rememberWallClockMinute(), rows) { CallDays.of(rows, Calling.now(), Calling.zone()) }
   val use24 = rememberUse24HourClock()
   val compact = currentLayoutClass().compact
   Column(Modifier.fillMaxSize().padding(horizontal = if (compact) 32.dp else 56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -301,12 +312,12 @@ internal fun CallsRecent(history: List<CallHistoryEntry>) {
       }
     } else LazyColumn(Modifier.weight(1f).then(if (compact) Modifier.widthIn(max = 1200.dp).fillMaxWidth() else Modifier.width(1200.dp)),
         verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      val groups = rows.groupBy { CallingCopy.historyDay(it.atMs, now, zone) }
-      groups.forEach { (day, list) ->
-        item(key = "h-$day") {
-          Text(day, color = p.secondary, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 32.dp, top = 18.dp, bottom = 12.dp))
+      val zoneId = days.zoneId
+      days.groups.forEach { group ->
+        item(key = group.key) {
+          Text(group.day, color = p.secondary, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 32.dp, top = 18.dp, bottom = 12.dp))
         }
-        items(list, key = { it.key }) { item -> RecentRow(item, compact, use24) }
+        items(group.rows, key = { it.key }) { item -> RecentRow(item, compact, use24, zoneId) }
       }
       item(key = "footer") {
         Column(Modifier.fillMaxWidth().padding(vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally,
@@ -327,10 +338,10 @@ internal fun CallsRecent(history: List<CallHistoryEntry>) {
  * their size. A row with a message gets Play (mock `historyScr` / `homemissed`: Watch + Call back).
  */
 @Composable
-private fun RecentRow(item: RecentItem, compact: Boolean, use24: Boolean) {
+private fun RecentRow(item: RecentItem, compact: Boolean, use24: Boolean, zoneId: String) {
   val context = LocalContext.current
   val p = LocalApprovedPalette.current
-  val time = remember(item.atMs, use24) { HouseholdClock.time(item.atMs, use24) }
+  val time = remember(item.atMs, use24, zoneId) { HouseholdClock.time(item.atMs, use24) }
   val missed = item is RecentItem.Call && item.e.missed
   val (icon, tint) = when (item) {
     is RecentItem.Message -> "msg" to p.accent
