@@ -12,6 +12,8 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -217,6 +219,27 @@ class CallMessageRoomTest {
       assertEquals(listOf(unwatched.id), CallMessageStore.messages.value.map { it.id })
       assertTrue(exists(unwatched.id))
     }
+  }
+
+  @Test fun aPruneBetweenTheUploadAndItsRowDeletesNothing() {
+    val lock = field(CallMessageStore::class.java, "lock").get(CallMessageStore)
+    val locked = CountDownLatch(1)
+    // Gets the lock before the upload does and holds it until the upload waits for it.
+    val pruner = Thread {
+      synchronized(lock) {
+        locked.countDown()
+        val until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500)
+        while (!exists(newId) && System.nanoTime() < until) Thread.sleep(5)
+        CallMessageStore.prune(context, now)
+      }
+    }
+    assertNull(receive(during = {
+      pruner.start()
+      assertTrue(locked.await(5, TimeUnit.SECONDS))
+    }))
+    pruner.join()
+    assertEquals(listOf(newId), CallMessageStore.messages.value.map { it.id })
+    assertTrue("Stored is what the sender was told", exists(newId))
   }
 
   @Test fun oneOpenedDuringTheUploadStaysAndTheNewOneIsRefused() {

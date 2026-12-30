@@ -112,8 +112,9 @@ internal object CallMessageStore {
         fos.fd.sync()
       }
       val sealed = File(dir(c), put.id + SEALED)
-      if (!part.renameTo(sealed)) throw java.io.IOException("rename failed")
       synchronized(lock) {
+        // Under the lock, with its row: a prune in between would take it for a leftover.
+        if (!part.renameTo(sealed)) throw java.io.IOException("rename failed")
         // Asked again: the one that was to go may have been opened during the upload.
         val leaving = CallMessageList.makeRoom(mutable.value, v.from, playing.toSet(), now)
             ?: run { sealed.delete(); return CallMessageRefusal.FULL }
@@ -161,8 +162,8 @@ internal object CallMessageStore {
         fos.fd.sync()
       }
       val sealed = File(dir(c), id + SEALED)
-      if (!part.renameTo(sealed)) throw java.io.IOException("rename failed")
       synchronized(lock) {
+        if (!part.renameTo(sealed)) throw java.io.IOException("rename failed")
         val copy = CallMessage(id, to.id, name, now, durationMs, sealed.length(), audioOnly,
             seen = true, outgoing = true, callId = callId?.takeIf(CallWire::isCallId))
         val look = index.look(dir(c), now)

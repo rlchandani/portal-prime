@@ -122,6 +122,8 @@ internal object CallPhoneOutbox {
   private val lock = Any()
   private val index = SealedIndex(SEALED, PhoneOutbox.KEEP_MS, TAG)
   private val random = SecureRandom()
+  /** Being sealed right now: their partial files are no leftovers. Under [lock]. */
+  private val inflight = HashSet<String>()
   @Volatile private var cache: List<PhoneOutMessage>? = null
 
   fun dir(c: Context): File = File(c.noBackupFilesDir, DIR).apply { mkdirs() }
@@ -143,37 +145,47 @@ internal object CallPhoneOutbox {
     if (plain <= 0 || plain > CallMessageLimits.MAX_BYTES) return CallMessageRefusal.TOO_LARGE.code
     val sealedBytes = CallMessageCrypto.sealedLength(plain)
     val id = ByteArray(ID_BYTES).also(random::nextBytes).let(HouseholdKey::toHex)
-    synchronized(lock) {
-      PhoneOutbox.canQueue(loadLocked(c), phone.id, sealedBytes, dir(c).usableSpace)?.let { return it.code }
-    }
-    val part = File(dir(c), id + PART)
-    try {
-      FileOutputStream(part).use { fos ->
-        val out = BufferedOutputStream(fos, CallMessageCrypto.SEALED_CHUNK)
-        BufferedInputStream(FileInputStream(take), CallMessageLimits.CHUNK).use { input ->
-          CallMessageCrypto.seal(CallMessageCrypto.transitKey(key, id), id, input, plain, out)
-        }
-        out.flush()
-        fos.fd.sync()
-      }
-      if (!part.renameTo(File(dir(c), id + SEALED))) throw java.io.IOException("rename failed")
-    } finally {
-      part.delete()
-    }
     val now = System.currentTimeMillis()
     val m = PhoneOutMessage(id, phone.id, Calling.selfName(c), durationMs, sealedBytes, CallMessageCrypto.chunkCount(plain), audioOnly, now,
         callId?.takeIf(CallWire::isCallId))
-    synchronized(lock) {
-      val waiting = loadLocked(c) + m // before the look: a damaged index is found here
-      val look = index.look(dir(c), now)
-      saveLocked(c, PhoneOutbox.prune(waiting, now, look.lastMs), now, look)
-    }
+    enqueue(c, key, take, m)?.let { return it.code }
     FileInputStream(take).use { CallMessageStore.keepSent(c, it, plain, id, phone, durationMs, audioOnly, m.callId, now) }
     // A parked background poll from that phone returns now and lists the message.
     CallPhoneMailbox.wake()
     Log.i(TAG, "message ${id.take(4)}… queued for a phone (${sealedBytes / 1024} KiB)")
     null
   }.getOrElse { Log.w(TAG, "phone message not queued: ${it.javaClass.simpleName}"); "store_failed" }
+
+  /** Seals [take] as [m]. Null once it waits here, a refusal, or throws; then nothing of it is left. */
+  internal fun enqueue(c: Context, key: ByteArray, take: File, m: PhoneOutMessage): PhoneOutbox.Refusal? {
+    synchronized(lock) {
+      PhoneOutbox.canQueue(loadLocked(c), m.phoneId, m.sealedBytes, dir(c).usableSpace)?.let { return it }
+      inflight.add(m.id)
+    }
+    val part = File(dir(c), m.id + PART)
+    try {
+      FileOutputStream(part).use { fos ->
+        val out = BufferedOutputStream(fos, CallMessageCrypto.SEALED_CHUNK)
+        BufferedInputStream(FileInputStream(take), CallMessageLimits.CHUNK).use { input ->
+          CallMessageCrypto.seal(CallMessageCrypto.transitKey(key, m.id), m.id, input, CallMessageCrypto.plainLength(m.sealedBytes), out)
+        }
+        out.flush()
+        fos.fd.sync()
+      }
+      val sealed = File(dir(c), m.id + SEALED)
+      synchronized(lock) {
+        // Under the lock, with its row: a prune in between would take it for a leftover.
+        if (!part.renameTo(sealed)) throw java.io.IOException("rename failed")
+        val waiting = loadLocked(c) + m // before the look: a damaged index is found here
+        val look = index.look(dir(c), m.atMs)
+        saveLocked(c, PhoneOutbox.prune(waiting, m.atMs, look.lastMs), m.atMs, look)
+      }
+      return null
+    } finally {
+      part.delete()
+      synchronized(lock) { inflight.remove(m.id) }
+    }
+  }
 
   /** The phone confirmed it holds the message: delete ours. */
   fun delivered(c: Context, phoneId: String, id: String): Boolean = synchronized(lock) {
@@ -197,7 +209,9 @@ internal object CallPhoneOutbox {
     val waiting = loadLocked(app)
     val look = index.look(dir(app), nowMs)
     val kept = PhoneOutbox.prune(waiting, nowMs, look.lastMs).filter { file(app, it.id)?.exists() == true }
-    index.sweep(dir(app), kept.map { it.id + SEALED }.toSet(), nowMs, look.uncountedMs)
+    index.sweep(dir(app), kept.map { it.id + SEALED }.toSet(), nowMs, look.uncountedMs) { name ->
+      name.endsWith(PART) && name.removeSuffix(PART) in inflight
+    }
     saveLocked(app, kept, nowMs, look)
   }
 
