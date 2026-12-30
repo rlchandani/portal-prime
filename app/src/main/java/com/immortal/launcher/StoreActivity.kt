@@ -236,7 +236,8 @@ private fun StoreBrowse(
 ) {
   val context = LocalContext.current
   val advanced = com.immortal.launcher.ui.theme.LocalAdvancedSettings.current
-  val filtered = remember(apps, query) { apps.filter { "${it.name} ${it.category} ${it.description} ${it.author.orEmpty()}".contains(query.trim(), ignoreCase = true) } }
+  val search = remember(apps) { storeSearch(apps) }
+  val filtered = remember(search, query) { search.find(query) }
   val categories = remember(filtered) { filtered.groupBy { it.category } }
   val layoutClass = currentLayoutClass()
   val sidePadding = storeSidePaddingDp(layoutClass).dp
@@ -299,6 +300,21 @@ private fun StoreBrowse(
     }
   }
 }
+
+/** The Store's search, in the catalog's order: every typed word in the name, category, author or description. */
+internal fun storeSearch(apps: List<CatalogApp>): SearchList<CatalogApp> = SearchList(apps, ::storeSearchText)
+
+/** No space, so [SearchWords] never joins what stands on either side of it. */
+private const val STORE_SEARCH_GAP = "\u0001"
+private val STORE_SPACES = Regex("[\\s\\p{Z}]+")
+
+/**
+ * "smarttube" may run across the words of a name, but not from one text into the next, nor through a sentence: there
+ * "chat" would be found in "each atlas".
+ */
+private fun storeSearchText(app: CatalogApp): String =
+    listOf(app.name, app.category, app.author.orEmpty(), app.description.replace(STORE_SPACES, STORE_SEARCH_GAP))
+        .joinToString(STORE_SEARCH_GAP)
 
 /** Catalog grid columns: one in compact portrait (a card needs ~560 dp), else today's two. */
 internal fun storeGridColumns(layoutClass: LayoutClass): Int = if (layoutClass.compactPortrait) 1 else 2

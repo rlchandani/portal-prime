@@ -196,6 +196,10 @@ class ScreensaverDismissAppActivity : ComponentActivity() {
   }
 }
 
+/** The search among the installed apps, by name and package as in Apps. */
+internal fun dismissAppSearch(apps: List<AppEntry>): SearchList<AppEntry> =
+    SearchList(apps) { "${it.label} ${it.component.packageName}" }
+
 private enum class ApprovedEditorsDismissPopup { TARGET, APPS, HA_PATH }
 
 @Composable
@@ -230,11 +234,8 @@ internal fun ScreensaverDismissContent() {
       loadFailed = true
     }
   }
-  val matches = remember(apps, query) {
-    val q = query.trim()
-    apps?.filter { q.isEmpty() || it.label.contains(q, ignoreCase = true) ||
-      it.component.packageName.contains(q, ignoreCase = true) }
-  }
+  val search = remember(apps) { apps?.let(::dismissAppSearch) }
+  val matches = remember(search, query) { search?.find(query) }
   fun refresh() { settings = ScreensaverConfig.load(context) }
   fun chooseLauncher() { ScreensaverConfig.setDismissLauncher(context); refresh(); popup = null }
   fun chooseHa() {
