@@ -32,6 +32,8 @@ import com.immortal.launcher.HouseholdListSync
 import com.immortal.launcher.MoreAlarms
 import com.immortal.launcher.SharedTimers
 import com.immortal.launcher.GuestContent
+import com.immortal.launcher.ShownAlarm
+import com.immortal.launcher.ToolsAlarmEdits
 import java.util.TimeZone
 import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
@@ -101,13 +103,16 @@ internal object HearthpaneHouseholdTools {
       }
     }
     override fun remove(id: Int) {
-      if (id == MoreAlarms.MAIN_ID) {
+      if (id == MoreAlarms.MAIN_ID && AlarmConfig.unreadable(ctx)) {
+        ToolsAlarmEdits.turn(ctx, on = false)
+      } else if (id == MoreAlarms.MAIN_ID) {
         AlarmConfig.save(ctx, AlarmConfig.load(ctx).copy(enabled = false)); AlarmScheduler.reschedule(ctx, cancelSnooze = true)
       } else {
         MoreAlarms.edit(ctx) { all -> all.filterNot { it.id == id } }
         AlarmScheduler.cancelSnooze(ctx, id); AlarmScheduler.rescheduleMore(ctx)
       }
     }
+    override fun unread() = ShownAlarm.unread(ctx)
     override fun wouldLose(id: Int) = if (id == MoreAlarms.MAIN_ID) AlarmConfig.wouldLose(ctx) else MoreAlarms.wouldLose(ctx)
     override fun turnOffUnreadable() = AlarmScheduler.turnOffUnreadable(ctx)
     override fun ringing() = AlarmRinging.current()

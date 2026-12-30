@@ -95,8 +95,13 @@ object AlarmScheduler {
     val kept = AlarmLedgerStore.load(context).armed.values
         .filter { it.id in MoreAlarms.MAIN_ID..MoreAlarms.MAX && unreadable(context, it.id) }
     if (kept.any { it.id == MoreAlarms.MAIN_ID }) {
-      AlarmConfig.setEnabled(context, false)
-      armMain(context)
+      try {
+        AlarmConfig.setEnabled(context, false)
+        armMain(context)
+      } catch (e: Exception) {
+        // One that can't even be opened is silenced all the same.
+        if (e is AlarmNotSavedException || !silenceUnreadable(context)) throw e
+      }
     }
     if (kept.any { it.id != MoreAlarms.MAIN_ID }) {
       // A list that can't be read is saved as an empty one; one saved again meanwhile is not lost.
@@ -255,7 +260,7 @@ object AlarmScheduler {
   }
 
   /** For each of [alarms]: the ring it skips, if any, and the next one that will be heard (none when Android refused it). */
-  internal fun upcoming(context: Context, alarms: List<MoreAlarms.Alarm> = MoreAlarms.all(context),
+  internal fun upcoming(context: Context, alarms: List<MoreAlarms.Alarm> = ShownAlarm.all(context),
       nowMs: Long = System.currentTimeMillis()): List<AlarmSkip.Upcoming> {
     val skips = if (AlarmSkipConfig.load(context).enabled) AlarmSkipStore.load(context) else emptyMap()
     if (skips.isEmpty()) return alarms.map { heard(AlarmSkip.plain(it, nowMs)) }

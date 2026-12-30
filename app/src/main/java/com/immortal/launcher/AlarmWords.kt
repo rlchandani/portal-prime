@@ -136,7 +136,7 @@ internal object AlarmWords {
   }
 
   fun facts(context: android.content.Context, nowMs: Long = System.currentTimeMillis()): Facts {
-    val alarms = MoreAlarms.all(context)
+    val alarms = ShownAlarm.all(context)
     val upcoming = AlarmScheduler.upcoming(context, alarms, nowMs)
     return Facts(alarms, AlarmLedgerStore.load(context), nowMs, ImmortalSettings.use24HourClock(context),
         upcoming = upcoming, skipOn = AlarmSkipConfig.load(context).enabled,

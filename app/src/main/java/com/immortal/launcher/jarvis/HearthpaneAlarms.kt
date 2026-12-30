@@ -31,6 +31,8 @@ internal interface AlarmBook {
   fun save(alarm: MoreAlarms.Alarm)
   /** Turns the main alarm off, or deletes another one. */
   fun remove(id: Int)
+  /** Alarms that are armed, as they were armed, though their settings can't be read. Only the main one can be [remove]d. */
+  fun unread(): List<MoreAlarms.Alarm> = emptyList()
   /** Slot [id] can't be read: an alarm may be in it, which saving another one there would erase. */
   fun wouldLose(id: Int): Boolean = false
   /** Turns off the alarms that are armed though their settings can't be read; returns when they would have rung. */
@@ -121,20 +123,29 @@ internal class HearthpaneAlarms(
     return MoreAlarms.Alarm(free, AlarmConfig.Config(false, 0, 0, DEFAULT_LABEL, emptySet()))
   }
 
+  /** The alarms that are on and can be read. When there are [unread] ones, settings that can't be opened don't matter. */
+  private fun readable(unread: List<MoreAlarms.Alarm>): List<MoreAlarms.Alarm> =
+      (if (unread.isEmpty()) book.all() else runCatching { book.all() }.getOrDefault(emptyList()))
+          .filter { a -> a.config.enabled && unread.none { it.id == a.id } }
+
+  private fun soonest(): MoreAlarms.Alarm? = book.unread().let { sorted(readable(it) + it) }.firstOrNull()
+
   private fun cantRead() = JSONObject().put("ok", false).put("message", "The alarm was not set. The Portal can't read all " +
       "its saved alarms right now, and adding one could erase them. Nothing was changed. Restarting the Portal may help.")
 
   private fun read(): JSONObject {
-    val on = sorted(book.all().filter { it.config.enabled })
+    val unread = book.unread()
+    val on = sorted(readable(unread))
     val refused = on.filter { nextText(it) == null }.map(::refusal)
-    val extra = (refused + listOfNotNull(
+    val unsure = unread.map { "The alarm ${describe(it.config)} can't be read right now, but it may still ring." }
+    val extra = (refused + unsure + listOfNotNull(
         book.snoozed().firstOrNull()?.let { "An alarm is snoozed until ${ReminderDue.clock(it.atMs, zone(), use24())}." },
         book.missed().ifEmpty { null }?.let { all ->
           val times = HearthpaneLists.spoken(all.map { ReminderDue.clock(it.atMs, zone(), use24()) })
           if (all.size == 1) "The alarm at $times was missed." else "The alarms at $times were missed."
         }))
         .joinToString("") { " $it" }
-    if (on.isEmpty()) return JSONObject().put("ok", true).put("set", book.snoozed().isNotEmpty())
+    if (on.isEmpty()) return JSONObject().put("ok", true).put("set", book.snoozed().isNotEmpty() || unread.isNotEmpty())
         .put("message", if (extra.isEmpty()) "No alarm is on." else extra.trim())
     val next = nextText(on.first())?.let { " Next one: $it." }.orEmpty()
     val message = if (on.size == 1) "The alarm is on ${describe(on.single().config)}.$next"
@@ -154,10 +165,14 @@ internal class HearthpaneAlarms(
     // The sound first, whatever the disk says to the rest.
     val stopped = all && book.ringing() != null && book.dismiss() != null
     val snoozedHits = if (all) book.snoozed() else book.snoozed().filter { s -> matches(s, time, label) }
-    val on = book.all().filter { it.config.enabled }
+    val unread = book.unread()
+    // The main alarm can be turned off without being read; "all" turns off every unread one below.
+    val on = readable(unread) + unread.filter { !all && it.id == MoreAlarms.MAIN_ID }
     val unreadable = if (all) book.turnOffUnreadable() else emptyList()
     if (on.isEmpty() && unreadable.isEmpty()) return if (snoozedHits.isNotEmpty()) endSnoozes(snoozedHits)
         else if (stopped) stoppedReply()
+        else if (unread.isNotEmpty()) JSONObject().put("ok", false).put("message", "That alarm can't be read right now, so it " +
+            "can't be turned off on its own, and it may still ring. Turning off all alarms works.")
         else JSONObject().put("ok", true).put("message", "There's no alarm on.")
     // Saved as off first: when the disk refuses, the alarm is still on and what is armed still rings.
     if (all) {
@@ -208,7 +223,7 @@ internal class HearthpaneAlarms(
 
   private fun snoozeOff(ended: List<AlarmLedger.Snooze>): JSONObject {
     val times = HearthpaneLists.spoken(ended.map { ReminderDue.clock(it.atMs, zone(), use24()) })
-    val on = sorted(book.all().filter { it.config.enabled }).firstOrNull()?.let { nextText(it) }
+    val on = soonest()?.let { nextText(it) }
     return JSONObject().put("ok", true).put("message", "Turned off the alarm snoozed until $times." +
         if (on == null) "" else " The next alarm is $on.")
   }
@@ -262,7 +277,7 @@ internal class HearthpaneAlarms(
 
   /** When the next alarm rings ("tomorrow at 7 am"), null when none will; for the Good night routine. */
   fun nextSpoken(): String? = runCatching {
-    sorted(book.all().filter { it.config.enabled }).firstOrNull()?.let { nextText(it) }
+    soonest()?.let { nextText(it) }
   }.getOrNull()
 
   /** An alarm that is on always has a next ring, unless Android refused it. */

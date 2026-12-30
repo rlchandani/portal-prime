@@ -173,6 +173,9 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
   val alarms by produceState<List<MoreAlarms.Alarm>?>(null, revision) {
     value = withContext(Dispatchers.IO) { runCatching { MoreAlarms.load(context) }.getOrDefault(emptyList()) }
   }
+  val unread by produceState(false, revision) {
+    value = withContext(Dispatchers.IO) { MoreAlarms.wouldLose(context) }
+  }
   var removeId by rememberSaveable { mutableStateOf<Int?>(null) }
   var adding by rememberSaveable { mutableStateOf(false) }
   var addDraft by rememberSaveable(stateSaver = OtherAlarmDraftSaver) { mutableStateOf(OtherAlarmDraft()) }
@@ -204,7 +207,8 @@ internal fun ToolsOtherAlarmsPanel(modifier: Modifier = Modifier, fill: Boolean 
   EverydayPanel("Other alarms", modifier, fill = fill, scroll = fill) {
     val list = alarms.orEmpty()
     if (list.isEmpty()) {
-      ToolsText("Add one here, or ask Jarvis, e.g. “also wake me at 9 on Saturdays”.", secondary = true)
+      ToolsText(if (unread) "Your other alarms can’t be read right now; they may still ring."
+          else "Add one here, or ask Jarvis, e.g. “also wake me at 9 on Saturdays”.", secondary = true)
     }
     list.forEachIndexed { index, alarm ->
       if (index > 0) EverydayDivider()
