@@ -101,6 +101,16 @@ class AlarmRingActivity : ComponentActivity() {
     }
   }
 
+  override fun onStart() {
+    super.onStart()
+    if (!preview) CallUnderWaking.pageStarted()
+  }
+
+  override fun onStop() {
+    if (!preview) CallUnderWaking.pageStopped(isFinishing, isChangingConfigurations)
+    super.onStop()
+  }
+
   override fun onResume() {
     super.onResume()
     if (preview) applyToolsDisplayBars(this)

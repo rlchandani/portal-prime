@@ -124,9 +124,17 @@ class WakeLightActivity : ComponentActivity() {
     }
   }
 
+  private val real get() = !intent.getBooleanExtra(EXTRA_PREVIEW, false)
+
+  override fun onStart() {
+    super.onStart()
+    if (real) CallUnderWaking.pageStarted()
+  }
+
   /** Home, an alarm or anything else over a preview ends it; turning the Portal doesn't. */
   override fun onStop() {
     super.onStop()
+    if (real) CallUnderWaking.pageStopped(isFinishing, isChangingConfigurations)
     if (preview != null && !isChangingConfigurations) finish()
   }
 

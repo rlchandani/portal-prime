@@ -10,7 +10,6 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.security.SecureRandom
@@ -34,7 +33,7 @@ internal object Calling {
   private val main = Handler(Looper.getMainLooper())
   private val random = SecureRandom()
   private val lock = Any()
-  private val mutableState = MutableStateFlow(CallState())
+  private val mutableState = CallNow.flow
   val state: StateFlow<CallState> = mutableState.asStateFlow()
   @Volatile private var app: Context? = null
   @Volatile private var lastAskMs = 0L
