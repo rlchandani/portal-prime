@@ -35,6 +35,11 @@ class RoutineScreensWiringTest {
     assertEquals("one bubble per layout", 2, Regex("ChimeBubble\\(").findAll(takeover).count())
   }
 
+  @Test fun theCheerUsesItsMeasuredSizes() =
+      assertHas(function(source("RoutineTakeoverActivity.kt"), "RoutineCheerView"),
+          "RoutineTakeoverLayout.cheer(cards.size, cheer.title, maxWidth.value,", "cards.chunked(layout.columns)",
+          "Modifier.size(layout.pictureDp.dp)", "fontSize = layout.titleSp.sp")
+
   @Test fun theCardsPictureKeepsToTheSizeThatClearsTheTickCircle() =
       assertHas(function(source("RoutineTakeoverScreen.kt"), "PictureCard"),
           "RoutineTakeoverLayout.pictureMaxDp(grid, c.label, label, fontScale).dp", "sizeIn(maxWidth = pictureMax, maxHeight = pictureMax)")
