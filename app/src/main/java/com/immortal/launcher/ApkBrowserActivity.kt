@@ -108,7 +108,7 @@ private fun ApkBrowserScreen() {
         ApkInformation("Installing new apps is paused", "Connect to your computer and run Hearthpane setup to restore the first-generation Portal installer. Everything else keeps working.") {}
       }
       when {
-        error != null -> item("error") { ApkInformation("Couldn’t load files", error!!) { ApprovedAppsButton("Try again") { refresh++ } } }
+        error != null -> item("error") { ApkInformation("Couldn’t load files", error.orEmpty()) { ApprovedAppsButton("Try again") { refresh++ } } }
         apks == null -> item("loading") { Text("Finding APK files…", color = IosSecondary, fontSize = 24.sp) }
         granted && apks!!.isEmpty() -> item("empty") { ApkInformation("No APK files found", "Download an APK to this Portal’s Downloads folder, then refresh this list.") {} }
       }
