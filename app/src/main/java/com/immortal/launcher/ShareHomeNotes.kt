@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -106,6 +107,10 @@ internal fun HomeNoteCard(state: ShareHomeState, modifier: Modifier = Modifier) 
   val context = LocalContext.current
   val zone = remember { HomeNoteStore.zone() }
   val shape = RoundedCornerShape(24.dp)
+  if (currentLayoutClass().compact) {
+    HomeNoteCompactCard(state, note, modifier.border(3.dp, ShareNoteAmber, shape).background(ApprovedHomePalette.Card, shape))
+    return
+  }
   Box(modifier.border(3.dp, ShareNoteAmber, shape).background(ApprovedHomePalette.Card, shape)) {
     Column(Modifier.fillMaxSize().padding(30.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
@@ -126,6 +131,49 @@ internal fun HomeNoteCard(state: ShareHomeState, modifier: Modifier = Modifier) 
         }
       }
       Text(HomeNoteTime.byline(note, zone, rememberUse24HourClock()), color = ApprovedHomePalette.Secondary, fontSize = 20.sp)
+    }
+  }
+}
+
+/**
+ * The height budget of the note card on the small Portal, whose slot is only about 190 dp tall when it is turned. The
+ * card is drawn from these numbers, so at least one whole line of the note always fits.
+ */
+internal object HomeNoteCompact {
+  const val PADDING_DP = 10
+  const val BUTTON_DP = 64
+  const val LINE_SP = 30
+  const val BYLINE_SP = 28
+
+  /** Whole lines of the note in a card of [cardDp]. A link's Open button makes the last row as tall as a button. */
+  fun textLines(cardDp: Int, fontScale: Float, link: Boolean): Int {
+    val byline = BYLINE_SP * fontScale
+    val last = if (link) maxOf(byline, BUTTON_DP.toFloat()) else byline
+    return ((cardDp - 2 * PADDING_DP - BUTTON_DP - last) / (LINE_SP * fontScale)).toInt()
+  }
+}
+
+/** Next sits in the header and Open beside the byline, so the buttons take no height of their own from the text. */
+@Composable
+private fun HomeNoteCompactCard(state: ShareHomeState, note: HomeNote, modifier: Modifier) {
+  val context = LocalContext.current
+  val zone = remember { HomeNoteStore.zone() }
+  Column(modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = HomeNoteCompact.PADDING_DP.dp)) {
+    Row(Modifier.fillMaxWidth().height(HomeNoteCompact.BUTTON_DP.dp), verticalAlignment = Alignment.CenterVertically) {
+      Text(state.deck.position ?: noteTitle(note), color = ApprovedHomePalette.Secondary, fontSize = 20.sp,
+          maxLines = 1, modifier = Modifier.weight(1f))
+      if (state.deck.hasMore) NextButton(state.next)
+      DismissButton { state.dismiss(note) }
+    }
+    Text(note.summary, color = ApprovedHomePalette.Text, fontSize = 24.sp, lineHeight = HomeNoteCompact.LINE_SP.sp,
+        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).fillMaxWidth()
+            .tvFocusable(RoundedCornerShape(12.dp), focusScale = 1f, onClickLabel = READ_LABEL) { state.read(note) })
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+      Text(HomeNoteTime.byline(note, zone, rememberUse24HourClock()), color = ApprovedHomePalette.Secondary, fontSize = 20.sp,
+          lineHeight = HomeNoteCompact.BYLINE_SP.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+      note.url?.let { url ->
+        ApprovedHomeTextButton("Open", Modifier.height(HomeNoteCompact.BUTTON_DP.dp), onClick = { ShareFeature.openLink(context, url) })
+      }
     }
   }
 }

@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import java.io.File
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -127,5 +128,24 @@ class HomeNoteDeckTest {
     assertEquals("Recipe\nhttps://example.org", link.whole)
     assertEquals("https://example.org", link.copy(title = null).whole)
     assertEquals("Text of old", old.whole)
+  }
+
+  /** One and three notes have the same budget: Next is in the header, beside Dismiss. */
+  @Test fun theSmallPortalsCardAlwaysHasRoomForTheText() {
+    fun lines(card: Int, font: Float): Pair<Int, Int> =
+        HomeNoteCompact.textLines(card, font, link = false) to HomeNoteCompact.textLines(card, font, link = true)
+    assertEquals("turned", 2 to 1, lines(190, 1f))
+    assertEquals("turned, large text", 1 to 1, lines(190, 1.3f))
+    assertEquals("upright", 4 to 3, lines(240, 1f))
+    assertEquals("upright, large text", 3 to 2, lines(240, 1.3f))
+  }
+
+  @Test fun onTheSmallPortalNextSharesARowWithDismiss() {
+    val root = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher")).first { it.exists() }
+    val card = File(root, "ShareHomeNotes.kt").readText().substringAfter("private fun HomeNoteCompactCard(").substringBefore("\n}\n")
+    val header = card.substringAfter("Row(").substringBefore("Text(note.summary")
+    assertEquals(1, Regex("NextButton\\(").findAll(card).count())
+    assertEquals(1, Regex("NextButton\\(").findAll(header).count())
+    assertEquals(1, Regex("DismissButton ").findAll(header).count())
   }
 }
