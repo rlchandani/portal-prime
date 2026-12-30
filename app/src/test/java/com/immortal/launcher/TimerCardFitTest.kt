@@ -10,6 +10,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /** What the Timers card shows is always whole, and Custom always has its place. */
 class TimerCardFitTest {
@@ -69,5 +71,134 @@ class TimerCardFitTest {
       val used = shown * 45 + if (shown < count) 40 else 0
       assertEquals("$count timers in $room", true, used <= room || shown == 0)
     }
+  }
+
+  // --- every slot ---
+
+  /** A card below its heading, in pixels at density 1: [scale] is the card's own density, [font] the font scale. */
+  private class Slot(val name: String, cardHeight: Float, private val scale: Float, private val font: Float, val width: Int) {
+    val room = cardHeight.toInt() - 2 * dp(30) - dp(32) - dp(22)
+
+    fun dp(value: Int) = (value * scale).roundToInt()
+    fun sp(value: Float) = ceil(value * scale * font).toInt()
+
+    val chip = maxOf(dp(64), 2 * dp(17) + sp(30f))
+    val running = TimerCardFit.RunningSizes(time = sp(60f), tightTime = sp(45f), nameGap = dp(8), name = sp(30f), tightName = sp(27f),
+        above = dp(16), chip = chip, gap = dp(8), other = dp(12) + sp(33f), more = dp(12) + sp(28f))
+    val starts = TimerCardFit.StartsSizes(ready = sp(60f), hint = sp(30f), hintGap = dp(8), above = dp(16), chip = chip, gap = dp(8))
+
+    /** A chip whose text is [text] wide at font 1. */
+    fun chipWidth(text: Int) = 2 * dp(18) + sp(text.toFloat())
+
+    override fun toString() = "$name font $font room $room"
+  }
+
+  private fun card(halfRow: Float, rows: Int) = rows * halfRow + (rows - 1) * 12
+
+  private val slots = listOf(1f, 1.3f).flatMap { font ->
+    listOf(2, 4).flatMap { rows ->
+      listOf(Slot("large", card(181f, rows), 1f, font, 396)) +
+          (96..200).map { Slot("upright", card(it.toFloat(), rows), CompactWidgetGrid.COMPACT_WIDGET_SCALE, font, 318) } +
+          (80..200).map { Slot("turned", card(it.toFloat(), rows), CompactWidgetGrid.COMPACT_LANDSCAPE_SCALE, font, 254) }
+    }
+  }
+
+  @Test fun theSlotsStartAtTheSmallestCards() {
+    assertEquals(96f, CompactWidgetGrid.MIN_HALF_ROW_PORTRAIT_DP)
+    assertEquals(80f, CompactWidgetGrid.MIN_HALF_ROW_LANDSCAPE_DP)
+  }
+
+  /** What [plan] takes, added up here again. */
+  private fun used(s: TimerCardFit.RunningSizes, plan: TimerCardFit.Running, others: Int): Int {
+    val time = if (plan.tight) s.tightTime else s.time
+    val head = if (plan.stopBeside) maxOf(time, s.chip) else time
+    val name = if (!plan.name) 0 else if (plan.tight) s.tightName else s.nameGap + s.name
+    val buttons = if (plan.buttonRows == 0) 0 else s.above + plan.buttonRows * s.chip + (plan.buttonRows - 1) * s.gap
+    val more = if (plan.others < others && !plan.countWithName) s.more else 0
+    return head + name + buttons + plan.others * s.other + more
+  }
+
+  @Test fun inEverySlotTheRunningCardIsWhole() {
+    for (slot in slots) for (timers in listOf(1, 2, 5)) for (rows in 1..2) for (ringing in listOf(false, true)) {
+      val s = slot.running
+      val plan = TimerCardFit.running(s, rows, ringing, timers - 1, slot.room)
+      val what = "$slot, $timers timers, $rows rows, ringing $ringing: $plan"
+      assertTrue(what, used(s, plan, timers - 1) <= slot.room)
+      assertTrue("the name: $what", plan.name)
+      if (ringing) assertTrue("Stop: $what", plan.stopBeside || plan.buttonRows > 0)
+      else assertFalse("only Stop goes beside the time: $what", plan.stopBeside)
+      val oneRow = s.time + s.nameGap + s.name + s.above + s.chip
+      if (oneRow <= slot.room) assertTrue("a whole row fits: $what", plan.buttonRows > 0)
+    }
+  }
+
+  @Test fun aButtonIsNeverTooLowForAFinger() = slots.forEach { assertTrue("$it", it.chip >= 44) }
+
+  /** The fault: 122 pixels, the buttons drawn half and nothing about the other four. */
+  @Test fun theSmallCardCountsTheOthersInsteadOfHalfButtons() {
+    val slot = Slot("upright", 220f, 0.85f, 1f, 318)
+    assertEquals(TimerCardFit.Running(others = 0, buttonRows = 0), TimerCardFit.running(slot.running, 1, false, 4, 122))
+    val larger = Slot("upright", 220f, 0.85f, 1.3f, 318)
+    assertEquals("the count moves up beside the name", TimerCardFit.Running(others = 0, buttonRows = 0, countWithName = true),
+        TimerCardFit.running(larger.running, 1, false, 4, 122))
+    assertEquals("Stop moves up beside the time", TimerCardFit.Running(others = 0, buttonRows = 0, tight = true, stopBeside = true),
+        TimerCardFit.running(slot.running, 1, true, 4, 122))
+  }
+
+  @Test fun whereEverythingFitsNothingChanges() {
+    val slot = Slot("large", 374f, 1f, 1f, 396)
+    assertEquals(TimerCardFit.Running(others = 0, buttonRows = 1), TimerCardFit.running(slot.running, 1, false, 4, 260))
+    assertEquals(TimerCardFit.Running(others = 1, buttonRows = 1), TimerCardFit.running(slot.running, 1, true, 1, 260))
+    assertEquals(TimerCardFit.Running(others = 4, buttonRows = 1), TimerCardFit.running(slot.running, 1, false, 4, 646))
+  }
+
+  @Test fun stopStaysEvenWhereTheNameCannot() {
+    val slot = Slot("large", 374f, 1f, 1f, 396)
+    val plan = TimerCardFit.running(slot.running, 1, true, 4, 70)
+    assertTrue("$plan", plan.stopBeside && !plan.name)
+    assertTrue("no count line either: $plan", plan.countWithName)
+    assertFalse(TimerCardFit.running(slot.running, 1, false, 4, 60).name)
+  }
+
+  private fun starts(slot: Slot, often: List<Int> = emptyList(), room: Int = slot.room) = TimerCardFit.starts(
+      often, listOf(28, 28, 40).map(slot::chipWidth), slot.chipWidth(80), slot.starts, slot.width, room)
+
+  @Test fun inEverySlotTheStartsAreWholeAndCustomIsThere() {
+    for (slot in slots) for (often in listOf(emptyList(), listOf(138, 104, 115).map(slot::chipWidth))) {
+      val s = slot.starts
+      val plan = starts(slot, often)
+      val chips = often.take(plan.favourites) + listOf(28, 28, 40).take(plan.minutes).map(slot::chipWidth) + slot.chipWidth(80)
+      val rows = TimerCardFit.lines(chips, s.gap, slot.width).size
+      val head = when (plan.head) {
+        TimerCardFit.StartsHead.READY_AND_HINT -> s.ready + s.hintGap + s.hint + s.above
+        TimerCardFit.StartsHead.READY -> s.ready + s.above
+        TimerCardFit.StartsHead.HINT -> s.hint + s.above
+        TimerCardFit.StartsHead.NONE -> 0
+      }
+      assertTrue("$slot: $plan", head + rows * s.chip + (rows - 1) * s.gap <= slot.room)
+      assertTrue("a minute start too, $slot: $plan", plan.minutes > 0)
+    }
+  }
+
+  @Test fun theStartsGiveUpTheirWordsBeforeTheirButtons() {
+    val slot = Slot("large", 374f, 1f, 1f, 396)
+    fun head(room: Int) = starts(slot, room = room).also { assertEquals("$room", 3, it.minutes) }.head
+    assertEquals(TimerCardFit.StartsHead.READY_AND_HINT, head(178))
+    assertEquals(TimerCardFit.StartsHead.READY, head(177))
+    assertEquals(TimerCardFit.StartsHead.HINT, head(139))
+    assertEquals(TimerCardFit.StartsHead.NONE, head(109))
+  }
+
+  /** The turned small Portal: four buttons need two rows there and only one is whole. */
+  @Test fun aRowThatWouldBeCutLosesAMinuteNotCustom() {
+    val slot = Slot("turned", 172f, 0.75f, 1f, 254)
+    assertEquals(TimerCardFit.Starts(TimerCardFit.StartsHead.HINT, favourites = 0, minutes = 2), starts(slot))
+  }
+
+  @Test fun theOftenUsedOnesStillTakeThePlaceOfTheHint() {
+    val slot = Slot("large", 374f, 1f, 1f, 396)
+    val often = listOf(138, 104, 115).map(slot::chipWidth)
+    assertEquals(TimerCardFit.Starts(TimerCardFit.StartsHead.READY_AND_HINT, 2, 3), starts(slot, often, 260))
+    assertEquals(TimerCardFit.Starts(TimerCardFit.StartsHead.READY, 3, 3), starts(slot, often, 284))
   }
 }
