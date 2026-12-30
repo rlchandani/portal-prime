@@ -55,20 +55,46 @@ internal object ReminderRequests {
     return make(title, person, due?.takeIf { it != 0L }, private)
   }
 
-  /** Applies [req] for the phone. [people] are this Portal's enrolled people. */
+  /**
+   * Applies [req] for the phone. [people] are this Portal's enrolled people; [served] is the version a phone was sent
+   * with an id and seq ([ReminderServed]), or null when that isn't known any more.
+   */
   fun apply(s: ReminderState, req: ReminderRequest, people: List<WhosTherePerson>, newId: String, by: String,
-            nowMs: Long): ReminderResult = when (req) {
+            nowMs: Long, served: (String, Long) -> Reminder? = { _, _ -> null }): ReminderResult = when (req) {
     is ReminderRequest.Invalid -> ReminderResult.Refused(req.code)
     is ReminderRequest.Add -> draft(req.title, req.person, req.dueMs, req.private, people)
         ?.let { ReminderOps.add(s, newId, it, ReminderLimits.PHONE, by, nowMs) } ?: ReminderResult.Refused("unknown_person")
     is ReminderRequest.Edit -> if (!visible(s, req.id)) ReminderResult.Refused("unknown_reminder")
-        else draft(req.title, req.person, req.dueMs, req.private, people, s.reminders[req.id])
-            ?.let { ReminderOps.edit(s, req.id, it, by, nowMs, req.baseSeq) } ?: ReminderResult.Refused("unknown_person")
+        else edit(s, req, served(req.id, req.baseSeq), people, by, nowMs)
     is ReminderRequest.Done -> if (!visible(s, req.id)) ReminderResult.Refused("unknown_reminder")
         else ReminderOps.setDone(s, req.id, req.done, by, nowMs, req.baseSeq)
     is ReminderRequest.Delete -> if (!visible(s, req.id)) ReminderResult.Refused("unknown_reminder")
         else ReminderOps.delete(s, req.id, by, nowMs, req.baseSeq)
   }
+
+  /**
+   * A phone sends every field, changed or not. Compared with [opened], the version it started from, only the changed
+   * ones are saved, so a new title doesn't undo a newer time. Without that version (this Portal restarted since, the phone
+   * sent no base, or two versions had that seq) it can't be told, and the phone's whole draft wins as it always did.
+   */
+  private fun edit(s: ReminderState, req: ReminderRequest.Edit, opened: Reminder?, people: List<WhosTherePerson>, by: String,
+                   nowMs: Long): ReminderResult {
+    val unknown = ReminderResult.Refused("unknown_person")
+    if (opened == null) {
+      val draft = draft(req.title, req.person, req.dueMs, req.private, people, s.reminders[req.id]) ?: return unknown
+      return ReminderOps.edit(s, req.id, draft, by, nowMs, req.baseSeq)
+    }
+    // A phone's time field may have no seconds: the same minute is the same time.
+    val due = if (sameMinute(req.dueMs, opened.dueMs)) opened.dueMs else req.dueMs
+    val private = req.private ?: opened.private.takeIf { req.person == opened.person }
+    val draft = draft(req.title, req.person, due, private, people, opened) ?: return unknown
+    return ReminderOps.editChanged(s, opened, draft, by, nowMs, req.baseSeq)
+  }
+
+  private fun sameMinute(a: Long?, b: Long?): Boolean =
+      a != null && b != null && Math.floorDiv(a, MINUTE_MS) == Math.floorDiv(b, MINUTE_MS)
+
+  private const val MINUTE_MS = 60_000L
 
   private fun visible(s: ReminderState, id: String): Boolean = s.reminders[id]?.let { !it.deleted && !it.private } == true
 
