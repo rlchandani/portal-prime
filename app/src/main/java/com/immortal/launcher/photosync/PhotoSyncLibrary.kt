@@ -83,12 +83,13 @@ internal class PhotoSyncLibrary(
       if (file in clashCopies) continue
       if (hash in present) continue // the same photo twice under two names counts once
       present[hash] = Known(hash, file.name, file.length(), known[hash]?.seen ?: nowMs)
-      if (present.size >= PhotoSyncIndex.MAX_ENTRIES) break
     }
     // Still here, only not readable just now: not deleted.
     known.values.filter { it.name in unreadable && it.hash !in present }.forEach { present[it.hash] = it }
     val deleted = previousKeys.filter { it !in present }
-    val newTombs = deleted.map { Tombstone(it, nowMs, self, deletesShared) }
+    // Not one whose file is still there, though it can't be read or has other bytes now.
+    val gone = deleted.filter { !File(folder, known.getValue(it).name).exists() }
+    val newTombs = gone.map { Tombstone(it, nowMs, self, deletesShared) }
     known = present
     hashCache = nextCache
     // Our own new tombstones join as "mine" (shared or not), so a Portal never forgets what it

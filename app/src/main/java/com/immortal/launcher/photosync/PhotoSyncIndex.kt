@@ -72,6 +72,13 @@ internal object PhotoSyncIndex {
   }
 
   /**
+   * [theirs], as a Portal sent it, without the deletions that can't be trusted: all of them when the list is full, for
+   * older versions count what didn't fit ([MAX_ENTRIES]) as deleted though it is still there.
+   */
+  fun believed(theirs: Index): Index =
+      if (theirs.entries.size >= MAX_ENTRIES) theirs.copy(tombstones = theirs.tombstones.filter { !it.shared }) else theirs
+
+  /**
    * The tombstones to keep after an exchange: ours, plus other Portals' shared ones (so a deletion
    * reaches a Portal that was offline when it happened), newest per (hash, by), expired dropped,
    * and none for a photo held here that was added after it (a re-added photo supersedes it).
