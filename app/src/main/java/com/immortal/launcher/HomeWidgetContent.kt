@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,7 +39,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -113,6 +117,18 @@ internal fun ImmortalWidgetContent(
  */
 private fun listRows(spanY: Int): Int = (spanY * 3).coerceIn(2, 12)
 
+/** [full] if it is no wider than [room], else [short]. */
+internal fun asOfThatFits(full: String, short: String, room: Int, width: (String) -> Int): String =
+    if (width(full) <= room) full else short
+
+private val AS_OF_SIZE = 18.sp
+
+@Composable
+private fun AsOfLine(text: String, modifier: Modifier = Modifier) {
+  Text(text, color = ApprovedHomePalette.Secondary, fontSize = AS_OF_SIZE, lineHeight = 24.sp,
+      maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
+}
+
 @Composable
 internal fun ImmortalWidgetShell(
     title: String,
@@ -128,6 +144,8 @@ internal fun ImmortalWidgetShell(
     asOf: String? = null,
     /** Entries the card has no room for, named in the heading so that they are seen without scrolling. */
     more: Int = 0,
+    /** Shown instead of [asOf] where that would be cut off. */
+    asOfShort: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
   val context = androidx.compose.ui.platform.LocalContext.current
@@ -151,8 +169,20 @@ internal fun ImmortalWidgetShell(
       if (onOpen != null) onOpen() else context.openApprovedHomeSettings(openPage)
     }
     if (provenance != null) LearnedProvenance(provenance, Modifier.padding(top = 10.dp))
-    if (asOf != null) Text(asOf, color = ApprovedHomePalette.Secondary, fontSize = 18.sp, lineHeight = 24.sp,
-        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
+    if (asOf != null) {
+      if (asOfShort == null || asOfShort == asOf) AsOfLine(asOf, Modifier.padding(top = 10.dp))
+      else BoxWithConstraints(Modifier.padding(top = 10.dp).fillMaxWidth()) {
+        val measurer = rememberTextMeasurer()
+        val style = LocalTextStyle.current.merge(TextStyle(fontSize = AS_OF_SIZE))
+        val density = LocalDensity.current
+        val line = remember(asOf, asOfShort, constraints.maxWidth, style, density) {
+          asOfThatFits(asOf, asOfShort, constraints.maxWidth) {
+            measurer.measure(it, style, softWrap = false, maxLines = 1, density = density).size.width
+          }
+        }
+        AsOfLine(line)
+      }
+    }
     Spacer(Modifier.height(if (provenance != null || asOf != null) 14.dp else 22.dp))
     Column(Modifier.weight(1f).fillMaxWidth().then(
         if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)) { content() }

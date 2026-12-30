@@ -219,7 +219,10 @@ internal data class OptionsKeep(
   fun current(nowMs: Long): OptionsKeep? {
     if (readAtMs != null && nowMs >= readAtMs + HomeStockKeep.KEEP_MS) return null
     val tooOld = olderAt.filterValues { nowMs >= it + HomeStockKeep.KEEP_MS }.keys
-    return if (tooOld.isEmpty()) this else copy(hits = hits.filter { it.underlying !in tooOld }, olderAt = olderAt - tooOld)
+    if (tooOld.isEmpty()) return this
+    val left = hits.filter { it.underlying !in tooOld }
+    // Without rows it would say that nothing fits, but the symbols that are missing had some.
+    return copy(hits = left, readAtMs = readAtMs.takeIf { left.isNotEmpty() }, olderAt = olderAt - tooOld)
   }
 
   /** Whether all of it needs its time. An empty result does too while a symbol is missing. */
@@ -228,7 +231,8 @@ internal data class OptionsKeep(
 
   /**
    * "As of 9:41 AM" when the refresh failed or is overdue; "As of 9:41 AM: AAPL" when only some of the first [maxRows]
-   * rows are older; null while they are all from the latest refresh.
+   * rows are older; null while they are all from the latest refresh. Without [names], for a card too narrow for them,
+   * the oldest time stands for all: "As of 9:41 AM" or "Some as of 9:41 AM".
    */
   fun timeText(
       elapsedMs: Long,
@@ -237,16 +241,19 @@ internal data class OptionsKeep(
       maxRows: Int,
       zone: TimeZone = TimeZone.getDefault(),
       locale: Locale = Locale.getDefault(),
+      names: Boolean = true,
   ): String? {
     if (readAtMs == null) return null
     fun text(atMs: Long) = pricesAsOf(wallMs - (elapsedMs - atMs), wallMs, use24, zone, locale)
     val all = older(readAtMs, elapsedMs)
     val symbols = hits.take(maxRows).map { it.underlying }.distinct()
     if (symbols.isEmpty()) return if (all) text(readAtMs) else null
-    val times = symbols.filter { all || it in olderAt }.groupBy { text(olderAt[it] ?: readAtMs) }
-    if (times.isEmpty()) return null
+    val old = symbols.filter { all || it in olderAt }
+    if (old.isEmpty()) return null
+    if (!names) return text(old.minOf { olderAt[it] ?: readAtMs }).let { if (all) it else "Some a" + it.drop(1) }
+    val times = old.groupBy { text(olderAt[it] ?: readAtMs) }
     if (all && times.size == 1) return times.keys.single()
-    return times.entries.joinToString(" · ") { (time, names) -> "$time: ${names.joinToString(", ")}" }
+    return times.entries.joinToString(" · ") { (time, of) -> "$time: ${of.joinToString(", ")}" }
   }
 
   /** Time until the card must be drawn again: when the result becomes overdue, or a new day adds the weekday. */
@@ -301,8 +308,8 @@ internal data class OptionsKeep(
       val readAtMs = previous?.readAtMs
       val old = previous?.hits.orEmpty().filter { it.underlying in answer.missing }
       val hits = if (old.isEmpty()) answer.hits else pick(answer.hits + old)
-      // Nothing to show, but not everything was read: no more is known than before.
-      if (hits.isEmpty() && !answer.whole) return OptionsKeep(emptyList(), readAtMs, answer)
+      // Nothing to show, but not everything was read. "Nothing fits" is only known from a time when that was so.
+      if (hits.isEmpty() && !answer.whole) return OptionsKeep(emptyList(), readAtMs.takeIf { previous?.hits.isNullOrEmpty() }, answer)
       val before = previous?.olderAt.orEmpty()
       val olderAt = old.associate { it.underlying to (before[it.underlying] ?: readAtMs ?: nowMs) }
       return OptionsKeep(hits, nowMs, answer, olderAt)

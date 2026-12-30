@@ -42,7 +42,8 @@ class OptionsKeepTest {
   private val fits = OptionAnswer.Contracts(listOf(contract("AAPL270115C00300000", 0.25)))
   private val fitsNot = OptionAnswer.Contracts(listOf(contract("MSFT270115C00300000", 0.9)))
 
-  private fun time(kept: OptionsKeep?, nowMs: Long) = kept?.timeText(nowMs, nowMs, use24 = true, maxRows = 5, TimeZone.getTimeZone("UTC"), Locale.US)
+  private fun time(kept: OptionsKeep?, nowMs: Long, names: Boolean = true) =
+      kept?.timeText(nowMs, nowMs, use24 = true, maxRows = 5, TimeZone.getTimeZone("UTC"), Locale.US, names)
 
   // --- one request ---
 
@@ -134,7 +135,33 @@ class OptionsKeepTest {
     val good = OptionsKeep.after(null, GOOD, 5 * MINUTE)
     val now = OptionsKeep.after(good, Answer.Hits(emptyList(), whole = false, missing = setOf("MSFT")), HOUR)
     assertTrue(now.hits.isEmpty())
-    assertEquals("No contracts in band" to "As of 00:05", now.words to time(now, HOUR))
+    assertEquals("the scan of 00:05 had a row", "Couldn't load" to null, now.words to time(now, HOUR))
+    val nothing = OptionsKeep.after(OptionsKeep.after(null, NOTHING, 5 * MINUTE), now.latest, HOUR)
+    assertEquals("that of 00:05 had none", "No contracts in band" to "As of 00:05", nothing.words to time(nothing, HOUR))
+  }
+
+  @Test fun theLastRowsOfAMissingSymbolDoNotTurnIntoNothingInBand() {
+    val partly = Answer.Hits(emptyList(), whole = false, missing = setOf("AAPL"))
+    val kept = OptionsKeep.after(OptionsKeep.after(null, GOOD, 0L), partly, HOUR)
+    assertEquals(listOf(HIT), kept.hits)
+    val late = kept.current(4 * DAY)
+    assertEquals("Couldn't load" to null, late?.words to time(late, 4 * DAY))
+  }
+
+  @Test fun theShortTimeHasNoSymbolsAndIsTheOldest() {
+    val msft = HIT.copy(underlying = "MSFT")
+    val full = OptionsKeep.after(null, Answer.Hits(listOf(HIT, msft)), 5 * MINUTE)
+    assertNull(time(full, 6 * MINUTE, names = false))
+    val some = OptionsKeep.after(full, GOOD.copy(whole = false, missing = setOf("MSFT")), HOUR)
+    assertEquals("As of 00:05: MSFT" to "Some as of 00:05", time(some, HOUR) to time(some, HOUR, names = false))
+    val all = OptionsKeep.after(some, Answer.Failed, 2 * HOUR)
+    assertEquals("As of 01:00: AAPL · As of 00:05: MSFT" to "As of 00:05", time(all, 2 * HOUR) to time(all, 2 * HOUR, names = false))
+  }
+
+  @Test fun theNamesGoBeforeTheLineIsCut() {
+    fun line(room: Int) = asOfThatFits("As of 00:05: MSFT", "Some as of 00:05", room) { it.length }
+    assertEquals("As of 00:05: MSFT", line(17))
+    assertEquals("Some as of 00:05", line(16))
   }
 
   @Test fun oneSymbolThatAlwaysFailsDoesNotMakeAllBeReadMoreOften() {

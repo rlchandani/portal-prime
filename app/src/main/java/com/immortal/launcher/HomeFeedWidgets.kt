@@ -401,10 +401,12 @@ internal fun ImmortalOptionsWidget(modifier: Modifier = Modifier, maxRows: Int =
     drawnAtMs = SystemClock.elapsedRealtime()
   }
   val ready = asked.configured && asked.tickers.isNotEmpty()
+  val wallMs = System.currentTimeMillis()
   val open: () -> Unit = { context.openApprovedHomeSettings("options") }
   ImmortalWidgetShell(title = "Options", openPage = "options",
       modifier = modifier.tvFocusableRow { open() },
-      asOf = if (ready) shown?.timeText(nowMs, System.currentTimeMillis(), use24, maxRows) else null) {
+      asOf = if (ready) shown?.timeText(nowMs, wallMs, use24, maxRows) else null,
+      asOfShort = shown?.timeText(nowMs, wallMs, use24, maxRows, names = false)) {
     Text("${"%.2f–%.2f".format(asked.deltaMin, asked.deltaMax)} delta band",
         color = ApprovedHomePalette.Secondary, fontSize = 18.sp, lineHeight = 24.sp,
         modifier = Modifier.padding(bottom = 12.dp))
