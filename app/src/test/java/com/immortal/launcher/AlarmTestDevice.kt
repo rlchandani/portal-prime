@@ -168,7 +168,11 @@ internal class AlarmTestDevice {
 
   private fun mocks(block: () -> Unit) {
     Mockito.mockConstruction(Handler::class.java).use {
-      Mockito.mockConstruction(ComponentName::class.java).use {
+      // Never null on Android, and Kotlin checks that: without a name SettingsGuard gives up before it writes anything.
+      Mockito.mockConstruction(ComponentName::class.java) { name, made ->
+        val target = made.arguments()[1].let { (it as? Class<*>)?.name ?: it.toString() }
+        `when`(name.flattenToShortString()).thenReturn("com.immortal.launcher/" + target.removePrefix("com.immortal.launcher"))
+      }.use {
         Mockito.mockConstruction(NotificationChannel::class.java).use {
           Mockito.mockConstruction(Notification.Builder::class.java,
               Mockito.withSettings().defaultAnswer(Mockito.RETURNS_SELF)) { b, _ ->

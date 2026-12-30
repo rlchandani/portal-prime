@@ -73,7 +73,7 @@ internal object CallMessageStore {
     }, PRUNE_EVERY_MS)
   }
 
-  fun prune(context: Context) = synchronized(lock) { pruneLocked(context.applicationContext) }
+  fun prune(context: Context, nowMs: Long = Calling.now()) = synchronized(lock) { pruneLocked(context.applicationContext, nowMs) }
 
   /** For composables: the first load reads, prunes and sweeps on disk, so it runs on [io]. */
   suspend fun ensureLoadedOffMain(context: Context, prune: Boolean = false, io: CoroutineDispatcher = Dispatchers.IO) =
@@ -209,10 +209,10 @@ internal object CallMessageStore {
 
   fun outgoingCount(context: Context): Int = outDir(context).listFiles()?.size ?: 0
 
-  private fun pruneLocked(c: Context) {
-    val kept = CallMessageList.prune(mutable.value, Calling.now())
+  private fun pruneLocked(c: Context, nowMs: Long = Calling.now()) {
+    val kept = CallMessageList.prune(mutable.value, nowMs)
     val keep = kept.map { it.id + SEALED }.toSet() + "key.bin"
-    index.sweep(dir(c), keep, Calling.now()) { name -> name.endsWith(PART) && name.removeSuffix(PART) in inflight }
+    index.sweep(dir(c), keep, nowMs) { name -> name.endsWith(PART) && name.removeSuffix(PART) in inflight }
     // An index row whose file is gone is dropped too.
     save(c, kept.filter { File(dir(c), it.id + SEALED).exists() })
   }

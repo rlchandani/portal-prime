@@ -130,7 +130,7 @@ class SealedIndexTest {
     File(dir, "key.bin").writeText("key")
     val held = sealed(dir, message(1).id)
     val stray = sealed(dir, message(2).id, ageMs = -60_000L)
-    CallMessageStore.prune(context)
+    CallMessageStore.prune(context, now) // its own time: Calling's clock comes with a main-thread Handler
     assertEquals(listOf(true, false, true), listOf(held, stray, File(dir, "key.bin")).map { it.exists() })
   }
 
