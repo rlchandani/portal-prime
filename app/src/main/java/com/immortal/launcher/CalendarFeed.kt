@@ -43,12 +43,18 @@ import java.util.TimeZone
  * [read] also reports the failure so widgets can offer recovery without claiming an empty calendar.
  */
 object CalendarFeed {
-  private val feedReader = CalendarFeedReader(::httpGet)
+  @Volatile private var disk: CalendarFeedDisk? = null
+  private val feedReader = CalendarFeedReader(::httpGet, disk = { disk })
   private val preparedFeed = CalendarPreparedFeed(
       { ics, zone, locale -> prepareDocument(ics, zone, locale, ZoneTimes.current()) },
       { document, now, days -> evaluateDocument(document, now, days) },
       retainPrepared = { it.events.size <= 2048 })
 
+
+  /** Where the last good downloads outlive a restart. */
+  internal fun keepOn(files: CalendarFeedDisk) {
+    disk = files
+  }
 
   /** A single calendar occurrence, already resolved to absolute wall-clock millis. */
   data class Event(
