@@ -28,8 +28,10 @@ and is fully navigable by remote on the [Portal TV](portal-tv.md).
   card: 7 days with their chance of rain, and the next 12 hours, from the forecast the card already has.
 - **The coming week** (**Settings → Widgets → Calendar**, off by default, Experimental, per Portal) opens a sheet from a
   tap on the Calendar card: the events of the next 7 days with their end time and place, from the feed the card already
-  read. Like the card it is hidden while guests are here, and an event marked private shows only its time while private
-  items are hidden, always so in Kids mode.
+  read. Like the card it is hidden while guests are here, and it closes when a personal or Family Home appears. An event
+  marked private always shows as "Private" with only its time. Marked private means: its title starts with the word
+  "Private" or a 🔒, or has the tag `#private`, in capitals or not. A calendar app's own "private" setting is not read.
+  The card itself still shows these titles.
 - **Now-playing mini-player** — a compact cover-art + play/pause control that appears whenever
   something is playing on the device, sourced from the device's own media session
   (`NowPlayingHub`). It stays out of the way when nothing's playing. See

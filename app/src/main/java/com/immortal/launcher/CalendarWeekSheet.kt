@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -41,7 +40,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
-import java.util.Calendar
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -62,58 +64,72 @@ internal object CalendarWeek {
   data class Week(val days: List<Day>, val more: Int)
 
   /**
+   * Whether the card opens the sheet, and an open one may stay. Never on a personal or Family Home: the shared cards
+   * stay composed under it, so the household's sheet would lie on top of that person's Home.
+   */
+  fun opens(enabled: Boolean, url: String?, home: WhosThereHomeView): Boolean =
+      enabled && !url.isNullOrBlank() && !home.personal
+
+  /**
    * Today and the next six days. An event is listed once: on the day it starts, or today if it started earlier.
-   * With [hidePrivate], an event marked private ([WhosThereContent.isPrivate]) keeps only its time.
+   * An event marked private ([WhosThereContent.isPrivate]) always keeps only its time: this is the whole household's
+   * calendar, so whoever stands here, the event can be somebody else's.
    */
   fun of(
       events: List<CalendarFeed.Event>,
       nowMillis: Long,
       use24: Boolean,
-      hidePrivate: Boolean,
       timeZone: TimeZone = TimeZone.getDefault(),
       locale: Locale = Locale.getDefault(),
   ): Week {
-    val words = Words(dayStarts(nowMillis, timeZone, locale), use24, timeZone, locale)
+    val words = Words(nowMillis, use24, timeZone, locale)
     val coming = events
-        .filter { it.startMillis < words.starts[DAYS] && HomePresentationCalendar.isUpcoming(it, nowMillis) }
+        .filter { it.startMillis < words.starts[DAYS] && words.isComing(it, nowMillis) }
         .map { words.dayOf(it.startMillis) to it }
         .sortedWith(compareBy({ it.first }, { !it.second.allDay }, { it.second.startMillis }))
     val days = coming.take(MAX_EVENTS).groupBy({ it.first }, { it.second }).map { (day, listed) ->
-      Day(words.heading(day), listed.map { entry(it, words.time(it, day), hidePrivate) })
+      Day(words.heading(day), listed.map { entry(it, words.time(it, day)) })
     }
     return Week(days, (coming.size - MAX_EVENTS).coerceAtLeast(0))
   }
 
-  private fun entry(event: CalendarFeed.Event, time: String, hidePrivate: Boolean): Entry {
-    val hidden = hidePrivate && WhosThereContent.isPrivate(event.title)
+  private fun entry(event: CalendarFeed.Event, time: String): Entry {
+    val hidden = WhosThereContent.isPrivate(event.title)
     val title = if (hidden) WhosThereContent.PRIVATE_LABEL else event.title
     val place = if (hidden) null else event.location?.trim()?.takeIf { it.isNotEmpty() }
     return Entry(title, time, place, listOfNotNull(title, time.replace(" – ", " to "), place).joinToString(", "))
   }
 
-  /** The midnights that begin the seven days, and the one that ends them. Calendar.add is right across clock changes. */
-  private fun dayStarts(nowMillis: Long, timeZone: TimeZone, locale: Locale): LongArray {
-    val day = Calendar.getInstance(timeZone, locale).apply {
-      timeInMillis = nowMillis
-      set(Calendar.HOUR_OF_DAY, 0)
-      set(Calendar.MINUTE, 0)
-      set(Calendar.SECOND, 0)
-      set(Calendar.MILLISECOND, 0)
-    }
-    return LongArray(DAYS + 1) {
-      val start = day.timeInMillis
-      day.add(Calendar.DAY_OF_YEAR, 1)
-      start
-    }
-  }
+  private class Words(nowMillis: Long, use24: Boolean, timeZone: TimeZone, locale: Locale) {
+    private val zone: ZoneId = timeZone.toZoneId()
+    private val today: LocalDate = dateOf(nowMillis)
 
-  private class Words(val starts: LongArray, use24: Boolean, timeZone: TimeZone, locale: Locale) {
+    /**
+     * The first moment of each of the seven days, and of the one after them. Each from its own date: where the clock
+     * changes at midnight a day can begin at 1 AM, and that hour must not carry over to the days after it.
+     */
+    val starts = LongArray(DAYS + 1) { startOf(today.plusDays(it.toLong())) }
     private val clock = SimpleDateFormat(if (use24) "HH:mm" else "h:mm a", locale).apply { this.timeZone = timeZone }
     private val weekday = SimpleDateFormat("EEEE", locale).apply { this.timeZone = timeZone }
     private val shortDay = SimpleDateFormat("EEE", locale).apply { this.timeZone = timeZone }
     private val shortDate = SimpleDateFormat("EEE, MMM d", locale).apply { this.timeZone = timeZone }
 
-    fun dayOf(millis: Long): Int = starts.indexOfLast { it <= millis }.coerceAtLeast(0)
+    private fun startOf(date: LocalDate): Long = date.atStartOfDay(zone).toInstant().toEpochMilli()
+
+    private fun dateOf(millis: Long): LocalDate = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+
+    /** The last day of an all-day event. By date: its end can be 1 AM where the clock changes at midnight. */
+    private fun lastDate(event: CalendarFeed.Event): LocalDate {
+      val first = dateOf(event.startMillis)
+      val last = dateOf(event.endMillis).minusDays(1)
+      return if (last < first) first else last
+    }
+
+    fun dayOf(millis: Long): Int = ChronoUnit.DAYS.between(today, dateOf(millis)).toInt().coerceAtLeast(0)
+
+    /** Not over yet; an all-day event is over with its last date. */
+    fun isComing(event: CalendarFeed.Event, nowMillis: Long): Boolean =
+        if (event.allDay) lastDate(event) >= today else HomePresentationCalendar.isUpcoming(event, nowMillis)
 
     fun heading(day: Int): String = when (day) {
       0 -> "Today"
@@ -125,8 +141,8 @@ internal object CalendarWeek {
     fun time(event: CalendarFeed.Event, day: Int): String {
       val dayEnd = starts[day + 1]
       if (event.allDay) {
-        val last = event.endMillis - 1 // the end is the midnight after the last day
-        return if (last < dayEnd) "All-day" else "All-day · until ${dayName(last)}"
+        val last = lastDate(event)
+        return if (last <= today.plusDays(day.toLong())) "All-day" else "All-day · until ${dayName(startOf(last))}"
       }
       val end = clock.format(Date(event.endMillis)) + if (event.endMillis <= dayEnd) "" else " ${dayName(event.endMillis)}"
       return when {
@@ -144,7 +160,8 @@ internal object CalendarWeek {
 
 /**
  * The sheet behind Home's Calendar card. [events] are the card's own and follow it; they can become empty while the
- * sheet is open or closing. Guests never see it: the card it belongs to is replaced ([GuestPolicy]).
+ * sheet is open or closing. Guests never see it: the card it belongs to is replaced ([GuestPolicy]); nor does a personal
+ * Home ([CalendarWeek.opens]).
  */
 @Composable
 internal fun CalendarWeekSheet(
@@ -158,10 +175,7 @@ internal fun CalendarWeekSheet(
   val now by produceHomeState(System.currentTimeMillis()) {
     while (true) { value = System.currentTimeMillis(); delay(MINUTE_MS - value % MINUTE_MS) }
   }
-  // Kids mode, the shared Home, a call and others nearby all count in this one rule.
-  val who by WhosThere.state.collectAsState()
-  val hidePrivate = who.hidePrivate
-  val week = remember(events, now, use24, hidePrivate) { CalendarWeek.of(events, now, use24, hidePrivate) }
+  val week = remember(events, now, use24) { CalendarWeek.of(events, now, use24) }
   ApprovedHomeDialog("The coming week", onDismiss) {
     if (week.days.isEmpty()) {
       ApprovedHomeWidgetMessage(when {
