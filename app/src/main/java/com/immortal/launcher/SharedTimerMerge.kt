@@ -57,10 +57,18 @@ internal object SharedTimerMerge {
       (change.state == SharedTimerState.PAUSED || change.state == SharedTimerState.RUNNING)
 
   /**
-   * Whether the sender of the stale [incoming] should hear [ours]. An ending settled here alone is no news to a room
-   * where the timer runs or rings: that one ends it by itself. A paused copy never would: its room missed the resume.
+   * Whether [copy] is still paused from before a resume its room missed, given that the timer settled as [endingSeq]:
+   * that ending took two steps from a copy which must itself be newer than the pause.
    */
-  fun answers(ours: SharedTimer, incoming: SharedTimer): Boolean = !ours.settled || incoming.state == SharedTimerState.PAUSED
+  fun missedResume(copy: SharedTimer, endingSeq: Long): Boolean =
+      copy.state == SharedTimerState.PAUSED && copy.seq <= endingSeq - 3
+
+  /**
+   * [timers] without the paused copy that [over] is about. It is forgotten, not ended: the room that said so may have
+   * been off or have a wrong clock, and a timer that still runs or rings elsewhere must be able to come in and ring.
+   */
+  fun withoutMissedResume(timers: List<SharedTimer>, over: SharedTimerWire.Over): List<SharedTimer> =
+      timers.filterNot { it.id == over.id && missedResume(it, over.seq) }
 
   /**
    * Drops tombstones older than [SharedTimer.TOMBSTONE_MS] (and any from a clock jump backwards), and the oldest past
