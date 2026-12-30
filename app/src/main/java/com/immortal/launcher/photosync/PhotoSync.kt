@@ -202,10 +202,12 @@ internal object PhotoSync {
     }
     val wanted = PhotoSyncIndex.toFetch(lib.index(), theirs, self, now).filter { inFlight.add(it.hash) }
     publish { it.copy(pending = it.pending + wanted.size) }
-    for (entry in wanted) {
-      try { if (fetch(context, lib, peer, entry)) publish { it.copy(received = it.received + 1) } }
-      catch (e: Exception) { fail("fetch ${entry.name} from ${peer.host}", e) }
-      finally { inFlight.remove(entry.hash); publish { it.copy(pending = (it.pending - 1).coerceAtLeast(0)) } }
+    lib.receiving {
+      for (entry in wanted) {
+        try { if (fetch(context, lib, peer, entry)) publish { it.copy(received = it.received + 1) } }
+        catch (e: Exception) { fail("fetch ${entry.name} from ${peer.host}", e) }
+        finally { inFlight.remove(entry.hash); publish { it.copy(pending = (it.pending - 1).coerceAtLeast(0)) } }
+      }
     }
     publish { it.copy(lastSyncAt = System.currentTimeMillis(), photos = lib.index().entries.size, lastError = null) }
   }
