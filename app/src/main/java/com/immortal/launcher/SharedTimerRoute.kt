@@ -32,8 +32,8 @@ internal object SharedTimerRoute : RemoteFeatureRoutes.Route {
         ?: return RemoteFeatureRoutes.json(503, RemoteFeatureRoutes.error("companion_storage_unavailable"))
     val timer = when (val request = SharedTimerRequests.parse(body)) {
       is SharedTimerRequest.Invalid -> return RemoteFeatureRoutes.json(400, RemoteFeatureRoutes.error(request.code))
-      is SharedTimerRequest.Start -> SharedTimers.start(context, request.name, request.durationMs,
-          room = request.from, origin = SharedTimer.PHONE_ORIGIN)
+      // This Portal counts as the one it was started on, so at least one room sounds in quiet hours.
+      is SharedTimerRequest.Start -> SharedTimers.start(context, request.name, request.durationMs, room = request.from)
           ?: return RemoteFeatureRoutes.json(409, RemoteFeatureRoutes.error("too_many_timers"))
       is SharedTimerRequest.Act -> when (val result = SharedTimers.act(context, request.action, request.id)) {
         is SharedTimers.ActResult.Changed -> result.timer

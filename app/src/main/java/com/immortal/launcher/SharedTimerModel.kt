@@ -29,8 +29,8 @@ internal enum class SharedTimerState(val wire: String, val rank: Int, val live: 
  * [endAtMs] is THIS device's wall clock, derived on arrival from the remaining time the sender
  * measured (see [SharedTimerWire]). [seq] grows by one per change; the highest wins everywhere.
  *
- * @property origin the Portal that started it, or [PHONE_ORIGIN]; that room keeps its sound in
- *   quiet hours (see [SharedTimerRing]).
+ * @property origin the Portal that started it or took the phone's request; that room keeps its
+ *   sound in quiet hours (see [SharedTimerRing]). Older Portals send [PHONE_ORIGIN] for the phone's.
  * @property by the device that made the last change (the tie-break after [seq] and state rank).
  * @property changedAtMs this device's clock when the last change was accepted (tombstone pruning
  *   and the unanswered-ring timeout).
