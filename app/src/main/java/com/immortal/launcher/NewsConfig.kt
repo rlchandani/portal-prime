@@ -21,6 +21,7 @@ object NewsConfig {
 
   private const val PREFS = "immortal_news"
   private const val KEY = "feeds"
+  private const val TAG = "NewsConfig"
 
   /** One subscription. [url] is the RSS/Atom endpoint; [name] labels the source on the tile. */
   data class Feed(val id: Long, val name: String, val url: String)
@@ -37,27 +38,26 @@ object NewsConfig {
     return snapshot.read(raw)
   }
 
-  private fun decode(raw: String): List<Feed> =
-      runCatching {
-            val arr = JSONArray(raw)
-            val rows = (0 until arr.length()).map { arr.getJSONObject(it) }
-                .filter { it.optString("url", "").isNotBlank() }
-            val storedIds = rows.map(::storedId)
-            // Reserve later rows too: a replacement must not steal another feed's ID.
-            val reserved = storedIds.filterNotNull().toHashSet()
-            val used = HashSet<Long>()
-            var replacement = 0L
-            rows.mapIndexed { index, o ->
-              val original = storedIds[index]
-              val id = if (original != null && original !in used) original else {
-                while (replacement in reserved || replacement in used) replacement = nextId(replacement)
-                replacement
-              }
-              used.add(id)
-              Feed(id, o.optString("name", "").trim(), o.optString("url", "").trim())
-            }
-          }
-          .getOrDefault(emptyList())
+  private fun decode(raw: String): List<Feed> {
+    val rows = SavedRows.read(raw, ::row).rows.filter { it.optString("url", "").isNotBlank() }
+    val storedIds = rows.map(::storedId)
+    // Reserve later rows too: a replacement must not steal another feed's ID.
+    val reserved = storedIds.filterNotNull().toHashSet()
+    val used = HashSet<Long>()
+    var replacement = 0L
+    return rows.mapIndexed { index, o ->
+      val original = storedIds[index]
+      val id = if (original != null && original !in used) original else {
+        while (replacement in reserved || replacement in used) replacement = nextId(replacement)
+        replacement
+      }
+      used.add(id)
+      Feed(id, o.optString("name", "").trim(), o.optString("url", "").trim())
+    }
+  }
+
+  /** An entry without an address says no more than its name; it isn't dropped silently ([SavedRows.keepDamaged]). */
+  private fun row(o: JSONObject): JSONObject? = o.takeIf { it.has("url") }
 
   private fun storedId(o: JSONObject): Long? {
     val id = o.optLong("id", Long.MIN_VALUE)
@@ -68,6 +68,7 @@ object NewsConfig {
   private fun nextId(id: Long): Long = if (id == Long.MAX_VALUE) Long.MIN_VALUE else id + 1
 
   private fun save(context: Context, feeds: List<Feed>) {
+    SavedRows.keepDamaged(prefs(context), KEY, TAG, ::row)
     val arr = JSONArray()
     feeds.forEach { f -> arr.put(JSONObject().put("id", f.id).put("name", f.name).put("url", f.url)) }
     prefs(context).edit().putString(KEY, arr.toString()).apply()

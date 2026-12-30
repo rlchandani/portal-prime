@@ -100,6 +100,21 @@ class SavedRowsTest {
     }
   }
 
+  @Test fun `a damaged feed list keeps the other feeds and the old text`() {
+    val raw = """[{"id":1,"name":"One","url":"https://one.example/rss"},{"id":2,"name":"Two"},""" +
+        """{"id":3,"name":"Three","url":"https://three.example/rss"},{"id":"""
+    val store = Store("immortal_news", "feeds", raw)
+    store.logged { log ->
+      assertEquals(listOf(1L, 3L), NewsConfig.load(store.context).map { it.id })
+      assertEquals("Reading writes nothing", 0, store.prefs.writeCount)
+      NewsConfig.remove(store.context, 1L)
+      assertEquals(listOf(3L), NewsConfig.load(store.context).map { it.id })
+      assertEquals(raw, store.aside())
+      assertEquals(1, log.size)
+      assertFalse(log.single(), log.single().contains("example"))
+    }
+  }
+
   private class Store(file: String, private val key: String, raw: String) {
     val prefs = ScreensaverTestPrefs(mapOf(key to raw))
     val context: Context = Mockito.mock(Context::class.java)
