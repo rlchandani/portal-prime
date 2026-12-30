@@ -25,6 +25,7 @@ import java.security.MessageDigest
 internal object PhotoSyncIndex {
   const val MAX_ENTRIES = 2_000
   const val MAX_TOMBSTONES = 2_000
+  private const val MANY = 20
   const val TOMBSTONE_TTL_MS = 30L * 24 * 60 * 60 * 1000
   private val HASH = Regex("^[0-9a-f]{64}$")
   private val ID = Regex("^[A-Za-z0-9_-]{1,64}$")
@@ -73,10 +74,25 @@ internal object PhotoSyncIndex {
 
   /**
    * [theirs], as a Portal sent it, without the deletions that can't be trusted: all of them when the list is full, for
-   * older versions count what didn't fit ([MAX_ENTRIES]) as deleted though it is still there.
+   * older versions count what didn't fit ([MAX_ENTRIES]) as deleted though it is still there. And those of one scan (they
+   * have the same time) when they are [tooManyAtOnce], which older versions share too.
    */
-  fun believed(theirs: Index): Index =
-      if (theirs.entries.size >= MAX_ENTRIES) theirs.copy(tombstones = theirs.tombstones.filter { !it.shared }) else theirs
+  fun believed(theirs: Index): Index {
+    val full = theirs.entries.size >= MAX_ENTRIES
+    val perScan = theirs.tombstones.filter { it.shared }.groupingBy { it.by to it.at }.eachCount()
+    return theirs.copy(tombstones = theirs.tombstones.filter { t ->
+      val lost = perScan[t.by to t.at] ?: 0
+      !t.shared || (!full && !tooManyAtOnce(lost, theirs.entries.size + lost))
+    })
+  }
+
+  /**
+   * Whether [lost] of [before] photos gone in one scan look like missing storage and not like deleting: all of them, or
+   * more than half of at least [MANY]. Such a deletion is never shared. Waiting would prove nothing: storage can be
+   * missing for days.
+   */
+  fun tooManyAtOnce(lost: Int, before: Int): Boolean =
+      lost > 0 && (lost >= before || (before >= MANY && lost * 2 > before))
 
   /**
    * The tombstones to keep after an exchange: ours, plus other Portals' shared ones (so a deletion

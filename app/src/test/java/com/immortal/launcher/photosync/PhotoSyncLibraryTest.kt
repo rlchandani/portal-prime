@@ -30,7 +30,7 @@ class PhotoSyncLibraryTest {
 
   @Test fun aDeletedPhotoBecomesOurTombstoneSharedOnlyWhenDeletesAreOn() {
     val album = tmp.newFolder("album")
-    val a = photo(album, "a.jpg", "one"); val b = photo(album, "b.jpg", "two")
+    val a = photo(album, "a.jpg", "one"); val b = photo(album, "b.jpg", "two"); photo(album, "c.jpg", "three")
     val lib = library(album)
     lib.scan(1_000, deletesShared = false)
     val hashA = lib.index().entries.first { it.name == "a.jpg" }.hash

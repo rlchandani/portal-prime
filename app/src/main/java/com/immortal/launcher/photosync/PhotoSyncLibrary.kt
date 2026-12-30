@@ -56,8 +56,8 @@ internal class PhotoSyncLibrary(
 
   /**
    * Re-reads [folder]. New files are hashed (once, then cached by name, size and mtime); files gone
-   * since the last scan become tombstones (shared when [deletesShared]). Returns true when the
-   * index changed.
+   * since the last scan become tombstones (shared when [deletesShared], but never when too many are gone
+   * at once). Returns true when the index changed. Throws when [folder] can't be listed; nothing changes then.
    */
   @Synchronized fun scan(nowMs: Long, deletesShared: Boolean): Boolean {
     load()
@@ -89,7 +89,11 @@ internal class PhotoSyncLibrary(
     val deleted = previousKeys.filter { it !in present }
     // Not one whose file is still there, though it can't be read or has other bytes now.
     val gone = deleted.filter { !File(folder, known.getValue(it).name).exists() }
-    val newTombs = gone.map { Tombstone(it, nowMs, self, deletesShared) }
+    val tooMany = PhotoSyncIndex.tooManyAtOnce(gone.size, previousKeys.size)
+    if (tooMany && deletesShared) {
+      android.util.Log.w("HearthpanePhotoSync", "${gone.size} of ${previousKeys.size} photos gone at once: not deleted elsewhere")
+    }
+    val newTombs = gone.map { Tombstone(it, nowMs, self, deletesShared && !tooMany) }
     known = present
     hashCache = nextCache
     // Our own new tombstones join as "mine" (shared or not), so a Portal never forgets what it
@@ -188,7 +192,8 @@ internal class PhotoSyncLibrary(
   // ---- Disk ------------------------------------------------------------------------------------
 
   private fun photoFiles(): List<File> =
-      (folder.listFiles() ?: emptyArray()).filter {
+      // Null: no storage or no permission just now. That says nothing about the photos.
+      (folder.listFiles() ?: throw java.io.IOException("the album can't be read now")).filter {
         it.isFile && !it.name.startsWith(".") && RemoteCompanionPhotoPolicy.validName(it.name) &&
             it.length() in 1..RemoteCompanionPhotoPolicy.MAX_BYTES.toLong()
       }.sortedBy { it.name }

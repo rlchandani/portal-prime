@@ -77,6 +77,9 @@ Toolkit/fleet settings route.
   Portal moves it to `Pictures/Immortal/.photosync-trash` on the others (kept 30 days). A
   deletion made while the switch was off stays local, and a Portal never re-downloads a photo
   it deleted. A photo added again after a deletion is kept.
+  When all photos of an album, or more than half of 20 or more, are gone at once, that looks
+  like missing storage: it is never shared, so to clear an album do it on each Portal. An album
+  of 2,000 photos or more doesn't share its deletions either.
 - **Security**: household key only (the same as settings sync), LAN only. The index travels
   sealed (AES-GCM) and each photo is sealed in 64 KiB chunks under a key bound to its hash and
   the request, then checked (size, SHA-256, image headers) before it is saved.
