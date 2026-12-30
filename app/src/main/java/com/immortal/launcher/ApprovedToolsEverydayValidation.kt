@@ -50,8 +50,9 @@ internal object ApprovedToolsEverydayValidation {
 
   /** Why [timerDurationMillis] is null, in one short line: the first field out of range, or nothing set; else null. */
   fun timerProblem(hours: String, minutes: String, seconds: String): String? = when {
-    number(hours, 0, 23) == null -> numberFieldReason(0, 23)
-    number(minutes, 0, 59) == null || number(seconds, 0, 59) == null -> numberFieldReason(0, 59)
+    number(hours, 0, 23) == null -> "Hours: use 0 to 23."
+    number(minutes, 0, 59) == null -> "Minutes: use 0 to 59."
+    number(seconds, 0, 59) == null -> "Seconds: use 0 to 59."
     timerDurationMillis(hours, minutes, seconds) == null -> {
       val least = SharedTimer.MIN_DURATION_MS / 1000
       "Set at least $least ${if (least == 1L) "second" else "seconds"}."
