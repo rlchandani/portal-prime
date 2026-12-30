@@ -84,6 +84,9 @@ internal class ReminderAlertsRig {
   /** [ms] pass while the Portal sleeps. */
   fun asleep(ms: Long) { now += ms; slept += ms }
 
+  /** The clock jumps by [ms], and Android tells it. */
+  fun clockJumps(ms: Long) { now += ms; ReminderAlerts.onChanged(); pass(0L) }
+
   private fun look() {
     val shown = ReminderAlerts.alert.value ?: return
     val seen = shown.shownAtMs to shown.moment

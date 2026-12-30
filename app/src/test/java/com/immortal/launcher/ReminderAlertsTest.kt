@@ -63,6 +63,22 @@ class ReminderAlertsTest {
     for (words in listOf("milk", "Swim", maya.name, maya.id)) assertTrue(words, log.none { words in it })
   }
 
+  @Test fun oneTheClockJumpedOverComesAtOnce() = rig.use {
+    save(milk)
+    start()
+    clockJumps(21 * MINUTE)
+    assertEquals(listOf(NOW + 21 * MINUTE to moment(milk)), announced)
+  }
+
+  @Test fun withTheClockSetBackItIsNotAnnouncedASecondTime() = rig.use {
+    save(milk)
+    start()
+    pass(20 * MINUTE)
+    clockJumps(-60 * MINUTE)
+    pass(3 * 60 * MINUTE)
+    assertEquals(1, announced.size)
+  }
+
   private companion object {
     const val MINUTE = 60_000L
   }
