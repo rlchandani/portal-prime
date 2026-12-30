@@ -253,14 +253,16 @@ object AlarmScheduler {
     stored
   }
 
-  /** For each of [alarms]: the ring it skips, if any, and the next one that will be heard. */
+  /** For each of [alarms]: the ring it skips, if any, and the next one that will be heard (none when Android refused it). */
   internal fun upcoming(context: Context, alarms: List<MoreAlarms.Alarm> = MoreAlarms.all(context),
       nowMs: Long = System.currentTimeMillis()): List<AlarmSkip.Upcoming> {
     val skips = if (AlarmSkipConfig.load(context).enabled) AlarmSkipStore.load(context) else emptyMap()
-    if (skips.isEmpty()) return alarms.map { AlarmSkip.plain(it, nowMs) }
+    if (skips.isEmpty()) return alarms.map { heard(AlarmSkip.plain(it, nowMs)) }
     val now = AlarmLedgerStore.now(context)
-    return alarms.map { AlarmSkip.upcoming(it, skips[it.id], now) }
+    return alarms.map { heard(AlarmSkip.upcoming(it, skips[it.id], now)) }
   }
+
+  private fun heard(u: AlarmSkip.Upcoming) = if (AlarmRefusals.refused(u.alarm.id)) u.copy(nextMs = null) else u
 
   /** Under the lock [id] is armed with, so a skip and a re-arm never overlap. */
   private fun <T> locked(id: Int, block: () -> T): T =
