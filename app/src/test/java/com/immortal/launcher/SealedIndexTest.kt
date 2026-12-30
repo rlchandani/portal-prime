@@ -10,6 +10,7 @@ package com.immortal.launcher
 import android.util.Log
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -179,6 +180,30 @@ class SealedIndexTest {
       assertFalse(file.exists())
     } finally {
       restart()
+    }
+  }
+
+  @Test fun `delete all leaves no message, no kept index and no key`() {
+    val context = PrefsPortal(folder.root).context
+    val dir = CallMessageStore.dir(context)
+    val received = message(1)
+    val sent = message(2).copy(outgoing = true, seen = true)
+    listOf(received, sent).forEach { sealed(dir, it.id) }
+    sealed(dir, message(3).id) // its row was lost with the damaged index
+    for (name in listOf("index.json", "index.json.unreadable", "key.bin")) File(dir, name).writeText("Secret")
+    @Suppress("UNCHECKED_CAST")
+    val listed = CallMessageStore::class.java.getDeclaredField("mutable").apply { isAccessible = true }.get(CallMessageStore)
+        as MutableStateFlow<List<CallMessage>>
+    listed.value = listOf(received, sent)
+    try {
+      CallMessageStore.deleteAll(context)
+      assertTrue(CallMessageStore.messages.value.isEmpty())
+      val left = dir.listFiles()!!.filterNot { it.name == "index.json" }
+      assertEquals(emptyList<String>(), left.map { it.name })
+      File(dir, "index.json").takeIf { it.exists() }?.let { assertEquals("Only a new, empty index", "[]", it.readText()) }
+      assertEquals(0L, CallMessageStore.bytesUsed(context))
+    } finally {
+      listed.value = emptyList()
     }
   }
 }
