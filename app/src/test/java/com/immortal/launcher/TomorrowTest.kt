@@ -6,16 +6,24 @@
  */
 package com.immortal.launcher
 
+import android.content.Context
+import android.util.Log
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import com.immortal.launcher.settings.BoolSpec
 import com.immortal.launcher.settings.SettingsPresentation
 import com.immortal.launcher.settings.SettingsSyncCatalog
 import com.immortal.launcher.settings.TomorrowCardSettings
 import com.immortal.launcher.settings.effectiveScope
-import java.io.File
 import java.time.ZonedDateTime
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
+import kotlinx.coroutines.channels.Channel
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,6 +31,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.Mockito
 
 /** The Tomorrow card: when it shows, what its sheet says, and its switch. */
 class TomorrowTest {
@@ -168,6 +177,24 @@ class TomorrowTest {
     assertEquals("once, tomorrow", ms("2026-12-31T07:00:00Z"), first(plain(alarm(7, days = emptySet()))))
   }
 
+  @Test fun anAlarmAtMidnightBelongsToTheDayItBegins() {
+    assertEquals(day.startMs, first(plain(alarm(0))))
+    assertNull("the midnight that ends tomorrow", first(plain(alarm(0, days = setOf(Calendar.FRIDAY)))))
+  }
+
+  @Test fun alarmsOnAClockChangeNightKeepTheirTime() {
+    fun ring(evening: String, hour: Int, zone: TimeZone): Long? =
+        Tomorrow.firstAlarm(listOf(AlarmSkip.plain(alarm(hour), ms(evening), zone)), TomorrowDay.of(ms(evening), zone), zone)?.second
+    val autumn = "2026-10-31T19:00:00-07:00"
+    assertEquals(ms("2026-11-01T07:00:00-08:00"), ring(autumn, 7, la))
+    assertEquals("also after one tonight", ms("2026-11-01T23:00:00-08:00"), ring(autumn, 23, la))
+    val spring = "2026-03-07T19:00:00-08:00"
+    assertEquals(ms("2026-03-08T07:00:00-07:00"), ring(spring, 7, la))
+    assertEquals("2 AM is skipped that night", ms("2026-03-08T03:00:00-07:00"), ring(spring, 2, la))
+    assertEquals("a day that begins at 1 AM", ms("2026-09-06T01:00:00-03:00"),
+        ring("2026-09-05T19:00:00-04:00", 0, TimeZone.getTimeZone("America/Santiago")))
+  }
+
   @Test fun aSkippedRingIsNotTheFirstAlarm() {
     val now = AlarmLedger.Moment(wallMs = ms(evening), elapsedMs = HOUR, boot = 1)
     val seven = alarm(7)
@@ -207,13 +234,128 @@ class TomorrowTest {
     assertTrue("Home reads it in its first frame", TomorrowCardConfig.PREFS in StartupPrefsWarmup.FILES)
   }
 
-  /** Composition can't run here: off draws nothing, and only the open sheet reads the calendar and the forecast. */
-  @Test fun offDrawsNothingAndNothingIsReadBeforeTheSheetIsOpen() {
-    val root = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher")).first { it.exists() }
-    val card = File(root, "TomorrowHomeCard.kt").readText().substringAfter("fun TomorrowHomeCard(").substringBefore("\n}\n")
-    assertTrue(card.indexOf("if (!enabled) return") in 0 until card.indexOf("HomeGreetingCard("))
-    assertFalse("TomorrowLoader" in card)
-    assertTrue("if (open) TomorrowSheet(" in card)
+  // --- composed ---
+
+  /** On, the card needs Android's lifecycle at once, which isn't there: off, nothing past the switch may be composed. */
+  @Test fun offComposesNothingBehindTheSwitch() {
+    val context = PrefsPortal().context
+    fun compose() = HomeComposition().run({
+      CompositionLocalProvider(LocalContext provides context) { TomorrowHomeCard() }
+    }) { settle -> settle() }
+    compose()
+    TomorrowCardConfig.setEnabled(context, true)
+    assertTrue("on, it goes further", runCatching { compose() }.isFailure)
+  }
+
+  private var allowed by mutableStateOf(true)
+  private var inFront by mutableStateOf(true)
+  private var now by mutableStateOf(0L)
+  private var tap: (() -> Unit)? = null
+  private var sheet: TomorrowDay? = null
+
+  /** The real rules for card and sheet with stand-ins for what they draw: [tap] is set while the card is there. */
+  private fun place(test: suspend (suspend () -> Unit) -> Unit) {
+    now = ms(evening)
+    HomeComposition().run({
+      CompositionLocalProvider(LocalApprovedLauncherPageActive provides inFront) {
+        TomorrowPlace(allowed, now, utc, null,
+            card = { open -> DisposableEffect(open) { tap = open; onDispose { tap = null } } },
+            sheet = { day, _ -> DisposableEffect(day) { sheet = day; onDispose { sheet = null } } })
+      }
+    }, test)
+  }
+
+  @Test fun theSheetOpensOnlyByATap() = place { settle ->
+    settle()
+    assertNull(sheet)
+    tap!!()
+    settle()
+    assertEquals(day, sheet)
+  }
+
+  @Test fun anotherTabOrGuestsCloseTheSheetForGood() = place { settle ->
+    listOf<(Boolean) -> Unit>({ inFront = it }, { allowed = it }).forEach { there ->
+      settle()
+      tap!!()
+      settle()
+      assertEquals(day, sheet)
+      there(false)
+      settle()
+      assertNull(sheet)
+      there(true)
+      settle()
+      assertNull("back, but closed", sheet)
+    }
+  }
+
+  @Test fun anOpenSheetOutlivesTheCardButNotTheDay() = place { settle ->
+    settle()
+    tap!!()
+    settle()
+    now = ms("2026-12-30T23:30:00Z")
+    settle()
+    assertNull(tap)
+    assertEquals(day, sheet)
+    now = ms("2026-12-31T00:00:00Z")
+    settle()
+    assertNull(sheet)
+  }
+
+  @Test fun anOpenSheetFollowsAChangedAlarmAResumeAndThePause() {
+    var armed by mutableStateOf("07:00")
+    var resumes by mutableStateOf(0)
+    val pauses = Channel<Unit>(Channel.UNLIMITED)
+    val dentist = Tomorrow.Events(listOf(CalendarWeek.Entry("Dentist", "09:00", null, "Dentist, 09:00")))
+    val failed = Tomorrow.Events(emptyList(), note = "Calendar unavailable", failed = true)
+    val rain = Tomorrow.DayWeather("", "High 11° · Low 1°", null, "Rain")
+    var events = failed
+    var weather: Tomorrow.DayWeather? = null
+    var eventReads = 0
+    var facts = TomorrowFacts()
+    val reads = TomorrowReads({ eventReads++; events }, { weather }, { armed }, { pauses.receive() })
+    HomeComposition().run({ facts = rememberTomorrowFacts(day, resumes, armed, reads) }) { settle ->
+      settle()
+      assertEquals(TomorrowFacts(failed, TomorrowForecast(null), "07:00"), facts)
+      assertEquals("a failure is not tried again at once", 1, eventReads)
+
+      armed = "08:00"
+      settle()
+      assertEquals("08:00", facts.alarm)
+      assertEquals("only the alarm", 1, eventReads)
+
+      events = dentist
+      weather = rain
+      repeat(3) { pauses.send(Unit) }
+      settle()
+      assertEquals("tried again after the pause", TomorrowFacts(dentist, TomorrowForecast(rain), "08:00"), facts)
+      assertEquals(2, eventReads)
+
+      events = failed
+      weather = null
+      resumes++
+      settle()
+      assertEquals(3, eventReads)
+      assertEquals("what was there stays", dentist.entries to rain, facts.events?.entries to facts.weather?.day)
+      assertTrue("saved" in facts.events?.note.orEmpty())
+    }
+  }
+
+  // --- failures ---
+
+  @Test fun aSourceThatCannotBeReadSaysSoAndKeepsTheReasonOutOfTheLog() {
+    val broken = Mockito.mock(Context::class.java)
+    Mockito.`when`(broken.applicationContext).thenReturn(broken)
+    Mockito.`when`(broken.getSharedPreferences(Mockito.anyString(), Mockito.anyInt()))
+        .thenThrow(IllegalStateException("https://example.com/secret.ics"))
+    Mockito.mockStatic(Log::class.java).use { log ->
+      assertEquals(Tomorrow.Events(emptyList(), note = "Calendar unavailable", failed = true),
+          TomorrowLoader.events(broken, day, utc))
+      assertNull(TomorrowLoader.weather(broken, day))
+      assertEquals("never \"No alarm\" when that isn't known", "Alarms can’t be read right now",
+          TomorrowLoader.alarm(broken, day, utc))
+      log.verify { Log.w("ImmortalTomorrow", "calendar unavailable: IllegalStateException") }
+      log.verify { Log.w("ImmortalTomorrow", "alarms unavailable: IllegalStateException") }
+    }
   }
 
   private companion object {

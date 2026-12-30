@@ -33,9 +33,17 @@ internal object Tomorrow {
   const val CARD_START_MINUTE = 18 * 60
   const val CARD_END_MINUTE = 23 * 60
   private const val DAY_MS = 86_400_000L
+  private const val SAVED = "Couldn’t refresh the calendar. Showing saved events."
 
   /** [note] is a line above or instead of the [entries]; [more] counts events beyond [CalendarWeek.MAX_EVENTS]. */
-  data class Events(val entries: List<CalendarWeek.Entry>, val more: Int = 0, val note: String? = null)
+  data class Events(val entries: List<CalendarWeek.Entry>, val more: Int = 0, val note: String? = null,
+      val failed: Boolean = false)
+
+  /** [read] after [shown]: a read that failed keeps the events that are already there. Both are of the same day. */
+  fun refreshed(shown: Events?, read: Events): Events =
+      if (read.failed && read.entries.isEmpty() && shown != null && shown.entries.isNotEmpty())
+        shown.copy(note = SAVED, failed = true)
+      else read
 
   data class DayWeather(val emoji: String, val range: String, val rain: String?, val spoken: String)
 
@@ -52,18 +60,18 @@ internal object Tomorrow {
   /** Everything that touches [day], also what began earlier. [read] is null when no calendar is added. */
   fun events(read: CalendarFeed.Result?, day: TomorrowDay, use24: Boolean, zone: TimeZone,
       locale: Locale = Locale.getDefault()): Events {
-    if (read == null) return Events(emptyList(), note = "No calendar added. Add one in Settings › Widgets.")
+    if (read == null) return Events(emptyList(), note = "No calendar added. Add one in Settings › Widgets & Calendar.")
     // The coming week as it will be at tomorrow's first moment, without the days after it.
     val week = CalendarWeek.of(read.events.filter { it.startMillis < day.endMs }.map(WhosThereContent::forShared),
         day.startMs, use24, zone, locale)
     val entries = week.days.flatMap { it.entries }
     val note = when {
       read.unavailable && read.events.isEmpty() -> "Calendar unavailable"
-      read.unavailable -> "Couldn’t refresh the calendar. Showing saved events."
+      read.unavailable -> SAVED
       entries.isEmpty() -> "Nothing on the calendar"
       else -> null
     }
-    return Events(entries, week.more, note)
+    return Events(entries, week.more, note, failed = read.unavailable)
   }
 
   /**
@@ -111,7 +119,7 @@ internal object TomorrowLoader {
   private const val TAG = "ImmortalTomorrow"
 
   fun events(context: Context, day: TomorrowDay, zone: TimeZone): Tomorrow.Events =
-      guarded("calendar", Tomorrow.Events(emptyList(), note = "Calendar unavailable")) {
+      guarded("calendar", Tomorrow.Events(emptyList(), note = "Calendar unavailable", failed = true)) {
         val url = ScreensaverConfig.load(context).calendarUrl
         val read = if (url.isNullOrBlank()) null else CalendarFeed.read(url)
         Tomorrow.events(read, day, ImmortalSettings.use24HourClock(context), zone)

@@ -36,7 +36,7 @@ import com.immortal.launcher.ui.components.OnResume
 import java.util.Locale
 import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -52,65 +52,114 @@ internal fun TomorrowHomeCard(modifier: Modifier = Modifier) {
   }
   val (enabled, hiddenDay) = saved
   if (!enabled) return
-  val home by WhosThere.homeView.collectAsState()
-  val allowed = Tomorrow.allowed(enabled, home, guests = rememberGuestHides(GuestContent.CALENDAR))
   var resumes by remember { mutableIntStateOf(0) }
   OnResume { resumes++ }
+  val home by WhosThere.homeView.collectAsState()
+  val guests = rememberGuestHides(GuestContent.CALENDAR)
   // The system minute tick, not a delay loop: see [BriefingHomeCard].
   val minute by rememberWallClockMinute()
   val now = remember(minute, resumes) { System.currentTimeMillis() }
   val zone = TimeZone.getDefault()
+  TomorrowPlace(Tomorrow.allowed(enabled, home, guests), now, zone, hiddenDay,
+      card = { onOpen ->
+        HomeGreetingCard(
+            title = "Tomorrow",
+            subtitle = "See what’s ahead",
+            openLabel = "Open tomorrow’s events, weather and first alarm",
+            hideLabel = "Hide Tomorrow for this evening",
+            onOpen = onOpen,
+            onHide = {
+              TomorrowCardConfig.hideFor(context, BriefingPolicy.localDay(System.currentTimeMillis(), TimeZone.getDefault()))
+            },
+            modifier = modifier) {
+          ApprovedHomeIcon("moon", Modifier.size(40.dp), ApprovedHomePalette.Accent)
+        }
+      },
+      sheet = { day, onDismiss -> TomorrowSheet(day, zone, resumes, onDismiss) })
+}
+
+/** Which of the [card] and its [sheet] is there. The sheet closes for good when Home leaves the screen. */
+@Composable
+internal fun TomorrowPlace(
+    allowed: Boolean,
+    now: Long,
+    zone: TimeZone,
+    hiddenDay: Long?,
+    card: @Composable (onOpen: () -> Unit) -> Unit,
+    sheet: @Composable (day: TomorrowDay, onDismiss: () -> Unit) -> Unit,
+) {
   val day = TomorrowDay.of(now, zone)
+  // The dialog itself is only drawn on a page in front; without this it would be back with the page.
+  val inFront = LocalApprovedLauncherPageActive.current && LocalApprovedWidgetPageInput.current
   // The day the sheet was opened for: another day, or another time zone, closes it.
   var opened by remember { mutableStateOf<TomorrowDay?>(null) }
-  val open = allowed && opened == day
-  // Closed by midnight, guests or a personal Home, it must not come back by itself later.
+  val open = allowed && inFront && opened == day
+  // Closed by midnight, guests, a personal Home or another tab, it must not come back by itself later.
   LaunchedEffect(open) { if (!open) opened = null }
-  if (allowed && Tomorrow.cardVisible(now, zone, hiddenDay)) {
-    HomeGreetingCard(
-        title = "Tomorrow",
-        subtitle = "See what’s ahead",
-        openLabel = "Open tomorrow’s events, weather and first alarm",
-        hideLabel = "Hide Tomorrow for this evening",
-        onOpen = { opened = day },
-        onHide = {
-          TomorrowCardConfig.hideFor(context, BriefingPolicy.localDay(System.currentTimeMillis(), TimeZone.getDefault()))
-        },
-        modifier = modifier) {
-      ApprovedHomeIcon("moon", Modifier.size(40.dp), ApprovedHomePalette.Accent)
-    }
-  }
-  if (open) TomorrowSheet(day, zone) { opened = null }
+  if (allowed && Tomorrow.cardVisible(now, zone, hiddenDay)) card { opened = day }
+  if (open) sheet(day) { opened = null }
 }
 
 /** What has been read so far; null is still loading. The forecast is wrapped because "no forecast" is an answer too. */
-private data class TomorrowFacts(
+internal data class TomorrowFacts(
     val events: Tomorrow.Events? = null,
     val weather: TomorrowForecast? = null,
     val alarm: String? = null,
 )
 
-private data class TomorrowForecast(val day: Tomorrow.DayWeather?)
+internal data class TomorrowForecast(val day: Tomorrow.DayWeather?)
 
-/** Each part appears when it has been read, so a slow forecast doesn't hold up the alarm. */
+/** How the sheet reads its parts; each leaves the main thread by itself. [wait] is the calm pause between two reads. */
+internal class TomorrowReads(
+    val events: suspend () -> Tomorrow.Events,
+    val weather: suspend () -> Tomorrow.DayWeather?,
+    val alarm: suspend () -> String,
+    val wait: suspend () -> Unit = { delay(TOMORROW_REFRESH_MS) },
+)
+
+/**
+ * Each part appears when it has been read, so a slow forecast doesn't hold up the alarm. All are read again after
+ * [resumes] and after each pause, which is also the retry of a failed read; what was there stays up meanwhile. The alarm
+ * is read again too when another time is [armed]: it can be changed or skipped by voice or from the phone.
+ */
 @Composable
-private fun TomorrowSheet(day: TomorrowDay, zone: TimeZone, onDismiss: () -> Unit) {
-  val context = LocalContext.current.applicationContext
+internal fun rememberTomorrowFacts(day: TomorrowDay, resumes: Int, armed: Any?, reads: TomorrowReads): TomorrowFacts {
   var facts by remember(day) { mutableStateOf(TomorrowFacts()) }
-  LaunchedEffect(day) {
-    launch {
-      val events = withContext(Dispatchers.IO) { TomorrowLoader.events(context, day, zone) }
-      facts = facts.copy(events = events)
-    }
-    launch {
-      val weather = withContext(Dispatchers.IO) { TomorrowLoader.weather(context, day) }
-      facts = facts.copy(weather = TomorrowForecast(weather))
-    }
-    launch {
-      val alarm = withContext(Dispatchers.IO) { TomorrowLoader.alarm(context, day, zone) }
-      facts = facts.copy(alarm = alarm)
+  LaunchedEffect(day, resumes) {
+    while (true) {
+      val events = reads.events()
+      facts = facts.copy(events = Tomorrow.refreshed(facts.events, events))
+      reads.wait()
     }
   }
+  LaunchedEffect(day, resumes) {
+    while (true) {
+      val weather = reads.weather()
+      facts = facts.copy(weather = TomorrowForecast(weather ?: facts.weather?.day))
+      reads.wait()
+    }
+  }
+  LaunchedEffect(day, resumes, armed) {
+    while (true) {
+      val alarm = reads.alarm()
+      facts = facts.copy(alarm = alarm)
+      reads.wait()
+    }
+  }
+  return facts
+}
+
+@Composable
+private fun TomorrowSheet(day: TomorrowDay, zone: TimeZone, resumes: Int, onDismiss: () -> Unit) {
+  val context = LocalContext.current.applicationContext
+  val ledger by AlarmLedgerStore.ledger.collectAsState()
+  val reads = remember(context, day, zone) {
+    TomorrowReads(
+        events = { withContext(Dispatchers.IO) { TomorrowLoader.events(context, day, zone) } },
+        weather = { withContext(Dispatchers.IO) { TomorrowLoader.weather(context, day) } },
+        alarm = { withContext(Dispatchers.IO) { TomorrowLoader.alarm(context, day, zone) } })
+  }
+  val facts = rememberTomorrowFacts(day, resumes, ledger?.armed, reads)
   ApprovedHomeDialog("Tomorrow", onDismiss) {
     ApprovedHomeWidgetMessage(BriefingCopy.dayLine(day.startMs, zone, Locale.getDefault()))
     TomorrowPart("Calendar") { TomorrowEvents(facts.events) }
@@ -156,3 +205,5 @@ private fun TomorrowLine(text: String, muted: Boolean) {
   Text(text, color = if (muted) ApprovedHomePalette.Secondary else ApprovedHomePalette.Text, fontSize = 24.sp,
       lineHeight = 32.sp, modifier = Modifier.fillMaxWidth().remoteScrollStop().padding(8.dp))
 }
+
+private const val TOMORROW_REFRESH_MS = 10 * 60_000L
