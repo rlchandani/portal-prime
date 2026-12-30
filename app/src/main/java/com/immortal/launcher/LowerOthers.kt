@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit
  * someone watches pauses it instead ([pausing]).
  *
  * Strictly a courtesy: the sound never waits for the answer, and a refusal or a later loss changes nothing about it.
+ * During a call nothing is asked; a [during] hold asks once the call is over, if its sound still rings.
  * A [during] hold ends by itself after its limit, whatever happened to its owner; Android ends any hold if the process
  * dies. Each hold is its own entry in Android's focus stack, so with two sounds others stay low until both are over.
  */
@@ -76,14 +77,19 @@ internal object LowerOthers {
       // Also after a refusal or a failed request: giving back what was never given is harmless, keeping it is not.
       if (asked) runCatching { audio.giveBack() }.onFailure { Log.w(TAG, "giving back failed", it) }
     }
-    if (maxMs != null) later(maxMs, ::end)
-    later(0L) {
+    fun askOutsideACall() {
+      if (over) return
       // A call that can't be ruled out counts as one.
-      if (!over && !runCatching { audio.inCall() }.getOrDefault(true)) {
-        asked = true
-        runCatching { audio.ask() }.onFailure { Log.w(TAG, "asking failed", it) }
+      if (runCatching { audio.inCall() }.getOrDefault(true)) {
+        // An alarm rings on when the call ends, and music plays on: a call of ours doesn't pause it.
+        if (maxMs != null) later(CALL_CHECK_MS, ::askOutsideACall)
+        return
       }
+      asked = true
+      runCatching { audio.ask() }.onFailure { Log.w(TAG, "asking failed", it) }
     }
+    if (maxMs != null) later(maxMs, ::end)
+    later(0L, ::askOutsideACall)
     return Hold { later(0L, ::end) }
   }
 
@@ -127,5 +133,7 @@ internal object LowerOthers {
     override fun onAudioFocusChange(change: Int) = Unit
   }
 
+  /** How soon after a call a sound that still rings lowers others. */
+  private const val CALL_CHECK_MS = 1_000L
   private const val TAG = "ImmortalLowerOthers"
 }

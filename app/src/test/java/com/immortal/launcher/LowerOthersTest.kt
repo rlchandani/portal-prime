@@ -103,6 +103,29 @@ class LowerOthersTest {
     assertTrue("$log", log.isEmpty())
   }
 
+  @Test fun anAlarmThatOutlastsACallLowersOthersOnceItIsOver() = room {
+    var call = true
+    val alarm = hold(audio(inCall = { call }), maxMs = 60_000L)
+    repeat(10) { advance(1_000) }
+    assertTrue("not during the call: $log", log.isEmpty())
+    call = false
+    repeat(10) { advance(1_000) }
+    assertEquals(listOf("ask"), log)
+    alarm.release(); advance()
+    assertEquals(listOf("ask", "back"), log)
+  }
+
+  @Test fun anAlarmThatEndsDuringACallAsksNothingAfterIt() = room {
+    var call = true
+    val stopped = hold(audio(inCall = { call }), maxMs = 60_000L)
+    hold(audio(inCall = { call }), maxMs = 3_000L)
+    advance(1_000); stopped.release()
+    repeat(5) { advance(1_000) }
+    call = false
+    repeat(5) { advance(1_000) }
+    assertTrue("$log", log.isEmpty())
+  }
+
   @Test fun withTwoSoundsOthersStayLowUntilBothAreOver() = room {
     val alarm = hold(maxMs = 10_000L)
     val ping = hold(maxMs = 500L)
