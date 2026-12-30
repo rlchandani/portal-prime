@@ -32,6 +32,12 @@ internal object TimerCardFit {
         linesHeight(lines(often.take(count) + fixed, gap, maxWidth).size, lineHeight, gap) <= room
       } ?: 0
 
+  /** The standard card is 396 dp wide inside; the turned small Portal's column 262. */
+  private const val PAUSED_TIME_MIN_DP = 380f
+
+  /** Whether a paused timer's line has room for its time left beside "Paused" and the name. */
+  fun showsPausedTime(widthDp: Float, fontScale: Float): Boolean = widthDp >= PAUSED_TIME_MIN_DP * fontScale
+
   /**
    * How many of [count] other timers get a whole line ([line] high) in [room]. When not all do, the line that says
    * how many are left ([more] high) keeps its place too.

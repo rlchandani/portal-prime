@@ -8,6 +8,7 @@ package com.immortal.launcher
 
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,7 +72,7 @@ internal fun rememberTimerStarts(
   return remember(scope) { TimerStarts(scope, start, count) }
 }
 
-/** Holding a button only asks ([ask]); [remove] follows on yes. The question goes when its button is gone. */
+/** Holding a button only asks ([ask]); [remove] follows on yes. The question goes for good with its button or the page. */
 @Composable
 internal fun OftenTimersPlace(
     often: List<TimerFavourite>, remove: (TimerFavourite) -> Unit,
@@ -79,10 +80,12 @@ internal fun OftenTimersPlace(
     content: @Composable (hold: (TimerFavourite) -> Unit) -> Unit,
 ) {
   var held by remember { mutableStateOf<TimerFavourite?>(null) }
+  val inFront = LocalApprovedLauncherPageActive.current && LocalApprovedWidgetPageInput.current
+  val asked = held?.takeIf { favourite -> inFront && often.any { it.key == favourite.key } }
+  // Otherwise the question would be back with the page, or when the timer gets its button again.
+  LaunchedEffect(asked, held) { if (asked == null) held = null }
   content { held = it }
-  held?.let { favourite ->
-    if (often.any { it.key == favourite.key }) ask(favourite, { held = null; remove(favourite) }, { held = null })
-  }
+  asked?.let { favourite -> ask(favourite, { held = null; remove(favourite) }, { held = null }) }
 }
 
 /** Which half of the Timers card shows, and what its taps may do. */

@@ -7,6 +7,8 @@
 package com.immortal.launcher
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** What the Timers card shows is always whole, and Custom always has its place. */
@@ -39,6 +41,13 @@ class TimerCardFitTest {
   }
 
   @Test fun withoutChipsNothingChanges() = assertEquals(0, favourites(1_000, often = emptyList()))
+
+  @Test fun aPausedTimerShowsItsTimeOnlyWhereTheNameKeepsItsRoom() {
+    assertTrue("the standard card", TimerCardFit.showsPausedTime(396f, 1f))
+    assertFalse("its larger font", TimerCardFit.showsPausedTime(396f, 1.3f))
+    assertFalse("the narrow column", TimerCardFit.showsPausedTime(262f, 1f))
+    assertTrue("two columns at a larger font", TimerCardFit.showsPausedTime(876f, 1.3f))
+  }
 
   /** The standard card at font 1: 108 below the first timer, 45 for a line, 40 for "2 more timers". */
   private fun others(count: Int, room: Int) = TimerCardFit.others(count, line = 45, more = 40, room = room)

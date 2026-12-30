@@ -171,8 +171,9 @@ private fun TimerCardRunning(
     val lineHeight = OtherTimerGap.roundToPx() + ceil(OtherTimerLineHeight.toPx()).toInt()
     val moreHeight = MoreTimersGap.roundToPx() + ceil(MoreTimersLine.toPx()).toInt()
     val shown = TimerCardFit.others(others.size, lineHeight, moreHeight, room - top.sumOf { it.height })
+    val pausedTime = TimerCardFit.showsPausedTime(constraints.maxWidth.toDp().value, fontScale)
     val lines = subcompose(RunningPart.OTHERS) {
-      others.take(shown).forEach { key(it.id) { OtherTimerLine(it, clock) } }
+      others.take(shown).forEach { key(it.id) { OtherTimerLine(it, clock, pausedTime) } }
     }.map { it.measure(width) }
     val more = if (shown == others.size) emptyList()
         else subcompose(RunningPart.MORE) { MoreTimers(others.size - shown) }.map { it.measure(width) }
@@ -187,28 +188,29 @@ private fun TimerCardRunning(
   }
 }
 
-/** "Pasta · Kitchen   04:12", or "Pasta · Kitchen   Paused": in a narrow card the name needs the room. */
+/** "Pasta · Kitchen   04:12", or "Pasta · Kitchen   Paused · 04:12" (without the time in a narrow card: the name needs the room). */
 @Composable
-private fun OtherTimerLine(timer: SharedTimer, clock: State<Long>) {
+private fun OtherTimerLine(timer: SharedTimer, clock: State<Long>, pausedTime: Boolean) {
   val height = with(LocalDensity.current) { OtherTimerLineHeight.toDp() }
   Row(Modifier.fillMaxWidth().padding(top = OtherTimerGap).height(height).semantics(mergeDescendants = true) { },
       verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
     Text("${timer.name} · ${timer.room}", color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp,
         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-    OtherTimerEnd(timer) { clock.value }
+    OtherTimerEnd(timer, pausedTime) { clock.value }
   }
 }
 
 @Composable
-private fun OtherTimerEnd(timer: SharedTimer, now: () -> Long) {
-  Text(otherTimerEnd(timer, now), color = if (timer.paused) ApprovedHomePalette.Secondary else ApprovedHomePalette.Text,
+private fun OtherTimerEnd(timer: SharedTimer, pausedTime: Boolean, now: () -> Long) {
+  Text(otherTimerEnd(timer, pausedTime, now), color = if (timer.paused) ApprovedHomePalette.Secondary else ApprovedHomePalette.Text,
       fontSize = if (timer.paused) 20.sp else 26.sp, lineHeight = if (timer.paused) 28.sp else 32.5.sp, maxLines = 1)
 }
 
 /** The end of an other timer's line. Only a running one reads the clock ([now]), so only that one ticks. */
-internal fun otherTimerEnd(timer: SharedTimer, now: () -> Long): String = when (timer.state) {
+internal fun otherTimerEnd(timer: SharedTimer, pausedTime: Boolean, now: () -> Long): String = when (timer.state) {
   SharedTimerState.RINGING -> "Time’s up"
-  SharedTimerState.PAUSED -> "Paused"
+  SharedTimerState.PAUSED ->
+    if (pausedTime) "Paused · ${ApprovedToolsEverydayValidation.timerClock(timer.remainingMs)}" else "Paused"
   else -> ApprovedToolsEverydayValidation.timerClock(timer.remaining(now()))
 }
 
