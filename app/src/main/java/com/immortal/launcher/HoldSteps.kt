@@ -25,6 +25,8 @@ internal object HoldSteps {
   private const val MINUTE_LANDING = 5
   private const val SINGLE_STEPS = 10
   private const val FIRST_MS = 500L
+  /** Longer than the later ones: a slow press, up to 850 ms, is still one step. */
+  private const val SECOND_MS = 350L
   private const val SINGLE_MS = 120L
   private const val LANDING_MS = 200L
 
@@ -45,6 +47,7 @@ internal object HoldSteps {
   /** The wait before the next step. */
   fun waitMs(done: Int): Long = when {
     done == 0 -> FIRST_MS
+    done == 1 -> SECOND_MS
     done < SINGLE_STEPS -> SINGLE_MS
     else -> LANDING_MS
   }

@@ -53,8 +53,22 @@ class HoldStepsTest {
     assertEquals((55 downTo 0 step 5).toList(), seconds(0, up = false))
   }
 
-  @Test fun aTapEndsBeforeTheFirstStep() {
-    assertEquals(500L, HoldSteps.waitMs(0))
+  /** The steps a press of [ms] makes by itself; without any, the lift is a tap. */
+  private fun steps(ms: Long): Int {
+    var done = 0
+    var at = HoldSteps.waitMs(0)
+    while (at <= ms) at += HoldSteps.waitMs(++done)
+    return done
+  }
+
+  @Test fun aSlowPressIsOneStep() {
+    assertEquals("a tap", 0, steps(499))
+    assertEquals(1, steps(500))
+    assertEquals("a slow finger", 1, steps(800))
+    assertTrue("a hold is running after a second", steps(1_000) >= 3)
+  }
+
+  @Test fun aLongTimerTakesAFewSeconds() {
     val ninety = minutes(5, up = true).indexOf(90) + 1
     val took = (0 until ninety).sumOf { HoldSteps.waitMs(it) }
     assertTrue("5 to 90 minutes takes $took ms", took in 3_000L..6_000L)

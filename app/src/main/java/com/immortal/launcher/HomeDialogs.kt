@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,9 +41,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -166,11 +171,11 @@ internal fun CustomTimerDialog(onStart: (name: String, durationMs: Long) -> Unit
     }
     val steppers: @Composable () -> Unit = {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-        DurationStepper("min", minutes, step = 1, onHeld = { up, done ->
+        DurationStepper("min", minutes, digits = 3, step = 1, onHeld = { up, done ->
           HoldSteps.minutes(minutes, up, done)?.let { minutes = it } != null
         }) { minutes = (minutes + it).coerceIn(0, HoldSteps.MAX_MINUTES) }
         Text(":", color = ApprovedHomePalette.Text, fontSize = 48.sp, lineHeight = 60.sp)
-        DurationStepper("sec", seconds, step = HoldSteps.SECOND_STEP, onHeld = { up, done ->
+        DurationStepper("sec", seconds, digits = 2, step = HoldSteps.SECOND_STEP, onHeld = { up, done ->
           HoldSteps.seconds(seconds, up, done)?.let { seconds = it } != null
         }) { seconds = (seconds + it + 60) % 60 }
       }
@@ -187,11 +192,18 @@ internal fun CustomTimerDialog(onStart: (name: String, durationMs: Long) -> Unit
   }
 }
 
-/** A tap changes [value] by [step]; [onHeld] is asked for each step while a button is held, false when there is none. */
+/**
+ * A tap changes [value] by [step]; [onHeld] is asked for each step while a button is held, false when there is none.
+ * The number always has room for [digits], so the buttons don't move away under the finger at 100.
+ */
 @Composable
 private fun DurationStepper(
-    label: String, value: Int, step: Int, onHeld: (up: Boolean, done: Int) -> Boolean, onChange: (Int) -> Unit,
+    label: String, value: Int, digits: Int, step: Int, onHeld: (up: Boolean, done: Int) -> Boolean, onChange: (Int) -> Unit,
 ) {
+  val number = LocalTextStyle.current.merge(TextStyle(fontSize = 48.sp, lineHeight = 60.sp, fontWeight = FontWeight.Normal,
+      textAlign = TextAlign.Center))
+  val measurer = rememberTextMeasurer()
+  val widest = remember(measurer, number, digits) { measurer.measure("0".repeat(digits), number).size.width }
   Column(horizontalAlignment = Alignment.CenterHorizontally) {
     Text(label.uppercase(Locale.getDefault()), color = ApprovedHomePalette.Secondary,
         fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium)
@@ -201,8 +213,8 @@ private fun DurationStepper(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       StepButton("−", onHeld = { onHeld(false, it) }) { onChange(-step) }
-      Text("%02d".format(value), color = ApprovedHomePalette.Text, fontSize = 48.sp,
-          lineHeight = 60.sp, fontWeight = FontWeight.Normal)
+      Text("%02d".format(value), color = ApprovedHomePalette.Text, style = number, maxLines = 1,
+          modifier = Modifier.widthIn(min = with(LocalDensity.current) { widest.toDp() }))
       StepButton("+", onHeld = { onHeld(true, it) }) { onChange(step) }
     }
   }
