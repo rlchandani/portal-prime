@@ -6,10 +6,15 @@
  */
 package com.immortal.launcher
 
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import java.io.File
 import java.time.ZonedDateTime
 import java.util.Calendar
@@ -20,6 +25,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.Mockito
 
 /** Home left open over midnight: the same downloaded events, read by a clock that moves on. */
 class HomeAfterMidnightTest {
@@ -142,6 +148,70 @@ class HomeAfterMidnightTest {
     assertEquals(listOf("Private", "Private"), week.days.flatMap { it.entries }.map { it.title })
   }
 
+  // --- another zone, a hidden Home ---
+
+  @Test fun aNewTimeZoneReadsTheFeedAgainAndTheClockAloneDoesNot() = inZone("America/Los_Angeles") {
+    val clock = mutableStateOf(Date(ms("2026-12-30T12:00:00Z")))
+    val reads = mutableListOf<String>()
+    var shown = ""
+    HomeComposition().run({
+      shown = produceHomeCalendar("", URL, rememberZoneId(clock), 0, none = { "none" }, reading = { held, _ -> held }) { _, first ->
+        "${TimeZone.getDefault().id} $first".also { reads.add(it) }
+      }.value
+    }) { settle ->
+      settle()
+      clock.value = Date(ms("2026-12-30T12:01:00Z"))
+      settle()
+      assertEquals(listOf("America/Los_Angeles true"), reads)
+      TimeZone.setDefault(TimeZone.getTimeZone("Europe/Berlin"))
+      clock.value = Date(ms("2026-12-30T12:01:20Z"))
+      settle()
+      assertEquals(listOf("America/Los_Angeles true", "Europe/Berlin true"), reads)
+      assertEquals("Europe/Berlin true", shown)
+    }
+  }
+
+  /** Why the feed is read again: the same all-day event is another span of time. */
+  @Test fun anAllDayEventBelongsToTheZoneItWasReadIn() {
+    val ics = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART;VALUE=DATE:20261231\nDTEND;VALUE=DATE:20270101\nSUMMARY:Party\nEND:VEVENT\nEND:VCALENDAR"
+    val now = ms("2026-12-30T12:00:00Z")
+    fun start(zone: String): Long {
+      var at = 0L
+      inZone(zone) { at = CalendarFeed.parse(ics, now).single().startMillis }
+      return at
+    }
+    assertEquals(ms("2026-12-31T00:00:00-08:00"), start("America/Los_Angeles"))
+    assertEquals(ms("2026-12-31T00:00:00+01:00"), start("Europe/Berlin"))
+  }
+
+  @Test fun theClockRestsWhileHomeIsHidden() {
+    val context = Mockito.mock(Context::class.java)
+    val active = mutableStateOf(false)
+    var registered = 0
+    Mockito.mockConstruction(IntentFilter::class.java).use {
+      Mockito.mockStatic(ContextCompat::class.java).use { compat ->
+        compat.`when`<Intent?> {
+          ContextCompat.registerReceiver(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.anyInt())
+        }.thenAnswer { registered++; null }
+        HomeComposition().run({
+          CompositionLocalProvider(LocalContext provides context, LocalApprovedLauncherPageActive provides active.value) {
+            rememberHomeClock()
+          }
+        }) { settle ->
+          settle()
+          assertEquals("hidden", 0, registered)
+          active.value = true
+          settle()
+          assertEquals("shown", 1, registered)
+          Mockito.verify(context, Mockito.never()).unregisterReceiver(Mockito.any())
+          active.value = false
+          settle()
+          Mockito.verify(context).unregisterReceiver(Mockito.any())
+        }
+      }
+    }
+  }
+
   // --- the Today card ---
 
   private fun today(vararg events: CalendarFeed.Event, unavailable: Boolean = false) =
@@ -257,9 +327,12 @@ class HomeAfterMidnightTest {
   /** The cards need a screen, so only the text can tell that they hang on the clock. */
   @Test fun theCardsHangOnTheClock() {
     val root = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher")).first { it.exists() }
-    assertTrue("rememberByMinute(clock, current.events, use24)" in File(root, "ApprovedHomeCalendar.kt").readText())
+    val calendar = File(root, "ApprovedHomeCalendar.kt").readText()
+    assertTrue("rememberByMinute(clock, current.events, use24, zoneId)" in calendar)
+    assertTrue("produceHomeCalendar(HomeCalendarState(), url, zoneId," in calendar && "= rememberHomeClock()" in calendar)
     val today = File(root, "HomeTodayWidget.kt").readText()
-    assertTrue("rememberByMinute(clock, calendarRead, use24)" in today)
+    assertTrue("rememberByMinute(clock, calendarRead, use24, zoneId)" in today)
+    assertTrue("produceHomeCalendar(TodayCalendarRead(), calendarUrl, zoneId," in today && "= rememberHomeClock()" in today)
     assertTrue("LaunchedEffect(resumes, use24, alarmLedger?.armed, refusals, day)" in today)
     assertTrue("homeSunTimes(clock)" in today && "homeDayForecast(unit)" in today)
   }

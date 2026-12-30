@@ -20,10 +20,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.os.SystemClock
 import com.immortal.launcher.ui.components.OnResume
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -65,33 +63,23 @@ internal fun ApprovedHomeCalendar(modifier: Modifier = Modifier, onEnterEdit: ((
   }
   var refreshRequest by remember { mutableIntStateOf(0) }
   var requestPending by remember { mutableStateOf(false) }
-  val nextRefresh = remember(url, refreshRequest) { longArrayOf(0L) }
-  val state by produceHomeState(HomeCalendarState(), url, refreshRequest) {
-    val sourceUrl = url
-    if (sourceUrl.isNullOrBlank()) {
-      value = HomeCalendarState(url = sourceUrl)
-      requestPending = false
-      return@produceHomeState
+  val clock = rememberHomeClock()
+  val zoneId = rememberZoneId(clock)
+  val state by produceHomeCalendar(HomeCalendarState(), url, zoneId, refreshRequest,
+      none = { requestPending = false; HomeCalendarState(url = it) },
+      reading = { held, source -> (if (held.url == source) held else HomeCalendarState(url = source)).copy(refreshing = true) },
+  ) { source, first ->
+    val forceRefresh = requestPending && first
+    val read = withContext(Dispatchers.IO) {
+      HomeCalendarState.of(source, CalendarFeed.read(source, System.currentTimeMillis(), forceRefresh = forceRefresh))
     }
-    while (true) {
-      val remaining = nextRefresh[0] - SystemClock.elapsedRealtime()
-      if (remaining > 0) delay(remaining)
-      value = if (value.url == sourceUrl) value.copy(refreshing = true)
-          else HomeCalendarState(url = sourceUrl, refreshing = true)
-      val forceRefresh = requestPending && nextRefresh[0] == 0L
-      value = withContext(Dispatchers.IO) {
-        HomeCalendarState.of(sourceUrl,
-            CalendarFeed.read(sourceUrl, System.currentTimeMillis(), forceRefresh = forceRefresh))
-      }
-      requestPending = false
-      nextRefresh[0] = SystemClock.elapsedRealtime() + 30L * 60 * 1000
-    }
+    requestPending = false
+    read
   }
   // A changed source must never briefly show the previous calendar's rows.
   val current = if (state.url == url) state else HomeCalendarState(url, refreshing = !url.isNullOrBlank())
   // From the kept events, without another download: "Tomorrow" is "Today" at midnight, and what is over goes.
-  val clock = rememberWallClockMinute(running = LocalApprovedLauncherPageActive.current)
-  val rows = rememberByMinute(clock, current.events, use24) { now ->
+  val rows = rememberByMinute(clock, current.events, use24, zoneId) { now ->
     HomePresentationCalendar.prepare(current.events, now, use24)
   }.value
   val unavailable = current.showsUnavailable(rows)
