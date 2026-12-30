@@ -101,8 +101,15 @@ internal object RemoteScenes {
     // A damaged scene without an id has no alarm, and must not stop the list from being saved anew.
     for (i in 0 until old.length()) old.optJSONObject(i)?.optString("id")?.takeIf { it.isNotBlank() }?.let { alarm.cancel(pending(c, it)) }
     RemoteCompanionStore.update(c, "scenes", withoutLeftOut(scenes))
-    SceneAlarmNotes.forNewList(c, (0 until scenes.length()).mapNotNull { scenes.optJSONObject(it)?.optString("id") }.toSet())
+    val before = fingerprints(old)
+    val after = fingerprints(scenes)
+    SceneAlarmNotes.forNewList(c, after.keys, unchanged = after.keys.filter { after[it] == before[it] }.toSet())
     rearm(c, now)
+  }
+  /** What each scene says, by its id, however its fields are ordered. Of two with one id the first counts. */
+  private fun fingerprints(scenes: JSONArray): Map<String, String> = withoutLeftOut(scenes).let { saved ->
+    (0 until saved.length()).mapNotNull { saved.optJSONObject(it) }.distinctBy { it.optString("id") }
+        .associate { it.optString("id") to RemoteSnapshotPolicy.revision(it, JSONObject()) }
   }
   /** Scenes as they are saved: their settings steps without what a scene may not carry ([RemoteSnapshotPolicy]). */
   internal fun withoutLeftOut(scenes: JSONArray): JSONArray = JSONArray(scenes.toString()).also { copy ->
@@ -126,15 +133,21 @@ internal object RemoteScenes {
     for (i in 0 until scenes.length()) {
       val scene = scenes.optJSONObject(i)
       if (scene == null || !ids.add(scene.optString("id")) || !validate(JSONArray().put(scene)).valid) { damaged++; continue }
-      arm(c, scene, now, held(c, scene.getString("id"), now))
+      arm(c, scene, now, held(c, scene, now))
     }
     if (damaged > 0) Log.w(TAG, "$damaged of ${scenes.length()} saved scenes are damaged and were not armed")
   }
 
-  /** The run scene [id] was armed for in this start of the Portal, when it is due and still in time but has not arrived. */
-  private fun held(c: Context, id: String, now: Long): ScenePlan? = SceneAlarmNotes.armed(c, id)?.takeIf {
-    it.boot != SceneAlarmNotes.UNKNOWN_BOOT && it.boot == SceneAlarmNotes.boot(c) &&
-        inTime(now - it.atMs, SystemClock.elapsedRealtime() - it.realMs)
+  /**
+   * The run [scene] was armed for in this start of the Portal, when it is due and still in time but has not arrived. In
+   * another time zone it may no longer be at the scene's own time of day: then that time counts, not the old moment.
+   */
+  private fun held(c: Context, scene: JSONObject, now: Long): ScenePlan? {
+    val schedule = scene.optJSONObject("schedule") ?: return null
+    return SceneAlarmNotes.armed(c, scene.getString("id"))?.takeIf {
+      it.boot != SceneAlarmNotes.UNKNOWN_BOOT && it.boot == SceneAlarmNotes.boot(c) &&
+          inTime(now - it.atMs, SystemClock.elapsedRealtime() - it.realMs) && nextTime(schedule, it.atMs - 1L) == it.atMs
+    }
   }
 
   /** Arms [held], or else the next time of [scene], a valid one, if it has a schedule that is on. */

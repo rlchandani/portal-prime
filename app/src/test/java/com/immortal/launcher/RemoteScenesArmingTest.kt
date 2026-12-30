@@ -20,6 +20,8 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.nio.file.Files
 import java.util.Calendar
+import java.util.SimpleTimeZone
+import java.util.TimeZone
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -271,7 +273,38 @@ class RemoteScenesArmingTest {
     assertEquals(tomorrow, p.armed.last().second)
   }
 
-  @Test fun aNewListForgetsWhatWasHeldBack() = withScenes(scene("morning")) { p ->
+  /** 7:05 becomes 6:05, 7:05 in another zone, or 8:05. */
+  @Test fun heldBackInANewTimeZoneOnlyItsOwnTimeOfDayCounts() {
+    val home = TimeZone.getDefault()
+    val hour = 60 * minute
+    for ((moved, armed) in listOf(-hour to seven + hour, 0L to seven, hour to tomorrow - hour)) try {
+      withScenes(scene("morning")) { p ->
+        heldBack(p, 5 * minute)
+        TimeZone.setDefault(SimpleTimeZone(home.getOffset(seven) + moved.toInt(), "elsewhere"))
+        RemoteScenes.rearm(p.context, seven + 5 * minute)
+        assertEquals("moved by $moved", armed, p.armed.last().second)
+      }
+    } finally { TimeZone.setDefault(home) }
+  }
+
+  @Test fun savingAnotherSceneLeavesTheOneHeldBack() = withScenes(scene("morning"), scene("other")) { p ->
+    heldBack(p, 5 * minute)
+    p.armed.clear()
+    val same = scene("morning")
+    val reordered = JSONObject()
+    for (field in listOf("schedule", "steps", "name", "id")) reordered.put(field, same.get(field))
+    RemoteScenes.replace(p.context, JSONArray().put(scene("other").put("name", "New name")).put(reordered), seven + 5 * minute)
+    assertEquals(mapOf("other" to tomorrow, "morning" to seven), p.armed.associate { it.first to it.second })
+  }
+
+  @Test fun aSceneTakenOutAndMadeAgainStartsAfresh() = withScenes(scene("morning")) { p ->
+    heldBack(p, 5 * minute)
+    RemoteScenes.replace(p.context, JSONArray(), seven + 5 * minute)
+    RemoteScenes.replace(p.context, JSONArray().put(scene("morning")), seven + 6 * minute)
+    assertEquals(tomorrow, p.armed.last().second)
+  }
+
+  @Test fun aChangedSceneForgetsThatItWasHeldBack() = withScenes(scene("morning")) { p ->
     heldBack(p, 5 * minute)
     RemoteScenes.replace(p.context, JSONArray().put(scene("morning", schedule().put("hour", 9))), seven + 5 * minute)
     assertEquals(seven + 120 * minute, p.armed.last().second)
