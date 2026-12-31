@@ -433,6 +433,27 @@ class HaDashboardGuardTest {
     assertEquals(Verdict.Send(movie), decide(movie, haHouse(), kids))
   }
 
+  @Test fun `the page and Control Center judge a scene by one rule`() {
+    val read = listOf(haDetail("switch.desk", name = "Desk"), haDetail("switch.relay", name = "Garage door"),
+        haDetail("input_boolean.guests", name = "Guests"), haDetail("input_boolean.a", name = "Front door lock"),
+        haDetail("cover.shade", state = "open", cls = "shade", name = "Shade"), haDetail("cover.porch", state = "open", cls = "door", name = "Porch"))
+    val house = haHouse().copy(members = read)
+    val entities = read.associate { it.entityId to HaDashboardGuard.entity(it) }
+    val members = read.map { it.entityId } + listOf("light.gone", "switch.gone", "input_boolean.gone", "cover.gone", "lock.gone", "group.gone")
+    val names = listOf("Open front door", "Front doors", "Unlock all", "Water main", "Garage door opener", "Doorbell", "Outdoor lights", "Movie")
+    (members.map { scene("Quiet", "light.a", it) } + names.map { Action.Scene("scene.x", it) }).forEach { a ->
+      val e = CcEntity(a.id, "", mapOf("friendly_name" to a.name, "entity_id" to a.members.orEmpty()))
+      val seen = setOf(e.id, CcPolicy.unlisted(e.id))
+      listOf(asks, kids, kids.copy(kidsHideLocks = false, kidsHideGarage = false, kidsHideValve = false, kidsHideSecurity = false)).forEach { s ->
+        val sends = CcPolicy.refusal(e, CcCalls.run(e), s, confirmed = false, entities = entities) { seen } == null
+        assertEquals("$a kids=${s.kids}", sends, decide(a, house, s, seen) is Verdict.Send)
+      }
+    }
+    val quiet = scene("Quiet", "light.a", "switch.gone")
+    assertEquals("Home Assistant can't reach everything in Quiet right now", (decide(quiet, house, kids) as Verdict.Refuse).text)
+    assertEquals(Verdict.Send(quiet), decide(quiet, house, asks))
+  }
+
   @Test fun `whatever was asked, and every door, is never repeated by the platform`() {
     assertTrue(HaDashboardGuard.once(scene("I'm home", "lock.front"), asked = true))
     assertTrue(HaDashboardGuard.once(Action.Tap(garage("closed")), asked = false))

@@ -179,9 +179,12 @@ internal object HaDashboardGuard {
         it.domain == "cover" && it.entityId !in known }
     val e = CcEntity(action.id, "", mapOf("friendly_name" to action.name, "entity_id" to ids.orEmpty()))
     val call = CcCalls.run(e)
-    if (asking.isEmpty() &&
-        CcPolicy.ask(e, call, r.settings, r.scenesSeen + r.approved.map(CcPolicy::unlisted), known.mapValues { entity(it.value) }) == CcPolicy.Ask.NONE)
-      return Verdict.Send(now)
+    val seen = r.scenesSeen + r.approved.map(CcPolicy::unlisted)
+    val entities = known.mapValues { entity(it.value) }
+    if (asking.isEmpty() && CcPolicy.ask(e, call, r.settings, seen, entities) == CcPolicy.Ask.NONE)
+      // Nothing known in it is kept away, so what is left is a switch or helper nobody could read, as in Control Center.
+      return if (CcPolicy.keptFromKids(e, call, r.settings, entities) { seen }) Verdict.Refuse("Home Assistant can't reach everything in ${action.name} right now")
+          else Verdict.Send(now)
     if (r.settings.kids) return Verdict.Refuse(KIDS)
     val plain = question(now, e, call, CcPolicy.Ask.CONFIRM, r.car)
     return Verdict.Ask(when {

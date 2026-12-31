@@ -91,6 +91,7 @@ object HaDashboardApi {
           """{% set cm = state_attr(e,"supported_color_modes") %}{% if cm %},"supported_color_modes":{{ cm | list | tojson }}{% endif %}""" +
           """{% set m = state_attr(e,"entity_id") %}{% if m and m is not string %},"entity_id":{{ m | list | tojson }}{% if e is match("$GROUPS") %}{% set ns.next = ns.next + (m | list) %}{% endif %}{% endif %}}}""" +
           """{{ "," if not loop.last }}{% endfor %}]}{{ "," if not loop.last }}{% endfor %}],""" +
+          """{% for s in states.scene %}{% set m = state_attr(s.entity_id,"entity_id") %}{% if m and m is not string %}{% set ns.next = ns.next + (m | list) %}{% endif %}{% endfor %}""" +
           "$SCENES_JSON,$MEMBERS_JSON}"
 
   // The pre-1.327 ids-only template, kept as the fallback for installs that reject the one above.
