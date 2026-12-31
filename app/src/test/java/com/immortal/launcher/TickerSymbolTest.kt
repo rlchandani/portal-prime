@@ -29,6 +29,20 @@ class TickerSymbolTest {
     assertTrue(OptionsScanConfig.tickers(context).isEmpty())
   }
 
+  @Test fun aSymbolSavedTwiceIsListedOnceAndRemovedWhole() {
+    val portal = PrefsPortal()
+    listOf("immortal_stocks", "immortal_options").forEach {
+      portal.prefs(it).edit().putString("tickers", """["AAPL","MSFT","aapl "]""").apply()
+    }
+    val context = portal.context
+    assertEquals(listOf("AAPL", "MSFT"), StocksConfig.load(context))
+    assertEquals(listOf("AAPL", "MSFT"), OptionsScanConfig.tickers(context))
+    StocksConfig.remove(context, "AAPL")
+    OptionsScanConfig.removeTicker(context, "AAPL")
+    assertEquals(listOf("MSFT"), StocksConfig.load(context))
+    assertEquals(listOf("MSFT"), OptionsScanConfig.tickers(context))
+  }
+
   @Test fun aBadSymbolSavedLongAgoIsLeftOutAndTheRestCanStillBeRemoved() {
     val saved = """["aapl","T&X","","BRK.B","A B"]"""
     val portal = PrefsPortal()

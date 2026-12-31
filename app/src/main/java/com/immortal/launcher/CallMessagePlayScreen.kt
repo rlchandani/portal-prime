@@ -11,6 +11,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -45,6 +47,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** `msgPlayScr`: full-screen playback with play/pause, progress, Reply, Call back and Delete. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CallMessagePlayScreen(m: CallMessage, onClose: () -> Unit) {
   val context = LocalContext.current
@@ -60,7 +63,7 @@ internal fun CallMessagePlayScreen(m: CallMessage, onClose: () -> Unit) {
   }
   var playing by remember { mutableStateOf(false) }
   var position by remember { mutableLongStateOf(0L) }
-  var confirmDelete by remember { mutableStateOf(false) }
+  val ask = rememberDeleteAsk(m.id)
   val layout = currentLayoutClass()
   val edge = if (layout.compact) CallsCompactLayout.edge(layout).dp else 40.dp
   DisposableEffect(player) {
@@ -95,16 +98,17 @@ internal fun CallMessagePlayScreen(m: CallMessage, onClose: () -> Unit) {
           overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
     if (!layout.compact) Box(Modifier.align(Alignment.TopEnd).padding(edge)) { CallGlassChip(CallMessageCopy.STORED, "lock") }
-    val controls = playControls(m, playing, position, confirmDelete,
+    val controls = playControls(m, playing, position, ask,
         onPlay = { player?.let { if (it.isPlaying) it.pause() else { if (it.playbackState == Player.STATE_ENDED) it.seekTo(0); it.play() } } },
         onReply = { onClose(); CallMessages.compose(context, CallContact(m.fromId, m.fromName)) },
         onCall = { onClose(); Calling.dialFromTap(context, m.fromId, CallKind.CALL, video = true) },
-        onDelete = { if (confirmDelete) { CallMessageStore.delete(context, m.id); onClose() } else confirmDelete = true })
+        onDelete = { CallMessageStore.delete(context, m.id); onClose() })
     val bar = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(edge)
         .background(CallColors.Controls, RoundedCornerShape(48.dp)).padding(horizontal = 32.dp, vertical = 24.dp)
     if (layout.compactPortrait) Column(bar, verticalArrangement = Arrangement.spacedBy(20.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) { controls.progress(this) }
-      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)) { controls.actions(this) }
+      FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+          verticalArrangement = Arrangement.spacedBy(16.dp)) { controls.actions(this) }
     } else Row(bar, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
       controls.progress(this); controls.actions(this)
     }
@@ -113,8 +117,8 @@ internal fun CallMessagePlayScreen(m: CallMessage, onClose: () -> Unit) {
 
 private class PlayControls(val progress: @Composable RowScope.() -> Unit, val actions: @Composable RowScope.() -> Unit)
 
-private fun playControls(m: CallMessage, playing: Boolean, position: Long, confirmDelete: Boolean, onPlay: () -> Unit,
-                         onReply: () -> Unit, onCall: () -> Unit, onDelete: () -> Unit) = PlayControls(
+private fun playControls(m: CallMessage, playing: Boolean, position: Long, ask: DeleteAsk,
+                         onPlay: () -> Unit, onReply: () -> Unit, onCall: () -> Unit, onDelete: () -> Unit) = PlayControls(
     progress = {
       Box(Modifier.size(100.dp).background(Color.White, CircleShape).callClick(if (playing) "Pause" else "Play", true, onPlay),
           contentAlignment = Alignment.Center) { CallIcon(if (playing) "pause" else "play", Color(0xFF14161B), 44.dp) }
@@ -129,8 +133,7 @@ private fun playControls(m: CallMessage, playing: Boolean, position: Long, confi
       if (CallMessages.canSend(CallContact(m.fromId, m.fromName)))
         CallPill("Reply", onReply, icon = "msg", style = CallButtonStyle.GLASS, size = CallButtonSize.SM)
       CallPill("Call ${m.fromName.substringBefore(' ')}", onCall, icon = "video", style = CallButtonStyle.OK, size = CallButtonSize.SM)
-      CallPill(if (confirmDelete) "Tap to delete" else "Delete", onDelete, icon = "trash",
-          style = if (confirmDelete) CallButtonStyle.BAD else CallButtonStyle.GLASS, size = CallButtonSize.SM)
+      CallDeletePill(ask, calm = CallButtonStyle.GLASS, onDelete = onDelete)
     },
 )
 

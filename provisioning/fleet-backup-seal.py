@@ -615,6 +615,10 @@ def import_backup(registry_path, directory, cross_device, same_serial, dry_run, 
         say("  %s: %s" % ("would bring back" if dry_run else "brought back on every Portal", told(counts)))
     if not dry_run and value.get("rebootRecommended") is True:
         say("  reboot the Portal to finish (some screens read their settings at start)")
+    if cross_device:
+        # Last, so it is not missed. The Mac can't know whether there are other Portals.
+        say("  if this Portal shares a household with others: settings the household ever changed go back to its values")
+        say("  within moments, and the rest stay different on this Portal alone. The restore sends none to the others.")
     return summary
 
 

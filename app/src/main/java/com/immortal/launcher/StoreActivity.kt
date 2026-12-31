@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +58,29 @@ class StoreActivity : ComponentActivity() {
   }
 }
 
+/** Where the person is in the Store: the search and the opened app. */
+internal class StorePlace(savedQuery: MutableState<String>, savedPackage: MutableState<String?>) {
+  var query: String by savedQuery
+    private set
+  private var openedPackage: String? by savedPackage
+
+  /** Null on the list, while the catalog is still loading, and when the app is no longer in it. */
+  fun opened(apps: List<CatalogApp>): CatalogApp? = openedPackage?.let { pkg -> apps.firstOrNull { it.packageName == pkg } }
+
+  fun open(app: CatalogApp?) { openedPackage = app?.packageName }
+
+  /** Whoever types is on the list: an app still being looked up must not open over it. */
+  fun search(text: String) { query = text; openedPackage = null }
+}
+
+/** Kept when the Portal is turned (Android then builds the page anew), not when the Store is opened again. */
+@Composable
+internal fun rememberStorePlace(): StorePlace {
+  val query = rememberSaveable { mutableStateOf("") }
+  val opened = rememberSaveable { mutableStateOf<String?>(null) }
+  return remember(query, opened) { StorePlace(query, opened) }
+}
+
 @Composable
 private fun StoreRoot() {
   val context = LocalContext.current
@@ -68,11 +92,11 @@ private fun StoreRoot() {
   val installs by StoreInstalls.state.collectAsState()
   val status = installs.status
   var updates by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
-  var query by remember { mutableStateOf("") }
-  var detail by remember { mutableStateOf<CatalogApp?>(null) }
+  val place = rememberStorePlace()
+  val detail = place.opened(apps)
   // Prompts this Store screen already showed (kept over a rotation, which may happen under the prompt itself);
   // one left unanswered is shown again the next time the Store opens.
-  val promptsShown = androidx.compose.runtime.saveable.rememberSaveable { ArrayList<Long>() }
+  val promptsShown = rememberSaveable { ArrayList<Long>() }
   var confirmApp by remember { mutableStateOf<CatalogApp?>(null) }
   var alive by remember { mutableStateOf(true) }
   var showUpdates by remember { mutableStateOf(false) }
@@ -154,16 +178,15 @@ private fun StoreRoot() {
     onDispose { alive = false; generation++; StoreInstalls.storeClosed() }
   }
   val install: (CatalogApp) -> Unit = { app -> StoreInstalls.install(context, app) }
-  BackHandler { when { confirmApp != null -> confirmApp = null; showUpdates -> showUpdates = false; detail != null -> detail = null; else -> activity?.finish() } }
+  BackHandler { when { confirmApp != null -> confirmApp = null; showUpdates -> showUpdates = false; detail != null -> place.open(null); else -> activity?.finish() } }
   val scroll = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
   val scope = rememberCoroutineScope()
-  ApprovedAppsShell("store", { activity?.finish() }, onSearch = { scope.launch { detail = null; scroll.animateScrollToItem(0) } }) {
-    val current = detail
-    if (current == null) {
-      StoreBrowse(apps, status, availableUpdates, installedVersions, query, { query = it }, { detail = it }, { confirmApp = it },
+  ApprovedAppsShell("store", { activity?.finish() }, onSearch = { scope.launch { place.open(null); scroll.animateScrollToItem(0) } }) {
+    if (detail == null) {
+      StoreBrowse(apps, status, availableUpdates, installedVersions, place.query, place::search, place::open, { confirmApp = it },
           loaded, { retry++ }, { showUpdates = true }, scroll)
-    } else StoreDetail(current, status[current.packageName], availableUpdates, installedVersions?.containsKey(current.packageName),
-        { detail = null }, { confirmApp = current })
+    } else StoreDetail(detail, status[detail.packageName], availableUpdates, installedVersions?.containsKey(detail.packageName),
+        { place.open(null) }, { confirmApp = detail })
   }
   confirmApp?.let { app ->
     val installed = installedVersions?.containsKey(app.packageName)
@@ -195,7 +218,7 @@ private fun StoreRoot() {
       availableUpdates.isEmpty() -> Text("No updates found for your installed catalog apps.", color = IosSecondary, fontSize = 24.sp)
       else -> apps.filter { it.packageName in availableUpdates }.forEach { app ->
         StoreAppCard(app, status[app.packageName], availableUpdates, installedVersions?.containsKey(app.packageName),
-            { showUpdates = false; detail = app }, { showUpdates = false; confirmApp = app })
+            { showUpdates = false; place.open(app) }, { showUpdates = false; confirmApp = app })
         Spacer(Modifier.height(16.dp))
       }
     }

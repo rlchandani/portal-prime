@@ -328,6 +328,22 @@ class SealedRestoreTest(unittest.TestCase):
         self.assertEqual(json.dumps(other.prefs, sort_keys=True), before)
         self.assertEqual(other.applied_household, [{"screensaver.shuffle": True}])
         self.assertIn("device-local and secret items skipped", output)
+        self.assertEqual(output.strip().splitlines()[-4:], [
+            "  reboot the Portal to finish (some screens read their settings at start)",
+            "  if this Portal shares a household with others: settings the household ever changed go back to its values",
+            "  within moments, and the rest stay different on this Portal alone. The restore sends none to the others.",
+            "done."])
+
+    def test_only_a_cross_device_restore_says_that_settings_may_not_last(self):
+        self.change_portal()
+        code, output = self.restore(SERIAL, "--prefs")
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("go back to its values", output)
+        check = subprocess.run([sys.executable, str(self.kit / "fleet-backup-seal.py"), "import",
+                                str(self.registry / (OTHER + ".json")), str(self.backup), "--cross-device", "--dry-run"],
+                               env=self.env(), capture_output=True, text=True, timeout=60)
+        self.assertEqual(check.returncode, 0, check.stderr)
+        self.assertIn("go back to its values", check.stdout)
 
     def test_portal_side_device_check_is_reported(self):
         portal = self.change_portal()

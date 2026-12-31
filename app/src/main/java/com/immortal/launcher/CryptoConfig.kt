@@ -41,10 +41,13 @@ object CryptoConfig {
     return snapshot.read(raw)
   }
 
-  /** The defaults only when nothing at all can be read; an emptied list stays empty. */
+  /**
+   * The defaults only when nothing at all can be read; an emptied list stays empty. A coin saved twice counts once: ids
+   * are row keys.
+   */
   private fun decode(raw: String): List<Coin> {
     val read = SavedRows.read(raw, ::coin)
-    return if (read.damaged && read.rows.isEmpty()) DEFAULTS else read.rows.filter { it.id.isNotBlank() }
+    return if (read.damaged && read.rows.isEmpty()) DEFAULTS else read.rows.filter { it.id.isNotBlank() }.distinctBy { it.id }
   }
 
   private fun coin(o: JSONObject): Coin? =

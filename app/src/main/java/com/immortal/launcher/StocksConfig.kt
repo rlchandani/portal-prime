@@ -60,8 +60,11 @@ internal object TickerSymbol {
 
   fun clean(raw: String): String? = raw.trim().uppercase(java.util.Locale.ROOT).takeIf(SHAPE::matches)
 
-  /** The symbols in a saved list. One saved before [clean] was checked is left out, so it can't stop the others' prices. */
-  fun decodeList(raw: String): List<String> = read(raw).rows.mapNotNull(::clean)
+  /**
+   * The symbols in a saved list. One saved before [clean] was checked is left out, so it can't stop the others' prices.
+   * One saved twice counts once: symbols are row keys.
+   */
+  fun decodeList(raw: String): List<String> = read(raw).rows.mapNotNull(::clean).distinct()
 
   /** What is saved, checked or not: an old symbol that [clean] refuses is no damage. */
   fun read(raw: String?): SavedRows.Read<String> = SavedRows.readValues(raw) { it as? String }

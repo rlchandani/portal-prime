@@ -21,6 +21,8 @@
 #   --cross-device  with a sealed snapshot: restore onto another Portal, household settings
 #              only. Device-local and secret items (room name, phone sessions, the household
 #              key, tokens, data files) stay behind; Who's there templates are never backed up.
+#              The settings last only on a Portal alone in its household: with others, what the household
+#              ever changed goes back to its values, and the rest differ on this Portal alone.
 #   --same-serial  with a sealed snapshot of THIS serial: restore everything although the
 #              Portal reports a different app identity (a reinstall with another signing key
 #              gives the app a new ANDROID_ID). You vouch it is the same Portal.

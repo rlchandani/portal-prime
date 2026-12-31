@@ -213,6 +213,23 @@ class SavedRowsTest {
     assertEquals(CryptoConfig.DEFAULTS, CryptoConfig.load(Store("immortal_crypto", "coins", "not-json").context))
   }
 
+  @Test fun `a coin or a Home Assistant entry saved twice is listed once and removed whole`() {
+    val coins = Store("immortal_crypto", "coins",
+        """[{"id":"bitcoin","symbol":"BTC"},{"id":"solana","symbol":"SOL"},{"id":"Bitcoin ","symbol":"XBT"}]""")
+    val entries = Store("immortal_ha", "entities",
+        """[{"id":"light.a","name":"Lamp"},{"id":"light.b","name":"Shelf"},{"id":"light.a ","name":"Old lamp"}]""")
+    coins.logged { log ->
+      assertEquals(listOf("BTC", "SOL"), CryptoConfig.load(coins.context).map { it.symbol })
+      assertEquals(listOf("Lamp", "Shelf"), HaConfig.entities(entries.context).map { it.name })
+      assertEquals("Reading writes nothing", listOf(0, 0), listOf(coins.prefs.writeCount, entries.prefs.writeCount))
+      CryptoConfig.remove(coins.context, "bitcoin")
+      HaConfig.removeEntity(entries.context, "light.a")
+      assertEquals(listOf("SOL"), CryptoConfig.load(coins.context).map { it.symbol })
+      assertEquals(listOf("Shelf"), HaConfig.entities(entries.context).map { it.name })
+      assertTrue("A double is no damage", log.isEmpty())
+    }
+  }
+
   @Test fun `damaged ticker lists keep the other tickers`() {
     val raw = """["AAPL",7,"T&X","BRK.B","MS"""
     val stocks = Store("immortal_stocks", "tickers", raw)

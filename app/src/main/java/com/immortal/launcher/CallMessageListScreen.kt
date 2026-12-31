@@ -123,7 +123,7 @@ private fun Detail(item: InboxItem, use24: Boolean, today: WallClockDay, modifie
   val context = LocalContext.current
   val p = LocalApprovedPalette.current
   val time = remember(item.atMs, use24, today) { CallDayLabel.text(item.atMs, today.index, use24) }
-  var confirm by remember(item.key) { mutableStateOf(false) }
+  val ask = rememberDeleteAsk(item.key)
   Column(modifier.clip(RoundedCornerShape(32.dp)).background(p.surface)) {
     Box(Modifier.weight(1f).fillMaxWidth()) {
       // A video message shows its first frame (decoded in memory from the sealed file); until then,
@@ -157,9 +157,7 @@ private fun Detail(item: InboxItem, use24: Boolean, today: WallClockDay, modifie
       if (item is InboxItem.Message) {
         CallPill("Watch", { CallMessages.play(context, item.m.id) }, icon = "play", style = CallButtonStyle.PRIMARY, size = CallButtonSize.SM,
             surface = callsSurface())
-        CallPill(if (confirm) "Tap to delete" else "Delete", {
-          if (confirm) CallMessageStore.delete(context, item.m.id) else confirm = true
-        }, icon = "trash", style = if (confirm) CallButtonStyle.BAD else CallButtonStyle.DEFAULT, size = CallButtonSize.SM, surface = callsSurface())
+        CallDeletePill(ask, calm = CallButtonStyle.DEFAULT, surface = callsSurface()) { CallMessageStore.delete(context, item.m.id) }
       }
       CallPill("Call back", { Calling.dialFromTap(context, item.fromId, CallKind.CALL, video = true) }, icon = "video", style = CallButtonStyle.OK,
           size = CallButtonSize.SM, surface = callsSurface())

@@ -1,6 +1,6 @@
 {
-  "versionCode": 401,
-  "versionName": "1.408",
+  "versionCode": 402,
+  "versionName": "1.409",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "In Home Assistant, an empty room no longer shows as occupied after the screen saver restarts. \"All off\" says how many stayed on. \"Show more\" stays open when you turn the Portal. Home's card says how many more devices there are. An open garage no longer lights a room at night."
+  "notes": "\"Tap to delete\" on a video message forgets the first tap after a few seconds. After a call, the page really closes in 5 seconds. Turning the Portal keeps what you were typing. A list with the same entry twice no longer closes the app."
 }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,17 +34,24 @@ import androidx.compose.ui.unit.sp
 import com.immortal.launcher.ui.theme.LocalApprovedPalette
 
 /**
+ * What is typed in the add field, kept when the Portal is turned (Android then builds the page anew). Held by the sheet,
+ * in one place for all layouts: the add pane itself sits somewhere else upright than turned.
+ */
+@Composable
+internal fun rememberHouseholdDraft(): MutableState<String> = rememberSaveable { mutableStateOf("") }
+
+/**
  * Left pane of the sheet: the large "Add an item" field (Portal on-screen keyboard), suggestions
  * while typing, "Used before" one-tap chips and the "Shared with" device list.
  */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-internal fun HouseholdAddPane(view: HouseholdListView, toast: HouseholdListToast, typing: Boolean,
+internal fun HouseholdAddPane(view: HouseholdListView, toast: HouseholdListToast, typed: MutableState<String>, typing: Boolean,
                               onTyping: (Boolean) -> Unit, modifier: Modifier = Modifier,
                               compact: Boolean = false, sharedWith: Boolean = true) {
   val context = LocalContext.current
   val palette = LocalApprovedPalette.current
-  var draft by remember { mutableStateOf("") }
+  var draft by typed
   val focus = remember { FocusRequester() }
   val keyboard = LocalSoftwareKeyboardController.current
   fun submit(text: String) {

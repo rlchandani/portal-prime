@@ -8,14 +8,17 @@ package com.immortal.launcher.youtube
 
 import org.json.JSONObject
 
-/** Network-only library reads for one account (no caching — see [YtLibraryCache]). */
+/**
+ * Network-only library reads for one account (no caching — see [YtLibraryCache]). A playlist or an artist that two pages
+ * have is listed once, as their ids are the lists' row keys; a song may well be in a playlist twice.
+ */
 internal class YtLibraryApi(private val api: YtApiClient) {
 
-  suspend fun myPlaylists(accountId: String): YtResult<List<YtPlaylist>> = collect { token ->
+  suspend fun myPlaylists(accountId: String): YtResult<List<YtPlaylist>> = collect<YtPlaylist> { token ->
     api.get(accountId, "playlists", mapOf(
         "part" to "snippet,contentDetails", "mine" to "true", "maxResults" to PAGE_SIZE, "pageToken" to token))
         .map(YtParsers::playlists)
-  }
+  }.map { all -> all.distinctBy { it.id } }
 
   suspend fun playlistTracks(accountId: String, playlistId: String): YtResult<List<YtTrack>> = collect { token ->
     api.get(accountId, "playlistItems", mapOf(
@@ -32,11 +35,11 @@ internal class YtLibraryApi(private val api: YtApiClient) {
         .flatMap { id -> playlistTracks(accountId, id) }
   }
 
-  suspend fun artists(accountId: String): YtResult<List<YtArtist>> = collect { token ->
+  suspend fun artists(accountId: String): YtResult<List<YtArtist>> = collect<YtArtist> { token ->
     api.get(accountId, "subscriptions", mapOf(
         "part" to "snippet", "mine" to "true", "maxResults" to PAGE_SIZE, "pageToken" to token))
         .map(YtParsers::subscriptions)
-  }
+  }.map { all -> all.distinctBy { it.channelId } }
 
   suspend fun artistTracks(accountId: String, channelId: String): YtResult<List<YtTrack>> =
       relatedPlaylist(accountId, mapOf("id" to channelId), "uploads")
