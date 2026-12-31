@@ -84,8 +84,8 @@ class LampActivity : ComponentActivity() {
             lifecycle.addObserver(lamp)
             applyToolsDisplayBars(this)
             if (LampOffConfig.load(this).enabled) offTimer = LampOff(now = { SystemClock.elapsedRealtime() },
-                somethingFirst = { LampOffGuard.somethingFirst(this) }, sleep = { sleepByItself() },
-                leave = { finishPreview() }, stayLit = { keepScreenOn() },
+                somethingFirst = { LampOffGuard.somethingFirst(this, ::householdCardShowing) },
+                sleep = { sleepByItself() }, leave = { finishPreview() }, stayLit = { keepScreenOn() },
                 minuteMs = LampOffConfig.minuteMs(this))
             savedInstanceState?.let {
                 offTimer?.restore(it.getInt(OFF_MINUTES), it.getLong(OFF_END), it.getBoolean(OFF_OVER))

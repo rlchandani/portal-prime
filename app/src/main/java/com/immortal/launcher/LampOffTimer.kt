@@ -182,7 +182,7 @@ internal class LampOff(
 /** What the lamp never puts the screen to sleep under. */
 internal object LampOffGuard {
   /** [card]: something of the household's is drawn over the lamp without taking its place. */
-  fun somethingFirst(context: Context, card: () -> Boolean = { RoomLookCover.household.showing() }): Boolean =
+  fun somethingFirst(context: Context, card: () -> Boolean): Boolean =
       ScreenOwner.ownsScreen() || CallInProgress.id != null || RoutineScheduler.inCall(context) || inMetaHome() ||
           timerRings() || card()
 

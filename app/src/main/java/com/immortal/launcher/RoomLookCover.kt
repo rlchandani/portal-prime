@@ -23,3 +23,6 @@ internal class RoomLookCover(val cards: Map<String, () -> Boolean>) {
         "alert" to { ControlCenterBanners.onScreen }))
   }
 }
+
+/** For the lamp's timer: is a household card over the screen? Yes or no, nothing about which one or about a room. */
+internal fun householdCardShowing(): Boolean = RoomLookCover.household.showing()
