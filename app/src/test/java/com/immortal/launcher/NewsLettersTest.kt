@@ -52,6 +52,11 @@ class NewsLettersTest {
 
   /** Many servers call every file Latin; such feeds were right before and stay so. */
   @Test fun flawlessUtf8CalledLatinIsStillUtf8() {
+    for (name in listOf("ISO-8859-15", "iso-8859-2", "latin9", "windows-1250", "cp1251")) {
+      assertEquals(name, title, titleOf(feed().toByteArray(), "text/xml; charset=$name"))
+      assertEquals(name, title, titleOf(feed(name).toByteArray()))
+    }
+    assertEquals("really ISO-8859-15", "5 \u20AC", titleOf(feed("ISO-8859-15", "5 \u20AC").toByteArray(Charset.forName("ISO-8859-15"))))
     assertEquals(title, titleOf(feed("UTF-8").toByteArray(), "text/xml; charset=ISO-8859-1"))
     assertEquals(title, titleOf(feed("ISO-8859-1").toByteArray()))
   }

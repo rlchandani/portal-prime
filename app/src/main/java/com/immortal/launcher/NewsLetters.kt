@@ -16,17 +16,19 @@ internal object NewsLetters {
   private val CALLED_LATIN = setOf("iso-8859-1", "iso8859-1", "iso_8859-1", "latin1", "latin-1", "l1", "cp1252", "windows-1252")
   private val CHARSET = Regex("""charset\s*=\s*["']?([^"';\s]+)""", RegexOption.IGNORE_CASE)
   private val XML_ENCODING = Regex("""^\s*<\?xml\b[^>]*?\bencoding\s*=\s*["']([^"']+)["']""")
+  /** Sets with one byte a letter, by their Java names: accents in them are hardly ever flawless UTF-8 by chance. */
+  private val ONE_BYTE = Regex("^(?:iso-8859-|windows-125)", RegexOption.IGNORE_CASE)
   private const val XML_LINE_BYTES = 256
 
   /**
    * [bytes] as text: by the byte mark, then the server's [contentType], then the first line of the XML, else UTF-8. An
-   * unknown name is passed over. Bytes that are flawless UTF-8 are read so even when they are called Latin: many servers
-   * say that of every file.
+   * unknown name is passed over. Bytes that are flawless UTF-8 are read so even when they are called ISO-8859 or
+   * Windows: many servers say that of every file.
    */
   fun decode(bytes: ByteArray, contentType: String?): String {
     marked(bytes)?.let { (charset, mark) -> return String(bytes, mark, bytes.size - mark, charset) }
     val named = contentType?.let { CHARSET.find(it) }?.groupValues?.get(1)?.let(::charsetOf) ?: xmlCharset(bytes) ?: Charsets.UTF_8
-    return String(bytes, if (named == WINDOWS_1252 && isUtf8(bytes)) Charsets.UTF_8 else named)
+    return String(bytes, if (ONE_BYTE.containsMatchIn(named.name()) && isUtf8(bytes)) Charsets.UTF_8 else named)
   }
 
   private fun marked(bytes: ByteArray): Pair<Charset, Int>? {
