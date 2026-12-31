@@ -9,6 +9,9 @@ package com.immortal.launcher
 import android.content.Intent
 import com.immortal.launcher.ui.theme.ProvideHearthpaneTouchTargets
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -36,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
@@ -45,9 +49,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.lifecycleScope
 import com.immortal.launcher.ui.theme.LocalApprovedPalette
 import com.immortal.launcher.ui.theme.PortalPrimeTheme
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 internal const val LAMP_PREVIEW = "approved_lamp_preview"
 
@@ -62,6 +70,10 @@ class LampActivity : ComponentActivity() {
     private var panelActive = false
     private var originalBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
     private var originallyKeptAwake = false
+    /** Null outside the display, and while [LampOffConfig] is off: then nothing here runs. */
+    private var offTimer: LampOff? = null
+    private var offJob: Job? = null
+    private var inFront = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,15 +83,23 @@ class LampActivity : ComponentActivity() {
         if (preview) {
             lifecycle.addObserver(lamp)
             applyToolsDisplayBars(this)
+            if (LampOffConfig.load(this).enabled) offTimer = LampOff(now = { SystemClock.elapsedRealtime() },
+                somethingFirst = { LampOffGuard.somethingFirst(this) }, sleep = { sleepByItself() },
+                leave = { finishPreview() }, minuteMs = LampOffConfig.minuteMs(this))
+            savedInstanceState?.let {
+                offTimer?.restore(it.getInt(OFF_MINUTES), it.getLong(OFF_END), it.getBoolean(OFF_OVER))
+            }
         }
         setContent {
             PortalPrimeTheme(darkTheme = preview) {
-                if (preview) LampPreview(lamp.state, onChange = lamp::change,
-                    onChangeFinished = lamp::finishChange, onBack = ::finishPreview)
+                if (preview) LampPreview(lamp.state, onChange = { noteHand(); lamp.change(it) },
+                    onChangeFinished = lamp::finishChange, onBack = ::finishPreview,
+                    offIn = offTimer?.minutes, onOffIn = { offTimer?.choose(it); followOffTimer() },
+                    onSheet = { offTimer?.sheetChanged(); followOffTimer() }, onSlept = { sleptByHand() })
                 else SettingsScaffold(title = "Lamp", onBack = { finish() }) {
                     LampControlsContent()
                 }
-                if (preview) LaunchedEffect(lamp.state.brightness) { applyBrightness(lamp.state.brightness) }
+                if (preview) LaunchedEffect(lamp.state.brightness) { applyBrightness() }
             }
         }
     }
@@ -90,8 +110,39 @@ class LampActivity : ComponentActivity() {
             panelActive = true
             applyToolsDisplayBars(this)
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            applyBrightness(lamp.state.brightness)
+            inFront = true
+            offTimer?.shown()
+            applyBrightness()
+            followOffTimer()
         }
+    }
+
+    override fun onPause() {
+        inFront = false
+        offJob?.cancel()
+        // A half-faded window must not darken an alarm or a call that comes over it.
+        offTimer?.let { if (!it.timer.over) { it.covered(); applyBrightness() } }
+        super.onPause()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        offTimer?.timer?.let {
+            outState.putInt(OFF_MINUTES, it.minutes)
+            outState.putLong(OFF_END, it.endMs)
+            outState.putBoolean(OFF_OVER, it.over)
+        }
+    }
+
+    // Not onUserInteraction: Android calls that too when another screen opens over this one, without a touch.
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        noteHand()
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        noteHand()
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -103,19 +154,60 @@ class LampActivity : ComponentActivity() {
     override fun onDestroy() { panelActive = false; restoreWindow(); super.onDestroy() }
 
     /** Retain the original direct window brightness behavior and 5% lower bound. */
-    private fun applyBrightness(level: Float) {
+    private fun applyBrightness() {
         if (!panelActive) return
+        val level = offTimer?.level(lamp.state.brightness) ?: lamp.state.brightness
         window.attributes = window.attributes.apply { screenBrightness = level.coerceIn(.05f, 1f) }
     }
     private fun restoreWindow() {
         if (!preview) return
         window.attributes = window.attributes.apply { screenBrightness = originalBrightness }
+        letScreenSleep()
+    }
+    private fun letScreenSleep() {
         if (!originallyKeptAwake) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
+
+    /** From the last minute on, a touch, a key or a changed light gives the full light and the time again. */
+    private fun noteHand() {
+        if (inFront && offTimer?.touched() == true) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            followOffTimer()
+        }
+    }
+
+    /** Only while the lamp is in front: under another screen it neither fades nor sleeps. */
+    private fun followOffTimer() {
+        offJob?.cancel()
+        val timer = offTimer ?: return
+        if (!inFront) return
+        offJob = lifecycleScope.launch {
+            while (true) {
+                val wait = timer.step()
+                applyBrightness()
+                delay(wait ?: break)
+            }
+        }
+    }
+
+    /** Should the screen stay on all the same, the usual timeout takes over. */
+    private fun sleepByItself(): Boolean = ScreenControl.sleep(this).also { if (it) letScreenSleep() }
+    private fun sleptByHand() {
+        val timer = offTimer ?: return
+        timer.slept()
+        if (timer.timer.over) letScreenSleep()
+    }
+
     private fun finishPreview() {
         panelActive = false
         restoreWindow()
         finish()
+    }
+
+    private companion object {
+        const val OFF_MINUTES = "lamp_off_minutes"
+        const val OFF_END = "lamp_off_end"
+        const val OFF_OVER = "lamp_off_over"
     }
 }
 
@@ -171,6 +263,8 @@ internal fun toolsLampColor(state: ApprovedLampState): Color {
 @Composable
 private fun LampPreview(
     state: ApprovedLampState, onChange: (ApprovedLampState) -> Unit, onChangeFinished: () -> Unit, onBack: () -> Unit,
+    /** The chosen minutes of "Off in"; null leaves the row out. */
+    offIn: Int?, onOffIn: (Int) -> Unit, onSheet: () -> Unit, onSlept: () -> Unit,
 ) {
     // Preview controls stay dark against every lamp color, regardless of settings appearance.
     CompositionLocalProvider(LocalApprovedPalette provides ApprovedToolsPalette) {
@@ -179,6 +273,7 @@ private fun LampPreview(
         var controls by rememberSaveable { mutableStateOf(true) }
         var editor by rememberSaveable { mutableStateOf<ApprovedLampControl?>(null) }
         BackHandler(onBack = onBack)
+        LaunchedEffect(editor) { onSheet() }
         Column(Modifier.fillMaxSize()) {
             ToolsDisplayHeader("‹ Lamp", "Lamp display", onBack) {
                 ToolsButton(if (controls) "Hide controls" else "Show controls") { controls = !controls }
@@ -200,8 +295,9 @@ private fun LampPreview(
                                         contentDescription = "Red night light"
                                         stateDescription = if (state.red) "On" else "Off"
                                     }) { onChange(state.copy(red = !state.red)); onChangeFinished() }
-                                ToolsButton("Sleep") { ScreenControl.sleep(context) }
+                                ToolsButton("Sleep") { if (ScreenControl.sleep(context)) onSlept() }
                             }
+                            if (offIn != null) LampOffRow(offIn, onOffIn)
                         }
                     }
                 }
@@ -213,6 +309,28 @@ private fun LampPreview(
                     else state.copy(warmth = value))
                 onChangeFinished()
                 editor = null
+            }
+        }
+    }
+}
+
+/** Short choices, so four fit beside each other; they wrap where the panel is narrower or the text larger. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LampOffRow(minutes: Int, onChoose: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ToolsText("Off in", secondary = true)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LampOffTimer.CHOICES.forEach { choice ->
+                val label = when (choice) {
+                    LampOffTimer.NEVER -> "Never"
+                    LampOffTimer.CHOICES.last() -> "$choice min"
+                    else -> "$choice"
+                }
+                ToolsButton(label, primary = choice == minutes, modifier = Modifier.semantics {
+                    contentDescription = if (choice == LampOffTimer.NEVER) "Lamp off: never" else "Lamp off in $choice minutes"
+                    selected = choice == minutes
+                }) { onChoose(choice) }
             }
         }
     }
