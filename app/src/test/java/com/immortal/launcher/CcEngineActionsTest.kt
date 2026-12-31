@@ -225,6 +225,66 @@ class CcEngineActionsTest {
     assertEquals("light.kitchen", r.ws.last("call_service").getJSONObject("target").getString("entity_id"))
   }
 
+  /** A lamp's Undo is on screen when the scene Movie (light.a, light.b) starts, so it becomes the scene's. */
+  private fun movieAfterALamp() = CcEngineRig().apply {
+    connectLive(entities = JSONObject(CcEngineRig.ENTITIES.toString()).also { e -> e.getJSONObject("a")
+        .put("light.a", CcEngineRig.state("off", "A"))
+        .put("light.b", CcEngineRig.state("on", "B").also { it.getJSONObject("a").put("brightness", 90) })
+        .put("scene.movie", JSONObject().put("s", "unknown").put("a", JSONObject().put("friendly_name", "Movie")
+            .put("entity_id", JSONArray(listOf("light.a", "light.b"))))) })
+    engine.send(CcCalls.power(e("light.kitchen"), false), true, null, false); sched.runDue()
+    reply("call_service")
+    assertTrue(engine.runScene(e("scene.movie"), confirmed = true)); sched.runDue()
+  }
+
+  @Test fun aScenesUndoLeavesALampSwitchedSinceAlone() {
+    val from = listOf<Pair<String, CcEngineRig.(CcCall) -> Unit>>(
+        "phone" to { c -> assertNull(engine.sendFromPhone(c) { _, _ -> }) },
+        "voice or slider" to { c -> assertTrue(engine.send(c, false, { _, _ -> }, false)) })
+    for ((who, switch) in from) for (early in listOf(true, false)) {
+      val r = movieAfterALamp()
+      val create = r.ws.last("call_service")
+      if (early) { r.switch(CcCalls.power(r.e("light.a"), true)); r.sched.runDue() }
+      r.ha(JSONObject().put("id", create.getInt("id")).put("type", "result").put("success", true).put("result", JSONObject.NULL))
+      r.reply("call_service")
+      if (!early) { r.switch(CcCalls.power(r.e("light.a"), true)); r.sched.runDue() }
+      assertTrue("$who $early", r.state.toast!!.undo)
+      r.engine.undo(); r.sched.runDue()
+      val undo = r.ws.last("call_service")
+      assertEquals("$who $early", "scene.apply", "${undo.getString("domain")}.${undo.getString("service")}")
+      val back = undo.getJSONObject("service_data").getJSONObject("entities")
+      assertEquals("$who $early", listOf("light.b"), back.keys().asSequence().toList())
+      assertEquals("as it was before the scene", "on", back.getJSONObject("light.b").getString("state"))
+      assertEquals(90, back.getJSONObject("light.b").getInt("brightness"))
+    }
+  }
+
+  @Test fun aSceneHasNoUndoOnceEverythingItChangedWasSwitched() {
+    val r = movieAfterALamp()
+    r.reply("call_service")
+    r.reply("call_service")
+    assertTrue(r.state.toast!!.undo)
+    for (lamp in listOf("light.a", "light.b")) assertNull(r.engine.sendFromPhone(CcCalls.power(r.e(lamp), true)) { _, _ -> })
+    r.sched.runDue()
+    assertNull(r.state.toast)
+    val sent = r.ws.sent.size
+    r.engine.undo(); r.sched.runDue()
+    assertEquals(sent, r.ws.sent.size)
+  }
+
+  @Test fun aGroupsLampsStayWhereTheHouseholdPutThem() {
+    fun light(id: String, vararg members: String) = id to CcEntity(id, "on", if (members.isEmpty()) emptyMap() else mapOf("entity_id" to members.toList()))
+    val before = mapOf(light("light.all", "light.a", "light.b"), light("light.a"), light("light.b"), light("light.c"))
+    fun states(back: CcSceneBack) = (back.call()?.data?.get("entities") as? JSONObject)?.keys()?.asSequence()?.toSet()
+    val back = CcSceneBack(listOf("light.all", "light.c"), before)
+    assertEquals(CcCalls.undoScene(), back.call())
+    assertEquals("something else was switched", CcCalls.undoScene(), back.chose("light.d").call())
+    assertEquals("one lamp of the group", setOf("light.b", "light.c"), states(back.chose("light.a")))
+    assertEquals("the whole group", setOf("light.c"), states(back.chose("light.all")))
+    assertEquals("a group in the scene as single lamps", setOf("light.c"), states(CcSceneBack(listOf("light.a", "light.c"), before).chose("light.all")))
+    assertNull(back.chose("light.all").chose("light.c").call())
+  }
+
   @Test fun aNewerLocalPlanIsCopiedToHomeAssistantAndSavingStampsIt() {
     val r = CcEngineRig { plan = CcEngineRig.PLAN.copy(updatedAt = 5_000L) }
     r.connectLive()

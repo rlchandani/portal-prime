@@ -66,6 +66,8 @@ internal class CcEngine(
   var callSeq = 0L
   var toastSeq = 0L
   var lastUndo: CcCall? = null
+  /** What [CcCalls.undoScene] stands for in [lastUndo]; null before the first scene. */
+  var sceneBack: CcSceneBack? = null
   var seenAlerts: Set<String>? = null
   /** The Alerts screen's resolved list, its file and the write that is waiting (ControlCenterAlertHistory.kt). */
   val history = CcAlertHistory()

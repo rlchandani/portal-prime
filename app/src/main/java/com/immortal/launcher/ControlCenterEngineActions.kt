@@ -26,6 +26,7 @@ internal fun CcEngine.dispatch(call: CcCall, undoable: Boolean, onResult: ((Bool
   val before = call.entityId?.let { live.raw[it] }
   calls = calls + (key to CcCallInfo(call, before, undoable, onResult))
   live = live.send(call, clock())
+  choseDuringScene(call)
   ws.send(p.call(call, key).text)
   publish()
   sched.schedule(CcLive.ECHO_MS + EXPIRE_SLACK_MS) { post { expirePending() } }
@@ -68,9 +69,21 @@ private fun CcEngine.dropDeadUndo() {
   ui = ui.copy(toast = null); publish()
 }
 
+/** Whatever is switched after a scene, here, on a phone or by voice, isn't the scene's to take back. */
+private fun CcEngine.choseDuringScene(call: CcCall) {
+  val id = call.entityId ?: return
+  if (call.domain == "scene" || call.domain == "script") return
+  sceneBack = sceneBack?.chose(id)
+  if (lastUndo == CcCalls.undoScene() && sceneBack?.call() == null) {
+    lastUndo = null
+    dropDeadUndo()
+  }
+}
+
 internal fun CcEngine.undoLast() {
-  val u = lastUndo ?: return
+  val last = lastUndo ?: return
   lastUndo = null
+  val u = (if (last == CcCalls.undoScene()) sceneBack?.call() else last) ?: return
   dispatch(u, undoable = false, onResult = null)
 }
 
@@ -89,13 +102,14 @@ internal fun CcEngine.startWalk(scene: CcEntity) {
     dispatch(run, undoable = false, onResult = null)
     return
   }
+  sceneBack = CcSceneBack(CcCalls.putBack(members, ui.entities), live.raw - unconfirmed)
   val older = lastUndo
   dispatch(snap, undoable = false) { ok, _ ->
     post {
       dispatch(run, undoable = false) { ran, _ ->
         // A lamp switched since then keeps its own; what was on offer before the scene becomes the scene's, or goes.
         if (lastUndo === older) {
-          lastUndo = if (ran && ok) CcCalls.undoScene() else null
+          lastUndo = if (ran && ok && sceneBack?.call() != null) CcCalls.undoScene() else null
           dropDeadUndo()
         }
       }

@@ -158,9 +158,12 @@ internal object CcCalls {
    * screen from a lamp runs it too, so only what is harmless to bring back is stored. Null when the scene has none of
    * that. [entities] is where a switch's name and class are looked up.
    */
-  fun snapshot(members: List<String>, entities: Map<String, CcEntity> = emptyMap()): CcCall? = members.filter { harmlessBack(it, entities) }.takeIf { it.isNotEmpty() }?.let {
+  fun snapshot(members: List<String>, entities: Map<String, CcEntity> = emptyMap()): CcCall? = putBack(members, entities).takeIf { it.isNotEmpty() }?.let {
     CcCall("scene", "create", null, mapOf("scene_id" to UNDO_SCENE, "snapshot_entities" to it))
   }
+
+  /** Those of [members] the Undo of a scene may bring back. */
+  fun putBack(members: List<String>, entities: Map<String, CcEntity>): List<String> = members.filter { harmlessBack(it, entities) }
 
   /** A switch may drive a door or the water: one that nobody knows, or a group ([inGroup]) inside a group, stays out. */
   private fun harmlessBack(id: String, entities: Map<String, CcEntity>, inGroup: Boolean = false): Boolean {
