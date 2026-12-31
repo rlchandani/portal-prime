@@ -73,7 +73,7 @@ internal fun CcEngine.startWalk(scene: CcEntity) {
   ui = ui.copy(sceneRun = CcSceneRun(scene.id, scene.name, rooms, clock(), CcSceneRun.duration(rooms.size), open, members.isNotEmpty()))
   // Snapshot the members first (scene.create) so the whole scene can be undone; run once HA has it.
   val run = CcCalls.run(scene)
-  val snap = CcCalls.snapshot(members)
+  val snap = CcCalls.snapshot(members, ui.entities)
   if (snap == null) { dispatch(run, undoable = false, onResult = null); return }
   dispatch(snap, undoable = false) { ok, _ ->
     post {

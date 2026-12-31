@@ -152,14 +152,20 @@ internal object CcCalls {
 
   /**
    * Snapshot the members first so the scene can be undone (`scene.create`). Undo asks nothing, and an Undo still on
-   * screen from a lamp runs it too, so covers, locks, the water, the alarm and groups that may hold one are left out.
-   * Null when nothing else is in the scene.
+   * screen from a lamp runs it too, so only what is harmless to bring back is stored. Null when the scene has none of
+   * that. [entities] is where a switch's name and class are looked up.
    */
-  fun snapshot(members: List<String>): CcCall? = members.filterNot(::neverUndone).takeIf { it.isNotEmpty() }?.let {
+  fun snapshot(members: List<String>, entities: Map<String, CcEntity> = emptyMap()): CcCall? = members.filter { harmlessBack(it, entities) }.takeIf { it.isNotEmpty() }?.let {
     CcCall("scene", "create", null, mapOf("scene_id" to UNDO_SCENE, "snapshot_entities" to it))
   }
 
-  private fun neverUndone(id: String) = id.substringBefore('.') in NEVER_UNDONE || CcPolicy.valveSwitch(CcEntity(id, ""))
+  /** A switch may drive a door or the water: one that nobody knows, or a group ([inGroup]) inside a group, stays out. */
+  private fun harmlessBack(id: String, entities: Map<String, CcEntity>, inGroup: Boolean = false): Boolean {
+    val domain = id.substringBefore('.')
+    if (domain !in SWITCHES) return domain in HARMLESS_BACK
+    val e = entities[id] ?: return false
+    return !CcPolicy.namesOpening(e) && (e.members.isEmpty() || !inGroup && e.members.all { harmlessBack(it, entities, inGroup = true) })
+  }
 
   fun undoScene() = CcCall("scene", "turn_on", "scene.$UNDO_SCENE", label = "Undone")
 
@@ -183,7 +189,9 @@ internal object CcCalls {
   private fun format(t: Double) = if (t % 1.0 == 0.0) t.toInt().toString() else "%.1f".format(t)
 
   const val UNDO_SCENE = "hearthpane_undo"
-  private val NEVER_UNDONE = setOf("cover", "lock", "valve", "alarm_control_panel", "group")
+  private val HARMLESS_BACK = setOf("light", "fan", "climate", "humidifier", "media_player")
+  /** Harmless too, unless [CcPolicy.namesOpening]. */
+  private val SWITCHES = setOf("switch", "input_boolean")
 }
 
 internal enum class CcAlarmMode(val service: String, val label: String, val feature: Int) {
@@ -274,7 +282,7 @@ internal object CcPolicy {
   }
 
   /** A switch that drives the water main (named like one), handled as the valve. */
-  fun valveSwitch(e: CcEntity): Boolean = e.id.startsWith("switch.") && VALVE_HINTS.any { it in e.id }
+  private fun valveSwitch(e: CcEntity): Boolean = e.id.startsWith("switch.") && VALVE_HINTS.any { it in e.id }
 
   /** Thermostats shown but not adjustable in kids mode when the parent chose so. */
   fun readOnly(e: CcEntity, s: ControlCenterConfig.Settings): Boolean = s.kids && e.domain == "climate" && s.kidsLockThermostat
@@ -299,6 +307,11 @@ internal object CcPolicy {
     }
   }
 
+  /** The id, name or class of [e], a switch or helper, points to a door, gate, garage, lock, the alarm or water. */
+  fun namesOpening(e: CcEntity): Boolean = listOf(e.id, e.name, e.deviceClass.orEmpty()).map { it.lowercase() }.any { text ->
+    "garage" in text || VALVE_HINTS.any { it in text } || text.split(NON_LETTERS).any { it in OPENING_WORDS || it.removeSuffix("s") in OPENING_WORDS }
+  }
+
   /** Domains [ask] can stop: a call into one of these for an entity we don't know needs a confirmation. */
   private val ASKING_DOMAINS = setOf("lock", "cover", "valve", "alarm_control_panel", "scene", "script")
   private val HOUSE_OPENING_CLASSES = setOf("garage", "gate", "door")
@@ -309,11 +322,13 @@ internal object CcPolicy {
   private val NON_LETTERS = Regex("[^a-z]+")
   private val SENSITIVE_WORDS = setOf("arm", "arming", "armed", "disarm", "alarm", "lock", "unlock", "garage", "gate", "valve",
       "security", "away")
+  private const val WATER = "water"
+  private val OPENING_WORDS = SENSITIVE_WORDS + DOOR_WORDS + HOUSE_OPENING_CLASSES + WATER
   private val SENSITIVE_PREFIXES = listOf("lock.", "alarm_control_panel.", "valve.", "group.", "cover.garage")
 
   /** A scene touching this many entities is "whole house" and gets a first-run preview. */
   const val WHOLE_HOUSE = 6
-  private val VALVE_HINTS = listOf("valve", "water_main", "main_water")
+  private val VALVE_HINTS = listOf("valve", "${WATER}_main", "main_$WATER")
 }
 
 internal enum class CcScreen { MAP, CAMERAS, TESLA, ALERTS, SECURITY, EDIT, SETTINGS }

@@ -118,10 +118,11 @@ class CcEngineActionsTest {
 
   @Test fun aLampsUndoStillOnScreenAfterASceneNeverMovesItsDoors() {
     fun CcEngineRig.calls() = ws.sent.filter { it.optString("type") == "call_service" }
-    listOf(listOf("light.kitchen", "cover.garage", "lock.front") to listOf("turn_off", "create", "turn_on", "turn_on"),
+    listOf(listOf("light.kitchen", "switch.relay", "cover.garage", "lock.front") to listOf("turn_off", "create", "turn_on", "turn_on"),
         listOf("cover.garage", "lock.front") to listOf("turn_off", "turn_on")).forEach { (members, services) ->
       val r = CcEngineRig().apply {
-        connectLive(entities = JSONObject(CcEngineRig.ENTITIES.toString()).also { e -> e.getJSONObject("a").put("scene.night",
+        connectLive(entities = JSONObject(CcEngineRig.ENTITIES.toString()).also { e -> e.getJSONObject("a").put("switch.relay",
+            JSONObject().put("s", "off").put("a", JSONObject().put("friendly_name", "Back door"))).put("scene.night",
             JSONObject().put("s", "unknown").put("a", JSONObject().put("friendly_name", "Night").put("entity_id", JSONArray(members)))) })
       }
       r.engine.send(CcCalls.power(r.e("light.kitchen"), false), true, null, false); r.sched.runDue()

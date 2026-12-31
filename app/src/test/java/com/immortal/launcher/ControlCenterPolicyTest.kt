@@ -91,11 +91,27 @@ class ControlCenterPolicyTest {
     assertEquals(55, CcCalls.coverPosition(CcEntity("cover.b", "open"), 55).data["position"])
     assertNull(CcCalls.snapshot(emptyList()))
     assertEquals(listOf("light.a"), CcCalls.snapshot(listOf("light.a"))!!.data["snapshot_entities"])
-    val guarded = listOf("cover.garage", "cover.blind", "lock.front", "valve.main", "switch.water_main", "alarm_control_panel.home", "group.doors")
-    assertNull("Undo asks nothing", CcCalls.snapshot(guarded))
-    assertEquals(listOf("light.a", "switch.lamp"), CcCalls.snapshot(listOf("light.a") + guarded + "switch.lamp")!!.data["snapshot_entities"])
     assertEquals("scene.${CcCalls.UNDO_SCENE}", CcCalls.undoScene().entityId)
     assertEquals("script", CcCalls.run(CcEntity("script.x", "off")).domain)
+  }
+
+  @Test fun snapshot_storesOnlyWhatIsHarmlessToBringBack() {
+    fun e(id: String, name: String? = null, cls: String? = null, members: List<String>? = null) =
+        CcEntity(id, "on", mapOf("friendly_name" to name, "device_class" to cls, "entity_id" to members))
+    fun stored(vararg e: CcEntity, scene: List<String> = e.map { it.id }) =
+        CcCalls.snapshot(scene, e.associateBy { it.id })?.data?.get("snapshot_entities")
+    val harmless = listOf(e("light.garage_door"), e("fan.f"), e("climate.c"), e("humidifier.h"), e("media_player.tv"),
+        e("switch.lamp"), e("switch.doorbell_chime"), e("switch.clock"), e("input_boolean.guests", "Guests"))
+    assertEquals(harmless.map { it.id }, stored(*harmless.toTypedArray()))
+    listOf(e("cover.garage"), e("cover.blind", cls = "blind"), e("lock.front"), e("valve.main"), e("alarm_control_panel.home"), e("group.all"),
+        e("siren.s"), e("button.b"), e("script.x"), e("input_button.b"), e("vacuum.v"),
+        e("switch.relay_1", "Back door"), e("switch.relay_2", "Garagentor"), e("switch.relay_3", "Gates"), e("switch.relay_4", cls = "garage"),
+        e("switch.front_lock"), e("switch.water_main"), e("switch.relay_5", "Hot water"), e("input_boolean.open_doors"), e("input_boolean.x", "Unlock"))
+        .forEach { assertNull(it.toString(), stored(it)) }
+    assertNull("nobody knows it", stored(scene = listOf("switch.lamp")))
+    val lamp = e("switch.lamp"); val door = e("switch.relay_1", "Back door")
+    assertNull("a door in a group", stored(e("switch.all", members = listOf(lamp.id, door.id)), lamp, door, scene = listOf("switch.all")))
+    assertEquals(listOf("switch.all"), stored(e("switch.all", members = listOf(lamp.id)), lamp, scene = listOf("switch.all")))
   }
 
   @Test fun undo_restoresPreviousValues() {
