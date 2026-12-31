@@ -12,12 +12,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -55,6 +57,8 @@ class HaCardTapsTest {
     val house = mutableMapOf<String, HaClient.EntityState>()
     val looked = mutableListOf<List<String>>()
     var lookTakes: suspend () -> Unit = {}
+    /** The wait before a tile says "Sending…"; without end unless a test sets it. */
+    var sayingWaits: suspend (Long) -> Unit = { awaitCancellation() }
     val agreed = mutableListOf<HaDashboardSession.Action.Scene>()
     val taps = HaCardTaps(object : HaCardTaps.Port {
       override val truth get() = tiles.truth
@@ -72,12 +76,14 @@ class HaCardTapsTest {
       override fun tap(id: String, to: HaAim?) { start { tiles.tap(id, to) } }
       override fun refuse(id: String, kids: Boolean) { start { tiles.refuse(id, kids) } }
       override fun agreed(scene: HaDashboardSession.Action.Scene) { agreed += scene }
-    }, lookMs = LOOK_MS)
+    }, lookMs = LOOK_MS, pause = { sayingWaits(it) })
 
     /** The tile [said] is about, when it isn't the one the card has. */
     var watched: String? = null
     private fun note() { said += status() }
     fun status(id: String = watched ?: found?.entityId ?: door) = tiles.truth.view(id).status
+    /** What the tile shows. */
+    fun shows(id: String) = taps.view(id, tiles.truth.view(id))
     override suspend fun read(ids: List<String>) = listOfNotNull(found)
     override suspend fun runScene(id: String) = send("run")
     override suspend fun turn(id: String, on: Boolean) = send(if (on) "on" else "off")
@@ -475,6 +481,47 @@ class HaCardTapsTest {
         c.done()
         assertNull(c.taps.question)
         assertEquals(emptyList<String>(), c.sent)
+      }
+    }
+  }
+
+  @Test fun `Sending is said after 300 ms, but a second tap is refused at once`() = card(scene("cover.a")) { c ->
+    val answer = CompletableDeferred<Unit>()
+    val later = CompletableDeferred<Unit>()
+    val waits = mutableListOf<Long>()
+    c.house["cover.a"] = state("cover.a", "open", "blind")
+    c.lookTakes = { withContext(NonCancellable) { answer.await() } }
+    c.sayingWaits = { waits += it; later.await() }
+    val before = c.shows("scene.x")
+    c.taps.tap("scene.x")
+    c.taps.tap("scene.x")
+    assertEquals("one lookup", 1, c.looked.size)
+    assertEquals(listOf(300L), waits)
+    assertEquals("nothing changes yet", before, c.shows("scene.x"))
+    later.complete(Unit)
+    // Shorter than the limit of the lookup, which would end it too.
+    withTimeout(LOOK_MS) { while (c.shows("scene.x").status != "Sending…") yield() }
+    answer.complete(Unit)
+    c.done()
+    assertEquals("Scene", c.shows("scene.x").status)
+    assertEquals(listOf("run"), c.sent)
+  }
+
+  @Test fun `a short lookup, or one that was left, never says Sending`() {
+    listOf(false, true).forEach { left ->
+      card(scene("cover.a")) { c ->
+        val answer = CompletableDeferred<Unit>()
+        val later = CompletableDeferred<Unit>()
+        c.house["cover.a"] = state("cover.a", "open", "blind")
+        c.lookTakes = { answer.await() }
+        c.sayingWaits = { later.await() }
+        c.taps.tap("scene.x")
+        if (left) c.taps.dismiss() else answer.complete(Unit)
+        withTimeout(5_000) { while (c.taps.looking.isNotEmpty()) yield() }
+        later.complete(Unit)
+        c.done()
+        assertEquals("left=$left", "Scene", c.shows("scene.x").status)
+        assertEquals("left=$left", if (left) emptyList<String>() else listOf("run"), c.sent)
       }
     }
   }
