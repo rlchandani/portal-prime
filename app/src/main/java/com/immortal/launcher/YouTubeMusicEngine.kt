@@ -203,7 +203,11 @@ object YouTubeMusicEngine : MusicTransport {
   /** Plays [track] now, keeping the rest of Up next after it (a search result or history tap). */
   fun playTrackNow(track: YtTrack, label: String) = dispatch(YtAction.PlayTrackNow(track, label))
   fun addToEnd(track: YtTrack) = dispatch(YtAction.AddToEnd(track))
-  fun remove(entryId: Long) = dispatch(YtAction.Remove(entryId))
+  /** [undo]: the screen offers to put it back ([undoRemove]) for [YtRemoval.UNDO_MS]. */
+  fun remove(entryId: Long, undo: Boolean = false) =
+      dispatch(YtAction.Remove(entryId, if (undo) SystemClock.elapsedRealtime() else null))
+  fun undoRemove(entryId: Long) = dispatch(YtAction.UndoRemove(entryId))
+  fun forgetRemoved(entryId: Long) = dispatch(YtAction.ForgetRemoved(entryId))
   fun move(from: Int, to: Int) = dispatch(YtAction.Move(from, to))
   /** Plays queue entry [entryId] (a tap on a queue row); retries it if it was marked unplayable. */
   fun select(entryId: Long) = dispatch(YtAction.Select(entryId))

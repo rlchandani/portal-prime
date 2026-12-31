@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -17,12 +18,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import sh.calvin.reorderable.ReorderableCollectionItemScope
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -30,6 +41,32 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 /** Up next tab: Now playing, then Up next (drag grip to reorder, ⋯ for Play next / Remove). */
 @Composable
 internal fun MusicV3QueuePane(queue: YtQueue, onMove: (() -> Unit)?, onOpenLibrary: () -> Unit) {
+  val context = LocalContext.current
+  val undo by produceState(false, context) { value = withContext(Dispatchers.IO) { QueueUndoConfig.load(context).enabled } }
+  Box(if (undo) Modifier.fillMaxSize() else Modifier) {
+    QueueList(queue, undo, onMove, onOpenLibrary)
+    if (undo) RemovedToast(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
+  }
+}
+
+/** "Removed · Undo" for the entry removed last, for as long as it is on offer. */
+@Composable
+private fun RemovedToast(modifier: Modifier) {
+  // Only what was removed: the engine's state changes with every tick of the player.
+  val offers = remember { YouTubeMusicEngine.state.map { it.removed }.distinctUntilChanged() }
+  val offer by offers.collectAsState(YouTubeMusicEngine.state.value.removed)
+  val removed = offer ?: return
+  LaunchedEffect(removed) {
+    delay(removed.leftMs(SystemClock.elapsedRealtime()))
+    YouTubeMusicEngine.forgetRemoved(removed.entry.id)
+  }
+  // Up next was left and opened again after the time was over.
+  if (removed.leftMs(SystemClock.elapsedRealtime()) <= 0L) return
+  MusicStageToast("Removed", modifier, action = "Undo" to { YouTubeMusicEngine.undoRemove(removed.entry.id) })
+}
+
+@Composable
+private fun QueueList(queue: YtQueue, undo: Boolean, onMove: (() -> Unit)?, onOpenLibrary: () -> Unit) {
   if (queue.isEmpty) {
     Column {
       MusicStageHeading("Up next", Modifier.padding(top = 12.dp))
@@ -59,7 +96,7 @@ internal fun MusicV3QueuePane(queue: YtQueue, onMove: (() -> Unit)?, onOpenLibra
     items(view.upNext, key = { it.second.id }, contentType = { MusicV3RowKeys.TRACK }) { (index, entry) ->
       ReorderableItem(reorder, key = entry.id) { _ ->
         val row = remember(entry) { entry.toRow() }
-        val menu = remember(entry.id, index, queue.currentIndex) { queueActions(queue.currentIndex, index, entry) }
+        val menu = remember(entry.id, index, queue.currentIndex, undo) { queueActions(queue.currentIndex, index, entry, undo) }
         val tap = remember(entry.id) { { YouTubeMusicEngine.select(entry.id) } }
         MusicV3TrackRow(row, onPlay = tap, actions = menu, leading = { DragHandle() })
       }
@@ -92,10 +129,10 @@ private fun ReorderableCollectionItemScope.DragHandle() {
   }
 }
 
-private fun queueActions(currentIndex: Int, index: Int, entry: YtQueueEntry): List<MusicV3RowAction> {
+private fun queueActions(currentIndex: Int, index: Int, entry: YtQueueEntry, undo: Boolean): List<MusicV3RowAction> {
   val nextSlot = currentIndex + 1
   val playNext = MusicV3RowAction("Play next") { if (index != nextSlot) YouTubeMusicEngine.move(index, nextSlot) }
-  return listOf(playNext, MusicV3RowAction("Remove from queue", danger = true) { YouTubeMusicEngine.remove(entry.id) })
+  return listOf(playNext, MusicV3RowAction("Remove from queue", danger = true) { YouTubeMusicEngine.remove(entry.id, undo) })
 }
 
 private fun YtQueueEntry.toRow(current: Boolean = false) = MusicV3RowModel(

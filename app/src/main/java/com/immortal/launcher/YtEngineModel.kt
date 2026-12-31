@@ -72,6 +72,8 @@ data class YtEngineState(
     val sleep: MusicSleepTimer? = null,
     /** The player was given up ([YtPlayerEvent.ApiUnavailable]): only somebody asking for music gets a new one. */
     val playerGone: Boolean = false,
+    /** The last entry removed with an Undo on offer; gone with a new queue (not persisted). */
+    val removed: YtRemoval? = null,
 ) {
   val ready: Boolean get() = status != YtPlayerStatus.NOT_READY
   val isPlaying: Boolean get() = status == YtPlayerStatus.PLAYING || status == YtPlayerStatus.BUFFERING
@@ -101,7 +103,12 @@ sealed interface YtAction {
    */
   data class PlayTrackNow(val track: YtTrack, val label: String) : YtAction
   data class AddToEnd(val track: YtTrack) : YtAction
-  data class Remove(val entryId: Long) : YtAction
+  /** [undoAtMs]: the time since boot when it was removed where Undo is offered; null leaves an earlier offer alone. */
+  data class Remove(val entryId: Long, val undoAtMs: Long? = null) : YtAction
+  /** Puts the removed [entryId] back while it is on offer. Never starts, stops or changes what plays. */
+  data class UndoRemove(val entryId: Long) : YtAction
+  /** Undo for [entryId] is no longer offered. */
+  data class ForgetRemoved(val entryId: Long) : YtAction
   data class Move(val from: Int, val to: Int) : YtAction
   data class Select(val entryId: Long) : YtAction
   data object Next : YtAction

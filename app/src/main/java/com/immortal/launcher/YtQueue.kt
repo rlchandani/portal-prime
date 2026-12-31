@@ -41,6 +41,38 @@ data class YtQueueEntry(
   val playable: Boolean get() = unplayableReason == null
 }
 
+/** A place in a list of entry ids, told by its neighbours: the list may change before it is needed again. */
+data class YtSlot(val after: Long?, val before: Long?) {
+  /** Behind the old neighbour, else in front of the other one, else at the end. */
+  fun indexIn(ids: List<Long>): Int {
+    val behind = after?.let { ids.indexOf(it) } ?: -1
+    if (behind >= 0) return behind + 1
+    val ahead = before?.let { ids.indexOf(it) } ?: -1
+    return if (ahead >= 0) ahead else ids.size
+  }
+
+  companion object {
+    fun of(id: Long, ids: List<Long>): YtSlot? =
+        ids.indexOf(id).takeIf { it >= 0 }?.let { YtSlot(ids.getOrNull(it - 1), ids.getOrNull(it + 1)) }
+  }
+}
+
+/** An entry taken out at [atMs] (time since boot) that can still be put back ([YtQueue.putBack]). */
+data class YtRemoval(
+    val entry: YtQueueEntry,
+    val place: YtSlot,
+    /** Its place in the order kept for "shuffle off"; null when the queue wasn't shuffled. */
+    val order: YtSlot?,
+    val atMs: Long,
+) {
+  /** How much longer Undo is offered. */
+  fun leftMs(nowMs: Long): Long = atMs + UNDO_MS - nowMs
+
+  companion object {
+    const val UNDO_MS = 6_000L
+  }
+}
+
 /** Repeat modes. Manual next/previous treat [ONE] like [ALL]; only auto-advance repeats a track. */
 enum class YtRepeat { OFF, ALL, ONE }
 
@@ -96,6 +128,28 @@ data class YtQueue(
       else -> currentIndex.coerceAtMost(rest.lastIndex)
     }
     return copy(entries = rest, currentIndex = newIndex, unshuffledIds = unshuffledIds?.minus(id))
+  }
+
+  /** What [putBack] needs to undo [remove] of [id]; null when it isn't here. */
+  fun removal(id: Long, atMs: Long): YtRemoval? {
+    val entry = entries.firstOrNull { it.id == id } ?: return null
+    val place = YtSlot.of(id, entries.map { it.id }) ?: return null
+    return YtRemoval(entry, place, unshuffledIds?.let { YtSlot.of(id, it) }, atMs)
+  }
+
+  /**
+   * Undoes a removal: the entry returns to its old place with its old id, also in the order kept for "shuffle off".
+   * The current entry stays current, also when the removed one was playing (only an empty queue has none to keep).
+   */
+  fun putBack(removed: YtRemoval): YtQueue {
+    val id = removed.entry.id
+    if (entries.any { it.id == id }) return this
+    val natural = removed.order ?: removed.place
+    val at = (if (isShuffled) removed.place else natural).indexIn(entries.map { it.id })
+    return copy(entries = entries.take(at) + removed.entry + entries.drop(at),
+        currentIndex = if (isEmpty) 0 else if (at <= currentIndex) currentIndex + 1 else currentIndex,
+        unshuffledIds = unshuffledIds?.let { ids -> natural.indexIn(ids).let { ids.take(it) + id + ids.drop(it) } },
+        nextId = maxOf(nextId, id + 1))
   }
 
   /** Moves the entry at [from] to [to]; the current entry stays current wherever it lands. */

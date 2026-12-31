@@ -16,7 +16,8 @@ package com.immortal.launcher
  */
 object YtEngineReducer {
   fun reduce(s: YtEngineState, a: YtAction): YtStep {
-    val step = act(s, a)
+    val acted = act(s, a)
+    val step = if (s.removed != null && startsNewQueue(s, a)) acted.copy(state = acted.state.copy(removed = null)) else acted
     if (!s.playerGone || !step.state.playerGone) return step
     if (step.state.wantsPlay && asked(s, a)) {
       return step.copy(state = step.state.copy(playerGone = false), effects = step.effects + YtEffect.NewPlayer)
@@ -24,6 +25,14 @@ object YtEngineReducer {
     // Without a player nothing is about to play, and the message about it stays.
     val halt = if (step.state.queue.current == null) step.state.halt else YtHalt.PlayerUnavailable
     return step.copy(state = step.state.copy(wantsPlay = false, halt = halt))
+  }
+
+  /** What was removed belongs to the old queue. A share keeps the ids of the songs that stay. */
+  private fun startsNewQueue(s: YtEngineState, a: YtAction): Boolean = when (a) {
+    is YtAction.PlayNow, is YtAction.Adopt, is YtAction.Restore, YtAction.Clear -> true
+    is YtAction.PlayTrackNow -> s.queue.isEmpty
+    is YtAction.ApplyShared -> s.queue.entries.map { it.id }.toSet().let { old -> a.queue.entries.none { it.id in old } }
+    else -> false
   }
 
   /** Somebody asked for music, here or from a phone, now or before the player was on screen. Not: it goes on by itself. */
@@ -42,7 +51,9 @@ object YtEngineReducer {
     is YtAction.PlayNext -> enqueue(s, s.queue.playNext(a.track))
     is YtAction.PlayTrackNow -> playTrackNow(s, a)
     is YtAction.AddToEnd -> enqueue(s, s.queue.addToEnd(a.track))
-    is YtAction.Remove -> remove(s, a.entryId)
+    is YtAction.Remove -> remove(s, a)
+    is YtAction.UndoRemove -> undoRemove(s, a.entryId)
+    is YtAction.ForgetRemoved -> YtStep(if (s.removed?.entry?.id == a.entryId) s.copy(removed = null) else s)
     is YtAction.Move -> queueOnly(s, s.queue.move(a.from, a.to))
     is YtAction.Select -> navigate(s, s.queue.select(a.entryId))
     YtAction.Next -> s.queue.next()?.let { navigate(s, it) } ?: YtStep(s)
@@ -109,10 +120,20 @@ object YtEngineReducer {
     return navigate(s, inserted.select(inserted.entries[inserted.currentIndex + 1].id))
   }
 
-  private fun remove(s: YtEngineState, entryId: Long): YtStep {
-    val queue = s.queue.remove(entryId)
-    if (queue.current?.id == s.queue.current?.id) return queueOnly(s, queue)
-    return loadTrack(s, queue).persisting()
+  private fun remove(s: YtEngineState, a: YtAction.Remove): YtStep {
+    val queue = s.queue.remove(a.entryId)
+    val offered = a.undoAtMs?.let { s.queue.removal(a.entryId, it) }?.let { s.copy(removed = it) } ?: s
+    if (queue.current?.id == s.queue.current?.id) return queueOnly(offered, queue)
+    return loadTrack(offered, queue).persisting()
+  }
+
+  private fun undoRemove(s: YtEngineState, entryId: Long): YtStep {
+    val removed = s.removed?.takeIf { it.entry.id == entryId } ?: return YtStep(s)
+    val undone = s.copy(removed = null)
+    val queue = s.queue.putBack(removed)
+    // Into an empty queue it becomes the current song: shown by the player, not started.
+    if (s.queue.isEmpty) return loadTrack(undone.copy(wantsPlay = false, playWhenVisible = false), queue).persisting()
+    return queueOnly(undone, queue)
   }
 
   private fun previous(s: YtEngineState): YtStep {
