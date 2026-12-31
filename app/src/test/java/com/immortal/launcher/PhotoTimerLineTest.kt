@@ -11,6 +11,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -59,6 +60,81 @@ class PhotoTimerLineTest {
     assertNull(time(running("a", 60_000L), timer = TimerStore.State(ringing = true)))
   }
 
+  // --- names, switched on ------------------------------------------------------------------------
+
+  private val fit = PhotoTimerFit()
+  /** One pixel a character. */
+  private fun named(vararg shared: SharedTimer, timer: TimerStore.State = none, guests: Boolean = false, width: Int = 100) =
+      PhotoTimerLine.of(timer, shared.toList(), now, names = true, guests = guests)
+          ?.let { line -> fit.text(line, "Timer ", width.toFloat(), 1f) { it.length.toFloat() } }
+
+  @Test fun switchedOffThereIsNoNameAndNoCount() {
+    val line = PhotoTimerLine.of(none, listOf(running("a", 492_000L), paused("b", 60_000L)), now)!!
+    assertNull(line.name)
+    assertEquals("8:12", line.rest)
+    TimerPortal(now).use {
+      assertFalse(PhotoTimerNames.load(context))
+      PhotoTimerNames.setEnabled(context, true)
+      assertTrue(PhotoTimerNames.load(context))
+      TimerStore.stopRinging(context)
+      assertTrue("the old timer's own writes leave it", PhotoTimerNames.load(context))
+    }
+  }
+
+  @Test fun theNameComesFirstThenHowManyOthers() {
+    val pasta = running("a", 492_000L)
+    assertEquals("Pasta 8:12", named(pasta))
+    assertEquals("Pasta 8:12 · 1 more", named(pasta, paused("b", 60_000L)))
+    assertEquals("Pasta 8:12 · 2 more", named(running("c", 900_000L, "Tea"), pasta, paused("b", 60_000L)))
+    assertEquals("one that rings has its own card", "Pasta 8:12", named(pasta, ringing("r")))
+    assertNull("a paused one alone still doesn't show", named(paused("b", 60_000L)))
+  }
+
+  @Test fun oneThatNobodyNamedIsJustATimer() {
+    assertEquals("Timer 8:12", named(running("a", 492_000L, SharedTimer.DEFAULT_NAME)))
+    val old = TimerStore.State(running = true, endsAt = now + 60_000L)
+    assertEquals("Timer 1:00 · 1 more", named(running("a", 492_000L), timer = old))
+  }
+
+  @Test fun guestsSeeNoName() =
+      assertEquals("Timer 8:12 · 1 more", named(running("a", 492_000L), paused("b", 60_000L), guests = true))
+
+  @Test fun aLongNameIsCutAndTheTimeNever() {
+    val long = running("a", 492_000L, "Grandma’s apple pie")
+    val more = paused("b", 60_000L)
+    assertEquals("Grandma’s apple pie 8:12", named(long, width = 24))
+    assertEquals("Grandma’s apple p… 8:12", named(long, width = 23))
+    assertEquals("Grandma’s… 8:12 · 1 more", named(long, more, width = 24))
+    assertEquals("8:12 · 1 more", named(long, more, width = 14))
+    val house = "\uD83C\uDFE0"
+    assertEquals("half an emoji is never left", "x… 8:12", named(running("c", 492_000L, "x${house}y"), width = 8))
+  }
+
+  @Test fun theNameIsMeasuredOnceAndNotEachSecond() {
+    var asked = 0
+    val measure = { text: String -> asked++; text.length.toFloat() }
+    val line = PhotoTimerLine.of(none, listOf(running("a", 700_000L)), now, names = true)!!
+    fit.text(line, "", 10f, 1f, measure)
+    val once = asked
+    repeat(60) { fit.text(line.copy(time = PhotoTimerLine.clock(700_000L - it * 1_000L)), "", 10f, 1f, measure) }
+    assertEquals(once, asked)
+    fit.text(line.copy(time = "9:59"), "", 10f, 1f, measure)
+    assertTrue("a digit less leaves more room", asked > once)
+  }
+
+  @Test fun theNameGoesAsGuestsArriveAndComesBackAfterThem() {
+    val rig = Rig().apply { shared = listOf(running("a", 600_000L)) }
+    var here = false
+    val seen = mutableListOf<String?>()
+    val watch = rig.watchInto(names = { true }, guests = { here }) { seen += it?.name }
+    watch.setActive(true)
+    here = true
+    rig.pass(1_000L)
+    here = false
+    rig.pass(1_000L)
+    assertEquals(listOf<String?>("Pasta", null, "Pasta"), seen)
+  }
+
   // --- when it wakes -----------------------------------------------------------------------------
 
   /** The main-thread queue and the clock of one Portal, with its timers. */
@@ -74,7 +150,9 @@ class PhotoTimerLineTest {
     val waiting get() = queue.size
     val watch = watchInto { shown += it?.time }
 
-    fun watchInto(show: (PhotoTimerLine?) -> Unit) = PhotoTimerWatch(
+    fun watchInto(
+        names: () -> Boolean = { false }, guests: (Long) -> Boolean = { false }, show: (PhotoTimerLine?) -> Unit,
+    ) = PhotoTimerWatch(storedNames = names, guests = guests,
         post = { task, delay -> queue[task] = at + delay }, remove = { queue.remove(it) }, stored = { stored },
         show = show, shared = { shared }, nowMs = { at }, listen = { told ->
           listeners++
@@ -220,6 +298,7 @@ class PhotoTimerLineTest {
     set("ui", Mockito.mock(android.os.Handler::class.java))
     set("tick", Mockito.mock(SplitGlancePanel::class.java.getDeclaredField("tick").type))
     set("timerLine", label)
+    set("timerFit", PhotoTimerFit())
     set("timers", rig.watchInto { show.invoke(panel, it) })
     Mockito.mockStatic(android.os.SystemClock::class.java).use {
       try { test(panel, rig) { if (visibility == View.VISIBLE) text.toString() else null } } finally {

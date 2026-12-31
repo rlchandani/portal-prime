@@ -45,7 +45,7 @@ internal object MusicHistoryFeature {
     for (type in listOf(MusicHistoryCodec.PLAYED, MusicHistoryCodec.CHANGE))
       HouseholdBus.register(type) { _, m -> store.receive(type, m.body) }
     scope.launch {
-      withContext(Dispatchers.IO) { store.load() }
+      withContext(Dispatchers.IO) { RecentPlayAllConfig.loadBefore(checkNotNull(app)) { store.load() } }
       YouTubeMusicEngine.state.collect { s -> MusicPlayDetector.started(s, lastEntryId)?.let { onStarted(it) } }
     }
   }

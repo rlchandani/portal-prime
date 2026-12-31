@@ -19,6 +19,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import com.immortal.launcher.youtube.YtTrack as YtDataTrack
@@ -46,6 +47,7 @@ internal fun rememberAgoClock(): Long {
 
 /**
  * Recently played tab: every room's plays (newest first, each song once) with where and when.
+ * Play and Shuffle in the heading start the whole list ([RecentPlayAll], switched off at first).
  * Tap plays now like a search result; ⋯ = Play next / Add to queue / Remove from history.
  */
 @Composable
@@ -57,14 +59,34 @@ internal fun MusicV3RecentTab(actions: MusicV3Actions) {
     return
   }
   val now = rememberAgoClock()
+  val playAllOn by rememberPreferenceSnapshot(RecentPlayAllConfig.PREFS) { RecentPlayAllConfig.load(it).enabled }
+  val buttons = remember(playAllOn, listing, actions) { RecentPlayAll.buttons(playAllOn, listing, actions::playAll) }
   LazyColumn(Modifier.fillMaxSize(), state = rememberMusicV3ListState()) {
     item(key = "head", contentType = MusicV3RowKeys.HEADER) {
-      MusicStageHeading(MUSIC_RECENT_LABEL, Modifier.padding(top = 8.dp), detail = "On every Portal")
+      RecentHeading(buttons)
     }
     items(listing, key = { it.videoId }, contentType = { MusicV3RowKeys.TRACK }) { play ->
       MusicV3RecentRow(play, now, actions, withRemove = true)
     }
     item(key = "tail", contentType = MusicV3RowKeys.NOTE) { Spacer(Modifier.height(40.dp)) }
+  }
+}
+
+/** The tab's heading; [buttons] (none while the switch is off) go under the title when they don't fit beside it. */
+@Composable
+private fun RecentHeading(buttons: List<RecentPlayAll.Button>) {
+  val modifier = Modifier.padding(top = 8.dp)
+  if (buttons.isEmpty()) {
+    MusicStageHeading(MUSIC_RECENT_LABEL, modifier, detail = "On every Portal")
+    return
+  }
+  val dims = LocalMusicStageDims.current
+  val scale = LocalDensity.current.fontScale
+  val widths = remember(buttons, dims, scale) { RecentPlayAll.widths(buttons, dims, scale) }
+  MusicStageHeading(MUSIC_RECENT_LABEL, modifier, detail = "On every Portal", actionWidths = widths) {
+    buttons.forEach { button ->
+      MusicStagePill(button.label, style = button.style, glyph = button.glyph, onClick = button.run)
+    }
   }
 }
 
