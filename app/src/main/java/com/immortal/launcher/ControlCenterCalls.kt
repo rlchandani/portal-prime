@@ -179,7 +179,7 @@ internal object CcCalls {
   fun undo(before: CcEntity, call: CcCall): CcCall? = if (call.guard != CcGuard.NONE) null else when (call.domain) {
     "light" -> if (!before.isOn) lightPower(before, false)
     else before.brightnessPct?.let { brightness(before, it) } ?: lightPower(before, true)
-    "switch", "fan", "input_boolean" -> if (call.service == "set_percentage") before.percentage?.let { fanSpeed(before, it) } else power(before, before.isOn)
+    "switch", "fan", "input_boolean" -> if (CcPolicy.valveSwitch(before)) null else if (call.service == "set_percentage") before.percentage?.let { fanSpeed(before, it) } else power(before, before.isOn)
     "cover" -> if (CcPolicy.houseOpening(before)) null else before.position?.let { coverPosition(before, it) }
     "climate" -> if (call.service == "set_temperature") before.targetTemp?.let { temperature(before, it) } else hvacMode(before, before.state)
     "media_player" -> if (call.service == "volume_set") before.volume?.let { mediaVolume(before, it) } else null
@@ -282,7 +282,7 @@ internal object CcPolicy {
   }
 
   /** A switch that drives the water main (named like one), handled as the valve. */
-  private fun valveSwitch(e: CcEntity): Boolean = e.id.startsWith("switch.") && VALVE_HINTS.any { it in e.id }
+  fun valveSwitch(e: CcEntity): Boolean = e.id.startsWith("switch.") && VALVE_HINTS.any { it in e.id }
 
   /** Thermostats shown but not adjustable in kids mode when the parent chose so. */
   fun readOnly(e: CcEntity, s: ControlCenterConfig.Settings): Boolean = s.kids && e.domain == "climate" && s.kidsLockThermostat

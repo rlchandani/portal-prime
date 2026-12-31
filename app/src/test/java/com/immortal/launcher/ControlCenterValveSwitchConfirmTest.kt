@@ -28,6 +28,11 @@ class ControlCenterValveSwitchConfirmTest {
     assertEquals(CcPolicy.Ask.NONE, CcPolicy.ask(sw, CcCalls.power(sw, false), ControlCenterConfig.Settings(askValve = false)))
   }
 
+  @Test fun theWaterNeverComesBackThroughUndo() {
+    assertEquals(null, CcCalls.undo(sw, CcCalls.power(sw, false)))
+    assertEquals("turn_on", CcCalls.undo(lamp, CcCalls.power(lamp, false))?.service)
+  }
+
   @Test fun ordinarySwitchesStillSendDirectly() {
     assertEquals(CcPolicy.Ask.NONE, CcPolicy.ask(lamp, CcCalls.power(lamp, false), asks))
   }
