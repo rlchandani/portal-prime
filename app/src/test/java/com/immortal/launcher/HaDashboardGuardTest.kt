@@ -330,7 +330,7 @@ class HaDashboardGuardTest {
         text(decide(Action.Tap(both), house, asks, setOf(requireNotNull(key)))))
     // Next to a known door, or a script or button, no yes is kept.
     decide(scene("Quiet", porch.entityId, "cover.big_door"), house, asks).let {
-      assertEquals("This also opens or closes Big door and opens or closes Porch.", text(it))
+      assertEquals("This also opens or closes Big door and Porch.", text(it))
       assertEquals(null, yes(it))
     }
     for (more in listOf("script.x", "button.x")) decide(scene("Quiet", porch.entityId, more), house, asks).let {
@@ -409,6 +409,18 @@ class HaDashboardGuardTest {
     assertEquals("This also locks or unlocks Front and controls the water and changes the alarm. 1 more couldn't be checked.",
         text(decide(scene("Quiet", "lock.front", "cover.big_door", "switch.water_main", "alarm_control_panel.home"),
             haHouse(), asks, seen)))
+  }
+
+  @Test fun `a scene's question says each verb once and keeps different ones apart`() {
+    fun door(id: String) = haDetail("cover.$id", cls = "door", name = id.uppercase())
+    val house = haHouse(haArea("hall", door("a"), door("b"), door("c"), door("d"), lock("locked")))
+    fun about(vararg members: String) = text(decide(scene("Quiet", *members), house, asks))
+    assertEquals("This also opens or closes A and B.", about("cover.a", "cover.b"))
+    assertEquals("This also opens or closes A, B and C.", about("cover.a", "cover.b", "cover.c"))
+    assertEquals("This also opens or closes A, B, C and 1 more.", about("cover.a", "cover.b", "cover.c", "cover.d"))
+    assertEquals("This also opens or closes A and B and locks or unlocks Front door.", about("cover.a", "lock.front", "cover.b"))
+    assertEquals("This also locks or unlocks Front door, opens or closes A, B and 2 more.",
+        about("lock.front", "cover.a", "cover.b", "cover.c", "cover.d"))
   }
 
   @Test fun `a scene with a cover outside every room asks, a known blind does not`() {

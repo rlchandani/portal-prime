@@ -530,7 +530,7 @@ class HaCardTapsTest {
       blinds.forEach { house[it] = state(it, "open", if (it == door) "door" else "blind", if (it == door) "Porch" else "Blind") }
       early = blinds.take(6).toSet()
     }
-    listOf(null to "This also opens or closes X6, opens or closes X7, opens or closes X8 and 1 more.", "cover.x3" to "This also opens or closes Porch. 4 more couldn't be checked.")
+    listOf(null to "This also opens or closes X6, X7, X8 and 1 more.", "cover.x3" to "This also opens or closes Porch. 4 more couldn't be checked.")
         .forEach { (door, want) ->
           card(scene(*blinds.toTypedArray())) { c ->
             val late = CompletableDeferred<Unit>()

@@ -256,26 +256,32 @@ internal object HaDashboardGuard {
     else -> d.domain in JUDGED
   }
 
-  /** "This also locks or unlocks Front door and controls the water." Home Assistant doesn't tell which way. */
+  /**
+   * "This also opens or closes Porch and Side and controls the water." Each verb is said once, with everything it is
+   * about. Home Assistant doesn't tell which way.
+   */
   private fun touches(asking: List<HaDashboardApi.Detail>): String {
-    val all = asking.map { d ->
-      // A switch without one of these is here because nobody could read it.
-      when (CcPolicy.plainOpening(entity(d))) {
-        CcKind.GARAGE -> return@map "opens or closes ${d.friendlyName}"
-        CcKind.LOCK -> return@map "locks or unlocks ${d.friendlyName}"
-        CcKind.VALVE -> return@map "controls the water"
-        else -> Unit
-      }
-      when (d.domain) {
-        "lock" -> "locks or unlocks ${d.friendlyName}"
-        "cover" -> "opens or closes ${d.friendlyName}"
-        "valve" -> "controls the water"
-        "alarm_control_panel" -> "changes the alarm"
-        else -> "changes ${d.friendlyName}"
-      }
-    }.distinct()
-    val more = if (all.size > NAMED) " and ${all.size - NAMED} more" else ""
-    return "This also ${all.take(NAMED).joinToString(if (more.isEmpty()) " and " else ", ")}$more."
+    val all = asking.map(::moved).distinct()
+    val more = all.size - NAMED
+    val said = all.take(NAMED).groupBy({ it.first }, { it.second }).map { (verb, names) ->
+      listOfNotNull(verb, names.filterNotNull().takeIf { it.isNotEmpty() }?.let { if (more > 0) it.joinToString(", ") else joinAnd(it) }).joinToString(" ")
+    }
+    return if (more > 0) "This also ${said.joinToString(", ")} and $more more." else "This also ${said.joinToString(" and ")}."
+  }
+
+  private fun joinAnd(names: List<String>): String =
+      if (names.size == 1) names[0] else "${names.dropLast(1).joinToString(", ")} and ${names.last()}"
+
+  /** What happens to [d], and its name where the house has more than one. A switch without a [CcPolicy.plainOpening] is here because nobody could read it. */
+  private fun moved(d: HaDashboardApi.Detail): Pair<String, String?> {
+    val drives = CcPolicy.plainOpening(entity(d))
+    return when {
+      drives == CcKind.GARAGE || drives == null && d.domain == "cover" -> "opens or closes" to d.friendlyName
+      drives == CcKind.LOCK || drives == null && d.domain == "lock" -> "locks or unlocks" to d.friendlyName
+      drives == CcKind.VALVE || drives == null && d.domain == "valve" -> "controls the water" to null
+      drives == null && d.domain == "alarm_control_panel" -> "changes the alarm" to null
+      else -> "changes" to d.friendlyName
+    }
   }
 
   /** A scene's member that is in no room: only its id is known. */
