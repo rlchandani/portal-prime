@@ -68,6 +68,14 @@ class ControlCenterJarvisRouteCoverageTest {
     assertEquals(1, again.run.size)
   }
 
+  @Test fun aSceneWithoutAMemberListWaitsForAYesOnce() {
+    val hub = e("scene.hub", "x", "Dinner")
+    val asked = CcHomeRoute.split(listOf(item(hub, CcCalls.run(hub))), full) { setOf(hub.id) }
+    assertEquals(1, asked.confirm.size)
+    assertTrue(asked.run.isEmpty())
+    assertEquals(1, CcHomeRoute.split(listOf(item(hub, CcCalls.run(hub))), full) { setOf(CcPolicy.sceneYes(hub)) }.run.size)
+  }
+
   @Test fun disarmAndCodedArmingAlwaysConfirm() {
     val disarm = CcHomeRoute.split(listOf(item(panel, CcCalls.alarm(panel, CcAlarmMode.DISARM, null))), full) { emptySet() }
     assertEquals(1, disarm.confirm.size)

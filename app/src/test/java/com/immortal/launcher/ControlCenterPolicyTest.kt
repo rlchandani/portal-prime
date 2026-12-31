@@ -39,11 +39,32 @@ class ControlCenterPolicyTest {
   @Test fun securityScripts_alwaysAsk() {
     val arm = CcEntity("script.ring_arm_away", "off", mapOf("friendly_name" to "[Ring]: Arm Away"))
     assertEquals(CcPolicy.Ask.CONFIRM, CcPolicy.ask(arm, CcCalls.run(arm), s.copy(askScenes = false)))
-    val warm = CcEntity("scene.warm_white", "x", mapOf("friendly_name" to "Warm farm lights"))
+    val warm = CcEntity("scene.warm_white", "x", mapOf("friendly_name" to "Warm farm lights", "entity_id" to listOf("light.a")))
     assertEquals(CcPolicy.Ask.NONE, CcPolicy.ask(warm, CcCalls.run(warm), s))
     val unlocking = CcEntity("scene.welcome", "x", mapOf("entity_id" to listOf("light.a", "lock.front")))
     assertEquals(CcPolicy.Ask.CONFIRM, CcPolicy.ask(unlocking, CcCalls.run(unlocking), s))
     assertFalse(CcPolicy.sensitive(CcEntity("script.all_lights_off", "off", mapOf("friendly_name" to "[All Light]: Turn Off"))))
+  }
+
+  @Test fun aSceneWithoutAMemberListAsksOnce() {
+    val hub = CcEntity("scene.hub", "x", mapOf("friendly_name" to "Dinner"))
+    val yes = CcPolicy.sceneYes(hub)
+    for (settings in listOf(s, s.copy(askScenes = false))) {
+      assertEquals(CcPolicy.Ask.CONFIRM, CcPolicy.ask(hub, CcCalls.run(hub), settings))
+      assertEquals("run before anybody was asked", CcPolicy.Ask.CONFIRM, CcPolicy.ask(hub, CcCalls.run(hub), settings, setOf(hub.id)))
+      assertEquals(CcPolicy.Ask.NONE, CcPolicy.ask(hub, CcCalls.run(hub), settings, setOf(yes)))
+      assertEquals("needs confirm first", CcPolicy.refusal(hub, CcCalls.run(hub), settings, false) { emptySet() })
+      assertEquals(null, CcPolicy.refusal(hub, CcCalls.run(hub), settings, false) { setOf(yes) })
+    }
+    // The yes was to "nobody knows": a list that turns up later is judged by itself.
+    val listed = hub.copy(attrs = hub.attrs + ("entity_id" to (1..8).map { "light.l$it" }))
+    assertEquals(CcPolicy.Ask.CONFIRM, CcPolicy.ask(listed, CcCalls.run(listed), s, setOf(yes)))
+    assertEquals(listed.id, CcPolicy.sceneYes(listed))
+    val named = hub.copy(attrs = mapOf("friendly_name" to "Unlock all"))
+    assertEquals(CcPolicy.Ask.CONFIRM, CcPolicy.ask(named, CcCalls.run(named), s, setOf(yes, named.id, CcPolicy.sceneYes(named))))
+    assertEquals("no yes for later, should it get another name", named.id, CcPolicy.sceneYes(named))
+    val script = CcEntity("script.dinner", "off")
+    assertEquals("scripts stay as they are", CcPolicy.Ask.NONE, CcPolicy.ask(script, CcCalls.run(script), s))
   }
 
   @Test fun kids_hidesSecurityThingsOnly() {

@@ -27,11 +27,11 @@ class ControlCenterKidsSceneTest {
       CcEntity("scene.x", "x", mapOf("friendly_name" to name, "entity_id" to members.toList()))
   private fun script(name: String) = CcEntity("script.x", "off", mapOf("friendly_name" to name))
 
-  /** What the send gate says without and with a yes. */
+  /** What the send gate says without and with a yes, for a scene that was let through before. */
   private fun gate(e: CcEntity, s: ControlCenterConfig.Settings = kids) =
-      listOf(false, true).map { CcPolicy.refusal(e, CcCalls.run(e), s, confirmed = it, entities = entities) { setOf(e.id) } }
+      listOf(false, true).map { CcPolicy.refusal(e, CcCalls.run(e), s, confirmed = it, entities = entities) { setOf(e.id, CcPolicy.sceneYes(e)) } }
   private fun voice(e: CcEntity, s: ControlCenterConfig.Settings = kids) =
-      CcHomeRoute.split(listOf(CcHomeItem(e, CcCalls.run(e), null)), s, entities) { setOf(e.id) }
+      CcHomeRoute.split(listOf(CcHomeItem(e, CcCalls.run(e), null)), s, entities) { setOf(e.id, CcPolicy.sceneYes(e)) }
 
   private val refused = List<String?>(2) { "Not available in kids mode" }
   private val asks = listOf("needs confirm first", null)

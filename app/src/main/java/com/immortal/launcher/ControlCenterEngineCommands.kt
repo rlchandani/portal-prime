@@ -74,7 +74,7 @@ internal fun CcEngine.runScene(scene: CcEntity, confirmed: Boolean): Boolean {
   if (reason != null) { post { toast(reason, error = true) }; return false }
   post { startWalk(scene) }
   // A child's yes is nobody's: it would let the scene run without a question later.
-  if (!flow.value.settings.kids) host.markSceneSeen(scene.id)
+  if (!flow.value.settings.kids) host.markSceneSeen(CcPolicy.sceneYes(scene))
   return true
 }
 

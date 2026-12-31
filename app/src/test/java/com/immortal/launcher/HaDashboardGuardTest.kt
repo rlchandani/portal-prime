@@ -355,7 +355,8 @@ class HaDashboardGuardTest {
     assertEquals("Run Movie?", title(asked))
     assertEquals("This page can't see what it controls. It asks only once.", text(asked))
     assertEquals(Verdict.Send(unknown), decide(unknown, haHouse(), asks, approved = seen))
-    assertEquals("Run Movie?", title(decide(unknown, haHouse(), asks, seen))) // run in Control Center: not a yes here
+    assertEquals("Run Movie?", title(decide(unknown, haHouse(), asks, seen))) // run before anybody was asked: no yes
+    assertEquals(Verdict.Send(unknown), decide(unknown, haHouse(), asks, setOf(CcPolicy.unlisted("scene.x")))) // a yes in Control Center
     assertEquals("Run Movie?", title(decide(unknown, haHouse(), asks.copy(askScenes = false))))
     val named = Action.Scene("scene.x", "Unlock all")
     assertEquals("Run Unlock all?", title(decide(named, haHouse(), asks, seen, approved = seen)))
@@ -364,6 +365,8 @@ class HaDashboardGuardTest {
     assertEquals(Verdict.Send(unknown), decide(unknown, haHouse(), kids, approved = seen))
     assertTrue(decide(named, haHouse(), kids, seen, approved = seen) is Verdict.Refuse)
     assertTrue(HaDashboardGuard.approves(unknown))
+    assertTrue(HaDashboardGuard.approves(scene("Movie"))) // an empty list says no more
+    assertEquals("Run Movie?", title(decide(scene("Movie"), haHouse(), asks)))
     assertFalse(HaDashboardGuard.approves(named))
     assertFalse(HaDashboardGuard.approves(scene("Movie", "light.a")))
     val changed = haHouse(scenes = listOf(HaDashboardApi.Scene("scene.x", "Movie", listOf("lock.front"))))

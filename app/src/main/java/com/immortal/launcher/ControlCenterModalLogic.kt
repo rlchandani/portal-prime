@@ -48,9 +48,10 @@ internal object CcModalLogic {
     else -> CcKind.of(e).let { if (it == CcKind.COVER && CcPolicy.opens(e, entities)) CcKind.DOOR else it }
   }
 
-  /** The line under a scene's name: one that touches a lock, a door or the alarm asks every time. */
+  /** The line under a scene's name: one that touches a lock, a door or the alarm asks every time. Without a member list there is no Undo. */
   fun sceneBody(scene: CcEntity, entities: Map<String, CcEntity>): String =
       if (CcPolicy.sensitive(scene, entities)) "Here's what will happen. It changes locks, doors or the alarm, so it asks every time."
+      else if (scene.members.isEmpty()) "Home Assistant doesn't say what it changes. It asks only once."
       else "Here's what will happen. After the first run it's one tap, with Undo."
 
   /** The question before [call] moves [e]: a garage keeps its own words, a gate or door is asked by name. */

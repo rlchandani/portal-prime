@@ -309,6 +309,16 @@ internal object CcPolicy {
     }
   }
 
+  /** How "scenesSeen" holds a yes to the scene [id] while Home Assistant lists no members for it. */
+  fun unlisted(id: String): String = UNLISTED + id
+
+  /** The scene behind [key] when it is an [unlisted] one, else null. */
+  fun unlistedScene(key: String): String? = if (key.startsWith(UNLISTED)) key.removePrefix(UNLISTED) else null
+
+  /** What to remember once [scene] was let through. A [sensitive] one asks every time, so its yes is worth nothing later. */
+  fun sceneYes(scene: CcEntity): String =
+      if (scene.domain == "scene" && scene.members.isEmpty() && !sensitive(scene)) unlisted(scene.id) else scene.id
+
   /** [entities] is where the members of a scene or group are looked up ([CcUiState.sceneMembers]); a cover it lacks may be a door. */
   fun ask(e: CcEntity, call: CcCall, s: ControlCenterConfig.Settings, scenesSeen: Set<String> = emptySet(),
           entities: Map<String, CcEntity> = emptyMap()): Ask = when {
@@ -329,6 +339,8 @@ internal object CcPolicy {
     call.domain == "alarm_control_panel" -> if (call.service == "alarm_disarm" || e.attrs["code_arm_required"] == true && e.codeFormat != null) Ask.PIN else Ask.NONE
     // A scene/script that arms, unlocks or opens something is a security action in disguise: it always asks.
     (call.domain == "scene" || call.domain == "script") && sensitive(e, entities) -> Ask.CONFIRM
+    // Nobody can say what it changes: it asks once, whatever the settings say. Having run it before the question existed is no yes.
+    call.domain == "scene" && call.service == "turn_on" && e.members.isEmpty() -> if (sceneYes(e) in scenesSeen) Ask.NONE else Ask.CONFIRM
     call.domain == "scene" && call.service == "turn_on" && s.askScenes && e.id !in scenesSeen && e.members.size >= WHOLE_HOUSE -> Ask.CONFIRM
     else -> Ask.NONE
   }
@@ -480,6 +492,7 @@ internal object CcPolicy {
   /** A scene touching this many entities is "whole house" and gets a first-run preview. */
   const val WHOLE_HOUSE = 6
   const val KIDS_SCENE = "Not available in kids mode"
+  private const val UNLISTED = "unlisted:"
   private val WATER_MAINS = listOf("${WATER}_main", "main_$WATER")
   private val VALVE_HINTS = WATER_MAINS + VALVE
 

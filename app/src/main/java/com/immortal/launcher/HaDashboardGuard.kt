@@ -30,7 +30,7 @@ internal object HaDashboardGuard {
 
   /**
    * What [decide] goes by: the household's settings, the big scenes confirmed once anywhere, the scenes without a member
-   * list confirmed on this page ([approves]), the car Control Center found, and the members of a scene or group that were
+   * list confirmed anywhere ([approves]), the car Control Center found, and the members of a scene or group that were
    * looked up without an answer ([unread]): each of those makes it ask.
    */
   data class Rules(val settings: ControlCenterConfig.Settings, val scenesSeen: Set<String> = emptySet(),
@@ -175,21 +175,20 @@ internal object HaDashboardGuard {
         it.domain == "cover" && it.entityId !in known }
     val e = CcEntity(action.id, "", mapOf("friendly_name" to action.name, "entity_id" to ids.orEmpty()))
     val call = CcCalls.run(e)
-    val clear = ids != null || action.id in r.approved
-    if (clear && asking.isEmpty() &&
-        CcPolicy.ask(e, call, r.settings, r.scenesSeen, known.mapValues { entity(it.value) }) == CcPolicy.Ask.NONE)
+    if (asking.isEmpty() &&
+        CcPolicy.ask(e, call, r.settings, r.scenesSeen + r.approved.map(CcPolicy::unlisted), known.mapValues { entity(it.value) }) == CcPolicy.Ask.NONE)
       return Verdict.Send(now)
     if (r.settings.kids) return Verdict.Refuse(KIDS)
     val plain = question(now, e, call, CcPolicy.Ask.CONFIRM, r.car)
     return Verdict.Ask(when {
       asking.isNotEmpty() -> plain.copy(text = touches(asking))
-      ids == null && !CcPolicy.sensitive(e) -> plain.copy(text = "This page can't see what it controls. It asks only once.")
+      ids.isNullOrEmpty() && !CcPolicy.sensitive(e) -> plain.copy(text = "This page can't see what it controls. It asks only once.")
       else -> plain
     })
   }
 
-  /** A yes to [action] is a yes to "This page can't see what it controls", to be remembered for this page only. */
-  fun approves(action: Action.Scene): Boolean = action.members == null &&
+  /** A yes to [action] is a yes to "This page can't see what it controls", remembered for every surface ([CcPolicy.sceneYes]). */
+  fun approves(action: Action.Scene): Boolean = action.members.isNullOrEmpty() &&
       !CcPolicy.sensitive(CcEntity(action.id, "", mapOf("friendly_name" to action.name)))
 
   /**

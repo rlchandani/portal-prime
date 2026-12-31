@@ -116,6 +116,17 @@ class CcEngineActionsTest {
     assertNull(r.state.sceneRun)
   }
 
+  @Test fun aSceneWithoutAMemberListAsksTheFirstTimeOnly() {
+    val r = CcEngineRig().apply {
+      connectLive(entities = JSONObject(CcEngineRig.ENTITIES.toString()).also { e -> e.getJSONObject("a").put("scene.hub",
+          JSONObject().put("s", "unknown").put("a", JSONObject().put("friendly_name", "Dinner"))) })
+    }
+    r.host.scenes += "scene.hub" // run by a version that never asked
+    assertFalse(r.engine.runScene(r.e("scene.hub"), confirmed = false))
+    assertTrue(r.engine.runScene(r.e("scene.hub"), confirmed = true)); r.sched.runDue()
+    assertTrue(r.engine.runScene(r.e("scene.hub"), confirmed = false))
+  }
+
   @Test fun aLampsUndoStillOnScreenAfterASceneNeverMovesItsDoors() {
     fun CcEngineRig.calls() = ws.sent.filter { it.optString("type") == "call_service" }
     listOf(listOf("light.kitchen", "switch.relay", "cover.garage", "lock.front") to listOf("turn_off", "create", "turn_on", "turn_on"),

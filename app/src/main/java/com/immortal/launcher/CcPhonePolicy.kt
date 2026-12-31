@@ -9,7 +9,7 @@ package com.immortal.launcher
 /**
  * What a paired phone may do (pure, unit tested). The phone is a household member's own device:
  * kids mode is this Portal's screen setting and doesn't apply, but the household's asks do
- * (unlock, garage, valve, whole-house scenes; disarm and car unlock/open always ask). An asking
+ * (unlock, garage, valve, whole-house scenes and ones without a member list; disarm and car unlock/open always ask). An asking
  * call goes only with a confirm ticket the phone earned by showing its confirm (biometric or a
  * dialog) — see [CcRemoteConfirm]. Unknown entities never get a blind call from the phone.
  */
@@ -50,7 +50,11 @@ internal object CcPhonePolicy {
     call.domain == "valve" && call.service == "close_valve" -> Triple("Shut off ${e.name}?", "Stops all taps until it's turned back on.", "Shut off")
     call.domain == "valve" -> Triple("Turn ${e.name} back on?", "Water flows again.", "Turn on")
     call.domain == "scene" || call.domain == "script" -> Triple("Run ${e.name}?",
-        if (CcPolicy.sensitive(e, entities)) "It changes locks, doors or the alarm." else "It changes ${e.members.size} things around the house.", "Run")
+        when {
+          CcPolicy.sensitive(e, entities) -> "It changes locks, doors or the alarm."
+          e.members.isEmpty() -> "Home Assistant doesn't say what it changes. It asks only once."
+          else -> "It changes ${e.members.size} things around the house."
+        }, "Run")
     else -> Triple("${call.label.ifBlank { e.name }}?", "Confirm it's you.", "Confirm")
   }
 }

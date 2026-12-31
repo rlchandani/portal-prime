@@ -86,6 +86,15 @@ class CcPhonePolicyCoverageTest {
         CcPhonePolicy.prompt(big, CcCalls.run(big), CcPolicy.Ask.CONFIRM, "Y"))
   }
 
+  @Test fun aSceneWithoutAMemberListAsksThePhoneOnce() {
+    val hub = e("scene.hub", "x", "friendly_name" to "Dinner")
+    val run = CcCalls.run(hub)
+    assertEquals(CcPolicy.Ask.CONFIRM, CcPhonePolicy.ask(hub, run, kids) { setOf(hub.id) })
+    assertEquals(CcPolicy.Ask.NONE, CcPhonePolicy.ask(hub, run, kids) { setOf(CcPolicy.sceneYes(hub)) })
+    assertEquals(Triple("Run Dinner?", "Home Assistant doesn't say what it changes. It asks only once.", "Run"),
+        CcPhonePolicy.prompt(hub, run, CcPolicy.Ask.CONFIRM, "Y"))
+  }
+
   @Test fun anythingElseFallsBackToTheLabelOrName() {
     val sw = e("switch.pump", "on", "friendly_name" to "Pump")
     assertEquals(Triple("Pump off?", "Confirm it's you.", "Confirm"),

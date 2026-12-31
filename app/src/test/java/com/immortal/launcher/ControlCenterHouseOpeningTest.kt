@@ -192,6 +192,7 @@ class ControlCenterHouseOpeningTest {
     assertEquals(listOf("Sets 1 blind", "Sets 1 door"), CcModalLogic.sceneLines(listOf(door.id, blind.id), all).map { it.text })
     assertTrue(CcModalLogic.sceneBody(scene(door), all).endsWith("asks every time."))
     assertTrue(CcModalLogic.sceneBody(scene(blind), all).endsWith("one tap, with Undo."))
+    assertEquals("Home Assistant doesn't say what it changes. It asks only once.", CcModalLogic.sceneBody(scene(), all))
   }
 
   @Test fun theQuestionNamesTheDoorAndTheGarageKeepsItsWords() {

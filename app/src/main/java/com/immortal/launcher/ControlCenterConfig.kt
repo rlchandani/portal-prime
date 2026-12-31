@@ -149,10 +149,18 @@ internal object ControlCenterConfig {
 
   // --- scenes previewed once (first run shows the preview, later runs are one tap) ----------
 
-  fun scenesSeen(c: Context): Set<String> = prefs(c).getStringSet("scenes_seen", emptySet()).orEmpty().toSet()
-  fun markSceneSeen(c: Context, id: String) = prefs(c).edit().putStringSet("scenes_seen", scenesSeen(c) + id).apply()
+  /** The scenes run before, and as [CcPolicy.unlisted] the [blindScenesApproved]. */
+  fun scenesSeen(c: Context): Set<String> = scenesRun(c) + blindScenesApproved(c).map(CcPolicy::unlisted)
+  private fun scenesRun(c: Context): Set<String> = prefs(c).getStringSet("scenes_seen", emptySet()).orEmpty().toSet()
 
-  /** Scenes Home Assistant lists no members for, confirmed on the Home Assistant page ([HaDashboardGuard.approves]). */
+  /** [yes]: a scene's id or [CcPolicy.sceneYes]. */
+  fun markSceneSeen(c: Context, yes: String) {
+    val unlisted = CcPolicy.unlistedScene(yes)
+    if (unlisted != null) approveBlindScene(c, unlisted)
+    else prefs(c).edit().putStringSet("scenes_seen", scenesRun(c) + yes).apply()
+  }
+
+  /** Scenes Home Assistant lists no members for, confirmed anywhere: Control Center, phone, Home Assistant page, Home's card. */
   fun blindScenesApproved(c: Context): Set<String> = prefs(c).getStringSet("blind_scenes_approved", emptySet()).orEmpty().toSet()
   fun approveBlindScene(c: Context, id: String) =
       prefs(c).edit().putStringSet("blind_scenes_approved", blindScenesApproved(c) + id).apply()
