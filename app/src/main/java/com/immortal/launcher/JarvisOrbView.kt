@@ -229,5 +229,7 @@ internal class JarvisOrbView(context: Context, private val dimmed: Boolean) : Vi
     private const val FRAME_MS = 33L
     /** The listening ring's widest radius as a multiple of the pill radius (drives both the draw and the edge inset). */
     private const val RING_MAX_SCALE = 1.45f
+    /** How far from the screen's right edge the orb takes touches; content that must stay tappable ends before it. */
+    const val TAP_REACH_DP = INSET_DP + BACKDROP_DP / 2f * RING_MAX_SCALE * PULSE_SCALE + BACKDROP_DP / 2f + TAP_PADDING_DP
   }
 }

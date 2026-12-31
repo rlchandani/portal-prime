@@ -47,7 +47,8 @@ internal fun MusicV3QueuePane(queue: YtQueue, onMove: (() -> Unit)?, onOpenLibra
     val toIndex = live.entries.indexOfFirst { it.id == to.key }
     if (fromIndex > live.currentIndex && toIndex > live.currentIndex) YouTubeMusicEngine.move(fromIndex, toIndex)
   }
-  LazyColumn(Modifier.fillMaxSize(), state = listState) {
+  val beside = MusicQueueRoom.besideJarvis(currentLayoutClass()).dp
+  LazyColumn(Modifier.fillMaxSize().padding(end = beside), state = listState) {
     nowPlayingItems(view, onMove)
     item(key = "up-next", contentType = MusicV3RowKeys.HEADER) { UpNextHeader(view) }
     if (view.upNext.isEmpty()) {
