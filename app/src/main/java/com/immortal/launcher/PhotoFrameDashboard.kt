@@ -45,6 +45,9 @@ internal class PhotoFrameDashboard(
     },
     /** What the household's linked calendar has for this line, asked on the main thread; null without one: then [nextEvent]. */
     private val linked: () -> Linked? = { null },
+    /** Takes back what [post] queued. */
+    private val remove: (Runnable) -> Unit = {},
+    private val wallMs: () -> Long = System::currentTimeMillis,
 ) {
   /** The linked calendar's [next] event, null when it has none, can't be read, or isn't for a guest. */
   class Linked(val next: CalendarFeed.Event?)
@@ -167,15 +170,30 @@ internal class PhotoFrameDashboard(
         }
       }
 
+  /** At each full minute while the card is up, never while it is hidden: the time, at midnight the date, and "Next:". */
+  private val minute = Runnable { followMinute() }
+
+  /** Also asked when the frame comes back: its queue stood still meanwhile, the time didn't. */
+  fun followMinute() {
+    remove(minute)
+    if (!visible) return
+    writeTime()
+    writeNext()
+    post(minute, DarkRoomPolicy.nextMinuteDelay(wallMs()))
+  }
+
+  /** The frame is going away. */
+  fun stop() {
+    remove(cycle)
+    remove(minute)
+  }
+
   fun bringToFront() { panel?.let { runCatching { it.bringToFront() } } }
 
   private fun show() {
     val panel = panel ?: return
     applyLayout(ScreensaverLayout.of(context))
-    val now = Date()
-    val clockPattern = if (ImmortalSettings.use24HourClock(context)) "H:mm" else "h:mm"
-    dashClock.text = SimpleDateFormat(clockPattern, Locale.getDefault()).format(now)
-    dashDate.text = DateFormatter.format(now, "EEEEMMMMd")
+    visible = true
     dashWeather.text = weatherText
     dashWeather.visibility = if (weatherText.isNotBlank()) View.VISIBLE else View.GONE
     dashEvent.visibility = View.GONE
@@ -194,27 +212,43 @@ internal class PhotoFrameDashboard(
         }
       }, 0L)
     }
-    val household = linked()
-    if (household != null) household.next?.let {
-      dashEvent.text = nextLine(whenLabel(it, now.time, ImmortalSettings.use24HourClock(context)), it.title)
-      dashEvent.visibility = View.VISIBLE
-    } else io().execute {
-      val ev = runCatching { nextEvent() }.getOrNull()
-      post(Runnable {
-        if (ev != null) {
-          dashEvent.text = nextLine(whenLabel(fromDevice(ev), now.time, ImmortalSettings.use24HourClock(context)), ev.title)
-          if (visible) dashEvent.visibility = View.VISIBLE
-        }
-      }, 0L)
-    }
+    followMinute()
     panel.alpha = 0f
     panel.visibility = View.VISIBLE
     panel.animate().alpha(1f).setDuration(600).start()
-    visible = true
   }
+
+  private fun writeTime() {
+    val now = wallMs()
+    write(dashClock, HouseholdClock.face(now, ImmortalSettings.use24HourClock(context)))
+    write(dashDate, DateFormatter.format(Date(now), "EEEEMMMMd"))
+  }
+
+  /** Asked anew each time: at a full minute an event begins or ends, and at midnight "Tomorrow" is today. */
+  private fun writeNext() {
+    val household = linked()
+    if (household != null) writeNext(household.next) else io().execute {
+      val event = runCatching { nextEvent() }.getOrNull()?.let { fromDevice(it) }
+      post(Runnable { writeNext(event) }, 0L)
+    }
+  }
+
+  private fun writeNext(event: CalendarFeed.Event?) {
+    if (!visible) return
+    if (event == null) {
+      // It keeps its place, so that the other lines don't jump.
+      if (dashEvent.visibility == View.VISIBLE) dashEvent.visibility = View.INVISIBLE
+      return
+    }
+    write(dashEvent, nextLine(whenLabel(event, wallMs(), ImmortalSettings.use24HourClock(context)), event.title))
+    dashEvent.visibility = View.VISIBLE
+  }
+
+  private fun write(line: TextView, text: String) { if (line.text?.toString() != text) line.text = text }
 
   private fun hide() {
     val panel = panel ?: return
+    remove(minute)
     panel.animate().alpha(0f).setDuration(600).withEndAction { panel.visibility = View.GONE }.start()
     visible = false
   }

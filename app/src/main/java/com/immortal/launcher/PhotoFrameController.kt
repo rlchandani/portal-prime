@@ -286,7 +286,8 @@ class PhotoFrameController(
       testSource = { testSourceOn }, featureOwnsScreen = { splitGlance || nightPhotoOn }, splitPanel = { splitPanel },
       topStackBottom = { if (faceRendererDelegate.isInitialized()) faceRenderer.topStackBottom() else 0 })
   private val dashboard = PhotoFrameDashboard(context, views, io = { io }, post = { r, d -> ui.postDelayed(r, d) },
-      enabled = { settings.ambientDashboard }, nightPhoto = { nightPhotoOn }, linked = ::dashboardCalendar)
+      enabled = { settings.ambientDashboard }, nightPhoto = { nightPhotoOn }, linked = ::dashboardCalendar,
+      remove = { ui.removeCallbacks(it) }, wallMs = clock::wallMs)
   /** The dashboard card comes up in this show. */
   private var dashboardPlanned = false
   private val welcome = PhotoFrameWelcome(context, views, post = { r, d -> ui.postDelayed(r, d) },
@@ -1503,6 +1504,7 @@ class PhotoFrameController(
       ui.setActive(true)
       photoPause.setHostActive(true)
       if (!photosOnly) calendarTick.run()
+      dashboard.followMinute()
       if (!photosOnly && settings.gestureWave) resumeGestureCamera()
       if (remoteMode) schedulePrefetch()
       legacyFaceStore?.setActive(!paused)
@@ -1587,7 +1589,7 @@ class PhotoFrameController(
     clearNativeHistory()
     if (this::viewerControls.isInitialized) viewerControls.stop()
     scaledCache.cancel() // don't keep burning CPU on copies while Home redraws
-    ui.removeCallbacks(dashboard.cycle)
+    dashboard.stop()
     ui.close()
     runCatching { gestureCamera?.stop() }
     gestureCamera = null
