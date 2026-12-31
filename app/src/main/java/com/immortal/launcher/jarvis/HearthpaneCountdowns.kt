@@ -40,17 +40,17 @@ internal class HearthpaneCountdowns(
     val all = saved() ?: return reply("I couldn't read the saved countdowns.")
     val today = now()
     val events = CountdownConfig.sorted(all.dated, today)
-    val undated = when (all.undated) {
+    val unreadable = when (all.unreadable) {
       0 -> ""
-      1 -> " One saved countdown has a date that can't be read."
-      else -> " ${all.undated} saved countdowns have dates that can't be read."
+      1 -> " One saved countdown can't be read."
+      else -> " ${all.unreadable} saved countdowns can't be read."
     }
-    if (events.isEmpty()) return if (all.undated > 0) reply("I can't say:$undated")
+    if (events.isEmpty()) return if (all.unreadable > 0) reply("I can't say:$unreadable")
         else JSONObject().put("ok", true).put("countdowns", JSONArray()).put("message", "No countdowns are saved on this Portal.")
-    return if (words(name).isEmpty()) next(events, today, undated) else named(events, name, today, undated)
+    return if (words(name).isEmpty()) next(events, today, unreadable) else named(events, name, today, unreadable)
   }
 
-  private fun next(events: List<CountdownConfig.Event>, today: Calendar, undated: String): JSONObject {
+  private fun next(events: List<CountdownConfig.Event>, today: Calendar, unreadable: String): JSONObject {
     val ahead = events.filter { it.daysUntil(today) >= 0 }
     val shown = ahead.take(MAX_NEXT)
     val more = if (ahead.size > shown.size) " ${ahead.size - shown.size} more after that." else ""
@@ -59,10 +59,10 @@ internal class HearthpaneCountdowns(
       1 -> sentence(shown.single(), today)
       else -> "The next countdowns: ${HearthpaneLists.spoken(shown.map { "${title(it)} ${it.phrase(today)}" })}."
     }
-    return ok(shown, today, message + more + undated)
+    return ok(shown, today, message + more + unreadable)
   }
 
-  private fun named(events: List<CountdownConfig.Event>, name: String, today: Calendar, undated: String): JSONObject {
+  private fun named(events: List<CountdownConfig.Event>, name: String, today: Calendar, unreadable: String): JSONObject {
     val (priv, public) = events.partition { WhosThereContent.isPrivate(it.label) }
     val found = called(public, name)
     // Of two with that name, "until" means the one still to come.
@@ -76,7 +76,7 @@ internal class HearthpaneCountdowns(
     val others = public.take(MAX_NAMED).map(::title)
     return reply("There's no saved countdown by that name." +
         (if (others.isEmpty()) "" else " Saved: ${HearthpaneLists.spoken(others)}.") +
-        (if (priv.isEmpty()) "" else " Private ones are not read out by name.") + undated)
+        (if (priv.isEmpty()) "" else " Private ones are not read out by name.") + unreadable)
   }
 
   /** Those called [name]: with just its words, else with all of them and more, else with some of them and no others. */

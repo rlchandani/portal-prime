@@ -31,11 +31,11 @@ import org.mockito.Mockito.mockStatic
 class HearthpaneCountdownsTest {
   private var events = listOf(event("Trip to Rome", 6, 27, 2026, "✈️"), event("Birthday", 6, 16, emoji = "🎂"),
       event("School play", 6, 18, 2026), event("Marathon", 9, 1, 2026), event("Concert", 6, 12, 2026))
-  private var undated = 0
+  private var unreadable = 0
   private var readable = true
   private var guests = false
   private var today: Calendar = GregorianCalendar(2026, Calendar.JUNE, 15, 23, 59)
-  private val tool = HearthpaneCountdowns(saved = { if (readable) CountdownConfig.Saved(events, undated) else null },
+  private val tool = HearthpaneCountdowns(saved = { if (readable) CountdownConfig.Saved(events, unreadable) else null },
       hidden = { guests }, now = { today })
 
   private fun event(label: String, month: Int, day: Int, year: Int = 0, emoji: String = "") =
@@ -122,9 +122,9 @@ class HearthpaneCountdownsTest {
   @Test fun unreadableIsNotNone() {
     events = emptyList()
     assertEquals("No countdowns are saved on this Portal.", said())
-    undated = 1
+    unreadable = 1
     assertFalse(call().getBoolean("ok"))
-    assertEquals("I can't say: One saved countdown has a date that can't be read.", said("trip"))
+    assertEquals("I can't say: One saved countdown can't be read.", said("trip"))
     readable = false
     assertFalse(call().getBoolean("ok"))
     assertEquals("I couldn't read the saved countdowns.", said())
@@ -133,8 +133,8 @@ class HearthpaneCountdownsTest {
   @Test fun onlyPastOnesAndNoneByThatName() {
     events = listOf(event("Concert", 6, 12, 2026))
     assertEquals("No saved countdown is still ahead.", said())
-    undated = 2
-    assertEquals("There's no saved countdown by that name. Saved: Concert. 2 saved countdowns have dates that can't be read.",
+    unreadable = 2
+    assertEquals("There's no saved countdown by that name. Saved: Concert. 2 saved countdowns can't be read.",
         said("holiday"))
   }
 
@@ -143,10 +143,14 @@ class HearthpaneCountdownsTest {
         .let { CountdownConfig.readSaved(it.context) }
     mockStatic(Log::class.java).use {
       assertNull(saved("not json"))
-      assertEquals(0, saved(null)!!.dated.size + saved(null)!!.undated)
+      assertEquals(0, saved(null)!!.dated.size + saved(null)!!.unreadable)
       val some = saved("""[{"id":1,"label":"No day","month":5},{"id":2,"label":"Leo","emoji":"L","month":1,"day":1}]""")!!
       assertEquals(listOf("Leo"), some.dated.map { it.label })
-      assertEquals(1, some.undated)
+      assertEquals(1, some.unreadable)
+      val damaged = saved("""["x",7,null]""")!!
+      assertEquals(0, damaged.dated.size)
+      assertEquals(3, damaged.unreadable)
+      assertEquals("one of each", 2, saved("""["x",{"id":1,"label":"No day","month":5}]""")!!.unreadable)
     }
   }
 

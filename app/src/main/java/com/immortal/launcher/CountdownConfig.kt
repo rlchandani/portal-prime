@@ -80,26 +80,29 @@ object CountdownConfig {
   /** [load] without the entries whose month or day can't be read: their stand-in, 1 January, is nobody's date. */
   internal fun loadDated(context: Context): List<Event> = readSaved(context)?.dated.orEmpty()
 
-  /** [dated] as [loadDated]; [undated]: how many more there are whose date can't be read. */
-  internal class Saved(val dated: List<Event>, val undated: Int)
+  /** [dated] as [loadDated]; [unreadable]: how many more are saved that can't be read, or whose date can't. */
+  internal class Saved(val dated: List<Event>, val unreadable: Int)
 
   /** As [loadDated], but null when the list as a whole can't be read, for an answer that mustn't call that "none". */
-  internal fun readSaved(context: Context): Saved? = read(context)?.let { rows ->
+  internal fun readSaved(context: Context): Saved? {
+    var skipped = 0
+    val rows = read(context) { skipped = it } ?: return null
     val dated = rows.filter { it.unread.isEmpty() }.map { it.event }
-    Saved(dated, undated = rows.size - dated.size)
+    return Saved(dated, unreadable = skipped + rows.size - dated.size)
   }
 
   /**
    * The saved countdowns, or null when the list as a whole can't be read; a caller must not save over that. A damaged
-   * entry is left out and the others stay. The log never has what was saved.
+   * entry is left out and the others stay; [onSkipped] hears how many. The log never has what was saved.
    */
-  private fun read(context: Context): List<Row>? {
+  private fun read(context: Context, onSkipped: (Int) -> Unit = {}): List<Row>? {
     val raw = prefs(context).getString(KEY, null)
     if (raw.isNullOrBlank()) return emptyList()
     return try {
       val arr = JSONArray(raw)
       val rows = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
       if (rows.size < arr.length()) {
+        onSkipped(arr.length() - rows.size)
         Log.w(TAG, "skipped ${arr.length() - rows.size} damaged of ${arr.length()} saved countdowns")
       }
       // Two distinct fallbacks distinguish missing/invalid IDs while preserving optLong's
