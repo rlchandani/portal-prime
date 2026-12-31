@@ -24,8 +24,12 @@ class TurnedPagesTest {
   private class Page<T : Any>(private val content: @Composable () -> T) {
     private var saved: Map<String, List<Any?>>? = null
 
-    /** Only what fits in Android's Bundle: text or nothing. Anything else fails the test when it is composed. */
-    private fun fits(value: Any): Boolean = value is String || (value is MutableState<*> && (value.value == null || value.value is String))
+    /** Only what fits in Android's Bundle: text, yes or no, or nothing. Anything else fails the test when it is composed. */
+    private fun fits(value: Any): Boolean = when (value) {
+      is String, is Boolean -> true
+      is MutableState<*> -> value.value.let { it == null || it is String || it is Boolean }
+      else -> false
+    }
 
     fun openedAnew(use: (T) -> Unit) { saved = null; turned(use) }
 
@@ -62,6 +66,68 @@ class TurnedPagesTest {
       it.value = "egg"
     }
     list.openedAnew { assertEquals("a new page starts empty", "", it.value) }
+  }
+
+  @Test fun theOpenItemAndItsNewNameAreStillThere() {
+    val list = Page { rememberHouseholdListPlace(startInSettings = false) }
+    list.openedAnew {
+      assertNull(it.dialog)
+      it.open(ListDialog.Item("h1"))
+      it.startRenaming("Milk")
+      it.type("Oat milk")
+    }
+    list.turned {
+      assertEquals(ListDialog.Item("h1"), it.dialog)
+      assertEquals("Oat milk", it.newName)
+      assertEquals("\"Done\" still knows it is a new name", "Oat milk", renameOnDone(it.nameBefore, it.newName))
+      it.stopRenaming()
+    }
+    list.turned {
+      assertEquals("the item stays open", ListDialog.Item("h1"), it.dialog)
+      assertNull(it.newName)
+      it.startRenaming("Milk")
+      it.close()
+    }
+    list.turned {
+      assertNull("closed stays closed", it.dialog)
+      assertNull(it.newName)
+      it.open(ListDialog.Item("h1"))
+    }
+    list.openedAnew { assertNull("a new page starts on the list", it.dialog) }
+  }
+
+  @Test fun aNewNameNeverLandsOnAnotherItem() {
+    val list = Page { rememberHouseholdListPlace(startInSettings = false) }
+    list.openedAnew {
+      it.open(ListDialog.Item("h1"))
+      it.startRenaming("Milk")
+      it.open(ListDialog.Item("h2"))
+      assertEquals(ListDialog.Item("h2"), it.dialog)
+      assertNull(it.newName)
+    }
+  }
+
+  @Test fun theListSettingsStayOpenOrClosed() {
+    val list = Page { rememberHouseholdListPlace(startInSettings = false) }
+    list.openedAnew { it.settings = true }
+    list.turned { assertTrue(it.settings) }
+    val fromCard = Page { rememberHouseholdListPlace(startInSettings = true) }
+    fromCard.openedAnew {
+      assertTrue(it.settings)
+      it.settings = false
+    }
+    fromCard.turned { assertFalse("back on the list, although it was opened in the settings", it.settings) }
+  }
+
+  /** "Clear done" is asked again; the one-time migration window is marked as seen when it opens. */
+  @Test fun aQuestionClosesWhenTurned() {
+    val list = Page { rememberHouseholdListPlace(startInSettings = false) }
+    list.openedAnew {
+      it.open(ListDialog.Item("h1"))
+      it.open(ListDialog.ClearDone)
+      assertEquals(ListDialog.ClearDone, it.dialog)
+    }
+    list.turned { assertNull(it.dialog) }
   }
 
   @Test fun theStoreKeepsItsSearchAndTheOpenedApp() {
@@ -108,6 +174,8 @@ class TurnedPagesTest {
     val sheet = source("HouseholdListActivity.kt")
     assertEquals("in the sheet, not in a layout", 1, sheet.split("rememberHouseholdDraft()").size - 1)
     assertTrue("rememberHouseholdDraft()" in sheet.substringAfter("fun HouseholdListSheet(").substringBefore("\n}\n"))
+    assertTrue("val place = rememberHouseholdListPlace(startInSettings)" in sheet.substringAfter("fun HouseholdListSheet(").substringBefore("\n}\n"))
+    assertFalse("mutableStateOf" in source("HouseholdListDialogs.kt").substringAfter("fun ItemDetails(").substringBefore("\n}\n"))
     assertFalse("mutableStateOf(\"\")" in source("HouseholdListAddPane.kt").substringAfter("fun HouseholdAddPane("))
     assertTrue("val place = rememberStorePlace()" in source("StoreActivity.kt").substringAfter("private fun StoreRoot("))
   }

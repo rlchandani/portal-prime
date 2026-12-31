@@ -38,11 +38,12 @@ import org.json.JSONObject
 
 /** Item details, Clear done confirmation and the one-time migration dialog. */
 @Composable
-internal fun HouseholdListDialogs(dialog: ListDialog, view: HouseholdListView, toast: HouseholdListToast, onDismiss: () -> Unit) {
+internal fun HouseholdListDialogs(dialog: ListDialog, view: HouseholdListView, toast: HouseholdListToast, place: HouseholdListPlace,
+                                  onDismiss: () -> Unit) {
   val context = LocalContext.current
   DialogFrame(onDismiss) {
     when (dialog) {
-      is ListDialog.Item -> ItemDetails(dialog.id, view, toast, onDismiss)
+      is ListDialog.Item -> ItemDetails(dialog.id, view, toast, place, onDismiss)
       ListDialog.ClearDone -> {
         val n = view.list.done().size
         DialogTitle(if (n == 1) "Clear 1 done item?" else "Clear $n done items?")
@@ -72,7 +73,8 @@ internal fun renameOnDone(before: String?, typed: String?): String? =
     HouseholdListText.clean(typed)?.takeIf { it != HouseholdListText.clean(before) }
 
 @Composable
-private fun ItemDetails(id: String, view: HouseholdListView, toast: HouseholdListToast, onDismiss: () -> Unit) {
+private fun ItemDetails(id: String, view: HouseholdListView, toast: HouseholdListToast, place: HouseholdListPlace,
+                        onDismiss: () -> Unit) {
   val context = LocalContext.current
   val palette = LocalApprovedPalette.current
   val item = view.list.items[id]?.takeIf { it.alive }
@@ -82,21 +84,21 @@ private fun ItemDetails(id: String, view: HouseholdListView, toast: HouseholdLis
     DialogActions { ApprovedHomePillButton("OK", onClick = onDismiss) }
     return
   }
-  var renaming by remember { mutableStateOf<String?>(null) }
-  var renamedFrom by remember { mutableStateOf<String?>(null) }
   val focus = remember { FocusRequester() }
-  val draft = renaming
+  val draft = place.newName
   if (draft != null) {
     Row(Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(48.dp)).background(palette.surface2)
         .padding(start = 32.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-      BasicTextField(draft, { renaming = it.take(HouseholdListText.MAX_TEXT) }, singleLine = true,
+      BasicTextField(draft, { place.type(it.take(HouseholdListText.MAX_TEXT)) }, singleLine = true,
           textStyle = TextStyle(color = palette.text, fontSize = 32.sp), cursorBrush = SolidColor(palette.accent),
           keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
           keyboardActions = KeyboardActions(onDone = {
-            context.runListCommand(toast) { c, s, now -> c.rename(s, id, draft, now) }; renaming = null
+            context.runListCommand(toast) { c, s, now -> c.rename(s, id, draft, now) }; place.stopRenaming()
           }),
           modifier = Modifier.weight(1f).focusRequester(focus))
-      ApprovedHomePillButton("Save") { context.runListCommand(toast) { c, s, now -> c.rename(s, id, draft, now) }; renaming = null }
+      ApprovedHomePillButton("Save") {
+        context.runListCommand(toast) { c, s, now -> c.rename(s, id, draft, now) }; place.stopRenaming()
+      }
     }
     LaunchedEffect(Unit) { focus.requestFocus() }
   } else DialogTitle(item.text.value)
@@ -117,13 +119,13 @@ private fun ItemDetails(id: String, view: HouseholdListView, toast: HouseholdLis
     }
   }
   DialogActions {
-    if (draft == null) ApprovedHomeTextButton("Rename") { renamedFrom = item.text.value; renaming = item.text.value }
-    else ApprovedHomeTextButton("Cancel") { renaming = null }
+    if (draft == null) ApprovedHomeTextButton("Rename") { place.startRenaming(item.text.value) }
+    else ApprovedHomeTextButton("Cancel") { place.stopRenaming() }
     if (!item.done.value) ApprovedHomeTextButton("Move to top") { context.runListCommand(toast) { c, s, now -> c.moveToTop(s, id, now) } }
     ApprovedHomeTextButton("Remove") { context.runListCommand(toast) { c, s, now -> c.remove(s, id, now) }; onDismiss() }
     Spacer(Modifier.weight(1f))
     ApprovedHomePillButton("Done") {
-      renameOnDone(renamedFrom, draft)?.let { name -> context.runListCommand(toast) { c, s, now -> c.rename(s, id, name, now) } }
+      renameOnDone(place.nameBefore, place.newName)?.let { name -> context.runListCommand(toast) { c, s, now -> c.rename(s, id, name, now) } }
       onDismiss()
     }
   }

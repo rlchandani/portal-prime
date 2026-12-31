@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,18 +76,62 @@ internal sealed class ListDialog {
   data class Migration(val summary: HouseholdListMigration.Summary) : ListDialog()
 }
 
+/**
+ * Where the person is in the sheet: its settings page, the window over it and the new name being typed there. The
+ * constructor's states are kept when the Portal is turned; [other] windows close then, as they are only a question.
+ */
+internal class HouseholdListPlace(savedSettings: MutableState<Boolean>, savedItem: MutableState<String?>,
+                                  savedBefore: MutableState<String?>, savedNew: MutableState<String?>) {
+  var settings: Boolean by savedSettings
+  private var itemId: String? by savedItem
+  private var other: ListDialog? by mutableStateOf(null)
+
+  /** The item's name when renaming began. */
+  var nameBefore: String? by savedBefore
+    private set
+
+  /** What is typed as the new name; null while not renaming. */
+  var newName: String? by savedNew
+    private set
+
+  val dialog: ListDialog? get() = other ?: itemId?.let { ListDialog.Item(it) }
+
+  fun open(dialog: ListDialog) {
+    stopRenaming()
+    itemId = (dialog as? ListDialog.Item)?.id
+    other = dialog.takeIf { it !is ListDialog.Item }
+  }
+
+  fun close() { stopRenaming(); itemId = null; other = null }
+
+  fun startRenaming(name: String) { nameBefore = name; newName = name }
+
+  fun type(text: String) { newName = text }
+
+  fun stopRenaming() { nameBefore = null; newName = null }
+}
+
+/** Kept when the Portal is turned (Android then builds the page anew), not when the list is opened again. */
+@Composable
+internal fun rememberHouseholdListPlace(startInSettings: Boolean): HouseholdListPlace {
+  val settings = rememberSaveable { mutableStateOf(startInSettings) }
+  val item = rememberSaveable { mutableStateOf<String?>(null) }
+  val before = rememberSaveable { mutableStateOf<String?>(null) }
+  val new = rememberSaveable { mutableStateOf<String?>(null) }
+  return remember(settings, item, before, new) { HouseholdListPlace(settings, item, before, new) }
+}
+
 @Composable
 internal fun HouseholdListSheet(startInSettings: Boolean, onClose: () -> Unit) {
   val context = androidx.compose.ui.platform.LocalContext.current
   val view = rememberHouseholdListView()
   val toast = remember { HouseholdListToast() }
   val typed = rememberHouseholdDraft()
-  var showSettings by remember { mutableStateOf(startInSettings) }
-  var dialog by remember { mutableStateOf<ListDialog?>(null) }
+  val place = rememberHouseholdListPlace(startInSettings)
   var typing by remember { mutableStateOf(false) }
   LaunchedEffect(Unit) {
     HouseholdListStore.pendingMigrationDialog(context)?.let {
-      dialog = ListDialog.Migration(it)
+      place.open(ListDialog.Migration(it))
       HouseholdListStore.markMigrationDialogSeen(context)
     }
   }
@@ -108,22 +153,22 @@ internal fun HouseholdListSheet(startInSettings: Boolean, onClose: () -> Unit) {
         .clip(RoundedCornerShape(36.dp)).background(palette.background)
         .blockScrimTaps()
         .then(sheetInset)) {
-      if (showSettings) {
-        HouseholdListSettingsPanel(view, onBack = { showSettings = false }, onClose = onClose)
+      if (place.settings) {
+        HouseholdListSettingsPanel(view, onBack = { place.settings = false }, onClose = onClose)
       } else if (layoutClass.compact) {
-        CompactSheetHeader(view, onSettings = { showSettings = true }, onClose = onClose)
+        CompactSheetHeader(view, onSettings = { place.settings = true }, onClose = onClose)
         SheetBanner(view)
         if (view.status.kind == HouseholdListSyncStatus.Kind.FIRST) FirstSyncBody(view)
         else CompactSheetBody(view, toast, typed, typing, layoutClass.compactPortrait, onTyping = { typing = it },
-            onOpenItem = { dialog = ListDialog.Item(it) }, onClearDone = { dialog = ListDialog.ClearDone })
+            onOpenItem = { place.open(ListDialog.Item(it)) }, onClearDone = { place.open(ListDialog.ClearDone) })
       } else {
-        SheetHeader(view, onSettings = { showSettings = true }, onClose = onClose)
+        SheetHeader(view, onSettings = { place.settings = true }, onClose = onClose)
         SheetBanner(view)
         if (view.status.kind == HouseholdListSyncStatus.Kind.FIRST) FirstSyncBody(view)
         else Row(Modifier.fillMaxSize().padding(top = 28.dp), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
           HouseholdAddPane(view, toast, typed, typing, onTyping = { typing = it }, modifier = Modifier.width(540.dp).fillMaxHeight())
-          HouseholdListColumns(view, toast, singleColumn = typing, onOpenItem = { dialog = ListDialog.Item(it) },
-              onClearDone = { dialog = ListDialog.ClearDone }, modifier = Modifier.weight(1f).fillMaxHeight())
+          HouseholdListColumns(view, toast, singleColumn = typing, onOpenItem = { place.open(ListDialog.Item(it)) },
+              onClearDone = { place.open(ListDialog.ClearDone) }, modifier = Modifier.weight(1f).fillMaxHeight())
         }
       }
     }
@@ -133,8 +178,8 @@ internal fun HouseholdListSheet(startInSettings: Boolean, onClose: () -> Unit) {
       Modifier.align(Alignment.BottomCenter).padding(bottom = 48.dp)
     }
     HouseholdSheetToast(view, toast, toastPlace)
-    dialog?.let { d ->
-      HouseholdListDialogs(d, view, toast, onDismiss = { dialog = null })
+    place.dialog?.let { d ->
+      HouseholdListDialogs(d, view, toast, place, onDismiss = place::close)
     }
   }
 }
