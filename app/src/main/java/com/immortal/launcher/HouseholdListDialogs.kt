@@ -64,6 +64,13 @@ internal fun HouseholdListDialogs(dialog: ListDialog, view: HouseholdListView, t
   }
 }
 
+/**
+ * The name "Done" still has to save, or null when there is none: nothing typed, only spaces, or still the name renaming
+ * began with ([before]). Someone else may have renamed the item meanwhile; an untouched field must not undo that.
+ */
+internal fun renameOnDone(before: String?, typed: String?): String? =
+    HouseholdListText.clean(typed)?.takeIf { it != HouseholdListText.clean(before) }
+
 @Composable
 private fun ItemDetails(id: String, view: HouseholdListView, toast: HouseholdListToast, onDismiss: () -> Unit) {
   val context = LocalContext.current
@@ -76,6 +83,7 @@ private fun ItemDetails(id: String, view: HouseholdListView, toast: HouseholdLis
     return
   }
   var renaming by remember { mutableStateOf<String?>(null) }
+  var renamedFrom by remember { mutableStateOf<String?>(null) }
   val focus = remember { FocusRequester() }
   val draft = renaming
   if (draft != null) {
@@ -109,11 +117,15 @@ private fun ItemDetails(id: String, view: HouseholdListView, toast: HouseholdLis
     }
   }
   DialogActions {
-    if (draft == null) ApprovedHomeTextButton("Rename") { renaming = item.text.value }
+    if (draft == null) ApprovedHomeTextButton("Rename") { renamedFrom = item.text.value; renaming = item.text.value }
+    else ApprovedHomeTextButton("Cancel") { renaming = null }
     if (!item.done.value) ApprovedHomeTextButton("Move to top") { context.runListCommand(toast) { c, s, now -> c.moveToTop(s, id, now) } }
     ApprovedHomeTextButton("Remove") { context.runListCommand(toast) { c, s, now -> c.remove(s, id, now) }; onDismiss() }
     Spacer(Modifier.weight(1f))
-    ApprovedHomePillButton("Done", onClick = onDismiss)
+    ApprovedHomePillButton("Done") {
+      renameOnDone(renamedFrom, draft)?.let { name -> context.runListCommand(toast) { c, s, now -> c.rename(s, id, name, now) } }
+      onDismiss()
+    }
   }
 }
 
