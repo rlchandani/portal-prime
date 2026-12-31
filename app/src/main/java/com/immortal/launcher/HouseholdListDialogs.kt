@@ -26,9 +26,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,6 +74,25 @@ internal fun HouseholdListDialogs(dialog: ListDialog, view: HouseholdListView, t
 internal fun renameOnDone(before: String?, typed: String?): String? =
     HouseholdListText.clean(typed)?.takeIf { it != HouseholdListText.clean(before) }
 
+/** The new name with its cursor: at the end when the field is built (also after a turn), from then on where the finger puts it. */
+@Composable
+internal fun rememberNewNameField(name: String): MutableState<TextFieldValue> =
+    remember { mutableStateOf(TextFieldValue(name, TextRange(name.length))) }
+
+/** What was typed, cut to what the list takes; the cursor stays where it is. */
+internal fun newNameTyped(field: TextFieldValue): TextFieldValue =
+    if (field.text.length <= HouseholdListText.MAX_TEXT) field else field.copy(text = field.text.take(HouseholdListText.MAX_TEXT))
+
+@Composable
+private fun NewNameField(name: String, onType: (String) -> Unit, onDone: () -> Unit, modifier: Modifier) {
+  val palette = LocalApprovedPalette.current
+  var field by rememberNewNameField(name)
+  BasicTextField(field, { field = newNameTyped(it); onType(field.text) }, singleLine = true,
+      textStyle = TextStyle(color = palette.text, fontSize = 32.sp), cursorBrush = SolidColor(palette.accent),
+      keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+      keyboardActions = KeyboardActions(onDone = { onDone() }), modifier = modifier)
+}
+
 @Composable
 private fun ItemDetails(id: String, view: HouseholdListView, toast: HouseholdListToast, place: HouseholdListPlace,
                         onDismiss: () -> Unit) {
@@ -89,13 +110,9 @@ private fun ItemDetails(id: String, view: HouseholdListView, toast: HouseholdLis
   if (draft != null) {
     Row(Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(48.dp)).background(palette.surface2)
         .padding(start = 32.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-      BasicTextField(draft, { place.type(it.take(HouseholdListText.MAX_TEXT)) }, singleLine = true,
-          textStyle = TextStyle(color = palette.text, fontSize = 32.sp), cursorBrush = SolidColor(palette.accent),
-          keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-          keyboardActions = KeyboardActions(onDone = {
-            context.runListCommand(toast) { c, s, now -> c.rename(s, id, draft, now) }; place.stopRenaming()
-          }),
-          modifier = Modifier.weight(1f).focusRequester(focus))
+      NewNameField(draft, onType = place::type, onDone = {
+        context.runListCommand(toast) { c, s, now -> c.rename(s, id, draft, now) }; place.stopRenaming()
+      }, modifier = Modifier.weight(1f).focusRequester(focus))
       ApprovedHomePillButton("Save") {
         context.runListCommand(toast) { c, s, now -> c.rename(s, id, draft, now) }; place.stopRenaming()
       }

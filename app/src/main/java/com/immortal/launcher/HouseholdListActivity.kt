@@ -96,6 +96,13 @@ internal class HouseholdListPlace(savedSettings: MutableState<Boolean>, savedIte
 
   val dialog: ListDialog? get() = other ?: itemId?.let { ListDialog.Item(it) }
 
+  /**
+   * The window to show over [list]. No item window while the list holds nothing: it is still being read. Removed items
+   * stay in [HouseholdListState.items], so an item removed meanwhile, even the last one, still says so.
+   */
+  fun dialogOver(list: HouseholdListState): ListDialog? =
+      dialog?.takeIf { it !is ListDialog.Item || list.items.isNotEmpty() }
+
   fun open(dialog: ListDialog) {
     stopRenaming()
     itemId = (dialog as? ListDialog.Item)?.id
@@ -178,7 +185,7 @@ internal fun HouseholdListSheet(startInSettings: Boolean, onClose: () -> Unit) {
       Modifier.align(Alignment.BottomCenter).padding(bottom = 48.dp)
     }
     HouseholdSheetToast(view, toast, toastPlace)
-    place.dialog?.let { d ->
+    place.dialogOver(view.list)?.let { d ->
       HouseholdListDialogs(d, view, toast, place, onDismiss = place::close)
     }
   }

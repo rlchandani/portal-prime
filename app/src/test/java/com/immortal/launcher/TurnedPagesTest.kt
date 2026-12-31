@@ -9,8 +9,11 @@ package com.immortal.launcher
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -107,6 +110,48 @@ class TurnedPagesTest {
     }
   }
 
+  @Test fun theCursorIsAtTheEndWhenTheFieldIsBuilt() {
+    var name = "Oat milk"
+    val page = Page { rememberNewNameField(name) }
+    page.openedAnew { assertEquals(TextRange(8), it.value.selection) }
+    name = "Oaty milk"
+    page.turned { assertEquals("built anew: at the end", TextRange(9), it.value.selection) }
+  }
+
+  @Test fun typingInTheMiddleKeepsTheCursorThere() {
+    val typed = mutableStateOf("Oat milk")
+    lateinit var field: MutableState<TextFieldValue>
+    HomeComposition().run({ field = rememberNewNameField(typed.value) }) { settle ->
+      settle()
+      field.value = newNameTyped(TextFieldValue("Oaty milk", TextRange(4)))
+      typed.value = field.value.text
+      settle()
+      assertEquals("Oaty milk", field.value.text)
+      assertEquals(TextRange(4), field.value.selection)
+    }
+  }
+
+  @Test fun aNameThatIsTooLongIsCut() {
+    val cut = newNameTyped(TextFieldValue("a".repeat(70), TextRange(70)))
+    assertEquals(HouseholdListText.MAX_TEXT, cut.text.length)
+    assertEquals(TextRange(HouseholdListText.MAX_TEXT), cut.selection)
+  }
+
+  @Test fun anItemWindowWaitsForTheListButARemovedItemSaysSo() {
+    val id = HouseholdListText.idFor("Milk")
+    val full = HouseholdListOps.add(HouseholdListState(), "Milk", "Kitchen", 1_000L).state
+    val removed = HouseholdListOps.remove(full, id, "Kitchen", 2_000L).state
+    Page { rememberHouseholdListPlace(startInSettings = false) }.openedAnew {
+      it.open(ListDialog.Item(id))
+      assertNull("not read yet", it.dialogOver(HouseholdListState()))
+      assertEquals(ListDialog.Item(id), it.dialogOver(full))
+      assertTrue("nothing is left on the list", removed.live().isEmpty())
+      assertEquals("the window stays and says so", ListDialog.Item(id), it.dialogOver(removed))
+      it.open(ListDialog.ClearDone)
+      assertEquals("only item windows wait", ListDialog.ClearDone, it.dialogOver(HouseholdListState()))
+    }
+  }
+
   @Test fun theListSettingsStayOpenOrClosed() {
     val list = Page { rememberHouseholdListPlace(startInSettings = false) }
     list.openedAnew { it.settings = true }
@@ -175,6 +220,7 @@ class TurnedPagesTest {
     assertEquals("in the sheet, not in a layout", 1, sheet.split("rememberHouseholdDraft()").size - 1)
     assertTrue("rememberHouseholdDraft()" in sheet.substringAfter("fun HouseholdListSheet(").substringBefore("\n}\n"))
     assertTrue("val place = rememberHouseholdListPlace(startInSettings)" in sheet.substringAfter("fun HouseholdListSheet(").substringBefore("\n}\n"))
+    assertTrue("place.dialogOver(view.list)?.let" in sheet)
     assertFalse("mutableStateOf" in source("HouseholdListDialogs.kt").substringAfter("fun ItemDetails(").substringBefore("\n}\n"))
     assertFalse("mutableStateOf(\"\")" in source("HouseholdListAddPane.kt").substringAfter("fun HouseholdAddPane("))
     assertTrue("val place = rememberStorePlace()" in source("StoreActivity.kt").substringAfter("private fun StoreRoot("))
