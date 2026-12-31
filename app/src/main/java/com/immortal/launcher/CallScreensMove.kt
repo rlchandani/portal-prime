@@ -123,7 +123,9 @@ internal fun CallMovedScreen(ended: EndedCall, onDone: () -> Unit) {
       Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         if (canPull) CallPill(if (asked) "Asking ${ended.movedTo?.name}…" else CallingCopy.MOVE_BACK,
             { if (Calling.pullBack(context)) asked = true else onDone() }, icon = "arrowL", style = CallButtonStyle.OK,
-            size = if (layout.compact) CallButtonSize.MD else CallButtonSize.LG, enabled = !asked)
+            size = if (layout.compact) CallButtonSize.MD else CallButtonSize.LG, enabled = !asked,
+            // "Asking Sam…" can be much shorter: "Done" would slide to where the finger has just been, and close the page.
+            roomFor = CallingCopy.MOVE_BACK)
         CallPill("Done", onDone, style = CallButtonStyle.GLASS, size = if (layout.compact) CallButtonSize.MD else CallButtonSize.LG)
       }
     }

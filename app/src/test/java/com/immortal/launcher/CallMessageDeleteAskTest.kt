@@ -80,5 +80,11 @@ class CallMessageDeleteAskTest {
     assertTrue("modifier.then(room)" in source("CallingKit.kt"))
   }
 
+  /** Asking a phone with a short name to hand the call back must not pull "Done" under the finger. */
+  @Test fun moveItBackKeepsItsWidthWhileItAsks() {
+    val button = source("CallScreensMove.kt").substringAfter("if (canPull) CallPill(").substringBefore("CallPill(\"Done\"")
+    assertTrue(button, "\"Asking " in button && "roomFor = CallingCopy.MOVE_BACK" in button)
+  }
+
   private fun source(name: String) = File("src/main/java/com/immortal/launcher/$name").readText()
 }
