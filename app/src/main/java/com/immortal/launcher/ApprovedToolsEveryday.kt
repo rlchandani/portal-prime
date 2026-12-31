@@ -31,6 +31,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
@@ -48,10 +50,10 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -91,16 +93,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-
-/** Accept integer drafts saved by earlier APKs as well as current text drafts. */
-internal val EverydayNumberTextSaver = Saver<String, Any>(
-    save = { it },
-    restore = { saved -> when (saved) {
-      is String -> saved
-      is Int -> saved.toString()
-      else -> null
-    } },
-)
 
 private val EverydayInk: Color
   @Composable get() = LocalApprovedPalette.current.text
@@ -145,37 +137,39 @@ private val LocalEverydayCollectionHeight = staticCompositionLocalOf { 576.dp }
 internal fun ToolsAlarmContent() {
   val context = LocalContext.current
   val appContext = context.applicationContext
-  val load = rememberEverydayLoad { AlarmConfig.load(appContext) }
+  val load = rememberEverydayLoad { ShownAlarm.of(appContext) }
   val operations = rememberEverydayOperations()
   val paneActive = LocalApprovedLauncherPageActive.current
   var editing by rememberSaveable { mutableStateOf(false) }
-  var draftStarted by rememberSaveable { mutableStateOf(false) }
-  var draftHour by rememberSaveable(stateSaver = EverydayNumberTextSaver) { mutableStateOf("7") }
-  var draftMinute by rememberSaveable(stateSaver = EverydayNumberTextSaver) { mutableStateOf("0") }
-  val alarm = load.value
+  // Null until Change time is tapped, and again after Cancel or Save.
+  var timeDraft by rememberSaveable(stateSaver = AlarmTimeDraftSaver) { mutableStateOf<AlarmTimeDraft?>(null) }
+  val alarm = load.value?.config
+  // Its settings can't be read: only turning it off is offered.
+  val unread = load.value?.unread == true
   val facts by rememberAlarmFacts(paneActive)
   val use24 = facts?.use24 ?: remember { ImmortalSettings.use24HourClock(appContext) }
   val scope = rememberCoroutineScope()
 
   fun changeAlarm(change: (Context) -> AlarmConfig.Config, closeEditor: Boolean = false) {
-    operations.run("Couldn’t save the alarm. Try again.", task = {
+    operations.run(ShownAlarm.NOT_SAVED, unreadable = ShownAlarm.CANT_CHANGE, task = {
       // The shared editor writes only the requested field and reads back after scheduling.
       change(appContext)
     }) { saved ->
-      load.value = saved
+      load.value = ShownAlarm(saved, unread = false)
       if (closeEditor) {
         editing = false
-        draftStarted = false
+        timeDraft = null
       }
     }
   }
 
-  val skip = alarm?.let { AlarmSkipChoice.of(facts, MoreAlarms.Alarm(MoreAlarms.MAIN_ID, it)) }
+  val skip = alarm?.takeUnless { unread }?.let { AlarmSkipChoice.of(facts, MoreAlarms.Alarm(MoreAlarms.MAIN_ID, it)) }
+  val refused = alarm?.let { AlarmWords.refused(facts, MoreAlarms.Alarm(MoreAlarms.MAIN_ID, it)) }
   // Owner-approved 2026-12-04 (tools-review/ux item 2): one full-height panel with a much larger time
   // and Repeat inside it, the other alarms filling the right-hand column.
   ToolsTwoPane(fill = true, left = {
-    // Skipping adds a button and up to two lines: they scroll where the panel is too short for them.
-    EverydayPanel("Your next alarm", toolsFillWeight(), fill = true, scroll = skip != null) {
+    // Skipping adds a button and up to two lines, a refusal by Android two: they scroll where the panel is too short for them.
+    EverydayPanel("Your next alarm", toolsFillWeight(), fill = true, scroll = skip != null || refused != null || unread) {
       EverydayLoadStatus(load)
       if (alarm != null) {
         EverydayValue(
@@ -190,8 +184,10 @@ internal fun ToolsAlarmContent() {
         val nextText = remember(next) {
           next?.let { "Next: " + SimpleDateFormat(if (use24) "EEE d MMM, HH:mm" else "EEE d MMM, h:mm a", Locale.getDefault()).format(Date(it)) }
         }
-        ToolsText(nextText ?: "This alarm is turned off", secondary = true,
+        if (unread) ToolsText(ShownAlarm.UNREAD)
+        else if (nextText != null || refused == null) ToolsText(nextText ?: "This alarm is turned off", secondary = true,
             modifier = Modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally))
+        refused?.let { ToolsText(it) }
         SkippedRing(skip, enabled = !operations.busy) { operations.undoSkip(appContext, MoreAlarms.MAIN_ID) }
         facts?.let { f ->
           AlarmWords.snoozed(f)?.let { text ->
@@ -210,21 +206,21 @@ internal fun ToolsAlarmContent() {
         Spacer(toolsFillWeight())
         ToolsText("Repeat", secondary = true)
         Spacer(Modifier.height(12.dp))
-        EverydayDayChips(alarm.days, enabled = !operations.busy) { day ->
+        EverydayDayChips(alarm.days, enabled = !operations.busy && !unread) { day ->
           changeAlarm({ ToolsAlarmEdits.toggleDay(it, day) })
         }
         EverydayActions {
-          ToolsButton("Change time", primary = true, enabled = !operations.busy) {
-            if (!draftStarted) {
-              draftHour = alarm.hour.toString()
-              draftMinute = alarm.minute.toString()
-              draftStarted = true
-            }
+          ToolsButton("Change time", primary = true, enabled = !operations.busy && !unread) {
+            timeDraft = AlarmTimeDraft.opened(timeDraft, alarm)
             operations.error = null
             editing = true
           }
           ToolsButton(if (alarm.enabled) "Turn off" else "Turn on", enabled = !operations.busy) {
-            changeAlarm({ ToolsAlarmEdits.setEnabled(it, !alarm.enabled) })
+            operations.run(ShownAlarm.NOT_SAVED, unreadable = ShownAlarm.CANT_CHANGE,
+                task = { ToolsAlarmEdits.turn(appContext, !alarm.enabled) }) { (now, note) ->
+              load.value = now
+              operations.error = note
+            }
           }
           SkipNextButton(skip, enabled = !operations.busy) { atMs -> skip?.let { operations.skipNext(appContext, it.alarm, atMs) } }
           ToolsButton("Preview ringing", enabled = !operations.busy) {
@@ -239,9 +235,10 @@ internal fun ToolsAlarmContent() {
     ToolsOtherAlarmsPanel(toolsFillWeight(), fill = true, facts = facts)
   })
 
-  if (editing && alarm != null) {
-    val hour = ApprovedToolsEverydayValidation.number(draftHour, 0, 23)
-    val minute = ApprovedToolsEverydayValidation.number(draftMinute, 0, 59)
+  val draft = timeDraft
+  if (editing && alarm != null && draft != null) {
+    val hour = draft.hour.hour()
+    val minute = draft.minuteOfHour()
     EverydaySheet("Change alarm time", onDismiss = {
       // ToolsSheet also dismisses on lifecycle hiding. Preserve the valid draft until
       // explicit Cancel or a successful Save, so reopening cannot overwrite it.
@@ -249,25 +246,18 @@ internal fun ToolsAlarmContent() {
     }, actions = {
       ToolsButton("Cancel", enabled = !operations.busy) {
         editing = false
-        draftStarted = false
+        timeDraft = null
       }
       ToolsButton("Save", primary = true, enabled = !operations.busy && hour != null && minute != null) {
         if (hour != null && minute != null) {
           changeAlarm({ ToolsAlarmEdits.setTime(it, hour, minute) }, closeEditor = true)
         }
       }
-    }) {
-      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        Column(Modifier.weight(1f)) {
-          EverydayNumberField("Hour", draftHour, 0, 23, alarm.hour, wrap = true,
-              enabled = !operations.busy) { draftHour = it }
-        }
-        Column(Modifier.weight(1f)) {
-          // Exact minute offsets remain editable without rounding or a second sheet.
-          EverydayNumberField("Minute", draftMinute, 0, 59, alarm.minute, wrap = true,
-              enabled = !operations.busy) { draftMinute = it }
-        }
-      }
+    }, aboveKeyboard = true) {
+      AlarmTimeFields(draft.hour, draft.minute, use24, enabled = !operations.busy,
+          fallbackHour = alarm.hour, fallbackMinute = alarm.minute,
+          onHour = { edit -> timeDraft = timeDraft?.editHour(edit) },
+          onMinute = { text -> timeDraft = timeDraft?.copy(minute = text) })
       EverydayError(operations.error)
     }
   }
@@ -469,7 +459,7 @@ private fun CountdownSheet(
   EverydaySheet(title, onDismiss = { if (!operations.busy) onDismiss() }, actions = {
     ToolsButton("Cancel", enabled = enabled, onClick = onCancel)
     ToolsButton(saveLabel, primary = true, enabled = enabled, onClick = onSave)
-  }) {
+  }, aboveKeyboard = true) {
     ToolsField("Name", draft.name, { text -> onEdit { it.copy(name = text) } })
     Spacer(Modifier.height(24.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -502,6 +492,12 @@ private fun CountdownSheet(
       Spacer(Modifier.height(20.dp))
       EverydayNumberField("Year", draft.year, 2000, 2100, initialDate.get(Calendar.YEAR).coerceIn(2000, 2100),
           enabled = enabled) { text -> onEdit { it.withYear(text) } }
+    }
+    draft.nextIfOver(Calendar.getInstance())?.let { next ->
+      Spacer(Modifier.height(20.dp))
+      ToolsText(CountdownText.OVER, secondary = true)
+      Spacer(Modifier.height(12.dp))
+      ToolsButton(CountdownText.use(next), enabled = enabled) { onEdit { it.nextIfOver(Calendar.getInstance()) ?: it } }
     }
     Spacer(Modifier.height(24.dp))
     ToolsChoice("Icon", draft.emoji, EverydayIcons) { icon -> onEdit { it.copy(emoji = icon) } }
@@ -659,9 +655,28 @@ internal fun EverydayDayChips(selected: Set<Int>, enabled: Boolean, onToggle: (I
 @Composable
 internal fun EverydayNumberField(
     title: String, value: String, min: Int, max: Int, fallback: Int,
-    wrap: Boolean = false, enabled: Boolean = true, onChange: (String) -> Unit,
+    wrap: Boolean = false, enabled: Boolean = true,
+    /** Replaces the plain step of − (false) and + (true). */
+    onStep: ((Boolean) -> Unit)? = null,
+    /** The error right under the field, scrolled clear of the keyboard, instead of below − and +. */
+    errorAtField: Boolean = false,
+    onChange: (String) -> Unit,
 ) {
-  ToolsField(title, value, onChange, numeric = true, integer = true, enabled = enabled)
+  fun step(increase: Boolean) {
+    if (onStep != null) onStep(increase)
+    else onChange(ApprovedToolsEverydayValidation.stepNumber(value, fallback, min, max, increase = increase, wrap = wrap))
+  }
+  val error = if (ApprovedToolsEverydayValidation.number(value, min, max) == null)
+      "Enter a whole number from $min to $max." else null
+  val fieldAndError = remember { BringIntoViewRequester() }
+  if (errorAtField && error != null) LaunchedEffect(error) {
+    withFrameNanos { } // placed first, so all of it is brought into view
+    fieldAndError.bringIntoView()
+  }
+  Column(Modifier.fillMaxWidth().bringIntoViewRequester(fieldAndError)) {
+    ToolsField(title, value, onChange, numeric = true, integer = true, enabled = enabled)
+    if (errorAtField) EverydayError(error)
+  }
   Spacer(Modifier.height(16.dp))
   Row(
       Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -669,16 +684,15 @@ internal fun EverydayNumberField(
   ) {
     ToolsButton("−", enabled = enabled,
         modifier = Modifier.semantics { contentDescription = "Decrease $title" }) {
-      onChange(ApprovedToolsEverydayValidation.stepNumber(value, fallback, min, max, increase = false, wrap = wrap))
+      step(increase = false)
     }
     ToolsText("$min–$max", secondary = true, modifier = Modifier.weight(1f))
     ToolsButton("+", enabled = enabled,
         modifier = Modifier.semantics { contentDescription = "Increase $title" }) {
-      onChange(ApprovedToolsEverydayValidation.stepNumber(value, fallback, min, max, increase = true, wrap = wrap))
+      step(increase = true)
     }
   }
-  EverydayError(if (ApprovedToolsEverydayValidation.number(value, min, max) == null)
-      "Enter a whole number from $min to $max." else null)
+  if (!errorAtField) EverydayError(error)
 }
 
 /** Capture the finite workspace height before ToolsTwoPane's scroll introduces infinity. */
@@ -730,9 +744,10 @@ internal fun EverydayPanel(
 internal fun EverydaySheet(
     title: String, onDismiss: () -> Unit,
     actions: @Composable RowScope.() -> Unit,
+    aboveKeyboard: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-  ToolsSheet(title, onDismiss, actions) { Column(Modifier.fillMaxWidth(), content = content) }
+  ToolsSheet(title, onDismiss, actions, aboveKeyboard) { Column(Modifier.fillMaxWidth(), content = content) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -842,7 +857,8 @@ internal class EverydayOperations(private val scope: CoroutineScope) {
     private set
   var error by mutableStateOf<String?>(null)
 
-  fun <T> run(errorMessage: String, task: () -> T, onSuccess: (T) -> Unit) {
+  /** [unreadable] is said instead when the saved alarms can't be read: then trying again doesn't help. */
+  fun <T> run(errorMessage: String, unreadable: String = errorMessage, task: () -> T, onSuccess: (T) -> Unit) {
     if (busy) return
     busy = true
     error = null
@@ -856,8 +872,8 @@ internal class EverydayOperations(private val scope: CoroutineScope) {
         onSuccess(result)
       } catch (cancelled: CancellationException) {
         throw cancelled
-      } catch (_: Exception) {
-        error = errorMessage
+      } catch (e: Exception) {
+        error = if (e is AlarmsUnreadableException) unreadable else errorMessage
       } finally {
         busy = false
       }

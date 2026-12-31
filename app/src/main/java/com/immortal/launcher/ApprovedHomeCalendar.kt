@@ -20,70 +20,82 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.os.SystemClock
 import com.immortal.launcher.ui.components.OnResume
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-private data class HomeCalendarState(
+/**
+ * The card's last read. [events] are everything the feed returned, already as the household may see them
+ * ([WhosThereContent.forShared]): a private title is not even kept. What they mean now ("Today", over or not) is worked
+ * out from the clock, not here.
+ */
+internal data class HomeCalendarState(
     val url: String? = null,
-    val rows: List<HomePresentationCalendar.Row> = emptyList(),
+    val events: List<CalendarFeed.Event> = emptyList(),
     val unavailable: Boolean = false,
     val refreshing: Boolean = false,
-)
+) {
+  /** Whether to say that the last read failed. With no [rows] to show, a new try says "Loading" instead. */
+  fun showsUnavailable(rows: List<HomePresentationCalendar.Row>): Boolean = unavailable && (!refreshing || rows.isNotEmpty())
+
+  companion object {
+    fun of(url: String, result: CalendarFeed.Result) =
+        HomeCalendarState(url, result.events.map(WhosThereContent::forShared), result.unavailable)
+  }
+}
 
 /** Uses the existing feed and grouping rules, rendered with the approved card anatomy. */
 @Composable
-internal fun ApprovedHomeCalendar(modifier: Modifier = Modifier) {
+internal fun ApprovedHomeCalendar(modifier: Modifier = Modifier, onEnterEdit: (() -> Unit)? = null) {
   val context = LocalContext.current
   var url by remember { mutableStateOf(ScreensaverConfig.load(context).calendarUrl) }
   var use24 by remember { mutableStateOf(ImmortalSettings.use24HourClock(context)) }
+  // Followed live: it can be switched from the phone while Home is open.
+  val week by rememberPreferenceSnapshot(CalendarWeekConfig.PREFS) { CalendarWeekConfig.load(it).enabled }
+  val home by WhosThere.homeView.collectAsState()
+  val opens = CalendarWeek.opens(week, url, home)
+  var showWeek by remember { mutableStateOf(false) }
+  // Switched off, the calendar removed, or a personal Home came up, while the sheet is open: it must not come back by itself later.
+  LaunchedEffect(opens) { if (!opens) showWeek = false }
   OnResume {
     url = ScreensaverConfig.load(context).calendarUrl
     use24 = ImmortalSettings.use24HourClock(context)
   }
   var refreshRequest by remember { mutableIntStateOf(0) }
   var requestPending by remember { mutableStateOf(false) }
-  val nextRefresh = remember(url, use24, refreshRequest) { longArrayOf(0L) }
-  val state by produceHomeState(HomeCalendarState(), url, use24, refreshRequest) {
-    val sourceUrl = url
-    val clock24 = use24
-    if (sourceUrl.isNullOrBlank()) {
-      value = HomeCalendarState(url = sourceUrl)
-      requestPending = false
-      return@produceHomeState
+  val clock = rememberHomeClock()
+  val zoneId = rememberZoneId(clock)
+  val state by produceHomeCalendar(HomeCalendarState(), url, zoneId, refreshRequest,
+      none = { requestPending = false; HomeCalendarState(url = it) },
+      reading = { held, source -> (if (held.url == source) held else HomeCalendarState(url = source)).copy(refreshing = true) },
+  ) { source, first ->
+    val forceRefresh = requestPending && first
+    val read = withContext(Dispatchers.IO) {
+      HomeCalendarState.of(source, CalendarFeed.read(source, System.currentTimeMillis(), forceRefresh = forceRefresh))
     }
-    while (true) {
-      val remaining = nextRefresh[0] - SystemClock.elapsedRealtime()
-      if (remaining > 0) delay(remaining)
-      value = if (value.url == sourceUrl) value.copy(refreshing = true, unavailable = value.unavailable && value.rows.isNotEmpty())
-          else HomeCalendarState(url = sourceUrl, refreshing = true)
-      val forceRefresh = requestPending && nextRefresh[0] == 0L
-      value = withContext(Dispatchers.IO) {
-        val now = System.currentTimeMillis()
-        val result = CalendarFeed.read(sourceUrl, now, forceRefresh = forceRefresh)
-        HomeCalendarState(sourceUrl, HomePresentationCalendar.prepare(result.events, now, clock24),
-            unavailable = result.unavailable)
-      }
-      requestPending = false
-      nextRefresh[0] = SystemClock.elapsedRealtime() + 30L * 60 * 1000
-    }
+    requestPending = false
+    read
   }
   // A changed source must never briefly show the previous calendar's rows.
   val current = if (state.url == url) state else HomeCalendarState(url, refreshing = !url.isNullOrBlank())
-  val rows = current.rows
+  // From the kept events, without another download: "Tomorrow" is "Today" at midnight, and what is over goes.
+  val rows = rememberByMinute(clock, current.events, use24, zoneId) { now ->
+    HomePresentationCalendar.prepare(current.events, now, use24)
+  }.value
+  val unavailable = current.showsUnavailable(rows)
   val busy = current.refreshing || requestPending
   // The picker's Calendar preview shows this card's last good read instead of fetching its own.
-  LaunchedEffect(current) {
-    if (!current.refreshing) HomeWidgetSnapshots.publishCalendar(current.url.orEmpty(), current.rows, current.unavailable)
+  LaunchedEffect(current, rows) {
+    if (!current.refreshing) HomeWidgetSnapshots.publishCalendar(current.url.orEmpty(), rows, current.unavailable)
   }
-  Column(modifier.padding(30.dp)) {
+  // The card's own click takes the hold away from the card behind it, so it passes the hold on to Customize.
+  Column(modifier.then(if (!opens) Modifier else Modifier.tvFocusable(RoundedCornerShape(24.dp), focusScale = 1f,
+      ringColor = ApprovedHomePalette.Accent, onLongClick = onEnterEdit) { showWeek = true }).padding(30.dp)) {
     ApprovedHomeWidgetHeading("Calendar", "calendar") { context.openApprovedHomeSettings("calendar") }
     Spacer(Modifier.height(22.dp))
     LazyColumn(Modifier.weight(1f).fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(23.dp)) {
-      if (!url.isNullOrBlank() && current.unavailable) {
+      if (!url.isNullOrBlank() && unavailable) {
         item(key = "unavailable", contentType = "status") {
           Text(if (rows.isEmpty()) "Calendar unavailable" else "Couldn’t refresh. Showing saved events.",
               color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp)
@@ -93,7 +105,7 @@ internal fun ApprovedHomeCalendar(modifier: Modifier = Modifier) {
         url.isNullOrBlank() -> item(key = "setup", contentType = "empty") {
           ApprovedCalendarSetup { context.openApprovedHomeSettings("calendar-url") }
         }
-        rows.isEmpty() && !current.unavailable -> item(key = "empty", contentType = "empty") {
+        rows.isEmpty() && !unavailable -> item(key = "empty", contentType = "empty") {
           Text(if (current.refreshing) "Loading calendar…" else "No upcoming events", color = ApprovedHomePalette.Secondary, fontSize = 22.sp, lineHeight = 30.sp)
         }
         rows.isNotEmpty() -> items(rows, key = { it.key }, contentType = { "event" }) { row -> ApprovedCalendarRow(row) }
@@ -101,7 +113,9 @@ internal fun ApprovedHomeCalendar(modifier: Modifier = Modifier) {
       if (!url.isNullOrBlank()) {
         item(key = "refresh", contentType = "action") {
           ApprovedHomeTextButton(
-              if (busy) "Refreshing…" else if (current.unavailable) "Try again" else "Refresh",
+              if (busy) "Refreshing…" else if (unavailable) "Try again" else "Refresh",
+              // A second tap on the resting button must not open the week behind it.
+              if (opens && busy) Modifier.blockScrimTaps() else Modifier,
               enabled = !busy,
           ) {
             if (!busy && !requestPending) {
@@ -113,6 +127,7 @@ internal fun ApprovedHomeCalendar(modifier: Modifier = Modifier) {
       }
     }
   }
+  if (opens && showWeek) CalendarWeekSheet(current.events, unavailable, current.refreshing, use24) { showWeek = false }
 }
 
 /** The calendar's empty state: what the card is for, and the one action that sets it up. */

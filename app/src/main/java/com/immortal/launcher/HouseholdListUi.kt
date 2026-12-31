@@ -28,15 +28,19 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.immortal.launcher.ui.theme.LocalApprovedPalette
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** Everything a list surface renders, at one instant. */
 internal data class HouseholdListView(
     val list: HouseholdListState,
     val sync: HouseholdListSyncState,
     val now: Long,
+    /** Display & Brightness › Time format; read once here, not per row. */
+    val use24: Boolean,
 ) {
-  val status: HouseholdListSyncStatus.Status get() = sync.status(now, list)
+  val status: HouseholdListSyncStatus.Status get() = sync.status(now, list, use24)
   val notice: HouseholdListSyncState.Notice? get() = sync.notice?.takeIf { it.until > now }
 }
 
@@ -47,7 +51,7 @@ internal data class HouseholdListView(
 @Composable
 internal fun rememberHouseholdListView(): HouseholdListView {
   val context = LocalContext.current
-  LaunchedEffect(Unit) { HouseholdListStore.ensureLoaded(context) }
+  LaunchedEffect(Unit) { withContext(Dispatchers.IO) { HouseholdListStore.ensureLoaded(context) } }
   val list by HouseholdListStore.state.collectAsState()
   val sync by HouseholdListSync.state.collectAsState()
   var now by remember { mutableStateOf(HouseholdListStore.clock()) }
@@ -59,7 +63,7 @@ internal fun rememberHouseholdListView(): HouseholdListView {
     now = HouseholdListStore.clock()
     while (ticking) { delay(1_000); now = HouseholdListStore.clock() }
   }
-  return HouseholdListView(list, sync, now)
+  return HouseholdListView(list, sync, now, rememberUse24HourClock())
 }
 
 /** A transient toast with optional Undo, shared by the widget and the sheet. */

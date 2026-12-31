@@ -145,6 +145,18 @@ internal class SettingsSyncCatalog(domains: List<SettingsDomain<*>>) {
         "alarmskip.enabled",
         // Whether this room's Home shows the note left in this room.
         "noteonhome.enabled",
+        // Whether a tap on this room's Weather card opens the sheet.
+        "weatherfull.enabled",
+        // Whether this room's News card has the line under each headline.
+        "newssource.enabled",
+        // Whether a tap on this room's Calendar card opens the sheet.
+        "calendarweek.enabled",
+        // Whether this room's Home has the Tomorrow card in the evening.
+        "tomorrowcard.enabled",
+        // Whether this room's banner has the two buttons; the time they set is the household's.
+        "reminderlater.enabled",
+        // Whether this room's morning page names the household's reminders and countdowns.
+        "briefingdue.enabled",
     )
 
     val household: SettingsSyncCatalog by lazy { SettingsSyncCatalog(SettingsDomains.all + SettingsDomains.syncOnly) }

@@ -45,6 +45,18 @@ internal object StartupPrefsWarmup {
       "immortal_home_dashboard",
       // Not read by Home itself: the first "Save note" in Tools reads it on the main thread.
       "immortal_note_on_home",
+      // Nor this one: the lamp controls in Tools and Settings read it before their first frame.
+      "immortal_lamp",
+      // The Weather card on Home reads its switch in the first frame.
+      "immortal_weather_full",
+      // So does the News card.
+      "immortal_news_source",
+      // So does the Calendar card.
+      "immortal_calendar_week",
+      // The place beside the greeting reads it in the first frame.
+      "immortal_tomorrow_card",
+      // The banner of a due reminder reads it when it appears, on the main thread.
+      "immortal_reminder_later",
   )
 
   @Volatile private var started = false

@@ -17,7 +17,9 @@ internal data class CcHeading(val title: String, val subtitle: String)
  * by the title itself ([CcHeadingText]).
  */
 @Immutable
-internal data class CcHeadingInputs(val minute: Long, val car: String, val plan: CcPlan?, val kids: Boolean) {
+internal data class CcHeadingInputs(val minute: Long, val car: String, val plan: CcPlan?, val kids: Boolean,
+                                    /** The subtitle's clock format ([ccTime]), so a remembered heading is worked out again when it changes. */
+                                    val use24: Boolean = CcClock.use24) {
   companion object {
     fun of(s: CcUiState) = CcHeadingInputs(s.minute, s.registry?.tesla?.label ?: CcTeslaIds.DEFAULT_LABEL, s.plan, s.settings.kids)
   }

@@ -317,7 +317,9 @@ internal fun LearnedNewsWidget(snap: InterestWidgetsHome.Snapshot, modifier: Mod
       homeRefreshDelay(if (read.isEmpty()) 60_000L else 30L * 60 * 1000)
     }
   }
-  val own = remember(feeds, news) { newsLists(feeds, news) }
+  val sourceTime = rememberNewsSourceTime()
+  val named = sourceTime != null
+  val own = remember(feeds, news, named) { newsLists(feeds, news, named) }
   val learned by produceHomeState<List<Pair<InterestWidgets.Item, List<InterestWidgets.Dated>>>?>(initialValue = null, topics) {
     while (true) {
       value = withContext(Dispatchers.IO) { runCatching { InterestWidgetsHome.topics(topics) }.getOrDefault(emptyList()) }
@@ -342,13 +344,12 @@ internal fun LearnedNewsWidget(snap: InterestWidgetsHome.Snapshot, modifier: Mod
       rows.forEach { row ->
         val topic = row.topic
         if (topic == null) {
-          Text(row.headline.title, color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 35.sp, maxLines = 2,
-              overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().tvFocusableRow { openArticle(row.headline.link) })
+          NewsHeadlineRow(row.headline, sourceTime) { openArticle(row.headline.link) }
         } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
           Column(Modifier.weight(1f).tvFocusableRow { openArticle(row.headline.link) }) {
             Text(row.headline.title, color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 35.sp, maxLines = 2,
                 overflow = TextOverflow.Ellipsis)
-            val age = InterestWidgets.age(row.publishedMs, nowMs)
+            val age = InterestWidgets.age(row.publishedMs, sourceTime?.value ?: nowMs)
             LearnedProvenance(if (age != null) "${topic.label} · $age" else topic.label, Modifier.padding(top = 4.dp),
                 ink = ApprovedHomePalette.Secondary)
           }

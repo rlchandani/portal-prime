@@ -24,6 +24,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -87,6 +88,7 @@ class HomeWeatherKeepTest {
       untilMs: Long,
       once: Boolean = false,
       leftMs: (Long) -> Long? = { null },
+      outlasts: Boolean = false,
       answer: (Long) -> String?,
   ): Run = runBlocking {
     var now = 0L
@@ -94,7 +96,8 @@ class HomeWeatherKeepTest {
     val shownAt = linkedMapOf<Long, String?>()
     val state = mutableStateOf<HomeWeatherKeep<String>?>(null)
     val job = launch(start = CoroutineStart.UNDISPATCHED) {
-      state.keepHomeWeather(once, nowMs = { now }, wait = { waits += it; now += it }, leftMs = { leftMs(now) }) {
+      state.keepHomeWeather(once, nowMs = { now }, wait = { waits += it; now += it }, leftMs = { leftMs(now) },
+          pause = { now += it }, outlasts = outlasts) {
         shownAt[now] = state.value?.reading
         if (now >= untilMs) awaitCancellation()
         answer(now)
@@ -105,18 +108,20 @@ class HomeWeatherKeepTest {
   }
 
   @Test fun aFailedRefreshIsRetriedAfterAMinuteWhileTheOldReadingStays() {
-    val run = refreshes(untilMs = 32 * MINUTE) { at -> if (at == 0L) "72" else null }
+    val run = refreshes(untilMs = 33 * MINUTE) { at -> if (at == 0L) "72" else null }
     assertEquals(listOf(30 * MINUTE, MINUTE, MINUTE), run.waits)
-    assertEquals(mapOf(0L to null, 30 * MINUTE to "72", 31 * MINUTE to "72", 32 * MINUTE to "72"), run.shownAt)
+    assertEquals(mapOf(0L to null, 30 * MINUTE to "72", 31 * MINUTE to "72", 33 * MINUTE to "72"), run.shownAt)
   }
 
   @Test fun aLongOutageShowsTheOldReadingForThreeHoursThenNothing() {
     val run = refreshes(untilMs = 3 * HOUR + 2 * MINUTE) { at -> if (at == 0L) "72" else null }
-    assertEquals("72", run.shownAt.getValue(2 * HOUR + 59 * MINUTE))
-    assertTrue(3 * HOUR in run.shownAt)
+    assertEquals("ever later, at most a quarter of an hour",
+        listOf(0L, 30L, 31L, 33L, 37L, 45L, 60L, 75L, 90L, 105L, 120L, 135L, 150L, 165L, 180L, 195L).map { it * MINUTE },
+        run.shownAt.keys.toList())
+    assertEquals("72", run.shownAt.getValue(165 * MINUTE))
     assertNull(run.shownAt[3 * HOUR])
-    assertNull(run.shownAt[3 * HOUR + MINUTE])
-    assertEquals("still trying every minute", MINUTE, run.waits.last())
+    assertNull(run.shownAt[195 * MINUTE])
+    assertEquals("a new visit waits a minute at most", MINUTE, run.waits.drop(1).maxOrNull())
   }
 
   @Test fun theWaitEndsWhenTheReadingRunsOut() {
@@ -155,7 +160,78 @@ class HomeWeatherKeepTest {
   @Test fun aOncePerVisitReadingRetriesOnlyUntilItSucceeds() {
     val run = refreshes(untilMs = 5 * HOUR, once = true) { at -> if (at < 2 * MINUTE) null else "6:12" }
     assertEquals(listOf(MINUTE, MINUTE, 30 * MINUTE), run.waits)
-    assertEquals(setOf(0L, MINUTE, 2 * MINUTE), run.shownAt.keys)
+    assertEquals(setOf(0L, MINUTE, 3 * MINUTE), run.shownAt.keys)
+  }
+
+  @Test fun aOncePerVisitReadingIsReadAgainWhenItsDayEndsWithHomeLeftOpen() {
+    val midnight = 100 * MINUTE + 20_000L
+    val run = refreshes(untilMs = 24 * HOUR, once = true,
+        leftMs = { at -> if (at <= midnight) midnight - at else 24 * HOUR + midnight - at }) { at ->
+      if (at <= midnight) "yesterday" else "today"
+    }
+    // One request, nothing more until midnight; the server still had the old day then, and the new one a minute later.
+    assertEquals(listOf(30 * MINUTE, MINUTE, 30 * MINUTE), run.waits)
+    assertEquals(mapOf(0L to null, midnight to null, midnight + MINUTE to null, midnight + 24 * HOUR to null), run.shownAt)
+  }
+
+  @Test fun withTheNetworkOffYesterdaysHighGoesAtMidnightAndTheSunTimesStay() {
+    val midnight = 50 * MINUTE
+    fun shown(outlasts: Boolean) = refreshes(untilMs = 53 * MINUTE, once = true, leftMs = { at -> midnight - at },
+        outlasts = outlasts) { at -> if (at < midnight) "read" else null }.shownAt
+    assertEquals(mapOf(0L to null, midnight to null, 51 * MINUTE to null, 53 * MINUTE to null), shown(outlasts = false))
+    assertEquals(mapOf(0L to null, midnight to "read", 51 * MINUTE to "read", 53 * MINUTE to "read"), shown(outlasts = true))
+  }
+
+  @Test fun aNewDaysSunTimesReplaceYesterdays() {
+    val midnight = 50 * MINUTE
+    var ends = midnight // of the answer on screen, not of the day it is by now
+    val run = refreshes(untilMs = 24 * HOUR, once = true, outlasts = true, leftMs = { at -> ends - at }) { at ->
+      if (at < midnight) "6:12" else "6:13".also { ends = midnight + 24 * HOUR }
+    }
+    assertEquals(mapOf(0L to null, midnight to "6:12", midnight + 24 * HOUR to "6:13"), run.shownAt)
+  }
+
+  /** A Portal clock a day ahead: every answer is over when it comes. */
+  @Test fun aDayThatNeverMatchesIsAskedForLessAndLess() {
+    fun run(outlasts: Boolean) =
+        refreshes(untilMs = HOUR, once = true, leftMs = { -1L }, outlasts = outlasts) { "read" }.shownAt
+    val times = listOf(0L, 1L, 3L, 7L, 15L, 30L, 45L, 60L).map { it * MINUTE }
+    assertEquals(times.associateWith { null }, run(outlasts = false))
+    assertEquals(times.associateWith { if (it == 0L) null else "read" }, run(outlasts = true))
+  }
+
+  @Test fun theNetworkComingBackEndsALongWaitAtOnce() = runBlocking {
+    val returns = MutableStateFlow(0)
+    val state = mutableStateOf<HomeWeatherKeep<String>?>(null)
+    var asked = 0
+    val job = launch(start = CoroutineStart.UNDISPATCHED) {
+      state.keepHomeWeather(once = true, nowMs = { 0L }, wait = {}, pause = { awaitCancellation() }, networkReturns = returns) {
+        asked++
+        if (asked < 3) null else "72"
+      }
+    }
+    repeat(10) { yield() }
+    assertEquals("in its second, longer wait", 2, asked)
+    returns.value++
+    repeat(10) { yield() }
+    assertEquals(3, asked)
+    assertEquals("72", state.value?.reading)
+    job.cancel()
+  }
+
+  @Test fun aNetworkThatCameBackDuringTheRequestIsNotMissed() = runBlocking {
+    val returns = MutableStateFlow(0)
+    var asked = 0
+    val job = launch(start = CoroutineStart.UNDISPATCHED) {
+      mutableStateOf<HomeWeatherKeep<String>?>(null).keepHomeWeather(once = true, nowMs = { 0L },
+          wait = { awaitCancellation() }, networkReturns = returns) {
+        if (asked++ == 0) returns.value++
+        null
+      }
+    }
+    repeat(10) { yield() }
+    assertEquals(2, asked)
+    job.cancel()
   }
 
   // --- on the card ---

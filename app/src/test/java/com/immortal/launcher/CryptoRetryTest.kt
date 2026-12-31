@@ -25,7 +25,7 @@ class CryptoRetryTest {
     var requests = 0
     home.run({
       CompositionLocalProvider(LocalApprovedLauncherPageActive provides active) {
-        keptCryptoPrices(coins) { requests++; answer }
+        keptCryptoPrices(coins, online = { true }) { requests++; answer }
       }
     }) { settle ->
       suspend fun requestsAfterReturnAt(minute: Long): Int {
@@ -48,6 +48,36 @@ class CryptoRetryTest {
       assertEquals("half an hour after new prices", 4, requestsAfterReturnAt(37))
       assertEquals(5, requestsAfterReturnAt(38))
       assertEquals("the steps start again at one minute", 6, requestsAfterReturnAt(39))
+    }
+  }
+
+  @Test fun theNetworkComingBackEndsTheWaitWithAndWithoutSavedPrices() {
+    val coins = listOf(CryptoConfig.Coin("bitcoin", "BTC"))
+    val old = CryptoLoad.Loaded(listOf(CryptoFeed.Quote("bitcoin", "BTC", 1.0, null)), atMs = 1L, failed = true)
+    for (answer in listOf(CryptoLoad.Failed, old)) {
+      var active by mutableStateOf(true)
+      var online = false
+      var requests = 0
+      HomeComposition().run({
+        CompositionLocalProvider(LocalApprovedLauncherPageActive provides active) {
+          keptCryptoPrices(coins, online = { online }) { requests++; answer }
+        }
+      }) { settle ->
+        suspend fun leaveAndReturn() {
+          active = false
+          settle()
+          active = true
+          settle()
+        }
+        settle()
+        leaveAndReturn()
+        assertEquals("still offline, so the wait goes on: $answer", 1, requests)
+        online = true
+        leaveAndReturn()
+        assertEquals("asked at once: $answer", 2, requests)
+        leaveAndReturn()
+        assertEquals("an outage of the prices alone starts no burst: $answer", 2, requests)
+      }
     }
   }
 }

@@ -21,7 +21,7 @@ import org.json.JSONObject
  */
 object CountdownConfig {
 
-  private const val PREFS = "immortal_countdown"
+  internal const val PREFS = "immortal_countdown"
   private const val KEY = "events"
   private const val TAG = "Countdowns"
 
@@ -72,13 +72,19 @@ object CountdownConfig {
 
   private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-  fun load(context: Context): List<Event> = read(context).orEmpty()
+  /** A saved countdown. [unread]: its month or day, as saved, when that can't be read; [event] then has a stand-in. */
+  private class Row(val event: Event, val unread: Map<String, Any?> = emptyMap())
+
+  fun load(context: Context): List<Event> = read(context).orEmpty().map { it.event }
+
+  /** [load] without the entries whose month or day can't be read: their stand-in, 1 January, is nobody's date. */
+  internal fun loadDated(context: Context): List<Event> = read(context).orEmpty().filter { it.unread.isEmpty() }.map { it.event }
 
   /**
    * The saved countdowns, or null when the list as a whole can't be read; a caller must not save over that. A damaged
    * entry is left out and the others stay. The log never has what was saved.
    */
-  private fun read(context: Context): List<Event>? {
+  private fun read(context: Context): List<Row>? {
     val raw = prefs(context).getString(KEY, null)
     if (raw.isNullOrBlank()) return emptyList()
     return try {
@@ -105,7 +111,7 @@ object CountdownConfig {
           while (nextRepair in reserved || nextRepair in used) nextRepair++
           nextRepair.also { used.add(it); nextRepair++ }
         }
-        Event(
+        val event = Event(
             id = id,
             label = o.optString("label", "Event"),
             emoji = o.optString("emoji", "📅"),
@@ -113,6 +119,7 @@ object CountdownConfig {
             day = o.optInt("day", 1),
             year = o.optInt("year", 0),
         )
+        Row(event, listOf("month", "day").filter { o.optInt(it, 0) != o.optInt(it, 1) }.associateWith { o.opt(it) })
       }
     } catch (e: JSONException) {
       // Not the message: it quotes the saved text.
@@ -120,6 +127,10 @@ object CountdownConfig {
       null
     }
   }
+
+  /** Calls [changed] after each save; returns the unsubscribe. */
+  internal fun observe(context: Context, changed: () -> Unit): () -> Unit =
+      observeSettingsPreferenceChanges(prefs(context), setOf(KEY), changed)
 
   /** Soonest first; one-off events that are over come last, the latest of them first. */
   fun loadSorted(context: Context): List<Event> = sorted(load(context))
@@ -130,16 +141,19 @@ object CountdownConfig {
           .sortedWith(compareBy({ (_, days) -> days < 0 }, { (_, days) -> kotlin.math.abs(days) }))
           .map { it.first }
 
-  private fun save(context: Context, events: List<Event>) {
+  private fun save(context: Context, rows: List<Row>) {
     val arr = JSONArray()
-    events.forEach { e ->
+    rows.forEach { row ->
+      val e = row.event
+      // An unread month or day goes back as it was: the stand-in must not become its date. (put with null leaves it out.)
+      fun saved(key: String, value: Int): Any? = if (key in row.unread) row.unread[key] else value
       arr.put(
           JSONObject()
               .put("id", e.id)
               .put("label", e.label)
               .put("emoji", e.emoji)
-              .put("month", e.month)
-              .put("day", e.day)
+              .put("month", saved("month", e.month))
+              .put("day", saved("day", e.day))
               .put("year", e.year))
     }
     prefs(context).edit().putString(KEY, arr.toString()).apply()
@@ -151,7 +165,7 @@ object CountdownConfig {
     val all = read(context) ?: return CountdownSave.UNREADABLE
     val e = Event(System.currentTimeMillis(), label.ifBlank { "Event" }, emoji,
         month.coerceIn(1, 12), day.coerceIn(1, 31), if (year < 0) 0 else year)
-    save(context, all + e)
+    save(context, all + Row(e))
     return CountdownSave.SAVED
   }
 
@@ -162,19 +176,21 @@ object CountdownConfig {
   @Synchronized
   internal fun change(context: Context, opened: Event, wanted: Event): CountdownSave {
     val all = read(context) ?: return CountdownSave.UNREADABLE
-    val now = all.firstOrNull { it.id == opened.id } ?: return CountdownSave.GONE
+    val row = all.firstOrNull { it.event.id == opened.id } ?: return CountdownSave.GONE
+    val now = row.event
     val next = wanted.copy(id = opened.id)
     // Already as wanted: the same save a second time, e.g. after the screen was turned while saving.
-    if (now == next) return CountdownSave.SAVED
+    // Not when its date was unread: saving then makes 1 January, as shown, its real date.
+    if (now == next && row.unread.isEmpty()) return CountdownSave.SAVED
     if (now != opened) return CountdownSave.CHANGED
-    save(context, all.map { if (it.id == opened.id) next else it })
+    save(context, all.map { if (it.event.id == opened.id) Row(next) else it })
     return CountdownSave.SAVED
   }
 
   @Synchronized
   internal fun remove(context: Context, id: Long): CountdownSave {
     val all = read(context) ?: return CountdownSave.UNREADABLE
-    save(context, all.filterNot { it.id == id })
+    save(context, all.filterNot { it.event.id == id })
     return CountdownSave.SAVED
   }
 }

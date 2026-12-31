@@ -87,16 +87,15 @@ internal fun CountdownSettingsContent() {
         }
     }
     opened?.takeIf { changing }?.let { original ->
-        ApprovedSettingsDialog("Change countdown", onDismiss = { changing = false }) {
-            Column {
-                CountdownFields(changeDraft, onIcon = { iconPicker = CountdownForm.CHANGE }) { edit ->
-                    changeDraft = edit(changeDraft); changeError = null
-                }
-                ApprovedEditorsActions("Save", error = changeError, onCancel = { changing = false; opened = null }) {
-                    changeError = saveSettingsCountdown(context, changeDraft, original)
-                    events = CountdownConfig.loadSorted(context)
-                    if (changeError == null) { changing = false; opened = null }
-                }
+        ApprovedSettingsDialog("Change countdown", onDismiss = { changing = false }, actions = {
+            ApprovedEditorsActions("Save", error = changeError, onCancel = { changing = false; opened = null }) {
+                changeError = saveSettingsCountdown(context, changeDraft, original)
+                events = CountdownConfig.loadSorted(context)
+                if (changeError == null) { changing = false; opened = null }
+            }
+        }) {
+            CountdownFields(changeDraft, onIcon = { iconPicker = CountdownForm.CHANGE }) { edit ->
+                changeDraft = edit(changeDraft); changeError = null
             }
         }
     }
@@ -151,6 +150,13 @@ private fun CountdownFields(
     ApprovedEditorsNumber("Month", draft.month.toIntOrNull() ?: 1, 1, 12, { month -> onEdit { it.dated(month = month.toString(), today = Calendar.getInstance()) } }, wrap = true)
     Divider()
     ApprovedEditorsNumber("Day", draft.day.toIntOrNull() ?: 1, 1, 31, { day -> onEdit { it.dated(day = day.toString(), today = Calendar.getInstance()) } }, wrap = true)
+    draft.nextIfOver(Calendar.getInstance())?.let { next ->
+        Column(Modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, bottom = 24.dp)) {
+            Text(CountdownText.OVER, color = IosSecondary, fontSize = 23.sp, lineHeight = 34.sp)
+            Spacer(Modifier.height(14.dp))
+            ApprovedEditorsButton(CountdownText.use(next)) { onEdit { it.nextIfOver(Calendar.getInstance()) ?: it } }
+        }
+    }
     Divider()
     NavRow("Icon", value = draft.emoji, onClick = onIcon)
     Divider()

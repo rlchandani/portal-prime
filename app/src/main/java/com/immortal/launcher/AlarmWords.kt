@@ -16,12 +16,14 @@ import java.util.TimeZone
 internal object AlarmWords {
   /**
    * Everything that decides what the household is told, read in one go. [upcoming] is each alarm's next ring with skips
-   * counted; [skipOn] is the switch in Settings; [sunrise] is read only while something is skipped.
+   * counted; [skipOn] is the switch in Settings; [sunrise] is read only while something is skipped; [refusals] are the
+   * alarms Android didn't take as asked.
    */
   data class Facts(val alarms: List<MoreAlarms.Alarm>, val ledger: AlarmLedger, val nowMs: Long, val use24: Boolean,
       val zone: TimeZone = TimeZone.getDefault(), val locale: Locale = Locale.getDefault(),
       val upcoming: List<AlarmSkip.Upcoming> = alarms.map { AlarmSkip.plain(it, nowMs, zone) },
-      val skipOn: Boolean = false, val sunrise: SunriseConfig.Config? = null)
+      val skipOn: Boolean = false, val sunrise: SunriseConfig.Config? = null,
+      val refusals: Map<Int, AlarmArmed> = emptyMap())
 
   /** A light this long before a skipped ring, or less, belongs to it. */
   private const val SUNRISE_LEAD_MS = 60 * 60_000L
@@ -45,9 +47,9 @@ internal object AlarmWords {
     return "$day at ${time(atMs, use24, zone, locale)}"
   }
 
-  /** "Next: Wed 3 Jan, 07:00", naming the alarm when it isn't the main one; "No alarm is on." only when true. */
-  fun next(f: Facts): String {
-    val (config, at) = HomeAlarmSummary.soonest(f.upcoming) ?: return "No alarm is on."
+  /** "Next: Wed 3 Jan, 07:00", naming the alarm when it isn't the main one; "No alarm is on." only when true. Null: Android refused all. */
+  fun next(f: Facts): String? {
+    val (config, at) = HomeAlarmSummary.soonest(f.upcoming) ?: return if (wontRing(f) == null) "No alarm is on." else null
     val main = f.alarms.firstOrNull { it.id == MoreAlarms.MAIN_ID }?.config
     val label = HomeAlarmSummary.label(config)
     val whose = if (config == main || label == "Alarm") "" else " · $label"
@@ -83,12 +85,31 @@ internal object AlarmWords {
 
   /**
    * [alarms] as a screen has them right now, with the skips of [f], which is read in the background and may be a moment
-   * behind: a skip is used only for the very alarm it was read with and until its time.
+   * behind: a skip is used only for the very alarm it was read with and until its time. A refused alarm has no next ring.
    */
   fun upcoming(alarms: List<MoreAlarms.Alarm>, f: Facts?, nowMs: Long): List<AlarmSkip.Upcoming> = alarms.map { alarm ->
-    f?.upcoming?.firstOrNull { it.alarm == alarm && it.skippedMs != null && it.skippedMs > nowMs }
+    val next = f?.upcoming?.firstOrNull { it.alarm == alarm && it.skippedMs != null && it.skippedMs > nowMs }
         ?: AlarmSkip.plain(alarm, nowMs)
+    if (f?.refusals?.get(alarm.id) == AlarmArmed.REFUSED) next.copy(nextMs = null) else next
   }
+
+  /** Why [alarm], which is on, may not ring as it says: "Android refused this alarm, so it won’t ring. …"; else null. */
+  fun refused(f: Facts?, alarm: MoreAlarms.Alarm, whose: String = "this alarm"): String? =
+      when (f?.refusals?.get(alarm.id)?.takeIf { alarm.config.enabled }) {
+        AlarmArmed.REFUSED -> "Android refused $whose, so it won’t ring. Turn it off and on again to try once more."
+        AlarmArmed.MAYBE_LATE -> "Android may ring $whose late: it doesn’t let Hearthpane set exact alarms."
+        AlarmArmed.ON_TIME, null -> null
+      }
+
+  /** [refused] for every alarm; those other than the main one are named by their time. */
+  fun refusals(f: Facts): List<String> = f.alarms.mapNotNull {
+    if (it.id == MoreAlarms.MAIN_ID) refused(f, it)
+    else refused(f, it, "the ${time(it.config.hour, it.config.minute, f.use24)} alarm")
+  }
+
+  /** "07:00 alarm won’t ring", for the first one Android refused; null when it refused none. */
+  fun wontRing(f: Facts): String? = f.alarms.firstOrNull { it.config.enabled && f.refusals[it.id] == AlarmArmed.REFUSED }
+      ?.let { "${time(it.config.hour, it.config.minute, f.use24)} alarm won’t ring" }
 
   /** "Snoozed until 07:09"; null when nothing is snoozed. */
   fun snoozed(f: Facts): String? = f.ledger.snoozes.values.minByOrNull { it.atMs }
@@ -107,19 +128,20 @@ internal object AlarmWords {
     Calendar.getInstance(f.zone).apply { timeInMillis = at }.let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }
   }
 
-  /** The Tools tile: "Snoozed until 07:09", "06:00 · Repeating", "Off". */
+  /** The Tools tile: "Snoozed until 07:09", "07:00 alarm won’t ring", "06:00 · Repeating", "Off". */
   fun tile(f: Facts): String {
-    snoozed(f)?.let { return it }
+    (snoozed(f) ?: wontRing(f))?.let { return it }
     val (config, _) = HomeAlarmSummary.soonest(f.upcoming) ?: return "Off"
     return "${time(config.hour, config.minute, f.use24)} · ${if (config.days.isEmpty()) "Once" else "Repeating"}"
   }
 
   fun facts(context: android.content.Context, nowMs: Long = System.currentTimeMillis()): Facts {
-    val alarms = MoreAlarms.all(context)
+    val alarms = ShownAlarm.all(context)
     val upcoming = AlarmScheduler.upcoming(context, alarms, nowMs)
     return Facts(alarms, AlarmLedgerStore.load(context), nowMs, ImmortalSettings.use24HourClock(context),
         upcoming = upcoming, skipOn = AlarmSkipConfig.load(context).enabled,
-        sunrise = if (upcoming.any { it.skippedMs != null }) SunriseConfig.load(context) else null)
+        sunrise = if (upcoming.any { it.skippedMs != null }) SunriseConfig.load(context) else null,
+        refusals = AlarmRefusals.all.value)
   }
 
   private fun format(pattern: String, atMs: Long, zone: TimeZone, locale: Locale) =

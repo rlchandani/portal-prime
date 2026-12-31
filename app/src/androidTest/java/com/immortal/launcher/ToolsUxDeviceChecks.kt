@@ -1722,7 +1722,7 @@ internal object ToolsUxDeviceChecks {
             }
             cleanupCheck("lamp_ephemeral_toggle_restored") {
                 if (lampRedChanged && hostIsActive()) {
-                    // Best effort before destroying the isolated host; never touches preferences.
+                    // Best effort before destroying the isolated host; the lamp saves each toggle, so this puts it back.
                     findControl("Red night light", clickable = true)?.let { tapBounds(it.bounds) }
                 }
                 lampRedChanged = false

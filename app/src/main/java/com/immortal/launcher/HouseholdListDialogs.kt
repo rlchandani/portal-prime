@@ -93,9 +93,9 @@ private fun ItemDetails(id: String, view: HouseholdListView, toast: HouseholdLis
     LaunchedEffect(Unit) { focus.requestFocus() }
   } else DialogTitle(item.text.value)
   Spacer(Modifier.height(12.dp))
-  DialogBody("Added by ${item.added.by}, ${HouseholdListTime.long(item.added.at, view.now)}")
-  if (item.text.stamp.at > item.added.at) DialogBody("Renamed by ${item.text.stamp.by}, ${HouseholdListTime.long(item.text.stamp.at, view.now)}")
-  if (item.done.value) DialogBody("Ticked by ${item.done.stamp.by}, ${HouseholdListTime.long(item.done.stamp.at, view.now)}")
+  DialogBody("Added by ${item.added.by}, ${HouseholdListTime.long(item.added.at, view.now, view.use24)}")
+  if (item.text.stamp.at > item.added.at) DialogBody("Renamed by ${item.text.stamp.by}, ${HouseholdListTime.long(item.text.stamp.at, view.now, view.use24)}")
+  if (item.done.value) DialogBody("Ticked by ${item.done.stamp.by}, ${HouseholdListTime.long(item.done.stamp.at, view.now, view.use24)}")
   HouseholdListNotes.note(item)?.let { note ->
     Column(Modifier.fillMaxWidth().padding(top = 20.dp).clip(RoundedCornerShape(20.dp)).background(palette.surface2).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {

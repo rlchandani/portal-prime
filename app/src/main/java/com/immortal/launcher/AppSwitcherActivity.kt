@@ -456,8 +456,14 @@ private fun ApprovedAppsContent(
       }
     }
   }
-  if (renameFolder && folder != null) AppsDialog("Rename folder", { renameFolder = false }) {
-    val current = folder!!
+  // A search from Home closes the folder, also behind an open dialog; the dialog must not come back with the next folder.
+  LaunchedEffect(folder) {
+    if (folder == null) { renameFolder = false; editFolder = false }
+  }
+  val renamed = folder
+  if (renameFolder && renamed != null) AppsDialog("Rename folder", { renameFolder = false }) {
+    // Not the state itself: the dialog is still composed once more after the folder is gone.
+    val current: String = renamed
     val renameError = UserLayout.folderRenameError(assignments, current, newFolderName, folderNames)
     OutlinedTextField(value = newFolderName, onValueChange = { newFolderName = it },
         label = { Text("Folder name", color = IosSecondary) }, singleLine = true,
@@ -483,10 +489,12 @@ private fun ApprovedAppsContent(
       }
     }
   }
-  if (editFolder && folder != null) AppsDialog("Edit folder contents", { editFolder = false }) {
-    ordered.forEach { app -> AppsMenuRow(app.label + if (folderOf(app) == folder) "    ✓" else "") {
+  val edited = folder
+  if (editFolder && edited != null) AppsDialog("Edit folder contents", { editFolder = false }) {
+    val current: String = edited
+    ordered.forEach { app -> AppsMenuRow(app.label + if (folderOf(app) == current) "    ✓" else "") {
       saveAssignments(assignments +
-          (app.component.packageName to if (folderOf(app) == folder) "" else folder!!))
+          (app.component.packageName to if (folderOf(app) == current) "" else current))
     } }
     ApprovedAppsButton("Done", primary = true, modifier = Modifier.padding(top = 24.dp)) { editFolder = false }
   }

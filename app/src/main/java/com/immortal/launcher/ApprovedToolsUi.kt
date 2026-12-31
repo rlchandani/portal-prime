@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
@@ -27,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -188,6 +190,8 @@ internal fun ToolsField(
 ) {
     val p = LocalApprovedPalette.current
     val grow = fillHeight && multiline
+    val focus = LocalFocusManager.current
+    val doneEndsTyping = LocalDoneEndsTyping.current
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ToolsText(label, secondary = true)
         Surface(color = p.background, shape = RoundedCornerShape(16.dp),
@@ -204,6 +208,8 @@ internal fun ToolsField(
                 cursorBrush = SolidColor(p.accent),
                 keyboardOptions = KeyboardOptions(keyboardType =
                     if (integer) KeyboardType.Number else if (numeric) KeyboardType.Decimal else KeyboardType.Text),
+                keyboardActions = if (doneEndsTyping) KeyboardActions(onDone = { focus.clearFocus() })
+                    else KeyboardActions.Default,
                 modifier = Modifier.fillMaxWidth()
                     .then(if (grow) Modifier.fillMaxHeight().heightIn(min = 200.dp)
                         else Modifier.heightIn(min = if (multiline) 200.dp else 68.dp, max = if (multiline) 360.dp else 120.dp))
@@ -213,11 +219,15 @@ internal fun ToolsField(
     }
 }
 
-/** Fixed header/actions and bounded form body keep Save/Cancel reachable above the IME. */
+/**
+ * Fixed header/actions and bounded form body. [aboveKeyboard] keeps Save/Cancel reachable while something is typed, also
+ * where a hidden status bar stops the keyboard's inset ([KeyboardCard]).
+ */
 @Composable
 internal fun ToolsSheet(
     title: String, onDismiss: () -> Unit,
     actions: @Composable RowScope.() -> Unit = {},
+    aboveKeyboard: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val active = LocalApprovedLauncherPageActive.current
@@ -226,14 +236,20 @@ internal fun ToolsSheet(
     if (!active) return
     val p = LocalApprovedPalette.current
     val cfg = LocalConfiguration.current
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(
+    val card = remember { KeyboardCard() }
+    val typing = card.typing
+    // The card's own 24 dp edge, above and below, is part of its window.
+    val maxHeight = if (typing) KeyboardCard.maxDp(cfg.screenHeightDp) - 48 else cfg.screenHeightDp - 100
+    Dialog(onDismissRequest = { card.back(onDismiss) }, properties = DialogProperties(
         usePlatformDefaultWidth = false, dismissOnClickOutside = false)) { ProvideHearthpaneTouchTargets {
+        if (aboveKeyboard) card.Place()
         Surface(color = p.surface, shape = RoundedCornerShape(28.dp),
             border = BorderStroke(1.dp, p.divider),
             modifier = Modifier.padding(24.dp).imePadding().widthIn(max = 880.dp)
-                .fillMaxWidth().heightIn(max = (cfg.screenHeightDp - 100).dp)) {
+                .fillMaxWidth().heightIn(max = maxHeight.dp)) {
             Column {
-                Row(Modifier.fillMaxWidth().padding(32.dp), verticalAlignment = Alignment.CenterVertically) {
+                // The field and the buttons need the room more than the title does.
+                if (!typing) Row(Modifier.fillMaxWidth().padding(32.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(title, color = p.text, fontSize = 32.sp, lineHeight = 42.sp,
                         fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                     Box(Modifier.size(68.dp).clip(RoundedCornerShape(16.dp)).background(p.surface2)
@@ -245,9 +261,12 @@ internal fun ToolsSheet(
                     }
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(p.divider))
-                Column(Modifier.weight(1f, fill = false).fillMaxWidth()
-                    .verticalScroll(rememberScrollState()).padding(32.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp), content = content)
+                CompositionLocalProvider(LocalDoneEndsTyping provides aboveKeyboard) {
+                    Column(Modifier.weight(1f, fill = false).fillMaxWidth()
+                        .then(if (aboveKeyboard) card.watching() else Modifier)
+                        .verticalScroll(rememberScrollState()).padding(if (typing) 16.dp else 32.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp), content = content)
+                }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(p.divider))
                 if (currentLayoutClass().compact) {
                     ToolsSheetFlowActions(actions)

@@ -12,7 +12,7 @@ package com.immortal.launcher
  * Calendar: a person's own ICS feed when one is set; otherwise the household feed, keeping
  * events that name them ("Maya: dentist", "dentist #maya", "[Maya] dentist") plus family events
  * that name nobody. Events naming only someone else are left out. A title starting "Private",
- * or tagged #private, is a private event: its title hides when others are near. The marker may follow a person's tag
+ * tagged #private or with a 🔒, is a private event: its title hides when others are near. The marker may follow a person's tag
  * ("Maya: Private: dentist", "[Maya] 🔒 dentist").
  *
  * Reminders live in their own store now ([ReminderStore], rules in [ReminderVisibility]).
@@ -34,6 +34,12 @@ internal object WhosThereContent {
   /** Anything that could be a name, while the household's people aren't known. */
   private const val ANY_NAME = "[\\p{L}\\p{N}][\\p{L}\\p{N} .'’]{0,29}"
   private val PRIVATE_PREFIX = Regex("^\\s*$PRIVATE_MARK[:\\-–\\s]*", RegexOption.IGNORE_CASE)
+  /**
+   * "Maya: Private: dentist", "Maya & Arjun: private - gift": a tag, then the marker with its own colon or dash. Nobody
+   * writes an ordinary title so, hence it counts whether or not those people are set up on this Portal.
+   */
+  private val PRIVATE_AFTER_ANY_TAG = Regex(
+      "^\\s*(?:\\[[^\\]]{1,60}]\\s*[:\\-–]?|[^:\\[\\]]{1,60}:)\\s*private(?:\\s*:|\\s+[\\-–]\\s)", RegexOption.IGNORE_CASE)
   private val PRIVATE_TAG = Regex("(^|\\s)#private\\b", RegexOption.IGNORE_CASE)
 
   /** True when [text] names [name] as a word, a #tag, an @mention or a [bracket] prefix. */
@@ -45,14 +51,16 @@ internal object WhosThereContent {
   }
 
   /**
-   * Marked at its start, right after the tag of one of [names], or with #private. [names] null: the people aren't known
+   * Marked at its start, right after the tag of one of [names], with a 🔒 anywhere, with #private, or unmistakably after
+   * anybody's tag ([PRIVATE_AFTER_ANY_TAG]). [names] null: the people aren't known
    * (yet), so any tag counts; a title hidden too long is better than one shown.
    */
   fun isPrivate(title: String, names: List<String>? = WhosThereStore.knownNames()): Boolean =
-      PRIVATE_PREFIX.containsMatchIn(title) || PRIVATE_TAG.containsMatchIn(title) || privateAfterPersonTag(title, names)
+      PRIVATE_PREFIX.containsMatchIn(title) || PRIVATE_TAG.containsMatchIn(title) || "🔒" in title ||
+          PRIVATE_AFTER_ANY_TAG.containsMatchIn(title) || privateAfterPersonTag(title, names)
 
   private fun privateAfterPersonTag(title: String, names: List<String>?): Boolean {
-    if (!title.contains("private", ignoreCase = true) && "🔒" !in title) return false // most titles: no pattern to build
+    if (!title.contains("private", ignoreCase = true)) return false // most titles: no pattern to build
     val known = names?.map { it.trim() }?.filter { it.isNotEmpty() }
     if (known != null && known.isEmpty()) return false
     val n = known?.joinToString("|", "(?:", ")") { Regex.escape(it) } ?: ANY_NAME

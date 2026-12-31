@@ -157,15 +157,17 @@ internal fun worldClockLine(now: Date, tz: TimeZone?, use24: Boolean, city: Stri
 
 
 /** Saves the main alarm's switch and re-arms alarms on IO; a failed save says so and shows what is saved. */
-private suspend fun toggleMainAlarm(context: Context, on: Boolean): AlarmConfig.Config =
+private suspend fun toggleMainAlarm(context: Context, on: Boolean): ShownAlarm =
     try {
-      withContext(Dispatchers.IO) { ToolsAlarmEdits.setEnabled(context.applicationContext, on) }
+      val (now, note) = withContext(Dispatchers.IO) { ToolsAlarmEdits.turn(context.applicationContext, on) }
+      if (note != null) Toast.makeText(context, note, Toast.LENGTH_LONG).show()
+      now
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
       Log.w("ImmortalAlarmWidget", "couldn't save the alarm switch", e)
-      Toast.makeText(context, "Couldn’t save the alarm. Try again.", Toast.LENGTH_SHORT).show()
-      withContext(Dispatchers.IO) { AlarmConfig.loadForScreen(context) }
+      Toast.makeText(context, ShownAlarm.saveError(e), Toast.LENGTH_LONG).show()
+      withContext(Dispatchers.IO) { ShownAlarm.of(context) }
     }
 
 /**
@@ -176,20 +178,21 @@ private suspend fun toggleMainAlarm(context: Context, on: Boolean): AlarmConfig.
 @Composable
 internal fun ImmortalAlarmWidget(modifier: Modifier = Modifier) {
   val context = androidx.compose.ui.platform.LocalContext.current
-  var cfg by remember { mutableStateOf(AlarmConfig.loadForScreen(context)) }
+  var mainAlarm by remember { mutableStateOf(ShownAlarm.of(context)) }
+  val cfg = mainAlarm.config
   var more by remember { mutableStateOf(MoreAlarms.loadForScreen(context)) }
   var use24 by remember { mutableStateOf(ImmortalSettings.use24HourClock(context)) }
   OnResume {
-    cfg = AlarmConfig.loadForScreen(context)
+    mainAlarm = ShownAlarm.of(context)
     more = MoreAlarms.loadForScreen(context)
     use24 = ImmortalSettings.use24HourClock(context)
   }
   val active = LocalApprovedLauncherPageActive.current
   DisposableEffect(context, active) {
-    val stopMain = if (active) AlarmConfig.observeSnapshot(context) { cfg = AlarmConfig.loadForScreen(context) } else null
+    val stopMain = if (active) AlarmConfig.observeSnapshot(context) { mainAlarm = ShownAlarm.of(context) } else null
     val stopMore = if (active) MoreAlarms.observe(context) { more = MoreAlarms.loadForScreen(context) } else null
     if (active) {
-      cfg = AlarmConfig.loadForScreen(context)
+      mainAlarm = ShownAlarm.of(context)
       more = MoreAlarms.loadForScreen(context)
     }
     onDispose { stopMain?.invoke(); stopMore?.invoke() }
@@ -240,7 +243,8 @@ internal fun ImmortalAlarmWidget(modifier: Modifier = Modifier) {
       }
     }
     Text(
-        facts?.let(AlarmWords::snoozed) ?: HomeAlarmSummary.caption(shown),
+        facts?.let { AlarmWords.snoozed(it) ?: AlarmWords.wontRing(it) }
+            ?: if (mainAlarm.unread) ShownAlarm.UNREAD_SHORT else HomeAlarmSummary.caption(shown),
         color = ApprovedHomePalette.Secondary,
         fontSize = 22.sp,
         lineHeight = 30.sp,
@@ -257,9 +261,9 @@ internal fun ImmortalAlarmWidget(modifier: Modifier = Modifier) {
             .semantics { contentDescription = "Alarm" }
             .toggleable(value = cfg.enabled, role = Role.Switch) {
               val on = !cfg.enabled
-              cfg = cfg.copy(enabled = on)
+              mainAlarm = ShownAlarm(cfg.copy(enabled = on), unread = false)
               // Saving re-arms every alarm through AlarmManager: off the main thread, as Tools does.
-              scope.launch { cfg = toggleMainAlarm(context, on) }
+              scope.launch { mainAlarm = toggleMainAlarm(context, on) }
             },
     ) {
       Box(

@@ -71,7 +71,8 @@ class HomeNotesTest {
   }
 
   @Test fun bylineUsesThePairingNameAndLocalTime() {
-    assertEquals("From Rohit's Pixel · 6:10 PM", HomeNoteTime.byline(note, zone))
+    assertEquals("From Rohit's Pixel · 6:10 PM", HomeNoteTime.byline(note, zone, use24 = false))
+    assertEquals("From Rohit's Pixel · 18:10", HomeNoteTime.byline(note, zone, use24 = true))
   }
 
   @Test fun placementPrefersAFreeSlotThenTheStripAndHidesInCustomize() {
@@ -132,7 +133,8 @@ class HomeNotesTest {
   @Test fun theNoteFromToolsSaysItWasLeftHereAndClearsAtFourToo() {
     val mine = left("  Dinner\n", "a")
     assertEquals("Dinner", mine.text)
-    assertEquals("Left here · 7:30 PM", HomeNoteTime.byline(mine, zone))
+    assertEquals("Left here · 7:30 PM", HomeNoteTime.byline(mine, zone, use24 = false))
+    assertEquals("Left here · 19:30", HomeNoteTime.byline(mine, zone, use24 = true))
     val notes = HomeNotes().replaceLocal(mine)
     assertEquals(notes, HomeNotes.fromJson(notes.toJson()))
     assertEquals(notes, notes.clearOvernight(at(8, 3, 59), zone))

@@ -10,9 +10,6 @@ package com.immortal.launcher
 import android.content.Context
 import java.net.HttpURLConnection
 import java.net.URL
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.asin
@@ -384,9 +381,8 @@ object IssPasses {
     return DIRS[(((a + 11.25) / 22.5).toInt()) % 16]
   }
 
-  /** Format a pass time as the device-local "h:mm a" / weekday for the UI. */
-  fun timeLabel(millis: Long): String =
-      SimpleDateFormat("EEE h:mm a", Locale.getDefault()).format(Date(millis))
+  /** A pass time for the UI: weekday and local time in the household's clock format. */
+  fun timeLabel(millis: Long, use24: Boolean): String = HouseholdClock.dayAndTime(millis, use24)
 
   // ---- SGP4 (near-Earth) -------------------------------------------------------
 

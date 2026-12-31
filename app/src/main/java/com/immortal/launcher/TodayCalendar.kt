@@ -53,6 +53,24 @@ internal data class TodayCalendarState(
   }
 }
 
+/**
+ * The card's last read. The events are already as the household may see them ([WhosThereContent.forShared]): a private
+ * title is not even kept. Which one is next, and on what day, is worked out from the clock ([at]), not here.
+ */
+internal data class TodayCalendarRead(
+    val url: String? = null,
+    val result: CalendarFeed.Result = CalendarFeed.Result(emptyList()),
+    val refreshing: Boolean = false,
+) {
+  fun at(nowMillis: Long, use24: Boolean, timeZone: TimeZone = TimeZone.getDefault(), locale: Locale = Locale.getDefault()) =
+      prepareTodayCalendarState(url, result, nowMillis, use24, timeZone, locale).copy(refreshing = refreshing)
+
+  companion object {
+    fun of(url: String, result: CalendarFeed.Result) =
+        TodayCalendarRead(url, result.copy(events = result.events.map(WhosThereContent::forShared)))
+  }
+}
+
 /** Main-thread ownership of one explicit retry; never persists or launches work itself. */
 internal class TodayCalendarRefreshGate {
   var revision by mutableIntStateOf(0)
@@ -69,7 +87,7 @@ internal class TodayCalendarRefreshGate {
     return true
   }
 
-  /** Consumed before IO, so a clock-format/lifecycle restart cannot force it twice. */
+  /** Consumed before IO, so a lifecycle restart cannot force it twice. */
   fun consume(source: String?): Boolean {
     val owned = pending(source)
     pendingSource = null
@@ -91,8 +109,10 @@ internal fun prepareTodayCalendarState(
     set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
   }
   val today = day(nowMillis)
-  val tomorrow = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }
-  val nextWeek = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 7) }
+  // Hour 0 again: where the clock changes at midnight today can begin at 1 AM.
+  fun daysOn(days: Int) = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, days); set(Calendar.HOUR_OF_DAY, 0) }
+  val tomorrow = daysOn(1)
+  val nextWeek = daysOn(7)
   val time = SimpleDateFormat(if (use24) "HH:mm" else "h:mm a", locale).apply { this.timeZone = timeZone }
   fun dateLabel(millis: Long): String {
     val date = day(millis)

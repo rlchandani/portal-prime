@@ -17,6 +17,7 @@ import org.json.JSONObject
  */
 internal object RemindersRoute : RemoteFeatureRoutes.Route {
   const val PATH = "/remote/reminders"
+  private val served = ReminderServed()
 
   override fun handle(context: Context, method: String, body: JSONObject): FleetHttpServer.Response = when (method) {
     "GET" -> RemoteFeatureRoutes.json(200, view(context))
@@ -31,7 +32,7 @@ internal object RemindersRoute : RemoteFeatureRoutes.Route {
         ?: return RemoteFeatureRoutes.json(503, RemoteFeatureRoutes.error("companion_storage_unavailable"))
     val people = WhosThereStore.householdState.value.people
     val r = ReminderStore.apply(context, ReminderStore.Source.PHONE) { s ->
-      ReminderRequests.apply(s, request, people, ChoresFeature.newId(), by, ReminderStore.clock())
+      change(s, request, people, ChoresFeature.newId(), by, ReminderStore.clock())
     }
     return when (r) {
       is ReminderResult.Ok -> RemoteFeatureRoutes.json(200, view(context))
@@ -41,12 +42,23 @@ internal object RemindersRoute : RemoteFeatureRoutes.Route {
 
   fun status(code: String): Int = when (code) {
     "unknown_reminder", "unknown_person" -> 404
-    "too_many_reminders", "duplicate_reminder" -> 409
+    "too_many_reminders", "duplicate_reminder", ReminderOps.REASSIGNED -> 409
     else -> 400
   }
 
-  private fun view(context: Context): JSONObject = ReminderRequests.view(ReminderStore.current(context),
+  private fun view(context: Context): JSONObject = answer(ReminderStore.current(context),
       WhosThereStore.householdState.value.people, HouseholdListSync.selfName(context), HouseholdKey.get(context) != null)
+
+  /** What a phone is sent; its next edit is compared with this ([change]). */
+  internal fun answer(s: ReminderState, people: List<WhosTherePerson>, portal: String, ready: Boolean): JSONObject {
+    served.remember(ReminderVisibility.shared(s, people).reminders)
+    return ReminderRequests.view(s, people, portal, ready)
+  }
+
+  /** What a phone's request makes of [s], compared with what phones were sent ([answer]). */
+  internal fun change(s: ReminderState, request: ReminderRequest, people: List<WhosTherePerson>, newId: String, by: String,
+                      nowMs: Long): ReminderResult =
+      ReminderRequests.apply(s, request, people, newId, by, nowMs, served::version)
 }
 
 /**

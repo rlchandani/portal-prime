@@ -53,8 +53,10 @@ internal fun ReminderEditSheet(existing: Reminder?, forPerson: WhosTherePerson?,
 internal class ReminderSheetCover(val why: String, val canReveal: Boolean, val hides: (draftPrivate: Boolean) -> Boolean)
 
 @Composable
-private fun ReminderSheetContent(existing: Reminder?, forPerson: WhosTherePerson?, people: List<WhosTherePerson>,
+private fun ReminderSheetContent(current: Reminder?, forPerson: WhosTherePerson?, people: List<WhosTherePerson>,
                                  cover: ReminderSheetCover?, onDismiss: () -> Unit) {
+  // As it was when the sheet opened: what the person changed is told by comparing with this.
+  val existing = remember { current }
   val context = LocalContext.current.applicationContext
   val scope = rememberCoroutineScope()
   val use24 = remember { ImmortalSettings.use24HourClock(context) }
@@ -77,11 +79,14 @@ private fun ReminderSheetContent(existing: Reminder?, forPerson: WhosTherePerson
       val r = withContext(Dispatchers.IO) {
         runCatching {
           if (existing == null) RemindersFeature.add(context, draft, RemindersFeature.creator(context, forPerson))
-          else RemindersFeature.edit(context, existing.id, draft)
+          else RemindersFeature.edit(context, existing, draft)
         }.getOrElse { ReminderResult.Refused("failed") }
       }
       busy = false
-      if (r is ReminderResult.Ok) onDismiss() else error = "Couldn’t save the reminder. Try again."
+      when (r) {
+        is ReminderResult.Ok -> onDismiss()
+        is ReminderResult.Refused -> error = ReminderSheetForm.refusal(r.code)
+      }
     }
   }
 

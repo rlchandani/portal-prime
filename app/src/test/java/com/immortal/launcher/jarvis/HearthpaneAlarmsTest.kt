@@ -35,7 +35,10 @@ class HearthpaneAlarmsTest {
     override fun all() = alarms
     /** Alarm id to the ring it skips and the one after. */
     var skips = emptyMap<Int, Pair<Long, Long>>()
-    override fun upcoming(alarm: MoreAlarms.Alarm, nowMs: Long, zone: TimeZone) = skips[alarm.id]
+    /** Alarms Android refuses. */
+    var wontRing = emptySet<Int>()
+    override fun upcoming(alarm: MoreAlarms.Alarm, nowMs: Long, zone: TimeZone) = if (alarm.id in wontRing)
+        com.immortal.launcher.AlarmSkip.Upcoming(alarm, null, null) else skips[alarm.id]
         ?.let { (skipped, next) -> com.immortal.launcher.AlarmSkip.Upcoming(alarm, skipped, next) }
         ?: super.upcoming(alarm, nowMs, zone)
     override fun save(alarm: MoreAlarms.Alarm) { saved += alarm; alarms = MoreAlarms.put(alarms, alarm) }
@@ -75,6 +78,30 @@ class HearthpaneAlarmsTest {
     assertTrue(r.toString(), r.getBoolean("ok"))
     assertEquals(MoreAlarms.Alarm(0, AlarmConfig.Config(true, 7, 0, "Alarm", emptySet())), book.saved.single())
     assertEquals("Alarm set for 7 am. Next one: tomorrow at 7 am.", r.getString("message"))
+  }
+
+  @Test fun anAlarmAndroidRefusesIsNotPromised() {
+    book.wontRing = setOf(0)
+    val r = call("action" to "set", "time" to "07:00")
+    assertFalse(r.getBoolean("ok"))
+    assertTrue(r.getString("message").startsWith("Android refused the alarm for 7 am, so it won't ring."))
+    assertNull(tool.nextSpoken())
+    assertEquals("Android refused the alarm for 7 am, so it won't ring.",
+        call("action" to "list").getString("message"))
+    book.on(1, 20, 0)
+    assertEquals("today at 8 pm", tool.nextSpoken())
+  }
+
+  @Test fun refusedAlarmsAreNotCountedAsOn() {
+    book.on(0, 7, 0)
+    book.on(1, 20, 0)
+    book.wontRing = setOf(0)
+    val r = call("action" to "list")
+    assertEquals("The alarm is on for 8 pm. Next one: today at 8 pm. Android refused the alarm for 7 am, so it won't ring.",
+        r.getString("message"))
+    assertEquals("both can still be turned off", 2, r.getJSONArray("alarms").length())
+    assertEquals("Alarm set for 9 pm. Next one: today at 9 pm. You have 2 alarms on.",
+        call("action" to "set", "time" to "21:00").getString("message"))
   }
 
   @Test fun repeatingAlarmsSayTheirDaysAndNextRing() {

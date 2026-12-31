@@ -21,7 +21,7 @@ internal object MoreAlarms {
   const val MAIN_ID = 0
   const val MAX = 5
   internal const val PREFS = "immortal_alarms_more"
-  private const val KEY = "alarms"
+  internal const val KEY = "alarms"
   private const val TAG = "ImmortalAlarm"
   private val lock = Any()
 
@@ -92,8 +92,13 @@ internal object MoreAlarms {
   fun put(alarms: List<Alarm>, alarm: Alarm): List<Alarm> =
       (alarms.filterNot { it.id == alarm.id } + alarm).sortedBy { it.id }
 
-  fun load(context: Context): List<Alarm> =
-      decode(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
+  /** The saved alarms; one the ledger keeps off ([AlarmLedger.keptOff]) is off, whatever is saved. */
+  fun load(context: Context): List<Alarm> {
+    val saved = decode(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
+    if (saved.none { it.config.enabled }) return saved
+    val off = AlarmLedgerStore.keptOff(context)
+    return if (off.isEmpty()) saved else saved.map { if (it.id in off) it.copy(config = it.config.copy(enabled = false)) else it }
+  }
 
   /** [load] for a screen: a list that can't be opened shows as empty instead of closing the app. Never arm or save from it. */
   internal fun loadForScreen(context: Context): List<Alarm> = runCatching { load(context) }
@@ -128,7 +133,7 @@ internal object MoreAlarms {
     val raw = prefs.getString(KEY, null)
     val list = raw?.let { runCatching { JSONArray(it) }.getOrNull() }
     val damaged = list == null && AlarmRepairProof.holds(context, PREFS, 1..MAX, textDamaged = raw != null)
-    if (damaged) prefs.saveAlarm { putString(KEY, encode(alarms.sortedBy { it.id })) }
+    if (damaged) write(context, alarms.sortedBy { it.id })
     damaged
   }
 
@@ -141,8 +146,23 @@ internal object MoreAlarms {
   fun edit(context: Context, always: Boolean = false, change: (List<Alarm>) -> List<Alarm>): List<Alarm> = synchronized(lock) {
     if (!always && wouldLose(context)) throw AlarmsUnreadableException()
     val next = change(load(context))
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).saveAlarm { putString(KEY, encode(next)) }
+    write(context, next)
     next
+  }
+
+  /**
+   * Under [lock]. The alarms that are on count again first ([AlarmLedgerStore.turnOn]), or a new one in the slot of one
+   * that was kept off would stay silent. If anything is refused, those are kept off as before.
+   */
+  private fun write(context: Context, alarms: List<Alarm>) {
+    val turnedOn = mutableListOf<Int>()
+    try {
+      alarms.filter { it.config.enabled }.forEach { if (AlarmLedgerStore.turnOn(context, it.id)) turnedOn += it.id }
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).saveAlarm { putString(KEY, encode(alarms)) }
+    } catch (e: AlarmNotSavedException) {
+      if (turnedOn.isNotEmpty()) AlarmLedgerStore.edit(context) { turnedOn.fold(it) { l, id -> l.turnedOff(id) } }
+      throw e
+    }
   }
 
   /** The main alarm then the others, as one list. */

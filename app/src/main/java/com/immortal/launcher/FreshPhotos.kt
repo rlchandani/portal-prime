@@ -72,12 +72,15 @@ internal data class FreshPhotoQueue(
 
 /** "New from Rohit's Pixel · just now", in the amber badge the "years ago today" memory uses. */
 internal object FreshPhotoCaption {
-  private val clock = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
+  private val clock12 = DateTimeFormatter.ofPattern(HouseholdClock.pattern(use24 = false), Locale.US)
+  private val clock24 = DateTimeFormatter.ofPattern(HouseholdClock.pattern(use24 = true), Locale.US)
   private val day = DateTimeFormatter.ofPattern("MMM d", Locale.US)
 
-  fun label(from: String, at: Long, now: Long, zone: ZoneId): String = "New from $from · ${relative(at, now, zone)}"
+  fun label(from: String, at: Long, now: Long, zone: ZoneId, use24: Boolean): String =
+      "New from $from · ${relative(at, now, zone, use24)}"
 
-  fun relative(at: Long, now: Long, zone: ZoneId): String {
+  fun relative(at: Long, now: Long, zone: ZoneId, use24: Boolean): String {
+    val clock = if (use24) clock24 else clock12
     val age = now - at
     if (age < 90_000) return "just now"
     if (age < 60 * 60_000) return "${(age + 30_000) / 60_000} min ago"

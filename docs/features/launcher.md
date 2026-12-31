@@ -24,6 +24,31 @@ and is fully navigable by remote on the [Portal TV](portal-tv.md).
 - **Chance of rain** (**Settings → Widgets → Weather**, off by default, Experimental) adds today's highest chance of
   rain beside the high and low on the Weather card, from the forecast it already has. It is set per Portal, and a card
   too small for it shows none.
+- **Weather in full** (same place, off by default, Experimental, per Portal) opens a sheet from a tap on the Weather
+  card: 7 days with their chance of rain, and the next 12 hours, from the forecast the card already has.
+- **Source and age under headlines** (**Settings → Widgets → News**, off by default, Experimental, per Portal) adds a
+  line such as "BBC · 2 h" under each headline of your own feeds on the News card. The age is left out when the feed
+  gives no date. The card lists as many headlines as before; fewer are in view at once.
+- **The coming week** (**Settings → Widgets → Calendar**, off by default, Experimental, per Portal) opens a sheet from a
+  tap on the Calendar card: the events of the next 7 days with their end time and place, from the feed the card already
+  read. Like the card it is hidden while guests are here, and it closes when a personal or Family Home appears. An event
+  marked private always shows as "Private" with only its time. Marked private means: its title starts with the word
+  "Private", also after a name ("Maya: Private: dentist"), or has a 🔒 or the tag `#private` anywhere. A calendar app's own "private" setting is not read.
+- **Tomorrow card in the evening** (**Settings → Home Screen**, off by default, Experimental, per Portal) shows a
+  "Tomorrow" card beside the greeting from 18:00 to 23:00. A tap opens tomorrow's events, the high, low and chance of
+  rain, and the first alarm that will ring (a skipped one is left out). Nothing is asked from the internet until then. The
+  X hides it for that evening. An event marked private shows only its time. The card and its sheet are gone while guests
+  are here or a personal or Family Home is up, and an open sheet
+  closes at midnight or when you leave Home. While it is open it follows a changed alarm and reads the rest again every
+  10 minutes.
+- **Later buttons on a due reminder** (**Settings → Home Screen**, off by default, Experimental, per Portal) adds
+  "In 10 min" and "In an hour" to the banner of a due reminder, wherever that banner may show the title. The new time
+  goes to every Portal and the phone, and the reminder announces itself again then by the usual rules.
+- **Reminders and birthdays in the briefing** (**Settings → Alarms & Wake**, off by default, Experimental, per
+  Portal) adds two short sections to the household's Good morning page: Home reminders due today or overdue, and birthdays
+  and other countdowns that are today or tomorrow, three of each and then how many more; today's come
+  first. The page follows changes while it is open. A person's reminders, and
+  anything marked private, never show there; nor does either section while guests are here. The spoken briefing is unchanged.
 - **Now-playing mini-player** — a compact cover-art + play/pause control that appears whenever
   something is playing on the device, sourced from the device's own media session
   (`NowPlayingHub`). It stays out of the way when nothing's playing. See
@@ -46,6 +71,14 @@ and is fully navigable by remote on the [Portal TV](portal-tv.md).
 
 Countdown events you add in [Tools → Countdowns](tools.md) also appear on the grid as chips
 (`🎂 Birthday · 12 days`).
+
+The **Countdown** widget (Experimental, under **More** in "Add a widget") shows the nearest countdown large ("in 12 days",
+"tomorrow", "today") and the next two below it when there is room. A tap opens **Settings → Widgets → Countdowns**, where
+you add and change them. It is hidden while guests are here, like the calendar, and only appears on Home when you add it.
+
+The **Question of the day** widget (Experimental, also under **More**) asks one quiz question a day. A tap shows the answer
+on this Portal only; another tap, or midnight, hides it. The 30 questions are built in, need no internet, and start again
+after 30 days. Portals in the same time zone show the same question. It only appears on Home when you add it.
 
 ## World clock
 

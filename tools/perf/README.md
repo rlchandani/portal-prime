@@ -40,7 +40,7 @@ if gfxinfo still lists no Home window after two tries) and one unmeasured warm-u
 Results: `scratch-tmp/perf-results/<timestamp>-<scenario>/result.json` (every sample, per-window
 counts, HWUI summary, memory, installs, priors, restore steps) and `result.md` (tables), raw dumps
 under `raw/`. Frame metrics follow the survey: framestats `FrameCompleted - IntendedVsync`, flags 0,
-frames > 16.7 / 32 / 60 ms, worst, p50/p90/p99 (nearest rank), janky %, sum of frames > 32 ms.
+frames > 16.7 / 32 / 60 ms, worst, p50/p90/p95/p99 (nearest rank), janky %, sum of frames > 32 ms.
 The Control Center steps also count Flags 1, as the cc-* scripts did, because after BACK every Home
 frame carries Flags 1 (its window became visible) and flags 0 alone shows an empty window.
 
@@ -67,6 +67,7 @@ python3 -I $B submit --device 2221B01C7T01C0 --scenario screensaver-pinned:galle
 | Scenario | Steps measured (per pass) | Screenshots |
 |---|---|---|
 | `home-tabs` | → Apps, → Tools, → Home via the tab bar (targets from `uiautomator dump`, located before the gfxinfo reset); 1 warm-up + 4 passes per rep | never |
+| `personal-home` | the operator test person's Home (a teen: three cards) comes in, 1.5 s; the shared Home returns, 1.5 s; 1 warm-up + 5 passes. No camera. "Who's there?" must be on; a pass where the Home did not change stops the run | never |
 | `cc-open` | fleet `open_control_center` (Map), 3 s; BACK to Home, 3 s | never |
 | `cc-switch` | Map → Alerts via the read-only "door is open" row, 3 s; BACK, 3 s; 1 warm-up + 4 passes | never |
 | `settings-open` | Settings from Home's header button, 2.5 s; BACK, 4 s | allow-listed only |

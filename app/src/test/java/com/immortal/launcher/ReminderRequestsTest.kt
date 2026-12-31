@@ -79,6 +79,74 @@ class ReminderRequestsTest {
     assertEquals("Milk!", r.reminder.title)
   }
 
+  // ---- a phone that shows an older version ----
+
+  private val shown = milk.copy(dueMs = NOW + 12_345L, seq = 3L)
+  private val putOff = shown.copy(dueMs = NOW + 600_000L, seq = 4L, by = "office")
+
+  private fun edit(now: Reminder, served: ReminderServed, title: String = shown.title, person: String? = maya.id,
+                   due: Long? = shown.dueMs, private: Boolean? = false): Reminder =
+      (ReminderRequests.apply(ReminderState(mapOf(now.id to now)), ReminderRequest.Edit(now.id, title, person, due, private, 3L),
+          people, "x", "phoneportal", NOW, served::version) as ReminderResult.Ok).reminder
+
+  private fun served(vararg sent: Reminder) = ReminderServed().apply { sent.forEach { remember(listOf(it)) } }
+
+  @Test fun aTitleFromAnOldPhoneScreenKeepsTheNewerTime() {
+    val expected = putOff.copy(title = "Oat milk", seq = 5L, by = "phoneportal")
+    assertEquals(expected, edit(putOff, served(shown), title = "Oat milk"))
+    assertEquals("its time field has no seconds", expected, edit(putOff, served(shown), title = "Oat milk", due = NOW))
+    assertEquals("private left out", expected, edit(putOff, served(shown), title = "Oat milk", private = null))
+  }
+
+  @Test fun whatThePhoneChangedIsSavedAndTheRestStays() {
+    val renamed = putOff.copy(title = "Oat milk")
+    val timed = edit(renamed, served(shown), due = NOW + 7_200_000L)
+    assertEquals("Oat milk" to NOW + 7_200_000L, timed.title to timed.dueMs)
+    assertEquals("no time", null, edit(renamed, served(shown), due = null).dueMs)
+    val moved = edit(renamed, served(shown), person = leela.id)
+    assertEquals(listOf("Oat milk", leela.id, putOff.dueMs), listOf(moved.title, moved.person, moved.dueMs))
+  }
+
+  @Test fun whenTheOldVersionCantBeToldThePhonesDraftWinsAsBefore() {
+    val twoWithThatSeq = served(shown, shown.copy(title = "Milk and eggs", by = "office"), shown)
+    for (served in listOf(served(), served(putOff), twoWithThatSeq)) {
+      val r = edit(putOff, served, title = "Oat milk")
+      assertEquals("Oat milk" to shown.dueMs, r.title to r.dueMs)
+      assertEquals(5L, r.seq)
+    }
+  }
+
+  /** Through the route's own memory: what it answers a phone is what the phone's next edit is compared with. */
+  @Test fun theRouteRemembersWhatItSentThePhone() {
+    val sent = shown.copy(id = "rroute001")
+    RemindersRoute.answer(ReminderState(mapOf(sent.id to sent)), people, "Kitchen", ready = true)
+    val now = putOff.copy(id = sent.id)
+    val r = RemindersRoute.change(ReminderState(mapOf(now.id to now)),
+        ReminderRequest.Edit(sent.id, "Oat milk", maya.id, sent.dueMs, false, sent.seq), people, "x", "phoneportal", NOW)
+    assertEquals(now.copy(title = "Oat milk", seq = 5L, by = "phoneportal"), (r as ReminderResult.Ok).reminder)
+  }
+
+  @Test fun makingItPrivateForAnOwnerItNoLongerHasIsRefused() {
+    fun hide(now: Reminder, title: String = shown.title) = ReminderRequests.apply(ReminderState(mapOf(now.id to now)),
+        ReminderRequest.Edit(now.id, title, maya.id, shown.dueMs, true, 3L), people, "x", "phoneportal", NOW, served(shown)::version)
+    val refused = ReminderResult.Refused(ReminderOps.REASSIGNED)
+    assertEquals(refused, hide(putOff.copy(person = leela.id, personName = leela.name)))
+    assertEquals(refused, hide(putOff.copy(person = null, personName = ""), title = "Oat milk"))
+    assertEquals(409, RemindersRoute.status(ReminderOps.REASSIGNED))
+    assertTrue("still hers", (hide(putOff) as ReminderResult.Ok).reminder.private)
+    assertTrue("someone else" in ReminderSheetForm.refusal(ReminderOps.REASSIGNED))
+  }
+
+  @Test fun onlyTheLatestVersionsAreKept() {
+    val served = ReminderServed(max = 2)
+    val versions = (1L..3L).map { shown.copy(seq = it) }
+    served.remember(versions)
+    assertEquals(listOf(null, versions[1], versions[2]), (1L..3L).map { served.version(shown.id, it) })
+    served.remember(listOf(versions[1])) // sent again: now the latest
+    served.remember(listOf(shown.copy(seq = 4L)))
+    assertEquals(listOf(versions[1], null), (2L..3L).map { served.version(shown.id, it) })
+  }
+
   @Test fun theViewHasNoPrivateTitlesOrIdsOnlyCounts() {
     val view = ReminderRequests.view(state, people, "Kitchen", ready = true).toString()
     for (secret in listOf(clinic.title, clinic.id, bill.title, bill.id, ReminderFixtures.gift.title)) {

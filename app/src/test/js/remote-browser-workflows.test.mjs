@@ -1833,6 +1833,26 @@ async function pendingLayoutSave({ fail = false, canonical = false } = {}) {
   return { h, finish: async () => { release(); await h.settle(); } };
 }
 
+for (const [version, errors, expected] of [
+  ['this version', ['invalid_custom_widget', 'unknown_widget_kind'], /version does not know one of the cards.*Update Hearthpane/],
+  ['an older version', ['invalid_custom_widget'], /did not accept one of the cards.*update Hearthpane/],
+  ['another fault', ['invalid_span'], /The Portal reported validation failed/],
+]) test(`a layout refused by ${version} says why and keeps the edits`, async () => {
+  const initial = { assignments: { 'com.test.app': 'Room' }, homeOrder: ['com.test.app/.Main'], gridOrder: [], gridSlots: [], widgets: [] };
+  const h = await browserHarness({ saved, routes: {
+    '/remote/layout': ({ opts, response }) => opts.method === 'POST'
+      ? response({ ok: false, error: 'validation_failed', errors }, 400)
+      : response({ ok: true, revision: 'current', widgetKinds: ['weather'], layout: initial }),
+  } });
+  h.eval('go("home","layout")');
+  await h.settle();
+  await h.input('com.test.app', 'Edited');
+  h.click('Save layout');
+  await h.settle();
+  assert.match(h.document.getElementById('notice').textContent, expected);
+  assert.equal(h.eval('layoutDraft.assignments["com.test.app"]'), 'Edited');
+});
+
 const layoutPosts = (h) => h.calls.filter((c) => c.path === '/remote/layout' && c.opts.method === 'POST');
 const layoutButton = (h, label) => h.document.body.querySelectorAll('button').find((b) => b.textContent === label);
 

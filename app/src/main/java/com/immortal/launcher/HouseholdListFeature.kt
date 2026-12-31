@@ -8,7 +8,6 @@ package com.immortal.launcher
 
 import android.content.Context
 import android.net.ConnectivityManager
-import android.net.Network
 import android.util.Log
 
 /**
@@ -17,7 +16,8 @@ import android.util.Log
  *
  * Registers `/remote/list` (phone), the `list_rev` bus signal, a default-network callback for
  * offline catch-up (event-driven; no polling), migrates the old To-do list once, and announces
- * this Portal's list so peers that changed while it was off can exchange with it.
+ * this Portal's list so peers that changed while it was off can exchange with it. The saved list is
+ * read, migrated and announced, in that order, off the main thread ([StartupLoad]).
  */
 internal object HouseholdListFeature {
   private const val TAG = "ImmortalHouseholdList"
@@ -31,20 +31,20 @@ internal object HouseholdListFeature {
     HouseholdListStore.setListener { ctx, before, after, source -> HouseholdListSync.onLocalChange(ctx, before, after, source) }
     RemoteFeatureRoutes.register(HouseholdListRoute.PATH) { ctx, method, body -> HouseholdListRoute.handle(ctx, method, body) }
     HouseholdBus.register(HouseholdListPeerAuth.SIGNAL_TYPE) { ctx, message -> HouseholdListSync.onSignal(ctx, message) }
-    HouseholdListStore.ensureLoaded(app)
-    HouseholdListStore.migrateTodosOnce(app)
-    HouseholdListStore.migrateLateTodosOnce(app)
-    watchNetwork(app)
-    HouseholdListSync.signal(app)
+    StartupLoad().run("HouseholdList", load = {
+      HouseholdListStore.ensureLoaded(app)
+      HouseholdListStore.migrateTodosOnce(app)
+      HouseholdListStore.migrateLateTodosOnce(app)
+    }, after = {
+      watchNetwork(app)
+      HouseholdListSync.signal(app)
+    })
   }
 
   private fun watchNetwork(context: Context) {
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
     runCatching {
-      cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = HouseholdListSync.onNetwork(context, true)
-        override fun onLost(network: Network) = HouseholdListSync.onNetwork(context, false)
-      })
+      cm.registerDefaultNetworkCallback(NetworkReturnsCallback { HouseholdListSync.onNetwork(context, it) })
     }.onFailure { Log.w(TAG, "network callback unavailable; offline catch-up relies on the next change", it) }
   }
 }

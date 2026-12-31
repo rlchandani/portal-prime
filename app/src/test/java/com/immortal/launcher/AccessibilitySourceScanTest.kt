@@ -121,7 +121,8 @@ class AccessibilitySourceScanTest {
   /** The widget header action and Customize legend build their names from the card (pure rules tested in AccessibilityDuplicateLabelsTest). */
   @Test fun widgetHeaderAndCustomizeLegendUseTheirCardName() {
     val ui = sources.first { it.first == "ApprovedHomeUi.kt" }.second
-    assertTrue(ui.contains("HomeRefinements.headerActionSpoken(action, title)"))
+    assertTrue("the card's title is what is said, unless the card gives a fuller one", ui.contains("spokenTitle: String = title"))
+    assertTrue(ui.contains("HomeRefinements.headerActionSpoken(action, spokenTitle)"))
     val grid = sources.first { it.first == "HomeWidgetGrid.kt" }.second
     assertTrue(grid.contains("HomeRefinements.widgetEditSpoken(label, widgetName)"))
     assertEquals(0, Regex("""ApprovedWidgetAction\("\w+", Modifier""").findAll(grid).count())

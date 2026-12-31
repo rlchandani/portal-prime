@@ -20,7 +20,7 @@ internal fun Any?.text(max: Int = 256): Boolean = this is String && length <= ma
 
 /** Strict wire preflight; native codecs deliberately tolerate and repair old on-device data. */
 internal object RemoteLayoutPolicy {
-  val kinds = setOf("weather", "world_clock", "world_clock_digital", "timers", "calendar", "alarm", "crypto", "todo", "news", "stocks", "options", "ha", "today", "quick_controls", "photo_memory", "routines", "wifi", "chores", "calls", "sports")
+  val kinds = setOf("weather", "world_clock", "world_clock_digital", "timers", "calendar", "alarm", "crypto", "todo", "news", "stocks", "options", "ha", "today", "quick_controls", "photo_memory", "routines", "wifi", "chores", "calls", "sports", "countdown", "question")
   private val packagePattern = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
   fun packageName(value: Any?): Boolean = value is String && value.length <= 200 && packagePattern.matches(value)
 
@@ -66,6 +66,8 @@ internal object RemoteLayoutPolicy {
       } else {
         val id = w.opt("customId")
         if (kind !in kinds || id !is String || !id.text(120) || id.isBlank() || !id.startsWith("$kind:") || (w.has("id") && w.opt("id").integer() != 0L) || w.optString("package").isNotEmpty() || w.optString("class").isNotEmpty()) errors += "invalid_custom_widget"
+        // Beside the code above, which older phone pages may know: most likely a card from a newer version.
+        if (kind != null && kind.isNotBlank() && kind.text(64) && kind !in kinds) errors += "unknown_widget_kind"
         "custom:$id"
       }
       if (!widgetKeys.add(key)) errors += "duplicate_widget"

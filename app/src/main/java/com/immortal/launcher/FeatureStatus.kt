@@ -137,13 +137,78 @@ object FeatureRegistry {
           stage = FeatureStage.EXPERIMENTAL,
           note = "Automated tests cover it; nobody has left a note this way on a Portal yet.")
 
+  val WEATHER_FULL =
+      FeatureStatus(
+          id = "weather_full",
+          title = "Weather in full",
+          stage = FeatureStage.EXPERIMENTAL,
+          note = "Automated tests cover it; nobody has opened it on a Portal yet.")
+
+  val NEWS_SOURCE =
+      FeatureStatus(
+          id = "news_source",
+          title = "Source and age under headlines",
+          stage = FeatureStage.EXPERIMENTAL,
+          note = "Automated tests cover it; nobody has seen it on a Portal's Home yet.")
+
+  val CALENDAR_WEEK =
+      FeatureStatus(
+          id = "calendar_week",
+          title = "The coming week",
+          stage = FeatureStage.EXPERIMENTAL,
+          note = "Automated tests cover it; nobody has opened it on a Portal yet.")
+
+  val TOMORROW_CARD =
+      FeatureStatus(
+          id = "tomorrow_card",
+          title = "Tomorrow card in the evening",
+          stage = FeatureStage.EXPERIMENTAL,
+          note = "Automated tests cover it; nobody has opened it on a Portal yet.")
+
+  val COUNTDOWN_CARD =
+      FeatureStatus(
+          id = "countdown_card",
+          title = "Countdown widget",
+          stage = FeatureStage.EXPERIMENTAL,
+          note = "Automated tests cover it; it has not been on a Portal's Home yet.")
+
+  val QUESTION_CARD =
+      FeatureStatus(
+          id = "question_card",
+          title = "Question of the day widget",
+          stage = FeatureStage.EXPERIMENTAL,
+          note = "Automated tests cover it; it has not been on a Portal's Home yet.")
+
+  val REMINDER_LATER =
+      FeatureStatus(
+          id = "reminder_later",
+          title = "Later buttons on a due reminder",
+          stage = FeatureStage.EXPERIMENTAL,
+          note = "Automated tests cover it; nobody has put a reminder off this way on a Portal yet.")
+
+  val BRIEFING_DUE =
+      FeatureStatus(
+          id = "briefing_due",
+          title = "Reminders and birthdays in the briefing",
+          stage = FeatureStage.EXPERIMENTAL,
+          note = "Automated tests cover it; nobody has seen it on a Portal's Good morning page yet.")
+
   val all: List<FeatureStatus> =
       listOf(HOME_ASSISTANT_EXTRAS, WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK, SPOKEN_ANNOUNCEMENTS, SWIPE_PHOTOS,
           PHOTO_DATE, LARGE_WEATHER, RAIN_CHANCE, WAVE_PHOTO, ROOM_PICTURE, SKIP_NEXT_RING,
-          NOTE_ON_HOME)
+          NOTE_ON_HOME,
+          WEATHER_FULL,
+          NEWS_SOURCE,
+          CALENDAR_WEEK,
+          TOMORROW_CARD,
+          COUNTDOWN_CARD,
+          REMINDER_LATER,
+          QUESTION_CARD,
+          BRIEFING_DUE)
 
   /** Not a registered switch (someone has to use, add or allow them here); their status is shown where they are found. */
-  val withoutSwitch: Set<FeatureStatus> = setOf(WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK, ROOM_PICTURE)
+  val withoutSwitch: Set<FeatureStatus> = setOf(WORLD_CLOCK_SEARCH, DIGITAL_WORLD_CLOCK, ROOM_PICTURE, COUNTDOWN_CARD,
+      QUESTION_CARD)
 
   /** Why [entries] may not ship; empty when they are fine. */
   fun problems(entries: List<FeatureStatus>): List<String> = buildList {

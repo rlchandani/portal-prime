@@ -66,6 +66,7 @@ internal object SettingsPageSections {
             section(null, block(B.SUNRISE)),
             section("Morning briefing", rows(BRIEFING, "enabled", "trigger", "speak"),
                 footer = "Quiet hours and the voice are set in Sounds."),
+            section(null, rows("briefingdue", "enabled")),
         ),
         P.NIGHT to listOf(
             section("Overnight", rows(SCREENSAVER, "overnightEnabled", "overnightStartMin", "overnightEndMin",
@@ -81,7 +82,9 @@ internal object SettingsPageSections {
             section(null, ext("Customize Home…", E.CUSTOMIZE_HOME,
                 "Touch and hold a widget on Home to move, resize or remove it.", "edit layout arrange widgets")),
             section("Layout", rows(IMMORTAL, "tileSize", "showMiniPlayer", "toolsMotion")),
+            section(null, rows("tomorrowcard", "enabled")),
             section(null, rows("noteonhome", "enabled")),
+            section(null, rows("reminderlater", "enabled")),
             section(null, block(B.QUICK_BUTTONS)),
         ),
         P.WIDGETS to listOf(
@@ -94,12 +97,14 @@ internal object SettingsPageSections {
         ),
         P.WEATHER to listOf(
             section(null, rows(IMMORTAL, "weatherUnit", "weatherWidget", "weatherRainChance")),
+            section(null, rows("weatherfull", "enabled")),
             section("Location", block(B.WEATHER_LOCATION),
                 footer = "Automatic can be off by a city or more. The location is also used for sunrise and sunset, " +
                     "ISS passes, auroras and prayer times."),
         ),
         P.CALENDAR to listOf(
             section("Feed", rows("calendar", "url")),
+            section(null, rows("calendarweek", "enabled")),
             section("Photo frame", rows("calendar", "widgetOn", "range", "size", "side")),
             section("Almanac", block(B.ALMANAC), advanced = true),
         ),
@@ -109,7 +114,10 @@ internal object SettingsPageSections {
             section(null, block(B.TODO)),
             section("Shared list", rows("householdlist", "showWho", "widgetShowsDone")),
         ),
-        P.NEWS to listOf(section(null, block(B.NEWS))),
+        P.NEWS to listOf(
+            section(null, block(B.NEWS)),
+            section(null, rows("newssource", "enabled")),
+        ),
         P.STOCKS to listOf(section(null, block(B.STOCKS))),
         P.ALPACA to listOf(section(null, block(B.ALPACA))),
         P.CRYPTO to listOf(section(null, block(B.CRYPTO))),

@@ -81,7 +81,7 @@ internal fun FreshHomePhotoBadge(fresh: FreshPhoto?, modifier: Modifier = Modifi
   fresh ?: return
   val context = LocalContext.current
   if (!ShareConfig.load(context).freshPhotoBadge) return
-  val label = FreshPhotoCaption.label(fresh.from, fresh.at, FreshPhotoStore.clock(), FreshPhotoStore.zone())
+  val label = FreshPhotoCaption.label(fresh.from, fresh.at, FreshPhotoStore.clock(), FreshPhotoStore.zone(), rememberUse24HourClock())
   Row(modifier.padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
     Box(Modifier.size(12.dp).background(FreshBadgeAmber, CircleShape))
     Text(label, color = FreshBadgeAmber, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))

@@ -1,6 +1,6 @@
 {
-  "versionCode": 394,
-  "versionName": "1.401",
+  "versionCode": 395,
+  "versionName": "1.402",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "A garage door, gate or lock set up as a plain switch now asks first too, if its name says what it is: on Home, in Home Control, on the phone and by voice (Jarvis asks on screen). No Undo moves it or turns the water on. Kids mode now refuses scenes and scripts that move a door."
+  "notes": "Times follow your 12 or 24-hour setting in more places. Private events stay hidden on shared screens. The Calendar, Today and Weather cards are right after midnight. Alarms that can't be read are reported. New: a Question of the day card, added by hand."
 }

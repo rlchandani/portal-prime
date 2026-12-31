@@ -61,16 +61,18 @@ internal data class BriefingInputs(
     /** Guest mode: these sections are left out, not shown as empty ([forGuests]). */
     val calendarHidden: Boolean = false,
     val listHidden: Boolean = false,
+    /** The household's reminders and countdowns; empty while their switch is off. Shown, never spoken. */
+    val due: BriefingDue = BriefingDue.NONE,
 ) {
   /**
-   * What a guest may see and hear: no household calendar, no shared list, nobody's personal briefing. [hides] is
-   * [GuestMode.hides]; with Guest mode off these inputs come back unchanged. Pure.
+   * What a guest may see and hear: no household calendar, no shared list, no reminders or countdowns, nobody's personal
+   * briefing. [hides] is [GuestMode.hides]; with Guest mode off these inputs come back unchanged. Pure.
    */
   fun forGuests(hides: (GuestContent) -> Boolean): BriefingInputs {
     val calendar = hides(GuestContent.CALENDAR)
     val list = hides(GuestContent.HOUSEHOLD_LIST)
     if (!calendar && !list) return this
-    return copy(personal = null, calendarHidden = calendar, listHidden = list,
+    return copy(personal = null, due = BriefingDue.NONE, calendarHidden = calendar, listHidden = list,
         events = if (calendar) BriefingPart.Ready(null) else events, listItems = if (list) emptyList() else listItems)
   }
 }
@@ -84,6 +86,8 @@ internal enum class BriefingSectionKind(val icon: String) {
   REMINDERS("todo"),
   /** Followed teams and markets (Jarvis personalization, personal briefing only). */
   INTERESTS("interest_ball"),
+  /** Birthdays and other countdowns of today and tomorrow (household briefing only). */
+  COUNTDOWNS("countdowns"),
 }
 
 /** One block of the card. [muted] lines are status copy (loading, empty, unavailable). */

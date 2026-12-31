@@ -83,7 +83,7 @@ object AlarmScheduler {
     if (now.wallMs - armed.atMs > AlarmLedger.LATE_MS || !unreadable(context, id)) return false
     Log.w(TAG, "alarm $id can't be read; it stays armed")
     val p = pi(context, armed.atMs, create = true, id = id) ?: return false
-    WakeAlarmClock.set(context, armed.atMs, p, AlarmSettingsActivity::class.java)
+    AlarmRefusals.record(id, WakeAlarmClock.set(context, armed.atMs, p, AlarmSettingsActivity::class.java))
     return true
   }
 
@@ -95,8 +95,13 @@ object AlarmScheduler {
     val kept = AlarmLedgerStore.load(context).armed.values
         .filter { it.id in MoreAlarms.MAIN_ID..MoreAlarms.MAX && unreadable(context, it.id) }
     if (kept.any { it.id == MoreAlarms.MAIN_ID }) {
-      AlarmConfig.setEnabled(context, false)
-      armMain(context)
+      try {
+        AlarmConfig.setEnabled(context, false)
+        armMain(context)
+      } catch (e: Exception) {
+        // One that can't even be opened is silenced all the same.
+        if (e is AlarmNotSavedException || silenceUnreadable(context) == null) throw e
+      }
     }
     if (kept.any { it.id != MoreAlarms.MAIN_ID }) {
       // A list that can't be read is saved as an empty one; one saved again meanwhile is not lost.
@@ -104,6 +109,18 @@ object AlarmScheduler {
       rescheduleMore(context)
     }
     return kept.map { it.atMs }
+  }
+
+  /**
+   * The household turned the main alarm off, but its settings can neither be read nor saved: it is no longer armed, nor
+   * its snooze, and the ledger keeps it off until it is turned on again. False when the ledger can't be saved either: a
+   * restart may bring it back. Null, and nothing changed, when its settings can be read.
+   */
+  internal fun silenceUnreadable(context: Context): Boolean? = synchronized(AlarmConfig.lock) {
+    if (!AlarmConfig.unreadable(context)) return@synchronized null
+    arm(context, MoreAlarms.MAIN_ID, null, now = AlarmLedgerStore.now(context))
+    cancelSnooze(context, MoreAlarms.MAIN_ID)
+    AlarmLedgerStore.saved(context) { it.turnedOff(MoreAlarms.MAIN_ID) }
   }
 
   internal fun unreadable(context: Context, id: Int): Boolean =
@@ -241,14 +258,16 @@ object AlarmScheduler {
     stored
   }
 
-  /** For each of [alarms]: the ring it skips, if any, and the next one that will be heard. */
-  internal fun upcoming(context: Context, alarms: List<MoreAlarms.Alarm> = MoreAlarms.all(context),
+  /** For each of [alarms]: the ring it skips, if any, and the next one that will be heard (none when Android refused it). */
+  internal fun upcoming(context: Context, alarms: List<MoreAlarms.Alarm> = ShownAlarm.all(context),
       nowMs: Long = System.currentTimeMillis()): List<AlarmSkip.Upcoming> {
     val skips = if (AlarmSkipConfig.load(context).enabled) AlarmSkipStore.load(context) else emptyMap()
-    if (skips.isEmpty()) return alarms.map { AlarmSkip.plain(it, nowMs) }
+    if (skips.isEmpty()) return alarms.map { heard(AlarmSkip.plain(it, nowMs)) }
     val now = AlarmLedgerStore.now(context)
-    return alarms.map { AlarmSkip.upcoming(it, skips[it.id], now) }
+    return alarms.map { heard(AlarmSkip.upcoming(it, skips[it.id], now)) }
   }
+
+  private fun heard(u: AlarmSkip.Upcoming) = if (AlarmRefusals.refused(u.alarm.id)) u.copy(nextMs = null) else u
 
   /** Under the lock [id] is armed with, so a skip and a re-arm never overlap. */
   private fun <T> locked(id: Int, block: () -> T): T =
@@ -299,12 +318,13 @@ object AlarmScheduler {
   fun recover(context: Context): Unit = recover(context) { AlarmLedgerStore.now(context) }
 
   internal fun recover(context: Context, clock: () -> AlarmLedger.Moment) {
-    // It must not stop the alarms from being armed; [SunriseScheduler.arm] leaves an unreadable light as it is.
+    // It must not stop the alarms from being armed; [SunriseScheduler.arm] keeps an unreadable light as it was armed.
+    val light = AlarmLedgerStore.load(context).armed[WakeLightState.LEDGER_ID]
     val sunrise = runCatching { SunriseConfig.load(context) }
         .onFailure { Log.w(TAG, "the sunrise light can't be read", it) }.getOrNull()
     val read = specsOn(context)
     val on = (if (repairDamaged(context, read.keys)) specsOn(context) else read) +
-        sunrise?.takeIf { it.enabled }?.let { mapOf(WakeLightState.LEDGER_ID to AlarmLedger.spec(it)) }.orEmpty()
+        lightSpec(context, sunrise, light)?.let { mapOf(WakeLightState.LEDGER_ID to it) }.orEmpty()
     val now = clock()
     var recovery = AlarmLedger.Recovery(AlarmLedger(), emptyMap(), emptySet())
     val before = AlarmLedgerStore.load(context)
@@ -320,8 +340,16 @@ object AlarmScheduler {
     val late = on.filterKeys { it in recovery.late }
     armMain(context, late[MoreAlarms.MAIN_ID], clock)
     rescheduleMore(context, late, clock)
-    SunriseScheduler.arm(context, late = WakeLightState.LEDGER_ID in recovery.late)
+    SunriseScheduler.arm(context, late = WakeLightState.LEDGER_ID in recovery.late, armed = light)
     if (recovery.ledger.missed.any { it !in before.missed }) MissedAlarms.notify(context, recovery.ledger)
+    for (name in listOf(AlarmConfig.PREFS, MoreAlarms.PREFS, SunriseConfig.PREFS)) UnreadableFiles.forgetGood(context, name)
+  }
+
+  /** The spec of the sunrise light when it is on, or when it can't be read but is [armed]; else null. */
+  private fun lightSpec(context: Context, saved: SunriseConfig.Config?, armed: AlarmLedger.Armed?): String? = when {
+    saved?.enabled == true -> AlarmLedger.spec(saved)
+    armed != null && SunriseConfig.unreadable(context) -> armed.spec
+    else -> null
   }
 
   /** Every alarm that is on, by id. Read one by one, so one that can't be read doesn't hide the others or stop the app. */
@@ -396,24 +424,29 @@ object AlarmScheduler {
     AlarmLedgerStore.edit(context) {
       it.armedFor(id, cfg?.label.orEmpty(), cfg?.let(AlarmLedger::spec).orEmpty(), at, now)
     }
-    if (at == null) return
+    if (at == null) return AlarmRefusals.record(id, null)
     val p = pi(context, at, create = true, id = id) ?: return
-    WakeAlarmClock.set(context, at, p, AlarmSettingsActivity::class.java)
+    AlarmRefusals.record(id, WakeAlarmClock.set(context, at, p, AlarmSettingsActivity::class.java))
   }
 }
 
 /** The system's alarm-clock alarm: on time even on an unplugged Portal in deep sleep, unlike the "while idle" kinds. */
 internal object WakeAlarmClock {
-  fun set(context: Context, atMs: Long, fire: PendingIntent, settings: Class<*>) {
+  /** Says how far Android took it, so that nothing is shown as on that won't ring. */
+  fun set(context: Context, atMs: Long, fire: PendingIntent, settings: Class<*>): AlarmArmed {
     val am = context.getSystemService(AlarmManager::class.java)
-    runCatching {
+    return runCatching {
       val show = PendingIntent.getActivity(context, 0, Intent(context, settings), PendingIntent.FLAG_IMMUTABLE)
       am.setAlarmClock(AlarmManager.AlarmClockInfo(atMs, show), fire)
+      AlarmArmed.ON_TIME
     }.recoverCatching {
       Log.w(TAG, "alarm clock refused; using an exact alarm", it)
       am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, fire)
-    }.recoverCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, fire) }
-        .onFailure { Log.w(TAG, "alarm not armed", it) }
+      AlarmArmed.ON_TIME
+    }.recoverCatching {
+      am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, fire)
+      AlarmArmed.MAYBE_LATE
+    }.onFailure { Log.w(TAG, "alarm not armed", it) }.getOrDefault(AlarmArmed.REFUSED)
   }
 
   private const val TAG = "ImmortalAlarm"

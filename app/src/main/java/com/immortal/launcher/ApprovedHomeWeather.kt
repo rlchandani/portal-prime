@@ -9,12 +9,14 @@ package com.immortal.launcher
 import android.os.SystemClock
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
@@ -26,16 +28,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.immortal.launcher.ui.components.OnResume
 import kotlin.math.roundToInt
+import java.util.Date
+import java.util.TimeZone
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun ApprovedHomeWeather(modifier: Modifier = Modifier) {
+internal fun ApprovedHomeWeather(modifier: Modifier = Modifier, onEnterEdit: (() -> Unit)? = null) {
   val context = LocalContext.current
   var fahrenheit by remember { mutableStateOf(ImmortalSettings.useFahrenheit(context)) }
   var mode by remember { mutableStateOf(ImmortalSettings.load(context).weatherWidget) }
   var use24Hour by remember { mutableStateOf(ImmortalSettings.use24HourClock(context)) }
   // Followed live: it can be switched from the phone or another Portal while Home is open.
   val showRain by rememberPreferenceSnapshot(ImmortalSettings.PREFS) { ImmortalSettings.load(it).weatherRainChance }
+  val full by rememberPreferenceSnapshot(WeatherFullConfig.PREFS) { WeatherFullConfig.load(it).enabled }
+  var showFull by remember { mutableStateOf(false) }
+  // Switched off from the phone while the sheet is open: it must not come back with the next switching on.
+  LaunchedEffect(full) { if (!full) showFull = false }
   OnResume {
     fahrenheit = ImmortalSettings.useFahrenheit(context)
     mode = ImmortalSettings.load(context).weatherWidget
@@ -61,12 +69,16 @@ internal fun ApprovedHomeWeather(modifier: Modifier = Modifier) {
   val hourLabels = remember(forecast, use24Hour) { forecast?.hourLabels(use24Hour).orEmpty() }
   val rain = if (showRain) RainChance.today(forecast, quarter) else null
   val scroll = rememberScrollState()
-  Column(modifier.padding(30.dp)) {
+  // The card's own click takes the hold away from the card behind it, so it passes the hold on to Customize.
+  // In Customize the card is only moved and sized.
+  val opens = full && !LocalWidgetEditing.current
+  Column(modifier.then(if (!opens) Modifier else Modifier.tvFocusable(RoundedCornerShape(24.dp), focusScale = 1f,
+      ringColor = ApprovedHomePalette.Accent, onLongClick = onEnterEdit, onLongClickLabel = "Customize Home") { showFull = true }).padding(30.dp)) {
     ApprovedHomeWidgetHeading("Weather", "weather") { context.openApprovedHomeSettings("weather") }
     Spacer(Modifier.height(22.dp))
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
       ApprovedWeatherNow(current, forecast?.days?.firstOrNull(), missingCity = "Weather unavailable",
-          rain = rain, viewportPx = { scroll.viewportSize })
+          rain = rain, viewportPx = { scroll.viewportSize }, scrolledPx = { scroll.value })
       if (mode != ImmortalSettings.WIDGET_OFF) {
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -88,32 +100,53 @@ internal fun ApprovedHomeWeather(modifier: Modifier = Modifier) {
       }
     }
   }
+  if (full && showFull) WeatherDetailsSheet(current?.city, forecast, quarter, use24Hour) { showFull = false }
 }
 
 /**
  * What a Home card shows of one weather request: the last good answer, kept through failed refreshes for at most
- * [HomeWeatherKeep.KEEP_MS]. Another place ([produceHomeWeather]) or another [unit] starts from nothing.
+ * [HomeWeatherKeep.KEEP_MS], or with [outlasts] until the next answer. Another place ([produceHomeWeather]) or another [unit] starts from nothing.
  */
 @Composable
 internal fun <T : Any> keptHomeWeather(
     unit: Any?,
     once: Boolean = false,
     leftMs: (T) -> Long? = { null },
+    outlasts: Boolean = false,
     load: suspend () -> T?,
 ): T? {
   // produceState keeps its value when only a key changes, so the unit also needs its own state.
   val kept = key(unit) {
     produceHomeWeather<HomeWeatherKeep<T>>(unit) {
       keepHomeWeather(once, nowMs = { SystemClock.elapsedRealtime() }, wait = { homeRefreshDelay(it) },
-          leftMs = leftMs, load = load)
+          leftMs = leftMs, outlasts = outlasts, load = load)
     }
   }
   return kept.value?.reading
 }
 
 /**
+ * The forecast of a card that reads it once per visit, and again when its day is over. High and low are that day's, so
+ * they go with it: nothing on the card would say that they are yesterday's.
+ */
+@Composable
+internal fun homeDayForecast(unit: Any?, load: suspend () -> Weather.Forecast?): Weather.Forecast? =
+    keptHomeWeather(unit, once = true, leftMs = { it.leftMs() }, load = load)
+
+/**
+ * Sunrise and sunset, read once per visit and again when their day is over. Yesterday's stay up until then: they differ
+ * by a minute or two. The answer is in the UTC offset of the moment it was read, so it is read anew when that changes.
+ */
+@Composable
+internal fun homeSunTimes(clock: State<Date>, load: suspend () -> Weather.SunTimes?): Weather.SunTimes? {
+  val utcOffset = rememberByMinute(clock) { TimeZone.getDefault().getOffset(it) }.value
+  return keptHomeWeather(utcOffset, once = true, leftMs = { it.leftMs() }, outlasts = true, load = load)
+}
+
+/**
  * The card's headline: temperature and sky, the place, and today's high and low, with the chance of [rain] beside them
- * when there is one and it can be seen whole in the [viewportPx] of the scrolling part around it.
+ * when there is one and it can be seen whole in the [viewportPx] of the scrolling part around it. The place is left out
+ * where that part would cut it, until it is scrolled by [scrolledPx].
  */
 @Composable
 internal fun ApprovedWeatherNow(
@@ -122,7 +155,9 @@ internal fun ApprovedWeatherNow(
     missingCity: String,
     rain: Int? = null,
     viewportPx: () -> Int = { 0 },
+    scrolledPx: () -> Int = { 0 },
 ) {
+  var placeBottomPx by remember { mutableIntStateOf(0) }
   Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Text(current?.let { "${it.temp}°" } ?: "—", color = ApprovedHomePalette.Text,
         fontSize = 94.sp, lineHeight = 100.sp, fontWeight = FontWeight.Normal,
@@ -135,12 +170,20 @@ internal fun ApprovedWeatherNow(
   }
   Text(current?.city?.ifBlank { "Weather" } ?: missingCity,
       color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 34.sp,
-      modifier = Modifier.padding(top = 18.dp))
+      // Its room stays, so the lines below don't move up and get cut instead. A message is always shown.
+      modifier = Modifier.onPlaced { placeBottomPx = it.positionInParent().y.roundToInt() + it.size.height }
+          .drawWithContent {
+            if (current == null || weatherPlaceShown(placeBottomPx, viewportPx(), scrolledPx())) drawContent()
+          }.padding(top = 18.dp))
   today?.let {
     val range = "H: ${it.hi}° · L: ${it.lo}°"
     if (rain == null) WeatherRange(range) else WeatherRangeWithRain(range, rain, viewportPx)
   }
 }
+
+/** Whether the place's name ending at [bottomPx] is drawn: not where [viewportPx] cuts it, unless scrolled there. */
+internal fun weatherPlaceShown(bottomPx: Int, viewportPx: Int, scrolledPx: Int): Boolean =
+    viewportPx <= 0 || scrolledPx > 0 || bottomPx <= viewportPx
 
 @Composable
 private fun WeatherRange(text: String, modifier: Modifier = Modifier) {

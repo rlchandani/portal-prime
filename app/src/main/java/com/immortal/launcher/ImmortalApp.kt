@@ -112,10 +112,7 @@ class ImmortalApp : Application() {
     // Arm the ambient chime / spoken-time / golden-hour alarms per the user's config.
     ChimeScheduler.reschedule(this)
 
-    // Arm the next sunrise wake-light alarm per the user's config.
-    SunriseScheduler.reschedule(this)
-
-    // Arm the wake-up alarms and bring back a pending snooze.
+    // Arm the wake-up alarms and the sunrise light, and bring back a pending snooze.
     AlarmScheduler.recover(this)
 
     // Restore kitchen timer ownership, including a due timer waking this cold process.

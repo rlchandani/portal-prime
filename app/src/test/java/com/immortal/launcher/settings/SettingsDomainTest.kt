@@ -618,6 +618,18 @@ class SettingsDomainTest {
             "AlarmSkipConfig",
             // NoteOnHomeSettings.domain (Settings › Home Screen › Show the note from Tools on Home).
             "NoteOnHomeConfig",
+            // WeatherFullSettings.domain (Settings › Widgets › Weather › Weather in full).
+            "WeatherFullConfig",
+            // NewsSourceSettings.domain (Settings › Widgets › News › Source and age under headlines).
+            "NewsSourceConfig",
+            // CalendarWeekSettings.domain (Settings › Widgets › Calendar › The coming week).
+            "CalendarWeekConfig",
+            // TomorrowCardSettings.domain (Settings › Home Screen › Tomorrow card in the evening).
+            "TomorrowCardConfig",
+            // ReminderLaterSettings.domain (Settings › Home Screen › Later buttons on a due reminder).
+            "ReminderLaterConfig",
+            // BriefingDueSettings.domain (Settings › Alarms & Wake › Reminders and birthdays in the briefing).
+            "BriefingDueConfig",
             // BriefingSettings.domain (Settings › Alarms & Wake › Morning briefing).
             "BriefingConfig",
             // DoorbellSettings.domain (Settings › Home Assistant › Doorbell).

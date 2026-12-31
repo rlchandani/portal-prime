@@ -18,6 +18,8 @@ internal data class AlarmLedger(
     val snoozes: Map<Int, Snooze> = emptyMap(),
     val ringing: Ringing? = null,
     val missed: List<Missed> = emptyList(),
+    /** Alarms (and the light) turned off while their settings couldn't be saved: off, whatever those say. */
+    val keptOff: Set<Int> = emptySet(),
 ) {
   /** One reading of both clocks. [boot] counts the device's boots; [elapsedMs] restarts at each. */
   data class Moment(val wallMs: Long, val elapsedMs: Long, val boot: Int)
@@ -61,6 +63,12 @@ internal data class AlarmLedger(
 
   /** [id] was delivered, whatever came of it: it can't be missed any more. */
   fun delivered(id: Int) = copy(armed = armed - id)
+
+  /** Turned off by the household, which only this can remember: [keptOff]. */
+  fun turnedOff(id: Int) = copy(armed = armed - id, snoozes = snoozes - id, keptOff = keptOff + id)
+
+  /** From here on its own settings count again. */
+  fun turnedOn(id: Int) = copy(keptOff = keptOff - id)
 
   /** [id]'s coming ring was skipped or given back, so it is not the one to miss. One already due stays for [recovered]. */
   fun withoutComing(id: Int, now: Moment): AlarmLedger =

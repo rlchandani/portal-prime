@@ -46,8 +46,11 @@ object NewsFeed {
   /** Greatest number of headlines we keep per feed, to bound the widget. */
   const val MAX_HEADLINES = 8
 
-  /** One parsed headline: the title and (optional) article link. */
-  data class Headline(val title: String, val link: String?)
+  /**
+   * One parsed headline: the title, the (optional) article link, and when it was published (null when the feed gives
+   * no readable date). [source] is set only for the News card's line under it ([NewsSource.named]).
+   */
+  data class Headline(val title: String, val link: String?, val publishedMs: Long? = null, val source: String? = null)
 
   /**
    * Fetch and parse headlines for a single feed [url]. Blocking — call from a background dispatcher.
@@ -109,43 +112,45 @@ object NewsFeed {
   /**
    * Parse an RSS 2.0 or Atom document into ordered headlines. Handles both `<item>` (RSS) and
    * `<entry>` (Atom) blocks; for each it extracts the `<title>` and a link (`<link>href</link>`
-   * for RSS, or an Atom `<link href="…">`). CDATA and HTML entities are decoded. Malformed input
-   * yields an empty list rather than throwing.
+   * for RSS, or an Atom `<link href="…">`), and the publication time (RSS `<pubDate>`, Atom
+   * `<published>`/`<updated>`). CDATA and HTML entities are decoded. Malformed input yields an empty
+   * list rather than throwing.
    */
   internal fun parse(xml: String): List<Headline> =
       runCatching {
             val blocks = extractBlocks(xml, "item").ifEmpty { extractBlocks(xml, "entry") }
-            blocks
+            // A sequence, so only the headlines that are kept have their link and date read.
+            blocks.asSequence()
                 .mapNotNull { block ->
                   val title = firstTag(block, "title")?.let { clean(it) }
                   if (title.isNullOrBlank()) return@mapNotNull null
-                  Headline(title = title, link = extractLink(block))
+                  Headline(title = title, link = extractLink(block), publishedMs = publishedMs(block))
                 }
                 .take(MAX_HEADLINES)
+                .toList()
           }
           .getOrDefault(emptyList())
 
   /**
-   * [parse] with each headline's publication time (RSS `<pubDate>`, Atom `<published>`/`<updated>`; null when it
-   * has none), for the News widget's topic feeds ("AI and chips · 2 h"). Pure.
+   * [parse] with each headline's publication time beside it (null when it has none), for the News widget's topic
+   * feeds ("AI and chips · 2 h"). Pure.
    */
   internal fun parseDated(xml: String?): List<Pair<Headline, Long?>> =
-      runCatching {
-            val blocks = extractBlocks(xml ?: return emptyList(), "item").ifEmpty { extractBlocks(xml, "entry") }
-            blocks.mapNotNull { block ->
-              val title = firstTag(block, "title")?.let { clean(it) }
-              if (title.isNullOrBlank()) return@mapNotNull null
-              Headline(title = title, link = extractLink(block)) to publishedMs(block)
-            }.take(MAX_HEADLINES)
-          }
-          .getOrDefault(emptyList())
+      parse(xml.orEmpty()).map { it to it.publishedMs }
+
+  /** The feed an Atom entry was copied from; its own dates are not the article's. */
+  private val SOURCE_ELEMENT =
+      Regex("<source(?:\\s[^>]*)?(?<!/)>.*?</source>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 
   private fun publishedMs(block: String): Long? {
-    val raw = (firstTag(block, "pubDate") ?: firstTag(block, "published") ?: firstTag(block, "updated"))
+    val own = block.replace(SOURCE_ELEMENT, "")
+    val raw = (firstTag(own, "pubDate") ?: firstTag(own, "published") ?: firstTag(own, "updated"))
         ?.let { clean(it) } ?: return null
+    // Milliseconds inside the catch too: a year that parses can still be too large for them.
     return runCatching { java.time.ZonedDateTime.parse(raw, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME) }
         .recoverCatching { java.time.OffsetDateTime.parse(raw).toZonedDateTime() }
-        .getOrNull()?.toInstant()?.toEpochMilli()
+        .mapCatching { it.toInstant().toEpochMilli() }
+        .getOrNull()
   }
 
   /** All inner-text spans for `<tag …>…</tag>` occurrences (handles attributes on the open tag). */
@@ -155,13 +160,7 @@ object NewsFeed {
    */
   internal fun newestPublishedMs(xml: String?): Long? = runCatching {
     val blocks = extractBlocks(xml ?: return null, "item").ifEmpty { extractBlocks(xml, "entry") }
-    blocks.mapNotNull { block ->
-      val raw = (firstTag(block, "pubDate") ?: firstTag(block, "published") ?: firstTag(block, "updated"))
-          ?.let { clean(it) } ?: return@mapNotNull null
-      runCatching { java.time.ZonedDateTime.parse(raw, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME) }
-          .recoverCatching { java.time.OffsetDateTime.parse(raw).toZonedDateTime() }
-          .getOrNull()?.toInstant()?.toEpochMilli()
-    }.maxOrNull()
+    blocks.mapNotNull(::publishedMs).maxOrNull()
   }.getOrNull()
 
   private fun extractBlocks(xml: String, tag: String): List<String> {

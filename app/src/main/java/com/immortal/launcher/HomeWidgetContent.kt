@@ -77,15 +77,15 @@ internal fun ImmortalWidgetContent(
     return
   }
   when (widget.kind) {
-    HomeWidgetStore.KIND_WEATHER -> ApprovedHomeWeather(modifier)
+    HomeWidgetStore.KIND_WEATHER -> ApprovedHomeWeather(modifier, onEnterEdit)
     HomeWidgetStore.KIND_WORLD_CLOCK -> ImmortalWorldClockWidget(modifier)
     HomeWidgetStore.KIND_WORLD_CLOCK_DIGITAL -> DigitalWorldClockWidget(modifier)
     HomeWidgetStore.KIND_TIMERS -> SharedTimersWidget(modifier)
-    HomeWidgetStore.KIND_CALENDAR -> ApprovedHomeCalendar(modifier)
+    HomeWidgetStore.KIND_CALENDAR -> ApprovedHomeCalendar(modifier, onEnterEdit)
     HomeWidgetStore.KIND_ALARM -> ImmortalAlarmWidget(modifier)
     HomeWidgetStore.KIND_CRYPTO -> ImmortalCryptoWidget(modifier, maxRows = listRows(widget.spanY))
     // The To-do kind now shows the shared household list (old To-do items merge in once).
-    HomeWidgetStore.KIND_TODO -> HouseholdListWidget(modifier, small = widget.spanY < 2)
+    HomeWidgetStore.KIND_TODO -> HouseholdListWidget(modifier)
     HomeWidgetStore.KIND_ROUTINES -> RoutinesHomeWidget(modifier)
     HomeWidgetStore.KIND_CHORES -> ChoresHomeWidget(modifier)
     HomeWidgetStore.KIND_CALLS -> CallsHomeWidget(modifier)
@@ -100,6 +100,8 @@ internal fun ImmortalWidgetContent(
     HomeWidgetStore.KIND_QUICK_CONTROLS -> QuickControlsWidget(modifier)
     HomeWidgetStore.KIND_PHOTO_MEMORY -> ApprovedHomePhoto(modifier, onEnterEdit)
     HomeWidgetStore.KIND_WIFI -> WifiHomeWidget(modifier, WifiWidgetLayout.of(widget.spanX, widget.spanY))
+    HomeWidgetStore.KIND_COUNTDOWN -> CountdownHomeWidget(modifier, onEnterEdit)
+    HomeWidgetStore.KIND_QUESTION -> QuestionHomeWidget(modifier, onEnterEdit)
     else -> UnknownImmortalWidget(widget.kind, modifier)
   }
 }
@@ -139,6 +141,7 @@ internal fun ImmortalWidgetShell(
     "news" -> "globe"
     "sports" -> "interest_ball"
     "calls" -> "phone"
+    "countdowns" -> "countdowns"
     else -> "tools"
   }
   Column(modifier = modifier.padding(30.dp)) {

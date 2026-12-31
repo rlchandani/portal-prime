@@ -15,7 +15,7 @@ import java.util.TimeZone
 internal object AlarmWatch {
   /** True while an alarm or the light is on or snoozed, or one comes due within [withinMs]. Unreadable counts as near. */
   fun near(context: Context, nowMs: Long, withinMs: Long): Boolean = runCatching {
-    ScreenOwner.waking() != null || near(MoreAlarms.all(context).map { it.config }, SunriseConfig.load(context),
+    ScreenOwner.waking() != null || near(ShownAlarm.all(context).map { it.config }, SunriseConfig.load(context),
         AlarmLedgerStore.load(context), nowMs, withinMs)
   }.onFailure { Log.w("ImmortalAlarm", "alarms unreadable; treating one as near", it) }.getOrDefault(true)
 

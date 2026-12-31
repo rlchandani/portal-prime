@@ -136,14 +136,23 @@ class WhosThereDataTest {
     val names = listOf("Maya", "Arjun")
     for (title in listOf("Maya: Private: dentist", "[Maya] 🔒 therapy", "maya - private lesson", "@Maya: private", "#maya Private: GP",
         "[Maya] Arjun: 🔒 gift")) assertTrue(title, WhosThereContent.isPrivate(title, names))
-    for (title in listOf("Dinner: private room", "Sam: Private: dentist", "Maya: book private room", "Maya's private lesson",
+    for (title in listOf("Dinner: private room", "Maya: book private room", "Maya's private lesson",
         "Mayan: private tour", "Maya: Privateer exhibition", "Maya: dentist")) assertFalse(title, WhosThereContent.isPrivate(title, names))
-    assertFalse("nobody is set up", WhosThereContent.isPrivate("Maya: Private: dentist", emptyList()))
+    assertFalse("nobody is set up", WhosThereContent.isPrivate("Maya: private lesson", emptyList()))
     assertTrue("people not read yet: hide", WhosThereContent.isPrivate("Maya: Private: dentist", null))
     assertFalse("only after a tag, even then", WhosThereContent.isPrivate("Book private room", null))
   }
 
   /** In a test process the people are never read, the state right after a start. */
+  @Test fun anUnmistakableMarkerCountsWhoeverIsSetUpHere() {
+    for (names in listOf(emptyList(), listOf("Priya"), null)) {
+      for (title in listOf("Maya: Private: dentist", "Maya & Arjun: Private: gift", "[Maya] private: GP", "Sam: PRIVATE - lunch",
+          "Maya 🔒 therapy", "Therapy 🔒")) assertTrue("$title, $names", WhosThereContent.isPrivate(title, names))
+    }
+    for (title in listOf("Dinner: private room", "Tour: private-dining hall", "Trip: Privateer: the exhibition", "Book private: no", "Dinner: at 7: private room"))
+      assertFalse(title, WhosThereContent.isPrivate(title, listOf("Maya")))
+  }
+
   @Test fun sharedScreensHideATaggedPrivateEventBeforeThePeopleAreRead() {
     assertNull(WhosThereStore.knownNames())
     val shared = WhosThereContent.forShared(CalendarFeed.Event(10L, 20L, "[Maya] 🔒 therapy", false, "Clinic"))

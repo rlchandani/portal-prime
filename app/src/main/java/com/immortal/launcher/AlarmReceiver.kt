@@ -47,7 +47,13 @@ class AlarmReceiver : BroadcastReceiver() {
     val label = intent.getStringExtra(AlarmRingActivity.EXTRA_LABEL)?.takeIf { snooze } ?: cfg.label
     // Before anything touches the screen: an ending dream must already see that the alarm owns it.
     val ring = AlarmRinging.started(id, label)
-    AlarmLedgerStore.edit(context) { it.ringStarted(id, label, AlarmLedgerStore.now(context)) }
+    // A one-time alarm has had its day, also when its settings can't take that now: they may be read again later.
+    // Not if they are newer than the ledger: it may repeat by now.
+    val overUnsaved = unread && !AlarmLedgerStore.mayBeBehind(context, if (main) AlarmConfig.PREFS else MoreAlarms.PREFS) &&
+        AlarmLedgerStore.load(context).armed[id]?.let { AlarmLedger.config(it) }?.days?.isEmpty() == true
+    AlarmLedgerStore.edit(context) {
+      (if (overUnsaved) it.turnedOff(id) else it).ringStarted(id, label, AlarmLedgerStore.now(context))
+    }
     AlarmScheduler.snoozeDelivered(context, id)
     SleepScheduler.onWakingStarted(context)
     AlarmSound.start(context) { AlarmRinging.unanswered(context.applicationContext, ring) }

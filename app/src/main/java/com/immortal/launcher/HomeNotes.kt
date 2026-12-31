@@ -144,7 +144,6 @@ internal data class HomeNotes(
 
 internal object HomeNoteTime {
   private const val CLEAR_HOUR = 4
-  private val clock = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 
   /** The next 4:00 AM strictly after [at]: notes are about today. */
   fun overnightAfter(at: Long, zone: ZoneId): Long {
@@ -154,10 +153,11 @@ internal object HomeNoteTime {
     return next.toInstant().toEpochMilli()
   }
 
-  fun clock(at: Long, zone: ZoneId): String = Instant.ofEpochMilli(at).atZone(zone).format(clock)
+  private fun clock(at: Long, zone: ZoneId, use24: Boolean): String =
+      Instant.ofEpochMilli(at).atZone(zone).format(DateTimeFormatter.ofPattern(HouseholdClock.pattern(use24), Locale.US))
 
-  fun byline(note: HomeNote, zone: ZoneId): String =
-      (if (note.isLocal) "Left here" else "From ${note.from}") + " · ${clock(note.at, zone)}"
+  fun byline(note: HomeNote, zone: ZoneId, use24: Boolean): String =
+      (if (note.isLocal) "Left here" else "From ${note.from}") + " · ${clock(note.at, zone, use24)}"
 }
 
 internal enum class HomeNotePlacement { SLOT, STRIP, HIDDEN }

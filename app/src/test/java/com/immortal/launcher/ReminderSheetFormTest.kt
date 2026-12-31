@@ -182,12 +182,64 @@ class ReminderSheetFormTest {
     assertFalse("rememberSaveable" in sheet)
   }
 
+  private fun saveOver(opened: Reminder, now: Reminder, change: (ReminderSheetForm) -> ReminderSheetForm): Reminder =
+      (ReminderOps.editChanged(ReminderState(mapOf(now.id to now)), opened, change(open(opened)).draft(opened), "kitchen", NOW)
+          as ReminderResult.Ok).reminder
+
+  @Test fun aTitleSavedAfterTheReminderWasPutOffKeepsTheNewTime() {
+    val r = saved(NOW - hour)
+    val putOff = (ReminderOps.later(ReminderState(mapOf(r.id to r)), r.id, r.dueMs!!, 600_000L, "office", NOW)
+        as ReminderResult.Ok).reminder
+    assertEquals(putOff.copy(title = "Bins and glass", seq = putOff.seq + 1, by = "kitchen"),
+        saveOver(r, putOff) { it.copy(title = "Bins and glass") })
+    assertEquals("a time picked in the sheet wins", NOW + 8 * hour, saveOver(r, putOff) { it.copy(time = "6 pm") }.dueMs)
+    assertNull("so does No time", saveOver(r, putOff) { it.withDay("No time", uk) }.dueMs)
+  }
+
+  @Test fun everythingElseChangedElsewhereStaysToo() {
+    val r = saved(NOW + hour)
+    val elsewhere = r.copy(title = "Both bins", person = arjun.id, personName = "Arjun", private = true, seq = 5L)
+    assertEquals(elsewhere.copy(dueMs = NOW + 8 * hour, seq = 6L), saveOver(r, elsewhere) { it.copy(time = "6 pm") })
+    assertTrue("still private", saveOver(r, r.copy(private = true)) { it.copy(title = "x") }.private)
+    assertTrue("the switch was about Maya, not Arjun", saveOver(r.copy(private = true), elsewhere) { it.copy(private = false) }.private)
+    assertFalse(saveOver(r.copy(private = true), r.copy(private = true)) { it.copy(private = false) }.private)
+    val leelas = saveOver(r, elsewhere.copy(private = false)) { it.withOwner("Leela", r, people) }
+    assertEquals(listOf("Both bins", leela.id, "Leela", false), listOf(leelas.title, leelas.person, leelas.personName, leelas.private))
+  }
+
+  @Test fun aTitleMadePrivateElsewhereIsNeverHandedToSomebodyElse() {
+    val r = saved(NOW + hour)
+    val secret = r.copy(title = "Maya's surprise", private = true, seq = 5L)
+    fun save(opened: Reminder, now: Reminder, change: (ReminderSheetForm) -> ReminderSheetForm) = ReminderOps.editChanged(
+        ReminderState(mapOf(now.id to now)), opened, change(open(opened)).draft(opened), "kitchen", NOW)
+    val refused = ReminderResult.Refused(ReminderOps.MADE_PRIVATE)
+    for (owner in listOf("Home (everyone)", "Leela", "Arjun")) {
+      assertEquals(owner, refused, save(r, secret) { it.withOwner(owner, r, people) })
+      assertEquals("$owner, renamed here", refused, save(r, secret) { it.withOwner(owner, r, people).copy(title = "x") })
+    }
+    // Private when it was opened too, but renamed since: the person here doesn't know the new title.
+    val before = r.copy(private = true)
+    assertEquals(refused, save(before, secret) { it.copy(private = false) })
+    assertEquals(refused, save(before, secret) { it.withOwner("Leela", before, people) })
+    // Nothing unseen: showing it is the person's own choice.
+    assertTrue(save(before, before.copy(dueMs = NOW + day)) { it.withOwner("Leela", before, people) } is ReminderResult.Ok)
+    assertTrue(save(before, secret) { it.copy(title = "Bins", private = false) } is ReminderResult.Ok)
+    assertTrue("private now" in ReminderSheetForm.refusal(ReminderOps.MADE_PRIVATE))
+    assertFalse("private" in ReminderSheetForm.refusal("failed"))
+  }
+
+  @Test fun savingAfterItWasDeletedElsewhereIsRefused() {
+    val r = saved(NOW + hour)
+    assertEquals(ReminderResult.Refused("unknown_reminder"), ReminderOps.editChanged(
+        ReminderState(mapOf(r.id to r.copy(deleted = true))), r, open(r).draft(r), "kitchen", NOW))
+  }
+
   /** The sheet itself can't be drawn here; this pins that it saves what the form hands over and nothing of its own. */
   @Test fun theSheetSavesTheFormsDraft() {
     val sheet = source("ReminderEditSheet.kt")
     assertTrue("form.save(existing, people, ReminderStore.clock(), TimeZone.getDefault())" in sheet)
     assertTrue("RemindersFeature.add(context, draft," in sheet)
-    assertTrue("RemindersFeature.edit(context, existing.id, draft)" in sheet)
+    assertTrue("RemindersFeature.edit(context, existing, draft)" in sheet)
     assertFalse("ReminderDraft(" in sheet)
     assertFalse("ownerId" in sheet)
     assertFalse("ReminderDue.dueOn" in sheet)

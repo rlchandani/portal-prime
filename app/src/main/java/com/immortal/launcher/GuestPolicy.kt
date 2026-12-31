@@ -31,6 +31,8 @@ internal object GuestPolicy {
     HomeWidgetStore.KIND_CALENDAR -> GuestContent.CALENDAR
     // Today shows the next calendar event and the list count alongside weather.
     HomeWidgetStore.KIND_TODAY -> GuestContent.CALENDAR
+    // Countdowns name people and trips, as the calendar does.
+    HomeWidgetStore.KIND_COUNTDOWN -> GuestContent.CALENDAR
     HomeWidgetStore.KIND_TODO -> GuestContent.HOUSEHOLD_LIST
     // Wi-Fi is the guest-facing join QR: it stays on Home while guests are here.
     HomeWidgetStore.KIND_WIFI -> null

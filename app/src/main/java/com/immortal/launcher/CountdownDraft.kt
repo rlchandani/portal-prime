@@ -75,6 +75,13 @@ internal data class CountdownDraft(
   /** The year typed by hand. */
   fun withYear(year: String): CountdownDraft = copy(year = year, chosenYear = year)
 
+  /** With the year this one-time date comes next, when it is over; null while it is ahead, yearly or half typed. */
+  fun nextIfOver(today: Calendar): CountdownDraft? {
+    val once = year.toIntOrNull()?.takeIf { !yearly && it >= FIRST_WHOLE_YEAR } ?: return null
+    val days = CountdownDates.daysUntil(month.toIntOrNull() ?: return null, day.toIntOrNull() ?: return null, once, today)
+    return if (days == null || days >= 0) null else comingYear(today)?.let { withYear(it) }
+  }
+
   /** [chosenYear] while the date is still ahead in it, else the year it comes next; null for a date that never comes. */
   private fun comingYear(today: Calendar): String? {
     if (comesIn(chosenYear.toIntOrNull(), today)) return chosenYear
@@ -98,6 +105,9 @@ internal data class CountdownDraft(
   fun parts(): List<String> = listOf(name, emoji, month, day, year, yearly.toString(), chosenYear)
 
   companion object {
+    /** Below this a year is still being typed: 2, 20, 202. */
+    private const val FIRST_WHOLE_YEAR = 1000
+
     /** The Add form as it first opens: a birthday, today, every year. */
     fun blank(today: Calendar) = CountdownDraft("", "🎂", (today.get(Calendar.MONTH) + 1).toString(),
         today.get(Calendar.DAY_OF_MONTH).toString(), year = "", yearly = true)

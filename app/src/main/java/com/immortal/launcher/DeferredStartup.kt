@@ -113,9 +113,11 @@ internal object DeferredStartup {
     check(Looper.myLooper() == Looper.getMainLooper()) { "DeferredStartup.arm off the main thread" }
     if (sequence != null) return
     app = application
+    val times = StartupStepTimes(System::nanoTime)
     sequence = StartupSequence(steps) { step ->
       Trace.beginSection("startup:" + step.name)
-      try { step.action() } finally { Trace.endSection() }
+      try { times.time(step.name, step.action) } finally { Trace.endSection() }
+      if (step === steps.last()) Log.i(StartupTimes.TAG, "startup_steps ${times.line()}")
     }
     application.registerActivityLifecycleCallbacks(lifecycle)
     main.postDelayed(fallback, FALLBACK_DELAY_MS)
@@ -145,6 +147,7 @@ internal object DeferredStartup {
   private fun begin() {
     if (began) return
     stopTriggers()
+    MainBlockProbe.startIfAsked(main)
     main.post(pump)
   }
 
