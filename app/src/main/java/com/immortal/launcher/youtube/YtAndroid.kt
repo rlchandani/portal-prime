@@ -11,6 +11,7 @@ import com.immortal.launcher.BuildConfig
 import com.immortal.launcher.Http
 import com.immortal.launcher.SealedFileDamagedException
 import com.immortal.launcher.SealingKeys
+import com.immortal.launcher.WaitTimes
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -58,6 +59,7 @@ object YtAndroid {
         cacheStore = YtFileCacheStore(File(root, CACHE_DIR)),
         clock = YtClock.SYSTEM,
         later = { delayMs, task -> retries.launch { delay(delayMs); task() } },
+        log = WaitTimes::log,
     )
   }
 }

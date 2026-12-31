@@ -6,6 +6,8 @@
  */
 package com.immortal.launcher.youtube
 
+import com.immortal.launcher.MonotonicMs
+import com.immortal.launcher.WaitTimes
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -50,6 +52,9 @@ class YouTubeMusicLibrary internal constructor(
     private val io: CoroutineContext = Dispatchers.IO,
     /** Runs a repeated try at the accounts file after a delay in ms ([YtAccountStore]). */
     later: (Long, suspend () -> Unit) -> Unit = { _, _ -> },
+    private val elapsedMs: () -> Long = MonotonicMs::now,
+    /** Gets one line of [WaitTimes] for each answered [playable], on [io]. */
+    private val log: (String) -> Unit = {},
 ) {
   private val configured = client.isConfigured
   private val oauth = YtOAuthApi(transport, client)
@@ -151,7 +156,10 @@ class YouTubeMusicLibrary internal constructor(
   suspend fun playable(tracks: List<YtTrack>): YtResult<List<YtTrack>> = withContext(io) {
     val accountId = usableAccountId() ?: return@withContext YtResult.NeedsSignIn
     if (tracks.isEmpty()) return@withContext YtResult.Ok(emptyList())
-    library.videoFacts(accountId, tracks.map { it.videoId }).map { facts ->
+    val ids = tracks.map { it.videoId }
+    val since = elapsedMs()
+    library.videoFacts(accountId, ids).map { facts ->
+      log(WaitTimes.playlist(tracks.size, library.factRequests(ids), elapsedMs() - since))
       tracks.mapNotNull { track ->
         facts[track.videoId]?.takeIf { it.embeddable }?.let { track.copy(durationMs = it.durationMs ?: track.durationMs) }
       }

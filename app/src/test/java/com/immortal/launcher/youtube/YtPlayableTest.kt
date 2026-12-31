@@ -55,6 +55,27 @@ class YtPlayableTest {
   /** Lets everything run that can run without another answer. */
   private suspend fun settle() = repeat(50) { yield() }
 
+  @Test fun anAnsweredListWritesOneLineOfNumbersAndAFailedOneNone() = runBlocking {
+    val server = HeldServer()
+    val lines = mutableListOf<String>()
+    var now = 1_000L
+    val lib = YouTubeMusicLibrary(client = testClient, transport = server,
+        secureStore = MemorySecureStore(storedAccounts("UC-A" to "RT-A")), cacheStore = MemoryCacheStore(),
+        clock = FakeClock(), io = EmptyCoroutineContext, elapsedMs = { now }, log = lines::add)
+    val result = async { lib.playable(songs(120)) }
+    settle()
+    now += 210
+    for (i in 0 until 3) server.answer(i)
+    assertTrue(result.await() is YtResult.Ok)
+    assertEquals(listOf("playlist_ready songs=120 requests=3 ms=210"), lines)
+
+    val failed = async { lib.playable(songs(20)) }
+    settle()
+    server.calls.last().answer.complete(YtHttpResponse(500, "{}"))
+    assertFalse(failed.await() is YtResult.Ok)
+    assertEquals("only an answer counts", 1, lines.size)
+  }
+
   @Test fun fourRequestsAreUnderWayAtOnceAndNeverMore() = runBlocking {
     val server = HeldServer()
     val lib = library(server)
