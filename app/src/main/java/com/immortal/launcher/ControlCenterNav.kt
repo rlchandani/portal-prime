@@ -70,7 +70,8 @@ internal data class CcNav(
 @Stable
 internal class CcUi(val context: Context, private val navState: MutableState<CcNav>, private val stateOf: () -> CcUiState,
                     now: () -> Long = SystemClock::uptimeMillis,
-                    private val sendConfirmed: (CcCall, String?) -> Boolean = { call, asked -> ControlCenter.send(context, call, confirmed = true, asked = asked) }) {
+                    private val sendConfirmed: (CcCall, String?) -> Boolean = { call, asked -> ControlCenter.send(context, call, confirmed = true, asked = asked) },
+                    private val houseNow: () -> CcUiState = { ControlCenter.state(context).value }) {
   /** The whole navigation; reading it in composition recomposes on ANY change (prefer the narrow reads below). */
   val nav: CcNav get() = navState.value
   private fun set(n: CcNav) { navState.value = if (n.pointing && n.highlightRoom == null) n.copy(pointing = false) else n }
@@ -197,7 +198,7 @@ internal class CcUi(val context: Context, private val navState: MutableState<CcN
    */
   fun askedAnew(e: CcEntity?, call: CcCall, asked: String?): Boolean {
     if (nav.modal?.again == true && taps.tooSoon()) return true
-    if (e == null || asked == null || asked == CcUnclear.asked(e, stateOf().sceneMembers)) return false
+    if (e == null || !CcUnclear.changed(e, asked, stateOf().sceneMembers)) return false
     modal(null)
     act(e, call)
     taps.asked()
@@ -209,12 +210,17 @@ internal class CcUi(val context: Context, private val navState: MutableState<CcN
     return true
   }
 
+  /** The engine knew of other covers before the screen did and refused: the question stays, the next tap asks anew. */
+  private fun changedSince(e: CcEntity?, asked: String?): Boolean = houseNow().let { s ->
+    e?.let { s.entity(it.id) }?.let { CcUnclear.changed(it, asked, s.sceneMembers) } == true
+  }
+
   /** Sends a confirmed call (from a modal) and closes it. [asked]: what its question was about ([CcUnclear.asked]). */
   fun confirmed(call: CcCall, asked: String? = null) {
     val e = call.entityId?.let { stateOf().entity(it) }
     if (askedAnew(e, call, asked)) return
     if (e != null && (e.domain == "scene" || e.domain == "script")) ControlCenter.runScene(context, e, confirmed = true)
-    else sendConfirmed(call, asked)
+    else if (!sendConfirmed(call, asked) && changedSince(e, asked)) return
     modal(null)
   }
 

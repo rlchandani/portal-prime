@@ -24,7 +24,10 @@ class CcUiConfirmTest {
     var drawn = house("cover.porch")
     var now = 10_000L
     val sent = ArrayList<CcCall>()
-    val ui = CcUi(PrefsPortal().context, mutableStateOf(CcNav()), { drawn }, { now }, { call, _ -> sent += call; true })
+    /** What the engine knows and does. */
+    var known = drawn
+    var takes = true
+    val ui = CcUi(PrefsPortal().context, mutableStateOf(CcNav()), { drawn }, { now }, { call, _ -> takes.also { if (it) sent += call } }, { known })
     val group get() = drawn.entity("cover.all")!!
     val open get() = CcCalls.coverOpen(group)
     fun yes() = ui.confirmed(open, (ui.openModal as CcModal.Garage).asked)
@@ -52,6 +55,28 @@ class CcUiConfirmTest {
     }
     s.yes()
     assertEquals(listOf(s.open), s.sent)
+    assertNull(s.ui.openModal)
+  }
+
+  @Test fun `refused because the engine knew of the change first, the question stays and then asks anew`() {
+    val s = Screen()
+    s.ui.act(s.group, s.open)
+    val first = s.ui.openModal
+    s.known = house("cover.porch", "cover.side")
+    s.takes = false
+    s.yes()
+    assertEquals(first, s.ui.openModal)
+    s.drawn = s.known
+    s.yes()
+    assertTrue(s.ui.openModal!!.again)
+    assertEquals(emptyList<CcCall>(), s.sent)
+  }
+
+  @Test fun `refused for another reason it closes as before`() {
+    val s = Screen()
+    s.ui.act(s.group, s.open)
+    s.takes = false
+    s.yes()
     assertNull(s.ui.openModal)
   }
 

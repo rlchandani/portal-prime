@@ -45,6 +45,9 @@ internal object CcUnclear {
   fun asked(e: CcEntity, entities: Map<String, CcEntity>): String =
       "${CcPolicy.asksEveryTime(e, entities)}:${covers(e, entities).joinToString(",") { it.id }}"
 
+  /** [before], what the question about [e] was about ([asked]), isn't what it would be about now. */
+  fun changed(e: CcEntity, before: String?, entities: Map<String, CcEntity>): Boolean = before != null && before != asked(e, entities)
+
   /** [key], one of the stored answers, is a [yes] from here. */
   fun isYes(key: String): Boolean = key.startsWith(PREFIX)
 

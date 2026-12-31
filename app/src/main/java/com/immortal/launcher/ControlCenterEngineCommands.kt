@@ -84,7 +84,7 @@ internal fun CcEngine.runScene(scene: CcEntity, confirmed: Boolean, asked: Strin
 
 /** The covers [e] moves aren't the ones the household was asked about: this isn't what it said yes to. */
 private fun CcEngine.askedOther(s: CcUiState, e: CcEntity?, asked: String?): Boolean {
-  if (e == null || asked == null || asked == CcUnclear.asked(e, s.sceneMembers)) return false
+  if (e == null || !CcUnclear.changed(e, asked, s.sceneMembers)) return false
   log.w("refused ${e.domain}: its covers changed since the question")
   return true
 }
