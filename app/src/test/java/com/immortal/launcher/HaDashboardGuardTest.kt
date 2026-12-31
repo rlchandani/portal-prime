@@ -276,6 +276,25 @@ class HaDashboardGuardTest {
     }
   }
 
+  @Test fun `a member of a kind nobody can judge keeps its group asking, though it was read`() {
+    val seen = setOf("scene.x")
+    listOf("script.x7", "button.x7", "input_button.x7", "group.x7", "automation.x7", "vacuum.x7", "lock.x7", "valve.x7",
+        "alarm_control_panel.x7").forEach { id ->
+      val hidden = haDetail(id, name = "Quiet thing")
+      listOf(group("all", "light.a", id), haDetail("cover.all", state = "closed", name = "all").copy(members = listOf(id))).forEach { g ->
+        // Directly, and in a group in the group.
+        val outer = g.copy(members = listOf("switch.inner"))
+        listOf(g to haHouse(haArea("hall", g)).copy(members = listOf(hidden)),
+            outer to haHouse(haArea("hall", outer)).copy(members = listOf(group("inner", id), hidden))).forEach { (tile, house) ->
+          listOf(Action.Tap(tile), scene("Quiet", tile.entityId), Action.AllOff("Hall", listOf(tile))).forEach {
+            assertTrue("$id $it", decide(it, house, asks, seen) is Verdict.Ask)
+            assertTrue("$id $it", decide(it, house, kids, seen) is Verdict.Refuse)
+          }
+        }
+      }
+    }
+  }
+
   @Test fun `a lamp nobody read never makes a group ask, a switch, helper, button, cover or lock does`() {
     val seen = setOf("scene.x")
     listOf(haDetail("light.all", name = "all"), haDetail("switch.all", name = "all")).forEach { d ->

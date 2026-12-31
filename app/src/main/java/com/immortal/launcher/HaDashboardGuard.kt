@@ -48,9 +48,12 @@ internal object HaDashboardGuard {
         })
       }
 
-  /** Everything that was read, with a tile or only inside a group. A `group.` always counts as something nobody knows. */
+  /**
+   * Everything that was read, with a tile or only inside a group. Of the latter only the kinds the rules can judge: a
+   * script, a button or a `group.` stays something nobody knows, and asks.
+   */
   private fun known(house: HaDashboardApi.House?): Map<String, HaDashboardApi.Detail> =
-      (house?.members.orEmpty().filter { it.domain != "group" } + house?.areas.orEmpty().flatMap { it.details }).associateBy { it.entityId }
+      (house?.members.orEmpty().filter { it.domain in JUDGED } + house?.areas.orEmpty().flatMap { it.details }).associateBy { it.entityId }
 
   /** Everything the group of switches or covers [d] moves, groups in it included; empty for any other tile. */
   private fun inside(d: HaDashboardApi.Detail, known: Map<String, HaDashboardApi.Detail>): Set<String> {
@@ -296,6 +299,8 @@ internal object HaDashboardGuard {
   /** In a group these are switched without a question, unless [guarded] says otherwise. */
   private val HARMLESS = setOf("light", "switch", "fan", "input_boolean", "media_player", "climate", "humidifier", "sensor",
       "binary_sensor", "person", "device_tracker")
+  /** Name and class of these tell whether they open something, or they are [guarded] anyway. */
+  private val JUDGED = HARMLESS + setOf("cover", "lock", "valve", "alarm_control_panel")
   private val BUTTONS = setOf("button", "input_button")
   /** So many things are named in a scene's question. */
   private const val NAMED = 3
