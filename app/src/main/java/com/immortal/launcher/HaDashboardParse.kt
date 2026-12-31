@@ -18,13 +18,14 @@ internal object HaDashboardParse {
   private const val ONOFF_MODE = "onoff"
 
   /**
-   * The rich house template's `{"areas":[…],"scenes":[…]}`. Null when the body isn't that shape
+   * The rich house template's `{"areas":[…],"scenes":[…],"members":[…]}`. Null when the body isn't that shape
    * (the caller reports it as a failed answer rather than an empty house).
    */
   fun house(body: String): HaDashboardApi.House? = runCatching {
     val root = JSONObject(body)
     val areasJson = root.optJSONArray("areas") ?: return null
-    HaDashboardApi.House(areas = objects(areasJson).map(::area), scenes = scenes(root.optJSONArray("scenes")))
+    HaDashboardApi.House(areas = objects(areasJson).map(::area), scenes = scenes(root.optJSONArray("scenes")),
+        members = details(root.optJSONArray("members")))
   }.getOrNull()
 
   /** The scenes-only template's `{"scenes":[…]}`. Null when the body isn't that shape. */
@@ -32,10 +33,13 @@ internal object HaDashboardParse {
       runCatching { JSONObject(body).optJSONArray("scenes") }.getOrNull()?.let(::scenes)
 
   private fun area(o: JSONObject): HaDashboardApi.Area {
-    val details = objects(o.optJSONArray("entities") ?: JSONArray()).map(::detail).filter { it.entityId.isNotBlank() }
+    val details = details(o.optJSONArray("entities"))
     val id = o.optString("id")
     return HaDashboardApi.Area(id, o.optString("name").ifBlank { id }, details.map { it.entityId }, details)
   }
+
+  private fun details(arr: JSONArray?): List<HaDashboardApi.Detail> =
+      objects(arr ?: JSONArray()).map(::detail).filter { it.entityId.isNotBlank() }
 
   private fun scenes(arr: JSONArray?): List<HaDashboardApi.Scene> =
       objects(arr ?: JSONArray()).mapNotNull { o ->

@@ -52,7 +52,9 @@ object HaDashboardApi {
   data class Scene(val id: String, val name: String, /** What it changes; null when HA doesn't say. */ val members: List<String>? = null)
 
   /** Everything the dashboard shows, fetched in one call. */
-  data class House(val areas: List<Area>, val scenes: List<Scene>)
+  data class House(val areas: List<Area>, val scenes: List<Scene>,
+      /** What is inside groups of covers and switches but on none of the [areas]; it gets no tile. */
+      val members: List<Detail> = emptyList())
 
   private const val DOMAINS = "^(light|switch|climate|media_player|fan|cover|lock|input_boolean|sensor|binary_sensor)\\."
   private const val NOISE =
@@ -63,17 +65,33 @@ object HaDashboardApi {
   private const val SCENES_JSON =
       """"scenes":[{% for s in states.scene %}{"id":{{ s.entity_id | tojson }},"name":{{ s.name | tojson }}{% set m = state_attr(s.entity_id,"entity_id") %}{% if m and m is not string %},"entity_id":{{ m | list | tojson }}{% endif %}}{{ "," if not loop.last }}{% endfor %}]"""
 
+  private const val GROUPS = "^(switch|cover|input_boolean|group|scene)\\."
+  /** So deep are groups in groups followed. */
+  private const val LEVELS = 4
+
+  /**
+   * The ids in `ns.next` and what is in the groups among them, without those in `ns.page`, which are in the answer
+   * already. One that doesn't exist is left out: nobody knows what it is, so it goes on asking.
+   */
+  private const val MEMBERS_JSON =
+      """{% for level in range($LEVELS) %}{% set ns.next = ns.next | select("string") | reject("in",ns.all) | unique | list %}{% set ns.all = ns.all + ns.next %}{% set ns.found = [] %}""" +
+          """{% for e in ns.next | select("match","$GROUPS") %}{% set m = state_attr(e,"entity_id") %}{% if m and m is not string %}{% set ns.found = ns.found + (m | list) %}{% endif %}{% endfor %}{% set ns.next = ns.found %}{% endfor %}""" +
+          """{% set ns.found = [] %}{% for e in ns.all | reject("in",ns.page) %}{% if states(e) != "unknown" or state_attr(e,"friendly_name") is not none %}{% set ns.found = ns.found + [e] %}{% endif %}{% endfor %}""" +
+          """"members":[{% for e in ns.found %}{"entity_id":{{ e | tojson }},"state":{{ states(e) | tojson }},"attributes":{"friendly_name":{{ (state_attr(e,"friendly_name") or e) | tojson }}""" +
+          """{% set c = state_attr(e,"device_class") %}{% if c is not none %},"device_class":{{ c | tojson }}{% endif %}""" +
+          """{% set m = state_attr(e,"entity_id") %}{% if m and m is not string %},"entity_id":{{ m | list | tojson }}{% endif %}}}{{ "," if not loop.last }}{% endfor %}]"""
+
   // area_entities() lists plain ids; keep the domains the dashboard renders and drop diagnostic
   // suffixes. Attributes are emitted only when set, so a plain light never looks dimmable.
   private val HOUSE_TEMPLATE =
-      """{"areas":[{% for a in areas() %}{% set ents = area_entities(a) | select("match","$DOMAINS") | reject("match","$NOISE") | list %}""" +
+      """{% set ns = namespace(next=[],all=[],found=[],page=[]) %}{"areas":[{% for a in areas() %}{% set ents = area_entities(a) | select("match","$DOMAINS") | reject("match","$NOISE") | list %}{% set ns.page = ns.page + ents %}""" +
           """{"id":{{ a | tojson }},"name":{{ area_name(a) | tojson }},"entities":[{% for e in ents %}""" +
           """{"entity_id":{{ e | tojson }},"state":{{ states(e) | tojson }},"attributes":{"friendly_name":{{ (state_attr(e,"friendly_name") or e) | tojson }}""" +
           """{% for k in $KEYS %}{% set v = state_attr(e,k) %}{% if v is not none %},{{ k | tojson }}:{{ v | tojson }}{% endif %}{% endfor %}""" +
           """{% set cm = state_attr(e,"supported_color_modes") %}{% if cm %},"supported_color_modes":{{ cm | list | tojson }}{% endif %}""" +
-          """{% set m = state_attr(e,"entity_id") %}{% if m and m is not string %},"entity_id":{{ m | list | tojson }}{% endif %}}}""" +
+          """{% set m = state_attr(e,"entity_id") %}{% if m and m is not string %},"entity_id":{{ m | list | tojson }}{% if e is match("$GROUPS") %}{% set ns.next = ns.next + (m | list) %}{% endif %}{% endif %}}}""" +
           """{{ "," if not loop.last }}{% endfor %}]}{{ "," if not loop.last }}{% endfor %}],""" +
-          "$SCENES_JSON}"
+          "$SCENES_JSON,$MEMBERS_JSON}"
 
   // The pre-1.327 ids-only template, kept as the fallback for installs that reject the one above.
   private const val LEGACY_AREAS_TEMPLATE = """[{% for a in areas() %}{"id":{{ a | tojson }},"name":{{ area_name(a) | tojson }},"entities":{{ area_entities(a) | select("match","^(light|switch|climate|media_player|fan|cover|lock|input_boolean)\\.") | reject("match",".*_(led|motion_sensor|occupancy|tamper|battery|rssi|consumption|voltage|current|energy|power)$") | list | tojson }}}{{ "," if not loop.last }}{% endfor %}]"""

@@ -48,8 +48,9 @@ internal object HaDashboardGuard {
         })
       }
 
+  /** Everything that was read, with a tile or only inside a group. A `group.` always counts as something nobody knows. */
   private fun known(house: HaDashboardApi.House?): Map<String, HaDashboardApi.Detail> =
-      house?.areas.orEmpty().flatMap { it.details }.associateBy { it.entityId }
+      (house?.members.orEmpty().filter { it.domain != "group" } + house?.areas.orEmpty().flatMap { it.details }).associateBy { it.entityId }
 
   /** Everything the group of switches or covers [d] moves, groups in it included; empty for any other tile. */
   private fun inside(d: HaDashboardApi.Detail, known: Map<String, HaDashboardApi.Detail>): Set<String> {

@@ -48,6 +48,16 @@ class HaDashboardParseTest {
     assertNull(members(""))
   }
 
+  @Test fun `what is only inside a group comes along beside the rooms`() {
+    val house = HaDashboardParse.house("""{"areas":[],"scenes":[],"members":[
+      {"entity_id":"cover.porch","state":"closed","attributes":{"friendly_name":"Porch","device_class":"door"}},
+      {"entity_id":"switch.inner","state":"on","attributes":{"friendly_name":"Inner","entity_id":["switch.a_power"]}},{}]}""")!!
+    assertEquals(listOf("cover.porch", "switch.inner"), house.members.map { it.entityId })
+    assertEquals("Porch" to "door", house.members[0].let { it.friendlyName to it.deviceClass })
+    assertEquals(listOf("switch.a_power"), house.members[1].members)
+    assertEquals(emptyList<HaDashboardApi.Detail>(), HaDashboardParse.house("""{"areas":[]}""")!!.members)
+  }
+
   @Test fun `a body of the wrong shape is no house, not an empty one`() {
     assertNull(HaDashboardParse.house("[]"))
     assertNull(HaDashboardParse.house("nope"))

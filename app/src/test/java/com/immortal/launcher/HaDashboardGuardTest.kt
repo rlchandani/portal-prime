@@ -251,6 +251,31 @@ class HaDashboardGuardTest {
         text(decide(Action.Tap(odd), haHouse(haArea("hall", odd, blind("closed"))), asks)))
   }
 
+  @Test fun `what the page leaves out but the group's list tells is judged by its name and class`() {
+    val seen = setOf("scene.x")
+    val shades = haDetail("cover.all", state = "closed", name = "all").copy(members = listOf("cover.x7"))
+    val plugs = group("all", "switch.desk_power", "switch.inner")
+    val inner = group("inner", "switch.panel_led")
+    fun house(g: HaDashboardApi.Detail, vararg hidden: HaDashboardApi.Detail) = haHouse(haArea("hall", g)).copy(members = hidden.toList())
+    listOf(house(shades, haDetail("cover.x7", state = "closed", cls = "shade", name = "Shade")) to shades,
+        house(plugs, haDetail("switch.desk_power", name = "Desk"), inner, haDetail("switch.panel_led", name = "Panel")) to plugs).forEach { (h, g) ->
+      listOf(Action.Tap(g), Action.AllOff("Hall", listOf(g)), scene("Quiet", g.entityId)).forEach {
+        assertEquals(Verdict.Send(it), decide(it, h, asks, seen))
+        assertEquals(Verdict.Send(it), decide(it, h, kids, seen))
+      }
+    }
+    val door = house(shades, haDetail("cover.x7", state = "closed", cls = "door", name = "Porch"))
+    assertEquals("This also opens or closes Porch.", text(decide(Action.Tap(shades), door, asks)))
+    assertTrue(decide(Action.Tap(shades), door, kids) is Verdict.Refuse)
+    assertEquals(emptyList<HaDashboardApi.Detail>(), HaDashboardGuard.visible(door, kids).areas.single().details)
+    // Still nobody's: one that isn't there, deep down too, and a group of anything.
+    assertTrue(decide(Action.Tap(plugs), house(plugs, haDetail("switch.desk_power", name = "Desk"), inner), asks) is Verdict.Ask)
+    val any = shades.copy(members = listOf("group.more"))
+    listOf(Action.Tap(any), Action.AllOff("Hall", listOf(any))).forEach {
+      assertTrue(decide(it, house(any, haDetail("group.more", name = "More")), asks) is Verdict.Ask)
+    }
+  }
+
   @Test fun `a lamp nobody read never makes a group ask, a switch, helper, button, cover or lock does`() {
     val seen = setOf("scene.x")
     listOf(haDetail("light.all", name = "all"), haDetail("switch.all", name = "all")).forEach { d ->

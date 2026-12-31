@@ -26,8 +26,8 @@ class HaDashboardFallbackTest {
   private val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
   private val scenes = """{"scenes":[{"id":"scene.movie","name":"Movie","entity_id":["light.a"]},{"id":"scene.dinner","name":"Dinner"}]}"""
 
-  /** The house [HaDashboardApi.fetchHouse] gives when the scene request is answered by [sceneAnswer] (code, body). */
-  private fun fetch(sceneAnswer: () -> Pair<Int, String>): HaResult<HaDashboardApi.House> {
+  /** The house [HaDashboardApi.fetchHouse] gives when the full template is answered by [house] and the scene request by [sceneAnswer] (code, body). */
+  private fun fetch(house: Pair<Int, String> = 400 to """{"message":"bad template"}""", sceneAnswer: () -> Pair<Int, String>): HaResult<HaDashboardApi.House> {
     val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     server.createContext("/api/") { ex ->
       val asked = ex.requestBody.use { it.readBytes().toString(Charsets.UTF_8) }
@@ -35,7 +35,7 @@ class HaDashboardFallbackTest {
       if (template.isNotEmpty()) this.asked += template
       val (code, body) = when {
         template.isEmpty() -> 200 to """{"entity_id":"light.a","state":"on","attributes":{"friendly_name":"Lamp"}}"""
-        "areas()" in template && "states.scene" in template -> 400 to """{"message":"bad template"}"""
+        "areas()" in template && "states.scene" in template -> house
         "areas()" in template -> 200 to """[{"id":"den","name":"Den","entities":["light.a"]}]"""
         else -> sceneAnswer()
       }
@@ -87,6 +87,16 @@ class HaDashboardFallbackTest {
     withScenes.forEach { assertEquals(it, true, """state_attr(s.entity_id,"entity_id")""" in it) }
     // Not every type can be written as JSON; one odd scene must not cost the page its answer.
     withScenes.forEach { assertEquals(it, true, "m is not string" in it && "m | list | tojson" in it) }
+  }
+
+  @Test fun `what is inside a group comes with the rooms, in the one request`() {
+    val body = """{"areas":[{"id":"den","name":"Den","entities":[{"entity_id":"cover.all","state":"open","attributes":{"friendly_name":"All","entity_id":["cover.x7"]}}]}],
+      "scenes":[],"members":[{"entity_id":"cover.x7","state":"open","attributes":{"friendly_name":"Shade","device_class":"shade"}}]}"""
+    val house = (fetch(house = 200 to body) { 500 to "" } as HaResult.Ok).value
+    assertEquals(1, asked.size)
+    assertEquals(true, """"members":[""" in asked.single())
+    val tap = HaDashboardSession.Action.Tap(house.areas.single().details.single())
+    assertEquals(HaDashboardGuard.Verdict.Send(tap), HaDashboardGuard.decide(tap, house, HaDashboardGuard.Rules(ControlCenterConfig.Settings())))
   }
 
   @Test fun `a refused or unreadable scene request leaves the rooms`() {
