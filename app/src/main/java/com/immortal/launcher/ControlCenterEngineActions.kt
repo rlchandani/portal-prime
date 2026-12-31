@@ -52,12 +52,19 @@ internal fun CcEngine.callResult(r: CcProtocol.Out.Result) {
     val undo = if (info.undoable) info.before?.let { CcCalls.undo(it, info.call) } else null
     lastUndo = undo
     if (undo != null && info.call.label.isNotBlank()) toast(info.call.label, undo = true) else publish()
+    if (info.undoable) dropDeadUndo()
   } else {
     if (id != null) live = live.failed(id)
     log.i("control center call ${info.call.domain}.${info.call.service} refused")
     if (info.call.service != "create") toast("Couldn't do that: ${r.error ?: "Home Assistant refused"}", error = true)
   }
   info.onResult?.invoke(r.ok, r.error)
+}
+
+/** An Undo still on screen from an earlier action goes when nothing is left for it to undo. */
+private fun CcEngine.dropDeadUndo() {
+  if (lastUndo != null || ui.toast?.undo != true) return
+  ui = ui.copy(toast = null); publish()
 }
 
 internal fun CcEngine.undoLast() {
@@ -74,10 +81,10 @@ internal fun CcEngine.startWalk(scene: CcEntity) {
   // Snapshot the members first (scene.create) so the whole scene can be undone; run once HA has it.
   val run = CcCalls.run(scene)
   val snap = CcCalls.snapshot(members, ui.entities)
-  if (snap == null) { dispatch(run, undoable = false, onResult = null); return }
+  if (snap == null) { dispatch(run, undoable = false) { _, _ -> dropDeadUndo() }; return }
   dispatch(snap, undoable = false) { ok, _ ->
     post {
-      dispatch(run, undoable = false) { ran, _ -> if (ran && ok) post { lastUndo = CcCalls.undoScene() } }
+      dispatch(run, undoable = false) { ran, _ -> if (ran && ok) post { lastUndo = CcCalls.undoScene() } else dropDeadUndo() }
     }
   }
 }

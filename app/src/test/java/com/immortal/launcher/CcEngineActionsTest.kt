@@ -129,13 +129,35 @@ class CcEngineActionsTest {
       r.reply("call_service")
       assertTrue(r.engine.runScene(r.e("scene.night"), confirmed = true)); r.sched.runDue()
       repeat(services.count { it == "create" } + 1) { r.reply("call_service") }
-      assertTrue("the lamp's Undo is still there", r.state.toast!!.undo)
+      assertEquals("the lamp's Undo stays only while it does something", "create" in services, r.state.toast?.undo == true)
       r.engine.undo(); r.sched.runDue()
       assertEquals(services, r.calls().map { it.getString("service") })
       r.calls().filter { it.getString("service") == "create" }.forEach {
         assertEquals("[\"light.kitchen\"]", it.getJSONObject("service_data").getJSONArray("snapshot_entities").toString())
       }
     }
+  }
+
+  @Test fun aLampsUndoGoesWhenTheSceneCouldNotBeStoredOrTheWaterWasShutOff() {
+    val r = CcEngineRig().apply {
+      connectLive(entities = JSONObject(CcEngineRig.ENTITIES.toString()).also { e -> e.getJSONObject("a")
+          .put("switch.water_main", JSONObject().put("s", "on").put("a", JSONObject().put("friendly_name", "Water")))
+          .put("scene.movie", JSONObject().put("s", "unknown").put("a", JSONObject().put("friendly_name", "Movie").put("entity_id", JSONArray().put("light.kitchen")))) })
+    }
+    fun lampOff() {
+      r.engine.send(CcCalls.power(r.e("light.kitchen"), false), true, null, false); r.sched.runDue()
+      r.reply("call_service")
+      assertTrue(r.state.toast!!.undo)
+    }
+    lampOff()
+    assertTrue(r.engine.runScene(r.e("scene.movie"), confirmed = true)); r.sched.runDue()
+    r.reply("call_service", ok = false, error = "no")
+    r.reply("call_service")
+    assertNull(r.state.toast)
+    lampOff()
+    assertTrue(r.engine.send(CcCalls.power(r.e("switch.water_main"), false), true, null, confirmed = true)); r.sched.runDue()
+    r.reply("call_service")
+    assertNull(r.state.toast)
   }
 
   @Test fun aNewerLocalPlanIsCopiedToHomeAssistantAndSavingStampsIt() {
