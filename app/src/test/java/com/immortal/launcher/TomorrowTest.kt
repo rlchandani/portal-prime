@@ -23,6 +23,7 @@ import java.time.ZonedDateTime
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -312,7 +313,7 @@ class TomorrowTest {
     var weather: Tomorrow.DayWeather? = null
     var eventReads = 0
     var facts = TomorrowFacts()
-    val reads = TomorrowReads({ eventReads++; events }, { weather }, { armed }, { pauses.receive() })
+    val reads = TomorrowReads({ eventReads++; events }, { weather?.let(::TomorrowForecast) }, { armed }, { pauses.receive() })
     HomeComposition().run({ facts = rememberTomorrowFacts(day, resumes, armed, reads) }) { settle ->
       settle()
       assertEquals(TomorrowFacts(failed, TomorrowForecast(null), "07:00"), facts)
@@ -338,6 +339,53 @@ class TomorrowTest {
       assertEquals("what was there stays", dentist.entries to rain, facts.events?.entries to facts.weather?.day)
       assertTrue("saved" in facts.events?.note.orEmpty())
     }
+  }
+
+  @Test fun afterAFailureTheCalendarAndTheWeatherComeBackWithTheNetwork() {
+    val dentist = Tomorrow.Events(listOf(CalendarWeek.Entry("Dentist", "09:00", null, "Dentist, 09:00")))
+    val rain = Tomorrow.DayWeather("", "High 11° · Low 1°", null, "Rain")
+    var online = false
+    val asked = mutableListOf<String>()
+    val waits = mutableListOf<Long>()
+    var facts = TomorrowFacts()
+    val reads = TomorrowReads(
+        { asked += "events"; if (online) dentist else Tomorrow.Events(emptyList(), note = "Calendar unavailable", failed = true) },
+        { asked += "weather"; if (online) TomorrowForecast(rain) else null },
+        { asked += "alarm"; "07:00" },
+        { waits += it; awaitCancellation() })
+    HomeComposition().run({ facts = rememberTomorrowFacts(day, 0, null, reads) }) { settle ->
+      settle()
+      assertEquals(listOf("alarm", "events", "weather"), asked.sorted())
+      assertEquals("the two failures wait a minute", listOf(60_000L, 60_000L, 600_000L), waits.sorted())
+
+      online = true
+      NetworkReturns.note()
+      settle()
+      assertEquals(TomorrowFacts(dentist, TomorrowForecast(rain), "07:00"), facts)
+      assertEquals("the alarm needs no network", listOf("alarm", "events", "events", "weather", "weather"), asked.sorted())
+      assertEquals("after a good answer it is calm again", listOf(600_000L, 600_000L), waits.takeLast(2))
+
+      NetworkReturns.note()
+      settle()
+      assertEquals("nothing is downloaded twice", 5, asked.size)
+    }
+  }
+
+  @Test fun aForecastWithoutTomorrowIsAnAnswerAndIsNotAskedForAgainSoon() {
+    val waits = mutableListOf<Long>()
+    var asked = 0
+    var facts = TomorrowFacts()
+    val reads = TomorrowReads({ Tomorrow.Events(emptyList()) },
+        { asked++; TomorrowLoader.forecast(forecast(ms("2026-12-20T00:00:00Z")), day) }, { "07:00" }, { waits += it; awaitCancellation() })
+    HomeComposition().run({ facts = rememberTomorrowFacts(day, 0, null, reads) }) { settle ->
+      settle()
+      assertEquals(TomorrowForecast(null), facts.weather)
+      assertEquals(listOf(600_000L, 600_000L, 600_000L), waits)
+      NetworkReturns.note()
+      settle()
+      assertEquals(1, asked)
+    }
+    assertNull("one that couldn't be read is a failure", TomorrowLoader.forecast(null, day))
   }
 
   // --- failures ---

@@ -101,7 +101,7 @@ class LargeWeatherTest {
       Mockito.mockConstruction(Handler::class.java) { h, _ ->
         Mockito.`when`(h.post(Mockito.any(Runnable::class.java))).thenAnswer { (it.arguments[0] as Runnable).run(); true }
       }.use {
-        val renderer = FaceRenderer(context, weatherFetch = { asked += "small"; "☀️ 72°" },
+        val renderer = FaceRenderer(context, weatherFetch = { asked += "small"; "☀️ 72°" }, elapsedRealtime = { 0L },
             todayFetch = { asked += "today"; Weather.parseToday(answer()) })
         try {
           fun field(name: String) = renderer.javaClass.getDeclaredField(name).apply { isAccessible = true }

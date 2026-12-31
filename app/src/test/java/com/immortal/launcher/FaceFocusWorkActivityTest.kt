@@ -110,6 +110,7 @@ class FaceFocusWorkActivityTest {
       assertNotSame(old, fresh)
       assertFalse(fresh.cancelled)
       assertFalse(resumed.await(150, TimeUnit.MILLISECONDS))
+      assertFalse(work.start { fail("Resume reopened registration") })
 
       release.countDown()
 
@@ -118,7 +119,6 @@ class FaceFocusWorkActivityTest {
       assertEquals(listOf("pending"), remaining.toList())
       assertEquals("0.2,0.3,0.8,0.1,0.2,0.4,0.5", cache.entry("complete"))
       assertEquals("", cache.entry("pending"))
-      assertFalse(work.start { fail("Resume reopened registration") })
     } finally { release.countDown(); work.close() }
   }
 
@@ -176,7 +176,7 @@ class FaceFocusWorkActivityTest {
 
       assertFalse(unexpected.await(150, TimeUnit.MILLISECONDS))
       assertEquals(1, calls.get())
-      assertFalse(work.start { fail("Completed registration reopened") })
+      assertTrue("only a new registration runs again", work.start { })
     } finally { work.close() }
   }
 

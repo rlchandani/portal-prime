@@ -56,6 +56,43 @@ class FaceRendererWeatherAdmissionTest {
     Mockito.verify(f.io, Mockito.times(2)).submit(Mockito.any(Runnable::class.java))
   }
 
+  @Test fun aFailedReadIsRepeatedSoonAndWhenTheNetworkReturnsButNotWhileHidden() {
+    val answers = arrayListOf("", "", "rain 18")
+    val context = Mockito.mock(Context::class.java)
+    Mockito.mockStatic(Looper::class.java).use { loops ->
+      loops.`when`<Looper> { Looper.getMainLooper() }.thenReturn(Mockito.mock(Looper::class.java))
+      Mockito.mockConstruction(Handler::class.java) { h, _ ->
+        Mockito.`when`(h.post(Mockito.any(Runnable::class.java))).thenAnswer { it.getArgument<Runnable>(0).run(); true }
+      }.use { handlers ->
+        val renderer = FaceRenderer(context, weatherFetch = { answers.removeAt(0) }, elapsedRealtime = { 0L })
+        try {
+          val f = Fixture(renderer, handlers.constructed().single(), visible = true)
+          Mockito.`when`(f.io.submit(Mockito.any(Runnable::class.java))).thenAnswer {
+            it.getArgument<Runnable>(0).run(); f.request
+          }
+          fun posts(): List<Pair<Runnable, Long>> = Mockito.mockingDetails(f.handler).invocations
+              .filter { it.method.name == "postDelayed" }.map { it.getArgument<Runnable>(0) to it.getArgument<Long>(1) }
+          f.refresh.run()
+          f.refresh.run()
+          assertEquals(listOf(f.refresh to 60_000L, f.refresh to 120_000L), posts())
+          NetworkReturns.note()
+          val (back, delay) = posts().last()
+          assertEquals(0L, delay)
+          back.run()
+          assertEquals("rain 18", field(renderer, "weatherText").get(renderer))
+          assertEquals(f.refresh to 30 * 60_000L, posts().last())
+          answers += ""
+          f.refresh.run()
+          renderer.setHostActive(false)
+          val before = posts().size
+          NetworkReturns.note()
+          assertEquals("hidden: nobody listens", before, posts().size)
+          assertEquals("the last reading waits for the face", "rain 18", field(renderer, "weatherText").get(renderer))
+        } finally { renderer.stop() }
+      }
+    }
+  }
+
   private class Fixture(val renderer: FaceRenderer, val handler: Handler, visible: Boolean) {
     val work = field(renderer, "work").get(renderer) as FaceRendererWorkState
     val io = Mockito.mock(ExecutorService::class.java)

@@ -52,6 +52,15 @@ class NetworkReturnsTest {
     assertEquals(listOf("reminders", "chores", "timers"), asked)
   }
 
+  @Test fun aListenerHearsEveryReturnUntilItLeaves() {
+    var heard = 0
+    val leave = NetworkReturns.listen { heard++ }
+    try { callback.onAvailable(network); callback.onLost(network); callback.onAvailable(network) } finally { leave() }
+    assertEquals(2, heard)
+    callback.onAvailable(network)
+    assertEquals(2, heard)
+  }
+
   @Test fun theInternetComingBackBehindTheSameWifiCountsOnce() {
     callback.onAvailable(network)
     callback.onCapabilitiesChanged(network, capabilities(validated = true))

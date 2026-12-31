@@ -314,7 +314,7 @@ internal fun LearnedNewsWidget(snap: InterestWidgetsHome.Snapshot, modifier: Mod
   val news by produceHomeState<NewsByFeed>(initialValue = emptyMap(), feeds) {
     while (true) {
       val read = loader.load(feeds, value) { value = it }
-      homeRefreshDelay(if (read.isEmpty()) 60_000L else 30L * 60 * 1000)
+      homeRefreshDelay(newsRefreshMs(read))
     }
   }
   val sourceTime = rememberNewsSourceTime()

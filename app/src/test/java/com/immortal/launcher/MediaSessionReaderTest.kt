@@ -7,6 +7,7 @@
 
 package com.immortal.launcher
 
+import android.graphics.Bitmap
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.PlaybackState as SessionPlaybackState
@@ -162,4 +163,26 @@ class MediaSessionReaderTest {
     assertEquals(SessionPlaybackState.STATE_PAUSED, next.playbackState!!.state)
   }
 
+  /** The player hands out a new copy of its picture for every question. */
+  @Test fun aPauseKeepsTheSameCoverObjectAndTheNextSongGetsItsOwn() {
+    fun cover(color: Int): Bitmap = Mockito.mock(Bitmap::class.java).also {
+      `when`(it.width).thenReturn(300)
+      `when`(it.height).thenReturn(300)
+      `when`(it.getPixel(Mockito.anyInt(), Mockito.anyInt())).thenReturn(color)
+    }
+    fun show(controller: MediaController, title: String, color: Int): Bitmap? {
+      val metadata = Mockito.mock(MediaMetadata::class.java)
+      val picture = cover(color)
+      `when`(metadata.getString(MediaMetadata.METADATA_KEY_TITLE)).thenReturn(title)
+      `when`(metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)).thenReturn(picture)
+      `when`(controller.metadata).thenReturn(metadata)
+      return MediaSessionReader.snapshotFrom(controller).artBitmap
+    }
+    val playing = session("com.synthetic.player", SessionPlaybackState.STATE_PLAYING)
+    val paused = session("com.synthetic.player", SessionPlaybackState.STATE_PAUSED)
+    val first = show(playing, "Cover song", 1)
+    assertNotNull(first)
+    assertSame(first, show(paused, "Cover song", 1))
+    assertNotSame(first, show(playing, "Next song", 1))
+  }
 }

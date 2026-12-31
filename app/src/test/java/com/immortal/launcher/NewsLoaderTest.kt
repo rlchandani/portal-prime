@@ -95,6 +95,19 @@ class NewsLoaderTest {
     assertEquals(5, rig.result?.size)
   }
 
+  @Test fun onlyWhenNoFeedGaveAnythingIsItReadAgainAfterAMinute() {
+    fun wait(chosen: List<NewsConfig.Feed>, failing: Set<String>): Long {
+      val rig = Rig(failing = failing)
+      rig.load(chosen)
+      rig.clock.advance(1_000)
+      return newsRefreshMs(checkNotNull(rig.result))
+    }
+    assertEquals(60_000L, wait(feeds("a", "b"), failing = setOf("a", "b")))
+    assertEquals(30 * 60_000L, wait(feeds("a", "b"), failing = setOf("a")))
+    assertEquals(30 * 60_000L, wait(feeds("a", "b"), failing = emptySet()))
+    assertEquals("none chosen", 30 * 60_000L, wait(emptyList(), failing = emptySet()))
+  }
+
   @Test fun neverMoreThanThreeFeedsAtOnce() {
     val rig = Rig()
     rig.load(feeds("a", "b", "c", "d", "e", "f", "g"))

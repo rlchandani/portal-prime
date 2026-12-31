@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -109,44 +110,55 @@ internal data class TomorrowFacts(
 
 internal data class TomorrowForecast(val day: Tomorrow.DayWeather?)
 
-/** How the sheet reads its parts; each leaves the main thread by itself. [wait] is the calm pause between two reads. */
+/** How the sheet reads its parts; each leaves the main thread by itself. [wait] is the pause between two reads. */
 internal class TomorrowReads(
     val events: suspend () -> Tomorrow.Events,
-    val weather: suspend () -> Tomorrow.DayWeather?,
+    /** Null is a failure; a forecast without tomorrow is an answer. */
+    val weather: suspend () -> TomorrowForecast?,
     val alarm: suspend () -> String,
-    val wait: suspend () -> Unit = { delay(TOMORROW_REFRESH_MS) },
+    val wait: suspend (Long) -> Unit = { delay(it) },
 )
+
+private class TomorrowRead<out T>(val shown: T, val failed: Boolean)
 
 /**
  * Each part appears when it has been read, so a slow forecast doesn't hold up the alarm. All are read again after
- * [resumes] and after each pause, which is also the retry of a failed read; what was there stays up meanwhile. The alarm
- * is read again too when another time is [armed]: it can be changed or skipped by voice or from the phone.
+ * [resumes] and every ten minutes, calendar and weather sooner after a failed read ([keepHomeCalendar]); what was there
+ * stays up meanwhile. The alarm is read again too when another time is [armed]: it can be changed or skipped by voice or
+ * from the phone.
  */
 @Composable
 internal fun rememberTomorrowFacts(day: TomorrowDay, resumes: Int, armed: Any?, reads: TomorrowReads): TomorrowFacts {
-  var facts by remember(day) { mutableStateOf(TomorrowFacts()) }
-  LaunchedEffect(day, resumes) {
-    while (true) {
-      val events = reads.events()
-      facts = facts.copy(events = Tomorrow.refreshed(facts.events, events))
-      reads.wait()
-    }
+  val events = rememberTomorrowRead<Tomorrow.Events>(day, resumes, reads.wait) { shown ->
+    val read = reads.events()
+    TomorrowRead(Tomorrow.refreshed(shown, read), read.failed)
   }
-  LaunchedEffect(day, resumes) {
-    while (true) {
-      val weather = reads.weather()
-      facts = facts.copy(weather = TomorrowForecast(weather ?: facts.weather?.day))
-      reads.wait()
-    }
+  val weather = rememberTomorrowRead<TomorrowForecast>(day, resumes, reads.wait) { shown ->
+    val read = reads.weather()
+    TomorrowRead(TomorrowForecast(read?.day ?: shown?.day), failed = read == null)
   }
+  var alarm by remember(day) { mutableStateOf<String?>(null) }
   LaunchedEffect(day, resumes, armed) {
     while (true) {
-      val alarm = reads.alarm()
-      facts = facts.copy(alarm = alarm)
-      reads.wait()
+      alarm = reads.alarm()
+      reads.wait(TOMORROW_REFRESH_MS)
     }
   }
-  return facts
+  return TomorrowFacts(events, weather, alarm)
+}
+
+/** What [read] last gave to show, null before the first answer. [read] is told what is shown now. */
+@Composable
+private fun <T : Any> rememberTomorrowRead(day: TomorrowDay, resumes: Int, wait: suspend (Long) -> Unit,
+                                           read: suspend (shown: T?) -> TomorrowRead<T>): T? {
+  val last = remember(day) { mutableStateOf<TomorrowRead<T>?>(null) }
+  LaunchedEffect(day, resumes) {
+    last.keepHomeCalendar(HomeCalendarPace(), nowMs = { SystemClock.elapsedRealtime() },
+        failed = { it?.failed == true }, reading = { it }, wait = wait, refreshMs = TOMORROW_REFRESH_MS) {
+      read(last.value?.shown)
+    }
+  }
+  return last.value?.shown
 }
 
 @Composable

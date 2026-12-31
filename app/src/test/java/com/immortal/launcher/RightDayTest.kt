@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import java.time.ZonedDateTime
 import java.util.Calendar
@@ -84,6 +85,58 @@ class RightDayTest {
     assertEquals("Maya" to listOf("Maya's"), drawn.last { it.first == "Maya" })
     assertEquals("Arjun" to listOf("Arjun's"), drawn.last())
     assertTrue("$drawn", drawn.none { (name, titles) -> titles.any { !it.startsWith(name) } })
+  }
+
+  @Test fun afterAFailedDownloadAPersonsDayComesBackWithTheNetwork() {
+    val clock = mutableStateOf(Date(ms("2026-12-30T12:00:00Z")))
+    val film = day(event("Film", "2026-12-30T20:00:00Z", "2026-12-30T22:00:00Z"))
+    var online = false
+    var downloads = 0
+    var shown = DayData(emptyList(), null, false)
+    HomeComposition().run({
+      shown = rememberDayNow(clock, maya, listOf(maya)) { downloads++; if (online) film else DayData(emptyList(), film.source, true) }
+    }) { settle ->
+      settle()
+      assertEquals("not again at once", 1, downloads)
+      assertTrue(shown.unavailable)
+      online = true
+      NetworkReturns.note()
+      settle()
+      assertEquals(2, downloads)
+      assertEquals(film, shown)
+      NetworkReturns.note()
+      settle()
+      assertEquals("nothing is downloaded twice", 2, downloads)
+    }
+  }
+
+  @Test fun aNewVisitToAPersonsHomeAsksAgainAMinuteAfterAFailureAndAQuarterAfterAGoodDay() {
+    val clock = mutableStateOf(Date(ms("2026-12-30T12:00:00Z")))
+    val active = mutableStateOf(true)
+    var online = false
+    var downloads = 0
+    val home = HomeComposition()
+    home.run({
+      CompositionLocalProvider(LocalApprovedLauncherPageActive provides active.value) {
+        rememberDayNow(clock, maya, listOf(maya)) { downloads++; DayData(emptyList(), "https://example.test/calendar.ics", !online) }
+      }
+    }) { settle ->
+      suspend fun downloadsAfterAVisitAt(elapsedMs: Long): Int {
+        active.value = false
+        settle()
+        home.elapsed = elapsedMs
+        active.value = true
+        settle()
+        return downloads
+      }
+      settle()
+      assertEquals(1, downloads)
+      assertEquals(1, downloadsAfterAVisitAt(59_000L))
+      online = true
+      assertEquals(2, downloadsAfterAVisitAt(60_000L))
+      assertEquals(2, downloadsAfterAVisitAt(60_000L + 14 * 60_000L))
+      assertEquals(3, downloadsAfterAVisitAt(60_000L + 15 * 60_000L))
+    }
   }
 
   @Test fun allDayEventsChangePlacesExactlyAtMidnight() {

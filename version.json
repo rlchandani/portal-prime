@@ -1,6 +1,6 @@
 {
-  "versionCode": 396,
-  "versionName": "1.403",
+  "versionCode": 397,
+  "versionName": "1.404",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Alarms, the night and the sleep timer no longer end a call. Timers, reminders and chores agree again after an outage. Damaged files keep what can still be read. Home shows all phone notes. Missed calls say which day. Routines fit the small Portal."
+  "notes": "After a power cut or a Wi-Fi outage your own photos, the calendar and the weather are back within minutes. Timers wait for the right clock: none is lost and none rings hours late. A wrong clock no longer moves shared photos to the trash."
 }

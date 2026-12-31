@@ -34,6 +34,7 @@ import android.widget.TextView
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import kotlin.math.abs
@@ -310,6 +311,9 @@ class FaceRenderer(
     val token = work.token() ?: return
     drawn?.resume()
     clockFace?.setHostActive(true)
+    TimerStore.addListener(timerChanged)
+    timerStale = true
+    shownMeta = null
     tick.run()
     refreshWeather.run()
     if (stopPlaceWatch == null) stopPlaceWatch = Weather.observePlace {
@@ -357,8 +361,10 @@ class FaceRenderer(
     batteryReceiver = null
     batteryStatus = -1 to false
     if (oldBatteryReceiver != null) runCatching { context.unregisterReceiver(oldBatteryReceiver) }
+    TimerStore.removeListener(timerChanged)
     stopPlaceWatch?.invoke()
     stopPlaceWatch = null
+    frameWeather.end()
     ui.removeCallbacksAndMessages(null)
     npListener?.let { NowPlayingHub.removeListener(it) }
     npListener = null
@@ -1028,6 +1034,19 @@ class FaceRenderer(
   }
 
   // --- periodic loops ---------------------------------------------------------
+  /** All that the date, battery and weather lines are made of. While it is the same they need no look. */
+  private data class MetaInputs(
+      val minute: Long, val zone: TimeZone, val locale: Locale, val face: Face, val battery: Pair<Int, Boolean>?,
+      val weather: String, val today: Weather.Today?, val grid: LayoutClass?, val widthPx: Int,
+  )
+  private var shownMeta: MetaInputs? = null
+
+  private var timer = TimerStore.State()
+  private var timerMinute = Long.MIN_VALUE
+  /** The kitchen timer was changed since [timer] was read; set from any thread. */
+  @Volatile private var timerStale = true
+  private val timerChanged: () -> Unit = { timerStale = true }
+
   private val tick =
       object : Runnable {
         override fun run() {
@@ -1035,48 +1054,15 @@ class FaceRenderer(
           val now = Date()
           blinkOn = !blinkOn
           clockFace?.update(now, blinkOn)
-          if (face.clock.showDate)
-              dateView?.setMetadataText(face.clock.dateFormat.format(now))
-          if (batteryView != null) {
-            val (pct, charging) = batteryInfo()
-            val hasBattery = pct >= 0
-            batteryView?.setMetadataText(if (hasBattery) (if (charging) "$pct% ⚡" else "$pct%") else "")
-            batteryView?.visibility = if (hasBattery) View.VISIBLE else View.GONE
-            batteryDivider?.visibility = if (hasBattery) View.VISIBLE else View.GONE
+          val minute = Math.floorDiv(now.time, 60_000L)
+          val inputs = MetaInputs(minute, TimeZone.getDefault(), Locale.getDefault(), face,
+              if (batteryView != null) batteryInfo() else null, weatherText, weatherToday, gridClass,
+              if (weatherRangeView != null) context.resources.displayMetrics.widthPixels else 0)
+          if (inputs != shownMeta) {
+            shownMeta = inputs
+            showMeta(inputs, now)
           }
-          val hasWeather = weatherText.isNotBlank()
-          weatherView?.setMetadataText(weatherText)
-          weatherView?.visibility = if (hasWeather) View.VISIBLE else View.GONE
-          weatherDivider?.visibility = if (hasWeather) View.VISIBLE else View.GONE
-          weatherRangeView?.let { view ->
-            val range = LargeWeather.range(weatherToday, now.time)
-            view.setMetadataText(range.orEmpty())
-            view.visibility = if (hasWeather && range != null) View.VISIBLE else View.GONE
-            fitLargeWeather()
-          }
-          // Shared countdown timer: show "M:SS" while running, the alarm banner while ringing.
-          // A household timer ([SharedTimers]) counts down here too; its "Timer done" card is an overlay.
-          val timerState = TimerStore.load(context)
-          val sharedRemaining = SharedTimerMerge.display(SharedTimers.timers.value, now.time)
-              .firstOrNull { it.state == SharedTimerState.RUNNING }?.remaining(now.time) ?: 0L
-          val timerRemaining = timerState.remaining(now.time).takeIf { it > 0L } ?: sharedRemaining
-          if (timerRemaining > 0L && !timerState.ringing) {
-            val tm = (timerRemaining / 60_000).toInt()
-            val ts = ((timerRemaining / 1000) % 60).toInt()
-            timerView?.setMetadataText("⏱ %d:%02d".format(tm, ts))
-            timerView?.visibility = View.VISIBLE
-          } else {
-            timerView?.visibility = View.GONE
-          }
-          if (timerState.ringing) {
-            if (timerAlarmOverlay?.visibility != View.VISIBLE) {
-              timerThumb?.translationX = 0f
-              timerSlideText?.alpha = 1f
-            }
-            timerAlarmOverlay?.visibility = View.VISIBLE
-          } else {
-            timerAlarmOverlay?.visibility = View.GONE
-          }
+          showTimer(now, minute)
           // Burn-in: drift the whole overlay a few px so no pixel stays lit in place. Skipped
           // (overlay held still) when the user turns the pixel-shift off.
           AntiBurnIn.overlayShift(view.visibility == View.VISIBLE, antiBurnInOn, now.time,
@@ -1088,40 +1074,104 @@ class FaceRenderer(
         }
       }
 
-  private val refreshWeather =
-      object : Runnable {
-        override fun run() {
-          val token = work.token() ?: return
-          // Omitted weather has no consumer; do not admit IO or its periodic callback.
-          if (weatherView == null) return
-          val place = Weather.placeRevision
-          if (place != weatherPlace) {
-            // Another city's weather, shown or on its way: drop it rather than show it until the next answer.
-            weatherPlace = place
-            weatherRequest?.cancel(true)
-            weatherRequest = null
-            weatherText = ""
-            weatherToday = null
-          }
-          if (weatherRequest == null) {
-            weatherRequest = io.submit {
-              if (!work.isCurrent(token) || Thread.currentThread().isInterrupted) return@submit
-              val today = if (largeWeather) runCatching { todayFetch(context) }.getOrNull() else null
-              val w = if (largeWeather) today?.let(LargeWeather::now).orEmpty()
-                  else runCatching { weatherFetch(context) }.getOrDefault("")
-              if (!work.isCurrent(token) || Thread.currentThread().isInterrupted) return@submit
-              ui.post {
-                if (work.isCurrent(token) && place == Weather.placeRevision) {
-                  weatherRequest = null
-                  if (w.isNotBlank()) weatherText = w
-                  if (today != null) weatherToday = today
-                }
-              }
-            }
-          }
-          ui.postDelayed(this, weatherRefreshMs)
+  private fun showMeta(inputs: MetaInputs, now: Date) {
+    if (face.clock.showDate)
+        dateView?.setMetadataText(face.clock.dateFormat.format(now))
+    inputs.battery?.let { (pct, charging) ->
+      val hasBattery = pct >= 0
+      batteryView?.setMetadataText(if (hasBattery) (if (charging) "$pct% ⚡" else "$pct%") else "")
+      batteryView?.visibility = if (hasBattery) View.VISIBLE else View.GONE
+      batteryDivider?.visibility = if (hasBattery) View.VISIBLE else View.GONE
+    }
+    val hasWeather = weatherText.isNotBlank()
+    weatherView?.setMetadataText(weatherText)
+    weatherView?.visibility = if (hasWeather) View.VISIBLE else View.GONE
+    weatherDivider?.visibility = if (hasWeather) View.VISIBLE else View.GONE
+    weatherRangeView?.let { view ->
+      val range = LargeWeather.range(weatherToday, now.time)
+      view.setMetadataText(range.orEmpty())
+      view.visibility = if (hasWeather && range != null) View.VISIBLE else View.GONE
+      fitLargeWeather()
+    }
+  }
+
+  /**
+   * Shared countdown timer: show "M:SS" while running, the alarm banner while ringing. A household timer
+   * ([SharedTimers]) counts down here too; its "Timer done" card is an overlay. The stored timer is read when it was
+   * changed, and once a minute in case that went unheard.
+   */
+  private fun showTimer(now: Date, minute: Long) {
+    if (timerStale || minute != timerMinute) {
+      timerStale = false // First: a change during the read is read again.
+      timerMinute = minute
+      timer = TimerStore.load(context)
+    }
+    val shared = SharedTimers.timers.value
+    val sharedRemaining = if (shared.isEmpty()) 0L else SharedTimerMerge.display(shared, now.time)
+        .firstOrNull { it.state == SharedTimerState.RUNNING }?.remaining(now.time) ?: 0L
+    val timerRemaining = timer.remaining(now.time).takeIf { it > 0L } ?: sharedRemaining
+    if (timerRemaining > 0L && !timer.ringing) {
+      val tm = (timerRemaining / 60_000).toInt()
+      val ts = ((timerRemaining / 1000) % 60).toInt()
+      timerView?.setMetadataText("⏱ %d:%02d".format(tm, ts))
+      timerView?.visibility = View.VISIBLE
+    } else {
+      timerView?.visibility = View.GONE
+    }
+    if (timer.ringing) {
+      if (timerAlarmOverlay?.visibility != View.VISIBLE) {
+        timerThumb?.translationX = 0f
+        timerSlideText?.alpha = 1f
+      }
+      timerAlarmOverlay?.visibility = View.VISIBLE
+    } else {
+      timerAlarmOverlay?.visibility = View.GONE
+    }
+  }
+
+  private val refreshWeather: Runnable = Runnable { askWeather() }
+
+  private val frameWeather: FrameWeather = FrameWeather(weatherRefreshMs, elapsedRealtime, refreshWeather,
+      post = { task, delay -> ui.postDelayed(task, delay) }, remove = { ui.removeCallbacks(it) },
+      read = ::readWeather, show = ::showWeather)
+
+  private fun askWeather() {
+    // Omitted weather has no consumer; do not admit IO or its periodic callback.
+    if (!work.isActive || weatherView == null) return
+    val place = Weather.placeRevision
+    if (place != weatherPlace) {
+      // Another city's weather, shown or on its way: drop it rather than show it until the next answer.
+      weatherPlace = place
+      weatherRequest?.cancel(true)
+      weatherRequest = null
+      frameWeather.forget()
+    }
+    frameWeather.ask()
+  }
+
+  /** The next tick writes it. */
+  private fun showWeather(reading: FrameWeather.Reading?) {
+    weatherText = reading?.text.orEmpty()
+    weatherToday = reading?.today
+  }
+
+  private fun readWeather(answered: (FrameWeather.Answer) -> Unit) {
+    val token = work.token() ?: return
+    val place = weatherPlace
+    weatherRequest = io.submit {
+      if (!work.isCurrent(token) || Thread.currentThread().isInterrupted) return@submit
+      val answer = FrameWeather.answer(context, elapsedRealtime) {
+        if (largeWeather) FrameWeather.Reading.of(todayFetch(context)) else FrameWeather.Reading.of(weatherFetch(context))
+      }
+      if (!work.isCurrent(token) || Thread.currentThread().isInterrupted) return@submit
+      ui.post {
+        if (work.isCurrent(token) && place == Weather.placeRevision) {
+          weatherRequest = null
+          answered(answer)
         }
       }
+    }
+  }
 
   // --- styling ----------------------------------------------------------------
   /** A styled text view (meta row) honouring the clock spec's font / colour / shadow / size. */

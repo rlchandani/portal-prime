@@ -145,6 +145,18 @@ internal object SharedTimers {
     true
   }.getOrElse { Log.w(TAG, "timer alarm could not be shared", it); false }
 
+  /** The alarm for [id] came long after its time: it is over without a ring, and Home tells of it ([EndedTimers]). */
+  fun onMissed(context: Context, id: String) {
+    runCatching {
+      val local = snapshot(context).firstOrNull { it.id == id && it.state == SharedTimerState.RUNNING } ?: return
+      val self = selfId(context) ?: return
+      EndedTimers.background {
+        runCatching { EndedTimers.started(context, listOf(local), self) }.onFailure { Log.w(TAG, "ended timer not noted", it) }
+      }
+      SharedTimerOps.settle(local, clock(), self)?.let { commit(context, it, SharedTimerWire.UPDATE, broadcast = false) }
+    }.onFailure { Log.w(TAG, "missed timer could not be ended", it) }
+  }
+
   /** A ring nobody answered ends here quietly; the other rooms do the same on their own. */
   fun expireRing(context: Context, id: String) {
     val local = snapshot(context).firstOrNull { it.id == id } ?: return
@@ -222,6 +234,7 @@ internal object SharedTimers {
         TimerConfig.disarm(context, after.id)
       }
     }.onFailure { Log.w(TAG, "could not update the timer alarm", it) }
+    if (!after.settled) EndedTimers.changed(context, after)
     SharedTimerPresenter.changed(context, before, after)
   }
 
@@ -247,11 +260,14 @@ internal object SharedTimers {
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, SharedTimerWire.encodeStore(kept)).apply()
   }
 
-  /** Startup only: replaces the list after restoring (see [SharedTimerStartup]). */
-  internal fun replaceAll(context: Context, timers: List<SharedTimer>) = synchronized(lock) {
-    ensureLoaded(context)
-    save(context, timers)
-  }
+  /** For [SharedTimerStartup]: the list becomes what [plan] makes of it, with no other change in between. */
+  internal fun restore(context: Context, plan: (List<SharedTimer>) -> SharedTimerStartup.Plan): SharedTimerStartup.Plan =
+      synchronized(lock) {
+        ensureLoaded(context)
+        val made = plan(mutable.value)
+        if (made.timers != mutable.value) save(context, made.timers)
+        made
+      }
 
   fun newId(): String = ByteArray(ID_BYTES).also(random::nextBytes).let(HouseholdKey::toHex)
 }

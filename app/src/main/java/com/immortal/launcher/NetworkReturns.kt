@@ -9,6 +9,7 @@ package com.immortal.launcher
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,7 +20,18 @@ internal object NetworkReturns {
   private val state = MutableStateFlow(0)
   val count: StateFlow<Int> = state.asStateFlow()
 
-  fun note() = state.update { it + 1 }
+  private val listeners = CopyOnWriteArrayList<() -> Unit>()
+
+  fun note() {
+    state.update { it + 1 }
+    listeners.forEach { it() }
+  }
+
+  /** For a reader without a coroutine: [onReturn] runs on any thread, until the answered function is called. */
+  fun listen(onReturn: () -> Unit): () -> Unit {
+    listeners.add(onReturn)
+    return { listeners.remove(onReturn) }
+  }
 }
 
 /**

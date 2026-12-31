@@ -19,7 +19,7 @@ internal object ClockChangeAlarms {
     private set
 
   fun rearm(action: String?, alarm: () -> Unit, wakeLight: () -> Unit,
-      chimes: () -> Unit = {}, overnight: () -> Unit = {}) {
+      chimes: () -> Unit = {}, reminders: () -> Unit = {}, overnight: () -> Unit = {}) {
     if (action != Intent.ACTION_TIME_CHANGED && action != Intent.ACTION_TIMEZONE_CHANGED) return
     revision++
     // Recompute regular occurrences; a pending snooze stays.
@@ -27,6 +27,7 @@ internal object ClockChangeAlarms {
     runCatching { alarm() }
     runCatching { wakeLight() }
     runCatching { chimes() }
+    runCatching { reminders() }
     runCatching { overnight() }
   }
 }
@@ -38,8 +39,10 @@ class ClockChangeReceiver : BroadcastReceiver() {
         alarm = { AlarmScheduler.recover(context) },
         wakeLight = {}, // recover() arms it too; arming it again here moved a light due a moment ago to its next day
         chimes = { ChimeScheduler.reschedule(context) },
+        reminders = { ReminderAlerts.onChanged() }, // before they have started it does nothing: their start looks itself
         overnight = { SleepScheduler.onClockChanged(context) })
     runCatching { RoutinesFeature.onClockChanged(context, intent.action) }
+    runCatching { ClockTrust.onClockChanged(context, intent.action) }
     runCatching { ClockJumpAnnounce.onClockChanged(context, intent.action) }
   }
 }

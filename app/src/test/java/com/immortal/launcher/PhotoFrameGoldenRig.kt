@@ -246,6 +246,30 @@ internal class PhotoFrameGoldenRig(
     } else inv.callRealMethod()
   }
 
+  /** What the next read of a shared album gives. */
+  var album: RemoteAlbum.Album? = null
+  private val albumSpy = spyObject(RemoteAlbum::class.java) { inv ->
+    if (inv.method.name == "fetch") album else inv.callRealMethod()
+  }
+
+  private var calendarSpy: Pair<CalendarFeed, CalendarFeed>? = null
+
+  /** The household calendar's feed answers with [read] from now on, given the address asked. */
+  fun calendarFeed(read: (String) -> CalendarFeed.Result) {
+    check(calendarSpy == null)
+    calendarSpy = spyObject(CalendarFeed::class.java) { inv ->
+      if (inv.method.name.startsWith("read")) read(inv.getArgument(0)) else inv.callRealMethod()
+    }
+  }
+
+  private var weatherSpy: Pair<Weather, Weather>? = null
+
+  /** The small weather answers with [read] from now on ("" = failed). */
+  fun weatherFeed(read: () -> String) {
+    check(weatherSpy == null)
+    weatherSpy = spyObject(Weather::class.java) { inv -> if (inv.method.name == "fetch") read() else inv.callRealMethod() }
+  }
+
   private fun decoded(what: String): Bitmap = bitmap("decoded ${clean(what)}")
 
   private fun uri(text: String): android.net.Uri = Mockito.mock(android.net.Uri::class.java).also {
@@ -610,6 +634,9 @@ internal class PhotoFrameGoldenRig(
     presence(savedPresence)
     unspy(SlideshowDecoder::class.java, decoderSpy.second)
     unspy(ScreensaverTestSource::class.java, testSourceSpy.second)
+    unspy(RemoteAlbum::class.java, albumSpy.second)
+    calendarSpy?.let { unspy(CalendarFeed::class.java, it.second) }
+    weatherSpy?.let { unspy(Weather::class.java, it.second) }
     runCatching { if (this::controller.isInitialized) controller.stop() }
     closers.asReversed().forEach { runCatching { it.close() } }
     statics.asReversed().forEach { runCatching { it.close() } }

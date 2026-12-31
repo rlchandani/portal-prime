@@ -125,8 +125,12 @@ internal object TomorrowLoader {
         Tomorrow.events(read, day, ImmortalSettings.use24HourClock(context), zone)
       }
 
-  fun weather(context: Context, day: TomorrowDay): Tomorrow.DayWeather? =
-      guarded("weather", null) { Tomorrow.weather(Weather.fetchForecast(context), day) }
+  /** Null when the forecast couldn't be read. */
+  fun weather(context: Context, day: TomorrowDay): TomorrowForecast? =
+      guarded("weather", null) { forecast(Weather.fetchForecast(context), day) }
+
+  internal fun forecast(read: Weather.Forecast?, day: TomorrowDay): TomorrowForecast? =
+      read?.let { TomorrowForecast(Tomorrow.weather(it, day)) }
 
   fun alarm(context: Context, day: TomorrowDay, zone: TimeZone): String =
       guarded("alarms", "Alarms can’t be read right now") {

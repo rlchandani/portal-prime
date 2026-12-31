@@ -29,6 +29,14 @@ object TimerConfig {
   private const val PREFS = "immortal_timers"
   private const val KEY = "timers"
   private const val TAG = "KitchenTimers"
+  /** Armed for a change made since this start: measured by the clock as it was then, right or not. */
+  private val measuredHere = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+  fun startedHere(id: String?): Boolean = id != null && id in measuredHere
+
+  /** A saved timer that ended longer ago than a ring lasts never rings. */
+  internal fun longOver(timer: Timer, nowMillis: Long): Boolean =
+      !startedHere(timer.id) && timer.endAtMillis <= nowMillis - SharedTimer.RING_TIMEOUT_MS
 
   /** One running (or just-elapsed) timer. [endAtMillis] is wall-clock RTC. */
   data class Timer(
@@ -75,6 +83,7 @@ object TimerConfig {
         durationMs = durationMs,
         endAtMillis = System.currentTimeMillis() + durationMs,
     )
+    measuredHere += t.id
     save(context, load(context) + t)
     TimerScheduler.schedule(context, t)
     return t
@@ -83,8 +92,10 @@ object TimerConfig {
   /**
    * Persist + (re)schedule [timer] under its own id, replacing a saved one with that id. This is
    * how [SharedTimers] arms this Portal's alarm for a household timer (start, resume, +1 min).
+   * [saved]: it was running before this start.
    */
-  @Synchronized fun arm(context: Context, timer: Timer) {
+  @Synchronized fun arm(context: Context, timer: Timer, saved: Boolean = false) {
+    if (!saved) measuredHere += timer.id
     save(context, load(context).filterNot { it.id == timer.id } + timer)
     TimerScheduler.schedule(context, timer)
   }
@@ -120,20 +131,20 @@ object TimerConfig {
     save(context, load(context).filterNot { it.id == id })
   }
 
-  /** Boot drops missed timers. Process startup also re-arms due timers: it may be starting
+  /** At the app's start and again at boot. Due timers are armed too: the app may be starting
    *  to deliver that very alarm, and the receiver must still be able to claim it once. One due longer ago than a
-   *  ring lasts ([SharedTimer.RING_TIMEOUT_MS]) never rings: it may come from a list that couldn't be read before. */
+   *  ring lasts ([SharedTimer.RING_TIMEOUT_MS]) never rings: it may come from a list that couldn't be read before.
+   *  Until the clock is [trusted] all are kept, and only those still to come are armed. */
   @Synchronized fun rearmAll(
-      context: Context, dropExpired: Boolean = true, nowMillis: Long = System.currentTimeMillis(),
+      context: Context, nowMillis: Long = SharedTimers.clock(), trusted: Boolean = !ClockTrust.waiting,
   ) {
     keepDamaged(context) // also when nothing is saved below, so the log tells of it from the first start on
     val timers = load(context)
-    val lateMs = if (dropExpired) 0L else SharedTimer.RING_TIMEOUT_MS
-    val (live, dead) = timers.partition { it.endAtMillis > nowMillis - lateMs }
+    val (live, dead) = timers.partition { !trusted || !longOver(it, nowMillis) }
     if (dead.isNotEmpty()) {
       save(context, live)
       dead.forEach { TimerScheduler.cancel(context, it) }
     }
-    live.forEach { TimerScheduler.schedule(context, it) }
+    live.filter { trusted || startedHere(it.id) || it.endAtMillis > nowMillis }.forEach { TimerScheduler.schedule(context, it) }
   }
 }

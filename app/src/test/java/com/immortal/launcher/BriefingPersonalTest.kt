@@ -107,6 +107,25 @@ class BriefingPersonalTest {
     assertTrue(noCalendar.section(BriefingSectionKind.CALENDAR)!!.muted)
   }
 
+  @Test fun theirCalendarThatCannotBeReadIsNeverNothingToday() {
+    fun day(events: List<PersonalEvent>, source: String?, unavailable: Boolean): Briefing =
+        BriefingBuilder.build(inputs(personal().withDay(DayData(events, source, unavailable))))
+    val url = "https://example.test/maya.ics"
+    val good = day(emptyList(), url, unavailable = false)
+    assertEquals(listOf("Nothing on your calendar today"), good.section(BriefingSectionKind.CALENDAR)!!.lines)
+    assertTrue(good.spoken!!, "Nothing on your calendar today." in good.spoken!!)
+    val bad = day(emptyList(), url, unavailable = true)
+    assertEquals(listOf("Couldn't read the calendar"), bad.section(BriefingSectionKind.CALENDAR)!!.lines)
+    assertTrue(bad.section(BriefingSectionKind.CALENDAR)!!.muted)
+    assertTrue(bad.spoken!!, "I couldn't read the calendar." in bad.spoken!!)
+    assertFalse(bad.spoken!!, "Nothing on" in bad.spoken!!)
+    val kept = listOf(event(8.5, "Stand-up"))
+    assertEquals(day(kept, url, unavailable = false), day(kept, url, unavailable = true))
+    val none = day(emptyList(), source = null, unavailable = false)
+    assertTrue(none.section(BriefingSectionKind.CALENDAR)!!.lines.single().startsWith("No calendar added"))
+    assertFalse(none.spoken!!, "alendar" in none.spoken!!)
+  }
+
   @Test fun pastEventsDropAndAllDayLeads() {
     val events = BriefingPart.Ready(listOf(event(6.0, "Gym"), event(9.0, "Review"), event(0.0, "Holiday", allDay = true)))
     val lines = BriefingBuilder.build(inputs(personal(events = events))).section(BriefingSectionKind.CALENDAR)!!.lines

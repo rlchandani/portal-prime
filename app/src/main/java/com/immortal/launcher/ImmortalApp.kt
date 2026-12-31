@@ -53,6 +53,8 @@ class ImmortalApp : Application() {
   private fun installBeforeFirstFrame() {
     // Current time zone rules for calendar feeds; the asset is read when first needed.
     ZoneTimes.install(this)
+    // The last good calendars, for a start without internet; no file is touched before a calendar is read.
+    CalendarFeedKeep.install(this)
     // Household features: phone-provisioned key route (the signed bus itself starts deferred).
     RemoteFeatureRoutes.registerHouseholdKey()
     // Control Center on the paired phone: /remote/controlcenter* (the HA token stays here).
@@ -112,8 +114,10 @@ class ImmortalApp : Application() {
     // Arm the wake-up alarms and the sunrise light, and bring back a pending snooze.
     AlarmScheduler.recover(this)
 
+    // Before the timers: their clock may not be set yet.
+    ClockTrust.start(this)
     // Restore kitchen timer ownership, including a due timer waking this cold process.
-    TimerConfig.rearmAll(this, dropExpired = false)
+    TimerConfig.rearmAll(this)
   }
 
   /** In the original onCreate order; each runs once, one main-thread message apiece. */
@@ -186,6 +190,8 @@ class ImmortalApp : Application() {
       StartupStep("Mqtt") { MqttService.sync(this) },
       // Baseline profile for OTA installs, well after startup (replaces androidx's initializer).
       StartupStep("ProfileInstall") { BackgroundProfileInstall.schedule(this) },
+      // The saved file of a calendar goes as soon as that calendar is removed or replaced.
+      StartupStep("CalendarFeedKeep") { CalendarFeedKeep.watch(this) },
       // Damaged lists kept beside the good ones for 30 days, and a photo copy left by a killed process.
       StartupStep("LeftoverCleanup") { LeftoverCleanup.start(this) },
       // First Music/Calls open and screensaver start: their one-time store loads, off main.

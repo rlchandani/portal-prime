@@ -51,6 +51,8 @@ object MediaSessionReader {
   // ignored, and the next thing to play overwrites it.
   private var lastPlayingToken: MediaSession.Token? = null
 
+  private val covers = CoverKeeper(::downscale)
+
   // Every active controller we've registered [genericCb] on, so we catch any
   // session's state/metadata transitions (not just the one we're currently showing).
   private val watched = HashMap<MediaSession.Token, MediaController>()
@@ -93,6 +95,7 @@ object MediaSessionReader {
       watched.values.forEach { runCatching { it.unregisterCallback(genericCb) } }
       watched.clear()
       active = null
+      covers.clear()
       NowPlayingHub.publish(null)
     }
   }
@@ -251,7 +254,11 @@ object MediaSessionReader {
       lastPlayingToken = chosen?.sessionToken
     active = chosen
     Log.i(TAG, "sessions=${controllers.size} chosen=${chosen?.packageName} state=${selection?.playbackState?.state}")
-    if (selection != null) NowPlayingHub.publish(snapshotFrom(selection)) else NowPlayingHub.publish(null)
+    if (selection != null) NowPlayingHub.publish(snapshotFrom(selection))
+    else {
+      covers.clear()
+      NowPlayingHub.publish(null)
+    }
   }
 
   internal fun snapshotFrom(selection: SelectedSession): NowPlayingState =
@@ -279,11 +286,14 @@ object MediaSessionReader {
             ?: str(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
             ?: str(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
     val album = str(MediaMetadata.METADATA_KEY_ALBUM)
+    val mediaId = str(MediaMetadata.METADATA_KEY_MEDIA_ID).orEmpty()
     val rawArt =
         md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: md?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-    val artBitmap = rawArt?.let { downscale(it) }
+    val artBitmap = rawArt?.let {
+      covers.of(CoverKeeper.Song(c.packageName.orEmpty(), mediaId, title.orEmpty(), artist.orEmpty(), album.orEmpty()), it)
+    }
     val artUri =
         if (artBitmap != null) null
         else
@@ -304,7 +314,7 @@ object MediaSessionReader {
         canSeek = ((ps?.actions ?: 0L) and MediaPlaybackState.ACTION_SEEK_TO) != 0L,
         mediaActions = ps?.actions ?: 0L,
         positionUpdatedElapsedMs = ps?.lastPositionUpdateTime ?: 0L,
-        mediaId = str(MediaMetadata.METADATA_KEY_MEDIA_ID).orEmpty(),
+        mediaId = mediaId,
         sessionToken = c.sessionToken)
   }
 

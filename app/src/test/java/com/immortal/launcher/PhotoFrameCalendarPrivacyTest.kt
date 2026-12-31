@@ -29,6 +29,24 @@ class PhotoFrameCalendarPrivacyTest {
   private fun time(event: CalendarFeed.Event) = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(event.startMillis))
 
   @Test fun theCardOverThePhotosKeepsOnlyTheTime() {
+    assertEquals(listOf(time(secret), "Private", time(lunch), "Lunch"), card(PhotoFrameAgenda(events = listOf(secret, lunch), answered = true)))
+  }
+
+  @Test fun theCardSaysNothingScheduledOnlyWhenThatIsKnown() {
+    val good = PhotoFrameAgenda().after(CalendarFeed.Result(emptyList()))
+    val failed = CalendarFeed.Result(emptyList(), unavailable = true)
+    val breakfast = CalendarFeed.Event(noon - 3 * HOUR, noon - HOUR, "Breakfast", false)
+    assertEquals(listOf("Nothing scheduled"), card(good))
+    assertEquals("the first read is out", emptyList<String>(), card(PhotoFrameAgenda()))
+    assertEquals(listOf("Calendar unavailable"), card(PhotoFrameAgenda().after(failed)))
+    assertEquals("a kept event", listOf(time(lunch), "Lunch"),
+        card(good.after(CalendarFeed.Result(listOf(breakfast, lunch))).after(failed)))
+    assertEquals("over by now", listOf("Calendar unavailable"),
+        card(good.after(CalendarFeed.Result(listOf(breakfast))).after(failed)))
+  }
+
+  /** What the card over the photos writes below its header. */
+  private fun card(agenda: PhotoFrameAgenda): List<String> {
     val written = ArrayList<TextView>()
     val views = Mockito.mock(PhotoFrameViews::class.java)
     Mockito.`when`(views.text(Mockito.anyFloat(), Mockito.anyInt(), Mockito.anyBoolean())).thenAnswer {
@@ -36,10 +54,10 @@ class PhotoFrameCalendarPrivacyTest {
     }
     Mockito.mockConstruction(LinearLayout::class.java).use {
       Mockito.mockConstruction(LinearLayout.LayoutParams::class.java).use {
-        Mockito.mockConstruction(FrameLayout.LayoutParams::class.java).use { render(views, split = null) }
+        Mockito.mockConstruction(FrameLayout.LayoutParams::class.java).use { render(views, split = null, agenda = agenda) }
       }
     }
-    assertEquals(listOf(time(secret), "Private", time(lunch), "Lunch"), written.flatMap(::texts))
+    return written.flatMap(::texts)
   }
 
   @Test fun splitGlanceAndTheNightPhotoKeepOnlyTheTimeOfTheNextEvent() {
@@ -48,7 +66,8 @@ class PhotoFrameCalendarPrivacyTest {
     Mockito.verify(split).setNext("Private", time(secret))
   }
 
-  private fun render(views: PhotoFrameViews, split: SplitGlancePanel?) {
+  private fun render(views: PhotoFrameViews, split: SplitGlancePanel?,
+      agenda: PhotoFrameAgenda = PhotoFrameAgenda(events = listOf(secret, lunch), answered = true)) {
     val clock = object : PhotoFrameClock {
       override fun wallMs() = noon
       override fun uptimeMs() = 0L
@@ -59,7 +78,7 @@ class PhotoFrameCalendarPrivacyTest {
     set(panel, "panel", Mockito.mock(LinearLayout::class.java))
     set(panel, "header", Mockito.mock(TextView::class.java))
     set(panel, "rows", Mockito.mock(LinearLayout::class.java))
-    panel.events = listOf(secret, lunch)
+    panel.agenda = agenda
     Mockito.mockStatic(DateFormat::class.java).use { panel.render() }
   }
 

@@ -62,7 +62,8 @@ class StartupLoadTest {
 
   @Test fun theListIsLoadedThenMigratedThenAnnounced() = assertOrder(install("HouseholdListFeature"),
       "setListener", "RemoteFeatureRoutes.register", "HouseholdBus.register", "StartupLoad().run(", "ensureLoaded(app)",
-      "migrateTodosOnce(app)", "migrateLateTodosOnce(app)", "after =", "watchNetwork(app)", "HouseholdListSync.signal(app)")
+      "migrateTodosOnce(app)", "migrateLateTodosOnce(app)", "after =", "watchNetwork(app)", "HouseholdListSync.signal(app)",
+      "startBeat(app)")
 
   @Test fun choresAreLoadedThenAnnounced() = assertOrder(install("ChoresFeature"),
       "setListener", "RemoteFeatureRoutes.register", "HouseholdBus.register", "StartupLoad().run(", "ensureLoaded(app)", "after =",

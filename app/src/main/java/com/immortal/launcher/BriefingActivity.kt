@@ -115,7 +115,7 @@ private fun BriefingHost(personId: String?, onDismiss: () -> Unit, voice: Briefi
     }
     launch {
       val events = withContext(Dispatchers.IO) { BriefingLoader.events(context, System.currentTimeMillis()) }
-      inputs = inputs?.copy(events = BriefingPart.Ready(events))
+      inputs = inputs?.withCalendar(events)
     }
     // A reminder given to somebody, made private, done or put off while the page is open leaves it at once.
     launch { BriefingLoader.due(context).collect { due -> inputs = inputs?.copy(due = due) } }
@@ -155,7 +155,7 @@ private fun rememberBriefingPersonal(personId: String?, hold: StateFlow<Boolean>
   val ui by WhosThere.state.collectAsState()
   val holdOver by hold.collectAsState()
   val owner = BriefingPersonalPolicy.owner(ui, personId) ?: return null
-  var events by remember(owner.id) { mutableStateOf<BriefingPart<List<PersonalEvent>?>>(BriefingPart.Loading) }
+  var day by remember(owner.id) { mutableStateOf<DayData?>(null) }
   var reminders by remember(owner.id) { mutableStateOf(emptyList<String>()) }
   var interests by remember(owner.id) { mutableStateOf(emptyList<String>()) }
   // Jarvis personalization (off by default): "Your teams / Your markets", only for this adult, alone.
@@ -170,10 +170,10 @@ private fun rememberBriefingPersonal(personId: String?, hold: StateFlow<Boolean>
       runCatching { ReminderVisibility.briefingTitles(ReminderStore.current(context), owner, ui.people) }
           .getOrElse { Log.w("ImmortalBriefing", "personal reminders unavailable", it); emptyList() }
     }
-    val day = withContext(Dispatchers.IO) { loadWhosThereDay(context.applicationContext, owner, ui.people) }
-    events = BriefingPart.Ready(day.events.takeIf { day.source != null })
+    day = withContext(Dispatchers.IO) { loadWhosThereDay(context.applicationContext, owner, ui.people) }
   }
-  return BriefingPersonalInputs(owner.name, BriefingPersonalPolicy.hidePrivate(ui, holdOver), events, reminders, interests,
-      kidsMode = ui.kids)
+  val mine = BriefingPersonalInputs(owner.name, BriefingPersonalPolicy.hidePrivate(ui, holdOver), reminders = reminders,
+      interests = interests, kidsMode = ui.kids)
+  return day?.let(mine::withDay) ?: mine
 }
 
