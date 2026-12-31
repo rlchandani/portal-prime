@@ -31,6 +31,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.ScrollAxisRange
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.verticalScrollAxisRange
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
@@ -93,7 +96,7 @@ internal fun WholeRowColumn(gap: Dp, content: @Composable (room: Int) -> Unit) {
     }
     val scope = rememberCoroutineScope()
     // The focus of a remote and a screen reader scroll without a fling, and rows can change during one.
-    LaunchedEffect(scroll) {
+    LaunchedEffect(scroll, fling) {
       snapshotFlow { Triple(rows, scroll.value, scroll.isScrollInProgress) }.collect { (now, at, moving) ->
         if (!moving && !now.rests(at)) {
           delay(FLING_STARTS_MS)
@@ -103,10 +106,13 @@ internal fun WholeRowColumn(gap: Dp, content: @Composable (room: Int) -> Unit) {
         if (!scroll.isScrollInProgress && rows.rests(scroll.value)) fling.rested = scroll.value
       }
     }
-    // The whole card moves the list, also the space under the last whole row and "1 more below".
-    val whole = Modifier.scrollable(scroll, Orientation.Vertical, reverseDirection = true, flingBehavior = fling)
+    // The whole card moves the list, also the space under the last whole row and "1 more below". Only this takes the finger: a
+    // second scrollable inside would fight it for a list caught while it runs. A screen reader needs the range to scroll it.
+    val whole = Modifier.semantics {
+      verticalScrollAxisRange = ScrollAxisRange({ scroll.value.toFloat() }, { scroll.maxValue.toFloat() })
+    }.scrollable(scroll, Orientation.Vertical, reverseDirection = true, flingBehavior = fling)
     Layout({
-      WholeRowList(scroll, fling, gap, room, { rows }, { rows = it }) { content(room) }
+      WholeRowList(scroll, gap, room, { rows }, { rows = it }) { content(room) }
       if (below > 0) MoreBelow(below) {
         scope.launch {
           scroll.animateScrollTo(rows.settle(scroll.value, scroll.value + 1))
@@ -131,7 +137,6 @@ private const val FLING_STARTS_MS = 100L
 @Composable
 private fun WholeRowList(
     scroll: ScrollState,
-    fling: FlingBehavior,
     gap: Dp,
     room: Int,
     rows: () -> WholeRows,
@@ -142,7 +147,7 @@ private fun WholeRowList(
     val placed = list.measure(limits)
     val rests = !scroll.isScrollInProgress && rows().rests(scroll.value)
     layout(placed.width, if (rests) minOf(rows().shown(scroll.value), placed.height) else placed.height) { placed.place(0, 0) }
-  }.verticalScroll(scroll, flingBehavior = fling)) { parts, limits ->
+  }.verticalScroll(scroll, enabled = false)) { parts, limits ->
     val placed = parts.map { it.measure(limits.copy(minHeight = 0)) }
     val now = WholeRows(placed.map { it.height }, gap.roundToPx(), room)
     onRows(now)
