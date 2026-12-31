@@ -1,6 +1,6 @@
 {
-  "versionCode": 412,
-  "versionName": "1.419",
+  "versionCode": 413,
+  "versionName": "1.420",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "In a scene or group, a cover that Home Assistant doesn't describe asks once, and one called a door asks every time. A scene's Undo leaves a lamp alone that you have switched since. A low Countdown card says how many more countdowns there are."
+  "notes": "A call that comes in just as the screen goes off is no longer lost, and a call message isn't cut off then either. The routine page keeps the Portal far less busy. On the small Portal held sideways the Jarvis button no longer covers a song's menu in Up next."
 }
