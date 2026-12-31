@@ -1,6 +1,6 @@
 {
-  "versionCode": 408,
-  "versionName": "1.415",
+  "versionCode": 409,
+  "versionName": "1.416",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "\"Tap to delete\" on a video message forgets the first tap after a few seconds. After a call, the page really closes in 5 seconds. The call list follows midnight."
+  "notes": "Turning the Portal keeps what you were typing, and Good morning reads on. A list with the same entry twice no longer closes the app. Call everyone notices when Wi-Fi is back."
 }
