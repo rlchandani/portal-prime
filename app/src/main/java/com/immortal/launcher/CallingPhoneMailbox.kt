@@ -71,7 +71,7 @@ internal object CallPhones {
     if (it.handedMs == null) nowMs - it.atMs <= MESSAGE_TTL_MS else nowMs - it.atMs < CallTimings.DIAL_ACK_MS
   }
 
-  /** What a poll gets, and what stays: a ring, until the phone says something about its call ([withoutRing]). */
+  /** What a poll gets, and what stays: a ring, until the phone says something about its call ([confirmed]). */
   data class Taken(val messages: List<PhoneMessage>, val left: List<PhoneMessage>)
 
   fun take(queue: List<PhoneMessage>, nowMs: Long): Taken {
@@ -92,8 +92,17 @@ internal object CallPhones {
       message.handedMs?.let { (it + RING_AGAIN_MS - nowMs).coerceAtLeast(0L) } ?: 0L
 
   /** [queue] without the ring of call [callId]; every other call's ring and every other message stays, in order. */
-  fun withoutRing(queue: List<PhoneMessage>, callId: String): List<PhoneMessage> =
-      queue.filterNot { it.type == CallWire.RING && JSONObject(it.body).optString("i") == callId }
+  fun withoutRing(queue: List<PhoneMessage>, callId: String): List<PhoneMessage> = queue.filterNot { isRing(it, callId) }
+
+  /**
+   * [queue] after the phone said something about call [callId]: it has the ring that a poll took. One that no poll took yet stays:
+   * the phone was asked into the same call again, and what it says is still about the first time.
+   */
+  fun confirmed(queue: List<PhoneMessage>, callId: String): List<PhoneMessage> =
+      queue.filterNot { it.handedMs != null && isRing(it, callId) }
+
+  private fun isRing(message: PhoneMessage, callId: String) =
+      message.type == CallWire.RING && JSONObject(message.body).optString("i") == callId
 
   fun heard(list: List<CallPhone>, phone: CallPhone): List<CallPhone> =
       (listOf(phone) + list.filterNot { it.id == phone.id }).take(MAX_PHONES)
@@ -122,12 +131,15 @@ internal object CallPhoneMailbox {
     (lock as Object).notifyAll()
   }
 
-  /**
-   * The ring of [callId] is done with. Either this Portal stopped ringing the phone: opened only now, it must not ring for a call
-   * that is over. Or the phone said something about that call: it has the ring, and after a "no" it would ring a second time.
-   */
+  /** This Portal stopped ringing the phone for [callId]: opened only now, it must not ring for a call that is over. */
   fun dropRing(phoneId: String, callId: String) = synchronized(lock) {
     queues[phoneId]?.let { queues[phoneId] = CallPhones.withoutRing(it, callId) }
+    Unit
+  }
+
+  /** The phone said something about [callId]: it has that ring, and after a "no" it would ring a second time. */
+  fun confirmRing(phoneId: String, callId: String) = synchronized(lock) {
+    queues[phoneId]?.let { queues[phoneId] = CallPhones.confirmed(it, callId) }
     Unit
   }
 

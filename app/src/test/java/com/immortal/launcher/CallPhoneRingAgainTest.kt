@@ -50,7 +50,7 @@ class CallPhoneRingAgainTest {
     val who = phone(3)
     post(who)
     poll(who, t0 + 100)
-    CallPhoneMailbox.dropRing(who, id) // what the route does with a reply, an end or an offer
+    CallPhoneMailbox.confirmRing(who, id) // what the route does with a reply, an end or an offer
     assertEquals(emptyList<String>(), poll(who, t0 + 100 + again))
   }
 
@@ -58,8 +58,31 @@ class CallPhoneRingAgainTest {
     val who = phone(4)
     post(who)
     poll(who, t0 + 100)
-    CallPhoneMailbox.dropRing(who, newer)
+    CallPhoneMailbox.confirmRing(who, newer)
     assertEquals(listOf(CallWire.RING), poll(who, t0 + 100 + again))
+  }
+
+  /** Asked into the same group call twice: both rings have the call's id. */
+  @Test fun aLateWordAboutTheFirstRingLeavesTheSecondOneThere() {
+    val who = phone(12)
+    val gaveUp = t0 + CallTimings.DIAL_ACK_MS
+    post(who)
+    assertEquals(listOf(CallWire.RING), poll(who, t0 + 3_800))
+    CallPhoneMailbox.dropRing(who, id) // the Portal gives up
+    post(who, CallWire.END, at = gaveUp)
+    post(who, at = gaveUp + 100) // and is asked to ring it again
+    CallPhoneMailbox.confirmRing(who, id) // now "ringing" for the first ring comes in
+    assertEquals(listOf(CallWire.END, CallWire.RING), poll(who, gaveUp + 200))
+    CallPhoneMailbox.confirmRing(who, id) // and for the second one
+    assertEquals(emptyList<String>(), poll(who, gaveUp + 200 + again))
+  }
+
+  @Test fun givingUpTakesBothTheRingThatWasTakenAndTheOneThatWasNot() {
+    val taken = PhoneMessage(CallWire.RING, JSONObject().put("i", id).toString(), t0, handedMs = t0 + 100)
+    val waiting = taken.copy(handedMs = null)
+    assertEquals(emptyList<PhoneMessage>(), CallPhones.withoutRing(listOf(taken, waiting), id))
+    assertEquals(listOf(waiting), CallPhones.confirmed(listOf(taken, waiting), id))
+    assertEquals("another call's", listOf(taken, waiting), CallPhones.confirmed(listOf(taken, waiting), newer))
   }
 
   @Test fun onlyRingsComeAgainAndNewMessagesDontWaitForThem() {
@@ -162,8 +185,8 @@ class CallPhoneRingAgainTest {
     val route = File(root, "CallingPhoneRoute.kt").readText()
     fun body(name: String) = route.substringAfter("private fun $name(").substringBefore("\n  }\n")
     val send = body("send")
-    assertTrue(send.indexOf("dropRing(phoneId, b.optString(\"i\"))") in 0 until send.indexOf("return when (type)"))
+    assertTrue(send.indexOf("confirmRing(phoneId, b.optString(\"i\"))") in 0 until send.indexOf("return when (type)"))
     val offer = body("offer")
-    assertTrue(offer.indexOf("dropRing(auth.phoneId, offer.callId)") in 0 until offer.indexOf("acceptRemoteOffer"))
+    assertTrue(offer.indexOf("confirmRing(auth.phoneId, offer.callId)") in 0 until offer.indexOf("acceptRemoteOffer"))
   }
 }
