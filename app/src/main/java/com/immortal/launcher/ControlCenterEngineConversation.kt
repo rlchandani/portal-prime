@@ -80,7 +80,7 @@ internal fun CcEngine.failStreams() {
   waiting.forEach { it(null) }
 }
 
-/** The list call has no device classes; ask for the binary sensors' entries (one request). */
+/** The list call has no device classes; ask for the binary sensors' and covers' entries (one request). */
 private fun CcEngine.requestClasses(ws: CcSocket, p: CcProtocol, ents: JSONArray?) {
   val ids = ents?.let { CcRegistryParser.registry(emptyList(), emptyList(), emptyMap(), it).classless }.orEmpty()
   if (ids.isEmpty()) parts = parts + (CcProtocol.Kind.CLASSES to null) else ws.send(p.classes(ids).text)

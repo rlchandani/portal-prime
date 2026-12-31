@@ -1,6 +1,6 @@
 {
-  "versionCode": 392,
-  "versionName": "1.399",
+  "versionCode": 393,
+  "versionName": "1.400",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
   "notes": "Times follow your 12 or 24-hour setting in more places. Private events stay hidden on shared screens. The photo card shows all photos of a shared album link, and no false dates. Home Assistant says when something didn't switch. Alarms that can't be read are reported."
 }

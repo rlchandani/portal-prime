@@ -34,13 +34,25 @@ object HaDashboardModel {
   /**
    * Map a room's entity details to tiles, dropping what a wall display shouldn't show (scenes
    * live in the side column; battery/signal sensors are noise). A light that reports brightness
-   * becomes a DIMMER. Big tiles sort first so the dense grid reads top-heavy; capped at
-   * [HaDashboardApi.MAX_ENTITIES_PER_ROOM].
+   * becomes a DIMMER. Big tiles sort first so the dense grid reads top-heavy. All of them:
+   * [roomTiles] decides how many are drawn at first.
    */
   fun tilesFor(details: List<HaDashboardApi.Detail>): List<Tile> {
     val tiles = details.mapNotNull { d -> kindOf(d)?.let { Tile(it, d) } }
     // Stable sort by a rank so equal-rank tiles keep HA's (area registry) order.
-    return tiles.sortedBy { rank(it.kind) }.take(HaDashboardApi.MAX_ENTITIES_PER_ROOM)
+    return tiles.sortedBy { rank(it.kind) }
+  }
+
+  /** Tiles a room draws before "Show n more". */
+  internal const val FIRST_TILES = 12
+
+  /** The tiles to draw and how many wait behind "Show n more" (0: no such tile). */
+  data class RoomTiles(val shown: List<Tile>, val more: Int)
+
+  /** The first [FIRST_TILES] of [tiles] and the count of the rest, or every tile once [open]. */
+  fun roomTiles(tiles: List<Tile>, open: Boolean): RoomTiles {
+    val shown = if (open) tiles else tiles.take(FIRST_TILES)
+    return RoomTiles(shown, tiles.size - shown.size)
   }
 
   private fun kindOf(d: HaDashboardApi.Detail): Kind? = when {

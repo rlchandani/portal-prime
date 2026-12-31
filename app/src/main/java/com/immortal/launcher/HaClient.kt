@@ -151,6 +151,21 @@ object HaClient {
     return Http.postString(url, body, headers = HaConfig.authHeaders(context)) != null
   }
 
+  /**
+   * [callService] for doors, locks and whatever was asked first: the platform must not send it again by itself when
+   * the connection drops ([Http.postForOutcome]), and a lost reply is not a refusal: it may have been carried out.
+   */
+  internal fun callOnce(context: Context, domain: String, service: String, entityId: String): HaReply {
+    if (!HaConfig.isConfigured(context)) return HaReply.REFUSED
+    val url = "${HaConfig.baseUrl(context)}/api/services/$domain/$service"
+    val body = JSONObject().put("entity_id", entityId).toString()
+    return when (Http.postForOutcome(url, body, HaConfig.authHeaders(context), once = true).code) {
+      in 200..299 -> HaReply.DONE
+      in 300..499 -> HaReply.REFUSED // a redirect isn't followed, so nothing was carried out
+      else -> HaReply.LOST
+    }
+  }
+
   /** True if `GET /api/` returns the expected running message — used by the settings "Test" action. */
   fun ping(context: Context): Boolean {
     if (!HaConfig.isConfigured(context)) return false

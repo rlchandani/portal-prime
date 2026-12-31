@@ -121,7 +121,7 @@ internal object CcSlices {
     val now = minuteNow(s)
     val base = CcDeviceSlice(e, ccGate(s, e), e.id in s.pending, back, status = CcSheetLogic.status(e, now, done), done = done,
         readOnly = CcPolicy.readOnly(e, s.settings), askUnlock = s.settings.askUnlock, askGarage = s.settings.askGarage)
-    return when (CcKind.of(e)) {
+    return when (CcPolicy.controlKind(e)) {
       CcKind.CLIMATE -> {
         val room = s.plan?.roomOf(e.id)
         base.copy(fahrenheit = s.fahrenheit, humidity = room?.let { CcRooms.view(it, s.entities, listOf(e)).humidity } ?: e.humidity,

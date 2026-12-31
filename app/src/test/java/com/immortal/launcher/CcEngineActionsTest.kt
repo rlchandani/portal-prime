@@ -116,6 +116,27 @@ class CcEngineActionsTest {
     assertNull(r.state.sceneRun)
   }
 
+  @Test fun aLampsUndoStillOnScreenAfterASceneNeverMovesItsDoors() {
+    fun CcEngineRig.calls() = ws.sent.filter { it.optString("type") == "call_service" }
+    listOf(listOf("light.kitchen", "cover.garage", "lock.front") to listOf("turn_off", "create", "turn_on", "turn_on"),
+        listOf("cover.garage", "lock.front") to listOf("turn_off", "turn_on")).forEach { (members, services) ->
+      val r = CcEngineRig().apply {
+        connectLive(entities = JSONObject(CcEngineRig.ENTITIES.toString()).also { e -> e.getJSONObject("a").put("scene.night",
+            JSONObject().put("s", "unknown").put("a", JSONObject().put("friendly_name", "Night").put("entity_id", JSONArray(members)))) })
+      }
+      r.engine.send(CcCalls.power(r.e("light.kitchen"), false), true, null, false); r.sched.runDue()
+      r.reply("call_service")
+      assertTrue(r.engine.runScene(r.e("scene.night"), confirmed = true)); r.sched.runDue()
+      repeat(services.count { it == "create" } + 1) { r.reply("call_service") }
+      assertTrue("the lamp's Undo is still there", r.state.toast!!.undo)
+      r.engine.undo(); r.sched.runDue()
+      assertEquals(services, r.calls().map { it.getString("service") })
+      r.calls().filter { it.getString("service") == "create" }.forEach {
+        assertEquals("[\"light.kitchen\"]", it.getJSONObject("service_data").getJSONArray("snapshot_entities").toString())
+      }
+    }
+  }
+
   @Test fun aNewerLocalPlanIsCopiedToHomeAssistantAndSavingStampsIt() {
     val r = CcEngineRig { plan = CcEngineRig.PLAN.copy(updatedAt = 5_000L) }
     r.connectLive()
