@@ -150,10 +150,17 @@ internal object CcCalls {
   /** Scenes and scripts stay in HA; the Portal only fires them. */
   fun run(e: CcEntity) = CcCall(e.domain, "turn_on", e.id, label = e.name)
 
-  /** Snapshot the members first so the whole scene can be undone (`scene.create`). */
-  fun snapshot(members: List<String>): CcCall? = members.takeIf { it.isNotEmpty() }?.let {
+  /**
+   * Snapshot the members first so the scene can be undone (`scene.create`). Undo asks nothing, and an Undo still on
+   * screen from a lamp runs it too, so covers, locks, the water, the alarm and groups that may hold one are left out.
+   * Null when nothing else is in the scene.
+   */
+  fun snapshot(members: List<String>): CcCall? = members.filterNot(::neverUndone).takeIf { it.isNotEmpty() }?.let {
     CcCall("scene", "create", null, mapOf("scene_id" to UNDO_SCENE, "snapshot_entities" to it))
   }
+
+  private fun neverUndone(id: String) = id.substringBefore('.') in NEVER_UNDONE || CcPolicy.valveSwitch(CcEntity(id, ""))
+
   fun undoScene() = CcCall("scene", "turn_on", "scene.$UNDO_SCENE", label = "Undone")
 
   fun alarm(e: CcEntity, mode: CcAlarmMode, code: String?): CcCall = CcCall("alarm_control_panel", mode.service, e.id,
@@ -176,6 +183,7 @@ internal object CcCalls {
   private fun format(t: Double) = if (t % 1.0 == 0.0) t.toInt().toString() else "%.1f".format(t)
 
   const val UNDO_SCENE = "hearthpane_undo"
+  private val NEVER_UNDONE = setOf("cover", "lock", "valve", "alarm_control_panel", "group")
 }
 
 internal enum class CcAlarmMode(val service: String, val label: String, val feature: Int) {
@@ -266,7 +274,7 @@ internal object CcPolicy {
   }
 
   /** A switch that drives the water main (named like one), handled as the valve. */
-  private fun valveSwitch(e: CcEntity): Boolean = e.id.startsWith("switch.") && VALVE_HINTS.any { it in e.id }
+  fun valveSwitch(e: CcEntity): Boolean = e.id.startsWith("switch.") && VALVE_HINTS.any { it in e.id }
 
   /** Thermostats shown but not adjustable in kids mode when the parent chose so. */
   fun readOnly(e: CcEntity, s: ControlCenterConfig.Settings): Boolean = s.kids && e.domain == "climate" && s.kidsLockThermostat
