@@ -75,7 +75,7 @@ internal object CcJarvisHome {
   }
 
   private fun act(app: Context, s: CcUiState, a: CcHomeIntent.Act): JSONObject {
-    val routed = CcHomeRoute.split(a.items, s.settings) { ControlCenterConfig.scenesSeen(app) }
+    val routed = CcHomeRoute.split(a.items, s.settings, s.sceneMembers) { ControlCenterConfig.scenesSeen(app) }
     val dry = CcDebugStore.dryRun(app)
     val outcome = send(app, routed.run)
     val visible = onScreen
@@ -136,7 +136,7 @@ internal object CcJarvisHome {
     val plans = requests.map { text ->
       text to when (val intent = CcHomeCommand.resolve(s, CcHomeRequest(text.take(CcHomeCommand.MAX_TEXT)))) {
         is CcHomeIntent.Unclear -> null
-        is CcHomeIntent.Act -> intent to CcHomeRoute.split(intent.items, s.settings) { ControlCenterConfig.scenesSeen(app) }
+        is CcHomeIntent.Act -> intent to CcHomeRoute.split(intent.items, s.settings, s.sceneMembers) { ControlCenterConfig.scenesSeen(app) }
       }
     }
     val runnable = plans.flatMap { (_, plan) -> plan?.second?.run.orEmpty() }
@@ -193,7 +193,7 @@ internal object CcJarvisHome {
   private fun undo(app: Context, s: CcUiState, token: String): JSONObject {
     val back = synchronized(undos) { undos.remove(token) } ?: return error("nothing to undo")
     val items = back.map { (before, call) -> CcHomeItem(s.entity(before.id) ?: before, call, CcHomeCommand.roomOf(s, before.id)) }
-    val routed = CcHomeRoute.split(items, s.settings) { ControlCenterConfig.scenesSeen(app) }
+    val routed = CcHomeRoute.split(items, s.settings, s.sceneMembers) { ControlCenterConfig.scenesSeen(app) }
     val outcome = send(app, routed.run)
     if (onScreen && routed.run.isNotEmpty()) {
       val rooms = routed.run.mapNotNull { it.roomId }.distinct()
