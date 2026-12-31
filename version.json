@@ -1,6 +1,6 @@
 {
-  "versionCode": 411,
-  "versionName": "1.418",
+  "versionCode": 412,
+  "versionName": "1.419",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "New: ask Jarvis how many days until a saved countdown, or which chores are still to do today and how many stars each child has. It only reads: nothing is ticked off or approved by voice. Private countdowns are never read out by name."
+  "notes": "In a scene or group, a cover that Home Assistant doesn't describe asks once, and one called a door asks every time. A scene's Undo leaves a lamp alone that you have switched since. A low Countdown card says how many more countdowns there are."
 }
