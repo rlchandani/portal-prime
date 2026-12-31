@@ -44,25 +44,41 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Typed message with the Portal's own keyboard; the counter stops at 40 code points. */
+/**
+ * Typed message with the Portal's own keyboard; the counter stops at 40 code points. [again] are earlier ones to fill
+ * the field with ([TypedAnnouncements]), and [tight] is the sheet of [TypedAgainLayout].
+ */
 @Composable
-internal fun DinnerComposePane(targets: List<String>, onCancel: () -> Unit, onSend: (DinnerMessage) -> Unit) {
-  var text by remember { mutableStateOf("") }
+internal fun DinnerComposePane(
+    targets: List<String>, onCancel: () -> Unit, onSend: (DinnerMessage) -> Unit,
+    again: List<String> = emptyList(), onForget: (String) -> Unit = {}, tight: Boolean = false,
+) {
+  var field by remember { mutableStateOf(TextFieldValue("")) }
+  val text = field.text
   val focus = remember { FocusRequester() }
   val message = DinnerMessage.custom(text)
   LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
   Column(Modifier.fillMaxSize()) {
     val who = DinnerInput.reach(targets)
-    if (currentLayoutClass().compact) {
+    if (tight) Row(Modifier.fillMaxWidth().padding(bottom = TypedAgainLayout.GAP.dp), verticalAlignment = Alignment.CenterVertically) {
+      Text("Type a message", color = ApprovedHomePalette.Text, fontSize = 44.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+      Text(who, color = ApprovedHomePalette.Secondary, fontSize = 20.sp, lineHeight = 26.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f).padding(horizontal = 24.dp))
+      DinnerSolidButton("Cancel", tonal = true, onClick = onCancel)
+      Spacer(Modifier.width(16.dp))
+      DinnerSolidButton("Send", enabled = message != null) { message?.let(onSend) }
+    } else if (currentLayoutClass().compact) {
       // The Mini: the title and the two buttons fill the row, so who it reaches goes on the line below.
       Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("Type a message", color = ApprovedHomePalette.Text, fontSize = 44.sp, fontWeight = FontWeight.Medium,
@@ -82,8 +98,8 @@ internal fun DinnerComposePane(targets: List<String>, onCancel: () -> Unit, onSe
       DinnerSolidButton("Send", enabled = message != null) { message?.let(onSend) }
     }
     OutlinedTextField(
-        value = text,
-        onValueChange = { next -> text = DinnerInput.limit(next) },
+        value = field,
+        onValueChange = { next -> field = DinnerInput.limit(next) },
         placeholder = { Text("For example: Pizza’s here", fontSize = 40.sp) },
         textStyle = androidx.compose.ui.text.TextStyle(fontSize = 44.sp, color = ApprovedHomePalette.Text),
         singleLine = true,
@@ -97,8 +113,14 @@ internal fun DinnerComposePane(targets: List<String>, onCancel: () -> Unit, onSe
         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = DinnerColors.Glyph, unfocusedBorderColor = ApprovedHomePalette.Border,
             cursorColor = DinnerColors.Glyph),
         shape = RoundedCornerShape(26.dp),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp).focusRequester(focus),
+        modifier = Modifier.fillMaxWidth().heightIn(min = TypedAgainLayout.FIELD.dp).focusRequester(focus),
     )
+    if (again.isNotEmpty()) {
+      TypedAgainChips(again, onFill = { field = DinnerInput.filled(it) }, onForget = onForget,
+          modifier = Modifier.padding(top = if (tight) TypedAgainLayout.GAP.dp else 18.dp))
+      Text("Tap one to fill it in. Touch and hold to remove it.", color = ApprovedHomePalette.Secondary, fontSize = 22.sp,
+          modifier = Modifier.padding(top = 14.dp))
+    }
   }
 }
 
@@ -115,6 +137,12 @@ internal object DinnerInput {
     return if (single.codePointCount(0, single.length) <= DinnerMessage.MAX_CUSTOM) single
     else single.substring(0, single.offsetByCodePoints(0, DinnerMessage.MAX_CUSTOM))
   }
+
+  /** The field after a key: the cursor stays where it is, at most at the end. */
+  fun limit(next: TextFieldValue): TextFieldValue = next.copy(text = limit(next.text))
+
+  /** The field with an earlier message, ready to be sent or typed on. */
+  fun filled(text: String): TextFieldValue = TextFieldValue(text, TextRange(text.length))
 }
 
 @Composable

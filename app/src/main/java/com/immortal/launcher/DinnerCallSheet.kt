@@ -97,8 +97,13 @@ internal fun DinnerCallSheet(onDismiss: () -> Unit) {
   val owner = LocalLifecycleOwner.current
   LaunchedEffect(online, owner) { owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { online.watch() } }
   val others = peers.filter { it.id != selfId }
+  // Read while the presets are looked at, so that the chips are there with the field.
+  val typedBefore = remember { TypedAnnouncements.of(context) }
+  val typedAgain by typedBefore.state.collectAsState()
+  LaunchedEffect(typedBefore) { typedBefore.refresh() }
   fun send(message: DinnerMessage) {
     val sent = DinnerCall.sendFromPortal(context, message) ?: return
+    typedBefore.sent(message, guests = GuestMode.isOn())
     stage = if (message.kind == DinnerKind.PING) DinnerStage.Ping(sent.id) else DinnerStage.Result(sent.id)
   }
   Box(Modifier.fillMaxSize()) {
@@ -111,8 +116,12 @@ internal fun DinnerCallSheet(onDismiss: () -> Unit) {
             onPreset = { send(it) }, onPreview = { DinnerCall.preview(context, it) },
             onCompose = { stage = DinnerStage.Compose }, onPing = { send(DinnerMessage.ping()) })
       }
-      DinnerStage.Compose -> Sheet(onScrim = null) {
-        DinnerComposePane(targets = others.map { it.name }, onCancel = { stage = DinnerStage.Presets }, onSend = { send(it) })
+      DinnerStage.Compose -> {
+        val tight = TypedAgainLayout.tight(typedAgain.on, currentLayoutClass())
+        Sheet(onScrim = null, tight = tight) {
+          DinnerComposePane(targets = others.map { it.name }, onCancel = { stage = DinnerStage.Presets }, onSend = { send(it) },
+              again = typedAgain.shown(guests = rememberGuestHides(GuestContent.NOTES)), onForget = typedBefore::forget, tight = tight)
+        }
       }
       is DinnerStage.Result -> {
         DisposableEffect(s.id) { DinnerCall.visibleSendId = s.id; onDispose { DinnerCall.visibleSendId = null } }
@@ -137,14 +146,14 @@ private fun isOnline(context: Context): Boolean = runCatching {
 }.getOrDefault(true)
 
 @Composable
-private fun Sheet(onScrim: (() -> Unit)?, content: @Composable BoxScope.() -> Unit) {
+private fun Sheet(onScrim: (() -> Unit)?, tight: Boolean = false, content: @Composable BoxScope.() -> Unit) {
   Box(Modifier.fillMaxSize().background(DinnerColors.Scrim).then(
       if (onScrim != null) Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = onScrim)
           .semantics { contentDescription = "Close" } else Modifier))
-  Box(Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = 108.dp, bottom = 24.dp)) {
+  Box(Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = if (tight) TypedAgainLayout.SHEET_TOP.dp else 108.dp, bottom = 24.dp)) {
     val shape = RoundedCornerShape(36.dp)
     Box(Modifier.fillMaxSize().clip(shape).background(ApprovedHomePalette.Background).border(1.dp, ApprovedHomePalette.Border, shape)
-        .blockScrimTaps().padding(40.dp), content = content)
+        .blockScrimTaps().padding(if (tight) TypedAgainLayout.SHEET_PADDING.dp else 40.dp), content = content)
   }
 }
 
