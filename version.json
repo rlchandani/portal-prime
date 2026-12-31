@@ -1,6 +1,6 @@
 {
-  "versionCode": 405,
-  "versionName": "1.412",
+  "versionCode": 406,
+  "versionName": "1.413",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "In Home Assistant, an empty room no longer shows as occupied after the screen saver restarts. A room isn't called empty while the camera still sees somebody."
+  "notes": "\"All off\" on the Home Assistant page says how many stayed on and keeps the rest off. \"Show more\" stays open when you turn the Portal. The Home Assistant card on Home says how many more devices there are."
 }
