@@ -103,14 +103,24 @@ class RoutineRunLogicTest {
     }
   }
 
-  @Test fun theBarStepsEveryFiveSecondsAndOftenerOnlyWhenTheRoutineIsShort() {
-    fun length(minutes: Int) = run.copy(deadlineMs = run.startMs + minutes * RoutineDates.MINUTE_MS)
-    assertEquals(5_000L, RoutineRunLogic.untilNextStepMs(length(40), run.startMs))
-    assertEquals(5_000L, RoutineRunLogic.untilNextStepMs(length(120), run.startMs))
-    assertEquals(2_000L, RoutineRunLogic.untilNextStepMs(length(20), run.startMs))
-    assertEquals(1_000L, RoutineRunLogic.untilNextStepMs(length(5), run.startMs))
-    assertEquals("back on the step after a late one", 3_800L, RoutineRunLogic.untilNextStepMs(length(40), run.startMs + 1_200))
+  private fun length(minutes: Int) = run.copy(deadlineMs = run.startMs + minutes * RoutineDates.MINUTE_MS)
+
+  @Test fun theBarStepsOftenerWhenTheRoutineIsShort() {
+    val steps = mapOf(5 to 250L, 8 to 250L, 9 to 500L, 17 to 1_000L, 30 to 1_000L, 34 to 2_000L, 40 to 2_000L, 50 to 3_000L,
+        60 to 3_000L, 84 to 5_000L, 240 to 5_000L)
+    for ((minutes, step) in steps) assertEquals("$minutes min", step, RoutineRunLogic.untilNextStepMs(length(minutes), run.startMs))
+    assertEquals("back on the step after a late one", 1_800L, RoutineRunLogic.untilNextStepMs(length(60), run.startMs + 1_200))
     assertEquals(5_000L, RoutineRunLogic.untilNextStepMs(null, at(MON, 7, 0)))
+  }
+
+  @Test fun noStepOfTheBarIsWiderThanTwoDotsOnTheWidestPortal() {
+    for (minutes in listOf(5, 8, 9, 16, 17, 33, 34, 49, 50, 83, 84, 180)) {
+      val each = length(minutes)
+      fun bar(ms: Long) = RoutineRunLogic.timeLine(each, ms, false).fraction * 1_920
+      steps(each, each.startMs, each.deadlineMs).zipWithNext { a, b ->
+        assertTrue("$minutes min: ${bar(a) - bar(b)}", bar(a) - bar(b) <= 2f)
+      }
+    }
   }
 
   @Test fun cheerCopy() {

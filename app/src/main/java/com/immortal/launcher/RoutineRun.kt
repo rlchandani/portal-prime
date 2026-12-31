@@ -32,9 +32,9 @@ internal object RoutineRunLogic {
   const val ALL = "all"
   const val GRACE_MIN = 30 // README: an unfinished routine closes 30 min after Ready by
 
-  private const val BAR_STEPS = 480 // about four dots each on the widest Portal
-  private const val SECOND_MS = 1_000L
-  private const val LONGEST_STEP_MS = 5_000L
+  /** Each goes into a minute without a rest. */
+  private val BAR_STEPS_MS = listOf(5_000L, 3_000L, 2_000L, 1_000L, 500L, 250L)
+  private const val STEPS_PER_RUN = 1_000L // at most about two dots each on a bar 1,920 wide
 
   enum class TickEvent { TICKED, UNTICKED, KID_DONE, ALL_DONE, IGNORED }
   data class TickResult(val run: RoutineRun, val event: TickEvent)
@@ -99,12 +99,12 @@ internal object RoutineRunLogic {
   }
 
   /**
-   * How long the page can stand still from [nowMs]: until the bar's next small step (5 s, less for a short routine) or
-   * the minute at which the words change, "Time to go" among them. The steps fall on whole clock minutes, too.
+   * How long the page can stand still from [nowMs]: until the bar's next small step ([BAR_STEPS_MS], shorter for
+   * a short routine) or the minute at which the words change, "Time to go" among them. The steps fall on whole clock minutes, too.
    */
   fun untilNextStepMs(run: RoutineRun?, nowMs: Long): Long {
-    val step = if (run == null) LONGEST_STEP_MS else
-        ((run.deadlineMs - run.startMs) / BAR_STEPS / SECOND_MS * SECOND_MS).coerceIn(SECOND_MS, LONGEST_STEP_MS)
+    val longest = if (run == null) BAR_STEPS_MS.first() else (run.deadlineMs - run.startMs) / STEPS_PER_RUN
+    val step = BAR_STEPS_MS.firstOrNull { it <= longest } ?: BAR_STEPS_MS.last()
     val bar = step - Math.floorMod(nowMs, step)
     val words = if (run == null) 0L else Math.floorMod(run.deadlineMs - nowMs, RoutineDates.MINUTE_MS)
     return if (words > 0L) minOf(bar, words) else bar
