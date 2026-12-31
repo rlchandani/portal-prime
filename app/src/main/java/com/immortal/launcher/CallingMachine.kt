@@ -407,7 +407,10 @@ internal object CallMachine {
     val inPhase = now - call.phaseSinceMs
     val outgoing = call.direction == CallDirection.OUTGOING
     return when (call.phase) {
-      CallPhase.DIALING -> if (inPhase >= CallTimings.DIAL_ACK_MS) end(state, call, CallEndReason.OFFLINE, now) else CallStep(state)
+      // A phone may have collected the ring just now, its reply still on the way: told, it doesn't ring for a dead call.
+      CallPhase.DIALING -> if (inPhase >= CallTimings.DIAL_ACK_MS) end(state, call, CallEndReason.OFFLINE, now,
+          if (call.peer.phone) CallEffect.SendEnd(call.id, call.peer.deviceId, CallEndReason.OFFLINE) else null)
+      else CallStep(state)
       CallPhase.RINGING -> when {
         !outgoing && call.autoAnswerAtMs != null && now >= call.autoAnswerAtMs ->
           accept(state, call.copy(autoAnswered = true), audioOnly = false, now)

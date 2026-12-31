@@ -67,7 +67,8 @@ internal object CallGroupMachine {
       val age = now - leg.sinceMs
       val step = when (leg.phase) {
         LegPhase.RINGING -> when {
-          !leg.acked && age >= CallTimings.DIAL_ACK_MS -> drop(state, call, leg, CallEndReason.OFFLINE, now, tell = false)
+          !leg.acked && age >= CallTimings.DIAL_ACK_MS -> drop(state, call, leg, CallEndReason.OFFLINE, now,
+              tell = leg.peer.phone) // As in 1:1: it may have collected the ring just now.
           age >= CallTimings.RING_MS -> drop(state, call, leg, CallEndReason.NO_ANSWER, now, tell = true)
           else -> null
         }
