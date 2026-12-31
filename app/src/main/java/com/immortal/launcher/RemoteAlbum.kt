@@ -1,11 +1,14 @@
 package com.immortal.launcher
 
+import java.io.InterruptedIOException
 import java.net.HttpURLConnection
 import java.net.IDN
 import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -176,35 +179,8 @@ object RemoteAlbum {
     }
     if (guids.isEmpty()) return Album(title, emptyList())
 
-    // webasseturls caps each response at ~25 items, so page through. Each batch is
-    // contained: one bad response (transport error, unexpected body) skips only its 25
-    // photos instead of throwing away the whole album (issue #175 hardening).
     val urlByChecksum = HashMap<String, String>(guids.size)
-    guids.chunked(25).forEach { batch ->
-      runCatching {
-        val body =
-            buildString {
-              append("{\"photoGuids\":[")
-              batch.forEachIndexed { idx, g ->
-                if (idx > 0) append(',')
-                append('"').append(g).append('"')
-              }
-              append("]}")
-            }
-        val resp = postJson("$base/webasseturls", body) ?: return@runCatching
-        val items = JSONObject(resp).optJSONObject("items") ?: return@runCatching
-        val keys = items.keys()
-        while (keys.hasNext()) {
-          val checksum = keys.next()
-          val o = items.optJSONObject(checksum) ?: continue
-          val loc = o.optString("url_location", "")
-          val path = o.optString("url_path", "")
-          if (loc.isNotEmpty() && path.isNotEmpty()) {
-            urlByChecksum[checksum] = "https://$loc$path"
-          }
-        }
-      }
-    }
+    assetUrls("$base/webasseturls", guids.chunked(ASSET_BATCH)).forEach { urlByChecksum.putAll(it) }
 
     val out = ArrayList<String>(guids.size)
     guids.forEach { guid ->
@@ -213,6 +189,57 @@ object RemoteAlbum {
       out.add(u)
     }
     return Album(title, out)
+  }
+
+  /**
+   * The picture addresses by checksum, one map per batch and in the order of [batches]. webasseturls caps each response
+   * at ~25 items, and each can take seconds, so up to [ASSET_REQUESTS] batches are asked for side by side. An interrupt
+   * ends all of them.
+   */
+  private fun assetUrls(spec: String, batches: List<List<String>>): List<Map<String, String>> {
+    // Opened on this thread: a Home request owns what its own thread opens, and closes it when cancelled.
+    val connections = batches.map { runCatching { URL(spec).openPhotoSourceConnection() }.getOrNull() }
+    if (batches.size == 1) return listOf(readAssetUrls(connections.single(), batches.single()))
+    val workers = Executors.newFixedThreadPool(minOf(ASSET_REQUESTS, batches.size)) { task ->
+      Thread(task, ASSET_THREAD).apply { isDaemon = true }
+    }
+    return try {
+      PhotoSourceWork.checkpoint()
+      batches.indices.map { i -> workers.submit(Callable<Map<String, String>> { readAssetUrls(connections[i], batches[i]) }) }
+          .map { it.get() }
+    } catch (_: InterruptedException) {
+      workers.shutdownNow() // first, so that no waiting batch starts in place of a closed one
+      connections.forEach { c -> runCatching { c?.disconnect() } }
+      Thread.currentThread().interrupt()
+      throw InterruptedIOException("Album addresses interrupted")
+    } finally {
+      workers.shutdownNow()
+    }
+  }
+
+  /**
+   * One batch. Contained: a bad response (transport error, unexpected body) skips only its 25 photos instead of throwing
+   * away the whole album (issue #175 hardening).
+   */
+  private fun readAssetUrls(connection: HttpURLConnection?, batch: List<String>): Map<String, String> {
+    val found = HashMap<String, String>(batch.size)
+    if (connection == null) return found
+    runCatching {
+      val body = batch.joinToString(",", "{\"photoGuids\":[", "]}") { "\"$it\"" }
+      val resp = postJson(connection, body) ?: return@runCatching
+      val items = JSONObject(resp).optJSONObject("items") ?: return@runCatching
+      val keys = items.keys()
+      while (keys.hasNext()) {
+        val checksum = keys.next()
+        val o = items.optJSONObject(checksum) ?: continue
+        val loc = o.optString("url_location", "")
+        val path = o.optString("url_path", "")
+        if (loc.isNotEmpty() && path.isNotEmpty()) {
+          found[checksum] = "https://$loc$path"
+        }
+      }
+    }
+    return found
   }
 
   // body is non-null on a 200 hit (caller can skip its own /webstream POST), null
@@ -708,6 +735,11 @@ object RemoteAlbum {
    */
   private const val METADATA_READ_TIMEOUT_MS = 30_000
 
+  private const val ASSET_BATCH = 25
+  /** Also the most answers held in memory at once; more would push Apple's server. */
+  private const val ASSET_REQUESTS = 3
+  internal const val ASSET_THREAD = "album-addresses"
+
   private const val USER_AGENT =
       "Mozilla/5.0 (Linux; Android 9) AppleWebKit/537.36 (KHTML, like Gecko) " +
           "Chrome/120.0.0.0 Safari/537.36 PortalPhotoFrame/1.0"
@@ -769,8 +801,9 @@ object RemoteAlbum {
     }
   }
 
-  private fun postJson(spec: String, body: String): String? {
-    val c = URL(spec).openPhotoSourceConnection() as HttpURLConnection
+  private fun postJson(spec: String, body: String): String? = postJson(URL(spec).openPhotoSourceConnection(), body)
+
+  private fun postJson(c: HttpURLConnection, body: String): String? {
     return try {
       c.connectTimeout = 8000
       c.readTimeout = METADATA_READ_TIMEOUT_MS
