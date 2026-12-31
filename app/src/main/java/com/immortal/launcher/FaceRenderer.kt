@@ -1079,6 +1079,9 @@ class FaceRenderer(
   private var shownMeta: MetaInputs? = null
 
   private var timer = TimerStore.State()
+  /** [PhotoTimerNames], read with [timer]. */
+  private var timerNames = false
+  private val timerFit = PhotoTimerFit()
   private var timerMinute = Long.MIN_VALUE
   /** The kitchen timer was changed since [timer] was read; set from any thread. */
   @Volatile private var timerStale = true
@@ -1143,10 +1146,12 @@ class FaceRenderer(
       timerStale = false // First: a change during the read is read again.
       timerMinute = minute
       timer = TimerStore.load(context)
+      timerNames = PhotoTimerNames.load(context)
     }
-    val line = PhotoTimerLine.of(timer, SharedTimers.timers.value, now.time)
+    val line = PhotoTimerLine.of(timer, SharedTimers.timers.value, now.time, timerNames,
+        guests = timerNames && GuestMode.isOn(now.time))
     if (line != null) {
-      timerView?.setMetadataText("⏱ ${line.time}")
+      timerView?.let { it.setMetadataText(timerText(it, line)) }
       timerView?.visibility = View.VISIBLE
     } else {
       timerView?.visibility = View.GONE
@@ -1160,6 +1165,17 @@ class FaceRenderer(
     } else {
       timerAlarmOverlay?.visibility = View.GONE
     }
+  }
+
+  /** "⏱ 8:12", or "⏱ Pasta 8:12 · 1 more" in the upright stack's width or the middle of the top edge. */
+  private fun timerText(view: TextView, line: PhotoTimerLine): String {
+    if (line.name == null) return TIMER_MARK + line.rest
+    val screen = context.resources.displayMetrics.widthPixels
+    val grid = gridClass?.let(ScreensaverLayout::grid)
+    val width = if (grid?.topStack == true) screen - 2 * dp(grid.sideDp) - view.paddingLeft - view.paddingRight
+        else (screen * TIMER_MAX_FRACTION).toInt()
+    val room = width - view.paint.measureText(TIMER_MARK)
+    return TIMER_MARK + timerFit.text(line, unnamed = "", widthPx = room, textPx = view.textSize) { view.paint.measureText(it) }
   }
 
   private val refreshWeather: Runnable = Runnable { askWeather() }
@@ -1332,6 +1348,9 @@ class FaceRenderer(
   private val WRAP = FrameLayout.LayoutParams.WRAP_CONTENT
   /** Quieter than the clock, and still clear over a light photo with the caption's shadow and the scrim. */
   private val CAPTURE_DATE_COLOR = 0xE6FFFFFF.toInt()
+  private val TIMER_MARK = "⏱ "
+  /** The widest a named timer gets between the top corners. */
+  private val TIMER_MAX_FRACTION = .4f
   /** The upright Mini's bottom scrim height (mock 420 dp). */
   private val COMPACT_SCRIM_DP = 420
   private fun dp(v: Int): Int = (v * context.resources.displayMetrics.density).toInt()

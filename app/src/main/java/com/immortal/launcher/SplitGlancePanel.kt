@@ -79,7 +79,7 @@ internal class SplitGlancePanel(
   private val brand = text(13f, 600, tracking = .18f)
   private val clock = text(176f, 200, tracking = -.045f)
   private val date = serif(34f)
-  /** "Timer 8:12" under the date, gone while nothing counts down. */
+  /** "Timer 8:12" under the date, or "Pasta 8:12 · 1 more" ([PhotoTimerNames]); gone while nothing counts down. */
   private val timerLine = text(TIMER_DP, 500).apply { visibility = View.GONE }
   private val rule = View(context).apply { setBackgroundColor(0x24FFFFFF) }
   private val facts = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
@@ -106,7 +106,9 @@ internal class SplitGlancePanel(
   /** Whether the panel and all around it are visible. */
   private var onScreen = false
   private val timers = PhotoTimerWatch(post = { task, delay -> ui.postDelayed(task, delay) },
-      remove = { ui.removeCallbacks(it) }, stored = { TimerStore.load(context) }, show = { showTimer(it) })
+      remove = { ui.removeCallbacks(it) }, stored = { TimerStore.load(context) }, show = { showTimer(it) },
+      storedNames = { PhotoTimerNames.load(context) })
+  private val timerFit = PhotoTimerFit()
   private var shownTime = ""
   private var orbitOn = true
 
@@ -194,7 +196,11 @@ internal class SplitGlancePanel(
     val visibility = if (line == null) View.GONE else View.VISIBLE
     if (timerLine.visibility != visibility) timerLine.visibility = visibility
     if (line == null) return
-    val text = "Timer ${line.time}"
+    // The width it is given, known before the first layout.
+    val width = view.layoutParams?.width?.takeIf { it > 0 } ?: view.width
+    val text = timerFit.text(line, unnamed = "Timer ", widthPx = width.toFloat(), textPx = timerLine.textSize) {
+      timerLine.paint.measureText(it)
+    }
     if (timerLine.text.toString() != text) timerLine.text = text
   }
 

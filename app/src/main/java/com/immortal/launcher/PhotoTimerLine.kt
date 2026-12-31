@@ -6,6 +6,8 @@
  */
 package com.immortal.launcher
 
+import android.content.Context
+import java.text.BreakIterator
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,26 +19,42 @@ internal data class PhotoTimerLine(
     val time: String,
     /** When [time] is next out of date; null while it stands still. */
     val changesInMs: Long?,
+    /** What somebody called it; null when nobody did, or when it isn't to be shown. */
+    val name: String? = null,
+    /** How many other timers run or are paused; 0 when that isn't to be shown. */
+    val more: Int = 0,
 ) {
+  /** "8:12", or "8:12 · 1 more". */
+  val rest: String get() = if (more == 0) time else "$time · $more more"
+
   companion object {
     private const val HOUR_S = 3_600L
 
     /**
      * The old single timer ([TimerStore]) first, else the household timer that ends next. Null while nothing counts
-     * down, and while the old timer rings, which has its own screen.
+     * down, and while the old timer rings, which has its own screen. With [names] ([PhotoTimerNames]) it also says
+     * which timer it is, but not to [guests], and how many others there are.
      */
-    fun of(timer: TimerStore.State, shared: List<SharedTimer>, nowMs: Long): PhotoTimerLine? {
+    fun of(
+        timer: TimerStore.State, shared: List<SharedTimer>, nowMs: Long, names: Boolean = false, guests: Boolean = false,
+    ): PhotoTimerLine? {
       if (timer.ringing) return null
       val own = timer.remaining(nowMs)
-      if (own > 0L) return line(own, counting = timer.running)
+      if (own > 0L) return line(own, counting = timer.running, more = if (names) others(shared, nowMs) else 0)
       // One that is due this moment waits for its alarm; it must not hide the next.
       val counting = { it: SharedTimer -> it.state == SharedTimerState.RUNNING && it.remaining(nowMs) > 0L }
       if (shared.none(counting)) return null
-      return line(SharedTimerMerge.display(shared, nowMs).first(counting).remaining(nowMs), counting = true)
+      val next = SharedTimerMerge.display(shared, nowMs).first(counting)
+      return line(next.remaining(nowMs), counting = true,
+          name = next.name.trim().takeIf { names && !guests && it.isNotEmpty() && it != SharedTimer.DEFAULT_NAME },
+          more = if (names) others(shared, nowMs) - 1 else 0)
     }
 
-    private fun line(leftMs: Long, counting: Boolean) =
-        PhotoTimerLine(clock(leftMs), if (counting) leftMs % 1_000L + 1L else null)
+    /** Running or paused. One that rings has its own card. */
+    private fun others(shared: List<SharedTimer>, nowMs: Long): Int = shared.count { it.remaining(nowMs) > 0L }
+
+    private fun line(leftMs: Long, counting: Boolean, name: String? = null, more: Int = 0) =
+        PhotoTimerLine(clock(leftMs), if (counting) leftMs % 1_000L + 1L else null, name, more)
 
     fun clock(leftMs: Long): String {
       val seconds = leftMs / 1_000L
@@ -44,6 +62,55 @@ internal data class PhotoTimerLine(
       else "%d:%02d".format(seconds / 60, seconds % 60)
     }
   }
+}
+
+/**
+ * Names over the photos, where visitors can read them: off until somebody switches it on, per Portal. Saved beside the
+ * old timer ([TimerStore]), which is read at the same moments and has been opened off the main thread by then.
+ */
+internal object PhotoTimerNames {
+  private const val PREFS = "immortal_timer"
+  private const val KEY_ENABLED = "names_over_photos"
+
+  fun load(context: Context): Boolean = processPrefs(context, PREFS).getBoolean(KEY_ENABLED, false)
+
+  fun setEnabled(context: Context, on: Boolean) = processPrefs(context, PREFS).edit().putBoolean(KEY_ENABLED, on).apply()
+}
+
+/** One place's "Pasta 8:12 · 1 more" in the width it has: a long name is cut, the time never. */
+internal class PhotoTimerFit {
+  private data class Asked(val name: String, val shape: String, val widthPx: Float, val textPx: Float)
+
+  private var asked: Asked? = null
+  private var cut = ""
+
+  /**
+   * [unnamed] is written before the time where there is no name. [measure] is asked again only when a digit comes or
+   * goes, not each second.
+   */
+  fun text(line: PhotoTimerLine, unnamed: String, widthPx: Float, textPx: Float, measure: (String) -> Float): String {
+    val name = line.name ?: return unnamed + line.rest
+    val now = Asked(name, line.rest.replace(DIGIT, "0"), widthPx, textPx)
+    if (now != asked) {
+      asked = now
+      cut = cut(name, widthPx - measure(" ${now.shape}"), measure)
+    }
+    return if (cut.isEmpty()) line.rest else "$cut ${line.rest}"
+  }
+
+  private fun cut(name: String, roomPx: Float, measure: (String) -> Float): String {
+    if (measure(name) <= roomPx) return name
+    val characters = BreakIterator.getCharacterInstance().also { it.setText(name) }
+    var end = characters.preceding(name.length)
+    while (end > 0) {
+      val shorter = name.substring(0, end).trimEnd() + "…"
+      if (measure(shorter) <= roomPx) return shorter
+      end = characters.previous()
+    }
+    return ""
+  }
+
+  private companion object { val DIGIT = Regex("[0-9]") }
 }
 
 /**
@@ -62,9 +129,13 @@ internal class PhotoTimerWatch(
     /** Starts to report changes, from any thread; returns what ends it. */
     private val listen: (changed: () -> Unit) -> (() -> Unit) = { changes(changed = it) },
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /** [PhotoTimerNames] as it is saved; read with the old timer. */
+    private val storedNames: () -> Boolean = { false },
+    private val guests: (nowMs: Long) -> Boolean = { GuestMode.isOn(it) },
 ) {
   private var stopListening: (() -> Unit)? = null
   private var timer = TimerStore.State()
+  private var names = false
   private var readMinute = Long.MIN_VALUE
   @Volatile private var stale = true
   private val wake = Runnable { look() }
@@ -96,8 +167,9 @@ internal class PhotoTimerWatch(
       stale = false // First: a change during the read is read again.
       readMinute = minute
       timer = stored()
+      names = storedNames()
     }
-    val line = PhotoTimerLine.of(timer, shared(), now)
+    val line = PhotoTimerLine.of(timer, shared(), now, names, guests = names && guests(now))
     show(line)
     line?.changesInMs?.let { post(wake, it) }
   }

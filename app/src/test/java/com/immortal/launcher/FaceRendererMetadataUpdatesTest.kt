@@ -11,6 +11,7 @@ import android.content.SharedPreferences
 import android.content.res.Resources
 import android.os.Handler
 import android.os.Looper
+import android.text.TextPaint
 import android.util.DisplayMetrics
 import android.view.View
 import android.widget.FrameLayout
@@ -18,6 +19,7 @@ import android.widget.TextView
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Test
 import org.mockito.Mockito
@@ -113,6 +115,32 @@ class FaceRendererMetadataUpdatesTest {
     assertEquals(listOf("⏱ 1:30:00", "⏱ 1:00:00", "⏱ 59:59"), f.timer.writes)
   }
 
+  @Test fun namesShowOnlyOnceSwitchedOnAndNotToGuests() = fixture { f ->
+    @Suppress("UNCHECKED_CAST")
+    val shared = SharedTimers::class.java.getDeclaredField("mutable").apply { isAccessible = true }.get(null)
+        as MutableStateFlow<List<SharedTimer>>
+    val saved = shared.value
+    val context = field(f.renderer, "context").get(f.renderer) as Context
+    context.resources.displayMetrics.widthPixels = 100 // 40 for the line, at a pixel a character.
+    val paint = Mockito.mock(TextPaint::class.java)
+    Mockito.`when`(paint.measureText(Mockito.anyString())).thenAnswer { it.getArgument<String>(0).length.toFloat() }
+    Mockito.`when`(f.timer.view.paint).thenReturn(paint)
+    try {
+      shared.value = listOf(SharedTimerOps.create("a", "Pasta", "Kitchen", "k", 492_000L, f.now, "k")!!,
+          SharedTimerOps.create("b", "Rice", "Kitchen", "k", 900_000L, f.now, "k")!!)
+      f.tick()
+      f.names = true
+      f.timerChanged()
+      f.tick()
+      GuestMode.set(GuestModeState(active = true, untilMs = null))
+      f.tick()
+      assertEquals(listOf("⏱ 8:12", "⏱ Pasta 8:12 · 1 more", "⏱ 8:12 · 1 more"), f.timer.writes)
+    } finally {
+      GuestMode.set(GuestModeState.OFF)
+      shared.value = saved
+    }
+  }
+
   @Test fun atRestTheTimerIsReadOnceAMinuteAndTheClockStillEverySecond() = fixture { f ->
     repeat(120) { f.tick(); f.now += 1_000L }
     assertEquals(2, f.timerReads)
@@ -205,6 +233,7 @@ class FaceRendererMetadataUpdatesTest {
     var remaining = 0L
     var running = false
     var endsAt = 0L
+    var names = false
     /** How often the stored timer was read. */
     var timerReads = 0
     init {
@@ -221,6 +250,7 @@ class FaceRendererMetadataUpdatesTest {
       Mockito.`when`(prefs.getLong("remaining_ms", 0L)).thenAnswer { remaining }
       Mockito.`when`(prefs.getLong("ends_at", 0L)).thenAnswer { endsAt }
       Mockito.`when`(prefs.getBoolean("running", false)).thenAnswer { timerReads++; running }
+      Mockito.`when`(prefs.getBoolean("names_over_photos", false)).thenAnswer { names }
       (field(renderer, "work").get(renderer) as FaceRendererWorkState).start()
     }
     fun face(clock: ClockSpec) = field(renderer, "face").set(renderer, Face("test", clock = clock))
