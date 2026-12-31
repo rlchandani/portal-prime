@@ -73,8 +73,8 @@ internal object ReminderDue {
 
   /**
    * "6 pm" / "18:00" for any time today, passed or not, "Tomorrow", "3 days", or a date; "Overdue" for an
-   * earlier day; null without a due time. Jarvis builds its spoken words on this (it compares the tag with
-   * [clock]), so it stays as it is; screens use [screenTag].
+   * earlier day; null without a due time. Screens use [screenTag], which builds on this; Jarvis has words of its own
+   * for a day ([com.immortal.launcher.jarvis.HearthpaneReminders]) and doesn't read it.
    */
   fun tag(dueMs: Long?, nowMs: Long, zone: TimeZone, use24: Boolean, locale: Locale = Locale.getDefault()): String? {
     val due = dueMs ?: return null
