@@ -1,6 +1,6 @@
 {
-  "versionCode": 393,
-  "versionName": "1.400",
+  "versionCode": 394,
+  "versionName": "1.401",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "The Home Assistant card on Home now asks first, like its own page: before a scene, or a script named after a door, opens or unlocks something, and before the water is switched. One tap switches once, and the card says when something didn't switch."
+  "notes": "A garage door, gate or lock set up as a plain switch now asks first too, if its name says what it is: on Home, in Home Control, on the phone and by voice (Jarvis asks on screen). No Undo moves it or turns the water on. Kids mode now refuses scenes and scripts that move a door."
 }
