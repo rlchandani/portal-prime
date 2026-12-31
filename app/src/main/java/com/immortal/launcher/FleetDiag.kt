@@ -67,9 +67,10 @@ object FleetDiag {
       })
 
   /** Bounded number of recent logcat lines (text). Clamped so a request can't pull
-   *  an unbounded dump into memory; [FleetRoutes] streams larger pulls directly. */
-  fun logcat(lines: Int): String =
-      exec(arrayOf("logcat", "-d", "-t", "${lines.coerceIn(1, 20_000)}"), maxBytes = 4 * 1024 * 1024)
+   *  an unbounded dump into memory; [FleetRoutes] streams larger pulls directly.
+   *  Addresses in it come without their passwords and keys ([LogAddresses]). */
+  fun logcat(lines: Int): String = LogAddresses.redact(
+      exec(arrayOf("logcat", "-d", "-t", "${lines.coerceIn(1, 20_000)}"), maxBytes = 4 * 1024 * 1024))
 
   /**
    * Run a fixed command, capturing stdout+stderr up to [maxBytes]. Best-effort:

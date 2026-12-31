@@ -59,8 +59,61 @@ class GuestSetupDraftTest {
   @Test fun manualEntryIsTheOnlyTypedNetwork() {
     val d = fresh.manual(" Attic ", Security.WEP, hidden = true)
     assertEquals("Attic", d.settings.ssid)
+    assertEquals("Attic", d.save().settings.ssid)
     assertEquals("wep", d.settings.security)
     assertTrue(d.settings.hiddenNetwork)
+  }
+
+  /** As the field does it: each key is added to the text the field shows. */
+  private fun GuestSetupDraft.type(text: String): GuestSetupDraft =
+      text.fold(this) { d, key -> d.manual(d.networkName + key, d.settings.wifiSecurity, d.settings.hiddenNetwork) }
+
+  @Test fun aNameWithASpaceCanBeTyped() {
+    val d = fresh.type("My Home")
+    assertEquals("My Home", d.networkName)
+    assertEquals("My Home", d.save().settings.ssid)
+    assertNull(d.problem(NETWORK))
+  }
+
+  @Test fun spacesAtTheEndsStayInTheFieldButAreNotSaved() {
+    val d = fresh.type(" My Home ")
+    assertEquals(" My Home ", d.networkName)
+    assertEquals("the preview's QR code reads this", "My Home", d.settings.ssid)
+    assertEquals("My Home", d.save().settings.ssid)
+  }
+
+  @Test fun changingTheSecurityWhileTypingKeepsTheSpace() {
+    val d = fresh.type("My ")
+    assertEquals("My Home", d.manual(d.networkName, Security.SAE, hidden = true).type("Home").networkName)
+  }
+
+  @Test fun aNameOfOnlySpacesIsNoName() {
+    val d = fresh.type("   ")
+    assertEquals("   ", d.networkName)
+    assertEquals("Choose your Wi-Fi network.", d.problem(NETWORK))
+    assertEquals("My", d.type("My").save().settings.ssid)
+  }
+
+  @Test fun aNameHasAtMost32BytesNotCountingSpacesAtItsEnds() {
+    assertNull(fresh.type("a".repeat(32) + " ").problem(NETWORK))
+    assertNull(fresh.type("\u00e9".repeat(16)).problem(NETWORK))
+    for (long in listOf("a".repeat(33), "\u00e9".repeat(17), "x".repeat(500))) {
+      assertEquals("That name is too long for a Wi-Fi network.", fresh.type(long).problem(NETWORK))
+    }
+  }
+
+  @Test fun aSpaceAfterTheSavedNameIsNotAnotherNetwork() {
+    val d = stored.type(" ")
+    assertNull("its password isn't written again", d.save().password)
+    assertEquals(d.save().loaded, d.save().settings)
+    assertEquals("typing goes on after a phone saved the card", "Home 2", d.refreshed(card()).type("2").networkName)
+  }
+
+  @Test fun theFieldFollowsAnotherNetwork() {
+    val d = stored.type(" 2").pick(home.copy(ssid = "Cafe"))
+    assertEquals("Cafe", d.networkName)
+    val phone = stored.type(" ").refreshed(card(settings = GuestConfig.Settings(ssid = "Attic")))
+    assertEquals("Attic", phone.networkName)
   }
 
   @Test fun presetsToggleAndNotesAddRemove() {

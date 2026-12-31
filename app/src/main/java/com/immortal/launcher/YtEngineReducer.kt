@@ -15,7 +15,27 @@ package com.immortal.launcher
  * the screen pauses and only a user action resumes.
  */
 object YtEngineReducer {
-  fun reduce(s: YtEngineState, a: YtAction): YtStep = when (a) {
+  fun reduce(s: YtEngineState, a: YtAction): YtStep {
+    val step = act(s, a)
+    if (!s.playerGone || !step.state.playerGone) return step
+    if (step.state.wantsPlay && asked(s, a)) {
+      return step.copy(state = step.state.copy(playerGone = false), effects = step.effects + YtEffect.NewPlayer)
+    }
+    // Without a player nothing is about to play, and the message about it stays.
+    val halt = if (step.state.queue.current == null) step.state.halt else YtHalt.PlayerUnavailable
+    return step.copy(state = step.state.copy(wantsPlay = false, halt = halt))
+  }
+
+  /** Somebody asked for music, here or from a phone, now or before the player was on screen. Not: it goes on by itself. */
+  private fun asked(s: YtEngineState, a: YtAction): Boolean = when (a) {
+    is YtAction.PlayNow, is YtAction.PlayTrackNow, is YtAction.PlayNext, is YtAction.AddToEnd, is YtAction.Select,
+    YtAction.Next, YtAction.Previous, YtAction.Play, YtAction.PlayWhenVisible, is YtAction.Adopt,
+    is YtAction.ApplyShared -> true
+    is YtAction.Foreground, is YtAction.Covered -> s.playWhenVisible
+    else -> false
+  }
+
+  private fun act(s: YtEngineState, a: YtAction): YtStep = when (a) {
     is YtPlayerEvent -> YtPlayerEventReducer.reduce(s, a)
     is YtAction.PlayNow -> loadTrack(s.copy(wantsPlay = s.canPlay),
         s.queue.playNow(a.tracks, a.startIndex, a.label)).persisting()
@@ -46,7 +66,8 @@ object YtEngineReducer {
     is YtAction.SizeChanged -> size(s, a.ok)
     is YtAction.SetSleep -> YtStep(s.copy(sleep = a.timer))
     YtAction.PlayerLost -> YtStep(
-        s.copy(status = YtPlayerStatus.NOT_READY, wantsPlay = false, autoplayBlocked = false, sleep = null),
+        s.copy(status = YtPlayerStatus.NOT_READY, wantsPlay = false, autoplayBlocked = false, sleep = null,
+            playerGone = false),
         listOf(YtEffect.Persist))
   }
 
@@ -82,7 +103,7 @@ object YtEngineReducer {
       if (s.queue.isEmpty && !queue.isEmpty) navigate(s, queue) else queueOnly(s, queue)
 
   private fun playTrackNow(s: YtEngineState, a: YtAction.PlayTrackNow): YtStep {
-    if (s.queue.isEmpty) return reduce(s, YtAction.PlayNow(listOf(a.track), 0, a.label))
+    if (s.queue.isEmpty) return act(s, YtAction.PlayNow(listOf(a.track), 0, a.label))
     val inserted = s.queue.playNext(a.track)
     if (inserted === s.queue) return YtStep(s)
     return navigate(s, inserted.select(inserted.entries[inserted.currentIndex + 1].id))
@@ -106,6 +127,8 @@ object YtEngineReducer {
     if (!s.canPlay) return YtStep(s)
     val wanting = s.copy(wantsPlay = true)
     return when {
+      // The new player takes the song up where the old one left it.
+      s.playerGone -> YtStep(wanting.copy(halt = null))
       s.halt != null -> loadTrack(wanting, s.queue.select(entry.id))
       !s.ready -> YtStep(wanting)
       s.status == YtPlayerStatus.ENDED -> YtStep(wanting.copy(positionMs = 0L),

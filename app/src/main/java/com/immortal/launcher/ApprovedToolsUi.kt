@@ -14,7 +14,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -35,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -187,7 +187,10 @@ internal fun ToolsField(
     placeholder: String? = null,
     /** Multiline only: grow the box into the height [modifier] gives (bounded fill mode only). */
     fillHeight: Boolean = false,
+    /** Dots for the password in it, and a "Show password" that ends when the page is left. */
+    cameraAddress: Boolean = false,
 ) {
+    val password = if (cameraAddress) rememberCameraPasswordShown(value) else null
     val p = LocalApprovedPalette.current
     val grow = fillHeight && multiline
     val focus = LocalFocusManager.current
@@ -196,7 +199,7 @@ internal fun ToolsField(
         ToolsText(label, secondary = true)
         Surface(color = p.background, shape = RoundedCornerShape(16.dp),
             border = BorderStroke(1.dp, p.divider), modifier = if (grow) Modifier.weight(1f) else Modifier) {
-            BasicTextField(value, onChange, singleLine = !multiline, enabled = enabled,
+            CameraAddressTextField(value, onChange, password, singleLine = !multiline, enabled = enabled,
                 decorationBox = { inner ->
                     Box {
                         if (value.isEmpty() && placeholder != null)
@@ -207,7 +210,9 @@ internal fun ToolsField(
                 textStyle = TextStyle(color = p.text, fontSize = 26.sp, lineHeight = 36.sp),
                 cursorBrush = SolidColor(p.accent),
                 keyboardOptions = KeyboardOptions(keyboardType =
-                    if (integer) KeyboardType.Number else if (numeric) KeyboardType.Decimal else KeyboardType.Text),
+                    if (cameraAddress) KeyboardType.Password else if (integer) KeyboardType.Number
+                    else if (numeric) KeyboardType.Decimal else KeyboardType.Text),
+                visualTransformation = VisualTransformation.None,
                 keyboardActions = if (doneEndsTyping) KeyboardActions(onDone = { focus.clearFocus() })
                     else KeyboardActions.Default,
                 modifier = Modifier.fillMaxWidth()
@@ -216,6 +221,8 @@ internal fun ToolsField(
                     .semantics { contentDescription = label }
                     .padding(horizontal = 20.dp, vertical = 16.dp))
         }
+        if (password != null) ToolsButton(if (password.shown) "Hide password" else "Show password",
+            enabled = enabled && CameraAddress.hasSecret(value), onClick = password::toggle)
     }
 }
 

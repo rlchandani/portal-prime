@@ -15,6 +15,7 @@ internal enum class OtaError(val code: String, val message: String) {
   WRONG_PACKAGE("wrong_package", "The published update is for a different app. Nothing was installed."),
   UNSUPPORTED_DEVICE("unsupported_device", "This update needs a newer version of Android than this Portal has."),
   DOWNLOAD("download_failed", "The download didn't finish. Hearthpane will try again later."),
+  NO_SPACE("no_space", "There isn't enough free space for the update. Remove an app or some photos."),
   INTEGRITY("integrity", "The download didn't match the published update. Nothing was installed."),
   SIGNATURE("signature", "The download isn't signed by Hearthpane. Nothing was installed."),
   INSTALL("install_failed", "Android couldn't install the update. Hearthpane will try again later."),

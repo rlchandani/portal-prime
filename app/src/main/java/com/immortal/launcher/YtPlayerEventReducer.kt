@@ -41,7 +41,7 @@ internal object YtPlayerEventReducer {
     is YtPlayerEvent.Playlist -> playlist(s, e)
     YtPlayerEvent.AutoplayBlocked -> YtStep(s.copy(autoplayBlocked = true))
     YtPlayerEvent.ApiUnavailable -> YtStep(s.copy(status = YtPlayerStatus.NOT_READY,
-        wantsPlay = false, halt = YtHalt.PlayerUnavailable))
+        wantsPlay = false, halt = YtHalt.PlayerUnavailable, playerGone = true))
   }
 
   private fun fillMeta(queue: YtQueue, e: YtPlayerEvent.Progress): YtQueue {
@@ -62,7 +62,7 @@ internal object YtPlayerEventReducer {
   /** The player exists: apply the current entry (paused unless the user asked to play). */
   private fun ready(s: YtEngineState): YtStep {
     val halt = s.halt.takeUnless { it == YtHalt.PlayerUnavailable }
-    val readied = s.copy(status = YtPlayerStatus.UNSTARTED, halt = halt)
+    val readied = s.copy(status = YtPlayerStatus.UNSTARTED, halt = halt, playerGone = false)
     val entry = s.queue.current ?: return YtStep(readied)
     val id = entry.track.videoId
     val play = s.wantsPlay && s.canPlay

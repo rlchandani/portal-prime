@@ -113,9 +113,11 @@ private fun CameraViewerScreen(
     val context = LocalContext.current
     val activity = context as? Activity
     if (streamId != null) {
-        val current = remember(streamId) { CameraConfig.load(context).firstOrNull { it.id == streamId } }
+        val cameras = remember(streamId) { CameraConfig.load(context) }
+        val current = cameras.firstOrNull { it.id == streamId }
         if (current != null) {
-            CameraLiveStream(current, onBack = { activity?.finish() },
+            val label = remember(cameras) { CameraAddress.labels(cameras)[current.id] ?: current.name }
+            CameraLiveStream(current, label, onBack = { activity?.finish() },
                 onVideoCreated = onVideoCreated, onVideoReleased = onVideoReleased, canPlay = canPlay)
         } else {
             // A removed camera must not fall through to a second settings host during viewing.
@@ -149,9 +151,10 @@ internal fun CameraControlsContent(onDismiss: () -> Unit) {
     var url by remember { mutableStateOf("rtsp://") }
     var error by remember { mutableStateOf<String?>(null) }
     var removal by remember { mutableStateOf<CameraConfig.Camera?>(null) }
+    val labels = remember(cameras) { CameraAddress.labels(cameras) }
     Column {
         ApprovedEditorsCollection("Your cameras", cameras, key = { it.id }) { camera ->
-            ApprovedEditorsCollectionRow(camera.name, camera.url,
+            ApprovedEditorsCollectionRow(labels[camera.id] ?: camera.name, CameraAddress.host(camera.url),
                 onRemove = { removal = camera }, action = "View", onAction = {
                     context.startActivity(cameraStreamIntent(context, camera.id))
                 })
@@ -173,11 +176,11 @@ internal fun CameraControlsContent(onDismiss: () -> Unit) {
         }) {
             ApprovedEditorsField("Name (optional)", name, { name = it; error = null })
             Divider()
-            ApprovedEditorsField("RTSP URL", url, { url = it; error = null })
+            ApprovedEditorsField("RTSP URL", url, { url = it; error = null }, cameraAddress = true)
         }
     }
     removal?.let { camera ->
-        ApprovedEditorsRemoveDialog(camera.name, onCancel = { removal = null }) {
+        ApprovedEditorsRemoveDialog(labels[camera.id] ?: camera.name, onCancel = { removal = null }) {
             CameraConfig.remove(context, camera.id)
             cameras = CameraConfig.load(context); removal = null
         }
@@ -186,7 +189,7 @@ internal fun CameraControlsContent(onDismiss: () -> Unit) {
 
 @Composable
 private fun CameraLiveStream(
-    camera: CameraConfig.Camera, onBack: () -> Unit,
+    camera: CameraConfig.Camera, label: String, onBack: () -> Unit,
     onVideoCreated: (CameraStreamPlayer) -> Unit, onVideoReleased: (CameraStreamPlayer) -> Unit,
     canPlay: () -> Boolean,
 ) {
@@ -197,7 +200,7 @@ private fun CameraLiveStream(
     val canPlayNow by rememberUpdatedState(canPlay)
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(palette.background)) {
-        ToolsDisplayHeader("‹ Cameras", camera.name, onBack)
+        ToolsDisplayHeader("‹ Cameras", label, onBack)
         Surface(color = Color.Black, shape = RoundedCornerShape(16.dp),
             border = BorderStroke(1.dp, palette.divider),
             modifier = Modifier.weight(1f).fillMaxWidth().padding(40.dp)) {

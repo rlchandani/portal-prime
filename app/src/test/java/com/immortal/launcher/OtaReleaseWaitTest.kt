@@ -172,6 +172,12 @@ class OtaReleaseWaitTest {
     assertEquals(OtaReleaseLog(), decode(OtaReleaseCodec.encode(OtaReleaseLog())))
   }
 
+  @Test fun aReleaseThatWaitedStillHasItsNotes() {
+    val told = OtaSeen(release(10).copy(notes = "Faster photos."), DAY)
+    val log = OtaReleaseLog(listOf(told), DAY)
+    assertEquals(log, decode(OtaReleaseCodec.encode(log)))
+  }
+
   @Test fun whatIsInstalledLeavesTheLog() {
     val log = Watcher().sees(10).after(DAY).sees(11).log
     assertEquals(listOf(11L), decode(OtaReleaseCodec.encode(log), installed = 10).seen.map { it.manifest.versionCode })

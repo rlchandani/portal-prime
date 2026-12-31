@@ -68,6 +68,7 @@ internal fun DeviceHealthContent() {
   Column {
     OtaSettingsCard()
     MemoryHealthRow()
+    StorageHealthRow()
     DeviceHealthChecks()
   }
 }
@@ -95,15 +96,42 @@ private fun MemoryHealthRow() {
   Card { ApprovedSourcesInfoRow("Memory", label) }
   if (current != null && status == MemoryHealthPolicy.Status.RESTART_RECOMMENDED) {
     val cause = current.result.reasons.firstOrNull()?.let { MemoryHealthPolicy.describe(it, current.values) }
-    Text(
-        listOfNotNull(cause, "Restarting the Portal frees it.").joinToString(" "),
-        color = IosSecondary,
-        fontSize = Sizes.rowSub,
-        lineHeight = 28.sp,
-        modifier = Modifier.padding(start = SettingsSpacing.TEXT_INSET_DP.dp, end = SettingsSpacing.TEXT_INSET_DP.dp, top = 8.dp),
-    )
+    HealthAdvice(listOfNotNull(cause, "Restarting the Portal frees it.").joinToString(" "))
   }
   SettingsCardGap()
+}
+
+private class StorageReading(val freeBytes: Long?)
+
+/** How much space is left, asked off the main thread each time the page is shown. Never a popup. */
+@Composable
+private fun StorageHealthRow() {
+  val context = LocalContext.current.applicationContext
+  val owner = LocalLifecycleOwner.current
+  val reading by produceState<StorageReading?>(null, context, owner) {
+    owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+      value = withContext(Dispatchers.IO) {
+        StorageReading(runCatching {
+          context.filesDir.let { StorageHealthPolicy.measured(it.totalSpace, it.usableSpace) }
+        }.getOrNull())
+      }
+    }
+  }
+  val current = reading
+  Card { ApprovedSourcesInfoRow("Storage", if (current == null) "Checking…" else StorageHealthPolicy.label(current.freeBytes)) }
+  current?.let { StorageHealthPolicy.advice(it.freeBytes) }?.let { HealthAdvice(it) }
+  SettingsCardGap()
+}
+
+@Composable
+private fun HealthAdvice(text: String) {
+  Text(
+      text,
+      color = IosSecondary,
+      fontSize = Sizes.rowSub,
+      lineHeight = 28.sp,
+      modifier = Modifier.padding(start = SettingsSpacing.TEXT_INSET_DP.dp, end = SettingsSpacing.TEXT_INSET_DP.dp, top = 8.dp),
+  )
 }
 
 @Composable

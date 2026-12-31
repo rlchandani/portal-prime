@@ -66,7 +66,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Memory-only drafts and one serialized local-storage worker, independent of network work. */
-private class ToolsCameraDraft : ViewModel() {
+internal class ToolsCameraDraft : ViewModel() {
     var name by mutableStateOf("")
     var url by mutableStateOf("rtsp://")
     var error by mutableStateOf<String?>(null)
@@ -84,7 +84,7 @@ private class ToolsCameraDraft : ViewModel() {
         private set
     var removal by mutableStateOf<CameraConfig.Camera?>(null)
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
     private val operations = Mutex()
     private var refreshJob: Job? = null
     private var addSession = 0
@@ -93,7 +93,8 @@ private class ToolsCameraDraft : ViewModel() {
     fun clear() { name = ""; url = "rtsp://"; error = null }
 
     fun openAdd() { addSession++; adding = true; operationError = null }
-    fun dismissAdd() { addSession++; adding = false }
+    /** Cancel, Back or closing the sheet. Going to Home or another app keeps the form, as an address is often copied there. */
+    fun dismissAdd() { addSession++; adding = false; clear() }
 
     fun refresh(context: Context) {
         // At most one read and one explicitly accepted mutation can be pending.
@@ -201,13 +202,9 @@ internal fun toolsCameraAddressError(address: String): String? {
     } else null
 }
 
-/** Selected only by the Tools host: no preview player, scan, network work or idle polling. */
-@OptIn(ExperimentalLayoutApi::class)
+/** The form lives as long as [owner], the Activity, so also while this tool is closed; without one, as long as the page. */
 @Composable
-internal fun ToolsCamerasContent() {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val appContext = context.applicationContext
-    val owner = context.toolsActivity() as? ViewModelStoreOwner
+internal fun rememberToolsCameraDraft(owner: ViewModelStoreOwner?): ToolsCameraDraft {
     val draft = remember(owner) {
         if (owner == null) ToolsCameraDraft()
         else ViewModelProvider(owner, ToolsCameraDraftFactory)[ToolsCameraDraft::class.java]
@@ -215,12 +212,24 @@ internal fun ToolsCamerasContent() {
     DisposableEffect(owner, draft) {
         onDispose { if (owner == null) draft.close() }
     }
+    return draft
+}
+
+/** Selected only by the Tools host: no preview player, scan, network work or idle polling. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ToolsCamerasContent() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val appContext = context.applicationContext
+    val owner = context.toolsActivity() as? ViewModelStoreOwner
+    val draft = rememberToolsCameraDraft(owner)
     val resume = rememberApprovedResume()
     val active = LocalApprovedLauncherPageActive.current
     LaunchedEffect(draft, resume, active) {
         if (active) draft.refresh(appContext)
     }
     val cameras = draft.cameras
+    val labels = remember(cameras) { CameraAddress.labels(cameras.orEmpty()) }
     val listState = rememberLazyListState()
     // ToolsTwoPane's outer vertical scroll measures panels with infinite height.
     // This finite dp viewport bounds the inner lazy list even on that measurement path.
@@ -241,7 +250,7 @@ internal fun ToolsCamerasContent() {
                 ToolsCameraPlaceholder(empty = true)
             } else if (cameras.size == 1) {
                 // Keep the approved one-camera geometry, without an extra scroll viewport.
-                ToolsCameraEntry(cameras.single(), enabled = !draft.busy,
+                ToolsCameraEntry(cameras.single(), labels, enabled = !draft.busy,
                     onView = { context.startActivity(cameraStreamIntent(context, it.id)) },
                     onRemove = { draft.removal = it })
             } else {
@@ -251,7 +260,7 @@ internal fun ToolsCamerasContent() {
                     // giving the lazy layout duplicate keys or changing stored data.
                     itemsIndexed(cameras, key = { index, camera -> "${camera.id}:$index" }) { _, camera ->
                         Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                            ToolsCameraEntry(camera, enabled = !draft.busy,
+                            ToolsCameraEntry(camera, labels, enabled = !draft.busy,
                                 onView = { context.startActivity(cameraStreamIntent(context, it.id)) },
                                 onRemove = { draft.removal = it })
                         }
@@ -275,14 +284,15 @@ internal fun ToolsCamerasContent() {
             primary = true, enabled = !draft.busy) { draft.add(appContext) }
     }) {
         ToolsField("Camera name (optional)", draft.name, { draft.name = it; draft.error = null })
-        ToolsField("Stream address", draft.url, { draft.url = it; draft.error = null })
+        ToolsField("Stream address", draft.url, { draft.url = it; draft.error = null },
+            cameraAddress = true)
         ToolsText("Use a compatible RTSP stream from your camera. The stream connects only when you choose View camera.",
             secondary = true)
         draft.error?.let { ToolsHomeError(it) }
         draft.operationError?.let { ToolsHomeError(it) }
     }
     draft.removal?.let { camera ->
-        ToolsConfirm("Remove camera?", "Remove ${camera.name} from your saved cameras?",
+        ToolsConfirm("Remove camera?", "Remove ${labels[camera.id] ?: camera.name} from your saved cameras?",
             confirmLabel = "Remove", onDismiss = { draft.removal = null },
             onConfirm = { draft.remove(appContext) })
     }
@@ -291,18 +301,19 @@ internal fun ToolsCamerasContent() {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ToolsCameraEntry(
-    camera: CameraConfig.Camera, enabled: Boolean,
+    camera: CameraConfig.Camera, labels: Map<Long, String>, enabled: Boolean,
     onView: (CameraConfig.Camera) -> Unit, onRemove: (CameraConfig.Camera) -> Unit,
 ) {
+    val name = labels[camera.id] ?: camera.name
     ToolsCameraPlaceholder()
-    ToolsText(camera.name)
+    ToolsText(name)
     ToolsText("Saved network camera", secondary = true)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ToolsButton("View camera", primary = true, enabled = enabled,
-            modifier = Modifier.semantics { contentDescription = "View ${camera.name} camera" }) { onView(camera) }
+            modifier = Modifier.semantics { contentDescription = "View $name camera" }) { onView(camera) }
         ToolsButton("Remove", destructive = true, enabled = enabled,
-            modifier = Modifier.semantics { contentDescription = "Remove ${camera.name}" }) { onRemove(camera) }
+            modifier = Modifier.semantics { contentDescription = "Remove $name" }) { onRemove(camera) }
     }
 }
 

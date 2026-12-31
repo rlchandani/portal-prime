@@ -41,8 +41,8 @@ internal object OtaHttp {
     }
   }
 
-  /** Streams [manifest]'s APK into [destination] (published only when complete). */
-  fun downloadApk(manifest: OtaManifest, destination: File): OtaDownloaded {
+  /** Streams [manifest]'s APK into [destination] (published only when complete). [percent] as in [copyBounded]. */
+  fun downloadApk(manifest: OtaManifest, destination: File, percent: (Int) -> Unit = {}): OtaDownloaded {
     val connection = open(manifest.apkUrl)
     try {
       val declared = connection.contentLengthLong
@@ -51,7 +51,7 @@ internal object OtaHttp {
       }
       var result: OtaDownloaded? = null
       FleetUploadWriter.write(destination) { output ->
-        connection.inputStream.use { input -> copyBounded(input, output, manifest.size) }.also { result = it }.bytes
+        connection.inputStream.use { input -> copyBounded(input, output, manifest.size, percent) }.also { result = it }.bytes
       }
       return result ?: throw IOException("download produced no result")
     } finally {
@@ -59,11 +59,15 @@ internal object OtaHttp {
     }
   }
 
-  /** Copies at most [limit] bytes, hashing as it goes; one byte more fails the download. */
-  fun copyBounded(input: InputStream, output: OutputStream, limit: Long): OtaDownloaded {
+  /**
+   * Copies at most [limit] bytes, hashing as it goes; one byte more fails the download. [percent] gets the whole percents
+   * of [limit] that are written, each at most once and only going up.
+   */
+  fun copyBounded(input: InputStream, output: OutputStream, limit: Long, percent: (Int) -> Unit = {}): OtaDownloaded {
     val digest = MessageDigest.getInstance("SHA-256")
     val buffer = ByteArray(BUFFER_BYTES)
     var total = 0L
+    var told = 0
     while (true) {
       if (Thread.currentThread().isInterrupted) throw IOException("download interrupted")
       var count = input.read(buffer)
@@ -79,6 +83,8 @@ internal object OtaHttp {
       output.write(buffer, 0, count)
       digest.update(buffer, 0, count)
       total += count
+      val now = (total * 100 / limit).toInt()
+      if (now > told) { told = now; percent(now) }
     }
     return OtaDownloaded(total, OtaIntegrity.hex(digest.digest()))
   }

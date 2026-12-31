@@ -60,7 +60,15 @@ internal data class GuestSetupDraft(
     /** Edited here, or its last write failed: only then may a save write or clear the secret. */
     private val passwordTouched: Boolean = false,
     private val doorCodeTouched: Boolean = false,
+    /** The network name as typed, for the field only: "My " on the way to "My Home". */
+    private val typedName: String = "",
 ) {
+  /**
+   * What the name field shows. [settings] has the name that is saved and goes into the QR code, without spaces at its
+   * ends: a Wi-Fi name may have them, but nobody can see them here and a keyboard adds one after a suggested word.
+   */
+  val networkName: String get() = typedName.takeIf { it.trim() == settings.ssid } ?: settings.ssid
+
   val steps: List<GuestSetupStep>
     get() = GuestSetupStep.entries.filter { it != GuestSetupStep.PASSWORD || settings.wifiSecurity.needsPassword }
 
@@ -83,7 +91,11 @@ internal data class GuestSetupDraft(
 
   /** Why [step] can't be left yet, or null. */
   fun problem(step: GuestSetupStep): String? = when (step) {
-    GuestSetupStep.NETWORK -> "Choose your Wi-Fi network.".takeIf { settings.ssid.isBlank() }
+    GuestSetupStep.NETWORK -> when {
+      settings.ssid.isBlank() -> "Choose your Wi-Fi network."
+      settings.ssid.toByteArray(Charsets.UTF_8).size > MAX_SSID_BYTES -> "That name is too long for a Wi-Fi network."
+      else -> null
+    }
     GuestSetupStep.PASSWORD -> passwordProblem()
     GuestSetupStep.BASICS -> "Door codes are 4 to 8 digits.".takeIf { doorCodeOn && !keepsSavedDoorCode && !GuestDoorCode.isValid(doorCode) }
     GuestSetupStep.WELCOME, GuestSetupStep.FINISH -> null
@@ -115,8 +127,10 @@ internal data class GuestSetupDraft(
 
   fun pick(network: GuestNetworks.Nearby) = manual(network.ssid, network.security, hidden = false)
 
-  fun manual(ssid: String, security: Security, hidden: Boolean) =
-      copy(settings = settings.copy(ssid = ssid.trim().take(GuestConfig.MAX_TEXT), security = security.wire, hiddenNetwork = hidden))
+  fun manual(ssid: String, security: Security, hidden: Boolean): GuestSetupDraft {
+    val typed = ssid.take(GuestConfig.MAX_TEXT)
+    return copy(settings = settings.copy(ssid = typed.trim(), security = security.wire, hiddenNetwork = hidden), typedName = typed)
+  }
 
   fun withPassword(value: String): GuestSetupDraft {
     val text = value.filterNot { it.isISOControl() }.take(GuestPasswordStore.MAX_LENGTH)
@@ -232,6 +246,8 @@ internal data class GuestSetupDraft(
 
   companion object {
     private const val MIN_WPA = 8
+    /** The Wi-Fi standard's limit, in bytes: an accented letter takes two, an emoji four. */
+    private const val MAX_SSID_BYTES = 32
 
     fun from(settings: GuestConfig.Settings, password: String, doorCode: String,
         savedPassword: GuestSecret.Stored = GuestSecret.Stored.of(password),

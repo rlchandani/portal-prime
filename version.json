@@ -1,6 +1,6 @@
 {
-  "versionCode": 397,
-  "versionName": "1.404",
+  "versionCode": 398,
+  "versionName": "1.405",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "After a power cut or a Wi-Fi outage your own photos, the calendar and the weather are back within minutes. Timers wait for the right clock: none is lost and none rings hours late. A wrong clock no longer moves shared photos to the trash."
+  "notes": "An update shows how far it is and what it brought, and says so when it doesn't fit. Device health shows how much space is left. A web page that crashes no longer takes Home with it. Guest Wi-Fi names may have spaces. A saved camera's password is hidden."
 }

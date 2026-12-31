@@ -12,6 +12,10 @@ import java.io.IOException
 import java.io.OutputStream
 
 internal object FleetUploadWriter {
+  /** The unfinished file beside the target. A power cut leaves it behind ([BrokenDownloads]). */
+  const val PART_PREFIX = ".immortal-upload-"
+  const val PART_SUFFIX = ".part"
+
   /**
    * Keeps the destination intact until the body and output close both complete.
    * Resolve symlinks before staging so uploads retain direct-write target semantics.
@@ -20,7 +24,7 @@ internal object FleetUploadWriter {
     val target = destination.canonicalFile
     val parent = target.parentFile ?: throw IOException("Upload destination has no parent")
     parent.mkdirs()
-    val staging = File.createTempFile(".immortal-upload-", ".part", parent)
+    val staging = File.createTempFile(PART_PREFIX, PART_SUFFIX, parent)
     try {
       val written = staging.outputStream().use(writeBody)
       if (!staging.renameTo(target)) {

@@ -53,7 +53,6 @@ internal class YouTubePlayerHost(
 
   private companion object {
     const val TAG = "ImmortalYtPlayer"
-    const val MAX_RECREATES = 2
     const val RATE_WINDOW_MS = 1_000L
     const val MAX_MESSAGES_PER_WINDOW = 30
   }
@@ -63,7 +62,7 @@ internal class YouTubePlayerHost(
   private val baseUrl = YtPlayerPage.baseUrl(app.packageName)
   private var web: WebView? = null
   private var container: ViewGroup? = null
-  private var recreates = 0
+  private val rebuildLimit = YouTubeRebuildLimit()
   private var released = false
   private var lastVerdict: YtSizeVerdict? = null
   private var windowStart = 0L
@@ -78,12 +77,13 @@ internal class YouTubePlayerHost(
   @MainThread
   fun attach(target: ViewGroup) {
     if (released) return
-    val view = web ?: return
     if (container !== target) {
       container?.removeOnLayoutChangeListener(layoutListener)
       container = target
       target.addOnLayoutChangeListener(layoutListener)
     }
+    // Given up: [newPlayer] puts the next one here.
+    val view = web ?: return
     wrapper.baseContext = target.context
     val parent = view.parent as? ViewGroup
     if (parent !== target) {
@@ -119,6 +119,16 @@ internal class YouTubePlayerHost(
   @MainThread fun cuePlaylist(listId: String) = YtPlayerPage.cuePlaylist(listId)?.let(::run)
   /** Player volume 0–100 (the IFrame API's own volume, not the device stream). */
   @MainThread fun setVolume(level: Int) = run(YtPlayerPage.volume(level))
+
+  /** One new player where the last one was given up, because somebody asked for music. Its quick end gives up again. */
+  @MainThread
+  fun newPlayer() {
+    if (released) return
+    Log.i(TAG, "asked for again: new player")
+    destroyWebView()
+    web = createWebView()
+    container?.let(::attach)
+  }
 
   /** Stops the player and destroys the WebView. The host is unusable afterwards. */
   @MainThread
@@ -178,12 +188,11 @@ internal class YouTubePlayerHost(
     if (view !== web || released) return
     destroyWebView()
     listener.onPlayerLost()
-    if (recreates >= MAX_RECREATES) {
-      Log.w(TAG, "renderer keeps dying; giving up after $recreates rebuilds")
+    if (!rebuildLimit.mayRebuild(SystemClock.elapsedRealtime())) {
+      Log.w(TAG, "renderer keeps dying; giving up after ${YouTubeRebuildLimit.MAX_REBUILDS} rebuilds")
       listener.onPlayerEvent(YtPlayerEvent.ApiUnavailable)
       return
     }
-    recreates++
     web = createWebView()
     container?.let(::attach)
   }
@@ -191,7 +200,7 @@ internal class YouTubePlayerHost(
   private fun onMessage(view: WebView, raw: String?) {
     if (released || view !== web || !withinRate()) return
     val event = YtPlayerEventParser.parse(raw, SystemClock.elapsedRealtime()) ?: return
-    if (event == YtPlayerEvent.Ready) recreates = 0
+    if (event == YtPlayerEvent.Ready) rebuildLimit.ready(SystemClock.elapsedRealtime())
     if (event is YtPlayerEvent.Error) Log.i(TAG, "player error ${event.code}")
     listener.onPlayerEvent(event)
   }

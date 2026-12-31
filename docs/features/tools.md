@@ -28,6 +28,7 @@ network use free, keyless public endpoints.
 
 - **Cameras** and **Countdowns** keep their saved list on the device (add/remove from the tool
   itself). Countdowns you add appear as chips on the home screen as well.
+  The list shows a camera's name and host; the password in its address has dots until *Show password*.
 - The remaining tools have no persistent settings — you open them, use them, and leave.
 
 These are separate from the [Settings](launcher.md#settings) screen: the Tools screen is a *launcher*

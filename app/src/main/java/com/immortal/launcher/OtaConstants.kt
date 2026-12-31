@@ -23,6 +23,9 @@ internal object OtaConstants {
   const val SHA256_HEX_LENGTH = 64
   const val MAX_MANIFEST_BYTES = 16 * 1024
   const val MAX_APK_BYTES = 200L * 1024 * 1024
+  /** An update needs its APK twice, the download and the installer's copy of it, and this much more. */
+  const val APK_COPIES = 2
+  const val SPARE_BYTES = 100L * 1024 * 1024
   const val MAX_NOTES = 280
   const val MAX_VERSION_NAME = 40
 
@@ -43,6 +46,8 @@ internal object OtaConstants {
   const val CHECK_INTERVAL_MS = 6 * HOUR_MS
   /** A failed fetch (Wi-Fi not up yet, GitHub hiccup) is retried sooner than the normal interval. */
   const val FAILED_CHECK_RETRY_MS = 1 * HOUR_MS
+  /** With too little free space the download is still tried this often: what an update needs is an estimate. */
+  const val TIGHT_TRY_MS = 24 * HOUR_MS
   /** No touch for this long before an automatic install. */
   const val TOUCH_IDLE_MS = 10 * MINUTE_MS
   /** No automatic install this close to an alarm: the restart could lose it. */

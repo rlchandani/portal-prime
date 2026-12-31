@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Surface
@@ -52,7 +51,10 @@ internal fun ApprovedEditorsField(
     label: String, value: String, onChange: (String) -> Unit,
     placeholder: String = label, secret: Boolean = false, numeric: Boolean = false,
     enabled: Boolean = true,
+    /** Dots for the password in it, and a "Show password" that ends when the page is left. */
+    cameraAddress: Boolean = false,
 ) {
+    val password = if (cameraAddress) rememberCameraPasswordShown(value) else null
     var revealed by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val doneEndsTyping = LocalDoneEndsTyping.current
@@ -64,11 +66,11 @@ internal fun ApprovedEditorsField(
             Surface(color = LocalApprovedPalette.current.background,
                 shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, IosDivider),
                 modifier = Modifier.weight(1f)) {
-                BasicTextField(value, { onChange(it.replace("\n", "").replace("\r", "")) },
+                CameraAddressTextField(value, { onChange(it.replace("\n", "").replace("\r", "")) }, password,
                     enabled = enabled, singleLine = true,
                     textStyle = TextStyle(color = IosLabel, fontSize = 26.sp, lineHeight = 36.sp),
                     keyboardOptions = KeyboardOptions(keyboardType = when {
-                        secret -> KeyboardType.Password
+                        secret || cameraAddress -> KeyboardType.Password
                         numeric -> KeyboardType.Number
                         else -> KeyboardType.Text
                     }),
@@ -88,6 +90,12 @@ internal fun ApprovedEditorsField(
             }
             if (secret) ApprovedEditorsButton(if (revealed) "Hide" else "Show",
                 enabled = enabled) { revealed = !revealed }
+        }
+        // Below the field, which needs the whole width of a narrow column.
+        if (password != null) {
+            Spacer(Modifier.height(14.dp))
+            ApprovedEditorsButton(if (password.shown) "Hide password" else "Show password",
+                enabled = enabled && CameraAddress.hasSecret(value), onClick = password::toggle)
         }
     }
 }

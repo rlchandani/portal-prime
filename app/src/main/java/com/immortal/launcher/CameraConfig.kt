@@ -15,7 +15,7 @@ import org.json.JSONObject
  * Saved RTSP camera streams for the camera viewer (kitchen Portal showing the
  * driveway/door cam). Stored as a JSON array in SharedPrefs. URLs are plain
  * `rtsp://user:pass@host:554/path` strings, played by Android's built-in MediaPlayer
- * (which supports RTSP natively — no extra library or GMS needed).
+ * (which supports RTSP natively — no extra library or GMS needed). On the screen only as [CameraAddress] gives them.
  */
 object CameraConfig {
 
@@ -23,7 +23,10 @@ object CameraConfig {
   private const val KEY = "cameras"
   private const val TAG = "CameraConfig"
 
-  data class Camera(val id: Long, val name: String, val url: String)
+  data class Camera(val id: Long, val name: String, val url: String) {
+    /** For logs and error texts: the address may have a password in it. */
+    override fun toString(): String = "Camera(id=$id)"
+  }
 
   private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -74,6 +77,16 @@ object CameraConfig {
     removeAndLoad(context, id)
   }
 
+  /** The names as the lists show them, so a number that somebody has seen stays with its camera when another one goes. */
+  private fun numbered(cameras: List<Camera>): List<Camera> {
+    val labels = CameraAddress.labels(cameras)
+    return cameras.map { it.copy(name = labels[it.id] ?: it.name) }
+  }
+
+  /** [name], or with the next free number when a camera has it already: "Camera", "Camera 2". */
+  private fun freeName(name: String, taken: Set<String>): String =
+      if (name !in taken) name else generateSequence(2) { it + 1 }.map { "$name $it" }.first { it !in taken }
+
   /** One locked read/modify/write, returning the snapshot without parsing the JSON again. */
   @Synchronized
   internal fun addAndLoad(context: Context, name: String, url: String): List<Camera> {
@@ -82,7 +95,9 @@ object CameraConfig {
     val ids = cameras.mapTo(HashSet()) { it.id }
     var id = System.currentTimeMillis()
     while (id in ids) id = nextId(id)
-    val updated = cameras + Camera(id, name.ifBlank { "Camera" }, url.trim())
+    val kept = numbered(cameras)
+    val taken = (cameras + kept).mapTo(HashSet()) { it.name }
+    val updated = kept + Camera(id, freeName(name.ifBlank { "Camera" }, taken), url.trim())
     save(context, updated)
     return updated
   }
@@ -90,7 +105,7 @@ object CameraConfig {
   @Synchronized
   internal fun removeAndLoad(context: Context, id: Long): List<Camera> {
     val cameras = load(context)
-    val updated = cameras.filterNot { it.id == id }
+    val updated = numbered(cameras).filterNot { it.id == id }
     save(context, updated, removal = updated.size < cameras.size)
     return updated
   }

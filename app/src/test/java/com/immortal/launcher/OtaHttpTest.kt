@@ -8,6 +8,7 @@ package com.immortal.launcher
 
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.OutputStream
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -28,6 +29,29 @@ class OtaHttpTest {
     assertThrows(OtaIntegrityException::class.java) {
       OtaHttp.copyBounded(ByteArrayInputStream(body), ByteArrayOutputStream(), body.size - 1L)
     }
+  }
+
+  private fun percents(bytes: Int, limit: Long): List<Int> = buildList {
+    val nowhere = object : OutputStream() {
+      override fun write(b: Int) = Unit
+      override fun write(b: ByteArray, off: Int, len: Int) = Unit
+    }
+    OtaHttp.copyBounded(ByteArrayInputStream(ByteArray(bytes)), nowhere, limit) { add(it) }
+  }
+
+  @Test fun eachPercentIsToldOnceUpToTheWhole() {
+    // Three reads for each percent.
+    val size = 64 * 1024 * 300
+    assertEquals((1..100).toList(), percents(size, size.toLong()))
+  }
+
+  @Test fun aSmallFileSkipsPercentsAndAShortOneStopsWhereItIs() {
+    val told = percents(200_000, 200_000)
+    assertEquals(100, told.last())
+    assertEquals(told.distinct().sorted(), told)
+    assertEquals(listOf(5), percents(10, 200))
+    assertEquals("less than one percent", emptyList<Int>(), percents(10, 200_000))
+    assertEquals(emptyList<Int>(), percents(0, 0))
   }
 
   @Test fun shortBodyIsReportedForTheSizeCheck() {
