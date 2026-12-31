@@ -116,11 +116,26 @@ class CcEngineActionsTest {
     assertNull(r.state.sceneRun)
   }
 
+  private fun withScenes(configure: FakeCcHost.() -> Unit = {}) = CcEngineRig(configure).apply {
+    fun scene(name: String, members: List<String>) = JSONObject().put("s", "unknown").put("a", JSONObject().put("friendly_name", name)
+        .also { if (members.isNotEmpty()) it.put("entity_id", JSONArray(members)) })
+    connectLive(entities = JSONObject(CcEngineRig.ENTITIES.toString()).also { it.getJSONObject("a")
+        .put("scene.hub", scene("Dinner", emptyList())).put("scene.evening", scene("Evening", List(8) { n -> "light.l$n" })) })
+  }
+
+  @Test fun inKidsModeNoYesToASceneIsStored() {
+    val r = withScenes { settings = settings.copy(portalMode = ControlCenterConfig.MODE_KIDS) }
+    val sent = r.ws.sent.size
+    for (yes in listOf(false, true)) assertFalse(r.engine.runScene(r.e("scene.hub"), confirmed = yes))
+    r.sched.runDue()
+    assertEquals(sent, r.ws.sent.size)
+    assertEquals("Not available in kids mode", r.state.toast?.text)
+    assertTrue(r.engine.runScene(r.e("scene.evening"), confirmed = true)); r.sched.runDue()
+    assertEquals(emptySet<String>(), r.host.scenes)
+  }
+
   @Test fun aSceneWithoutAMemberListAsksTheFirstTimeOnly() {
-    val r = CcEngineRig().apply {
-      connectLive(entities = JSONObject(CcEngineRig.ENTITIES.toString()).also { e -> e.getJSONObject("a").put("scene.hub",
-          JSONObject().put("s", "unknown").put("a", JSONObject().put("friendly_name", "Dinner"))) })
-    }
+    val r = withScenes()
     r.host.scenes += "scene.hub" // run by a version that never asked
     assertFalse(r.engine.runScene(r.e("scene.hub"), confirmed = false))
     assertTrue(r.engine.runScene(r.e("scene.hub"), confirmed = true)); r.sched.runDue()

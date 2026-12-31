@@ -135,7 +135,7 @@ internal class CcUi(val context: Context, private val navState: MutableState<CcN
     if (CcPolicy.hidden(e, s.settings, s.sceneMembers) || CcPolicy.readOnly(e, s.settings)) return
     if (call.guard != CcGuard.NONE && s.settings.kids) return
     // Not asked about: the send gate refuses it and says so.
-    if (CcPolicy.keptFromKids(e, s.settings, s.sceneMembers)) {
+    if (CcPolicy.keptFromKids(e, call, s.settings, s.sceneMembers) { ControlCenterConfig.scenesSeen(context) }) {
       ControlCenter.runScene(context, e)
       return
     }
@@ -157,7 +157,7 @@ internal class CcUi(val context: Context, private val navState: MutableState<CcN
     val s = stateOf()
     if (CcPolicy.hidden(e, s.settings, s.sceneMembers) || CcPolicy.readOnly(e, s.settings)) return
     if (call.guard != CcGuard.NONE && s.settings.kids) return
-    if (CcPolicy.keptFromKids(e, s.settings, s.sceneMembers)) return
+    if (CcPolicy.keptFromKids(e, call, s.settings, s.sceneMembers) { ControlCenterConfig.scenesSeen(context) }) return
     val ask = CcPolicy.ask(e, call, s.settings, ControlCenterConfig.scenesSeen(context), s.sceneMembers)
     if (ask != CcPolicy.Ask.NONE) askModal(e, call, ask, s)
   }

@@ -86,6 +86,18 @@ class CcPhonePolicyCoverageTest {
         CcPhonePolicy.prompt(big, CcCalls.run(big), CcPolicy.Ask.CONFIRM, "Y"))
   }
 
+  @Test fun aSceneWithoutAMemberListIsRefusedWhileThePortalIsInKidsMode() {
+    val hub = e("scene.hub", "x", "friendly_name" to "Dinner")
+    val run = CcCalls.run(hub)
+    for (ticket in listOf(false, true)) {
+      assertEquals(CcPolicy.KIDS_SCENE, CcPhonePolicy.refusal(hub, run, kids, ticket) { emptySet() })
+      assertNull(CcPhonePolicy.refusal(hub, run, kids, ticket) { setOf(CcPolicy.sceneYes(hub)) })
+    }
+    val full = kids.copy(portalMode = ControlCenterConfig.MODE_FULL)
+    assertEquals("needs confirm first", CcPhonePolicy.refusal(hub, run, full, false) { emptySet() })
+    assertNull(CcPhonePolicy.refusal(hub, run, full, true) { emptySet() })
+  }
+
   @Test fun aSceneWithoutAMemberListAsksThePhoneOnce() {
     val hub = e("scene.hub", "x", "friendly_name" to "Dinner")
     val run = CcCalls.run(hub)

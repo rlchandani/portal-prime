@@ -30,7 +30,7 @@ internal object CcHomeRoute {
         CcPolicy.hidden(e, s, entities) -> refused += Refusal(item, kids = true)
         CcPolicy.readOnly(e, s) -> refused += Refusal(item, kids = true)
         call.guard != CcGuard.NONE && s.kids -> refused += Refusal(item, kids = true)
-        CcPolicy.keptFromKids(e, s, entities) -> refused += Refusal(item, kids = true)
+        CcPolicy.keptFromKids(e, call, s, entities, scenesSeen) -> refused += Refusal(item, kids = true)
         CcPolicy.ask(e, call, s, if (call.domain == "scene") scenesSeen() else emptySet(), entities) == CcPolicy.Ask.NONE -> run += item
         else -> confirm += item
       }

@@ -67,6 +67,17 @@ class ControlCenterPolicyTest {
     assertEquals("scripts stay as they are", CcPolicy.Ask.NONE, CcPolicy.ask(script, CcCalls.run(script), s))
   }
 
+  @Test fun kids_aSceneWithoutAMemberListIsRefusedUntilSomebodySaidYesOutsideKidsMode() {
+    val hub = CcEntity("scene.hub", "x", mapOf("friendly_name" to "Dinner"))
+    fun refused(e: CcEntity, seen: Set<String>, settings: ControlCenterConfig.Settings = kids) =
+        listOf(false, true).map { CcPolicy.refusal(e, CcCalls.run(e), settings, confirmed = it) { seen } }
+    assertEquals(List(2) { CcPolicy.KIDS_SCENE }, refused(hub, setOf(hub.id)))
+    assertEquals(listOf(null, null), refused(hub, setOf(CcPolicy.sceneYes(hub))))
+    assertEquals("a yes counts outside kids mode", listOf("needs confirm first", null), refused(hub, emptySet(), s))
+    val lamp = hub.copy(attrs = hub.attrs + ("entity_id" to listOf("light.a")))
+    assertEquals(listOf(null, null), refused(lamp, emptySet()))
+  }
+
   @Test fun kids_hidesSecurityThingsOnly() {
     assertTrue(CcPolicy.hidden(lock, kids))
     assertTrue(CcPolicy.hidden(garage, kids))

@@ -361,7 +361,7 @@ internal object CcPolicy {
     }
     if (hidden(e, s, entities)) return "hidden on this Portal"
     if (readOnly(e, s)) return "read-only on this Portal"
-    if (keptFromKids(e, s, entities)) return KIDS_SCENE
+    if (keptFromKids(e, call, s, entities, scenesSeen)) return KIDS_SCENE
     if (confirmed) return null
     val ask = ask(e, call, s, if (call.domain == "scene") scenesSeen() else emptySet(), entities)
     return if (ask == Ask.NONE) null else "needs ${ask.name.lowercase()} first"
@@ -371,7 +371,7 @@ internal object CcPolicy {
    * A scene or script that touches something kids mode hides on this Portal is refused, not asked about: otherwise a
    * child's yes would open the door whose own tile is hidden. What a parent left visible may still be asked about.
    */
-  fun keptFromKids(e: CcEntity, s: ControlCenterConfig.Settings, entities: Map<String, CcEntity> = emptyMap()): Boolean =
+  private fun touchesHidden(e: CcEntity, s: ControlCenterConfig.Settings, entities: Map<String, CcEntity>): Boolean =
       s.kids && (e.domain == "scene" || e.domain == "script") && guardedKinds(e, entities).any { hiddenKind(it, null, s) }
 
   /** What the scene or script [e] may touch of the house's locks, doors, alarm and water: by its name, then by its members, those in groups too. */
@@ -419,6 +419,18 @@ internal object CcPolicy {
     else -> if (plain(id) && id !in entities) setOf(CcKind.LOCK, CcKind.GARAGE, CcKind.VALVE)
         else setOfNotNull(entities[id]?.let { plainOpening(it, entities) })
   }
+
+  /** Refused in kids mode whatever the answer to a question: [touchesHidden], or [unlistedFromKids]. */
+  fun keptFromKids(e: CcEntity, call: CcCall, s: ControlCenterConfig.Settings, entities: Map<String, CcEntity> = emptyMap(),
+                   scenesSeen: () -> Set<String>): Boolean = touchesHidden(e, s, entities) || unlistedFromKids(e, call, s, entities, scenesSeen)
+
+  /**
+   * In kids mode a scene without a member list that would ask is refused, not asked about: a child can't answer for
+   * what nobody knows, and the yes would count on every surface. As on the Home Assistant page ([HaDashboardGuard]).
+   */
+  fun unlistedFromKids(e: CcEntity, call: CcCall, s: ControlCenterConfig.Settings, entities: Map<String, CcEntity>,
+                       scenesSeen: () -> Set<String>): Boolean =
+      s.kids && call.domain == "scene" && e.members.isEmpty() && ask(e, call, s, scenesSeen(), entities) != Ask.NONE
 
   /** Hidden from this Portal entirely while in kids mode. Without [entities] a group of covers is judged by itself only. */
   fun hidden(e: CcEntity, s: ControlCenterConfig.Settings, entities: Map<String, CcEntity> = emptyMap()): Boolean =

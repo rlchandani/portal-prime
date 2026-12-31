@@ -73,7 +73,7 @@ internal fun CcEngine.runScene(scene: CcEntity, confirmed: Boolean): Boolean {
   val reason = flow.value.connection.disabledReason
   if (reason != null) { post { toast(reason, error = true) }; return false }
   post { startWalk(scene) }
-  // A child's yes is nobody's: it would let the scene run without a question later.
+  // A child's yes is nobody's: it would let the scene run without a question everywhere.
   if (!flow.value.settings.kids) host.markSceneSeen(CcPolicy.sceneYes(scene))
   return true
 }

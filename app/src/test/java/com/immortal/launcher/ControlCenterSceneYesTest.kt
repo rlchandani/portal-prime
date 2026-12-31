@@ -34,6 +34,18 @@ class ControlCenterSceneYesTest {
     assertEquals(CcPolicy.Ask.NONE, ask())
   }
 
+  @Test fun inKidsModeNothingIsRememberedAndThePageStillRefuses() {
+    ControlCenterConfig.setPortalMode(c, ControlCenterConfig.MODE_KIDS)
+    val action = Action.Scene(hub.id, "Dinner")
+    rememberSceneYes(c, action)
+    rememberSceneYes(c, Action.Scene("scene.evening", "Evening", List(8) { "light.l$it" }))
+    assertEquals(emptySet<String>(), ControlCenterConfig.scenesSeen(c))
+    assertEquals(emptySet<String>(), ControlCenterConfig.blindScenesApproved(c))
+    val rules = HaDashboardGuard.Rules(ControlCenterConfig.load(c), ControlCenterConfig.scenesSeen(c),
+        approved = ControlCenterConfig.blindScenesApproved(c))
+    assertEquals(HaDashboardGuard.Verdict.Refuse(HaDashboardGuard.KIDS), HaDashboardGuard.decide(action, haHouse(), rules))
+  }
+
   @Test fun theTwoKindsAreKeptApart() {
     ControlCenterConfig.markSceneSeen(c, CcPolicy.sceneYes(hub))
     ControlCenterConfig.markSceneSeen(c, "scene.evening")

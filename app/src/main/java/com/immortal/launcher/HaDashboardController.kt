@@ -202,8 +202,9 @@ internal fun haHouseRules(app: Context, settings: ControlCenterConfig.Settings) 
     HaDashboardGuard.Rules(settings, ControlCenterConfig.scenesSeen(app),
         ControlCenter.state(app).value.registry?.tesla ?: CcTeslaIds.NONE, ControlCenterConfig.blindScenesApproved(app))
 
-/** The household said yes to [action], on the Home Assistant page or on Home's card. */
+/** The household said yes to [action], on the Home Assistant page or on Home's card. In kids mode nothing is remembered. */
 internal fun rememberSceneYes(app: Context, action: HaDashboardSession.Action.Scene) {
+  if (ControlCenterConfig.load(app).kids) return
   if (HaDashboardGuard.approves(action)) ControlCenterConfig.approveBlindScene(app, action.id)
   else if (action.members != null) ControlCenterConfig.markSceneSeen(app, action.id)
 }

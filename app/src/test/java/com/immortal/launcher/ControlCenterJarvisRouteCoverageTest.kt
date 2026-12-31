@@ -74,6 +74,9 @@ class ControlCenterJarvisRouteCoverageTest {
     assertEquals(1, asked.confirm.size)
     assertTrue(asked.run.isEmpty())
     assertEquals(1, CcHomeRoute.split(listOf(item(hub, CcCalls.run(hub))), full) { setOf(CcPolicy.sceneYes(hub)) }.run.size)
+    val child = CcHomeRoute.split(listOf(item(hub, CcCalls.run(hub))), kids) { emptySet() }
+    assertTrue(child.refused.single().kids)
+    assertTrue(child.run.isEmpty() && child.confirm.isEmpty())
   }
 
   @Test fun disarmAndCodedArmingAlwaysConfirm() {

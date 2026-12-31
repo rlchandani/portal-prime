@@ -97,15 +97,17 @@ internal object CcRemoteRoute : RemoteFeatureRoutes.CallerRoute {
       is CcRemoteIntent.Call -> i
     }
     val seen = { ControlCenterConfig.scenesSeen(context) }
+    // What no yes can change is refused before anything is asked.
+    CcPhonePolicy.refusal(intent.entity, intent.call, s.settings, confirmed = true, s.sceneMembers, seen)?.let { return refused(it) }
     val ask = CcPhonePolicy.ask(intent.entity, intent.call, s.settings, s.sceneMembers, seen)
     val confirmed = ask != CcPolicy.Ask.NONE && confirm.redeem(body.optString("ticket"), caller, intent.key, clock())
     if (ask != CcPolicy.Ask.NONE && !confirmed) return confirmFirst(s, intent, ask, caller, body.has("ticket"))
-    CcPhonePolicy.refusal(intent.entity, intent.call, s.settings, confirmed, s.sceneMembers, seen)?.let {
-      return RemoteFeatureRoutes.json(403, RemoteFeatureRoutes.error("refused").put("reason", it))
-    }
+    CcPhonePolicy.refusal(intent.entity, intent.call, s.settings, confirmed, s.sceneMembers, seen)?.let { return refused(it) }
     if (intent.call.domain == "scene" && !s.settings.kids) ControlCenterConfig.markSceneSeen(context, CcPolicy.sceneYes(intent.entity))
     return send(context, intent.call)
   }
+
+  private fun refused(why: String) = RemoteFeatureRoutes.json(403, RemoteFeatureRoutes.error("refused").put("reason", why))
 
   private fun confirmFirst(s: CcUiState, i: CcRemoteIntent.Call, ask: CcPolicy.Ask, caller: String, retried: Boolean): FleetHttpServer.Response {
     val (title, text, button) = CcPhonePolicy.prompt(i.entity, i.call, ask, s.registry?.tesla?.label ?: CcTeslaIds.DEFAULT_LABEL, s.sceneMembers)

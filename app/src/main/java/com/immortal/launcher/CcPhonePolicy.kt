@@ -22,10 +22,14 @@ internal object CcPhonePolicy {
           entities: Map<String, CcEntity> = emptyMap(), scenesSeen: () -> Set<String>): CcPolicy.Ask =
       CcPolicy.ask(e, call, settings(portal), if (call.domain == "scene") scenesSeen() else emptySet(), entities)
 
-  /** Null when [call] may go now; else the refusal. [confirmed] = a valid ticket for exactly this call. */
+  /**
+   * Null when [call] may go now; else the refusal. [confirmed] = a valid ticket for exactly this call. The one thing
+   * the Portal's kids mode keeps from the phone too: a first yes to a scene nobody knows ([CcPolicy.unlistedFromKids]).
+   */
   fun refusal(e: CcEntity, call: CcCall, portal: ControlCenterConfig.Settings, confirmed: Boolean,
               entities: Map<String, CcEntity> = emptyMap(), scenesSeen: () -> Set<String>): String? =
-      CcPolicy.refusal(e, call, settings(portal), confirmed, entities, scenesSeen)
+      if (CcPolicy.unlistedFromKids(e, call, portal, entities, scenesSeen)) CcPolicy.KIDS_SCENE
+      else CcPolicy.refusal(e, call, settings(portal), confirmed, entities, scenesSeen)
 
   /** The question before a switch or button that drives a door, a lock or the water ([CcPolicy.plainOpening]). It can't say which way. */
   fun plain(e: CcEntity, call: CcCall, drives: CcKind): Triple<String, String, String> {
