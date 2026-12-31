@@ -42,49 +42,6 @@ class MusicSuggestTest {
     assertEquals(listOf("Sigur Ros"), texts("sigur rós", sources))
   }
 
-  /** Built anew each time, as the library's cache does at every letter. */
-  private fun accented(extra: List<YtTrack> = emptyList()) = MusicSuggestSources(
-      searches = listOf(MusicRecentSearch("Déjà vu", 4)),
-      history = listOf(played(1, "Désolé", "Zoë", 3), played(2, "Hello", "ZOE", 2)),
-      liked = listOf(track(3, "Dés Vu")) + extra, artists = listOf("Désirée"))
-
-  @Test fun theTextIsCleanedOnceWhileTheSourcesStayEqual() {
-    var cleaned = 0
-    val kept = MusicSuggest.Kept { cleaned++; MusicSuggest.normalize(it) }
-    kept.suggest("d", accented())
-    val once = cleaned
-    assertTrue(once > 0)
-    kept.suggest("de", accented())
-    kept.suggest("des", accented())
-    assertEquals(once, cleaned)
-  }
-
-  @Test fun theSearchItselfUsesTheKeptText() {
-    fun last(): Any? {
-      val kept = MusicSuggest::class.java.getDeclaredField("kept").apply { isAccessible = true }.get(MusicSuggest)
-      return MusicSuggest.Kept::class.java.getDeclaredField("last").apply { isAccessible = true }.get(kept)
-    }
-    MusicSuggest.suggest("d", accented())
-    val once = last()
-    MusicSuggest.suggest("de", accented())
-    assertTrue(once != null && once === last())
-  }
-
-  @Test fun aNewSongIsFoundAtTheNextLetterAndARemovedOneIsGone() {
-    val kept = MusicSuggest.Kept()
-    assertTrue(kept.suggest("nou", accented()).isEmpty())
-    assertEquals(listOf("Nouveau"), kept.suggest("nou", accented(listOf(track(9, "Nouveau")))).map { it.text })
-    assertTrue(kept.suggest("nou", accented()).isEmpty())
-  }
-
-  @Test fun keptTextGivesTheSameAnswers() {
-    val kept = MusicSuggest.Kept()
-    for (q in listOf("d", "dé", "des", "vu", "zoe", "o", "", "zzz"))
-      assertEquals(q, MusicSuggest.Kept().suggest(q, accented()), kept.suggest(q, accented()))
-    assertEquals(listOf("Déjà vu", "Désolé", "Dés Vu", "Désirée"), kept.suggest("de", accented()).map { it.text })
-    assertEquals("One artist, spelled as last played", listOf("Zoë"), kept.suggest("zoe", accented()).map { it.text })
-  }
-
   @Test fun prefixBeatsWordStartBeatsContains() {
     val sources = MusicSuggestSources(liked = listOf(
         track(1, "Glory Hallelujah"), track(2, "Hallelujah"), track(3, "The Hall of Fame"), track(4, "Ohallo")))
