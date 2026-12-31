@@ -894,12 +894,15 @@ private class ToolsStoryNarrator(private val context: Context) {
                 paragraph = place.paragraph
                 phase = ToolsNarrationPhase.SPEAKING
                 message = "Reading aloud"
-                logPiece("started", place)
+                logPiece("started", place.paragraph, place)
             }
         }
         override fun onDone(utteranceId: String?) = publish(utteranceId) { place, id ->
-            logPiece("done", place)
-            if (place.done(id) == StoryPlace.Done.FINISHED) finish("Finished reading")
+            // After the last piece the place knows no paragraph any more.
+            val read = place.paragraph
+            val done = place.done(id)
+            if (done != StoryPlace.Done.IGNORED) logPiece("done", read, place)
+            if (done == StoryPlace.Done.FINISHED) finish("Finished reading")
         }
         @Deprecated("Android compatibility callback")
         override fun onError(utteranceId: String?) = narrationError(utteranceId)
@@ -937,8 +940,8 @@ private class ToolsStoryNarrator(private val context: Context) {
     }
 
     /** The times of these lines show the pauses between paragraphs. */
-    private fun logPiece(what: String, place: StoryPlace) {
-        place.paragraph?.let { Log.i("HearthpaneStory", "paragraph ${it + 1} of ${place.pieces.size} $what") }
+    private fun logPiece(what: String, paragraph: Int?, place: StoryPlace) {
+        paragraph?.let { Log.i("HearthpaneStory", "paragraph ${it + 1} of ${place.pieces.size} $what") }
     }
 
     private fun finish(status: String) {
