@@ -95,11 +95,14 @@ internal object AlarmWords {
 
   /** Why [alarm], which is on, may not ring as it says: "Android refused this alarm, so it won’t ring. …"; else null. */
   fun refused(f: Facts?, alarm: MoreAlarms.Alarm, whose: String = "this alarm"): String? =
-      when (f?.refusals?.get(alarm.id)?.takeIf { alarm.config.enabled }) {
-        AlarmArmed.REFUSED -> "Android refused $whose, so it won’t ring. Turn it off and on again to try once more."
-        AlarmArmed.MAYBE_LATE -> "Android may ring $whose late: it doesn’t let Hearthpane set exact alarms."
-        AlarmArmed.ON_TIME, null -> null
-      }
+      refused(f?.refusals?.get(alarm.id)?.takeIf { alarm.config.enabled }, whose)
+
+  /** The same for what Android made of one alarm that is on. */
+  fun refused(armed: AlarmArmed?, whose: String = "this alarm"): String? = when (armed) {
+    AlarmArmed.REFUSED -> "Android refused $whose, so it won’t ring. Turn it off and on again to try once more."
+    AlarmArmed.MAYBE_LATE -> "Android may ring $whose late: it doesn’t let Hearthpane set exact alarms."
+    AlarmArmed.ON_TIME, null -> null
+  }
 
   /** [refused] for every alarm; those other than the main one are named by their time. */
   fun refusals(f: Facts): List<String> = f.alarms.mapNotNull {

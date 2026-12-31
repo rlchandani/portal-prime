@@ -77,10 +77,14 @@ class HomeAlarmSwitchTest {
     start(other = once)
     AlarmScheduler.snooze(context, 1, "Gym", 9)
     AlarmScheduler.snooze(context, MoreAlarms.MAIN_ID, "Work", 9)
-    assertNull(ToolsAlarmEdits.turnShown(context, once))
+    assertEquals("nobody goes back to sleep on it", "Snooze ended", ToolsAlarmEdits.turnShown(context, once))
     assertNull(snooze(1))
     assertFalse(1 in ledger().snoozes)
     assertNotNull(snooze())
+    assertNull("said once", ToolsAlarmEdits.turnShown(context, once))
+    assertNull("on again it has no snooze", ToolsAlarmEdits.turnShown(context, once.turned(true)).also { assertNull(snooze(1)) })
+    assertEquals("the main one too", "Snooze ended", ToolsAlarmEdits.turnShown(context, main.turned(false)))
+    assertNull(snooze())
   }
 
   @Test fun aRefusedSaveSaysSoAndTheAlarmStaysArmed() = AlarmTestDevice().use {

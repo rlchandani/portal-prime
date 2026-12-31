@@ -115,6 +115,18 @@ class AlarmRefusalsTest {
     assertTrue(AlarmScheduler.upcoming(context).all { it.nextMs != null })
   }
 
+  @Test fun theSwitchOnHomeSaysWhatAndroidRefused() = AlarmTestDevice().use {
+    start()
+    refuse(all = true)
+    for (alarm in listOf(main, other)) {
+      assertNull("off needs nobody", ToolsAlarmEdits.turnShown(context, alarm.copy(config = daily.copy(enabled = false))))
+      assertEquals("Android refused this alarm, so it won’t ring. Turn it off and on again to try once more.",
+          ToolsAlarmEdits.turnShown(context, alarm))
+    }
+    accept()
+    for (alarm in listOf(main, other)) assertNull(ToolsAlarmEdits.turnShown(context, alarm))
+  }
+
   /** Today picks its alarm this way too. */
   @Test fun theSoonestAlarmIsOneThatRings() = AlarmTestDevice().use {
     refuse(all = true)

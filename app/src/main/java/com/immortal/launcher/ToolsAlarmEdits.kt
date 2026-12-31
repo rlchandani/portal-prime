@@ -11,6 +11,8 @@ import android.util.Log
 
 /** Tools and Settings share field-scoped writes, scheduling and current-value readback. */
 internal object ToolsAlarmEdits {
+  const val SNOOZE_ENDED = "Snooze ended"
+
   fun setEnabled(context: Context, on: Boolean,
       reschedule: () -> Unit = { AlarmScheduler.reschedule(context) }): AlarmConfig.Config =
       alarmSettingsEditor(context, reschedule).setEnabled(on)
@@ -24,13 +26,19 @@ internal object ToolsAlarmEdits {
 
   /**
    * The switch on Home: turns the very alarm it stands beside on or off, as [wanted] says, and re-arms it. What to tell
-   * the household when that didn't work, else null. Another alarm that is no longer the one Home showed is left alone.
+   * the household when that didn't work or ended a snooze, which turning it on again doesn't bring back; else null.
+   * Another alarm that is no longer the one Home showed is left alone.
    */
   fun turnShown(context: Context, wanted: MoreAlarms.Alarm): String? = try {
     val on = wanted.config.enabled
+    val snoozed = wanted.id in AlarmLedgerStore.load(context).snoozes
     val note = if (wanted.id == MoreAlarms.MAIN_ID) turn(context, on).second else turnOther(context, wanted)
     // Saved as on, but not handed to Android: never let the switch promise a ring.
-    note ?: AlarmSkipRequests.CHECK.takeIf { on && AlarmLedgerStore.load(context).armed[wanted.id] == null }
+    note ?: when {
+      !on -> SNOOZE_ENDED.takeIf { snoozed }
+      AlarmLedgerStore.load(context).armed[wanted.id] == null -> AlarmSkipRequests.CHECK
+      else -> AlarmWords.refused(AlarmRefusals.all.value[wanted.id])
+    }
   } catch (e: Exception) {
     Log.w("ImmortalAlarm", "alarm ${wanted.id} not turned on or off", e)
     ShownAlarm.saveError(e)
