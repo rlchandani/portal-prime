@@ -61,9 +61,18 @@ internal class HouseholdListBefore(savedOpen: MutableState<Boolean>, savedPicked
 
   val keys: Set<String> get() = picked.split('\n').filter { it.isNotEmpty() }.toSet()
 
-  fun show() { picked = ""; open = true }
+  /** The keys just put on the list, until it has moved to them ([firstAdded]). */
+  var added: Set<String> by mutableStateOf(emptySet())
+    private set
+
+  fun show() { picked = ""; added = emptySet(); open = true }
 
   fun close() { picked = ""; open = false }
+
+  /** Closes the page after adding what was chosen. */
+  fun closeAdded() { added = keys; close() }
+
+  fun shownAdded() { added = emptySet() }
 
   fun toggle(key: String) {
     val now = keys
@@ -79,6 +88,11 @@ internal class HouseholdListBefore(savedOpen: MutableState<Boolean>, savedPicked
     /** Everything used before that isn't on the list now, the latest first. */
     fun entries(list: HouseholdListState): List<Entry> =
         HouseholdListOps.usedBefore(list, limit = MAX).map { Entry(it, HouseholdListText.norm(it)) }
+
+    /** The place among the open items where the first of [added] stands; null while none is there. */
+    fun firstAdded(list: HouseholdListState, added: Set<String>): Int? =
+        if (added.isEmpty()) null
+        else list.open().indexOfFirst { HouseholdListText.norm(it.text.value) in added }.takeIf { it >= 0 }
 
     fun label(count: Int): String = when (count) { 0 -> "Add"; 1 -> "Add 1 item"; else -> "Add $count items" }
   }
@@ -111,7 +125,7 @@ internal fun ColumnScope.HouseholdListBeforePage(view: HouseholdListView, toast:
       if (before.open) {
         // Refused (no room): the page and the choice stay.
         val id = context.runListCommand(toast) { c, s, now -> c.addPicked(s, chosen, now) }
-        if (id != null) before.close()
+        if (id != null) before.closeAdded()
       }
     }
   }

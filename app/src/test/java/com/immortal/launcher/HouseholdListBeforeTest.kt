@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import androidx.compose.runtime.mutableStateOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -97,5 +98,27 @@ class HouseholdListBeforeTest {
     assertFalse(HouseholdListBeforeConfig.load(context).enabled)
     HouseholdListBeforeConfig.setEnabled(context, true)
     assertTrue(HouseholdListBeforeConfig.load(context).enabled)
+  }
+
+  @Test fun theListMovesToWhatWasJustAdded() {
+    val start = listWith("Milk", "Eggs", "Bread", "Bananas").ticked("Eggs", now - 20).ticked("Bananas", now - 10)
+    val before = HouseholdListBefore(mutableStateOf(true), mutableStateOf(""))
+    HouseholdListBefore.entries(start).forEach { before.toggle(it.key) }
+    val list = c.addPicked(start, before.chosen(HouseholdListBefore.entries(start)), now).state
+    before.closeAdded()
+    assertFalse(before.open)
+    assertTrue("nothing stays chosen", before.keys.isEmpty())
+    assertNull("not on the list yet", HouseholdListBefore.firstAdded(start, before.added))
+    val first = HouseholdListBefore.firstAdded(list, before.added)!!
+    assertTrue(list.openTexts()[first] in setOf("Eggs", "Bananas"))
+    assertTrue("none of them stands above", list.openTexts().take(first).none { it in setOf("Eggs", "Bananas") })
+    before.shownAdded()
+    assertNull("only once", HouseholdListBefore.firstAdded(list, before.added))
+  }
+
+  @Test fun backAddsNothingToMoveTo() {
+    val before = HouseholdListBefore(mutableStateOf(true), mutableStateOf("eggs"))
+    before.close()
+    assertTrue(before.added.isEmpty())
   }
 }

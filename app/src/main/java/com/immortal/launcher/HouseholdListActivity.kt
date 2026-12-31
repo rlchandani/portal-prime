@@ -27,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -141,6 +143,7 @@ internal fun HouseholdListSheet(startInSettings: Boolean, onClose: () -> Unit) {
       if (remember { HouseholdListBeforeConfig.load(context).enabled }) { { before.show() } } else null
   val onBeforePage = onAllBefore != null && before.open && !place.settings
   var typing by remember { mutableStateOf(false) }
+  var messagePx by remember { mutableIntStateOf(0) }
   LaunchedEffect(Unit) {
     HouseholdListStore.pendingMigrationDialog(context)?.let {
       place.open(ListDialog.Migration(it))
@@ -175,7 +178,9 @@ internal fun HouseholdListSheet(startInSettings: Boolean, onClose: () -> Unit) {
         if (view.status.kind == HouseholdListSyncStatus.Kind.FIRST) FirstSyncBody(view)
         else CompactSheetBody(view, toast, typed, typing, layoutClass.compactPortrait, onTyping = { typing = it },
             onOpenItem = { place.open(ListDialog.Item(it)) }, onClearDone = { place.open(ListDialog.ClearDone) },
-            onAllBefore = onAllBefore)
+            onAllBefore = onAllBefore, before = before)
+        // The message ends where the body does; the body gives way, so it covers no suggestion and no item.
+        if (onAllBefore != null && messagePx > 0) Spacer(Modifier.height(with(LocalDensity.current) { messagePx.toDp() } + 12.dp))
       } else {
         SheetHeader(view, onSettings = { place.settings = true }, onClose = onClose)
         SheetBanner(view)
@@ -193,7 +198,7 @@ internal fun HouseholdListSheet(startInSettings: Boolean, onClose: () -> Unit) {
     } else {
       Modifier.align(Alignment.BottomCenter).padding(bottom = 48.dp)
     }
-    HouseholdSheetToast(view, toast, toastPlace, overRows = onBeforePage)
+    Box(toastPlace.onSizeChanged { messagePx = it.height }) { HouseholdSheetToast(view, toast, Modifier, overRows = onBeforePage) }
     place.dialogOver(view.list)?.let { d ->
       HouseholdListDialogs(d, view, toast, place, onDismiss = place::close)
     }
@@ -222,13 +227,23 @@ private fun SheetHeader(view: HouseholdListView, onSettings: () -> Unit, onClose
 @Composable
 private fun ColumnScope.CompactSheetBody(view: HouseholdListView, toast: HouseholdListToast, typed: MutableState<String>,
                                          typing: Boolean, portrait: Boolean, onTyping: (Boolean) -> Unit,
-                                         onOpenItem: (String) -> Unit, onClearDone: () -> Unit, onAllBefore: (() -> Unit)?) {
+                                         onOpenItem: (String) -> Unit, onClearDone: () -> Unit, onAllBefore: (() -> Unit)?,
+                                         before: HouseholdListBefore) {
+  val scroll = rememberScrollState()
+  val rowTop = with(LocalDensity.current) { { index: Int -> householdRowTop(index).roundToPx() } }
+  // What was just added can stand below what is in sight.
+  LaunchedEffect(before.added, view.list) {
+    val first = HouseholdListBefore.firstAdded(view.list, before.added) ?: return@LaunchedEffect
+    repeat(2) { withFrameNanos { } } // the list and the message have their heights
+    scroll.scrollTo(rowTop(first))
+    before.shownAdded()
+  }
   if (portrait) {
     Column(Modifier.fillMaxWidth().weight(1f).padding(top = 20.dp)) {
       HouseholdAddPane(view, toast, typed, typing, onTyping = onTyping, modifier = Modifier.fillMaxWidth(),
           compact = true, sharedWith = false, onAllBefore = onAllBefore)
       HouseholdListColumns(view, toast, singleColumn = true, onOpenItem = onOpenItem, onClearDone = onClearDone,
-          modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 24.dp), footer = { HouseholdSharedWith(view) })
+          modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 24.dp), footer = { HouseholdSharedWith(view) }, scroll = scroll)
     }
   } else {
     Row(Modifier.fillMaxWidth().weight(1f).padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
@@ -236,7 +251,7 @@ private fun ColumnScope.CompactSheetBody(view: HouseholdListView, toast: Househo
           modifier = Modifier.width(COMPACT_ADD_PANE_W).fillMaxHeight().verticalScroll(rememberScrollState()),
           onAllBefore = onAllBefore)
       HouseholdListColumns(view, toast, singleColumn = true, onOpenItem = onOpenItem, onClearDone = onClearDone,
-          modifier = Modifier.weight(1f).fillMaxHeight())
+          modifier = Modifier.weight(1f).fillMaxHeight(), scroll = scroll)
     }
   }
 }

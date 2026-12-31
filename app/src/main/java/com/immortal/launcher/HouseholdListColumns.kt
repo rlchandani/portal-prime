@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -39,6 +40,8 @@ import com.immortal.launcher.ui.theme.LocalApprovedPalette
 import kotlin.math.roundToInt
 
 private val ROW = 100.dp
+/** Where row [index] of a single column begins. */
+internal fun householdRowTop(index: Int): Dp = ROW * index
 private val COL_GAP = 40.dp
 
 /** Right pane: open items in two columns (long-press a name to drag), then the Done section. */
