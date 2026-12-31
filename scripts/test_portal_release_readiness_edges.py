@@ -3,11 +3,9 @@
 """Negative CLI contracts; build and SDK processes use the shared fixture."""
 import json
 import os
-import shlex
-import signal
-import time
 import unittest
 
+from process_group_fixture import LastingGroup
 from test_portal_release_readiness import PASSING_JVM_REPORT, ReadinessFixture
 
 
@@ -116,60 +114,21 @@ class ReleaseReadinessEdgesTest(unittest.TestCase):
         for limit in (2, 10, 60):
             f = ReadinessFixture()
             self.addCleanup(f.close)
-            group, child = self.gradle_that_outlives_every_limit(f)
+            group = LastingGroup(f.root, seconds=600)
+            self.addCleanup(group.stop)
+            gradle = f.repo / "gradlew"
+            gradle.write_text("#!/bin/sh\n" + group.script)
+            gradle.chmod(0o755)
             # The real CLI. Gradle and its child would go on for ten minutes, so a CLI
             # that waits for either of them runs into this bound and fails the test.
             result = f.run("--timeout-seconds", str(limit), wait=limit + 60)
             receipt = self.assert_failed(f, result, r"timed out|deadline expired")
-            if self.recorded_pid(child) is None:
+            if not group.child_started:
                 continue
             self.assertRegex(receipt["error"], r"^android-gates timed out")
-            self.assertTrue(self.group_is_gone(self.recorded_pid(group)),
-                            "A process of the timed-out Gradle group survived")
+            self.assertTrue(group.is_gone(), "A process of the timed-out Gradle group survived")
             return
         self.fail("The child never started: " + json.dumps(receipt))
-
-    def gradle_that_outlives_every_limit(self, f):
-        """A gradlew with a child of its own; returns the files that will hold their pids."""
-        group, child = f.root / "gradle-pid", f.root / "child-pid"
-        body = f"echo $$ > {shlex.quote(str(child))}; sleep 600; :"
-        gradle = f.repo / "gradlew"
-        gradle.write_text("#!/bin/sh\n"
-                          f"echo $$ > {shlex.quote(str(group))}\n"
-                          f"/bin/sh -c {shlex.quote(body)} >/dev/null 2>&1 &\n"
-                          "sleep 600\n")
-        gradle.chmod(0o755)
-
-        def cleanup_group():
-            pid = self.recorded_pid(group)
-            if pid is not None:
-                try:
-                    os.killpg(pid, signal.SIGKILL)
-                except (ProcessLookupError, PermissionError):
-                    pass
-
-        self.addCleanup(cleanup_group)
-        return group, child
-
-    @staticmethod
-    def recorded_pid(path):
-        """None before the process has started and written its whole line."""
-        text = path.read_text() if path.exists() else ""
-        return int(text) if text.endswith("\n") else None
-
-    @staticmethod
-    def group_is_gone(pid):
-        """The CLI has sent its signals by now; the system may still be clearing up."""
-        end = time.monotonic() + 30
-        while time.monotonic() < end:
-            try:
-                os.killpg(pid, 0)
-            except ProcessLookupError:
-                return True
-            except PermissionError:
-                pass  # macOS, while only finished processes are left
-            time.sleep(0.05)
-        return False
 
     def test_source_changed_by_gradle_invalidates_the_receipt(self):
         f = self.fixture

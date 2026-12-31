@@ -1,6 +1,7 @@
 """Per-device queue files, the single-worker slot and the watchdog's hard cap."""
 
 import os
+import signal
 import sys
 import tempfile
 import textwrap
@@ -73,35 +74,48 @@ class WorkerTest(unittest.TestCase):
             f.write(textwrap.dedent(body))
         return path
 
+    def _run_over_cap(self, bench):
+        """(rc, timed_out, seconds over the cap) of a run whose bench was ready for the SIGTERM.
+
+        On a busy machine a short cap is over before that; only then a longer one is tried.
+        """
+        ready = os.path.join(self.root, "ready")
+        w = worker.Worker(self.root, SERIAL, bench, fleetctl=sys.executable, log=lambda m: None)
+        for cap_s in (1, 10, 60):
+            t0 = time.monotonic()
+            rc, timed_out = w._run_child("job.json", tempfile.mkdtemp(), "perf-bench t", cap_s=cap_s)
+            if os.path.exists(ready):
+                return rc, timed_out, time.monotonic() - t0 - cap_s
+        self.fail("The bench never got ready")
+
     def test_watchdog_terminates_over_cap(self):
         bench = self._fake_bench("""
             import signal, sys, time, os
+            here = os.path.dirname(sys.argv[0])
             def term(*a):
-                open(os.path.join(os.path.dirname(sys.argv[0]), "got_term"), "w").close()
+                open(os.path.join(here, "got_term"), "w").close()
                 sys.exit(5)
             signal.signal(signal.SIGTERM, term)
-            time.sleep(30)
+            open(os.path.join(here, "ready"), "w").close()
+            time.sleep(120)
         """)
-        w = worker.Worker(self.root, SERIAL, bench, fleetctl=sys.executable, log=lambda m: None)
-        out = tempfile.mkdtemp()
-        t0 = time.time()
-        rc, timed_out = w._run_child("job.json", out, "perf-bench t", cap_s=1)
+        rc, timed_out, over_s = self._run_over_cap(bench)
         self.assertTrue(timed_out)
         self.assertEqual(rc, 5)
-        self.assertLess(time.time() - t0, 10)
+        self.assertLess(over_s, 50)
         self.assertTrue(os.path.exists(os.path.join(self.root, "got_term")))
 
     def test_watchdog_kills_after_grace(self):
         bench = self._fake_bench("""
-            import signal, time
+            import os, signal, sys, time
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
-            time.sleep(30)
+            open(os.path.join(os.path.dirname(sys.argv[0]), "ready"), "w").close()
+            time.sleep(120)
         """)
-        w = worker.Worker(self.root, SERIAL, bench, fleetctl=sys.executable, log=lambda m: None)
         with mock.patch.object(worker, "GRACE_S", 1):
-            rc, timed_out = w._run_child("job.json", tempfile.mkdtemp(), "perf-bench t", cap_s=1)
+            rc, timed_out, _ = self._run_over_cap(bench)
         self.assertTrue(timed_out)
-        self.assertLess(rc, 0)  # killed by a signal
+        self.assertEqual(rc, -signal.SIGKILL)  # SIGTERM was ignored
 
     def test_child_gets_the_held_lock_tag(self):
         bench = self._fake_bench("""

@@ -13,6 +13,7 @@ from pathlib import Path
 
 from portal_profile_validation import (ValidationError, checked_input, relocated_snapshots,
                                        reserve_workspace, run_tool, validate_profiles)
+from process_group_fixture import LastingGroup
 
 
 class ProfileValidationTest(unittest.TestCase):
@@ -145,15 +146,20 @@ class ProfileValidationTest(unittest.TestCase):
             self.assertEqual([], list(output.iterdir()))
 
     def test_timeout_kills_decoder_descendants(self):
-        with tempfile.TemporaryDirectory(dir="/private/tmp") as temp:
-            output = Path(temp)
-            marker = output / "descendant-finished"
-            child = "import time; from pathlib import Path; time.sleep(0.5); Path(%r).touch()" % str(marker)
-            parent = "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', %r]); time.sleep(10)" % child
-            with self.assertRaises(subprocess.TimeoutExpired):
-                run_tool([sys.executable, "-c", parent], output, "timeout", time.monotonic() + 0.15, {0})
-            time.sleep(0.6)
-            self.assertFalse(marker.exists())
+        for limit in (0.5, 5, 60):
+            with tempfile.TemporaryDirectory() as temp:
+                output = Path(temp)
+                group = LastingGroup(output, seconds=120)
+                try:
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        run_tool(["/bin/sh", "-c", group.script], output, "timeout",
+                                 time.monotonic() + limit, {0})
+                    if group.child_started:
+                        self.assertTrue(group.is_gone(), "A descendant survived the timeout")
+                        return
+                finally:
+                    group.stop()
+        self.fail("The descendant never started")
 
     def test_unexpected_tool_exit_cannot_pass(self):
         with tempfile.TemporaryDirectory(dir="/private/tmp") as temp:

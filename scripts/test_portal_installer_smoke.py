@@ -16,6 +16,7 @@ import tempfile
 import unittest
 
 import portal_installer_smoke as smoke
+from process_group_fixture import LastingGroup
 
 
 APP = "com.immortal.launcher.debug"
@@ -340,18 +341,19 @@ class InstallerSmokeTest(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertEqual("failed", result["postflight"])
 
-    def test_real_timeout_stops_descendant_before_late_write(self):
-        marker = Path(self.temp.name) / "late-write"
-        child_code = ("import time; from pathlib import Path; time.sleep(1.2); "
-                      "Path(" + repr(str(marker)) + ").write_text('late')")
-        parent_code = ("import subprocess,sys,time; subprocess.Popen("
-                       "[sys.executable,'-c'," + repr(child_code) + "]); time.sleep(5)")
-        with self.assertRaises(subprocess.TimeoutExpired):
-            smoke.run_command([sys.executable, "-c", parent_code], capture_output=True,
-                              text=True, errors="replace", check=False, timeout=0.5)
-        import time
-        time.sleep(1.3)
-        self.assertFalse(marker.exists())
+    def test_real_timeout_stops_descendant_with_its_group(self):
+        for limit in (0.5, 5, 60):
+            directory = Path(self.temp.name) / f"limit-{limit}"
+            directory.mkdir()
+            group = LastingGroup(directory, seconds=120)
+            self.addCleanup(group.stop)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                smoke.run_command(["/bin/sh", "-c", group.script], capture_output=True,
+                                  text=True, errors="replace", check=False, timeout=limit)
+            if group.child_started:
+                self.assertTrue(group.is_gone(), "A descendant survived the timeout")
+                return
+        self.fail("The descendant never started")
 
 
 if __name__ == "__main__":
