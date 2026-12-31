@@ -75,6 +75,7 @@ internal fun ToolsNotesContent() {
     var savedText by remember { mutableStateOf(stored) }
     var savedNotice by rememberSaveable { mutableStateOf(false) }
     var hasMemo by remember { mutableStateOf(false) }
+    var savedMemo by remember { mutableStateOf<MemoOnHome.Saved?>(null) }
     var memoLoading by remember { mutableStateOf(true) }
     var recording by remember { mutableStateOf(false) }
     var recorderStarting by remember { mutableStateOf(false) }
@@ -109,6 +110,7 @@ internal fun ToolsNotesContent() {
                 }
             }
         }
+        if (wasRecording) MemoOnHome.afterAudioWork(context.applicationContext, savedMemo)
         recording = false
         recorderStarting = false
         playing = false
@@ -143,6 +145,7 @@ internal fun ToolsNotesContent() {
         playing = false
         playbackPreparing = false
         recorderStarting = true
+        savedMemo = MemoOnHome.saved(context)
         message = "Starting recording…"
         audio.startRecordingAsync { started ->
             if (policy.accepts(request)) {
@@ -353,6 +356,7 @@ internal fun ToolsNotesContent() {
             memoDeleting = true
             deleteMemo = false
             message = "Deleting voice memo…"
+            val before = MemoOnHome.saved(context)
             audio.deleteMemoAsync { deleted ->
                 memoDeleting = false
                 recorderStopping = false
@@ -360,6 +364,7 @@ internal fun ToolsNotesContent() {
                 message = if (deleted) "Voice memo deleted."
                     else "The voice memo couldn't be deleted. Try again."
             }
+            MemoOnHome.afterAudioWork(context.applicationContext, before)
         }
     }
 }
@@ -749,6 +754,7 @@ private fun rememberPassed(limitMs: Long, vararg since: Any?): Long {
 @Composable
 private fun ToolsMemoScreenHold(recording: Boolean, playing: Boolean) {
     val pageActive = LocalApprovedLauncherPageActive.current
+    ToolsVoiceInUse("notes", recording || playing)
     val voiceMs = rememberPassed(ToolsScreenHold.VOICE_MS, recording)
     if (ToolsScreenHold.memo(pageActive, recording, playing, voiceMs)) KeepInteractiveScreenAwake()
 }
@@ -756,6 +762,7 @@ private fun ToolsMemoScreenHold(recording: Boolean, playing: Boolean) {
 @Composable
 private fun ToolsStoryScreenHold(narrator: ToolsStoryNarrator, scroll: ScrollState) {
     val pageActive = LocalApprovedLauncherPageActive.current
+    ToolsVoiceInUse("stories", narrator.phase != ToolsNarrationPhase.IDLE)
     val voiceMs = rememberPassed(ToolsScreenHold.VOICE_MS, narrator.phase != ToolsNarrationPhase.IDLE)
     // Changes when a scroll starts and when it ends, not with every pixel.
     val lookedMs = rememberPassed(ToolsScreenHold.LOOKING_MS, pageActive, scroll.isScrollInProgress)

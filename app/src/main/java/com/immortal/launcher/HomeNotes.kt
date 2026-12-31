@@ -27,6 +27,8 @@ internal data class HomeNote(
     val title: String? = null,
 ) {
   val isLocal: Boolean get() = isLocalId(id)
+  /** The line about the voice memo in Tools › Notes ([MemoOnHome]); the recording itself is not in here. */
+  val isMemo: Boolean get() = id.startsWith(MEMO_PREFIX)
   /** What Home's card and strip show, cut to fit. */
   val summary: String get() = text ?: title ?: url.orEmpty()
   /** Everything there is to read: a link has its title and its address. */
@@ -35,8 +37,13 @@ internal data class HomeNote(
   companion object {
     /** A phone or another Portal can't send or name such an id: theirs hold no colon ([SharePayloads]). */
     private const val LOCAL_PREFIX = "tools:"
+    private const val MEMO_PREFIX = LOCAL_PREFIX + "memo:"
+    const val MEMO_TEXT = "A voice memo is waiting"
 
     fun isLocalId(id: String): Boolean = id.startsWith(LOCAL_PREFIX)
+
+    /** "A voice memo is waiting", recorded [at]. [key] must be new for every recording. */
+    fun memo(at: Long, key: String): HomeNote = HomeNote(MEMO_PREFIX + key, from = "", at = at, text = MEMO_TEXT)
 
     /** The Tools note as Home shows it, or null when [text] is blank. [key] must be new for every save. */
     fun local(text: String, at: Long, key: String): HomeNote? {
@@ -63,9 +70,14 @@ internal data class HomeNotes(
   }
 
   /** The one note from Tools, shown now: an earlier one goes, dismissed or not. Null only takes it away. */
-  fun replaceLocal(note: HomeNote?): HomeNotes {
-    val phones = copy(active = active.filterNot { it.isLocal }, gone = gone.filterNot { it.note.isLocal })
-    return if (note == null) phones else phones.add(note)
+  fun replaceLocal(note: HomeNote?): HomeNotes = replace(note) { it.isLocal && !it.isMemo }
+
+  /** The same for the one line about the voice memo; the written note stays. */
+  fun replaceMemo(note: HomeNote?): HomeNotes = replace(note) { it.isMemo }
+
+  private fun replace(note: HomeNote?, earlier: (HomeNote) -> Boolean): HomeNotes {
+    val others = copy(active = active.filterNot(earlier), gone = gone.filterNot { earlier(it.note) })
+    return if (note == null) others else others.add(note)
   }
 
   fun dismiss(id: String, now: Long) = leave(id, DISMISSED, now)

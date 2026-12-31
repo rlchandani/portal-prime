@@ -69,6 +69,10 @@ internal object HomeNoteStore {
   /** [text] becomes the one note from Tools; blank text takes it from Home. */
   fun replaceLocal(context: Context, text: String) =
       change(context, removal = true) { it.replaceLocal(HomeNote.local(text, clock(), UUID.randomUUID().toString())) }
+  /** A new line about the voice memo, from now; not [waiting] takes it from Home. */
+  fun replaceMemo(context: Context, waiting: Boolean) = change(context, removal = true) {
+    it.replaceMemo(if (waiting) HomeNote.memo(clock(), UUID.randomUUID().toString()) else null)
+  }
   fun link(context: Context, id: String, linkState: String) = change(context) { it.withLink(id, linkState) }
 
   /** Applies the 4:00 AM clear when enabled. Called on Home resume and before each read-out. */

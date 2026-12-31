@@ -70,6 +70,7 @@ internal fun ApprovedToolsHost(
     val holder = rememberSaveableStateHolder()
     val grid = rememberLazyGridState()
     BackHandler { if (tool == null) onExit() else selected = null }
+    OpenAskedTool(enabled = embedded, open = tool?.id) { selected = it }
     LaunchedEffect(advanced) { if (selected == "speed" && !advanced) selected = null }
     LaunchedEffect(libraryRequest) {
         if (libraryRequest != consumedLibraryRequest) {

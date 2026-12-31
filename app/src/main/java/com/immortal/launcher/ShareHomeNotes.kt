@@ -90,7 +90,11 @@ internal fun rememberShareHomeState(): ShareHomeState {
   return remember(deck, undoId, restored) {
     ShareHomeState(deck, undoId, restored, reading,
         next = { pick = deck.next() },
-        read = { reading.value = HomeNoteReading(it.id, HomeNoteReading.audience(WhosThere.homeView.value)) },
+        read = {
+          // A memo has nothing to read: it is played by hand in Tools › Notes.
+          if (it.isMemo) context.openTool("notes")
+          else reading.value = HomeNoteReading(it.id, HomeNoteReading.audience(WhosThere.homeView.value))
+        },
         dismiss = { pick = deck.without(it.id); ShareFeature.dismiss(context, it.id); undoId = it.id; restored = false },
         undo = {
           undoId?.let { pick = deck.putBack(it); ShareFeature.undo(context, it) }
@@ -122,7 +126,7 @@ internal fun HomeNoteCard(state: ShareHomeState, modifier: Modifier = Modifier) 
       }
       Text(note.summary, color = ApprovedHomePalette.Text, fontSize = 30.sp, lineHeight = 40.sp,
           overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp).weight(1f).fillMaxWidth()
-              .tvFocusable(RoundedCornerShape(12.dp), focusScale = 1f, onClickLabel = READ_LABEL) { state.read(note) })
+              .tvFocusable(RoundedCornerShape(12.dp), focusScale = 1f, onClickLabel = readLabel(note)) { state.read(note) })
       if (note.url != null || state.deck.hasMore) {
         // Below the text: beside the title there is no room for it in the narrow column.
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -167,7 +171,7 @@ private fun HomeNoteCompactCard(state: ShareHomeState, note: HomeNote, modifier:
     }
     Text(note.summary, color = ApprovedHomePalette.Text, fontSize = 24.sp, lineHeight = HomeNoteCompact.LINE_SP.sp,
         overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).fillMaxWidth()
-            .tvFocusable(RoundedCornerShape(12.dp), focusScale = 1f, onClickLabel = READ_LABEL) { state.read(note) })
+            .tvFocusable(RoundedCornerShape(12.dp), focusScale = 1f, onClickLabel = readLabel(note)) { state.read(note) })
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
       Text(HomeNoteTime.byline(note, zone, rememberUse24HourClock()), color = ApprovedHomePalette.Secondary, fontSize = 20.sp,
           lineHeight = HomeNoteCompact.BYLINE_SP.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -189,7 +193,7 @@ internal fun HomeNoteStrip(state: ShareHomeState, modifier: Modifier = Modifier)
       .background(ApprovedHomePalette.Card, shape).padding(start = 28.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
       verticalAlignment = Alignment.CenterVertically) {
     Column(Modifier.weight(1f).heightIn(min = 64.dp)
-        .tvFocusable(RoundedCornerShape(12.dp), focusScale = 1f, onClickLabel = READ_LABEL) { state.read(note) },
+        .tvFocusable(RoundedCornerShape(12.dp), focusScale = 1f, onClickLabel = readLabel(note)) { state.read(note) },
         verticalArrangement = Arrangement.Center) {
       Text(note.summary, color = ApprovedHomePalette.Text, fontSize = 26.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
       Text(listOfNotNull(state.deck.position, HomeNoteTime.byline(note, zone, rememberUse24HourClock())).joinToString(" · "),
@@ -201,7 +205,7 @@ internal fun HomeNoteStrip(state: ShareHomeState, modifier: Modifier = Modifier)
   }
 }
 
-private const val READ_LABEL = "Read the whole note"
+private fun readLabel(note: HomeNote): String = if (note.isMemo) "Open the voice memo" else "Read the whole note"
 private val NoteButton = Modifier.heightIn(min = 64.dp)
 
 internal fun noteTitle(note: HomeNote): String = if (note.url != null) "Link" else "Note"
