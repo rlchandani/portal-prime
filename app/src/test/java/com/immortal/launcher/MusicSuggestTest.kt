@@ -7,6 +7,10 @@
 package com.immortal.launcher
 
 import android.util.Log
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -36,6 +40,49 @@ class MusicSuggestTest {
     val sources = MusicSuggestSources(artists = listOf("Beyoncé", "Sigur Ros"))
     assertEquals(listOf("Beyoncé"), texts("beyonce", sources))
     assertEquals(listOf("Sigur Ros"), texts("sigur rós", sources))
+  }
+
+  /** Built anew each time, as the library's cache does at every letter. */
+  private fun accented(extra: List<YtTrack> = emptyList()) = MusicSuggestSources(
+      searches = listOf(MusicRecentSearch("Déjà vu", 4)),
+      history = listOf(played(1, "Désolé", "Zoë", 3), played(2, "Hello", "ZOE", 2)),
+      liked = listOf(track(3, "Dés Vu")) + extra, artists = listOf("Désirée"))
+
+  @Test fun theTextIsCleanedOnceWhileTheSourcesStayEqual() {
+    var cleaned = 0
+    val kept = MusicSuggest.Kept { cleaned++; MusicSuggest.normalize(it) }
+    kept.suggest("d", accented())
+    val once = cleaned
+    assertTrue(once > 0)
+    kept.suggest("de", accented())
+    kept.suggest("des", accented())
+    assertEquals(once, cleaned)
+  }
+
+  @Test fun theSearchItselfUsesTheKeptText() {
+    fun last(): Any? {
+      val kept = MusicSuggest::class.java.getDeclaredField("kept").apply { isAccessible = true }.get(MusicSuggest)
+      return MusicSuggest.Kept::class.java.getDeclaredField("last").apply { isAccessible = true }.get(kept)
+    }
+    MusicSuggest.suggest("d", accented())
+    val once = last()
+    MusicSuggest.suggest("de", accented())
+    assertTrue(once != null && once === last())
+  }
+
+  @Test fun aNewSongIsFoundAtTheNextLetterAndARemovedOneIsGone() {
+    val kept = MusicSuggest.Kept()
+    assertTrue(kept.suggest("nou", accented()).isEmpty())
+    assertEquals(listOf("Nouveau"), kept.suggest("nou", accented(listOf(track(9, "Nouveau")))).map { it.text })
+    assertTrue(kept.suggest("nou", accented()).isEmpty())
+  }
+
+  @Test fun keptTextGivesTheSameAnswers() {
+    val kept = MusicSuggest.Kept()
+    for (q in listOf("d", "dé", "des", "vu", "zoe", "o", "", "zzz"))
+      assertEquals(q, MusicSuggest.Kept().suggest(q, accented()), kept.suggest(q, accented()))
+    assertEquals(listOf("Déjà vu", "Désolé", "Dés Vu", "Désirée"), kept.suggest("de", accented()).map { it.text })
+    assertEquals("One artist, spelled as last played", listOf("Zoë"), kept.suggest("zoe", accented()).map { it.text })
   }
 
   @Test fun prefixBeatsWordStartBeatsContains() {
@@ -88,6 +135,78 @@ class MusicSuggestTest {
   @Test fun capsAtEight() {
     val sources = MusicSuggestSources(liked = (1..20).map { track(it, "Song $it") })
     assertEquals(MusicSuggest.MAX_SUGGESTIONS, MusicSuggest.suggest("song", sources).size)
+  }
+
+  private val tenSongs = MusicSuggestSources(liked = (1..10).map { track(it, "Song $it") })
+
+  /** What the page shows, in order, while [query] is typed and stays in the field. */
+  private fun shownFor(query: String?, sources: MusicSuggestSources, completions: List<String>) = runBlocking {
+    val shown = mutableListOf<List<MusicSuggestion>>()
+    MusicSuggest.follow(query, { query }, own = { MusicSuggest.suggest(it, sources) },
+        all = { _, own -> MusicSuggest.withCompletions(own, completions) }, show = { shown += it })
+    shown.toList()
+  }
+
+  @Test fun ownSongsShowBeforeYouTubeAnswers() = runBlocking {
+    val shown = mutableListOf<List<String>>()
+    MusicSuggest.follow("song", { "song" }, own = { MusicSuggest.suggest(it, tenSongs) },
+        all = { _, own ->
+          // YouTube hasn't answered yet: the own songs must already be on the page.
+          assertEquals(listOf(listOf("Song 1", "Song 2", "Song 3", "Song 4")), shown)
+          MusicSuggest.withCompletions(own, listOf("song lyrics"))
+        }, show = { rows -> shown += rows.map { it.text } })
+    assertEquals(listOf("Song 1", "Song 2", "Song 3", "Song 4", "song lyrics"), shown.last())
+    assertEquals(2, shown.size)
+  }
+
+  @Test fun noRowMovesWhenYouTubesRowsCome() {
+    for (completions in listOf(emptyList(), listOf("song 1", "song lyrics"), (1..8).map { "song number $it" })) {
+      val shown = shownFor("song", tenSongs, completions)
+      assertEquals(2, shown.size)
+      assertEquals(MusicSuggest.MAX_LOCAL_WITH_COMPLETIONS, shown.first().size)
+      assertEquals(shown.first(), shown.last().take(shown.first().size))
+    }
+  }
+
+  @Test fun withoutYouTubeUpToEightOwnSongsShow() {
+    assertEquals((1..8).map { "Song $it" }, shownFor("song", tenSongs, emptyList()).last().map { it.text })
+  }
+
+  @Test fun noOwnSongsKeepsTheOldRowsUntilYouTubeAnswers() {
+    assertEquals(listOf(listOf("zebra song")), shownFor("zebra", tenSongs, listOf("zebra song")).map { rows -> rows.map { it.text } })
+    assertEquals("Nothing anywhere: the old rows go", listOf(emptyList<MusicSuggestion>()), shownFor("zebra", tenSongs, emptyList()))
+  }
+
+  @Test fun anAnswerForOlderTextIsThrownAway() = runBlocking {
+    var typed = "song"
+    val shown = mutableListOf<List<MusicSuggestion>>()
+    MusicSuggest.follow("song", { typed }, own = { MusicSuggest.suggest(it, tenSongs) },
+        all = { _, own -> typed = "songs"; MusicSuggest.withCompletions(own, listOf("song lyrics")) }, show = { shown += it })
+    assertEquals("Only the own songs, shown while it was still the text", 1, shown.size)
+
+    typed = "song"
+    shown.clear()
+    var asked = false
+    MusicSuggest.follow("song", { typed }, own = { typed = "songs"; MusicSuggest.suggest(it, tenSongs) },
+        all = { _, own -> asked = true; own }, show = { shown += it })
+    assertTrue(shown.isEmpty())
+    assertEquals("YouTube isn't asked about older text", false, asked)
+  }
+
+  @Test fun theNextLetterStopsTheWaitForYouTube() = runBlocking {
+    val asked = CompletableDeferred<Unit>()
+    val shown = mutableListOf<List<MusicSuggestion>>()
+    val job = launch {
+      MusicSuggest.follow("song", { "song" }, own = { MusicSuggest.suggest(it, tenSongs) },
+          all = { _, _ -> asked.complete(Unit); CompletableDeferred<List<MusicSuggestion>>().await() }, show = { shown += it })
+    }
+    asked.await()
+    job.cancelAndJoin()
+    assertEquals(1, shown.size)
+  }
+
+  @Test fun anEmptiedFieldForgetsTheOldRows() {
+    assertEquals(listOf(emptyList<MusicSuggestion>()), shownFor(null, tenSongs, listOf("song lyrics")))
   }
 
   @Test fun recentSearchesKeepTwentyNewestFirstAndUnique() {

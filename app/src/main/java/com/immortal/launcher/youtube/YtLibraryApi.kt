@@ -6,6 +6,13 @@
  */
 package com.immortal.launcher.youtube
 
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.json.JSONObject
 
 /**
@@ -13,6 +20,8 @@ import org.json.JSONObject
  * have is listed once, as their ids are the lists' row keys; a song may well be in a playlist twice.
  */
 internal class YtLibraryApi(private val api: YtApiClient) {
+  /** Shared by all calls, so two quick taps don't send twice as many. */
+  private val factSlots = Semaphore(MAX_AT_ONCE)
 
   suspend fun myPlaylists(accountId: String): YtResult<List<YtPlaylist>> = collect<YtPlaylist> { token ->
     api.get(accountId, "playlists", mapOf(
@@ -48,19 +57,39 @@ internal class YtLibraryApi(private val api: YtApiClient) {
   suspend fun identity(accountId: String): YtResult<YtAccount?> =
       api.get(accountId, "channels", mapOf("part" to "snippet", "mine" to "true")).map(YtParsers::channelIdentity)
 
-  /** Durations + embeddability, batched 50 ids per call. */
-  suspend fun videoFacts(accountId: String, videoIds: List<String>): YtResult<Map<String, YtVideoFacts>> {
-    var facts = emptyMap<String, YtVideoFacts>()
-    for (batch in videoIds.distinct().chunked(MAX_IDS)) {
-      val result = api.get(accountId, "videos", mapOf(
-          "part" to "contentDetails,status", "id" to batch.joinToString(","), "maxResults" to PAGE_SIZE))
-      when (result) {
-        is YtResult.Ok -> facts = facts + YtParsers.videoFacts(result.value)
-        else -> return result.map { emptyMap() }
+  /**
+   * Durations + embeddability, 50 ids per call and at most [MAX_AT_ONCE] calls at the same time: more could be "too many"
+   * for Google. One failed call fails them all, with the answer of the first one that failed in the list's order; after
+   * a failure no further call is started.
+   */
+  suspend fun videoFacts(accountId: String, videoIds: List<String>): YtResult<Map<String, YtVideoFacts>> = coroutineScope {
+    val failed = AtomicBoolean(false)
+    // Undispatched: the calls queue for their turn in the list's order.
+    val calls = videoIds.distinct().chunked(MAX_IDS).map { batch ->
+      async(start = CoroutineStart.UNDISPATCHED) {
+        factSlots.withPermit {
+          if (failed.get()) null else factsOf(accountId, batch).also { if (it !is YtResult.Ok) failed.set(true) }
+        }
       }
     }
-    return YtResult.Ok(facts)
+    var facts = emptyMap<String, YtVideoFacts>()
+    for (call in calls) {
+      when (val result = call.await()) {
+        null -> Unit // not sent because another one failed: that one ends this loop
+        is YtResult.Ok -> facts = facts + result.value
+        else -> {
+          coroutineContext.cancelChildren()
+          return@coroutineScope result
+        }
+      }
+    }
+    YtResult.Ok(facts)
   }
+
+  private suspend fun factsOf(accountId: String, batch: List<String>): YtResult<Map<String, YtVideoFacts>> =
+      api.get(accountId, "videos", mapOf(
+          "part" to "contentDetails,status", "id" to batch.joinToString(","), "maxResults" to PAGE_SIZE))
+          .map(YtParsers::videoFacts)
 
   /** The first [size] items of a playlist: one page, the "mostly music" sample. */
   suspend fun playlistSample(accountId: String, playlistId: String, size: Int): YtResult<List<YtTrack>> =
@@ -117,6 +146,7 @@ internal class YtLibraryApi(private val api: YtApiClient) {
     private const val SEARCH_SIZE = "25"
     private const val MUSIC_CATEGORY = "10"
     private const val MAX_IDS = 50
+    private const val MAX_AT_ONCE = 4
     /** 20 × 50 = 1000 items: bounds quota and memory for huge playlists. */
     private const val MAX_PAGES = 20
   }

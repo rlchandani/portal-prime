@@ -142,10 +142,18 @@ class SettingsSearchPreparationCaptureTest {
 
   @Test fun existingIndexBuilderUsesTheCaptureOwnedHook() = withFixture { f ->
     val s = f.session(); f.select(s); f.resetCounters()
-    val index = approvedSettingsSearchIndex()
+    val index = buildApprovedSettingsSearchIndex()
     val snapshot = f.samples(s)
     assertEquals(1L, snapshot.getLong("records"))
     assertEquals(index.size, snapshot.getJSONArray("samples").getJSONObject(0).getInt("entryCount"))
     assertEquals(2, f.nanoReads)
+  }
+
+  @Test fun askingForTheKeptIndexIsNotCountedAsABuild() = withFixture { f ->
+    approvedSettingsSearchIndex()
+    val s = f.session(); f.select(s); f.resetCounters()
+    approvedSettingsSearchIndex()
+    assertEquals(0L, f.samples(s).getLong("records"))
+    assertEquals(0, f.nanoReads)
   }
 }

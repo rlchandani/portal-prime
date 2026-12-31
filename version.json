@@ -1,6 +1,6 @@
 {
-  "versionCode": 403,
-  "versionName": "1.410",
+  "versionCode": 404,
+  "versionName": "1.411",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "The screensaver's calendar says which day it means. A running timer shows in split screen too. Search finds apps when words are in another order. Music comes back by itself when Wi-Fi does. Jarvis says which rooms didn't get an announcement."
+  "notes": "Music search shows your own songs at once. Long playlists start sooner. The line on the sunrise light can be read from bed."
 }

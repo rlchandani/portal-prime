@@ -10,6 +10,7 @@ package com.immortal.launcher
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -19,7 +20,8 @@ class HaHistoryQueueTest {
   private val answers = mutableMapOf<String, CompletableDeferred<List<Float>>>()
   private val stored = mutableMapOf<String, List<Float>>()
   // Unconfined: everything runs on the test's own thread, up to the next answer it waits for.
-  private val queue = HaHistoryQueue(CoroutineScope(Dispatchers.Unconfined),
+  private val scope = CoroutineScope(Dispatchers.Unconfined)
+  private val queue = HaHistoryQueue(scope,
       fetch = { id -> asked += id; CompletableDeferred<List<Float>>().also { answers[id] = it }.await() },
       store = { id, values -> stored[id] = values })
 
@@ -50,6 +52,14 @@ class HaHistoryQueueTest {
     assertEquals("what was under way is kept", ids("a", 4).toSet(), stored.keys)
     queue.want(ids("a", 6))
     assertEquals(ids("a", 4) + ids("b", 2) + listOf("a5", "a6"), asked)
+  }
+
+  @Test fun `once the page is gone nothing more is asked`() {
+    queue.want(ids("a", 6))
+    scope.cancel()
+    ids("a", 4).forEach { answer(it, 1f) }
+    assertEquals(ids("a", 4), asked)
+    assertEquals(emptySet<String>(), stored.keys)
   }
 
   @Test fun `Show more asks only for the rest`() {
