@@ -514,7 +514,8 @@ class CallKeepsScreenTest {
         .first { it.exists() }.resolve(name).readText()
     val calling = source("Calling.kt")
     assertEquals(1, Regex("mutableState\\.value = ").findAll(calling).count())
-    assertTrue("CallInProgress.follow(s.state)" in calling)
+    assertTrue("the state just written is the one reported, whatever it is called",
+        Regex("""mutableState\.value = (\w+)\.state\s+CallInProgress\.follow\(\1\.state\)""").containsMatchIn(calling))
     val present = source("CallingEffects.kt").substringAfter("private fun present(")
     assertTrue("before the frame goes, and its count with it",
         present.indexOf("onCallShown") in 0 until present.indexOf("dismissForNavigation"))
