@@ -12,6 +12,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -138,6 +139,7 @@ internal fun HouseholdListSheet(startInSettings: Boolean, onClose: () -> Unit) {
   val before = rememberHouseholdListBefore()
   val onAllBefore: (() -> Unit)? =
       if (remember { HouseholdListBeforeConfig.load(context).enabled }) { { before.show() } } else null
+  val onBeforePage = onAllBefore != null && before.open && !place.settings
   var typing by remember { mutableStateOf(false) }
   LaunchedEffect(Unit) {
     HouseholdListStore.pendingMigrationDialog(context)?.let {
@@ -165,7 +167,7 @@ internal fun HouseholdListSheet(startInSettings: Boolean, onClose: () -> Unit) {
         .then(sheetInset)) {
       if (place.settings) {
         HouseholdListSettingsPanel(view, onBack = { place.settings = false }, onClose = onClose)
-      } else if (onAllBefore != null && before.open) {
+      } else if (onBeforePage) {
         HouseholdListBeforePage(view, toast, before)
       } else if (layoutClass.compact) {
         CompactSheetHeader(view, onSettings = { place.settings = true }, onClose = onClose)
@@ -191,7 +193,7 @@ internal fun HouseholdListSheet(startInSettings: Boolean, onClose: () -> Unit) {
     } else {
       Modifier.align(Alignment.BottomCenter).padding(bottom = 48.dp)
     }
-    HouseholdSheetToast(view, toast, toastPlace)
+    HouseholdSheetToast(view, toast, toastPlace, overRows = onBeforePage)
     place.dialogOver(view.list)?.let { d ->
       HouseholdListDialogs(d, view, toast, place, onDismiss = place::close)
     }
@@ -301,22 +303,36 @@ private fun FirstSyncBody(view: HouseholdListView) {
   }
 }
 
+/** [overRows]: it lies over rows of its own colour, so it swaps text and ground like the app's other toasts ([MusicV3Toast]). */
 @Composable
-private fun HouseholdSheetToast(view: HouseholdListView, toast: HouseholdListToast, modifier: Modifier) {
+private fun HouseholdSheetToast(view: HouseholdListView, toast: HouseholdListToast, modifier: Modifier, overRows: Boolean) {
   val context = androidx.compose.ui.platform.LocalContext.current
   val palette = LocalApprovedPalette.current
   val current = toast.current?.takeIf { view.now - it.second < HouseholdListSyncState.NOTICE_MS }
   LaunchedEffect(current) { if (current != null) { kotlinx.coroutines.delay(HouseholdListSyncState.NOTICE_MS); toast.clear() } }
   val text = current?.first?.text ?: view.notice?.text ?: return
   val compact = currentLayoutClass().compact
-  Row(modifier.widthIn(max = 1100.dp).clip(RoundedCornerShape(24.dp)).background(palette.surface2)
+  Row(modifier.widthIn(max = 1100.dp).clip(RoundedCornerShape(24.dp)).background(if (overRows) palette.text else palette.surface2)
       .padding(horizontal = 28.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(20.dp)) {
     // Compact: the message gives way to Undo and wraps by whole words.
-    Text(text, color = palette.text, fontSize = 24.sp, lineHeight = 32.sp,
+    Text(text, color = if (overRows) palette.surface else palette.text, fontSize = 24.sp, lineHeight = 32.sp,
         modifier = if (compact) Modifier.weight(1f, fill = false) else Modifier)
     current?.first?.undo?.let { undo ->
-      ApprovedHomeTextButton("Undo") { context.runListCommand(toast) { c, s, now -> c.undo(s, undo, now) } }
+      val takeBack: () -> Unit = { context.runListCommand(toast) { c, s, now -> c.undo(s, undo, now) } }
+      if (overRows) SwappedUndo(takeBack) else ApprovedHomeTextButton("Undo", onClick = takeBack)
     }
+  }
+}
+
+/** "Undo" on the swapped colours, where the accent of the dark theme would be white on white. */
+@Composable
+private fun SwappedUndo(onClick: () -> Unit) {
+  val palette = LocalApprovedPalette.current
+  val shape = RoundedCornerShape(26.dp)
+  Box(Modifier.heightIn(min = 52.dp).clip(shape).border(1.5.dp, palette.surface.copy(alpha = 0.45f), shape)
+      .tvFocusable(shape, ringColor = palette.surface, onClick = onClick).padding(horizontal = 22.dp, vertical = 10.dp),
+      contentAlignment = Alignment.Center) {
+    Text("Undo", color = palette.surface, fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.Medium)
   }
 }
