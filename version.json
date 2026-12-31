@@ -1,6 +1,6 @@
 {
-  "versionCode": 411,
-  "versionName": "1.418",
+  "versionCode": 412,
+  "versionName": "1.419",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Search finds apps when words are in another order or an accent is missing. Hold + or - in the custom timer to run the minutes. The Options card says when it couldn't load."
+  "notes": "Music comes back by itself when Wi-Fi does. Jarvis says which rooms didn't get an announcement. Two children who reach their goal together are both cheered."
 }
