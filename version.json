@@ -1,6 +1,6 @@
 {
-  "versionCode": 409,
-  "versionName": "1.416",
+  "versionCode": 410,
+  "versionName": "1.417",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "The switch on Home's Alarm card belongs to the alarm it shows, and says when Android refused. Turning the small Portal keeps a half-typed form in Settings. A late routine's page closes at midnight, so the screen doesn't stay lit all night."
+  "notes": "News comes back soon after the network, says when it is old, shows accents right and never cuts a headline. Big shared iCloud albums load faster. Jarvis asks which reminder is done, says reminder days properly, and names the day of a stock price and since when an event has run."
 }
