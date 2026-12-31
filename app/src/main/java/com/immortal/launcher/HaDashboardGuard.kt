@@ -81,7 +81,7 @@ internal object HaDashboardGuard {
     val read = house?.areas?.firstNotNullOfOrNull { a -> a.details.firstOrNull { it.entityId == d.entityId } }
     if (read == null || !takesTap(read, r.car) || !takesTap(d, r.car))
       return Verdict.Refuse("Home Assistant can't reach ${d.friendlyName} right now")
-    val e = entity(d.copy(members = null))
+    val e = entity(d)
     val ask = CcPolicy.ask(e, call, r.settings)
     val known = known(house)
     val inside = inside(read, known)
@@ -252,7 +252,7 @@ internal object HaDashboardGuard {
 
   /** The tile as Control Center's rules read it. */
   fun entity(d: HaDashboardApi.Detail): CcEntity = CcEntity(d.entityId, d.state,
-      mapOf("friendly_name" to d.friendlyName, "device_class" to d.deviceClass, "entity_id" to d.members))
+      mapOf("friendly_name" to d.friendlyName, "device_class" to d.deviceClass))
 
   /** [s] on [d] as the rules read it, with Control Center's guard when it is the car's. */
   private fun deviceCall(d: HaDashboardApi.Detail, s: Service, car: CcTeslaIds): CcCall {

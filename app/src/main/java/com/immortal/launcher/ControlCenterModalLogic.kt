@@ -31,7 +31,7 @@ internal object CcModalLogic {
 
   /** "Sets 7 lights", "Sets 2 blinds", … then anything else as "N other devices". */
   fun sceneLines(members: List<String>, entities: Map<String, CcEntity>): List<CcCheckLine> {
-    val kinds = members.map { id -> entities[id]?.let(::memberKind) }
+    val kinds = members.map { id -> entities[id]?.let { memberKind(it, entities) } }
     val lines = KIND_WORDS.mapNotNull { (kind, words) ->
       val n = kinds.count { it == kind }
       if (n == 0) null else CcCheckLine(words.first, "Sets ${count(n, words.second.first, words.second.second)}")
@@ -42,10 +42,10 @@ internal object CcModalLogic {
   }
 
   /** A moving house door is a door here, not a blind, and so is a switch that drives one. */
-  private fun memberKind(e: CcEntity): CcKind = when (CcPolicy.plainOpening(e)) {
+  private fun memberKind(e: CcEntity, entities: Map<String, CcEntity>): CcKind = when (CcPolicy.plainOpening(e, entities)) {
     CcKind.GARAGE -> CcKind.DOOR
     CcKind.LOCK -> CcKind.LOCK
-    else -> CcKind.of(e).let { if (it == CcKind.COVER && CcPolicy.houseOpening(e)) CcKind.DOOR else it }
+    else -> CcKind.of(e).let { if (it == CcKind.COVER && CcPolicy.opens(e, entities)) CcKind.DOOR else it }
   }
 
   /** The line under a scene's name: one that touches a lock, a door or the alarm asks every time. */
@@ -59,7 +59,7 @@ internal object CcModalLogic {
     val noCamera = "No camera beside it in Home Assistant"
     if (CcPolicy.plain(e.id)) return CcPhonePolicy.plain(e, call, CcKind.GARAGE)
         .let { (title, body, confirm) -> CcOpeningWords(title, look + body, confirm, e.name, noCamera) }
-    val closing = call.service == "close_cover"
+    val closing = call.closes
     val verb = if (closing) "Close" else "Open"
     if (e.deviceClass == "garage") return CcOpeningWords("$verb the garage door?",
         if (closing) "Here's the garage camera — make sure the doorway is clear. Stop is always one tap away."

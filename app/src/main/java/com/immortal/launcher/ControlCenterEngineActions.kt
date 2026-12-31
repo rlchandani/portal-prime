@@ -49,7 +49,7 @@ internal fun CcEngine.callResult(r: CcProtocol.Out.Result) {
   val id = info.call.entityId
   if (r.ok) {
     if (id != null) live = live.acknowledged(id)
-    val undo = if (info.undoable) info.before?.let { CcCalls.undo(it, info.call, live.raw) } else null
+    val undo = if (info.undoable) info.before?.let { CcCalls.undo(it, info.call, ui.sceneMembers + live.raw) } else null
     lastUndo = undo
     if (undo != null && info.call.label.isNotBlank()) toast(info.call.label, undo = true) else publish()
     if (info.undoable) dropDeadUndo()

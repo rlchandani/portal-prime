@@ -27,6 +27,9 @@ internal data class CcCall(
     /** A car command ([CcTeslaCalls]): kids mode never sends it, and [CcGuard.CONFIRM] always asks first. */
     val guard: CcGuard = CcGuard.NONE,
 ) {
+  /** Moves a cover shut, by its button or its slider. */
+  val closes: Boolean get() = service == "close_cover" || service == "set_cover_position" && data["position"] == 0
+
   fun toMessage(id: Int): JSONObject = JSONObject().put("id", id).put("type", "call_service")
       .put("domain", domain).put("service", service)
       .put("service_data", JSONObject().apply { data.forEach { (k, v) -> put(k, if (v is List<*>) JSONArray(v) else v) } })
@@ -175,13 +178,13 @@ internal object CcCalls {
   /**
    * The call that puts [before] back after [call], for the 5 s Undo. Null where undo isn't safe or
    * meaningful (locks, garages, valves, switches that drive one, alarms, scenes and car commands have their own paths).
-   * [entities] is where the members of a group of switches are looked up.
+   * [entities] is where the members of a group are looked up.
    */
   fun undo(before: CcEntity, call: CcCall, entities: Map<String, CcEntity> = emptyMap()): CcCall? = if (call.guard != CcGuard.NONE) null else when (call.domain) {
     "light" -> if (!before.isOn) lightPower(before, false)
     else before.brightnessPct?.let { brightness(before, it) } ?: lightPower(before, true)
     "switch", "fan", "input_boolean" -> if (CcPolicy.plainOpening(before, entities) != null) null else if (call.service == "set_percentage") before.percentage?.let { fanSpeed(before, it) } else power(before, before.isOn)
-    "cover" -> if (CcPolicy.houseOpening(before)) null else before.position?.let { coverPosition(before, it) }
+    "cover" -> if (CcPolicy.opens(before, entities)) null else before.position?.let { coverPosition(before, it) }
     "climate" -> if (call.service == "set_temperature") before.targetTemp?.let { temperature(before, it) } else hvacMode(before, before.state)
     "media_player" -> if (call.service == "volume_set") before.volume?.let { mediaVolume(before, it) } else null
     else -> null
@@ -230,6 +233,23 @@ internal object CcPolicy {
     // Each by itself: a door's id isn't undone by a name like "Blind", nor the other way round.
     return texts.any { ("garage" in it || says(it, GATE_WORDS)) && (door || !says(it, WINDOW_COVERINGS)) }
   }
+
+  /**
+   * Whether moving the cover [e] may open the house: a [houseOpening], or a group of covers that holds one or a member
+   * [entities] doesn't have, since that could be a door.
+   */
+  fun opens(e: CcEntity, entities: Map<String, CcEntity>): Boolean =
+      houseOpening(e) || e.domain == "cover" && holdsOpening(e, entities, setOf(e.id))
+
+  private fun holdsOpening(e: CcEntity, entities: Map<String, CcEntity>, seen: Set<String>): Boolean =
+      e.members.filter { it !in seen }.any { id ->
+        val member = entities[id]
+        when {
+          id.startsWith("lock.") -> true
+          member == null -> id.startsWith("cover.") || plain(id)
+          else -> houseOpening(member) || plainOpening(member, entities) != null || holdsOpening(member, entities, seen + id)
+        }
+      }
 
   /** The kind whose rules and control page [e] gets: every [houseOpening] is treated as the garage. */
   fun controlKind(e: CcEntity): CcKind = if (houseOpening(e)) CcKind.GARAGE else CcKind.of(e)
@@ -289,14 +309,14 @@ internal object CcPolicy {
     }
   }
 
-  /** [entities] is where a scene's members are looked up ([CcUiState.sceneMembers]); a cover it lacks may be a door. */
+  /** [entities] is where the members of a scene or group are looked up ([CcUiState.sceneMembers]); a cover it lacks may be a door. */
   fun ask(e: CcEntity, call: CcCall, s: ControlCenterConfig.Settings, scenesSeen: Set<String> = emptySet(),
           entities: Map<String, CcEntity> = emptyMap()): Ask = when {
     // Unlocking the car and opening its frunk, trunk or charge port always ask, whatever the house settings say.
     call.guard == CcGuard.CONFIRM -> Ask.CONFIRM
     call.domain == "lock" && call.service == "unlock" -> if (s.askUnlock) Ask.CONFIRM else Ask.NONE
     // The car's trunk and charge port are doors to Home Assistant too; closing them ([CcGuard.VEHICLE]) never asks.
-    call.domain == "cover" && call.guard == CcGuard.NONE && houseOpening(e) && call.service != "stop_cover" ->
+    call.domain == "cover" && call.guard == CcGuard.NONE && opens(e, entities) && call.service != "stop_cover" ->
       if (s.askGarage) Ask.CAMERA_CONFIRM else Ask.NONE
     call.domain == "valve" -> if (s.askValve) Ask.CONFIRM else Ask.NONE
     // Both ways: on and off don't tell which one opens.
@@ -334,7 +354,7 @@ internal object CcPolicy {
     return if (ask == Ask.NONE) null else "needs ${ask.name.lowercase()} first"
   }
 
-  /** Hidden from this Portal entirely while in kids mode. */
+  /** Hidden from this Portal entirely while in kids mode. Without [entities] a group of covers is judged by itself only. */
   fun hidden(e: CcEntity, s: ControlCenterConfig.Settings, entities: Map<String, CcEntity> = emptyMap()): Boolean =
       s.kids && hiddenKind(controlKind(e), e, s, entities)
 
@@ -344,6 +364,7 @@ internal object CcPolicy {
     CcKind.ALARM -> s.kidsHideSecurity
     CcKind.CAMERA -> s.kidsHideCameras
     CcKind.VALVE -> s.kidsHideValve
+    CcKind.COVER -> e != null && entities.isNotEmpty() && opens(e, entities) && s.kidsHideGarage
     else -> when (e?.let { plainOpening(it, entities) }) {
       CcKind.GARAGE -> s.kidsHideGarage
       CcKind.LOCK -> s.kidsHideLocks
@@ -368,13 +389,13 @@ internal object CcPolicy {
 
   /**
    * Names or members that mark a scene/script as touching security (alarm, locks, garage, doors, water). A cover among
-   * the members is judged by [houseOpening], as [entities] has it; one that isn't there could be a door, and a group
+   * the members is judged by [opens], as [entities] has it; one that isn't there could be a door, and a group
    * could hold one, so those count too (as on the Home Assistant page). A switch counts by [plainOpening]. An id that starts with "garage" always counts.
    */
   fun sensitive(e: CcEntity, entities: Map<String, CcEntity> = emptyMap()): Boolean {
     val words = "${e.id} ${e.name}".lowercase().split(NON_LETTERS).toSet()
     return words.any { it in SENSITIVE_WORDS } || e.members.any { m ->
-      SENSITIVE_PREFIXES.any { m.startsWith(it) } || m.startsWith("cover.") && entities[m]?.let(::houseOpening) != false ||
+      SENSITIVE_PREFIXES.any { m.startsWith(it) } || m.startsWith("cover.") && entities[m]?.let { opens(it, entities) } != false ||
           plainOpening(entities[m] ?: CcEntity(m, ""), entities) != null
     }
   }

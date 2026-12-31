@@ -113,7 +113,7 @@ internal object CcSlices {
 
   /** The device page; [stack] is the sheet back-stack (for the "‹ Room" label). */
   fun device(s: CcUiState, entityId: String, stack: List<CcSheet>): CcDeviceSlice {
-    val e = s.entity(entityId)?.takeIf { !CcPolicy.hidden(it, s.settings) }
+    val e = s.entity(entityId)?.takeIf { !CcPolicy.hidden(it, s.settings, s.sceneMembers) }
     val prevRoom = stack.dropLast(1).filterIsInstance<CcSheet.Room>().lastOrNull()?.let { s.plan?.room(it.roomId)?.name }
     val back = prevRoom ?: e?.let { s.plan?.roomOf(it.id)?.name }?.takeIf { stack.size > 1 } ?: "Back"
     if (e == null) return CcDeviceSlice(null, CcGate(false, null), false, back)

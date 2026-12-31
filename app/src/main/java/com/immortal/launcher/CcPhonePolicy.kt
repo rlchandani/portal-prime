@@ -45,7 +45,7 @@ internal object CcPhonePolicy {
     ask == CcPolicy.Ask.PIN -> Triple("${CcAlarmMode.entries.firstOrNull { it.service == call.service }?.label ?: "Change the alarm"}?",
         if (e.codeFormat != null) "Enter the alarm code." else "Confirm it's you.", "Confirm")
     call.domain == "lock" -> Triple("Unlock ${e.name}?", "Anyone at the door can come in once it's unlocked.", "Unlock")
-    call.domain == "cover" && call.service == "close_cover" -> Triple("Close ${e.name}?", "Check the doorway is clear.", "Close")
+    call.domain == "cover" && call.closes -> Triple("Close ${e.name}?", "Check the doorway is clear.", "Close")
     call.domain == "cover" -> Triple("Open ${e.name}?", "Check the doorway is clear.", "Open")
     call.domain == "valve" && call.service == "close_valve" -> Triple("Shut off ${e.name}?", "Stops all taps until it's turned back on.", "Shut off")
     call.domain == "valve" -> Triple("Turn ${e.name} back on?", "Water flows again.", "Turn on")

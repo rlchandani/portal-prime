@@ -36,7 +36,7 @@ internal object CcSheetLogic {
 
   fun contents(s: CcUiState, room: CcRoom): CcRoomContents {
     val placed = room.devices.mapNotNull { s.entity(it.entityId) }.distinctBy { it.id }
-    val visible = placed.filter { !CcPolicy.hidden(it, s.settings) }
+    val visible = placed.filter { !CcPolicy.hidden(it, s.settings, s.sceneMembers) }
     val climate = climateFor(s, room)
     val tiles = TILE_ORDER.flatMap { group -> visible.filter { CcKind.of(it) in group && it.id != climate?.id } }
     val sensors = visible.filter { CcKind.of(it) in SENSOR_KINDS }.sortedBy { it.name.lowercase() }

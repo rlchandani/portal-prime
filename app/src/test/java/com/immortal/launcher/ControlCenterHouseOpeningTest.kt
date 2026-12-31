@@ -40,6 +40,49 @@ class ControlCenterHouseOpeningTest {
   private fun scene(vararg members: CcEntity) =
       CcEntity("scene.quiet", "x", mapOf("friendly_name" to "Quiet", "entity_id" to members.map { it.id }))
 
+  private fun group(id: String, vararg members: String) = cover(id, null, id).let { it.copy(attrs = it.attrs + ("entity_id" to members.toList()) + ("current_position" to 0)) }
+
+  @Test fun aCoverGroupWithADoorInItIsTreatedAsTheDoor() {
+    val blind = cover("blind", "blind", "Blind")
+    val direct = group("all", blind.id, door.id)
+    val outer = group("outer", blind.id, direct.id, "cover.outer")
+    val unread = group("odd", blind.id, "cover.x7")
+    listOf(direct, outer, unread).forEach { g ->
+      val s = state(g, direct, blind, door)
+      val run = scene(g)
+      listOf(CcCalls.coverOpen(g), CcCalls.coverClose(g), CcCalls.coverPosition(g, 40)).forEach {
+        assertEquals("${g.name} ${it.service}", CcPolicy.Ask.CAMERA_CONFIRM, CcPolicy.ask(g, it, asks, entities = s.sceneMembers))
+        assertEquals(g.name, CcPolicy.Ask.CAMERA_CONFIRM, CcPhonePolicy.ask(g, it, asks, s.sceneMembers) { emptySet() })
+        assertEquals("needs camera_confirm first", ccSendRefusal(s, it, confirmed = false) { emptySet() })
+        assertNull(ccSendRefusal(s, it, confirmed = true) { emptySet() })
+        assertNull("no Undo", CcCalls.undo(g, it, s.sceneMembers))
+      }
+      assertEquals(CcPolicy.Ask.NONE, CcPolicy.ask(g, CcCalls.coverStop(g), asks, entities = s.sceneMembers))
+      assertEquals(CcPolicy.Ask.NONE, CcPolicy.ask(g, CcCalls.coverOpen(g), asks.copy(askGarage = false), entities = s.sceneMembers))
+      assertEquals(CcPolicy.Ask.CONFIRM, CcPolicy.ask(run, CcCalls.run(run), asks, setOf(run.id), s.sceneMembers))
+      val item = CcHomeItem(g, CcCalls.coverOpen(g), null)
+      assertEquals(listOf(item), CcHomeRoute.split(listOf(item), asks, s.sceneMembers) { emptySet() }.confirm)
+      assertEquals(listOf(item), CcHomeRoute.split(listOf(item), kids, s.sceneMembers) { emptySet() }.refused.map { it.item })
+      assertEquals("hidden on this Portal", ccSendRefusal(state(g, direct, blind, door, s = kids), item.call, confirmed = true) { emptySet() })
+    }
+    assertEquals("Close all?", CcPhonePolicy.prompt(direct, CcCalls.coverPosition(direct, 0), CcPolicy.Ask.CAMERA_CONFIRM, "Y").first)
+  }
+
+  @Test fun aCoverGroupOfBlindsStaysOneTap() {
+    val blind = cover("blind", "blind", "Blind")
+    val g = group("all", blind.id)
+    val s = state(g, blind)
+    val run = scene(g)
+    assertEquals(CcPolicy.Ask.NONE, CcPolicy.ask(run, CcCalls.run(run), asks, setOf(run.id), s.sceneMembers))
+    listOf(CcCalls.coverOpen(g), CcCalls.coverPosition(g, 40)).forEach {
+      assertNull(ccSendRefusal(s, it, confirmed = false) { emptySet() })
+      assertNull(ccSendRefusal(state(g, blind, s = kids), it, confirmed = false) { emptySet() })
+      assertNotNull(CcCalls.undo(g, it, s.sceneMembers))
+      val item = CcHomeItem(g, it, null)
+      assertEquals(listOf(item), CcHomeRoute.split(listOf(item), asks, s.sceneMembers) { emptySet() }.run)
+    }
+  }
+
   @Test fun everyHouseOpeningAsksBeforeItMovesAndStopsAtOnce() {
     openings.forEach { e ->
       listOf(CcCalls.coverOpen(e), CcCalls.coverClose(e), CcCalls.coverPosition(e, 40)).forEach {

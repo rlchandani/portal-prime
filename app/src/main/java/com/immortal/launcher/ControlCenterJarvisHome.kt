@@ -93,7 +93,7 @@ internal object CcJarvisHome {
     CcHomeRoute.card(a, routed)?.takeIf { outcome.ok > 0 }?.let { c ->
       val card = JSONObject().put("type", "ha_action").put("title", c.title).put("state", c.state)
       c.on?.let { card.put("on", it) }
-      remember(routed.run)?.let { token -> card.put("undo", JSONObject().put("tool", TOOL).put("args", JSONObject().put("undo", token))) }
+      remember(routed.run, s.sceneMembers)?.let { token -> card.put("undo", JSONObject().put("tool", TOOL).put("args", JSONObject().put("undo", token))) }
       out.put("card", card)
     }
     return out
@@ -182,8 +182,8 @@ internal object CcJarvisHome {
   }
 
   /** Keeps how to put [run] back, for the card's Undo; null when none of it can be undone. */
-  private fun remember(run: List<CcHomeItem>): String? {
-    val back = run.mapNotNull { item -> CcCalls.undo(item.entity, item.call)?.let { item.entity to it } }
+  private fun remember(run: List<CcHomeItem>, entities: Map<String, CcEntity>): String? {
+    val back = run.mapNotNull { item -> CcCalls.undo(item.entity, item.call, entities)?.let { item.entity to it } }
     if (back.isEmpty()) return null
     val token = UUID.randomUUID().toString().take(TOKEN_CHARS)
     synchronized(undos) { undos[token] = back }
