@@ -28,8 +28,10 @@ internal class HearthpaneChores(
     private val today: () -> Int,
     /** Some saved chores couldn't be read; asked only where a child, or all of a child's chores for today, are missing. */
     private val lost: () -> Boolean,
-    /** Guest mode hides the Chores card. */
-    private val hidden: () -> Boolean,
+    /** Guest mode is on. */
+    private val guests: () -> Boolean,
+    /** The Chores card is on this Portal's Home, for guests too: they never hear more than they can see. */
+    private val onHome: () -> Boolean,
     /** The person whose own Home is showing, by name, for "what do I still have to do?". */
     private val me: () -> String? = { null },
 ) {
@@ -39,7 +41,8 @@ internal class HearthpaneChores(
   }
 
   private fun answer(args: JSONObject): JSONObject {
-    if (hidden()) return reply("The chores are hidden while guests are here.")
+    val guests = guests()
+    if (guests && !onHome()) return reply("I can't tell that in guest mode.")
     val s = state()
     val day = today()
     val board = ChoreBoard.today(s, day)
@@ -52,7 +55,7 @@ internal class HearthpaneChores(
         (if (said in ME) "I can't tell which child is asking." else "There's no child by that name in Chores.") +
             " Ask which one: ${HearthpaneLists.spoken(board.map { it.kid.name })}." + if (lost()) " $LOST" else "")
     val message = if ((args.opt("stars") as? Boolean) == true) rows.joinToString(" ") { stars(it) }
-        else todays(rows, all = said in EVERYONE) + earlier(s, day, rows) +
+        else todays(rows, all = said in EVERYONE) + (if (guests) "" else earlier(s, day, rows)) +
             if (rows.any { it.items.isEmpty() } && lost()) " $LOST" else ""
     return JSONObject().put("ok", true).put("children", JSONArray(rows.map(::json))).put("message", message)
   }

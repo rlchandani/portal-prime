@@ -14,6 +14,10 @@ import com.immortal.launcher.ChoreFixtures.tick
 import com.immortal.launcher.ChoreOps
 import com.immortal.launcher.ChoreSchedule
 import com.immortal.launcher.ChoreState
+import com.immortal.launcher.GuestMode
+import com.immortal.launcher.GuestModeState
+import com.immortal.launcher.GuestPolicy
+import com.immortal.launcher.HomeWidgetStore
 import com.immortal.launcher.TickStatus
 import org.json.JSONArray
 import org.json.JSONObject
@@ -29,8 +33,10 @@ class HearthpaneChoresTest {
   private var day = MONDAY
   private var lost = false
   private var guests = false
+  private var onHome = false
   private var here: String? = null
-  private val tool = HearthpaneChores(state = { s }, today = { day }, lost = { lost }, hidden = { guests }, me = { here })
+  private val tool = HearthpaneChores(state = { s }, today = { day }, lost = { lost }, guests = { guests }, onHome = { onHome },
+      me = { here })
 
   private fun call(vararg kv: Pair<String, Any>) = tool.invoke(JSONObject().apply { kv.forEach { (k, v) -> put(k, v) } }.toString())
   private fun said(vararg kv: Pair<String, Any>) = call(*kv).getString("message")
@@ -148,11 +154,34 @@ class HearthpaneChoresTest {
     assertFalse("Medicine" in r)
   }
 
-  @Test fun guestsHearNothingOnceTheCardIsHidden() {
+  @Test fun guestsHearNothingWithoutTheCardOnHome() {
     guests = true
     for (r in listOf(call(), call("child" to "Mia"), call("stars" to true))) {
-      assertEquals("The chores are hidden while guests are here.", r.getString("message"))
+      assertEquals("I can't tell that in guest mode.", r.getString("message"))
       assertFalse(r.has("children"))
+    }
+  }
+
+  @Test fun guestsHearWhatTheCardShowsAndNoMore() {
+    s = tick(s, "chdish", "kidleo", day, "t1")
+    day++
+    val family = said("child" to "Leo")
+    guests = true
+    onHome = true
+    assertEquals("Still to do for Leo: Bath and Dishes.", said("child" to "Leo"))
+    assertTrue("earlier days are not on the card", family.startsWith("Still to do for Leo: Bath and Dishes. From earlier days"))
+  }
+
+  @Test fun theCardCountsOnlyWhenItIsOnHomeAndNotHidden() {
+    val chores = HomeWidgetStore.custom(HomeWidgetStore.KIND_CHORES)
+    val countdown = HomeWidgetStore.custom(HomeWidgetStore.KIND_COUNTDOWN)
+    assertFalse(GuestPolicy.showsOnHome(HomeWidgetStore.KIND_CHORES, listOf(countdown)))
+    try {
+      GuestMode.set(GuestModeState(active = true, untilMs = null))
+      assertTrue(GuestPolicy.showsOnHome(HomeWidgetStore.KIND_CHORES, listOf(countdown, chores)))
+      assertFalse(GuestPolicy.showsOnHome(HomeWidgetStore.KIND_COUNTDOWN, listOf(countdown, chores)))
+    } finally {
+      GuestMode.set(GuestModeState.OFF)
     }
   }
 

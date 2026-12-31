@@ -43,6 +43,10 @@ internal object GuestPolicy {
   fun hidesHomeWidget(kind: String, nowMs: Long = System.currentTimeMillis()): Boolean =
       homeWidgetContent(kind)?.let { GuestMode.hides(it, nowMs) } == true
 
+  /** True when guests can see a [kind] card among Home's [widgets]: it is there and not hidden from them. */
+  fun showsOnHome(kind: String, widgets: List<HomeWidgetStore.HomeWidget>, nowMs: Long = System.currentTimeMillis()): Boolean =
+      widgets.any { it.kind == kind } && !hidesHomeWidget(kind, nowMs)
+
   /** Which household content a Tools pane shows; null for neutral tools. */
   fun toolContent(id: String): GuestContent? = when (id) {
     "notes" -> GuestContent.NOTES

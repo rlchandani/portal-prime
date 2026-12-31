@@ -95,7 +95,8 @@ internal object HearthpaneHouseholdTools {
     val countdowns = HearthpaneCountdowns(saved = { CountdownConfig.readSaved(ctx) },
         hidden = { GuestPolicy.hidesHomeWidget(HomeWidgetStore.KIND_COUNTDOWN) })
     val chores = HearthpaneChores(state = { ChoreStore.current(ctx) }, today = { ChoreStore.today() },
-        lost = { ChoreStore.lostSome(ctx) }, hidden = { GuestPolicy.hidesHomeWidget(HomeWidgetStore.KIND_CHORES) }, me = ::personHere)
+        lost = { ChoreStore.lostSome(ctx) }, guests = { GuestMode.isOn() },
+        onHome = { GuestPolicy.showsOnHome(HomeWidgetStore.KIND_CHORES, HomeWidgetStore.load(ctx)) }, me = ::personHere)
     return mapOf(
         HearthpaneAnnounce.NAME to announce::invoke,
         HearthpaneRoutines.NAME to routines::invoke,
