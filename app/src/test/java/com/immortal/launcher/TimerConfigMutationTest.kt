@@ -62,17 +62,30 @@ class TimerConfigMutationTest {
 
   @Test fun coldProcessRestoreKeepsAndRearmsDueTimersWithoutRewritingStorage() {
     val fixture = Fixture(DUE_AND_FUTURE_TIMERS)
-    fixture.withPlatform { TimerConfig.rearmAll(fixture.context, dropExpired = false) }
+    fixture.withPlatform { TimerConfig.rearmAll(fixture.context, dropExpired = false, nowMillis = 2L) }
     assertEquals(DUE_AND_FUTURE_TIMERS, fixture.raw.get())
     assertEquals(2, fixture.armed.size)
   }
 
   @Test fun coldProcessRestoreLeavesDueDeliveryClaimableExactlyOnce() {
     val fixture = Fixture(DUE_AND_FUTURE_TIMERS)
-    fixture.withPlatform { TimerConfig.rearmAll(fixture.context, dropExpired = false) }
+    fixture.withPlatform { TimerConfig.rearmAll(fixture.context, dropExpired = false, nowMillis = 2L) }
     assertEquals("Due", TimerConfig.consumeDue(fixture.context, "due")?.label)
     assertNull(TimerConfig.consumeDue(fixture.context, "due"))
     assertEquals(listOf("future"), TimerConfig.load(fixture.context).map { it.id })
+  }
+
+  @Test fun aTimerFromAListReadableAgainDoesNotRingLongAfterItsEnd() {
+    val now = 1_000_000_000L
+    fun entry(id: String, ago: Long) = """{"id":"$id","label":"$id","dur":1000,"end":${now - ago}}"""
+    val fixture = Fixture("[" + listOf(entry("old", SharedTimer.RING_TIMEOUT_MS), """{"id":"broken"}""",
+        entry("due", 60_000L), entry("future", -60_000L)).joinToString(",") + "]")
+    Mockito.mockStatic(android.util.Log::class.java).use {
+      fixture.withPlatform { TimerConfig.rearmAll(fixture.context, dropExpired = false, nowMillis = now) }
+    }
+    assertEquals(listOf("due", "future"), TimerConfig.load(fixture.context).map { it.id })
+    assertEquals(2, fixture.armed.size)
+    assertNull("Its old alarm finds nothing to ring", TimerConfig.consumeDue(fixture.context, "old", now))
   }
 
   @Test fun cancellingDuringAddCannotLeaveAnAlarmForADeletedTimer() {
@@ -193,7 +206,7 @@ class TimerConfigMutationTest {
         }
         Mockito.doAnswer {
           beforeApply?.invoke()
-          raw.set(staged.get())
+          staged.get()?.let(raw::set)
           null
         }.`when`(editor).apply()
         editor

@@ -157,7 +157,7 @@ class ApprovedHomeNavigationBoundaryTest {
     try {
       assertTrue(f.context.openApprovedHomeTab(ApprovedLauncherTab.APPS))
       assertEquals(ApprovedLauncherTab.APPS, f.tab.value)
-      assertTrue(f.intents.isEmpty())
+      assertTrue("only the idle countdown may be cancelled", f.intents.values.all { it.target == SleepReceiver::class.java })
       assertTrue(f.launches.isEmpty())
       Mockito.verify(dream, Mockito.times(1)).finish()
       Mockito.verify(f.home, Mockito.times(1)).selectApprovedHomeTab(ApprovedLauncherTab.APPS, false)
@@ -185,7 +185,7 @@ class ApprovedHomeNavigationBoundaryTest {
     try {
       assertTrue(f.context.openApprovedHomeTab(ApprovedLauncherTab.APPS))
       assertEquals(ApprovedLauncherTab.APPS, f.tab.value)
-      assertTrue(f.intents.isEmpty())
+      assertTrue("only the idle countdown may be cancelled", f.intents.values.all { it.target == SleepReceiver::class.java })
       assertTrue(f.launches.isEmpty())
       Mockito.verify(preview, Mockito.times(1)).finish()
       Mockito.verify(f.home, Mockito.times(1)).selectApprovedHomeTab(ApprovedLauncherTab.APPS, false)

@@ -37,6 +37,9 @@ internal object ReminderCodec {
     return ReminderState(list.associateBy { it.id })
   }
 
+  /** Whether [json] has entries that [state], decoded from it, left out. */
+  fun hasDamage(json: JSONObject, state: ReminderState): Boolean = (json.optJSONArray("r")?.length() ?: 0) > state.reminders.size
+
   fun reminderJson(r: Reminder): JSONObject = JSONObject().put("i", r.id).put("t", r.title).put("p", r.person.orEmpty())
       .put("pn", r.personName).put("d", r.dueMs ?: 0L).put("dn", r.done).put("dm", r.doneMs).put("pv", r.private)
       .put("cb", r.createdBy).put("cm", r.createdMs).put("q", r.seq).put("b", r.by).put("x", r.deleted)

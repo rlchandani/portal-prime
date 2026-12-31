@@ -7,6 +7,7 @@
 package com.immortal.launcher.jarvis
 
 import android.content.Context
+import com.immortal.launcher.SavedRows
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -96,27 +97,33 @@ internal object HomeRoutines {
     }
   }.toString()
 
-  fun decode(raw: String?): List<HomeRoutine> {
-    val array = runCatching { JSONArray(raw ?: return emptyList()) }.getOrNull() ?: return emptyList()
-    return (0 until array.length()).mapNotNull { i ->
-      val o = array.optJSONObject(i) ?: return@mapNotNull null
-      val name = o.optString("name").trim().take(MAX_NAME).ifEmpty { return@mapNotNull null }
-      val stepsJson = o.optJSONArray("steps") ?: return@mapNotNull null
-      val steps = (0 until stepsJson.length()).mapNotNull { j ->
-        when (val s = stepsJson.optString(j)) {
-          "#$QUIET" -> RoutineStep.Quiet
-          "#$NEXT_ALARM" -> RoutineStep.NextAlarm
-          else -> s.trim().take(MAX_STEP).ifEmpty { null }?.let(RoutineStep::Home)
-        }
-      }.take(MAX_STEPS)
-      if (steps.isEmpty()) null else HomeRoutine(name, steps)
-    }.take(MAX_ROUTINES)
+  fun decode(raw: String?): List<HomeRoutine> = read(raw).rows.take(MAX_ROUTINES)
+
+  /** Every routine that can be read; a damaged entry costs only itself. */
+  private fun read(raw: String?): SavedRows.Read<HomeRoutine> = SavedRows.read(raw) row@{ o ->
+    val name = o.optString("name").trim().take(MAX_NAME).ifEmpty { return@row null }
+    val stepsJson = o.optJSONArray("steps") ?: return@row null
+    val steps = (0 until stepsJson.length()).mapNotNull { j ->
+      when (val s = stepsJson.optString(j)) {
+        "#$QUIET" -> RoutineStep.Quiet
+        "#$NEXT_ALARM" -> RoutineStep.NextAlarm
+        else -> s.trim().take(MAX_STEP).ifEmpty { null }?.let(RoutineStep::Home)
+      }
+    }.take(MAX_STEPS)
+    if (steps.isEmpty()) null else HomeRoutine(name, steps)
   }
 
   fun load(context: Context): List<HomeRoutine> =
       decode(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
 
-  fun save(context: Context, routines: List<HomeRoutine>) {
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, encode(routines)).apply()
+  /** Waits for the disk: off the main thread. False when it couldn't be stored; what was saved before then stays. */
+  fun save(context: Context, routines: List<HomeRoutine>): Boolean {
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    SavedRows.keepDamagedText(prefs, KEY, "HomeRoutines", ::read, removal = routines.size < load(context).size)
+    val before = prefs.getString(KEY, null)
+    if (prefs.edit().putString(KEY, encode(routines)).commit()) return true
+    // In memory it has changed all the same.
+    prefs.edit().putString(KEY, before).apply()
+    return false
   }
 }

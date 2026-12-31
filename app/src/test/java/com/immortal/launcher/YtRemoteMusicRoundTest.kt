@@ -88,15 +88,23 @@ class YtRemoteMusicRoundTest {
     assertTrue(idle.isNull("sleepUntilMs"))
     assertFalse(idle.getBoolean("sleepEndOfSong"))
     assertTrue(idle.isNull("nightCap"))
-    val timed = YtRemoteProtocol.state(YtEngineState(sleep = MusicSleepTimer(MusicSleepChoice.MIN_30, 1_800_000)), 0,
-        room.copy(nightCap = MusicNightCap(active = true, maxLevel = 6)))
-    assertEquals(1_800_000L, timed.getLong("sleepUntilMs"))
+    val timed = YtRemoteProtocol.state(YtEngineState(sleep = MusicSleepTimer(MusicSleepChoice.MIN_30, 1_800_000)), 600_000,
+        room.copy(nightCap = MusicNightCap(active = true, maxLevel = 6)), nowWallMs = 1_700_000_000_000)
+    assertEquals("20 minutes from now, on the phone's clock", 1_700_001_200_000L, timed.getLong("sleepUntilMs"))
     assertFalse(timed.getBoolean("sleepEndOfSong"))
     assertTrue(timed.getJSONObject("nightCap").getBoolean("active"))
     assertEquals(6, timed.getJSONObject("nightCap").getInt("maxLevel"))
     val end = YtRemoteProtocol.state(YtEngineState(sleep = MusicSleepTimer(MusicSleepChoice.END_OF_SONG, null)), 0, room)
     assertTrue(end.isNull("sleepUntilMs"))
     assertTrue(end.getBoolean("sleepEndOfSong"))
+  }
+
+  @Test fun theSleepTimerNeverReadsTheWallClock() {
+    for (name in listOf("MusicSleepDriver.kt", "MusicV3SleepControl.kt")) {
+      val source = java.io.File("src/main/java/com/immortal/launcher/$name").readText()
+      assertFalse(name, "currentTimeMillis" in source)
+      assertTrue(name, "SystemClock.elapsedRealtime()" in source)
+    }
   }
 
   @Test fun historyListingShape() {

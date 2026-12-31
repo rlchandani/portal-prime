@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,29 +37,38 @@ internal object HomeNoteStore {
     synchronized(this) {
       if (loaded) return
       val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-      state.value = HomeNotes.fromJson(prefs.getString(KEY, null))
+      state.value = saved(prefs)
       loaded = true
     }
   }
 
-  private fun change(context: Context, transform: (HomeNotes) -> HomeNotes): HomeNotes = synchronized(this) {
+  /** Once per start, before anything is saved over what [prefs] hold. */
+  internal fun saved(prefs: SharedPreferences): HomeNotes {
+    SavedRows.keepDamagedText(prefs, KEY, "HomeNotes", { HomeNotes.read(it) })
+    return HomeNotes.fromJson(prefs.getString(KEY, null))
+  }
+
+  /** [removal]: a note goes or is replaced by hand. */
+  private fun change(context: Context, removal: Boolean = false, transform: (HomeNotes) -> HomeNotes): HomeNotes = synchronized(this) {
     ensureLoaded(context)
     val before = state.value
     val after = transform(before)
     if (after != before) {
       state.value = after
-      context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, after.toJson()).apply()
+      val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+      prefs.edit().putString(KEY, after.toJson()).apply()
+      if (removal) SavedRows.dropKept(prefs, KEY)
     }
     after
   }
 
   fun add(context: Context, note: HomeNote) = change(context) { it.add(note) }
-  fun dismiss(context: Context, id: String) = change(context) { it.dismiss(id, clock()) }
-  fun retract(context: Context, id: String) = change(context) { it.retract(id, clock()) }
+  fun dismiss(context: Context, id: String) = change(context, removal = true) { it.dismiss(id, clock()) }
+  fun retract(context: Context, id: String) = change(context, removal = true) { it.retract(id, clock()) }
   fun undo(context: Context, id: String) = change(context) { it.undo(id) }
   /** [text] becomes the one note from Tools; blank text takes it from Home. */
   fun replaceLocal(context: Context, text: String) =
-      change(context) { it.replaceLocal(HomeNote.local(text, clock(), UUID.randomUUID().toString())) }
+      change(context, removal = true) { it.replaceLocal(HomeNote.local(text, clock(), UUID.randomUUID().toString())) }
   fun link(context: Context, id: String, linkState: String) = change(context) { it.withLink(id, linkState) }
 
   /** Applies the 4:00 AM clear when enabled. Called on Home resume and before each read-out. */

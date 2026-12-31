@@ -20,7 +20,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Owns the one live [CallMedia] and enforces the capture rules from the camera spike:
- * - camera and mic open only while the call screen is in the foreground (screen awake);
+ * - camera and mic open only while the call screen is in the foreground (screen awake), or the mic alone while a ringing
+ *   alarm covers that call ([CallCapture]);
  * - the callee opens nothing before Accept (or a permitted drop-in's chime countdown);
  * - everything is released the moment the call ends or the screen goes away.
  *
@@ -50,7 +51,7 @@ internal object CallMediaHub {
   private var audio: SavedAudio? = null
   private var statsCount = 0
 
-  private data class SavedAudio(val mode: Int, val speaker: Boolean)
+  private data class SavedAudio(val speaker: Boolean)
 
   /**
    * A call screen started (true) or stopped (false). Counted, because the last call's screen can stop
@@ -71,18 +72,18 @@ internal object CallMediaHub {
   }
 
   /** Callee after Accept: open camera + mic, then send the signed offer to the caller. */
-  fun start(context: Context, call: ActiveCall) = whenForeground {
+  fun start(context: Context, call: ActiveCall) = whenCaptureAllowed {
     val m = ensure(context, call.id)
-    m.camera(call.cameraOn)
+    m.camera((Calling.state.value.call?.takeIf { it.id == call.id } ?: call).cameraLive)
     m.mic(call.micOn)
     offer(context, m, call.id, call.peer.deviceId, call.peerHost, call.peerPort, tries = 1)
   }
 
   /** Group newcomer: offer to one more member (camera and mic are already open for the call). */
-  fun startLeg(context: Context, callId: String, leg: CallLeg) = whenForeground {
-    val call = Calling.state.value.call?.takeIf { it.id == callId } ?: return@whenForeground
+  fun startLeg(context: Context, callId: String, leg: CallLeg) = whenCaptureAllowed {
+    val call = Calling.state.value.call?.takeIf { it.id == callId } ?: return@whenCaptureAllowed
     val m = ensure(context, callId)
-    m.camera(call.cameraOn)
+    m.camera(call.cameraLive)
     m.mic(call.micOn)
     offer(context, m, callId, leg.peer.deviceId, leg.host, leg.port, tries = LEG_OFFER_TRIES)
   }
@@ -109,7 +110,7 @@ internal object CallMediaHub {
 
   /**
    * On the HTTP thread: build the answer to [from]'s verified offer. Null when this Portal can't
-   * take it (screen not in front, media failure, timeout).
+   * take it (neither the call screen nor an alarm over it in front, media failure, timeout).
    */
   fun answerBlocking(context: Context, call: ActiveCall, from: String, offerSdp: String): String? {
     val latch = CountDownLatch(1)
@@ -120,11 +121,11 @@ internal object CallMediaHub {
       // member we may answer (the initial offer while setting up, or a signed ICE-restart re-offer
       // once up — [CallAnswerGate]), and the HTTP side hasn't given up. Otherwise nothing opens.
       val current = Calling.state.value.call
-      if (!foreground || abandoned.get() || current == null || !CallAnswerGate.accepts(current, call.id, from)) {
+      if (!CallCapture.allowed(foreground, current) || abandoned.get() || current == null || !CallAnswerGate.accepts(current, call.id, from)) {
         latch.countDown(); return@post
       }
       val m = ensure(context, call.id)
-      m.camera(current.cameraOn)
+      m.camera(current.cameraLive)
       m.mic(current.micOn)
       m.groupSize(current.people)
       m.answer(from, offerSdp) { sdp -> result = sdp?.takeIf(CallSignalAuth::hasLanCandidate); latch.countDown() }
@@ -167,12 +168,15 @@ internal object CallMediaHub {
     mutableProbe.value = false
     mediaCallId = null
     appContext = null
-    m.release()
-    restoreAudio(context)
+    try { m.release() } finally { restoreAudio(context) }
   }
 
   private fun whenForeground(block: () -> Unit) {
     if (foreground) block() else queued.add(block)
+  }
+
+  private fun whenCaptureAllowed(block: () -> Unit) {
+    if (CallCapture.allowed(foreground, Calling.state.value.call)) block() else queued.add(block)
   }
 
   private fun current(callId: String): CallMedia? = mutableMedia.value?.takeIf { mediaCallId == callId }
@@ -232,7 +236,8 @@ internal object CallMediaHub {
 
   private fun useCommunicationAudio(context: Context) {
     val am = context.getSystemService(AudioManager::class.java) ?: return
-    if (audio == null) audio = SavedAudio(am.mode, am.isSpeakerphoneOn)
+    if (audio == null) audio = SavedAudio(am.isSpeakerphoneOn)
+    CallAudio.held = true
     runCatching {
       am.mode = AudioManager.MODE_IN_COMMUNICATION
       @Suppress("DEPRECATION") am.isSpeakerphoneOn = true
@@ -243,10 +248,28 @@ internal object CallMediaHub {
     val saved = audio ?: return
     audio = null
     val am = context.getSystemService(AudioManager::class.java) ?: return
-    runCatching {
-      am.mode = saved.mode
-      @Suppress("DEPRECATION") am.isSpeakerphoneOn = saved.speaker
-    }.onFailure { Log.w(TAG, "audio mode not restored", it) }
+    runCatching { CallAudio.giveBack(am, saved.speaker) }.onFailure { Log.w(TAG, "audio mode not restored", it) }
+  }
+}
+
+/** Whether a call may take media now. Under an alarm only its sound ([ActiveCall.cameraLive]); the ring page names it. */
+internal object CallCapture {
+  fun allowed(foreground: Boolean, call: ActiveCall?): Boolean = foreground || call?.covered == true
+}
+
+internal object CallAudio {
+  /** The call mode is ours, from the first use until [giveBack]; that comes a moment after the call itself is over. */
+  @Volatile var held = false
+
+  /**
+   * Lets go of the call mode. Always to normal: Android then goes back to another app's call by itself, while writing the
+   * mode found at the start would make that app's call ours, and this Portal busy until its next restart.
+   */
+  fun giveBack(am: AudioManager, speaker: Boolean) {
+    try {
+      am.mode = AudioManager.MODE_NORMAL
+      @Suppress("DEPRECATION") am.isSpeakerphoneOn = speaker
+    } finally { held = false }
   }
 }
 

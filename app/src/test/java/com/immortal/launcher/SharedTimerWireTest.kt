@@ -42,6 +42,45 @@ class SharedTimerWireTest {
     assertEquals(SharedTimerState.RINGING, SharedTimerWire.decode(SharedTimerWire.encode(ringing, sentAt), 0L)!!.state)
   }
 
+  @Test fun aRingSaysHowLongItHasRungSoALateOneEndsOnTime() {
+    val ringing = SharedTimerOps.ring(pasta, sentAt, kitchen)!!
+    val body = SharedTimerWire.encode(ringing, sentAt + 240_000L)
+    val late = SharedTimerWire.decode(body, 9_000_000L)!!
+    assertEquals(9_000_000L - 240_000L, late.changedAtMs)
+    assertNull("nobody rings for one that is over",
+        SharedTimerWire.decode(SharedTimerWire.encode(ringing, sentAt + SharedTimer.RING_TIMEOUT_MS), 9_000_000L))
+    assertNull(SharedTimerWire.decode(JSONObject(body.toString()).put("age", -1), 0L))
+    val fromOlder = JSONObject(body.toString()).apply { remove("age") }
+    assertEquals(9_000_000L, SharedTimerWire.decode(fromOlder, 9_000_000L)!!.changedAtMs)
+    assertFalse("only a ring has an age", SharedTimerWire.encode(pasta, sentAt).has("age"))
+  }
+
+  @Test fun anEndingSaysHowLongAgoItWas() {
+    val ended = SharedTimerOps.cancel(pasta, sentAt, kitchen)!!
+    val body = SharedTimerWire.encode(ended, sentAt + 3_600_000L)
+    assertEquals(9_000_000L - 3_600_000L, SharedTimerWire.decode(body, 9_000_000L)!!.changedAtMs)
+    assertNull("long forgotten", SharedTimerWire.decode(JSONObject(body.toString()).put("age", SharedTimer.TOMBSTONE_MS), 9_000_000L))
+  }
+
+  @Test fun onlyAnEndingThatSaysWhenItWasIsTakenAsSomebodysDoing() {
+    val rung = SharedTimerOps.ring(pasta, sentAt, kitchen)!!
+    val stopped = SharedTimerWire.encode(SharedTimerOps.stop(rung, sentAt, kitchen)!!, sentAt)
+    assertFalse(SharedTimerWire.decode(stopped, 0L)!!.settled)
+    fun fromOlder(body: JSONObject) = SharedTimerWire.decode(JSONObject(body.toString()).apply { remove("age") }, 0L)!!
+    assertTrue(fromOlder(stopped).settled)
+    val cancelled = SharedTimerWire.encode(SharedTimerOps.cancel(pasta, sentAt, kitchen)!!, sentAt)
+    assertFalse("nobody cancels by himself", fromOlder(cancelled).settled)
+  }
+
+  @Test fun theStoreRemembersWhoEndedIt() {
+    val rung = SharedTimerOps.ring(pasta, sentAt, kitchen)!!
+    val both = listOf(SharedTimerOps.stop(rung, sentAt, kitchen)!!, SharedTimerOps.settle(rung.copy(id = "bbbbbbbb"), sentAt, kitchen)!!)
+    val text = SharedTimerWire.encodeStore(both)
+    assertEquals(both, SharedTimerWire.decodeStore(text))
+    val older = org.json.JSONArray(text).apply { getJSONObject(0).remove("z") }.toString()
+    assertTrue("an older version didn't say", SharedTimerWire.decodeStore(older).first().settled)
+  }
+
   @Test fun longestTimerFitsOneSignedDatagram() {
     val long = pasta.copy(name = "N".repeat(DinnerWire.MAX_NAME), room = "R".repeat(DinnerWire.MAX_NAME),
         origin = "o".repeat(64), by = "b".repeat(64), seq = Long.MAX_VALUE / 4, durationMs = SharedTimer.MAX_DURATION_MS)
@@ -51,8 +90,19 @@ class SharedTimerWireTest {
   }
 
   @Test fun messageTypesAreValidBusTypes() {
-    (SharedTimerWire.TIMER_TYPES + SharedTimerWire.ASK).forEach { type ->
+    (SharedTimerWire.TIMER_TYPES + SharedTimerWire.ASK + SharedTimerWire.OVER).forEach { type ->
       assertNotNull(type, HouseholdMessage.encodeOrNull(HouseholdMessage(type, kitchen, 1L, "nonce1", JSONObject()), ByteArray(32)))
+    }
+  }
+
+  /** 1.392 has no handler for the type, and its decoder would refuse the body too. */
+  @Test fun aTimerThatIsOverIsNamedOnlyByIdAndVersion() {
+    val body = SharedTimerWire.encodeOver(pasta.copy(seq = 5L))
+    assertEquals(SharedTimerWire.Over(pasta.id, 5L), SharedTimerWire.decodeOver(JSONObject(body.toString())))
+    assertNull(SharedTimerWire.decode(body, 0L))
+    assertFalse(SharedTimerWire.OVER in SharedTimerWire.TIMER_TYPES)
+    for (junk in listOf("""{"q":5}""", """{"i":"${pasta.id}"}""", """{"i":"${pasta.id}","q":0}""", """{"i":"?","q":5}""")) {
+      assertNull(junk, SharedTimerWire.decodeOver(JSONObject(junk)))
     }
   }
 
@@ -94,7 +144,17 @@ class SharedTimerWireTest {
     assertEquals(saved, SharedTimerWire.decodeStore(SharedTimerWire.encodeStore(saved)))
     assertEquals(emptyList<SharedTimer>(), SharedTimerWire.decodeStore("{not json"))
     assertEquals(emptyList<SharedTimer>(), SharedTimerWire.decodeStore(null))
-    assertEquals(1, SharedTimerWire.decodeStore("""[{"i":"aaaaaaaa","s":"run"},{"i":"!!","s":"run"},{"i":"cccccccc","s":"?"}]""").size)
+    fun broken(change: (JSONObject) -> Unit): List<SharedTimer> {
+      val list = org.json.JSONArray(SharedTimerWire.encodeStore(saved))
+      change(list.getJSONObject(0))
+      return SharedTimerWire.decodeStore(list.toString())
+    }
+    assertEquals(saved, broken {})
+    // Never filled in: a timer without its end, order or owner would go to the other Portals as a change.
+    for (field in listOf("i", "n", "r", "o", "d", "end", "rem", "s", "q", "by", "at"))
+      assertEquals(field, listOf(paused), broken { it.remove(field) })
+    for ((field, value) in listOf("i" to "!!", "s" to "?", "end" to 0, "end" to "soon", "q" to 0))
+      assertEquals("$field=$value", listOf(paused), broken { it.put(field, value) })
   }
 
   @Test fun legacyKitchenTimerIdsAreAccepted() {

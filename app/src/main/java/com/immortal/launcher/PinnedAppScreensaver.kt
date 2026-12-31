@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import org.json.JSONObject
@@ -16,6 +17,8 @@ import java.util.concurrent.TimeUnit
 internal interface PinnedScreensaverHost {
     val pinned: Boolean
     val covered: Boolean
+    /** For housekeeping that needs a Context while only the curtain is up. */
+    val context: Context? get() = null
     fun pinCurrent(): Boolean
     fun release()
     fun showFrame(): Boolean
@@ -49,6 +52,8 @@ internal object PinnedAppScreensaver {
     }
     fun hasPin(): Boolean = expiredPin || owner?.pinned == true
     fun hasFrame(): Boolean = owner?.covered == true
+    /** The curtain's Context while it is up. */
+    fun frameContext(): Context? = owner?.takeIf { it.covered }?.context
     fun release() { expiredPin = false; owner?.release() }
     fun windowsChanged() { owner?.windowsChanged() }
     fun nativeDreamAttached() { owner?.nativeDreamAttached() }

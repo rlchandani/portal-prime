@@ -34,6 +34,24 @@ class NetworkReturnsTest {
     assertEquals(listOf(true, false), told)
   }
 
+  /** The list's own rule decides, as in the app. */
+  @Test fun everythingSharedCatchesUpOncePerReturn() {
+    var state = HouseholdListSyncState()
+    val asked = mutableListOf<String>()
+    val returns = HouseholdReturns(list = { available ->
+      state.returns(available).also { state = state.copy(online = available) }
+    }, others = listOf({ asked += "reminders" }, { asked += "chores" }, { asked += "timers" }))
+    val callback = NetworkReturnsCallback(returns::onNetwork)
+    callback.onAvailable(network)
+    assertEquals("the start announced itself already", emptyList<String>(), asked)
+    callback.onLost(network)
+    assertEquals(emptyList<String>(), asked)
+    callback.onAvailable(network)
+    callback.onAvailable(network) // another network took over
+    callback.onCapabilitiesChanged(network, capabilities(validated = true))
+    assertEquals(listOf("reminders", "chores", "timers"), asked)
+  }
+
   @Test fun theInternetComingBackBehindTheSameWifiCountsOnce() {
     callback.onAvailable(network)
     callback.onCapabilitiesChanged(network, capabilities(validated = true))

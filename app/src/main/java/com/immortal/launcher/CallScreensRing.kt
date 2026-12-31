@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -113,7 +114,8 @@ internal fun CallSideToggle(icon: String, label: String, off: Boolean, enabled: 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CallOutgoingCompact(call: ActiveCall, media: CallMedia?, motion: Boolean, ask: Boolean, layout: LayoutClass) {
-  val r = CallsCompactLayout.ring(layout)
+  val alarm by AlarmRinging.ringing.collectAsState()
+  val r = CallsCompactLayout.ring(layout, alarmRinging = alarm != null)
   val edge = CallsCompactLayout.edge(layout).dp
   Box(Modifier.fillMaxSize()) {
     if (media != null && call.cameraOn) {
@@ -157,6 +159,7 @@ internal fun CallIncomingScreen(call: ActiveCall, motion: Boolean) {
   val context = LocalContext.current
   val layout = currentLayoutClass()
   if (layout.compact) { CallIncomingCompact(call, motion, layout); return }
+  val avatar = CallsCompactLayout.ring(layout, alarmRinging = callAlarmBarShown()).incomingAvatar.dp
   Box(Modifier.fillMaxSize()) {
     CallRingBackground(call.peer.name, motion)
     Row(Modifier.align(Alignment.TopCenter).padding(top = 40.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -165,7 +168,7 @@ internal fun CallIncomingScreen(call: ActiveCall, motion: Boolean) {
     }
     Column(Modifier.align(Alignment.Center).padding(bottom = 200.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(30.dp)) {
-      CallRipple(280.dp, motion) { CallRoomAvatar(call.peer.name, 280.dp) }
+      CallRipple(avatar, motion) { CallRoomAvatar(call.peer.name, avatar) }
       CallHeadline(call.peer.name, CallingCopy.incomingLine(call), titleSize = 84.sp)
       CallGlassChip(CallingCopy.ANSWER_PRIVACY, "lock")
     }
@@ -190,7 +193,8 @@ internal fun CallIncomingScreen(call: ActiveCall, motion: Boolean) {
 @Composable
 private fun CallIncomingCompact(call: ActiveCall, motion: Boolean, layout: LayoutClass) {
   val context = LocalContext.current
-  val r = CallsCompactLayout.ring(layout)
+  val alarm by AlarmRinging.ringing.collectAsState()
+  val r = CallsCompactLayout.ring(layout, alarmRinging = alarm != null)
   val edge = CallsCompactLayout.edge(layout).dp
   val privacyOnTop = layout.compactLandscape
   Box(Modifier.fillMaxSize()) {

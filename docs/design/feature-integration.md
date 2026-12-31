@@ -49,7 +49,7 @@ monolith. Same call we made on the portal-wake wake-word app: take the design, n
 | Countdowns | **collection** | Tools tile / `NavSpec` → `CountdownSettingsActivity` | later: `GroupSpec` |
 | Voice notes | **content** | Tools tile → `AudioNote` UI | n/a |
 | Lamp | action | Tools tile → `LampActivity` | n/a |
-| Bedtime stories | action | Tools tile → `BedtimeStoryActivity` | n/a |
+| Bedtime stories | action | Tools tile → `ToolsStoriesContent` | n/a |
 | Intercom / ping | action | Tools tile → `IntercomActivity` | n/a |
 | Wake-light overlay | auto (alarm) | fired by `SunriseReceiver` — no tile needed | n/a |
 | Almanac packs (feast/name days, prayer, transit, daily content) | data | ambient dashboard on the photo frame; toggles in `screensaver` | via screensaver |

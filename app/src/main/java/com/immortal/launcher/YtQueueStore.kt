@@ -24,11 +24,11 @@ internal class YtQueueStore(context: Context) {
 
   /** The saved queue, or null when there is none or it cannot be read. */
   fun load(): YtPersistedQueue? = runCatching { YtQueueCodec.decode(prefs.getString(KEY, null)) }
-      .onFailure { Log.w(TAG, "saved queue unreadable", it) }
+      .onFailure { Log.w(TAG, "saved queue unreadable: ${it.javaClass.simpleName}") }
       .getOrNull()
 
   fun save(queue: YtQueue, positionMs: Long) {
     runCatching { prefs.edit().putString(KEY, YtQueueCodec.encode(queue, positionMs)).apply() }
-        .onFailure { Log.w(TAG, "queue save failed", it) }
+        .onFailure { Log.w(TAG, "queue save failed: ${it.javaClass.simpleName}") }
   }
 }

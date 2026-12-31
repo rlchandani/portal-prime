@@ -97,8 +97,10 @@ internal object ShareFeature {
     return accepted(request.id, "fresh")
   }
 
-  private fun chimeIfAllowed(context: Context) {
+  /** The note is on Home already; in quiet hours, a call or under an alarm only its chime is left out. */
+  internal fun chimeIfAllowed(context: Context) {
     if (!ShareConfig.load(context).noteChime || ShareQuiet.isQuietNow(context, HomeNoteStore.clock())) return
+    if (ChimeCues.roomIsTaken(context)) return
     HomeNoteStore.chimedAt.value = HomeNoteStore.clock()
     runCatching { ChimePlayer.playChime(context) }.onFailure { Log.w(TAG, "note chime failed", it) }
   }

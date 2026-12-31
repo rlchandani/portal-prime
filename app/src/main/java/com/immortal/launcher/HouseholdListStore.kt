@@ -55,8 +55,7 @@ internal object HouseholdListStore {
       val app = context.applicationContext
       val read = runCatching { read(app) }.onFailure {
         // Keep the unreadable file for diagnosis instead of overwriting it with the next save.
-        Log.w(TAG, "saved household list unreadable; set aside, starting empty", it)
-        runCatching { File(app.filesDir, FILE).renameTo(File(app.filesDir, "$FILE.unreadable")) }
+        SavedFiles.setAside(File(app.filesDir, FILE), TAG, it)
       }
       flow.value = read.getOrNull() ?: HouseholdListState()
       loaded = true
@@ -132,8 +131,15 @@ internal object HouseholdListStore {
   private fun read(context: Context): HouseholdListState? {
     val f = file(context)
     if (!f.baseFile.exists()) return null
-    val json = JSONObject(String(f.readFully(), Charsets.UTF_8))
-    return HouseholdListCodec.decodeState(json, clock()) ?: error("saved household list failed validation")
+    return decode(f.baseFile, f.readFully(), clock())
+  }
+
+  /** The clock may still be behind at boot; the items were not from the future when [file] was written. */
+  internal fun decode(file: File, bytes: ByteArray, nowMs: Long): HouseholdListState {
+    val saved = HouseholdListCodec.decodeSaved(JSONObject(String(bytes, Charsets.UTF_8)), maxOf(nowMs, file.lastModified()))
+        ?: error("saved household list failed validation")
+    if (saved.damaged) SavedFiles.keepDamaged(file, TAG)
+    return saved.state
   }
 
   private fun persist(context: Context, s: HouseholdListState) {

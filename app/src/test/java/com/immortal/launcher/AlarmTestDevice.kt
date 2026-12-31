@@ -38,6 +38,8 @@ internal class AlarmTestDevice {
 
   val armed = linkedMapOf<Int, Entry>()
   val effects = mutableListOf<String>()
+  /** Written to Settings.Secure. Reads still answer 0, so writing 0 there is skipped as unchanged. */
+  val secureInts = mutableMapOf<String, Int>()
   var elapsedMs = 1_000_000L
   var boot = 1
   var interactive = true
@@ -116,7 +118,7 @@ internal class AlarmTestDevice {
 
   /** AlarmManager is empty after a reboot, and so is this process's memory. */
   fun reboot() {
-    armed.clear(); live.clear(); boot++; elapsedMs = 20_000L
+    armed.clear(); live.clear(); boot++; elapsedMs = 20_000L; SunriseReceiver.waits = false
     AlarmRinging.dismissForTest(); WakeLightState.ended(); AlarmRefusals.clearForTest()
     UnreadableFiles.restartForTest()
     // Opened anew by the next process, which then looks at its file again.
@@ -150,7 +152,10 @@ internal class AlarmTestDevice {
         Mockito.mockStatic(Settings.Global::class.java, Answer<Any?> { c ->
           if (c.method.name == "getInt") boot else Mockito.RETURNS_DEFAULTS.answer(c)
         }).use {
-          Mockito.mockStatic(Settings.Secure::class.java).use {
+          Mockito.mockStatic(Settings.Secure::class.java, Answer<Any?> { c ->
+            if (c.method.name == "putInt") secureInts[c.arguments[1] as String] = c.arguments[2] as Int
+            Mockito.RETURNS_DEFAULTS.answer(c)
+          }).use {
             Mockito.mockStatic(Looper::class.java).use { mocks { try { self.block() } finally {
               AlarmRinging.dismissForTest(); WakeLightState.ended(); AlarmRefusals.clearForTest()
               data.deleteRecursively()
@@ -163,7 +168,11 @@ internal class AlarmTestDevice {
 
   private fun mocks(block: () -> Unit) {
     Mockito.mockConstruction(Handler::class.java).use {
-      Mockito.mockConstruction(ComponentName::class.java).use {
+      // Never null on Android, and Kotlin checks that: without a name SettingsGuard gives up before it writes anything.
+      Mockito.mockConstruction(ComponentName::class.java) { name, made ->
+        val target = made.arguments()[1].let { (it as? Class<*>)?.name ?: it.toString() }
+        `when`(name.flattenToShortString()).thenReturn("com.immortal.launcher/" + target.removePrefix("com.immortal.launcher"))
+      }.use {
         Mockito.mockConstruction(NotificationChannel::class.java).use {
           Mockito.mockConstruction(Notification.Builder::class.java,
               Mockito.withSettings().defaultAnswer(Mockito.RETURNS_SELF)) { b, _ ->

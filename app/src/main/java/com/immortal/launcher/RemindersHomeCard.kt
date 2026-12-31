@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -35,8 +36,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,6 +51,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val TICK_SETTLE_MS = 420L
+internal const val PROBLEM_SHOWN_MS = 10_000L
 
 /**
  * The personal Home's Reminders card (the mock's "Reminders · 🔒 Just you"): the person's own
@@ -96,24 +100,47 @@ internal fun PersonalRemindersCard(ui: WhosThereUi, p: WhosTherePerson, modifier
   }
 }
 
+/** The tick of one row, new for each [key]. What went wrong is said for [PROBLEM_SHOWN_MS], counted anew for every try. */
+@Composable
+internal fun rememberReminderTick(key: Any? = null, wait: suspend (Long) -> Unit = { delay(it) }): MutableState<ReminderTick> {
+  val state = remember(key) { mutableStateOf(ReminderTick()) }
+  val now = state.value
+  LaunchedEffect(state, now) {
+    if (now.failed) {
+      wait(PROBLEM_SHOWN_MS)
+      // A tap in this very moment has already replaced it.
+      if (state.value == now) state.value = now.shown()
+    }
+  }
+  return state
+}
+
 @Composable
 private fun ReminderRow(row: ReminderVisibility.Row, tag: String?, onEdit: () -> Unit) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
-  var ticked by remember { mutableStateOf(false) }
+  var tick by rememberReminderTick()
+  val ticked = tick.ticked
+  // The box that is empty again says "try again"; the longer text is cut in a narrow column with large type.
+  val problem = tick.problem(short = true)
   val fade by animateFloatAsState(if (ticked) 0.45f else 1f, tween(TICK_SETTLE_MS.toInt()), label = "tick")
   val r = row.reminder
   val bar = ApprovedHomePalette.Chrome
   // The bars only cover what is drawn: a screen reader must not get the title or the time either.
-  val covered = if (row.redacted) Modifier.clearAndSetSemantics { contentDescription = "Private reminder" } else Modifier
+  val covered = if (row.redacted) Modifier.clearAndSetSemantics {
+    contentDescription = listOfNotNull("Private reminder", problem).joinToString(". ")
+  } else Modifier
   Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).graphicsLayer { alpha = fade }.then(covered), verticalAlignment = Alignment.CenterVertically) {
     val box = RoundedCornerShape(8.dp)
     Box(Modifier.size(52.dp).tvFocusable(RoundedCornerShape(14.dp), focusScale = 1f, ringColor = ApprovedHomePalette.Accent,
         enabled = !row.redacted && !ticked) {
-      ticked = true
+      tick = tick.tapped()
       scope.launch {
         delay(TICK_SETTLE_MS)
-        withContext(Dispatchers.IO) { runCatching { RemindersFeature.setDone(context, r.id, true) } }
+        val result = withContext(Dispatchers.IO) {
+          ReminderSheetForm.attempt("done") { RemindersFeature.setDone(context, r.id, true) }
+        }
+        tick = tick.answered(result)
       }
     }.semantics { contentDescription = "Mark ${r.title} done" },
         contentAlignment = Alignment.Center) {
@@ -126,7 +153,11 @@ private fun ReminderRow(row: ReminderVisibility.Row, tag: String?, onEdit: () ->
         modifier = Modifier.padding(start = 6.dp).weight(1f).redacted(row.redacted, bar)
             .tvFocusable(RoundedCornerShape(10.dp), focusScale = 1f, ringColor = ApprovedHomePalette.Accent,
                 enabled = !row.redacted, onClick = onEdit))
-    if (tag != null) Tag(tag, home = !row.mine, hidden = row.redacted)
+    // Two lines beside the title are no higher than the row: no other row is pushed out.
+    if (problem != null) Text(problem, color = ApprovedHomePalette.Text, fontSize = 17.sp, lineHeight = 20.sp, maxLines = 2,
+        overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp).weight(1.5f, fill = false)
+            .semantics { liveRegion = LiveRegionMode.Polite })
+    else if (tag != null) Tag(tag, home = !row.mine, hidden = row.redacted)
   }
 }
 

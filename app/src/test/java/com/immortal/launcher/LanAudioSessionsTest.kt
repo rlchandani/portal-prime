@@ -56,6 +56,25 @@ class LanAudioSessionsTest {
     assertFalse(LanAudioSessions.anyLive)
   }
 
+  @Test fun theNewestSessionSetsTheAge() {
+    assertNull(LanAudioSessions.newestAgeMs())
+    val stuck = LanAudioSessions()
+    val monitor = LanAudioSessions()
+    try {
+      val old = stuck.start()
+      Thread.sleep(20)
+      val fresh = monitor.start()
+      assertTrue(fresh.startedMs > old.startedMs)
+      assertEquals(1_000L, LanAudioSessions.newestAgeMs(fresh.startedMs + 1_000L))
+      monitor.stop()
+      assertEquals(1_000L, LanAudioSessions.newestAgeMs(old.startedMs + 1_000L))
+    } finally {
+      stuck.stop()
+      monitor.stop()
+    }
+    assertNull(LanAudioSessions.newestAgeMs())
+  }
+
   private class Transport {
     val connecting = CountDownLatch(1)
     val closed = CountDownLatch(1)

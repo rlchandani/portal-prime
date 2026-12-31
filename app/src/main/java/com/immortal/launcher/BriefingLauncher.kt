@@ -13,10 +13,11 @@ import java.util.TimeZone
 /**
  * Opens the morning briefing at alarm time: called when the alarm or the sunrise wake light is
  * turned off (the briefing follows the wake-up screen instead of covering it). Once a day, only
- * with "Show at alarm time".
+ * with "Show at alarm time". Never over a call: opening there would end it.
  */
 internal object BriefingLauncher {
   fun afterWake(context: Context) {
+    if (CallNow.call != null) return
     runCatching {
       val now = System.currentTimeMillis()
       val zone = TimeZone.getDefault()

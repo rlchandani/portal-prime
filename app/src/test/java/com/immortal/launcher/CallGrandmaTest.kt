@@ -94,6 +94,34 @@ class CallGrandmaTest {
     assertTrue("$column", column + sizes.edge.value * 2 <= 740)
   }
 
+  @Test fun theTurnedMiniStillFitsUnderTheAlarmStrip() {
+    val layout = LayoutClass.COMPACT_LANDSCAPE
+    val height = 740 - CallsCompactLayout.ALARM_BAR
+    val r = GrandmaLayout.ring(layout, alarmRinging = true)
+    val sizes = GrandmaSizes.of(layout)
+    // With large text and a name on two lines.
+    val incoming = r.avatar + 1.3f * (2 * r.title * 1.05f + r.line * 0.78f * 1.2f) + r.ringDp + sizes.button.value + 18 * 4
+    assertTrue("$incoming", incoming + sizes.edge.value * 2 <= height)
+    val g = GrandmaLayout.inCall(layout)
+    val controlsTop = height - g.edge - sizes.button.value
+    assertTrue(g.edge + g.self.heightDp < controlsTop - sizes.gap.value - 64)
+    val avatar = GrandmaLayout.remoteAvatar(layout, alarmRinging = true)
+    assertTrue("camera off", height / 2 + (avatar + 26 + 64) / 2 <= controlsTop)
+    // A group: the self view's row, the big face with its status and name, the buttons.
+    val face = GrandmaGroup.face(layout, big = true)
+    val flash = if (GrandmaLayout.keepsFlashRow(layout, alarmRinging = true, group = true)) 64 + sizes.gap.value else 0f
+    val stage = height - 2 * g.edge - GrandmaGroup.self(layout).heightDp - 2 * sizes.gap.value - sizes.button.value - flash
+    assertTrue("$stage", face.avatar.value + 2 * face.name <= stage)
+  }
+
+  @Test fun withoutTheStripGrandmaScreensAreAsBefore() {
+    for (layout in LayoutClass.entries) {
+      assertEquals(GrandmaLayout.ring(layout), GrandmaLayout.ring(layout, alarmRinging = false))
+      assertEquals(260, GrandmaLayout.remoteAvatar(layout, alarmRinging = false))
+      for (group in listOf(true, false)) assertTrue(GrandmaLayout.keepsFlashRow(layout, alarmRinging = false, group = group))
+    }
+  }
+
   @Test fun settingsCopyIsHonest() {
     assertEquals("Never auto-answers in quiet hours (22:00–8:30). The camera light and the live bar always show.",
         GrandmaSettingsCopy.quietNote(true, 22 * 60, 8 * 60 + 30))

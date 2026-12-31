@@ -13,7 +13,7 @@ import org.junit.Test
 
 /** Video message store rules at their edges: duration slack, sent-copy budgets, 30-day expiry and codec. */
 class CallMessageModelCoverageTest {
-  private val now = 1_800_000_000_000L
+  private val now = SavedRows.CLOCK_SET_MS + 16L * 24 * 60 * 60_000
   private val day = 24 * 60 * 60_000L
   private val free = 2L * 1024 * 1024 * 1024
   private val kitchen = "11111111-1111-1111-1111-111111111111"
@@ -79,10 +79,26 @@ class CallMessageModelCoverageTest {
   }
 
   @Test fun pruneCapsReceivedMessagesAtTheStoreLimit() {
-    val many = (1..CallMessageLimits.MAX_STORED + 3).map { msg(it, at = now - it * day / 100) }
+    val many = (1..CallMessageLimits.MAX_STORED + 3).map { msg(it, at = now - it * day / 100, seen = true) }
     val pruned = CallMessageList.prune(many, now)
     assertEquals(CallMessageLimits.MAX_STORED, pruned.size)
     assertEquals(many.take(CallMessageLimits.MAX_STORED), pruned)
+  }
+
+  @Test fun pruneNeverCutsAMessageNobodyWatched() {
+    val max = CallMessageLimits.MAX_STORED
+    val unwatched = (1..max + 2).map { msg(it, at = now - it * day / 100) }
+    assertEquals(unwatched, CallMessageList.prune(unwatched, now))
+    // The two oldest of all are unwatched; the two oldest watched ones go instead.
+    val mixed = (1..max + 2).map { msg(it, at = now - it * day / 100, seen = it <= max) }
+    val pruned = CallMessageList.prune(mixed, now)
+    assertEquals(mixed.filterNot { it.id == msg(max).id || it.id == msg(max - 1).id }, pruned)
+  }
+
+  @Test fun pruneCutsNothingWhileTheClockIsBehind() {
+    val all = (1..CallMessageLimits.MAX_STORED + 2).map { msg(it, at = now - it, seen = true) } +
+        (101..100 + CallMessageLimits.MAX_SENT_KEPT + 2).map { msg(it, at = now - it, outgoing = true, seen = true) }
+    for (behind in listOf(0L, SavedRows.CLOCK_SET_MS - 1)) assertEquals(all, CallMessageList.prune(all, behind))
   }
 
   @Test fun addReplacesASameIdMessageAndPutsTheNewestFirst() {

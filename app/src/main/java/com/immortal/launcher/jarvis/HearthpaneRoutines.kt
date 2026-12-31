@@ -28,7 +28,8 @@ internal data class HomeBatch(val steps: List<HomeStepResult>, val error: String
  */
 internal class HearthpaneRoutines(
     private val saved: () -> List<HomeRoutine>,
-    private val save: (List<HomeRoutine>) -> Unit,
+    /** False when it couldn't be stored. */
+    private val save: (List<HomeRoutine>) -> Boolean,
     /** Runs the house requests together (the Control Center gate). */
     private val home: (List<String>) -> HomeBatch,
     /** "tomorrow at 7 am" for the next wake-up alarm, null when none is on. */
@@ -87,7 +88,7 @@ internal class HearthpaneRoutines(
     val mine = saved()
     val others = mine.filterNot { HomeRoutines.key(it.name) == HomeRoutines.key(name) }
     if (others.size >= HomeRoutines.MAX_ROUTINES) return error("the household keeps ${HomeRoutines.MAX_ROUTINES} routines at most")
-    save(others + HomeRoutine(name, steps))
+    if (!save(others + HomeRoutine(name, steps))) return notStored("The $name routine couldn't be saved. Try again in a moment.")
     return JSONObject().put("ok", true).put("message", "Saved the $name routine: ${HearthpaneLists.spoken(steps.map(::spoken))}. " +
         "Say \"run $name\" to start it.")
   }
@@ -97,11 +98,13 @@ internal class HearthpaneRoutines(
     val mine = saved()
     val gone = mine.firstOrNull { HomeRoutines.key(it.name) == HomeRoutines.key(name) }
         ?: return JSONObject().put("ok", false).put("message", "There's no household routine called $name to delete.")
-    save(mine - gone)
+    if (!save(mine - gone)) return notStored("The ${gone.name} routine couldn't be deleted. Try again in a moment.")
     val builtIn = HomeRoutines.find(emptyList(), gone.name)
     return JSONObject().put("ok", true).put("message",
         if (builtIn != null) "Deleted it. ${builtIn.name} is back to the built-in steps." else "Deleted the ${gone.name} routine.")
   }
+
+  private fun notStored(message: String) = JSONObject().put("ok", false).put("message", message)
 
   private fun names() = HearthpaneLists.spoken(HomeRoutines.all(saved()).map { it.name })
 

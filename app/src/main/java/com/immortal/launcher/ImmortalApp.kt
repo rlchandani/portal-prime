@@ -48,7 +48,7 @@ class ImmortalApp : Application() {
   /**
    * What a first frame, a dream, a receiver or a Fleet request may read before the deferred
    * steps run: Fleet routes (map puts), guest mode, dream/presence state, activity-lifecycle
-   * observers that must see Home's own callbacks, the status bar, and every alarm re-arm.
+   * observers that must see Home's own callbacks, the status bar, and every alarm re-arm but the chimes'.
    */
   private fun installBeforeFirstFrame() {
     // Current time zone rules for calendar feeds; the asset is read when first needed.
@@ -109,9 +109,6 @@ class ImmortalApp : Application() {
     SleepScheduler.applyOvernightNow(this)
     SleepScheduler.restoreSleepTimer(this)
 
-    // Arm the ambient chime / spoken-time / golden-hour alarms per the user's config.
-    ChimeScheduler.reschedule(this)
-
     // Arm the wake-up alarms and the sunrise light, and bring back a pending snooze.
     AlarmScheduler.recover(this)
 
@@ -121,6 +118,9 @@ class ImmortalApp : Application() {
 
   /** In the original onCreate order; each runs once, one main-thread message apiece. */
   private fun deferredSteps(): List<StartupStep> = listOf(
+      // Arm the ambient chime / spoken-time / golden-hour alarms per the user's config. First, so they wait no longer
+      // than the first frame. A chime or a boot that started this process has armed the same alarms already.
+      StartupStep("Chimes") { ChimeScheduler.reschedule(this) },
       // Music surfaces control Android media sessions through one shared transport.
       StartupStep("MediaSessionMusicTransport") { MediaSessionMusicTransport.install() },
       // Signed Portal↔Portal bus, then the household features on it.
@@ -186,6 +186,8 @@ class ImmortalApp : Application() {
       StartupStep("Mqtt") { MqttService.sync(this) },
       // Baseline profile for OTA installs, well after startup (replaces androidx's initializer).
       StartupStep("ProfileInstall") { BackgroundProfileInstall.schedule(this) },
+      // Damaged lists kept beside the good ones for 30 days, and a photo copy left by a killed process.
+      StartupStep("LeftoverCleanup") { LeftoverCleanup.start(this) },
       // First Music/Calls open and screensaver start: their one-time store loads, off main.
       StartupStep("FirstOpenWarmup") { FirstOpenWarmup.start(this) },
   )

@@ -15,7 +15,7 @@ import org.junit.Test
 
 /** Video messages in Recent, the missed-call ↔ message link, sent copies and the wire's call id. */
 class CallRecentMessagesTest {
-  private val now = 1_800_000_000_000L
+  private val now = SavedRows.CLOCK_SET_MS + 16L * 24 * 60 * 60_000
   private val min = 60_000L
   private val rose = "rose-portal"
   private val walt = "walt-portal"

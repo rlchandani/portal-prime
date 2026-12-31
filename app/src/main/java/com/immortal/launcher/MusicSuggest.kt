@@ -136,13 +136,10 @@ internal object MusicRecentSearches {
     recent.forEach { array.put(org.json.JSONObject().put("q", it.query).put("at", it.atMs)) }
   }.toString()
 
-  fun decode(text: String?): List<MusicRecentSearch> {
-    if (text.isNullOrBlank()) return emptyList()
-    val array = try { org.json.JSONArray(text) } catch (_: org.json.JSONException) { return emptyList() }
-    return (0 until array.length()).mapNotNull { i ->
-      val row = array.optJSONObject(i) ?: return@mapNotNull null
-      val q = row.optString("q").takeIf { it.isNotBlank() && it.length <= MAX_QUERY } ?: return@mapNotNull null
-      MusicRecentSearch(q, row.optLong("at"))
-    }.take(MAX_ENTRIES)
+  fun decode(text: String?): List<MusicRecentSearch> = read(text).rows.take(MAX_ENTRIES)
+
+  /** A damaged search costs only itself. */
+  fun read(text: String?): SavedRows.Read<MusicRecentSearch> = SavedRows.read(text) { row ->
+    row.optString("q").takeIf { it.isNotBlank() && it.length <= MAX_QUERY }?.let { MusicRecentSearch(it, row.optLong("at")) }
   }
 }

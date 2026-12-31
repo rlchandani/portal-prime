@@ -53,6 +53,25 @@ internal object HouseholdListCodec {
     return HouseholdListState(items)
   }
 
+  /** What this Portal's own file holds; [damaged]: some entries were no items. */
+  class Saved(val state: HouseholdListState, val damaged: Boolean)
+
+  /**
+   * This Portal's own file: unlike a replica from another Portal ([decodeState]), one bad item costs only itself. Each
+   * item is still whole or left out, so none is passed on half; a Portal that has it brings it back. Null when it is no
+   * list at all.
+   */
+  fun decodeSaved(json: JSONObject, nowMs: Long): Saved? {
+    if (json.optInt("v", -1) != VERSION) return null
+    val arr = json.optJSONArray("items") ?: return null
+    val items = LinkedHashMap<String, HouseholdItem>()
+    for (k in 0 until arr.length()) {
+      val item = runCatching { decodeItem(arr.getJSONObject(k), nowMs + MAX_FUTURE_MS) }.getOrNull() ?: continue
+      if (item.id !in items && items.size < HouseholdListOps.MAX_ITEMS * 2) items[item.id] = item
+    }
+    return Saved(HouseholdListState(items), damaged = items.size < arr.length())
+  }
+
   private fun decodeItem(o: JSONObject, maxAt: Long): HouseholdItem? {
     val id = o.getString("id").takeIf(HouseholdListText::isValidId) ?: return null
     val t = o.getJSONArray("t")

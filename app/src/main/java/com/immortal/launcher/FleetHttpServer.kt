@@ -15,11 +15,13 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URLDecoder
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
@@ -38,18 +40,29 @@ import java.util.concurrent.TimeUnit
  * lazily (handlers call [Request.bodyText] or [Request.streamBodyTo]) and an unread
  * body simply dies with the socket — no keep-alive framing to get wrong.
  */
-class FleetHttpServer(
+class FleetHttpServer internal constructor(
     private val port: Int,
     private val handler: (Request) -> Response,
+    /** Opens the listening socket on the port; replaceable so tests can make it fail. */
+    private val openSocket: (Int) -> ServerSocket,
+    private val log: (String, Throwable?) -> Unit,
+    private val acceptRetryMs: Long = ACCEPT_RETRY_MS,
 ) {
+  constructor(port: Int, handler: (Request) -> Response) : this(port, handler, { listenOn(it) },
+      { message, error -> if (error == null) Log.i(TAG, message) else Log.w(TAG, message, error) })
+
   /**
    * Six threads: up to [CallPhones.MAX_PARKED] may be held by phones' background long-polls
    * (Calling 2b), which still leaves four for everything else, as before.
    */
   private val pool = ThreadPoolExecutor(THREADS, THREADS, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(MAX_QUEUED))
-  @Volatile private var server: ServerSocket? = null
-  @Volatile private var running = false
-  private var acceptThread: Thread? = null
+  private val lock = Any()
+  private var server: ServerSocket? = null
+  /** Opened by [stop]: ends the accept thread's waits at once. */
+  private val stopped = CountDownLatch(1)
+  private val running: Boolean get() = stopped.count > 0
+  internal var acceptThread: Thread? = null
+    private set
 
   internal class IncompleteRequestBody : EOFException("Incomplete request body")
   internal class RequestBodyTooLarge : IOException("Request body exceeds text limit")
@@ -191,39 +204,73 @@ class FleetHttpServer(
     }
   }
 
-  /** Bind and start accepting. Throws on bind failure so the caller can fall back. */
+  /**
+   * Starts serving on its own thread, until [stop]: a port that can't be opened (yet) is tried again, and so is one
+   * that closed by itself. Once per server; calling it again changes nothing.
+   */
   fun start() {
-    val s = ServerSocket(port)
-    s.reuseAddress = true
-    server = s
-    running = true
-    acceptThread =
-        Thread({ acceptLoop(s) }, "fleet-accept").apply {
-          isDaemon = true
-          start()
-        }
-    Log.i(TAG, "fleet agent listening on :$port")
+    synchronized(lock) {
+      if (acceptThread != null || !running) return
+      acceptThread = Thread({ serveUntilStopped() }, "fleet-accept").apply {
+        isDaemon = true
+        start()
+      }
+    }
   }
 
+  /** For good: a stopped server is not started again. */
   fun stop() {
-    running = false
-    runCatching { server?.close() }
+    val listening = synchronized(lock) {
+      stopped.countDown()
+      server
+    }
+    runCatching { listening?.close() }
     pool.shutdownNow()
   }
 
-  private fun acceptLoop(s: ServerSocket) {
+  private fun serveUntilStopped() {
+    var failures = 0
     while (running) {
-      val socket =
-          runCatching { s.accept() }
-              .getOrElse {
-                if (running) Log.w(TAG, "accept failed", it)
-                return
-              }
+      runCatching { openSocket(port) }
+          .onSuccess {
+            failures = 0
+            acceptFrom(it)
+          }
+          .onFailure {
+            val wait = startRetryMs(failures++)
+            log("fleet server failed to start on :$port; next try in ${wait / 1000} s", it)
+            pause(wait)
+          }
+    }
+  }
+
+  /** Returns once [s] is closed. */
+  private fun acceptFrom(s: ServerSocket) {
+    val mine = synchronized(lock) { running.also { if (it) server = s } }
+    if (!mine) {
+      runCatching { s.close() }
+      return
+    }
+    log("fleet agent listening on :$port", null)
+    var failures = 0
+    while (running && !s.isClosed) {
+      val socket = runCatching { s.accept() }.getOrElse {
+        if (!running) return
+        // One failure (no free file handle, say) must not end the server. A lasting one is logged once a minute,
+        // as the socket is then opened anew: it may be broken without being closed.
+        if (failures++ % ACCEPT_FAILURES_TO_REOPEN == 0) log("accept failed", it)
+        if (failures >= ACCEPT_FAILURES_TO_REOPEN) runCatching { s.close() }
+        pause(acceptRetryMs) // always: the close can fail too
+        null
+      } ?: continue
+      failures = 0
       // A full queue (a flood of connections) is shed here instead of piling up sockets.
       runCatching { pool.execute { serve(socket) } }
           .onFailure { runCatching { socket.close() } }
     }
   }
+
+  private fun pause(ms: Long) { stopped.await(ms, TimeUnit.MILLISECONDS) }
 
   private fun serve(socket: Socket) {
     socket.use {
@@ -335,6 +382,25 @@ class FleetHttpServer(
     internal const val BODY_TEXT_BUDGET_MS = 30_000L
     internal const val MAX_DRAIN_BYTES = 1024 * 1024
     internal const val DRAIN_BUDGET_MS = 5_000L
+
+    private const val ACCEPT_RETRY_MS = 1_000L
+    internal const val ACCEPT_FAILURES_TO_REOPEN = 60
+    private val START_RETRY_MS = longArrayOf(1_000L, 5_000L, 30_000L, 60_000L)
+
+    /** How long to wait after a failed start that followed [failures] others. */
+    internal fun startRetryMs(failures: Int): Long = START_RETRY_MS[failures.coerceIn(0, START_RETRY_MS.size - 1)]
+
+    private fun listenOn(port: Int): ServerSocket {
+      val socket = ServerSocket()
+      try {
+        socket.reuseAddress = true // opening again must not wait for old connections to be forgotten
+        socket.bind(InetSocketAddress(port))
+        return socket
+      } catch (error: Throwable) {
+        runCatching { socket.close() }
+        throw error
+      }
+    }
 
     internal fun monotonicMs(): Long = System.nanoTime() / 1_000_000
 

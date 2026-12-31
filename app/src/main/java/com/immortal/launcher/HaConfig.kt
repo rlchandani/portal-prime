@@ -32,6 +32,7 @@ object HaConfig {
   private const val KEY_URL = "base_url"
   private const val KEY_TOKEN = "token"
   private const val KEY_ENTITIES = "entities"
+  private const val TAG = "HaConfig"
 
   /** A pinned controllable entity. [entityId] is HA's id (e.g. "light.kitchen"); [name] is the label. */
   data class Entity(val entityId: String, val name: String)
@@ -68,19 +69,14 @@ object HaConfig {
 
   // --- pinned entities --------------------------------------------------------
 
-  fun entities(context: Context): List<Entity> {
-    val raw = prefs(context).getString(KEY_ENTITIES, null) ?: return emptyList()
-    return runCatching {
-          val arr = JSONArray(raw)
-          (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
-            Entity(o.optString("id", "").trim(), o.optString("name", "").trim())
-          }.filter { it.entityId.isNotBlank() }
-        }
-        .getOrDefault(emptyList())
-  }
+  fun entities(context: Context): List<Entity> =
+      SavedRows.read(prefs(context).getString(KEY_ENTITIES, null), ::entity).rows.filter { it.entityId.isNotBlank() }
 
-  private fun saveEntities(context: Context, entities: List<Entity>) {
+  private fun entity(o: JSONObject): Entity? =
+      if (o.has("id")) Entity(o.optString("id", "").trim(), o.optString("name", "").trim()) else null
+
+  private fun saveEntities(context: Context, entities: List<Entity>, removal: Boolean = false) {
+    SavedRows.keepDamaged(prefs(context), KEY_ENTITIES, TAG, ::entity, removal)
     val arr = JSONArray()
     entities.forEach { e -> arr.put(JSONObject().put("id", e.entityId).put("name", e.name)) }
     prefs(context).edit().putString(KEY_ENTITIES, arr.toString()).apply()
@@ -94,6 +90,9 @@ object HaConfig {
     saveEntities(context, current + Entity(clean, name.trim().ifBlank { clean }))
   }
 
-  fun removeEntity(context: Context, entityId: String) =
-      saveEntities(context, entities(context).filterNot { it.entityId == entityId.trim() })
+  fun removeEntity(context: Context, entityId: String) {
+    val current = entities(context)
+    val updated = current.filterNot { it.entityId == entityId.trim() }
+    saveEntities(context, updated, removal = updated.size < current.size)
+  }
 }

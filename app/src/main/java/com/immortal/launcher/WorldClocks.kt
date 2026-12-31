@@ -38,8 +38,12 @@ internal object WorldClocks {
     return ImmortalSettings.worldClockZones(c).map { WorldClock(it, names[it]) }
   }
 
-  fun save(c: Context, clocks: List<WorldClock>) =
-      ImmortalSettings.setWorldClocks(c, clocks.map { it.zone }, encodeNames(clocks))
+  fun save(c: Context, clocks: List<WorldClock>) {
+    // A clock taken out, or another name for one: the old text may still have the old name.
+    val removal = load(c).any { old -> clocks.none { it.zone == old.zone && (old.name == null || it.name == old.name) } }
+    SavedRows.keepDamagedText(processPrefs(c, ImmortalSettings.PREFS), "world_clock_labels", "WorldClocks", ::readNames, removal)
+    ImmortalSettings.setWorldClocks(c, clocks.map { it.zone }, encodeNames(clocks))
+  }
 
   /** [same] tells two spellings of one zone apart from two zones ([DeviceZoneData.sameClock] on a Portal). */
   fun add(clocks: List<WorldClock>, zone: String, city: String, same: (String, String) -> Boolean): List<WorldClock> =
@@ -63,11 +67,11 @@ internal object WorldClocks {
   private fun encodeNames(clocks: List<WorldClock>): String =
       JSONObject().apply { clocks.forEach { clock -> clock.name?.let { put(clock.zone, it) } } }.toString()
 
-  /** Damaged or missing names mean "no names": they never cost the clocks themselves. */
-  private fun decodeNames(raw: String?): Map<String, String> {
-    val json = raw?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return emptyMap()
-    return json.keys().asSequence().mapNotNull { zone -> cleanName(json.optString(zone))?.let { zone to it } }.toMap()
-  }
+  /** A damaged name costs only itself, never the clocks. */
+  private fun decodeNames(raw: String?): Map<String, String> = readNames(raw).rows.toMap()
+
+  private fun readNames(raw: String?): SavedRows.Read<Pair<String, String>> =
+      SavedRows.readMembers(raw) { (it as? String)?.let(::cleanName) }
 
   /**
    * How far [there] is from [here] at [now], from both zones' own daylight-saving rules. [there] comes from

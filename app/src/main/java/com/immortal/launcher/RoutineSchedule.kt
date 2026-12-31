@@ -87,35 +87,35 @@ internal object RoutineSchedule {
     return "${RoutineDates.DAY_NAMES[RoutineDates.weekday(day)].take(3)} ${iso.substring(8).toInt()} ${months[iso.substring(5, 7).toInt() - 1]}"
   }
 
-  private fun clockOf(ms: Long) = RoutineDates.clock12(RoutineDates.minuteOfDay(ms))
+  private fun clockOf(ms: Long, use24: Boolean) = RoutineDates.clock(RoutineDates.minuteOfDay(ms), use24)
 
   /** The Routines widget row. */
-  fun widgetStatus(r: Routine, runs: Map<String, RoutineRun>, nowMs: Long): Status {
+  fun widgetStatus(r: Routine, runs: Map<String, RoutineRun>, nowMs: Long, use24: Boolean): Status {
     val day = RoutineDates.day(nowMs)
     val run = runs[r.id]?.takeIf { it.day == day }
     run?.let {
       return when (it.status) {
         RunStatus.RUNNING -> Status("On now", Tone.LIVE)
-        RunStatus.DONE -> Status("Done at ${clockOf(it.endedAtMs ?: nowMs)}", Tone.DONE)
-        RunStatus.CLOSED -> Status("Closed at ${clockOf(it.endedAtMs ?: nowMs)}", Tone.NORMAL)
+        RunStatus.DONE -> Status("Done at ${clockOf(it.endedAtMs ?: nowMs, use24)}", Tone.DONE)
+        RunStatus.CLOSED -> Status("Closed at ${clockOf(it.endedAtMs ?: nowMs, use24)}", Tone.NORMAL)
       }
     }
     val why = skipReason(r, day)
     if (why == Skip.OFF) return Status("Off", Tone.NORMAL)
     if (why == Skip.DATE && RoutineDates.minuteOfDay(nowMs) < r.end) return Status("Skipped today", Tone.NORMAL)
     val next = nextOccurrence(r, runs, nowMs) ?: return Status("Not scheduled", Tone.NORMAL)
-    return Status("${next.label}, ${RoutineDates.clock12(r.start)}", Tone.NORMAL)
+    return Status("${next.label}, ${RoutineDates.clock(r.start, use24)}", Tone.NORMAL)
   }
 
   /** The Routines sheet line. */
-  fun statusLine(r: Routine, runs: Map<String, RoutineRun>, nowMs: Long): String {
+  fun statusLine(r: Routine, runs: Map<String, RoutineRun>, nowMs: Long, use24: Boolean): String {
     val run = runs[r.id]?.takeIf { it.day == RoutineDates.day(nowMs) }
     return when {
       run?.status == RunStatus.RUNNING -> "On now"
-      run?.status == RunStatus.DONE -> "Done today at ${clockOf(run.endedAtMs ?: nowMs)}"
-      run?.status == RunStatus.CLOSED -> "Closed today at ${clockOf(run.endedAtMs ?: nowMs)}"
+      run?.status == RunStatus.DONE -> "Done today at ${clockOf(run.endedAtMs ?: nowMs, use24)}"
+      run?.status == RunStatus.CLOSED -> "Closed today at ${clockOf(run.endedAtMs ?: nowMs, use24)}"
       !r.enabled -> "Switched off in Portal Toolkit"
-      else -> nextOccurrence(r, runs, nowMs)?.let { "Next: ${it.label}, ${RoutineDates.clock12(r.start)}" } ?: "Not scheduled"
+      else -> nextOccurrence(r, runs, nowMs)?.let { "Next: ${it.label}, ${RoutineDates.clock(r.start, use24)}" } ?: "Not scheduled"
     }
   }
 

@@ -8,6 +8,7 @@ package com.immortal.launcher
 
 import android.content.Context
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -19,8 +20,12 @@ internal object SettingsSyncStore {
   internal const val PREFS = "immortal_settings_sync"
   internal const val KEY = "ledger"
 
-  fun load(context: Context, wellFormed: (String, Any?) -> Any?): SyncLedger? =
-      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)?.let { decode(it, wellFormed) }
+  /** Once per start; a damaged ledger is kept aside before anything is saved over it ([SavedRows]). */
+  fun load(context: Context, wellFormed: (String, Any?) -> Any?): SyncLedger? {
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    SavedRows.keepDamagedText(prefs, KEY, "SettingsSync", { read(it, wellFormed) })
+    return prefs.getString(KEY, null)?.let { decode(it, wellFormed) }
+  }
 
   fun save(context: Context, ledger: SyncLedger) {
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, encode(ledger).toString()).apply()
@@ -37,7 +42,9 @@ internal object SettingsSyncStore {
   }
 
   fun clear(context: Context) {
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).apply()
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    prefs.edit().remove(KEY).apply()
+    SavedRows.dropKept(prefs, KEY)
   }
 
   fun encode(l: SyncLedger): JSONObject {
@@ -57,33 +64,45 @@ internal object SettingsSyncStore {
   }
 
   /** The stored ledger with anything that is no longer a household key dropped, or null if unreadable. */
-  fun decode(text: String, wellFormed: (String, Any?) -> Any?): SyncLedger? = runCatching {
-    val o = JSONObject(text)
-    val phase = SyncPhase.entries.firstOrNull { it.name == o.optString("phase") } ?: SyncPhase.JOINING
+  fun decode(text: String, wellFormed: (String, Any?) -> Any?): SyncLedger? = read(text, wellFormed).rows.firstOrNull()
+
+  /**
+   * [decode] (one row, or none) and whether something was lost. A damaged record or peer costs only itself: a record is
+   * whole or left out, and a left out one comes back from the other Portals.
+   */
+  fun read(text: String?, wellFormed: (String, Any?) -> Any?): SavedRows.Read<SyncLedger> {
+    if (text == null) return SavedRows.Read(emptyList(), damaged = false)
+    val o = try { JSONObject(text) } catch (_: JSONException) { return SavedRows.Read(emptyList(), damaged = true) }
+    val phase = SyncPhase.entries.firstOrNull { it.name == o.optString("phase") }
     val known = o.optJSONObject("known")
     val lastKnown = buildMap {
       known?.keys()?.forEach { k -> wellFormed(k, known.opt(k))?.let { put(k, it) } }
     }
-    val peers = o.optJSONArray("peers")?.let { arr ->
-      (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map {
-        SyncPeer(it.getString("id"), it.optString("name", "Portal"), it.optLong("seen"), it.optLong("synced"))
-      }.associateBy { it.id }
-    }.orEmpty()
-    val pending = o.optJSONObject("pending")?.let { p ->
-      PendingAdopt(p.getString("fromId"), p.optString("fromName", "Portal"), parse(p.optJSONArray("records"), wellFormed))
-          .takeIf { it.records.isNotEmpty() }
+    val peers = rows(o.optJSONArray("peers")) {
+      SyncPeer(it.getString("id"), it.optString("name", "Portal"), it.optLong("seen"), it.optLong("synced"))
     }
-    SyncLedger(phase, o.optLong("clock").coerceIn(0L, SettingsSyncEngine.MAX_COUNTER),
-        parse(o.optJSONArray("records"), wellFormed), lastKnown, peers, pending, o.optLong("lastSyncAt"),
+    val records = rows(o.optJSONArray("records"), SettingsSyncWire::parseRecord)
+    val merged = SettingsSyncEngine.mergeAll(SyncLedger(), records.rows, wellFormed).ledger
+    val waiting = o.optJSONObject("pending")
+    val from = waiting?.optString("fromId")?.takeIf { it.isNotEmpty() }
+    val offered = rows(waiting?.optJSONArray("records"), SettingsSyncWire::parseRecord)
+    val pending = from?.let {
+      PendingAdopt(it, waiting.optString("fromName", "Portal"),
+          SettingsSyncEngine.mergeAll(SyncLedger(), offered.rows, wellFormed).ledger.records)
+          .takeIf { p -> p.records.isNotEmpty() }
+    }
+    // Without its clock, or with one that is damaged, this Portal's next change must still count as newer than its records.
+    val clock = (o.opt("clock") as? Number)?.toLong()
+    val ledger = SyncLedger(phase ?: SyncPhase.JOINING, maxOf(clock ?: 0L, merged.clock).coerceIn(0L, SettingsSyncEngine.MAX_COUNTER),
+        merged.records, lastKnown, peers.rows.associateBy { it.id }, pending, o.optLong("lastSyncAt"),
         o.optString("adoptedFrom").takeIf { it.isNotBlank() })
-  }.getOrNull()
+    val damaged = phase == null || clock == null || known == null || !o.has("records") || records.damaged || peers.damaged ||
+        offered.damaged || (o.has("pending") && from == null)
+    return SavedRows.Read(listOf(ledger), damaged)
+  }
+
+  private fun <T : Any> rows(arr: JSONArray?, row: (JSONObject) -> T?): SavedRows.Read<T> = SavedRows.read(arr?.toString(), row)
 
   private fun records(list: Collection<SyncRecord>): JSONArray =
       JSONArray().apply { list.sortedBy { it.key }.forEach { put(SettingsSyncWire.recordJson(it)) } }
-
-  private fun parse(arr: JSONArray?, wellFormed: (String, Any?) -> Any?): Map<String, SyncRecord> {
-    arr ?: return emptyMap()
-    val records = (0 until arr.length()).mapNotNull { SettingsSyncWire.parseRecord(arr.optJSONObject(it)) }
-    return SettingsSyncEngine.mergeAll(SyncLedger(), records, wellFormed).ledger.records
-  }
 }

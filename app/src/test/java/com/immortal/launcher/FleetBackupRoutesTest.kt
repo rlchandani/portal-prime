@@ -183,6 +183,14 @@ class FleetBackupRoutesTest {
     assertEquals(FleetBackupRoutes.deviceIdOf("a1b2c3d4e5f60718"), archive.device)
   }
 
+  @Test fun aDamagedListKeptAsideStaysOutOfTheExport() {
+    seedPortal()
+    seedPrefs("immortal_cameras", mapOf("cameras" to "[]", "cameras_damaged" to "rtsp://user:secret@door.example", "cameras_damaged_at" to 5L))
+    enrolAndConfirm()
+    val archive = FleetBackupArchive.decode(exportAndOpen().second, platform::householdWellFormed)
+    assertEquals(setOf("cameras"), archive.prefs.getValue("immortal_cameras").keys)
+  }
+
   @Test fun sameDeviceImportRestoresPreferencesAndDataFiles() {
     seedPortal()
     enrolAndConfirm()

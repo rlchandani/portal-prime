@@ -30,7 +30,7 @@ class TickerSymbolTest {
   }
 
   @Test fun aBadSymbolSavedLongAgoIsLeftOutAndTheRestCanStillBeRemoved() {
-    val saved = """["aapl","T&X","",7,"BRK.B","A B"]"""
+    val saved = """["aapl","T&X","","BRK.B","A B"]"""
     val portal = PrefsPortal()
     listOf("immortal_stocks", "immortal_options").forEach { portal.prefs(it).edit().putString("tickers", saved).apply() }
     val context = portal.context

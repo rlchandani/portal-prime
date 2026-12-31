@@ -41,17 +41,17 @@ object CryptoConfig {
     return snapshot.read(raw)
   }
 
-  private fun decode(raw: String): List<Coin> =
-      runCatching {
-            val arr = JSONArray(raw)
-            (0 until arr.length()).map { i ->
-              val o = arr.getJSONObject(i)
-              Coin(o.optString("id", "").trim().lowercase(), o.optString("symbol", "").trim().uppercase())
-            }.filter { it.id.isNotBlank() }
-          }
-          .getOrDefault(DEFAULTS)
+  /** The defaults only when nothing at all can be read; an emptied list stays empty. */
+  private fun decode(raw: String): List<Coin> {
+    val read = SavedRows.read(raw, ::coin)
+    return if (read.damaged && read.rows.isEmpty()) DEFAULTS else read.rows.filter { it.id.isNotBlank() }
+  }
 
-  private fun save(context: Context, coins: List<Coin>) {
+  private fun coin(o: JSONObject): Coin? =
+      if (o.has("id")) Coin(o.optString("id", "").trim().lowercase(), o.optString("symbol", "").trim().uppercase()) else null
+
+  private fun save(context: Context, coins: List<Coin>, removal: Boolean = false) {
+    SavedRows.keepDamaged(prefs(context), KEY, "CryptoConfig", ::coin, removal)
     val arr = JSONArray()
     coins.forEach { c -> arr.put(JSONObject().put("id", c.id).put("symbol", c.symbol)) }
     prefs(context).edit().putString(KEY, arr.toString()).apply()
@@ -67,5 +67,9 @@ object CryptoConfig {
     save(context, current + Coin(clean, sym))
   }
 
-  fun remove(context: Context, id: String) = save(context, load(context).filterNot { it.id == id })
+  fun remove(context: Context, id: String) {
+    val coins = load(context)
+    val updated = coins.filterNot { it.id == id }
+    save(context, updated, removal = updated.size < coins.size)
+  }
 }

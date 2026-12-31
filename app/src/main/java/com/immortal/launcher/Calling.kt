@@ -10,7 +10,6 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.security.SecureRandom
@@ -34,7 +33,7 @@ internal object Calling {
   private val main = Handler(Looper.getMainLooper())
   private val random = SecureRandom()
   private val lock = Any()
-  private val mutableState = MutableStateFlow(CallState())
+  private val mutableState = CallNow.flow
   val state: StateFlow<CallState> = mutableState.asStateFlow()
   @Volatile private var app: Context? = null
   @Volatile private var lastAskMs = 0L
@@ -61,6 +60,7 @@ internal object Calling {
         ?.takeIf { it.to == selfId(ctx) && it.newcomer.deviceId != it.to }
         ?.let { dispatch(CallEvent.RemoteJoin(it.id, m.from, it.newcomer, now(), CallingConfig.load(ctx).groupsOn)) } }
     main.post { announce(c, ask = true) }
+    CallRinger.keepReady(c)
   }
 
   fun selfId(context: Context): String? = DinnerCall.selfId(context)
@@ -164,6 +164,7 @@ internal object Calling {
       before = mutableState.value.call?.people ?: 0
       val s = CallMachine.reduce(mutableState.value, event)
       mutableState.value = s.state
+      CallInProgress.follow(s.state)
       s
     }
     if (step.effects.isNotEmpty()) main.post { step.effects.forEach(::perform) }
@@ -239,7 +240,7 @@ internal object Calling {
         kind = kind, whoCanCall = config.who, quiet = quiet,
         quietMode = config.quiet, dropInsOn = config.dropInsOn,
         dropInFromCaller = DropInGrid.policyFor(config.dropIns, from),
-        busy = state.value.call?.id?.let { it != ringId } == true,
+        busy = CallPolicy.busy(state.value.call?.id, ringId) { RoutineScheduler.inCall(context) },
         autoAnswer = autoAnswer && !move, fromPhone = fromPhone, phonesAllowed = config.phonesOn, move = move))
   }
 

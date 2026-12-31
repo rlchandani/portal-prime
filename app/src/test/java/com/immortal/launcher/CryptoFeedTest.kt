@@ -62,6 +62,27 @@ class CryptoFeedTest {
   }
 
   @Test
+  fun `a coin without a price shows a dash, not zero`() {
+    for (price in listOf("", """, "current_price": null""")) {
+      val quote = CryptoFeed.parse("""[{"id": "bitcoin", "symbol": "btc"$price}]""", coins).single()
+      assertEquals("–", formatUsd(quote.usd))
+    }
+    assertEquals("a real zero", '$', formatUsd(0.0).first())
+  }
+
+  @Test
+  fun `gaps in the line are skipped, not drawn as zero`() {
+    fun spark(prices: String) = CryptoFeed.parse(
+        """[{"id": "bitcoin", "symbol": "btc", "current_price": 5.0, "sparkline_in_7d": {"price": [$prices]}}]""", coins)
+        .single().spark
+    assertEquals(listOf(4.0, 5.0, 6.0), spark("null, 4.0, null, 5.0, 6.0, null"))
+    assertTrue("one point is no line", spark("null, 4.0, null").isEmpty())
+    val long = spark((1..168).joinToString { if (it % 3 == 0) "null" else "$it.0" })
+    assertEquals(24, long.size)
+    assertEquals(listOf(1.0, 167.0), listOf(long.first(), long.last()))
+  }
+
+  @Test
   fun `coins absent from the response are dropped`() {
     val withUnknown = coins + CryptoConfig.Coin("not-a-coin", "XXX")
     val quotes = CryptoFeed.parse(sample, withUnknown)

@@ -186,6 +186,13 @@ object FeatureRegistry {
           stage = FeatureStage.EXPERIMENTAL,
           note = "Automated tests cover it; nobody has put a reminder off this way on a Portal yet.")
 
+  val TIMER_FAVOURITES =
+      FeatureStatus(
+          id = "timer_favourites",
+          title = "Timers you use often",
+          stage = FeatureStage.EXPERIMENTAL,
+          note = "Automated tests cover it; nobody has started a timer this way on a Portal yet.")
+
   val BRIEFING_DUE =
       FeatureStatus(
           id = "briefing_due",
@@ -203,6 +210,7 @@ object FeatureRegistry {
           TOMORROW_CARD,
           COUNTDOWN_CARD,
           REMINDER_LATER,
+          TIMER_FAVOURITES,
           QUESTION_CARD,
           BRIEFING_DUE)
 

@@ -1576,6 +1576,7 @@ object SettingsDomains {
           CalendarWeekSettings.domain,
           TomorrowCardSettings.domain,
           ReminderLaterSettings.domain,
+          TimerFavouritesSettings.domain,
           BriefingDueSettings.domain)
 
   /**
