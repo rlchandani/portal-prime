@@ -26,8 +26,8 @@ import org.json.JSONObject
  *
  * Privacy: tool results go to Jarvis's model, so a private reminder's title or id is NEVER in a
  * result — lists give a count, and completing one by its words (allowed only for its owner, alone
- * on their Home) answers without echoing it. "me" is the person whose own Home is showing now;
- * nobody recognised → "Who's this for?". Pure apart from its seams, so every rule is JVM-tested.
+ * on their Home) answers without echoing it. When several fit equally well nothing changes and it
+ * asks (`needs_which`). "me" is the person whose own Home is showing now; nobody recognised → "Who's this for?". Pure apart from its seams, so every rule is JVM-tested.
  */
 internal class HearthpaneReminders(
     private val who: () -> WhosThereUi,
@@ -133,11 +133,13 @@ internal class HearthpaneReminders(
     // The owner alone on their own Home may tick off their private ones by saying them.
     val privateOk = owner != null && !ui.hidePrivate
     val candidates = s.live.filter { r -> r.open && (!r.private || (privateOk && ReminderVisibility.belongsTo(r, owner!!, ui.people))) }
-    val target = when {
-      !id.isNullOrEmpty() -> candidates.firstOrNull { it.id == id && !it.private }
-      words.isNotEmpty() -> best(candidates, words, owner, ui)
+    val found = when {
+      !id.isNullOrEmpty() -> candidates.filter { it.id == id && !it.private }
+      words.isNotEmpty() -> matches(candidates, words, owner, ui)
       else -> return error("say which reminder: give its title or id")
-    } ?: return JSONObject().put("ok", false).put("message", "I couldn't find that reminder.")
+    }
+    if (found.size > 1) return askWhich(found, ui.people)
+    val target = found.firstOrNull() ?: return JSONObject().put("ok", false).put("message", "I couldn't find that reminder.")
     return when (setDone(target.id)) {
       is ReminderResult.Ok -> JSONObject().put("ok", true).put("message",
           if (target.private) "Done. Marked your private reminder complete." else "Done: ${target.title}.")
@@ -145,19 +147,64 @@ internal class HearthpaneReminders(
     }
   }
 
-  /** The candidate whose words best cover what was said; the person's own first on a tie. */
-  private fun best(candidates: List<Reminder>, said: String, owner: WhosTherePerson?, ui: WhosThereUi): Reminder? {
+  /**
+   * What was meant: the exact title, else the closest one. Among equals the person's own wins if it is the only one of
+   * theirs; otherwise all of them, their own first, to ask about.
+   */
+  private fun matches(candidates: List<Reminder>, said: String, owner: WhosTherePerson?, ui: WhosThereUi): List<Reminder> {
+    val title = plain(said)
     val want = words(said)
-    if (want.isEmpty()) return null
-    return candidates.map { r ->
-      val have = words(r.title)
-      val overlap = want.count { it in have }.toDouble() / maxOf(1, minOf(want.size, have.size))
-      val mine = owner != null && ReminderVisibility.belongsTo(r, owner, ui.people)
-      Triple(r, overlap, mine)
-    }.filter { it.second >= MATCH }
-        .sortedWith(compareByDescending<Triple<Reminder, Double, Boolean>> { it.second }.thenByDescending { it.third })
-        .firstOrNull()?.first
+    val equal = candidates.filter { title.isNotEmpty() && plain(it.title) == title }
+        .ifEmpty { closest(candidates, want) }.ifEmpty { privateOnes(candidates, want) }
+    val (own, others) = equal.partition { owner != null && ReminderVisibility.belongsTo(it, owner, ui.people) }
+    return if (own.size == 1) own else own.sortedWith(ReminderVisibility.order) + others.sortedWith(ReminderVisibility.order)
   }
+
+  private class Match(val reminder: Reminder, val overlap: Double, val shared: Int)
+
+  /** Those whose words best cover [want]; of two covered equally well, the one that shares more words. */
+  private fun closest(candidates: List<Reminder>, want: Set<String>): List<Reminder> {
+    if (want.isEmpty()) return emptyList()
+    val close = candidates.map { r ->
+      val have = words(r.title)
+      val shared = want.count { it in have }
+      Match(r, shared.toDouble() / maxOf(1, minOf(want.size, have.size)), shared)
+    }.filter { it.overlap >= MATCH }
+    val best = close.maxWithOrNull(compareBy<Match> { it.overlap }.thenBy { it.shared }) ?: return emptyList()
+    return close.filter { it.overlap == best.overlap && it.shared == best.shared }.map { it.reminder }
+  }
+
+  /** "The private one", the answer to [askWhich]'s "a private one". */
+  private fun privateOnes(candidates: List<Reminder>, want: Set<String>): List<Reminder> {
+    if (PRIVATE !in want) return emptyList()
+    val hidden = candidates.filter { it.private }
+    val rest = want - PRIVATE
+    return if (rest.isEmpty()) hidden else closest(hidden, rest)
+  }
+
+  /** Changes nothing. A private one is only counted: neither its title nor its id is in the reply. */
+  private fun askWhich(equal: List<Reminder>, people: List<WhosTherePerson>): JSONObject {
+    val (hidden, public) = equal.partition { it.private }
+    val named = public.take(MAX_NAMED)
+    val options = named.map { label(it, public, people) } + listOfNotNull(
+        when (hidden.size) { 0 -> null; 1 -> "a private one"; else -> "${hidden.size} private ones" },
+        (public.size - named.size).takeIf { it > 0 }?.let { "$it more" })
+    return JSONObject().put("ok", false).put("needs_which", true).put("reminders", JSONArray(named.map(::itemJson)))
+        .put("message", "Which reminder? There are ${HearthpaneLists.spoken(options)}. Ask the user, then call again with its id, " +
+            "or with the words the user says.")
+  }
+
+  /** The title; with its time when another has the same title, and with whom it is for when that is the same too. */
+  private fun label(r: Reminder, among: List<Reminder>, people: List<WhosTherePerson>): String {
+    val twins = among.filter { it.id != r.id && plain(it.title) == plain(r.title) }
+    if (twins.isEmpty()) return r.title
+    val time = r.dueMs?.let(::spokenWhen) ?: "with no time"
+    if (twins.none { it.dueMs == r.dueMs }) return "${r.title} ($time)"
+    val whom = if (r.household) "the household" else ReminderVisibility.ownerLabel(r, people)
+    return "${r.title} ($time, for $whom)"
+  }
+
+  private fun plain(text: String): String = text.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }.joinToString(" ")
 
   private fun words(text: String): Set<String> =
       text.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 1 && it !in STOP }.toSet()
@@ -219,12 +266,17 @@ internal class HearthpaneReminders(
     private const val MAX_TITLE = 120
     private const val MAX_NAME = 40
     private const val MAX_LIST = 10
+    /** Titles named when it asks which one. */
+    private const val MAX_NAMED = 3
     private const val MATCH = 0.6
+    private const val PRIVATE = "private"
     private const val DEFAULT_HOUR = 9
     private val WEEKDAYS = listOf("sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday")
     private val DATE = Regex("^(\\d{4})-(\\d{2})-(\\d{2})$")
     private val ME_WORDS = setOf("me", "myself", "i", "mine", "my")
     private val HOUSEHOLD_WORDS = setOf("household", "home", "everyone", "everybody", "family", "us", "all", "the household")
-    private val STOP = setOf("the", "to", "my", "a", "an", "and", "of", "for", "at", "on", "in", "up", "remind", "reminder", "me")
+    private val STOP = setOf("the", "to", "my", "a", "an", "and", "of", "for", "at", "on", "in", "up", "remind", "reminder", "me",
+        // Around the title in an answer or in "I'm done with …".
+        "yes", "yeah", "ok", "okay", "please", "one", "it", "that", "with", "done", "finished")
   }
 }

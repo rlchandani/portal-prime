@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher.jarvis
 
+import com.immortal.launcher.Reminder
 import com.immortal.launcher.ReminderDraft
 import com.immortal.launcher.ReminderFixtures
 import com.immortal.launcher.ReminderFixtures.NOW
@@ -14,6 +15,7 @@ import com.immortal.launcher.ReminderFixtures.clinic
 import com.immortal.launcher.ReminderFixtures.leela
 import com.immortal.launcher.ReminderFixtures.maya
 import com.immortal.launcher.ReminderFixtures.people
+import com.immortal.launcher.ReminderFixtures.reminder
 import com.immortal.launcher.ReminderFixtures.state
 import com.immortal.launcher.ReminderOps
 import com.immortal.launcher.ReminderResult
@@ -36,7 +38,7 @@ class HearthpaneRemindersTest {
   private val tool = HearthpaneReminders(
       who = { ui }, state = { s },
       add = { d -> added += d; ReminderOps.add(s, "rjarvis${added.size}", d, "Jarvis", "kitchen", NOW).also { if (it is ReminderResult.Ok) s = it.state } },
-      setDone = { id -> completed += id; ReminderOps.setDone(s, id, true, "kitchen", NOW) },
+      setDone = { id -> completed += id; ReminderOps.setDone(s, id, true, "kitchen", NOW).also { if (it is ReminderResult.Ok) s = it.state } },
       now = { NOW }, zone = { ReminderFixtures.zone })
 
   private fun call(vararg kv: Pair<String, Any>) = tool.invoke(JSONObject().apply { kv.forEach { (k, v) -> put(k, v) } }.toString())
@@ -132,6 +134,140 @@ class HearthpaneRemindersTest {
     mayaAlone()
     assertFalse(call("action" to "complete", "id" to clinic.id).getBoolean("ok"))
     assertTrue(call("action" to "complete").has("error"))
+  }
+
+  // ----- which one is meant
+
+  private fun open(vararg r: Reminder) { s = ReminderState(r.associateBy { it.id }) }
+  private fun done(title: String) = call("action" to "complete", "title" to title)
+  private fun ids(r: JSONObject): List<String> = r.getJSONArray("reminders").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("id") } }
+  private fun asks(title: String): JSONObject {
+    val before = s
+    val finished = completed.size
+    val r = done(title)
+    assertTrue(r.toString(), r.getBoolean("needs_which"))
+    assertFalse(r.getBoolean("ok"))
+    assertEquals("nothing is ticked off", finished, completed.size)
+    assertEquals(before, s)
+    return r
+  }
+
+  private val dentist = reminder("rdentist1", "Call dentist")
+  private val school = reminder("rschool01", "Call school")
+
+  @Test fun twoEqualMatchesAskAndTheAnswerThenWorks() {
+    open(dentist, school)
+    for (said in listOf("call", "Done with the call")) {
+      val r = asks(said)
+      assertTrue(r.toString(), r.getString("message").contains("Call dentist and Call school"))
+      assertEquals(listOf(dentist.id, school.id), ids(r))
+    }
+    assertEquals("Done: Call dentist.", done("Yes, the dentist").getString("message"))
+    assertEquals(listOf(dentist.id), completed)
+    assertTrue("only one is left", done("call").getBoolean("ok"))
+    assertEquals(listOf(dentist.id, school.id), completed)
+  }
+
+  @Test fun theAnswerMayAlsoBeAnId() {
+    open(dentist, school)
+    val asked = ids(done("call"))
+    assertTrue(call("action" to "complete", "id" to asked[1]).getBoolean("ok"))
+    assertEquals(listOf(school.id), completed)
+  }
+
+  @Test fun theExactTitleWinsOverALongerOne() {
+    open(reminder("rlonger01", "Call dentist about school"), dentist)
+    assertTrue(done("call dentist!").getBoolean("ok"))
+    assertEquals(listOf(dentist.id), completed)
+    // Also when it has nothing but small words in it.
+    open(reminder("rsmall001", "Up and at it"), school)
+    assertTrue(done("up and at it").getBoolean("ok"))
+    assertEquals("rsmall001", completed.last())
+  }
+
+  @Test fun theTitleWithMoreOfTheWordsIsTheBetterMatch() {
+    open(reminder("rbill0002", "Pay bill"), reminder("rbill0003", "Pay electricity bill"))
+    assertTrue(done("paying: pay the electricity bill").getBoolean("ok"))
+    assertEquals(listOf("rbill0003"), completed)
+  }
+
+  @Test fun thePersonsOwnWinsOnlyWhenItIsTheOnlyOne() {
+    mayaAlone()
+    val own = reminder("rown00001", "Call garage", maya)
+    open(school, own)
+    assertTrue(done("call").getBoolean("ok"))
+    assertEquals(listOf(own.id), completed)
+    open(school, own, reminder("rown00002", "Call bank", maya))
+    val r = asks("call")
+    assertEquals("their own first", school.id, ids(r).last())
+    // Nobody recognised: nobody's own.
+    ui = WhosThereUi(people = people)
+    open(school, own)
+    asks("call")
+  }
+
+  @Test fun atMostThreeTitlesAreNamed() {
+    open(dentist, school, reminder("rgarage01", "Call garage"), reminder("rbank0001", "Call bank"), reminder("rplumber1", "Call plumber"))
+    val r = asks("call")
+    assertEquals(3, ids(r).size)
+    assertTrue(r.toString(), r.getString("message").contains("and 2 more"))
+  }
+
+  @Test fun theSameTitleTwiceIsToldApartByItsTimeOrPerson() {
+    open(reminder("rpills001", "Take pills", due = NOW + 3_600_000), reminder("rpills002", "Take pills", due = NOW + 24 * 3_600_000),
+        reminder("rpills003", "take pills"))
+    val r = asks("take pills")
+    assertTrue(r.toString(), r.getString("message").contains("Take pills (at 11 am today), Take pills (tomorrow at 10 am) and take pills (with no time)"))
+    open(reminder("rpills001", "Take pills", arjun), reminder("rpills002", "Take pills", leela))
+    val who = asks("pills")
+    assertTrue(who.toString(), who.getString("message").contains("for Arjun"))
+    assertTrue(who.toString(), who.getString("message").contains("for Leela"))
+  }
+
+  @Test fun aPrivateOneIsOfferedWithoutItsTitleOrId() {
+    mayaAlone()
+    open(clinic, reminder("rown00001", "Call garage", maya), school)
+    val r = asks("call")
+    assertTrue(r.toString(), r.getString("message").contains("a private one"))
+    assertFalse(r.toString().contains("Rao"))
+    assertFalse(r.toString().contains(clinic.id))
+    val answer = done("the private one")
+    assertTrue(answer.toString(), answer.getBoolean("ok"))
+    assertFalse(answer.toString().contains("Rao"))
+    assertEquals(listOf(clinic.id), completed)
+  }
+
+  @Test fun twoPrivateOnesAreOnlyCounted() {
+    mayaAlone()
+    open(clinic, reminder("rbank0001", "Call bank", maya, private = true))
+    val r = asks("call")
+    assertTrue(r.toString(), r.getString("message").contains("2 private ones"))
+    assertEquals(emptyList<String>(), ids(r))
+    for (secret in listOf("Rao", "bank", "Bank", clinic.id, "rbank0001")) assertFalse(secret, r.toString().contains(secret))
+    asks("private")
+    assertTrue(done("the private call to the bank").getBoolean("ok"))
+    assertEquals(listOf("rbank0001"), completed)
+  }
+
+  @Test fun aPrivateOneIsNotEvenOfferedWhenOthersAreNear() {
+    mayaWithOthers()
+    open(clinic, dentist, school)
+    val r = asks("call")
+    assertFalse(r.toString().contains("private"))
+    val named = done("the private one")
+    assertFalse(named.getBoolean("ok"))
+    assertFalse(named.has("needs_which"))
+    assertTrue(completed.isEmpty())
+  }
+
+  @Test fun nothingLikeItIsStillNotFound() {
+    open(dentist, school)
+    for (said in listOf("water the plants", "the", "?!")) {
+      val r = done(said)
+      assertFalse(r.getBoolean("ok"))
+      assertFalse(r.has("needs_which"))
+    }
+    assertTrue(completed.isEmpty())
   }
 
   @Test fun toolsDispatchReachesTheRemindersSeam() {
