@@ -31,8 +31,8 @@ internal object CcHomeRoute {
         CcPolicy.readOnly(e, s) -> refused += Refusal(item, kids = true)
         call.guard != CcGuard.NONE && s.kids -> refused += Refusal(item, kids = true)
         CcPolicy.keptFromKids(e, call, s, entities, scenesSeen) -> refused += Refusal(item, kids = true)
-        !item.named && CcUnclear.waitsUnnamed(e, call) && s.kids && s.kidsHideGarage -> refused += Refusal(item, kids = true)
-        !item.named && CcUnclear.waitsUnnamed(e, call) && s.askGarage -> confirm += item
+        !item.named && CcUnclear.waitsUnnamed(e, call, entities) && s.kids && s.kidsHideGarage -> refused += Refusal(item, kids = true)
+        !item.named && CcUnclear.waitsUnnamed(e, call, entities) && s.askGarage -> confirm += item
         CcPolicy.ask(e, call, s, if (CcPolicy.remembers(e, call)) scenesSeen() else emptySet(), entities) == CcPolicy.Ask.NONE -> run += item
         else -> confirm += item
       }

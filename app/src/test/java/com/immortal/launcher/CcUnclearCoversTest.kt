@@ -151,6 +151,9 @@ class CcUnclearCoversTest {
     assertEquals("called by its name", listOf(porch, blind), split(true, full).run.map { it.entity })
     val stop = CcHomeItem(porch, CcCalls.coverStop(porch), null, named = false)
     assertEquals(listOf(stop), CcHomeRoute.split(listOf(stop), full, house) { emptySet() }.run)
+    val meant = CcHomeItem(all, CcCalls.coverOpen(all), null, named = false)
+    assertEquals("the yes was to the group by its name", listOf(meant),
+        CcHomeRoute.split(listOf(meant), full, house) { setOf(requireNotNull(yes(all))) }.confirm)
     val group = CcHomeItem(all, CcCalls.coverOpen(all), null)
     assertEquals(listOf(group), CcHomeRoute.split(listOf(group), full, house) { emptySet() }.confirm)
     assertEquals(listOf(group), CcHomeRoute.split(listOf(group), full, house) { setOf(requireNotNull(yes(all))) }.run)

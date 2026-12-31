@@ -73,9 +73,12 @@ internal object CcUnclear {
     return "Home Assistant doesn't say whether $said." + if (once && yes(e, entities) != null) " It asks only once." else ""
   }
 
-  /** Somebody who said "open the blinds" didn't name [e], so nobody knows it is meant: it waits for a tap. */
-  fun waitsUnnamed(e: CcEntity, call: CcCall): Boolean =
-      call.domain == "cover" && call.guard == CcGuard.NONE && call.service != "stop_cover" && cover(e)
+  /**
+   * Somebody who said "open the blinds" didn't name [e], so nobody knows it is meant: it waits for a tap, and so does a
+   * group with such a cover, whatever was agreed to when it was named.
+   */
+  fun waitsUnnamed(e: CcEntity, call: CcCall, entities: Map<String, CcEntity>): Boolean =
+      call.domain == "cover" && call.guard == CcGuard.NONE && call.service != "stop_cover" && (cover(e) || covers(e, entities).isNotEmpty())
 
   private const val PREFIX = "unclear:"
   private const val NAMED = 3

@@ -160,16 +160,17 @@ internal class CcUi(val context: Context, private val navState: MutableState<CcN
     if (CcPolicy.keptFromKids(e, call, s.settings, s.sceneMembers) { ControlCenterConfig.scenesSeen(context) }) return
     val rule = CcPolicy.ask(e, call, s.settings, ControlCenterConfig.scenesSeen(context), s.sceneMembers)
     // Its own tile wouldn't ask, but nobody named it ([CcHomeRoute.split]).
-    val ask = if (rule == CcPolicy.Ask.NONE && s.settings.askGarage && CcUnclear.waitsUnnamed(e, call)) CcPolicy.Ask.CAMERA_CONFIRM else rule
-    if (ask != CcPolicy.Ask.NONE) askModal(e, call, ask, s)
+    val ask = if (rule == CcPolicy.Ask.NONE && s.settings.askGarage && CcUnclear.waitsUnnamed(e, call, s.sceneMembers)) CcPolicy.Ask.CAMERA_CONFIRM else rule
+    // Agreed to already, so "It asks only once" would be wrong here.
+    if (ask != CcPolicy.Ask.NONE) askModal(e, call, ask, s, once = rule != CcPolicy.Ask.NONE)
   }
 
-  private fun askModal(e: CcEntity, call: CcCall, ask: CcPolicy.Ask, s: CcUiState) {
+  private fun askModal(e: CcEntity, call: CcCall, ask: CcPolicy.Ask, s: CcUiState, once: Boolean = true) {
     when (ask) {
       CcPolicy.Ask.NONE -> Unit
       CcPolicy.Ask.CONFIRM -> modal(confirmFor(e, call))
       CcPolicy.Ask.CAMERA_CONFIRM -> cameraNear(e, s).let { cam ->
-        modal(CcModal.Garage(e.id, call, cam, CcModalLogic.openingWords(e, call, cam != null, s.sceneMembers, once = !s.settings.kids),
+        modal(CcModal.Garage(e.id, call, cam, CcModalLogic.openingWords(e, call, cam != null, s.sceneMembers, once = once && !s.settings.kids),
             CcUnclear.asked(e, s.sceneMembers)))
       }
       CcPolicy.Ask.PIN -> modal(CcModal.Pin(e.id, CcAlarmMode.entries.firstOrNull { it.service == call.service }, "Disarm",
