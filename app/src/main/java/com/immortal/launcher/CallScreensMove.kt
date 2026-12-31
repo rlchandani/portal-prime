@@ -120,9 +120,11 @@ internal fun CallMovedScreen(ended: EndedCall, onDone: () -> Unit) {
       Text(copy.title, color = Color.White, fontSize = if (layout.compact) 48.sp else 60.sp, fontWeight = FontWeight.Bold,
           textAlign = TextAlign.Center)
       Text(copy.body, color = Color.White.copy(alpha = 0.75f), fontSize = if (layout.compact) 24.sp else 28.sp, textAlign = TextAlign.Center)
-      Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+      Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally)) {
         if (canPull) CallPill(if (asked) "Asking ${ended.movedTo?.name}…" else CallingCopy.MOVE_BACK,
-            { if (Calling.pullBack(context)) asked = true else onDone() }, icon = "arrowL", style = CallButtonStyle.OK,
+            { if (Calling.pullBack(context)) asked = true else onDone() },
+            // Measured after "Done": a long phone name ends in "…" instead of squeezing that button.
+            Modifier.weight(1f, fill = false), icon = "arrowL", style = CallButtonStyle.OK,
             size = if (layout.compact) CallButtonSize.MD else CallButtonSize.LG, enabled = !asked,
             // "Asking Sam…" can be much shorter: "Done" would slide to where the finger has just been, and close the page.
             roomFor = CallingCopy.MOVE_BACK)

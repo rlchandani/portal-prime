@@ -84,6 +84,7 @@ class CallMessageDeleteAskTest {
   @Test fun moveItBackKeepsItsWidthWhileItAsks() {
     val button = source("CallScreensMove.kt").substringAfter("if (canPull) CallPill(").substringBefore("CallPill(\"Done\"")
     assertTrue(button, "\"Asking " in button && "roomFor = CallingCopy.MOVE_BACK" in button)
+    assertTrue("a long name gives way, not Done", "Modifier.weight(1f, fill = false)" in button)
   }
 
   private fun source(name: String) = File("src/main/java/com/immortal/launcher/$name").readText()
