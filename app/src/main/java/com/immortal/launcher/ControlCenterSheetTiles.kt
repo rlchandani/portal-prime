@@ -49,7 +49,7 @@ internal fun CcTileGrid(ui: CcUi, slice: CcRoomSlice) {
             key(e.id) {
               val kind = CcKind.of(e)
               CcDeviceTile(ui, e, pending = e.id in slice.pending, enabled = slice.canControl && !e.unavailable, done = e.id in slice.done,
-                  stale = slice.stale, guarded = guarded(kind, slice), now = if (kind == CcKind.GARAGE) slice.minuteNow else 0L,
+                  stale = slice.stale, guarded = guarded(CcPolicy.controlKind(e), slice), now = if (kind == CcKind.GARAGE) slice.minuteNow else 0L,
                   modifier = Modifier.weight(1f))
             }
           }
@@ -126,6 +126,7 @@ private fun tileColors(e: CcEntity, tone: CcTileTone): Pair<Color, Color> {
 }
 
 internal fun tileIcon(e: CcEntity): String = when (CcKind.of(e)) {
+  CcKind.COVER -> if (CcPolicy.houseOpening(e)) "door" else CcIcons.forKind(CcKind.COVER)
   CcKind.LOCK -> if (e.state == "locked") "lock" else "unlock"
   CcKind.MEDIA -> if (e.deviceClass == "speaker" || "speaker" in e.id) "speaker" else "tv"
   CcKind.APPLIANCE -> when {

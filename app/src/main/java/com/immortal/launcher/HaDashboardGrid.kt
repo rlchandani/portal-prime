@@ -34,6 +34,18 @@ object HaDashboardGrid {
     return Packing(placements, rows)
   }
 
+  /**
+   * [spans] packed as [pack] does, then one more 1×1 cell that always comes last: right of the last
+   * row's tiles, or on a row of its own. Packed like the others it could fill a hole near the top.
+   */
+  fun packWithEnd(spans: List<HaDashboardModel.Span>, columns: Int): Packing {
+    val packed = pack(spans, columns)
+    val lastRow = packed.rowCount - 1
+    val used = packed.placements.filter { it.row + it.rows > lastRow }.maxOfOrNull { it.col + it.cols } ?: columns
+    val end = if (used < columns) Placement(lastRow, used, 1, 1) else Placement(packed.rowCount, 0, 1, 1)
+    return Packing(packed.placements + end, maxOf(packed.rowCount, end.row + 1))
+  }
+
   private fun firstFit(taken: Set<Pair<Int, Int>>, columns: Int, w: Int, h: Int): Pair<Int, Int> =
       generateSequence(0) { it + 1 }
           .flatMap { r -> (0..columns - w).asSequence().map { c -> r to c } }

@@ -150,10 +150,17 @@ internal object CcCalls {
   /** Scenes and scripts stay in HA; the Portal only fires them. */
   fun run(e: CcEntity) = CcCall(e.domain, "turn_on", e.id, label = e.name)
 
-  /** Snapshot the members first so the whole scene can be undone (`scene.create`). */
-  fun snapshot(members: List<String>): CcCall? = members.takeIf { it.isNotEmpty() }?.let {
+  /**
+   * Snapshot the members first so the scene can be undone (`scene.create`). Undo asks nothing, and an Undo still on
+   * screen from a lamp runs it too, so covers, locks, the water, the alarm and groups that may hold one are left out.
+   * Null when nothing else is in the scene.
+   */
+  fun snapshot(members: List<String>): CcCall? = members.filterNot(::neverUndone).takeIf { it.isNotEmpty() }?.let {
     CcCall("scene", "create", null, mapOf("scene_id" to UNDO_SCENE, "snapshot_entities" to it))
   }
+
+  private fun neverUndone(id: String) = id.substringBefore('.') in NEVER_UNDONE || CcPolicy.valveSwitch(CcEntity(id, ""))
+
   fun undoScene() = CcCall("scene", "turn_on", "scene.$UNDO_SCENE", label = "Undone")
 
   fun alarm(e: CcEntity, mode: CcAlarmMode, code: String?): CcCall = CcCall("alarm_control_panel", mode.service, e.id,
@@ -167,7 +174,7 @@ internal object CcCalls {
     "light" -> if (!before.isOn) lightPower(before, false)
     else before.brightnessPct?.let { brightness(before, it) } ?: lightPower(before, true)
     "switch", "fan", "input_boolean" -> if (call.service == "set_percentage") before.percentage?.let { fanSpeed(before, it) } else power(before, before.isOn)
-    "cover" -> if (CcKind.of(before) == CcKind.GARAGE) null else before.position?.let { coverPosition(before, it) }
+    "cover" -> if (CcPolicy.houseOpening(before)) null else before.position?.let { coverPosition(before, it) }
     "climate" -> if (call.service == "set_temperature") before.targetTemp?.let { temperature(before, it) } else hvacMode(before, before.state)
     "media_player" -> if (call.service == "volume_set") before.volume?.let { mediaVolume(before, it) } else null
     else -> null
@@ -176,6 +183,7 @@ internal object CcCalls {
   private fun format(t: Double) = if (t % 1.0 == 0.0) t.toInt().toString() else "%.1f".format(t)
 
   const val UNDO_SCENE = "hearthpane_undo"
+  private val NEVER_UNDONE = setOf("cover", "lock", "valve", "alarm_control_panel", "group")
 }
 
 internal enum class CcAlarmMode(val service: String, val label: String, val feature: Int) {
@@ -196,16 +204,41 @@ internal enum class CcAlarmMode(val service: String, val label: String, val feat
 internal object CcPolicy {
   enum class Ask { NONE, CONFIRM, CAMERA_CONFIRM, PIN }
 
-  fun ask(e: CcEntity, call: CcCall, s: ControlCenterConfig.Settings, scenesSeen: Set<String> = emptySet()): Ask = when {
+  /**
+   * Whether [e] is a cover that lets people into the house: a garage, a gate or a motor-driven door, and one Home
+   * Assistant gave no class but somebody called a garage ("Garagentor" too) or a gate. The one such rule: Control
+   * Center, the phone page, remote actions and the Home Assistant page ([HaDashboardGuard]) all go by it. Blinds,
+   * shades, curtains, shutters and windows never are, whatever they are called. Without a class only a name that says
+   * so ("Garage window blind") is let off; in doubt it is a door.
+   */
+  fun houseOpening(e: CcEntity): Boolean {
+    if (e.domain != "cover") return false
+    val cls = e.deviceClass
+    if (!cls.isNullOrEmpty()) return cls in HOUSE_OPENING_CLASSES
+    val texts = listOf(e.id, e.name).map { it.lowercase() }
+    fun says(text: String, words: Set<String>) = text.split(NON_LETTERS).any { it.removeSuffix("s") in words }
+    val door = texts.any { says(it, DOOR_WORDS) }
+    // Each by itself: a door's id isn't undone by a name like "Blind", nor the other way round.
+    return texts.any { ("garage" in it || says(it, GATE_WORDS)) && (door || !says(it, WINDOW_COVERINGS)) }
+  }
+
+  /** The kind whose rules and control page [e] gets: every [houseOpening] is treated as the garage. */
+  fun controlKind(e: CcEntity): CcKind = if (houseOpening(e)) CcKind.GARAGE else CcKind.of(e)
+
+  /** [entities] is where a scene's members are looked up ([CcUiState.sceneMembers]); a cover it lacks may be a door. */
+  fun ask(e: CcEntity, call: CcCall, s: ControlCenterConfig.Settings, scenesSeen: Set<String> = emptySet(),
+          entities: Map<String, CcEntity> = emptyMap()): Ask = when {
     // Unlocking the car and opening its frunk, trunk or charge port always ask, whatever the house settings say.
     call.guard == CcGuard.CONFIRM -> Ask.CONFIRM
     call.domain == "lock" && call.service == "unlock" -> if (s.askUnlock) Ask.CONFIRM else Ask.NONE
-    call.domain == "cover" && CcKind.of(e) == CcKind.GARAGE && call.service != "stop_cover" -> if (s.askGarage) Ask.CAMERA_CONFIRM else Ask.NONE
+    // The car's trunk and charge port are doors to Home Assistant too; closing them ([CcGuard.VEHICLE]) never asks.
+    call.domain == "cover" && call.guard == CcGuard.NONE && houseOpening(e) && call.service != "stop_cover" ->
+      if (s.askGarage) Ask.CAMERA_CONFIRM else Ask.NONE
     // A water main wired as a switch is the valve everywhere else (kids mode, Security, alerts, voice).
     call.domain == "valve" || call.domain == "switch" && valveSwitch(e) -> if (s.askValve) Ask.CONFIRM else Ask.NONE
     call.domain == "alarm_control_panel" -> if (call.service == "alarm_disarm" || e.attrs["code_arm_required"] == true && e.codeFormat != null) Ask.PIN else Ask.NONE
     // A scene/script that arms, unlocks or opens something is a security action in disguise: it always asks.
-    (call.domain == "scene" || call.domain == "script") && sensitive(e) -> Ask.CONFIRM
+    (call.domain == "scene" || call.domain == "script") && sensitive(e, entities) -> Ask.CONFIRM
     call.domain == "scene" && call.service == "turn_on" && s.askScenes && e.id !in scenesSeen && e.members.size >= WHOLE_HOUSE -> Ask.CONFIRM
     else -> Ask.NONE
   }
@@ -215,20 +248,21 @@ internal object CcPolicy {
    * null when [call] may go now, else why not. Hidden and read-only things never send; anything
    * that asks first sends only when [confirmed] (the household answered the modal or the PIN pad).
    * Sliders and dials send unconfirmed, so a future ask rule covers them too.
-   * [scenesSeen] is read only for scene calls (it touches preferences).
+   * [scenesSeen] is read only for scene calls (it touches preferences); [entities] as in [ask].
    */
-  fun refusal(e: CcEntity?, call: CcCall, s: ControlCenterConfig.Settings, confirmed: Boolean, scenesSeen: () -> Set<String>): String? {
+  fun refusal(e: CcEntity?, call: CcCall, s: ControlCenterConfig.Settings, confirmed: Boolean,
+              entities: Map<String, CcEntity> = emptyMap(), scenesSeen: () -> Set<String>): String? {
     if (call.guard != CcGuard.NONE && s.kids) return "kids mode · car is look only"
     if (e == null) return if (confirmed || call.domain !in ASKING_DOMAINS && call.guard != CcGuard.CONFIRM) null else "unknown ${call.domain} entity"
     if (hidden(e, s)) return "hidden on this Portal"
     if (readOnly(e, s)) return "read-only on this Portal"
     if (confirmed) return null
-    val ask = ask(e, call, s, if (call.domain == "scene") scenesSeen() else emptySet())
+    val ask = ask(e, call, s, if (call.domain == "scene") scenesSeen() else emptySet(), entities)
     return if (ask == Ask.NONE) null else "needs ${ask.name.lowercase()} first"
   }
 
   /** Hidden from this Portal entirely while in kids mode. */
-  fun hidden(e: CcEntity, s: ControlCenterConfig.Settings): Boolean = s.kids && hiddenKind(CcKind.of(e), e, s)
+  fun hidden(e: CcEntity, s: ControlCenterConfig.Settings): Boolean = s.kids && hiddenKind(controlKind(e), e, s)
 
   fun hiddenKind(kind: CcKind, e: CcEntity?, s: ControlCenterConfig.Settings): Boolean = when (kind) {
     CcKind.LOCK -> s.kidsHideLocks
@@ -240,7 +274,7 @@ internal object CcPolicy {
   }
 
   /** A switch that drives the water main (named like one), handled as the valve. */
-  private fun valveSwitch(e: CcEntity): Boolean = e.id.startsWith("switch.") && VALVE_HINTS.any { it in e.id }
+  fun valveSwitch(e: CcEntity): Boolean = e.id.startsWith("switch.") && VALVE_HINTS.any { it in e.id }
 
   /** Thermostats shown but not adjustable in kids mode when the parent chose so. */
   fun readOnly(e: CcEntity, s: ControlCenterConfig.Settings): Boolean = s.kids && e.domain == "climate" && s.kidsLockThermostat
@@ -253,18 +287,29 @@ internal object CcPolicy {
     else -> false
   }
 
-  /** Names that mark a scene/script as touching security (alarm, locks, garage, doors, water). */
-  fun sensitive(e: CcEntity): Boolean {
+  /**
+   * Names or members that mark a scene/script as touching security (alarm, locks, garage, doors, water). A cover among
+   * the members is judged by [houseOpening], as [entities] has it; one that isn't there could be a door, and a group
+   * could hold one, so those count too (as on the Home Assistant page). An id that starts with "garage" always counts.
+   */
+  fun sensitive(e: CcEntity, entities: Map<String, CcEntity> = emptyMap()): Boolean {
     val words = "${e.id} ${e.name}".lowercase().split(NON_LETTERS).toSet()
-    return words.any { it in SENSITIVE_WORDS } || e.members.any { m -> SENSITIVE_DOMAINS.any { m.startsWith(it) } }
+    return words.any { it in SENSITIVE_WORDS } || e.members.any { m ->
+      SENSITIVE_PREFIXES.any { m.startsWith(it) } || m.startsWith("cover.") && entities[m]?.let(::houseOpening) != false
+    }
   }
 
   /** Domains [ask] can stop: a call into one of these for an entity we don't know needs a confirmation. */
   private val ASKING_DOMAINS = setOf("lock", "cover", "valve", "alarm_control_panel", "scene", "script")
+  private val HOUSE_OPENING_CLASSES = setOf("garage", "gate", "door")
+  /** Not "shutter": a garage door can be one. */
+  private val WINDOW_COVERINGS = setOf("blind", "shade", "curtain", "awning")
+  private val GATE_WORDS = setOf("gate")
+  private val DOOR_WORDS = GATE_WORDS + setOf("door", "tor", "garagentor", "roller")
   private val NON_LETTERS = Regex("[^a-z]+")
   private val SENSITIVE_WORDS = setOf("arm", "arming", "armed", "disarm", "alarm", "lock", "unlock", "garage", "gate", "valve",
       "security", "away")
-  private val SENSITIVE_DOMAINS = listOf("lock.", "alarm_control_panel.", "valve.", "cover.garage")
+  private val SENSITIVE_PREFIXES = listOf("lock.", "alarm_control_panel.", "valve.", "group.", "cover.garage")
 
   /** A scene touching this many entities is "whole house" and gets a first-run preview. */
   const val WHOLE_HOUSE = 6

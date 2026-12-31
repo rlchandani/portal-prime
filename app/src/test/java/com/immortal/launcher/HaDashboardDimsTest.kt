@@ -39,4 +39,15 @@ class HaDashboardDimsTest {
     assertEquals(54, HaDashboardDims.LARGE.title)
     all.forEach { assertTrue(it.small >= 16) }
   }
+
+  @Test fun `the side column scrolls only when the scenes don't fit, and cuts a row in half`() {
+    val plus = HaDashboardDims.LARGE
+    listOf(0, 1, 6).forEach { assertEquals(null, plus.sideSceneCap(it)) }
+    assertEquals(3 * (76 + 12) + 38, plus.sideSceneCap(7)) // three whole rows and half of the fourth
+    assertEquals(plus.sideSceneCap(7), plus.sideSceneCap(40)) // more scenes never push the rooms away
+    val mini = HaDashboardDims.COMPACT_LANDSCAPE
+    assertEquals(null, mini.sideSceneCap(4))
+    listOf(5, 6, 7).forEach { assertEquals(2 * (64 + 12) + 32, mini.sideSceneCap(it)) }
+    assertEquals(null, HaDashboardDims.COMPACT_PORTRAIT.sideSceneCap(40)) // upright: a sideways strip
+  }
 }
