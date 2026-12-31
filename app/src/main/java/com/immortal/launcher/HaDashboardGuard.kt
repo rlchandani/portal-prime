@@ -258,12 +258,13 @@ internal object HaDashboardGuard {
 
   /**
    * "This also opens or closes Porch and Side and controls the water." Each verb is said once, with everything it is
-   * about. Home Assistant doesn't tell which way.
+   * about: locks first and all of them, then doors. Home Assistant doesn't tell which way.
    */
   private fun touches(asking: List<HaDashboardApi.Detail>): String {
-    val all = asking.map(::moved).distinct()
-    val more = all.size - NAMED
-    val said = all.take(NAMED).groupBy({ it.first }, { it.second }).map { (verb, names) ->
+    val all = asking.map(::moved).distinct().sortedBy { (verb, _) -> FIRST.indexOf(verb).let { if (it < 0) FIRST.size else it } }
+    val named = maxOf(NAMED, all.count { it.first == LOCKS })
+    val more = all.size - named
+    val said = all.take(named).groupBy({ it.first }, { it.second }).map { (verb, names) ->
       listOfNotNull(verb, names.filterNotNull().takeIf { it.isNotEmpty() }?.let { if (more > 0) it.joinToString(", ") else joinAnd(it) }).joinToString(" ")
     }
     return if (more > 0) "This also ${said.joinToString(", ")} and $more more." else "This also ${said.joinToString(" and ")}."
@@ -276,8 +277,8 @@ internal object HaDashboardGuard {
   private fun moved(d: HaDashboardApi.Detail): Pair<String, String?> {
     val drives = CcPolicy.plainOpening(entity(d))
     return when {
-      drives == CcKind.GARAGE || drives == null && d.domain == "cover" -> "opens or closes" to d.friendlyName
-      drives == CcKind.LOCK || drives == null && d.domain == "lock" -> "locks or unlocks" to d.friendlyName
+      drives == CcKind.GARAGE || drives == null && d.domain == "cover" -> OPENS to d.friendlyName
+      drives == CcKind.LOCK || drives == null && d.domain == "lock" -> LOCKS to d.friendlyName
       drives == CcKind.VALVE || drives == null && d.domain == "valve" -> "controls the water" to null
       drives == null && d.domain == "alarm_control_panel" -> "changes the alarm" to null
       else -> "changes" to d.friendlyName
@@ -343,6 +344,10 @@ internal object HaDashboardGuard {
   private val BUTTONS = setOf("button", "input_button")
   /** So many things are named in a scene's question. */
   private const val NAMED = 3
+  private const val LOCKS = "locks or unlocks"
+  private const val OPENS = "opens or closes"
+  /** What must not end up in "and 1 more". */
+  private val FIRST = listOf(LOCKS, OPENS)
   /** Whole words, with "_" between words as in ids: never "card" or "cargo". */
   private val CAR_WORDS = Regex("(?<![a-z0-9])(car|vehicle|tesla|model[ _-]?[3ysx])(?![a-z0-9])")
   private val CAR_SWITCHES = listOf(Regex("(?<![a-z])sentry(?![a-z])") to CcCarRole.SENTRY,

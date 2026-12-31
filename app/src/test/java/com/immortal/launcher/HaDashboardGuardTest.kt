@@ -418,9 +418,13 @@ class HaDashboardGuardTest {
     assertEquals("This also opens or closes A and B.", about("cover.a", "cover.b"))
     assertEquals("This also opens or closes A, B and C.", about("cover.a", "cover.b", "cover.c"))
     assertEquals("This also opens or closes A, B, C and 1 more.", about("cover.a", "cover.b", "cover.c", "cover.d"))
-    assertEquals("This also opens or closes A and B and locks or unlocks Front door.", about("cover.a", "lock.front", "cover.b"))
+    assertEquals("This also locks or unlocks Front door and opens or closes A and B.", about("cover.a", "lock.front", "cover.b"))
     assertEquals("This also locks or unlocks Front door, opens or closes A, B and 2 more.",
         about("lock.front", "cover.a", "cover.b", "cover.c", "cover.d"))
+    assertEquals("a lock is never one of the others", "This also locks or unlocks Front door, opens or closes A, B and 3 more.",
+        about("alarm_control_panel.home", "cover.a", "cover.b", "cover.c", "cover.d", "lock.front"))
+    assertEquals("This also locks or unlocks Front door, B, C, D and 1 more.",
+        about("cover.a", "lock.front", "lock.b", "lock.c", "lock.d"))
   }
 
   @Test fun `a scene with a cover outside every room asks, a known blind does not`() {
