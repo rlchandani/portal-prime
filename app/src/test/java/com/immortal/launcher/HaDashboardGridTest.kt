@@ -65,4 +65,27 @@ class HaDashboardGridTest {
     pts.forEach { assert(it.second in 0f..60f) }
     assertEquals(emptyList<Pair<Float, Float>>(), HaSpark.points(listOf(1f), 10f, 10f))
   }
+
+  @Test fun `the end tile follows the last tile and leaves the others where they were`() {
+    // Portal+: twelve small tiles fill three rows, so it starts a fourth.
+    val twelve = List(12) { Span(1, 1) }
+    val full = HaDashboardGrid.packWithEnd(twelve, columns = 4)
+    assertEquals(HaDashboardGrid.pack(twelve, columns = 4).placements, full.placements.dropLast(1))
+    assertEquals(Placement(3, 0, 1, 1), full.placements.last())
+    assertEquals(4, full.rowCount)
+    // Room left in the last row: it goes there and adds no row.
+    val eleven = HaDashboardGrid.packWithEnd(List(11) { Span(1, 1) }, columns = 4)
+    assertEquals(Placement(2, 3, 1, 1), eleven.placements.last())
+    assertEquals(3, eleven.rowCount)
+  }
+
+  @Test fun `the end tile never fills a hole near the top`() {
+    // Mini landscape: twelve dimmers leave the third column free from the first row on.
+    val dimmers = HaDashboardGrid.packWithEnd(List(12) { Span(2, 1) }, columns = 3)
+    assertEquals(Placement(11, 2, 1, 1), dimmers.placements.last())
+    assertEquals(12, dimmers.rowCount)
+    // A tall tile reaching into the last row counts as being there.
+    assertEquals(Placement(1, 2, 1, 1), HaDashboardGrid.packWithEnd(listOf(Span(2, 2)), columns = 3).placements.last())
+    assertEquals(listOf(Placement(0, 0, 1, 1)), HaDashboardGrid.packWithEnd(emptyList(), columns = 4).placements)
+  }
 }

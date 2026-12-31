@@ -1,6 +1,6 @@
 {
-  "versionCode": 403,
-  "versionName": "1.410",
+  "versionCode": 404,
+  "versionName": "1.411",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
   "notes": "After a restore, chores, reminders and lists are there at once. What was changed or deleted since then still counts, unless you ask the Mac to bring deleted things back. No old reminder rings."
 }

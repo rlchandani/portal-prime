@@ -32,19 +32,19 @@ class CcPhonePolicyCoverageTest {
   @Test fun askAndRefusalUseTheFullModeSettings() {
     var reads = 0
     val seen = { reads++; emptySet<String>() }
-    assertEquals(CcPolicy.Ask.CONFIRM, CcPhonePolicy.ask(lock, CcCalls.unlock(lock), kids, seen))
+    assertEquals(CcPolicy.Ask.CONFIRM, CcPhonePolicy.ask(lock, CcCalls.unlock(lock), kids, scenesSeen = seen))
     assertEquals(0, reads)
     // Kids mode would hide the lock and lock the thermostat; neither applies to the phone.
-    assertEquals("needs confirm first", CcPhonePolicy.refusal(lock, CcCalls.unlock(lock), kids, false, seen))
-    assertNull(CcPhonePolicy.refusal(lock, CcCalls.unlock(lock), kids, true, seen))
-    assertNull(CcPhonePolicy.refusal(thermo, CcCalls.temperature(thermo, 20.0), kids, false, seen))
-    assertEquals("needs camera_confirm first", CcPhonePolicy.refusal(garage, CcCalls.coverClose(garage), kids, false, seen))
-    assertEquals("needs pin first", CcPhonePolicy.refusal(panel, CcCalls.alarm(panel, CcAlarmMode.DISARM, null), kids, false, seen))
+    assertEquals("needs confirm first", CcPhonePolicy.refusal(lock, CcCalls.unlock(lock), kids, false, scenesSeen = seen))
+    assertNull(CcPhonePolicy.refusal(lock, CcCalls.unlock(lock), kids, true, scenesSeen = seen))
+    assertNull(CcPhonePolicy.refusal(thermo, CcCalls.temperature(thermo, 20.0), kids, false, scenesSeen = seen))
+    assertEquals("needs camera_confirm first", CcPhonePolicy.refusal(garage, CcCalls.coverClose(garage), kids, false, scenesSeen = seen))
+    assertEquals("needs pin first", CcPhonePolicy.refusal(panel, CcCalls.alarm(panel, CcAlarmMode.DISARM, null), kids, false, scenesSeen = seen))
     assertEquals(0, reads)
 
     val members = (1..CcPolicy.WHOLE_HOUSE).map { "light.l$it" }
     val evening = e("scene.evening", "x", "entity_id" to members)
-    assertEquals(CcPolicy.Ask.CONFIRM, CcPhonePolicy.ask(evening, CcCalls.run(evening), kids, seen))
+    assertEquals(CcPolicy.Ask.CONFIRM, CcPhonePolicy.ask(evening, CcCalls.run(evening), kids, scenesSeen = seen))
     assertEquals(1, reads)
     assertEquals(CcPolicy.Ask.NONE, CcPhonePolicy.ask(evening, CcCalls.run(evening), kids) { setOf(evening.id) })
   }

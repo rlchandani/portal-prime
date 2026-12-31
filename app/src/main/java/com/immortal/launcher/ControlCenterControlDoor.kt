@@ -61,7 +61,7 @@ internal fun CcLockControl(ui: CcUi, e: CcEntity, d: CcDeviceSlice) {
   if (d.askUnlock) CcCtlNote("Unlocking always asks first on this Portal.", Modifier.padding(top = 24.dp))
 }
 
-/** Garage page (`ctl-garage`): door picture, state + since, Close…/Open… (camera confirm), Stop. */
+/** Garage page (`ctl-garage`), for gates and moving house doors too: door picture, state + since, Close…/Open… (camera confirm), Stop. */
 @Composable
 internal fun CcGarageControl(ui: CcUi, e: CcEntity, d: CcDeviceSlice) {
   val c = LocalCc.current
@@ -69,7 +69,12 @@ internal fun CcGarageControl(ui: CcUi, e: CcEntity, d: CcDeviceSlice) {
   val camera = d.cameraId
   val moving = e.state == "opening" || e.state == "closing"
   val isCover = e.domain == "cover"
-  if (camera == null) GarageDoor(e)
+  // A house door swings or slides: the garage's rolling panel would be the wrong picture.
+  val houseDoor = isCover && e.deviceClass == "door"
+  val icon = if (houseDoor) "door" else "garage"
+  if (camera == null && houseDoor) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    BigState(icon, if (e.isOpen) c.amberBg else c.surface2, if (e.isOpen) c.amber else c.text)
+  } else if (camera == null) GarageDoor(e)
   Row(Modifier.fillMaxWidth().padding(vertical = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
     Column(Modifier.weight(1f)) {
       Text(d.status, color = c.text, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
@@ -78,13 +83,15 @@ internal fun CcGarageControl(ui: CcUi, e: CcEntity, d: CcDeviceSlice) {
     when {
       !isCover -> {}
       moving -> CcButton("Stop", { ui.act(e, CcCalls.coverStop(e)) }, style = CcButtonStyle.DANGER, enabled = gate.enabled)
-      e.isOpen -> CcButton("Close…", { ui.act(e, CcCalls.coverClose(e)) }, icon = "garage", style = CcButtonStyle.PRIMARY, enabled = gate.enabled)
-      else -> CcButton("Open…", { ui.act(e, CcCalls.coverOpen(e)) }, icon = "garage", enabled = gate.enabled)
+      e.isOpen -> CcButton("Close…", { ui.act(e, CcCalls.coverClose(e)) }, icon = icon, style = CcButtonStyle.PRIMARY, enabled = gate.enabled)
+      else -> CcButton("Open…", { ui.act(e, CcCalls.coverOpen(e)) }, icon = icon, enabled = gate.enabled)
     }
   }
-  if (camera != null && moving) GarageDoor(e, Modifier.height(160.dp))
+  if (camera != null && moving && !houseDoor) GarageDoor(e, Modifier.height(160.dp))
   CcCtlNote(when {
     !isCover -> "This is a door sensor — Home Assistant can't move this door."
+    houseDoor && camera == null && moving -> "Stop is always one tap."
+    houseDoor && camera == null && d.askGarage -> "Opening and closing always ask first."
     moving -> "Watching the camera while it moves — Stop is always one tap."
     d.askGarage -> "Opening and closing always ask first. The camera shows the doorway before you confirm."
     else -> "Opening and closing happen straight away on this Portal."
