@@ -252,18 +252,19 @@ internal class HearthpaneReminders(
   }
 
   /**
-   * "at 6 pm today", "tomorrow at 9 am", "on Saturday at 10 am" up to six days ahead, then "on 16 January at 10 am". An
-   * earlier day is overdue. In English, as the sentences around it are.
+   * "at 6 pm today", "tomorrow at 9 am", "on Saturday at 10 am" up to six days ahead, then "on 16 January at 10 am".
+   * Overdue as soon as it has passed, as on the cards ([ReminderDue.isOverdue]). In English, as the sentences around it are.
    */
   private fun spokenWhen(ms: Long): String {
     val tz = zone()
     val clock = ReminderDue.clock(ms, tz, use24())
-    val days = ReminderDue.dayOf(ms, tz) - ReminderDue.dayOf(now(), tz)
+    val nowMs = now()
+    val days = ReminderDue.dayOf(ms, tz) - ReminderDue.dayOf(nowMs, tz)
     fun written(pattern: String) = SimpleDateFormat(pattern, Locale.ENGLISH).apply { timeZone = tz }.format(Date(ms))
     // The year only where the day alone could be taken for another one.
     fun date() = written(if (abs(days) < NEARLY_A_YEAR) "d MMMM" else "d MMMM yyyy")
     return when {
-      days == 0L -> "at $clock today"
+      days == 0L -> if (ms < nowMs) "overdue since $clock today" else "at $clock today"
       days == 1L -> "tomorrow at $clock"
       days in 2L..6L -> "on ${written("EEEE")} at $clock"
       days > 6L -> "on ${date()} at $clock"

@@ -313,7 +313,9 @@ class HearthpaneRemindersTest {
   @Test fun daysAreSaidAsPeopleSayThem() {
     val day = 24 * 3_600_000L
     for ((due, words) in listOf(
-        NOW - 3_600_000 to "at 9 am today", // the screens say "Overdue"; Jarvis names the time
+        NOW - 3_600_000 to "overdue since 9 am today",
+        NOW - 1 to "overdue since 9:59 am today",
+        NOW to "at 10 am today", // due this moment: not overdue on the card either
         NOW + 2 * 3_600_000 to "at 12 pm today",
         NOW + day to "tomorrow at 10 am",
         NOW + 2 * day to "on Sunday at 10 am",
@@ -327,6 +329,13 @@ class HearthpaneRemindersTest {
     assertNull("no time set", said(null))
     assertEquals("on Sunday at 10:00", said(NOW + 2 * day, use24 = true))
     assertEquals("overdue since yesterday 10:00", said(NOW - day, use24 = true))
+  }
+
+  @Test fun jarvisCallsOverdueWhatTheCardDoes() {
+    for (due in listOf(NOW - 26 * 3_600_000, NOW - 3_600_000, NOW - 1, NOW, NOW + 1, NOW + 26 * 3_600_000)) {
+      val onCard = ReminderDue.isOverdue(ReminderFixtures.bins.copy(dueMs = due), NOW)
+      assertEquals("$due", onCard, said(due)!!.startsWith("overdue"))
+    }
   }
 
   @Test fun midnightDecidesTheDay() {
