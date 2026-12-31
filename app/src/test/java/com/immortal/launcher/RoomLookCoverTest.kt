@@ -36,13 +36,4 @@ class RoomLookCoverTest {
     val counted = Regex("\\{ (\\w+)\\.(showing|onScreen) \\}").findAll(cover).map { it.groupValues[1] }.toSet()
     assertEquals(overlays, counted)
   }
-
-  /** The one answer that leaves this feature: yes or no, for the lamp's timer alone. */
-  @Test fun onlyTheLampAsksAndHearsYesOrNo() {
-    val sources = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher")).first { it.isDirectory }
-    val naming = sources.walkTopDown().filter { it.extension == "kt" && "householdCardShowing" in it.readText() }.map { it.name }.toSet()
-    assertEquals(setOf("RoomLookCover.kt", "LampActivity.kt"), naming)
-    val line = File(sources, "RoomLookCover.kt").readLines().single { "fun householdCardShowing" in it }
-    assertEquals("internal fun householdCardShowing(): Boolean = RoomLookCover.household.showing()", line)
-  }
 }

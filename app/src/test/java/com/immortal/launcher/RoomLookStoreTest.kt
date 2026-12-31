@@ -154,6 +154,7 @@ class RoomLookStoreTest {
 
   /** Where the feature is named at all. A later stage adds its own screens here, never a network route. */
   private val mayMention = setOf("FleetSecretPaths.kt", "WhosThereSettingsBlocks.kt", "HomeLauncherScreen.kt",
+      "LampActivity.kt", // only whether a household card covers the lamp, before its timer turns the screen off
       "PhotoFramePreviewActivity.kt", "PhotoDreamService.kt",
       "ImmortalApp.kt") // only the "No current picture" card that a restart left owed
 
@@ -282,6 +283,12 @@ class RoomLookStoreTest {
     assertEquals("listens only after the gate's yes", 1, Regex("\\.listen\\(\\)").findAll(portal).count())
     val allow = portal.substringAfter("fun allow(").substringBefore("\n  }")
     assertTrue(allow.indexOf("?.let { return it }") in 0 until allow.indexOf("p.listen()"))
+  }
+
+  @Test fun theLampAsksOnlyWhetherACardIsUp() {
+    val lamp = File(sources, "LampActivity.kt").readText()
+    assertEquals(listOf("RoomLookCover.household.showing()"),
+        Regex("(RoomLook|room_look|room\\.look)[^\\n}]*").findAll(lamp).map { it.value.trim() }.toList())
   }
 
   @Test fun aPressNeverWakesOrBrightensThePortal() {
