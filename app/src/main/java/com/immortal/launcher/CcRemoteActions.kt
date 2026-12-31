@@ -49,7 +49,7 @@ internal object CcRemoteActions {
     "open" -> when (e.domain) { "cover" -> CcCalls.coverOpen(e); "valve" -> CcCalls.valveOpen(e); else -> null }
     "close" -> when (e.domain) { "cover" -> CcCalls.coverClose(e); "valve" -> CcCalls.valveClose(e); else -> null }
     "stop" -> if (e.domain == "cover") CcCalls.coverStop(e) else null
-    "position" -> body.int("value", 0, PCT)?.takeIf { e.domain == "cover" && CcKind.of(e) != CcKind.GARAGE }?.let { CcCalls.coverPosition(e, it) }
+    "position" -> body.int("value", 0, PCT)?.takeIf { e.domain == "cover" && !CcPolicy.houseOpening(e) }?.let { CcCalls.coverPosition(e, it) }
     "temperature" -> body.num("value", e.minTemp, e.maxTemp)?.takeIf { e.domain == "climate" }?.let { CcCalls.temperature(e, it) }
     "hvac" -> body.optString("value").takeIf { e.domain == "climate" && it in e.hvacModes }?.let { CcCalls.hvacMode(e, it) }
     "play_pause" -> media(e) { CcCalls.mediaPlayPause(it) }

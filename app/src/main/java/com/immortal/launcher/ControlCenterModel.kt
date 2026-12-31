@@ -211,7 +211,7 @@ internal data class CcRegistry(
     /** Enabled, visible binary sensors filed as diagnostics (where integrations put tamper sensors). */
     val diagnostics: Set<String> = emptySet(),
     /**
-     * Binary-sensor classes from `get_entries` (the list call omits them). Read through [classOf]
+     * Binary-sensor and cover classes from `get_entries` (the list call omits them). Read through [classOf]
      * by the screens and by the background banner set ([CcInterest.background]).
      */
     val fetchedClass: Map<String, String> = emptyMap(),
@@ -221,6 +221,8 @@ internal data class CcRegistry(
     val snapshotButtons: Map<String, List<String>> = emptyMap(),
     /** The car, its home charger and a price entity, for the Tesla screen (diagnostic ones included). */
     val tesla: CcTeslaIds = CcTeslaIds.NONE,
+    /** Every cover the registry lists, hidden ones too: a scene can move one that no screen shows. */
+    val covers: Set<String> = emptySet(),
 ) {
   fun areaOf(entityId: String): String? = entityArea[entityId]
   /** Area id → the binary sensors filed under it (motion/occupancy candidates), built once per registry. */
@@ -229,8 +231,9 @@ internal data class CcRegistry(
   }
   /** The best class known before the state arrives. */
   fun classOf(entityId: String): String? = entityClass[entityId] ?: fetchedClass[entityId]
-  /** Binary sensors whose class we still need to ask HA for. */
-  val classless: List<String> get() = (entities + diagnostics).filter { it.startsWith("binary_sensor.") && it !in entityClass }.sorted()
+  /** Binary sensors and covers whose class we still need to ask HA for. */
+  val classless: List<String> get() =
+      ((entities + diagnostics).filter { it.startsWith("binary_sensor.") } + covers).filter { it !in entityClass }.sorted()
   fun areaName(entityId: String): String? = areaOf(entityId)?.let { a -> areas.firstOrNull { it.id == a }?.name }
   fun areasOn(floorId: String?): List<CcHaArea> = areas.filter { it.floorId == floorId }
 }

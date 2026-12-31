@@ -18,7 +18,8 @@ internal object CcHomeRoute {
 
   data class Refusal(val item: CcHomeItem, val kids: Boolean)
 
-  fun split(items: List<CcHomeItem>, s: ControlCenterConfig.Settings, scenesSeen: () -> Set<String>): Routed {
+  fun split(items: List<CcHomeItem>, s: ControlCenterConfig.Settings, entities: Map<String, CcEntity> = emptyMap(),
+            scenesSeen: () -> Set<String>): Routed {
     val run = ArrayList<CcHomeItem>()
     val confirm = ArrayList<CcHomeItem>()
     val refused = ArrayList<Refusal>()
@@ -29,7 +30,7 @@ internal object CcHomeRoute {
         CcPolicy.hidden(e, s) -> refused += Refusal(item, kids = true)
         CcPolicy.readOnly(e, s) -> refused += Refusal(item, kids = true)
         call.guard != CcGuard.NONE && s.kids -> refused += Refusal(item, kids = true)
-        CcPolicy.ask(e, call, s, if (call.domain == "scene") scenesSeen() else emptySet()) == CcPolicy.Ask.NONE -> run += item
+        CcPolicy.ask(e, call, s, if (call.domain == "scene") scenesSeen() else emptySet(), entities) == CcPolicy.Ask.NONE -> run += item
         else -> confirm += item
       }
     }

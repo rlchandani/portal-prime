@@ -29,9 +29,9 @@ internal fun CcScenePreviewModal(s: CcUiState, ui: CcUi, m: CcModal.ScenePreview
   }
   val rooms = CcSceneRun.rooms(s.plan, scene.members)
   val roomsLine = CcModalLogic.roomsLine(s.plan, rooms)
-  CcModalTitle(scene.name, "Here's what will happen. After the first run it's one tap, with Undo.", icon = sceneIcon(scene.name))
+  CcModalTitle(scene.name, CcModalLogic.sceneBody(scene, s.sceneMembers), icon = sceneIcon(scene.name))
   Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    CcModalLogic.sceneLines(scene.members, s.entities).forEach { CcCtlCheckRow(it) }
+    CcModalLogic.sceneLines(scene.members, s.sceneMembers).forEach { CcCtlCheckRow(it) }
     roomsLine?.let { CcCtlCheckRow(CcCheckLine("home", "In $it")) }
     CcModalLogic.openThings(s.entities).forEach { e ->
       CcCtlCheckRow(CcModalLogic.openLine(e).let { it.copy(text = it.text + " — a scene won't close it") })
