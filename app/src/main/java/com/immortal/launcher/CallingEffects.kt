@@ -52,6 +52,7 @@ internal object CallingEffects {
       is CallEffect.SendMoved -> send(c, effect.to, CallPhoneWire.MOVED, CallPhoneWire.encodeMoved(effect.id, effect.to))
       is CallEffect.StartLeg -> CallMediaHub.startLeg(c, effect.id, effect.leg)
       is CallEffect.ClosePeer -> CallMediaHub.closePeer(effect.peer)
+      is CallEffect.DropRing -> CallPhoneMailbox.dropRing(effect.to, effect.id)
     }
   }
 

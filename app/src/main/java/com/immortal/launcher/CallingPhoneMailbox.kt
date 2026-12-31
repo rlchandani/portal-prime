@@ -63,6 +63,10 @@ internal object CallPhones {
 
   fun fresh(queue: List<PhoneMessage>, nowMs: Long): List<PhoneMessage> = queue.filter { nowMs - it.atMs <= MESSAGE_TTL_MS }
 
+  /** [queue] without the ring of call [callId]; every other call's ring and every other message stays, in order. */
+  fun withoutRing(queue: List<PhoneMessage>, callId: String): List<PhoneMessage> =
+      queue.filterNot { it.type == CallWire.RING && JSONObject(it.body).optString("i") == callId }
+
   fun heard(list: List<CallPhone>, phone: CallPhone): List<CallPhone> =
       (listOf(phone) + list.filterNot { it.id == phone.id }).take(MAX_PHONES)
 
@@ -87,6 +91,12 @@ internal object CallPhoneMailbox {
   fun post(phoneId: String, type: String, body: JSONObject, nowMs: Long) = synchronized(lock) {
     queues[phoneId] = CallPhones.enqueue(queues[phoneId].orEmpty(), PhoneMessage(type, body.toString(), nowMs))
     (lock as Object).notifyAll()
+  }
+
+  /** This Portal stopped ringing the phone for [callId]: opened only now, it must not ring for a call that is over. */
+  fun dropRing(phoneId: String, callId: String) = synchronized(lock) {
+    queues[phoneId]?.let { queues[phoneId] = CallPhones.withoutRing(it, callId) }
+    Unit
   }
 
   /** Something else is waiting for the phone (a video message): end its parked poll now. */

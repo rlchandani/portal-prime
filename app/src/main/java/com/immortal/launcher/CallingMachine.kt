@@ -194,13 +194,28 @@ internal sealed interface CallEffect {
   data class StartLeg(val id: String, val leg: CallLeg) : CallEffect
   /** Group: this member is gone; close its peer connection (camera and mic stay for the others). */
   data class ClosePeer(val peer: String) : CallEffect
+  /** Phone [to] is no longer being rung into call [id]: a ring it hasn't collected yet must not ring it later. */
+  data class DropRing(val id: String, val to: String) : CallEffect
 }
 
 internal data class CallStep(val state: CallState, val effects: List<CallEffect> = emptyList())
 
 /** Pure call state machine: every rule about what a call may do next lives here. */
 internal object CallMachine {
-  fun reduce(state: CallState, event: CallEvent): CallStep = CallGroupMachine.settleMove(step(state, event))
+  fun reduce(state: CallState, event: CallEvent): CallStep = CallGroupMachine.settleMove(dropRings(state, step(state, event)))
+
+  /** However the ringing stopped (nobody there, no answer, cancelled, the call over): each phone that was being rung and is out. */
+  private fun dropRings(before: CallState, step: CallStep): CallStep {
+    val call = before.call ?: return step
+    val now = step.state.call?.takeIf { it.id == call.id }
+    val over = ringingPhones(call).filterNot { now?.isMember(it) == true }
+    return if (over.isEmpty()) step else step.copy(effects = over.map { CallEffect.DropRing(call.id, it) } + step.effects)
+  }
+
+  private fun ringingPhones(call: ActiveCall): List<String> = buildList {
+    if (call.direction == CallDirection.OUTGOING && call.phase.beforeAnswer && call.peer.phone) add(call.peer.deviceId)
+    call.legs.filter { it.phase == LegPhase.RINGING && it.peer.phone }.forEach { add(it.peer.deviceId) }
+  }
 
   private fun step(state: CallState, event: CallEvent): CallStep {
     val call = state.call
