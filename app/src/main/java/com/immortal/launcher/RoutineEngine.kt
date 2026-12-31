@@ -95,7 +95,7 @@ internal object RoutineEngine : RoutineActions {
       }
     }
     // At midnight yesterday's runs are gone, so none of them is left to expire: the page goes without chime or cheer.
-    screen?.let { if (!it.preview && RoutineSchedule.pageIsOver(it.run, runs, now)) screen = null }
+    screen = RoutineSchedule.pageAfter(screen, runs, now)
     var retry = false
     val active = RoutineSchedule.active(runs)
     val current = screen

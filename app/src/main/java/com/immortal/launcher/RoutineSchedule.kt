@@ -61,6 +61,10 @@ internal object RoutineSchedule {
       run.day != RoutineDates.day(nowMs) ||
           runs[run.rid].let { it != null && it.startMs == run.startMs && it.status != RunStatus.RUNNING }
 
+  /** The page that stays open now: [page] itself, or null when its run is over. A preview has an end of its own. */
+  fun pageAfter(page: RoutineScreen?, runs: Map<String, RoutineRun>, nowMs: Long): RoutineScreen? =
+      page?.takeIf { it.preview || !pageIsOver(it.run, runs, nowMs) }
+
   /** The next local time anything must happen (a start or an auto-close), for one alarm. */
   fun nextWake(doc: RoutineDoc, runs: Map<String, RoutineRun>, nowMs: Long): Long? {
     val closes = runs.values.filter { it.status == RunStatus.RUNNING }.map(RoutineRunLogic::graceEndMs)
