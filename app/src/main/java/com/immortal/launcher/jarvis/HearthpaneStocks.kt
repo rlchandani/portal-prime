@@ -8,15 +8,18 @@ package com.immortal.launcher.jarvis
 
 import com.immortal.launcher.memory.MemoryDictionary
 import com.immortal.launcher.memory.MemoryFact
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * `hearthpane.stocks` for Jarvis: "how's Apple doing", "what's NVDA at", "how are my stocks" → the price and today's
- * change, from the Stocks widget's source ([StockQuotes]: Alpaca with the household's key, else Yahoo's keyless
- * chart), so it works on every Jarvis model without a Search key. Symbols come from the user's words (company names
+ * `hearthpane.stocks` for Jarvis: "how's Apple doing", "what's NVDA at", "how are my stocks" → the price and the
+ * last trading day's change with that day ("today", "on Friday"), from the Stocks widget's source ([StockQuotes]:
+ * Alpaca with the household's key, else Yahoo's keyless chart), so it works on every Jarvis model without a Search key. Symbols come from the user's words (company names
  * through the memory dictionary, else tickers as said); with none named, the tickers Jarvis has learned the person
  * follows, else the Stocks widget's list. At most [MAX_SYMBOLS]. Arguments are untrusted (model output). Pure apart
  * from its seams, so every rule is JVM-tested.
@@ -29,6 +32,8 @@ internal class HearthpaneStocks(
     private val widget: () -> List<String>,
     /** Quotes for the symbols, within the tool's budget; symbols without one are left out. */
     private val quotes: (List<String>) -> List<StockQuotes.Quote>,
+    /** The day it is in the household. */
+    private val today: () -> LocalDate,
 ) {
   private data class Wanted(val symbol: String, val name: String?)
 
@@ -67,7 +72,23 @@ internal class HearthpaneStocks(
         .put("quotes", JSONArray(lines.map { (w, q) -> json(w, q) }))
         .put("message", lines.joinToString(" ") { (w, q) -> spoken(w, q) } +
             (if (missing.isEmpty()) "" else " I couldn't get ${missing.joinToString(", ")}."))
-    return out.put("note", "Prices can be delayed; say they are as of now, not a recommendation.")
+    val old = lines.any { (_, q) -> day(q).let { it != null && it != TODAY } }
+    return out.put("note", if (old) "These are the last prices, from the day the message names; say that day, not a recommendation."
+        else "Prices can be delayed; say they are as of now, not a recommendation.")
+  }
+
+  /**
+   * When the change happened, in the household's words: "today", "on Friday", "on November 20"; null when unknown. An
+   * exchange further east can be a day ahead of the household: that is today as well.
+   */
+  private fun day(q: StockQuotes.Quote): String? {
+    val day = q.day ?: return null
+    val ago = ChronoUnit.DAYS.between(day, today())
+    return when {
+      ago <= 0 -> TODAY
+      ago < DAYS_IN_WEEK -> "on ${WEEKDAY.format(day)}"
+      else -> "on ${DATE.format(day)}"
+    }
   }
 
   private fun said(args: JSONObject): List<String> {
@@ -90,9 +111,9 @@ internal class HearthpaneStocks(
     val who = if (name == null || name.equals(q.symbol, ignoreCase = true)) q.symbol else "$name (${q.symbol})"
     val money = money(q.last, q.currency)
     val move = when {
-      q.change == 0.0 -> "unchanged today"
+      q.change == 0.0 -> "unchanged" + day(q)?.let { " $it" }.orEmpty()
       else -> (if (q.change > 0) "up " else "down ") + number(kotlin.math.abs(q.change)) +
-          ", ${number(kotlin.math.abs(q.changePct))} percent, today"
+          ", ${number(kotlin.math.abs(q.changePct))} percent" + day(q)?.let { ", $it" }.orEmpty()
     }
     return "$who is at $money, $move."
   }
@@ -101,6 +122,7 @@ internal class HearthpaneStocks(
       .apply { (w.name ?: q.name)?.let { put("name", it.take(MAX_SAID)) } }
       .put("price", round(q.last)).put("change", round(q.change)).put("change_percent", round(q.changePct))
       .apply { q.currency?.let { put("currency", it) } }
+      .apply { day(q)?.let { put("change_day", it) } }
 
   private fun money(v: Double, currency: String?) =
       if (currency == null || currency == "USD") "$" + number(v) else "${number(v)} $currency"
@@ -117,5 +139,9 @@ internal class HearthpaneStocks(
     const val NAME = "hearthpane.stocks"
     const val MAX_SYMBOLS = 5
     private const val MAX_SAID = 40
+    private const val TODAY = "today"
+    private const val DAYS_IN_WEEK = 7
+    private val WEEKDAY = DateTimeFormatter.ofPattern("EEEE", Locale.US)
+    private val DATE = DateTimeFormatter.ofPattern("MMMM d", Locale.US)
   }
 }

@@ -7,6 +7,7 @@
 
 package com.immortal.launcher
 
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -47,6 +48,28 @@ class AlpacaClientTest {
     val quotes = AlpacaClient.parseStockQuotes(stockBody, listOf("AAPL", "TSLA"))
     assertEquals(1, quotes.size)
     assertEquals("AAPL", quotes[0].symbol)
+  }
+
+  private fun dayOf(snapshot: String): LocalDate? =
+      AlpacaClient.parseStockQuotes("""{"AAPL": {$snapshot, "prevDailyBar": {"c": 188.0}}}""", listOf("AAPL")).single().day
+
+  @Test
+  fun `a quote's day is the New York day of its trade`() {
+    val friday = LocalDate.of(2026, 11, 20)
+    val bar = """"dailyBar": {"c": 191.0, "t": "2026-11-20T05:00:00Z"}"""
+    assertEquals(friday, dayOf(""""latestTrade": {"p": 190.5, "t": "2026-11-20T20:59:59.123456789Z"}, $bar"""))
+    // 7:30 PM in New York is already Saturday in UTC.
+    assertEquals(friday, dayOf(""""latestTrade": {"p": 190.5, "t": "2026-11-21T00:30:00Z"}, $bar"""))
+    assertEquals("no trade", friday, dayOf(bar))
+    assertEquals("no bar", friday, dayOf(""""latestTrade": {"p": 190.5, "t": "2026-11-20T20:59:59Z"}"""))
+  }
+
+  @Test
+  fun `a quote has no day without a time, or when its change spans two days`() {
+    assertNull(AlpacaClient.parseStockQuotes(stockBody, listOf("AAPL")).single().day)
+    assertNull(dayOf(""""latestTrade": {"p": 190.5, "t": "soon"}"""))
+    // Monday before the opening: today's trade, but the bars are still Friday's and Thursday's.
+    assertNull(dayOf(""""latestTrade": {"p": 190.5, "t": "2026-11-23T13:30:00Z"}, "dailyBar": {"c": 191.0, "t": "2026-11-20T05:00:00Z"}"""))
   }
 
   private val optionsBody =

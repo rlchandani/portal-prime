@@ -12,6 +12,9 @@ import android.util.Log
 import java.net.HttpURLConnection.HTTP_FORBIDDEN
 import java.net.HttpURLConnection.HTTP_UNAUTHORIZED
 import java.net.URLEncoder
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -31,12 +34,19 @@ object AlpacaClient {
 
   private const val TAG = "AlpacaClient"
 
-  /** A stock quote for the widget: symbol, last price, and daily change (absolute + percent). */
+  /** The US exchanges' zone: a trading day is a day there. */
+  private val MARKET_ZONE: ZoneId = ZoneId.of("America/New_York")
+
+  /**
+   * A stock quote for the widget: symbol, last price, and daily change (absolute + percent). [day] is the trading day
+   * that change belongs to; null when Alpaca doesn't say, or when the price is newer than the day it is compared with.
+   */
   data class StockQuote(
       val symbol: String,
       val last: Double,
       val change: Double,
       val changePct: Double,
+      val day: LocalDate? = null,
   )
 
   /**
@@ -111,9 +121,24 @@ object AlpacaClient {
       val prevClose = snap.optJSONObject("prevDailyBar")?.optDouble("c")
       val change = if (prevClose != null && !prevClose.isNaN() && prevClose != 0.0) last - prevClose else 0.0
       val pct = if (prevClose != null && !prevClose.isNaN() && prevClose != 0.0) change / prevClose * 100.0 else 0.0
-      StockQuote(sym, last, change, pct)
+      StockQuote(sym, last, change, pct, tradingDay(snap))
     }
   }
+
+  /**
+   * The day of the last trade, or of the daily bar without one. Before the opening the last trade can be today's while
+   * the bars are still those of the last two trading days: the change then spans more than one day and has none.
+   */
+  private fun tradingDay(snap: JSONObject): LocalDate? {
+    val bar = marketDay(snap.optJSONObject("dailyBar"))
+    val trade = snap.optJSONObject("latestTrade")?.takeUnless { it.optDouble("p").isNaN() } ?: return bar
+    return marketDay(trade)?.takeIf { bar == null || bar == it }
+  }
+
+  /** The New York day of [entry]'s time `t` ("2026-11-20T20:59:59.12Z"). */
+  private fun marketDay(entry: JSONObject?): LocalDate? = runCatching {
+    OffsetDateTime.parse(entry?.optString("t").orEmpty()).atZoneSameInstant(MARKET_ZONE).toLocalDate()
+  }.getOrNull()
 
   // --- options ----------------------------------------------------------------
 

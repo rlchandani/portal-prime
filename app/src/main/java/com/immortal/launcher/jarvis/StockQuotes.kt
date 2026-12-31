@@ -7,6 +7,9 @@
 package com.immortal.launcher.jarvis
 
 import java.net.URLEncoder
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import org.json.JSONObject
 
 /**
@@ -17,8 +20,9 @@ import org.json.JSONObject
  * without notice; a failure reads as "couldn't reach the prices". Pure parsing.
  */
 internal object StockQuotes {
+  /** [day]: the exchange's own day the price and its change belong to; null when the source doesn't say. */
   data class Quote(val symbol: String, val name: String?, val last: Double, val change: Double, val changePct: Double,
-      val currency: String?)
+      val currency: String?, val day: LocalDate? = null)
 
   private val SYMBOL = Regex("^[A-Z]{1,5}([.\\-][A-Z]{1,2})?$")
 
@@ -38,6 +42,14 @@ internal object StockQuotes {
     val change = if (prev.isNaN() || prev == 0.0) 0.0 else last - prev
     val pct = if (prev.isNaN() || prev == 0.0) 0.0 else change / prev * 100.0
     val name = meta.optString("shortName").ifEmpty { meta.optString("longName") }.trim().ifEmpty { null }
-    Quote(symbol, name, last, change, pct, meta.optString("currency").ifEmpty { null })
+    Quote(symbol, name, last, change, pct, meta.optString("currency").ifEmpty { null }, yahooDay(meta))
   }.getOrNull()?.takeIf { it.last.isFinite() && it.last > 0 }
+
+  /** `regularMarketTime` (seconds) as a day in the exchange's zone. */
+  private fun yahooDay(meta: JSONObject): LocalDate? {
+    val seconds = meta.optLong("regularMarketTime").takeIf { it > 0 } ?: return null
+    return runCatching {
+      Instant.ofEpochSecond(seconds).atZone(ZoneId.of(meta.getString("exchangeTimezoneName"))).toLocalDate()
+    }.getOrNull()
+  }
 }

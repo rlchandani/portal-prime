@@ -17,6 +17,7 @@ import com.immortal.launcher.StocksConfig
 import com.immortal.launcher.memory.JarvisMemory
 import com.immortal.launcher.memory.MemoryDictionary
 import com.immortal.launcher.memory.MemoryFact
+import java.time.LocalDate
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.Executors
@@ -52,7 +53,8 @@ internal object HearthpaneMarketTools {
         zone = TimeZone::getDefault, locale = Locale::getDefault, use24 = { ImmortalSettings.use24HourClock(ctx) })
     val stocks = HearthpaneStocks(
         dictionary = dictionary, followed = { followed(ctx, MemoryFact.Kind.TICKER) },
-        widget = { StocksConfig.load(ctx) }, quotes = { symbols -> quotes(ctx, symbols) })
+        widget = { StocksConfig.load(ctx) }, quotes = { symbols -> quotes(ctx, symbols) },
+        today = { LocalDate.now() })
     return mapOf(HearthpaneSports.NAME to sports::invoke, HearthpaneStocks.NAME to stocks::invoke)
   }
 
@@ -135,7 +137,9 @@ internal object HearthpaneMarketTools {
     val deadline = System.currentTimeMillis() + STOCKS_BUDGET_MS
     val alpaca = if (!AlpacaConfig.isConfigured(ctx)) emptyList() else {
       val read = io.submit<List<AlpacaClient.StockQuote>> { AlpacaClient.fetchStockQuotes(ctx, symbols) }
-      within(read, deadline).orEmpty().map { StockQuotes.Quote(it.symbol, null, it.last, it.change, it.changePct, "USD") }
+      within(read, deadline).orEmpty().map {
+        StockQuotes.Quote(it.symbol, null, it.last, it.change, it.changePct, "USD", it.day)
+      }
     }
     val rest = symbols.filter { s -> alpaca.none { it.symbol.equals(s, ignoreCase = true) } }
     val timeout = maxOf(1L, deadline - System.currentTimeMillis()).toInt()
