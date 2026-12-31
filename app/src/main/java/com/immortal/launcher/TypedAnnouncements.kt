@@ -97,18 +97,20 @@ internal class TypedAnnouncementStore(
       return@execute
     }
     val held = mutable.value
-    val before = if (held.on) held.messages else read()
+    // Not readable just now: saving would replace what is there, so nothing changes and the next call reads again.
+    val before = (if (held.on) held.messages else read()) ?: return@execute
     val after = next(before)
     mutable.value = TypedAgain(on = true, messages = after)
     if (after != before) write(after)
   }
 
-  private fun read(): List<String> = contained<List<String>>("read") {
+  /** Null when the file is there but can't be read; no file is an empty list. */
+  private fun read(): List<String>? = contained<List<String>>("read") {
     val saved = file()?.takeIf { it.exists() } ?: return@contained emptyList<String>()
     val found = TypedAnnouncementRows.read(saved.readText())
     if (found.damaged) warn("typed announcements are damaged: ${found.rows.size} could be read")
     found.rows.distinct().take(TypedAnnouncementRows.MAX)
-  } ?: emptyList()
+  }
 
   /** A whole new file takes the old one's place, or the old one stays. An empty list leaves no file. */
   private fun write(messages: List<String>) {

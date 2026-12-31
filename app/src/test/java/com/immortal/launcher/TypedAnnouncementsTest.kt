@@ -9,6 +9,7 @@ package com.immortal.launcher
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.Executor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -89,6 +90,18 @@ class TypedAnnouncementsTest {
     assertTrue(afterRestart().isEmpty())
     assertTrue(warnings.isNotEmpty())
     assertFalse("What was typed is never logged", warnings.any { "secret" in it })
+  }
+
+  @Test fun aFailedReadSavesNothingAndTheNextCallReadsAgain() {
+    store().sent(typed("one"), guests = false)
+    var failures = 1
+    val store = TypedAnnouncementStore({ if (failures-- > 0) throw IOException("busy") else file }, { on }, { it.run() }, { warnings += it })
+    store.sent(typed("two"), guests = false)
+    assertEquals(1, warnings.size)
+    assertEquals(listOf("one"), afterRestart())
+    store.sent(typed("three"), guests = false)
+    assertEquals(listOf("three", "one"), store.state.value.messages)
+    assertEquals(listOf("three", "one"), afterRestart())
   }
 
   @Test fun offKeepsNothingAndRemovesWhatWasThere() {
