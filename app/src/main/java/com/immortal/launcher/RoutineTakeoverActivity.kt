@@ -77,11 +77,13 @@ class RoutineTakeoverActivity : ComponentActivity() {
   }
 }
 
-/** The time the page shows for [run]; it stops with the Activity. */
+/** The time the page shows for [run], renewed only when the page has something new to show; it stops with the Activity. */
 @Composable
 internal fun rememberRoutineNow(run: RoutineRun?, clock: RoutineClock): Long {
   var now by remember { mutableLongStateOf(clock.nowLocalMs()) }
-  LaunchedEffect(run?.startMs, run?.deadlineMs) { while (true) { now = clock.nowLocalMs(); delay(1_000) } }
+  LaunchedEffect(run?.startMs, run?.deadlineMs) {
+    while (true) { now = clock.nowLocalMs(); delay(RoutineRunLogic.untilNextStepMs(run, now)) }
+  }
   return now
 }
 

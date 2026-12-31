@@ -29,7 +29,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -45,8 +47,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -201,7 +205,7 @@ private fun KidTab(screen: RoutineScreen, k: RoutineKid, id: String, stackedName
 
 @Composable
 private fun TimeBar(line: RoutineRunLogic.TimeLine, upright: Boolean) {
-  val fraction by animateFloatAsState(line.fraction, tween(1000, easing = LinearEasing), label = "routine-time")
+  val fraction = rememberUpdatedState(line.fraction)
   // Upright the second text has its own line in every state, so the cards don't jump when "Time to go" comes.
   if (upright) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -220,10 +224,15 @@ private fun TimeBar(line: RoutineRunLogic.TimeLine, upright: Boolean) {
     Text("⌂ ${line.goal}", color = RoutineColors.Muted, fontSize = 28.sp)
   }
   Spacer(Modifier.height(14.dp))
-  Box(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(20.dp))
-      .background(if (line.late) RoutineColors.LateTrack else RoutineColors.Raised)) {
-    Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).clip(RoundedCornerShape(20.dp)).background(RoutineColors.Green))
-  }
+  // The fraction is read only while drawing: a step of the bar measures and lays out nothing.
+  Spacer(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(20.dp))
+      .background(if (line.late) RoutineColors.LateTrack else RoutineColors.Raised)
+      .drawBehind {
+        val width = (size.width * fraction.value).roundToInt().toFloat()
+        val left = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
+        val radius = minOf(20.dp.toPx(), width / 2)
+        if (width > 0f) drawRoundRect(RoutineColors.Green, Offset(left, 0f), Size(width, size.height), CornerRadius(radius))
+      })
 }
 
 /** Every child's cards open at the top, wherever the child before scrolled to. */

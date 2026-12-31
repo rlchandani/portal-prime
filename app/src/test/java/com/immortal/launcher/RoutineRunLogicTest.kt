@@ -85,6 +85,34 @@ class RoutineRunLogicTest {
     assertEquals(0.625f, RoutineRunLogic.timeLine(run, at(MON, 7, 30), false).fraction, 0.001f)
   }
 
+  private fun steps(run: RoutineRun, from: Long, until: Long): List<Long> =
+      generateSequence(from) { it + RoutineRunLogic.untilNextStepMs(run, it) }.takeWhile { it <= until }.toList()
+
+  @Test fun thePageShowsEveryNewMinuteAndNewWordOnTime() {
+    // By the clock, and "Start now" at an odd moment: its minutes don't end with the clock's.
+    val odd = RoutineRun("r1", MON, at(MON, 7, 15, 12) + 345, at(MON, 7, 55, 12) + 345)
+    for (each in listOf(run, odd)) {
+      val from = each.startMs + 789
+      val until = each.deadlineMs + 5 * RoutineDates.MINUTE_MS
+      val shown = steps(each, from, until)
+      fun words(ms: Long) = RoutineRunLogic.timeLine(each, ms, false).let { listOf(it.main, it.sub, it.goal, it.late) } +
+          RoutineDates.minuteOfDay(ms)
+      // Between two steps nothing that is written may change.
+      shown.zipWithNext { a, b -> assertEquals("$a to $b", words(a), words(b - 1)) }
+      assertTrue("Time to go comes at once", each.deadlineMs in shown)
+    }
+  }
+
+  @Test fun theBarStepsEveryFiveSecondsAndOftenerOnlyWhenTheRoutineIsShort() {
+    fun length(minutes: Int) = run.copy(deadlineMs = run.startMs + minutes * RoutineDates.MINUTE_MS)
+    assertEquals(5_000L, RoutineRunLogic.untilNextStepMs(length(40), run.startMs))
+    assertEquals(5_000L, RoutineRunLogic.untilNextStepMs(length(120), run.startMs))
+    assertEquals(2_000L, RoutineRunLogic.untilNextStepMs(length(20), run.startMs))
+    assertEquals(1_000L, RoutineRunLogic.untilNextStepMs(length(5), run.startMs))
+    assertEquals("back on the step after a late one", 3_800L, RoutineRunLogic.untilNextStepMs(length(40), run.startMs + 1_200))
+    assertEquals(5_000L, RoutineRunLogic.untilNextStepMs(null, at(MON, 7, 0)))
+  }
+
   @Test fun cheerCopy() {
     assertEquals("Ready at 7:41 AM, 14 min early", RoutineRunLogic.cheerLine(run, at(MON, 7, 41), false))
     assertEquals("Ready at 7:58 AM", RoutineRunLogic.cheerLine(run, at(MON, 7, 58), false))

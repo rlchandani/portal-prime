@@ -32,6 +32,10 @@ internal object RoutineRunLogic {
   const val ALL = "all"
   const val GRACE_MIN = 30 // README: an unfinished routine closes 30 min after Ready by
 
+  private const val BAR_STEPS = 480 // about four dots each on the widest Portal
+  private const val SECOND_MS = 1_000L
+  private const val LONGEST_STEP_MS = 5_000L
+
   enum class TickEvent { TICKED, UNTICKED, KID_DONE, ALL_DONE, IGNORED }
   data class TickResult(val run: RoutineRun, val event: TickEvent)
   data class TimeLine(val main: String, val sub: String, val goal: String, val late: Boolean, val fraction: Float)
@@ -92,6 +96,18 @@ internal object RoutineRunLogic {
     val span = (run.deadlineMs - run.startMs).coerceAtLeast(1L)
     return TimeLine(if (left <= 1) "Almost time" else "$left min left", "Ready by $goal", goal, false,
         (leftMs.toFloat() / span).coerceIn(0f, 1f))
+  }
+
+  /**
+   * How long the page can stand still from [nowMs]: until the bar's next small step (5 s, less for a short routine) or
+   * the minute at which the words change, "Time to go" among them. The steps fall on whole clock minutes, too.
+   */
+  fun untilNextStepMs(run: RoutineRun?, nowMs: Long): Long {
+    val step = if (run == null) LONGEST_STEP_MS else
+        ((run.deadlineMs - run.startMs) / BAR_STEPS / SECOND_MS * SECOND_MS).coerceIn(SECOND_MS, LONGEST_STEP_MS)
+    val bar = step - Math.floorMod(nowMs, step)
+    val words = if (run == null) 0L else Math.floorMod(run.deadlineMs - nowMs, RoutineDates.MINUTE_MS)
+    return if (words > 0L) minOf(bar, words) else bar
   }
 
   fun cheerLine(run: RoutineRun, nowMs: Long, use24: Boolean): String {

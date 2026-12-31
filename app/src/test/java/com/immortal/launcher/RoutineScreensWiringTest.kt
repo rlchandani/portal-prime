@@ -51,7 +51,9 @@ class RoutineScreensWiringTest {
         "RoutineTakeoverLayout.aboveCardsDp(cls).dp", "Footer(r, ticked, screen.preview, upright,",
         "if (upright) hint?.let { HintBubble(")
     assertHas(function(source, "UprightHeader"), "RoutineTakeoverLayout.name(", "RoutineTakeoverLayout.tabs(", "keys.chunked(tabs.perRow)")
-    assertHas(function(source, "TimeBar"), "if (upright) {")
+    val bar = function(source, "TimeBar")
+    assertHas(bar, "if (upright) {", "size.width * fraction.value")
+    assertFalse("the bar glides, so the page never rests", "animate" in bar)
     assertHas(function(source, "CardGrid"), "RoutineTakeoverLayout.grid(cls, width, height, labels, glass)",
         "r.cards.chunked(grid.columns)", "val scroll = rememberCardScroll(r.id, kid)",
         "val strip = RoutineTakeoverLayout.belowCardsDp(cls).dp", "val height = (maxHeight - strip).value", ".padding(bottom = strip)",
