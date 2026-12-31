@@ -36,8 +36,7 @@ import kotlinx.coroutines.withContext
  * **Search** — [search] is for explicit submits only: ≥ 2 characters, 100 network calls per
  * Pacific day, 24 h result cache. [searchesRemainingToday] feeds the "resting" UI.
  *
- * **Queueing** — [playable] adds durations and drops tracks that can't be embedded; what YouTube
- * said about a track is remembered for an hour, in memory only.
+ * **Queueing** — [playable] adds durations and drops tracks that can't be embedded.
  *
  * All results are [YtResult]s; nothing here throws for network/API problems or carries secrets.
  */
@@ -51,8 +50,6 @@ class YouTubeMusicLibrary internal constructor(
     private val io: CoroutineContext = Dispatchers.IO,
     /** Runs a repeated try at the accounts file after a delay in ms ([YtAccountStore]). */
     later: (Long, suspend () -> Unit) -> Unit = { _, _ -> },
-    /** Whether the internet is known to answer. False when unsure: [playable] then asks YouTube, which finds out. */
-    private val online: suspend () -> Boolean = { false },
 ) {
   private val configured = client.isConfigured
   private val oauth = YtOAuthApi(transport, client)
@@ -62,7 +59,6 @@ class YouTubeMusicLibrary internal constructor(
   private val cache = YtLibraryCache(cacheStore, clock)
   private val searcher = YtSearch(library, cacheStore, clock)
   private val music = YtMusicFilter(library, cacheStore, clock)
-  private val remembered = YtRememberedFacts(clock)
   private val signInMutex = Mutex()
   private val signInFlow = MutableStateFlow<YtSignInState>(YtSignInState.Idle)
 
@@ -112,7 +108,6 @@ class YouTubeMusicLibrary internal constructor(
     store.remove(accountId)
     tokens.invalidate(accountId)
     cache.deletePrefix(YtLibraryCache.accountPrefix(accountId))
-    remembered.forget(accountId)
     revoked
   }
 
@@ -151,29 +146,15 @@ class YouTubeMusicLibrary internal constructor(
 
   /**
    * [tracks] with durations filled in and non-embeddable / unavailable videos removed, in order.
-   * Costs one quota unit per 50 tracks it doesn't remember (not the search budget). Without internet it
-   * asks about all of them, so the answer is "offline" also when it remembers every one.
+   * Costs one quota unit per 50 tracks (not the search budget).
    */
   suspend fun playable(tracks: List<YtTrack>): YtResult<List<YtTrack>> = withContext(io) {
     val accountId = usableAccountId() ?: return@withContext YtResult.NeedsSignIn
     if (tracks.isEmpty()) return@withContext YtResult.Ok(emptyList())
-    videoFacts(accountId, tracks.map { it.videoId }.distinct()).map { facts ->
+    library.videoFacts(accountId, tracks.map { it.videoId }).map { facts ->
       tracks.mapNotNull { track ->
         facts[track.videoId]?.takeIf { it.embeddable }?.let { track.copy(durationMs = it.durationMs ?: track.durationMs) }
       }
-    }
-  }
-
-  private suspend fun videoFacts(accountId: String, videoIds: List<String>): YtResult<Map<String, YtVideoFacts?>> {
-    val fresh = remembered.of(accountId, videoIds)
-    val known = if (fresh.isNotEmpty() && online()) fresh else emptyMap()
-    val missing = videoIds.filter { it !in known }
-    if (missing.isEmpty()) return YtResult.Ok(known)
-    return library.videoFacts(accountId, missing).map { answered ->
-      val asked: Map<String, YtVideoFacts?> = missing.associateWith { answered[it] }
-      // Signed out while YouTube was answering: nothing is kept.
-      remembered.keep(accountId, asked) { store.accounts.value.any { it.id == accountId } }
-      known + asked
     }
   }
 
@@ -228,45 +209,5 @@ class YouTubeMusicLibrary internal constructor(
   private fun publish(state: YtSignInState): YtSignInState {
     signInFlow.value = state
     return state
-  }
-}
-
-/**
- * What YouTube said about each video, per account, for [KEEP_MS]; null = it doesn't have that video. In memory only.
- * What is too old goes when something new is kept, so this never holds more than an hour's answers.
- */
-private class YtRememberedFacts(private val clock: YtClock) {
-  private class Kept(val facts: YtVideoFacts?, val atMs: Long)
-
-  private var byAccount: Map<String, Map<String, Kept>> = emptyMap()
-
-  /** The ones of [videoIds] that are remembered. */
-  @Synchronized
-  fun of(accountId: String, videoIds: List<String>): Map<String, YtVideoFacts?> {
-    val kept = byAccount[accountId] ?: return emptyMap()
-    val now = clock.nowMs()
-    return videoIds.filter { id -> kept[id]?.isFresh(now) == true }.associateWith { kept.getValue(it).facts }
-  }
-
-  /** [signedIn] is asked under the same lock as [forget], so a sign-out can't slip in between. */
-  @Synchronized
-  fun keep(accountId: String, answers: Map<String, YtVideoFacts?>, signedIn: () -> Boolean) {
-    if (!signedIn()) return
-    val now = clock.nowMs()
-    val fresh = byAccount.mapValues { (_, kept) -> kept.filterValues { it.isFresh(now) } }
-    byAccount = fresh + (accountId to (fresh[accountId].orEmpty() + answers.mapValues { Kept(it.value, now) }))
-  }
-
-  /** Call it after the account is gone from the store. */
-  @Synchronized
-  fun forget(accountId: String) {
-    byAccount = byAccount - accountId
-  }
-
-  /** A clock that was set back makes an answer too old, not younger. */
-  private fun Kept.isFresh(now: Long) = now - atMs in 0 until KEEP_MS
-
-  private companion object {
-    const val KEEP_MS = 60 * 60_000L
   }
 }

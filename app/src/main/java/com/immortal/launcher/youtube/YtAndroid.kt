@@ -8,7 +8,6 @@ package com.immortal.launcher.youtube
 
 import android.content.Context
 import com.immortal.launcher.BuildConfig
-import com.immortal.launcher.HomeConnectivity
 import com.immortal.launcher.Http
 import com.immortal.launcher.SealedFileDamagedException
 import com.immortal.launcher.SealingKeys
@@ -59,7 +58,6 @@ object YtAndroid {
         cacheStore = YtFileCacheStore(File(root, CACHE_DIR)),
         clock = YtClock.SYSTEM,
         later = { delayMs, task -> retries.launch { delay(delayMs); task() } },
-        online = { HomeConnectivity.isConnected(context) },
     )
   }
 }
