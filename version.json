@@ -1,6 +1,6 @@
 {
-  "versionCode": 392,
-  "versionName": "1.399",
+  "versionCode": 393,
+  "versionName": "1.400",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "The Home Assistant page and Control Center ask before you unlock a door or move a gate or the garage. Some scenes and scripts, and Home's card, can still do it at once. Delete all goes back after five seconds and spares a message that just arrived."
+  "notes": "The Home Assistant card on Home now asks first, like its own page: before a scene, or a script named after a door, opens or unlocks something, and before the water is switched. One tap switches once, and the card says when something didn't switch."
 }
