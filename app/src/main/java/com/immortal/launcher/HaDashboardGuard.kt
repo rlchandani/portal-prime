@@ -257,12 +257,12 @@ internal object HaDashboardGuard {
   }
 
   /**
-   * "This also opens or closes Porch and Side and controls the water." Each verb is said once, with everything it is
-   * about: locks first and all of them, then doors. Home Assistant doesn't tell which way.
+   * "This also controls the water and opens or closes Porch and Side." Each verb is said once, with everything it is
+   * about: locks, the water and the alarm first and all of them, then doors, at least one. Home Assistant doesn't tell which way.
    */
   private fun touches(asking: List<HaDashboardApi.Detail>): String {
     val all = asking.map(::moved).distinct().sortedBy { (verb, _) -> FIRST.indexOf(verb).let { if (it < 0) FIRST.size else it } }
-    val named = maxOf(NAMED, all.count { it.first == LOCKS })
+    val named = maxOf(NAMED, all.count { it.first in FIRST && it.first != OPENS } + 1)
     val more = all.size - named
     val said = all.take(named).groupBy({ it.first }, { it.second }).map { (verb, names) ->
       listOfNotNull(verb, names.filterNotNull().takeIf { it.isNotEmpty() }?.let { if (more > 0) it.joinToString(", ") else joinAnd(it) }).joinToString(" ")
@@ -279,8 +279,8 @@ internal object HaDashboardGuard {
     return when {
       drives == CcKind.GARAGE || drives == null && d.domain == "cover" -> OPENS to d.friendlyName
       drives == CcKind.LOCK || drives == null && d.domain == "lock" -> LOCKS to d.friendlyName
-      drives == CcKind.VALVE || drives == null && d.domain == "valve" -> "controls the water" to null
-      drives == null && d.domain == "alarm_control_panel" -> "changes the alarm" to null
+      drives == CcKind.VALVE || drives == null && d.domain == "valve" -> WATER to null
+      drives == null && d.domain == "alarm_control_panel" -> ALARM to null
       else -> "changes" to d.friendlyName
     }
   }
@@ -346,8 +346,10 @@ internal object HaDashboardGuard {
   private const val NAMED = 3
   private const val LOCKS = "locks or unlocks"
   private const val OPENS = "opens or closes"
+  private const val WATER = "controls the water"
+  private const val ALARM = "changes the alarm"
   /** What must not end up in "and 1 more". */
-  private val FIRST = listOf(LOCKS, OPENS)
+  private val FIRST = listOf(LOCKS, WATER, ALARM, OPENS)
   /** Whole words, with "_" between words as in ids: never "card" or "cargo". */
   private val CAR_WORDS = Regex("(?<![a-z0-9])(car|vehicle|tesla|model[ _-]?[3ysx])(?![a-z0-9])")
   private val CAR_SWITCHES = listOf(Regex("(?<![a-z])sentry(?![a-z])") to CcCarRole.SENTRY,

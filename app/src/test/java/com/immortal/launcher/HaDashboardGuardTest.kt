@@ -398,7 +398,7 @@ class HaDashboardGuardTest {
     fun about(vararg members: String) = text(decide(scene("Quiet", *members), house, asks, seen))
     assertEquals("This also controls the water.", about("light.a", "switch.water_main"))
     assertEquals("This also locks or unlocks Front door.", about("lock.front"))
-    assertEquals("This also opens or closes Big door and controls the water.", about("cover.big_door", "switch.water_main"))
+    assertEquals("This also controls the water and opens or closes Big door.", about("cover.big_door", "switch.water_main"))
     assertEquals("This also opens or closes Porch.", about("cover.porch"))
     assertEquals("Open Porch?", title(tap(door.copy(state = "closed"))))
     sends(door, tap(door, asks.copy(askGarage = false)))
@@ -421,10 +421,12 @@ class HaDashboardGuardTest {
     assertEquals("This also locks or unlocks Front door and opens or closes A and B.", about("cover.a", "lock.front", "cover.b"))
     assertEquals("This also locks or unlocks Front door, opens or closes A, B and 2 more.",
         about("lock.front", "cover.a", "cover.b", "cover.c", "cover.d"))
-    assertEquals("a lock is never one of the others", "This also locks or unlocks Front door, opens or closes A, B and 3 more.",
+    assertEquals("a lock or the alarm is never one of the others", "This also locks or unlocks Front door, changes the alarm, opens or closes A and 3 more.",
         about("alarm_control_panel.home", "cover.a", "cover.b", "cover.c", "cover.d", "lock.front"))
-    assertEquals("This also locks or unlocks Front door, B, C, D and 1 more.",
-        about("cover.a", "lock.front", "lock.b", "lock.c", "lock.d"))
+    assertEquals("This also locks or unlocks Front door, controls the water, changes the alarm, opens or closes A and 1 more.",
+        about("cover.a", "cover.b", "alarm_control_panel.home", "switch.water_main", "lock.front"))
+    assertEquals("This also locks or unlocks Front door, B, C, D, opens or closes A and 1 more.",
+        about("cover.a", "cover.b", "lock.front", "lock.b", "lock.c", "lock.d"))
   }
 
   @Test fun `a scene with a cover outside every room asks, a known blind does not`() {
