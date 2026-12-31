@@ -36,11 +36,12 @@ internal object MusicV3Comeback {
 
   /**
    * Reads one library list with [flow] and hands every state to [show] (null = loading). Ends once a list shows, however
-   * old: that one is never read again. Offline waits for the network.
+   * old: that one is never read again. Offline waits for the network, "didn't answer" for a tap on Try again ([again]).
    */
   suspend fun <T> keepLibrary(
       returns: StateFlow<Int>,
       connected: suspend () -> Boolean,
+      again: StateFlow<Int>,
       wait: suspend (Long) -> Unit = { delay(it) },
       flow: () -> Flow<YtResult<YtLoaded<T>>>,
       show: (YtResult<YtLoaded<T>>?) -> Unit,
@@ -51,8 +52,15 @@ internal object MusicV3Comeback {
       val end = flow().fold<YtResult<YtLoaded<T>>, YtResult<YtLoaded<T>>?>(null) { shown, answer ->
         MusicV3LoadMerge.next(shown, answer).also { show(it) }
       }
-      if (end != YtResult.Offline) return
-      awaitReturn(returns, seen, connected, wait)
+      when (end) {
+        YtResult.Offline -> awaitReturn(returns, seen, connected, wait)
+        is YtResult.Failed -> {
+          val taps = again.value
+          again.first { it != taps }
+          show(null)
+        }
+        else -> return
+      }
     }
   }
 

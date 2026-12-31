@@ -111,7 +111,8 @@ private fun SearchBody(state: MusicV3SearchState, onSubmit: (String) -> Unit, ac
     MusicV3SearchOutcome.Offline -> MusicV3Empty("wifi", MusicV3Message("This Portal is offline",
         "Search and playback come back as soon as it reconnects."))
     MusicV3SearchOutcome.Failed -> MusicV3Empty("info", MusicV3Message("YouTube didn't answer",
-        "Try again in a minute."))
+        "Try again in a minute."), action = state.submitted
+        ?.takeIf { MusicV3Rules.canSubmit(it, state.remaining, state.recent) }?.let { q -> "Try again" to { onSubmit(q) } })
     is MusicV3SearchOutcome.NoResults -> MusicV3Empty("search", MusicV3Message("No songs found for “${outcome.query}”",
         "Try fewer words, or just the artist's name."))
     is MusicV3SearchOutcome.Searching -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -34,6 +36,8 @@ import com.immortal.launcher.youtube.YtLoaded
 import com.immortal.launcher.youtube.YtPlaylist
 import com.immortal.launcher.youtube.YtResult
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 
 /** Where Library is: its shelves, or one playlist / artist / Liked songs opened from them. Immutable. */
 internal data class MusicV3LibraryNav(
@@ -45,12 +49,17 @@ internal data class MusicV3LibraryNav(
   fun back(): MusicV3LibraryNav = MusicV3LibraryNav()
 }
 
+/** Taps on "Try again" in Library: one tap reads every list there that didn't answer. Null where there is no such button. */
+private val LocalLibraryAgain = compositionLocalOf<MutableStateFlow<Int>?> { null }
+private val NEVER_AGAIN = MutableStateFlow(0)
+
 /** Collects a stale-while-refresh library flow once per [key] (account + list); while offline, once more per return of the network. */
 @Composable
 internal fun <T> rememberLibraryLoad(key: Any, flow: () -> Flow<YtResult<YtLoaded<T>>>): MusicV3Load<T> {
   val context = LocalContext.current.applicationContext
+  val again = LocalLibraryAgain.current ?: NEVER_AGAIN
   val result by produceState<YtResult<YtLoaded<T>>?>(null, key) {
-    MusicV3Comeback.keepLibrary(NetworkReturns.count, { HomeConnectivity.isConnected(context) }, flow = flow, show = { value = it })
+    MusicV3Comeback.keepLibrary(NetworkReturns.count, { HomeConnectivity.isConnected(context) }, again, flow = flow, show = { value = it })
   }
   return MusicV3Load.from(result)
 }
@@ -67,6 +76,21 @@ internal object MusicV3LoadMerge {
 /** Library tab: Playlists, Liked songs and Artists shelves (the mock), or one opened from them. */
 @Composable
 internal fun MusicV3LibraryPane(
+    library: YouTubeMusicLibrary,
+    accountId: String,
+    nav: MusicV3LibraryNav,
+    onNav: (MusicV3LibraryNav) -> Unit,
+    actions: MusicV3Actions,
+    onSignInAgain: () -> Unit,
+) {
+  val again = remember { MutableStateFlow(0) }
+  CompositionLocalProvider(LocalLibraryAgain provides again) {
+    LibraryContent(library, accountId, nav, onNav, actions, onSignInAgain)
+  }
+}
+
+@Composable
+private fun LibraryContent(
     library: YouTubeMusicLibrary,
     accountId: String,
     nav: MusicV3LibraryNav,
@@ -154,6 +178,17 @@ private fun LibraryShelves(
   }
 }
 
+/** The button under a problem: sign in again, or read again what didn't answer. Offline and resting end by themselves. */
+@Composable
+private fun problemAction(load: MusicV3Load.Problem, onSignInAgain: () -> Unit): Pair<String, () -> Unit>? {
+  val again = LocalLibraryAgain.current
+  return when {
+    load.signInAgain -> "Sign in again" to onSignInAgain
+    load.message == MusicV3Load.FAILED && again != null -> "Try again" to { again.update { it + 1 } }
+    else -> null
+  }
+}
+
 /** A shelf's content once loaded; a small spinner, or one plain message, otherwise. */
 @Composable
 private fun <T> ShelfLoad(load: MusicV3Load<T>, onSignInAgain: () -> Unit, content: @Composable (T) -> Unit) {
@@ -163,7 +198,7 @@ private fun <T> ShelfLoad(load: MusicV3Load<T>, onSignInAgain: () -> Unit, conte
     }
     is MusicV3Load.Ready -> Column { content(load.value) }
     is MusicV3Load.Problem -> MusicStageEmpty("${load.message.title}. ${load.message.detail}",
-        action = if (load.signInAgain) "Sign in again" to onSignInAgain else null)
+        action = problemAction(load, onSignInAgain))
   }
 }
 
@@ -176,7 +211,7 @@ internal fun <T> LoadOrProblem(load: MusicV3Load<T>, onSignInAgain: () -> Unit, 
     }
     is MusicV3Load.Ready -> content(load.value)
     is MusicV3Load.Problem -> MusicV3Empty(if (load.message == MusicV3Load.OFFLINE) "wifi" else "info", load.message,
-        action = if (load.signInAgain) "Sign in again" to onSignInAgain else null)
+        action = problemAction(load, onSignInAgain))
   }
 }
 

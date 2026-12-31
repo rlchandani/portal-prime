@@ -31,6 +31,7 @@ class MusicV3ComebackTest {
   /** One library list on a network that only the test moves. */
   private class Rig {
     val returns = MutableStateFlow(0)
+    val again = MutableStateFlow(0)
     var connected = true
     /** Completed = the network has settled at once. */
     var settled = CompletableDeferred(Unit)
@@ -46,7 +47,7 @@ class MusicV3ComebackTest {
       runBlocking {
         val rig = Rig()
         val job = launch(start = CoroutineStart.UNDISPATCHED) {
-          MusicV3Comeback.keepLibrary(rig.returns, { rig.connected }, wait = { rig.settled.await() },
+          MusicV3Comeback.keepLibrary(rig.returns, { rig.connected }, rig.again, wait = { rig.settled.await() },
               flow = {
                 rig.reads++
                 during(rig.reads, rig)
@@ -103,6 +104,30 @@ class MusicV3ComebackTest {
       library(listOf(offline), listOf(list), during = { read, rig -> if (read == 1) rig.returns.value++ }) {
         assertEquals(2, reads)
         assertEquals(list, shown.last())
+      }
+
+  @Test fun tryAgainReadsOnlyWhatDidNotAnswer() {
+    library(listOf(failed), listOf(list)) {
+      again.value++
+      idle()
+      assertEquals("the spinner says that the tap did something", listOf(null, failed, null, list), shown)
+      again.value++
+      idle()
+      assertEquals(2, reads)
+    }
+    library(listOf(offline)) {
+      again.value++
+      idle()
+      assertEquals("offline has no button; it waits for the network", 1, reads)
+    }
+  }
+
+  @Test fun aTapForAnotherListIsNotSavedUp() =
+      library(listOf(failed), during = { read, rig -> if (read == 1) rig.again.value++ }) {
+        assertEquals(1, reads)
+        again.value++
+        idle()
+        assertEquals(2, reads)
       }
 
   @Test fun onlyOfflineWaitsForTheNetwork() {
