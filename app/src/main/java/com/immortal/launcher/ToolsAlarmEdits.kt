@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import android.content.Context
+import android.util.Log
 
 /** Tools and Settings share field-scoped writes, scheduling and current-value readback. */
 internal object ToolsAlarmEdits {
@@ -19,6 +20,41 @@ internal object ToolsAlarmEdits {
     ShownAlarm(setEnabled(context, on), unread = false) to null
   } catch (_: AlarmSilencedException) {
     ShownAlarm.of(context) to ShownAlarm.SILENCED
+  }
+
+  /**
+   * The switch on Home: turns the very alarm it stands beside on or off, as [wanted] says, and re-arms it. What to tell
+   * the household when that didn't work, else null. Another alarm that is no longer the one Home showed is left alone.
+   */
+  fun turnShown(context: Context, wanted: MoreAlarms.Alarm): String? = try {
+    val on = wanted.config.enabled
+    val note = if (wanted.id == MoreAlarms.MAIN_ID) turn(context, on).second else turnOther(context, wanted)
+    // Saved as on, but not handed to Android: never let the switch promise a ring.
+    note ?: AlarmSkipRequests.CHECK.takeIf { on && AlarmLedgerStore.load(context).armed[wanted.id] == null }
+  } catch (e: Exception) {
+    Log.w("ImmortalAlarm", "alarm ${wanted.id} not turned on or off", e)
+    ShownAlarm.saveError(e)
+  }
+
+  private fun turnOther(context: Context, wanted: MoreAlarms.Alarm): String? {
+    var refused: String? = null
+    AlarmScheduler.resaving(context, wanted.id,
+        reschedule = { if (refused == null) AlarmScheduler.rescheduleMore(context) }) { forgetSkip ->
+      MoreAlarms.edit(context) { all ->
+        val saved = all.firstOrNull { it.id == wanted.id }
+        refused = when {
+          saved == null -> changeError(MoreAlarms.Change.Gone)
+          saved.config.copy(enabled = wanted.config.enabled) != wanted.config -> changeError(MoreAlarms.Change.Different)
+          else -> null
+        }
+        if (refused == null) {
+          forgetSkip()
+          MoreAlarms.put(all, wanted)
+        } else all
+      }
+      if (refused == null && !wanted.config.enabled) AlarmScheduler.cancelSnooze(context, wanted.id)
+    }
+    return refused
   }
 
   fun setTime(context: Context, hour: Int, minute: Int,
