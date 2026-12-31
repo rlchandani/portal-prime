@@ -14,6 +14,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.PowerManager
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -36,7 +37,10 @@ class CallMessageActivity : ComponentActivity() {
   /** Held in the store until this screen is gone. */
   private var playingId: String? = null
   private val screen = object : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) { if (intent.action == Intent.ACTION_SCREEN_OFF) finish() }
+    override fun onReceive(context: Context, intent: Intent) {
+      val interactive = getSystemService(PowerManager::class.java)?.isInteractive
+      if (CallScreenOff.ends(intent.action, interactive)) finish()
+    }
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {

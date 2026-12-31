@@ -33,6 +33,8 @@ class CallScreenOffTest {
 
   @Test fun theCallPageAsksTheScreenWhenTheMessageArrives() = asksTheScreen("CallActivity.kt")
 
+  @Test fun theMessagePageAsksItToo() = asksTheScreen("CallMessageActivity.kt")
+
   private fun asksTheScreen(file: String) {
     val root = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher"))
         .first { it.isDirectory }
