@@ -1,6 +1,6 @@
 {
-  "versionCode": 409,
-  "versionName": "1.416",
+  "versionCode": 410,
+  "versionName": "1.417",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Turning the Portal keeps what you were typing, and Good morning reads on. A list with the same entry twice no longer closes the app. Call everyone notices when Wi-Fi is back."
+  "notes": "Routine cards scroll and show when there is more. The screensaver's calendar says which day it means, and a running timer shows in split screen too."
 }
