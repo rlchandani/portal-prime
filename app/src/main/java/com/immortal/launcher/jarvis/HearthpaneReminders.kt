@@ -16,7 +16,11 @@ import com.immortal.launcher.ReminderVisibility
 import com.immortal.launcher.WhosTherePerson
 import com.immortal.launcher.WhosThereUi
 import com.immortal.launcher.WhosThereView
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.TimeZone
+import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -118,7 +122,9 @@ internal class HearthpaneReminders(
         else open.filter { ReminderVisibility.belongsTo(it, owner, ui.people) }
     val (priv, public) = scoped.partition { it.private }
     val items = JSONArray(public.sortedWith(ReminderVisibility.order).take(MAX_LIST).map(::itemJson))
-    val out = JSONObject().put("ok", true).put("for", owner?.name ?: "household").put("reminders", items)
+    val out = JSONObject().put("ok", true).put("for", owner?.name ?: "household").put("count", public.size).put("reminders", items)
+    val more = public.size - items.length()
+    if (more > 0) out.put("more", more).put("more_note", "Say after these: and $more more.")
     if (priv.isNotEmpty()) out.put("private_count", priv.size).put("private_note",
         "${priv.size} private reminder${if (priv.size == 1) "" else "s"} not read out; they're on ${owner?.name ?: "their"}'s Home.")
     return out
@@ -245,13 +251,24 @@ internal class HearthpaneReminders(
     }
   }
 
+  /**
+   * "at 6 pm today", "tomorrow at 9 am", "on Saturday at 10 am" up to six days ahead, then "on 16 January at 10 am". An
+   * earlier day is overdue. In English, as the sentences around it are.
+   */
   private fun spokenWhen(ms: Long): String {
-    val tag = ReminderDue.tag(ms, now(), zone(), use24())
-    val clock = ReminderDue.clock(ms, zone(), use24())
+    val tz = zone()
+    val clock = ReminderDue.clock(ms, tz, use24())
+    val days = ReminderDue.dayOf(ms, tz) - ReminderDue.dayOf(now(), tz)
+    fun written(pattern: String) = SimpleDateFormat(pattern, Locale.ENGLISH).apply { timeZone = tz }.format(Date(ms))
+    // The year only where the day alone could be taken for another one.
+    fun date() = written(if (abs(days) < NEARLY_A_YEAR) "d MMMM" else "d MMMM yyyy")
     return when {
-      tag == clock -> "at $clock today"
-      tag == "Tomorrow" -> "tomorrow at $clock"
-      else -> "on $tag at $clock"
+      days == 0L -> "at $clock today"
+      days == 1L -> "tomorrow at $clock"
+      days in 2L..6L -> "on ${written("EEEE")} at $clock"
+      days > 6L -> "on ${date()} at $clock"
+      days == -1L -> "overdue since yesterday $clock"
+      else -> "overdue since ${date()} at $clock"
     }
   }
 
@@ -271,6 +288,7 @@ internal class HearthpaneReminders(
     private const val MATCH = 0.6
     private const val PRIVATE = "private"
     private const val DEFAULT_HOUR = 9
+    private const val NEARLY_A_YEAR = 330L
     private val WEEKDAYS = listOf("sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday")
     private val DATE = Regex("^(\\d{4})-(\\d{2})-(\\d{2})$")
     private val ME_WORDS = setOf("me", "myself", "i", "mine", "my")

@@ -8,6 +8,7 @@ package com.immortal.launcher.jarvis
 
 import com.immortal.launcher.Reminder
 import com.immortal.launcher.ReminderDraft
+import com.immortal.launcher.ReminderDue
 import com.immortal.launcher.ReminderFixtures
 import com.immortal.launcher.ReminderFixtures.NOW
 import com.immortal.launcher.ReminderFixtures.arjun
@@ -22,6 +23,7 @@ import com.immortal.launcher.ReminderResult
 import com.immortal.launcher.ReminderState
 import com.immortal.launcher.WhosThereUi
 import com.immortal.launcher.WhosThereView
+import java.util.TimeZone
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -295,16 +297,101 @@ class HearthpaneRemindersTest {
     assertTrue(call("action" to "add", "title" to "g", "day" to "someday").has("error"))
   }
 
-  /** The screens say "Overdue"; Jarvis's words stay as they were. */
-  @Test fun aPassedTimeTodayIsStillSpokenAsItsTime() {
-    fun due(ms: Long): String {
-      s = ReminderState(listOf(ReminderFixtures.bins.copy(dueMs = ms)).associateBy { it.id })
-      return call("action" to "list", "for" to "household").getJSONArray("reminders").getJSONObject(0).getString("due")
+  /** How the only reminder's time is said at [at]; null when it has none. */
+  private fun said(due: Long?, at: Long = NOW, zone: TimeZone = ReminderFixtures.zone, use24: Boolean = false): String? {
+    val only = ReminderState(listOf(ReminderFixtures.bins.copy(dueMs = due)).associateBy { it.id })
+    val tool = HearthpaneReminders(who = { ui }, state = { only }, add = { error("no") }, setDone = { error("no") },
+        now = { at }, zone = { zone }, use24 = { use24 })
+    val item = tool.invoke("""{"action":"list","for":"household"}""").getJSONArray("reminders").getJSONObject(0)
+    return if (item.has("due")) item.getString("due") else null
+  }
+
+  private fun moment(year: Int, month: Int, day: Int, hour: Int, minute: Int = 0, zone: TimeZone = ReminderFixtures.zone): Long =
+      ReminderDue.at(year, month, day, hour, minute, zone)!!
+
+  /** NOW is Friday 15 January 2027, 10:00. */
+  @Test fun daysAreSaidAsPeopleSayThem() {
+    val day = 24 * 3_600_000L
+    for ((due, words) in listOf(
+        NOW - 3_600_000 to "at 9 am today", // the screens say "Overdue"; Jarvis names the time
+        NOW + 2 * 3_600_000 to "at 12 pm today",
+        NOW + day to "tomorrow at 10 am",
+        NOW + 2 * day to "on Sunday at 10 am",
+        NOW + 3 * day to "on Monday at 10 am",
+        NOW + 6 * day to "on Thursday at 10 am",
+        NOW + 7 * day to "on 22 January at 10 am",
+        NOW + 90 * 60_000 + 7 * day to "on 22 January at 11:30 am",
+        NOW - day to "overdue since yesterday 10 am",
+        NOW - 2 * day to "overdue since 13 January at 10 am",
+    )) assertEquals(words, said(due))
+    assertNull("no time set", said(null))
+    assertEquals("on Sunday at 10:00", said(NOW + 2 * day, use24 = true))
+    assertEquals("overdue since yesterday 10:00", said(NOW - day, use24 = true))
+  }
+
+  @Test fun midnightDecidesTheDay() {
+    val late = moment(2027, 1, 15, 23, 59)
+    assertEquals("at 11:59 pm today", said(late, at = late))
+    assertEquals("tomorrow at 12 am", said(late + 60_000, at = late))
+    assertEquals("overdue since yesterday 11:59 pm", said(late, at = late + 60_000))
+    assertEquals("on Thursday at 11:59 pm", said(moment(2027, 1, 21, 23, 59), at = moment(2027, 1, 15, 0)))
+    assertEquals("on 22 January at 12 am", said(moment(2027, 1, 22, 0), at = late))
+  }
+
+  @Test fun theYearIsSaidOnlyWhenTheDayAloneIsNotEnough() {
+    val eve = moment(2026, 12, 31, 18)
+    assertEquals("tomorrow at 9 am", said(moment(2027, 1, 1, 9), at = eve))
+    assertEquals("on Saturday at 9 am", said(moment(2027, 1, 2, 9), at = eve))
+    assertEquals("on 7 January at 9 am", said(moment(2027, 1, 7, 9), at = eve))
+    assertEquals("overdue since 30 December at 9 am", said(moment(2026, 12, 30, 9), at = moment(2027, 1, 2, 9)))
+    assertEquals("on 31 December 2027 at 9 am", said(moment(2027, 12, 31, 9), at = eve))
+  }
+
+  @Test fun aClockChangeDoesNotMoveTheDay() {
+    // London: 28 March 2027 has 23 hours, 31 October 2027 has 25.
+    assertEquals("tomorrow at 12 am", said(moment(2027, 3, 29, 0), at = moment(2027, 3, 28, 0)))
+    assertEquals("on Monday at 9 am", said(moment(2027, 3, 29, 9), at = moment(2027, 3, 27, 23, 30)))
+    assertEquals("at 11:30 pm today", said(moment(2027, 10, 31, 23, 30), at = moment(2027, 10, 31, 0)))
+    assertEquals("on Saturday at 9 am", said(moment(2027, 11, 6, 9), at = moment(2027, 10, 31, 0)))
+  }
+
+  @Test fun theDayIsThePortalsOwn() {
+    val zone = TimeZone.getTimeZone("America/Los_Angeles") // 2 am on the same Friday
+    assertEquals("at 11 pm today", said(moment(2027, 1, 15, 23, zone = zone), zone = zone))
+    assertEquals("on Sunday at 9 am", said(moment(2027, 1, 17, 9, zone = zone), zone = zone))
+  }
+
+  @Test fun addingSaysTheDayToo() {
+    val r = call("action" to "add", "title" to "bins", "day" to "sunday", "time" to "10:00")
+    assertEquals("Added for the household on Sunday at 10 am: bins.", r.getString("message"))
+  }
+
+  @Test fun aLongListSaysHowManyMoreThereAre() {
+    fun list(n: Int): JSONObject {
+      s = ReminderState((1..n).map { reminder("rlist%04d".format(it), "Thing $it") }.associateBy { it.id })
+      return call("action" to "list", "for" to "household")
     }
-    assertEquals("at 9 am today", due(NOW - 3_600_000))
-    assertEquals("at 12 pm today", due(NOW + 2 * 3_600_000))
-    assertEquals("tomorrow at 10 am", due(NOW + 24 * 3_600_000))
-    assertEquals("on 3 days at 10 am", due(NOW + 72 * 3_600_000))
-    assertEquals("on Overdue at 10 am", due(NOW - 24 * 3_600_000))
+    val ten = list(10)
+    assertEquals(10, ten.getInt("count"))
+    assertEquals(10, ten.getJSONArray("reminders").length())
+    assertFalse(ten.has("more") || ten.has("more_note"))
+    for ((n, more) in listOf(11 to 1, 14 to 4)) {
+      val r = list(n)
+      assertEquals(n, r.getInt("count"))
+      assertEquals(10, r.getJSONArray("reminders").length())
+      assertEquals(more, r.getInt("more"))
+      assertTrue(r.toString(), r.getString("more_note").contains("and $more more"))
+    }
+  }
+
+  @Test fun privateOnesStayOutOfThatCount() {
+    mayaAlone()
+    val public = (1..11).map { reminder("rlist%04d".format(it), "Thing $it", maya) }
+    s = ReminderState((public + clinic + ReminderFixtures.gift).associateBy { it.id })
+    val r = call("action" to "list", "for" to "me")
+    assertEquals(11, r.getInt("count"))
+    assertEquals(1, r.getInt("more"))
+    assertEquals(2, r.getInt("private_count"))
+    assertFalse(r.toString().contains(clinic.title))
   }
 }
