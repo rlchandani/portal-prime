@@ -26,8 +26,11 @@ import com.immortal.launcher.Calling
 import com.immortal.launcher.CallingStore
 import com.immortal.launcher.CcJarvisHome
 import com.immortal.launcher.ChimeConfig
+import com.immortal.launcher.CountdownConfig
 import com.immortal.launcher.DinnerCall
 import com.immortal.launcher.GuestMode
+import com.immortal.launcher.GuestPolicy
+import com.immortal.launcher.HomeWidgetStore
 import com.immortal.launcher.HouseholdListStore
 import com.immortal.launcher.HouseholdListSync
 import com.immortal.launcher.ImmortalSettings
@@ -44,7 +47,7 @@ import org.json.JSONObject
 
 /**
  * Binds the household tools ([HearthpaneAnnounce], [HearthpaneLists], [HearthpaneAlarms], [HearthpaneTimers],
- * [HearthpaneRoutines], [HearthpaneBriefing], [HearthpaneCall]) to Hearthpane's live features. Runs on the provider's binder thread, inside Jarvis's 5 s tool
+ * [HearthpaneRoutines], [HearthpaneBriefing], [HearthpaneCall], [HearthpaneCountdowns]) to Hearthpane's live features. Runs on the provider's binder thread, inside Jarvis's 5 s tool
  * timeout: the briefing's network sources get [NETWORK_BUDGET_MS] together, an announcement waits up to
  * [AnnounceAnswers.MAX_WAIT_MS] for the rooms' answers, and a call is placed on the main thread.
  */
@@ -86,6 +89,8 @@ internal object HearthpaneHouseholdTools {
     val routines = HearthpaneRoutines(
         saved = { HomeRoutines.load(ctx) }, save = { HomeRoutines.save(ctx, it) },
         home = { requests -> CcJarvisHome.runBatch(ctx, requests) }, nextAlarm = alarms::nextSpoken)
+    val countdowns = HearthpaneCountdowns(saved = { CountdownConfig.readSaved(ctx) },
+        hidden = { GuestPolicy.hidesHomeWidget(HomeWidgetStore.KIND_COUNTDOWN) })
     return mapOf(
         HearthpaneAnnounce.NAME to announce::invoke,
         HearthpaneRoutines.NAME to routines::invoke,
@@ -94,6 +99,7 @@ internal object HearthpaneHouseholdTools {
         HearthpaneAlarms.NAME to alarms::invoke,
         HearthpaneBriefing.NAME to briefing::invoke,
         HearthpaneCall.NAME to call::invoke,
+        HearthpaneCountdowns.NAME to countdowns::invoke,
     )
   }
 

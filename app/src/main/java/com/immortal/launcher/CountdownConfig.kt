@@ -78,7 +78,16 @@ object CountdownConfig {
   fun load(context: Context): List<Event> = read(context).orEmpty().map { it.event }
 
   /** [load] without the entries whose month or day can't be read: their stand-in, 1 January, is nobody's date. */
-  internal fun loadDated(context: Context): List<Event> = read(context).orEmpty().filter { it.unread.isEmpty() }.map { it.event }
+  internal fun loadDated(context: Context): List<Event> = readSaved(context)?.dated.orEmpty()
+
+  /** [dated] as [loadDated]; [undated]: how many more there are whose date can't be read. */
+  internal class Saved(val dated: List<Event>, val undated: Int)
+
+  /** As [loadDated], but null when the list as a whole can't be read, for an answer that mustn't call that "none". */
+  internal fun readSaved(context: Context): Saved? = read(context)?.let { rows ->
+    val dated = rows.filter { it.unread.isEmpty() }.map { it.event }
+    Saved(dated, undated = rows.size - dated.size)
+  }
 
   /**
    * The saved countdowns, or null when the list as a whole can't be read; a caller must not save over that. A damaged

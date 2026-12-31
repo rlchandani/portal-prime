@@ -29,7 +29,8 @@ class HearthpaneToolDeclarationsTest {
     val names = (0 until decls.length()).map { decls.getJSONObject(it).getString("name") }
     assertEquals(listOf(HearthpaneTools.SCREEN_CONTEXT, HearthpaneTools.HIGHLIGHT, HearthpaneTools.HOME_CONTROL,
         HearthpaneTools.REMINDERS, HearthpaneAnnounce.NAME, HearthpaneLists.NAME, HearthpaneAlarms.NAME,
-        HearthpaneTimers.NAME, HearthpaneRoutines.NAME, HearthpaneBriefing.NAME, HearthpaneCalendar.NAME, HearthpaneNews.NAME,
+        HearthpaneTimers.NAME, HearthpaneRoutines.NAME, HearthpaneBriefing.NAME, HearthpaneCalendar.NAME,
+        HearthpaneCountdowns.NAME, HearthpaneNews.NAME,
         HearthpaneSports.NAME, HearthpaneStocks.NAME, HearthpaneCall.NAME,
         com.immortal.launcher.memory.MemoryTool.NAME), names)
     for (i in 0 until decls.length()) {
@@ -80,6 +81,7 @@ class HearthpaneToolDeclarationsTest {
     requires(HearthpaneBriefing.NAME, "show")
     requires(HearthpaneCall.NAME, "room", "video")
     requires(HearthpaneCalendar.NAME, "day", "date", "for")
+    requires(HearthpaneCountdowns.NAME, "name")
     requires(HearthpaneSports.NAME, "team", "league")
     requires(HearthpaneStocks.NAME, "symbols")
     assertEquals("ARRAY", tool(HearthpaneStocks.NAME).getJSONObject("parameters").getJSONObject("properties")
@@ -115,6 +117,9 @@ class HearthpaneToolDeclarationsTest {
     assertTrue(tool(HearthpaneBriefing.NAME).getString("description").contains("reads_aloud"))
     assertTrue(tool(HearthpaneBriefing.NAME).getString("description").contains(HearthpaneNews.NAME))
     assertTrue(tool(HearthpaneCalendar.NAME).getString("description").contains("its own clock"))
+    val countdowns = tool(HearthpaneCountdowns.NAME).getString("description")
+    for (rule in listOf("saved countdowns", HearthpaneCalendar.NAME, HearthpaneTimers.NAME, "It only reads", "never read out by name", "needs_which"))
+      assertTrue(rule, countdowns.contains(rule))
     assertTrue(tool(HearthpaneNews.NAME).getString("description").contains("search the web"))
   }
 }
