@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -44,11 +45,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -122,7 +126,10 @@ internal fun CallPill(label: String, onClick: () -> Unit, modifier: Modifier = M
                       style: CallButtonStyle = CallButtonStyle.DEFAULT, size: CallButtonSize = CallButtonSize.MD,
                       enabled: Boolean = true, surface: CallSurface = CallDarkSurface,
                       /** Screen-reader name when [label] repeats on the screen (a per-card action); visual unchanged. */
-                      spoken: String = label) {
+                      spoken: String = label,
+                      /** Never narrower than with these words, for a [label] that changes: the button beside it stays in its place. */
+                      roomFor: String? = null) {
+  val room = if (roomFor != null) Modifier.widthIn(min = callPillWidth(roomFor, size, icon != null)) else Modifier
   val (fill, ink) = when (style) {
     CallButtonStyle.DEFAULT -> surface.fill to surface.ink
     CallButtonStyle.PRIMARY -> surface.accent to surface.onAccent
@@ -137,16 +144,28 @@ internal fun CallPill(label: String, onClick: () -> Unit, modifier: Modifier = M
     else -> null
   }
   val shape = RoundedCornerShape(50)
-  Row(modifier.alpha(if (enabled) 1f else DISABLED_ALPHA).height(size.height).background(fill, shape)
+  Row(modifier.then(room).alpha(if (enabled) 1f else DISABLED_ALPHA).height(size.height).background(fill, shape)
       .let { if (edge != null) it.border(OUTLINE, edge, shape) else it }
       .callClick(spoken, enabled, onClick)
       // A spoken name that differs from the visible word replaces it on the button's own node (the
       // pill's Text would otherwise be read as a second, bare "Video call").
       .let { if (spoken != label) it.ccSpeak(spoken) else it }.padding(horizontal = size.padding),
-      verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally)) {
+      verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PILL_ICON_GAP, Alignment.CenterHorizontally)) {
     icon?.let { CallIcon(it, ink, size.icon) }
     Text(label, color = ink, fontSize = size.text, fontWeight = FontWeight.SemiBold, maxLines = 1,
         overflow = if (currentLayoutClass().compact) TextOverflow.Ellipsis else TextOverflow.Clip)
+  }
+}
+
+/** How wide a [CallPill] is with [label], at the current text size, if it gets all the room it wants. */
+@Composable
+internal fun callPillWidth(label: String, size: CallButtonSize, icon: Boolean): Dp {
+  val measurer = rememberTextMeasurer()
+  val density = LocalDensity.current
+  val style = LocalTextStyle.current.merge(TextStyle(fontSize = size.text, fontWeight = FontWeight.SemiBold))
+  return remember(measurer, density, style, label, size, icon) {
+    val text = measurer.measure(label, style, maxLines = 1).size.width
+    with(density) { text.toDp() } + size.padding * 2 + if (icon) size.icon + PILL_ICON_GAP else 0.dp
   }
 }
 
@@ -305,6 +324,8 @@ internal fun Modifier.callPanel(fill: Color, shape: Shape = RoundedCornerShape(3
     background(fill, shape).let { if (edge != null) it.border(OUTLINE, edge, shape) else it }
 
 private val OUTLINE = 1.5.dp
+/** Between icon and words in [CallPill]. */
+private val PILL_ICON_GAP = 14.dp
 private const val DISABLED_ALPHA = 0.4f
 private const val ICON_SHARE = 0.43f
 private const val MAX_BADGE = 99

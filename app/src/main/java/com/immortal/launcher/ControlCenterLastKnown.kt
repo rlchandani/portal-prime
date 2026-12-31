@@ -13,7 +13,7 @@ package com.immortal.launcher
  * foreground subscription's first full answer confirms them in place (unchanged values don't move).
  *
  * Unconfirmed entities never raise alerts. A safety-critical one ([critical]: locks, the alarm, garage
- * doors and gates, leak/smoke/CO/gas sensors) shows the in-flight look and refuses actions until HA has
+ * doors, gates and other house doors that move, leak/smoke/CO/gas sensors) shows the in-flight look and refuses actions until HA has
  * confirmed it, so no action is ever decided from a last-known state. Pure; the engine owns the state.
  */
 internal object CcLastKnown {
@@ -21,11 +21,10 @@ internal object CcLastKnown {
   const val MAX_RETAINED = CcInterest.MAX_FOREGROUND
 
   private val CRITICAL_DOMAINS = setOf("lock", "alarm_control_panel")
-  private val CRITICAL_COVER_CLASSES = setOf("garage", "gate")
 
   fun critical(e: CcEntity): Boolean = when (e.domain) {
     in CRITICAL_DOMAINS -> true
-    "cover" -> e.deviceClass in CRITICAL_COVER_CLASSES
+    "cover" -> CcPolicy.houseOpening(e)
     "binary_sensor" -> e.deviceClass in CcBackgroundPolicy.CRITICAL_CLASSES
     else -> false
   }

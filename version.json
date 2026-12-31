@@ -1,6 +1,6 @@
 {
-  "versionCode": 397,
-  "versionName": "1.404",
+  "versionCode": 398,
+  "versionName": "1.405",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
   "notes": "An update shows how far it is and afterwards what it brought. One that doesn't fit says so instead of trying all day. Device health shows how much space is left. Half-finished downloads are cleared away after a day."
 }
