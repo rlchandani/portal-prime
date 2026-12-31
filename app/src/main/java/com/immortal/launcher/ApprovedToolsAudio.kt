@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -44,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -51,6 +53,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -690,6 +694,12 @@ private fun ToolsStoryReader(story: Stories.Story, onBack: () -> Unit) {
     BackHandler(enabled = pageActive, onBack = ::backToLibrary)
     val scroll = rememberScrollState()
     ToolsStoryScreenHold(narrator, scroll)
+    // Read off the main thread; the voice takes longer than this to get ready.
+    val following by produceState(false, context) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { StoryPlaceConfig.load(context).enabled }
+    }
+    val places = remember(story) { StoryParagraphPlaces(story.paragraphs.size) }
+    if (following) FollowStory(narrator.paragraph, places, scroll)
 
     Column(
         Modifier.widthIn(max = 1000.dp).fillMaxWidth().verticalScroll(scroll),
@@ -702,7 +712,7 @@ private fun ToolsStoryReader(story: Stories.Story, onBack: () -> Unit) {
                 primary = true, enabled = narrator.ready, modifier = Modifier.weight(1f),
             ) {
                 if (narrator.phase != ToolsNarrationPhase.IDLE) narrator.stop()
-                else narrator.read(story, policy)
+                else narrator.read(story, policy, byParagraph = following)
             }
         }
         ToolsStatus(narrator.message, active = narrator.phase == ToolsNarrationPhase.SPEAKING)
@@ -712,10 +722,35 @@ private fun ToolsStoryReader(story: Stories.Story, onBack: () -> Unit) {
         ToolsText("Aesop & traditional tales · bundled on your Portal", secondary = true)
         Text("${story.emoji}  ${story.title}", color = LocalApprovedPalette.current.text,
             fontSize = 34.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold)
-        story.paragraphs.forEach { paragraph ->
-            Text(paragraph, color = LocalApprovedPalette.current.text,
-                fontSize = 26.sp, lineHeight = 43.sp)
+        val reading = narrator.paragraph
+        story.paragraphs.forEachIndexed { i, paragraph ->
+            val quiet = reading != null && reading != i
+            Text(paragraph, color = LocalApprovedPalette.current.let { if (quiet) it.secondary else it.text },
+                fontSize = 26.sp, lineHeight = 43.sp,
+                modifier = if (!following) Modifier else Modifier.onPlaced {
+                    places.top[i] = it.positionInParent().y.toInt()
+                    places.height[i] = it.size.height
+                })
         }
+    }
+}
+
+/** Where each paragraph lies in the scrolled column. Written while placing and read when the voice moves on: no state. */
+private class StoryParagraphPlaces(count: Int) {
+    val top = IntArray(count)
+    val height = IntArray(count)
+}
+
+/** Brings the [paragraph] being read into view, once. A finger that scrolls stops this and wins until the next one. */
+@Composable
+private fun FollowStory(paragraph: Int?, places: StoryParagraphPlaces, scroll: ScrollState) {
+    val still = rememberReducedMotion()
+    // Turning the Portal changes the viewport, and with it where the paragraph lies.
+    LaunchedEffect(paragraph, scroll.viewportSize) {
+        if (paragraph == null) return@LaunchedEffect
+        val target = StoryPlace.scrollTo(places.top[paragraph], places.height[paragraph], scroll.value,
+            scroll.viewportSize, scroll.maxValue) ?: return@LaunchedEffect
+        if (still) scroll.scrollTo(target) else scroll.animateScrollTo(target)
     }
 }
 
@@ -775,7 +810,7 @@ private class ToolsStoryNarrator(private val context: Context) {
     private var engine: TextToSpeech? = null
     private var engineGeneration = 0L
     private var released = false
-    private var utterance: String? = null
+    private var place: StoryPlace? = null
     private var readingPolicy: ToolsAudioSessionPolicy? = null
     private var readingRequest: Long? = null
     var ready by mutableStateOf(false)
@@ -785,6 +820,9 @@ private class ToolsStoryNarrator(private val context: Context) {
     var phase by mutableStateOf(ToolsNarrationPhase.IDLE)
         private set
     var message by mutableStateOf("Preparing narration…")
+        private set
+    /** The one being read aloud; always null for a story read in one piece. */
+    var paragraph by mutableStateOf<Int?>(null)
         private set
 
     fun initialize() {
@@ -834,59 +872,87 @@ private class ToolsStoryNarrator(private val context: Context) {
     }
 
     private val progressListener = object : UtteranceProgressListener() {
-        override fun onStart(utteranceId: String?) = publish(utteranceId) {
-            phase = ToolsNarrationPhase.SPEAKING
-            message = "Reading aloud"
+        override fun onStart(utteranceId: String?) = publish(utteranceId) { place, id ->
+            if (place.started(id)) {
+                paragraph = place.paragraph
+                phase = ToolsNarrationPhase.SPEAKING
+                message = "Reading aloud"
+                logPiece("started", place)
+            }
         }
-        override fun onDone(utteranceId: String?) = publish(utteranceId) {
-            finish("Finished reading")
+        override fun onDone(utteranceId: String?) = publish(utteranceId) { place, id ->
+            logPiece("done", place)
+            if (place.done(id) == StoryPlace.Done.FINISHED) finish("Finished reading")
         }
         @Deprecated("Android compatibility callback")
         override fun onError(utteranceId: String?) = narrationError(utteranceId)
         override fun onError(utteranceId: String?, errorCode: Int) = narrationError(utteranceId)
-        override fun onStop(utteranceId: String?, interrupted: Boolean) = publish(utteranceId) {
-            finish("Narration stopped")
+        override fun onStop(utteranceId: String?, interrupted: Boolean) = publish(utteranceId) { place, id ->
+            if (place.ended(id)) {
+                dropWaitingPieces(place)
+                finish("Narration stopped")
+            }
         }
     }
 
-    private fun narrationError(id: String?) = publish(id) {
-        ready = false
-        failed = true
-        finish("Narration couldn't finish. Retry narration or keep reading.")
+    private fun narrationError(utteranceId: String?) = publish(utteranceId) { place, id ->
+        if (place.ended(id)) {
+            dropWaitingPieces(place)
+            ready = false
+            failed = true
+            finish("Narration couldn't finish. Retry narration or keep reading.")
+        }
     }
 
-    private fun publish(id: String?, update: () -> Unit) {
+    /** The reading going on sorts out answers that belong to an earlier one ([StoryPlace]). */
+    private fun publish(id: String?, update: (StoryPlace, String) -> Unit) {
         handler.post {
             val request = readingRequest
-            if (!released && id != null && id == utterance &&
-                request != null && readingPolicy?.accepts(request) == true) update()
+            val current = place
+            if (!released && id != null && current != null &&
+                request != null && readingPolicy?.accepts(request) == true) update(current, id)
         }
+    }
+
+    /** After one piece failed the engine would go on with the next. */
+    private fun dropWaitingPieces(place: StoryPlace) {
+        if (place.pieces.size > 1) runCatching { engine?.stop() }
+    }
+
+    /** The times of these lines show the pauses between paragraphs. */
+    private fun logPiece(what: String, place: StoryPlace) {
+        place.paragraph?.let { Log.i("HearthpaneStory", "paragraph ${it + 1} of ${place.pieces.size} $what") }
     }
 
     private fun finish(status: String) {
-        utterance = null
+        place = null
+        paragraph = null
         readingRequest = null
         readingPolicy = null
         phase = ToolsNarrationPhase.IDLE
         message = status
     }
 
-    fun read(story: Stories.Story, policy: ToolsAudioSessionPolicy) {
+    /** [byParagraph]: one queued piece for each paragraph, so that [paragraph] is known; else the story in one piece. */
+    fun read(story: Stories.Story, policy: ToolsAudioSessionPolicy, byParagraph: Boolean) {
         val current = engine ?: return
         if (!ready || released) return
         stop()
         val request = policy.begin() ?: return
         readingPolicy = policy
         readingRequest = request
-        val id = "tools-story-$engineGeneration-$request"
-        utterance = id
+        val next = StoryPlace("tools-story-$engineGeneration-$request", story, byParagraph)
+        place = next
         phase = ToolsNarrationPhase.STARTING
         message = "Starting narration…"
-        val result = runCatching {
-            current.speak(story.title + ". " + story.paragraphs.joinToString(" "),
-                TextToSpeech.QUEUE_FLUSH, null, id)
-        }.getOrDefault(TextToSpeech.ERROR)
-        if (result == TextToSpeech.ERROR) {
+        val accepted = runCatching {
+            next.pieces.withIndex().all { (i, text) ->
+                val queue = if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                current.speak(text, queue, null, next.id(i)) != TextToSpeech.ERROR
+            }
+        }.getOrDefault(false)
+        if (!accepted) {
+            dropWaitingPieces(next)
             ready = false
             failed = true
             finish("Narration couldn't start. Retry narration or keep reading.")
@@ -895,7 +961,8 @@ private class ToolsStoryNarrator(private val context: Context) {
 
     fun stop() {
         readingPolicy?.invalidate()
-        utterance = null
+        place = null
+        paragraph = null
         readingRequest = null
         readingPolicy = null
         val wasReading = phase != ToolsNarrationPhase.IDLE
