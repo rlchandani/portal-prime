@@ -50,15 +50,12 @@ internal object WhosThereKidDay {
     return items.sortedBy { place[it.chore.id] ?: Int.MAX_VALUE }
   }
 
-  /** The line above the list. A chore that waits for a parent is neither "to do" nor "done". */
-  fun summary(items: List<ChoreBoard.Item>): String {
-    val open = items.count { !it.done }
-    return when {
-      items.isEmpty() -> NO_CHORES
-      open > 0 -> "$open to do"
-      items.any { it.waiting } -> WAITING
-      else -> ALL_DONE
-    }
+  /** The line above the list. */
+  fun summary(items: List<ChoreBoard.Item>): String = when (ChoreBoard.stand(items)) {
+    ChoreBoard.Stand.FREE -> NO_CHORES
+    ChoreBoard.Stand.OPEN -> "${items.count { !it.done }} to do"
+    ChoreBoard.Stand.WAITING -> WAITING
+    ChoreBoard.Stand.DONE -> ALL_DONE
   }
 
   /** How many of [total] rows are below the last one that is completely in view ([lastWhole], -1 for none). */

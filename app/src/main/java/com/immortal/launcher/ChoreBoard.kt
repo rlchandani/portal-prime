@@ -113,6 +113,24 @@ internal object ChoreBoard {
         pending = mine.filter { it.status == TickStatus.PENDING }.sumOf { it.stars }, goal = kid.goal, reward = kid.reward)
   }
 
+  /** How far one kid's day is. A chore that waits for a parent is neither open nor done. */
+  enum class Stand { FREE, OPEN, WAITING, DONE }
+
+  /** The one rule for every "all done": only [Stand.DONE] is cheered. */
+  fun stand(items: List<Item>): Stand = when {
+    items.isEmpty() -> Stand.FREE
+    items.any { !it.done } -> Stand.OPEN
+    items.any { it.waiting } -> Stand.WAITING
+    else -> Stand.DONE
+  }
+
+  /** Under a kid's chores on the Home card once none is open; null before that and on a free day. */
+  fun finishedLine(items: List<Item>): String? = when (stand(items)) {
+    Stand.FREE, Stand.OPEN -> null
+    Stand.WAITING -> "All done. Waiting for a parent's OK"
+    Stand.DONE -> "All done today. Great job!"
+  }
+
   /** "12 / 20 ★ — Movie night", "12 / 20 ★" or "12 ★ this week". */
   fun goalLine(w: Week): String = when {
     w.goal <= 0 -> "${w.stars} ★ this week"

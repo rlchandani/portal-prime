@@ -55,6 +55,19 @@ class WhosThereKidDayTest {
     assertEquals(WhosThereKidDay.ALL_DONE, WhosThereKidDay.summary(items(approved)))
   }
 
+  /** The Chores card on Home follows the same rule as a child's own Home. */
+  @Test fun theHomeCardCheersOnlyWhenNothingWaitsForAParent() {
+    fun line(s: ChoreState) = ChoreBoard.finishedLine(items(s))
+    val two = state(chore(1), chore(2, needsOk = true))
+    assertNull("a free day has its own words", line(chores(0)))
+    assertNull(line(two))
+    assertNull("one still open", line(two.ticked(2)))
+    val waiting = two.ticked(1).ticked(2)
+    assertEquals("All done. Waiting for a parent's OK", line(waiting))
+    assertEquals("All done today. Great job!", line(ChoreFixtures.ok(ChoreOps.approve(waiting, "tick02", ChoreLimits.PHONE))))
+    assertEquals("no OK needed", "All done today. Great job!", line(chores(2).ticked(1).ticked(2)))
+  }
+
   @Test fun openThenWaitingThenDone() {
     val s = state(chore(1), chore(2, needsOk = true), chore(3), chore(4)).ticked(1).ticked(2)
     assertEquals(listOf(3, 4, 2, 1), ids(arranged(s)))

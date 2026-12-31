@@ -102,7 +102,7 @@ private fun KidToday(row: ChoreBoard.KidToday, onTap: (ChoreBoard.Item) -> Unit)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(ChoreTokens.Gap), verticalArrangement = Arrangement.spacedBy(ChoreTokens.Gap)) {
           row.items.forEach { item -> ChoreTile(item) { onTap(item) } }
         }
-        if (row.items.all { it.done }) ApprovedHomeWidgetMessage("All done today. Great job!")
+        ChoreBoard.finishedLine(row.items)?.let { ApprovedHomeWidgetMessage(it) }
       }
     }
   }
