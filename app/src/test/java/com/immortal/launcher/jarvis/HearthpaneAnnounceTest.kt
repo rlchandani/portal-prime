@@ -6,10 +6,17 @@
  */
 package com.immortal.launcher.jarvis
 
+import com.immortal.launcher.DinnerBook
+import com.immortal.launcher.DinnerCall
 import com.immortal.launcher.DinnerKind
 import com.immortal.launcher.DinnerMessage
 import com.immortal.launcher.DinnerPeer
+import com.immortal.launcher.DinnerRow
 import com.immortal.launcher.DinnerSend
+import com.immortal.launcher.DinnerStatus
+import kotlin.concurrent.thread
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,9 +33,24 @@ class HearthpaneAnnounceTest {
   private val sent = mutableListOf<Pair<DinnerMessage, List<String>?>>()
   private var hellos = 0
   private var sendWorks = true
+  /** What each room answers; a room not named here chimes and says it. SENDING = still silent when the wait ends. */
+  private var answers = mapOf<String, DinnerStatus>()
+  private var busWorks = true
+  private var canWait = true
+  private val waited = mutableListOf<String>()
+  private var last: DinnerSend? = null
   private val tool = HearthpaneAnnounce({ ready }, { self }, { "Family Area" }, { peers },
-      send = { m, r -> sent += m to r; if (sendWorks) DinnerSend("s1", m, "Family Area", false, 0, emptyList()) else null },
+      send = { m, r -> sent += m to r; if (sendWorks) sending(m, r).also { last = it } else null },
+      await = { id -> waited += id; if (canWait) last?.let(::answered) else null },
       hello = { hellos++ })
+
+  /** As DinnerCall.sendFromPortal returns it: one row per known room, not answered yet (or refused by the bus). */
+  private fun sending(m: DinnerMessage, rooms: List<String>?) = DinnerSend("s1", m, "Family Area", false, 0,
+      peers.filter { it.id != self && (rooms == null || it.id in rooms) }
+          .map { DinnerRow(it.id, it.name, if (busWorks) DinnerStatus.SENDING else DinnerStatus.NOT_SET_UP) })
+
+  private fun answered(send: DinnerSend) =
+      send.copy(rows = send.rows.map { it.copy(status = answers[it.roomId] ?: DinnerStatus.SPOKEN) })
 
   private fun call(vararg kv: Pair<String, Any>) = tool.invoke(JSONObject().apply { kv.forEach { (k, v) -> put(k, v) } }.toString())
 
@@ -41,9 +63,106 @@ class HearthpaneAnnounceTest {
     assertNull(rooms)
     assertEquals(3, r.getJSONArray("rooms").length())
     assertTrue(r.getString("message"), r.getString("message").startsWith("Announced to 3 rooms"))
+    assertEquals(listOf("s1"), waited)
+  }
+
+  @Test fun aRoomThatDidNotAnswerIsNamed() {
+    answers = mapOf("of" to DinnerStatus.NO_ANSWER)
+    val r = call("message" to "Dinner's ready")
+    assertTrue(r.getBoolean("ok"))
+    assertEquals("Shown in the Living Area and the Kitchen. The Office didn't answer.", r.getString("message"))
+    assertEquals("""["Living Area","Kitchen"]""", r.getJSONArray("rooms").toString())
+  }
+
+  @Test fun aRoomStillSilentWhenTheWaitEndsDidNotAnswer() {
+    answers = mapOf("kt" to DinnerStatus.SENDING, "of" to DinnerStatus.NO_ANSWER)
+    assertEquals("Shown in the Living Area. The Kitchen and the Office didn't answer.", call("message" to "hi").getString("message"))
+  }
+
+  @Test fun nobodyAnsweringIsNotAnnounced() {
+    answers = listOf("lr", "kt", "of").associateWith { DinnerStatus.NO_ANSWER }
+    val all = call("message" to "Dinner's ready")
+    assertFalse(all.getBoolean("ok"))
+    assertEquals("No room answered.", all.getString("message"))
+    val one = call("message" to "Dinner's ready", "room" to "Office")
+    assertFalse(one.getBoolean("ok"))
+    assertEquals("The Office didn't answer.", one.getString("message"))
+  }
+
+  @Test fun theFreshAnswerCountsNotTheRememberedOne() {
+    // Remembered: the Kitchen quiet, the Office off. Now it's the Living Area that is quiet, and the others are normal.
+    answers = mapOf("lr" to DinnerStatus.QUIET)
+    val msg = call("message" to "Dinner's ready").getString("message")
+    assertTrue(msg, msg.startsWith("Announced to 3 rooms"))
+    assertTrue(msg, msg.contains("Quiet hours in Living Area:"))
+    assertFalse(msg, msg.contains("turned announcements off"))
+  }
+
+  @Test fun aRoomWithAnnouncementsOffIsNotCountedAsReached() {
+    answers = mapOf("of" to DinnerStatus.BLOCKED)
+    val r = call("message" to "Dinner's ready")
+    assertTrue(r.getBoolean("ok"))
+    assertEquals("Shown in the Living Area and the Kitchen. Office turned announcements off, so it won't show there.",
+        r.getString("message"))
+    assertEquals(2, r.getJSONArray("rooms").length())
+    val one = call("message" to "Dinner's ready", "room" to "Office")
+    assertFalse(one.getBoolean("ok"))
+    assertEquals("Office turned announcements off, so it won't show there.", one.getString("message"))
+  }
+
+  @Test fun offAndSilentRoomsAreBothSaid() {
+    answers = mapOf("lr" to DinnerStatus.NO_ANSWER, "kt" to DinnerStatus.NO_ANSWER, "of" to DinnerStatus.BLOCKED)
+    val r = call("message" to "hi")
+    assertFalse(r.getBoolean("ok"))
+    assertEquals("The Living Area and the Kitchen didn't answer. Office turned announcements off, so it won't show there.",
+        r.getString("message"))
+  }
+
+  @Test fun aSendTheBusRefusedSaysNotSetUpWithoutWaiting() {
+    busWorks = false
+    val r = call("message" to "Dinner's ready")
+    assertFalse(r.getBoolean("ok"))
+    assertTrue(r.getString("message").contains("aren't set up"))
+    assertTrue(waited.isEmpty())
+  }
+
+  @Test fun notBeingAbleToWaitClaimsNothing() {
+    canWait = false
+    val r = call("message" to "Dinner's ready")
+    assertTrue(r.getBoolean("ok"))
+    assertEquals("Sent, but I can't tell which rooms got it.", r.getString("message"))
+    assertFalse(r.has("rooms"))
+  }
+
+  @Test(timeout = 20_000) fun theWaitEndsWithTheLastAnswer() {
+    val book = MutableStateFlow(DinnerBook().start(sending(DinnerMessage.ping(), listOf("lr", "kt"))))
+    val rooms = thread {
+      Thread.sleep(30); book.update { it.ack("s1", "lr", "Living Area", DinnerStatus.SPOKEN) }
+      Thread.sleep(30); book.update { it.ack("s1", "kt", "Kitchen", DinnerStatus.QUIET) }
+    }
+    // Far longer than the test may take: only the answers can end this wait.
+    val result = AnnounceAnswers.await(book, "s1", onMain = false, maxMs = 600_000)
+    rooms.join()
+    assertEquals(listOf(DinnerStatus.SPOKEN, DinnerStatus.QUIET), result!!.rows.map { it.status })
+  }
+
+  @Test(timeout = 20_000) fun theWaitEndsWhenTheAnswerWindowCloses() {
+    val book = MutableStateFlow(DinnerBook().start(sending(DinnerMessage.ping(), listOf("lr"))))
+    thread { Thread.sleep(30); book.update { it.timeout("s1") } }
+    val result = AnnounceAnswers.await(book, "s1", onMain = false, maxMs = 600_000)
+    assertEquals(DinnerStatus.NO_ANSWER, result!!.rows.single().status)
+  }
+
+  @Test(timeout = 20_000) fun theWaitHasItsOwnLimitAndNeverHoldsTheMainThread() {
+    val book = MutableStateFlow(DinnerBook().start(sending(DinnerMessage.ping(), listOf("lr"))))
+    assertEquals(DinnerStatus.SENDING, AnnounceAnswers.await(book, "s1", onMain = false, maxMs = 40)!!.rows.single().status)
+    assertNull(AnnounceAnswers.await(book, "s1", onMain = true, maxMs = 600_000))
+    assertTrue(AnnounceAnswers.MAX_WAIT_MS > DinnerCall.ANSWER_WINDOW_MS)
+    assertTrue(AnnounceAnswers.MAX_WAIT_MS < 3_500)
   }
 
   @Test fun quietAndOffRoomsAreNamedInTheReply() {
+    answers = mapOf("kt" to DinnerStatus.QUIET, "of" to DinnerStatus.BLOCKED)
     val msg = call("message" to "dinner is ready", "room" to "everyone").getString("message")
     assertTrue(msg, msg.contains("Quiet hours in Kitchen"))
     assertTrue(msg, msg.contains("Office turned announcements off"))

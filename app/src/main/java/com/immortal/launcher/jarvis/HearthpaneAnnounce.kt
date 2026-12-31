@@ -6,10 +6,17 @@
  */
 package com.immortal.launcher.jarvis
 
+import com.immortal.launcher.DinnerBook
 import com.immortal.launcher.DinnerMessage
 import com.immortal.launcher.DinnerPeer
 import com.immortal.launcher.DinnerPresets
+import com.immortal.launcher.DinnerRow
 import com.immortal.launcher.DinnerSend
+import com.immortal.launcher.DinnerStatus
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -18,6 +25,7 @@ import org.json.JSONObject
  * `hearthpane.announce` for Jarvis: "announce dinner's ready" goes out as a Call everyone card to every other Portal
  * in the home, or to one named room, over the signed household bus (in-home LAN only). Short text, no audio: each
  * receiving Portal chimes and speaks it with its own voice, and during its quiet hours shows the card silently.
+ * The reply says who showed it and who didn't answer, from the rooms' own answers to this send.
  * Arguments are untrusted (model output). Pure apart from its seams, so every rule is JVM-tested.
  */
 internal class HearthpaneAnnounce(
@@ -27,6 +35,8 @@ internal class HearthpaneAnnounce(
     private val peers: () -> List<DinnerPeer>,
     /** Sends [message] to [rooms] (null = every other Portal); null when this Portal isn't set up. */
     private val send: (message: DinnerMessage, rooms: List<String>?) -> DinnerSend?,
+    /** Waits (briefly, off the main thread) for the rooms' answers to a send; null when it couldn't wait. */
+    private val await: (sendId: String) -> DinnerSend?,
     /** Ask the other Portals to say who they are, so a room missing now is known next time. */
     private val hello: () -> Unit = {},
 ) {
@@ -53,10 +63,11 @@ internal class HearthpaneAnnounce(
       return JSONObject().put("ok", false).put("message", "No other Portals have answered yet, so there's nobody to " +
           "announce to. Check the other Portals are on and try again in a moment.")
     }
-    send(message, targets?.map { it.id }) ?: return notSetUp()
-    val reached = targets ?: others
-    return JSONObject().put("ok", true).put("message", sentMessage(message, reached))
-        .put("rooms", JSONArray(reached.map { it.name }))
+    val sent = send(message, targets?.map { it.id }) ?: return notSetUp()
+    val result = if (AnnounceAnswers.settled(sent)) sent else await(sent.id)
+        ?: return JSONObject().put("ok", true).put("message", "Sent, but I can't tell which rooms got it.")
+    if (result.rows.isNotEmpty() && result.rows.all { it.status == DinnerStatus.NOT_SET_UP }) return notSetUp()
+    return answer(message, result.rows)
   }
 
   private sealed interface Pick {
@@ -77,15 +88,32 @@ internal class HearthpaneAnnounce(
     return Pick.One(others.first { it.name == name })
   }
 
-  private fun sentMessage(message: DinnerMessage, rooms: List<DinnerPeer>): String {
-    val where = if (rooms.size == 1) "the ${rooms[0].name}" else "${rooms.size} rooms"
-    val quiet = rooms.filter { it.quiet == true }.map { it.name }
-    val off = rooms.filter { it.receive == false }.map { it.name }
-    val notes = buildString {
-      if (quiet.isNotEmpty()) append(" Quiet hours in ${quiet.joinToString(", ")}: the card shows there without sound.")
-      if (off.isNotEmpty()) append(" ${off.joinToString(", ")} turned announcements off, so it won't show there.")
+  /** The reply once the rooms have answered, or had their time to. */
+  private fun answer(message: DinnerMessage, rows: List<DinnerRow>): JSONObject {
+    val off = rows.filter { it.status == DinnerStatus.BLOCKED }.map { it.roomName }
+    val (silentRows, shownRows) = rows.filter { it.status != DinnerStatus.BLOCKED }
+        .partition { it.status.failed || it.status == DinnerStatus.SENDING }
+    val silent = silentRows.map { it.roomName }
+    val shown = shownRows.map { it.roomName }
+    val quiet = shownRows.filter { it.status == DinnerStatus.QUIET }.map { it.roomName }
+    val parts = buildList {
+      if (shown.isNotEmpty()) {
+        if (silent.isEmpty() && off.isEmpty()) {
+          add("Announced to ${if (shown.size == 1) "the ${shown[0]}" else "${shown.size} rooms"}: ${message.text}.")
+        } else add("Shown in ${theRooms(shown)}.")
+      }
+      if (shown.isEmpty() && off.isEmpty() && silent.size != 1) add("No room answered.")
+      else if (silent.isNotEmpty()) add("${theRooms(silent).replaceFirstChar { it.uppercase() }} didn't answer.")
+      if (quiet.isNotEmpty()) add("Quiet hours in ${quiet.joinToString(", ")}: the card shows there without sound.")
+      if (off.isNotEmpty()) add("${off.joinToString(", ")} turned announcements off, so it won't show there.")
     }
-    return "Announced to $where: ${message.text}.$notes"
+    return JSONObject().put("ok", shown.isNotEmpty()).put("message", parts.joinToString(" ")).put("rooms", JSONArray(shown))
+  }
+
+  /** "the Kitchen", "the Kitchen and the Office", "the Den, the Kitchen and the Office". */
+  private fun theRooms(names: List<String>): String {
+    val each = names.map { "the $it" }
+    return if (each.size < 2) each.joinToString() else "${each.dropLast(1).joinToString(", ")} and ${each.last()}"
   }
 
   private fun notSetUp() = JSONObject().put("ok", false).put("message",
@@ -109,5 +137,29 @@ internal class HearthpaneAnnounce(
 
     private val ALIASES = mapOf("dinner is ready" to "dinner", "dinner time" to "dinner", "dinner's ready everyone" to "dinner",
         "time for bed" to "bed", "bed time" to "bed", "come down" to "down", "come downstairs please" to "down")
+  }
+}
+
+/** The wait for the rooms' answers to one announcement. */
+internal object AnnounceAnswers {
+  /** A little over DinnerCall's 3 s answer window, which normally ends the wait; inside Jarvis's 5 s tool timeout. */
+  const val MAX_WAIT_MS = 3_300L
+
+  /** Nothing left to wait for: every room has a result. A send without rooms waits for whoever answers. */
+  fun settled(send: DinnerSend): Boolean = send.rows.isNotEmpty() && !send.pending
+
+  /**
+   * Blocks until every room in send [id] has a result, at most [maxMs], and returns the send as it stands then.
+   * Never blocks the main thread ([onMain]), which closes the answer window itself: null there, as after an interrupt.
+   */
+  fun await(book: StateFlow<DinnerBook>, id: String, onMain: Boolean, maxMs: Long = MAX_WAIT_MS): DinnerSend? {
+    if (onMain) return null
+    return try {
+      runBlocking { withTimeoutOrNull(maxMs) { book.first { b -> b.find(id)?.let(::settled) ?: true } } }
+      book.value.find(id)
+    } catch (_: InterruptedException) {
+      Thread.currentThread().interrupt()
+      null
+    }
   }
 }
