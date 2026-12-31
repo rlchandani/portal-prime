@@ -256,6 +256,9 @@ internal object CcPolicy {
   fun unclearCover(e: CcEntity): Boolean =
       e.domain == "cover" && e.deviceClass.isNullOrEmpty() && e.members.isEmpty() && words(e).none { it in WINDOW_COVERINGS }
 
+  /** The id or name of the cover [e] has a door's word in it ("Front door"), which is no proof: but nobody's one yes settles it. */
+  fun saysDoor(e: CcEntity): Boolean = words(e).any { it in OPENERS || "garage" in it }
+
   /** Whether moving [e] by itself may close or open a window. Only for what is said about one, never for a question. */
   fun mayMoveWindow(e: CcEntity): Boolean = when {
     e.domain == "cover" -> e.deviceClass == "window" || unclearCover(e) && !houseOpening(e)

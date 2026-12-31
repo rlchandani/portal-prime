@@ -32,12 +32,12 @@ internal object CcUnclear {
 
   /**
    * How a yes to [e] is kept; null when unclear covers aren't all there is to ask about: a door or lock, or something
-   * nobody knows, asks every time, and what a script or button does was never part of the question.
+   * nobody knows, asks every time, so does a cover called a door, and what a script or button does was never part of the question.
    */
   fun yes(e: CcEntity, entities: Map<String, CcEntity>): String? {
     val covers = covers(e, entities)
     val more = inside(e, entities).any { it.substringBefore('.') in ANYTHING || it !in entities && (it.startsWith("cover.") || CcPolicy.plain(it)) }
-    return if (covers.isEmpty() || more || CcPolicy.asksEveryTime(e, entities)) null
+    return if (covers.isEmpty() || more || covers.any(CcPolicy::saysDoor) || CcPolicy.asksEveryTime(e, entities)) null
     else "$PREFIX${e.id}=${covers.joinToString(",") { it.id }}"
   }
 

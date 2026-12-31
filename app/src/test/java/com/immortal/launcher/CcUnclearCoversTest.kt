@@ -90,6 +90,26 @@ class CcUnclearCoversTest {
     assertNull(yes(cover("odd", "Odd", null, porch.id, "cover.gone")))
   }
 
+  @Test fun `one called a door asks every time and doesn't promise otherwise`() {
+    val named = listOf("front" to "Front door", "front_door" to "Front", "x" to "Tor", "x" to "Doors").map { (id, name) -> cover(id, name) }
+    for (door in named) {
+      val g = cover("all", "All covers", null, blind.id, door.id)
+      val entities = listOf(door, blind, g).associateBy { it.id }
+      for (e in listOf(scene("light.a", door.id), scene(g.id), g)) {
+        assertNull("${door.name} ${e.id}", CcUnclear.yes(e, entities))
+        val seen = setOfNotNull(e.id, yes(e, entities), "unclear:${e.id}=${door.id}")
+        assertTrue("${door.name} ${e.id}", ask(e, seen, entities = entities) != Ask.NONE)
+        assertEquals("Home Assistant doesn't say whether ${door.name} is a blind or a door.", CcPhonePolicy.prompt(e, call(e), Ask.CONFIRM, "Y", entities).second)
+      }
+      val d = haDetail(door.id, state = "closed", name = door.name)
+      val page = haHouse(haArea("hall", d))
+      val v = HaDashboardGuard.decide(HaDashboardSession.Action.Scene("scene.x", "Quiet", listOf(door.id)), page,
+          HaDashboardGuard.Rules(full, setOf("scene.x", "unclear:scene.x=${door.id}"))) as HaDashboardGuard.Verdict.Ask
+      assertEquals("Home Assistant doesn't say whether ${door.name} is a blind or a door.", v.question.text)
+      assertNull((v.question.action as HaDashboardSession.Action.Scene).yes)
+    }
+  }
+
   @Test fun `kids mode refuses it and goes by no yes`() = moves.forEach { e ->
     val seen = setOf(requireNotNull(yes(e)))
     for (confirmed in listOf(false, true)) assertNotNull(e.id, CcPolicy.refusal(e, call(e), kids, confirmed, house) { seen })
