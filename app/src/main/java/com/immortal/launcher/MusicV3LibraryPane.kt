@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,10 +45,13 @@ internal data class MusicV3LibraryNav(
   fun back(): MusicV3LibraryNav = MusicV3LibraryNav()
 }
 
-/** Collects a stale-while-refresh library flow once per [key] (account + list). */
+/** Collects a stale-while-refresh library flow once per [key] (account + list); while offline, once more per return of the network. */
 @Composable
 internal fun <T> rememberLibraryLoad(key: Any, flow: () -> Flow<YtResult<YtLoaded<T>>>): MusicV3Load<T> {
-  val result by produceState<YtResult<YtLoaded<T>>?>(null, key) { flow().collect { value = MusicV3LoadMerge.next(value, it) } }
+  val context = LocalContext.current.applicationContext
+  val result by produceState<YtResult<YtLoaded<T>>?>(null, key) {
+    MusicV3Comeback.keepLibrary(NetworkReturns.count, { HomeConnectivity.isConnected(context) }, flow = flow, show = { value = it })
+  }
   return MusicV3Load.from(result)
 }
 
