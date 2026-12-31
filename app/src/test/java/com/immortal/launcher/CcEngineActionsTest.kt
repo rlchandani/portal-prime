@@ -86,6 +86,29 @@ class CcEngineActionsTest {
     assertFalse(r.state.toast?.undo == true)
   }
 
+  @Test fun anAnswerToThePhoneOrAVoiceKeepsTheUndoOfALamp() {
+    fun calls(r: CcEngineRig) = r.ws.sent.filter { it.optString("type") == "call_service" }.map { it.getString("service") }
+    val elsewhere = listOf<Pair<String, (CcEngineRig) -> Unit>>(
+        "phone" to { r -> assertNull(r.engine.sendFromPhone(CcCalls.lock(r.e("lock.front"))) { _, _ -> }) },
+        "voice" to { r -> assertTrue(r.engine.send(CcCalls.lock(r.e("lock.front")), false, { _, _ -> }, false)) })
+    for ((who, sendsBefore) in elsewhere) for (first in listOf(true, false)) {
+      val r = live()
+      // The lamp is the newer one: its answer comes before the other's, whichever was sent first.
+      if (first) sendsBefore(r)
+      r.engine.send(CcCalls.power(r.e("light.kitchen"), false), true, null, false); r.sched.runDue()
+      if (!first) { sendsBefore(r); r.sched.runDue() }
+      val sent = r.ws.sent.filter { it.optString("type") == "call_service" }
+      val lamp = sent.first { it.getString("service") == "turn_off" }
+      (listOf(lamp) + (sent - lamp)).forEach {
+        r.ha(JSONObject().put("id", it.getInt("id")).put("type", "result").put("success", true).put("result", JSONObject.NULL))
+      }
+      assertTrue(who, r.state.toast!!.undo)
+      r.engine.undo(); r.sched.runDue()
+      assertEquals("$who first=$first", "turn_on", calls(r).last())
+      assertEquals(3, calls(r).size)
+    }
+  }
+
   @Test fun dryRunLogsTheCallAndSendsNothing() {
     val r = live { dry = true }
     val sent = r.ws.sent.size
@@ -186,6 +209,20 @@ class CcEngineActionsTest {
     assertTrue(r.engine.send(CcCalls.power(r.e("switch.water_main"), false), true, null, confirmed = true)); r.sched.runDue()
     r.reply("call_service")
     assertNull(r.state.toast)
+  }
+
+  @Test fun aLampSwitchedWhileASceneStartsKeepsItsUndo() = listOf(true, false).forEach { stored ->
+    val r = withScenes()
+    assertTrue(r.engine.runScene(r.e("scene.evening"), confirmed = true)); r.sched.runDue()
+    val create = r.ws.last("call_service")
+    r.engine.send(CcCalls.power(r.e("light.kitchen"), false), true, null, false); r.sched.runDue()
+    r.reply("call_service")
+    r.ha(JSONObject().put("id", create.getInt("id")).put("type", "result").put("success", stored).put("result", JSONObject.NULL))
+    r.reply("call_service")
+    assertTrue(r.state.toast!!.undo)
+    r.engine.undo(); r.sched.runDue()
+    assertEquals("turn_on", r.ws.last("call_service").getString("service"))
+    assertEquals("light.kitchen", r.ws.last("call_service").getJSONObject("target").getString("entity_id"))
   }
 
   @Test fun aNewerLocalPlanIsCopiedToHomeAssistantAndSavingStampsIt() {

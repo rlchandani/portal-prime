@@ -50,7 +50,8 @@ internal fun CcEngine.callResult(r: CcProtocol.Out.Result) {
   if (r.ok) {
     if (id != null) live = live.acknowledged(id)
     val undo = if (info.undoable) info.before?.let { CcCalls.undo(it, info.call, ui.sceneMembers + live.raw) } else null
-    lastUndo = undo
+    // Only what has an Undo of its own replaces the last one: the phone, a voice or a slider still moving doesn't.
+    if (info.undoable) lastUndo = undo
     if (undo != null && info.call.label.isNotBlank()) toast(info.call.label, undo = true) else publish()
     if (info.undoable) dropDeadUndo()
   } else {
@@ -85,12 +86,19 @@ internal fun CcEngine.startWalk(scene: CcEntity) {
   if (snap == null) {
     lastUndo = null
     dropDeadUndo()
-    dispatch(run, undoable = false) { _, _ -> dropDeadUndo() }
+    dispatch(run, undoable = false, onResult = null)
     return
   }
+  val older = lastUndo
   dispatch(snap, undoable = false) { ok, _ ->
     post {
-      dispatch(run, undoable = false) { ran, _ -> if (ran && ok) post { lastUndo = CcCalls.undoScene() } else dropDeadUndo() }
+      dispatch(run, undoable = false) { ran, _ ->
+        // A lamp switched since then keeps its own; what was on offer before the scene becomes the scene's, or goes.
+        if (lastUndo === older) {
+          lastUndo = if (ran && ok) CcCalls.undoScene() else null
+          dropDeadUndo()
+        }
+      }
     }
   }
 }
