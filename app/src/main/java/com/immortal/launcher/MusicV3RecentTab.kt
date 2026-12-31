@@ -59,7 +59,7 @@ internal fun MusicV3RecentTab(actions: MusicV3Actions) {
     return
   }
   val now = rememberAgoClock()
-  val playAllOn = rememberRecentPlayAllOn()
+  val playAllOn by rememberPreferenceSnapshot(RecentPlayAllConfig.PREFS) { RecentPlayAllConfig.load(it).enabled }
   val buttons = remember(playAllOn, listing, actions) { RecentPlayAll.buttons(playAllOn, listing, actions::playAll) }
   LazyColumn(Modifier.fillMaxSize(), state = rememberMusicV3ListState()) {
     item(key = "head", contentType = MusicV3RowKeys.HEADER) {

@@ -6,11 +6,13 @@
  */
 package com.immortal.launcher
 
+import android.content.Context
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.Mockito
 import com.immortal.launcher.youtube.YtTrack as YtDataTrack
 
 /** Play and Shuffle in the heading of Recently played. */
@@ -83,12 +85,27 @@ class RecentPlayAllTest {
     assertFalse(RecentPlayAllConfig.load(context).enabled)
   }
 
+  /** Known only after the rows, the buttons would push the songs down under a finger. */
+  @Test fun theSwitchIsReadBeforeTheFirstRows() {
+    val context = PrefsPortal().context
+    var rowsLoaded = 0
+    RecentPlayAllConfig.loadBefore(context) {
+      Mockito.verify(context).getSharedPreferences(RecentPlayAllConfig.PREFS, Context.MODE_PRIVATE)
+      rowsLoaded++
+    }
+    assertEquals(1, rowsLoaded)
+    assertTrue("the start-up load goes through it",
+        "RecentPlayAllConfig.loadBefore(checkNotNull(app)) { store.load() }" in source("MusicHistoryFeature.kt"))
+  }
+
+  private fun source(name: String) = listOf(File("src/main/java"), File("app/src/main/java")).first { it.exists() }
+      .resolve("com/immortal/launcher/$name").readText()
+
   /** The tab is Compose, so that it asks the switch and plays through the checked path is read from its source. */
   @Test fun theTabAsksTheSwitchAndPlaysLikeAPlaylist() {
-    val tab = listOf(File("src/main/java"), File("app/src/main/java")).first { it.exists() }
-        .resolve("com/immortal/launcher/MusicV3RecentTab.kt").readText()
+    val tab = source("MusicV3RecentTab.kt")
     assertTrue("RecentPlayAll.buttons(playAllOn, listing, actions::playAll)" in tab)
-    assertTrue("val playAllOn = rememberRecentPlayAllOn()" in tab)
+    assertTrue("val playAllOn by rememberPreferenceSnapshot(RecentPlayAllConfig.PREFS)" in tab)
     assertTrue("onClick = button.run" in tab)
   }
 }

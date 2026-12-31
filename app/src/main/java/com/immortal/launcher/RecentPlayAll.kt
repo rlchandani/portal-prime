@@ -7,12 +7,6 @@
 package com.immortal.launcher
 
 import android.content.Context
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
-import androidx.compose.ui.platform.LocalContext
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import com.immortal.launcher.youtube.YtTrack as YtDataTrack
 
 /** Play and Shuffle on Recently played. Off by default and per Portal; its Settings row comes later. */
@@ -27,6 +21,15 @@ internal object RecentPlayAllConfig {
   fun load(c: Context): Settings = Settings(prefs(c).getBoolean(KEY_ENABLED, false))
 
   fun setEnabled(c: Context, on: Boolean) = prefs(c).edit().putBoolean(KEY_ENABLED, on).apply()
+
+  /**
+   * Reads the switch, then runs [loadRows] (the saved history), off the main thread: the tab knows whether its heading
+   * has buttons before it has a row to show, so they never push the songs down under a finger.
+   */
+  fun loadBefore(c: Context, loadRows: () -> Unit) {
+    load(c)
+    loadRows()
+  }
 }
 
 /** The heading's buttons on Recently played: the same pair as on a playlist and Liked songs. */
@@ -52,23 +55,4 @@ internal object RecentPlayAll {
   /** Estimated widths, so [MusicStageHeading] can move the [buttons] under the title. */
   fun widths(buttons: List<Button>, dims: MusicStageDims, fontScale: Float): List<Double> =
       buttons.map { MusicPillFit.pill(it.label, dims, glyph = true, fontScale = fontScale) }
-}
-
-/** The switch's file was opened in this process: reading it again no longer waits for the disk. */
-@Volatile private var switchFileOpened = false
-
-/** The switch, followed while the tab is open. Its file is first opened off the main thread; until then it counts as off. */
-@Composable
-internal fun rememberRecentPlayAllOn(): Boolean {
-  val context = LocalContext.current.applicationContext
-  val opened by produceState(switchFileOpened) {
-    if (!switchFileOpened) {
-      withContext(Dispatchers.IO) { RecentPlayAllConfig.load(context) }
-      switchFileOpened = true
-    }
-    value = true
-  }
-  if (!opened) return false
-  val on by rememberPreferenceSnapshot(RecentPlayAllConfig.PREFS) { RecentPlayAllConfig.load(it).enabled }
-  return on
 }
