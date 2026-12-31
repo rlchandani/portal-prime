@@ -373,9 +373,9 @@ object CalendarFeed {
    *
    * EXDATE lists are split by the caller so every value retains the property's parameters.
    */
-  private data class ParsedDateTime(val millis: Long, val allDay: Boolean, val zone: TimeZone, val rules: ZoneRules? = null)
+  internal data class ParsedDateTime(val millis: Long, val allDay: Boolean, val zone: TimeZone, val rules: ZoneRules? = null)
 
-  private fun parseDt(p: CalendarProperty, defaultZone: TimeZone, locale: Locale, zones: CalendarZones? = null): ParsedDateTime? {
+  internal fun parseDt(p: CalendarProperty, defaultZone: TimeZone, locale: Locale, zones: CalendarZones? = null): ParsedDateTime? {
     val v = p.value.substringBefore(',').trim()
     if (v.isEmpty()) return null
     val dateOnly = p.params["VALUE"].equals("DATE", true) || (v.length == 8 && !v.contains('T'))
@@ -666,7 +666,7 @@ object CalendarFeed {
   }
 
   /** RRULE UNTIL is a date or UTC date-time; resolve to millis. */
-  private fun parseUntil(v: String, zone: TimeZone): Long? =
+  internal fun parseUntil(v: String, zone: TimeZone): Long? =
       runCatching {
             val s = v.trim()
             if (',' in s || parseDt(CalendarProperty("UNTIL", emptyMap(), s), zone, Locale.US) == null) return null
