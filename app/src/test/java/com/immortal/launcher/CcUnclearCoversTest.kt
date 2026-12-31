@@ -179,9 +179,12 @@ class CcUnclearCoversTest {
     assertFalse(r.engine.send(CcCalls.coverOpen(group), true, null, false))
     assertFalse(r.engine.runScene(run, confirmed = false))
     assertEquals(emptySet<String>(), r.host.scenes)
+    assertTrue("nobody says what was asked", r.engine.send(CcCalls.coverOpen(group), true, null, true) && r.engine.runScene(run, confirmed = true))
+    r.sched.runDue()
+    assertEquals(emptySet<String>(), r.host.scenes)
     repeat(2) {
-      assertTrue(r.engine.send(CcCalls.coverOpen(group), true, null, true))
-      assertTrue(r.engine.runScene(run, confirmed = true))
+      assertTrue(r.engine.send(CcCalls.coverOpen(group), true, null, true, asked = CcUnclear.asked(group, r.state.sceneMembers)))
+      assertTrue(r.engine.runScene(run, confirmed = true, asked = CcUnclear.asked(run, r.state.sceneMembers)))
     }
     r.sched.runDue()
     assertEquals(if (s.kids) emptySet<String>() else setOf("unclear:cover.all=cover.porch", "unclear:scene.x=cover.porch"), r.host.scenes)
@@ -199,8 +202,7 @@ class CcUnclearCoversTest {
     }
     val kept = "unclear:scene.other=cover.side"
     r.host.scenes += setOf(kept, "scene.evening")
-    assertTrue(r.engine.runScene(r.state.entity("scene.x")!!, confirmed = true))
-    assertTrue(r.engine.send(CcCalls.coverOpen(r.state.entity(all.id)!!), true, null, true))
+    r.host.scenes += moves.filter { it.id == "scene.x" || it.id == all.id }.map { "unclear:${it.id}=${porch.id}" }
     r.sched.runDue()
     assertTrue(runs() && opens())
     change("+", JSONObject().put("device_class", "garage"))
@@ -210,6 +212,38 @@ class CcUnclearCoversTest {
     assertNull(r.state.entity(porch.id)!!.deviceClass)
     assertFalse("it asks again", runs() || opens())
     assertEquals("only what was about that cover is gone", setOf(kept, "scene.evening"), r.host.scenes)
+  }
+
+  @Test fun `a yes is for the covers that were named, when others are there by then it asks again`() {
+    val r = rig(full)
+    val group = r.state.entity(all.id)!!
+    val asked = CcUnclear.asked(group, r.state.sceneMembers)
+    r.event("subscribe_entities", JSONObject().put("a", JSONObject().put(side.id, JSONObject().put("s", "closed").put("a", JSONObject().put("friendly_name", "Side"))))
+        .put("c", JSONObject().put(all.id, JSONObject().put("+", JSONObject().put("a", JSONObject().put("entity_id", JSONArray(listOf(porch.id, side.id))))))
+            .put("scene.x", JSONObject().put("+", JSONObject().put("a", JSONObject().put("entity_id", JSONArray(listOf(side.id))))))))
+    r.advance(CcEngine.FLUSH_MS)
+    val sent = r.ws.sent.size
+    val now = r.state.entity(all.id)!!
+    assertFalse(r.engine.send(CcCalls.coverOpen(now), true, null, true, asked = asked))
+    assertFalse(r.engine.runScene(r.state.entity("scene.x")!!, confirmed = true, asked = asked))
+    r.sched.runDue()
+    assertEquals(sent, r.ws.sent.size)
+    assertEquals(emptySet<String>(), r.host.scenes)
+    assertTrue(r.engine.send(CcCalls.coverOpen(now), true, null, true, asked = CcUnclear.asked(now, r.state.sceneMembers)))
+    r.sched.runDue()
+    assertEquals(setOf("unclear:cover.all=cover.porch,cover.side"), r.host.scenes)
+  }
+
+  @Test fun `the phone's ticket is only good for the covers it was given for`() = moves.forEach { e ->
+    val confirm = CcRemoteConfirm()
+    val then = CcPhonePolicy.ticketFor("key", e, house)
+    val ticket = confirm.issue("phone", then, 0L)
+    for (now in listOf(house + (all.id to cover("all", "All covers", null, porch.id, side.id)),
+        house + (porch.id to cover("porch", "Porch", "door")))) {
+      if (e == moves[0] && now[porch.id] == porch) continue // the other cover isn't in this scene
+      assertFalse(e.id, confirm.redeem(ticket, "phone", CcPhonePolicy.ticketFor("key", now[e.id] ?: e, now), 1L))
+    }
+    assertTrue(confirm.redeem(ticket, "phone", CcPhonePolicy.ticketFor("key", e, house), 1L))
   }
 
   @Test fun `a class that is gone before the screen is updated deletes the yes all the same`() {

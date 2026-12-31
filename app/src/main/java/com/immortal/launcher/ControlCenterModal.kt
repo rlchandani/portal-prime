@@ -162,7 +162,7 @@ private fun ColumnScope.GarageModal(s: CcUiState, ui: CcUi, m: CcModal.Garage) {
   }
   CcModalActions {
     CcButton("Cancel", { ui.modal(null) }, ModalButton)
-    CcButton(m.words.confirm, { ui.confirmed(m.call) }, ModalButton, style = CcButtonStyle.PRIMARY,
+    CcButton(m.words.confirm, { ui.confirmed(m.call, m.asked) }, ModalButton, style = CcButtonStyle.PRIMARY,
         enabled = s.connection.canControl)
   }
   s.connection.disabledReason?.let { CcCtlNote(it, Modifier.fillMaxWidth().padding(top = 12.dp)) }

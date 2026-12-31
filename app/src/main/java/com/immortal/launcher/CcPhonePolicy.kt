@@ -26,6 +26,9 @@ internal object CcPhonePolicy {
   private fun seen(e: CcEntity, call: CcCall, portal: ControlCenterConfig.Settings, scenesSeen: () -> Set<String>): Set<String> =
       if (!CcPolicy.remembers(e, call)) emptySet() else if (portal.kids) scenesSeen().filterNot(CcUnclear::isYes).toSet() else scenesSeen()
 
+  /** What a ticket is good for: the call [key], and what its question was about. If that changed, the phone is asked again. */
+  fun ticketFor(key: String, e: CcEntity, entities: Map<String, CcEntity>): String = "$key|${CcUnclear.asked(e, entities)}"
+
   /** Null when [call] may go now; else the refusal. [confirmed] = a valid ticket for exactly this call. */
   fun refusal(e: CcEntity, call: CcCall, portal: ControlCenterConfig.Settings, confirmed: Boolean,
               entities: Map<String, CcEntity> = emptyMap(), scenesSeen: () -> Set<String>): String? =

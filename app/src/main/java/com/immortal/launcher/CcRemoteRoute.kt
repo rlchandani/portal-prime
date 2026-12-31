@@ -98,7 +98,8 @@ internal object CcRemoteRoute : RemoteFeatureRoutes.CallerRoute {
     }
     val seen = { ControlCenterConfig.scenesSeen(context) }
     val ask = CcPhonePolicy.ask(intent.entity, intent.call, s.settings, s.sceneMembers, seen)
-    val confirmed = ask != CcPolicy.Ask.NONE && confirm.redeem(body.optString("ticket"), caller, intent.key, clock())
+    val confirmed = ask != CcPolicy.Ask.NONE && confirm.redeem(body.optString("ticket"), caller,
+        CcPhonePolicy.ticketFor(intent.key, intent.entity, s.sceneMembers), clock())
     if (ask != CcPolicy.Ask.NONE && !confirmed) return confirmFirst(s, intent, ask, caller, body.has("ticket"))
     CcPhonePolicy.refusal(intent.entity, intent.call, s.settings, confirmed, s.sceneMembers, seen)?.let {
       return RemoteFeatureRoutes.json(403, RemoteFeatureRoutes.error("refused").put("reason", it))
@@ -113,7 +114,7 @@ internal object CcRemoteRoute : RemoteFeatureRoutes.CallerRoute {
         once = !s.settings.kids)
     val camera = if (ask == CcPolicy.Ask.CAMERA_CONFIRM) CcRemoteSlices.cameraFor(s, i.entity) else null
     return RemoteFeatureRoutes.json(409, RemoteFeatureRoutes.error("confirm").put("ask", ask.name.lowercase())
-        .put("ticket", confirm.issue(caller, i.key, clock())).put("ttlMs", CcRemoteConfirm.TTL_MS)
+        .put("ticket", confirm.issue(caller, CcPhonePolicy.ticketFor(i.key, i.entity, s.sceneMembers), clock())).put("ttlMs", CcRemoteConfirm.TTL_MS)
         .put("title", title).put("body", text).put("button", button).put("expired", retried)
         .put("code", ask == CcPolicy.Ask.PIN && i.entity.codeFormat != null).putOpt("camera", camera))
   }

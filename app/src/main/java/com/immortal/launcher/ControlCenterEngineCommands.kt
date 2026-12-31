@@ -30,16 +30,16 @@ internal fun CcEngine.reloadSettings() = post { ui = ui.copy(settings = host.set
 
 internal fun CcEngine.retryNow() = post { attempt = 0; restart() }
 
-/** See [ControlCenter.send]. */
-internal fun CcEngine.send(call: CcCall, undoable: Boolean, onResult: ((Boolean, String?) -> Unit)?, confirmed: Boolean): Boolean {
+/** See [ControlCenter.send]. [asked]: what the question was about ([CcUnclear.asked]); without it no yes to unclear covers is kept. */
+internal fun CcEngine.send(call: CcCall, undoable: Boolean, onResult: ((Boolean, String?) -> Unit)?, confirmed: Boolean, asked: String? = null): Boolean {
   val s = flow.value
-  if (refused(s, call, confirmed)) return false
+  if (refused(s, call, confirmed) || askedOther(s, call.entityId?.let(s::entity), asked)) return false
   CcLastKnown.refusal(call.entityId?.let(s::entity), s.unconfirmed)?.let { why -> post { toast(why, error = true) }; return false }
   val reason = s.connection.disabledReason
   if (reason != null) { post { toast(reason, error = true) }; return false }
   post { dispatch(call, undoable, onResult) }
   // As in [runScene]: a child's yes is nobody's.
-  if (confirmed && !s.settings.kids) call.entityId?.let(s::entity)?.let { CcPolicy.yesTo(it, call, s.sceneMembers) }?.let { remember(it) }
+  if (confirmed && asked != null && !s.settings.kids) call.entityId?.let(s::entity)?.let { CcPolicy.yesTo(it, call, s.sceneMembers) }?.let { remember(it) }
   return true
 }
 
@@ -70,13 +70,22 @@ internal fun CcEngine.undo() = post { undoLast() }
 internal fun CcEngine.dismissToast(id: Long) = post { if (ui.toast?.id == id) { ui = ui.copy(toast = null); publish() } }
 
 /** See [ControlCenter.runScene]. */
-internal fun CcEngine.runScene(scene: CcEntity, confirmed: Boolean): Boolean {
-  if (refused(flow.value, CcCalls.run(scene), confirmed)) return false
-  val reason = flow.value.connection.disabledReason
+internal fun CcEngine.runScene(scene: CcEntity, confirmed: Boolean, asked: String? = null): Boolean {
+  val s = flow.value
+  if (refused(s, CcCalls.run(scene), confirmed) || askedOther(s, scene, asked)) return false
+  val reason = s.connection.disabledReason
   if (reason != null) { post { toast(reason, error = true) }; return false }
   post { startWalk(scene) }
   // A child's yes is nobody's: it would let the scene run without a question everywhere.
-  if (!flow.value.settings.kids) remember(CcPolicy.sceneYes(scene, flow.value.sceneMembers))
+  val yes = CcPolicy.sceneYes(scene, s.sceneMembers)
+  if (!s.settings.kids && (asked != null || !CcUnclear.isYes(yes))) remember(yes)
+  return true
+}
+
+/** The covers [e] moves aren't the ones the household was asked about: this isn't what it said yes to. */
+private fun CcEngine.askedOther(s: CcUiState, e: CcEntity?, asked: String?): Boolean {
+  if (e == null || asked == null || asked == CcUnclear.asked(e, s.sceneMembers)) return false
+  log.w("refused ${e.domain}: its covers changed since the question")
   return true
 }
 

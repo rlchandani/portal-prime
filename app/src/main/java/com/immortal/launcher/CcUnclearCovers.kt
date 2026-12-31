@@ -41,6 +41,10 @@ internal object CcUnclear {
     else "$PREFIX${e.id}=${covers.joinToString(",") { it.id }}"
   }
 
+  /** What a question about [e] was about: when this is another one at the confirmation, the yes was to something else. */
+  fun asked(e: CcEntity, entities: Map<String, CcEntity>): String =
+      "${CcPolicy.asksEveryTime(e, entities)}:${covers(e, entities).joinToString(",") { it.id }}"
+
   /** [key], one of the stored answers, is a [yes] from here. */
   fun isYes(key: String): Boolean = key.startsWith(PREFIX)
 

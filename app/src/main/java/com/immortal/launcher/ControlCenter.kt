@@ -63,7 +63,7 @@ internal object ControlCenter {
    * modal or the PIN pad ([CcUi.confirmed], the alarm paths); sliders and dials send unconfirmed.
    */
   fun send(context: Context, call: CcCall, undoable: Boolean = true, onResult: ((Boolean, String?) -> Unit)? = null,
-           confirmed: Boolean = false): Boolean = engine(context).send(call, undoable, onResult, confirmed)
+           confirmed: Boolean = false, asked: String? = null): Boolean = engine(context).send(call, undoable, onResult, confirmed, asked)
 
   /**
    * A paired phone is looking ([CcRemoteRoute]): hold the live, on-screen subscription for
@@ -88,7 +88,8 @@ internal object ControlCenter {
   fun dismissToast(context: Context, id: Long) = engine(context).dismissToast(id)
 
   /** Runs a scene/script in HA and walks the house on the plan while it happens. */
-  fun runScene(context: Context, scene: CcEntity, confirmed: Boolean = false): Boolean = engine(context).runScene(scene, confirmed)
+  fun runScene(context: Context, scene: CcEntity, confirmed: Boolean = false, asked: String? = null): Boolean =
+      engine(context).runScene(scene, confirmed, asked)
 
   fun clearSceneRun(context: Context) = engine(context).clearSceneRun()
 

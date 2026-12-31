@@ -27,11 +27,11 @@ internal sealed interface CcModal {
   /** "Unlock the front door?" / "Shut off the water?" — [call] runs on confirm. */
   data class Confirm(val entityId: String, val call: CcCall, val title: String, val body: String, val confirmLabel: String) : CcModal
   /** Garage, gate or door open/close: shows its camera ([cameraId], may be null) before confirming; [words] is what it says. */
-  data class Garage(val entityId: String, val call: CcCall, val cameraId: String?, val words: CcOpeningWords) : CcModal
+  data class Garage(val entityId: String, val call: CcCall, val cameraId: String?, val words: CcOpeningWords, val asked: String? = null) : CcModal
   /** PIN pad for the alarm ([panelId] + [mode]) or for leaving kids mode ([panelId] null). */
   data class Pin(val panelId: String?, val mode: CcAlarmMode?, val title: String, val subtitle: String) : CcModal
   /** First run of a whole-house scene: what it will do, what's open. */
-  data class ScenePreview(val sceneId: String) : CcModal
+  data class ScenePreview(val sceneId: String, val asked: String? = null) : CcModal
   /** Arming: what's open is checked first. */
   data class ArmCheck(val panelId: String, val mode: CcAlarmMode) : CcModal
 }
@@ -169,25 +169,35 @@ internal class CcUi(val context: Context, private val navState: MutableState<CcN
       CcPolicy.Ask.NONE -> Unit
       CcPolicy.Ask.CONFIRM -> modal(confirmFor(e, call))
       CcPolicy.Ask.CAMERA_CONFIRM -> cameraNear(e, s).let { cam ->
-        modal(CcModal.Garage(e.id, call, cam, CcModalLogic.openingWords(e, call, cam != null, s.sceneMembers, once = !s.settings.kids)))
+        modal(CcModal.Garage(e.id, call, cam, CcModalLogic.openingWords(e, call, cam != null, s.sceneMembers, once = !s.settings.kids),
+            CcUnclear.asked(e, s.sceneMembers)))
       }
       CcPolicy.Ask.PIN -> modal(CcModal.Pin(e.id, CcAlarmMode.entries.firstOrNull { it.service == call.service }, "Disarm",
           "Alarm is ${e.state.replace('_', ' ')}"))
     }
   }
 
-  /** Sends a confirmed call (from a modal) and closes it. */
-  fun confirmed(call: CcCall) {
+  /** The covers changed while the question was open: it is asked anew, or not at all, as a tap would be now. */
+  fun askedAnew(e: CcEntity, call: CcCall, asked: String?): Boolean {
+    if (asked == null || asked == CcUnclear.asked(e, stateOf().sceneMembers)) return false
+    modal(null)
+    act(e, call)
+    return true
+  }
+
+  /** Sends a confirmed call (from a modal) and closes it. [asked]: what its question was about ([CcUnclear.asked]). */
+  fun confirmed(call: CcCall, asked: String? = null) {
     val e = call.entityId?.let { stateOf().entity(it) }
+    if (e != null && askedAnew(e, call, asked)) return
     if (e != null && (e.domain == "scene" || e.domain == "script")) ControlCenter.runScene(context, e, confirmed = true)
-    else ControlCenter.send(context, call, confirmed = true)
+    else ControlCenter.send(context, call, confirmed = true, asked = asked)
     modal(null)
   }
 
   private fun confirmFor(e: CcEntity, call: CcCall): CcModal = when {
     call.guard == CcGuard.CONFIRM -> CcTeslaCalls.confirm(stateOf().registry?.tesla?.label ?: CcTeslaIds.DEFAULT_LABEL, call)
         .let { (title, body, label) -> CcModal.Confirm(e.id, call, title, body, label) }
-    e.domain == "scene" -> CcModal.ScenePreview(e.id)
+    e.domain == "scene" -> CcModal.ScenePreview(e.id, CcUnclear.asked(e, stateOf().sceneMembers))
     e.domain == "script" -> CcModal.Confirm(e.id, call, CcModalLogic.confirmTitle(e, call),
         "This Home Assistant script can arm, unlock or open things, so it asks first.", "Run")
     e.domain == "valve" -> CcModal.Confirm(e.id, call, CcModalLogic.confirmTitle(e, call),
