@@ -58,10 +58,11 @@ private val NEVER_AGAIN = MutableStateFlow(0)
 internal fun <T> rememberLibraryLoad(key: Any, flow: () -> Flow<YtResult<YtLoaded<T>>>): MusicV3Load<T> {
   val context = LocalContext.current.applicationContext
   val again = LocalLibraryAgain.current ?: NEVER_AGAIN
-  val result by produceState<YtResult<YtLoaded<T>>?>(null, key) {
-    MusicV3Comeback.keepLibrary(NetworkReturns.count, { HomeConnectivity.isConnected(context) }, again, flow = flow, show = { value = it })
+  val load by produceState<MusicV3Load<T>>(MusicV3Load.Loading, key) {
+    MusicV3Comeback.keepLibrary(NetworkReturns.count, { HomeConnectivity.isConnected(context) },
+        { MusicV3Comeback.hasNetwork(context) }, again, flow = flow, show = { value = it })
   }
-  return MusicV3Load.from(result)
+  return load
 }
 
 /** Stale-while-refresh, as [com.immortal.launcher.youtube.YtLibraryCache] promises: a failed refresh never hides a shown list. */
@@ -83,10 +84,21 @@ internal fun MusicV3LibraryPane(
     actions: MusicV3Actions,
     onSignInAgain: () -> Unit,
 ) {
+  MusicV3TryAgainScope { LibraryContent(library, accountId, nav, onNav, actions, onSignInAgain) }
+}
+
+/** Lists read inside can be read again with their "Try again" button. */
+@Composable
+internal fun MusicV3TryAgainScope(content: @Composable () -> Unit) {
   val again = remember { MutableStateFlow(0) }
-  CompositionLocalProvider(LocalLibraryAgain provides again) {
-    LibraryContent(library, accountId, nav, onNav, actions, onSignInAgain)
-  }
+  CompositionLocalProvider(LocalLibraryAgain provides again, content = content)
+}
+
+/** For a page that otherwise shows a list only when it is there: why it isn't, when a tap can help. */
+@Composable
+internal fun MusicV3UnreachableNote(load: MusicV3Load<*>, modifier: Modifier = Modifier) {
+  if (load !is MusicV3Load.Problem || load.message != MusicV3Comeback.UNREACHABLE) return
+  MusicStageEmpty("${load.message.title}. ${load.message.detail}", modifier, action = problemAction(load) {})
 }
 
 @Composable
@@ -178,13 +190,13 @@ private fun LibraryShelves(
   }
 }
 
-/** The button under a problem: sign in again, or read again what didn't answer. Offline and resting end by themselves. */
+/** The button under a problem: sign in again, or read again what didn't answer or wasn't reached. Offline and resting end by themselves. */
 @Composable
 private fun problemAction(load: MusicV3Load.Problem, onSignInAgain: () -> Unit): Pair<String, () -> Unit>? {
   val again = LocalLibraryAgain.current
   return when {
     load.signInAgain -> "Sign in again" to onSignInAgain
-    load.message == MusicV3Load.FAILED && again != null -> "Try again" to { again.update { it + 1 } }
+    (load.message == MusicV3Load.FAILED || load.message == MusicV3Comeback.UNREACHABLE) && again != null -> "Try again" to { again.update { it + 1 } }
     else -> null
   }
 }

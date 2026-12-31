@@ -28,17 +28,22 @@ class MusicV3ComebackTest {
   private val list: Answer = YtResult.Ok(YtLoaded(listOf("Road trip"), 1L, isRefreshing = false))
   private val cached: Answer = YtResult.Ok(YtLoaded(listOf("Road trip"), 1L, isRefreshing = true))
 
+  private val saysOffline = MusicV3Load.Problem(MusicV3Load.OFFLINE)
+  private val saysUnreachable = MusicV3Load.Problem(MusicV3Comeback.UNREACHABLE)
+  private val songs = MusicV3Load.Ready(listOf("Road trip"))
+
   /** One library list on a network that only the test moves. */
   private class Rig {
     val returns = MutableStateFlow(0)
     val again = MutableStateFlow(0)
     var connected = true
+    var network = false
     /** Completed = the network has settled at once. */
     var settled = CompletableDeferred(Unit)
     var reads = 0
-    val shown = mutableListOf<Answer?>()
+    val shown = mutableListOf<MusicV3Load<List<String>>>()
 
-    suspend fun idle() = repeat(20) { yield() }
+    suspend fun idle() = repeat(100) { yield() }
     suspend fun networkReturns() { returns.value++; idle() }
   }
 
@@ -47,7 +52,7 @@ class MusicV3ComebackTest {
       runBlocking {
         val rig = Rig()
         val job = launch(start = CoroutineStart.UNDISPATCHED) {
-          MusicV3Comeback.keepLibrary(rig.returns, { rig.connected }, rig.again, wait = { rig.settled.await() },
+          MusicV3Comeback.keepLibrary(rig.returns, { rig.connected }, { rig.network }, rig.again, wait = { rig.settled.await() },
               flow = {
                 rig.reads++
                 during(rig.reads, rig)
@@ -63,7 +68,7 @@ class MusicV3ComebackTest {
     assertEquals(1, reads)
     networkReturns()
     assertEquals(2, reads)
-    assertEquals("the sentence stays until the answer, without a spinner", listOf(null, offline, list), shown)
+    assertEquals("the sentence stays until the answer, without a spinner", listOf(MusicV3Load.Loading, saysOffline, songs), shown)
     networkReturns()
     assertEquals("a list that is showing isn't read again", 2, reads)
   }
@@ -71,7 +76,7 @@ class MusicV3ComebackTest {
   @Test fun aListFromTheCacheIsNotReadAgain() = library(listOf(cached, offline)) {
     networkReturns()
     assertEquals(1, reads)
-    assertEquals(list, shown.last())
+    assertEquals(songs, shown.last())
   }
 
   @Test fun nothingIsAskedWithoutAReturn() = library(listOf(offline)) {
@@ -103,23 +108,45 @@ class MusicV3ComebackTest {
   @Test fun aReturnDuringTheReadIsNotMissed() =
       library(listOf(offline), listOf(list), during = { read, rig -> if (read == 1) rig.returns.value++ }) {
         assertEquals(2, reads)
-        assertEquals(list, shown.last())
+        assertEquals(songs, shown.last())
       }
 
   @Test fun tryAgainReadsOnlyWhatDidNotAnswer() {
     library(listOf(failed), listOf(list)) {
       again.value++
       idle()
-      assertEquals("the spinner says that the tap did something", listOf(null, failed, null, list), shown)
+      assertEquals("the spinner says that the tap did something", listOf(MusicV3Load.Loading, MusicV3Load.Problem(MusicV3Load.FAILED), MusicV3Load.Loading, songs), shown)
       again.value++
       idle()
       assertEquals(2, reads)
     }
-    library(listOf(offline)) {
-      again.value++
-      idle()
-      assertEquals("offline has no button; it waits for the network", 1, reads)
-    }
+  }
+
+  @Test fun aNetworkWithoutYouTubeSaysSoAndATapReadsAgain() =
+      library(listOf(offline), listOf(offline), listOf(list), during = { _, rig -> rig.network = true }) {
+        assertEquals("never offline with a network", listOf(MusicV3Load.Loading, saysUnreachable), shown)
+        idle()
+        assertEquals("not by itself", 1, reads)
+        again.value++
+        idle()
+        assertEquals(listOf(MusicV3Load.Loading, saysUnreachable, MusicV3Load.Loading, saysUnreachable), shown)
+        networkReturns()
+        assertEquals("a return still counts", 3, reads)
+        assertEquals(songs, shown.last())
+      }
+
+  @Test fun wifiWithoutInternetIsNoLongerCalledOffline() = library(listOf(offline)) {
+    assertEquals(saysOffline, shown.last())
+    connected = false
+    network = true
+    networkReturns()
+    assertEquals(1, reads)
+    assertEquals(saysUnreachable, shown.last())
+  }
+
+  @Test fun onlyWithoutANetworkItIsOffline() {
+    assertEquals(MusicV3Load.OFFLINE, MusicV3Comeback.notReached(network = false, offline = MusicV3Load.OFFLINE))
+    assertEquals(MusicV3Comeback.UNREACHABLE, MusicV3Comeback.notReached(network = true, offline = MusicV3Load.OFFLINE))
   }
 
   @Test fun aTapForAnotherListIsNotSavedUp() =
@@ -151,7 +178,7 @@ class MusicV3SearchComebackTest {
     val runs = mutableListOf<String>()
     var connected = true
 
-    suspend fun idle() = repeat(20) { yield() }
+    suspend fun idle() = repeat(100) { yield() }
     suspend fun networkReturns() { returns.value++; idle() }
     suspend fun tab() = MusicV3Comeback.repeatSearch(state, sent, returns, { connected }, wait = {}) { runs += it }
   }

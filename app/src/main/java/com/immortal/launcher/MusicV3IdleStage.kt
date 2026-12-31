@@ -121,8 +121,9 @@ internal fun MusicV3IdleColumn(inputs: MusicV3IdleInputs, modifier: Modifier = M
     }
     val library = inputs.library
     val account = inputs.accountId
-    if (library != null && account != null) {
+    if (library != null && account != null) MusicV3TryAgainScope {
       val load = rememberLibraryLoad(account to "playlists") { library.playlists() }
+      MusicV3UnreachableNote(load, Modifier.padding(top = 8.dp))
       (load as? MusicV3Load.Ready)?.value?.takeIf { it.isNotEmpty() }?.let { playlists ->
         MusicStageHeading("Your playlists", Modifier.padding(top = if (dims == MusicStageDims.COMPACT) 10.dp else 28.dp))
         MusicV3PlaylistsShelf(library, account, playlists, inputs.actions, inputs.onOpenPlaylist)
