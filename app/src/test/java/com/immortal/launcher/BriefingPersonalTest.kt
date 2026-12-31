@@ -132,6 +132,29 @@ class BriefingPersonalTest {
     assertEquals(listOf("All day  Holiday", "9:00  Review"), lines)
   }
 
+  @Test fun everyEventOfTheirDayIsCountedOnThePageAndAloud() {
+    val firstThree = listOf("8:00  Event 1", "9:00  Event 2", "10:00  Event 3")
+    for ((count, more) in listOf(3 to emptyList<String>(), 4 to listOf("and 1 more"), 9 to listOf("and 6 more"))) {
+      val events = listOf(event(6.0, "Gym")) + (1..count).map { event(7.0 + it, "Event $it") }
+      val b = BriefingBuilder.build(inputs(personal(events = BriefingPart.Ready(events))))
+      assertEquals(firstThree + more, b.section(BriefingSectionKind.CALENDAR)!!.lines)
+      val spoken = b.spoken!!
+      assertTrue(spoken, "$count things on your calendar today, starting with Event 1 at 8:00." in spoken)
+    }
+  }
+
+  @Test fun theirAllDayEventsLeaveALineForTheNextTimedOneAndHiddenOnesAreOnlyCounted() {
+    val events = listOf(event(0.0, "Holiday", allDay = true), event(0.0, "Birthday", allDay = true),
+        event(0.0, "Secret trip", private = true, allDay = true),
+        event(9.0, "Therapy", private = true), event(15.0, "Gift", private = true))
+    val b = BriefingBuilder.build(inputs(personal(hide = true, events = BriefingPart.Ready(events), reminders = emptyList())))
+    assertEquals(listOf("All day  Holiday", "All day  Birthday", "9:00  Private", "and 2 more"),
+        b.section(BriefingSectionKind.CALENDAR)!!.lines)
+    val spoken = b.spoken!!
+    assertTrue(spoken, "5 things on your calendar today, starting with Holiday." in spoken)
+    listOf("Secret", "Therapy", "Gift").forEach { assertFalse(it, it in b.toString()) }
+  }
+
   @Test fun withoutWhosThereTheHouseholdBriefingIsUnchanged() {
     val b = BriefingBuilder.build(inputs(null))
     assertEquals("Good morning, The Rao family", b.title)

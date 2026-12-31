@@ -13,6 +13,7 @@ import java.util.Calendar
  * No Android, no clock reads (time comes from [BriefingInputs.nowMs]); covered by JVM tests.
  */
 internal object BriefingBuilder {
+  /** Events with a line of their own on the page; the rest are counted ([eventLines]). */
   const val MAX_EVENTS = 3
   const val MAX_LIST_NAMES = 3
 
@@ -40,13 +41,24 @@ internal object BriefingBuilder {
     )
   }
 
-  /** Events still to come or under way today, soonest first, at most [MAX_EVENTS]; private ones without their title. */
+  /** All events still to come or under way today, all-day first, then soonest first; private ones without their title. */
   fun todaysEvents(events: List<CalendarFeed.Event>, inputs: BriefingInputs): List<CalendarFeed.Event> {
     val endOfDay = endOfDay(inputs)
     return events.filter { it.endMillis > inputs.nowMs && it.startMillis < endOfDay }
         .sortedWith(compareBy<CalendarFeed.Event> { !it.allDay }.thenBy { it.startMillis })
-        .take(MAX_EVENTS)
         .map(WhosThereContent::forShared)
+  }
+
+  /**
+   * The page's lines for [today] (all-day first): [MAX_EVENTS] of them, then how many more there are. All-day events
+   * leave the last line to the next timed one, if there is one.
+   */
+  fun <T> eventLines(today: List<T>, allDay: (T) -> Boolean, line: (T) -> String): List<String> {
+    val (days, timed) = today.partition(allDay)
+    val shownDays = days.take(if (timed.isEmpty()) MAX_EVENTS else MAX_EVENTS - 1)
+    val shown = shownDays + timed.take(MAX_EVENTS - shownDays.size)
+    val more = today.size - shown.size
+    return shown.map(line) + listOfNotNull("and $more more".takeIf { more > 0 })
   }
 
   /** Local midnight at the end of [BriefingInputs.nowMs]'s day. */
@@ -84,7 +96,7 @@ internal object BriefingBuilder {
         listOf("No calendar added. Add one in Settings › Widgets & Calendar."), muted = true)
     if (today.isNullOrEmpty()) return BriefingSection(BriefingSectionKind.CALENDAR, heading,
         listOf(if (inputs.eventsUnavailable) BriefingCopy.CALENDAR_UNREAD else "Nothing on the calendar today"), muted = true)
-    val lines = today.map { e ->
+    val lines = eventLines(today, { it.allDay }) { e ->
       val time = if (e.allDay) "All day" else BriefingCopy.clock(e.startMillis, inputs.zone, inputs.locale, inputs.use24Hour)
       "$time  ${e.title}"
     }

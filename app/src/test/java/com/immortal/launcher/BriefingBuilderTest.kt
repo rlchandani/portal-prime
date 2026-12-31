@@ -155,7 +155,40 @@ class BriefingBuilderTest {
         event(6.0, "Already over"), event(9.5, "Dentist"), event(0.0, "Bin day", allDay = true, lengthHours = 24),
         event(13.0, "Lunch"), event(18.0, "Football"), event(30.0, "Tomorrow's thing"))
     val c = BriefingBuilder.build(inputs(events = BriefingPart.Ready(events))).section(BriefingSectionKind.CALENDAR)!!
-    assertEquals(listOf("All day  Bin day", "9:30  Dentist", "13:00  Lunch"), c.lines)
+    assertEquals(listOf("All day  Bin day", "9:30  Dentist", "13:00  Lunch", "and 1 more"), c.lines)
+  }
+
+  private fun day(events: List<CalendarFeed.Event>): Briefing = BriefingBuilder.build(inputs(events = BriefingPart.Ready(events)))
+
+  private fun allDay(title: String) = event(0.0, title, allDay = true, lengthHours = 24)
+
+  @Test fun everyEventOfTodayIsCountedOnThePageAndAloud() {
+    val firstThree = listOf("8:00  Event 1", "9:00  Event 2", "10:00  Event 3")
+    // Neither what is over nor tomorrow counts.
+    val others = listOf(event(6.0, "Already over"), event(30.0, "Tomorrow's thing"))
+    for ((count, more) in listOf(3 to emptyList<String>(), 4 to listOf("and 1 more"), 9 to listOf("and 6 more"))) {
+      val b = day(others + (1..count).map { event(7.0 + it, "Event $it") })
+      assertEquals(firstThree + more, b.section(BriefingSectionKind.CALENDAR)!!.lines)
+      assertTrue(b.spoken!!, b.spoken!!.endsWith("$count things on the calendar today, starting with Event 1 at 8:00."))
+    }
+  }
+
+  @Test fun allDayEventsLeaveALineForTheNextTimedOne() {
+    val days = listOf(allDay("School holiday"), allDay("Birthday"), allDay("Bin day"))
+    val b = day(days + event(11.0, "Lunch") + event(9.0, "Dentist"))
+    assertEquals(listOf("All day  School holiday", "All day  Birthday", "9:00  Dentist", "and 2 more"),
+        b.section(BriefingSectionKind.CALENDAR)!!.lines)
+    assertTrue(b.spoken!!, b.spoken!!.endsWith("5 things on the calendar today, starting with School holiday."))
+    assertEquals("nothing timed is left: all three lines are theirs",
+        listOf("All day  School holiday", "All day  Birthday", "All day  Bin day"),
+        day(days + event(6.0, "Already over")).section(BriefingSectionKind.CALENDAR)!!.lines)
+  }
+
+  @Test fun privateEventsBeyondTheThirdAreOnlyCounted() {
+    val b = day((1..3).map { event(7.0 + it, "Event $it") } + event(15.0, "Private: surprise") + event(16.0, "Gift #private"))
+    assertEquals("and 2 more", b.section(BriefingSectionKind.CALENDAR)!!.lines.last())
+    assertTrue(b.spoken!!, "5 things on the calendar today" in b.spoken!!)
+    listOf("surprise", "Gift").forEach { assertFalse(it, it in b.toString()) }
   }
 
   @Test fun eventUnderWayNow_stillShows() {

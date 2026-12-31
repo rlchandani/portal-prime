@@ -33,12 +33,11 @@ internal object BriefingPersonalBuilder {
     )
   }
 
-  /** Their events still to come or under way today, all-day first, at most [BriefingBuilder.MAX_EVENTS]. */
+  /** All their events still to come or under way today, all-day first, then soonest first. */
   fun todays(events: List<PersonalEvent>, inputs: BriefingInputs): List<PersonalEvent> {
     val end = BriefingBuilder.endOfDay(inputs)
     return events.filter { it.endMillis > inputs.nowMs && it.startMillis < end }
         .sortedWith(compareBy<PersonalEvent> { !it.allDay }.thenBy { it.startMillis })
-        .take(BriefingBuilder.MAX_EVENTS)
   }
 
   /** What an event is called on screen and aloud: a private one is just "Private" while hidden. */
@@ -54,7 +53,7 @@ internal object BriefingPersonalBuilder {
         listOf("No calendar added. Add one in Settings › Widgets & Calendar."), muted = true)
     if (today.isNullOrEmpty()) return BriefingSection(BriefingSectionKind.CALENDAR, heading,
         listOf(if (p.eventsUnavailable) BriefingCopy.CALENDAR_UNREAD else "Nothing on your calendar today"), muted = true)
-    return BriefingSection(BriefingSectionKind.CALENDAR, heading, today.map { e ->
+    return BriefingSection(BriefingSectionKind.CALENDAR, heading, BriefingBuilder.eventLines(today, { it.allDay }) { e ->
       val time = if (e.allDay) "All day" else BriefingCopy.clock(e.startMillis, inputs.zone, inputs.locale, inputs.use24Hour)
       "$time  ${title(e, p.hidePrivate)}"
     })
