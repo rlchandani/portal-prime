@@ -31,6 +31,8 @@ class HaCardLookTest {
   private val blinds = List(10) { "cover.blind_$it" }
   private val asked = CopyOnWriteArrayList<String>()
   private val templates = CopyOnWriteArrayList<String>()
+  /** How many things came with each part of the answer. */
+  private val parts = mutableListOf<Int>()
 
   private fun entity(id: String, cls: String = "blind", members: List<String>? = null) = JSONObject().put("entity_id", id).put("state", "open")
       .put("attributes", JSONObject().put("friendly_name", id.uppercase()).put("device_class", cls).putOpt("entity_id", members?.let(::JSONArray)))
@@ -51,7 +53,11 @@ class HaCardLookTest {
     }
     server.start()
     try {
-      return mockStatic(Log::class.java).use { runBlocking { HaCardLink(context("http://127.0.0.1:${server.address.port}"), EmptyCoroutineContext).look(ids) } }
+      val found = mutableListOf<HaClient.EntityState>()
+      mockStatic(Log::class.java).use {
+        runBlocking { HaCardLink(context("http://127.0.0.1:${server.address.port}"), EmptyCoroutineContext).look(ids) { found += it; parts += it.size } }
+      }
+      return found
     } finally {
       server.stop(0)
     }
@@ -79,8 +85,10 @@ class HaCardLookTest {
   @Test fun `where the one request is refused each is read by itself`() {
     for (code in listOf(400, 401)) {
       asked.clear()
+      parts.clear()
       assertEquals(blinds, look(blinds, code to "{}").map { it.entityId })
       assertEquals(listOf("/api/template") + blinds.map { "/api/states/$it" }.toSet().sorted(), asked.take(1) + asked.drop(1).sorted())
+      assertEquals("each counts as soon as it is there", List(10) { 1 }, parts)
     }
   }
 

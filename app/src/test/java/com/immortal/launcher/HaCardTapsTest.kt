@@ -57,6 +57,8 @@ class HaCardTapsTest {
     val house = mutableMapOf<String, HaClient.EntityState>()
     val looked = mutableListOf<List<String>>()
     var lookTakes: suspend () -> Unit = {}
+    /** These are read before [lookTakes]. */
+    var early = emptySet<String>()
     /** The wait before a tile says "Sending…"; without end unless a test sets it. */
     var sayingWaits: suspend (Long) -> Unit = { awaitCancellation() }
     val agreed = mutableListOf<HaDashboardSession.Action.Scene>()
@@ -67,10 +69,12 @@ class HaCardTapsTest {
           approved = agreed.filter { it.members == null }.map { it.id }.toSet())
       override fun now() = clock
       override fun known(id: String) = registry[id]
-      override suspend fun look(ids: List<String>): List<HaClient.EntityState> {
+      override suspend fun look(ids: List<String>, got: (List<HaClient.EntityState>) -> Unit) {
         looked += ids
+        val (first, rest) = ids.partition { it in early }
+        got(first.mapNotNull { house[it] })
         lookTakes()
-        return ids.mapNotNull { house[it] }
+        got(rest.mapNotNull { house[it] })
       }
       override fun start(work: suspend () -> Unit) = scope.launch(start = CoroutineStart.UNDISPATCHED) { work() }.also { jobs += it }
       override fun tap(id: String, to: HaAim?) { start { tiles.tap(id, to) } }
@@ -515,6 +519,43 @@ class HaCardTapsTest {
         assertNull(c.taps.question)
         assertEquals(emptyList<String>(), c.sent)
       }
+    }
+  }
+
+  @Test fun `what was read in time counts, what wasn't is not taken for a door`() {
+    val blinds = List(10) { "cover.x$it" }
+    fun Card.sixInTime(door: String? = null) {
+      blinds.forEach { house[it] = state(it, "open", if (it == door) "door" else "blind", if (it == door) "Porch" else "Blind") }
+      early = blinds.take(6).toSet()
+    }
+    listOf(null to "This also opens or closes X6, X7, X8 and 1 more.", "cover.x3" to "This also opens or closes Porch. 4 more couldn't be checked.")
+        .forEach { (door, want) ->
+          card(scene(*blinds.toTypedArray())) { c ->
+            val late = CompletableDeferred<Unit>()
+            c.sixInTime(door)
+            c.lookTakes = { withContext(NonCancellable) { late.await() } }
+            c.taps.tap("scene.x")
+            withTimeout(5_000) { while (c.taps.looking.isNotEmpty()) delay(5) }
+            assertEquals("one round for all ten", listOf(blinds), c.looked)
+            assertEquals(want, c.taps.question?.text)
+            late.complete(Unit)
+            c.done()
+            c.taps.recheck()
+            assertEquals("a late answer changes nothing", want, c.taps.question?.text)
+            assertEquals(emptyList<String>(), c.sent)
+          }
+        }
+    // Leaving the page meanwhile: nothing is asked or sent, however much was read.
+    card(scene(*blinds.toTypedArray())) { c ->
+      val late = CompletableDeferred<Unit>()
+      c.sixInTime()
+      c.lookTakes = { withContext(NonCancellable) { late.await() } }
+      c.taps.tap("scene.x")
+      c.taps.dismiss()
+      late.complete(Unit)
+      c.done()
+      assertNull(c.taps.question)
+      assertEquals(emptyList<String>(), c.sent)
     }
   }
 

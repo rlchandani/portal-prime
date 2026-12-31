@@ -46,9 +46,12 @@ import com.immortal.launcher.ui.components.OnResume
 import java.net.URL
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.drop
 import org.json.JSONObject
@@ -111,7 +114,7 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
       override fun rules() = readRules(ControlCenterConfig.load(context))
       override fun now() = SystemClock.uptimeMillis()
       override fun known(id: String) = ControlCenter.state(context.applicationContext).value.sceneMembers[id]
-      override suspend fun look(ids: List<String>) = link.look(ids)
+      override suspend fun look(ids: List<String>, got: (List<HaClient.EntityState>) -> Unit) = link.look(ids, got)
       override fun start(work: suspend () -> Unit) = scope.launch { work() }
       override fun tap(id: String, to: HaAim?) { scope.launch { tiles.tap(id, to) } }
       override fun refuse(id: String, kids: Boolean) { scope.launch { tiles.refuse(id, kids) } }
@@ -241,8 +244,13 @@ internal class HaCardLink(
   }
 
   /** What must be known before a tap can be judged: in one request, or a few at a time where Home Assistant refuses that one. */
-  suspend fun look(ids: List<String>): List<HaClient.EntityState> =
-      withContext(io) { HaDashboardApi.fetchMembers(context, ids) } ?: read(ids)
+  suspend fun look(ids: List<String>, got: (List<HaClient.EntityState>) -> Unit) {
+    withContext(io) { HaDashboardApi.fetchMembers(context, ids) }?.let { return got(it) }
+    coroutineScope {
+      val places = Semaphore(LOOKS_AT_ONCE)
+      ids.forEach { id -> launch { places.withPermit { read(listOf(id)) }.takeIf { it.isNotEmpty() }?.let(got) } }
+    }
+  }
 
   override suspend fun runScene(id: String): HaReply = call(id, "turn_on")
 
@@ -269,6 +277,8 @@ internal class HaCardLink(
       else -> HaReply.LOST
     }
   }
+
+  private companion object { const val LOOKS_AT_ONCE = 4 }
 }
 
 /** A dashboard is set up: the card is one way into it. */

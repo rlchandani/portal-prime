@@ -341,7 +341,7 @@ class HaDashboardGuardTest {
     assertEquals("This also changes the alarm.", about("alarm_control_panel.home"))
     // In no room: known by its id alone.
     assertEquals("This also controls the water.", text(decide(scene("Quiet", "switch.water_main"), haHouse(), asks, seen)))
-    assertEquals("This also locks or unlocks Front, opens or closes Big door, controls the water and 1 more.",
+    assertEquals("This also locks or unlocks Front and controls the water and changes the alarm. 1 more couldn't be checked.",
         text(decide(scene("Quiet", "lock.front", "cover.big_door", "switch.water_main", "alarm_control_panel.home"),
             haHouse(), asks, seen)))
   }

@@ -34,8 +34,8 @@ internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOO
     fun now(): Long
     /** [id] as Control Center has it; null when it doesn't. */
     fun known(id: String): CcEntity?
-    /** Asks Home Assistant; what can't be read is left out. */
-    suspend fun look(ids: List<String>): List<HaClient.EntityState>
+    /** Asks Home Assistant; [got] gets what was read as it comes in, on the main thread. What can't be read is left out. */
+    suspend fun look(ids: List<String>, got: (List<HaClient.EntityState>) -> Unit)
     fun start(work: suspend () -> Unit): Job
     /** [HaTileRunner.tap] */
     fun tap(id: String, to: HaAim?)
@@ -165,18 +165,27 @@ internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOO
       var ids = unread(tile)
       while (ids.isNotEmpty()) {
         tried = tried + ids
-        val answers = read(ids).associateBy { it.entityId }
-        found = found + (tile to found[tile].orEmpty() + answers)
+        read(tile, ids)
         ids = unread(tile).filter { it !in tried }
       }
     }
   }
 
-  /** A request can't be stopped halfway, so it has a job of its own: only the waiting ends, and a late answer is lost. */
-  private suspend fun read(ids: List<String>): List<HaClient.EntityState> {
-    val answer = CompletableDeferred<List<HaClient.EntityState>>()
-    val request = port.start { answer.complete(port.look(ids)) }
-    try { return answer.await() } finally { request.cancel() }
+  /**
+   * A request can't be stopped halfway, so it has a job of its own: only the waiting ends, and a late answer is lost.
+   * What came before that counts, so a question isn't about what is known to be harmless.
+   */
+  private suspend fun read(tile: String, ids: List<String>) {
+    val all = CompletableDeferred<Unit>()
+    var waiting = true
+    val request = port.start {
+      port.look(ids) { some -> if (waiting) found = found + (tile to found[tile].orEmpty() + some.associateBy { it.entityId }) }
+      all.complete(Unit)
+    }
+    try { all.await() } finally {
+      waiting = false
+      request.cancel()
+    }
   }
 
   private fun action(id: String): Action = last(id).let {

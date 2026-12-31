@@ -185,7 +185,7 @@ internal object HaDashboardGuard {
     if (r.settings.kids) return Verdict.Refuse(KIDS)
     val plain = question(now, e, call, CcPolicy.Ask.CONFIRM, r.car)
     return Verdict.Ask(when {
-      asking.isNotEmpty() -> plain.copy(text = touches(asking))
+      asking.isNotEmpty() -> plain.copy(text = touches(asking, known))
       ids.isNullOrEmpty() && !CcPolicy.sensitive(e) -> plain.copy(text = "This page can't see what it controls. It asks only once.")
       else -> plain
     })
@@ -214,7 +214,7 @@ internal object HaDashboardGuard {
       else -> "Switch"
     }
     return Verdict.Ask(Question(action, "$verb ${action.detail.friendlyName}?",
-        if (asking.isEmpty()) "This page can't see what it controls." else touches(asking), verb))
+        if (asking.isEmpty()) "This page can't see what it controls." else touches(asking, known), verb))
   }
 
   /** What a script does can't be read, so only its name can make it ask. One that runs is just stopped. */
@@ -226,6 +226,19 @@ internal object HaDashboardGuard {
 
   /** The script [d] is named after a lock, a door or the alarm. */
   fun namesDoor(d: HaDashboardApi.Detail): Boolean = CcPolicy.sensitive(entity(d))
+
+  /** As below; what nobody could read isn't counted among the doors that are [known]: "This also opens or closes Porch. 2 more couldn't be checked." */
+  private fun touches(asking: List<HaDashboardApi.Detail>, known: Map<String, HaDashboardApi.Detail>): String {
+    val (unread, sure) = asking.partition { it.entityId !in known && !namesItself(it) }
+    return if (unread.isEmpty() || sure.isEmpty()) touches(asking) else "${touches(sure)} ${unread.size} more couldn't be checked."
+  }
+
+  /** The id alone says what [d] is: a lock, the water, the alarm, "cover.garage". */
+  private fun namesItself(d: HaDashboardApi.Detail): Boolean = when {
+    d.domain == "cover" -> CcPolicy.houseOpening(entity(d))
+    CcPolicy.plain(d.entityId) -> CcPolicy.plainOpening(entity(d)) != null
+    else -> d.domain in JUDGED
+  }
 
   /** "This also locks or unlocks Front door and controls the water." Home Assistant doesn't tell which way. */
   private fun touches(asking: List<HaDashboardApi.Detail>): String {
