@@ -1,6 +1,6 @@
 {
-  "versionCode": 407,
-  "versionName": "1.414",
+  "versionCode": 408,
+  "versionName": "1.415",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "The calendar is read with less work. Nothing looks different."
+  "notes": "A scene that doesn't say what it changes now asks the first time in Home Control, by phone and by voice too, and kids mode refuses it. Harmless blinds and plugs no longer make their group ask. A lamp's Undo leaves the screen when a later scene can't be undone."
 }
