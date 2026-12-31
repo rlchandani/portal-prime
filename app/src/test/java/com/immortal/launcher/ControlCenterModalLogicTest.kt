@@ -49,6 +49,36 @@ class ControlCenterModalLogicTest {
     assertEquals("door", CcModalLogic.openLine(e("binary_sensor.d", "on", "device_class" to "door")).icon)
   }
 
+  private fun openUnderScene(vararg members: String, groups: List<CcEntity> = emptyList()) = CcModalLogic.sceneOpenLines(
+      e("scene.quiet", "x", "entity_id" to members.toList()), entities + groups.associateBy { it.id }).map { it.text }
+
+  private val garageUnpromised = listOf("Garage door is open", "Back door is unlocked — a scene won't close it",
+      "Office window is open — a scene won't close it")
+
+  @Test fun whatTheSceneLeavesAloneStaysOpen() = assertEquals(
+      listOf("Garage door is open — a scene won't close it", "Back door is unlocked — a scene won't close it",
+          "Office window is open — a scene won't close it"), openUnderScene("light.a", "cover.blinds", "light.gone"))
+
+  @Test fun aMemberOfTheSceneGetsNoPromise() =
+      assertEquals(garageUnpromised, openUnderScene("light.a", "cover.garage_door"))
+
+  @Test fun aMemberThroughAGroupGetsNoPromiseEither() {
+    val covers = e("cover.all", "open", "entity_id" to listOf("cover.blinds", "cover.garage_door"))
+    assertEquals(garageUnpromised, openUnderScene("cover.all", groups = listOf(covers)))
+    // Groups in groups, also ones that hold each other.
+    val outer = e("group.outer", "on", "entity_id" to listOf("light.a", "group.inner"))
+    val inner = e("group.inner", "on", "entity_id" to listOf("group.outer", "cover.garage_door"))
+    assertEquals(garageUnpromised, openUnderScene("group.outer", groups = listOf(outer, inner)))
+  }
+
+  @Test fun withoutTheWholeMemberListNothingIsPromised() {
+    val plain = listOf("Garage door is open", "Back door is unlocked", "Office window is open")
+    assertEquals("no list", plain, openUnderScene())
+    assertEquals("an unknown group", plain, openUnderScene("light.a", "group.downstairs"))
+    assertEquals("a group without its list", plain, openUnderScene("group.x", groups = listOf(e("group.x", "on"))))
+    assertEquals("a cover that may be a group", plain, openUnderScene("light.a", "cover.hidden"))
+  }
+
   @Test fun onlyMovingCoversCanBeClosedForYou() {
     assertTrue(CcModalLogic.closable(entities.getValue("cover.garage_door")))
     assertFalse(CcModalLogic.closable(e("cover.garage_door", "closing", "device_class" to "garage")))

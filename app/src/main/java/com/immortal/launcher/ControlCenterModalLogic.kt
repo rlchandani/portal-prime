@@ -89,6 +89,36 @@ internal object CcModalLogic {
     else -> CcCheckLine("window", "${e.name} is open", warn = true, entityId = e.id)
   }
 
+  /**
+   * What is open now, under a scene's question. Only what the scene surely leaves alone gets "a scene won't close it":
+   * nobody here knows which state it sets its own members to, so for those, also the ones in its groups, there is no
+   * promise either way, and for nothing at all when its members aren't all known.
+   */
+  fun sceneOpenLines(scene: CcEntity, entities: Map<String, CcEntity>): List<CcCheckLine> {
+    val touched = touchedBy(scene, entities)
+    return openThings(entities).map { e ->
+      val line = openLine(e)
+      if (touched == null || e.id in touched) line else line.copy(text = line.text + " — a scene won't close it")
+    }
+  }
+
+  /** The members of [scene] and of the groups among them; null when a list is missing that could hold a door or lock. */
+  private fun touchedBy(scene: CcEntity, entities: Map<String, CcEntity>): Set<String>? {
+    if (scene.members.isEmpty()) return null
+    val touched = mutableSetOf<String>()
+    val left = ArrayDeque(scene.members)
+    while (left.isNotEmpty()) {
+      val id = left.removeFirst()
+      if (!touched.add(id)) continue
+      val inside = entities[id]?.members.orEmpty()
+      // A cover or lock can be a group too, which only its own entry tells.
+      val unknown = if (id.startsWith("group.")) inside.isEmpty() else id !in entities && OPENING_IDS.any { id.startsWith(it) }
+      if (unknown) return null
+      left.addAll(inside)
+    }
+    return touched
+  }
+
   /** A garage we can close for the household (a cover, not just a sensor). */
   fun closable(e: CcEntity): Boolean = e.domain == "cover" && CcKind.of(e) == CcKind.GARAGE && e.isOpen && e.state != "closing"
 
@@ -116,4 +146,5 @@ internal object CcModalLogic {
       if (names.size == 1) names[0] else names.dropLast(1).joinToString(", ") + " and " + names.last()
 
   private const val MAX_ROOM_NAMES = 3
+  private val OPENING_IDS = listOf("cover.", "lock.")
 }

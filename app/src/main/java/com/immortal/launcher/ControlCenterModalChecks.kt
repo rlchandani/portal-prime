@@ -33,9 +33,7 @@ internal fun CcScenePreviewModal(s: CcUiState, ui: CcUi, m: CcModal.ScenePreview
   Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
     CcModalLogic.sceneLines(scene.members, s.sceneMembers).forEach { CcCtlCheckRow(it) }
     roomsLine?.let { CcCtlCheckRow(CcCheckLine("home", "In $it")) }
-    CcModalLogic.openThings(s.entities).forEach { e ->
-      CcCtlCheckRow(CcModalLogic.openLine(e).let { it.copy(text = it.text + " — a scene won't close it") })
-    }
+    CcModalLogic.sceneOpenLines(scene, s.entities).forEach { CcCtlCheckRow(it) }
   }
   CcModalActions {
     CcButton("Not now", { ui.modal(null) }, ModalButton)
