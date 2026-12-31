@@ -49,8 +49,7 @@ internal object MusicSuggest {
 
   private enum class Tier { PREFIX, WORD_START, CONTAINS }
 
-  /** [plain] is the suggestion's text as [normalize] leaves it. */
-  private data class Candidate(val suggestion: MusicSuggestion, val plain: String, val atMs: Long)
+  private data class Candidate(val suggestion: MusicSuggestion, val match: String, val atMs: Long)
 
   private val MARKS = Regex("\\p{Mn}+")
   private val SPACES = Regex("\\s+")
@@ -59,30 +58,13 @@ internal object MusicSuggest {
   fun normalize(text: String): String =
       Normalizer.normalize(text, Normalizer.Form.NFD).replace(MARKS, "").lowercase(Locale.ROOT).trim().replace(SPACES, " ")
 
-  fun suggest(query: String, sources: MusicSuggestSources): List<MusicSuggestion> =
-      kept.suggest(query, sources)
-
-  /**
-   * Keeps the accent-free text beside each song from letter to letter while the sources stay equal; anything new, changed
-   * or removed in them replaces it all. In memory only. [clean] is [normalize], counted by the tests.
-   */
-  class Kept(private val clean: (String) -> String = MusicSuggest::normalize) {
-    /** Replaced as a whole: two letters may be looked up on two threads at once. */
-    @Volatile private var last: Pair<MusicSuggestSources, List<Candidate>>? = null
-
-    fun suggest(query: String, sources: MusicSuggestSources): List<MusicSuggestion> = ranked(query) {
-      last?.takeIf { it.first == sources }?.second ?: candidates(sources, clean).also { last = sources to it }
-    }
-  }
-
-  private val kept = Kept()
-
-  private fun ranked(query: String, candidates: () -> List<Candidate>): List<MusicSuggestion> {
+  fun suggest(query: String, sources: MusicSuggestSources): List<MusicSuggestion> {
     val q = normalize(query)
     if (q.length < MIN_CHARS) return emptyList()
-    return candidates().mapNotNull { c -> tier(c.plain, q)?.let { it to c } }
+    val ranked = candidates(sources).mapNotNull { c -> tier(c.match, q)?.let { it to c } }
         .sortedWith(compareBy<Pair<Tier, Candidate>> { it.first }.thenByDescending { it.second.atMs })
-        .map { it.second }.distinctBy(::identity).take(MAX_SUGGESTIONS).map { it.suggestion }
+        .map { it.second.suggestion }
+    return ranked.distinctBy(::identity).take(MAX_SUGGESTIONS)
   }
 
   /**
@@ -123,28 +105,28 @@ internal object MusicSuggest {
   }
 
   /** Songs are one per video; a search and an artist with the same words are one suggestion. */
-  private fun identity(c: Candidate): String =
-      if (c.suggestion.kind == MusicSuggestionKind.SONG) "song:${c.suggestion.videoId}" else "words:${c.plain}"
+  private fun identity(s: MusicSuggestion): String =
+      if (s.kind == MusicSuggestionKind.SONG) "song:${s.videoId}" else "words:${normalize(s.text)}"
 
-  private fun candidates(sources: MusicSuggestSources, clean: (String) -> String): List<Candidate> {
-    fun candidate(suggestion: MusicSuggestion, atMs: Long) = Candidate(suggestion, clean(suggestion.text), atMs)
-    fun song(track: YtTrack, atMs: Long) = candidate(
-        MusicSuggestion(track.title, MusicSuggestionKind.SONG, track.videoId, track.artist.ifBlank { null },
-            track.thumbnailUrl.ifBlank { null }), atMs)
+  private fun candidates(sources: MusicSuggestSources): List<Candidate> {
     val plays = MusicHistory.listing(sources.history)
-    val searches = sources.searches.map { candidate(MusicSuggestion(it.query, MusicSuggestionKind.SEARCH, recent = true), it.atMs) }
+    val searches = sources.searches.map { Candidate(MusicSuggestion(it.query, MusicSuggestionKind.SEARCH, recent = true), it.query, it.atMs) }
     val played = plays.map { song(it.toTrack(), it.playedAtMs) }
-    val playedArtists = plays.filter { it.artist.isNotBlank() }.map { candidate(MusicSuggestion(it.artist, MusicSuggestionKind.ARTIST), it.playedAtMs) }
-        .distinctBy { it.plain }
+    val playedArtists = plays.filter { it.artist.isNotBlank() }.distinctBy { normalize(it.artist) }
+        .map { Candidate(MusicSuggestion(it.artist, MusicSuggestionKind.ARTIST), it.artist, it.playedAtMs) }
     // Undated sources keep their own order after everything dated (a stable sort).
     val liked = sources.liked.map { song(it, UNDATED) }
     val artists = sources.artists.filter { it.isNotBlank() }
-        .map { candidate(MusicSuggestion(it, MusicSuggestionKind.ARTIST), UNDATED) }
+        .map { Candidate(MusicSuggestion(it, MusicSuggestionKind.ARTIST), it, UNDATED) }
     return (searches + played + playedArtists).sortedByDescending { it.atMs } + liked + artists
   }
 
-  /** [t] and [q] are both [normalize]d. */
-  private fun tier(t: String, q: String): Tier? {
+  private fun song(track: YtTrack, atMs: Long) = Candidate(
+      MusicSuggestion(track.title, MusicSuggestionKind.SONG, track.videoId, track.artist.ifBlank { null },
+          track.thumbnailUrl.ifBlank { null }), track.title, atMs)
+
+  private fun tier(text: String, q: String): Tier? {
+    val t = normalize(text)
     if (t.isEmpty()) return null
     return when {
       t.startsWith(q) -> Tier.PREFIX

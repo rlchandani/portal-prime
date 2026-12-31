@@ -86,6 +86,9 @@ internal class YtLibraryApi(private val api: YtApiClient) {
     YtResult.Ok(facts)
   }
 
+  /** How many requests [videoFacts] needs for [videoIds]. */
+  fun factRequests(videoIds: List<String>): Int = videoIds.distinct().chunked(MAX_IDS).size
+
   private suspend fun factsOf(accountId: String, batch: List<String>): YtResult<Map<String, YtVideoFacts>> =
       api.get(accountId, "videos", mapOf(
           "part" to "contentDetails,status", "id" to batch.joinToString(","), "maxResults" to PAGE_SIZE))

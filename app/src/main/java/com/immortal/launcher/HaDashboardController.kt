@@ -55,7 +55,8 @@ internal class HaDashboardController(context: Context, private val scope: Corout
 
   private val histories = HaHistoryQueue(scope,
       fetch = { id -> withContext(Dispatchers.IO) { HaDashboardApi.fetchHistory(app, id) } },
-      store = { id, values -> session = session.withHistory(id, values) })
+      store = { id, values -> session = session.withHistory(id, values) },
+      log = { line -> scope.launch(Dispatchers.IO) { WaitTimes.log(line) } })
 
   private var serial = 0L
   private var settleJob: Job? = null
@@ -187,7 +188,8 @@ internal class HaDashboardController(context: Context, private val scope: Corout
   private fun loadHistory() {
     val house = state.house?.let { HaDashboardGuard.visible(it, settings) } ?: return
     val room = session.room(house) ?: return
-    histories.want(HaDashboardModel.historyIds(session.effective(room.details), open = session.openRoom == room.id))
+    histories.want(HaDashboardModel.historyIds(session.effective(room.details), open = session.openRoom == room.id),
+        sensors = room.details.count { it.domain == "sensor" })
   }
 
   companion object {

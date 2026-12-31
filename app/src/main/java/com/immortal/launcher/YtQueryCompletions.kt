@@ -44,13 +44,22 @@ internal object YtQueryCompletions {
         .distinct().take(MAX)
   }.getOrDefault(emptyList())
 
+  /** [ask], [elapsedMs] and [log] are replaced by tests only. */
   @WorkerThread
-  fun fetch(query: String, nowMs: Long = System.currentTimeMillis()): List<String> {
+  fun fetch(
+      query: String,
+      nowMs: Long = System.currentTimeMillis(),
+      ask: (String) -> List<String> = ::download,
+      elapsedMs: () -> Long = MonotonicMs::now,
+      log: (String) -> Unit = WaitTimes::log,
+  ): List<String> {
     val key = MusicSuggest.normalize(query)
     if (key.isEmpty()) return emptyList()
     synchronized(cache) { cache[key]?.takeIf { nowMs - it.atMs <= CACHE_MS }?.let { return it.completions } }
-    val completions = runCatching { download(query) }
+    val since = elapsedMs()
+    val completions = runCatching { ask(query) }
         .onFailure { Log.i(TAG, "completions unavailable: ${it.javaClass.simpleName}") }.getOrNull() ?: return emptyList()
+    log(WaitTimes.suggestions(completions.size, elapsedMs() - since))
     synchronized(cache) { cache[key] = Cached(nowMs, completions) }
     return completions
   }
