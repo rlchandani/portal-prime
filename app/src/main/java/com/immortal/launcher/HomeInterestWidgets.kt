@@ -332,9 +332,9 @@ internal fun LearnedNewsWidget(snap: InterestWidgetsHome.Snapshot, modifier: Mod
     }
   }
   ImmortalWidgetShell(title = "News", openPage = "news", modifier = modifier.tvFocusableRow { openEditor() },
-      provenance = InterestWidgets.provenance(InterestWidgets.Kind.TOPIC, snap.household),
+      scrollContent = false, provenance = InterestWidgets.provenance(InterestWidgets.Kind.TOPIC, snap.household),
       asOf = asOf?.full, asOfShort = asOf?.short) {
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    WholeRowColumn(gap = 16.dp) {
       LearnedUndoRow(hiding)
       if (rows.isEmpty()) ApprovedHomeWidgetMessage(if (own == null || learned == null) "Loading…"
           else noNewsMessage(read, onlyTopics = feeds.isEmpty() && topics.isNotEmpty()))

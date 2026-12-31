@@ -290,14 +290,14 @@ internal fun ImmortalNewsWidget(modifier: Modifier = Modifier, maxRows: Int = 5)
     }
   }
   ImmortalWidgetShell(title = "News", openPage = "news", modifier = modifier.tvFocusableRow { openEditor() },
-      asOf = asOf?.full, asOfShort = asOf?.short) {
+      scrollContent = feeds.isEmpty() || headlines.isNullOrEmpty(), asOf = asOf?.full, asOfShort = asOf?.short) {
     val rows = headlines
     when {
       feeds.isEmpty() -> ApprovedHomeWidgetMessage("Add a feed to see headlines")
       rows == null -> ApprovedHomeWidgetMessage("Loading…")
       rows.isEmpty() -> ApprovedHomeWidgetMessage(noNewsMessage(read))
       else ->
-          Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+          WholeRowColumn(gap = 16.dp) {
             rows.take(maxRows).forEach { h -> NewsHeadlineRow(h, sourceTime) { openArticle(h.link) } }
           }
     }
