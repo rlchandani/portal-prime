@@ -33,4 +33,13 @@ class MusicQueueRoomTest {
     val path = "src/main/java/com/immortal/launcher/MusicV3QueuePane.kt"
     return listOf(File(path), File("app/$path")).first { it.isFile }.readText()
   }
+
+  /** Nothing in the pane may lie over the list: the message is the list's neighbour in a column. */
+  @Test fun removedStandsUnderTheListAndNotOverIt() {
+    val body = pane().substringAfter("internal fun MusicV3QueuePane(").substringBefore("\n}\n")
+    val column = body.substringAfter("  Column(")
+    assertTrue("Modifier.weight(1f)" in column.substringBefore("{ QueueList("))
+    assertTrue("RemovedToast(" in column.substringAfter("{ QueueList("))
+    assertTrue("nothing is aligned over it", ".align(" !in body)
+  }
 }

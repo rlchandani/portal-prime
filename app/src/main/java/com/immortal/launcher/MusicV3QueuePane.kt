@@ -43,9 +43,10 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 internal fun MusicV3QueuePane(queue: YtQueue, onMove: (() -> Unit)?, onOpenLibrary: () -> Unit) {
   val context = LocalContext.current
   val undo by produceState(false, context) { value = withContext(Dispatchers.IO) { QueueUndoConfig.load(context).enabled } }
-  Box(if (undo) Modifier.fillMaxSize() else Modifier) {
-    QueueList(queue, undo, onMove, onOpenLibrary)
-    if (undo) RemovedToast(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
+  // Under the list, not over it: "Removed" must not cover a song.
+  Column(if (undo) Modifier.fillMaxSize() else Modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    Box(if (undo) Modifier.weight(1f) else Modifier) { QueueList(queue, undo, onMove, onOpenLibrary) }
+    if (undo) RemovedToast(Modifier.padding(top = 12.dp, bottom = 16.dp))
   }
 }
 
