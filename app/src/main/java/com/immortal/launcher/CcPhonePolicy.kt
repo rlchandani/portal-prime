@@ -18,15 +18,18 @@ internal object CcPhonePolicy {
   fun settings(portal: ControlCenterConfig.Settings): ControlCenterConfig.Settings =
       portal.copy(portalMode = ControlCenterConfig.MODE_FULL)
 
-  fun ask(e: CcEntity, call: CcCall, portal: ControlCenterConfig.Settings, scenesSeen: () -> Set<String>): CcPolicy.Ask =
-      CcPolicy.ask(e, call, settings(portal), if (call.domain == "scene") scenesSeen() else emptySet())
+  fun ask(e: CcEntity, call: CcCall, portal: ControlCenterConfig.Settings,
+          entities: Map<String, CcEntity> = emptyMap(), scenesSeen: () -> Set<String>): CcPolicy.Ask =
+      CcPolicy.ask(e, call, settings(portal), if (call.domain == "scene") scenesSeen() else emptySet(), entities)
 
   /** Null when [call] may go now; else the refusal. [confirmed] = a valid ticket for exactly this call. */
-  fun refusal(e: CcEntity, call: CcCall, portal: ControlCenterConfig.Settings, confirmed: Boolean, scenesSeen: () -> Set<String>): String? =
-      CcPolicy.refusal(e, call, settings(portal), confirmed, scenesSeen)
+  fun refusal(e: CcEntity, call: CcCall, portal: ControlCenterConfig.Settings, confirmed: Boolean,
+              entities: Map<String, CcEntity> = emptyMap(), scenesSeen: () -> Set<String>): String? =
+      CcPolicy.refusal(e, call, settings(portal), confirmed, entities, scenesSeen)
 
   /** The phone's confirm sheet: title, body and button for an asking call (household words, as on the Portal). */
-  fun prompt(e: CcEntity, call: CcCall, ask: CcPolicy.Ask, carName: String): Triple<String, String, String> = when {
+  fun prompt(e: CcEntity, call: CcCall, ask: CcPolicy.Ask, carName: String,
+             entities: Map<String, CcEntity> = emptyMap()): Triple<String, String, String> = when {
     call.guard == CcGuard.CONFIRM -> CcTeslaCalls.confirm(carName, call)
     ask == CcPolicy.Ask.PIN -> Triple("${CcAlarmMode.entries.firstOrNull { it.service == call.service }?.label ?: "Change the alarm"}?",
         if (e.codeFormat != null) "Enter the alarm code." else "Confirm it's you.", "Confirm")
@@ -36,7 +39,7 @@ internal object CcPhonePolicy {
     call.domain == "valve" && call.service == "close_valve" -> Triple("Shut off ${e.name}?", "Stops all taps until it's turned back on.", "Shut off")
     call.domain == "valve" -> Triple("Turn ${e.name} back on?", "Water flows again.", "Turn on")
     call.domain == "scene" || call.domain == "script" -> Triple("Run ${e.name}?",
-        if (CcPolicy.sensitive(e)) "It changes locks, doors or the alarm." else "It changes ${e.members.size} things around the house.", "Run")
+        if (CcPolicy.sensitive(e, entities)) "It changes locks, doors or the alarm." else "It changes ${e.members.size} things around the house.", "Run")
     else -> Triple("${call.label.ifBlank { e.name }}?", "Confirm it's you.", "Confirm")
   }
 }

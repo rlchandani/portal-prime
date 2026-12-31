@@ -1,6 +1,6 @@
 {
-  "versionCode": 394,
-  "versionName": "1.401",
+  "versionCode": 395,
+  "versionName": "1.402",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
   "notes": "Alarms, the night and the sleep timer no longer end a call. Timers, reminders and chores agree again after an outage. Damaged files keep what can still be read. Home shows all phone notes. Missed calls say which day. Routines fit the small Portal."
 }

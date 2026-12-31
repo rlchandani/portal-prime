@@ -21,12 +21,23 @@ data class HaDashboardDims(
     /** Round buttons, pills, chips: the visual (not just hit-area) target size. */
     val target: Int,
     val roomRow: Int, val sceneHeight: Int,
-    /** Scenes shown in the side column (the portrait strip scrolls through all of them). */
+    /** Scenes the side column shows before it scrolls (the portrait strip scrolls sideways through all of them). */
     val sideScenes: Int,
     /** Portrait: rooms and scenes become two sideways strips over a full-width grid. */
     val portrait: Boolean,
 ) {
+  /**
+   * Height of the side column's scene block in dp when [count] scenes don't fit: the full rows plus
+   * half of the next one, so the cut row says there is more. Null when all fit (no scrolling).
+   */
+  fun sideSceneCap(count: Int): Int? =
+      if (count <= sideScenes) null else sideScenes / SCENE_COLUMNS * (sceneHeight + SCENE_GAP) + sceneHeight / 2
+
   companion object {
+    /** The side column's scene grid: scenes per row and the gap between them. */
+    const val SCENE_COLUMNS = 2
+    const val SCENE_GAP = 12
+
     /** Portal+ (1920×1219 dp). */
     val LARGE = HaDashboardDims(pad = 40, sideGap = 32, gap = 20, columns = 4, rowHeight = 176, sideWidth = 440,
         headerHeight = 148, tilePad = 22, well = 56, art = 132, dial = 270,

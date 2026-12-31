@@ -152,21 +152,17 @@ private fun ColumnScope.ConfirmModal(s: CcUiState, ui: CcUi, m: CcModal.Confirm)
 @Composable
 private fun ColumnScope.GarageModal(s: CcUiState, ui: CcUi, m: CcModal.Garage) {
   val c = LocalCc.current
-  val closing = m.call.service == "close_cover"
-  val title = if (closing) "Close the garage door?" else "Open the garage door?"
-  val body = if (closing) "Here's the garage camera — make sure the doorway is clear. Stop is always one tap away."
-  else "Here's the garage camera. It will stay open until someone closes it."
-  CcModalTitle(title, body)
-  if (m.cameraId != null) CcCameraTile(s, m.cameraId, live = true, modifier = Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(26.dp)), label = "Garage")
+  CcModalTitle(m.words.title, m.words.body)
+  if (m.cameraId != null) CcCameraTile(s, m.cameraId, live = true, modifier = Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(26.dp)), label = m.words.cameraLabel)
   else Column(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(26.dp)).background(c.surface2).padding(30.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
     CcIcon("cam", c.faint, 56.dp, Modifier.size(56.dp))
-    Text("No garage camera in Home Assistant", color = c.text, fontSize = 24.sp)
+    Text(m.words.noCamera, color = c.text, fontSize = 24.sp)
     Text("Check the doorway yourself before you confirm.", color = c.sec, fontSize = 20.sp, textAlign = TextAlign.Center)
   }
   CcModalActions {
     CcButton("Cancel", { ui.modal(null) }, ModalButton)
-    CcButton(if (closing) "Close garage" else "Open garage", { ui.confirmed(m.call) }, ModalButton, style = CcButtonStyle.PRIMARY,
+    CcButton(m.words.confirm, { ui.confirmed(m.call) }, ModalButton, style = CcButtonStyle.PRIMARY,
         enabled = s.connection.canControl)
   }
   s.connection.disabledReason?.let { CcCtlNote(it, Modifier.fillMaxWidth().padding(top = 12.dp)) }
