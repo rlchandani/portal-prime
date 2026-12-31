@@ -72,6 +72,7 @@ internal object CallPhoneRoute {
     val b = body.optJSONObject("b") ?: return null
     val self = Calling.selfId(context) ?: return null
     if (b.optString("to") != self) return null
+    CallPhoneMailbox.dropRing(phoneId, b.optString("i")) // Whatever it says about a call: it has that call's ring.
     val now = Calling.now()
     return when (type) {
       CallWire.RING -> CallPhoneWire.decodeRing(b)?.let { ring ->
@@ -99,6 +100,7 @@ internal object CallPhoneRoute {
   private fun offer(context: Context, key: ByteArray, auth: CallPhoneAuth.Request, text: String): FleetHttpServer.Response {
     val offer = CallSignalAuth.parseOffer(text) ?: return RemoteFeatureRoutes.json(400, RemoteFeatureRoutes.error("bad_offer"))
     if (offer.to != Calling.selfId(context)) return RemoteFeatureRoutes.json(403, RemoteFeatureRoutes.error("not_for_this_portal"))
+    CallPhoneMailbox.dropRing(auth.phoneId, offer.callId)
     val call = Calling.acceptRemoteOffer(offer.callId, auth.phoneId)
         ?: return RemoteFeatureRoutes.json(409, RemoteFeatureRoutes.error("no_such_call"))
     val answer = CallMediaHub.answerBlocking(context, call, auth.phoneId, offer.sdp)

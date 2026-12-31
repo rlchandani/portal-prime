@@ -13,9 +13,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 
-/** One message waiting for a phone's next poll. */
+/** One message waiting for a phone's next poll. [handedMs]: a ring that a poll took, but that the phone hasn't confirmed. */
 @Immutable
-internal data class PhoneMessage(val type: String, val body: String, val atMs: Long)
+internal data class PhoneMessage(val type: String, val body: String, val atMs: Long, val handedMs: Long? = null)
 
 /** A paired phone as last heard by its poll. Only phones polling this Portal appear. */
 @Immutable
@@ -44,6 +44,11 @@ internal object CallPhones {
   const val REACHABLE_MS = 6_000L
   /** A message the phone didn't collect in this time is stale (its ring is long over). */
   const val MESSAGE_TTL_MS = 30_000L
+  /**
+   * A poll can take a ring to a phone that is gone (the app was killed, the Wi-Fi dropped). Without a word from the phone about
+   * that call for this long, its next poll gets the ring again. A phone that has it says so within about 0.8 s.
+   */
+  const val RING_AGAIN_MS = 1_500L
   const val MAX_QUEUE = 32
   const val MAX_PHONES = 8
   /** Longest a background poll may wait here for a message (the phone asks; the Portal caps). */
@@ -61,7 +66,30 @@ internal object CallPhones {
   fun enqueue(queue: List<PhoneMessage>, msg: PhoneMessage): List<PhoneMessage> =
       (fresh(queue, msg.atMs) + msg).takeLast(MAX_QUEUE)
 
-  fun fresh(queue: List<PhoneMessage>, nowMs: Long): List<PhoneMessage> = queue.filter { nowMs - it.atMs <= MESSAGE_TTL_MS }
+  /** What still counts. A ring somebody took is over once the Portal would have given up on it. */
+  fun fresh(queue: List<PhoneMessage>, nowMs: Long): List<PhoneMessage> = queue.filter {
+    if (it.handedMs == null) nowMs - it.atMs <= MESSAGE_TTL_MS else nowMs - it.atMs < CallTimings.DIAL_ACK_MS
+  }
+
+  /** What a poll gets, and what stays: a ring, until the phone says something about its call ([withoutRing]). */
+  data class Taken(val messages: List<PhoneMessage>, val left: List<PhoneMessage>)
+
+  fun take(queue: List<PhoneMessage>, nowMs: Long): Taken {
+    val fresh = fresh(queue, nowMs)
+    return Taken(fresh.filter { waitMs(it, nowMs) == 0L }.map { it.copy(handedMs = null) }, fresh.mapNotNull {
+      when {
+        waitMs(it, nowMs) > 0L -> it
+        it.type == CallWire.RING -> it.copy(handedMs = nowMs)
+        else -> null
+      }
+    })
+  }
+
+  /** How long until a poll would get something: 0 now, null when there is nothing to wait for. */
+  fun waitMs(queue: List<PhoneMessage>, nowMs: Long): Long? = fresh(queue, nowMs).minOfOrNull { waitMs(it, nowMs) }
+
+  private fun waitMs(message: PhoneMessage, nowMs: Long): Long =
+      message.handedMs?.let { (it + RING_AGAIN_MS - nowMs).coerceAtLeast(0L) } ?: 0L
 
   /** [queue] without the ring of call [callId]; every other call's ring and every other message stays, in order. */
   fun withoutRing(queue: List<PhoneMessage>, callId: String): List<PhoneMessage> =
@@ -86,14 +114,18 @@ internal object CallPhoneMailbox {
   /** Phones heard recently, newest first (the Calls app lists them as contacts). */
   val phones: StateFlow<List<CallPhone>> = mutablePhones.asStateFlow()
 
-  private var parkedCount = 0
+  /** The poll parked for each phone: the newest one only. */
+  private val parked = HashMap<String, Any>()
 
   fun post(phoneId: String, type: String, body: JSONObject, nowMs: Long) = synchronized(lock) {
     queues[phoneId] = CallPhones.enqueue(queues[phoneId].orEmpty(), PhoneMessage(type, body.toString(), nowMs))
     (lock as Object).notifyAll()
   }
 
-  /** This Portal stopped ringing the phone for [callId]: opened only now, it must not ring for a call that is over. */
+  /**
+   * The ring of [callId] is done with. Either this Portal stopped ringing the phone: opened only now, it must not ring for a call
+   * that is over. Or the phone said something about that call: it has the ring, and after a "no" it would ring a second time.
+   */
   fun dropRing(phoneId: String, callId: String) = synchronized(lock) {
     queues[phoneId]?.let { queues[phoneId] = CallPhones.withoutRing(it, callId) }
     Unit
@@ -105,42 +137,57 @@ internal object CallPhoneMailbox {
   data class Polled(val messages: List<PhoneMessage>, val waitedMs: Long, val grantedMs: Long)
 
   /**
-   * The phone polled: record it as reachable and hand over (and clear) its fresh messages. A
-   * background poll ([info] `w` > 0) parks here until a message arrives or the wait runs out, so a
-   * ring reaches a phone whose Portal Toolkit is closed within moments. [clock] is wall-clock ms.
+   * The phone polled: record it as reachable and hand over its fresh messages. A background poll ([info] `w` > 0) parks here
+   * until a message arrives or the wait runs out, so a ring reaches a phone whose Portal Toolkit is closed within moments.
+   * A newer poll of the same phone ends the parked one at once and empty: that one may belong to an app that was killed, and
+   * would take the ring with it. [clock] is wall-clock ms.
    */
   fun poll(phoneId: String, info: CallPhoneWire.PollInfo, nowMs: Long, clock: () -> Long = System::currentTimeMillis,
            extraWaiting: () -> Boolean = { false }): Polled {
-    mutablePhones.update { CallPhones.heard(it, CallPhone(phoneId, info.name, nowMs, info.aliases, info.background)) }
-    val granted = synchronized(lock) {
-      val g = if (queues[phoneId].isNullOrEmpty() && !extraWaiting()) CallPhones.grantWait(info.waitMs, parkedCount) else 0L
-      if (g > 0) parkedCount++
-      g
+    val ticket = Any()
+    val until = synchronized(lock) {
+      if (parked.remove(phoneId) != null) (lock as Object).notifyAll()
+      mutablePhones.update { CallPhones.heard(it, CallPhone(phoneId, info.name, nowMs, info.aliases, info.background)) }
+      val mail = CallPhones.waitMs(queues[phoneId].orEmpty(), nowMs) == 0L || extraWaiting()
+      val granted = if (mail) 0L else CallPhones.grantWait(info.waitMs, parked.size)
+      if (granted <= 0L) return Polled(take(phoneId, nowMs), 0L, 0L)
+      parked[phoneId] = ticket
+      mutablePhones.update { CallPhones.parked(it, phoneId, nowMs + granted) }
+      nowMs + granted
     }
-    if (granted <= 0) return Polled(drain(phoneId, nowMs), 0L, 0L)
-    val until = nowMs + granted
-    mutablePhones.update { CallPhones.parked(it, phoneId, until) }
     try {
       synchronized(lock) {
-        while (queues[phoneId].isNullOrEmpty() && !extraWaiting()) {
-          val left = until - clock()
-          if (left <= 0) break
-          (lock as Object).wait(left)
+        while (parked[phoneId] === ticket) {
+          val now = clock()
+          val next = CallPhones.waitMs(queues[phoneId].orEmpty(), now)
+          if (next == 0L || extraWaiting() || now >= until) break
+          (lock as Object).wait(minOf(until - now, next ?: Long.MAX_VALUE))
         }
       }
     } catch (_: InterruptedException) {
       Thread.currentThread().interrupt()
-    } finally {
-      synchronized(lock) { parkedCount = (parkedCount - 1).coerceAtLeast(0) }
+    } catch (e: Exception) {
+      synchronized(lock) { if (parked[phoneId] === ticket) parked.remove(phoneId) }
+      throw e
     }
-    val end = clock()
-    // Seen now; no longer parked (it re-polls at once).
-    mutablePhones.update { list -> list.map { if (it.id == phoneId) it.copy(seenMs = end, parkedUntilMs = 0L) else it } }
-    return Polled(drain(phoneId, end), end - nowMs, granted)
+    return synchronized(lock) {
+      val end = clock()
+      val newest = parked[phoneId] === ticket
+      if (newest) {
+        parked.remove(phoneId)
+        // Seen now; no longer parked (it re-polls at once).
+        mutablePhones.update { list -> list.map { if (it.id == phoneId) it.copy(seenMs = end, parkedUntilMs = 0L) else it } }
+      }
+      Polled(if (newest) take(phoneId, end) else emptyList(), end - nowMs, until - nowMs)
+    }
   }
 
-  private fun drain(phoneId: String, nowMs: Long): List<PhoneMessage> =
-      synchronized(lock) { CallPhones.fresh(queues.remove(phoneId).orEmpty(), nowMs) }
+  /** Under [lock]. */
+  private fun take(phoneId: String, nowMs: Long): List<PhoneMessage> {
+    val taken = CallPhones.take(queues.remove(phoneId).orEmpty(), nowMs)
+    if (taken.left.isNotEmpty()) queues[phoneId] = taken.left
+    return taken.messages
+  }
 
   fun phone(id: String): CallPhone? = phones.value.firstOrNull { it.id == id }
 }
