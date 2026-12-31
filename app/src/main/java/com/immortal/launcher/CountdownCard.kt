@@ -14,6 +14,15 @@ import java.util.TimeZone
 /** One countdown as the Home card says it: "🎂 Birthday", "in 12 days". */
 internal data class CountdownCardLine(val name: String, val phrase: String)
 
+/** The card's [lines], and how many countdowns come [beyond] them. */
+internal data class CountdownsSaid(val lines: List<CountdownCardLine>, val beyond: Int) {
+  /**
+   * How many countdowns a card too low for all its [lines] leaves out when only [next] come under the large one, counting
+   * the ones [beyond] too. 0 on a card that has all its lines.
+   */
+  fun leftOut(next: Int): Int = (lines.size - 1 - next).let { if (it > 0) it + beyond else 0 }
+}
+
 /** What the Countdown card on Home lists. Pure. */
 internal object CountdownCard {
   /** Countdowns under the large one, when there is room. */
@@ -28,12 +37,19 @@ internal object CountdownCard {
    */
   fun lines(events: List<CountdownConfig.Event>, day: WallClockDay, sleeps: Boolean = false): List<CountdownCardLine> {
     val today = calendar(day)
-    return CountdownConfig.sorted(events, today).filter { it.daysUntil(today) >= 0 }.take(1 + MAX_NEXT)
+    return coming(events, today).take(1 + MAX_NEXT)
         .mapIndexed { index, event ->
           val inSleeps = if (sleeps) sleepsPhrase(event.daysUntil(today), large = index == 0) else null
           CountdownCardLine(name(event), inSleeps ?: event.phrase(today))
         }
   }
+
+  /** How many countdowns there are on [day] beyond the ones [lines] gives. */
+  fun beyond(events: List<CountdownConfig.Event>, day: WallClockDay): Int =
+      (coming(events, calendar(day)).size - 1 - MAX_NEXT).coerceAtLeast(0)
+
+  private fun coming(events: List<CountdownConfig.Event>, today: Calendar): List<CountdownConfig.Event> =
+      CountdownConfig.sorted(events, today).filter { it.daysUntil(today) >= 0 }
 
   /**
    * "Today", "1 sleep to go", "5 sleeps to go"; null when the usual words stay. The small lines, not [large], say only

@@ -50,7 +50,7 @@ class CountdownRefreshTest {
   private fun card(answer: CompletableDeferred<Unit> = CompletableDeferred(Unit), test: suspend (suspend () -> Unit) -> Unit) =
       HomeComposition().run({
         CompositionLocalProvider(LocalLifecycleOwner provides owner) {
-          shown = rememberCountdownLines(context, tick, nowMs = { now }, load = { reads++; answer.await(); saved })
+          shown = rememberCountdowns(context, tick, nowMs = { now }, load = { reads++; answer.await(); saved })?.lines
         }
       }, test)
 

@@ -48,7 +48,8 @@ import kotlinx.coroutines.withContext
 internal fun CountdownHomeWidget(modifier: Modifier = Modifier, onEnterEdit: (() -> Unit)? = null) {
   val context = LocalContext.current
   val tick by rememberWallClockDay(running = LocalApprovedLauncherPageActive.current)
-  val lines = rememberCountdownLines(context, tick)
+  val said = rememberCountdowns(context, tick)
+  val lines = said?.lines
   val open = { context.openApprovedHomeSettings(HomeWidgetSettingsPage.of(HomeWidgetStore.KIND_COUNTDOWN).page) }
   // The card's own click takes the hold away from the card behind it, so it passes the hold on to Customize.
   // In Customize the card is only moved and sized.
@@ -56,11 +57,15 @@ internal fun CountdownHomeWidget(modifier: Modifier = Modifier, onEnterEdit: (()
   BoxWithConstraints(modifier.then(if (!opens) Modifier else Modifier.tvFocusable(RoundedCornerShape(24.dp), focusScale = 1f,
       ringColor = ApprovedHomePalette.Accent, onLongClick = onEnterEdit, onLongClickLabel = "Customize Home") { open() })) {
     val scale = HomeWidgetScale.of(maxWidth.value, maxHeight.value)
-    val sentence = CountdownEmptyLayout.sentence(maxWidth.value - CountdownCardLayout.SHELL_WIDTH,
-        maxHeight.value - CountdownCardLayout.SHELL_HEIGHT, countdownFontScale())
+    val width = maxWidth.value - CountdownCardLayout.SHELL_WIDTH
+    val height = maxHeight.value - CountdownCardLayout.SHELL_HEIGHT
+    val sentence = CountdownEmptyLayout.sentence(width, height, countdownFontScale())
+    val layout = if (lines.isNullOrEmpty()) null
+        else CountdownCardLayout.of(width, height, scale, countdownFontScale(), lines.first().phrase, lines.size - 1)
+    val leftOut = if (said == null || layout == null) 0 else said.leftOut(layout.next)
     val empty = lines?.isEmpty() == true
     ImmortalWidgetShell(title = "Countdown", openPage = "countdowns", modifier = Modifier.fillMaxSize(),
-        scrollContent = empty, duplicatesBodyAction = empty) {
+        scrollContent = empty, duplicatesBodyAction = empty, more = leftOut) {
       when {
         lines == null -> Unit
         lines.isEmpty() -> {
@@ -70,7 +75,7 @@ internal fun CountdownHomeWidget(modifier: Modifier = Modifier, onEnterEdit: (()
           }
           ApprovedHomePillButton(CountdownEmptyLayout.ADD, onClick = open)
         }
-        else -> CountdownLines(lines, scale)
+        layout != null -> CountdownLines(lines, layout)
       }
     }
   }
@@ -82,12 +87,12 @@ internal fun CountdownHomeWidget(modifier: Modifier = Modifier, onEnterEdit: (()
  * runs in between.
  */
 @Composable
-internal fun rememberCountdownLines(
+internal fun rememberCountdowns(
     context: Context,
     tick: WallClockDay,
     nowMs: () -> Long = System::currentTimeMillis,
     load: suspend () -> List<CountdownConfig.Event> = { withContext(Dispatchers.IO) { CountdownConfig.load(context) } },
-): List<CountdownCardLine>? {
+): CountdownsSaid? {
   var events by remember { mutableStateOf<List<CountdownConfig.Event>?>(null) }
   var sleeps by remember { mutableStateOf(false) }
   var resumes by remember { mutableIntStateOf(0) }
@@ -106,7 +111,7 @@ internal fun rememberCountdownLines(
   }
   // Also on return: with the screen off no tick arrives, and the next one can be a minute away.
   val day = remember(tick, resumes) { WallClockDay.of(nowMs()) }
-  return remember(events, day, sleeps) { events?.let { CountdownCard.lines(it, day, sleeps) } }
+  return remember(events, day, sleeps) { events?.let { CountdownsSaid(CountdownCard.lines(it, day, sleeps), CountdownCard.beyond(it, day)) } }
 }
 
 /** Portal firmware can under-report enlarged text in density alone; the larger of the two is always enough. */
@@ -115,28 +120,24 @@ private fun countdownFontScale(): Float = maxOf(LocalDensity.current.fontScale, 
 
 /** [lines] is never empty. */
 @Composable
-private fun CountdownLines(lines: List<CountdownCardLine>, cardScale: Float) {
+private fun CountdownLines(lines: List<CountdownCardLine>, layout: CountdownCardLayout) {
   val nearest = lines.firstOrNull() ?: return
-  BoxWithConstraints(Modifier.fillMaxSize()) {
-    val layout = CountdownCardLayout.of(maxWidth.value, maxHeight.value, cardScale, countdownFontScale(), nearest.phrase,
-        lines.size - 1)
-    val scale = layout.scale
-    Column(Modifier.fillMaxWidth()) {
-      Text(nearest.name, color = ApprovedHomePalette.Text, fontSize = (CountdownCardLayout.NAME_SP * scale).sp,
-          lineHeight = (CountdownCardLayout.NAME_LINE * scale).sp, fontWeight = FontWeight.Medium,
-          maxLines = layout.nameLines, overflow = TextOverflow.Ellipsis)
-      Text(nearest.phrase, Modifier.padding(top = (CountdownCardLayout.PHRASE_GAP * scale).dp),
-          color = ApprovedHomePalette.Text, fontSize = layout.phraseSp.sp,
-          lineHeight = (CountdownCardLayout.PHRASE_LINE * scale).sp, maxLines = 1, softWrap = false)
-      lines.drop(1).take(layout.next).forEachIndexed { index, line ->
-        val gap = if (index == 0) CountdownCardLayout.FIRST_GAP else CountdownCardLayout.NEXT_GAP
-        Row(Modifier.fillMaxWidth().padding(top = (gap * scale).dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy((12 * scale).dp)) {
-          Text(line.name, Modifier.weight(1f), color = ApprovedHomePalette.Text, fontSize = (CountdownCardLayout.NEXT_SP * scale).sp,
-              lineHeight = (CountdownCardLayout.NEXT_LINE * scale).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-          Text(line.phrase, color = ApprovedHomePalette.Secondary, fontSize = (CountdownCardLayout.NEXT_SP * scale).sp,
-              lineHeight = (CountdownCardLayout.NEXT_LINE * scale).sp, maxLines = 1, softWrap = false)
-        }
+  val scale = layout.scale
+  Column(Modifier.fillMaxWidth()) {
+    Text(nearest.name, color = ApprovedHomePalette.Text, fontSize = (CountdownCardLayout.NAME_SP * scale).sp,
+        lineHeight = (CountdownCardLayout.NAME_LINE * scale).sp, fontWeight = FontWeight.Medium,
+        maxLines = layout.nameLines, overflow = TextOverflow.Ellipsis)
+    Text(nearest.phrase, Modifier.padding(top = (CountdownCardLayout.PHRASE_GAP * scale).dp),
+        color = ApprovedHomePalette.Text, fontSize = layout.phraseSp.sp,
+        lineHeight = (CountdownCardLayout.PHRASE_LINE * scale).sp, maxLines = 1, softWrap = false)
+    lines.drop(1).take(layout.next).forEachIndexed { index, line ->
+      val gap = if (index == 0) CountdownCardLayout.FIRST_GAP else CountdownCardLayout.NEXT_GAP
+      Row(Modifier.fillMaxWidth().padding(top = (gap * scale).dp), verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy((12 * scale).dp)) {
+        Text(line.name, Modifier.weight(1f), color = ApprovedHomePalette.Text, fontSize = (CountdownCardLayout.NEXT_SP * scale).sp,
+            lineHeight = (CountdownCardLayout.NEXT_LINE * scale).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(line.phrase, color = ApprovedHomePalette.Secondary, fontSize = (CountdownCardLayout.NEXT_SP * scale).sp,
+            lineHeight = (CountdownCardLayout.NEXT_LINE * scale).sp, maxLines = 1, softWrap = false)
       }
     }
   }

@@ -165,6 +165,23 @@ class CountdownCardTest {
     assertEquals(0, CountdownCardLayout.of(262f, 115f, scale, fontScale = 1.3f, phrase = "in 12 days", waiting = 2).next)
   }
 
+  /** The half-height cards of the turned small Portal; before, nothing said that there were more. */
+  @Test fun aLowCardSaysHowManyItLeavesOut() {
+    fun leftOut(count: Int, font: Float, width: Float = 262f, height: Float = 115f, scale: Float = HomeWidgetScale.of(322f, 229f)): Int {
+      val events = (1..count).map { event("E$it", 6, 15 + it) }
+      val today = day(2026, 6, 15)
+      val said = CountdownsSaid(CountdownCard.lines(events, today), CountdownCard.beyond(events, today))
+      return said.leftOut(CountdownCardLayout.of(width, height, scale, font, said.lines.first().phrase, said.lines.size - 1).next)
+    }
+    assertEquals("only the nearest is shown", 2, leftOut(3, font = 1.3f))
+    assertEquals("one below it", 1, leftOut(3, font = 1f))
+    assertEquals("the ones after the third count too", 9, leftOut(10, font = 1.3f))
+    assertEquals(0, leftOut(1, font = 1.3f))
+    for (count in listOf(3, 10)) assertEquals("the standard card stays as it was", 0, leftOut(count, 1.3f, 396f, 286f, 1f))
+    val over = listOf(event("Trip", 6, 14, 2026), event("E1", 6, 16))
+    assertEquals("one that is over isn't counted", 0, CountdownCard.beyond(over, day(2026, 6, 15)))
+  }
+
   @Test fun theEmptyCardAlwaysShowsItsWholeButton() {
     for ((width, height) in listOf(322f to 229f, 456f to 229f, 322f to 260f, 322f to 560f, 456f to 400f, 936f to 812f))
       for (font in listOf(1f, 1.15f, 1.3f)) {
