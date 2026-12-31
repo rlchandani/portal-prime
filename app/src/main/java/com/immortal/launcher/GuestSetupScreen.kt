@@ -86,11 +86,12 @@ internal fun GuestSettingsContent() {
   val flow: @Composable (Modifier) -> Unit = { m ->
     Column(m, verticalArrangement = Arrangement.spacedBy(28.dp)) {
       if (saved) GuestSetupDone(onEdit = { saved = false })
-      else GuestSetupFlow(draft, card.use24, message, onDraft = { draft = it; message = null }, onSave = save)
+      else GuestSetupFlow(draft, card, message, onDraft = { draft = it; message = null }, onSave = save)
     }
   }
   val preview: @Composable () -> Unit = {
-    GuestSetupPreview(GuestCardContent(draft.settings, draft.password, if (draft.doorCodeOn) draft.doorCode else "", card.use24))
+    GuestSetupPreview(GuestCardContent(draft.settings, draft.password, if (draft.doorCodeOn) draft.doorCode else "", card.use24,
+        quiet = card.quiet))
   }
   val layoutClass = currentLayoutClass()
   BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp)) {
@@ -125,7 +126,7 @@ internal object GuestSetupLayout {
 
 @Composable
 private fun GuestSetupFlow(
-    draft: GuestSetupDraft, use24: Boolean, message: String?,
+    draft: GuestSetupDraft, card: GuestCardContent, message: String?,
     onDraft: (GuestSetupDraft) -> Unit, onSave: () -> Unit,
 ) {
   GuestStepPills(draft) { onDraft(draft.goTo(it)) }
@@ -134,7 +135,7 @@ private fun GuestSetupFlow(
   when (draft.step) {
     GuestSetupStep.NETWORK -> GuestNetworkStep(draft, onDraft)
     GuestSetupStep.PASSWORD -> GuestPasswordStep(draft, onDraft)
-    GuestSetupStep.BASICS -> GuestBasicsStep(draft, use24, onDraft)
+    GuestSetupStep.BASICS -> GuestBasicsStep(draft, card, onDraft)
     GuestSetupStep.WELCOME -> GuestWelcomeStep(draft, onDraft)
     GuestSetupStep.FINISH -> GuestFinishStep(draft)
   }

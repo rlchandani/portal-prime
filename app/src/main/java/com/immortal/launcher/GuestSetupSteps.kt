@@ -37,10 +37,10 @@ internal fun GuestPasswordStep(draft: GuestSetupDraft, onDraft: (GuestSetupDraft
 
 /** Step 3: check-out, Good to know, door code and contact — all choices. */
 @Composable
-internal fun GuestBasicsStep(draft: GuestSetupDraft, use24: Boolean, onDraft: (GuestSetupDraft) -> Unit) {
+internal fun GuestBasicsStep(draft: GuestSetupDraft, card: GuestCardContent, onDraft: (GuestSetupDraft) -> Unit) {
   Column(verticalArrangement = Arrangement.spacedBy(36.dp)) {
-    GuestCheckoutChoice(draft.settings.checkout, use24) { onDraft(draft.withCheckout(it)) }
-    GuestGoodToKnowChoice(draft, onDraft)
+    GuestCheckoutChoice(draft.settings.checkout, card.use24) { onDraft(draft.withCheckout(it)) }
+    GuestGoodToKnowChoice(draft, card, onDraft)
     GuestDoorCodeChoice(draft, onDraft)
     GuestContactChoice(draft, onDraft)
   }
@@ -82,12 +82,12 @@ private fun GuestTimeDialog(initial: String, use24: Boolean, onDismiss: () -> Un
 }
 
 @Composable
-private fun GuestGoodToKnowChoice(draft: GuestSetupDraft, onDraft: (GuestSetupDraft) -> Unit) {
+private fun GuestGoodToKnowChoice(draft: GuestSetupDraft, card: GuestCardContent, onDraft: (GuestSetupDraft) -> Unit) {
   val chosen = GuestBasics.decodePresets(draft.settings.goodToKnow).toSet()
   var adding by remember { mutableStateOf<String?>(null) }
   GuestSetupGroup("Good to know", "Tap everything that applies.") {
     GuestChipRow {
-      GuestBasics.PRESETS.forEach { p -> GuestChoiceChip(p.label, p.id in chosen, p.icon) { onDraft(draft.togglePreset(p.id)) } }
+      GuestBasics.PRESETS.forEach { p -> GuestChoiceChip(card.label(p), p.id in chosen, p.icon) { onDraft(draft.togglePreset(p.id)) } }
       draft.settings.notes.forEach { note ->
         GuestChoiceChip("$note  ×", selected = true, icon = "notes") { onDraft(draft.removeNote(note)) }
       }

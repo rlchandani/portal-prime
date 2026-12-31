@@ -66,7 +66,8 @@ internal fun loadGuestCard(context: android.content.Context): GuestCardContent {
   GuestFeature.migrateSecrets(context)
   val password = GuestPasswordStore.get(context).load()
   val doorCode = GuestDoorCodeStore.get(context).load()
+  val use24 = ImmortalSettings.use24HourClock(context)
   return GuestCardContent(com.immortal.launcher.settings.GuestSettings.domain.load(context),
       (password as? GuestSecret.Stored.Value)?.text.orEmpty(), (doorCode as? GuestSecret.Stored.Value)?.text.orEmpty(),
-      ImmortalSettings.use24HourClock(context), password, doorCode)
+      use24, password, doorCode, GuestBasics.quietLabel(ChimeConfig.load(context), use24))
 }

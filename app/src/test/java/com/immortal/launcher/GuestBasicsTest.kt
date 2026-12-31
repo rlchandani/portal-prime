@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -48,6 +49,23 @@ class GuestBasicsTest {
     assertEquals(listOf("shoes_off", "quiet_hours", "snacks", "coffee", "pets", "no_smoking", "towels", "street_parking"),
         GuestBasics.PRESETS.map { it.id })
     assertTrue(GuestBasics.PRESETS.all { it.label.isNotBlank() && it.icon.isNotBlank() })
+  }
+
+  @Test fun theQuietLineFollowsTheQuietHoursAndTheClock() {
+    fun line(chime: ChimeConfig.Settings, use24: Boolean) = GuestBasics.quietLabel(chime, use24, Locale.US)
+    val late = ChimeConfig.Settings(quietHoursOn = true, quietStartMin = 21 * 60 + 30, quietEndMin = 7 * 60)
+    assertEquals("Quiet after 21:30", line(late, true))
+    assertEquals("Quiet after 9:30 PM", line(late, false))
+    val nap = late.copy(quietStartMin = 13 * 60, quietEndMin = 15 * 60)
+    assertEquals("not over midnight: the end belongs to it", "Quiet from 13:00 to 15:00", line(nap, true))
+    assertEquals("Quiet from 1:00 PM to 3:00 PM", line(nap, false))
+    assertEquals("switched off", "Quiet at night", line(late.copy(quietHoursOn = false), false))
+    assertEquals("an empty window is never quiet", "Quiet at night", line(late.copy(quietEndMin = 21 * 60 + 30), true))
+  }
+
+  @Test fun onlyTheQuietChoiceTakesTheQuietLine() {
+    val card = GuestCardContent(GuestConfig.Settings(goodToKnow = "quiet_hours,pets"), "", "", use24 = true, quiet = "Quiet after 21:30")
+    assertEquals(listOf("Quiet after 21:30", "Pets in the house"), card.settings.presets.map(card::label))
   }
 
   @Test fun presetIdsRoundTripAndDropUnknownOnes() {

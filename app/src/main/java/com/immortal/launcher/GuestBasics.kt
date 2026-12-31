@@ -20,10 +20,13 @@ internal object GuestBasics {
   /** "" is "No check-out"; any other value is canonical 24-hour "HH:mm". */
   val CHECKOUT_CHOICES = listOf("", "10:00", "11:00", "12:00")
 
+  const val QUIET_ID = "quiet_hours"
+  const val QUIET_AT_NIGHT = "Quiet at night"
+
   /** Icons are names from the approved icon catalog ([approvedIconResource]). */
   val PRESETS = listOf(
       Preset("shoes_off", "Shoes off inside", "home"),
-      Preset("quiet_hours", "Quiet after 10 PM", "moon"),
+      Preset(QUIET_ID, QUIET_AT_NIGHT, "moon"), // shown as [quietLabel]
       Preset("snacks", "Help yourself to snacks", "bag"),
       Preset("coffee", "Coffee is in the kitchen", "theme_day"),
       Preset("pets", "Pets in the house", "hand"),
@@ -80,6 +83,18 @@ internal object GuestBasics {
     if (use24) return value
     val hour12 = if (h % 12 == 0) 12 else h % 12
     return String.format(Locale.ROOT, "%d:%02d %s", hour12, m, if (h < 12) "AM" else "PM")
+  }
+
+  /** "Quiet after 21:30", from this Portal's quiet hours; without any it names no time. */
+  fun quietLabel(chime: ChimeConfig.Settings, use24: Boolean, locale: Locale = Locale.getDefault()): String {
+    val from = chime.quietStartMin
+    val to = chime.quietEndMin
+    fun clock(minute: Int) = HouseholdClock.minuteOfDay(minute, use24, locale)
+    return when {
+      !chime.quietHoursOn || from == to -> QUIET_AT_NIGHT
+      from > to -> "Quiet after ${clock(from)}"
+      else -> "Quiet from ${clock(from)} to ${clock(to)}"
+    }
   }
 
   /** Known ids only, once each, in catalog order. */

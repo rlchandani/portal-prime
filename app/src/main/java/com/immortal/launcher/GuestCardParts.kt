@@ -54,7 +54,10 @@ internal class GuestCardContent(
     /** What the stores said, for the setup page; the card itself only shows what could be read. */
     val storedPassword: GuestSecret.Stored = GuestSecret.Stored.of(password),
     val storedDoorCode: GuestSecret.Stored = GuestSecret.Stored.of(doorCode),
+    /** [GuestBasics.quietLabel] */
+    val quiet: String = GuestBasics.QUIET_AT_NIGHT,
 ) {
+  fun label(preset: GuestBasics.Preset): String = if (preset.id == GuestBasics.QUIET_ID) quiet else preset.label
   val network: GuestWifi.Network
     get() = GuestWifi.Network(settings.ssid, password, settings.wifiSecurity, settings.hiddenNetwork)
   val ready: Boolean get() = GuestWifi.payload(network) != null
@@ -106,7 +109,7 @@ internal fun GuestCardDetails(content: GuestCardContent, compact: Boolean = fals
   }
   if (content.doorCode.isNotEmpty()) GuestSecretLine("Door code", content.doorCode, hidden = true, revealLabel = "Show door code")
   if (settings.checkout.isNotEmpty()) GuestLine("Check-out", "By " + GuestBasics.checkoutLabel(settings.checkout, content.use24))
-  GuestGoodToKnow(settings)
+  GuestGoodToKnow(content)
   settings.contactLine?.let { GuestLine("Questions", it) }
 }
 
@@ -126,8 +129,8 @@ private fun GuestSecretLine(label: String, value: String, hidden: Boolean, revea
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun GuestGoodToKnow(settings: GuestConfig.Settings) {
-  val facts = settings.presets.map { it.icon to it.label } + settings.notes.map { "notes" to it }
+private fun GuestGoodToKnow(content: GuestCardContent) {
+  val facts = content.settings.presets.map { it.icon to content.label(it) } + content.settings.notes.map { "notes" to it }
   if (facts.isEmpty()) return
   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     GuestLabel("Good to know")
