@@ -17,4 +17,10 @@ internal object MusicQueueRoom {
   fun besideJarvis(layout: LayoutClass): Float =
       if (!layout.compact || layout.compactPortrait) 0f
       else (JarvisOrbView.TAP_REACH_DP + GAP_DP - MusicStageGeometry.COMPACT.pad).coerceAtLeast(0f)
+
+  /**
+   * How far (px) the list moves up when its height goes from [before] to [now] for a message under it: the one song in
+   * sight at the top then stays there. A list somebody has scrolled isn't moved.
+   */
+  fun moveForMessage(before: Int, now: Int, atTop: Boolean): Int = if (atTop && now in 1 until before) before - now else 0
 }

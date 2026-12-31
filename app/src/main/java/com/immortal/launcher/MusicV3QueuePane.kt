@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import android.os.SystemClock
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,6 +25,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -85,7 +88,9 @@ private fun QueueList(queue: YtQueue, undo: Boolean, onMove: (() -> Unit)?, onOp
     val toIndex = live.entries.indexOfFirst { it.id == to.key }
     if (fromIndex > live.currentIndex && toIndex > live.currentIndex) YouTubeMusicEngine.move(fromIndex, toIndex)
   }
-  val beside = MusicQueueRoom.besideJarvis(currentLayoutClass()).dp
+  val layout = currentLayoutClass()
+  if (undo && layout.compact && !layout.compactPortrait) KeepNextSongInSight(listState)
+  val beside = MusicQueueRoom.besideJarvis(layout).dp
   LazyColumn(Modifier.fillMaxSize().padding(end = beside), state = listState) {
     nowPlayingItems(view, onMove)
     item(key = "up-next", contentType = MusicV3RowKeys.HEADER) { UpNextHeader(view) }
@@ -103,6 +108,29 @@ private fun QueueList(queue: YtQueue, undo: Boolean, onMove: (() -> Unit)?, onOp
       }
     }
     item(key = "bottom", contentType = MusicV3RowKeys.NOTE) { Spacer(Modifier.height(40.dp)) }
+  }
+}
+
+/** Sideways on the small Portal: "Removed" makes the list lower, which would hide the only song after the current one. */
+@Composable
+private fun KeepNextSongInSight(list: LazyListState) {
+  LaunchedEffect(list) {
+    var height = 0
+    var moved = 0f
+    var place = 0 to 0
+    snapshotFlow { list.layoutInfo.viewportSize.height }.collect { now ->
+      val here = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
+      val by = MusicQueueRoom.moveForMessage(height, now, atTop = here == 0 to 0)
+      if (by > 0) {
+        moved = list.scrollBy(by.toFloat())
+        place = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
+      } else if (now > height && moved > 0f) {
+        // The message is gone: back to the top, unless somebody has scrolled meanwhile.
+        if (here == place) list.scrollBy(-moved)
+        moved = 0f
+      }
+      height = now
+    }
   }
 }
 

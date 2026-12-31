@@ -29,6 +29,14 @@ class MusicQueueRoomTest {
     assertTrue(".padding(end = beside), state = listState" in pane())
   }
 
+  @Test fun atTheTopTheListMovesByWhatTheMessageTakes() {
+    assertEquals(100, MusicQueueRoom.moveForMessage(before = 352, now = 252, atTop = true))
+    assertEquals("scrolled by hand", 0, MusicQueueRoom.moveForMessage(before = 352, now = 252, atTop = false))
+    assertEquals("the message is gone", 0, MusicQueueRoom.moveForMessage(before = 252, now = 352, atTop = true))
+    assertEquals("first drawn", 0, MusicQueueRoom.moveForMessage(before = 0, now = 352, atTop = true))
+    assertEquals("not in sight", 0, MusicQueueRoom.moveForMessage(before = 352, now = 0, atTop = true))
+  }
+
   private fun pane(): String {
     val path = "src/main/java/com/immortal/launcher/MusicV3QueuePane.kt"
     return listOf(File(path), File("app/$path")).first { it.isFile }.readText()
