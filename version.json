@@ -1,6 +1,6 @@
 {
-  "versionCode": 413,
-  "versionName": "1.420",
+  "versionCode": 414,
+  "versionName": "1.421",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "A call that comes in just as the screen goes off is no longer lost, and a call message isn't cut off then either. The routine page keeps the Portal far less busy. On the small Portal held sideways the Jarvis button no longer covers a song's menu in Up next."
+  "notes": "On the screensaver, the clock on the middle card changes with the minute, and at midnight \"Next\" says today instead of tomorrow. The Portal's own log now notes how long YouTube and Home Assistant take to answer: numbers only, no titles or names."
 }
