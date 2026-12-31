@@ -62,6 +62,31 @@ class ControlCenterKidsSceneTest {
     }
   }
 
+  /** A hub's own scene doesn't say what it moves, so its name is all there is. */
+  @Test fun aSceneWithoutAListIsJudgedByItsNameLikeAScript() {
+    val doors = listOf("Open front door", "Front doors", "Front door light", "Garage door opener", "Water main")
+    val others = listOf("Doorbell", "Outdoor lights", "Good night", "Movie")
+    (doors.map { it to true } + others.map { it to false }).forEach { (name, door) ->
+      val bare = CcEntity("scene.x", "x", mapOf("friendly_name" to name))
+      assertEquals(name, door, CcPolicy.sensitive(bare))
+      assertEquals(name, if (door) asks else runs, gate(bare, full))
+      assertEquals(name, if (door) refused else runs, gate(bare))
+      assertEquals(name, if (door) 1 else 0, voice(bare, full).confirm.size)
+    }
+    assertEquals("by its id", refused, gate(CcEntity("scene.front_door", "x", mapOf("friendly_name" to "Hello"))))
+    assertEquals("its lamps are known", runs, gate(scene("light.a", name = "Front door"), full))
+  }
+
+  @Test fun aSwitchNobodyHasReadIsRefusedInKidsMode() {
+    for (id in listOf("switch.unread", "input_boolean.unread")) {
+      assertEquals(id, refused, gate(scene("light.a", id)))
+      assertTrue(id, voice(scene("light.a", id)).refused.single().kids)
+      assertEquals("$id outside kids mode", runs, gate(scene("light.a", id), full))
+    }
+    assertEquals("a read one is judged by its name", runs, gate(scene("light.a", "switch.lamp")))
+    assertEquals("a lamp nobody has read is still a lamp", runs, gate(scene("light.unread", "light.b")))
+  }
+
   @Test fun lampsAndBlindsStillRunInKidsMode() =
       listOf(scene("light.a", "light.b"), scene("light.a", "cover.blind", "switch.lamp"), script("Good night")).forEach {
         assertEquals("$it", runs, gate(it))

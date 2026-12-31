@@ -388,22 +388,24 @@ internal object CcPolicy {
   }
 
   /**
-   * What a script's name or id says it opens. It has no members to go by, so it counts as a plain switch does
-   * ([plainOpening]), and any "door" in it counts too: a script can do several things, so a "light" beside it proves nothing.
+   * What the name or id of a script, or of a scene without a list (a hub's own), says it opens. There are no members to
+   * go by, so it counts as a plain switch does ([plainOpening]), and any "door" in it counts too: it can do several
+   * things, so a "light" beside it proves nothing.
    */
   private fun scriptOpening(e: CcEntity): CcKind? = when {
-    e.domain != "script" -> null
+    e.domain != "script" && !(e.domain == "scene" && e.members.isEmpty()) -> null
     else -> ownOpening(e) ?: CcKind.GARAGE.takeIf { "${e.id} ${e.name}".lowercase().split(NON_LETTERS).any { it.removeSuffix("s") == "door" } }
   }
 
-  /** As [sensitive] judges a member; a group without its list could hold any of them. */
+  /** As [sensitive] judges a member; a group without its list, or a switch or helper nobody has read, could be any of them. */
   private fun memberKinds(id: String, entities: Map<String, CcEntity>, noList: Boolean): Set<CcKind> = when (id.substringBefore('.')) {
     "lock" -> setOf(CcKind.LOCK)
     "alarm_control_panel" -> setOf(CcKind.ALARM)
     "valve" -> setOf(CcKind.VALVE)
     "group" -> if (noList) setOf(CcKind.LOCK, CcKind.GARAGE, CcKind.ALARM, CcKind.VALVE) else emptySet()
     "cover" -> if (id.startsWith("cover.garage") || entities[id]?.let { opens(it, entities) } != false) setOf(CcKind.GARAGE) else emptySet()
-    else -> setOfNotNull(plainOpening(entities[id] ?: CcEntity(id, ""), entities))
+    else -> if (plain(id) && id !in entities) setOf(CcKind.LOCK, CcKind.GARAGE, CcKind.VALVE)
+        else setOfNotNull(entities[id]?.let { plainOpening(it, entities) })
   }
 
   /** Hidden from this Portal entirely while in kids mode. Without [entities] a group of covers is judged by itself only. */
@@ -443,7 +445,7 @@ internal object CcPolicy {
    * Names or members that mark a scene/script as touching security (alarm, locks, garage, doors, water). A cover among
    * the members is judged by [opens], as [entities] has it; one that isn't there could be a door, and a group
    * could hold one, so those count too (as on the Home Assistant page). A switch counts by [plainOpening]. An id that starts with "garage" always counts.
-   * For a script see [scriptOpening].
+   * For a script, or a scene without a list, see [scriptOpening].
    */
   fun sensitive(e: CcEntity, entities: Map<String, CcEntity> = emptyMap()): Boolean {
     val words = "${e.id} ${e.name}".lowercase().split(NON_LETTERS).toSet()
