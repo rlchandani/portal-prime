@@ -345,13 +345,65 @@ internal object CcPolicy {
     if (call.guard != CcGuard.NONE && s.kids) return "kids mode · car is look only"
     if (e == null) {
       val asks = call.domain in ASKING_DOMAINS || call.guard == CcGuard.CONFIRM || call.entityId?.let { plainOpening(CcEntity(it, "")) } != null
-      return if (confirmed || !asks) null else "unknown ${call.domain} entity"
+      return if (confirmed && !s.kids || !asks) null else "unknown ${call.domain} entity"
     }
     if (hidden(e, s, entities)) return "hidden on this Portal"
     if (readOnly(e, s)) return "read-only on this Portal"
+    if (keptFromKids(e, s, entities)) return KIDS_SCENE
     if (confirmed) return null
     val ask = ask(e, call, s, if (call.domain == "scene") scenesSeen() else emptySet(), entities)
     return if (ask == Ask.NONE) null else "needs ${ask.name.lowercase()} first"
+  }
+
+  /**
+   * A scene or script that touches something kids mode hides on this Portal is refused, not asked about: otherwise a
+   * child's yes would open the door whose own tile is hidden. What a parent left visible may still be asked about.
+   */
+  fun keptFromKids(e: CcEntity, s: ControlCenterConfig.Settings, entities: Map<String, CcEntity> = emptyMap()): Boolean =
+      s.kids && (e.domain == "scene" || e.domain == "script") && guardedKinds(e, entities).any { hiddenKind(it, null, s) }
+
+  /** What the scene or script [e] may touch of the house's locks, doors, alarm and water: by its name, then by its members, those in groups too. */
+  private fun guardedKinds(e: CcEntity, entities: Map<String, CcEntity>): Set<CcKind> {
+    val words = "${e.id} ${e.name}".lowercase().split(NON_LETTERS).toSet()
+    val named = words.mapNotNull { w ->
+      when (w) {
+        in LOCK_WORDS -> CcKind.LOCK
+        "garage", "gate" -> CcKind.GARAGE
+        VALVE -> CcKind.VALVE
+        in SENSITIVE_WORDS -> CcKind.ALARM
+        else -> null
+      }
+    }.toSet() + setOfNotNull(scriptOpening(e))
+    val seen = mutableSetOf<String>()
+    val left = ArrayDeque(e.members)
+    var found = named
+    while (left.isNotEmpty()) {
+      val id = left.removeFirst()
+      if (!seen.add(id)) continue
+      val inside = entities[id]?.members.orEmpty()
+      found = found + memberKinds(id, entities, inside.isEmpty())
+      left.addAll(inside)
+    }
+    return found
+  }
+
+  /**
+   * What a script's name or id says it opens. It has no members to go by, so it counts as a plain switch does
+   * ([plainOpening]), and any "door" in it counts too: a script can do several things, so a "light" beside it proves nothing.
+   */
+  private fun scriptOpening(e: CcEntity): CcKind? = when {
+    e.domain != "script" -> null
+    else -> ownOpening(e) ?: CcKind.GARAGE.takeIf { "${e.id} ${e.name}".lowercase().split(NON_LETTERS).any { it.removeSuffix("s") == "door" } }
+  }
+
+  /** As [sensitive] judges a member; a group without its list could hold any of them. */
+  private fun memberKinds(id: String, entities: Map<String, CcEntity>, noList: Boolean): Set<CcKind> = when (id.substringBefore('.')) {
+    "lock" -> setOf(CcKind.LOCK)
+    "alarm_control_panel" -> setOf(CcKind.ALARM)
+    "valve" -> setOf(CcKind.VALVE)
+    "group" -> if (noList) setOf(CcKind.LOCK, CcKind.GARAGE, CcKind.ALARM, CcKind.VALVE) else emptySet()
+    "cover" -> if (id.startsWith("cover.garage") || entities[id]?.let { opens(it, entities) } != false) setOf(CcKind.GARAGE) else emptySet()
+    else -> setOfNotNull(plainOpening(entities[id] ?: CcEntity(id, ""), entities))
   }
 
   /** Hidden from this Portal entirely while in kids mode. Without [entities] a group of covers is judged by itself only. */
@@ -391,10 +443,11 @@ internal object CcPolicy {
    * Names or members that mark a scene/script as touching security (alarm, locks, garage, doors, water). A cover among
    * the members is judged by [opens], as [entities] has it; one that isn't there could be a door, and a group
    * could hold one, so those count too (as on the Home Assistant page). A switch counts by [plainOpening]. An id that starts with "garage" always counts.
+   * For a script see [scriptOpening].
    */
   fun sensitive(e: CcEntity, entities: Map<String, CcEntity> = emptyMap()): Boolean {
     val words = "${e.id} ${e.name}".lowercase().split(NON_LETTERS).toSet()
-    return words.any { it in SENSITIVE_WORDS } || e.members.any { m ->
+    return words.any { it in SENSITIVE_WORDS } || scriptOpening(e) != null || e.members.any { m ->
       SENSITIVE_PREFIXES.any { m.startsWith(it) } || m.startsWith("cover.") && entities[m]?.let { opens(it, entities) } != false ||
           plainOpening(entities[m] ?: CcEntity(m, ""), entities) != null
     }
@@ -424,6 +477,7 @@ internal object CcPolicy {
 
   /** A scene touching this many entities is "whole house" and gets a first-run preview. */
   const val WHOLE_HOUSE = 6
+  const val KIDS_SCENE = "Not available in kids mode"
   private val WATER_MAINS = listOf("${WATER}_main", "main_$WATER")
   private val VALVE_HINTS = WATER_MAINS + VALVE
 

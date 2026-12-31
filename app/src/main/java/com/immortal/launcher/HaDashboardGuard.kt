@@ -221,7 +221,7 @@ internal object HaDashboardGuard {
   }
 
   /** The script [d] is named after a lock, a door or the alarm. */
-  fun namesDoor(d: HaDashboardApi.Detail): Boolean = CcPolicy.sensitive(entity(d)) || DOOR_WORD.containsMatchIn(words(d))
+  fun namesDoor(d: HaDashboardApi.Detail): Boolean = CcPolicy.sensitive(entity(d))
 
   /** "This also locks or unlocks Front door and controls the water." Home Assistant doesn't tell which way. */
   private fun touches(asking: List<HaDashboardApi.Detail>): String {
@@ -292,7 +292,6 @@ internal object HaDashboardGuard {
 
   /** The refusal that is kids mode's; every other one is about contact. */
   const val KIDS = "Not available in kids mode"
-  private val DOOR_WORD = Regex("(?<![a-z])doors?(?![a-z])")
   /** In a group these are switched without a question, unless [guarded] says otherwise. */
   private val HARMLESS = setOf("light", "switch", "fan", "input_boolean", "media_player", "climate", "humidifier", "sensor",
       "binary_sensor", "person", "device_tracker")

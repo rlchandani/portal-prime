@@ -44,6 +44,7 @@ internal fun CcEngine.send(call: CcCall, undoable: Boolean, onResult: ((Boolean,
 private fun CcEngine.refused(s: CcUiState, call: CcCall, confirmed: Boolean): Boolean {
   val why = ccSendRefusal(s, call, confirmed) { host.scenesSeen() } ?: return false
   log.w("refused ${call.domain}.${call.service}: $why")
+  if (why == CcPolicy.KIDS_SCENE) post { toast(why, error = true) }
   return true
 }
 
@@ -72,7 +73,8 @@ internal fun CcEngine.runScene(scene: CcEntity, confirmed: Boolean): Boolean {
   val reason = flow.value.connection.disabledReason
   if (reason != null) { post { toast(reason, error = true) }; return false }
   post { startWalk(scene) }
-  host.markSceneSeen(scene.id)
+  // A child's yes is nobody's: it would let the scene run without a question later.
+  if (!flow.value.settings.kids) host.markSceneSeen(scene.id)
   return true
 }
 
