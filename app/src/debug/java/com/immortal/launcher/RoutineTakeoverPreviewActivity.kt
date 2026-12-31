@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -31,8 +32,8 @@ import com.immortal.launcher.ui.theme.ProvideHearthpaneTouchTargets
  *
  * More: `--ei kids 0..4`, `--ei cards 1..8`, `--ei done 2`, `--ef fontScale 1.3`,
  * `--ei at 1155` (minute of the day, here 7:15 PM), and `--ez <name> true` for
- * `use24`, `longNames`, `late`, `preview` (the "ticks are not saved" line), `chime` (the bubble) and `cheer` (one
- * child is done).
+ * `use24`, `longNames`, `late`, `preview` (the "ticks are not saved" line), `chime` (the bubble), `cheer` (one
+ * child is done) and `ticking` (the clock runs, as it does for a real routine: `scripts/measure_routine_page.sh`).
  */
 class RoutineTakeoverPreviewActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,16 +57,26 @@ class RoutineTakeoverPreviewActivity : ComponentActivity() {
     val screen = RoutineScreen(routine, RoutineRun(routine.id, DAY, deadline - 40 * RoutineDates.MINUTE_MS, deadline, ticks = ticks),
         preview = flag("preview"), kidTab = tab, kidCheer = kids.firstOrNull()?.id.takeIf { flag("cheer") },
         chime = "Time for ${routine.name}".takeIf { flag("chime") })
+    val ticking = flag("ticking")
+    val clock = RunningClock(now)
     setContent {
       CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
         ProvideHearthpaneTouchTargets {
-          RoutineTakeover(screen, kids, now, flag("use24"), onHoldClose = ::finish, onEndPreview = ::finish, onTick = { _, _ -> })
+          val shown = if (ticking) rememberRoutineNow(screen.run, clock) else now
+          RoutineTakeover(screen, kids, shown, flag("use24"), onHoldClose = ::finish, onEndPreview = ::finish, onTick = { _, _ -> })
         }
       }
     }
   }
 
   private fun flag(name: String) = intent.getBooleanExtra(name, false)
+
+  /** Runs on from [startLocalMs], whatever the emulator's own clock says. */
+  private class RunningClock(private val startLocalMs: Long) : RoutineClock {
+    private val from = SystemClock.elapsedRealtime()
+    override fun nowLocalMs(): Long = startLocalMs + SystemClock.elapsedRealtime() - from
+    override fun toUtcMs(localMs: Long): Long = localMs
+  }
 
   private companion object {
     const val DAY = 20766

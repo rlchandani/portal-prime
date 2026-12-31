@@ -77,13 +77,19 @@ class RoutineTakeoverActivity : ComponentActivity() {
   }
 }
 
+/** The time the page shows for [run]; it stops with the Activity. */
+@Composable
+internal fun rememberRoutineNow(run: RoutineRun?, clock: RoutineClock): Long {
+  var now by remember { mutableLongStateOf(clock.nowLocalMs()) }
+  LaunchedEffect(run?.startMs, run?.deadlineMs) { while (true) { now = clock.nowLocalMs(); delay(1_000) } }
+  return now
+}
+
 @Composable
 private fun TakeoverRoot(onFinished: () -> Unit) {
   val screen = RoutineEngine.screen
   val cheer = RoutineEngine.cheer
-  var now by remember { mutableLongStateOf(RoutineEngine.repo.clock.nowLocalMs()) }
-  // A visible-only ticker for the clock and time bar; it stops with the Activity.
-  LaunchedEffect(Unit) { while (true) { now = RoutineEngine.repo.clock.nowLocalMs(); delay(1_000) } }
+  val now = rememberRoutineNow(screen?.run, RoutineEngine.repo.clock)
   val use24 = rememberUse24HourClock()
   val kids = remember(RoutineEngine.revision) { RoutineEngine.repo.doc().kids }
   LaunchedEffect(screen == null && cheer == null) { if (screen == null && cheer == null) onFinished() }
