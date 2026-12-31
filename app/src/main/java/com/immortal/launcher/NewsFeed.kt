@@ -37,7 +37,8 @@ object NewsFeed {
 
   private val reader = NewsFeedReader(
       download = { url ->
-        Http.getString(url, headers = mapOf("Accept" to "application/rss+xml, application/atom+xml, application/xml, text/xml, */*"))
+        Http.getDecoded(url, headers = mapOf("Accept" to "application/rss+xml, application/atom+xml, application/xml, text/xml, */*"),
+            decode = NewsLetters::decode)
       },
       elapsedMs = { SystemClock.elapsedRealtime() },
       onRefused = { Log.w(TAG, "a feed address answered with something that is not a feed") },
@@ -258,7 +259,8 @@ object NewsFeed {
             .replace("&#39;", "'")
             .replace("&apos;", "'")
             .replace("&#x27;", "'")
-    return s.replace(Regex("\\s+"), " ").trim()
+    // After &amp;, as many feeds pack HTML twice ("&amp;rsquo;").
+    return NewsLetters.named(s).replace(Regex("\\s+"), " ").trim()
   }
 }
 

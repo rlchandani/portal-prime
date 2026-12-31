@@ -64,6 +64,13 @@ object Http {
         it.inputStream.use { s -> s.readAtMost(maxBytes).toString(Charsets.UTF_8) }
       }
 
+  /** [getString] for a body that isn't always UTF-8: [decode] gets its bytes and the server's Content-Type, if it sent one. */
+  internal fun getDecoded(url: String, headers: Map<String, String>, decode: (ByteArray, String?) -> String): String? =
+      request("GET", url, headers, DEFAULT_CONNECT_MS, DEFAULT_READ_MS, DEFAULT_UA) { c ->
+        val type = c.contentType
+        decode(c.inputStream.use { it.readBytes() }, type)
+      }
+
   /** Everything in the stream, or an [IOException] as soon as it proves longer than [maxBytes]. */
   internal fun InputStream.readAtMost(maxBytes: Int): ByteArray {
     if (maxBytes == Int.MAX_VALUE) return readBytes()
