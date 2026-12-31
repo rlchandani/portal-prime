@@ -28,7 +28,8 @@ class HearthpaneToolDeclarationsTest {
     val decls = declarations()
     val names = (0 until decls.length()).map { decls.getJSONObject(it).getString("name") }
     assertEquals(listOf(HearthpaneTools.SCREEN_CONTEXT, HearthpaneTools.HIGHLIGHT, HearthpaneTools.HOME_CONTROL,
-        HearthpaneTools.REMINDERS, HearthpaneAnnounce.NAME, HearthpaneLists.NAME, HearthpaneAlarms.NAME,
+        HearthpaneTools.REMINDERS, HearthpaneAnnounce.NAME, HearthpaneLists.NAME, HearthpaneChores.NAME,
+        HearthpaneAlarms.NAME,
         HearthpaneTimers.NAME, HearthpaneRoutines.NAME, HearthpaneBriefing.NAME, HearthpaneCalendar.NAME,
         HearthpaneCountdowns.NAME, HearthpaneNews.NAME,
         HearthpaneSports.NAME, HearthpaneStocks.NAME, HearthpaneCall.NAME,
@@ -82,6 +83,7 @@ class HearthpaneToolDeclarationsTest {
     requires(HearthpaneCall.NAME, "room", "video")
     requires(HearthpaneCalendar.NAME, "day", "date", "for")
     requires(HearthpaneCountdowns.NAME, "name")
+    requires(HearthpaneChores.NAME, "child", "stars")
     requires(HearthpaneSports.NAME, "team", "league")
     requires(HearthpaneStocks.NAME, "symbols")
     assertEquals("ARRAY", tool(HearthpaneStocks.NAME).getJSONObject("parameters").getJSONObject("properties")
@@ -120,6 +122,9 @@ class HearthpaneToolDeclarationsTest {
     val countdowns = tool(HearthpaneCountdowns.NAME).getString("description")
     for (rule in listOf("saved countdowns", HearthpaneCalendar.NAME, HearthpaneTimers.NAME, "It only reads", "never read out by name", "needs_which"))
       assertTrue(rule, countdowns.contains(rule))
+    val chores = tool(HearthpaneChores.NAME).getString("description")
+    for (rule in listOf("It only reads", "never ticked off, approved or changed by voice", "neither open nor done", HearthpaneLists.NAME, "needs_child"))
+      assertTrue(rule, chores.contains(rule))
     assertTrue(tool(HearthpaneNews.NAME).getString("description").contains("search the web"))
   }
 }

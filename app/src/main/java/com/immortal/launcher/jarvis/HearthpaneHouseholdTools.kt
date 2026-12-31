@@ -26,6 +26,7 @@ import com.immortal.launcher.Calling
 import com.immortal.launcher.CallingStore
 import com.immortal.launcher.CcJarvisHome
 import com.immortal.launcher.ChimeConfig
+import com.immortal.launcher.ChoreStore
 import com.immortal.launcher.CountdownConfig
 import com.immortal.launcher.DinnerCall
 import com.immortal.launcher.GuestMode
@@ -39,6 +40,8 @@ import com.immortal.launcher.SharedTimers
 import com.immortal.launcher.GuestContent
 import com.immortal.launcher.ShownAlarm
 import com.immortal.launcher.ToolsAlarmEdits
+import com.immortal.launcher.WhosThere
+import com.immortal.launcher.WhosThereView
 import java.util.TimeZone
 import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
@@ -47,7 +50,7 @@ import org.json.JSONObject
 
 /**
  * Binds the household tools ([HearthpaneAnnounce], [HearthpaneLists], [HearthpaneAlarms], [HearthpaneTimers],
- * [HearthpaneRoutines], [HearthpaneBriefing], [HearthpaneCall], [HearthpaneCountdowns]) to Hearthpane's live features. Runs on the provider's binder thread, inside Jarvis's 5 s tool
+ * [HearthpaneRoutines], [HearthpaneBriefing], [HearthpaneCall], [HearthpaneCountdowns], [HearthpaneChores]) to Hearthpane's live features. Runs on the provider's binder thread, inside Jarvis's 5 s tool
  * timeout: the briefing's network sources get [NETWORK_BUDGET_MS] together, an announcement waits up to
  * [AnnounceAnswers.MAX_WAIT_MS] for the rooms' answers, and a call is placed on the main thread.
  */
@@ -91,6 +94,8 @@ internal object HearthpaneHouseholdTools {
         home = { requests -> CcJarvisHome.runBatch(ctx, requests) }, nextAlarm = alarms::nextSpoken)
     val countdowns = HearthpaneCountdowns(saved = { CountdownConfig.readSaved(ctx) },
         hidden = { GuestPolicy.hidesHomeWidget(HomeWidgetStore.KIND_COUNTDOWN) })
+    val chores = HearthpaneChores(state = { ChoreStore.current(ctx) }, today = { ChoreStore.today() },
+        lost = { ChoreStore.lostSome(ctx) }, hidden = { GuestPolicy.hidesHomeWidget(HomeWidgetStore.KIND_CHORES) }, me = ::personHere)
     return mapOf(
         HearthpaneAnnounce.NAME to announce::invoke,
         HearthpaneRoutines.NAME to routines::invoke,
@@ -100,7 +105,15 @@ internal object HearthpaneHouseholdTools {
         HearthpaneBriefing.NAME to briefing::invoke,
         HearthpaneCall.NAME to call::invoke,
         HearthpaneCountdowns.NAME to countdowns::invoke,
+        HearthpaneChores.NAME to chores::invoke,
     )
+  }
+
+  /** The name of the person whose own Home is showing; null while nobody is, or while it still asks "is this you?". */
+  private fun personHere(): String? {
+    val ui = WhosThere.state.value
+    val view = ui.view as? WhosThereView.Personal ?: return null
+    return if (view.confirm) null else ui.owner?.name
   }
 
   /** The Portal's alarms: the main one in [AlarmConfig], the others in [MoreAlarms]; ring actions on the main thread. */
