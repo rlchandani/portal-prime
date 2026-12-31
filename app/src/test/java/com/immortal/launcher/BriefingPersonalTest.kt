@@ -143,6 +143,15 @@ class BriefingPersonalTest {
     }
   }
 
+  @Test fun aDayOfNineIsCountedInFullWhileHomeKeepsSix() {
+    val read = DayData((1..9).map { event(7.0 + it, "Event $it") } + event(30.0, "Tomorrow's thing"), "https://example.test/maya.ics", false)
+    val b = BriefingBuilder.build(inputs(personal().withDay(read.allAt(now, utc))))
+    assertEquals(listOf("8:00  Event 1", "9:00  Event 2", "10:00  Event 3", "and 6 more"),
+        b.section(BriefingSectionKind.CALENDAR)!!.lines)
+    assertTrue(b.spoken!!, "9 things on your calendar today" in b.spoken!!)
+    assertEquals("Home's cards", (1..6).map { "Event $it" }, read.at(now, utc).events.map { it.title })
+  }
+
   @Test fun theirAllDayEventsLeaveALineForTheNextTimedOneAndHiddenOnesAreOnlyCounted() {
     val events = listOf(event(0.0, "Holiday", allDay = true), event(0.0, "Birthday", allDay = true),
         event(0.0, "Secret trip", private = true, allDay = true),

@@ -217,15 +217,18 @@ internal fun Modifier.redacted(hidden: Boolean, color: Color): Modifier = if (!h
 
 /** Today's events for a person's (or the family's) Home and personal briefing; [source] null = no calendar. */
 internal data class DayData(val events: List<PersonalEvent>, val source: String?, val unavailable: Boolean) {
-  /** Of the downloaded [events], what is still to come on the day of [nowMs]. */
-  fun at(nowMs: Long, zone: TimeZone = TimeZone.getDefault()): DayData {
+  /** Of the downloaded [events], what is still to come on the day of [nowMs]: as many as Home's cards show. */
+  fun at(nowMs: Long, zone: TimeZone = TimeZone.getDefault(), limit: Int = WhosThereContent.HOME_EVENTS): DayData {
     val dayEnd = Calendar.getInstance(zone).apply {
       timeInMillis = nowMs
       add(Calendar.DAY_OF_YEAR, 1)
       set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
     }.timeInMillis
-    return copy(events = WhosThereContent.upcoming(events, nowMs, dayEnd))
+    return copy(events = WhosThereContent.upcoming(events, nowMs, dayEnd, limit))
   }
+
+  /** [at] with every event, for the personal briefing: it counts those it doesn't show. */
+  fun allAt(nowMs: Long, zone: TimeZone = TimeZone.getDefault()): DayData = at(nowMs, zone, limit = Int.MAX_VALUE)
 }
 
 @Composable
@@ -275,7 +278,7 @@ private fun loadWhosThereCalendar(context: Context, person: WhosTherePerson?, pe
 
 /** Network: call off the main thread. What is left of today, for the personal briefing. */
 internal fun loadWhosThereDay(context: Context, person: WhosTherePerson?, people: List<WhosTherePerson>): DayData =
-    loadWhosThereCalendar(context, person, people).at(System.currentTimeMillis())
+    loadWhosThereCalendar(context, person, people).allAt(System.currentTimeMillis())
 
 @Composable
 private fun DayCard(ui: WhosThereUi, p: WhosTherePerson, use24: Boolean, modifier: Modifier) {

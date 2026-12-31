@@ -124,8 +124,11 @@ internal object WhosThereContent {
       startMillis, endMillis, if (person == null) title.trim() else displayTitle(title, person.name), allDay, location,
       owner, private = isPrivate(title, names))
 
+  /** Events a card on a person's or the family's Home has room for. */
+  const val HOME_EVENTS = 6
+
   /** Today's remaining events (all-day first), at most [limit]. */
-  fun upcoming(events: List<PersonalEvent>, nowMs: Long, dayEndMs: Long, limit: Int = 6): List<PersonalEvent> =
+  fun upcoming(events: List<PersonalEvent>, nowMs: Long, dayEndMs: Long, limit: Int = HOME_EVENTS): List<PersonalEvent> =
       events.filter { it.endMillis > nowMs && it.startMillis < dayEndMs }
           .sortedWith(compareByDescending<PersonalEvent> { it.allDay }.thenBy { it.startMillis })
           .take(limit)
