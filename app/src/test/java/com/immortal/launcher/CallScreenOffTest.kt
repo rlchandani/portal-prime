@@ -33,13 +33,20 @@ class CallScreenOffTest {
 
   @Test fun theCallPageAsksTheScreenWhenTheMessageArrives() = asksTheScreen("CallActivity.kt")
 
+  @Test fun underAnAlarmTheLitScreenDoesNotKeepTheCall() =
+      assertTrue("isInteractive.takeIf { !stopped }" in receiveOf("CallActivity.kt"))
+
   @Test fun theMessagePageAsksItToo() = asksTheScreen("CallMessageActivity.kt")
 
   private fun asksTheScreen(file: String) {
-    val root = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher"))
-        .first { it.isDirectory }
-    val receive = File(root, file).readText().substringAfter("override fun onReceive(").substringBefore("\n  }\n")
+    val receive = receiveOf(file)
     assertTrue("PowerManager::class.java)?.isInteractive" in receive)
     assertTrue("CallScreenOff.ends(intent.action, interactive)" in receive)
+  }
+
+  private fun receiveOf(file: String): String {
+    val root = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher"))
+        .first { it.isDirectory }
+    return File(root, file).readText().substringAfter("override fun onReceive(").substringBefore("\n  }\n")
   }
 }

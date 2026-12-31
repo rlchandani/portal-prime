@@ -42,7 +42,8 @@ class CallActivity : ComponentActivity() {
   private var stopped = false
   private val screen = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-      val interactive = getSystemService(PowerManager::class.java)?.isInteractive
+      // Under an alarm the lit screen is the alarm's, not this page's: then the message ends the call as before.
+      val interactive = getSystemService(PowerManager::class.java)?.isInteractive.takeIf { !stopped }
       if (CallScreenOff.ends(intent.action, interactive)) { endIfActive("screen off"); return }
       if (intent.action == Intent.ACTION_SCREEN_OFF) Log.i(TAG, "late screen-off ignored, the screen is on")
       updateMotion()
