@@ -100,11 +100,24 @@ class HaDashboardModelTest {
     assertEquals(listOf("sensor.hum", "sensor.temp", "binary_sensor.front"), kinds)
   }
 
-  @Test fun `a room shows at most twelve tiles, big ones kept`() {
+  @Test fun `a room shows twelve tiles at first, big ones kept, and counts the rest`() {
     val many = (1..20).map { detail("switch.s$it") } + detail("climate.main", cur = 70f)
-    val tiles = HaDashboardModel.tilesFor(many)
-    assertEquals(HaDashboardApi.MAX_ENTITIES_PER_ROOM, tiles.size)
-    assertEquals(HaDashboardModel.Kind.CLIMATE, tiles.first().kind)
+    val first = HaDashboardModel.roomTiles(HaDashboardModel.tilesFor(many), open = false)
+    assertEquals(12, first.shown.size)
+    assertEquals(HaDashboardModel.Kind.CLIMATE, first.shown.first().kind)
+    assertEquals(9, first.more)
+  }
+
+  @Test fun `12 devices need no Show more, 13 and 40 do, and opening shows every one`() {
+    listOf(0 to 0, 12 to 0, 13 to 1, 40 to 28).forEach { (devices, more) ->
+      val tiles = HaDashboardModel.tilesFor((1..devices).map { detail("switch.s$it") })
+      val first = HaDashboardModel.roomTiles(tiles, open = false)
+      assertEquals(more, first.more)
+      assertEquals(tiles.take(12), first.shown)
+      val opened = HaDashboardModel.roomTiles(tiles, open = true)
+      assertEquals((1..devices).map { "switch.s$it" }, opened.shown.map { it.detail.entityId })
+      assertEquals(0, opened.more)
+    }
   }
 
   @Test fun `spans follow the spec`() {

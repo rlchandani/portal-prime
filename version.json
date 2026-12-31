@@ -1,6 +1,6 @@
 {
-  "versionCode": 404,
-  "versionName": "1.411",
+  "versionCode": 405,
+  "versionName": "1.412",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
   "notes": "In Home Assistant, an empty room no longer shows as occupied after the screen saver restarts. A room isn't called empty while the camera still sees somebody."
 }

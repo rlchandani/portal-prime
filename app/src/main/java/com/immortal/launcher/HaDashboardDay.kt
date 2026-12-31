@@ -31,15 +31,8 @@ object HaDashboardDay {
   }
 
   /** A scene as the side column shows it. [now] marks the one for this part of the day. */
-  data class SceneChip(val id: String, val name: String, val icon: String, val now: Boolean)
-
-  /** Used when HA has no `scene.*` entities (the pre-1.327 fixed set). */
-  val FALLBACK_SCENES = listOf(
-      HaDashboardApi.Scene("scene.evening", "Evening"),
-      HaDashboardApi.Scene("scene.night", "Night"),
-      HaDashboardApi.Scene("scene.movie", "Movie"),
-      HaDashboardApi.Scene("scene.leave", "Leave"),
-  )
+  data class SceneChip(val id: String, val name: String, val icon: String, val now: Boolean,
+      val members: List<String>? = null)
 
   private val PART_WORDS = mapOf(
       Part.MORNING to listOf("morning", "wake", "sunrise", "breakfast"),
@@ -68,10 +61,9 @@ object HaDashboardDay {
     return ICON_WORDS.firstOrNull { (word, _) -> word in n }?.second ?: "sparkle"
   }
 
-  /** HA's scenes (or the fallback set), this part of the day's first, the rest in HA order. */
+  /** HA's own scenes and no others, this part of the day's first, the rest in HA order. None in HA: none here. */
   fun scenes(fromHa: List<HaDashboardApi.Scene>, part: Part): List<SceneChip> {
-    val source = fromHa.ifEmpty { FALLBACK_SCENES }
-    val chips = source.map { SceneChip(it.id, it.name, sceneIcon(it.name), sceneWhen(it.name) == part) }
+    val chips = fromHa.map { SceneChip(it.id, it.name, sceneIcon(it.name), sceneWhen(it.name) == part, it.members) }
     val firstNow = chips.indexOfFirst { it.now }
     if (firstNow < 0) return chips
     // Only one "Now": the first match leads, any other match reads as an ordinary scene.

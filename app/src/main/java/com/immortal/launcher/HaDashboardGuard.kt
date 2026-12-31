@@ -1,0 +1,270 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+package com.immortal.launcher
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.immortal.launcher.HaDashboardSession.Action
+import com.immortal.launcher.HaEntityLook.Service
+
+/**
+ * Which of the dashboard's actions may go, which ask first and which are refused. The rules are Control
+ * Center's own ([CcPolicy], with the household's settings); this only puts a tile into the form they read.
+ * Pure, unit-tested ([HaDashboardGuardTest]).
+ */
+internal object HaDashboardGuard {
+  /** The plain question before [action]; it names what happens and [confirm] is the button that does it. */
+  data class Question(val action: Action, val title: String, val text: String, val confirm: String)
+
+  sealed interface Verdict {
+    data class Send(val action: Action) : Verdict
+    data class Ask(val question: Question) : Verdict
+    data class Refuse(val text: String) : Verdict
+  }
+
+  /**
+   * What [decide] goes by: the household's settings, the big scenes confirmed once anywhere, the scenes without a member
+   * list confirmed on this page ([approves]), and the car Control Center found.
+   */
+  data class Rules(val settings: ControlCenterConfig.Settings, val scenesSeen: Set<String> = emptySet(),
+      val car: CcTeslaIds = CcTeslaIds.NONE, val approved: Set<String> = emptySet())
+
+  /** [house] without what kids mode hides on this Portal. */
+  fun visible(house: HaDashboardApi.House, s: ControlCenterConfig.Settings): HaDashboardApi.House =
+      if (!s.kids) house else house.copy(areas = house.areas.map { a ->
+        val shown = a.details.filterNot { CcPolicy.hidden(entity(it), s) }
+        a.copy(entityIds = shown.map { it.entityId }, details = shown)
+      })
+
+  /** What becomes of [action] now, in [house] as last read. */
+  fun decide(action: Action, house: HaDashboardApi.House?, r: Rules): Verdict = when (action) {
+    is Action.Tap -> one(action, action.detail, deviceCall(action.detail, HaEntityLook.tapService(action.detail), r.car), house, r)
+    is Action.Dim -> one(action, action.detail, deviceCall(action.detail, Service("light", "turn_on"), r.car), house, r)
+    is Action.Temp -> one(action, action.detail, deviceCall(action.detail, Service("climate", "set_temperature"), r.car), house, r)
+    is Action.AllOff -> allOff(action, r)
+    is Action.Scene -> scene(action, house, r)
+  }
+
+  private fun one(action: Action, d: HaDashboardApi.Detail, call: CcCall, house: HaDashboardApi.House?, r: Rules): Verdict {
+    if (forbidden(d, call, r.settings)) return Verdict.Refuse(KIDS)
+    val read = house?.areas?.firstNotNullOfOrNull { a -> a.details.firstOrNull { it.entityId == d.entityId } }
+    if (read == null || !takesTap(read, r.car) || !takesTap(d, r.car))
+      return Verdict.Refuse("Home Assistant can't reach ${d.friendlyName} right now")
+    val e = entity(d)
+    val ask = CcPolicy.ask(e, call, r.settings)
+    return if (ask == CcPolicy.Ask.NONE) Verdict.Send(action) else Verdict.Ask(question(action, e, call, ask, r.car))
+  }
+
+  /** Kids mode keeps [call] on [d] from this Portal. The one such rule for tiles, "All off" and the members of a scene. */
+  private fun forbidden(d: HaDashboardApi.Detail, call: CcCall, s: ControlCenterConfig.Settings): Boolean {
+    val e = entity(d)
+    return CcPolicy.hidden(e, s) || CcPolicy.readOnly(e, s) || s.kids && call.guard != CcGuard.NONE
+  }
+
+  /**
+   * A lock, a garage, gate or door, a part of the car, the water or the alarm: [d]'s own tile would ask before the
+   * riskier of the things it can do. Asked with every question on, since a household that wants one tap on the door
+   * itself didn't say so for everything that touches it.
+   */
+  private fun guarded(d: HaDashboardApi.Detail, car: CcTeslaIds): Boolean =
+      CcPolicy.ask(entity(d), riskyCall(d, car), ControlCenterConfig.Settings()) != CcPolicy.Ask.NONE
+
+  private fun riskyCall(d: HaDashboardApi.Detail, car: CcTeslaIds): CcCall = deviceCall(d, Service(d.domain, when (d.domain) {
+    "lock" -> "unlock"
+    "cover" -> "open_cover"
+    "valve" -> "open_valve"
+    "alarm_control_panel" -> "alarm_disarm"
+    else -> "turn_off"
+  }), car)
+
+  /**
+   * Whether the tile acts at all. Without contact none does. In state "unknown" doors, locks and the water don't: nobody
+   * could say what the tap would do. Radio blinds and lamps without feedback are always "unknown" and still work.
+   */
+  fun takesTap(d: HaDashboardApi.Detail, car: CcTeslaIds = CcTeslaIds.NONE): Boolean =
+      HaEntityLook.reachable(d) && !(HaEntityLook.unknown(d) && guarded(d, car))
+
+  private fun question(action: Action, e: CcEntity, call: CcCall, ask: CcPolicy.Ask, car: CcTeslaIds): Question {
+    if (call.domain == "switch") { // the only switch that asks is the water main
+      val verb = if (call.service == "turn_off") "Turn off" else "Turn on"
+      return Question(action, "$verb ${e.name}?", "It controls the water.", verb)
+    }
+    val (title, text, confirm) = CcPhonePolicy.prompt(e, call, ask, if (e.id in car.car.values) car.label else "the car")
+    return Question(action, title, text, confirm)
+  }
+
+  /** "All off" takes switches too; one that asks by itself makes the whole button ask. Kids mode leaves out what it hides. */
+  private fun allOff(action: Action.AllOff, r: Rules): Verdict {
+    val s = r.settings
+    fun off(d: HaDashboardApi.Detail) = deviceCall(d, Service(d.domain, "turn_off"), r.car)
+    val shown = action.copy(details = action.details.filterNot { forbidden(it, off(it), s) })
+    val asking = shown.details.filter { CcPolicy.ask(entity(it), off(it), s) != CcPolicy.Ask.NONE }
+    if (asking.isEmpty()) return Verdict.Send(shown)
+    return Verdict.Ask(Question(shown, "Turn off everything in ${action.roomName}?",
+        "That includes ${asking.joinToString { it.friendlyName }}.", "Turn off"))
+  }
+
+  /**
+   * A scene is judged by its members, each by the rule of its own tile: one that is [guarded] makes the scene ask every
+   * time, and so does one that nobody knows (a cover in no room, a group). Many harmless ones ask once, as in Control
+   * Center, and so does a scene without a member list (a hub's own). In kids mode a scene that would ask doesn't run, nor one that
+   * touches what kids mode keeps away.
+   */
+  private fun scene(action: Action.Scene, house: HaDashboardApi.House?, r: Rules): Verdict {
+    val read = house?.scenes?.firstOrNull { it.id == action.id }
+    val ids = if (read != null) read.members else action.members
+    val now = action.copy(members = ids)
+    val known = house?.areas.orEmpty().flatMap { it.details }.associateBy { it.entityId }
+    val members = ids.orEmpty().map { known[it] ?: bare(it) }
+    if (members.any { forbidden(it, riskyCall(it, r.car), r.settings) }) return Verdict.Refuse(KIDS)
+    val asking = members.filter { guarded(it, r.car) || it.domain == "group" || it.domain == "cover" && it.entityId !in known }
+    val e = CcEntity(action.id, "", mapOf("friendly_name" to action.name, "entity_id" to ids.orEmpty()))
+    val call = CcCalls.run(e)
+    val clear = ids != null || action.id in r.approved
+    if (clear && asking.isEmpty() &&
+        CcPolicy.ask(e, call, r.settings, r.scenesSeen, known.mapValues { entity(it.value) }) == CcPolicy.Ask.NONE)
+      return Verdict.Send(now)
+    if (r.settings.kids) return Verdict.Refuse(KIDS)
+    val plain = question(now, e, call, CcPolicy.Ask.CONFIRM, r.car)
+    return Verdict.Ask(when {
+      asking.isNotEmpty() -> plain.copy(text = touches(asking))
+      ids == null && !CcPolicy.sensitive(e) -> plain.copy(text = "This page can't see what it controls. It asks only once.")
+      else -> plain
+    })
+  }
+
+  /** A yes to [action] is a yes to "This page can't see what it controls", to be remembered for this page only. */
+  fun approves(action: Action.Scene): Boolean = action.members == null &&
+      !CcPolicy.sensitive(CcEntity(action.id, "", mapOf("friendly_name" to action.name)))
+
+  /** "This also locks or unlocks Front door and controls the water." Home Assistant doesn't tell which way. */
+  private fun touches(asking: List<HaDashboardApi.Detail>): String {
+    val all = asking.map { d ->
+      when (d.domain) {
+        "lock" -> "locks or unlocks ${d.friendlyName}"
+        "cover" -> "opens or closes ${d.friendlyName}"
+        "switch", "valve" -> "controls the water"
+        "alarm_control_panel" -> "changes the alarm"
+        else -> "changes ${d.friendlyName}"
+      }
+    }.distinct()
+    val more = if (all.size > NAMED) " and ${all.size - NAMED} more" else ""
+    return "This also ${all.take(NAMED).joinToString(if (more.isEmpty()) " and " else ", ")}$more."
+  }
+
+  /** A scene's member that is in no room: only its id is known. */
+  private fun bare(id: String) = HaDashboardApi.Detail(entityId = id, domain = id.substringBefore('.', ""),
+      friendlyName = CcEntity.prettyId(id), state = "unknown", brightnessPct = null, currentTemp = null, targetTemp = null,
+      hvacAction = null, mediaTitle = null, mediaArtist = null, unit = "")
+
+  /** The tile as Control Center's rules read it. */
+  fun entity(d: HaDashboardApi.Detail): CcEntity = CcEntity(d.entityId, d.state,
+      mapOf("friendly_name" to d.friendlyName, "device_class" to d.deviceClass))
+
+  /** [s] on [d] as the rules read it, with Control Center's guard when it is the car's. */
+  private fun deviceCall(d: HaDashboardApi.Detail, s: Service, car: CcTeslaIds): CcCall {
+    val (domain, service) = s
+    val e = entity(d)
+    val open = service == "open_cover"
+    return when (carRole(d, car)) {
+      null -> CcCall(domain, service, d.entityId)
+      CcCarRole.LOCK -> if (service == "unlock") CcTeslaCalls.unlock(e) else CcTeslaCalls.lock(e)
+      CcCarRole.FRUNK -> CcTeslaCalls.cover(e, open, "Frunk")
+      CcCarRole.TRUNK -> CcTeslaCalls.cover(e, open, "Trunk")
+      CcCarRole.CHARGE_PORT -> CcTeslaCalls.cover(e, open, "Charge port")
+      else -> CcCall(domain, service, d.entityId, guard = CcGuard.VEHICLE)
+    }
+  }
+
+  /**
+   * What [d] is on the car, from the mapping Control Center already has. That one is empty until Control Center has
+   * reached Home Assistant and knows one car only, so names are the fallback.
+   */
+  private fun carRole(d: HaDashboardApi.Detail, car: CcTeslaIds): CcCarRole? =
+      car.car.entries.firstOrNull { it.value == d.entityId }?.key ?: when (d.domain) {
+        "cover" -> CAR_COVERS.firstOrNull { (word, _) -> word in d.entityId }?.second
+        "lock" -> if ("tesla" in d.entityId || CAR_WORDS.containsMatchIn("${d.entityId} ${d.friendlyName}".lowercase()))
+          CcCarRole.LOCK else null
+        else -> null
+      }
+
+  /** Whether the platform must be kept from repeating [action] by itself: anything that was asked, and every door. */
+  fun once(action: Action, asked: Boolean): Boolean =
+      asked || action is Action.Tap && (action.detail.domain == "lock" || action.detail.domain == "cover")
+
+  private const val KIDS = "Not available in kids mode"
+  /** So many things are named in a scene's question. */
+  private const val NAMED = 3
+  /** Whole words, with "_" between words as in ids: never "card" or "cargo". */
+  private val CAR_WORDS = Regex("(?<![a-z0-9])(car|vehicle|tesla|model[ _-]?[3ysx])(?![a-z0-9])")
+  private val CAR_COVERS = listOf("frunk" to CcCarRole.FRUNK, "trunk" to CcCarRole.TRUNK, "charge_port" to CcCarRole.CHARGE_PORT)
+}
+
+/**
+ * Every action of the dashboard passes here, "Try again" included. Nothing is sent and no tile changes while
+ * [question] is open. Main thread only; [now] is a clock that never jumps, in ms. [send] gets whether it was asked.
+ */
+internal class HaDashboardGate(
+    private val decide: (Action) -> HaDashboardGuard.Verdict,
+    private val now: () -> Long,
+    private val send: (Action, Boolean) -> Unit,
+    private val refuse: (String) -> Unit,
+) {
+  var question by mutableStateOf<HaDashboardGuard.Question?>(null)
+    private set
+  /** When [question] was first on the screen; null until then. */
+  private var shownAt: Long? = null
+
+  fun request(action: Action) = when (val v = decide(action)) {
+    is HaDashboardGuard.Verdict.Send -> { question = null; send(v.action, false) }
+    is HaDashboardGuard.Verdict.Refuse -> { question = null; refuse(v.text) }
+    is HaDashboardGuard.Verdict.Ask -> ask(v.question)
+  }
+
+  /** The card with [q] was drawn. */
+  fun shown(q: HaDashboardGuard.Question) { if (question == q && shownAt == null) shownAt = now() }
+
+  /**
+   * Yes to [asked]: sends what is right now, once. If the rules or the devices changed meanwhile so that the question
+   * would be another one, that one is asked instead.
+   */
+  fun confirm(asked: HaDashboardGuard.Question) {
+    if (question != asked || tooSoon()) return
+    when (val v = decide(asked.action)) {
+      is HaDashboardGuard.Verdict.Refuse -> { question = null; refuse(v.text) }
+      is HaDashboardGuard.Verdict.Send -> { question = null; send(v.action, true) }
+      is HaDashboardGuard.Verdict.Ask ->
+        if (v.question == asked) { question = null; send(v.question.action, true) } else ask(v.question)
+    }
+  }
+
+  /** Cancel, Back or a tap beside the card. */
+  fun cancel() { if (!tooSoon()) question = null }
+
+  /** The screen turned, slept or went away: no answer is no. */
+  fun dismiss() { question = null }
+
+  /** After a fresh read: a question that no longer applies closes, a changed one is replaced. Never sends. */
+  fun recheck() {
+    val open = question ?: return
+    val v = decide(open.action)
+    if (v is HaDashboardGuard.Verdict.Ask) ask(v.question) else question = null
+  }
+
+  private fun ask(q: HaDashboardGuard.Question) {
+    if (question == q) return
+    shownAt = null
+    question = q
+  }
+
+  /** The second half of a double tap on the tile lands on the card: it must not answer it. */
+  private fun tooSoon() = shownAt.let { it == null || now() - it < DOUBLE_TAP_MS }
+
+  companion object { const val DOUBLE_TAP_MS = 400L }
+}
