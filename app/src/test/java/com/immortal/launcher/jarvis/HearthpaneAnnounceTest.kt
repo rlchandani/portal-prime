@@ -37,11 +37,12 @@ class HearthpaneAnnounceTest {
   private var answers = mapOf<String, DinnerStatus>()
   private var busWorks = true
   private var canWait = true
+  private var waitFails = false
   private val waited = mutableListOf<String>()
   private var last: DinnerSend? = null
   private val tool = HearthpaneAnnounce({ ready }, { self }, { "Family Area" }, { peers },
       send = { m, r -> sent += m to r; if (sendWorks) sending(m, r).also { last = it } else null },
-      await = { id -> waited += id; if (canWait) last?.let(::answered) else null },
+      await = { id -> waited += id; check(!waitFails); if (canWait) last?.let(::answered) else null },
       hello = { hellos++ })
 
   /** As DinnerCall.sendFromPortal returns it: one row per known room, not answered yet (or refused by the bus). */
@@ -63,6 +64,7 @@ class HearthpaneAnnounceTest {
     assertNull(rooms)
     assertEquals(3, r.getJSONArray("rooms").length())
     assertTrue(r.getString("message"), r.getString("message").startsWith("Announced to 3 rooms"))
+    assertTrue(r.getBoolean("delivered"))
     assertEquals(listOf("s1"), waited)
   }
 
@@ -70,6 +72,7 @@ class HearthpaneAnnounceTest {
     answers = mapOf("of" to DinnerStatus.NO_ANSWER)
     val r = call("message" to "Dinner's ready")
     assertTrue(r.getBoolean("ok"))
+    assertFalse(r.getBoolean("delivered"))
     assertEquals("Shown in the Living Area and the Kitchen. The Office didn't answer.", r.getString("message"))
     assertEquals("""["Living Area","Kitchen"]""", r.getJSONArray("rooms").toString())
   }
@@ -79,14 +82,31 @@ class HearthpaneAnnounceTest {
     assertEquals("Shown in the Living Area. The Kitchen and the Office didn't answer.", call("message" to "hi").getString("message"))
   }
 
-  @Test fun nobodyAnsweringIsNotAnnounced() {
+  @Test fun nobodyAnsweringIsSentButNotDelivered() {
     answers = listOf("lr", "kt", "of").associateWith { DinnerStatus.NO_ANSWER }
     val all = call("message" to "Dinner's ready")
-    assertFalse(all.getBoolean("ok"))
-    assertEquals("No room answered.", all.getString("message"))
+    assertTrue(all.getBoolean("ok"))
+    assertFalse(all.getBoolean("delivered"))
+    assertEquals("Sent, but no room answered.", all.getString("message"))
     val one = call("message" to "Dinner's ready", "room" to "Office")
-    assertFalse(one.getBoolean("ok"))
-    assertEquals("The Office didn't answer.", one.getString("message"))
+    assertTrue(one.getBoolean("ok"))
+    assertFalse(one.getBoolean("delivered"))
+    assertEquals("Sent, but the Office didn't answer.", one.getString("message"))
+  }
+
+  /** A repeat gets a new send id, so every room that got the first would play it twice. */
+  @Test fun afterASendItIsNeverOkFalseUnlessEveryRoomIsOff() {
+    val ids = listOf("lr", "kt", "of")
+    val outcomes = DinnerStatus.values().filter { it != DinnerStatus.NOT_SET_UP }
+    for (a in outcomes) for (b in outcomes) for (c in outcomes) {
+      answers = ids.zip(listOf(a, b, c)).toMap()
+      val r = call("message" to "hi")
+      assertFalse("$answers $r", r.has("error"))
+      assertEquals("$answers $r", answers.values.any { it != DinnerStatus.BLOCKED }, r.getBoolean("ok"))
+    }
+    waitFails = true
+    val r = call("message" to "hi")
+    assertTrue(r.toString(), r.getBoolean("ok"))
   }
 
   @Test fun theFreshAnswerCountsNotTheRememberedOne() {
@@ -113,8 +133,9 @@ class HearthpaneAnnounceTest {
   @Test fun offAndSilentRoomsAreBothSaid() {
     answers = mapOf("lr" to DinnerStatus.NO_ANSWER, "kt" to DinnerStatus.NO_ANSWER, "of" to DinnerStatus.BLOCKED)
     val r = call("message" to "hi")
-    assertFalse(r.getBoolean("ok"))
-    assertEquals("The Living Area and the Kitchen didn't answer. Office turned announcements off, so it won't show there.",
+    assertTrue(r.getBoolean("ok"))
+    assertFalse(r.getBoolean("delivered"))
+    assertEquals("Sent, but the Living Area and the Kitchen didn't answer. Office turned announcements off, so it won't show there.",
         r.getString("message"))
   }
 

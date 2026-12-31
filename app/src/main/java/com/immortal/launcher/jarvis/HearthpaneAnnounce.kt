@@ -64,9 +64,10 @@ internal class HearthpaneAnnounce(
           "announce to. Check the other Portals are on and try again in a moment.")
     }
     val sent = send(message, targets?.map { it.id }) ?: return notSetUp()
-    val result = if (AnnounceAnswers.settled(sent)) sent else await(sent.id)
+    if (sent.rows.isNotEmpty() && sent.rows.all { it.status == DinnerStatus.NOT_SET_UP }) return notSetUp()
+    // It's out now. A failure from here on must not read as "not sent": Jarvis would announce it a second time.
+    val result = runCatching { if (AnnounceAnswers.settled(sent)) sent else await(sent.id) }.getOrNull()
         ?: return JSONObject().put("ok", true).put("message", "Sent, but I can't tell which rooms got it.")
-    if (result.rows.isNotEmpty() && result.rows.all { it.status == DinnerStatus.NOT_SET_UP }) return notSetUp()
     return answer(message, result.rows)
   }
 
@@ -88,7 +89,10 @@ internal class HearthpaneAnnounce(
     return Pick.One(others.first { it.name == name })
   }
 
-  /** The reply once the rooms have answered, or had their time to. */
+  /**
+   * The reply once the rooms have answered, or had their time to. `ok` is false only when every room has announcements
+   * off; a silent room makes `delivered` false instead, because a repeat would play twice in the rooms that got it.
+   */
   private fun answer(message: DinnerMessage, rows: List<DinnerRow>): JSONObject {
     val off = rows.filter { it.status == DinnerStatus.BLOCKED }.map { it.roomName }
     val (silentRows, shownRows) = rows.filter { it.status != DinnerStatus.BLOCKED }
@@ -102,12 +106,17 @@ internal class HearthpaneAnnounce(
           add("Announced to ${if (shown.size == 1) "the ${shown[0]}" else "${shown.size} rooms"}: ${message.text}.")
         } else add("Shown in ${theRooms(shown)}.")
       }
-      if (shown.isEmpty() && off.isEmpty() && silent.size != 1) add("No room answered.")
-      else if (silent.isNotEmpty()) add("${theRooms(silent).replaceFirstChar { it.uppercase() }} didn't answer.")
+      if (shown.isNotEmpty() && silent.isNotEmpty()) {
+        add("${theRooms(silent).replaceFirstChar { it.uppercase() }} didn't answer.")
+      } else if (silent.size == 1 || silent.isNotEmpty() && off.isNotEmpty()) {
+        add("Sent, but ${theRooms(silent)} didn't answer.")
+      } else if (shown.isEmpty() && off.isEmpty()) add("Sent, but no room answered.")
       if (quiet.isNotEmpty()) add("Quiet hours in ${quiet.joinToString(", ")}: the card shows there without sound.")
       if (off.isNotEmpty()) add("${off.joinToString(", ")} turned announcements off, so it won't show there.")
     }
-    return JSONObject().put("ok", shown.isNotEmpty()).put("message", parts.joinToString(" ")).put("rooms", JSONArray(shown))
+    val allOff = rows.isNotEmpty() && off.size == rows.size
+    val reply = JSONObject().put("ok", !allOff).put("message", parts.joinToString(" ")).put("rooms", JSONArray(shown))
+    return if (allOff) reply else reply.put("delivered", shown.isNotEmpty() && silent.isEmpty())
   }
 
   /** "the Kitchen", "the Kitchen and the Office", "the Den, the Kitchen and the Office". */
