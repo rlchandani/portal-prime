@@ -71,6 +71,26 @@ class ControlCenterModalLogicTest {
     assertEquals(garageUnpromised, openUnderScene("group.outer", groups = listOf(outer, inner)))
   }
 
+  @Test fun aDoorsOwnSensorGetsNoPromiseWhileTheSceneMovesADoor() {
+    val sensors = listOf(e("binary_sensor.porch", "on", "device_class" to "door", "friendly_name" to "Porch"),
+        e("binary_sensor.gate", "on", "device_class" to "garage_door", "friendly_name" to "Gate"))
+    val promise = " — a scene won't close it"
+    fun promised(member: CcEntity) = openUnderScene(member.id, groups = sensors + member).filter { it.endsWith(promise) }
+        .map { it.removeSuffix(promise) }.toSet()
+    val covers = setOf("Garage door is open", "Back door is unlocked")
+    val window = "Office window is open"
+    val all = covers + window + setOf("Porch is open", "Gate is open")
+    assertEquals(all, promised(e("light.x", "on")))
+    assertEquals(all, promised(e("cover.x", "open", "device_class" to "blind")))
+    assertEquals("locking closes no door", all, promised(e("lock.x", "locked")))
+    assertEquals(covers + window, promised(e("cover.x", "open", "device_class" to "door")))
+    assertEquals("a switch may drive any of them", setOf(window), promised(e("switch.x", "on", "friendly_name" to "Garage door")))
+    assertEquals(all - window, promised(e("cover.x", "open", "device_class" to "window")))
+    assertEquals("nobody says what it is", covers, promised(e("cover.x", "open")))
+    assertEquals(all - window, promised(e("switch.x", "on", "friendly_name" to "Office window")))
+    assertEquals("a script can do anything", emptySet<String>(), promised(e("script.x", "off")))
+  }
+
   @Test fun withoutTheWholeMemberListNothingIsPromised() {
     val plain = listOf("Garage door is open", "Back door is unlocked", "Office window is open")
     assertEquals("no list", plain, openUnderScene())

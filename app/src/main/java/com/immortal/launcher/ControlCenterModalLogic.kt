@@ -99,17 +99,26 @@ internal object CcModalLogic {
   /**
    * What is open now, under a scene's question. Only what the scene surely leaves alone gets "a scene won't close it":
    * nobody here knows which state it sets its own members to, so for those, also the ones in its groups, there is no
-   * promise either way, and for nothing at all when its members aren't all known.
+   * promise either way, and for nothing at all when its members aren't all known. A door's own sensor is another entity
+   * than what moves the door, and nothing here says which belongs to which: so while the scene moves any door, no door's
+   * sensor gets the promise, and no window's while it moves a window. [known]: as [entities], with what has no state.
    */
-  fun sceneOpenLines(scene: CcEntity, entities: Map<String, CcEntity>): List<CcCheckLine> {
+  fun sceneOpenLines(scene: CcEntity, entities: Map<String, CcEntity>, known: Map<String, CcEntity> = entities): List<CcCheckLine> {
     val touched = touchedBy(scene, entities)
+    val moved = touched.orEmpty().map { known[it] ?: CcEntity(it, "") }
+    val door = moved.any { CcPolicy.opens(it, known) || CcPolicy.unclearCover(it) }
+    val window = moved.any(CcPolicy::mayMoveWindow)
+    // A switch or button for a door or lock: the cover or lock itself changes with it, not only a sensor.
+    val switched = moved.any { CcPolicy.plainOpening(it, known).let { k -> k == CcKind.GARAGE || k == CcKind.LOCK } }
+    fun leavesAlone(e: CcEntity): Boolean = touched != null && e.id !in touched && e.members.none { it in touched } &&
+        if (CcKind.of(e) == CcKind.WINDOW) !window else !switched && !(door && e.domain == "binary_sensor")
     return openThings(entities).map { e ->
       val line = openLine(e)
-      if (touched == null || e.id in touched) line else line.copy(text = line.text + " — a scene won't close it")
+      if (leavesAlone(e)) line.copy(text = line.text + " — a scene won't close it") else line
     }
   }
 
-  /** The members of [scene] and of the groups among them; null when a list is missing that could hold a door or lock. */
+  /** The members of [scene] and of the groups among them; null when a list is missing that could hold a door or lock, or a member can do anything. */
   private fun touchedBy(scene: CcEntity, entities: Map<String, CcEntity>): Set<String>? {
     if (scene.members.isEmpty()) return null
     val touched = mutableSetOf<String>()
@@ -119,7 +128,7 @@ internal object CcModalLogic {
       if (!touched.add(id)) continue
       val inside = entities[id]?.members.orEmpty()
       // A cover or lock can be a group too, which only its own entry tells.
-      val unknown = if (id.startsWith("group.")) inside.isEmpty() else id !in entities && OPENING_IDS.any { id.startsWith(it) }
+      val unknown = if (id.substringBefore('.') in DO_ANYTHING) true else if (id.startsWith("group.")) inside.isEmpty() else id !in entities && OPENING_IDS.any { id.startsWith(it) }
       if (unknown) return null
       left.addAll(inside)
     }
@@ -154,4 +163,5 @@ internal object CcModalLogic {
 
   private const val MAX_ROOM_NAMES = 3
   private val OPENING_IDS = listOf("cover.", "lock.")
+  private val DO_ANYTHING = setOf("script", "automation", "scene")
 }

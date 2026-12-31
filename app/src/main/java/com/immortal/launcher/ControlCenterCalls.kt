@@ -241,6 +241,19 @@ internal object CcPolicy {
   fun opens(e: CcEntity, entities: Map<String, CcEntity>): Boolean =
       houseOpening(e) || e.domain == "cover" && holdsOpening(e, entities, setOf(e.id))
 
+  /** A cover that says neither by its class nor by its name what it is, and isn't a group. Only for what is said, never for a question. */
+  fun unclearCover(e: CcEntity): Boolean =
+      e.domain == "cover" && e.deviceClass.isNullOrEmpty() && e.members.isEmpty() && words(e).none { it in WINDOW_COVERINGS }
+
+  /** Whether moving [e] by itself may close or open a window. Only for what is said about one, never for a question. */
+  fun mayMoveWindow(e: CcEntity): Boolean = when {
+    e.domain == "cover" -> e.deviceClass == "window" || unclearCover(e) && !houseOpening(e)
+    plain(e.id) -> words(e).let { all -> all.any { it in WINDOW_WORDS } && all.none { it in WINDOW_COVERINGS } } && says(e.name) != Says.HARMLESS
+    else -> false
+  }
+
+  private fun words(e: CcEntity) = "${e.id} ${e.name}".lowercase().split(NON_LETTERS).map { it.removeSuffix("s") }
+
   private fun holdsOpening(e: CcEntity, entities: Map<String, CcEntity>, seen: Set<String>): Boolean =
       e.members.filter { it !in seen }.any { id ->
         val member = entities[id]
@@ -489,6 +502,7 @@ internal object CcPolicy {
   private val HOUSE_OPENING_CLASSES = setOf("garage", "gate", "door")
   /** Not "shutter": a garage door can be one. */
   private val WINDOW_COVERINGS = setOf("blind", "shade", "curtain", "awning")
+  private val WINDOW_WORDS = setOf("window", "skylight")
   private val GATE_WORDS = setOf("gate")
   private val OPENERS = GATE_WORDS + setOf("door", "tor", "garagentor")
   private val DOOR_WORDS = OPENERS + "roller"
