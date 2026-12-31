@@ -61,13 +61,13 @@ class CcRemoteGuardsTest {
     val kids = ControlCenterConfig.Settings(portalMode = ControlCenterConfig.MODE_KIDS)
     val lock = CcEntity("lock.front", "locked")
     val seen = { emptySet<String>() }
-    assertNull(CcPhonePolicy.refusal(lock, CcCalls.lock(lock), kids, false, seen))
-    assertEquals(CcPolicy.Ask.CONFIRM, CcPhonePolicy.ask(lock, CcCalls.unlock(lock), kids, seen))
-    assertEquals("needs confirm first", CcPhonePolicy.refusal(lock, CcCalls.unlock(lock), kids, false, seen))
-    assertNull(CcPhonePolicy.refusal(lock, CcCalls.unlock(lock), kids, true, seen))
+    assertNull(CcPhonePolicy.refusal(lock, CcCalls.lock(lock), kids, false, scenesSeen = seen))
+    assertEquals(CcPolicy.Ask.CONFIRM, CcPhonePolicy.ask(lock, CcCalls.unlock(lock), kids, scenesSeen = seen))
+    assertEquals("needs confirm first", CcPhonePolicy.refusal(lock, CcCalls.unlock(lock), kids, false, scenesSeen = seen))
+    assertNull(CcPhonePolicy.refusal(lock, CcCalls.unlock(lock), kids, true, scenesSeen = seen))
     val car = CcEntity("lock.car", "locked")
-    assertNull(CcPhonePolicy.refusal(car, CcTeslaCalls.lock(car), kids, false, seen))
-    assertEquals(CcPolicy.Ask.CONFIRM, CcPhonePolicy.ask(car, CcTeslaCalls.unlock(car), kids.copy(askUnlock = false), seen))
+    assertNull(CcPhonePolicy.refusal(car, CcTeslaCalls.lock(car), kids, false, scenesSeen = seen))
+    assertEquals(CcPolicy.Ask.CONFIRM, CcPhonePolicy.ask(car, CcTeslaCalls.unlock(car), kids.copy(askUnlock = false), scenesSeen = seen))
   }
 
   @Test fun promptsUseHouseholdWords() {

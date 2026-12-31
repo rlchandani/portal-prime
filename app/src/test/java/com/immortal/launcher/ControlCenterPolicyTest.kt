@@ -91,6 +91,9 @@ class ControlCenterPolicyTest {
     assertEquals(55, CcCalls.coverPosition(CcEntity("cover.b", "open"), 55).data["position"])
     assertNull(CcCalls.snapshot(emptyList()))
     assertEquals(listOf("light.a"), CcCalls.snapshot(listOf("light.a"))!!.data["snapshot_entities"])
+    val guarded = listOf("cover.garage", "cover.blind", "lock.front", "valve.main", "switch.water_main", "alarm_control_panel.home", "group.doors")
+    assertNull("Undo asks nothing", CcCalls.snapshot(guarded))
+    assertEquals(listOf("light.a", "switch.lamp"), CcCalls.snapshot(listOf("light.a") + guarded + "switch.lamp")!!.data["snapshot_entities"])
     assertEquals("scene.${CcCalls.UNDO_SCENE}", CcCalls.undoScene().entityId)
     assertEquals("script", CcCalls.run(CcEntity("script.x", "off")).domain)
   }

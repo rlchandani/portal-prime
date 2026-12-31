@@ -44,7 +44,7 @@ internal object CcInterest {
 
   /**
    * Every entity that can raise a background banner, by its device class: the registry's own class
-   * or, for binary sensors, the class fetched with `get_entries` (the plan plays no part).
+   * or, for binary sensors and covers, the class fetched with `get_entries` (the plan plays no part).
    */
   fun background(reg: CcRegistry?): Set<String>? {
     if (reg == null || reg.entities.isEmpty()) return null

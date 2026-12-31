@@ -81,6 +81,16 @@ internal data class CcUiState(
 
   fun entity(id: String): CcEntity? = entities[id]
 
+  /**
+   * [entities] and the covers only the registry knows (hidden in Home Assistant, or over the subscription's limit), with
+   * their class: what [CcPolicy.sensitive] looks a scene's members up in.
+   */
+  val sceneMembers: Map<String, CcEntity> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    entities + registry?.covers.orEmpty().filter { it !in entities }.mapNotNull { id ->
+      registry?.classOf(id)?.let { id to CcEntity(id, "", mapOf("device_class" to it)) }
+    }
+  }
+
   /** Entities grouped by domain, computed once per snapshot (screens ask many times per frame). */
   private val byDomain: Map<String, List<CcEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
     // Sort keys are lowercased once per entity, not on every comparison (this runs per HA update).
