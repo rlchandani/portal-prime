@@ -110,7 +110,9 @@ class HomeAlarmSwitchTest {
 
   @Test fun aListThatCantBeReadIsNotChanged() = AlarmTestDevice().use {
     start()
+    assertEquals(HomeAlarmSummary.Others(listOf(gym)), HomeAlarmSummary.others(context))
     damageFile(MoreAlarms.PREFS)
+    assertEquals("still shown, and on", HomeAlarmSummary.Others(listOf(gym), unread = true), HomeAlarmSummary.others(context))
     assertEquals(ShownAlarm.CANT_CHANGE, ToolsAlarmEdits.turnShown(context, gym.turned(false)))
     assertNotNull(alarm(1))
   }

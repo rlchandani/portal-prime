@@ -7,7 +7,10 @@
 
 package com.immortal.launcher
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.selection.toggleable
@@ -54,13 +57,15 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import android.content.Context
-import android.util.Log
 import android.widget.Toast
 import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -151,48 +156,53 @@ internal fun worldClockLine(now: Date, tz: TimeZone?, use24: Boolean, city: Stri
 }
 
 
-/** Saves the main alarm's switch and re-arms alarms on IO; a failed save says so and shows what is saved. */
-private suspend fun toggleMainAlarm(context: Context, on: Boolean): ShownAlarm =
-    try {
-      val (now, note) = withContext(Dispatchers.IO) { ToolsAlarmEdits.turn(context.applicationContext, on) }
-      if (note != null) Toast.makeText(context, note, Toast.LENGTH_LONG).show()
-      now
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      Log.w("ImmortalAlarmWidget", "couldn't save the alarm switch", e)
-      Toast.makeText(context, ShownAlarm.saveError(e), Toast.LENGTH_LONG).show()
-      withContext(Dispatchers.IO) { ShownAlarm.of(context) }
-    }
+/** One at a time and in the order they were touched, or a quick double touch could leave the first one's answer saved. */
+private val homeAlarmTurns = Mutex()
+
+/** One touch of the switch; two touches are never the same, even when they want the same. */
+private class HomeAlarmTurn(val wanted: MoreAlarms.Alarm)
+
+/** Saves what the switch shows and re-arms on IO, also when Home is left meanwhile; what didn't work is said. */
+private suspend fun turnHomeAlarm(context: Context, wanted: MoreAlarms.Alarm) = withContext(NonCancellable) {
+  homeAlarmTurns.withLock {
+    val note = withContext(Dispatchers.IO) { ToolsAlarmEdits.turnShown(context.applicationContext, wanted) }
+    if (note != null) Toast.makeText(context, note, Toast.LENGTH_LONG).show()
+  }
+}
 
 /**
- * Home widget for the alarms. Shows the soonest armed alarm (the main one or one Jarvis added, the same
- * pick as Today) with its label and time left, or "No alarm set"; the switch turns the main alarm
- * ([AlarmConfig]) on/off, and tapping the body opens the alarm editor. Follows edits while visible.
+ * Home widget for the alarms. Shows one alarm ([HomeAlarmSummary]: snoozed, else the soonest) with its label and
+ * time left, or "No alarm set"; the switch turns that alarm on/off, whichever it is, and tapping the body opens the
+ * alarm editor. Turned off it stays until Home is opened again. Follows edits while visible.
  */
 @Composable
 internal fun ImmortalAlarmWidget(modifier: Modifier = Modifier) {
   val context = androidx.compose.ui.platform.LocalContext.current
   var mainAlarm by remember { mutableStateOf(ShownAlarm.of(context)) }
   val cfg = mainAlarm.config
-  var more by remember { mutableStateOf(MoreAlarms.loadForScreen(context)) }
+  var more by remember { mutableStateOf(HomeAlarmSummary.others(context)) }
+  // The switch as it was touched while that is being saved, then the alarm it turned off.
+  var turn by remember { mutableStateOf<HomeAlarmTurn?>(null) }
+  var turnedOff by remember { mutableStateOf<MoreAlarms.Alarm?>(null) }
   var use24 by remember { mutableStateOf(ImmortalSettings.use24HourClock(context)) }
   OnResume {
+    turnedOff = null
     mainAlarm = ShownAlarm.of(context)
-    more = MoreAlarms.loadForScreen(context)
+    more = HomeAlarmSummary.others(context)
     use24 = ImmortalSettings.use24HourClock(context)
   }
   val active = LocalApprovedLauncherPageActive.current
   DisposableEffect(context, active) {
     val stopMain = if (active) AlarmConfig.observeSnapshot(context) { mainAlarm = ShownAlarm.of(context) } else null
-    val stopMore = if (active) MoreAlarms.observe(context) { more = MoreAlarms.loadForScreen(context) } else null
+    val stopMore = if (active) MoreAlarms.observe(context) { more = HomeAlarmSummary.others(context) } else null
     if (active) {
+      turnedOff = null
       mainAlarm = ShownAlarm.of(context)
-      more = MoreAlarms.loadForScreen(context)
+      more = HomeAlarmSummary.others(context)
     }
     onDispose { stopMain?.invoke(); stopMore?.invoke() }
   }
-  val anyArmed = cfg.enabled || more.any { it.config.enabled }
+  val anyArmed = cfg.enabled || more.alarms.any { it.config.enabled }
   val minuteTick by produceHomeState(initialValue = 0L, anyArmed) {
     if (!anyArmed) return@produceHomeState
     while (true) {
@@ -203,11 +213,14 @@ internal fun ImmortalAlarmWidget(modifier: Modifier = Modifier) {
   }
   val facts by rememberAlarmFacts(active)
   // The tick invalidates the caption; use current wall time on edits and visibility changes too.
-  val shown = remember(cfg, more, minuteTick, active, facts) {
+  val shown = remember(cfg, more, minuteTick, active, facts, turn, turnedOff) {
     val now = System.currentTimeMillis()
-    HomeAlarmSummary.shown(AlarmWords.upcoming(listOf(MoreAlarms.Alarm(MoreAlarms.MAIN_ID, cfg)) + more, facts, now), now)
+    HomeAlarmSummary.shown(AlarmWords.upcoming(listOf(MoreAlarms.Alarm(MoreAlarms.MAIN_ID, cfg)) + more.alarms, facts, now), now,
+        facts?.ledger?.snoozes?.values.orEmpty(), touched = turn?.wanted ?: turnedOff, saving = turn != null)
   }
-  val armed = shown.remainingMinutes != null
+  // One that Android refused is on but has no time; a one-time alarm that is snoozed is off but rings.
+  val armed = shown.remainingMinutes != null || (shown.on && !shown.config.enabled)
+  val unread = shown.on && if (shown.alarm.id == MoreAlarms.MAIN_ID) mainAlarm.unread else more.unread
   val scope = rememberCoroutineScope()
   val open: () -> Unit = { context.openApprovedHomeSettings("alarm") }
   // Preserve the editable alarm time and inline enabled control within the approved card.
@@ -238,8 +251,8 @@ internal fun ImmortalAlarmWidget(modifier: Modifier = Modifier) {
       }
     }
     Text(
-        facts?.let { AlarmWords.snoozed(it) ?: AlarmWords.wontRing(it) }
-            ?: if (mainAlarm.unread) ShownAlarm.UNREAD_SHORT else HomeAlarmSummary.caption(shown),
+        facts?.let { (if (shown.held) null else AlarmWords.snoozed(it)) ?: AlarmWords.wontRing(it) }
+            ?: if (unread) ShownAlarm.UNREAD_SHORT else HomeAlarmSummary.caption(shown),
         color = ApprovedHomePalette.Secondary,
         fontSize = 22.sp,
         lineHeight = 30.sp,
@@ -247,27 +260,46 @@ internal fun ImmortalAlarmWidget(modifier: Modifier = Modifier) {
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(top = 12.dp),
     )
-    Spacer(Modifier.height(20.dp))
+    Spacer(Modifier.height(7.dp))
+    val touches = remember { MutableInteractionSource() }
+    // 64 dp to touch around a 38 dp switch: 7 dp above it and the 13 dp in here are the 20 dp to the caption.
     Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(width = 64.dp, height = 38.dp)
-            .clip(RoundedCornerShape(19.dp))
-            .background(if (cfg.enabled) ApprovedHomePalette.Accent else ApprovedHomePalette.Chrome)
+            .size(64.dp)
             .semantics { contentDescription = "Alarm" }
-            .toggleable(value = cfg.enabled, role = Role.Switch) {
-              val on = !cfg.enabled
-              mainAlarm = ShownAlarm(cfg.copy(enabled = on), unread = false)
-              // Saving re-arms every alarm through AlarmManager: off the main thread, as Tools does.
-              scope.launch { mainAlarm = toggleMainAlarm(context, on) }
+            .toggleable(value = shown.on, interactionSource = touches, indication = null, role = Role.Switch) { on ->
+              val mine = HomeAlarmTurn(shown.alarm.copy(config = shown.config.copy(enabled = on)))
+              turn = mine
+              turnedOff = mine.wanted.takeUnless { on }
+              // Saving re-arms the alarms through AlarmManager: off the main thread, as Tools does. Begun at once, so
+              // leaving Home can't lose the touch.
+              scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                turnHomeAlarm(context, mine.wanted)
+                // A later touch is still being saved: its answer is the one to show.
+                if (turn === mine) {
+                  mainAlarm = ShownAlarm.of(context)
+                  more = HomeAlarmSummary.others(context)
+                  turn = null
+                }
+              }
             },
     ) {
       Box(
           Modifier
-              .align(if (cfg.enabled) Alignment.CenterEnd else Alignment.CenterStart)
-              .padding(horizontal = 4.dp)
-              .size(30.dp)
-              .clip(CircleShape)
-              .background(ApprovedHomePalette.Text))
+              .size(width = 64.dp, height = 38.dp)
+              .clip(RoundedCornerShape(19.dp))
+              .background(if (shown.on) ApprovedHomePalette.Accent else ApprovedHomePalette.Chrome)
+              .indication(touches, LocalIndication.current),
+      ) {
+        Box(
+            Modifier
+                .align(if (shown.on) Alignment.CenterEnd else Alignment.CenterStart)
+                .padding(horizontal = 4.dp)
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(ApprovedHomePalette.Text))
+      }
     }
   }
 }
