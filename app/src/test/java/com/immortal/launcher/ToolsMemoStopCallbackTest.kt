@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import android.content.Context
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import java.nio.file.Files
 import org.junit.Assert.*
@@ -25,6 +26,7 @@ class ToolsMemoStopCallbackTest {
         val playing = mutableStateOf(false)
         val preparing = mutableStateOf(false)
         val hasMemo = mutableStateOf(false)
+        val savedMemo = mutableStateOf<MemoOnHome.Saved?>(null)
         val loading = mutableStateOf(false)
         val clearText = mutableStateOf(false)
         val discardText = mutableStateOf(false)
@@ -34,14 +36,26 @@ class ToolsMemoStopCallbackTest {
             val method = Class.forName("com.immortal.launcher.ApprovedToolsAudioKt")
                 .declaredMethods.single { it.name == "ToolsNotesContent\$stopAudio" }
             method.isAccessible = true
-            method.invoke(null, audio, recording, starting, stopping, message, deleting, playing,
-                preparing, context, hasMemo, loading, clearText, discardText, deleteMemo)
+            // What the function captures: the page's states in the order it first uses them. Where the compiler puts
+            // the recorder and the context between them depends on how they are used, so those two go by type.
+            val states = ArrayDeque<MutableState<*>>(listOf(recording, starting, stopping, message, deleting, playing,
+                preparing, hasMemo, savedMemo, loading, clearText, discardText, deleteMemo))
+            val arguments = method.parameterTypes.map { type ->
+                when (type) {
+                    AudioNote::class.java -> audio
+                    Context::class.java -> context
+                    else -> states.removeFirst()
+                }
+            }
+            assertTrue("stopAudio no longer uses ${states.size} of these states", states.isEmpty())
+            method.invoke(null, *arguments.toTypedArray())
         }
     }
 
+    private val context = PrefsPortal().context
+
     private fun fixture(saved: Boolean = true, action: (State, () -> Unit, MutableList<(Boolean) -> Unit>) -> Unit) {
         val dir = Files.createTempDirectory("immortal-memo-ui-test-").toFile()
-        val context = mock(Context::class.java)
         `when`(context.filesDir).thenReturn(dir)
         if (saved) NotesConfig.audioFile(context).writeText("previous memo")
         val audio = mock(AudioNote::class.java)
@@ -91,5 +105,45 @@ class ToolsMemoStopCallbackTest {
         callbacks.single()(false)
         assertEquals("Deleting voice memo…", state.message.value)
         assertFalse(state.hasMemo.value)
+    }
+
+    /** Stops with "A voice memo is waiting" on; [left] is what the recorder leaves behind before Home asks. */
+    private fun linesOnHomeAfter(state: State, stop: () -> Unit, left: () -> Unit): List<String> {
+        NoteOnHomeConfig.setMemoEnabled(context, true)
+        state.savedMemo.value = MemoOnHome.saved(context)
+        reloadHome()
+        try {
+            val questions = mutableListOf<(Boolean) -> Unit>()
+            mockConstruction(AudioNote::class.java) { own, _ ->
+                doAnswer { invocation ->
+                    questions.add(invocation.getArgument(0))
+                    null
+                }.`when`(own).hasMemoAsync(any<(Boolean) -> Unit>() ?: {})
+            }.use { stop() }
+            left()
+            questions.forEach { it(true) }
+            return HomeNoteStore.current(context).active.map { it.summary }
+        } finally {
+            reloadHome()
+        }
+    }
+
+    private fun reloadHome() =
+        HomeNoteStore::class.java.getDeclaredField("loaded").apply { isAccessible = true }.setBoolean(null, false)
+
+    @Test fun aNewRecordingIsAnnouncedOnHome() = fixture { state, stop, _ ->
+        val lines = linesOnHomeAfter(state, stop) { NotesConfig.audioFile(context).writeText("a new and longer memo") }
+        assertEquals(listOf("A voice memo is waiting"), lines)
+    }
+
+    @Test fun theMemoFromBeforeTheRecordingIsNotAnnouncedAgain() = fixture { state, stop, _ ->
+        assertEquals(emptyList<String>(), linesOnHomeAfter(state, stop) {})
+    }
+
+    @Test fun stoppingPlaybackAnnouncesNothing() = fixture { state, stop, _ ->
+        state.recording.value = false
+        state.playing.value = true
+        val lines = linesOnHomeAfter(state, stop) { NotesConfig.audioFile(context).writeText("a new and longer memo") }
+        assertEquals(emptyList<String>(), lines)
     }
 }
