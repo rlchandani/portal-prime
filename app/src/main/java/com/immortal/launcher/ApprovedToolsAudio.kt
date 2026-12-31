@@ -693,18 +693,15 @@ private fun ToolsStoryReader(story: Stories.Story, onBack: () -> Unit) {
     }
     BackHandler(enabled = pageActive, onBack = ::backToLibrary)
     val scroll = rememberScrollState()
-    ToolsStoryScreenHold(narrator, scroll)
+    val places = remember(story) { StoryParagraphPlaces(story.paragraphs.size) }
+    ToolsStoryScreenHold(narrator, scroll, places)
     // Read off the main thread; the voice takes longer than this to get ready.
     val following by produceState(false, context) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { StoryPlaceConfig.load(context).enabled }
     }
-    val places = remember(story) { StoryParagraphPlaces(story.paragraphs.size) }
     if (following) FollowStory(narrator.paragraph, places, scroll)
 
-    Column(
-        Modifier.widthIn(max = 1000.dp).fillMaxWidth().verticalScroll(scroll),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
-    ) {
+    val buttons: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             ToolsButton("‹ All stories", modifier = Modifier.weight(1f), onClick = ::backToLibrary)
             ToolsButton(
@@ -715,22 +712,29 @@ private fun ToolsStoryReader(story: Stories.Story, onBack: () -> Unit) {
                 else narrator.read(story, policy, byParagraph = following)
             }
         }
-        ToolsStatus(narrator.message, active = narrator.phase == ToolsNarrationPhase.SPEAKING)
-        if (narrator.failed) {
-            ToolsButton("Retry narration") { narrator.initialize() }
-        }
-        ToolsText("Aesop & traditional tales · bundled on your Portal", secondary = true)
-        Text("${story.emoji}  ${story.title}", color = LocalApprovedPalette.current.text,
-            fontSize = 34.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold)
-        val reading = narrator.paragraph
-        story.paragraphs.forEachIndexed { i, paragraph ->
-            val quiet = reading != null && reading != i
-            Text(paragraph, color = LocalApprovedPalette.current.let { if (quiet) it.secondary else it.text },
-                fontSize = 26.sp, lineHeight = 43.sp,
-                modifier = if (!following) Modifier else Modifier.onPlaced {
-                    places.top[i] = it.positionInParent().y.toInt()
-                    places.height[i] = it.size.height
-                })
+    }
+    Column(Modifier.widthIn(max = 1000.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        // Above the text and not on it: while the text follows the voice, "Stop reading" stays where it was tapped.
+        if (following) buttons()
+        Column(Modifier.fillMaxWidth().verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+            if (!following) buttons()
+            ToolsStatus(narrator.message, active = narrator.phase == ToolsNarrationPhase.SPEAKING)
+            if (narrator.failed) {
+                ToolsButton("Retry narration") { narrator.initialize() }
+            }
+            ToolsText("Aesop & traditional tales · bundled on your Portal", secondary = true)
+            Text("${story.emoji}  ${story.title}", color = LocalApprovedPalette.current.text,
+                fontSize = 34.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold)
+            val reading = narrator.paragraph
+            story.paragraphs.forEachIndexed { i, paragraph ->
+                val quiet = reading != null && reading != i
+                Text(paragraph, color = LocalApprovedPalette.current.let { if (quiet) it.secondary else it.text },
+                    fontSize = 26.sp, lineHeight = 43.sp,
+                    modifier = if (!following) Modifier else Modifier.onPlaced {
+                        places.top[i] = it.positionInParent().y.toInt()
+                        places.height[i] = it.size.height
+                    })
+            }
         }
     }
 }
@@ -739,6 +743,10 @@ private fun ToolsStoryReader(story: Stories.Story, onBack: () -> Unit) {
 private class StoryParagraphPlaces(count: Int) {
     val top = IntArray(count)
     val height = IntArray(count)
+    /** Counted, as the next scroll may start before the one it replaces has ended. */
+    var ownScrolls by mutableStateOf(0)
+    /** The page is scrolling by itself, after the voice. */
+    val following: Boolean get() = ownScrolls > 0
 }
 
 /** Brings the [paragraph] being read into view, once. A finger that scrolls stops this and wins until the next one. */
@@ -750,7 +758,12 @@ private fun FollowStory(paragraph: Int?, places: StoryParagraphPlaces, scroll: S
         if (paragraph == null) return@LaunchedEffect
         val target = StoryPlace.scrollTo(places.top[paragraph], places.height[paragraph], scroll.value,
             scroll.viewportSize, scroll.maxValue) ?: return@LaunchedEffect
-        if (still) scroll.scrollTo(target) else scroll.animateScrollTo(target)
+        places.ownScrolls++
+        try {
+            if (still) scroll.scrollTo(target) else scroll.animateScrollTo(target)
+        } finally {
+            places.ownScrolls--
+        }
     }
 }
 
@@ -769,6 +782,9 @@ internal object ToolsScreenHold {
     /** [voiceMs]: since the reading began; [lookedMs]: since the story was opened or scrolled. */
     fun story(pageActive: Boolean, phase: ToolsNarrationPhase, voiceMs: Long, lookedMs: Long): Boolean =
         pageActive && ((phase != ToolsNarrationPhase.IDLE && voiceMs < VOICE_MS) || lookedMs < LOOKING_MS)
+
+    /** Somebody scrolls. The page moving after the voice ([byItself]) is nobody, and doesn't start the 5 minutes again. */
+    fun scrolledByHand(scrolling: Boolean, byItself: Boolean): Boolean = scrolling && !byItself
 
     /** Playback has an end of its own, so it is never cut short. */
     fun memo(pageActive: Boolean, recording: Boolean, playing: Boolean, voiceMs: Long): Boolean =
@@ -795,12 +811,13 @@ private fun ToolsMemoScreenHold(recording: Boolean, playing: Boolean) {
 }
 
 @Composable
-private fun ToolsStoryScreenHold(narrator: ToolsStoryNarrator, scroll: ScrollState) {
+private fun ToolsStoryScreenHold(narrator: ToolsStoryNarrator, scroll: ScrollState, places: StoryParagraphPlaces) {
     val pageActive = LocalApprovedLauncherPageActive.current
     ToolsVoiceInUse("stories", narrator.phase != ToolsNarrationPhase.IDLE)
     val voiceMs = rememberPassed(ToolsScreenHold.VOICE_MS, narrator.phase != ToolsNarrationPhase.IDLE)
     // Changes when a scroll starts and when it ends, not with every pixel.
-    val lookedMs = rememberPassed(ToolsScreenHold.LOOKING_MS, pageActive, scroll.isScrollInProgress)
+    val lookedMs = rememberPassed(ToolsScreenHold.LOOKING_MS, pageActive,
+        ToolsScreenHold.scrolledByHand(scroll.isScrollInProgress, byItself = places.following))
     if (ToolsScreenHold.story(pageActive, narrator.phase, voiceMs, lookedMs)) KeepInteractiveScreenAwake()
 }
 

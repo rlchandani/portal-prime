@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -98,5 +99,17 @@ class StoryPlaceTest {
   @Test fun aParagraphTallerThanTheScreenStartsAtItsFirstLine() {
     assertEquals(800, StoryPlace.scrollTo(top = 800, height = 900, now = 0, viewport = 600, max = 2_000))
     assertNull("already there", StoryPlace.scrollTo(top = 800, height = 900, now = 800, viewport = 600, max = 2_000))
+  }
+
+  /** No Compose on the JVM: that the buttons are outside the scrolled part is read from the source. */
+  @Test fun whileFollowingStopReadingIsAboveTheScrolledText() {
+    val page = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher"))
+        .first { it.exists() }.resolve("ApprovedToolsAudio.kt").readText()
+        .substringAfter("private fun ToolsStoryReader(").substringBefore("\n}\n")
+    val held = page.indexOf("if (following) buttons()")
+    val scrolled = page.indexOf(".verticalScroll(scroll)")
+    assertTrue(held in 0 until scrolled)
+    assertTrue(page.indexOf("if (!following) buttons()") > scrolled)
+    assertTrue("Stop reading" in page.substringAfter("val buttons").substringBefore("if (following) buttons()"))
   }
 }

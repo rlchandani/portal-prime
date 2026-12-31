@@ -658,6 +658,7 @@ class SettingsDomainTest {
             "TimerConfig" to "collection: kitchen timer instances (home chips)",
             "CountdownConfig" to "collection: countdown events (CountdownSettingsActivity)",
             "CountdownSleepsConfig" to "one switch of the Countdown card, off and without a row until its look is decided",
+            "StoryPlaceConfig" to "one switch of the Bedtime story, off and without a row until its look is decided",
             "NotesConfig" to "user content: sticky / voice note (AudioNote)",
             "AlarmConfig" to "bespoke scalar editor: wake-up alarm (AlarmSettingsActivity, Tools tile)",
             "CryptoConfig" to "collection: tracked coins for the crypto widget (CryptoSettingsActivity)",

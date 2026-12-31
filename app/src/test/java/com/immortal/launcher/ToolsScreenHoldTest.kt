@@ -34,6 +34,12 @@ class ToolsScreenHoldTest {
         assertFalse(story(ToolsNarrationPhase.IDLE, lookedMs = 5 * minute))
     }
 
+    @Test fun onlyAHandStartsTheFiveMinutesAgain() {
+        assertTrue(ToolsScreenHold.scrolledByHand(scrolling = true, byItself = false))
+        assertFalse(ToolsScreenHold.scrolledByHand(scrolling = true, byItself = true))
+        assertFalse(ToolsScreenHold.scrolledByHand(scrolling = false, byItself = false))
+    }
+
     @Test fun recordingAndPlayingHoldAndAnIdleMemoDoesNot() {
         assertTrue(memo(recording = true))
         assertTrue(memo(playing = true))
@@ -59,7 +65,7 @@ class ToolsScreenHoldTest {
             .first { it.exists() }.resolve("ApprovedToolsAudio.kt").readText()
         fun body(name: String) = source.substringAfter("fun $name(").substringBefore("\n}\n")
         assertTrue("ToolsMemoScreenHold(" in body("ToolsNotesContent"))
-        assertTrue("ToolsStoryScreenHold(narrator, scroll)" in body("ToolsStoryReader"))
+        assertTrue("ToolsStoryScreenHold(narrator, scroll, places)" in body("ToolsStoryReader"))
         assertEquals(2, Regex("""\)\) KeepInteractiveScreenAwake\(\)""").findAll(source).count())
     }
 }
