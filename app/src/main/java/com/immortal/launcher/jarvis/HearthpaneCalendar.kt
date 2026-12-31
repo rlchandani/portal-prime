@@ -24,7 +24,8 @@ import org.json.JSONObject
  * week / this weekend" → the household calendar (the one Home and the photo frame show) for that day or span, as
  * text for Jarvis to say. Relative days are resolved here on the Portal's clock and zone (the model's own "today" can
  * be a UTC date); a weekday name means its next occurrence, today's own name being today. Guest mode hides it, as it
- * hides the calendar on Home. "What's next on my calendar" (`day` next) is the soonest event still to start. When
+ * hides the calendar on Home. What began before the day asked for says since when ([begun]). "What's next on my
+ * calendar" (`day` next) is the soonest event still to start. When
  * Hearthpane recognises who is there, "my calendar" is that person's own ([mine]: their feed, else the household's
  * filtered to them, as their personal Home shows it), with private titles kept back while others may hear. The household
  * calendar never gives a private title or place ([WhosThereContent.forShared]). Arguments
@@ -98,7 +99,7 @@ internal class HearthpaneCalendar(
     }
     val day = nextDay(e.startMillis)
     val event = JSONObject().put("title", title(e)).put("day", day)
-        .put("time", if (e.allDay) "all day" else BriefingCopy.clock(e.startMillis, zone(), locale(), use24()))
+        .put("time", if (e.allDay) "all day" else clock(e.startMillis))
         .put("all_day", e.allDay)
         .apply { e.location?.trim()?.takeIf { it.isNotEmpty() }?.let { put("location", it.take(MAX_TITLE)) } }
     return JSONObject().put("ok", true).put("when", NEXT).put("events", JSONArray().put(event))
@@ -119,19 +120,49 @@ internal class HearthpaneCalendar(
   private fun message(span: Span, shown: List<CalendarFeed.Event>, total: Int): String {
     if (shown.isEmpty()) return "Nothing on the calendar ${span.label}."
     val lead = "${span.label.replaceFirstChar { it.uppercase(locale()) }} you have ${BriefingCopy.plural(total, "thing")}: "
-    val parts = shown.map { e -> if (span.perEventDay) "${dayName(e, span)}, ${spoken(e)}" else spoken(e) }
+    val parts = shown.map { e -> if (span.perEventDay) "${dayName(e, span)}, ${spoken(e, span)}" else spoken(e, span) }
     val body = if (span.perEventDay) parts.joinToString("; ") else BriefingCopy.joinNames(parts)
     val more = if (total > shown.size) ", and ${total - shown.size} more" else ""
     return "$lead$body$more."
   }
 
-  private fun spoken(e: CalendarFeed.Event): String = "${title(e)} ${time(e)}"
+  private fun spoken(e: CalendarFeed.Event, span: Span): String = "${title(e)} ${begun(e, span) ?: time(e)}"
+
+  /**
+   * For an event that begins before the day asked for: "since yesterday 10:00 PM", "since Tuesday" (once it is longer
+   * ago), "from today 10:00 PM" (not begun yet), with "until 2:00 PM" when it ends on the day it is listed under. Null
+   * for the others: they have a time on that day.
+   */
+  private fun begun(e: CalendarFeed.Event, span: Span): String? {
+    if (e.startMillis >= span.start) return null
+    val word = if (e.startMillis <= now()) "since" else "from"
+    val first = dayStart(e.startMillis)
+    val away = daysAway(first)
+    val near = away?.let { NEAR_DAYS[it] }
+    val day = when {
+      near != null -> if (e.allDay) near else "$near ${clock(e.startMillis)}"
+      away != null -> format("EEEE", first)
+      else -> format("MMMM d", first)
+    }
+    if (e.allDay) return "all day $word $day"
+    val listed = dayStart(maxOf(span.start, now()))
+    // An end at exactly 0:00 belongs to the next day: this one is taken to its end.
+    val until = if (e.endMillis < dayStart(addDays(listed, 1))) " until ${clock(e.endMillis)}" else ""
+    return "$word $day$until"
+  }
+
+  /** Days from today to [day], when a weekday's name is enough to tell which day is meant; else null. */
+  private fun daysAway(day: Long): Int? = dayStart(now()).let { today ->
+    (1 - DAYS_IN_WEEK until DAYS_IN_WEEK).firstOrNull { dayStart(addDays(today, it)) == day }
+  }
+
+  private fun clock(ms: Long): String = BriefingCopy.clock(ms, zone(), locale(), use24())
 
   private fun time(e: CalendarFeed.Event): String =
-      if (e.allDay) "all day" else "at ${BriefingCopy.clock(e.startMillis, zone(), locale(), use24())}"
+      if (e.allDay) "all day" else "at ${clock(e.startMillis)}"
 
   private fun json(e: CalendarFeed.Event, span: Span): JSONObject = JSONObject().put("title", title(e))
-      .put("time", if (e.allDay) "all day" else BriefingCopy.clock(e.startMillis, zone(), locale(), use24()))
+      .put("time", begun(e, span) ?: if (e.allDay) "all day" else clock(e.startMillis))
       .put("all_day", e.allDay)
       .apply { if (span.perEventDay) put("day", dayName(e, span)) }
       .apply { e.location?.trim()?.takeIf { it.isNotEmpty() }?.let { put("location", it.take(MAX_TITLE)) } }
@@ -243,6 +274,7 @@ internal class HearthpaneCalendar(
     /** The calendar feed's own look-ahead ([CalendarFeed.read]'s horizon). */
     const val HORIZON_DAYS = 45
     private const val DAYS_IN_WEEK = 7
+    private val NEAR_DAYS = mapOf(-1 to "yesterday", 0 to "today", 1 to "tomorrow")
     private const val SATURDAY = 6
     private const val SUNDAY = 0
     private val DATE = Regex("""\d{4}-\d{2}-\d{2}""")

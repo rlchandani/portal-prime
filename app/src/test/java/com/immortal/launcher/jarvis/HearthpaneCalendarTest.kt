@@ -26,9 +26,11 @@ class HearthpaneCalendarTest {
   private var feed: CalendarFeed.Result? = CalendarFeed.Result(emptyList())
   private var hidden = false
   private var use24 = false
+  private var clock = now
+  private var zone = "UTC"
   private var mine: HearthpaneCalendar.Mine? = null
-  private val tool = HearthpaneCalendar(feed = { feed }, hidden = { hidden }, now = { now },
-      zone = { TimeZone.getTimeZone("UTC") }, locale = { Locale.US }, use24 = { use24 }, mine = { mine })
+  private val tool = HearthpaneCalendar(feed = { feed }, hidden = { hidden }, now = { clock },
+      zone = { TimeZone.getTimeZone(zone) }, locale = { Locale.US }, use24 = { use24 }, mine = { mine })
 
   private fun event(start: Long, title: String, hours: Long = 1, allDay: Boolean = false, location: String? = null) =
       CalendarFeed.Event(start, start + hours * hour, title, allDay, location)
@@ -53,6 +55,68 @@ class HearthpaneCalendarTest {
   @Test fun anEventUnderWayStillCounts() {
     events(event(now - hour, "Standup", hours = 2))
     assertEquals("Today you have 1 thing: Standup at 6:05 AM.", call("day" to "today").getString("message"))
+  }
+
+  private fun says(expected: String, vararg kv: Pair<String, Any>) = assertEquals(expected, call(*kv).getString("message"))
+
+  @Test fun whatBeganYesterdaySaysSinceWhenAndUntilWhen() {
+    events(event(midnight - 2 * hour, "Visit", hours = 16))
+    says("Today you have 1 thing: Visit since yesterday 10:00 PM until 2:00 PM.")
+    says("This week you have 1 thing: today, Visit since yesterday 10:00 PM until 2:00 PM.", "day" to "week")
+    assertEquals("since yesterday 10:00 PM until 2:00 PM", call().getJSONArray("events").getJSONObject(0).getString("time"))
+    use24 = true
+    says("Today you have 1 thing: Visit since yesterday 22:00 until 14:00.")
+  }
+
+  @Test fun longerAgoIsAWeekdayAndThenADate() {
+    events(event(midnight - 2 * day + 9 * hour, "Visit", hours = 96))
+    says("Today you have 1 thing: Visit since Sunday.")
+    events(event(midnight - 6 * day + 9 * hour, "Visit", hours = 240))
+    says("Today you have 1 thing: Visit since Wednesday.")
+    events(event(midnight - 7 * day + 9 * hour, "Visit", hours = 240))
+    says("Today you have 1 thing: Visit since November 10.")
+  }
+
+  @Test fun anEndAtMidnightIsTheWholeDayAndNotTheNextOne() {
+    events(event(midnight - 2 * hour, "Visit", hours = 26))
+    says("Today you have 1 thing: Visit since yesterday 10:00 PM.")
+    says("Nothing on the calendar tomorrow.", "day" to "tomorrow")
+  }
+
+  @Test fun askedForTomorrowItCountsFromToday() {
+    events(event(midnight + 22 * hour, "Night shift", hours = 8))
+    says("Today you have 1 thing: Night shift at 10:00 PM.")
+    says("Tomorrow you have 1 thing: Night shift from today 10:00 PM until 6:00 AM.", "day" to "tomorrow")
+    events(event(midnight - 2 * hour, "Visit", hours = 40))
+    says("Tomorrow you have 1 thing: Visit since yesterday 10:00 PM until 2:00 PM.", "day" to "tomorrow")
+    events(event(midnight + 3 * day + 20 * hour, "Camp", hours = 24))
+    says("On Saturday you have 1 thing: Camp from Friday until 8:00 PM.", "day" to "saturday")
+  }
+
+  @Test fun allDayOverSeveralDaysKeepsItsWords() {
+    events(event(midnight - 2 * day, "Holiday", hours = 5 * 24, allDay = true))
+    says("Today you have 1 thing: Holiday all day since Sunday.")
+    events(event(midnight - day, "Holiday", hours = 2 * 24, allDay = true))
+    says("Today you have 1 thing: Holiday all day since yesterday.")
+    says("Nothing on the calendar tomorrow.", "day" to "tomorrow")
+  }
+
+  @Test fun yesterdayIsTheHouseholdsAlsoWhenTheClocksChange() {
+    events(event(now - 8 * hour, "Visit", hours = 12))
+    says("Today you have 1 thing: Visit since yesterday 11:05 PM until 11:05 AM.")
+    zone = "America/Los_Angeles" // still the 16th there
+    says("Today you have 1 thing: Visit at 3:05 PM.")
+    zone = "America/New_York"
+    clock = midnight - 15 * day + hour // 1 November 2026, 8:00 PM, after the hour was put back
+    events(event(clock - 23 * hour, "Visit", hours = 24))
+    says("Today you have 1 thing: Visit since yesterday 10:00 PM until 9:00 PM.")
+  }
+
+  @Test fun aPrivateOneThatBeganYesterdayStaysPrivate() {
+    events(event(midnight - 2 * hour, "Private: surprise", hours = 16, location = "Town hall"))
+    val r = call()
+    assertEquals("Today you have 1 thing: Private since yesterday 10:00 PM until 2:00 PM.", r.getString("message"))
+    assertFalse(r.toString(), "surprise" in r.toString() || "Town hall" in r.toString())
   }
 
   @Test fun tomorrowAndAWeekdayAreResolvedOnThePortalsClock() {
