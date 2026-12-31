@@ -114,3 +114,85 @@ class MusicV3ComebackTest {
     }
   }
 }
+
+/** The Search tab repeats the last search once per return of the network, and only that one. */
+class MusicV3SearchComebackTest {
+  private val offline = MusicV3SearchState().searching("abba").answered("abba", YtResult.Offline, 40)
+
+  private class Rig(start: MusicV3SearchState) {
+    val returns = MutableStateFlow(0)
+    val state = MutableStateFlow(start)
+    val sent = MusicV3SearchSent()
+    val runs = mutableListOf<String>()
+    var connected = true
+
+    suspend fun idle() = repeat(20) { yield() }
+    suspend fun networkReturns() { returns.value++; idle() }
+    suspend fun tab() = MusicV3Comeback.repeatSearch(state, sent, returns, { connected }, wait = {}) { runs += it }
+  }
+
+  private fun search(start: MusicV3SearchState, test: suspend Rig.() -> Unit): Unit = runBlocking {
+    val rig = Rig(start)
+    val job = launch(start = CoroutineStart.UNDISPATCHED) { rig.tab() }
+    rig.idle()
+    rig.test()
+    job.cancel()
+  }
+
+  @Test fun theLastSearchIsRepeatedOncePerReturn() = search(offline) {
+    assertEquals("not without a return", emptyList<String>(), runs)
+    connected = false
+    networkReturns()
+    assertEquals("Wi-Fi without internet", emptyList<String>(), runs)
+    connected = true
+    networkReturns()
+    idle()
+    assertEquals(listOf("abba"), runs)
+    networkReturns()
+    assertEquals("still offline: once more", listOf("abba", "abba"), runs)
+  }
+
+  @Test fun shownSongsOrSomethingElseTypedAreLeftAlone() {
+    listOf(offline.copy(query = "abba gold"), offline.copy(query = ""), offline.copy(outcome = MusicV3SearchOutcome.NoResults("abba")),
+        offline.copy(outcome = MusicV3SearchOutcome.Failed), offline.copy(remaining = 0), MusicV3SearchState()).forEach { state ->
+      search(state) {
+        networkReturns()
+        assertEquals("$state", emptyList<String>(), runs)
+      }
+    }
+  }
+
+  @Test fun whatWasTypedDuringTheReturnIsNotRepeatedLater() = search(offline.copy(query = "abba g")) {
+    networkReturns()
+    state.value = offline
+    idle()
+    assertEquals(emptyList<String>(), runs)
+  }
+
+  @Test fun aSearchThatWasOutDuringTheReturnIsRepeatedWhenItFails() = search(MusicV3SearchState().searching("abba")) {
+    networkReturns()
+    assertEquals(emptyList<String>(), runs)
+    state.value = offline
+    idle()
+    assertEquals(listOf("abba"), runs)
+  }
+
+  @Test fun aSearchSentAfterTheReturnIsNotRepeatedForIt() = search(MusicV3SearchState().searching("abba")) {
+    networkReturns()
+    sent.at = returns.value
+    state.value = offline
+    idle()
+    assertEquals(emptyList<String>(), runs)
+  }
+
+  @Test fun aReturnWhileAnotherTabWasOpenCountsOnceOnTheWayBack() = runBlocking {
+    val rig = Rig(offline)
+    rig.returns.value++
+    repeat(3) {
+      val visit = launch(start = CoroutineStart.UNDISPATCHED) { rig.tab() }
+      rig.idle()
+      visit.cancel()
+    }
+    assertEquals(listOf("abba"), rig.runs)
+  }
+}

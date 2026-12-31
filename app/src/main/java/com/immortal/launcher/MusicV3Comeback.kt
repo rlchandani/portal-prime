@@ -55,4 +55,40 @@ internal object MusicV3Comeback {
       awaitReturn(returns, seen, connected, wait)
     }
   }
+
+  /**
+   * The Search tab's part: hands the last search to [run] once per return, if it is still offline and nothing else was
+   * typed. A search that is out is waited for: it may have begun before the return.
+   */
+  suspend fun repeatSearch(
+      states: Flow<MusicV3SearchState>,
+      sent: MusicV3SearchSent,
+      returns: StateFlow<Int>,
+      connected: suspend () -> Boolean,
+      wait: suspend (Long) -> Unit = { delay(it) },
+      run: (String) -> Unit,
+  ) {
+    while (true) {
+      awaitReturn(returns, sent.at, connected, wait)
+      val state = states.first { it.outcome !is MusicV3SearchOutcome.Searching }
+      if (sent.at == returns.value) continue
+      sent.at = returns.value
+      repeatable(state)?.let(run)
+    }
+  }
+
+  /** The search [state] promised to bring back; null when there is none or today's budget doesn't allow it. */
+  private fun repeatable(state: MusicV3SearchState): String? = state.submitted?.takeIf {
+    state.outcome == MusicV3SearchOutcome.Offline && state.query.trim() == it && MusicV3Rules.canSubmit(it, state.remaining, state.recent)
+  }
+}
+
+/** [NetworkReturns.count] when the last search was sent or its return was dealt with. Main thread only. */
+internal class MusicV3SearchSent {
+  var at = 0
+
+  companion object {
+    /** Outlives the tab, as the shown state does: coming back to Search is no new return. */
+    val shared = MusicV3SearchSent()
+  }
 }

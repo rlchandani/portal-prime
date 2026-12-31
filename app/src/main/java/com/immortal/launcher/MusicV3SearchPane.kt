@@ -33,7 +33,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -47,6 +49,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -70,9 +73,14 @@ internal fun MusicV3SearchPane(
     onFocus: (Boolean) -> Unit = {},
     autoFocus: Boolean = false,
 ) {
-  val run = { q: String -> if (MusicV3Rules.canSubmit(q, state.remaining, state.recent)) onSubmit(q) }
+  val submit = { q: String ->
+    MusicV3SearchSent.shared.at = NetworkReturns.count.value
+    onSubmit(q)
+  }
+  val run = { q: String -> if (MusicV3Rules.canSubmit(q, state.remaining, state.recent)) submit(q) }
+  RepeatWhenOnline(state, submit)
   Column(Modifier.fillMaxSize()) {
-    SearchField(state, onQuery, onSubmit, onFocus, autoFocus)
+    SearchField(state, onQuery, submit, onFocus, autoFocus)
     state.hint?.let { Hint(it) }
     if (state.resting) RestingNotice()
     Box(Modifier.weight(1f).padding(top = 12.dp)) {
@@ -82,6 +90,18 @@ internal fun MusicV3SearchPane(
         else -> SearchBody(state, run, actions)
       }
     }
+  }
+}
+
+/** "Search comes back as soon as it reconnects": see [MusicV3Comeback.repeatSearch]. */
+@Composable
+private fun RepeatWhenOnline(state: MusicV3SearchState, onSubmit: (String) -> Unit) {
+  val context = LocalContext.current.applicationContext
+  val shown by rememberUpdatedState(state)
+  val submit by rememberUpdatedState(onSubmit)
+  LaunchedEffect(Unit) {
+    MusicV3Comeback.repeatSearch(snapshotFlow { shown }, MusicV3SearchSent.shared, NetworkReturns.count,
+        { HomeConnectivity.isConnected(context) }) { submit(it) }
   }
 }
 
