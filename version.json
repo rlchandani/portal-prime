@@ -1,6 +1,6 @@
 {
-  "versionCode": 410,
-  "versionName": "1.417",
+  "versionCode": 411,
+  "versionName": "1.418",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Routine cards scroll and show when there is more. The screensaver's calendar says which day it means, and a running timer shows in split screen too."
+  "notes": "Search finds apps when words are in another order or an accent is missing. Hold + or - in the custom timer to run the minutes. The Options card says when it couldn't load."
 }
