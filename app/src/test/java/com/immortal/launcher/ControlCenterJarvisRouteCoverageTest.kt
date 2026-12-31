@@ -57,11 +57,11 @@ class ControlCenterJarvisRouteCoverageTest {
   @Test fun scenesSeenIsReadOnlyForScenes() {
     var reads = 0
     val seen = { reads++; emptySet<String>() }
-    CcHomeRoute.split(listOf(item(lamp, CcCalls.lightPower(lamp, false))), full, seen)
+    CcHomeRoute.split(listOf(item(lamp, CcCalls.lightPower(lamp, false))), full, scenesSeen = seen)
     assertEquals(0, reads)
     val members = (1..CcPolicy.WHOLE_HOUSE).map { "light.l$it" }
     val big = e("scene.evening", "x", "Evening", "entity_id" to members)
-    val first = CcHomeRoute.split(listOf(item(big, CcCalls.run(big))), full, seen)
+    val first = CcHomeRoute.split(listOf(item(big, CcCalls.run(big))), full, scenesSeen = seen)
     assertEquals(1, reads)
     assertEquals(1, first.confirm.size)
     val again = CcHomeRoute.split(listOf(item(big, CcCalls.run(big))), full) { setOf(big.id) }

@@ -53,13 +53,14 @@ internal fun ColumnScope.CcDeviceSheet(s: CcUiState, ui: CcUi, entityId: String)
     return
   }
   val gate = d.gate
-  when (CcKind.of(e)) {
+  when (CcPolicy.controlKind(e)) {
     CcKind.LIGHT -> CcSheetBody(scroll = false) { CcCtlReason(gate); CcLightControl(ui, e, gate) }
     CcKind.CLIMATE -> CcSheetBody { CcCtlReason(gate); CcClimateControl(ui, e, d) }
     CcKind.LOCK -> CcSheetBody { CcCtlReason(gate); CcLockControl(ui, e, d) }
     CcKind.GARAGE -> CcSheetBody {
       CcCtlReason(gate)
-      d.cameraId?.let { CcCameraTile(s, it, live = true, modifier = Modifier.fillMaxWidth().height(330.dp).clip(RoundedCornerShape(30.dp)), label = "Garage") }
+      d.cameraId?.let { CcCameraTile(s, it, live = true, modifier = Modifier.fillMaxWidth().height(330.dp).clip(RoundedCornerShape(30.dp)),
+          label = if (CcKind.of(e) == CcKind.GARAGE) "Garage" else e.name) }
       CcGarageControl(ui, e, d)
     }
     CcKind.COVER -> CcSheetBody { CcCtlReason(gate); CcCoverControl(ui, e, gate) }

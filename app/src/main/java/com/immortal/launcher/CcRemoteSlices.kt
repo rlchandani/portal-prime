@@ -94,10 +94,10 @@ internal object CcRemoteSlices {
     }
   }
 
-  /** The camera the garage confirm shows (the Portal's rule): one in the same plan room, else a "garage" camera. */
+  /** The camera the garage confirm shows (the Portal's rule): one in the same plan room, else a "garage" camera ([CcSheetLogic.garageCameraFits]). */
   fun cameraFor(s: CcUiState, e: CcEntity): String? =
       s.plan?.roomOf(e.id)?.devices?.map { it.entityId }?.firstOrNull { it.startsWith("camera.") && s.entity(it) != null }
-          ?: s.entities.keys.filter { it.startsWith("camera.") && "garage" in it }.minOrNull()
+          ?: s.entities.keys.filter { CcSheetLogic.garageCameraFits(e) && it.startsWith("camera.") && "garage" in it }.minOrNull()
 
   fun scenesJson(s: CcUiState): JSONArray {
     val all = s.entities.values.filter { it.domain == "scene" || it.domain == "script" }
@@ -105,7 +105,7 @@ internal object CcRemoteSlices {
     return JSONArray(ordered.take(MAX_SCENES).map { e ->
       val tone = CcSideLogic.tone(e)
       JSONObject().put("id", e.id).put("name", e.name).put("tone", tone.name.lowercase()).put("icon", CcSideLogic.icon(tone))
-          .put("sensitive", CcPolicy.sensitive(e))
+          .put("sensitive", CcPolicy.sensitive(e, s.sceneMembers))
     })
   }
 

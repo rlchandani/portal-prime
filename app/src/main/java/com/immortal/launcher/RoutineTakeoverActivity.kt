@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -100,7 +99,7 @@ private fun TakeoverRoot(onFinished: () -> Unit) {
 internal fun RoutineCheerView(cheer: RoutineCheer) {
   BoxWithConstraints(Modifier.fillMaxSize().background(RoutineColors.Bg), contentAlignment = Alignment.Center) {
     val cards = cheer.routine.cards.take(8)
-    val layout = RoutineTakeoverLayout.cheer(cards.size, cheer.title, maxWidth.value, LocalDensity.current.fontScale)
+    val layout = RoutineTakeoverLayout.cheer(cards.size, cheer.title, maxWidth.value, rememberGlass())
     val gap = Arrangement.spacedBy(RoutineTakeoverLayout.CHEER_GAP_DP.dp)
     RoutineConfetti(90)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {

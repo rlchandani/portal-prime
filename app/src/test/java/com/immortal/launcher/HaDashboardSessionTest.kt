@@ -51,6 +51,28 @@ class HaDashboardSessionTest {
     assertEquals(s, s.dismissToast(6)) // an older toast's timer doesn't clear a newer one
   }
 
+  @Test fun `a refusal is called one`() {
+    val lock = Action.Tap(haDetail("lock.front", state = "locked", name = "Front door"))
+    val s = HaDashboardSession().begin(lock).failed(lock, serial = 1, refused = true)
+    assertEquals("Couldn't change Front door · Home Assistant refused", s.toast?.text)
+    assertEquals(lock, s.toast?.retry)
+  }
+
+  @Test fun `without a reply the tile stays, nothing offers a repeat, the next read decides`() {
+    val door = haDetail("cover.big_door", state = "closed", cls = "garage", name = "Big door")
+    val s = HaDashboardSession().begin(Action.Tap(door)).unanswered(Action.Tap(door), serial = 5)
+    assertEquals("open", s.effective(listOf(door)).single().state)
+    assertEquals("No answer · check Big door", s.toast?.text)
+    assertNull(s.toast?.retry)
+    assertNull(s.failedId)
+    assertEquals("closed", s.fetched().effective(listOf(door)).single().state)
+    // That read failed as well: what was last known, not the guess. Other tiles keep theirs.
+    val both = s.begin(Action.Tap(lamp)).unread()
+    assertEquals(listOf("closed", "on"), both.effective(listOf(door, lamp)).map { it.state })
+    // Tapped again meanwhile: the new tap is no longer in doubt.
+    assertEquals("open", s.begin(Action.Tap(door)).unread().effective(listOf(door)).single().state)
+  }
+
   @Test fun `scenes and all-off confirm with a toast`() {
     val scene = Action.Scene("scene.night", "Night")
     val s = HaDashboardSession().begin(scene)
