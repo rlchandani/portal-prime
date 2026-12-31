@@ -8,23 +8,32 @@
 package com.immortal.launcher
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 
@@ -47,22 +56,47 @@ internal fun ColumnScope.HaRoomMain(room: HaDashboardApi.Area, details: List<HaD
         "Lights, switches, climate and sensors you assign to this area in Home Assistant appear here.")
     return
   }
-  val stale = offlineAge != null
-  HaGrid(tiles.map { HaDashboardModel.span(it.kind) }, Modifier.weight(1f)) {
-    tiles.forEach { t ->
-      val d = t.detail
-      val failed = session.failedId == d.entityId
-      val tap = { cb.run(HaDashboardSession.Action.Tap(d)) }
-      when (t.kind) {
-        HaDashboardModel.Kind.TOGGLE -> HaToggleTile(d, stale, failed, tap, Modifier)
-        HaDashboardModel.Kind.DIMMER -> HaDimmerTile(d, stale, failed, tap,
-            { pct -> cb.run(HaDashboardSession.Action.Dim(d, pct)) }, Modifier)
-        HaDashboardModel.Kind.SENSOR -> HaSensorTile(d, session.history[d.entityId].orEmpty(), stale, Modifier)
-        HaDashboardModel.Kind.CLIMATE -> HaClimateTile(d, stale, failed,
-            { target -> cb.run(HaDashboardSession.Action.Temp(d, target)) }, Modifier)
-        HaDashboardModel.Kind.MEDIA -> HaMediaTile(d, nowPlaying, stale, cb.media, Modifier)
-      }
+  // Keyed by room: another room starts at its top, with "Show more" closed.
+  key(room.id) {
+    var open by remember { mutableStateOf(false) }
+    val drawn = HaDashboardModel.roomTiles(tiles, open)
+    HaGrid(drawn.shown.map { HaDashboardModel.span(it.kind) }, Modifier.weight(1f), endTile = drawn.more > 0) {
+      HaRoomTiles(drawn.shown, session, stale = offlineAge != null, nowPlaying, cb)
+      if (drawn.more > 0) HaMoreTile(drawn.more) { open = true }
     }
+  }
+}
+
+@Composable
+private fun HaRoomTiles(tiles: List<HaDashboardModel.Tile>, session: HaDashboardSession, stale: Boolean,
+    nowPlaying: NowPlayingState?, cb: HaRoomCallbacks) {
+  tiles.forEach { t ->
+    val d = t.detail
+    val failed = session.failedId == d.entityId
+    val tap = { cb.run(HaDashboardSession.Action.Tap(d)) }
+    when (t.kind) {
+      HaDashboardModel.Kind.TOGGLE -> HaToggleTile(d, stale, failed, tap, Modifier)
+      HaDashboardModel.Kind.DIMMER -> HaDimmerTile(d, stale, failed, tap,
+          { pct -> cb.run(HaDashboardSession.Action.Dim(d, pct)) }, Modifier)
+      HaDashboardModel.Kind.SENSOR -> HaSensorTile(d, session.history[d.entityId].orEmpty(), stale, Modifier)
+      HaDashboardModel.Kind.CLIMATE -> HaClimateTile(d, stale, failed,
+          { target -> cb.run(HaDashboardSession.Action.Temp(d, target)) }, Modifier)
+      HaDashboardModel.Kind.MEDIA -> HaMediaTile(d, nowPlaying, stale, cb.media, Modifier)
+    }
+  }
+}
+
+/** The room's last tile while some are left out: "Show 9 more". */
+@Composable
+private fun HaMoreTile(more: Int, onClick: () -> Unit) {
+  val d = LocalHaDims.current
+  val c = LocalHaColors.current
+  Column(Modifier.haCard(c, HaShape.Tile)
+      .clickable(role = Role.Button, onClickLabel = "Show everything in this room", onClick = onClick)
+      .padding(d.tilePad.dp)) {
+    HaWell("down", HaEntityLook.Tone.PLAIN)
+    Spacer(Modifier.weight(1f))
+    HaText("Show $more more", d.name, c.text, weight = FontWeight.SemiBold)
   }
 }
 
@@ -99,11 +133,15 @@ private fun HaFact(icon: String, text: String) {
 /**
  * The dense tile grid: [HaDashboardGrid.pack] places each child (one per span, in order) on the
  * device's column count with one gap size and fixed row heights; the grid scrolls when it's taller.
+ * With [endTile] the content has one child more than [spans]: a 1×1 tile that always comes last.
  */
 @Composable
-internal fun HaGrid(spans: List<HaDashboardModel.Span>, modifier: Modifier, content: @Composable () -> Unit) {
+internal fun HaGrid(spans: List<HaDashboardModel.Span>, modifier: Modifier, endTile: Boolean = false,
+    content: @Composable () -> Unit) {
   val d = LocalHaDims.current
-  val packing = remember(spans, d.columns) { HaDashboardGrid.pack(spans, d.columns) }
+  val packing = remember(spans, d.columns, endTile) {
+    if (endTile) HaDashboardGrid.packWithEnd(spans, d.columns) else HaDashboardGrid.pack(spans, d.columns)
+  }
   // Inset so a failed tile's 4 dp ring isn't clipped by the scroll edge.
   Box(modifier.fillMaxWidth().clip(androidx.compose.ui.graphics.RectangleShape).verticalScroll(rememberScrollState())
       .padding(GRID_INSET.dp)) {

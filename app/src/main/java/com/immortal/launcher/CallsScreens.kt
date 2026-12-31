@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +54,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.immortal.launcher.ui.theme.LocalApprovedPalette
+import kotlinx.coroutines.delay
 
 /** Rooms tab: every other Portal in this home with presence, Video call and Drop in. */
 @Composable
@@ -256,6 +258,22 @@ private fun EveryoneCard(onEveryone: () -> Unit) {
   }
 }
 
+/** As long as a "tap again" question stands. */
+internal suspend fun waitTapAgain() = delay(TAP_AGAIN_MS)
+
+/** Whether a button asks to be tapped again. After [wait], or when [about] changes, it no longer does. */
+@Composable
+internal fun rememberTapAgain(about: Any?, wait: suspend () -> Unit = { waitTapAgain() }): MutableState<Boolean> {
+  val asks = remember(about) { mutableStateOf(false) }
+  LaunchedEffect(asks, asks.value) {
+    if (asks.value) {
+      wait()
+      asks.value = false
+    }
+  }
+  return asks
+}
+
 /** Recent: calls, missed calls and video messages (received and sent), grouped by day; lives on this Portal only. */
 @Composable
 internal fun CallsRecent(history: List<CallHistoryEntry>) {
@@ -264,7 +282,7 @@ internal fun CallsRecent(history: List<CallHistoryEntry>) {
   LaunchedEffect(Unit) { CallMessageStore.ensureLoadedOffMain(context) }
   val messages by CallMessageStore.messages.collectAsState()
   var filter by rememberSaveable { mutableStateOf(CallHistoryFilter.ALL) }
-  var confirm by remember { mutableStateOf(false) }
+  var confirm by rememberTapAgain(filter)
   val rows = remember(history, messages, filter) { CallRecent.items(history, messages, filter) }
   val now = Calling.now()
   val zone = Calling.zone()
@@ -349,6 +367,7 @@ private fun RecentRow(item: RecentItem, compact: Boolean, use24: Boolean) {
 
 private const val COLUMNS = 2
 private const val PRESENCE_TICK_MS = 5_000L
+private const val TAP_AGAIN_MS = 5_000L
 private val EMBER_TEXT = androidx.compose.ui.graphics.Color(0xFFB4561C)
 
 private const val QUIET_NOTE_ALPHA = .8f

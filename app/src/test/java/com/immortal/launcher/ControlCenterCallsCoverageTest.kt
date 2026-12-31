@@ -23,24 +23,24 @@ class ControlCenterCallsCoverageTest {
 
   @Test fun unknownEntitiesOnlyGetSafeOrConfirmedCalls() {
     val light = CcCall("light", "turn_on", "light.unknown")
-    assertNull(CcPolicy.refusal(null, light, full, confirmed = false, never))
+    assertNull(CcPolicy.refusal(null, light, full, confirmed = false, scenesSeen = never))
     for (domain in listOf("lock", "cover", "valve", "alarm_control_panel", "scene", "script")) {
       val c = CcCall(domain, "x", "$domain.unknown")
-      assertEquals(domain, "unknown $domain entity", CcPolicy.refusal(null, c, full, false, never))
-      assertNull(domain, CcPolicy.refusal(null, c, full, true, never))
+      assertEquals(domain, "unknown $domain entity", CcPolicy.refusal(null, c, full, false, scenesSeen = never))
+      assertNull(domain, CcPolicy.refusal(null, c, full, true, scenesSeen = never))
     }
     val carConfirm = CcCall("button", "press", "button.y", guard = CcGuard.CONFIRM)
-    assertEquals("unknown button entity", CcPolicy.refusal(null, carConfirm, full, false, never))
-    assertEquals("kids mode · car is look only", CcPolicy.refusal(null, carConfirm, kids, true, never))
+    assertEquals("unknown button entity", CcPolicy.refusal(null, carConfirm, full, false, scenesSeen = never))
+    assertEquals("kids mode · car is look only", CcPolicy.refusal(null, carConfirm, kids, true, scenesSeen = never))
   }
 
   @Test fun hiddenAndReadOnlyNeverSendEvenConfirmed() {
     val lock = e("lock.front", "locked")
-    assertEquals("hidden on this Portal", CcPolicy.refusal(lock, CcCalls.unlock(lock), kids, true, never))
+    assertEquals("hidden on this Portal", CcPolicy.refusal(lock, CcCalls.unlock(lock), kids, true, scenesSeen = never))
     val thermo = e("climate.hall", "heat")
     val locked = kids.copy(kidsLockThermostat = true)
-    assertEquals("read-only on this Portal", CcPolicy.refusal(thermo, CcCalls.hvacMode(thermo, "off"), locked, true, never))
-    assertNull(CcPolicy.refusal(thermo, CcCalls.hvacMode(thermo, "off"), kids, false, never))
+    assertEquals("read-only on this Portal", CcPolicy.refusal(thermo, CcCalls.hvacMode(thermo, "off"), locked, true, scenesSeen = never))
+    assertNull(CcPolicy.refusal(thermo, CcCalls.hvacMode(thermo, "off"), kids, false, scenesSeen = never))
     assertFalse(CcPolicy.readOnly(thermo, full.copy(kidsLockThermostat = true)))
   }
 
@@ -88,7 +88,8 @@ class ControlCenterCallsCoverageTest {
     assertTrue(CcPolicy.sensitive(e("script.away_mode", "off")))
     assertTrue(CcPolicy.sensitive(e("scene.x", "x", "entity_id" to listOf("cover.garage_door"))))
     assertTrue(CcPolicy.sensitive(e("scene.x", "x", "entity_id" to listOf("valve.main"))))
-    assertFalse(CcPolicy.sensitive(e("scene.x", "x", "entity_id" to listOf("cover.blinds"))))
+    val blinds = e("cover.blinds", "open", "device_class" to "blind")
+    assertFalse(CcPolicy.sensitive(e("scene.x", "x", "entity_id" to listOf(blinds.id)), mapOf(blinds.id to blinds)))
     assertFalse("words, not substrings", CcPolicy.sensitive(e("scene.farm_charm", "x", "friendly_name" to "Charming")))
   }
 

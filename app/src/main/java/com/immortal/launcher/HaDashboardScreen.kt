@@ -45,11 +45,12 @@ internal data class HaDashboardView(
     val offlineAge: String?,
 )
 
-/** Pure: the view for [state]/[session] at [nowMs] (clock in [use24h]). */
-internal fun haDashboardView(state: HaDashboardState, session: HaDashboardSession, nowMs: Long, use24h: Boolean): HaDashboardView {
+/** Pure: the view for [state]/[session] at [nowMs] (clock in [use24h]), without what kids mode in [settings] hides. */
+internal fun haDashboardView(state: HaDashboardState, session: HaDashboardSession, nowMs: Long, use24h: Boolean,
+    settings: ControlCenterConfig.Settings = ControlCenterConfig.Settings()): HaDashboardView {
   val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
   val part = HaDashboardDay.partOf(cal.get(Calendar.HOUR_OF_DAY))
-  val house = state.house
+  val house = state.house?.let { HaDashboardGuard.visible(it, settings) }
   val areas = house?.areas.orEmpty().map { it.copy(details = session.effective(it.details)) }
   val all = areas.flatMap { it.details }
   val scenes = house?.let { HaDashboardDay.scenes(it.scenes, part) }.orEmpty()

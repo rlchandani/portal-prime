@@ -26,8 +26,8 @@ internal sealed interface CcSheet {
 internal sealed interface CcModal {
   /** "Unlock the front door?" / "Shut off the water?" — [call] runs on confirm. */
   data class Confirm(val entityId: String, val call: CcCall, val title: String, val body: String, val confirmLabel: String) : CcModal
-  /** Garage open/close: shows the garage camera ([cameraId], may be null) before confirming. */
-  data class Garage(val entityId: String, val call: CcCall, val cameraId: String?) : CcModal
+  /** Garage, gate or door open/close: shows its camera ([cameraId], may be null) before confirming; [words] is what it says. */
+  data class Garage(val entityId: String, val call: CcCall, val cameraId: String?, val words: CcOpeningWords) : CcModal
   /** PIN pad for the alarm ([panelId] + [mode]) or for leaving kids mode ([panelId] null). */
   data class Pin(val panelId: String?, val mode: CcAlarmMode?, val title: String, val subtitle: String) : CcModal
   /** First run of a whole-house scene: what it will do, what's open. */
@@ -134,7 +134,7 @@ internal class CcUi(val context: Context, private val navState: MutableState<CcN
     val s = stateOf()
     if (CcPolicy.hidden(e, s.settings) || CcPolicy.readOnly(e, s.settings)) return
     if (call.guard != CcGuard.NONE && s.settings.kids) return
-    when (val ask = CcPolicy.ask(e, call, s.settings, ControlCenterConfig.scenesSeen(context))) {
+    when (val ask = CcPolicy.ask(e, call, s.settings, ControlCenterConfig.scenesSeen(context), s.sceneMembers)) {
       CcPolicy.Ask.NONE -> if (e.domain == "scene" || e.domain == "script") ControlCenter.runScene(context, e)
           else if (!ControlCenter.send(context, call, undoable = onResult == null, onResult = onResult)) onResult?.invoke(false, null)
       else -> askModal(e, call, ask, s)
@@ -152,7 +152,7 @@ internal class CcUi(val context: Context, private val navState: MutableState<CcN
     val s = stateOf()
     if (CcPolicy.hidden(e, s.settings) || CcPolicy.readOnly(e, s.settings)) return
     if (call.guard != CcGuard.NONE && s.settings.kids) return
-    val ask = CcPolicy.ask(e, call, s.settings, ControlCenterConfig.scenesSeen(context))
+    val ask = CcPolicy.ask(e, call, s.settings, ControlCenterConfig.scenesSeen(context), s.sceneMembers)
     if (ask != CcPolicy.Ask.NONE) askModal(e, call, ask, s)
   }
 
@@ -160,7 +160,9 @@ internal class CcUi(val context: Context, private val navState: MutableState<CcN
     when (ask) {
       CcPolicy.Ask.NONE -> Unit
       CcPolicy.Ask.CONFIRM -> modal(confirmFor(e, call))
-      CcPolicy.Ask.CAMERA_CONFIRM -> modal(CcModal.Garage(e.id, call, cameraNear(e, s)))
+      CcPolicy.Ask.CAMERA_CONFIRM -> cameraNear(e, s).let { cam ->
+        modal(CcModal.Garage(e.id, call, cam, CcModalLogic.openingWords(e, call, cam != null)))
+      }
       CcPolicy.Ask.PIN -> modal(CcModal.Pin(e.id, CcAlarmMode.entries.firstOrNull { it.service == call.service }, "Disarm",
           "Alarm is ${e.state.replace('_', ' ')}"))
     }
@@ -194,6 +196,6 @@ internal class CcUi(val context: Context, private val navState: MutableState<CcN
   private fun cameraNear(e: CcEntity, s: CcUiState): String? {
     val room = s.plan?.roomOf(e.id)
     val inRoom = room?.devices?.map { it.entityId }?.firstOrNull { it.startsWith("camera.") }
-    return inRoom ?: s.entities.keys.firstOrNull { it.startsWith("camera.") && "garage" in it }
+    return inRoom ?: s.entities.keys.firstOrNull { CcSheetLogic.garageCameraFits(e) && it.startsWith("camera.") && "garage" in it }
   }
 }
