@@ -64,6 +64,29 @@ class RoutineScheduleTest {
     assertEquals("removed", RoutineSchedule.expired(doc(), mapOf("r1" to run), at(MON, 7, 20)).single().second)
   }
 
+  @Test fun aPageIsOverWithItsDayOrItsRun() {
+    val late = bedtime().copy(start = 23 * 60, end = 23 * 60 + 40)
+    val run = RoutineSchedule.startRun(late, at(MON, 23, 0), manual = false)
+    val saved = mapOf("r2" to run)
+    assertFalse(RoutineSchedule.pageIsOver(run, saved, at(MON, 23, 59, 59)))
+    assertTrue(RoutineSchedule.pageIsOver(run, emptyMap(), at(MON + 1, 0, 0)))
+    assertTrue("the clock was set back a day", RoutineSchedule.pageIsOver(run, emptyMap(), at(MON - 1, 23, 10)))
+    assertFalse("not saved, storage was full", RoutineSchedule.pageIsOver(run, emptyMap(), at(MON, 23, 10)))
+    val closed = RoutineRunLogic.close(run, "phone", at(MON, 23, 20))
+    assertTrue(RoutineSchedule.pageIsOver(run, mapOf("r2" to closed), at(MON, 23, 21)))
+    val again = RoutineSchedule.startRun(late, at(MON, 23, 30), manual = true)
+    assertFalse("started again, and that couldn't be saved", RoutineSchedule.pageIsOver(again, mapOf("r2" to closed), at(MON, 23, 31)))
+  }
+
+  @Test fun aRoutineAtMidnightIsDueWhenThePageBeforeItIsOver() {
+    val early = morning().copy(days = List(7) { true }, start = 0, end = 30)
+    val run = RoutineSchedule.startRun(early, at(MON, 23, 45), manual = true)
+    assertTrue(RoutineSchedule.pageIsOver(run, emptyMap(), at(MON + 1, 0, 0)))
+    assertEquals("r1", RoutineSchedule.dueToStart(doc(early), emptyMap(), at(MON + 1, 0, 0))?.id)
+    val next = RoutineSchedule.startRun(early, at(MON + 1, 0, 0), manual = false)
+    assertFalse(RoutineSchedule.pageIsOver(next, mapOf("r1" to next), at(MON + 1, 0, 0)))
+  }
+
   @Test fun widgetAndSheetStatusCopy() {
     val r = morning()
     assertEquals("Today, 7:15 AM", RoutineSchedule.widgetStatus(r, emptyMap(), at(MON, 7, 0), false).text)

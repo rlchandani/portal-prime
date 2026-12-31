@@ -94,6 +94,8 @@ internal object RoutineEngine : RoutineActions {
         show(RoutineToast(r.name, " closed at ${clock(now)}. $done of $total done."), TOAST_MS)
       }
     }
+    // At midnight yesterday's runs are gone, so none of them is left to expire: the page goes without chime or cheer.
+    screen?.let { if (!it.preview && RoutineSchedule.pageIsOver(it.run, runs, now)) screen = null }
     var retry = false
     val active = RoutineSchedule.active(runs)
     val current = screen

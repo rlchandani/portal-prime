@@ -53,6 +53,14 @@ internal object RoutineSchedule {
         }
       }
 
+  /**
+   * The page showing [run] must close: it is from another day, or saved as ended. A run that isn't saved at all (storage
+   * full) goes on until its day is over.
+   */
+  fun pageIsOver(run: RoutineRun, runs: Map<String, RoutineRun>, nowMs: Long): Boolean =
+      run.day != RoutineDates.day(nowMs) ||
+          runs[run.rid].let { it != null && it.startMs == run.startMs && it.status != RunStatus.RUNNING }
+
   /** The next local time anything must happen (a start or an auto-close), for one alarm. */
   fun nextWake(doc: RoutineDoc, runs: Map<String, RoutineRun>, nowMs: Long): Long? {
     val closes = runs.values.filter { it.status == RunStatus.RUNNING }.map(RoutineRunLogic::graceEndMs)
