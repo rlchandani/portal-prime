@@ -15,9 +15,14 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.immortal.launcher.PhotoFrameViews.Companion.WRAP
 import java.text.SimpleDateFormat
-import java.util.Calendar
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.Executor
 
 /**
@@ -36,7 +41,7 @@ internal class PhotoFrameDashboard(
     private val nightPhoto: () -> Boolean,
     /** The device calendar's next event; blocking, called on [io]. */
     private val nextEvent: () -> CalendarEvent? = {
-      if (CalendarHelper.hasPermission(context)) CalendarHelper.upcoming(context).firstOrNull() else null
+      if (CalendarHelper.hasPermission(context)) nextOnDevice(CalendarHelper.upcoming(context), System.currentTimeMillis()) else null
     },
     /** What the household's linked calendar has for this line, asked on the main thread; null without one: then [nextEvent]. */
     private val linked: () -> Linked? = { null },
@@ -197,12 +202,7 @@ internal class PhotoFrameDashboard(
       val ev = runCatching { nextEvent() }.getOrNull()
       post(Runnable {
         if (ev != null) {
-          val cal = Calendar.getInstance().apply { timeInMillis = ev.begin }
-          val whenStr =
-              if (ev.allDay) SimpleDateFormat("MMM d", Locale.getDefault()).format(cal.time)
-              else SimpleDateFormat(if (ImmortalSettings.use24HourClock(context)) "HH:mm" else "h:mm a",
-                  Locale.getDefault()).format(cal.time)
-          dashEvent.text = nextLine(whenStr, ev.title)
+          dashEvent.text = nextLine(whenLabel(fromDevice(ev), now.time, ImmortalSettings.use24HourClock(context)), ev.title)
           if (visible) dashEvent.visibility = View.VISIBLE
         }
       }, 0L)
@@ -230,18 +230,68 @@ internal class PhotoFrameDashboard(
     /** The next-event line; a private event keeps only its time. */
     fun nextLine(whenStr: String, title: String): String = "Next: $whenStr · ${WhosThereContent.sharedTitle(title)}"
 
-    /** When [event] is: its time today, else with its day, for a linked calendar looks weeks ahead. */
+    /**
+     * When [event] is: its time today, else with its day ([dayAndTime]), for a calendar looks days or weeks ahead.
+     * One that began before today and is still on: "Now · until 11:00 AM". An all-day event has only its day.
+     */
     fun whenLabel(event: CalendarFeed.Event, nowMs: Long, use24: Boolean): String {
-      fun text(pattern: String): String = SimpleDateFormat(pattern, Locale.getDefault()).format(Date(event.startMillis))
-      val today = PhotoFrameCalendarPanel.dayKey(event.startMillis) == PhotoFrameCalendarPanel.dayKey(nowMs)
-      val time = if (use24) "HH:mm" else "h:mm a"
+      val days = daysAhead(event.startMillis, nowMs)
       return when {
-        !event.allDay && today -> text(time)
-        today || event.startMillis <= nowMs -> "Today" // It lasts all day, or began before today.
-        event.allDay -> text("MMM d")
-        else -> text("MMM d, $time")
+        event.allDay -> when {
+          days <= 0 -> "Today"
+          days == 1L -> "Tomorrow"
+          else -> format(if (days < WEEK_DAYS) "EEE" else "MMM d", event.startMillis)
+        }
+        days == 0L -> HouseholdClock.time(event.startMillis, use24)
+        beganBeforeToday(event, nowMs) -> listOfNotNull("Now", untilLabel(event, nowMs, use24)).joinToString(" · ")
+        else -> dayAndTime(event.startMillis, days, use24, tomorrow = "Tomorrow")
       }
     }
+
+    /** "Tomorrow, 9:00 AM", "Thu 9:00 AM" within the week, else "Oct 28, 9:00 AM": a week ahead the weekday would read as today's. */
+    private fun dayAndTime(atMs: Long, days: Long, use24: Boolean, tomorrow: String): String = when (days) {
+      1L -> "$tomorrow, " + HouseholdClock.time(atMs, use24)
+      in 2L until WEEK_DAYS -> HouseholdClock.dayAndTime(atMs, use24)
+      else -> format("MMM d, ", atMs) + HouseholdClock.time(atMs, use24)
+    }
+
+    private fun format(pattern: String, atMs: Long): String = SimpleDateFormat(pattern, Locale.getDefault()).format(Date(atMs))
+
+    /** Calendar days from today to [atMs]'s, whatever the clock does in between; negative for the past. */
+    private fun daysAhead(atMs: Long, nowMs: Long): Long {
+      val zone = ZoneId.systemDefault()
+      fun date(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+      return ChronoUnit.DAYS.between(date(nowMs), date(atMs))
+    }
+
+    /** [event] has a time, and that was on an earlier day: the time alone would read as today's. */
+    fun beganBeforeToday(event: CalendarFeed.Event, nowMs: Long): Boolean = !event.allDay && event.startMillis <= nowMs &&
+        PhotoFrameCalendarPanel.dayKey(event.startMillis) != PhotoFrameCalendarPanel.dayKey(nowMs)
+
+    /** "until 11:00 AM", with the day when that isn't today (midnight tonight still is); null without a usable end. */
+    fun untilLabel(event: CalendarFeed.Event, nowMs: Long, use24: Boolean): String? {
+      if (event.endMillis <= nowMs) return null
+      if (daysAhead(event.endMillis - 1, nowMs) == 0L) return "until " + HouseholdClock.time(event.endMillis, use24)
+      return "until " + dayAndTime(event.endMillis, daysAhead(event.endMillis, nowMs), use24, tomorrow = "tomorrow")
+    }
+
+    /** The device calendar keeps an all-day event as midnights in UTC; here it gets the same dates in [zone]. */
+    fun fromDevice(event: CalendarEvent, zone: TimeZone = TimeZone.getDefault()): CalendarFeed.Event {
+      if (!event.allDay) return CalendarFeed.Event(event.begin, event.end, event.title, false, event.location)
+      fun date(millis: Long) = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+      fun midnight(date: LocalDate) = date.atStartOfDay(zone.toZoneId()).toInstant().toEpochMilli()
+      val first = date(event.begin)
+      return CalendarFeed.Event(midnight(first), midnight(maxOf(date(event.end), first.plusDays(1))), event.title, true, event.location)
+    }
+
+    /** The one of the device's [events] this line shows, by the linked calendar's rule ([TodayNextEvent]). */
+    fun nextOnDevice(events: List<CalendarEvent>, nowMs: Long, zone: TimeZone = TimeZone.getDefault()): CalendarEvent? {
+      val next = TodayNextEvent.of(events.map { fromDevice(it, zone) }, nowMs, zone) ?: return null
+      return events.first { fromDevice(it, zone) == next }
+    }
+
+    /** From this many days ahead a weekday alone is ambiguous. */
+    private const val WEEK_DAYS = 7L
 
     /** Gaps above the weather, next-event and almanac lines on the Portal+ (dp). */
     val LINE_GAPS_DP = listOf(18, 10, 14)

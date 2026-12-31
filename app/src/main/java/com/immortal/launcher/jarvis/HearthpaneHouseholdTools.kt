@@ -45,7 +45,8 @@ import org.json.JSONObject
 /**
  * Binds the household tools ([HearthpaneAnnounce], [HearthpaneLists], [HearthpaneAlarms], [HearthpaneTimers],
  * [HearthpaneRoutines], [HearthpaneBriefing], [HearthpaneCall]) to Hearthpane's live features. Runs on the provider's binder thread, inside Jarvis's 5 s tool
- * timeout: the briefing's network sources get [NETWORK_BUDGET_MS] together, and a call is placed on the main thread.
+ * timeout: the briefing's network sources get [NETWORK_BUDGET_MS] together, an announcement waits up to
+ * [AnnounceAnswers.MAX_WAIT_MS] for the rooms' answers, and a call is placed on the main thread.
  */
 internal object HearthpaneHouseholdTools {
   private const val TAG = "HearthpaneTools"
@@ -59,6 +60,11 @@ internal object HearthpaneHouseholdTools {
     val announce = HearthpaneAnnounce(
         ready = { DinnerCall.householdReady(ctx) }, selfId = { DinnerCall.selfId(ctx) }, selfName = { DinnerCall.selfName(ctx) },
         peers = { DinnerCall.peers.value }, send = { m, rooms -> DinnerCall.sendFromPortal(ctx, m, rooms) },
+        await = { id, lost, maxMs ->
+          AnnounceAnswers.await(DinnerCall.book, id, onMain = Looper.myLooper() == Looper.getMainLooper(), maxMs = maxMs, lost = lost)
+        },
+        nowMs = { DinnerCall.clock() },
+        elapsedMs = ToolCallClock.provider::elapsedMs,
         hello = { DinnerCall.hello(ctx) })
     val lists = HearthpaneLists(
         state = { HouseholdListStore.current(ctx) },

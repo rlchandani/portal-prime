@@ -317,9 +317,11 @@ private fun ApprovedAppsContent(
   val folderNames = remember(installed, assignments) {
     installed.mapNotNull { folderOf(it) }.distinct()
   }
+  val appSearch = remember(ordered) { SearchList(ordered) { "${it.label} ${it.component.packageName}" } }
+  val folderSearch = remember(folderNames) { SearchList(folderNames) { "$it folder" } }
   val shown = remember(ordered, assignments, query, recent, recents, folder) {
     when {
-      query.isNotBlank() -> ordered.filter { "${it.label} ${it.component.packageName}".contains(query.trim(), true) }
+      query.isNotBlank() -> appSearch.find(query)
       recent -> recents.orEmpty()
       folder != null -> ordered.filter { folderOf(it) == folder }
       else -> ordered.filter { folderOf(it) == null }
@@ -334,9 +336,8 @@ private fun ApprovedAppsContent(
     val builtins = if (allApps != null && includeDestinations) ApprovedAppsBuiltins.tiles(shortcutIcons.keys, query)
     else emptyList()
     val otherFolders = if (allApps != null && includeDestinations) {
-      folderNames.filter { name ->
-        if (hasQuery) "$name folder".contains(query.trim(), ignoreCase = true) else name != "Settings"
-      }.map { name -> AppsTileEntry(if (hasQuery) "$name folder" else name, folder = name) }
+      (if (hasQuery) folderSearch.find(query) else folderNames.filter { it != "Settings" })
+          .map { name -> AppsTileEntry(if (hasQuery) "$name folder" else name, folder = name) }
     } else emptyList()
     shown.map { app -> AppsTileEntry(app.label, app = app) } + otherFolders +
         builtins.map { AppsTileEntry(it.second, builtin = it.first) }

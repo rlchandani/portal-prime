@@ -104,6 +104,8 @@ class HearthpaneToolDeclarationsTest {
     assertTrue(tool(HearthpaneTools.HOME_CONTROL).getString("description").contains(HearthpaneRoutines.NAME))
     assertTrue(tool(HearthpaneTimers.NAME).getString("description").contains(HearthpaneAlarms.NAME))
     assertTrue(tool(HearthpaneAnnounce.NAME).getString("description").contains("quiet hours"))
+    assertTrue(tool(HearthpaneAnnounce.NAME).getString("description").contains("delivered false"))
+    assertTrue(tool(HearthpaneAnnounce.NAME).getString("description").contains("do not call again"))
     assertTrue(tool(HearthpaneLists.NAME).getString("description").contains("shopping list and the to-do list"))
     assertTrue(tool(HearthpaneBriefing.NAME).getString("description").contains("reads_aloud"))
     assertTrue(tool(HearthpaneBriefing.NAME).getString("description").contains(HearthpaneNews.NAME))

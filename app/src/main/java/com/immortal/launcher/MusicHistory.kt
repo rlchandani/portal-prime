@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import java.util.TimeZone
 import kotlin.math.abs
 
 /** One "Recently played" entry: a queue item that actually started playing in [room]. Immutable. */
@@ -55,20 +56,25 @@ internal object MusicHistory {
       history.filter { it.playedAtMs > clearedAtMs }
 
   /** "Living Area · 2 h ago". */
-  fun where(play: MusicPlay, nowMs: Long): String =
-      listOf(play.room, ago(play.playedAtMs, nowMs)).filter { it.isNotBlank() }.joinToString(" · ")
+  fun where(play: MusicPlay, nowMs: Long, zone: TimeZone = TimeZone.getDefault()): String =
+      listOf(play.room, ago(play.playedAtMs, nowMs, zone)).filter { it.isNotBlank() }.joinToString(" · ")
 
-  /** just now, 5 min ago, 2 h ago, yesterday, 3 days ago. A future time reads as just now. */
-  fun ago(atMs: Long, nowMs: Long): String {
+  /**
+   * just now, 5 min ago, 2 h ago, yesterday, 3 days ago. A future time reads as just now. From 24 hours on, days are
+   * counted on the calendar in [zone]: Monday evening is "2 days ago" on Wednesday morning.
+   */
+  fun ago(atMs: Long, nowMs: Long, zone: TimeZone = TimeZone.getDefault()): String {
     val minutes = (nowMs - atMs).coerceAtLeast(0L) / MINUTE_MS
     return when {
       minutes < 1 -> "just now"
       minutes < MINUTES_PER_HOUR -> "$minutes min ago"
       minutes < MINUTES_PER_DAY -> "${minutes / MINUTES_PER_HOUR} h ago"
-      minutes < 2 * MINUTES_PER_DAY -> "yesterday"
-      else -> "${minutes / MINUTES_PER_DAY} days ago"
+      else -> daysAgo(WallClockDay.index(nowMs, zone) - WallClockDay.index(atMs, zone))
     }
   }
+
+  /** A day of 25 hours can hold both times, 24 hours apart: that still reads as yesterday. */
+  private fun daysAgo(days: Long): String = if (days <= 1L) "yesterday" else "$days days ago"
 
   private fun isReplay(old: MusicPlay, play: MusicPlay): Boolean =
       old.videoId == play.videoId && old.room == play.room && abs(old.playedAtMs - play.playedAtMs) <= REPLAY_WINDOW_MS

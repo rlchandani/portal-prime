@@ -102,6 +102,17 @@ class FaceRendererMetadataUpdatesTest {
     Mockito.verify(f.timer.view).setVisibility(View.GONE)
   }
 
+  @Test fun aLongTimerShowsItsHours() = fixture { f ->
+    f.running = true
+    f.endsAt = f.now + 90 * 60_000L
+    f.tick()
+    f.now += 30 * 60_000L
+    f.tick()
+    f.now += 1_000L
+    f.tick()
+    assertEquals(listOf("⏱ 1:30:00", "⏱ 1:00:00", "⏱ 59:59"), f.timer.writes)
+  }
+
   @Test fun atRestTheTimerIsReadOnceAMinuteAndTheClockStillEverySecond() = fixture { f ->
     repeat(120) { f.tick(); f.now += 1_000L }
     assertEquals(2, f.timerReads)

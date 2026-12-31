@@ -74,6 +74,14 @@ internal object RoutineTakeoverLayout {
   fun aboveCardsDp(cls: LayoutClass): Int = if (cls == LayoutClass.LARGE) 44 else 24
   fun belowCardsDp(cls: LayoutClass): Int = if (cls == LayoutClass.COMPACT_LANDSCAPE) 16 else 24
 
+  /**
+   * How strongly the edge says that there is more below, 0 to 1: gone at the end, and fading out over the last [stripPx]
+   * before it. The shade lies in the space under the cards ([belowCardsDp]), where scrolling cards run on, so it covers
+   * nothing that could be seen without it.
+   */
+  fun moreBelow(scrolledPx: Int, endPx: Int, stripPx: Float): Float =
+      if (stripPx <= 0f) 0f else ((endPx - scrolledPx) / stripPx).coerceIn(0f, 1f)
+
   /** The font size, the line height that goes with it, and how many lines the text may take. */
   data class Type(val sp: Int, val lineSp: Int, val maxLines: Int)
 

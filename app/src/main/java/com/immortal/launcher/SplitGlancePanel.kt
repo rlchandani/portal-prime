@@ -28,7 +28,8 @@ import java.util.TimeZone
  * Split glance (StandBy-style) information panel: the Hearthpane wordmark in the photo's accent,
  * large light numerals, a serif date, then weather and the next event. It sits beside the photo
  * card (below it in portrait) and redraws only at the minute, when the weather or agenda
- * changes, or when the accent cross-fades with a new photo.
+ * changes, or when the accent cross-fades with a new photo. While a timer counts down, its line
+ * under the date changes each second ([PhotoTimerWatch]).
  */
 internal class SplitGlancePanel(
     private val context: Context,
@@ -58,6 +59,12 @@ internal class SplitGlancePanel(
       super.onWindowVisibilityChanged(visibility)
       if (visibility == View.VISIBLE && hostActive) drawn?.resume() else drawn?.leave()
     }
+
+    /** Also when a parent or, for the night photo, the panel itself is hidden. */
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+      super.onVisibilityAggregated(isVisible)
+      setOnScreen(isVisible)
+    }
   }.apply {
     orientation = LinearLayout.VERTICAL
     gravity = Gravity.CENTER_VERTICAL or Gravity.START
@@ -72,6 +79,8 @@ internal class SplitGlancePanel(
   private val brand = text(13f, 600, tracking = .18f)
   private val clock = text(176f, 200, tracking = -.045f)
   private val date = serif(34f)
+  /** "Timer 8:12" under the date, gone while nothing counts down. */
+  private val timerLine = text(TIMER_DP, 500).apply { visibility = View.GONE }
   private val rule = View(context).apply { setBackgroundColor(0x24FFFFFF) }
   private val facts = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
   private val weatherColumn = column()
@@ -85,7 +94,7 @@ internal class SplitGlancePanel(
   private val weatherRange = text(17f, 400).apply { visibility = View.GONE }
   private val nextColumn = column()
   private val nextTitle = text(24f, 500).apply { ellipsize = TextUtils.TruncateAt.END }
-  private val nextTime = text(17f, 400)
+  private val nextTime = text(17f, 400).apply { ellipsize = TextUtils.TruncateAt.END }
   private var accent = HearthReadability.EMBER
   private var accentFade: ValueAnimator? = null
   /** 0 = day ink, 1 = the dark room's warm, dimmed ink (mock night veil); see [setNight]. */
@@ -94,6 +103,10 @@ internal class SplitGlancePanel(
   /** The small WEATHER / NEXT labels (filled while the views are built, so declared before them). */
   private val faintLabels = mutableListOf<TextView>()
   private var running = false
+  /** Whether the panel and all around it are visible. */
+  private var onScreen = false
+  private val timers = PhotoTimerWatch(post = { task, delay -> ui.postDelayed(task, delay) },
+      remove = { ui.removeCallbacks(it) }, stored = { TimerStore.load(context) }, show = { showTimer(it) })
   private var shownTime = ""
   private var orbitOn = true
 
@@ -104,6 +117,9 @@ internal class SplitGlancePanel(
     view.addView(wordmark)
     view.addView(clock, params(top = 14f))
     view.addView(date, params(top = 8f))
+    // As wide as the panel, so a new second draws this line again and lays nothing out.
+    view.addView(timerLine, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+        LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(TIMER_TOP_DP) })
     view.addView(rule, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxOf(1, density.toInt()))
         .apply { topMargin = dp(30f); bottomMargin = dp(22f) })
     weatherColumn.addView(label("WEATHER"))
@@ -137,12 +153,16 @@ internal class SplitGlancePanel(
     size(brand, t.brand); size(clock, t.clock); size(date, t.date)
     size(temperature, t.temperature); size(nextTitle, t.next); size(nextTime, t.nextTime)
     size(weatherRange, t.nextTime)
+    size(timerLine, TIMER_DP)
     faintLabels.forEach { size(it, t.label) }
     (ember.layoutParams as? LinearLayout.LayoutParams)?.let {
       it.width = dp(10f); it.height = dp(12f); it.marginEnd = dp(10f); ember.layoutParams = it
     }
     (clock.layoutParams as? LinearLayout.LayoutParams)?.let { it.topMargin = dp(14f); clock.layoutParams = it }
     (date.layoutParams as? LinearLayout.LayoutParams)?.let { it.topMargin = dp(8f); date.layoutParams = it }
+    (timerLine.layoutParams as? LinearLayout.LayoutParams)?.let {
+      it.topMargin = dp(TIMER_TOP_DP); timerLine.layoutParams = it
+    }
     (rule.layoutParams as? LinearLayout.LayoutParams)?.let {
       it.topMargin = dp(t.ruleTop); it.bottomMargin = dp(t.ruleBottom); rule.layoutParams = it
     }
@@ -160,6 +180,22 @@ internal class SplitGlancePanel(
     view.visibility = View.VISIBLE
     drawn = FeatureEvidence.shared.open(::lookAtPanel).also { if (hostActive) it.resume() }
     tick.run()
+    watchTimers()
+  }
+
+  private fun setOnScreen(visible: Boolean) {
+    onScreen = visible
+    watchTimers()
+  }
+
+  private fun watchTimers() = timers.setActive(running && hostActive && onScreen)
+
+  private fun showTimer(line: PhotoTimerLine?) {
+    val visibility = if (line == null) View.GONE else View.VISIBLE
+    if (timerLine.visibility != visibility) timerLine.visibility = visibility
+    if (line == null) return
+    val text = "Timer ${line.time}"
+    if (timerLine.text.toString() != text) timerLine.text = text
   }
 
   /**
@@ -172,16 +208,18 @@ internal class SplitGlancePanel(
     else -> DrawnFace(FeatureEvidence.SPLIT, highLow = DrawnViews.text(weatherRange))
   }
 
-  /** Whether this panel is the one on screen. Only [drawn] follows it: nothing shown changes. */
+  /** Whether this panel is the one on screen. [drawn] and the wait for the timer's next second follow it. */
   fun setHostActive(active: Boolean) {
     hostActive = active
     if (active) drawn?.resume() else drawn?.leave()
+    watchTimers()
   }
 
   fun stop() {
     drawn?.leave()
     drawn = null
     running = false
+    watchTimers()
     ui.removeCallbacks(tick)
     accentFade?.cancel()
   }
@@ -224,7 +262,7 @@ internal class SplitGlancePanel(
 
   private fun applyInk() {
     val m = nightMix
-    listOf(clock, temperature, nextTitle).forEach { it.setTextColor(HearthReadability.lerpArgb(INK, NIGHT_INK, m)) }
+    listOf(clock, timerLine, temperature, nextTitle).forEach { it.setTextColor(HearthReadability.lerpArgb(INK, NIGHT_INK, m)) }
     date.setTextColor(HearthReadability.lerpArgb(SUB, NIGHT_SUB, m))
     listOf(nextTime, weatherRange).forEach { it.setTextColor(HearthReadability.lerpArgb(FAINT, NIGHT_FAINT, m)) }
     faintLabels.forEach { it.setTextColor(HearthReadability.lerpArgb(FAINT, NIGHT_FAINT, m)) }
@@ -347,6 +385,9 @@ internal class SplitGlancePanel(
     private val NIGHT_SUB = nightInk(0xC5F3D0AC.toInt())
     private val NIGHT_FAINT = nightInk(0x7EF3D0AC.toInt())
     private const val NIGHT_MARK_ALPHA = .58f
+    /** Fits under the date in the lowest panel, the upright Mini's, with everything else shown. */
+    private const val TIMER_DP = 28f
+    private const val TIMER_TOP_DP = 8f
 
     /** [argb] under the night veil (warm multiply and dim), alpha kept. */
     fun nightInk(argb: Int): Int {

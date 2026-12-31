@@ -65,8 +65,11 @@ class HearthpaneToolProvider : ContentProvider() {
 
   override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
     val ctx = context ?: return null
-    // Binder thread: Calling and Reminders state come from deferred startup steps.
-    DeferredStartup.ensureStarted()
+    // Binder thread: Calling and Reminders state come from deferred startup steps. That wait counts against Jarvis's timeout.
+    return ToolCallClock.provider.timed(prepare = { DeferredStartup.ensureStarted() }) { answer(ctx, method, arg, extras) }
+  }
+
+  private fun answer(ctx: android.content.Context, method: String, arg: String?, extras: Bundle?): Bundle? {
     val uidPackages = ctx.packageManager.getPackagesForUid(Binder.getCallingUid())?.toList().orEmpty()
     if (method !in METHODS || !allowedCaller(uidPackages)) {
       Log.w(TAG, "refused call $method from $uidPackages")

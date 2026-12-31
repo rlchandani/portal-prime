@@ -12,6 +12,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,8 +27,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -77,8 +80,7 @@ internal fun RoutineTakeover(screen: RoutineScreen, kids: List<RoutineKid>, nowM
         if (upright) screen.chime?.let { ChimeBubble(it, screen.quiet, Modifier) }
       }
       Spacer(Modifier.height(RoutineTakeoverLayout.aboveCardsDp(cls).dp))
-      CardGrid(r, ticked, screen.lastTick, cls, Modifier.weight(1f)) { onTick(it, kid) }
-      Spacer(Modifier.height(RoutineTakeoverLayout.belowCardsDp(cls).dp))
+      CardGrid(r, kid, ticked, screen.lastTick, cls, Modifier.weight(1f)) { onTick(it, kid) }
       Footer(r, ticked, screen.preview, upright, hint, onHoldClose, onEndPreview) { hint = it }
     }
     // Upright there is no room beside the close button: the hint floats above it, so neither it nor the cards move.
@@ -224,18 +226,26 @@ private fun TimeBar(line: RoutineRunLogic.TimeLine, upright: Boolean) {
   }
 }
 
+/** Every child's cards open at the top, wherever the child before scrolled to. */
 @Composable
-private fun CardGrid(r: Routine, ticked: List<String>, lastTick: String?, cls: LayoutClass, modifier: Modifier, onTick: (String) -> Unit) {
+internal fun rememberCardScroll(routine: String, kid: String): ScrollState = key(routine, kid) { rememberScrollState() }
+
+/** The cards, and the space between them and the footer: cards that scroll run on into it under a shade. */
+@Composable
+private fun CardGrid(r: Routine, kid: String, ticked: List<String>, lastTick: String?, cls: LayoutClass, modifier: Modifier,
+    onTick: (String) -> Unit) {
   BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
     val labels = r.cards.map { it.label }
     val glass = rememberGlass()
     val width = maxWidth.value
-    val height = maxHeight.value
+    val strip = RoutineTakeoverLayout.belowCardsDp(cls).dp
+    val height = (maxHeight - strip).value
     val grid = remember(cls, width, height, labels, glass) { RoutineTakeoverLayout.grid(cls, width, height, labels, glass) }
-    val scroll = rememberScrollState()
+    val scroll = rememberCardScroll(r.id, kid)
     val gap = RoutineTakeoverLayout.GRID_GAP_DP.dp
     // One or two cards stay card-sized in the middle instead of stretching across the room.
-    Column(Modifier.width(grid.widthDp.dp).then(if (grid.scrolls) Modifier.verticalScroll(scroll) else Modifier.fillMaxHeight()),
+    Column(Modifier.width(grid.widthDp.dp).then(if (grid.scrolls) Modifier.verticalScroll(scroll) else Modifier.fillMaxHeight())
+        .padding(bottom = strip),
         verticalArrangement = Arrangement.spacedBy(gap)) {
       r.cards.chunked(grid.columns).forEach { row ->
         Row(Modifier.fillMaxWidth().then(if (grid.scrolls) Modifier.height(grid.cardHeightDp.dp) else Modifier.weight(1f)),
@@ -245,8 +255,13 @@ private fun CardGrid(r: Routine, ticked: List<String>, lastTick: String?, cls: L
         }
       }
     }
+    if (grid.scrolls) Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(strip).drawBehind {
+      drawRect(MORE_BELOW, alpha = RoutineTakeoverLayout.moreBelow(scroll.value, scroll.maxValue, size.height))
+    })
   }
 }
+
+private val MORE_BELOW = Brush.verticalGradient(listOf(RoutineColors.Bg.copy(alpha = 0f), RoutineColors.Bg))
 
 @Composable
 private fun PictureCard(c: RoutineCard, done: Boolean, fresh: Boolean, grid: RoutineTakeoverLayout.Grid, modifier: Modifier, onTap: () -> Unit) {

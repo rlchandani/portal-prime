@@ -1134,9 +1134,9 @@ class FaceRenderer(
   }
 
   /**
-   * Shared countdown timer: show "M:SS" while running, the alarm banner while ringing. A household timer
-   * ([SharedTimers]) counts down here too; its "Timer done" card is an overlay. The stored timer is read when it was
-   * changed, and once a minute in case that went unheard.
+   * Shared countdown timer ([PhotoTimerLine]): show "M:SS" or "H:MM:SS" while running, the alarm banner while
+   * ringing. A household timer ([SharedTimers]) counts down here too; its "Timer done" card is an overlay. The stored
+   * timer is read when it was changed, and once a minute in case that went unheard.
    */
   private fun showTimer(now: Date, minute: Long) {
     if (timerStale || minute != timerMinute) {
@@ -1144,14 +1144,9 @@ class FaceRenderer(
       timerMinute = minute
       timer = TimerStore.load(context)
     }
-    val shared = SharedTimers.timers.value
-    val sharedRemaining = if (shared.isEmpty()) 0L else SharedTimerMerge.display(shared, now.time)
-        .firstOrNull { it.state == SharedTimerState.RUNNING }?.remaining(now.time) ?: 0L
-    val timerRemaining = timer.remaining(now.time).takeIf { it > 0L } ?: sharedRemaining
-    if (timerRemaining > 0L && !timer.ringing) {
-      val tm = (timerRemaining / 60_000).toInt()
-      val ts = ((timerRemaining / 1000) % 60).toInt()
-      timerView?.setMetadataText("⏱ %d:%02d".format(tm, ts))
+    val line = PhotoTimerLine.of(timer, SharedTimers.timers.value, now.time)
+    if (line != null) {
+      timerView?.setMetadataText("⏱ ${line.time}")
       timerView?.visibility = View.VISIBLE
     } else {
       timerView?.visibility = View.GONE

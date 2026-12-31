@@ -1,6 +1,6 @@
 {
-  "versionCode": 402,
-  "versionName": "1.409",
+  "versionCode": 403,
+  "versionName": "1.410",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "\"Tap to delete\" on a video message forgets the first tap after a few seconds. After a call, the page really closes in 5 seconds. Turning the Portal keeps what you were typing. A list with the same entry twice no longer closes the app."
+  "notes": "The screensaver's calendar says which day it means. A running timer shows in split screen too. Search finds apps when words are in another order. Music comes back by itself when Wi-Fi does. Jarvis says which rooms didn't get an announcement."
 }

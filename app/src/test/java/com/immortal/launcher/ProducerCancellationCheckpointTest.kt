@@ -10,6 +10,7 @@ package com.immortal.launcher
 import android.content.Context
 import android.content.SharedPreferences
 import java.util.concurrent.CancellationException
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -102,7 +103,7 @@ class ProducerCancellationCheckpointTest {
   @Test
   fun `default callbacks retain empty input behavior without configuration`() {
     val context = mock(Context::class.java)
-    assertTrue(OptionsScanner.scan(context, emptyList(), "call", 0.2, 0.3, 30).isEmpty())
+    assertEquals(OptionsScanner.Answer.Hits(emptyList()), OptionsScanner.scan(context, emptyList(), "call", 0.2, 0.3, 30))
     assertTrue(HaClient.fetchStates(context, emptyList()).isEmpty())
   }
 }

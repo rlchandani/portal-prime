@@ -30,10 +30,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -47,6 +52,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -70,9 +76,14 @@ internal fun MusicV3SearchPane(
     onFocus: (Boolean) -> Unit = {},
     autoFocus: Boolean = false,
 ) {
-  val run = { q: String -> if (MusicV3Rules.canSubmit(q, state.remaining, state.recent)) onSubmit(q) }
+  val submit = { q: String ->
+    MusicV3SearchSent.shared.at = NetworkReturns.count.value
+    onSubmit(q)
+  }
+  val run = { q: String -> if (MusicV3Rules.canSubmit(q, state.remaining, state.recent)) submit(q) }
+  RepeatWhenOnline(state, submit)
   Column(Modifier.fillMaxSize()) {
-    SearchField(state, onQuery, onSubmit, onFocus, autoFocus)
+    SearchField(state, onQuery, submit, onFocus, autoFocus)
     state.hint?.let { Hint(it) }
     if (state.resting) RestingNotice()
     Box(Modifier.weight(1f).padding(top = 12.dp)) {
@@ -85,13 +96,26 @@ internal fun MusicV3SearchPane(
   }
 }
 
+/** "Search comes back as soon as it reconnects": see [MusicV3Comeback.repeatSearch]. */
+@Composable
+private fun RepeatWhenOnline(state: MusicV3SearchState, onSubmit: (String) -> Unit) {
+  val context = LocalContext.current.applicationContext
+  val shown by rememberUpdatedState(state)
+  val submit by rememberUpdatedState(onSubmit)
+  LaunchedEffect(Unit) {
+    MusicV3Comeback.repeatSearch(snapshotFlow { shown }, MusicV3SearchSent.shared, NetworkReturns.count,
+        { HomeConnectivity.isConnected(context) }) { submit(it) }
+  }
+}
+
 @Composable
 private fun SearchBody(state: MusicV3SearchState, onSubmit: (String) -> Unit, actions: MusicV3Actions) {
+  val again: (() -> Unit)? = state.submitted
+      ?.takeIf { MusicV3Rules.canSubmit(it, state.remaining, state.recent) }?.let { q -> { onSubmit(q) } }
   when (val outcome = state.outcome) {
-    MusicV3SearchOutcome.Offline -> MusicV3Empty("wifi", MusicV3Message("This Portal is offline",
-        "Search and playback come back as soon as it reconnects."))
+    MusicV3SearchOutcome.Offline -> SearchNotReached(again)
     MusicV3SearchOutcome.Failed -> MusicV3Empty("info", MusicV3Message("YouTube didn't answer",
-        "Try again in a minute."))
+        "Try again in a minute."), action = again?.let { "Try again" to it })
     is MusicV3SearchOutcome.NoResults -> MusicV3Empty("search", MusicV3Message("No songs found for “${outcome.query}”",
         "Try fewer words, or just the artist's name."))
     is MusicV3SearchOutcome.Searching -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -104,6 +128,21 @@ private fun SearchBody(state: MusicV3SearchState, onSubmit: (String) -> Unit, ac
     }
     MusicV3SearchOutcome.Idle -> MusicV3RecentChips(state.recent, onSubmit)
   }
+}
+
+private val SEARCH_OFFLINE = MusicV3Message("This Portal is offline", "Search and playback come back as soon as it reconnects.")
+
+/** YouTube wasn't reached: offline without a network; with one, a button, as no return of the network may ever come. */
+@Composable
+private fun SearchNotReached(onAgain: (() -> Unit)?) {
+  val context = LocalContext.current.applicationContext
+  val returns by NetworkReturns.count.collectAsState()
+  var taps by remember { mutableIntStateOf(0) }
+  // Null for the moment of the first look, so that the wrong sentence doesn't flash.
+  val network by produceState<Boolean?>(null, returns, taps) { value = MusicV3Comeback.hasNetwork(context) }
+  val message = MusicV3Comeback.notReached(network ?: return, SEARCH_OFFLINE)
+  if (message == SEARCH_OFFLINE) MusicV3Empty("wifi", message)
+  else MusicV3Empty("info", message, action = onAgain?.let { again -> "Try again" to { taps++; again() } })
 }
 
 /**
