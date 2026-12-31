@@ -201,6 +201,34 @@ class HearthpaneAnnounceTest {
     assertEquals(3, sent.size)
   }
 
+  @Test fun aWaitCutShortSaysItCannotTellYet() {
+    elapsed = 4_499
+    answers = mapOf("of" to DinnerStatus.SENDING)
+    val one = call("message" to "hi", "room" to "Office")
+    assertTrue(one.getBoolean("ok"))
+    assertFalse(one.getBoolean("delivered"))
+    assertEquals("Sent, but I can't tell yet whether the Office got it.", one.getString("message"))
+    val some = call("message" to "hi")
+    assertFalse(some.getBoolean("delivered"))
+    assertEquals("Shown in the Living Area and the Kitchen. I can't tell yet whether the Office got it.", some.getString("message"))
+    answers = listOf("lr", "kt", "of").associateWith { DinnerStatus.SENDING }
+    assertEquals("Sent, but I can't tell yet whether the Living Area, the Kitchen and the Office got it.",
+        call("message" to "hi").getString("message"))
+    now = 30L * 24 * 60 * 60 * 1000 // every room unheard of for a week, so none is named
+    val none = call("message" to "hi")
+    assertTrue(none.getBoolean("ok"))
+    assertFalse(none.getBoolean("delivered"))
+    assertEquals("Sent, but I can't tell yet which rooms got it.", none.getString("message"))
+  }
+
+  @Test fun aWaitAsLongAsTheAnswerWindowStillSaysDidNotAnswer() {
+    answers = mapOf("of" to DinnerStatus.SENDING)
+    for (e in listOf(0L, 4_500 - DinnerCall.ANSWER_WINDOW_MS)) {
+      elapsed = e
+      assertEquals("Sent, but the Office didn't answer.", call("message" to "hi", "room" to "Office").getString("message"))
+    }
+  }
+
   @Test fun theCallsClockIncludesTheWaitForTheLauncherToStart() {
     var nanos = 7_000_000_000L
     val clock = ToolCallClock { nanos }
