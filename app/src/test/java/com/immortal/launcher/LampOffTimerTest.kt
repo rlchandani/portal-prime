@@ -8,6 +8,7 @@ package com.immortal.launcher
 
 import android.content.Context
 import android.media.AudioManager
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -219,6 +220,23 @@ class LampOffTimerTest {
     pass(120 * minute)
     assertEquals("out once more, and it stays out", listOf("sleep", "lit", "sleep"), effects)
     assertEquals(LampOffTimer.LOWEST, level(), 0f)
+  }
+
+  @Test fun aRingingTimerComesFirstWithoutItsCard() {
+    val context = Mockito.mock(Context::class.java)
+    fun comesFirst() = LampOffGuard.somethingFirst(context, card = { false })
+    @Suppress("UNCHECKED_CAST")
+    val timers = SharedTimers::class.java.getDeclaredField("mutable").apply { isAccessible = true }
+        .get(null) as MutableStateFlow<List<SharedTimer>>
+    val before = timers.value
+    fun timer(state: SharedTimerState) = SharedTimer(id = "tea", name = "Tea", room = "Kitchen", origin = "here",
+        durationMs = minute, endAtMs = 0L, remainingMs = 0L, state = state, seq = 1L, by = "here", changedAtMs = 1_000L)
+    try {
+      for (state in SharedTimerState.values()) {
+        timers.value = listOf(timer(state))
+        assertEquals("$state", state == SharedTimerState.RINGING, comesFirst())
+      }
+    } finally { timers.value = before }
   }
 
   @Test fun somethingThatStartsInTheLastMomentStillComesFirst() {

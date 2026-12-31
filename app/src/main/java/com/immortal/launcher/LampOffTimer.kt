@@ -183,7 +183,11 @@ internal class LampOff(
 internal object LampOffGuard {
   /** [card]: something of the household's is drawn over the lamp without taking its place. */
   fun somethingFirst(context: Context, card: () -> Boolean = { RoomLookCover.household.showing() }): Boolean =
-      ScreenOwner.ownsScreen() || CallInProgress.id != null || RoutineScheduler.inCall(context) || inMetaHome() || card()
+      ScreenOwner.ownsScreen() || CallInProgress.id != null || RoutineScheduler.inCall(context) || inMetaHome() ||
+          timerRings() || card()
+
+  /** Its card needs the accessibility service; the sound doesn't. */
+  private fun timerRings(): Boolean = SharedTimers.timers.value.any { it.state == SharedTimerState.RINGING }
 
   /** Meta's own calls don't all set the audio mode; an old handoff, or one to another app, is no call. */
   private fun inMetaHome(): Boolean = DreamPolicy.inStockHandoff && DreamPolicy.portalHomeHandoff &&
