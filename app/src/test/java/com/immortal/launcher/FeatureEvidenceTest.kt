@@ -345,6 +345,7 @@ class FeatureEvidenceTest {
     set("weatherRange") { label("range") }
     set("ui") { Mockito.mock(Handler::class.java) }
     set("tick") { Mockito.mock(it) }
+    set("timers") { Mockito.mock(it) }
     Mockito.mockStatic(SystemClock::class.java).use {
       try { test(panel) } finally {
         panel.stop()
