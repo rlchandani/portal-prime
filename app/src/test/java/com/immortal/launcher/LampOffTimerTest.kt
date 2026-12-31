@@ -32,7 +32,7 @@ class LampOffTimerTest {
   @Before @After fun nothingElseIsOn() {
     AlarmRinging.dismissForTest()
     WakeLightState.ended()
-    CriticalTakeover.up = false
+    CriticalTakeover.set(null, false)
     RoutineScreenState.running = false
     CallInProgress.follow(CallState())
   }
@@ -281,9 +281,9 @@ class LampOffTimerTest {
     WakeLightState.started(20, chime = false)
     assertTrue("sunrise", comesFirst())
     WakeLightState.ended()
-    CriticalTakeover.up = true
+    CriticalTakeover.set(null, true)
     assertTrue("alert", comesFirst())
-    CriticalTakeover.up = false
+    CriticalTakeover.set(null, false)
     RoutineScreenState.running = true
     assertTrue("routine", comesFirst())
     RoutineScreenState.running = false
