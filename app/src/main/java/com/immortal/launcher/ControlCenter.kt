@@ -91,6 +91,10 @@ internal object ControlCenter {
   fun runScene(context: Context, scene: CcEntity, confirmed: Boolean = false, asked: String? = null): Boolean =
       engine(context).runScene(scene, confirmed, asked)
 
+  /** Keeps [yes] ([CcPolicy.yesTo]) from the phone, the Home Assistant page or Home's card, by the same check as one given here. */
+  fun agreed(context: Context, yes: String) =
+      if (CcUnclear.isYes(yes)) engine(context).remember(yes) else ControlCenterConfig.markSceneSeen(context, yes)
+
   fun clearSceneRun(context: Context) = engine(context).clearSceneRun()
 
   /**

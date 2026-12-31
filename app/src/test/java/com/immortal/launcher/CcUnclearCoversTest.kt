@@ -268,6 +268,9 @@ class CcUnclearCoversTest {
     r.reply("config/entity_registry/list", JSONArray("""[{"entity_id":"light.kitchen"},{"entity_id":"cover.back","hidden_by":"user"}]"""))
     r.reply("config/entity_registry/get_entries", JSONObject("""{"cover.back":{"device_class":"door","original_device_class":null}}"""))
     assertEquals(setOf("unclear:scene.x=cover.porch"), r.host.scenes)
+    r.engine.remember("unclear:scene.x=cover.back")
+    r.sched.runDue()
+    assertEquals("nor does it come back", setOf("unclear:scene.x=cover.porch"), r.host.scenes)
   }
 
   @Test fun `the page deletes it too, from the stored answers`() {
@@ -279,11 +282,31 @@ class CcUnclearCoversTest {
       HaDashboardGuard.decide(HaDashboardSession.Action.Tap(h.areas[0].details[0]), h, HaDashboardGuard.Rules(full, ControlCenterConfig.scenesSeen(c)))
     }
     ControlCenterConfig.markSceneSeen(c, "scene.evening")
-    rememberYes(c, (tap(null) as HaDashboardGuard.Verdict.Ask).question.action)
+    rememberYes(c, (tap(null) as HaDashboardGuard.Verdict.Ask).question.action, keep(c))
     assertTrue(tap(null) is HaDashboardGuard.Verdict.Send)
     assertTrue(tap("garage") is HaDashboardGuard.Verdict.Ask)
     assertTrue("the class went missing", tap(null) is HaDashboardGuard.Verdict.Ask)
     assertEquals(setOf("scene.evening"), ControlCenterConfig.scenesSeen(c))
+  }
+
+  private fun keep(c: android.content.Context): (String) -> Unit = { ControlCenterConfig.markSceneSeen(c, it) }
+
+  @Test fun `a yes from the page, the card or the phone goes by what the engine knows by now`() {
+    val key = requireNotNull(yes(moves[0]))
+    val r = rig(full)
+    fun stored(yes: String): Boolean { r.engine.remember(yes); r.sched.runDue(); return yes in r.host.scenes }
+    r.event("subscribe_entities", JSONObject().put("c", JSONObject().put(porch.id, JSONObject().put("+", JSONObject().put("a", JSONObject().put("device_class", "garage"))))))
+    assertNull("the screen doesn't have it yet", r.state.entity(porch.id)!!.deviceClass)
+    assertFalse("what the engine deleted doesn't come back", stored(key))
+    assertTrue(stored("unclear:scene.x=cover.side"))
+    assertTrue("nothing about a cover", stored("scene.evening"))
+    r.event("subscribe_entities", JSONObject().put("c", JSONObject().put(porch.id, JSONObject().put("-", JSONObject().put("a", JSONArray(listOf("device_class")))))))
+    assertTrue("asked again, it counts", stored(key))
+    val c = PrefsPortal().context
+    val passed = ArrayList<String>()
+    rememberYes(c, HaDashboardSession.Action.Tap(haDetail(all.id, state = "closed"), yes = key)) { passed += it }
+    assertEquals(listOf(key), passed)
+    assertEquals("nothing is stored beside the check", emptySet<String>(), ControlCenterConfig.scenesSeen(c))
   }
 
   @Test fun `the engine sends nothing for a child while the garage is hidden`() {
@@ -302,10 +325,10 @@ class CcUnclearCoversTest {
     val key = requireNotNull(yes(all))
     val tap = HaDashboardSession.Action.Tap(haDetail(all.id, state = "closed"), yes = key)
     ControlCenterConfig.setPortalMode(c, ControlCenterConfig.MODE_KIDS)
-    rememberYes(c, tap)
+    rememberYes(c, tap, keep(c))
     assertEquals("not a child's", emptySet<String>(), ControlCenterConfig.scenesSeen(c))
     ControlCenterConfig.setPortalMode(c, ControlCenterConfig.MODE_FULL)
-    rememberYes(c, tap)
+    rememberYes(c, tap, keep(c))
     assertEquals(Ask.NONE, ask(all, ControlCenterConfig.scenesSeen(c)))
     rememberYes(c, HaDashboardSession.Action.Tap(haDetail("light.a")))
     assertEquals(setOf(key), ControlCenterConfig.scenesSeen(c))

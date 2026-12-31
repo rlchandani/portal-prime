@@ -105,7 +105,7 @@ internal object CcRemoteRoute : RemoteFeatureRoutes.CallerRoute {
       return RemoteFeatureRoutes.json(403, RemoteFeatureRoutes.error("refused").put("reason", it))
     }
     if (!s.settings.kids && (confirmed || intent.call.domain == "scene"))
-      CcPolicy.yesTo(intent.entity, intent.call, s.sceneMembers)?.let { ControlCenterConfig.markSceneSeen(context, it) }
+      CcPolicy.yesTo(intent.entity, intent.call, s.sceneMembers)?.let { ControlCenter.agreed(context, it) }
     return send(context, intent.call)
   }
 

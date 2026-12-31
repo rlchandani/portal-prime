@@ -89,10 +89,10 @@ private fun CcEngine.askedOther(s: CcUiState, e: CcEntity?, asked: String?): Boo
   return true
 }
 
-/** A yes to unclear covers counts only if none has shown since that it is a door: the screen may be a moment behind. */
-private fun CcEngine.remember(yes: String) {
+/** A yes to unclear covers counts only if none has shown since that it is a door: whoever asked may be a moment behind. */
+internal fun CcEngine.remember(yes: String) {
   if (!CcUnclear.isYes(yes)) host.markSceneSeen(yes)
-  else post { if (CcUnclear.without(setOf(yes), CcUnclear.doors(live.raw.values)).isNotEmpty()) host.markSceneSeen(yes) }
+  else post { if (CcUnclear.without(setOf(yes), CcUnclear.doors(live.raw.values + registryCovers())).isNotEmpty()) host.markSceneSeen(yes) }
 }
 
 internal fun CcEngine.clearSceneRun() = post { ui = ui.copy(sceneRun = null); publish() }

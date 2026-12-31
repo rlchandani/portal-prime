@@ -94,6 +94,10 @@ private fun CcEngine.requestClasses(ws: CcSocket, p: CcProtocol, ents: JSONArray
   if (ids.isEmpty()) parts = parts + (CcProtocol.Kind.CLASSES to null) else ws.send(p.classes(ids).text)
 }
 
+/** The covers of the registry with their class, the hidden ones too, which never come with the states. */
+internal fun CcEngine.registryCovers(): List<CcEntity> =
+    ui.registry?.covers.orEmpty().map { CcEntity(it, "", mapOf("device_class" to ui.registry?.classOf(it))) }
+
 private fun CcEngine.registryReady(ws: CcSocket, p: CcProtocol) {
   val floors = CcRegistryParser.floors(parts[CcProtocol.Kind.FLOORS] as? JSONArray)
   val areas = CcRegistryParser.areas(parts[CcProtocol.Kind.AREAS] as? JSONArray)
@@ -104,7 +108,7 @@ private fun CcEngine.registryReady(ws: CcSocket, p: CcProtocol) {
   ui = ui.copy(registry = if (ents == null) null
       else CcRegistryParser.registry(floors, areas, devices, ents)
           .copy(fetchedClass = classes, tesla = CcTeslaRegistry.parse(deviceList, ents)))
-  forgetDoors(ui.registry?.covers.orEmpty().map { CcEntity(it, "", mapOf("device_class" to ui.registry?.classOf(it))) })
+  forgetDoors(registryCovers())
   log.i("control center registry: ${floors.size} floors, ${areas.size} areas, ${ui.registry?.entities?.size ?: 0} entities, " +
       "${classes.size} sensor classes")
   setPhase(ui.connection.phase, "Loading devices")

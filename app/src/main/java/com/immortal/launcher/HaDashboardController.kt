@@ -208,11 +208,11 @@ internal fun forgetDoors(app: Context, house: HaDashboardApi.House) =
     ControlCenterConfig.forgetYes(app, CcUnclear.doors((house.members + house.areas.flatMap { it.details }).map(HaDashboardGuard::entity)))
 
 /** The household said yes to [action], on the Home Assistant page or on Home's card. In kids mode nothing is remembered. */
-internal fun rememberYes(app: Context, action: HaDashboardSession.Action) {
+internal fun rememberYes(app: Context, action: HaDashboardSession.Action, keep: (String) -> Unit = { ControlCenter.agreed(app, it) }) {
   if (ControlCenterConfig.load(app).kids) return
   when (action) {
     is HaDashboardSession.Action.Tap -> action.yes
     is HaDashboardSession.Action.Scene -> action.yes ?: if (HaDashboardGuard.approves(action)) CcPolicy.unlisted(action.id) else action.id.takeIf { action.members != null }
     else -> null
-  }?.let { ControlCenterConfig.markSceneSeen(app, it) }
+  }?.let(keep)
 }
