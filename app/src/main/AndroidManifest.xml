@@ -241,6 +241,7 @@
         <!-- Who's there?: person detail and the on-Portal enrolment (camera only after Start). -->
         <activity
             android:name=".WhosTherePersonActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="false"
             android:label="Person"
             android:theme="@style/Theme.SampleApp.Navigation" />
@@ -269,6 +270,7 @@
         <!-- "Crypto": tracked-coin editor for the crypto price home widget. -->
         <activity
             android:name=".CryptoSettingsActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="false"
             android:label="Crypto"
             android:theme="@style/Theme.SampleApp.Navigation" />
@@ -284,6 +286,7 @@
         <!-- "To-Do": checklist editor for the local to-do home widget. -->
         <activity
             android:name=".TodoSettingsActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="false"
             android:label="To-Do"
             android:theme="@style/Theme.SampleApp.Navigation" />
@@ -291,6 +294,7 @@
         <!-- "News": RSS/Atom feed editor for the news headlines home widget. -->
         <activity
             android:name=".NewsSettingsActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="false"
             android:label="News"
             android:theme="@style/Theme.SampleApp.Navigation" />
@@ -298,6 +302,7 @@
         <!-- "Stocks": Alpaca credentials + ticker editor for the stocks home widget. -->
         <activity
             android:name=".StocksSettingsActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="false"
             android:label="Stocks"
             android:theme="@style/Theme.SampleApp.Navigation" />
@@ -305,6 +310,7 @@
         <!-- "Options": Alpaca credentials + scanner config for the options home widget. -->
         <activity
             android:name=".OptionsSettingsActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="false"
             android:label="Options"
             android:theme="@style/Theme.SampleApp.Navigation" />
@@ -463,6 +469,7 @@
         <!-- Settings → Guest card: Wi-Fi network, password and house basics. -->
         <activity
             android:name=".GuestSettingsActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="false"
             android:label="Guest card"
             android:windowSoftInputMode="adjustResize"
