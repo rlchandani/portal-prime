@@ -106,10 +106,12 @@ internal object CcHomeRoute {
     val e = item.entity
     val c = item.call
     val name = e.name
+    val drives = CcPolicy.plainOpening(e)
     return when {
       c.domain == "lock" -> "Unlocking ${the(name)}"
       c.domain == "cover" -> "${if (c.service == "close_cover") "Closing" else "Opening"} ${the(name)}"
-      c.domain == "valve" || c.domain == "switch" -> if (c.service == "close_valve" || c.service == "turn_off") "Shutting off the water" else "Turning the water back on"
+      c.domain == "valve" || drives == CcKind.VALVE -> if (c.service == "close_valve" || c.service == "turn_off") "Shutting off the water" else "Turning the water back on"
+      drives != null -> "Turning ${if (c.service == "turn_off") "off" else "on"} ${the(name)}"
       c.domain == "alarm_control_panel" -> if (c.service == "alarm_disarm") "Disarming the alarm" else "Arming the alarm"
       c.domain == "scene" || c.domain == "script" -> "Running $name"
       else -> c.label.ifBlank { name }

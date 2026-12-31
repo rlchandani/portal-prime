@@ -41,9 +41,12 @@ internal object CcModalLogic {
     return if (other == 0) lines else lines + CcCheckLine("sparkle", "Sets ${count(other, "other device", "other devices")}")
   }
 
-  /** A moving house door is a door here, not a blind. */
-  private fun memberKind(e: CcEntity): CcKind =
-      CcKind.of(e).let { if (it == CcKind.COVER && CcPolicy.houseOpening(e)) CcKind.DOOR else it }
+  /** A moving house door is a door here, not a blind, and so is a switch that drives one. */
+  private fun memberKind(e: CcEntity): CcKind = when (CcPolicy.plainOpening(e)) {
+    CcKind.GARAGE -> CcKind.DOOR
+    CcKind.LOCK -> CcKind.LOCK
+    else -> CcKind.of(e).let { if (it == CcKind.COVER && CcPolicy.houseOpening(e)) CcKind.DOOR else it }
+  }
 
   /** The line under a scene's name: one that touches a lock, a door or the alarm asks every time. */
   fun sceneBody(scene: CcEntity, entities: Map<String, CcEntity>): String =
@@ -52,16 +55,19 @@ internal object CcModalLogic {
 
   /** The question before [call] moves [e]: a garage keeps its own words, a gate or door is asked by name. */
   fun openingWords(e: CcEntity, call: CcCall, camera: Boolean): CcOpeningWords {
+    val look = if (camera) "Here's the camera. " else ""
+    val noCamera = "No camera beside it in Home Assistant"
+    if (CcPolicy.plain(e.id)) return CcPhonePolicy.plain(e, call, CcKind.GARAGE)
+        .let { (title, body, confirm) -> CcOpeningWords(title, look + body, confirm, e.name, noCamera) }
     val closing = call.service == "close_cover"
     val verb = if (closing) "Close" else "Open"
     if (e.deviceClass == "garage") return CcOpeningWords("$verb the garage door?",
         if (closing) "Here's the garage camera — make sure the doorway is clear. Stop is always one tap away."
         else "Here's the garage camera. It will stay open until someone closes it.",
         "$verb garage", "Garage", "No garage camera in Home Assistant")
-    val look = if (camera) "Here's the camera. " else ""
     return CcOpeningWords("$verb ${e.name}?",
         look + if (closing) "Make sure the doorway is clear. Stop is always one tap away." else "It will stay open until someone closes it.",
-        verb, e.name, "No camera beside it in Home Assistant")
+        verb, e.name, noCamera)
   }
 
   /** "Living room, Kitchen and 2 more". */

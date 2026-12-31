@@ -26,7 +26,7 @@ internal object CcLastKnown {
     in CRITICAL_DOMAINS -> true
     "cover" -> CcPolicy.houseOpening(e)
     "binary_sensor" -> e.deviceClass in CcBackgroundPolicy.CRITICAL_CLASSES
-    else -> false
+    else -> CcPolicy.plainOpening(e) != null
   }
 
   /** Going to the background: [keep] (null = everything) stays live, the rest is retained as last known. */

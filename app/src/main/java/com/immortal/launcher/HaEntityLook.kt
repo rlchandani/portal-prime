@@ -117,7 +117,8 @@ object HaEntityLook {
    */
   fun tapService(d: HaDashboardApi.Detail): Service = when (d.domain) {
     "lock" -> Service("lock", if (shut(d)) "unlock" else "lock")
-    "switch" -> Service("switch", when { unknown(d) -> "toggle"; isActive(d) -> "turn_off"; else -> "turn_on" })
+    "button", "input_button" -> Service(d.domain, "press")
+    "switch", "input_boolean" -> Service(d.domain, when { unknown(d) -> "toggle"; isActive(d) -> "turn_off"; else -> "turn_on" })
     "cover" -> Service("cover", if (isActive(d)) "close_cover" else "open_cover")
     "valve" -> Service("valve", if (isActive(d)) "close_valve" else "open_valve")
     else -> Service(d.domain, "toggle")

@@ -193,7 +193,7 @@ internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOO
     if (readsFirst(tile) && last(tile) == null) return Verdict.Refuse("")
     val ids = contents(tile)
     val known = ids.orEmpty().mapNotNull { member(it, tile)?.detail }
-    val unread = ids.orEmpty().filter { isSwitch(it) && member(it, tile) == null }.toSet()
+    val unread = ids.orEmpty().filter { CcPolicy.plain(it) && member(it, tile) == null }.toSet()
     // Kids mode asks nothing; what it does about these is below.
     val r = if (rules.settings.kids) rules else rules.copy(unread = unread)
     val verdict = when {
@@ -270,13 +270,11 @@ internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOO
 
     private fun isGroup(id: String) = id.startsWith("group.")
 
-    private fun isSwitch(id: String) = id.startsWith("switch.")
-
     /** Its id alone doesn't tell a door, the water or the car, nor whether others are inside. */
-    private fun mayHide(id: String) = HaTileTruth.isCover(id) || isSwitch(id)
+    private fun mayHide(id: String) = HaTileTruth.isCover(id) || CcPolicy.plain(id)
 
     /** Nothing about these is known until they are read. */
-    private fun readsFirst(id: String) = HaTileTruth.isScene(id) || isGroup(id) || isSwitch(id) || id.startsWith("script.")
+    private fun readsFirst(id: String) = HaTileTruth.isScene(id) || isGroup(id) || CcPolicy.plain(id) || id.startsWith("script.")
 
     private fun moving(d: HaDashboardApi.Detail) = HaTileTruth.isCover(d.entityId) && d.state in MOVING
 

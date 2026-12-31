@@ -150,7 +150,7 @@ internal object CcHomeCommand {
 
   private fun valve(e: CcEntity, on: Boolean): CcCall? = when (e.domain) {
     "valve" -> if (on) CcCalls.valveOpen(e) else CcCalls.valveClose(e)
-    "switch" -> CcCalls.power(e, on)
+    "switch", "input_boolean" -> CcCalls.power(e, on)
     else -> null
   }
 
@@ -226,7 +226,7 @@ internal object CcHomeCommand {
   /** Which [CcHomeWhat] an entity is, or null for things voice doesn't drive (sensors, cameras). */
   fun kindOf(e: CcEntity): CcHomeWhat? = when (CcKind.of(e)) {
     CcKind.LIGHT -> CcHomeWhat.LIGHTS
-    CcKind.SWITCH -> if (VALVE_HINTS.any { it in e.id }) CcHomeWhat.VALVE else if (LIGHTISH.containsMatchIn(normalize(e.name))) CcHomeWhat.LIGHTS else CcHomeWhat.SWITCHES
+    CcKind.SWITCH -> if (CcPolicy.valveSwitch(e)) CcHomeWhat.VALVE else if (LIGHTISH.containsMatchIn(normalize(e.name))) CcHomeWhat.LIGHTS else CcHomeWhat.SWITCHES
     CcKind.FAN -> CcHomeWhat.FANS
     CcKind.LOCK -> CcHomeWhat.LOCKS
     CcKind.GARAGE -> CcHomeWhat.GARAGE
@@ -349,7 +349,6 @@ internal object CcHomeCommand {
   private val DOWN_HINTS = listOf("down", "ground", "main", "lower", "0")
   private val SWITCH_VERB = Regex("\\bswitch\\b(?=(\\s+\\w+){0,4}?\\s+(on|off)\\b)|\\bswitch\\s+(on|off)\\b")
   private val LIGHTISH = Regex("\\b(light|lights|lamp|lamps)\\b")
-  private val VALVE_HINTS = listOf("valve", "water_main", "main_water")
   /** Things that are one per house: "close the garage" needs no room. */
   private val HOUSE_WIDE = setOf(CcHomeWhat.GARAGE, CcHomeWhat.VALVE, CcHomeWhat.ALARM, CcHomeWhat.LOCKS)
   private val POWERED = setOf("light", "switch", "fan", "input_boolean", "media_player")

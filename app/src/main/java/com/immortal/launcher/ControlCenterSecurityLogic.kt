@@ -36,7 +36,6 @@ internal enum class CcRingTone { OFF, ARMED, ARMING, ALERT }
 /** Pure Security screen rules (unit tested): exit delay, ring state, checklist, who's home. */
 internal object CcSecurity {
   private const val MS = 1000L
-  private val VALVE_HINTS = listOf("valve", "water_main", "main_water")
 
   /** Seconds left of the exit delay, from when HA entered `arming`; 0..[delaySec]. */
   fun exitRemaining(armingSince: Long, delaySec: Int, now: Long): Int {
@@ -140,9 +139,9 @@ internal object CcSecurity {
     else CcCheck("garage", "Garage", if (open.lastChanged > 0) "Open since ${time(open.lastChanged)}" else "Open", "Open", false)
   }
 
-  /** The water main: a valve entity or a valve-like switch. */
+  /** The water main: a valve entity or a switch that drives it. */
   fun valves(all: Collection<CcEntity>): List<CcEntity> = all.filter { e ->
-    e.domain == "valve" || e.domain == "switch" && VALVE_HINTS.any { it in e.id }
+    e.domain == "valve" || CcPolicy.valveSwitch(e)
   }
 
   private fun valve(all: List<CcEntity>): CcCheck? {

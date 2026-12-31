@@ -89,7 +89,8 @@ internal object CcSheetLogic {
   }
 
   /** A camera named like a garage may stand in for [e]'s own; it doesn't show a house door somewhere else. */
-  fun garageCameraFits(e: CcEntity): Boolean = e.deviceClass != "door"
+  fun garageCameraFits(e: CcEntity): Boolean = e.deviceClass != "door" &&
+      (!CcPolicy.plain(e.id) || e.deviceClass == "garage" || "garage" in "${e.id} ${e.name}".lowercase())
 
   /** The garage camera: one in the same plan room, else a camera named like a garage. */
   fun garageCamera(s: CcUiState, e: CcEntity): String? {

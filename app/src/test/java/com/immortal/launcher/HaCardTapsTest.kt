@@ -35,7 +35,7 @@ class HaCardTapsTest {
   private val kids = asks.copy(portalMode = ControlCenterConfig.MODE_KIDS)
   private val door = "cover.back"
 
-  private fun state(id: String, raw: String, cls: String? = null, name: String = "Back door", members: List<String>? = null) =
+  private fun state(id: String, raw: String, cls: String? = null, name: String = if (CcPolicy.plain(id)) "Lamp" else "Back door", members: List<String>? = null) =
       HaClient.parseState(JSONObject().put("entity_id", id).put("state", raw)
           .put("attributes", JSONObject().put("friendly_name", name).putOpt("device_class", cls)
               .putOpt("entity_id", members?.let { JSONArray(it) })))
@@ -185,6 +185,39 @@ class HaCardTapsTest {
     card(state(water, "on"), asks.copy(askValve = false)) { c ->
       c.taps.tap(water)
       assertEquals(listOf("off"), c.sent)
+    }
+  }
+
+  @Test fun `a switch or helper that drives a door or lock asks and goes the way it said`() {
+    listOf("switch.relay" to "Garage door", "input_boolean.relay" to "Gate", "switch.front_lock" to "Relay 1").forEach { (id, name) ->
+      listOf("on" to "off", "off" to "on").forEach { (now, want) ->
+        card(state(id, now, name = name)) { c ->
+          val q = c.ask(id)
+          assertEquals("Turn $want $name?", q.title)
+          assertEquals(emptyList<String>(), c.sent)
+          c.taps.confirm(q)
+          assertEquals(listOf(want), c.sent)
+        }
+      }
+      card(state(id, "off", name = name), kids) { c ->
+        c.taps.tap(id)
+        assertNull(c.taps.question)
+        assertEquals(emptyList<String>(), c.sent)
+      }
+    }
+  }
+
+  @Test fun `a door's light is one tap, a group with a door's switch asks`() {
+    card(state("switch.garage_door_light", "off", name = "Garage light")) { c ->
+      c.taps.tap("switch.garage_door_light")
+      assertNull(c.taps.question)
+      assertEquals(listOf("on"), c.sent)
+    }
+    card(state("switch.all", "on", members = listOf("switch.a"))) { c ->
+      c.house["switch.a"] = state("switch.a", "on", name = "Garage door")
+      c.taps.tap("switch.all")
+      assertEquals("This also opens or closes Garage door.", c.taps.question?.text)
+      assertEquals(emptyList<String>(), c.sent)
     }
   }
 

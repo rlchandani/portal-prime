@@ -9,6 +9,7 @@ package com.immortal.launcher
 
 import com.immortal.launcher.HaDashboardGuard.Verdict
 import com.immortal.launcher.HaDashboardSession.Action
+import com.immortal.launcher.HaEntityLook.Service
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -158,6 +159,27 @@ class HaDashboardGuardTest {
     assertEquals("Turn off everything in Cellar?", asked.title)
     assertEquals("That includes Water.", asked.text)
     assertEquals(Verdict.Send(plain), decide(mixed, house, kids))
+  }
+
+  @Test fun `a switch, helper or button that drives a door asks as its tile, in All off and in a scene`() {
+    val gate = haDetail("input_boolean.relay", state = "off", name = "Gate")
+    val button = haDetail("button.relay", state = "unknown", name = "Garage door")
+    val light = haDetail("switch.front_door", state = "on", name = "Front door light")
+    val asked = (tap(gate) as Verdict.Ask).question
+    assertEquals("Turn on Gate?", asked.title)
+    assertEquals("It opens or closes a door. Check the doorway is clear.", asked.text)
+    assertEquals(Service("input_boolean", "turn_on"), HaEntityLook.tapService(gate))
+    assertEquals("Press Garage door?", title(tap(button)))
+    sends(gate, tap(gate, asks.copy(askGarage = false)))
+    assertTrue(HaDashboardGuard.once(Action.Tap(gate), asked = false))
+    assertTrue(tap(gate, kids) is Verdict.Refuse)
+    sends(light, tap(light))
+    sends(light, tap(light, kids))
+    val house = haHouse(haArea("hall", gate, light))
+    assertEquals("That includes Gate.", text(decide(Action.AllOff("Hall", listOf(gate, light)), house, asks)))
+    assertEquals("This also opens or closes Gate.", text(decide(scene("Quiet", gate.entityId), house, asks, setOf("scene.x"))))
+    val quiet = scene("Quiet", light.entityId)
+    assertEquals(Verdict.Send(quiet), decide(quiet, house, asks, setOf("scene.x")))
   }
 
   private fun scene(name: String, vararg members: String) = Action.Scene("scene.x", name, members.toList())

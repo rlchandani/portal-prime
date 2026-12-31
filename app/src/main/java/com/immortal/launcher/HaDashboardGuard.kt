@@ -90,16 +90,12 @@ internal object HaDashboardGuard {
 
   /**
    * Whether the tile acts at all. Without contact none does. In state "unknown" doors, locks and the water don't: nobody
-   * could say what the tap would do. Radio blinds and lamps without feedback are always "unknown" and still work.
+   * could say what the tap would do (a button is "unknown" until its first press, and does one thing only). Radio blinds and lamps without feedback are always "unknown" and still work.
    */
   fun takesTap(d: HaDashboardApi.Detail, car: CcTeslaIds = CcTeslaIds.NONE): Boolean =
-      HaEntityLook.reachable(d) && !(HaEntityLook.unknown(d) && guarded(d, car))
+      HaEntityLook.reachable(d) && !(HaEntityLook.unknown(d) && d.domain !in BUTTONS && guarded(d, car))
 
   private fun question(action: Action, e: CcEntity, call: CcCall, ask: CcPolicy.Ask, car: CcTeslaIds): Question {
-    if (call.domain == "switch") { // the only switch that asks is the water main
-      val verb = if (call.service == "turn_off") "Turn off" else "Turn on"
-      return Question(action, "$verb ${e.name}?", "It controls the water.", verb)
-    }
     val (title, text, confirm) = CcPhonePolicy.prompt(e, call, ask, if (e.id in car.car.values) car.label else "the car")
     return Question(action, title, text, confirm)
   }
@@ -184,12 +180,17 @@ internal object HaDashboardGuard {
   /** "This also locks or unlocks Front door and controls the water." Home Assistant doesn't tell which way. */
   private fun touches(asking: List<HaDashboardApi.Detail>): String {
     val all = asking.map { d ->
+      // A switch without one of these is here because nobody could read it.
+      when (CcPolicy.plainOpening(entity(d))) {
+        CcKind.GARAGE -> return@map "opens or closes ${d.friendlyName}"
+        CcKind.LOCK -> return@map "locks or unlocks ${d.friendlyName}"
+        CcKind.VALVE -> return@map "controls the water"
+        else -> Unit
+      }
       when (d.domain) {
         "lock" -> "locks or unlocks ${d.friendlyName}"
         "cover" -> "opens or closes ${d.friendlyName}"
         "valve" -> "controls the water"
-        // The only switch that asks by itself is the water main; another one is here because nobody could read it.
-        "switch" -> if (guarded(d, CcTeslaIds.NONE)) "controls the water" else "changes ${d.friendlyName}"
         "alarm_control_panel" -> "changes the alarm"
         else -> "changes ${d.friendlyName}"
       }
@@ -240,7 +241,8 @@ internal object HaDashboardGuard {
 
   /** Whether the platform must be kept from repeating [action] by itself: anything that was asked, and every door. */
   fun once(action: Action, asked: Boolean): Boolean =
-      asked || action is Action.Tap && (action.detail.domain == "lock" || action.detail.domain == "cover")
+      asked || action is Action.Tap && (action.detail.domain == "lock" || action.detail.domain == "cover" ||
+          CcPolicy.plainOpening(entity(action.detail)) != null)
 
   /** The refusal that is kids mode's; every other one is about contact. */
   const val KIDS = "Not available in kids mode"
@@ -248,6 +250,7 @@ internal object HaDashboardGuard {
   /** In a group these are switched without a question, unless [guarded] says otherwise. */
   private val HARMLESS = setOf("light", "switch", "fan", "input_boolean", "media_player", "climate", "humidifier", "sensor",
       "binary_sensor", "person", "device_tracker")
+  private val BUTTONS = setOf("button", "input_button")
   /** So many things are named in a scene's question. */
   private const val NAMED = 3
   /** Whole words, with "_" between words as in ids: never "card" or "cargo". */

@@ -27,10 +27,21 @@ internal object CcPhonePolicy {
               entities: Map<String, CcEntity> = emptyMap(), scenesSeen: () -> Set<String>): String? =
       CcPolicy.refusal(e, call, settings(portal), confirmed, entities, scenesSeen)
 
+  /** The question before a switch or button that drives a door, a lock or the water ([CcPolicy.plainOpening]). It can't say which way. */
+  fun plain(e: CcEntity, call: CcCall, drives: CcKind): Triple<String, String, String> {
+    val verb = when (call.service) { "turn_on" -> "Turn on"; "turn_off" -> "Turn off"; "press" -> "Press"; else -> "Switch" }
+    return Triple("$verb ${e.name}?", when (drives) {
+      CcKind.VALVE -> "It controls the water."
+      CcKind.LOCK -> "It locks or unlocks a door. Anyone at the door can come in once it's unlocked."
+      else -> "It opens or closes a door. Check the doorway is clear."
+    }, verb)
+  }
+
   /** The phone's confirm sheet: title, body and button for an asking call (household words, as on the Portal). */
   fun prompt(e: CcEntity, call: CcCall, ask: CcPolicy.Ask, carName: String,
              entities: Map<String, CcEntity> = emptyMap()): Triple<String, String, String> = when {
     call.guard == CcGuard.CONFIRM -> CcTeslaCalls.confirm(carName, call)
+    CcPolicy.plainOpening(e, entities) != null -> plain(e, call, CcPolicy.plainOpening(e, entities) ?: CcKind.GARAGE)
     ask == CcPolicy.Ask.PIN -> Triple("${CcAlarmMode.entries.firstOrNull { it.service == call.service }?.label ?: "Change the alarm"}?",
         if (e.codeFormat != null) "Enter the alarm code." else "Confirm it's you.", "Confirm")
     call.domain == "lock" -> Triple("Unlock ${e.name}?", "Anyone at the door can come in once it's unlocked.", "Unlock")

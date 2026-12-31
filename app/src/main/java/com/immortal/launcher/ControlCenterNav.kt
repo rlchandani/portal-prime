@@ -184,6 +184,8 @@ internal class CcUi(val context: Context, private val navState: MutableState<CcN
         "This Home Assistant script can arm, unlock or open things, so it asks first.", "Run")
     e.domain == "valve" -> CcModal.Confirm(e.id, call, CcModalLogic.confirmTitle(e, call),
         "${e.name} will ${if (call.service == "close_valve") "close" else "open"}.", if (call.service == "close_valve") "Shut off" else "Open")
+    CcPolicy.plain(e.id) -> CcPhonePolicy.prompt(e, call, CcPolicy.Ask.CONFIRM, "", stateOf().sceneMembers)
+        .let { (title, body, label) -> CcModal.Confirm(e.id, call, title, body, label) }
     else -> CcModal.Confirm(e.id, call, CcModalLogic.confirmTitle(e, call), lockLine(e), "Unlock")
   }
 
