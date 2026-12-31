@@ -57,6 +57,8 @@ class HearthpaneToolDeclarationsTest {
     assertEquals("BOOLEAN", props.getJSONObject("private").getString("type"))
     assertTrue(r.getString("description").contains("needs_person"))
     assertTrue(r.getString("description").contains("never read out"))
+    assertTrue(r.getString("description").contains("needs_which, nothing was ticked off"))
+    assertTrue(r.getString("description").contains("more_note"))
   }
 
   private fun tool(name: String) = declarations().let { d -> (0 until d.length()).map { d.getJSONObject(it) } }
