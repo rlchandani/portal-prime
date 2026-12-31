@@ -115,7 +115,28 @@ class FaceRendererMetadataUpdatesTest {
     assertEquals(listOf("⏱ 1:30:00", "⏱ 1:00:00", "⏱ 59:59"), f.timer.writes)
   }
 
-  @Test fun namesShowOnlyOnceSwitchedOnAndNotToGuests() = fixture { f ->
+  @Test fun namesShowOnlyOnceSwitchedOnAndNotToGuests() = twoTimers { f ->
+    f.tick()
+    f.names = true
+    f.timerChanged()
+    f.tick()
+    GuestMode.set(GuestModeState(active = true, untilMs = null))
+    f.tick()
+    assertEquals(listOf("⏱ 8:12", "⏱ Pasta 8:12 · 1 more", "⏱ 8:12 · 1 more"), f.timer.writes)
+  }
+
+  @Test fun aClockInATopCornerLeavesNoRoomForAName() = twoTimers { f ->
+    f.names = true
+    for (position in GridPosition.entries) {
+      f.face(ClockSpec(position = position))
+      f.tick()
+      val corner = position == GridPosition.TOP_LEFT || position == GridPosition.TOP_RIGHT
+      assertEquals("$position", if (corner) "⏱ 8:12 · 1 more" else "⏱ Pasta 8:12 · 1 more", f.timer.view.text)
+    }
+  }
+
+  /** "Pasta" with 8:12 to go, and "Rice" after it. */
+  private fun twoTimers(test: (Fixture) -> Unit) = fixture { f ->
     @Suppress("UNCHECKED_CAST")
     val shared = SharedTimers::class.java.getDeclaredField("mutable").apply { isAccessible = true }.get(null)
         as MutableStateFlow<List<SharedTimer>>
@@ -128,13 +149,7 @@ class FaceRendererMetadataUpdatesTest {
     try {
       shared.value = listOf(SharedTimerOps.create("a", "Pasta", "Kitchen", "k", 492_000L, f.now, "k")!!,
           SharedTimerOps.create("b", "Rice", "Kitchen", "k", 900_000L, f.now, "k")!!)
-      f.tick()
-      f.names = true
-      f.timerChanged()
-      f.tick()
-      GuestMode.set(GuestModeState(active = true, untilMs = null))
-      f.tick()
-      assertEquals(listOf("⏱ 8:12", "⏱ Pasta 8:12 · 1 more", "⏱ 8:12 · 1 more"), f.timer.writes)
+      test(f)
     } finally {
       GuestMode.set(GuestModeState.OFF)
       shared.value = saved

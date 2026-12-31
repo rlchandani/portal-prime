@@ -589,6 +589,7 @@ class FaceRenderer(
   /** Top-center countdown readout, hidden until a timer is running (driven by [tick]). */
   private fun buildTimer() {
     val t = textView(baseSp = 30f, spec = face.clock, light = false)
+    t.maxLines = 1
     t.visibility = View.GONE
     bucket(GridPosition.TOP_CENTER).addView(t)
     timerView = t
@@ -1167,9 +1168,13 @@ class FaceRenderer(
     }
   }
 
-  /** "⏱ 8:12", or "⏱ Pasta 8:12 · 1 more" in the upright stack's width or the middle of the top edge. */
+  /**
+   * "⏱ 8:12", or "⏱ Pasta 8:12 · 1 more" in the upright stack's width or the middle of the top edge. No name beside a
+   * clock in a top corner: that may reach into the middle.
+   */
   private fun timerText(view: TextView, line: PhotoTimerLine): String {
-    if (line.name == null) return TIMER_MARK + line.rest
+    val clockAt = face.clock.position
+    if (line.name == null || clockAt == GridPosition.TOP_LEFT || clockAt == GridPosition.TOP_RIGHT) return TIMER_MARK + line.rest
     val screen = context.resources.displayMetrics.widthPixels
     val grid = gridClass?.let(ScreensaverLayout::grid)
     val width = if (grid?.topStack == true) screen - 2 * dp(grid.sideDp) - view.paddingLeft - view.paddingRight
