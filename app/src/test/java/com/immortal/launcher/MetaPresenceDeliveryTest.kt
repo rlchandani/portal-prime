@@ -13,7 +13,8 @@ class MetaPresenceDeliveryTest {
   private class Fixture {
     var time = 0L
     val events = mutableListOf<Boolean>()
-    val delivery = MetaPresenceDelivery(MetaPresence.Tracker(), { time }, events::add)
+    var quiet = 0
+    val delivery = MetaPresenceDelivery(MetaPresence.Tracker(), { time }, events::add, { quiet++ })
     fun signal(signal: MetaPresence.Signal, at: Long) {
       time = at
       delivery.onSignal(signal)
@@ -49,8 +50,19 @@ class MetaPresenceDeliveryTest {
 
   @Test fun expiredBeatWithoutIdleNeverPublishesAbsence() = withDelivery { f ->
     f.signal(MetaPresence.Signal.BEAT, 0)
-    f.sample(MetaPresence.BEAT_EXPIRY_MS + 1)
+    f.sample(MetaPresence.BEAT_EXPIRY_MS)
+    assertEquals(0, f.quiet)
+    repeat(2) { f.sample(MetaPresence.BEAT_EXPIRY_MS + 1) }
     assertEquals(listOf(true), f.events)
+    assertEquals("told once", 1, f.quiet)
+    f.signal(MetaPresence.Signal.BEAT, 100_000)
+    assertEquals("seen again", listOf(true, true), f.events)
+  }
+
+  @Test fun afterStoppingNobodyIsStillSeen() = withDelivery { f ->
+    f.signal(MetaPresence.Signal.BEAT, 0)
+    f.delivery.stop()
+    assertEquals(1, f.quiet)
   }
 
   @Test fun idleWithoutAPriorBeatNeverPublishesAbsence() = withDelivery { f ->

@@ -16,6 +16,7 @@ import android.util.Log
 import android.content.IntentFilter
 import android.os.Bundle
 import android.os.PowerManager
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
@@ -112,6 +113,12 @@ class ControlCenterActivity : ComponentActivity() {
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
     if (hasFocus) { PresenceHub.onAppFocused(this); updateMotion() }
+  }
+
+  // Not onUserInteraction: Android calls that too when another screen opens over this one, without a touch.
+  override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+    if (ev.actionMasked == MotionEvent.ACTION_DOWN) PresenceHub.onTouched(this)
+    return super.dispatchTouchEvent(ev)
   }
 
   private fun updateMotion() {

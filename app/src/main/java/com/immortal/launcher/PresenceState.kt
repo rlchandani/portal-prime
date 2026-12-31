@@ -11,7 +11,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -148,6 +151,23 @@ object PresenceHub {
    */
   private val lock = Any()
 
+  /** The camera service's last word was "nobody", also while a touch outweighs it. Written under [lock]. */
+  @Volatile private var cameraNobody = false
+
+  /**
+   * The camera service sees somebody right now. Unlike [current] neither the screen nor the dream changes it, and it ends
+   * when the service goes quiet, so it is never an old answer.
+   */
+  @Volatile var cameraSeesSomebody = false
+    private set
+
+  private val main by lazy { Handler(Looper.getMainLooper()) }
+
+  /** Replaced in tests. The handler's clock stands still while the Portal sleeps, so this never wakes it. */
+  internal var touchHold = TouchHold(SystemClock::elapsedRealtime, { check, delayMs -> main.postDelayed(check, delayMs) },
+      { main.removeCallbacks(it) }, ::onTouchHoldOver)
+  @Volatile private var touchedIn: Context? = null
+
   @Volatile
   var current: PresenceState = PresenceState(Presence.UNKNOWN, ScreenState.OFF, confident = false, sinceMs = 0L)
     private set
@@ -209,13 +229,50 @@ object PresenceHub {
     }
   }
 
-  /** The dream came up: the Portal's presence service saw someone. */
-  fun onDreamStarted(c: Context) =
-      set(Presence.PRESENT, ScreenState.DREAMING, confident = isConfident(c), context = c)
+  /** The dream came up: the Portal's presence service saw someone, or the frame is pinned on ([presenceAfterDreamStarted]). */
+  fun onDreamStarted(c: Context) {
+    val confident = isConfident(c)
+    synchronized(lock) {
+      if (confident) forgetNobody() // Android starts it only because it saw somebody
+      update(c) { presenceAfterDreamStarted(it, confident) }
+    }
+  }
 
   /** A real interaction (unlock / touch). Unambiguously present. */
-  fun onInteraction(c: Context) =
-      set(Presence.PRESENT, ScreenState.INTERACTIVE, confident = isConfident(c), context = c)
+  fun onInteraction(c: Context) {
+    set(Presence.PRESENT, ScreenState.INTERACTIVE, confident = isConfident(c), context = c)
+    holdAgainstCamera(c)
+  }
+
+  /**
+   * Every touch on Home, the photo frame and Control Center. It only corrects the camera's "nobody": automations may
+   * switch the lights off on it. Each touch counts anew ([TouchHold]).
+   */
+  fun onTouched(c: Context) {
+    if (!cameraNobody) return // asked on every touch: nothing to read or lock
+    if (current.presence != Presence.PRESENT) {
+      val confident = isConfident(c)
+      update(c) { presenceAfterTouch(it, confident) }
+    }
+    holdAgainstCamera(c)
+  }
+
+  private fun holdAgainstCamera(c: Context) {
+    if (!cameraNobody) return
+    touchedIn = c.applicationContext
+    touchHold.touched()
+  }
+
+  private fun onTouchHoldOver() {
+    val c = touchedIn ?: return
+    synchronized(lock) { if (cameraNobody) update(c, ::presenceAfterTouchHold) }
+  }
+
+  /** Under [lock]. */
+  private fun forgetNobody() {
+    cameraNobody = false
+    touchHold.cancel()
+  }
 
   /**
    * Result of a dream-stop, after [DreamPolicy] has classified and acted on it. The hub records
@@ -223,9 +280,9 @@ object PresenceHub {
    */
   fun onDreamStopped(c: Context, verdict: DreamStopVerdict) =
       when (verdict) {
-        DreamStopVerdict.SLEEP -> set(Presence.ABSENT, ScreenState.OFF, confident = isConfident(c), context = c)
-        DreamStopVerdict.REDREAM -> set(Presence.PRESENT, ScreenState.DREAMING, confident = isConfident(c), context = c)
-        DreamStopVerdict.USER_EXIT -> set(Presence.PRESENT, ScreenState.INTERACTIVE, confident = isConfident(c), context = c)
+        DreamStopVerdict.SLEEP -> guess(Presence.ABSENT, ScreenState.OFF, confident = isConfident(c), context = c)
+        DreamStopVerdict.REDREAM -> guess(Presence.PRESENT, ScreenState.DREAMING, confident = isConfident(c), context = c)
+        DreamStopVerdict.USER_EXIT -> onInteraction(c)
         DreamStopVerdict.SUPPRESSED -> Unit // a call handoff — presence is unknowable here
       }
 
@@ -238,7 +295,17 @@ object PresenceHub {
   fun onMetaPresence(c: Context, present: Boolean) {
     val presence = if (present) Presence.PRESENT else Presence.ABSENT
     // Keep the screen state we already know; this signal says nothing about the display.
-    update(c) { it.copy(presence = presence, confident = true, source = PresenceSource.PORTAL) }
+    synchronized(lock) {
+      forgetNobody() // whatever it says now, no old touch outweighs it
+      cameraNobody = !present
+      cameraSeesSomebody = present
+      update(c) { it.copy(presence = presence, confident = true, source = PresenceSource.PORTAL) }
+    }
+  }
+
+  /** The camera service has said nothing for so long that its "somebody" is no longer true for sure. No news by itself. */
+  fun onMetaQuiet() {
+    cameraSeesSomebody = false
   }
 
   /**
@@ -262,9 +329,9 @@ object PresenceHub {
   private fun onScreenOff(c: Context) {
     runCatching { SleepScheduler.onScreenOff(c) }.onFailure { Log.w(TAG, "the night put off for a call didn't begin", it) }
     // If we were confidently following the proxy, a screen-off means the room emptied or the
-    // user left; report ABSENT. If we weren't confident (pinned frame), stay UNKNOWN.
+    // user left; report ABSENT. If we weren't confident (pinned frame), stay UNKNOWN, unless the camera said nobody.
     val confident = isConfident(c)
-    set(if (confident) Presence.ABSENT else Presence.UNKNOWN, ScreenState.OFF, confident, c)
+    guess(if (confident) Presence.ABSENT else Presence.UNKNOWN, ScreenState.OFF, confident, c)
   }
 
   /** Power changed → whether the frame is pinned (and thus whether the proxy is observable). */
@@ -272,10 +339,7 @@ object PresenceHub {
     val confident = isConfident(c)
     // Confidence flipped without a presence event (e.g. unplugged a mains frame): keep the
     // presence value but correct its trustworthiness, so consumers re-evaluate.
-    update(c) {
-      if (confident == it.confident) it
-      else it.copy(presence = if (confident) it.presence else Presence.UNKNOWN, confident = confident)
-    }
+    update(c) { if (confident == it.confident) it else presenceAfterConfidence(it, confident) }
   }
 
   /** True when the frame is NOT pinned, i.e. the dream/sleep proxy is actually observable. */
@@ -289,7 +353,11 @@ object PresenceHub {
     )
   }
 
-  /** A verdict from the dream/sleep/touch proxy that doesn't depend on the state before it. */
+  /** A hint from the dream or the screen; the camera's "nobody" outweighs it ([presenceAfterGuess]). */
+  private fun guess(presence: Presence, screen: ScreenState, confident: Boolean, context: Context) =
+      update(context) { presenceAfterGuess(it, presence, screen, confident) }
+
+  /** A touch: true whatever the state before it. */
   private fun set(presence: Presence, screen: ScreenState, confident: Boolean, context: Context) =
       update(context) { it.copy(presence = presence, screen = screen, confident = confident, source = PresenceSource.PROXY) }
 

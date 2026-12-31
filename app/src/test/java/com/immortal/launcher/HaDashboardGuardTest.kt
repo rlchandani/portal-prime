@@ -484,6 +484,17 @@ class HaDashboardGuardTest {
     assertEquals(listOf<Action>(Action.AllOff("Cellar", listOf(lamp))), p.sent)
   }
 
+  @Test fun `Try again after All off asks only when what failed asks`() {
+    val lamp = haDetail("light.lamp")
+    val valve = haDetail("switch.water_main", name = "Water")
+    val house = haHouse(haArea("cellar", lamp, valve))
+    fun left(d: HaDashboardApi.Detail) = Action.AllOff("Cellar", listOf(d), before = 1)
+    assertEquals(Verdict.Send(left(lamp)), decide(left(lamp), house, asks))
+    assertEquals(left(valve), (decide(left(valve), house, asks) as Verdict.Ask).question.action)
+    // Kids mode came on meanwhile and hides it: nothing is sent, so nothing is claimed.
+    assertTrue(decide(left(valve), house, kids) is Verdict.Refuse)
+  }
+
   @Test fun `a question that became another one is asked anew, not sent`() {
     fun house(vararg members: String) = haHouse(scenes = listOf(HaDashboardApi.Scene("scene.x", "Home", members.toList())))
     val p = Page(action = scene("Home", "lock.front"), house = house("lock.front"))

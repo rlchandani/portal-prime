@@ -21,11 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +39,8 @@ internal class HaRoomCallbacks(
     val run: (HaDashboardSession.Action) -> Unit,
     val media: (HaMediaAction) -> Unit,
     val retry: () -> Unit,
+    /** "Show more" in the room with this id. */
+    val showAll: (String) -> Unit,
 )
 
 /** The room area: offline banner, room title + facts + "All off", then the tile grid (or its empty state). */
@@ -56,13 +55,12 @@ internal fun ColumnScope.HaRoomMain(room: HaDashboardApi.Area, details: List<HaD
         "Lights, switches, climate and sensors you assign to this area in Home Assistant appear here.")
     return
   }
-  // Keyed by room: another room starts at its top, with "Show more" closed.
+  // Keyed by room: another room starts at its top.
   key(room.id) {
-    var open by remember { mutableStateOf(false) }
-    val drawn = HaDashboardModel.roomTiles(tiles, open)
+    val drawn = HaDashboardModel.roomTiles(tiles, open = session.openRoom == room.id)
     HaGrid(drawn.shown.map { HaDashboardModel.span(it.kind) }, Modifier.weight(1f), endTile = drawn.more > 0) {
       HaRoomTiles(drawn.shown, session, stale = offlineAge != null, nowPlaying, cb)
-      if (drawn.more > 0) HaMoreTile(drawn.more) { open = true }
+      if (drawn.more > 0) HaMoreTile(drawn.more) { cb.showAll(room.id) }
     }
   }
 }
@@ -72,7 +70,7 @@ private fun HaRoomTiles(tiles: List<HaDashboardModel.Tile>, session: HaDashboard
     nowPlaying: NowPlayingState?, cb: HaRoomCallbacks) {
   tiles.forEach { t ->
     val d = t.detail
-    val failed = session.failedId == d.entityId
+    val failed = d.entityId in session.failedIds
     val tap = { cb.run(HaDashboardSession.Action.Tap(d)) }
     when (t.kind) {
       HaDashboardModel.Kind.TOGGLE -> HaToggleTile(d, stale, failed, tap, Modifier)

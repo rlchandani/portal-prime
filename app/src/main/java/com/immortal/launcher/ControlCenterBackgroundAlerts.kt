@@ -59,6 +59,23 @@ internal object CcBackgroundPolicy {
     )
   }
 
+  /** What to do about the doors left open; [waiting] goes into the next [openStep]. [bySensor]: not a motor's word alone. */
+  data class OpenStep(val show: Boolean, val wake: Boolean, val waiting: Set<String>, val bySensor: Boolean = false)
+
+  /**
+   * In quiet hours a garage or gate that only its motor reports ([CcAlert.coverOnly]) doesn't light a dark screen: it
+   * waits, as long as it is open, until the screen is on anyway, and not just for the [sunrise] light. What a door or
+   * window sensor reports shows at once.
+   */
+  fun openStep(plan: Plan, waiting: Set<String>, quiet: Boolean, screenOn: Boolean, sunrise: Boolean = false): OpenStep {
+    val held = plan.openActive.filter { it.id in waiting }
+    val bySensor = (plan.openFresh + held).any { !it.coverOnly }
+    val wake = bySensor || !quiet && plan.openFresh.isNotEmpty()
+    val due = plan.openFresh.isNotEmpty() || held.isNotEmpty()
+    return if (due && !wake && (!screenOn || sunrise)) OpenStep(show = false, wake = false, (plan.openFresh + held).map { it.id }.toSet())
+    else OpenStep(due, wake, emptySet(), bySensor)
+  }
+
   /** One banner for everything left open: the alert itself when it's alone, else "N doors open". */
   fun consolidate(open: List<CcAlert>, now: Long): CcAlert? {
     if (open.isEmpty()) return null
@@ -104,6 +121,8 @@ internal data class CcAlertGate(
     val seen: Map<String, Long> = emptyMap(),
     val takeoverAt: Map<String, Long> = emptyMap(),
     val openBannerAt: Long = 0L,
+    /** The same for a banner about garages and gates alone: it must not cost a door sensor its warning. */
+    val coverBannerAt: Long = 0L,
 ) {
   enum class Reason { SHOWN, DUPLICATE, COOLDOWN }
 
@@ -118,11 +137,15 @@ internal data class CcAlertGate(
     return Result(marked.copy(takeoverAt = marked.takeoverAt + (alert.entityId to now)), true, Reason.SHOWN)
   }
 
-  /** The consolidated open banner: once per interval (a clock set backwards doesn't block it forever). */
-  fun admitOpen(now: Long): Result {
-    val since = now - openBannerAt
-    if (openBannerAt > 0 && since in 0 until CcBackgroundPolicy.OPEN_BANNER_INTERVAL_MS) return Result(this, false, Reason.COOLDOWN)
-    return Result(copy(openBannerAt = now), true, Reason.SHOWN)
+  /**
+   * The consolidated open banner: once per interval (a clock set backwards doesn't block it forever), counted by itself
+   * for the ones only a cover raised ([bySensor] false).
+   */
+  fun admitOpen(now: Long, bySensor: Boolean = true): Result {
+    val last = if (bySensor) openBannerAt else coverBannerAt
+    val since = now - last
+    if (last > 0 && since in 0 until CcBackgroundPolicy.OPEN_BANNER_INTERVAL_MS) return Result(this, false, Reason.COOLDOWN)
+    return Result(if (bySensor) copy(openBannerAt = now) else copy(coverBannerAt = now), true, Reason.SHOWN)
   }
 
   private fun prune(now: Long): CcAlertGate {

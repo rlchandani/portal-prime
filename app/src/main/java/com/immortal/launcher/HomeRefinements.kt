@@ -29,6 +29,15 @@ internal object HomeRefinements {
     HeaderAction.SETTINGS -> "$title settings"
   }
 
+  /**
+   * The word on a header's button: "7 more" while the card leaves [more] entries out. It takes the word's place
+   * because both don't fit beside the title of a narrow card; the button leads to the same page.
+   */
+  fun headerActionLabel(action: HeaderAction, more: Int): String = if (more > 0) "$more more" else action.label
+
+  /** [spoken] ([headerActionSpoken]) with the number before it, as [headerActionLabel] shows it. */
+  fun headerMoreSpoken(spoken: String, more: Int): String = if (more > 0) "$more more, $spoken" else spoken
+
   /** Customize's per-card Move/Size/Settings/Remove, named for their card ("Move Weather", "Weather settings"). */
   fun widgetEditSpoken(label: String, widgetName: String): String =
       if (label == HeaderAction.SETTINGS.label) "$widgetName settings" else "$label $widgetName"

@@ -42,12 +42,12 @@ class HaDashboardSessionTest {
     val action = Action.Tap(lamp)
     val s = HaDashboardSession().begin(action).failed(action, serial = 7)
     assertEquals("off", s.effective(listOf(lamp)).single().state)
-    assertEquals("switch.lamp", s.failedId)
+    assertEquals(setOf("switch.lamp"), s.failedIds)
     assertEquals("Couldn't change Lamp · Home Assistant didn't answer", s.toast?.text)
     assertEquals(action, s.toast?.retry)
     val dismissed = s.dismissToast(7)
     assertNull(dismissed.toast)
-    assertNull(dismissed.failedId)
+    assertEquals(emptySet<String>(), dismissed.failedIds)
     assertEquals(s, s.dismissToast(6)) // an older toast's timer doesn't clear a newer one
   }
 
@@ -64,7 +64,7 @@ class HaDashboardSessionTest {
     assertEquals("open", s.effective(listOf(door)).single().state)
     assertEquals("No answer · check Big door", s.toast?.text)
     assertNull(s.toast?.retry)
-    assertNull(s.failedId)
+    assertEquals(emptySet<String>(), s.failedIds)
     assertEquals("closed", s.fetched().effective(listOf(door)).single().state)
     // That read failed as well: what was last known, not the guess. Other tiles keep theirs.
     val both = s.begin(Action.Tap(lamp)).unread()
@@ -86,6 +86,74 @@ class HaDashboardSessionTest {
     assertEquals("Everything in Kitchen is off", after.succeeded(off, 4).toast?.text)
   }
 
+  // --- "All off", device by device -----------------------------------------------------------
+
+  private val three = listOf(haDetail("light.a"), haDetail("switch.b"), haDetail("light.c"))
+  private val allOff = Action.AllOff("Kitchen", three)
+
+  private fun after(action: Action.AllOff, vararg replies: HaReply, once: Boolean = false) =
+      HaDashboardSession().begin(action).answered(action, replies.toList(), serial = 1, once = once)
+  private fun HaDashboardSession.states() = effective(three).map { it.state }
+
+  @Test fun `all off and none failed`() {
+    val s = after(allOff, HaReply.DONE, HaReply.DONE, HaReply.DONE)
+    assertEquals(listOf("off", "off", "off"), s.states())
+    assertEquals("Everything in Kitchen is off", s.toast?.text)
+    assertNull(s.toast?.retry)
+    assertEquals(emptySet<String>(), s.pending)
+  }
+
+  @Test fun `all off and one failed - the others stay off, Try again sends only that one`() {
+    val s = after(allOff, HaReply.DONE, HaReply.REFUSED, HaReply.DONE)
+    assertEquals(listOf("off", "on", "off"), s.states())
+    assertEquals("1 of 3 didn't switch off", s.toast?.text)
+    assertEquals(setOf("switch.b"), s.failedIds)
+    assertEquals(emptySet<String>(), s.pending)
+    val again = s.toast?.retry as Action.AllOff
+    assertEquals(listOf(three[1]), again.details)
+    // The second try counts against the whole room, and claims only what it did.
+    val twice = s.begin(again).answered(again, listOf(HaReply.REFUSED), serial = 2, once = false)
+    assertEquals("1 of 3 didn't switch off", twice.toast?.text)
+    assertEquals(again, twice.toast?.retry)
+    val done = s.begin(again).answered(again, listOf(HaReply.DONE), serial = 2, once = false)
+    assertEquals(listOf("off", "off", "off"), done.states())
+    assertEquals("1 more in Kitchen is off", done.toast?.text)
+    assertEquals(emptySet<String>(), done.failedIds)
+  }
+
+  @Test fun `all off and all failed - everything goes back, every tile is ringed, all are tried again`() {
+    val s = after(allOff, HaReply.REFUSED, HaReply.REFUSED, HaReply.REFUSED)
+    assertEquals(listOf("on", "on", "on"), s.states())
+    assertEquals("Couldn't change Kitchen · Home Assistant didn't answer", s.toast?.text)
+    assertEquals(three.map { it.entityId }.toSet(), s.failedIds)
+    assertEquals(allOff, s.toast?.retry)
+  }
+
+  @Test fun `all off that was asked - a lost reply is no failure and is never sent again`() {
+    val mixed = after(allOff, HaReply.DONE, HaReply.REFUSED, HaReply.LOST, once = true)
+    assertEquals(listOf("off", "on", "off"), mixed.states())
+    assertEquals("1 of 3 didn't switch off · no answer from 1", mixed.toast?.text)
+    assertEquals(listOf(three[1]), (mixed.toast?.retry as Action.AllOff).details)
+    assertEquals(setOf("light.c"), mixed.unsure)
+    assertEquals(listOf("off", "on", "on"), mixed.unread().states()) // the next read failed: no guess
+    val lost = after(allOff, HaReply.DONE, HaReply.LOST, HaReply.DONE, once = true)
+    assertEquals("No answer from 1 of 3 · check Kitchen", lost.toast?.text)
+    assertNull(lost.toast?.retry)
+    assertEquals(emptySet<String>(), lost.failedIds)
+    val none = after(allOff, HaReply.LOST, HaReply.LOST, HaReply.LOST, once = true)
+    assertEquals("No answer · check Kitchen", none.toast?.text)
+    assertNull(none.toast?.retry)
+  }
+
+  @Test fun `a single thing keeps its three outcomes`() {
+    val tap = Action.Tap(lamp)
+    val s = HaDashboardSession().begin(tap)
+    assertEquals(s.succeeded(tap, 1), s.answered(tap, listOf(HaReply.DONE), 1, once = true))
+    assertEquals(s.failed(tap, 1, refused = true), s.answered(tap, listOf(HaReply.REFUSED), 1, once = true))
+    assertEquals(s.failed(tap, 1), s.answered(tap, listOf(HaReply.REFUSED), 1, once = false))
+    assertEquals(s.unanswered(tap, 1), s.answered(tap, listOf(HaReply.LOST), 1, once = true))
+  }
+
   @Test fun `offline refuses with a reason and changes nothing`() {
     val s = HaDashboardSession()
     assertEquals("Offline · can't change Lamp right now", s.refusedOffline(Action.Tap(lamp), 1).toast?.text)
@@ -100,6 +168,14 @@ class HaDashboardSessionTest {
     assertEquals(80, HaDashboardSession().begin(Action.Dim(light, 80)).effective(listOf(light)).single().brightnessPct)
     val c = haDetail("climate.c", state = "heat", target = 21f)
     assertEquals(21.5f, HaDashboardSession().begin(Action.Temp(c, 21.5f)).effective(listOf(c)).single().targetTemp)
+  }
+
+  @Test fun `Show more stays open in its room and is closed after another one`() {
+    val s = HaDashboardSession().showAll("living") // the first room, never chosen by a tap
+    assertEquals("living", s.fetched().openRoom)
+    assertEquals("living", s.select("living").openRoom)
+    assertNull(s.select("kitchen").openRoom)
+    assertNull(s.select("kitchen").select("living").openRoom)
   }
 
   @Test fun `history is remembered per entity`() {

@@ -476,4 +476,62 @@ class HaTileTruthTest {
     assertEquals("—", tiles.status(lamp))
     assertEquals(1, house.sent.size)
   }
+
+  @Test
+  fun `a tile that comes back into view starts as unknown, the ones that stayed keep their state`() = runBlocking {
+    val other = "light.other"
+    val house = FakeHouse().apply { put(state(lamp, "on")); put(state(other, "on")) }
+    val tiles = HaTileRunner(0, house, pause = {})
+    tiles.shows(listOf(lamp, other))
+    tiles.readAll(listOf(lamp, other))
+    tiles.shows(listOf(lamp))
+    tiles.shows(listOf(lamp, other))
+    assertEquals("On", tiles.status(lamp))
+    assertEquals("—", tiles.status(other))
+    assertFalse(tiles.truth.view(other).on)
+    house.put(state(other, "off"))
+    tiles.readAll(listOf(lamp, other))
+    assertEquals("Off", tiles.status(other))
+  }
+
+  @Test
+  fun `an answer that was asked for before the tile left does not count when it is back`() {
+    val asked = HaTileTruth().showing(listOf(lamp)).startRead()
+    val back = asked.showing(emptyList()).showing(listOf(lamp))
+    assertEquals("—", back.read(lamp, asked.clock, state(lamp, "on")).view(lamp).status)
+    val again = back.startRead()
+    assertEquals("On", again.read(lamp, again.clock, state(lamp, "on")).view(lamp).status)
+  }
+
+  @Test
+  fun `a look at a tile that has left keeps nothing for its return`() {
+    val gone = HaTileTruth().showing(listOf(lamp)).showing(emptyList()).startRead()
+    val seen = gone.read(lamp, gone.clock, state(lamp, "on"))
+    assertEquals("—", seen.showing(listOf(lamp)).view(lamp).status)
+  }
+
+  @Test
+  fun `the tiles on view are still the ones that count after a change of connection`() {
+    val moved = HaTileTruth(1).showing(listOf(lamp)).forConnection(2).startRead()
+    assertEquals("On", moved.read(lamp, moved.clock, state(lamp, "on")).view(lamp).status)
+    assertEquals("—", moved.read("light.other", moved.clock, state("light.other", "on")).view("light.other").status)
+  }
+
+  @Test
+  fun `a tap whose tile leaves meanwhile ends quietly`() = runBlocking {
+    val house = FakeHouse().apply { put(state(lamp, "off")) }
+    val tiles = HaTileRunner(0, house, pause = {})
+    tiles.shows(listOf(lamp))
+    tiles.readAll(listOf(lamp))
+    val answer = CompletableDeferred<HaReply>()
+    house.onSend = { answer.await() }
+    val tap = launch { tiles.tap(lamp) }
+    yield()
+    tiles.shows(emptyList())
+    answer.complete(HaReply.REFUSED)
+    withTimeout(5_000) { tap.join() }
+    tiles.shows(listOf(lamp))
+    assertEquals("—", tiles.status(lamp))
+    assertEquals(listOf("on $lamp"), house.sent)
+  }
 }

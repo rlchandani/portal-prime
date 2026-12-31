@@ -53,6 +53,10 @@ internal class HaDashboardController(context: Context, private val scope: Corout
   /** The question on the screen, null when none. */
   val question: HaDashboardGuard.Question? get() = gate.question
 
+  private val histories = HaHistoryQueue(scope,
+      fetch = { id -> withContext(Dispatchers.IO) { HaDashboardApi.fetchHistory(app, id) } },
+      store = { id, values -> session = session.withHistory(id, values) })
+
   private var serial = 0L
   private var settleJob: Job? = null
 
@@ -84,6 +88,12 @@ internal class HaDashboardController(context: Context, private val scope: Corout
 
   fun select(roomId: String) {
     session = session.select(roomId)
+    loadHistory()
+  }
+
+  /** "Show more" in room [roomId]: the rest of its tiles, and their lines. */
+  fun showAll(roomId: String) {
+    session = session.showAll(roomId)
     loadHistory()
   }
 
@@ -120,19 +130,13 @@ internal class HaDashboardController(context: Context, private val scope: Corout
     val id = ++serial
     session = session.begin(action)
     scope.launch {
-      val reply = withContext(Dispatchers.IO) {
-        if (once) performOnce(action) else if (perform(action)) HaReply.DONE else HaReply.REFUSED
-      }
-      show(when (reply) {
-        HaReply.DONE -> session.succeeded(action, id)
-        HaReply.REFUSED -> session.failed(action, id, refused = once)
-        HaReply.LOST -> session.unanswered(action, id)
-      }, id)
-      if (reply != HaReply.REFUSED) settleSoon()
+      val replies = withContext(Dispatchers.IO) { perform(action, once) }
+      show(session.answered(action, replies, id, once), id)
+      if (action is HaDashboardSession.Action.AllOff || HaReply.REFUSED !in replies) settleSoon()
     }
   }
 
-  /** Repeat the toast's failed action; one that asks first asks again. */
+  /** Repeat the toast's failed action, for "All off" only what failed; one that asks first asks again. */
   fun retryToast() {
     val action = session.toast?.retry ?: return
     session = session.dismissToast(session.toast?.serial ?: return)
@@ -151,44 +155,34 @@ internal class HaDashboardController(context: Context, private val scope: Corout
     settleJob = scope.launch { delay(SETTLE_MS); refresh() }
   }
 
-  /** [perform] for what must arrive once at most ([HaDashboardGuard.once]). */
-  private fun performOnce(action: HaDashboardSession.Action): HaReply = when {
-    CcDebugStore.dryRun(app) -> HaReply.DONE.also { Log.i(TAG, "dry run: ${action.javaClass.simpleName} not sent") }
-    action is HaDashboardSession.Action.Tap -> HaEntityLook.tapService(action.detail).let {
-      HaClient.callOnce(app, it.domain, it.service, action.detail.entityId)
+  /** Sends [action] and says what came back: one reply per device for "All off", else a single one. Blocking. */
+  private fun perform(action: HaDashboardSession.Action, once: Boolean): List<HaReply> {
+    if (CcDebugStore.dryRun(app)) {
+      Log.i(TAG, "dry run: ${action.javaClass.simpleName} not sent")
+      return listOf(HaReply.DONE)
     }
-    action is HaDashboardSession.Action.Scene -> HaClient.callOnce(app, "scene", "turn_on", action.id)
-    // The worst answer counts: one lost reply means somebody has to look.
-    action is HaDashboardSession.Action.AllOff ->
-      action.details.map { HaClient.callOnce(app, it.domain, "turn_off", it.entityId) }.maxByOrNull { it.ordinal } ?: HaReply.DONE
-    else -> if (perform(action)) HaReply.DONE else HaReply.REFUSED // dimmer and thermostat never ask
-  }
-
-  private fun perform(action: HaDashboardSession.Action): Boolean {
-    if (CcDebugStore.dryRun(app)) return true.also { Log.i(TAG, "dry run: ${action.javaClass.simpleName} not sent") }
     return when (action) {
       is HaDashboardSession.Action.Tap -> HaEntityLook.tapService(action.detail).let {
-        HaClient.callService(app, it.domain, it.service, action.detail.entityId)
+        listOf(call(it.domain, it.service, action.detail.entityId, once))
       }
-      is HaDashboardSession.Action.Dim -> HaDashboardApi.setBrightness(app, action.detail.entityId, action.pct)
-      is HaDashboardSession.Action.Temp -> HaDashboardApi.setTemperature(app, action.detail.entityId, action.target)
-      is HaDashboardSession.Action.AllOff ->
-        action.details.map { HaClient.callService(app, it.domain, "turn_off", it.entityId) }.all { it }
-      is HaDashboardSession.Action.Scene -> HaClient.activate(app, action.id)
+      is HaDashboardSession.Action.Dim -> listOf(reply(HaDashboardApi.setBrightness(app, action.detail.entityId, action.pct)))
+      is HaDashboardSession.Action.Temp -> listOf(reply(HaDashboardApi.setTemperature(app, action.detail.entityId, action.target)))
+      is HaDashboardSession.Action.AllOff -> action.details.map { call(it.domain, "turn_off", it.entityId, once) }
+      is HaDashboardSession.Action.Scene -> listOf(call("scene", "turn_on", action.id, once))
     }
   }
 
+  /** [once]: must arrive once at most ([HaDashboardGuard.once]), and only then can a reply count as lost. */
+  private fun call(domain: String, service: String, entityId: String, once: Boolean): HaReply =
+      if (once) HaClient.callOnce(app, domain, service, entityId) else reply(HaClient.callService(app, domain, service, entityId))
+
+  private fun reply(done: Boolean): HaReply = if (done) HaReply.DONE else HaReply.REFUSED
+
+  /** Asks for the lines of the sensor tiles on the page; the same tiles as [haDashboardView] and the room draw. */
   private fun loadHistory() {
-    val house = state.house ?: return
+    val house = state.house?.let { HaDashboardGuard.visible(it, settings) } ?: return
     val room = session.room(house) ?: return
-    room.details.filter { it.domain == "sensor" && it.entityId !in session.history }.forEach { d ->
-      // Mark as requested so a poll doesn't refetch; an empty series just draws no sparkline.
-      session = session.withHistory(d.entityId, emptyList())
-      scope.launch {
-        val values = withContext(Dispatchers.IO) { HaDashboardApi.fetchHistory(app, d.entityId) }
-        if (values.isNotEmpty()) session = session.withHistory(d.entityId, values)
-      }
-    }
+    histories.want(HaDashboardModel.historyIds(session.effective(room.details), open = session.openRoom == room.id))
   }
 
   companion object {

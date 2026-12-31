@@ -57,8 +57,9 @@ import org.json.JSONObject
  * Home Assistant control widget ([HaConfig] + [HaClient]). Renders a tile per pinned entity showing
  * its on/off state; tapping toggles it via HA's REST service call. The tile flips at once, then
  * [HaTileTruth] holds it to what Home Assistant answers: a tap that failed goes back and says so.
- * Polls state every 30s. Requires a base URL + long-lived token — shows a "connect" prompt until
- * configured. This is the read/control path, distinct from the publish-only MQTT integration.
+ * Polls the state of the shown tiles every 30s ([HaCardTiles]) and says how many more there are.
+ * Requires a base URL + long-lived token — shows a "connect" prompt until configured.
+ * This is the read/control path, distinct from the publish-only MQTT integration.
  */
 @Composable
 internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 3) {
@@ -135,10 +136,12 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
     onDispose { watched.forEach { it.lifecycle.removeObserver(observer) } }
   }
   LaunchedEffect(haRevision) { taps.dismiss(); tiles.connectionIs(haRevision) }
-  val ids = remember(entities) { entities.map { it.entityId } }
-  LaunchedEffect(tiles, ids) { taps.dismiss() }
+  val card = remember(entities, maxTileRows) { HaCardTiles.of(entities, maxTileRows) }
+  val ids = card.ids
+  LaunchedEffect(tiles, ids) { taps.dismiss(); tiles.shows(ids) }
   produceHomeState(Unit, ids, configured, haRevision) {
     tiles.connectionIs(haRevision)
+    tiles.shows(ids)
     while (true) {
       readRules(withContext(Dispatchers.IO) { ControlCenterConfig.load(context) })
       tiles.readAll(ids)
@@ -149,17 +152,18 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
   val open: () -> Unit = { context.openApprovedHomeSettings("ha") }
   val openDashboard: () -> Unit = { context.openApprovedHomeSettings("ha-dashboard") }
   ImmortalWidgetShell(title = "Home Assistant", openPage = "ha", onOpen = if (controlCenter) openControlCenter else null,
-      modifier = modifier.tvFocusableRow { if (controlCenter) openControlCenter() else open() }) {
+      modifier = modifier.tvFocusableRow { if (controlCenter) openControlCenter() else open() },
+      // The heading's button leads where a tap on the card does.
+      more = if (configured) card.more else 0) {
     when {
       !configured -> HaConnectPrompt(open)
       entities.isEmpty() -> ApprovedHomeWidgetMessage("Add entities to control")
       else -> {
         val truth = tiles.truth
-        val visiblePairs = remember(entities, maxTileRows) { entities.chunked(2).take(maxTileRows) }
         taps.question?.let { HaCardQuestion(it, taps) }
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
           // Two tiles per row; row count scales with the widget's height.
-          visiblePairs.forEach { pair ->
+          card.rows.forEach { pair ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
               pair.forEach { ent ->
                 val id = ent.entityId
@@ -205,6 +209,20 @@ private fun HaCardQuestion(q: HaDashboardGuard.Question, taps: HaCardTaps) {
   }) {
     Text(q.text, color = ApprovedHomePalette.Secondary, fontSize = 23.sp, lineHeight = 32.sp,
         modifier = Modifier.drawBehind { taps.shown(q) })
+  }
+}
+
+/** The tiles of the card, two a row: only these are asked for. [more] entities have none. */
+internal data class HaCardTiles(val rows: List<List<HaConfig.Entity>>, val more: Int) {
+  val ids: List<String> = rows.flatten().map { it.entityId }
+
+  companion object {
+    private const val PER_ROW = 2
+
+    fun of(entities: List<HaConfig.Entity>, maxRows: Int): HaCardTiles {
+      val rows = entities.chunked(PER_ROW).take(maxRows)
+      return HaCardTiles(rows, entities.size - rows.sumOf { it.size })
+    }
   }
 }
 

@@ -22,6 +22,10 @@ class MqttPresenceSourceTest {
     assertEquals("portal", mqttPresenceSource(state(Presence.ABSENT, PresenceSource.PORTAL)))
     assertEquals("proxy", mqttPresenceSource(state(Presence.PRESENT, PresenceSource.PROXY)))
     assertEquals("screen", mqttPresenceSource(state(Presence.UNKNOWN, PresenceSource.PORTAL)))
+    assertEquals("seen in the dark", "portal", mqttPresenceSource(state(Presence.UNKNOWN, PresenceSource.PROXY), cameraSees = true))
+    assertEquals("the screen was switched off", "portal", mqttPresenceSource(state(Presence.ABSENT, PresenceSource.PROXY), cameraSees = true))
+    assertEquals("nobody seen", "proxy", mqttPresenceSource(state(Presence.ABSENT, PresenceSource.PROXY)))
+    assertEquals("a touch", "proxy", mqttPresenceSource(state(Presence.PRESENT, PresenceSource.PROXY), cameraSees = true))
   }
 
   /** The detector's thread keeps the screen it read; the main thread keeps the presence it read. */
