@@ -528,17 +528,19 @@ class HaCardTapsTest {
       blinds.forEach { house[it] = state(it, "open", if (it == door) "door" else "blind", if (it == door) "Porch" else "Blind") }
       early = blinds.take(6).toSet()
     }
-    listOf(null to "This also opens or closes X6, X7, X8 and 1 more.", "cover.x3" to "This also opens or closes Porch. 4 more couldn't be checked.")
+    listOf(null to "This also opens or closes X6, opens or closes X7, opens or closes X8 and 1 more.", "cover.x3" to "This also opens or closes Porch. 4 more couldn't be checked.")
         .forEach { (door, want) ->
           card(scene(*blinds.toTypedArray())) { c ->
             val late = CompletableDeferred<Unit>()
             c.sixInTime(door)
             c.lookTakes = { withContext(NonCancellable) { late.await() } }
             c.taps.tap("scene.x")
-            withTimeout(5_000) { while (c.taps.looking.isNotEmpty()) delay(5) }
-            assertEquals("one round for all ten", listOf(blinds), c.looked)
-            assertEquals(want, c.taps.question?.text)
-            late.complete(Unit)
+            // Whatever fails here, the lookup must end, or the test would wait for it forever.
+            try {
+              withTimeout(5_000) { while (c.taps.looking.isNotEmpty()) delay(5) }
+              assertEquals("one round for all ten", listOf(blinds), c.looked)
+              assertEquals(want, c.taps.question?.text)
+            } finally { late.complete(Unit) }
             c.done()
             c.taps.recheck()
             assertEquals("a late answer changes nothing", want, c.taps.question?.text)
