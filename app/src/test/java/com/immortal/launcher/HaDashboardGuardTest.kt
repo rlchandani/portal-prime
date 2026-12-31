@@ -276,6 +276,30 @@ class HaDashboardGuardTest {
     }
   }
 
+  @Test fun `a cover without a room that doesn't say what it is goes on asking, though it was read`() {
+    val seen = setOf("scene.x")
+    fun hall(vararg members: String) = haDetail("cover.all", state = "closed", name = "all").copy(members = members.toList())
+    fun ways(g: HaDashboardApi.Detail) = listOf(Action.Tap(g), Action.AllOff("Hall", listOf(g)), scene("Quiet", g.entityId), scene("Quiet", "light.a", "cover.x7"))
+    fun house(g: HaDashboardApi.Detail, vararg read: HaDashboardApi.Detail) = haHouse(haArea("hall", g)).copy(members = read.toList())
+    for (cls in listOf(null, "")) for (name in listOf("Porch", "Garage door")) {
+      val porch = haDetail("cover.x7", state = "closed", cls = cls, name = name)
+      val inner = haDetail("cover.inner", state = "closed", name = "inner").copy(members = listOf(porch.entityId))
+      listOf(hall(porch.entityId) to house(hall(porch.entityId), porch), hall(inner.entityId) to house(hall(inner.entityId), inner, porch)).forEach { (g, h) ->
+        ways(g).forEach {
+          assertTrue("$name $it", decide(it, h, asks, seen) is Verdict.Ask)
+          assertTrue("$name $it", decide(it, h, kids, seen) is Verdict.Refuse)
+        }
+      }
+    }
+    // One that says it is a blind, by its class or its name, and a group of those are harmless.
+    val shade = haDetail("cover.x7", state = "closed", cls = "shade", name = "Porch")
+    listOf(shade, shade.copy(deviceClass = null, friendlyName = "Porch blind")).forEach { d ->
+      val inner = haDetail("cover.inner", state = "closed", name = "inner").copy(members = listOf(d.entityId))
+      val g = hall(inner.entityId)
+      ways(g).forEach { a -> listOf(asks, kids).forEach { s -> assertEquals(Verdict.Send(a), decide(a, house(g, inner, d), s, seen)) } }
+    }
+  }
+
   @Test fun `a member of a kind nobody can judge keeps its group asking, though it was read`() {
     val seen = setOf("scene.x")
     listOf("script.x7", "button.x7", "input_button.x7", "group.x7", "automation.x7", "vacuum.x7", "lock.x7", "valve.x7",

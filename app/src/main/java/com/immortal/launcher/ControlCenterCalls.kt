@@ -241,7 +241,7 @@ internal object CcPolicy {
   fun opens(e: CcEntity, entities: Map<String, CcEntity>): Boolean =
       houseOpening(e) || e.domain == "cover" && holdsOpening(e, entities, setOf(e.id))
 
-  /** A cover that says neither by its class nor by its name what it is, and isn't a group. Only for what is said, never for a question. */
+  /** A cover that says neither by its class nor by its name what it is, and isn't a group. */
   fun unclearCover(e: CcEntity): Boolean =
       e.domain == "cover" && e.deviceClass.isNullOrEmpty() && e.members.isEmpty() && words(e).none { it in WINDOW_COVERINGS }
 

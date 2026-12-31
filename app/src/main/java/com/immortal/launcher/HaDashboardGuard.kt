@@ -50,10 +50,13 @@ internal object HaDashboardGuard {
 
   /**
    * Everything that was read, with a tile or only inside a group. Of the latter only the kinds the rules can judge: a
-   * script, a button or a `group.` stays something nobody knows, and asks.
+   * script, a button or a `group.` stays something nobody knows, and asks, and so does a cover that doesn't say what it is.
    */
   private fun known(house: HaDashboardApi.House?): Map<String, HaDashboardApi.Detail> =
-      (house?.members.orEmpty().filter { it.domain in JUDGED } + house?.areas.orEmpty().flatMap { it.details }).associateBy { it.entityId }
+      (house?.members.orEmpty().filter { it.domain in JUDGED && !unclear(it) } + house?.areas.orEmpty().flatMap { it.details }).associateBy { it.entityId }
+
+  private fun unclear(d: HaDashboardApi.Detail): Boolean =
+      d.members.isNullOrEmpty() && entity(d).let { CcPolicy.unclearCover(it) && !CcPolicy.houseOpening(it) }
 
   /** Everything the group of switches or covers [d] moves, groups in it included; empty for any other tile. */
   private fun inside(d: HaDashboardApi.Detail, known: Map<String, HaDashboardApi.Detail>): Set<String> {
