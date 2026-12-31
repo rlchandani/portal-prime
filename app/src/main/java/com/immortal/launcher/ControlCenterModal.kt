@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
@@ -123,6 +124,13 @@ internal fun CcModalTitle(title: String, body: String?, center: Boolean = false,
   }
 }
 
+/** Why [m] is there once more; its button counts from when this is seen ([CcUi.askedAgainShown]). */
+@Composable
+internal fun CcAskedAgain(ui: CcUi, m: CcModal) {
+  if (m.again) Text("The covers changed. Please check again.", color = LocalCc.current.text, fontSize = 24.sp, lineHeight = 32.sp,
+      modifier = Modifier.fillMaxWidth().padding(bottom = 22.dp).drawBehind { ui.askedAgainShown(m) })
+}
+
 /** `.modal .acts`: right-aligned buttons, each at least 200 dp. */
 @Composable
 internal fun CcModalActions(content: @Composable () -> Unit) {
@@ -153,6 +161,7 @@ private fun ColumnScope.ConfirmModal(s: CcUiState, ui: CcUi, m: CcModal.Confirm)
 private fun ColumnScope.GarageModal(s: CcUiState, ui: CcUi, m: CcModal.Garage) {
   val c = LocalCc.current
   CcModalTitle(m.words.title, m.words.body)
+  CcAskedAgain(ui, m)
   if (m.cameraId != null) CcCameraTile(s, m.cameraId, live = true, modifier = Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(26.dp)), label = m.words.cameraLabel)
   else Column(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(26.dp)).background(c.surface2).padding(30.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {

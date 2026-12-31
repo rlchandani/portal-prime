@@ -8,6 +8,7 @@ package com.immortal.launcher
 
 import androidx.compose.runtime.Immutable
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -24,14 +25,18 @@ internal sealed interface CcSheet {
 
 /** Centred modal dialogs; at most one at a time. */
 internal sealed interface CcModal {
+  /** Its covers changed while it was open, so it asks once more ([CcUi.askedAnew]). */
+  val again: Boolean get() = false
+
   /** "Unlock the front door?" / "Shut off the water?" — [call] runs on confirm. */
   data class Confirm(val entityId: String, val call: CcCall, val title: String, val body: String, val confirmLabel: String) : CcModal
   /** Garage, gate or door open/close: shows its camera ([cameraId], may be null) before confirming; [words] is what it says. */
-  data class Garage(val entityId: String, val call: CcCall, val cameraId: String?, val words: CcOpeningWords, val asked: String? = null) : CcModal
+  data class Garage(val entityId: String, val call: CcCall, val cameraId: String?, val words: CcOpeningWords, val asked: String? = null,
+      override val again: Boolean = false) : CcModal
   /** PIN pad for the alarm ([panelId] + [mode]) or for leaving kids mode ([panelId] null). */
   data class Pin(val panelId: String?, val mode: CcAlarmMode?, val title: String, val subtitle: String) : CcModal
   /** First run of a whole-house scene: what it will do, what's open. */
-  data class ScenePreview(val sceneId: String, val asked: String? = null) : CcModal
+  data class ScenePreview(val sceneId: String, val asked: String? = null, override val again: Boolean = false) : CcModal
   /** Arming: what's open is checked first. */
   data class ArmCheck(val panelId: String, val mode: CcAlarmMode) : CcModal
 }
@@ -63,7 +68,9 @@ internal data class CcNav(
  * asks first opens its modal; everything else goes straight to [ControlCenter.send].
  */
 @Stable
-internal class CcUi(val context: Context, private val navState: MutableState<CcNav>, private val stateOf: () -> CcUiState) {
+internal class CcUi(val context: Context, private val navState: MutableState<CcNav>, private val stateOf: () -> CcUiState,
+                    now: () -> Long = SystemClock::uptimeMillis,
+                    private val sendConfirmed: (CcCall, String?) -> Boolean = { call, asked -> ControlCenter.send(context, call, confirmed = true, asked = asked) }) {
   /** The whole navigation; reading it in composition recomposes on ANY change (prefer the narrow reads below). */
   val nav: CcNav get() = navState.value
   private fun set(n: CcNav) { navState.value = if (n.pointing && n.highlightRoom == null) n.copy(pointing = false) else n }
@@ -178,20 +185,36 @@ internal class CcUi(val context: Context, private val navState: MutableState<CcN
     }
   }
 
-  /** The covers changed while the question was open: it is asked anew, or not at all, as a tap would be now. */
-  fun askedAnew(e: CcEntity, call: CcCall, asked: String?): Boolean {
-    if (asked == null || asked == CcUnclear.asked(e, stateOf().sceneMembers)) return false
+  /** For a modal that asks [CcModal.again]: the second half of a double tap on the first question must not answer it. */
+  private val taps = QuestionTaps(now)
+
+  /** [m] was drawn, with the line that says why it asks again. */
+  fun askedAgainShown(m: CcModal) { if (m.again && nav.modal == m) taps.shown() }
+
+  /**
+   * True: the yes doesn't count. The covers changed while the question was open, so it is asked anew, or not at all, as
+   * a tap would be now; or that happened just before and nobody can have read it yet.
+   */
+  fun askedAnew(e: CcEntity?, call: CcCall, asked: String?): Boolean {
+    if (nav.modal?.again == true && taps.tooSoon()) return true
+    if (e == null || asked == null || asked == CcUnclear.asked(e, stateOf().sceneMembers)) return false
     modal(null)
     act(e, call)
+    taps.asked()
+    when (val m = nav.modal) {
+      is CcModal.Garage -> modal(m.copy(again = true))
+      is CcModal.ScenePreview -> modal(m.copy(again = true))
+      else -> Unit
+    }
     return true
   }
 
   /** Sends a confirmed call (from a modal) and closes it. [asked]: what its question was about ([CcUnclear.asked]). */
   fun confirmed(call: CcCall, asked: String? = null) {
     val e = call.entityId?.let { stateOf().entity(it) }
-    if (e != null && askedAnew(e, call, asked)) return
+    if (askedAnew(e, call, asked)) return
     if (e != null && (e.domain == "scene" || e.domain == "script")) ControlCenter.runScene(context, e, confirmed = true)
-    else ControlCenter.send(context, call, confirmed = true, asked = asked)
+    else sendConfirmed(call, asked)
     modal(null)
   }
 

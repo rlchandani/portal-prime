@@ -355,20 +355,28 @@ internal object HaDashboardGuard {
   private val CAR_COVERS = listOf("frunk" to CcCarRole.FRUNK, "trunk" to CcCarRole.TRUNK, "charge_port" to CcCarRole.CHARGE_PORT)
 }
 
+/** The second half of a double tap lands on the question it opened: it must not answer it. [now] never jumps, in ms. */
+internal class QuestionTaps(private val now: () -> Long) {
+  /** When the question was first on the screen; null until then. */
+  private var shownAt: Long? = null
+  fun asked() { shownAt = null }
+  fun shown() { if (shownAt == null) shownAt = now() }
+  fun tooSoon(): Boolean = shownAt.let { it == null || now() - it < HaDashboardGate.DOUBLE_TAP_MS }
+}
+
 /**
  * Every action of the dashboard passes here, "Try again" included. Nothing is sent and no tile changes while
  * [question] is open. Main thread only; [now] is a clock that never jumps, in ms. [send] gets whether it was asked.
  */
 internal class HaDashboardGate(
     private val decide: (Action) -> HaDashboardGuard.Verdict,
-    private val now: () -> Long,
+    now: () -> Long,
     private val send: (Action, Boolean) -> Unit,
     private val refuse: (String) -> Unit,
 ) {
   var question by mutableStateOf<HaDashboardGuard.Question?>(null)
     private set
-  /** When [question] was first on the screen; null until then. */
-  private var shownAt: Long? = null
+  private val taps = QuestionTaps(now)
 
   fun request(action: Action) = when (val v = decide(action)) {
     is HaDashboardGuard.Verdict.Send -> { question = null; send(v.action, false) }
@@ -377,14 +385,14 @@ internal class HaDashboardGate(
   }
 
   /** The card with [q] was drawn. */
-  fun shown(q: HaDashboardGuard.Question) { if (question == q && shownAt == null) shownAt = now() }
+  fun shown(q: HaDashboardGuard.Question) { if (question == q) taps.shown() }
 
   /**
    * Yes to [asked]: sends what is right now, once. If the rules or the devices changed meanwhile so that the question
    * would be another one, that one is asked instead.
    */
   fun confirm(asked: HaDashboardGuard.Question) {
-    if (question != asked || tooSoon()) return
+    if (question != asked || taps.tooSoon()) return
     when (val v = decide(asked.action)) {
       is HaDashboardGuard.Verdict.Refuse -> { question = null; refuse(v.text) }
       is HaDashboardGuard.Verdict.Send -> { question = null; send(v.action, true) }
@@ -394,7 +402,7 @@ internal class HaDashboardGate(
   }
 
   /** Cancel, Back or a tap beside the card. */
-  fun cancel() { if (!tooSoon()) question = null }
+  fun cancel() { if (!taps.tooSoon()) question = null }
 
   /** The screen turned, slept or went away: no answer is no. */
   fun dismiss() { question = null }
@@ -408,12 +416,9 @@ internal class HaDashboardGate(
 
   private fun ask(q: HaDashboardGuard.Question) {
     if (question == q) return
-    shownAt = null
+    taps.asked()
     question = q
   }
-
-  /** The second half of a double tap on the tile lands on the card: it must not answer it. */
-  private fun tooSoon() = shownAt.let { it == null || now() - it < DOUBLE_TAP_MS }
 
   companion object { const val DOUBLE_TAP_MS = 400L }
 }
