@@ -42,16 +42,23 @@ internal class ScreenHolds<V : Any>(private val isOn: (V) -> Boolean, private va
 
 private val screenHolds = ScreenHolds<android.view.View>({ it.keepScreenOn }, { view, on -> view.keepScreenOn = on })
 
+/**
+ * Keeps the screen on through [view] until the returned release is called. Only Settings is left out: it keeps its own
+ * window on from before the first frame until it closes, and setting the view flag after that frame forces a second
+ * window relayout. Any other window's flag can go while the page is still there (the screensaver over Home clears it
+ * when it closes), so there the page always holds for itself.
+ */
+internal fun holdInteractiveScreen(view: android.view.View): () -> Unit {
+    if (view.context is ImmortalSettingsActivity) return {}
+    return screenHolds.hold(view)
+}
+
 /** Interactive pages stay awake while visible; Android ignores this flag on hidden windows. */
 @Composable
 internal fun KeepInteractiveScreenAwake() {
     val view = LocalView.current
     DisposableEffect(view) {
-        // A window that already keeps the screen on (Settings sets it before its first frame) needs
-        // nothing: setting the view flag after the first frame forces a second window relayout.
-        val flags = (view.context as? android.app.Activity)?.window?.attributes?.flags ?: 0
-        if (flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0) return@DisposableEffect onDispose { }
-        val release = screenHolds.hold(view)
+        val release = holdInteractiveScreen(view)
         onDispose { release() }
     }
 }

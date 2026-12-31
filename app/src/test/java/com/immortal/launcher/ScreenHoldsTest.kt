@@ -6,10 +6,16 @@
  */
 package com.immortal.launcher
 
+import android.app.Activity
+import android.view.View
+import android.view.Window
+import android.view.WindowManager
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.Mockito
 
 /** Several pages keeping the screen on through one view, ending in any order. */
 class ScreenHoldsTest {
@@ -75,6 +81,35 @@ class ScreenHoldsTest {
         first()
         second()
         assertTrue(view.on)
+    }
+
+    /** A view in [activity], whose window already keeps the screen on; [set] gets what the view is told. */
+    private fun viewIn(activity: Activity, set: MutableList<Boolean>): View {
+        val attributes = Mockito.mock(WindowManager.LayoutParams::class.java)
+        attributes.flags = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        val window = Mockito.mock(Window::class.java)
+        Mockito.`when`(window.attributes).thenReturn(attributes)
+        Mockito.`when`(activity.window).thenReturn(window)
+        val view = Mockito.mock(View::class.java)
+        Mockito.`when`(view.context).thenReturn(activity)
+        Mockito.`when`(view.keepScreenOn).thenAnswer { set.lastOrNull() ?: false }
+        Mockito.doAnswer { set.add(it.getArgument(0)); null }.`when`(view).setKeepScreenOn(Mockito.anyBoolean())
+        return view
+    }
+
+    @Test fun aPageStartedUnderTheScreensaverKeepsItsOwnHoldAndLetsGo() {
+        val set = mutableListOf<Boolean>()
+        // The screensaver over Home keeps the window on, and takes that away when it closes.
+        val release = holdInteractiveScreen(viewIn(Mockito.mock(HomeActivity::class.java), set))
+        assertEquals("on by itself, whatever the window does", listOf(true), set)
+        release()
+        assertEquals("nobody holds any more", listOf(true, false), set)
+    }
+
+    @Test fun settingsKeepsItsWindowOnItselfAndIsNotLaidOutAgain() {
+        val set = mutableListOf<Boolean>()
+        holdInteractiveScreen(viewIn(Mockito.mock(ImmortalSettingsActivity::class.java), set))()
+        assertEquals(emptyList<Boolean>(), set)
     }
 
     /** A second place that sets the view itself would bypass the count. */
