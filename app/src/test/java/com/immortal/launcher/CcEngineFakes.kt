@@ -53,6 +53,7 @@ internal class FakeCcHost : CcHost {
   override fun clearTestPlan() { test = null }
   override fun scenesSeen(): Set<String> = scenes.toSet()
   override fun markSceneSeen(id: String) { scenes += id }
+  override fun forgetYes(doors: Set<String>) { CcUnclear.without(scenes.toSet(), doors).let { left -> scenes.retainAll(left) } }
   override fun presentAlerts(plan: CcBackgroundPolicy.Plan, settings: ControlCenterConfig.Settings, appVisible: Boolean, dryRun: Boolean) {
     alertPlans += plan
   }

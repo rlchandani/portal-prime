@@ -62,12 +62,13 @@ class HaCardTapsTest {
     /** The wait before a tile says "Sending…"; without end unless a test sets it. */
     var sayingWaits: suspend (Long) -> Unit = { awaitCancellation() }
     val agreed = mutableListOf<HaDashboardSession.Action>()
+    val doors = mutableSetOf<String>()
     private val scenes get() = agreed.filterIsInstance<HaDashboardSession.Action.Scene>()
     val taps = HaCardTaps(object : HaCardTaps.Port {
       override val truth get() = tiles.truth
       override fun rules() = HaDashboardGuard.Rules(settings, car = car,
           scenesSeen = (scenes.filter { it.members != null }.map { it.yes ?: it.id } +
-              agreed.filterIsInstance<HaDashboardSession.Action.Tap>().mapNotNull { it.yes }).toSet(),
+              agreed.filterIsInstance<HaDashboardSession.Action.Tap>().mapNotNull { it.yes }).toSet().let { CcUnclear.without(it, doors) },
           approved = scenes.filter { it.members == null }.map { it.id }.toSet())
       override fun now() = clock
       override fun known(id: String) = registry[id]
@@ -82,6 +83,7 @@ class HaCardTapsTest {
       override fun tap(id: String, to: HaAim?) { start { tiles.tap(id, to) } }
       override fun refuse(id: String, kids: Boolean) { start { tiles.refuse(id, kids) } }
       override fun agreed(action: HaDashboardSession.Action) { agreed += action }
+      override fun doors(ids: Set<String>) { doors += ids }
     }, lookMs = LOOK_MS, pause = { sayingWaits(it) })
 
     /** The tile [said] is about, when it isn't the one the card has. */
@@ -693,6 +695,12 @@ class HaCardTapsTest {
           c.taps.confirm(door)
           assertEquals(1, c.sent.size)
         }
+        // The class goes missing again: the old yes is gone for good.
+        c.done()
+        c.read()
+        c.house["cover.a"] = state("cover.a", "closed", name = "Porch")
+        assertEquals(whatIsPorch, c.ask(id).text)
+        assertEquals(setOf("cover.a"), c.doors)
       }
     }
   }

@@ -169,6 +169,66 @@ class CcUnclearCoversTest {
     assertEquals(!s.kids, r.engine.runScene(run, confirmed = false))
   }
 
+  @Test fun `a yes is deleted once the cover shows a door class, and doesn't come back when the class goes missing`() {
+    val r = rig(full)
+    fun runs() = r.engine.runScene(r.state.entity("scene.x")!!, confirmed = false)
+    fun opens() = r.engine.send(CcCalls.coverOpen(r.state.entity(all.id)!!), true, null, false)
+    fun change(sign: String, attrs: Any) {
+      r.event("subscribe_entities", JSONObject().put("c", JSONObject().put(porch.id, JSONObject().put(sign, JSONObject().put("a", attrs)))))
+      r.advance(CcEngine.FLUSH_MS)
+    }
+    val kept = "unclear:scene.other=cover.side"
+    r.host.scenes += setOf(kept, "scene.evening")
+    assertTrue(r.engine.runScene(r.state.entity("scene.x")!!, confirmed = true))
+    assertTrue(r.engine.send(CcCalls.coverOpen(r.state.entity(all.id)!!), true, null, true))
+    r.sched.runDue()
+    assertTrue(runs() && opens())
+    change("+", JSONObject().put("device_class", "garage"))
+    assertEquals("garage", r.state.entity(porch.id)!!.deviceClass)
+    assertFalse(runs() || opens())
+    change("-", JSONArray(listOf("device_class")))
+    assertNull(r.state.entity(porch.id)!!.deviceClass)
+    assertFalse("it asks again", runs() || opens())
+    assertEquals("only what was about that cover is gone", setOf(kept, "scene.evening"), r.host.scenes)
+  }
+
+  @Test fun `a class that is gone before the screen is updated deletes the yes all the same`() {
+    val r = rig(full)
+    r.host.scenes += "unclear:scene.x=cover.porch"
+    for ((sign, attrs) in listOf("+" to JSONObject().put("device_class", "door"), "-" to JSONArray(listOf("device_class"))))
+      r.event("subscribe_entities", JSONObject().put("c", JSONObject().put(porch.id, JSONObject().put(sign, JSONObject().put("a", attrs)))))
+    r.advance(CcEngine.FLUSH_MS)
+    assertEquals(emptySet<String>(), r.host.scenes)
+  }
+
+  @Test fun `a hidden cover's class from the registry deletes the yes`() {
+    val r = CcEngineRig()
+    r.host.scenes += listOf("unclear:scene.x=cover.back", "unclear:scene.x=cover.porch")
+    r.engine.setVisible(true); r.sched.runDue(); r.authenticate()
+    r.reply("config/floor_registry/list", CcEngineRig.FLOORS)
+    r.reply("config/area_registry/list", CcEngineRig.AREAS)
+    r.reply("config/device_registry/list", JSONArray())
+    r.reply("config/entity_registry/list", JSONArray("""[{"entity_id":"light.kitchen"},{"entity_id":"cover.back","hidden_by":"user"}]"""))
+    r.reply("config/entity_registry/get_entries", JSONObject("""{"cover.back":{"device_class":"door","original_device_class":null}}"""))
+    assertEquals(setOf("unclear:scene.x=cover.porch"), r.host.scenes)
+  }
+
+  @Test fun `the page deletes it too, from the stored answers`() {
+    val c = PrefsPortal().context
+    fun house(cls: String?) = haHouse(haArea("hall", haDetail(all.id, state = "closed").copy(members = listOf(porch.id))))
+        .copy(members = listOf(haDetail(porch.id, state = "closed", cls = cls, name = "Porch")))
+    fun tap(cls: String?): HaDashboardGuard.Verdict = house(cls).let { h ->
+      forgetDoors(c, h)
+      HaDashboardGuard.decide(HaDashboardSession.Action.Tap(h.areas[0].details[0]), h, HaDashboardGuard.Rules(full, ControlCenterConfig.scenesSeen(c)))
+    }
+    ControlCenterConfig.markSceneSeen(c, "scene.evening")
+    rememberYes(c, (tap(null) as HaDashboardGuard.Verdict.Ask).question.action)
+    assertTrue(tap(null) is HaDashboardGuard.Verdict.Send)
+    assertTrue(tap("garage") is HaDashboardGuard.Verdict.Ask)
+    assertTrue("the class went missing", tap(null) is HaDashboardGuard.Verdict.Ask)
+    assertEquals(setOf("scene.evening"), ControlCenterConfig.scenesSeen(c))
+  }
+
   @Test fun `the engine sends nothing for a child while the garage is hidden`() {
     val r = rig(kids).apply { host.scenes += setOf("unclear:cover.all=cover.porch", "unclear:scene.x=cover.porch") }
     val sent = r.ws.sent.size

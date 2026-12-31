@@ -38,13 +38,21 @@ private fun CcEngine.authOk(ws: CcSocket, p: CcProtocol) {
 
 /** [full] are the ids this message gave whole (confirming them); [sweep] marks a full answer. */
 private fun CcEngine.entities(full: Collection<String>, sweep: Boolean = full.isNotEmpty(), change: () -> CcLive) {
+  val before = live.raw
   live = change()
+  // With every message, not when the screen is next updated: a class can be gone again by then.
+  forgetDoors(live.raw.values.filter { it.domain == "cover" && before[it.id] !== it })
   reconcileLastKnown(full, sweep)
   if (ui.connection.phase != CcPhase.LIVE) {
     attempt = 0; hadLive = true
     ui = ui.copy(connection = CcConnection(CcPhase.LIVE, "", clock(), 0L))
   } else ui = ui.copy(connection = ui.connection.copy(step = "", lastLiveAt = clock()))
   scheduleFlush()
+}
+
+/** A cover that shows it is a door takes the yes with it that was given without knowing. */
+private fun CcEngine.forgetDoors(read: List<CcEntity>) {
+  CcUnclear.doors(read).takeIf { it.isNotEmpty() }?.let(host::forgetYes)
 }
 
 private fun CcEngine.result(ws: CcSocket, p: CcProtocol, r: CcProtocol.Out.Result) {
@@ -96,6 +104,7 @@ private fun CcEngine.registryReady(ws: CcSocket, p: CcProtocol) {
   ui = ui.copy(registry = if (ents == null) null
       else CcRegistryParser.registry(floors, areas, devices, ents)
           .copy(fetchedClass = classes, tesla = CcTeslaRegistry.parse(deviceList, ents)))
+  forgetDoors(ui.registry?.covers.orEmpty().map { CcEntity(it, "", mapOf("device_class" to ui.registry?.classOf(it))) })
   log.i("control center registry: ${floors.size} floors, ${areas.size} areas, ${ui.registry?.entities?.size ?: 0} entities, " +
       "${classes.size} sensor classes")
   setPhase(ui.connection.phase, "Loading devices")

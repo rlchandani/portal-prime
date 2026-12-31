@@ -83,6 +83,8 @@ internal interface CcHost {
 
   fun scenesSeen(): Set<String>
   fun markSceneSeen(id: String)
+  /** See [ControlCenterConfig.forgetYes]. */
+  fun forgetYes(doors: Set<String>)
 
   /** The background alert plan after a live publish ([CcAlertRelay]). */
   fun presentAlerts(plan: CcBackgroundPolicy.Plan, settings: ControlCenterConfig.Settings, appVisible: Boolean, dryRun: Boolean)

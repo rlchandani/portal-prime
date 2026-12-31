@@ -154,10 +154,17 @@ internal object ControlCenterConfig {
   private fun scenesRun(c: Context): Set<String> = prefs(c).getStringSet("scenes_seen", emptySet()).orEmpty().toSet()
 
   /** [yes]: a scene's id or [CcPolicy.yesTo]. */
-  fun markSceneSeen(c: Context, yes: String) {
+  @Synchronized fun markSceneSeen(c: Context, yes: String) {
     val unlisted = CcPolicy.unlistedScene(yes)
     if (unlisted != null) approveBlindScene(c, unlisted)
     else prefs(c).edit().putStringSet("scenes_seen", scenesRun(c) + yes).apply()
+  }
+
+  /** [doors] were seen to be doors: what was agreed to while nobody could tell ([CcUnclear.yes]) is deleted, not only ignored. */
+  @Synchronized fun forgetYes(c: Context, doors: Set<String>) {
+    val stored = scenesRun(c)
+    val left = CcUnclear.without(stored, doors)
+    if (left.size < stored.size) prefs(c).edit().putStringSet("scenes_seen", left).apply()
   }
 
   /** Scenes Home Assistant lists no members for, confirmed anywhere: Control Center, phone, Home Assistant page, Home's card. */

@@ -49,6 +49,7 @@ internal class CcAndroidHost(private val app: Context) : CcHost {
 
   override fun scenesSeen() = ControlCenterConfig.scenesSeen(app)
   override fun markSceneSeen(id: String) = ControlCenterConfig.markSceneSeen(app, id)
+  override fun forgetYes(doors: Set<String>) = ControlCenterConfig.forgetYes(app, doors)
 
   override fun presentAlerts(plan: CcBackgroundPolicy.Plan, settings: ControlCenterConfig.Settings, appVisible: Boolean, dryRun: Boolean) =
       CcAlertRelay.present(app, plan, settings, appVisible, dryRun)

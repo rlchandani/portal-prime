@@ -10,6 +10,7 @@ package com.immortal.launcher
  * Covers that say neither by their class nor by their name whether they are a blind or a door (pure, unit tested). Their
  * own tile moves them at once: whoever taps it sees which one it is. A scene or group that moves one asks, once: the yes
  * counts on every surface, for that scene or group and exactly those covers. In kids mode it is neither kept nor used.
+ * Once one of them turns out to be a door the yes is deleted, so it can't come back with a class that goes missing.
  */
 internal object CcUnclear {
   fun cover(e: CcEntity): Boolean = CcPolicy.unclearCover(e) && !CcPolicy.houseOpening(e)
@@ -42,6 +43,14 @@ internal object CcUnclear {
 
   /** [key], one of the stored answers, is a [yes] from here. */
   fun isYes(key: String): Boolean = key.startsWith(PREFIX)
+
+  /** [keys], the stored answers, without every [yes] about one of [doors]. */
+  fun without(keys: Set<String>, doors: Set<String>): Set<String> = keys.filterNot { key ->
+    isYes(key) && key.removePrefix(PREFIX).split('=', ',').any { it in doors }
+  }.toSet()
+
+  /** Those of [entities] known to be a door, gate or garage. */
+  fun doors(entities: Iterable<CcEntity>): Set<String> = entities.filter(CcPolicy::houseOpening).map { it.id }.toSet()
 
   /**
    * "Home Assistant doesn't say whether Porch is a blind or a door. It asks only once." for the unclear cover [e], or

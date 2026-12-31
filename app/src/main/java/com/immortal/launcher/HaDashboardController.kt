@@ -79,6 +79,7 @@ internal class HaDashboardController(context: Context, private val scope: Corout
     val result = withContext(Dispatchers.IO) { HaDashboardApi.fetchHouse(app) }
     if (result !is HaResult.Ok) Log.w(TAG, "house fetch: ${result.javaClass.simpleName}")
     state = HaDashboardState.after(state, result, System.currentTimeMillis())
+    state.house?.let { forgetDoors(app, it) }
     session = if (result is HaResult.Ok) session.fetched() else session.unread()
     gate.recheck()
     loadHistory()
@@ -201,6 +202,10 @@ internal class HaDashboardController(context: Context, private val scope: Corout
 internal fun haHouseRules(app: Context, settings: ControlCenterConfig.Settings) =
     HaDashboardGuard.Rules(settings, ControlCenterConfig.scenesSeen(app),
         ControlCenter.state(app).value.registry?.tesla ?: CcTeslaIds.NONE, ControlCenterConfig.blindScenesApproved(app))
+
+/** What the page read shows which covers are doors after all ([ControlCenterConfig.forgetYes]). */
+internal fun forgetDoors(app: Context, house: HaDashboardApi.House) =
+    ControlCenterConfig.forgetYes(app, CcUnclear.doors((house.members + house.areas.flatMap { it.details }).map(HaDashboardGuard::entity)))
 
 /** The household said yes to [action], on the Home Assistant page or on Home's card. In kids mode nothing is remembered. */
 internal fun rememberYes(app: Context, action: HaDashboardSession.Action) {

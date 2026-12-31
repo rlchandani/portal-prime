@@ -119,6 +119,7 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
       override fun tap(id: String, to: HaAim?) { scope.launch { tiles.tap(id, to) } }
       override fun refuse(id: String, kids: Boolean) { scope.launch { tiles.refuse(id, kids) } }
       override fun agreed(action: HaDashboardSession.Action) = rememberYes(context.applicationContext, action)
+      override fun doors(ids: Set<String>) = ControlCenterConfig.forgetYes(context.applicationContext, ids)
     })
   }
   // No answer is no: the screen turned, the screensaver came, or Home shows another tab or widget page.

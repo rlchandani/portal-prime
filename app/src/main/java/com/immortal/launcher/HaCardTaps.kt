@@ -43,6 +43,8 @@ internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOO
     fun refuse(id: String, kids: Boolean)
     /** The household said yes to [action]. */
     fun agreed(action: Action)
+    /** The covers [ids] were read and are doors: [ControlCenterConfig.forgetYes]. */
+    fun doors(ids: Set<String>)
   }
 
   /** The tile the open question, or the last tap, is about. */
@@ -87,6 +89,7 @@ internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOO
       if (id in saying) view.copy(status = HaTileTruth.SENDING, on = false, failed = false) else view
 
   private fun judge(id: String) {
+    sawDoors(contents(id).orEmpty().mapNotNull { member(it, id)?.detail })
     val action = action(id)
     // The first yes is still on its way: asking again now could only send it twice.
     if (port.truth.busy(id) && decide(action) is Verdict.Ask) return
@@ -98,6 +101,10 @@ internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOO
       forgetLookups()
       dropped.forEach { port.refuse(it, false) }
     }
+  }
+
+  private fun sawDoors(read: List<HaDashboardApi.Detail>) {
+    CcUnclear.doors(read.map(HaDashboardGuard::entity)).takeIf { it.isNotEmpty() }?.let(port::doors)
   }
 
   private fun forgetLookups() {
@@ -182,7 +189,10 @@ internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOO
     val all = CompletableDeferred<Unit>()
     var waiting = true
     val request = port.start {
-      port.look(ids) { some -> if (waiting) found = found + (tile to found[tile].orEmpty() + some.associateBy { it.entityId }) }
+      port.look(ids) { some ->
+        sawDoors(some.map { detail(it.entityId, it) })
+        if (waiting) found = found + (tile to found[tile].orEmpty() + some.associateBy { it.entityId })
+      }
       all.complete(Unit)
     }
     try { all.await() } finally {

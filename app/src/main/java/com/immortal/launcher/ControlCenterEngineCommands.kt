@@ -39,7 +39,7 @@ internal fun CcEngine.send(call: CcCall, undoable: Boolean, onResult: ((Boolean,
   if (reason != null) { post { toast(reason, error = true) }; return false }
   post { dispatch(call, undoable, onResult) }
   // As in [runScene]: a child's yes is nobody's.
-  if (confirmed && !s.settings.kids) call.entityId?.let(s::entity)?.let { CcPolicy.yesTo(it, call, s.sceneMembers) }?.let(host::markSceneSeen)
+  if (confirmed && !s.settings.kids) call.entityId?.let(s::entity)?.let { CcPolicy.yesTo(it, call, s.sceneMembers) }?.let { remember(it) }
   return true
 }
 
@@ -76,8 +76,14 @@ internal fun CcEngine.runScene(scene: CcEntity, confirmed: Boolean): Boolean {
   if (reason != null) { post { toast(reason, error = true) }; return false }
   post { startWalk(scene) }
   // A child's yes is nobody's: it would let the scene run without a question everywhere.
-  if (!flow.value.settings.kids) host.markSceneSeen(CcPolicy.sceneYes(scene, flow.value.sceneMembers))
+  if (!flow.value.settings.kids) remember(CcPolicy.sceneYes(scene, flow.value.sceneMembers))
   return true
+}
+
+/** A yes to unclear covers counts only if none has shown since that it is a door: the screen may be a moment behind. */
+private fun CcEngine.remember(yes: String) {
+  if (!CcUnclear.isYes(yes)) host.markSceneSeen(yes)
+  else post { if (CcUnclear.without(setOf(yes), CcUnclear.doors(live.raw.values)).isNotEmpty()) host.markSceneSeen(yes) }
 }
 
 internal fun CcEngine.clearSceneRun() = post { ui = ui.copy(sceneRun = null); publish() }
