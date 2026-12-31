@@ -42,7 +42,11 @@ class CallActivity : ComponentActivity() {
   private var stopped = false
   private val screen = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-      if (intent.action == Intent.ACTION_SCREEN_OFF) endIfActive("screen off") else { updateMotion(); reportShown() }
+      val interactive = getSystemService(PowerManager::class.java)?.isInteractive
+      if (CallScreenOff.ends(intent.action, interactive)) { endIfActive("screen off"); return }
+      if (intent.action == Intent.ACTION_SCREEN_OFF) Log.i(TAG, "late screen-off ignored, the screen is on")
+      updateMotion()
+      reportShown()
     }
   }
   private val watch = CallScreenWatch(
