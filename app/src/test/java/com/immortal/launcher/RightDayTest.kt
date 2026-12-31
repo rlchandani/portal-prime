@@ -205,4 +205,27 @@ class RightDayTest {
       assertEquals(listOf("Party" to 0, "Trip" to 2), shown)
     }
   }
+
+  /** The order of the settings page ([CountdownConfig.sorted]), with the dates that need a look at the very end. */
+  @Test fun datesThatAreOverGoBelowTheComingOnesAlsoAtMidnight() {
+    val saved = listOf(
+        CountdownConfig.Event(1L, "Camp", "", month = 6, day = 14, year = 2026),
+        CountdownConfig.Event(2L, "Unreadable", "", month = 2, day = 30, year = 2027),
+        CountdownConfig.Event(3L, "Swim", "", month = 12, day = 28, year = 2026),
+        CountdownConfig.Event(4L, "Trip", "", month = 12, day = 31, year = 2026),
+        CountdownConfig.Event(5L, "Party", "", month = 12, day = 30, year = 2026))
+    val now = mutableStateOf(ms("2026-12-30T23:59:00Z"))
+    var shown: List<Pair<String, Int?>>? = null
+    HomeComposition().run({
+      shown = rememberCountdownDays(saved, resume = 0, day = WallClockDay.of(now.value, utc), worker = EmptyCoroutineContext) {
+        Calendar.getInstance(utc).apply { timeInMillis = now.value }
+      }?.map { it.first.label to it.second }
+    }) { settle ->
+      settle()
+      assertEquals(listOf("Party" to 0, "Trip" to 1, "Swim" to -2, "Camp" to -199, "Unreadable" to null), shown)
+      now.value = ms("2026-12-31T00:00:00Z")
+      settle()
+      assertEquals(listOf("Trip" to 0, "Party" to -1, "Swim" to -3, "Camp" to -200, "Unreadable" to null), shown)
+    }
+  }
 }

@@ -396,7 +396,10 @@ internal fun ToolsCountdownsContent() {
   }
 }
 
-/** [saved] with the days to go, the nearest first; null until worked out. Counted again on every return and new [day]. */
+/**
+ * [saved] with the days to go; null until worked out. Ordered as [CountdownConfig.sorted]: the soonest first, then those
+ * that are over, the latest first; dates that can't be read come last. Counted again on every return and new [day].
+ */
 @Composable
 internal fun rememberCountdownDays(
     saved: List<CountdownConfig.Event>?, resume: Int, day: WallClockDay,
@@ -408,7 +411,8 @@ internal fun rememberCountdownDays(
       withContext(worker) {
         events.map { event ->
           event to ApprovedToolsEverydayValidation.countdownDaysUntil(event.month, event.day, event.year, today)
-        }.sortedBy { it.second ?: Int.MAX_VALUE }
+        }.sortedWith(compareBy(
+            { (_, days) -> days == null }, { (_, days) -> days != null && days < 0 }, { (_, days) -> kotlin.math.abs(days ?: 0) }))
       }
     }
   }
