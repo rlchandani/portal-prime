@@ -22,6 +22,7 @@ import java.util.SimpleTimeZone
 import java.util.TimeZone
 import java.util.Locale
 import kotlin.math.roundToInt
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -309,10 +310,12 @@ object Weather {
           .getOrNull()
 
   /** One day of the multi-day forecast. [label] is "Today" then "Mon", "Tue", … [rainChance] is
-   * the day's highest chance of rain in percent, or null when the response has none. */
-  data class DayForecast(val label: String, val code: Int, val hi: Int, val lo: Int, val rainChance: Int? = null)
+   * the day's highest chance of rain in percent, or null when the response has none. [ahead] counts from the
+   * response's first day, 0 for "Today": a day without numbers is left out, so a place in the list says nothing. */
+  data class DayForecast(val label: String, val code: Int, val hi: Int, val lo: Int, val rainChance: Int? = null,
+      internal val ahead: Int? = null)
 
-  /** One hour of the hourly forecast. [label] is "Now" then "1 PM", "2 PM", … */
+  /** One hour of the hourly forecast. [label] is "Now" for the hour it is, then "1 PM", "2 PM", … */
   data class HourForecast(
       val label: String,
       val code: Int,
@@ -325,13 +328,21 @@ object Weather {
    * widget can switch between hourly and 7-day without re-hitting the network.
    * [endsAt] is the location's midnight, when "Today" stops being today; null when unknown. */
   data class Forecast(val days: List<DayForecast>, val hours: List<HourForecast>, val endsAt: Long? = null) {
+    /** The first day of the response; null when it had no numbers for it, never another day instead. */
+    internal val today: DayForecast? get() = days.firstOrNull()?.takeIf { (it.ahead ?: 0) == 0 }
+
     /** How long "Today" is still today, or null when unknown. */
     internal fun leftMs(nowMillis: Long = System.currentTimeMillis()): Long? = endsAt?.let { it - nowMillis }
 
-    /** This forecast without the hours that have passed, so that "Now" is the hour it is at [nowMillis]. */
+    /**
+     * This forecast without the hours that have passed, so that "Now" is the hour it is at [nowMillis]. When that hour
+     * had no numbers, the next one keeps its own time.
+     */
     internal fun startingAt(nowMillis: Long): Forecast = copy(hours = hours
         .filter { hour -> hour.instantMillis?.let { it + HOUR_MS > nowMillis } ?: true }
-        .mapIndexed { index, hour -> if (index == 0) hour.copy(label = "Now") else hour })
+        .mapIndexed { index, hour ->
+          if (index == 0 && hour.instantMillis?.let { it <= nowMillis } != false) hour.copy(label = "Now") else hour
+        })
 
     /** Presentation of retained hourly data; does not fetch or replace the forecast. */
     fun hourLabels(use24Hour: Boolean): List<String> {
@@ -404,19 +415,29 @@ object Weather {
     val rain = d.optJSONArray("precipitation_probability_max")
     val dayFmt = SimpleDateFormat("EEE", Locale.getDefault())
     val isoDate = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-    return (0 until time.length()).map { i ->
+    val days = (0 until time.length()).mapNotNull { i ->
+      val sky = number(code, i)?.toInt() ?: return@mapNotNull null
+      val high = number(hi, i)?.roundToInt() ?: return@mapNotNull null
+      val low = number(lo, i)?.roundToInt() ?: return@mapNotNull null
       val label =
           if (i == 0) "Today"
           else runCatching { dayFmt.format(isoDate.parse(time.getString(i))!!) }.getOrDefault("")
       DayForecast(
           label = label,
-          code = code.getInt(i),
-          hi = hi.getDouble(i).roundToInt(),
-          lo = lo.getDouble(i).roundToInt(),
+          code = sky,
+          hi = high,
+          lo = low,
           rainChance = rain?.takeIf { i < it.length() && !it.isNull(i) }?.optDouble(i)
-              ?.takeIf { !it.isNaN() }?.roundToInt()?.coerceIn(0, 100))
+              ?.takeIf { !it.isNaN() }?.roundToInt()?.coerceIn(0, 100),
+          ahead = i)
     }
+    // Without a single day it is no forecast: the one shown before stays, and it is asked for again.
+    require(days.isNotEmpty() || time.length() == 0) { "A forecast without numbers" }
+    return days
   }
+
+  /** The number at [i], or null when the service left it empty. */
+  private fun number(values: JSONArray, i: Int): Double? = values.optDouble(i).takeUnless { it.isNaN() }
 
   private fun parseHours(
       root: JSONObject,
@@ -441,18 +462,18 @@ object Weather {
       set(Calendar.MILLISECOND, 0)
     }.timeInMillis
     val out = ArrayList<HourForecast>(12)
-    var first = true
     for (i in 0 until time.length()) {
       val t = runCatching { isoHour.parse(time.getString(i))!!.time }.getOrNull() ?: continue
       if (t < cutoff) continue
+      val sky = number(code, i)?.toInt() ?: continue
+      val degrees = number(temp, i)?.roundToInt() ?: continue
       out.add(
           HourForecast(
-              label = if (first) "Now" else hourFmt.format(java.util.Date(t)),
-              code = code.getInt(i),
-              temp = temp.getDouble(i).roundToInt(),
+              label = if (out.isEmpty() && t <= nowMillis) "Now" else hourFmt.format(java.util.Date(t)),
+              code = sky,
+              temp = degrees,
               instantMillis = t,
               utcOffsetSeconds = zone.getOffset(t) / 1000))
-      first = false
       if (out.size >= 12) break
     }
     return out

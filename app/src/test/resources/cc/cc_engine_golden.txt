@@ -850,12 +850,12 @@ do prefs {"prefs":{"hearthpane_control_center":{"banners_listen":false}}}
 do reloadSettings
 state LIVE '' live=+30200 retry=0 v=5 ents=2[binary_sensor.front_door=off,binary_sensor.kitchen_leak=off] pending=[] reg=11e/2c plan=1f/2r@-10000000/HOME_ASSISTANT toast=- debug=- alerts=[] scene=- - dismissed=[]
 do pending
-timers [29600]
+timers [29600, 29900]
 do prefs {"prefs":{"immortal_ha":{"token":""}}}
 do reloadSettings
 close#0 1000
 do pending
-timers []
+timers [29900]
 
 ## camera streams, Tesla charge week and the phone's lease
 state CONNECTING '' live=0 retry=0 v=0 ents=0[] pending=[] reg=- plan=-/NONE toast=- debug=- alerts=[] scene=- - dismissed=[]

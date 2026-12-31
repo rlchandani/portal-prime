@@ -108,6 +108,9 @@ internal object ControlCenter {
 
   fun savePlan(context: Context, plan: CcPlan) = engine(context).queueSavePlan(plan)
 
+  /** Alerts that were dismissed here or ended in the house, newest first; also from before a restart. */
+  fun resolvedAlerts(context: Context): StateFlow<List<CcResolvedAlert>> = engine(context).history.resolved
+
   fun dismissAlert(context: Context, alert: CcAlert, untilMs: Long) = engine(context).dismissAlert(alert, untilMs)
 
   /** A camera's HLS URL from HA (`camera/stream`), absolute, or null; [onUrl] runs on the engine thread. */

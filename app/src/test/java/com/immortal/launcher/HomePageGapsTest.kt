@@ -57,11 +57,11 @@ class HomePageGapsTest {
     val carried = listOf(a, b.copy(slot = Slot(2, 1, 0)), c)
     val undo = HomeWidgetCarry.Undo(before, carried, "Weather", page = 2)
     val closed = HomeSlots.closeEmptyPages(carried, emptySet())!!
-    val now = undo.afterClosing(carried, closed)
+    val now = undo.afterClosing(carried, closed, emptySet())
     assertEquals("accepted only while this is the saved layout", closed.widgets, now.after)
     assertEquals(before, now.before)
     assertEquals("Weather moved to page 2", now.text)
-    assertEquals("an Undo that was already stale stays so", undo, undo.afterClosing(before, closed))
+    assertEquals("an Undo that was already stale stays so", undo, undo.afterClosing(before, closed, emptySet()))
   }
 
   @Test fun addingAWidgetDoesNotMakeAnEmptiedPageMeant() {

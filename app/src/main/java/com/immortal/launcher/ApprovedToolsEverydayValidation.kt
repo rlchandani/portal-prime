@@ -48,6 +48,18 @@ internal object ApprovedToolsEverydayValidation {
     return ((h * 3600L + m * 60L + s) * 1000L).takeIf { it > 0L }
   }
 
+  /** Why [timerDurationMillis] is null, in one short line: the first field out of range, or nothing set; else null. */
+  fun timerProblem(hours: String, minutes: String, seconds: String): String? = when {
+    number(hours, 0, 23) == null -> "Hours: use 0 to 23."
+    number(minutes, 0, 59) == null -> "Minutes: use 0 to 59."
+    number(seconds, 0, 59) == null -> "Seconds: use 0 to 59."
+    timerDurationMillis(hours, minutes, seconds) == null -> {
+      val least = SharedTimer.MIN_DURATION_MS / 1000
+      "Set at least $least ${if (least == 1L) "second" else "seconds"}."
+    }
+    else -> null
+  }
+
   /** A yearly date (year 0) is valid if it occurs in any year, including February 29. */
   fun isRealCountdownDate(month: Int, day: Int, year: Int): Boolean {
     if (year != 0 && year !in 2000..2100) return false

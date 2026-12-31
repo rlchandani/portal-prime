@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.selected
  *
  * Put [ccSpeak] AFTER `clickable` in the chain: clearing drops semantics declared inside it (the
  * child texts) but keeps the click action and role declared before it.
+ * Put it after the press; before it, it removes the press for a screen reader.
  *
  * Unlike `clearAndSetSemantics { }` (a fresh lambda on every call, so every recomposition would
  * re-announce the node and re-run the tree diff) the element is compared by value: an unchanged

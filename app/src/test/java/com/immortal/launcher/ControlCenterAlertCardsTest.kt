@@ -71,12 +71,6 @@ class ControlCenterAlertCardsTest {
     assertEquals(legacy, CcAlertRules.resolvedItem(CcResolvedAlert(a, now), CcAlertRules.dayStart(now, utc), { "x" }, utc, { "d" }))
   }
 
-  @Test fun resolvingRecordsTheIconTheCardHad() {
-    val a = alert("a")
-    val r = CcAlertRules.resolve(emptyList(), listOf(a), emptyList(), now) { if (it.id == "a") "door" else null }
-    assertEquals(listOf(CcResolvedAlert(a, now, "door")), r)
-  }
-
   /** "…, 1 of 2" numbering spans the active and resolved cards the filter shows. */
   @Test fun repeatedButtonsAreNumberedAcrossTheShownCards() {
     val cards = CcAlertCards(listOf(CcAlertRules.item(alert("a"), true, emptyMap(), { null }, true, now, { "x" }, utc),

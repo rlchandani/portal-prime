@@ -7,17 +7,18 @@
 package com.immortal.launcher
 
 import androidx.compose.runtime.Immutable
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import java.util.Calendar
 import java.util.TimeZone
 
 /** The Alerts screen's filter (`Active · N` / `All` / `Resolved`). */
 internal enum class CcAlertFilter { ACTIVE, ALL, RESOLVED }
 
-/** An alert that went away this session: dismissed here, or resolved in the house. [icon] is its card's icon while active. */
+/**
+ * An alert that went away: dismissed here, or resolved in the house. [icon] is its card's icon while active;
+ * [sensor] what its sensor is: a lock can have a low battery. Null in rows from before that was saved.
+ */
 @Immutable
-internal data class CcResolvedAlert(val alert: CcAlert, val at: Long, val icon: String? = null)
+internal data class CcResolvedAlert(val alert: CcAlert, val at: Long, val icon: String? = null, val sensor: CcKind? = null)
 
 /**
  * The Alerts screen's slice of a snapshot: the active alerts' cards, derived once per snapshot on
@@ -118,17 +119,14 @@ internal object CcAlertRules {
     else -> "washer"
   }
 
-  /**
-   * Updates the session's resolved list: alerts [seen] before that are no longer [active] are
-   * resolved now (newest first, capped). [dismissed] alerts are added by the screen directly.
-   */
-  fun resolve(resolved: List<CcResolvedAlert>, seen: Collection<CcAlert>, active: List<CcAlert>, now: Long,
-              iconOf: (CcAlert) -> String? = { null }): List<CcResolvedAlert> {
-    val activeIds = active.map { it.id }.toSet()
-    val known = resolved.map { it.alert.id }.toSet()
-    val gone = seen.filter { it.id !in activeIds && it.id !in known }.map { CcResolvedAlert(it, now, iconOf(it)) }
-    return (gone + resolved).take(RESOLVED_MAX)
-  }
+  /** The resolved ones this Portal may show: in kids mode nothing of what it hides or can't tell, also of the time before. */
+  fun allowed(resolved: List<CcResolvedAlert>, s: ControlCenterConfig.Settings): List<CcResolvedAlert> =
+      if (!s.kids) resolved
+      else resolved.filter { it.alert.severity == CcSeverity.CRITICAL || it.sensor != null && !hides(s, it.alert, it.sensor) }
+
+  /** As for the active ones ([CcPolicy.hidden]), which ask the sensor and not only what it reports. */
+  private fun hides(s: ControlCenterConfig.Settings, alert: CcAlert, sensor: CcKind): Boolean =
+      CcPolicy.hiddenKind(alert.kind, null, s) || CcPolicy.hiddenKind(sensor, CcEntity(alert.entityId, ""), s)
 
   /** Derives a card: icon, "body · time", and the one button (or none when it can't act). */
   fun item(alert: CcAlert, active: Boolean, entities: Map<String, CcEntity>, roomOf: (String) -> String?, canControl: Boolean,
@@ -199,24 +197,4 @@ internal object CcAlertRules {
 
   private fun dayLabel(ms: Long, zone: TimeZone): String =
       CcDateFormats.format("EEE d MMM", ms, zone)
-}
-
-/** This session's resolved alerts (process lifetime; replaced, never mutated in place). */
-internal object CcAlertHistory {
-  private val state = MutableStateFlow<List<CcResolvedAlert>>(emptyList())
-  private val seen = HashMap<String, CcAlertItem>()
-  val resolved: StateFlow<List<CcResolvedAlert>> get() = state
-
-  @Synchronized fun observe(active: List<CcAlertItem>, now: Long) {
-    state.value = CcAlertRules.resolve(state.value, seen.values.map { it.alert }, active.map { it.alert }, now) { seen[it.id]?.icon }
-    seen.clear()
-    active.forEach { seen[it.alert.id] = it }
-  }
-
-  @Synchronized fun dismissed(item: CcAlertItem, now: Long) {
-    val alert = item.alert
-    if (state.value.none { it.alert.id == alert.id }) {
-      state.value = (listOf(CcResolvedAlert(alert, now, item.icon)) + state.value).take(CcAlertRules.RESOLVED_MAX)
-    }
-  }
 }

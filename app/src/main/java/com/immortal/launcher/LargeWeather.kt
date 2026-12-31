@@ -37,11 +37,17 @@ internal object LargeWeather {
     val width = widthPx / density
     val grid = ScreensaverLayout.grid(cls)
     val side = (grid?.sideDp ?: LARGE_SIDE_DP).toFloat()
-    val neighbour = if (grid?.topStack == true) grid.captionMaxFraction * width else NOW_PLAYING_DP
-    val free = width - side * 2 - neighbour - NEIGHBOUR_GAP_DP
+    val free = width - side - besideDp(cls, width)
     val cap = grid?.let { it.clockMaxFraction * width } ?: (width - side * 2)
     // A screen too narrow for both (a 960 dp television) keeps a readable line rather than none.
     return minOf(cap, maxOf(free, width * LEAST_SHARE)) * density
+  }
+
+  /** What the other bottom corner takes of a screen [widthDp] wide: its margin, its widest content and a gap. */
+  fun besideDp(cls: LayoutClass, widthDp: Float): Float {
+    val grid = ScreensaverLayout.grid(cls)
+    val neighbour = if (grid?.topStack == true) grid.captionMaxFraction * widthDp else NOW_PLAYING_DP
+    return (grid?.sideDp ?: LARGE_SIDE_DP) + neighbour + NEIGHBOUR_GAP_DP
   }
 
   /** How much of its size the line keeps to fit [availablePx]: 1 unless the texts are unusually long. */

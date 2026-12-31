@@ -67,6 +67,11 @@ internal class CcEngine(
   var toastSeq = 0L
   var lastUndo: CcCall? = null
   var seenAlerts: Set<String>? = null
+  /** The Alerts screen's resolved list, its file and the write that is waiting (ControlCenterAlertHistory.kt). */
+  val history = CcAlertHistory()
+  var historyLoaded = false
+  var historySaved: List<CcResolvedAlert> = emptyList()
+  var historySave: CcTimer? = null
   /** Operator test switches (Fleet `cc_debug`); see [CcDebugStore]. */
   var dryRun = host.dryRun()
   var testPlan: CcPlan? = host.testPlan()
@@ -108,6 +113,7 @@ internal class CcEngine(
 
   /** Opens (or re-targets) the socket for the current visibility; closes it when nobody needs it. */
   fun ensure() {
+    loadAlertHistory()
     if (!wantSocket) { disconnect(); return }
     if (!host.haConfigured()) { disconnect(); setPhase(CcPhase.NOT_CONFIGURED, ""); return }
     if (socket == null && retry?.isDone != false) connect() else if (ui.connection.phase == CcPhase.LIVE) retarget()
@@ -230,7 +236,7 @@ internal class CcEngine(
     if (visible == 0) planModels.clear()
     flow.value = ui
     host.homeDot(ui, visible > 0)
-    if (alertsToo && ui.connection.phase == CcPhase.LIVE) presentNewAlerts()
+    if (alertsToo && ui.connection.phase == CcPhase.LIVE) { presentNewAlerts(); observeAlertHistory() }
   }
 
   /** People in rooms, only while someone looks (screen or phone); unchanged results keep their instance. */

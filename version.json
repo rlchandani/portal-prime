@@ -1,6 +1,6 @@
 {
-  "versionCode": 398,
-  "versionName": "1.405",
+  "versionCode": 399,
+  "versionName": "1.406",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "An update shows how far it is and what it brought, and says so when it doesn't fit. Device health shows how much space is left. A web page that crashes no longer takes Home with it. Guest Wi-Fi names may have spaces. A saved camera's password is hidden."
+  "notes": "Removing a widget can be undone for eight seconds. World clock cards are no longer empty after a restart. The line under the photo clock is never cut. Alerts that came and went stay listed as resolved. Home says how many more reminders there are."
 }

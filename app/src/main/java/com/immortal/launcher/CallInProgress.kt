@@ -19,8 +19,13 @@ internal object CallInProgress {
   @Volatile var connected: Boolean = false
     private set
 
+  /** The last call people talked on, also when it is over: one can be answered and ended before anybody looks. */
+  @Volatile var lastConnected: String? = null
+    private set
+
   fun follow(state: CallState) {
     connected = state.call?.phase?.connected == true
     id = state.call?.id
+    if (connected) lastConnected = id
   }
 }

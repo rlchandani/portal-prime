@@ -15,4 +15,8 @@ internal object WebAppLoadErrorPolicy {
     WebViewClient.ERROR_TIMEOUT, WebViewClient.ERROR_IO -> true
     else -> false
   }
+
+  /** An address of another app that came past [WebAppLinks]: asked for at the start, or after a form was sent. */
+  fun needsAnotherApp(isMainFrame: Boolean, code: Int): Boolean =
+      isMainFrame && code == WebViewClient.ERROR_UNSUPPORTED_SCHEME
 }

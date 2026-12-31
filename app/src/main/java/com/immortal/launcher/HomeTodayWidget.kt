@@ -119,7 +119,7 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
     alarmLine = nextAlarm
   }
 
-  val today = forecast?.days?.firstOrNull()
+  val today = forecast?.today
   val moonName by produceHomeState(initialValue = moonPhase(System.currentTimeMillis()).second) {
     while (true) {
       value = moonPhase(System.currentTimeMillis()).second
@@ -166,7 +166,7 @@ internal fun TodayStripWidget(modifier: Modifier = Modifier) {
  */
 private fun readTodayLines(context: android.content.Context, use24: Boolean): Pair<Pair<String, String>?, Pair<String, String>?> {
   val countdown = try {
-    CountdownConfig.loadSorted(context).firstOrNull { it.daysUntil() >= 0 }?.let { "${it.emoji} ${it.label}" to it.phrase() }
+    CountdownConfig.loadSorted(context).firstOrNull { it.daysUntil() >= 0 }?.let { CountdownCard.name(it) to it.phrase() }
   } catch (e: Exception) {
     android.util.Log.w(TODAY_TAG, "countdowns unreadable", e)
     null

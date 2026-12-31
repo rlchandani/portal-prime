@@ -267,7 +267,8 @@ internal fun ApprovedWidgetArea(
       }
       }
       if (carryOffered || carry.undo != null) HomeWidgetCarryOverlay(carry, widgets, page.index, settled == page.index) { undo ->
-        latestChanged.value(undo.after, undo.before)
+        if (latestChanged.value(undo.after, undo.before))
+          undo.returnsTo?.let { if (it != currentPage.value.index) pageChanged.value(it) }
       }
     }
   } else {
@@ -300,8 +301,11 @@ internal fun ApprovedWidgetArea(
         ApprovedHomeTextButton("Cancel") { remove = null }
         ApprovedHomeTextButton("Remove") {
           synchronized(RemoteCompanionStore.mutationLock) {
-            if (onChanged(widgets, HomeWidgetStore.without(widgets, widget.key)) && widget.isAppWidget)
-              runCatching { host.deleteAppWidgetId(widget.appWidgetId) }
+            if (onChanged(widgets, HomeWidgetStore.without(widgets, widget.key))) {
+              if (widget.isAppWidget) runCatching { host.deleteAppWidgetId(widget.appWidgetId) }
+              // Replaces the Undo of an earlier edit, also with none. A TV has no bar for it.
+              carry.undo = if (isTv) null else HomeWidgetCarry.Undo.ofRemoval(widgets, widget)
+            }
           }
           remove = null
         }

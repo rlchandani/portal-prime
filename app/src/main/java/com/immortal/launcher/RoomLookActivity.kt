@@ -13,7 +13,6 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
-import android.text.format.DateFormat
 import android.util.Log
 import android.view.Surface
 import android.view.WindowManager
@@ -222,7 +221,7 @@ class RoomLookActivity : ComponentActivity() {
     if (!s.sending(SystemClock.elapsedRealtime())) return made.wipe()
     val result = runCatching { current.send(made, { RoomLookStore.now(this) }, { facts.read() }) }
         .onFailure { Log.w(TAG, "room picture not sent: ${it.javaClass.simpleName}") }.getOrDefault(RoomLookDelivery(RoomLookSent.NETWORK))
-    s.sent(result, RoomLookCopy.clock(System.currentTimeMillis(), ZoneId.systemDefault(), DateFormat.is24HourFormat(this)))
+    s.sent(result, RoomLookCopy.clock(System.currentTimeMillis(), ZoneId.systemDefault(), ImmortalSettings.use24HourClock(this)))
   }
 
   private fun develop(jpeg: RoomLookPicture): Bitmap? {

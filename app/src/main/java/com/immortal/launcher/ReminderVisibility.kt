@@ -19,7 +19,17 @@ internal object ReminderVisibility {
   /** One row on a Home card; [redacted] rows are drawn as soft bars. */
   data class Row(val reminder: Reminder, val redacted: Boolean, val mine: Boolean)
 
-  data class HomeCard(val rows: List<Row>, val privateHidden: Int, val hasPrivate: Boolean, val total: Int)
+  /** [rows]: the first of [all], for the card itself. [privateHidden] counts the redacted ones among [rows]. */
+  data class HomeCard(val rows: List<Row>, val privateHidden: Int, val hasPrivate: Boolean, val total: Int, val all: List<Row>) {
+    /** What the whole list shows now: a hidden private one isn't in it, not even as a bar, which would tell their number. */
+    val listed: List<Row> get() = all.filterNot { it.redacted }
+
+    /** How many are left when only the first [shown] are drawn, as far as anyone near may know. */
+    fun more(shown: Int): Int = unseen(shown).size
+
+    /** Which ones those are, by id. */
+    fun unseen(shown: Int): List<String> = all.drop(shown).filterNot { it.redacted }.map { it.reminder.id }
+  }
 
   /** Public (non-private) view for shared surfaces, plus how many private ones each person has. */
   data class Shared(val reminders: List<Reminder>, val privateCounts: Map<String, Int>)
@@ -45,8 +55,9 @@ internal object ReminderVisibility {
     val mine = open.filter { belongsTo(it, person, people) }.map { it.copy(private = it.private && !person.role.parentManaged) }
         .sortedWith(order)
     val household = open.filter { it.household }.sortedWith(order)
-    val rows = (mine.map { Row(it, it.private && hidePrivate, true) } + household.map { Row(it, false, false) }).take(limit)
-    return HomeCard(rows, rows.count { it.redacted }, mine.any { it.private }, mine.size + household.size)
+    val all = mine.map { Row(it, it.private && hidePrivate, true) } + household.map { Row(it, false, false) }
+    val rows = all.take(limit)
+    return HomeCard(rows, rows.count { it.redacted }, mine.any { it.private }, all.size, all)
   }
 
   /** Why private items hide on a personal Home. */

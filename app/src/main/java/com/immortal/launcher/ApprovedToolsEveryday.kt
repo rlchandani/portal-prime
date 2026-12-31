@@ -60,6 +60,9 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -660,6 +663,9 @@ internal fun EverydayDayChips(selected: Set<Int>, enabled: Boolean, onToggle: (I
   }
 }
 
+/** One line in half a sheet, also at font scale 1.3: above the keyboard of a turned Mini there is no room for a second. */
+internal fun numberFieldReason(min: Int, max: Int): String = "Use $min to $max."
+
 /** Numbers are draft fields in the parent sheet; only its final action persists changes. */
 @Composable
 internal fun EverydayNumberField(
@@ -667,8 +673,6 @@ internal fun EverydayNumberField(
     wrap: Boolean = false, enabled: Boolean = true,
     /** Replaces the plain step of − (false) and + (true). */
     onStep: ((Boolean) -> Unit)? = null,
-    /** The error right under the field, scrolled clear of the keyboard, instead of below − and +. */
-    errorAtField: Boolean = false,
     onChange: (String) -> Unit,
 ) {
   fun step(increase: Boolean) {
@@ -676,15 +680,11 @@ internal fun EverydayNumberField(
     else onChange(ApprovedToolsEverydayValidation.stepNumber(value, fallback, min, max, increase = increase, wrap = wrap))
   }
   val error = if (ApprovedToolsEverydayValidation.number(value, min, max) == null)
-      "Enter a whole number from $min to $max." else null
-  val fieldAndError = remember { BringIntoViewRequester() }
-  if (errorAtField && error != null) LaunchedEffect(error) {
-    withFrameNanos { } // placed first, so all of it is brought into view
-    fieldAndError.bringIntoView()
-  }
-  Column(Modifier.fillMaxWidth().bringIntoViewRequester(fieldAndError)) {
+      numberFieldReason(min, max) else null
+  var typing by remember { mutableStateOf(false) }
+  Column(Modifier.fillMaxWidth().onFocusChanged { typing = it.hasFocus }) {
     ToolsField(title, value, onChange, numeric = true, integer = true, enabled = enabled)
-    if (errorAtField) EverydayError(error)
+    EverydayFieldError(error, typing)
   }
   Spacer(Modifier.height(16.dp))
   Row(
@@ -701,7 +701,49 @@ internal fun EverydayNumberField(
       step(increase = true)
     }
   }
-  if (!errorAtField) EverydayError(error)
+}
+
+/**
+ * An [EverydayError] right under a [ToolsField], scrolled clear of the keyboard together with what is typed there. The
+ * field's title is not asked for: above the keyboard of a turned Mini there is no room for all three. [typing]: the
+ * field has the focus.
+ */
+@Composable
+internal fun EverydayFieldError(error: String?, typing: Boolean) {
+  if (error == null) return
+  val message = remember { BringIntoViewRequester() }
+  var height by remember { mutableIntStateOf(0) }
+  val density = LocalDensity.current
+  FieldErrorShown(error, typing) {
+    val (line, padding) = with(density) { TOOLS_FIELD_LINE.toPx() to TOOLS_FIELD_PADDING.toPx() }
+    fieldErrorViews(line, padding, height.toFloat()).forEach { message.bringIntoView(it) }
+  }
+  Box(Modifier.fillMaxWidth().bringIntoViewRequester(message).onSizeChanged { height = it.height }) { EverydayError(error) }
+}
+
+/**
+ * Calls [show] for each new [error], and again when typing starts in the field that still has it: the keyboard makes the
+ * sheet small then. Not when the typing ends, or starts in another field, which would be scrolled away.
+ */
+@Composable
+internal fun FieldErrorShown(error: String, typing: Boolean, show: suspend () -> Unit) {
+  var shown by remember { mutableStateOf<String?>(null) }
+  LaunchedEffect(error, typing) {
+    if (!typing && error == shown) return@LaunchedEffect
+    withFrameNanos { } // measured and placed first
+    shown = error
+    show()
+  }
+}
+
+/**
+ * What to bring into view, in this order, for a message of height [message] under a field whose text is [line] high, with
+ * [padding] below it. Measured from the message's top. First the typed text with the message. Where that doesn't fit,
+ * Compose may stop at either end of it, so then the typed text alone: it stays, and the message fills the rest.
+ */
+internal fun fieldErrorViews(line: Float, padding: Float, message: Float): List<Rect> {
+  val typed = Rect(0f, -(padding + line), 1f, -padding)
+  return listOf(typed.copy(bottom = message), typed)
 }
 
 /** Capture the finite workspace height before ToolsTwoPane's scroll introduces infinity. */

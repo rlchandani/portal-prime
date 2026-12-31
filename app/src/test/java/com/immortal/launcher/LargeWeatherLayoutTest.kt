@@ -9,6 +9,7 @@ package com.immortal.launcher
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.widget.LinearLayout
 import com.immortal.launcher.ui.clock.DigitalClockGeometry
 import com.immortal.launcher.ui.clock.DigitalClockTimeFormat
@@ -114,8 +115,10 @@ class LargeWeatherLayoutTest {
       val today = Weather.Today(72, 2, 78, 60, Long.MAX_VALUE)
       assertTrue(s.name, line(s, 100, today).total > clockWidth(s, is24h, 100))
     }
-    assertEquals(LinearLayout.LayoutParams.WRAP_CONTENT, clusterLineWidth(own = true))
-    assertEquals("the small weather's row is as before", LinearLayout.LayoutParams.MATCH_PARENT, clusterLineWidth(own = false))
+    assertEquals(LinearLayout.LayoutParams.WRAP_CONTENT to 0, clusterLine(own = true, centred = false))
+    assertEquals("the small weather's line too, centred under a wider clock",
+        LinearLayout.LayoutParams.WRAP_CONTENT to Gravity.CENTER_HORIZONTAL, clusterLine(own = true, centred = true))
+    assertEquals(LinearLayout.LayoutParams.MATCH_PARENT, clusterLine(own = false, centred = true).first)
   }
 
   @Test fun itMeetsNeitherTheCaptionNorTheNowPlayingCard() {
@@ -144,21 +147,25 @@ class LargeWeatherLayoutTest {
     }
   }
 
-  private fun clusterLineWidth(own: Boolean): Int {
+  /** Its width and gravity. */
+  private fun clusterLine(own: Boolean, centred: Boolean): Pair<Int, Int> {
     val context = Mockito.mock(Context::class.java)
     var width = 0
+    var gravity = 0
     Mockito.mockStatic(Looper::class.java).use { loops ->
       loops.`when`<Looper> { Looper.getMainLooper() }.thenReturn(Mockito.mock(Looper::class.java))
       Mockito.mockConstruction(Handler::class.java).use {
         Mockito.mockConstruction(LinearLayout.LayoutParams::class.java) { _, made -> width = made.arguments()[0] as Int }.use {
           val renderer = FaceRenderer(context)
           try {
-            renderer.javaClass.getDeclaredMethod("clusterLine", Boolean::class.javaPrimitiveType)
-                .apply { isAccessible = true }.invoke(renderer, own)
+            val made = renderer.javaClass
+                .getDeclaredMethod("clusterLine", Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(renderer, own, centred) as LinearLayout.LayoutParams
+            gravity = made.gravity
           } finally { renderer.stop() }
         }
       }
     }
-    return width
+    return width to gravity
   }
 }

@@ -30,8 +30,13 @@ internal object CountdownCard {
   /** Whether a tap anywhere on the card opens the countdowns: once they are read, empty or not, but not in Customize. */
   fun opens(lines: List<CountdownCardLine>?, editing: Boolean): Boolean = lines != null && !editing
 
-  private fun name(event: CountdownConfig.Event): String =
-      "${event.emoji} ${event.label.ifBlank { "Event" }}".replace(Regex("\\s+"), " ").trim()
+  /**
+   * [event]'s name on a surface the household shares. One marked private ([WhosThereContent.isPrivate]) keeps only its
+   * day, as a private appointment does; its emoji would say what it is about.
+   */
+  fun name(event: CountdownConfig.Event): String =
+      if (WhosThereContent.isPrivate(event.label)) WhosThereContent.PRIVATE_LABEL
+      else "${event.emoji} ${event.label.ifBlank { "Event" }}".replace(Regex("\\s+"), " ").trim()
 
   /** The local date of [day], held in UTC, where every day has 24 hours. */
   private fun calendar(day: WallClockDay): Calendar =

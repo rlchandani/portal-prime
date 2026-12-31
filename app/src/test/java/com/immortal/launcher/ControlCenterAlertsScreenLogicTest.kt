@@ -66,18 +66,6 @@ class ControlCenterAlertsScreenLogicTest {
     assertEquals("garage", CcAlertRules.icon(alert("g", CcAlertAction.CLOSE), null))
   }
 
-  @Test fun resolve_tracksWhatWentAway() {
-    val a = alert("a", CcAlertAction.CLOSE)
-    val b = alert("b", CcAlertAction.SNOOZE)
-    val r1 = CcAlertRules.resolve(emptyList(), listOf(a, b), listOf(b), 10L)
-    assertEquals(listOf("a"), r1.map { it.alert.id })
-    val r2 = CcAlertRules.resolve(r1, listOf(a, b), listOf(b), 20L)
-    assertEquals(1, r2.size)
-    assertEquals(10L, r2.single().at)
-    val many = (0 until 40).map { alert("x$it", CcAlertAction.DISMISS) }
-    assertEquals(CcAlertRules.RESOLVED_MAX, CcAlertRules.resolve(emptyList(), many, emptyList(), 1L).size)
-  }
-
   @Test fun shown_filters() {
     val now = at(19, 42)
     val a = alert("a", CcAlertAction.CLOSE)

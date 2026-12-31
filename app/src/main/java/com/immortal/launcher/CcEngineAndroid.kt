@@ -38,6 +38,9 @@ internal class CcAndroidHost(private val app: Context) : CcHost {
   override fun loadLastKnown() = CcLastKnownStore.load(app)
   override fun saveLastKnown(entities: Map<String, CcEntity>) = CcLastKnownStore.save(app, entities)
 
+  override fun loadAlertHistory() = CcAlertHistoryStore.load(app)
+  override fun saveAlertHistory(rows: List<CcResolvedAlert>) = CcAlertHistoryStore.save(app, rows)
+
   override fun dryRun() = CcDebugStore.dryRun(app)
   override fun setDryRun(on: Boolean) = CcDebugStore.setDryRun(app, on)
   override fun testPlan() = CcDebugStore.testPlan(app)

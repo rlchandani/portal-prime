@@ -260,12 +260,15 @@ internal fun HaDashboardBody(action: String, onOpen: () -> Unit) {
   ApprovedHomePillButton(action, onClick = onOpen)
 }
 
+/** What a tap on the card can do. No locks: they are only shown there ([HaTileTruth.isLock]). */
+internal const val HA_CARD_OFFER = "Lights and scenes from Home Assistant."
+
 /** Not connected yet (mock h4-after): what the card will show, and the one action that connects it. */
 @Composable
 internal fun HaConnectPrompt(onConnect: () -> Unit) {
   Text("Your home, at a glance", color = ApprovedHomePalette.Text, fontSize = 26.sp,
       lineHeight = 34.sp, fontWeight = FontWeight.Medium)
-  Text("Lights, locks and scenes from Home Assistant.", color = ApprovedHomePalette.Secondary,
+  Text(HA_CARD_OFFER, color = ApprovedHomePalette.Secondary,
       fontSize = 22.sp, lineHeight = 30.sp, modifier = Modifier.padding(top = 14.dp))
   Spacer(Modifier.height(22.dp))
   ApprovedHomePillButton("Connect", onClick = onConnect)

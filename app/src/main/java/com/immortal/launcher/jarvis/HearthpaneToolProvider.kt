@@ -17,6 +17,7 @@ import com.immortal.launcher.Calling
 import com.immortal.launcher.DeferredStartup
 import com.immortal.launcher.CcJarvisHome
 import com.immortal.launcher.DoorbellCardOverlay
+import com.immortal.launcher.ImmortalSettings
 import com.immortal.launcher.ReminderLimits
 import com.immortal.launcher.ReminderStore
 import com.immortal.launcher.RemindersFeature
@@ -56,7 +57,7 @@ class HearthpaneToolProvider : ContentProvider() {
         state = { ReminderStore.current(ctx) },
         add = { draft -> RemindersFeature.add(ctx, draft, ReminderLimits.JARVIS, ReminderStore.Source.JARVIS) },
         setDone = { id -> RemindersFeature.setDone(ctx, id, true, ReminderStore.Source.JARVIS) },
-        use24 = { android.text.format.DateFormat.is24HourFormat(ctx) },
+        use24 = { ImmortalSettings.use24HourClock(ctx) },
     )
   }
 

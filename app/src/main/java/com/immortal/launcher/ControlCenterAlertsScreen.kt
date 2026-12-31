@@ -29,7 +29,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,13 +54,13 @@ internal fun CcAlertsScreen(s: CcUiState, ui: CcUi) {
   // Only the Alerts slice reaches the body: an HA update that changes no card (or a switch back
   // to this screen with a newer snapshot) compares equal and the body and its cards skip.
   val st = s.settings
-  CcAlertsBody(s.alertCards, st.warningAfterMin, st.bannersWarnings, st.bannersInfo, ui, live = s.connection.canControl)
+  CcAlertsBody(s.alertCards, st, ui, live = s.connection.canControl)
 }
 
 @Composable
-private fun CcAlertsBody(cards: CcAlertCards, warnAfterMin: Int, warnings: Boolean, info: Boolean, ui: CcUi, live: Boolean) {
-  LaunchedEffect(cards.active) { CcAlertHistory.observe(cards.active, System.currentTimeMillis()) }
-  val resolved by CcAlertHistory.resolved.collectAsState()
+private fun CcAlertsBody(cards: CcAlertCards, st: ControlCenterConfig.Settings, ui: CcUi, live: Boolean) {
+  val history by remember(ui) { ControlCenter.resolvedAlerts(ui.context) }.collectAsState()
+  val resolved = remember(history, st) { CcAlertRules.allowed(history, st) }
   var filter by rememberSaveable { mutableStateOf(CcAlertFilter.ACTIVE) }
   val onFilter = remember { { f: CcAlertFilter -> filter = f } }
   val count = cards.active.size
@@ -80,7 +79,7 @@ private fun CcAlertsBody(cards: CcAlertCards, warnAfterMin: Int, warnings: Boole
       if (items.isEmpty()) item(key = "clear") { AllClear(filter, live) }
       items(items, key = { "${it.alert.id}:${it.active}" }) { AlertCard(it, onOp) }
       item(key = "banners") {
-        BannersCard(warnAfterMin, warnings, info, set, Modifier.fillMaxWidth().padding(top = 10.dp))
+        BannersCard(st.warningAfterMin, st.bannersWarnings, st.bannersInfo, set, Modifier.fillMaxWidth().padding(top = 10.dp))
       }
       item(key = "preview") { BannerPreviewCard(Modifier.fillMaxWidth()) }
     }
@@ -94,7 +93,7 @@ private fun CcAlertsBody(cards: CcAlertCards, warnAfterMin: Int, warnings: Boole
     }
     val set = remember(ui) { { key: String, v: Boolean -> com.immortal.launcher.settings.ControlCenterSettings.set(ui.context, key, v); Unit } }
     Column(Modifier.width(CcAlertsLayout.SIDE_WIDTH.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-      BannersCard(warnAfterMin, warnings, info, set, Modifier.fillMaxWidth())
+      BannersCard(st.warningAfterMin, st.bannersWarnings, st.bannersInfo, set, Modifier.fillMaxWidth())
       BannerPreviewCard(Modifier.fillMaxWidth())
     }
   }
@@ -104,7 +103,7 @@ private fun runOp(ui: CcUi, item: CcAlertItem) {
   when (val op = item.op) {
     is CcAlertOp.Act -> ui.act(op.entity, op.call)
     is CcAlertOp.OpenRoom -> { ui.go(CcScreen.MAP); ui.openRoom(op.roomId) }
-    is CcAlertOp.Dismiss -> { CcAlertHistory.dismissed(item, System.currentTimeMillis()); ControlCenter.dismissAlert(ui.context, item.alert, op.until) }
+    is CcAlertOp.Dismiss -> ControlCenter.dismissAlert(ui.context, item.alert, op.until)
     null -> Unit
   }
 }
@@ -123,7 +122,7 @@ private fun AllClear(filter: CcAlertFilter, live: Boolean) {
       Text(when { resolved -> "Nothing resolved yet"; unsure -> "Checking your home…"; else -> "All clear" },
           color = c.text, fontSize = 30.sp, fontFamily = CcStyle.Serif)
       Text(when {
-        resolved -> "Alerts you dismiss or that clear up this session appear here."
+        resolved -> "Alerts you dismiss or that clear up appear here."
         unsure -> "Alerts appear here once Home Assistant is connected."
         else -> "Nothing needs you right now."
       }, color = c.sec, fontSize = 22.sp)

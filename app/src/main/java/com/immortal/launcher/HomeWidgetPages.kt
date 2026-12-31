@@ -100,10 +100,11 @@ internal fun ApprovedHomePagedWidgets(
     session.seen(widgets)
     if (editMode) return@LaunchedEffect
     gaps = null
-    val closed = HomeSlots.closeEmptyPages(widgets, session.kept) ?: return@LaunchedEffect
+    val closed = HomeSlots.closeEmptyPages(widgets, session.kept)
+    if (closed != null && !onChanged(widgets, closed.widgets)) return@LaunchedEffect
+    carry.undo = carry.undo?.afterClosing(widgets, closed, session.kept)
+    if (closed == null) return@LaunchedEffect
     val shown = closed.pageNow(pageIndex)
-    if (!onChanged(widgets, closed.widgets)) return@LaunchedEffect
-    carry.undo = carry.undo?.afterClosing(widgets, closed)
     if (shown != pageIndex) changePage(shown)
   }
   val pageFull = remember(widgets, page.index, editMode) {

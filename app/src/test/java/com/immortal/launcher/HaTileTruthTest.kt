@@ -432,6 +432,7 @@ class HaTileTruthTest {
     assertEquals("Not from here", during)
     assertEquals("Locked", tiles.status(lock))
     assertEquals(emptyList<String>(), house.sent)
+    assertFalse("so the empty card doesn't offer locks", HA_CARD_OFFER.contains("lock", ignoreCase = true))
   }
 
   @Test

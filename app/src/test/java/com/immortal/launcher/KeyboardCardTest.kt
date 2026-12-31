@@ -109,6 +109,14 @@ class KeyboardCardTest {
     assertTrue("aboveKeyboard = true" in sheet)
   }
 
+  /** Without it the keyboard covered Start timer, and the reason it was off. */
+  @Test fun theCustomTimerInToolsPinsItsButtonsAndShowsWhyItCantStart() {
+    val sheet = source("ToolsSharedTimers.kt").substringAfter("EverydaySheet(\"Custom timer\"").substringBefore("cancelId?.let")
+    assertTrue("aboveKeyboard = true" in sheet)
+    val afterFields = sheet.substringAfter("ToolsField(\"Seconds\"")
+    assertTrue("right under the fields", "EverydayFieldError(" in afterFields.substringBefore("Spacer("))
+  }
+
   private fun source(name: String): String =
       listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher"))
           .first { it.isDirectory }.resolve(name).readText()

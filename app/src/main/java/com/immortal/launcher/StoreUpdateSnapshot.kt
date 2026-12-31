@@ -6,6 +6,14 @@
  */
 package com.immortal.launcher
 
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executor
+import java.util.concurrent.FutureTask
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+
 /** Identifies the installed-state read for this catalog and Activity visit. */
 internal data class InstalledCatalogRequest(
     val apps: List<CatalogApp>, val resume: Int, val installedEpoch: Int,
@@ -23,21 +31,46 @@ internal data class CatalogUpdateRequest(
     val apps: List<CatalogApp>, val installedVersions: Map<String, Long>?,
 )
 
+/** Few enough to stay polite: most entries ask the same server. */
+internal const val STORE_VERSION_REQUESTS_AT_ONCE = 4
+
+/** Threads for the version requests of one scan. They end when there is nothing left to ask. */
+internal fun storeVersionThreads(): ThreadPoolExecutor =
+    ThreadPoolExecutor(STORE_VERSION_REQUESTS_AT_ONCE, STORE_VERSION_REQUESTS_AT_ONCE, 5, TimeUnit.SECONDS,
+        LinkedBlockingQueue()) { task -> Thread(task, "store-version").apply { isDaemon = true } }
+        .apply { allowCoreThreadTimeOut(true) }
+
+/**
+ * Finds the installed apps first, then asks for their latest versions on [requests]. The result
+ * keeps the catalog order. A request that fails is one missing update, not a failed scan.
+ */
 internal fun catalogUpdates(
     request: CatalogUpdateRequest,
     ownPackage: String,
     readInstalled: (String) -> Long?,
     readLatest: (CatalogApp) -> Long?,
+    requests: Executor = Executor { it.run() },
 ): List<Pair<String, Long>> {
-  val updates = mutableListOf<Pair<String, Long>>()
-  for (app in request.apps) {
-    if (app.packageName == ownPackage) continue
+  val asked = request.apps.mapNotNull { app ->
+    if (app.packageName == ownPackage) return@mapNotNull null
     // A missing entry in a supplied snapshot means not installed, never "query again".
     val installed = if (request.installedVersions != null)
       request.installedVersions[app.packageName] else readInstalled(app.packageName)
-    if (installed == null) continue
-    val latest = readLatest(app) ?: continue
-    if (latest > installed) updates += app.packageName to latest
+    if (installed == null) null else AskedVersion(app.packageName, installed,
+        FutureTask(Callable<Long?> { readLatest(app) }))
   }
-  return updates
+  asked.forEach { requests.execute(it.latest) }
+  return asked.mapNotNull { app ->
+    app.answer()?.takeIf { it > app.installed }?.let { app.packageName to it }
+  }
+}
+
+private class AskedVersion(val packageName: String, val installed: Long, val latest: FutureTask<Long?>) {
+  fun answer(): Long? = try {
+    latest.get()
+  } catch (failed: ExecutionException) {
+    // An Error is not a server that didn't answer: let the scan report it.
+    (failed.cause as? Error)?.let { throw it }
+    null
+  }
 }

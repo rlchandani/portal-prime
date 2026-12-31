@@ -9,6 +9,7 @@ package com.immortal.launcher
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
@@ -33,8 +34,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,13 +71,32 @@ internal class HomeWidgetCarry {
       val fromPage: Int,
   )
 
+  /** One move or, with the key [removed], one removal. Undo puts [before] back, and only while [after] is the saved layout. */
   data class Undo(val before: List<HomeWidgetStore.HomeWidget>, val after: List<HomeWidgetStore.HomeWidget>,
-      val label: String, val page: Int) {
-    val text: String get() = "$label moved to page ${page + 1}"
+      val label: String, val page: Int, val removed: String? = null) {
+    val text: String get() = if (removed != null) "$label removed" else "$label moved to page ${page + 1}"
 
-    /** Done closed the page the widget left ([closed], from [saved]): Undo now brings that page back as well. */
-    fun afterClosing(saved: List<HomeWidgetStore.HomeWidget>, closed: HomeSlots.ClosedPages): Undo =
-        if (after != saved) this else copy(after = closed.widgets, page = closed.pageNow(page))
+    /** The page a removed widget is on once it is back; null for a move. */
+    val returnsTo: Int? get() = removed?.let { HomePresentation.pageOf(before, it) }
+
+    /**
+     * Customize ended with the layout [saved] and closed the pages emptied in it ([closed], null: there were none). Undo
+     * now brings back the page this widget left as well, but no page that an edit before this one emptied: with Customize
+     * over, nothing would close that. [kept]: the gaps the household means to have ([HomePageGaps]).
+     */
+    fun afterClosing(saved: List<HomeWidgetStore.HomeWidget>, closed: HomeSlots.ClosedPages?, kept: Set<Int>): Undo =
+        if (after != saved) this
+        else copy(before = HomeSlots.closeEmptyPages(before, kept)?.widgets ?: before,
+            after = closed?.widgets ?: after, page = closed?.pageNow(page) ?: page)
+
+    companion object {
+      /** For taking [widget] off [before]. Null for another app's widget: Android has given up its id, so it can't come back. */
+      fun ofRemoval(before: List<HomeWidgetStore.HomeWidget>, widget: HomeWidgetStore.HomeWidget): Undo? {
+        if (widget.isAppWidget || before.none { it.key == widget.key }) return null
+        return Undo(before, HomeWidgetStore.without(before, widget.key), customWidgetLabel(widget.kind),
+            HomePresentation.pageOf(before, widget.key) ?: 0, removed = widget.key)
+      }
+    }
   }
 
   /** Customize on Portal+ with nothing placing: the only time a drag may be carried. Read by the grids. */
@@ -103,7 +129,7 @@ internal class HomeWidgetCarry {
  */
 internal val LocalHomeWidgetCarry = staticCompositionLocalOf<HomeWidgetCarry?> { null }
 
-/** The carried card, where it fits on the page under it, and the Undo pill after a move. */
+/** The carried card, where it fits on the page under it, and the Undo pill after a move or a removal. */
 @Composable
 internal fun BoxScope.HomeWidgetCarryOverlay(
     carry: HomeWidgetCarry, widgets: List<HomeWidgetStore.HomeWidget>, page: Int, settled: Boolean,
@@ -145,12 +171,22 @@ internal fun BoxScope.HomeWidgetCarryOverlay(
   }
   val undo = carry.undo
   if (undo != null) {
-    LaunchedEffect(undo) { delay(UNDO_MS); if (carry.undo == undo) carry.undo = null }
-    Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp).heightIn(min = 64.dp)
+    // Longer only where Android's accessibility settings ask for more time.
+    val accessibility = LocalAccessibilityManager.current
+    LaunchedEffect(undo) {
+      delay((accessibility?.calculateRecommendedTimeoutMillis(UNDO_MS, containsText = true, containsControls = true) ?: UNDO_MS)
+          .coerceAtMost(UNDO_LIMIT_MS))
+      if (carry.undo == undo) carry.undo = null
+    }
+    Row(Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 18.dp).heightIn(min = 64.dp)
         .clip(RoundedCornerShape(32.dp)).background(Color(0xF21C1E23))
+        // A tap beside the button isn't meant for the widget beneath.
+        .pointerInput(Unit) { detectTapGestures {} }
         .border(1.dp, Color(0xFF555860), RoundedCornerShape(32.dp)).padding(start = 28.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
-      Text(undo.text, color = Color.White, fontSize = 23.sp)
+      // A long name gives way, never the button.
+      Text(undo.text, color = Color.White, fontSize = 23.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite })
       Spacer(Modifier.width(16.dp))
       Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
           .tvFocusable(RoundedCornerShape(24.dp), focusScale = 1f, ringColor = Color.White) { carry.undo = null; onUndo(undo) }
@@ -162,3 +198,5 @@ internal fun BoxScope.HomeWidgetCarryOverlay(
 }
 
 private const val UNDO_MS = 8_000L
+/** Old Androids answer "without end" while a screen reader is on. */
+private const val UNDO_LIMIT_MS = 60_000L

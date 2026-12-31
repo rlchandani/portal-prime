@@ -20,6 +20,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,16 +43,31 @@ internal fun SettingsRemoveButton(
     val p = LocalApprovedPalette.current
     val shape = RoundedCornerShape(16.dp)
     Surface(color = p.surface2, shape = shape,
-        // A spoken name that differs from the visible word tells a repeated "Remove" apart by its row.
         modifier = modifier.defaultMinSize(minHeight = 68.dp)
-            .let { if (spoken != label) it.ccSpeak(spoken) else it }
-            .then(if (onClick != null) Modifier.tvFocusable(shape, focusScale = 1f, ringColor = p.accent,
-                enabled = enabled, onClick = onClick) else Modifier)) {
+            .then(settingsRemoveAction(label, spoken, shape, p.accent, enabled, onClick))) {
         Box(Modifier.padding(horizontal = 24.dp, vertical = 16.dp), contentAlignment = Alignment.Center) {
             Text(label, fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.Medium,
                 color = if (enabled) p.error else p.secondary)
         }
     }
+}
+
+/**
+ * The press and the spoken name of [SettingsRemoveButton]. A [spoken] name that differs from the visible [label] tells a
+ * repeated "Remove" apart by its row. It comes after the press: before it, it would clear the press for a screen reader.
+ */
+@Composable
+internal fun settingsRemoveAction(
+    label: String,
+    spoken: String,
+    shape: Shape,
+    ringColor: Color,
+    enabled: Boolean,
+    onClick: (() -> Unit)?,
+): Modifier {
+    val press = if (onClick == null) Modifier
+        else Modifier.tvFocusable(shape, focusScale = 1f, ringColor = ringColor, enabled = enabled, onClick = onClick)
+    return if (spoken != label) press.ccSpeak(spoken) else press
 }
 
 /**

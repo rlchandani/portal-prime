@@ -11,6 +11,7 @@ import android.content.Intent
 import org.json.JSONObject
 import android.os.Bundle
 import android.os.Build
+import android.os.SystemClock
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -24,6 +25,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
@@ -49,6 +51,7 @@ import androidx.core.view.WindowInsetsControllerCompat
  *   persistence applies).
  * - Back navigates the page history first; only exits when the page can't go back.
  * - The WebView instance is retained across pause/resume; audio keeps playing until destroy.
+ * - A link that needs another app stays here and says so; no app is ever started from a page ([WebAppLinks]).
  * - A page whose render process dies leaves "This page stopped" here instead of ending the launcher ([WebAppCrashPolicy]).
  */
 class WebAppActivity : ComponentActivity() {
@@ -58,6 +61,7 @@ class WebAppActivity : ComponentActivity() {
     const val EXTRA_URL = "url"
     /** YouTube Music's PWA — the Music tile's target. */
     const val URL_YT_MUSIC = "https://music.youtube.com"
+    private const val OTHER_APP = "This link needs another app"
   }
 
   private var web: WebView? = null
@@ -74,6 +78,7 @@ class WebAppActivity : ComponentActivity() {
   private var failedUrl: String? = null
   private val openingGate = WebAppOpeningGate()
   private val crash = WebAppCrashPolicy()
+  private val links = WebAppLinks { SystemClock.elapsedRealtime() }
   private var frameCommit: Runnable? = null
   private var drawListener: ViewTreeObserver.OnDrawListener? = null
   private val createWeb = Runnable { createWebAfterFirstFrame() }
@@ -228,6 +233,15 @@ class WebAppActivity : ComponentActivity() {
       settings.loadWithOverviewMode = true
       settings.useWideViewPort = true
       webViewClient = object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+          when (val step = links.step(request.url.toString(), request.isForMainFrame, request.hasGesture())) {
+            WebAppLinks.Step.Follow -> return false
+            WebAppLinks.Step.Ignore -> if (request.isForMainFrame) staysHere(view, request, tell = false)
+            WebAppLinks.Step.Tell -> staysHere(view, request, tell = true)
+            is WebAppLinks.Step.Open -> view.post { openInstead(view, step.url) }
+          }
+          return true
+        }
         override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
           super.onPageStarted(view, url, favicon)
           if (view !== web || isFinishing || isDestroyed) return
@@ -236,6 +250,10 @@ class WebAppActivity : ComponentActivity() {
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
           super.onReceivedError(view, request, error)
           if (view !== web || isFinishing || isDestroyed || !request.isForMainFrame) return
+          if (WebAppLoadErrorPolicy.needsAnotherApp(request.isForMainFrame, error.errorCode)) {
+            if (contentReveal.crashed()) showProblem(entryUrl, OTHER_APP, "Go back, or try again.")
+            return
+          }
           // Keep HTTP error bodies and failed subresources under the website's control.
           if (!WebAppLoadErrorPolicy.shouldRecover(request.isForMainFrame, error.errorCode)) return
           val failed = request.url.toString()
@@ -286,6 +304,27 @@ class WebAppActivity : ComponentActivity() {
       cornerRadius = dp(20).toFloat()
     }
     setOnClickListener { action() }
+  }
+
+  /** A link for another app was not followed. When it came in place of the page itself, there is no page to stay on. */
+  private fun staysHere(view: WebView, request: WebResourceRequest, tell: Boolean) {
+    if (view !== web || isFinishing || isDestroyed) return
+    if (request.isRedirect && failedUrl == null && opening.visibility == View.VISIBLE) {
+      if (contentReveal.crashed()) showProblem(entryUrl, OTHER_APP, "Go back, or try again.")
+    } else if (tell && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+      // A page that plays on behind another screen says nothing there.
+      Toast.makeText(applicationContext, OTHER_APP, Toast.LENGTH_LONG).show()
+    }
+  }
+
+  /** The web address that a link for another app names itself. */
+  private fun openInstead(view: WebView, url: String) {
+    if (view !== web || isFinishing || isDestroyed) return
+    // A part of the page that is open never starts a page: nothing would take the loading screen away again.
+    if (contentReveal.request(url, view.url, force = failedUrl != null)) showLoading()
+    loads++
+    WebAppOpeningDiagnostics.loadRequested()
+    view.loadUrl(url)
   }
 
   private fun showLoading() {

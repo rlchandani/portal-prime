@@ -82,7 +82,8 @@ internal object Tomorrow {
     if (forecast == null) return null
     val firstNoon = (forecast.endsAt ?: return null) - DAY_MS / 2
     val found = forecast.days.withIndex()
-        .firstOrNull { (index, _) -> firstNoon + index * DAY_MS in day.startMs until day.endMs }?.value ?: return null
+        .firstOrNull { (place, one) -> firstNoon + (one.ahead ?: place) * DAY_MS in day.startMs until day.endMs }
+        ?.value ?: return null
     val rain = found.rainChance?.let { "$it% chance of rain" }
     return DayWeather(Weather.emoji(found.code), "High ${found.hi}° · Low ${found.lo}°", rain,
         listOfNotNull(BriefingCopy.condition(found.code), "high ${found.hi}°", "low ${found.lo}°", rain).joinToString(", "))

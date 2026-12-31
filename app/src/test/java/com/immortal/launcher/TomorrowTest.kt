@@ -137,6 +137,12 @@ class TomorrowTest {
         "Rain, high 11°, low 1°, 40% chance of rain"), shown)
   }
 
+  @Test fun aForecastWithoutTodayOrTomorrowNeverShowsAnotherDay() {
+    val whole = forecast(ms("2026-12-31T00:00:00Z")).let { f -> f.copy(days = f.days.mapIndexed { i, d -> d.copy(ahead = i) }) }
+    assertEquals("High 11° · Low 1°", Tomorrow.weather(whole.copy(days = whole.days.drop(1)), day)?.range)
+    assertNull(Tomorrow.weather(whole.copy(days = whole.days.filterIndexed { i, _ -> i != 1 }), day))
+  }
+
   @Test fun aForecastFromYesterdayOrAnotherZoneStillGivesTheRightDate() {
     assertEquals("High 12° · Low 2°", Tomorrow.weather(forecast(ms("2026-12-30T00:00:00Z")), day)?.range)
     assertEquals("already the 31st at the location", "High 10° · Low 0°",

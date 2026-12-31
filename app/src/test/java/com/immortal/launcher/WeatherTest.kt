@@ -160,7 +160,7 @@ class WeatherTest {
   @Test
   fun `hourly labels use 24-hour clock when requested`() {
     val hours = Weather.parseForecast(sample, utc("2026-06-07T13:30"), use24Hour = true).hours
-    assertEquals("Now", hours[0].label) // first kept hour is always "Now"
+    assertEquals("Now", hours[0].label) // the hour it is
     assertEquals("14", hours[1].label) // 14:00 -> bare 24h hour
     assertEquals("00", hours.last().label) // midnight -> "00", not "12 AM"
   }
@@ -177,6 +177,70 @@ class WeatherTest {
     val hours = Weather.parseForecast(pacific, utc("2026-06-07T20:30")).hours
     assertEquals(60, hours.first().temp) // 13:00 Pacific, not 20:00 UTC.
     assertEquals("2 PM", hours[1].label)
+  }
+
+  // --- a number the service left empty ---
+
+  /** [sample] with the [index]th value of [list] empty. */
+  private fun gap(list: String, index: Int, section: String = "daily"): String {
+    val root = org.json.JSONObject(sample)
+    root.getJSONObject(section).getJSONArray(list).put(index, org.json.JSONObject.NULL)
+    return root.toString()
+  }
+
+  @Test
+  fun `a day with an empty number is left out and the others keep their names`() {
+    val whole = Weather.parseForecast(sample, utc("2026-06-07T13:30"))
+    for (list in listOf("weather_code", "temperature_2m_max", "temperature_2m_min")) for (empty in listOf(0, 3, 6)) {
+      val read = Weather.parseForecast(gap(list, empty), utc("2026-06-07T13:30"))
+      assertEquals("$list $empty", whole.days.filterIndexed { i, _ -> i != empty }, read.days)
+      assertEquals("$list $empty", whole.hours, read.hours)
+      assertEquals("$list $empty", whole.endsAt, read.endsAt)
+    }
+  }
+
+  @Test
+  fun `a today without numbers is not replaced by another day`() {
+    val whole = Weather.parseForecast(sample, utc("2026-06-07T13:30"))
+    assertEquals("Today", whole.today?.label)
+    val read = Weather.parseForecast(gap("temperature_2m_max", 0), utc("2026-06-07T13:30"))
+    assertEquals(null, read.today)
+    assertNotEquals("Today", read.days.first().label)
+    assertEquals("a gap later changes nothing", whole.today,
+        Weather.parseForecast(gap("temperature_2m_max", 3), utc("2026-06-07T13:30")).today)
+  }
+
+  @Test
+  fun `an hour with an empty number is left out`() {
+    val now = utc("2026-06-07T13:30")
+    val whole = Weather.parseForecast(sample, now).hours
+    for (list in listOf("weather_code", "temperature_2m")) {
+      // 16:00 is the seventh of the sample and the fourth shown; another one follows at the end.
+      val middle = Weather.parseForecast(gap(list, 6, "hourly"), now).hours
+      assertEquals(list, whole.filterIndexed { i, _ -> i != 3 }, middle.dropLast(1))
+      assertEquals(list, "1 AM", middle.last().label)
+      assertEquals("an hour that is over: $list", whole, Weather.parseForecast(gap(list, 0, "hourly"), now).hours)
+      val late = utc("2026-06-08T01:00")
+      assertEquals("the last one: $list", Weather.parseForecast(sample, late).hours.dropLast(1),
+          Weather.parseForecast(gap(list, 17, "hourly"), late).hours)
+    }
+  }
+
+  @Test
+  fun `without numbers for this hour the next one keeps its time until it comes`() {
+    val read = Weather.parseForecast(gap("temperature_2m", 3, "hourly"), utc("2026-06-07T13:30"))
+    assertEquals("2 PM", read.hours.first().label)
+    assertEquals("2 PM", read.startingAt(utc("2026-06-07T13:45")).hourLabels(use24Hour = false).first())
+    assertEquals("Now", read.startingAt(utc("2026-06-07T14:00")).hourLabels(use24Hour = false).first())
+    val later = Weather.parseForecast(gap("temperature_2m", 5, "hourly"), utc("2026-06-07T13:30"))
+    assertEquals("a gap reached later", "4 PM", later.startingAt(utc("2026-06-07T15:15")).hours.first().label)
+  }
+
+  @Test
+  fun `a forecast without a single day is none`() {
+    val root = org.json.JSONObject(sample)
+    root.getJSONObject("daily").put("weather_code", org.json.JSONArray(List(7) { org.json.JSONObject.NULL }))
+    assertTrue(runCatching { Weather.parseForecast(root.toString(), utc("2026-06-07T13:30")) }.isFailure)
   }
 
   private fun solar(offset: Int, sunrise: String, sunset: String) =

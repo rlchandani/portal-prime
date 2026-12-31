@@ -34,6 +34,14 @@ class CountdownCardTest {
     assertEquals(emptyList<Pair<String, String>>(), said(emptyList(), day(2026, 6, 15)))
   }
 
+  /** The card is the whole household's, like the calendar: a private one keeps its day, not its name or picture. */
+  @Test fun aPrivateOneKeepsItsDayButNotItsName() {
+    val events = listOf(event("Private: Scan", 6, 16, emoji = "🏥"), event("Ring #private", 6, 17, emoji = "💍"),
+        event("Trip", 6, 18, emoji = "✈️"))
+    assertEquals(listOf("Private" to "tomorrow", "Private" to "in 2 days", "✈️ Trip" to "in 3 days"), said(events, day(2026, 6, 15)))
+    assertEquals("🎉 Our private party", CountdownCard.name(event("Our private party", 6, 16, emoji = "🎉")))
+  }
+
   @Test fun theWordsMoveOnWithTheDay() {
     val birthday = listOf(event("Birthday", 6, 16, emoji = "🎂"))
     assertEquals(listOf("🎂 Birthday" to "in 12 days"), said(birthday, day(2026, 6, 4)))

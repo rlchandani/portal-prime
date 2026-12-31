@@ -48,6 +48,16 @@ class WebAppContentRevealGateTest {
     gate.request("https://fixture/page#next", "https://fixture/page#chapter")
     assertFalse(gate.complete(ready))
   }
+  @Test fun aPartOfTheShownPageNeedsNoLoadingScreenButAFailedPageDoes() {
+    val gate = WebAppContentRevealGate()
+    gate.request("https://fixture/page", null); gate.started("https://fixture/page")
+    assertTrue(gate.complete(gate.capture("https://fixture/page", "https://fixture/page")!!))
+    assertFalse(gate.request("https://fixture/page#part", "https://fixture/page"))
+    assertTrue(gate.request("https://fixture/other", "https://fixture/page"))
+    gate.started("https://fixture/other")
+    assertTrue(gate.fail("https://fixture/other", "https://fixture/other"))
+    assertTrue(gate.request("https://fixture/other#part", "https://fixture/other", force = true))
+  }
   @Test fun destructionRejectsQueuedVisualCompletionAndLaterCallbacks() {
     val gate = WebAppContentRevealGate(); gate.started()
     val ready = gate.capture("https://fixture/page", "https://fixture/page")!!

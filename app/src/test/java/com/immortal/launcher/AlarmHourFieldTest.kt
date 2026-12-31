@@ -6,9 +6,13 @@
  */
 package com.immortal.launcher
 
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.SaverScope
+import androidx.compose.ui.geometry.Rect
 import com.immortal.launcher.jarvis.AlarmDays
 import java.io.File
+import kotlin.math.ceil
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -95,13 +99,97 @@ class AlarmHourFieldTest {
     }
   }
 
-  /** The turned Mini's keyboard covered the lower edge of the message. */
-  @Test fun anErrorAtTheFieldIsScrolledIntoViewWithTheField() {
+  /** A number field's form, from its top, at font scale 1: padding 16, title 32, gap 12, field 68, message. */
+  private val fieldBottom = 128f
+  /** A gap of 20 and a box with two lines of text. */
+  private val messageHeight = 116f
+  /** The box's own padding below its last line. */
+  private val messagePadding = 16f
+
+  /** Where the form ends up, scrolled by Compose's own rule. */
+  private fun scrolled(from: Float, room: Float, views: List<Rect>, bottom: Float = fieldBottom): Float =
+      views.fold(from) { at, view ->
+        at + object : BringIntoViewSpec {}.calculateScrollDistance(bottom + view.top - at, view.height, room)
+      }
+
+  /** The turned Mini, typing: 159 dp between the card's top and its buttons. */
+  @Test fun aWrongHourShowsWhatWasTypedAndTheWholeReason() {
+    val room = 159f
+    val textEnd = fieldBottom + messageHeight - messagePadding
+    val typedTop = fieldBottom - 16f - 36f
+    for (from in listOf(0f, 40f, 76f, 100f, 200f)) {
+      val at = scrolled(from, room, fieldErrorViews(line = 36f, padding = 16f, message = messageHeight))
+      assertTrue("from $from: the typed hour starts at ${typedTop - at}", typedTop >= at)
+      assertTrue("from $from: the reason ends at ${textEnd - at} of $room", textEnd - at <= room)
+    }
+  }
+
+  /**
+   * The turned Mini at font scale 1.3, typing, with Hour and Minute side by side. Text grows with the scale, gaps and
+   * padding don't. A letter counts as .6 of the text size, wider than these words are on average.
+   */
+  @Test fun atLargeTextTheReasonFitsOnOneLineUnderTheTypedNumber() {
+    val scale = 1.3f
+    val room = 277f - 2f - (24f + 24f + 32f + 32f * scale) // the card without its two lines and its buttons
+    val textWidth = (816f - 24f) / 2 - 40f
+    val line = 36f * scale
+    val bottom = 16f + 32f * scale + 12f + line + 32f
+    for ((min, max) in listOf(1 to 12, 0 to 23, 0 to 59, 1 to 31, 2000 to 2100)) {
+      val reason = numberFieldReason(min, max)
+      val lines = ceil(reason.length * .6f * 22f * scale / textWidth)
+      assertEquals(reason, 1f, lines)
+      val message = 20f + 16f + lines * 32f * scale + 16f
+      for (from in listOf(0f, 80f, 200f)) {
+        val at = scrolled(from, room, fieldErrorViews(line, 16f, message), bottom)
+        assertTrue("$reason from $from: what was typed", bottom - 16f - line >= at - .01f)
+        assertTrue("$reason from $from: the reason", bottom + message - messagePadding - at <= room)
+      }
+    }
+  }
+
+  /** Closed with Done, the keyboard makes the sheet small again when the same wrong number is tapped. */
+  @Test fun theReasonIsShownAgainWhenTypingStartsInTheWrongField() {
+    val error = mutableStateOf("Use 1 to 12.")
+    val typing = mutableStateOf(true)
+    var times = 0
+    HomeComposition().run({ FieldErrorShown(error.value, typing.value) { times++ } }) { settle ->
+      settle()
+      assertEquals("a new reason", 1, times)
+      typing.value = false
+      settle()
+      assertEquals("the keyboard closed, or another field is typed in", 1, times)
+      typing.value = true
+      settle()
+      assertEquals("back in the field", 2, times)
+      typing.value = false
+      settle()
+      error.value = "Couldn’t start the timer. Try again."
+      settle()
+      assertEquals("another reason, also when nothing is typed", 3, times)
+    }
+  }
+
+  @Test fun theReasonNamesTheRange() {
+    assertEquals("Use 1 to 12.", numberFieldReason(1, 12))
+    assertEquals("Use 0 to 23.", numberFieldReason(0, 23))
+  }
+
+  @Test fun withTooLittleRoomTheTypedHourStays() {
+    for (from in listOf(0f, 76f, 200f)) {
+      val at = scrolled(from, 120f, fieldErrorViews(36f, 16f, messageHeight))
+      assertEquals("from $from", fieldBottom - 16f - 36f, at)
+    }
+  }
+
+  @Test fun withRoomForEverythingNothingMoves() {
+    assertEquals(0f, scrolled(0f, 400f, fieldErrorViews(36f, 16f, messageHeight)))
+  }
+
+  /** Every number field: the alarms' hour and minute, a countdown's month, day and year. */
+  @Test fun theReasonIsRightUnderTheField() {
     val field = File("src/main/java/com/immortal/launcher/ApprovedToolsEveryday.kt").readText()
-        .substringAfter("internal fun EverydayNumberField(").substringBefore("internal fun EverydayCollectionPanes(")
-    val shown = field.substringAfter("bringIntoViewRequester(fieldAndError)").substringBefore("Spacer(")
-    assertTrue("ToolsField(title" in shown && "EverydayError(error)" in shown)
-    assertTrue("fieldAndError.bringIntoView()" in field.substringAfter("if (errorAtField && error != null) LaunchedEffect(error)"))
+        .substringAfter("internal fun EverydayNumberField(").substringBefore("\n}\n")
+    assertTrue("EverydayFieldError(error, typing)" in field.substringAfter("ToolsField(title").substringBefore("Spacer("))
   }
 
   @Test fun bothAlarmSheetsUseTheSharedField() {

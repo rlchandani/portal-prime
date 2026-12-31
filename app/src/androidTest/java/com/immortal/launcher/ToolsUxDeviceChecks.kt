@@ -364,7 +364,7 @@ internal object ToolsUxDeviceChecks {
             demand("timer_zero_start_disabled",
                 has("Start timer") && findControl("Start timer", clickable = true) == null)
             demand("timer_zero_shows_validation",
-                has("Enter a duration greater than zero, with each field in range."))
+                has("Set at least 1 second."))
             tap("Cancel"); checkWorkspace(tool("timers"))
             demand("timer_custom_cancel_preserves_config", fingerprint("immortal_timers") == initialHash)
 

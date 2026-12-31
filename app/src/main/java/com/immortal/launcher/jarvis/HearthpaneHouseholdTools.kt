@@ -30,6 +30,7 @@ import com.immortal.launcher.DinnerCall
 import com.immortal.launcher.GuestMode
 import com.immortal.launcher.HouseholdListStore
 import com.immortal.launcher.HouseholdListSync
+import com.immortal.launcher.ImmortalSettings
 import com.immortal.launcher.MoreAlarms
 import com.immortal.launcher.SharedTimers
 import com.immortal.launcher.GuestContent
@@ -54,7 +55,7 @@ internal object HearthpaneHouseholdTools {
 
   fun build(context: Context): Map<String, (String?) -> JSONObject> {
     val ctx = context.applicationContext
-    val use24 = { android.text.format.DateFormat.is24HourFormat(ctx) }
+    val use24 = { ImmortalSettings.use24HourClock(ctx) }
     val announce = HearthpaneAnnounce(
         ready = { DinnerCall.householdReady(ctx) }, selfId = { DinnerCall.selfId(ctx) }, selfName = { DinnerCall.selfName(ctx) },
         peers = { DinnerCall.peers.value }, send = { m, rooms -> DinnerCall.sendFromPortal(ctx, m, rooms) },

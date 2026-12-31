@@ -101,4 +101,26 @@ class ApprovedToolsEverydayValidationTest {
     assertEquals("1:00:00", ApprovedToolsEverydayValidation.timerClock(3_600_000L))
     assertEquals("00:00", ApprovedToolsEverydayValidation.timerClock(-1L))
   }
+
+  @Test fun aTimerThatCantStartSaysWhyInAFewWords() {
+    fun problem(h: String, m: String, s: String): String? = ApprovedToolsEverydayValidation.timerProblem(h, m, s)
+    assertEquals("Set at least 1 second.", problem("0", "0", "0"))
+    assertEquals("Hours: use 0 to 23.", problem("24", "0", "0"))
+    assertEquals("Minutes: use 0 to 59.", problem("0", "60", "0"))
+    assertEquals("Seconds: use 0 to 59.", problem("0", "5", ""))
+    assertEquals("the first one", "Hours: use 0 to 23.", problem("", "60", "0"))
+    // A reason exactly when there is no duration, so Start timer is never off without one.
+    val values = listOf("", "0", "1", "23", "24", "59", "60", "x", "1.5")
+    for (h in values) for (m in values) for (s in values) {
+      assertEquals("$h:$m:$s", ApprovedToolsEverydayValidation.timerDurationMillis(h, m, s) == null, problem(h, m, s) != null)
+    }
+  }
+
+  /** The turned Mini at font scale 1.3: the sheet is 816 dp wide inside, the message has 20 dp beside its text. */
+  @Test fun theTimersReasonFitsOnOneLineAtLargeText() {
+    for ((h, m, s) in listOf(Triple("0", "0", "0"), Triple("24", "0", "0"), Triple("0", "60", "0"), Triple("0", "0", "60"))) {
+      val reason = checkNotNull(ApprovedToolsEverydayValidation.timerProblem(h, m, s))
+      assertTrue(reason, reason.length * .6f * 22f * 1.3f <= 816f - 40f)
+    }
+  }
 }
