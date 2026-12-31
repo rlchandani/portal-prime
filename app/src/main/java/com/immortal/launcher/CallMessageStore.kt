@@ -183,6 +183,17 @@ internal object CallMessageStore {
     save(c, emptyList())
   }
 
+  /**
+   * [deleteAll] for a button that was armed while [shown] were the messages here. Nothing is gone when the list is another
+   * one now or a message is just coming in: nobody agreed to delete that one.
+   */
+  fun deleteAllShown(context: Context, shown: Set<String>): DeleteAllResult = synchronized(lock) {
+    if (inflight.isNotEmpty()) return DeleteAllResult.ARRIVING
+    if (mutable.value.mapTo(HashSet()) { it.id } != shown) return DeleteAllResult.CHANGED
+    deleteAll(context)
+    DeleteAllResult.DONE
+  }
+
   fun bytesUsed(context: Context): Long = dir(context).listFiles()?.filter { it.name.endsWith(SEALED) }?.sumOf { it.length() } ?: 0L
 
   /** No message is being composed when this runs: any sender temp file is a leftover. */

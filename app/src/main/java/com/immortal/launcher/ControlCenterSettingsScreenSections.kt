@@ -80,7 +80,7 @@ internal fun CcSetKids(st: ControlCenterConfig.Settings, hasPin: Boolean, write:
       "per-entity permissions, so the token this Portal uses can still do everything.")
   CcSetGroup {
     CcSetToggle("Hide door locks", null, "kidsHideLocks", st.kidsHideLocks, write)
-    CcSetToggle("Hide the garage door", null, "kidsHideGarage", st.kidsHideGarage, write)
+    CcSetToggle("Hide the garage door", "Gates and motor-driven doors too", "kidsHideGarage", st.kidsHideGarage, write)
     CcSetToggle("Hide security & alarm", null, "kidsHideSecurity", st.kidsHideSecurity, write)
     CcSetToggle("Hide cameras", null, "kidsHideCameras", st.kidsHideCameras, write)
     CcSetToggle("Hide the water valve", null, "kidsHideValve", st.kidsHideValve, write)
@@ -99,7 +99,7 @@ internal fun CcSetConfirm(st: ControlCenterConfig.Settings, write: (String, Any)
   CcSetHeading("Ask before…", "Everything else acts at once and offers Undo for 5 seconds.")
   CcSetGroup {
     CcSetToggle("Unlocking a door", "Locking never asks", "askUnlock", st.askUnlock, write)
-    CcSetToggle("Opening or closing the garage", "Shows the garage camera first", "askGarage", st.askGarage, write)
+    CcSetToggle("Opening or closing the garage", "Gates and motor-driven doors too. Shows the camera first", "askGarage", st.askGarage, write)
     CcSetRow("Disarming the alarm", "Always needs the PIN, checked by Home Assistant") { CcTag("Always") }
     CcSetToggle("Shutting off the water", null, "askValve", st.askValve, write)
     CcSetToggle("First run of a whole-house scene", "Then one tap with Undo", "askScenes", st.askScenes, write)

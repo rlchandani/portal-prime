@@ -152,6 +152,11 @@ internal object ControlCenterConfig {
   fun scenesSeen(c: Context): Set<String> = prefs(c).getStringSet("scenes_seen", emptySet()).orEmpty().toSet()
   fun markSceneSeen(c: Context, id: String) = prefs(c).edit().putStringSet("scenes_seen", scenesSeen(c) + id).apply()
 
+  /** Scenes Home Assistant lists no members for, confirmed on the Home Assistant page ([HaDashboardGuard.approves]). */
+  fun blindScenesApproved(c: Context): Set<String> = prefs(c).getStringSet("blind_scenes_approved", emptySet()).orEmpty().toSet()
+  fun approveBlindScene(c: Context, id: String) =
+      prefs(c).edit().putStringSet("blind_scenes_approved", blindScenesApproved(c) + id).apply()
+
   // --- kids PIN: salted SHA-256, never logged, never sent ---------------------------------
 
   fun hasKidsPin(c: Context): Boolean = prefs(c).getString("kids_pin_hash", null) != null

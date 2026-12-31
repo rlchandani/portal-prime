@@ -1,6 +1,6 @@
 {
-  "versionCode": 393,
-  "versionName": "1.400",
+  "versionCode": 394,
+  "versionName": "1.401",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
   "notes": "The Calendar, Today and Weather cards are right after midnight. Weather returns as soon as the internet is back. New to try: a Question of the day card, added by hand."
 }
