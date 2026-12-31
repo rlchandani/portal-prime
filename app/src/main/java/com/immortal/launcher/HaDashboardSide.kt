@@ -41,7 +41,7 @@ import androidx.compose.foundation.clickable
 /** One row of the rooms list. [lit] lights on; [hasEntities] false shows "—". */
 internal data class HaRoomEntry(val id: String, val name: String, val icon: String, val lit: Int, val hasEntities: Boolean)
 
-/** Landscape side column: ROOMS (scrolls) over SCENES (2-column grid). */
+/** Landscape side column: ROOMS (scrolls) over SCENES (2-column grid, scrolls when there are too many). */
 @Composable
 internal fun HaSideColumn(rooms: List<HaRoomEntry>, selected: String?, scenes: List<HaDashboardDay.SceneChip>,
     fired: String?, onRoom: (String) -> Unit, onScene: (HaDashboardDay.SceneChip) -> Unit, modifier: Modifier) {
@@ -52,12 +52,13 @@ internal fun HaSideColumn(rooms: List<HaRoomEntry>, selected: String?, scenes: L
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
       rooms.forEach { HaRoomRow(it, it.id == selected, strip = false) { onRoom(it.id) } }
     }
-    val shown = scenes.take(d.sideScenes)
-    if (shown.isNotEmpty()) {
+    if (scenes.isNotEmpty()) {
+      val scroll = rememberScrollState()
+      val fit = d.sideSceneCap(scenes.size)?.let { Modifier.height(it.dp).verticalScroll(scroll) } ?: Modifier
       HaLabel("Scenes", Modifier.padding(start = 6.dp, top = 6.dp))
-      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        shown.chunked(2).forEach { pair ->
-          Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+      Column(fit, verticalArrangement = Arrangement.spacedBy(HaDashboardDims.SCENE_GAP.dp)) {
+        scenes.chunked(HaDashboardDims.SCENE_COLUMNS).forEach { pair ->
+          Row(horizontalArrangement = Arrangement.spacedBy(HaDashboardDims.SCENE_GAP.dp)) {
             pair.forEach { s -> HaSceneButton(s, s.id == fired, strip = false, Modifier.weight(1f)) { onScene(s) } }
             if (pair.size == 1) Box(Modifier.weight(1f))
           }

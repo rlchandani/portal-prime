@@ -97,10 +97,10 @@ internal object CcRemoteRoute : RemoteFeatureRoutes.CallerRoute {
       is CcRemoteIntent.Call -> i
     }
     val seen = { ControlCenterConfig.scenesSeen(context) }
-    val ask = CcPhonePolicy.ask(intent.entity, intent.call, s.settings, seen)
+    val ask = CcPhonePolicy.ask(intent.entity, intent.call, s.settings, s.sceneMembers, seen)
     val confirmed = ask != CcPolicy.Ask.NONE && confirm.redeem(body.optString("ticket"), caller, intent.key, clock())
     if (ask != CcPolicy.Ask.NONE && !confirmed) return confirmFirst(s, intent, ask, caller, body.has("ticket"))
-    CcPhonePolicy.refusal(intent.entity, intent.call, s.settings, confirmed, seen)?.let {
+    CcPhonePolicy.refusal(intent.entity, intent.call, s.settings, confirmed, s.sceneMembers, seen)?.let {
       return RemoteFeatureRoutes.json(403, RemoteFeatureRoutes.error("refused").put("reason", it))
     }
     if (intent.call.domain == "scene") ControlCenterConfig.markSceneSeen(context, intent.entity.id)
@@ -108,7 +108,7 @@ internal object CcRemoteRoute : RemoteFeatureRoutes.CallerRoute {
   }
 
   private fun confirmFirst(s: CcUiState, i: CcRemoteIntent.Call, ask: CcPolicy.Ask, caller: String, retried: Boolean): FleetHttpServer.Response {
-    val (title, text, button) = CcPhonePolicy.prompt(i.entity, i.call, ask, s.registry?.tesla?.label ?: CcTeslaIds.DEFAULT_LABEL)
+    val (title, text, button) = CcPhonePolicy.prompt(i.entity, i.call, ask, s.registry?.tesla?.label ?: CcTeslaIds.DEFAULT_LABEL, s.sceneMembers)
     val camera = if (ask == CcPolicy.Ask.CAMERA_CONFIRM) CcRemoteSlices.cameraFor(s, i.entity) else null
     return RemoteFeatureRoutes.json(409, RemoteFeatureRoutes.error("confirm").put("ask", ask.name.lowercase())
         .put("ticket", confirm.issue(caller, i.key, clock())).put("ttlMs", CcRemoteConfirm.TTL_MS)

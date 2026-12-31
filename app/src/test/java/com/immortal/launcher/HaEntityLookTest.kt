@@ -84,6 +84,25 @@ class HaEntityLookTest {
     assertEquals(Service("light", "toggle"), HaEntityLook.tapService(haDetail("light.l")))
   }
 
+  @Test fun `only a locked lock is unlocked`() {
+    listOf("jammed", "unknown", "unavailable", "", "opening", "open").forEach {
+      assertEquals(it, Service("lock", "lock"), HaEntityLook.tapService(haDetail("lock.f", state = it)))
+    }
+    val jammed = haDetail("lock.f", state = "jammed")
+    assertEquals("locking", HaEntityLook.tapped(jammed).state)
+    assertEquals(Tone.ALERT, HaEntityLook.tone(jammed))
+  }
+
+  @Test fun `an unknown lamp says so, and a switch gets what its tile promises`() {
+    assertEquals("Unknown", HaEntityLook.status(haDetail("light.a", state = "unknown")))
+    assertEquals("Unknown", HaEntityLook.status(haDetail("switch.a", state = "")))
+    listOf("unavailable", "").forEach { assertFalse(HaEntityLook.reachable(haDetail("light.a", state = it))) }
+    assertTrue(HaEntityLook.reachable(haDetail("lock.f", state = "jammed")))
+    assertEquals(Service("switch", "turn_off"), HaEntityLook.tapService(haDetail("switch.s")))
+    assertEquals(Service("switch", "turn_on"), HaEntityLook.tapService(haDetail("switch.s", state = "off")))
+    assertEquals(Service("switch", "toggle"), HaEntityLook.tapService(haDetail("switch.s", state = "unknown")))
+  }
+
   @Test fun `a tap shows the flipped state straight away`() {
     assertEquals("unlocked", HaEntityLook.tapped(haDetail("lock.f", state = "locked")).state)
     assertEquals("closed", HaEntityLook.tapped(haDetail("cover.b", state = "open")).state)

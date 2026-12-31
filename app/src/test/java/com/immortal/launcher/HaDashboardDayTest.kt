@@ -48,10 +48,25 @@ class HaDashboardDayTest {
     assertEquals(listOf(true, false, false), chips.map { it.now })
   }
 
-  @Test fun `no HA scenes falls back to the four fixed ones`() {
-    val chips = HaDashboardDay.scenes(emptyList(), Part.MORNING)
-    assertEquals(listOf("scene.evening", "scene.night", "scene.movie", "scene.leave"), chips.map { it.id })
-    assertFalse(chips.any { it.now })
+  @Test fun `no HA scenes means no scenes, at any time of day`() {
+    Part.values().forEach { assertEquals(emptyList<HaDashboardDay.SceneChip>(), HaDashboardDay.scenes(emptyList(), it)) }
+  }
+
+  @Test fun `every HA scene is there once and nothing else`() {
+    listOf(1, 6, 7).forEach { n ->
+      val real = (1..n).map { HaDashboardApi.Scene("scene.r$it", "Party $it") }
+      val chips = HaDashboardDay.scenes(real, Part.NIGHT)
+      assertEquals(real.map { it.id }, chips.map { it.id })
+      assertFalse(chips.any { it.now })
+    }
+  }
+
+  @Test fun `a house without scenes gets no hint to tap one`() {
+    val night = java.util.Calendar.getInstance().apply { set(2026, java.util.Calendar.NOVEMBER, 22, 22, 5, 0) }.timeInMillis
+    val house = haHouse(haArea("den", haDetail("light.a")))
+    val v = haDashboardView(HaDashboardState.Ready(house, night), HaDashboardSession(), night, use24h = true)
+    assertEquals(emptyList<HaDashboardDay.SceneChip>(), v.scenes)
+    assertEquals("22:05 · 1 light on", v.subline)
   }
 
   @Test fun `scene glyphs and parts come from the name`() {
