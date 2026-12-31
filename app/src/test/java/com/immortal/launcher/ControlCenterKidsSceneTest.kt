@@ -87,6 +87,36 @@ class ControlCenterKidsSceneTest {
     assertEquals("a lamp nobody has read is still a lamp", runs, gate(scene("light.unread", "light.b")))
   }
 
+  /** A helper off the plan is never subscribed; the registry list, loaded anyway, has its name. */
+  @Test fun aHelperOffThePlanIsJudgedByTheNameTheRegistryListHas() {
+    val rig = CcEngineRig { settings = kids }
+    rig.engine.setVisible(true)
+    rig.sched.runDue()
+    rig.authenticate()
+    rig.reply("config/floor_registry/list", CcEngineRig.FLOORS)
+    rig.reply("config/area_registry/list", CcEngineRig.AREAS)
+    rig.reply("config/device_registry/list", JSONArray())
+    rig.reply("config/entity_registry/list", JSONArray("""[{"entity_id":"light.kitchen"},
+      {"entity_id":"input_boolean.guests","name":null,"original_name":"Guests"},
+      {"entity_id":"input_boolean.a","name":"Garage door","original_name":"Movie"},
+      {"entity_id":"input_boolean.nameless","name":null,"original_name":null}]"""))
+    assertFalse("no request for them", rig.ws.sent.any { it.optString("type").endsWith("get_entries") })
+    rig.reply("frontend/get_user_data", JSONObject().put("value", JSONObject.NULL))
+    rig.reply("subscribe_entities")
+    rig.event("subscribe_entities", CcEngineRig.ENTITIES)
+    rig.advance(CcEngine.FLUSH_MS)
+    fun said(member: String, settings: ControlCenterConfig.Settings): String? {
+      val run = scene("light.kitchen", member)
+      return ccSendRefusal(rig.state.copy(settings = settings, entities = rig.state.entities + (run.id to run)), CcCalls.run(run),
+          confirmed = false) { emptySet() }
+    }
+    assertEquals(null, rig.state.entity("input_boolean.guests"))
+    assertEquals("harmless", null, said("input_boolean.guests", kids))
+    assertEquals("a door", "Not available in kids mode", said("input_boolean.a", kids))
+    assertEquals("a door", "needs confirm first", said("input_boolean.a", full))
+    for (id in listOf("input_boolean.nameless", "input_boolean.gone")) assertEquals(id, "Not available in kids mode", said(id, kids))
+  }
+
   @Test fun lampsAndBlindsStillRunInKidsMode() =
       listOf(scene("light.a", "light.b"), scene("light.a", "cover.blind", "switch.lamp"), script("Good night")).forEach {
         assertEquals("$it", runs, gate(it))

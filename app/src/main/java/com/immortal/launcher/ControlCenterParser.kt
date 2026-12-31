@@ -120,6 +120,7 @@ internal object CcRegistryParser {
     val usable = HashSet<String>()
     val diagnostics = HashSet<String>()
     val covers = HashSet<String>()
+    val helpers = HashMap<String, String>()
     val cameraPlatform = HashMap<String, String>()
     val byDevice = HashMap<String, MutableList<String>>()
     objects(entities).forEach { o ->
@@ -136,11 +137,14 @@ internal object CcRegistryParser {
       if (!disabled && !hidden && category in USABLE_CATEGORIES) usable += id
       if (!disabled && !hidden && category == DIAGNOSTIC && id.startsWith("binary_sensor.")) diagnostics += id
       if (id.startsWith("cover.")) covers += id
+      if (id.startsWith("input_boolean.")) listOf("name", "original_name").firstNotNullOfOrNull { k ->
+        o.optString(k).takeIf { it.isNotBlank() && !o.isNull(k) }
+      }?.let { helpers[id] = it }
       if (id.startsWith("camera.")) o.optString("platform").takeIf { it.isNotBlank() && it != "null" }?.let { cameraPlatform[id] = it }
       if (!disabled && device != null && (id.startsWith("camera.") || isSnapshotButton(id, o))) byDevice.getOrPut(device) { ArrayList() } += id
     }
     return CcRegistry(floors, areas, entityArea, entityClass, usable, diagnostics, cameraPlatform = cameraPlatform,
-        snapshotButtons = snapshotButtons(byDevice), covers = covers)
+        snapshotButtons = snapshotButtons(byDevice), covers = covers, helpers = helpers)
   }
 
   private fun isSnapshotButton(id: String, o: JSONObject): Boolean =

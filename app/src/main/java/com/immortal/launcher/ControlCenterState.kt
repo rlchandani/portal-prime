@@ -82,13 +82,13 @@ internal data class CcUiState(
   fun entity(id: String): CcEntity? = entities[id]
 
   /**
-   * [entities] and the covers only the registry knows (hidden in Home Assistant, or over the subscription's limit), with
-   * their class: what [CcPolicy.sensitive] looks a scene's members up in.
+   * [entities] and the covers and helpers only the registry knows (hidden in Home Assistant, off the plan, or over the
+   * subscription's limit), with their class or name and no state: what [CcPolicy.sensitive] looks a scene's members up in.
    */
   val sceneMembers: Map<String, CcEntity> by lazy(LazyThreadSafetyMode.PUBLICATION) {
     entities + registry?.covers.orEmpty().filter { it !in entities }.mapNotNull { id ->
       registry?.classOf(id)?.let { id to CcEntity(id, "", mapOf("device_class" to it)) }
-    }
+    } + registry?.helpers.orEmpty().filter { it.key !in entities }.mapValues { (id, name) -> CcEntity(id, "", mapOf("friendly_name" to name)) }
   }
 
   /** Entities grouped by domain, computed once per snapshot (screens ask many times per frame). */

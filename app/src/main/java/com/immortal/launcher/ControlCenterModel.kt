@@ -223,6 +223,8 @@ internal data class CcRegistry(
     val tesla: CcTeslaIds = CcTeslaIds.NONE,
     /** Every cover the registry lists, hidden ones too: a scene can move one that no screen shows. */
     val covers: Set<String> = emptySet(),
+    /** Every `input_boolean` the registry lists with a name → that name. They have no class; one off the plan is never subscribed. */
+    val helpers: Map<String, String> = emptyMap(),
 ) {
   fun areaOf(entityId: String): String? = entityArea[entityId]
   /** Area id → the binary sensors filed under it (motion/occupancy candidates), built once per registry. */
