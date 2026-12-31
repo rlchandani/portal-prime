@@ -26,7 +26,7 @@ class LampOffTimerTest {
   private var canSleep = true
   private val effects = mutableListOf<String>()
   private val lamp = LampOff(now = { now }, somethingFirst = { first },
-      sleep = { effects += "sleep"; canSleep }, leave = { effects += "leave" })
+      sleep = { effects += "sleep"; canSleep }, leave = { effects += "leave" }, stayLit = { effects += "lit" })
 
   @Before @After fun nothingElseIsOn() {
     AlarmRinging.dismissForTest()
@@ -192,6 +192,33 @@ class LampOffTimerTest {
     assertEquals("the fade is a whole minute again", emptyList<String>(), effects)
     pass(15_000L)
     assertEquals(listOf("sleep"), effects)
+  }
+
+  @Test fun aCardThatLightsTheScreenAfterTheLampWentOutGetsTheFullLight() {
+    lamp.choose(15)
+    pass(15 * minute)
+    assertEquals(listOf("sleep"), effects)
+    assertEquals(LampOffTimer.LOWEST, level(), 0f)
+    first = true // Android hasn't paused the lamp yet, so no resume follows
+    pass(1_000L)
+    assertEquals(.9f, level(), .02f)
+    assertEquals("the screen is kept on again, once", listOf("sleep", "lit"), effects)
+    pass(9 * minute)
+    assertEquals(.9f, level(), .02f)
+    assertEquals(listOf("sleep", "lit"), effects)
+  }
+
+  @Test fun aCardThatComesAndGoesAfterSleepNeverStartsALoop() {
+    lamp.choose(15)
+    pass(15 * minute)
+    first = true
+    pass(1_000L)
+    first = false
+    pass(50_000L)
+    assertEquals("a whole fade first", listOf("sleep", "lit"), effects)
+    pass(120 * minute)
+    assertEquals("out once more, and it stays out", listOf("sleep", "lit", "sleep"), effects)
+    assertEquals(LampOffTimer.LOWEST, level(), 0f)
   }
 
   @Test fun somethingThatStartsInTheLastMomentStillComesFirst() {

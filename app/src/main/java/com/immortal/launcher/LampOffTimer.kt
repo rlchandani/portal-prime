@@ -84,6 +84,9 @@ internal data class LampOffTimer(
   /** The lamp is in front (again). Woken after it went out: the same time again. Uncovered: never out at once. */
   fun shown(now: Long): LampOffTimer = if (over) chosen(minutes, now) else held(now)
 
+  /** Something came up after the lamp went out: the full light, and at least the whole fade once more. */
+  fun relit(now: Long): LampOffTimer = copy(over = false).held(now)
+
   fun slept(): LampOffTimer = if (minutes == NEVER) this else copy(over = true)
 
   /** What a rebuilt screen had saved. An end further away than the whole time is from before a reboot. */
@@ -108,6 +111,8 @@ internal class LampOff(
     private val somethingFirst: () -> Boolean,
     private val sleep: () -> Boolean,
     private val leave: () -> Unit,
+    /** Keep the screen on again after [sleep] had let it go. */
+    private val stayLit: () -> Unit,
     minuteMs: Long = LampOffTimer.MINUTE_MS,
 ) {
   var timer = LampOffTimer(minuteMs = minuteMs)
@@ -145,23 +150,26 @@ internal class LampOff(
 
   /**
    * What is due now, and in how many milliseconds to look again; null when nothing more is due. While something comes
-   * first the light is full and the last minute starts afterwards.
+   * first the light is full and the last minute starts afterwards. After [sleep] it keeps looking until the lamp is
+   * paused: a card can light the screen before that, and then no resume follows.
    */
   fun step(): Long? {
     val phase = timer.phase(now())
-    if (phase is LampOffTimer.Phase.Never || phase is LampOffTimer.Phase.Over) return null
+    if (phase is LampOffTimer.Phase.Never) return null
     if (phase is LampOffTimer.Phase.Light) return phase.untilFadeMs
     if (somethingFirst()) {
-      timer = timer.held(now())
+      timer = timer.relit(now())
+      if (phase is LampOffTimer.Phase.Over) stayLit()
       return STEP_MS
     }
-    if (phase is LampOffTimer.Phase.Fading) return STEP_MS
+    if (phase is LampOffTimer.Phase.Fading || phase is LampOffTimer.Phase.Over) return STEP_MS
     if (sleep()) {
       timer = timer.slept()
-    } else { // the usual timeout works again once the lamp is gone
-      timer = timer.chosen(LampOffTimer.NEVER, now())
-      leave()
+      return STEP_MS
     }
+    // The usual timeout works again once the lamp is gone.
+    timer = timer.chosen(LampOffTimer.NEVER, now())
+    leave()
     return null
   }
 

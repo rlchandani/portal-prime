@@ -85,7 +85,8 @@ class LampActivity : ComponentActivity() {
             applyToolsDisplayBars(this)
             if (LampOffConfig.load(this).enabled) offTimer = LampOff(now = { SystemClock.elapsedRealtime() },
                 somethingFirst = { LampOffGuard.somethingFirst(this) }, sleep = { sleepByItself() },
-                leave = { finishPreview() }, minuteMs = LampOffConfig.minuteMs(this))
+                leave = { finishPreview() }, stayLit = { keepScreenOn() },
+                minuteMs = LampOffConfig.minuteMs(this))
             savedInstanceState?.let {
                 offTimer?.restore(it.getInt(OFF_MINUTES), it.getLong(OFF_END), it.getBoolean(OFF_OVER))
             }
@@ -156,14 +157,17 @@ class LampActivity : ComponentActivity() {
     /** Retain the original direct window brightness behavior and 5% lower bound. */
     private fun applyBrightness() {
         if (!panelActive) return
-        val level = offTimer?.level(lamp.state.brightness) ?: lamp.state.brightness
-        window.attributes = window.attributes.apply { screenBrightness = level.coerceIn(.05f, 1f) }
+        val level = (offTimer?.level(lamp.state.brightness) ?: lamp.state.brightness)
+            .coerceIn(.05f, 1f)
+        if (window.attributes.screenBrightness == level) return // asked twice a second while a card is up
+        window.attributes = window.attributes.apply { screenBrightness = level }
     }
     private fun restoreWindow() {
         if (!preview) return
         window.attributes = window.attributes.apply { screenBrightness = originalBrightness }
         letScreenSleep()
     }
+    private fun keepScreenOn() = window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     private fun letScreenSleep() {
         if (!originallyKeptAwake) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
@@ -171,7 +175,7 @@ class LampActivity : ComponentActivity() {
     /** From the last minute on, a touch, a key or a changed light gives the full light and the time again. */
     private fun noteHand() {
         if (inFront && offTimer?.touched() == true) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            keepScreenOn()
             followOffTimer()
         }
     }
@@ -195,7 +199,9 @@ class LampActivity : ComponentActivity() {
     private fun sleptByHand() {
         val timer = offTimer ?: return
         timer.slept()
-        if (timer.timer.over) letScreenSleep()
+        if (!timer.timer.over) return
+        letScreenSleep()
+        followOffTimer()
     }
 
     private fun finishPreview() {
