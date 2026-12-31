@@ -1,6 +1,6 @@
 {
-  "versionCode": 406,
-  "versionName": "1.413",
+  "versionCode": 407,
+  "versionName": "1.414",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "The photo frame no longer cuts off a story being read or a voice memo in Tools. Countdowns that are over stand below the coming ones. A new name in the household list isn't lost with Done, or when you turn the Portal."
+  "notes": "The calendar is read with less work. Nothing looks different."
 }
