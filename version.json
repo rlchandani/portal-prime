@@ -1,6 +1,6 @@
 {
-  "versionCode": 405,
-  "versionName": "1.412",
+  "versionCode": 406,
+  "versionName": "1.413",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Good morning counts every appointment of the day. The Chores card cheers only when no chore waits for a parent. The guest card's line about quiet hours is right at any time. The World clock and Weather cards show a change made on the phone at once."
+  "notes": "The photo frame no longer cuts off a story being read or a voice memo in Tools. Countdowns that are over stand below the coming ones. A new name in the household list isn't lost with Done, or when you turn the Portal."
 }
