@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -289,6 +290,53 @@ class HomeWeatherKeepTest {
       unit = "celsius"
       settle()
       assertNull(shown)
+    }
+  }
+
+  @Test fun aNewUnitIsLoadingUntilItsRequestHasReallyFailed() {
+    var unit by mutableStateOf("fahrenheit")
+    var answer = CompletableDeferred<String?>()
+    var shown = HomeWeatherAnswer<String>("nothing composed", failed = true)
+    composed({ shown = answeredHomeWeather<String>(unit) { answer.await() } }) { settle ->
+      settle()
+      assertEquals("the first request", null to "Loading…", shown.reading to shown.missing)
+      answer.complete("72")
+      settle()
+      assertEquals("72", shown.reading)
+
+      answer = CompletableDeferred()
+      unit = "celsius"
+      settle()
+      assertEquals("never 72 as celsius", null to "Loading…", shown.reading to shown.missing)
+      answer.complete(null)
+      settle()
+      assertEquals(null to "Weather unavailable", shown.reading to shown.missing)
+
+      answer = CompletableDeferred()
+      unit = "fahrenheit"
+      settle()
+      assertEquals("the other unit's failure is not this one's", null to "Loading…", shown.reading to shown.missing)
+      answer.complete("73")
+      settle()
+      assertEquals("73", shown.reading)
+    }
+  }
+
+  @Test fun aNewPlaceIsLoadingAfterAnotherPlacesFailure() {
+    var answer = CompletableDeferred<String?>(null as String?)
+    var shown = HomeWeatherAnswer<String>("nothing composed", failed = false)
+    composed({ shown = answeredHomeWeather<String>("celsius") { answer.await() } }) { settle ->
+      settle()
+      assertEquals(null to "Weather unavailable", shown.reading to shown.missing)
+      answer = CompletableDeferred()
+      val prefs = ScreensaverTestPrefs()
+      Mockito.`when`(prefs.context.getSharedPreferences("immortal_weather", Context.MODE_PRIVATE)).thenReturn(prefs)
+      Weather.onPlaceChanged(prefs.context)
+      settle()
+      assertEquals(null to "Loading…", shown.reading to shown.missing)
+      answer.complete("11")
+      settle()
+      assertEquals("11", shown.reading)
     }
   }
 

@@ -45,9 +45,10 @@ internal fun ApprovedHomeWeather(modifier: Modifier = Modifier, onEnterEdit: (()
   // Switched off from the phone while the sheet is open: it must not come back with the next switching on.
   LaunchedEffect(full) { if (!full) showFull = false }
   val unit = fahrenheit
-  val current = keptHomeWeather<Weather.Current>(unit) {
+  val answer = answeredHomeWeather<Weather.Current>(unit) {
     readInUnit(unit, { ImmortalSettings.useFahrenheit(context) }, { fahrenheit = it }) { Weather.fetchCurrent(context) }
   }
+  val current = answer.reading
   val kept = keptHomeWeather<Weather.Forecast>(unit, leftMs = { it.leftMs() }) {
     readInUnit(unit, { ImmortalSettings.useFahrenheit(context) }, { fahrenheit = it }) { Weather.fetchForecast(context) }
   }
@@ -72,7 +73,7 @@ internal fun ApprovedHomeWeather(modifier: Modifier = Modifier, onEnterEdit: (()
     ApprovedHomeWidgetHeading("Weather", "weather") { context.openApprovedHomeSettings("weather") }
     Spacer(Modifier.height(22.dp))
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
-      ApprovedWeatherNow(current, forecast?.today, missingCity = "Weather unavailable",
+      ApprovedWeatherNow(current, forecast?.today, missingCity = answer.missing,
           rain = rain, viewportPx = { scroll.viewportSize }, scrolledPx = { scroll.value })
       if (mode != ImmortalSettings.WIDGET_OFF) {
         Spacer(Modifier.height(18.dp))
@@ -129,6 +130,22 @@ internal fun <T : Any> keptHomeWeather(
     }
   }
   return kept.value?.reading
+}
+
+/** A [reading] to show, or without one what to say instead: only a request that [failed] makes the weather unavailable. */
+internal data class HomeWeatherAnswer<out T : Any>(val reading: T?, val failed: Boolean) {
+  val missing: String get() = if (failed) "Weather unavailable" else "Loading…"
+}
+
+/**
+ * [keptHomeWeather] that also knows whether the last request failed. Another unit or place has not failed yet. The old
+ * reading isn't converted to the new unit meanwhile: it is in whole degrees, so the result would often be one off.
+ */
+@Composable
+internal fun <T : Any> answeredHomeWeather(unit: Any?, load: suspend () -> T?): HomeWeatherAnswer<T> {
+  var failed by remember(unit, Weather.placeRevision) { mutableStateOf(false) }
+  val reading = keptHomeWeather<T>(unit) { load().also { failed = it == null } }
+  return HomeWeatherAnswer(reading, failed)
 }
 
 /**
