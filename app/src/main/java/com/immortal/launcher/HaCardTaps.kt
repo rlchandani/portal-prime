@@ -15,6 +15,7 @@ import com.immortal.launcher.HaDashboardSession.Action
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -23,7 +24,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * first, by the rules and in the words of the Home Assistant page ([HaDashboardGuard], [HaDashboardGate]); everything
  * else goes at once. Main thread only. [lookMs]: so long a tap waits for what must be read before it can be judged.
  */
-internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOOK_MS) {
+internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOOK_MS,
+    private val pause: suspend (Long) -> Unit = { delay(it) }) {
   /** What the card gives and does. */
   interface Port {
     val truth: HaTileTruth
@@ -45,10 +47,13 @@ internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOO
 
   /** The tile the open question, or the last tap, is about. */
   private var tapped = ""
-  /** The tiles whose tap still waits for what must be read first; they say "Sending…" and take no other tap. */
-  var looking by mutableStateOf(emptySet<String>())
+  /** The tiles whose tap still waits for what must be read first; they take no other tap from the first moment on. */
+  var looking = emptySet<String>()
     private set
   private var lookups: Map<String, Job> = emptyMap()
+  /** Those of [looking] that have waited for [SAY_MS]: only they say "Sending…", so a short wait doesn't flicker. */
+  private var saying by mutableStateOf(emptySet<String>())
+  private var sayings: Map<String, Job> = emptyMap()
   /** By tile: what was read for its last tap, itself or members that neither a tile nor Control Center knows. */
   private var found: Map<String, Map<String, HaClient.EntityState>> = emptyMap()
   private val gate = HaDashboardGate(decide = ::decide, now = port::now, send = ::send,
@@ -61,14 +66,25 @@ internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOO
     found = found + (id to emptyMap())
     if (unread(id).isEmpty()) return judge(id)
     looking = looking + id
+    sayings = sayings + (id to port.start {
+      pause(SAY_MS)
+      saying = saying + id
+    })
     lookups = lookups + (id to port.start {
       lookUp(id)
       currentCoroutineContext().ensureActive()
+      sayings[id]?.cancel()
+      sayings = sayings - id
+      saying = saying - id
       lookups = lookups - id
       looking = looking - id
       judge(id)
     })
   }
+
+  /** What the tile [id] shows, [view] being what is known about it. */
+  fun view(id: String, view: HaTileTruth.View): HaTileTruth.View =
+      if (id in saying) view.copy(status = HaTileTruth.SENDING, on = false, failed = false) else view
 
   private fun judge(id: String) {
     val action = action(id)
@@ -85,7 +101,9 @@ internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOO
   }
 
   private fun forgetLookups() {
-    lookups.values.forEach { it.cancel() }
+    (lookups.values + sayings.values).forEach { it.cancel() }
+    sayings = emptyMap()
+    saying = emptySet()
     lookups = emptyMap()
     looking = emptySet()
   }
@@ -248,6 +266,7 @@ internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOO
         HaDashboardGuard.keptAway(detail(id, last), r)
 
     const val LOOK_MS = 3_000L
+    private const val SAY_MS = 300L
 
     private fun isGroup(id: String) = id.startsWith("group.")
 
