@@ -154,6 +154,8 @@ class CcEngineActionsTest {
       r.engine.send(CcCalls.power(r.e("light.kitchen"), false), true, null, false); r.sched.runDue()
       r.reply("call_service")
       assertTrue(r.engine.runScene(r.e("scene.night"), confirmed = true)); r.sched.runDue()
+      assertEquals("$members", "create" in services, r.state.sceneRun?.canUndo)
+      if ("create" !in services) assertNull("not offered while the scene is on its way either", r.state.toast)
       repeat(services.count { it == "create" } + 1) { r.reply("call_service") }
       assertEquals("the lamp's Undo stays only while it does something", "create" in services, r.state.toast?.undo == true)
       r.engine.undo(); r.sched.runDue()

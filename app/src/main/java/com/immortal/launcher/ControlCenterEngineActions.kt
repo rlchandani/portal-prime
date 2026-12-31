@@ -77,11 +77,17 @@ internal fun CcEngine.startWalk(scene: CcEntity) {
   val members = scene.members
   val rooms = CcSceneRun.rooms(ui.plan, members)
   val open = ui.entities.values.filter { (CcKind.of(it) == CcKind.WINDOW || CcKind.of(it) == CcKind.DOOR) && it.isOpen }.map { it.name }
-  ui = ui.copy(sceneRun = CcSceneRun(scene.id, scene.name, rooms, clock(), CcSceneRun.duration(rooms.size), open, members.isNotEmpty()))
   // Snapshot the members first (scene.create) so the whole scene can be undone; run once HA has it.
   val run = CcCalls.run(scene)
   val snap = CcCalls.snapshot(members, ui.entities)
-  if (snap == null) { dispatch(run, undoable = false) { _, _ -> dropDeadUndo() }; return }
+  ui = ui.copy(sceneRun = CcSceneRun(scene.id, scene.name, rooms, clock(), CcSceneRun.duration(rooms.size), open, canUndo = snap != null))
+  // Doors only, or nobody knows what: nothing can be put back, and an earlier lamp's Undo would look like the scene's.
+  if (snap == null) {
+    lastUndo = null
+    dropDeadUndo()
+    dispatch(run, undoable = false) { _, _ -> dropDeadUndo() }
+    return
+  }
   dispatch(snap, undoable = false) { ok, _ ->
     post {
       dispatch(run, undoable = false) { ran, _ -> if (ran && ok) post { lastUndo = CcCalls.undoScene() } else dropDeadUndo() }
