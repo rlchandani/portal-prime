@@ -53,17 +53,25 @@ object NewsFeed {
   data class Headline(val title: String, val link: String?, val publishedMs: Long? = null, val source: String? = null)
 
   /**
+   * What one feed gave: its headlines and when they were downloaded (0 = unknown). [fresh] is false for a saved copy
+   * after a failed download; one that is still young enough to need no download counts as fresh.
+   */
+  internal data class Copy(val headlines: List<Headline>, val savedAtMs: Long, val fresh: Boolean)
+
+  /**
    * Fetch and parse headlines for a single feed [url]. Blocking — call from a background dispatcher.
    * Returns an empty list only when there's no cached data AND the network/parse fails.
    */
-  fun fetch(context: Context, url: String): List<Headline> = read(context, url).orEmpty()
+  fun fetch(context: Context, url: String): List<Headline> = read(context, url)?.headlines.orEmpty()
 
   /** [fetch], but null when the feed could not be read and nothing is saved. Blocking. */
-  internal fun read(context: Context, url: String): List<Headline>? = reader.read(context, url)
+  internal fun read(context: Context, url: String): Copy? = reader.read(context, url)
 
   /** The last saved headlines of [url], however old, without the network; null when there are none. Reads the disk. */
-  internal fun saved(context: Context, url: String): List<Headline>? =
-      HttpCache.get(context, cacheKey(url.trim()))?.let { parse(it) }?.takeIf { it.isNotEmpty() }
+  internal fun saved(context: Context, url: String): Copy? =
+      HttpCache.saved(context, cacheKey(url.trim()))?.let(::copyOf)?.takeIf { it.headlines.isNotEmpty() }
+
+  internal fun copyOf(answer: HttpCache.Dated) = Copy(parse(answer.value), answer.savedAtMs, answer.fresh)
 
   internal fun cacheKey(cleanUrl: String) = "$CACHE_KEY:$cleanUrl"
 
@@ -269,13 +277,12 @@ internal class NewsFeedReader(
   private var refused: Map<String, Long> = emptyMap()
 
   /** The headlines, or null when the feed could not be read and nothing is saved. Blocking. */
-  fun read(context: Context, url: String): List<NewsFeed.Headline>? {
+  fun read(context: Context, url: String): NewsFeed.Copy? {
     val clean = url.trim()
     if (clean.isBlank()) return null
-    val body = HttpCache.getOrFetch(context, NewsFeed.cacheKey(clean), ttlMs) {
+    return HttpCache.getOrFetchDated(context, NewsFeed.cacheKey(clean), ttlMs, aheadIsFresh = false) {
       if (isRefused(clean)) null else download(clean)?.takeIf { accept(clean, it) }
-    } ?: return null
-    return NewsFeed.parse(body)
+    }?.let(NewsFeed::copyOf)
   }
 
   private fun accept(url: String, body: String): Boolean {

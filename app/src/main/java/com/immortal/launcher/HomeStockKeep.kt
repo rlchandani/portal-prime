@@ -117,14 +117,18 @@ private const val WEEKDAY_NAMES_ONE_DAY_MS = 6L * 24 * 60 * 60 * 1000
  * "As of 9:41 AM" for prices read at [readWallMs]: with the weekday when that was not today, and with the date when it
  * is about a week ago or more. The one wording of the Stocks and Crypto cards.
  */
-internal fun pricesAsOf(readWallMs: Long, wallMs: Long, use24: Boolean, zone: TimeZone, locale: Locale): String {
+internal fun pricesAsOf(readWallMs: Long, wallMs: Long, use24: Boolean, zone: TimeZone, locale: Locale): String =
+    "As of " + readTime(readWallMs, wallMs, use24, zone, locale)
+
+/** The time alone, as in [pricesAsOf]; also for the News card. */
+internal fun readTime(readWallMs: Long, wallMs: Long, use24: Boolean, zone: TimeZone, locale: Locale): String {
   val clock = if (use24) "HH:mm" else "h:mm a"
   val pattern = when {
     dayOf(readWallMs, zone) == dayOf(wallMs, zone) -> clock
     wallMs - readWallMs < WEEKDAY_NAMES_ONE_DAY_MS -> "EEE $clock"
     else -> "MMM d, $clock"
   }
-  return "As of " + SimpleDateFormat(pattern, locale).apply { timeZone = zone }.format(Date(readWallMs))
+  return SimpleDateFormat(pattern, locale).apply { timeZone = zone }.format(Date(readWallMs))
 }
 
 /** Time until older prices must be drawn again: when a new day changes the wording, or sooner. */

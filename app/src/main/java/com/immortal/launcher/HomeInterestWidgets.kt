@@ -311,21 +311,16 @@ internal fun LearnedNewsWidget(snap: InterestWidgetsHome.Snapshot, modifier: Mod
   val hiding = rememberLearnedHiding(snap.scope)
   val topics = snap.picks.topics.filterNot { it.surface in hiding.hidden }
   val loader = remember(context) { NewsLoader.of(context) }
-  val news by produceHomeState<NewsByFeed>(initialValue = emptyMap(), feeds) {
-    while (true) {
-      val read = loader.load(feeds, value) { value = it }
-      homeRefreshDelay(newsRefreshMs(read))
-    }
-  }
+  val online: suspend () -> Boolean = { HomeConnectivity.isConnected(context) }
+  val read = keptHomeNews(feeds, loader, online)
+  val news = read.news
   val sourceTime = rememberNewsSourceTime()
   val named = sourceTime != null
   val own = remember(feeds, news, named) { newsLists(feeds, news, named) }
-  val learned by produceHomeState<List<Pair<InterestWidgets.Item, List<InterestWidgets.Dated>>>?>(initialValue = null, topics) {
-    while (true) {
-      value = withContext(Dispatchers.IO) { runCatching { InterestWidgetsHome.topics(topics) }.getOrDefault(emptyList()) }
-      homeRefreshDelay(if (value.isNullOrEmpty()) 60_000L else 15L * 60 * 1000)
-    }
+  val learned = keptTopicNews(topics, online) {
+    withContext(Dispatchers.IO) { runCatching { InterestWidgetsHome.topics(topics) }.getOrDefault(emptyList()) }
   }
+  val asOf = rememberNewsAsOf(feeds, read, alone = learned.orEmpty().all { it.second.isEmpty() })
   val rows = remember(own, learned, maxRows) { InterestWidgets.news(own.orEmpty(), learned.orEmpty(), maxRows) }
   val nowMs = System.currentTimeMillis()
   val openEditor: () -> Unit = { context.openApprovedHomeSettings("news") }
@@ -337,10 +332,12 @@ internal fun LearnedNewsWidget(snap: InterestWidgetsHome.Snapshot, modifier: Mod
     }
   }
   ImmortalWidgetShell(title = "News", openPage = "news", modifier = modifier.tvFocusableRow { openEditor() },
-      provenance = InterestWidgets.provenance(InterestWidgets.Kind.TOPIC, snap.household)) {
+      provenance = InterestWidgets.provenance(InterestWidgets.Kind.TOPIC, snap.household),
+      asOf = asOf?.full, asOfShort = asOf?.short) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
       LearnedUndoRow(hiding)
-      if (rows.isEmpty()) ApprovedHomeWidgetMessage(if (own == null || learned == null) "Loading…" else "No headlines")
+      if (rows.isEmpty()) ApprovedHomeWidgetMessage(if (own == null || learned == null) "Loading…"
+          else noNewsMessage(read, onlyTopics = feeds.isEmpty() && topics.isNotEmpty()))
       rows.forEach { row ->
         val topic = row.topic
         if (topic == null) {

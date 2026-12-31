@@ -37,6 +37,8 @@ class NewsLoaderTest {
       private val failing: Set<String> = emptySet(),
       private val throwing: Set<String> = emptySet(),
       private val blocking: Boolean = false,
+      /** Not downloaded: these give their saved copy again. */
+      private val offline: Set<String> = emptySet(),
   ) {
     val clock = VirtualScheduler()
     private val dispatcher = clock.asCoroutineDispatcher()
@@ -46,11 +48,12 @@ class NewsLoaderTest {
     val savedReads = ArrayList<String>()
     val failures = ArrayList<Exception>()
     var result: NewsByFeed? = null
+    var read: HomeNews? = null
     private var running = 0
     var mostAtOnce = 0
 
     private val loader = NewsLoader(
-        saved = { url -> savedReads += url; saved[url] },
+        saved = { url -> savedReads += url; saved[url]?.let { NewsFeed.Copy(it, SAVED_AT, fresh = false) } },
         refresh = { url ->
           started += url
           running++
@@ -63,13 +66,21 @@ class NewsLoaderTest {
             running--
           }
           if (url in throwing) throw IllegalStateException("broken")
-          if (url in failing) null else listOf(headline("new $url"))
+          when (url) {
+            in failing -> null
+            in offline -> saved[url]?.let { NewsFeed.Copy(it, SAVED_AT, fresh = false) }
+            else -> NewsFeed.Copy(listOf(headline("new $url")), clock.now, fresh = true)
+          }
         },
         onFailure = { failures += it },
         io = dispatcher)
 
-    fun load(feeds: List<NewsConfig.Feed>, already: NewsByFeed = emptyMap()) = scope.launch {
-      result = loader.load(feeds, already) { shown += Shown(clock.now, it) }
+    fun load(feeds: List<NewsConfig.Feed>, already: NewsByFeed = emptyMap()) = load(feeds, HomeNews(already), all = true)
+
+    fun load(feeds: List<NewsConfig.Feed>, already: HomeNews, all: Boolean) = scope.launch {
+      val answer = loader.load(feeds, already, all) { shown += Shown(clock.now, it.news) }
+      read = answer
+      result = answer.news
     }.also { clock.runDue() }
   }
 
@@ -95,17 +106,40 @@ class NewsLoaderTest {
     assertEquals(5, rig.result?.size)
   }
 
-  @Test fun onlyWhenNoFeedGaveAnythingIsItReadAgainAfterAMinute() {
-    fun wait(chosen: List<NewsConfig.Feed>, failing: Set<String>): Long {
-      val rig = Rig(failing = failing)
+  /** One failed feed is enough for a try after a minute, but that try is its own ([onlyFailedAndUnreadFeedsAreAskedAgain]). */
+  @Test fun anyFeedWithoutNewHeadlinesIsReadAgainAfterAMinute() {
+    fun wait(chosen: List<NewsConfig.Feed>, failing: Set<String> = emptySet(), offline: Set<String> = emptySet()): Long {
+      val rig = Rig(saved = mapOf("a" to listOf(headline("old a"))), failing = failing, offline = offline)
       rig.load(chosen)
       rig.clock.advance(1_000)
-      return newsRefreshMs(checkNotNull(rig.result))
+      return NewsPace().waitMs(all = true, missed = checkNotNull(rig.read).missed.isNotEmpty(), nowMs = 0L)
     }
-    assertEquals(60_000L, wait(feeds("a", "b"), failing = setOf("a", "b")))
-    assertEquals(30 * 60_000L, wait(feeds("a", "b"), failing = setOf("a")))
-    assertEquals(30 * 60_000L, wait(feeds("a", "b"), failing = emptySet()))
-    assertEquals("none chosen", 30 * 60_000L, wait(emptyList(), failing = emptySet()))
+    assertEquals("nothing", 60_000L, wait(feeds("a", "b"), failing = setOf("a", "b")))
+    assertEquals("mixed", 60_000L, wait(feeds("a", "b"), failing = setOf("b")))
+    assertEquals("an old copy", 60_000L, wait(feeds("a"), offline = setOf("a")))
+    assertEquals("new", 30 * 60_000L, wait(feeds("a", "b")))
+    assertEquals("none chosen", 30 * 60_000L, wait(emptyList()))
+  }
+
+  @Test fun eachReadSaysWhetherItIsNewAnOldCopyOrNothing() {
+    val rig = Rig(saved = mapOf("old" to listOf(headline("old"))), offline = setOf("old"), failing = setOf("none"))
+    rig.load(feeds("new", "old", "none"))
+    rig.clock.advance(1_000)
+    assertEquals(HomeNews(
+        news = mapOf("new" to listOf(headline("new new")), "old" to listOf(headline("old")), "none" to emptyList<NewsFeed.Headline>()),
+        readAtMs = mapOf("old" to SAVED_AT, "new" to 1_000L), missed = setOf("old", "none")), rig.read)
+  }
+
+  @Test fun onlyFailedAndUnreadFeedsAreAskedAgain() {
+    val rig = Rig()
+    val before = HomeNews(mapOf("good" to listOf(headline("good")), "bad" to emptyList<NewsFeed.Headline>(), "gone" to emptyList<NewsFeed.Headline>()),
+        mapOf("good" to 5L), missed = setOf("bad", "gone"))
+    rig.load(feeds("good", "bad", "added"), before, all = false)
+    rig.clock.advance(1_000)
+    assertEquals(listOf("bad", "added"), rig.started)
+    assertEquals(HomeNews(
+        mapOf("good" to listOf(headline("good")), "bad" to listOf(headline("new bad")), "added" to listOf(headline("new added"))),
+        mapOf("good" to 5L, "bad" to 1_000L, "added" to 1_000L)), rig.read)
   }
 
   @Test fun neverMoreThanThreeFeedsAtOnce() {
@@ -252,7 +286,8 @@ class NewsLoaderTest {
         onRefused = { refusals++ },
         ttlMs = TTL)
 
-    fun read(url: String) = reader.read(context, url)?.map { it.title }
+    fun copy(url: String) = reader.read(context, url)
+    fun read(url: String) = copy(url)?.headlines?.map { it.title }
   }
 
   @Test fun aWebPageDoesNotReplaceTheSavedHeadlines() {
@@ -260,7 +295,26 @@ class NewsLoaderTest {
     HttpCache.put(site.context, NewsFeed.cacheKey("a"), rss("Old"), now = 1L)
     assertEquals(listOf("Old"), site.read("a"))
     assertEquals(listOf("a"), site.downloads)
-    assertEquals(listOf(headline("Old")), NewsFeed.saved(site.context, "a"))
+    assertEquals(NewsFeed.Copy(listOf(headline("Old")), 1L, fresh = false), NewsFeed.saved(site.context, "a"))
+  }
+
+  @Test fun aCopyIsOldOnlyAfterAFailedDownload() {
+    val site = Site(mapOf("a" to rss("New"), "down" to null))
+    val wall = System.currentTimeMillis()
+    HttpCache.put(site.context, NewsFeed.cacheKey("a"), rss("Young"), now = wall)
+    assertEquals("still young: no download needed", true, site.copy("a")?.fresh)
+    assertTrue(site.downloads.isEmpty())
+    HttpCache.put(site.context, NewsFeed.cacheKey("a"), rss("Old"), now = wall - 2 * TTL)
+    assertEquals(listOf("New") to true, site.copy("a")?.let { copy -> copy.headlines.map { it.title } to copy.fresh })
+    HttpCache.put(site.context, NewsFeed.cacheKey("down"), rss("Old"), now = 7L)
+    assertEquals(NewsFeed.Copy(listOf(headline("Old")), 7L, fresh = false), site.copy("down"))
+  }
+
+  /** After a power cut the clock can be hours behind; the copy from before it must not count as just downloaded. */
+  @Test fun aCopyFromAheadOfTheClockIsDownloadedAgain() {
+    val site = Site(mapOf("a" to rss("New")))
+    HttpCache.put(site.context, NewsFeed.cacheKey("a"), rss("Before"), now = System.currentTimeMillis() + 10 * TTL)
+    assertEquals(listOf("New"), site.read("a"))
   }
 
   @Test fun aRefusedPageIsNotDownloadedAgainUntilItsTimeIsOver() {
@@ -300,6 +354,7 @@ class NewsLoaderTest {
 
   private companion object {
     const val TTL = 900_000L
+    const val SAVED_AT = 77L
     const val PAGE = "<!DOCTYPE html><html><head><title>Sign in</title></head></html>"
     fun rss(title: String) = "<rss><channel><item><title>$title</title></item></channel></rss>"
     fun headline(title: String) = NewsFeed.Headline(title, null)

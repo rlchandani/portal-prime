@@ -258,8 +258,8 @@ internal fun formatUsd(v: Double): String =
 
 /**
  * News headlines widget: aggregates the latest titles across the user's configured RSS/Atom feeds
- * ([NewsConfig]) on the standard 30-min / 1-min cadence. Tapping a headline opens its article link
- * in the browser; tapping the chrome (or when empty) opens the feed editor. Re-reads feeds on resume.
+ * ([NewsConfig]) every 30 min; a failed feed sooner ([NewsPace]), and its old headlines say so. Tapping a
+ * headline opens its article link in the browser; tapping the chrome (or when empty) opens the feed editor. Re-reads feeds on resume.
  */
 @Composable
 internal fun ImmortalNewsWidget(modifier: Modifier = Modifier, maxRows: Int = 5) {
@@ -274,13 +274,9 @@ internal fun ImmortalNewsWidget(modifier: Modifier = Modifier, maxRows: Int = 5)
   // First read happens in the remember init above; only re-read on later resumes (an edit on return).
   OnResumeAfterFirstComposition { feeds = NewsConfig.load(context) }
   val loader = remember(context) { NewsLoader.of(context) }
-  val news by
-      produceHomeState<NewsByFeed>(initialValue = emptyMap(), feeds) {
-        while (true) {
-          val read = loader.load(feeds, value) { value = it }
-          homeRefreshDelay(if (read.values.all { it.isEmpty() }) 60_000L else 30L * 60 * 1000)
-        }
-      }
+  val read = keptHomeNews(feeds, loader, online = { HomeConnectivity.isConnected(context) })
+  val news = read.news
+  val asOf = rememberNewsAsOf(feeds, read, alone = true)
   val sourceTime = rememberNewsSourceTime()
   val named = sourceTime != null
   // Interleave feeds so no single source dominates the (short) list.
@@ -293,12 +289,13 @@ internal fun ImmortalNewsWidget(modifier: Modifier = Modifier, maxRows: Int = 5)
           Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
   }
-  ImmortalWidgetShell(title = "News", openPage = "news", modifier = modifier.tvFocusableRow { openEditor() }) {
+  ImmortalWidgetShell(title = "News", openPage = "news", modifier = modifier.tvFocusableRow { openEditor() },
+      asOf = asOf?.full, asOfShort = asOf?.short) {
     val rows = headlines
     when {
       feeds.isEmpty() -> ApprovedHomeWidgetMessage("Add a feed to see headlines")
       rows == null -> ApprovedHomeWidgetMessage("Loading…")
-      rows.isEmpty() -> ApprovedHomeWidgetMessage("No headlines")
+      rows.isEmpty() -> ApprovedHomeWidgetMessage(noNewsMessage(read))
       else ->
           Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             rows.take(maxRows).forEach { h -> NewsHeadlineRow(h, sourceTime) { openArticle(h.link) } }

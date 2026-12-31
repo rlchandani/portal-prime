@@ -22,37 +22,56 @@ import kotlinx.coroutines.withContext
 internal typealias NewsByFeed = Map<String, List<NewsFeed.Headline>>
 
 /**
+ * What the News card holds: the headlines, when each feed's were downloaded (0 = unknown), and the feeds whose last read
+ * brought nothing new ([missed]): theirs are an old copy, or none.
+ */
+internal data class HomeNews(
+    val news: NewsByFeed = emptyMap(),
+    val readAtMs: Map<String, Long> = emptyMap(),
+    val missed: Set<String> = emptySet(),
+)
+
+/**
  * Reads the News widget's feeds: what is saved first, then all of them side by side, shown together at the
  * end so headlines move once and not per feed. [saved] and [refresh] run on [io] and return null when they
  * have nothing. [onFailure] gets a read that threw; it must not log the feed's address.
  */
 internal class NewsLoader(
-    private val saved: suspend (String) -> List<NewsFeed.Headline>?,
-    private val refresh: suspend (String) -> List<NewsFeed.Headline>?,
+    private val saved: suspend (String) -> NewsFeed.Copy?,
+    private val refresh: suspend (String) -> NewsFeed.Copy?,
     private val onFailure: (Exception) -> Unit,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
 
   /**
    * Calls [show] twice, in the caller's context: with [shown] plus the saved headlines of feeds not in it (no
-   * network), and with the refreshed ones, which are also returned. A feed that fails keeps what it had.
+   * network), and with the refreshed ones, which are also returned. A feed that fails keeps what it had. Without [all]
+   * only the feeds whose last read failed, and those never read, are asked again.
    */
-  suspend fun load(feeds: List<NewsConfig.Feed>, shown: NewsByFeed, show: (NewsByFeed) -> Unit): NewsByFeed {
+  suspend fun load(feeds: List<NewsConfig.Feed>, shown: HomeNews, all: Boolean = true, show: (HomeNews) -> Unit): HomeNews {
     val urls = feeds.map { it.url }.distinct()
-    val before = withContext(io) {
-      urls.mapNotNull { url -> (shown[url] ?: read(url, saved))?.let { url to it } }.toMap()
-    }
+    val unread = urls.filter { it !in shown.news }
+    val copies = withContext(io) { unread.mapNotNull { url -> read(url, saved)?.let { url to it } }.toMap() }
+    val before = HomeNews(
+        news = urls.mapNotNull { url -> (shown.news[url] ?: copies[url]?.headlines)?.let { url to it } }.toMap(),
+        readAtMs = shown.readAtMs.filterKeys { it in urls && it !in unread } + copies.mapValues { it.value.savedAtMs },
+        missed = shown.missed.intersect(urls.toSet()))
     show(before)
+    val due = urls.filter { all || it in before.missed || it in unread }
     val slots = Semaphore(MAX_AT_ONCE)
     val reads = coroutineScope {
-      urls.map { url -> async(io) { slots.withPermit { read(url, refresh) } } }.awaitAll()
+      due.map { url -> async(io) { slots.withPermit { read(url, refresh) } } }.awaitAll()
     }
-    val after = urls.zip(reads).associate { (url, fresh) -> url to (fresh ?: before[url].orEmpty()) }
+    val answers = due.zip(reads).mapNotNull { (url, copy) -> copy?.let { url to it } }.toMap()
+    val after = HomeNews(
+        news = urls.associateWith { answers[it]?.headlines ?: before.news[it].orEmpty() },
+        readAtMs = before.readAtMs + answers.mapValues { it.value.savedAtMs },
+        missed = due.filter { answers[it]?.fresh != true }.toSet())
     show(after)
     return after
   }
 
-  private suspend fun read(url: String, from: suspend (String) -> List<NewsFeed.Headline>?): List<NewsFeed.Headline>? =
+  private suspend fun read(url: String, from: suspend (String) -> NewsFeed.Copy?): NewsFeed.Copy? =
       try {
         from(url)
       } catch (e: CancellationException) {
@@ -76,13 +95,6 @@ internal class NewsLoader(
     }
   }
 }
-
-/**
- * How long until the feeds are read again, after [NewsLoader.load] gave [read]: soon when not one feed gave anything. It
- * has an entry for each feed, also for one that failed, so it is empty only when no feeds are chosen.
- */
-internal fun newsRefreshMs(read: NewsByFeed): Long =
-    if (read.isNotEmpty() && read.values.all { it.isEmpty() }) 60_000L else 30L * 60 * 1000
 
 /**
  * The headlines of [feeds] in their own order, so a feed removed in Settings is gone at once. Null while there is

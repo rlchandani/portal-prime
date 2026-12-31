@@ -94,19 +94,38 @@ object HttpCache {
       ttlMs: Long,
       now: Long = System.currentTimeMillis(),
       fetch: () -> String?,
-  ): String? {
+  ): String? = getOrFetchDated(context, key, ttlMs, now, fetch = fetch)?.value
+
+  /** A [value] saved at [savedAtMs] (0 = unknown); not [fresh] when it is only the stale copy after a failed fetch. */
+  internal data class Dated(val value: String, val savedAtMs: Long, val fresh: Boolean)
+
+  /**
+   * [getOrFetch] that also says how old its answer is. Without [aheadIsFresh] a copy saved ahead of the clock is fetched
+   * again: after a power cut the clock can be behind until the network is back.
+   */
+  internal fun getOrFetchDated(
+      context: Context,
+      key: String,
+      ttlMs: Long,
+      now: Long = System.currentTimeMillis(),
+      aheadIsFresh: Boolean = true,
+      fetch: () -> String?,
+  ): Dated? {
     val saved = files(context)?.get(key)
-    val cached = saved?.value
-    val age = saved?.savedAtMs?.takeIf { it > 0L }?.let { ageOf(it, now) }
-    if (cached != null && age != null && age < ttlMs) return cached
-    val fresh = runCatching { fetch() }.getOrNull()
-    return if (fresh != null) {
-      put(context, key, fresh, now)
-      fresh
-    } else {
-      cached // stale-but-present beats nothing when the network is down
+    if (saved != null && saved.savedAtMs > 0L && (aheadIsFresh || saved.savedAtMs <= now) && ageOf(saved.savedAtMs, now) < ttlMs)
+      return Dated(saved.value, saved.savedAtMs, fresh = true)
+    val fetched = runCatching { fetch() }.getOrNull()
+    if (fetched != null) {
+      put(context, key, fetched, now)
+      return Dated(fetched, now, fresh = true)
     }
+    // stale-but-present beats nothing when the network is down
+    return saved?.let { Dated(it.value, it.savedAtMs, fresh = false) }
   }
+
+  /** The saved copy of [key] with its time, however old; null when there is none. */
+  internal fun saved(context: Context, key: String): Dated? =
+      files(context)?.get(key)?.let { Dated(it.value, it.savedAtMs, fresh = false) }
 
   /** A time ahead of the clock counts as just now. */
   private fun ageOf(savedAtMs: Long, now: Long): Long = (now - savedAtMs).coerceAtLeast(0L)
