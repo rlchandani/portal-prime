@@ -35,8 +35,12 @@ internal class HearthpaneAnnounce(
     private val peers: () -> List<DinnerPeer>,
     /** Sends [message] to [rooms] (null = every other Portal); null when this Portal isn't set up. */
     private val send: (message: DinnerMessage, rooms: List<String>?) -> DinnerSend?,
-    /** Waits (at most [maxMs], off the main thread) for the rooms' answers to a send; null when it couldn't wait. */
-    private val await: (sendId: String, maxMs: Long) -> DinnerSend?,
+    /**
+     * Waits (at most [maxMs], off the main thread) for the rooms' answers to a send, but not for the [lost] rooms once
+     * the others have answered; null when it couldn't wait.
+     */
+    private val await: (sendId: String, lost: Set<String>, maxMs: Long) -> DinnerSend?,
+    private val nowMs: () -> Long,
     /** How long Jarvis has been waiting for this call already ([ToolCallClock]). */
     private val elapsedMs: () -> Long = { 0L },
     /** Ask the other Portals to say who they are, so a room missing now is known next time. */
@@ -69,9 +73,18 @@ internal class HearthpaneAnnounce(
     val sent = send(message, targets?.map { it.id }) ?: return notSetUp()
     if (sent.rows.isNotEmpty() && sent.rows.all { it.status == DinnerStatus.NOT_SET_UP }) return notSetUp()
     // It's out now. A failure from here on must not read as "not sent": Jarvis would announce it a second time.
-    val result = runCatching { if (AnnounceAnswers.settled(sent)) sent else await(sent.id, AnnounceAnswers.budgetMs(elapsedMs())) }.getOrNull()
+    val lost = if (targets != null) emptySet() else longUnheard(others)
+    val result = runCatching {
+      if (AnnounceAnswers.settled(sent, lost)) sent else await(sent.id, lost, AnnounceAnswers.budgetMs(elapsedMs()))
+    }.getOrNull()
         ?: return JSONObject().put("ok", true).put("message", "Sent, but I can't tell which rooms got it.")
-    return answer(message, result.rows)
+    return answer(message, result.rows, lost)
+  }
+
+  /** Portals silent for a week, probably gone for good: they get the announcement, but nobody waits for them. */
+  private fun longUnheard(others: List<DinnerPeer>): Set<String> {
+    val now = nowMs()
+    return others.filter { now - it.seenMs > LOST_AFTER_MS }.map { it.id }.toSet()
   }
 
   private sealed interface Pick {
@@ -94,13 +107,13 @@ internal class HearthpaneAnnounce(
 
   /**
    * The reply once the rooms have answered, or had their time to. `ok` is false only when every room has announcements
-   * off; a silent room makes `delivered` false instead, because a repeat would play twice in the rooms that got it.
+   * off; a silent room (unless it's one of the [lost]) makes `delivered` false instead, because a repeat would play twice in the rooms that got it.
    */
-  private fun answer(message: DinnerMessage, rows: List<DinnerRow>): JSONObject {
+  private fun answer(message: DinnerMessage, rows: List<DinnerRow>, lost: Set<String>): JSONObject {
     val off = rows.filter { it.status == DinnerStatus.BLOCKED }.map { it.roomName }
     val (silentRows, shownRows) = rows.filter { it.status != DinnerStatus.BLOCKED }
         .partition { it.status.failed || it.status == DinnerStatus.SENDING }
-    val silent = silentRows.map { it.roomName }
+    val silent = silentRows.filter { it.roomId !in lost }.map { it.roomName }
     val shown = shownRows.map { it.roomName }
     val quiet = shownRows.filter { it.status == DinnerStatus.QUIET }.map { it.roomName }
     val parts = buildList {
@@ -136,6 +149,7 @@ internal class HearthpaneAnnounce(
   companion object {
     const val NAME = "hearthpane.announce"
     private const val MAX_ROOM = 40
+    private const val LOST_AFTER_MS = 7 * 24 * 60 * 60 * 1000L
 
     /** A preset when the words are one ("dinner is ready" → the Dinner's ready card); else short custom text. */
     fun messageFor(text: String): DinnerMessage? {
@@ -162,17 +176,23 @@ internal object AnnounceAnswers {
   /** How long this call may still wait; 0 or less = too late even to send, as Jarvis would report a failure. */
   fun budgetMs(elapsedMs: Long): Long = minOf(MAX_WAIT_MS, REPLY_BY_MS - elapsedMs)
 
-  /** Nothing left to wait for: every room has a result. A send without rooms waits for whoever answers. */
-  fun settled(send: DinnerSend): Boolean = send.rows.isNotEmpty() && !send.pending
+  /**
+   * Nothing left to wait for: every room has a result, the [lost] ones aside unless there are no others. A send
+   * without rooms waits for whoever answers.
+   */
+  fun settled(send: DinnerSend, lost: Set<String> = emptySet()): Boolean {
+    val counted = send.rows.filter { it.roomId !in lost }.ifEmpty { send.rows }
+    return counted.isNotEmpty() && counted.none { it.status == DinnerStatus.SENDING }
+  }
 
   /**
-   * Blocks until every room in send [id] has a result, at most [maxMs], and returns the send as it stands then.
+   * Blocks until send [id] is [settled], at most [maxMs], and returns the send as it stands then.
    * Never blocks the main thread ([onMain]), which closes the answer window itself: null there, as after an interrupt.
    */
-  fun await(book: StateFlow<DinnerBook>, id: String, onMain: Boolean, maxMs: Long = MAX_WAIT_MS): DinnerSend? {
+  fun await(book: StateFlow<DinnerBook>, id: String, onMain: Boolean, maxMs: Long, lost: Set<String> = emptySet()): DinnerSend? {
     if (onMain) return null
     return try {
-      runBlocking { withTimeoutOrNull(maxMs) { book.first { b -> b.find(id)?.let(::settled) ?: true } } }
+      runBlocking { withTimeoutOrNull(maxMs) { book.first { b -> b.find(id)?.let { settled(it, lost) } ?: true } } }
       book.value.find(id)
     } catch (_: InterruptedException) {
       Thread.currentThread().interrupt()

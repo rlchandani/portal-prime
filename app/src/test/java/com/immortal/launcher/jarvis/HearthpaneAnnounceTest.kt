@@ -41,11 +41,13 @@ class HearthpaneAnnounceTest {
   private val waited = mutableListOf<String>()
   private val waits = mutableListOf<Long>()
   private var elapsed = 0L
+  private var now = 1_000L
+  private var notWaitedFor = setOf<String>()
   private var last: DinnerSend? = null
   private val tool = HearthpaneAnnounce({ ready }, { self }, { "Family Area" }, { peers },
       send = { m, r -> sent += m to r; if (sendWorks) sending(m, r).also { last = it } else null },
-      await = { id, maxMs -> waited += id; waits += maxMs; check(!waitFails); if (canWait) last?.let(::answered) else null },
-      elapsedMs = { elapsed }, hello = { hellos++ })
+      await = { id, lost, maxMs -> waited += id; waits += maxMs; notWaitedFor = lost; check(!waitFails); if (canWait) last?.let(::answered) else null },
+      nowMs = { now }, elapsedMs = { elapsed }, hello = { hellos++ })
 
   /** As DinnerCall.sendFromPortal returns it: one row per known room, not answered yet (or refused by the bus). */
   private fun sending(m: DinnerMessage, rooms: List<String>?) = DinnerSend("s1", m, "Family Area", false, 0,
@@ -205,6 +207,50 @@ class HearthpaneAnnounceTest {
     val seen = clock.timed(prepare = { nanos += 1_800_000_000L }) { nanos += 200_000_000L; clock.elapsedMs() }
     assertEquals(2_000L, seen)
     assertEquals(0L, clock.elapsedMs())
+  }
+
+  private val week = 7 * 24 * 60 * 60 * 1000L
+  /** Everyone heard from just now, except the Office: a week and a moment ago. */
+  private fun officeLongGone() {
+    now = 2 * week
+    peers = peers.map { it.copy(seenMs = if (it.id == "of") now - week - 1 else now) }
+  }
+
+  @Test fun aRoomSilentForAWeekStillGetsItButIsNeitherWaitedForNorNamed() {
+    officeLongGone()
+    answers = mapOf("of" to DinnerStatus.SENDING)
+    val r = call("message" to "Dinner's ready")
+    assertNull(sent.single().second) // every room, the Office too
+    assertEquals(setOf("of"), notWaitedFor)
+    assertEquals("Announced to 2 rooms: ${sent.single().first.text}.", r.getString("message"))
+    assertTrue(r.getBoolean("delivered"))
+    // Back again and quick enough: it counts like any other.
+    answers = emptyMap()
+    assertTrue(call("message" to "Dinner's ready").getString("message").startsWith("Announced to 3 rooms"))
+  }
+
+  @Test fun aRoomSilentForAWeekIsWaitedForAndNamedWhenAskedFor() {
+    officeLongGone()
+    answers = mapOf("of" to DinnerStatus.NO_ANSWER)
+    val r = call("message" to "Dinner's ready", "room" to "Office")
+    assertTrue(notWaitedFor.isEmpty())
+    assertEquals("Sent, but the Office didn't answer.", r.getString("message"))
+  }
+
+  @Test fun aRoomHeardFromWithinTheWeekIsWaitedFor() {
+    now = 2 * week
+    peers = peers.map { it.copy(seenMs = now - week) }
+    call("message" to "Dinner's ready")
+    assertTrue(notWaitedFor.isEmpty())
+  }
+
+  @Test(timeout = 20_000) fun theWaitSkipsLostRoomsOnlyOnceTheOthersAnswered() {
+    val book = MutableStateFlow(DinnerBook().start(sending(DinnerMessage.ping(), listOf("lr", "of"))))
+    thread { Thread.sleep(30); book.update { it.ack("s1", "lr", "Living Area", DinnerStatus.SPOKEN) } }
+    val result = AnnounceAnswers.await(book, "s1", onMain = false, maxMs = 600_000, lost = setOf("of"))
+    assertEquals(listOf(DinnerStatus.SPOKEN, DinnerStatus.SENDING), result!!.rows.map { it.status })
+    // Only lost rooms: there is nobody else to go by, so they are waited for.
+    assertFalse(AnnounceAnswers.settled(sending(DinnerMessage.ping(), listOf("of")), lost = setOf("of")))
   }
 
   @Test fun quietAndOffRoomsAreNamedInTheReply() {
