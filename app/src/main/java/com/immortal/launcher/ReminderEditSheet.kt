@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -27,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -150,6 +154,7 @@ private fun CoveredReminder(why: String) {
   }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ReminderFields(form: ReminderSheetForm, existing: Reminder?, people: List<WhosTherePerson>, use24: Boolean,
                            enabled: Boolean, onChange: (ReminderSheetForm) -> Unit) {
@@ -158,17 +163,28 @@ private fun ReminderFields(form: ReminderSheetForm, existing: Reminder?, people:
   ToolsChoice("For", form.ownerLabel(existing, people), form.ownerOptions(existing, people)) {
     onChange(form.withOwner(it, existing, people))
   }
+  val timeInView = remember { BringIntoViewRequester() }
+  var daysChosen by remember { mutableStateOf(0) }
+  LaunchedEffect(daysChosen) {
+    if (daysChosen == 0) return@LaunchedEffect
+    withFrameNanos { } // the field is placed first
+    timeInView.bringIntoView()
+  }
+  fun choose(next: ReminderSheetForm) {
+    if (form.asksForTime(next)) daysChosen++
+    onChange(next)
+  }
   // In here, so a cover takes the month away with the fields. The form is the sheet's own and stays.
   var month by remember { mutableStateOf(false) }
   ToolsChoice("When", form.dayLabel(), form.dayChoices()) {
-    if (it == ReminderSheetForm.ANOTHER_DAY) month = true else onChange(form.withDay(it))
+    if (it == ReminderSheetForm.ANOTHER_DAY) month = true else choose(form.withDay(it))
   }
   if (month) ReminderDayPage(form.chosenDay, onDismiss = { month = false }) { day, today ->
-    onChange(form.withPicked(day, today))
+    choose(form.withPicked(day, today))
     month = false
   }
   if (form.dayOffset != null) ToolsField("Time (blank for ${ReminderDue.defaultTime(use24)})", form.time,
-      { onChange(form.copy(time = it.take(12))) }, enabled = enabled)
+      { onChange(form.copy(time = it.take(12))) }, modifier = Modifier.bringIntoViewRequester(timeInView), enabled = enabled)
   if (form.mayBePrivate(existing, people))
     PrivateRow(form.private, form.ownerLabel(existing, people)) { onChange(form.copy(private = it)) }
   else if (owner != null) ToolsText("${owner.name}’s reminders are never private. Parents can see everything.", secondary = true)

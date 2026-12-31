@@ -62,6 +62,10 @@ internal data class ReminderSheetForm(
         dayOffset = (day - today).toInt())
   }
 
+  /** Choosing [next] brings up the time, or a new day for it: the field must come into sight, also on a low screen. */
+  fun asksForTime(next: ReminderSheetForm): Boolean =
+      next.anyDay && next.dayOffset != null && next.chosenDay != chosenDay
+
   fun dayLabel(locale: Locale = Locale.getDefault()): String = dayOptions(locale).first { it.second == dayOffset }.first
 
   fun withDay(label: String, locale: Locale = Locale.getDefault()): ReminderSheetForm =

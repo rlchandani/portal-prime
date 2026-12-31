@@ -564,4 +564,18 @@ class ReminderSheetFormTest {
     val path = "src/main/java/com/immortal/launcher/$name"
     return listOf(File(path), File("app/$path")).first { it.isFile }.readText()
   }
+
+  @Test fun aChosenDayBringsItsTimeIntoSight() {
+    val form = anyDay()
+    val picked = form.withPicked(date(2027, 2, 20), friday)
+    assertTrue("from the month", form.asksForTime(picked))
+    assertTrue("from the choices", form.asksForTime(form.withDay("Tomorrow", uk)))
+    assertTrue("another one", picked.asksForTime(picked.withPicked(date(2027, 3, 3), friday)))
+    assertFalse("the same one", picked.asksForTime(picked.withPicked(date(2027, 2, 20), friday)))
+    assertFalse("No time has no field", picked.asksForTime(picked.withDay("No time", uk)))
+    assertFalse("switched off, the sheet stays where it is", open(null).asksForTime(open(null).withDay("Tomorrow", uk)))
+    val sheet = source("ReminderEditSheet.kt")
+    assertTrue("choose(form.withDay(it))" in sheet && "choose(form.withPicked(day, today))" in sheet)
+    assertTrue("bringIntoViewRequester(timeInView)" in sheet)
+  }
 }
