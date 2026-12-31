@@ -35,8 +35,10 @@ internal class HearthpaneAnnounce(
     private val peers: () -> List<DinnerPeer>,
     /** Sends [message] to [rooms] (null = every other Portal); null when this Portal isn't set up. */
     private val send: (message: DinnerMessage, rooms: List<String>?) -> DinnerSend?,
-    /** Waits (briefly, off the main thread) for the rooms' answers to a send; null when it couldn't wait. */
-    private val await: (sendId: String) -> DinnerSend?,
+    /** Waits (at most [maxMs], off the main thread) for the rooms' answers to a send; null when it couldn't wait. */
+    private val await: (sendId: String, maxMs: Long) -> DinnerSend?,
+    /** How long Jarvis has been waiting for this call already ([ToolCallClock]). */
+    private val elapsedMs: () -> Long = { 0L },
     /** Ask the other Portals to say who they are, so a room missing now is known next time. */
     private val hello: () -> Unit = {},
 ) {
@@ -63,10 +65,11 @@ internal class HearthpaneAnnounce(
       return JSONObject().put("ok", false).put("message", "No other Portals have answered yet, so there's nobody to " +
           "announce to. Check the other Portals are on and try again in a moment.")
     }
+    if (AnnounceAnswers.budgetMs(elapsedMs()) <= 0) return JSONObject().put("ok", false).put("message", "Not sent, still starting.")
     val sent = send(message, targets?.map { it.id }) ?: return notSetUp()
     if (sent.rows.isNotEmpty() && sent.rows.all { it.status == DinnerStatus.NOT_SET_UP }) return notSetUp()
     // It's out now. A failure from here on must not read as "not sent": Jarvis would announce it a second time.
-    val result = runCatching { if (AnnounceAnswers.settled(sent)) sent else await(sent.id) }.getOrNull()
+    val result = runCatching { if (AnnounceAnswers.settled(sent)) sent else await(sent.id, AnnounceAnswers.budgetMs(elapsedMs())) }.getOrNull()
         ?: return JSONObject().put("ok", true).put("message", "Sent, but I can't tell which rooms got it.")
     return answer(message, result.rows)
   }
@@ -153,6 +156,11 @@ internal class HearthpaneAnnounce(
 internal object AnnounceAnswers {
   /** A little over DinnerCall's 3 s answer window, which normally ends the wait; inside Jarvis's 5 s tool timeout. */
   const val MAX_WAIT_MS = 3_300L
+  /** When the reply must be on its way, counted from the start of the call: Jarvis gives up at 5 s. */
+  private const val REPLY_BY_MS = 4_500L
+
+  /** How long this call may still wait; 0 or less = too late even to send, as Jarvis would report a failure. */
+  fun budgetMs(elapsedMs: Long): Long = minOf(MAX_WAIT_MS, REPLY_BY_MS - elapsedMs)
 
   /** Nothing left to wait for: every room has a result. A send without rooms waits for whoever answers. */
   fun settled(send: DinnerSend): Boolean = send.rows.isNotEmpty() && !send.pending
@@ -170,5 +178,29 @@ internal object AnnounceAnswers {
       Thread.currentThread().interrupt()
       null
     }
+  }
+}
+
+/**
+ * How long the tool call on this thread has been running, the wait for a starting launcher included. The provider
+ * answers a call on one binder thread from start to end, so a tool deep inside can ask without it being handed down.
+ */
+internal class ToolCallClock(private val nanos: () -> Long = System::nanoTime) {
+  private val started = ThreadLocal<Long?>()
+
+  /** Runs [prepare], then [answer], with the clock running from before [prepare]. */
+  fun <T> timed(prepare: () -> Unit, answer: () -> T): T {
+    started.set(nanos())
+    try {
+      prepare()
+      return answer()
+    } finally { started.remove() }
+  }
+
+  /** 0 outside a call. */
+  fun elapsedMs(): Long = started.get()?.let { (nanos() - it) / 1_000_000 } ?: 0L
+
+  companion object {
+    val provider = ToolCallClock()
   }
 }

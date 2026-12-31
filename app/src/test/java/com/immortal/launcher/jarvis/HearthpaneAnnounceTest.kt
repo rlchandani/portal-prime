@@ -39,11 +39,13 @@ class HearthpaneAnnounceTest {
   private var canWait = true
   private var waitFails = false
   private val waited = mutableListOf<String>()
+  private val waits = mutableListOf<Long>()
+  private var elapsed = 0L
   private var last: DinnerSend? = null
   private val tool = HearthpaneAnnounce({ ready }, { self }, { "Family Area" }, { peers },
       send = { m, r -> sent += m to r; if (sendWorks) sending(m, r).also { last = it } else null },
-      await = { id -> waited += id; check(!waitFails); if (canWait) last?.let(::answered) else null },
-      hello = { hellos++ })
+      await = { id, maxMs -> waited += id; waits += maxMs; check(!waitFails); if (canWait) last?.let(::answered) else null },
+      elapsedMs = { elapsed }, hello = { hellos++ })
 
   /** As DinnerCall.sendFromPortal returns it: one row per known room, not answered yet (or refused by the bus). */
   private fun sending(m: DinnerMessage, rooms: List<String>?) = DinnerSend("s1", m, "Family Area", false, 0,
@@ -180,6 +182,29 @@ class HearthpaneAnnounceTest {
     assertNull(AnnounceAnswers.await(book, "s1", onMain = true, maxMs = 600_000))
     assertTrue(AnnounceAnswers.MAX_WAIT_MS > DinnerCall.ANSWER_WINDOW_MS)
     assertTrue(AnnounceAnswers.MAX_WAIT_MS < 3_500)
+  }
+
+  @Test fun aSlowStartShortensTheWaitAndThenStopsTheSend() {
+    call("message" to "hi")
+    elapsed = 2_000; call("message" to "hi")
+    elapsed = 4_499; call("message" to "hi")
+    assertEquals(listOf(3_300L, 2_500L, 1L), waits)
+    assertEquals(3, sent.size)
+    for (late in listOf(4_500L, 5_100L)) {
+      elapsed = late
+      val r = call("message" to "hi")
+      assertFalse(r.getBoolean("ok"))
+      assertEquals("Not sent, still starting.", r.getString("message"))
+    }
+    assertEquals(3, sent.size)
+  }
+
+  @Test fun theCallsClockIncludesTheWaitForTheLauncherToStart() {
+    var nanos = 7_000_000_000L
+    val clock = ToolCallClock { nanos }
+    val seen = clock.timed(prepare = { nanos += 1_800_000_000L }) { nanos += 200_000_000L; clock.elapsedMs() }
+    assertEquals(2_000L, seen)
+    assertEquals(0L, clock.elapsedMs())
   }
 
   @Test fun quietAndOffRoomsAreNamedInTheReply() {

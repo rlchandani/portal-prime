@@ -60,7 +60,10 @@ internal object HearthpaneHouseholdTools {
     val announce = HearthpaneAnnounce(
         ready = { DinnerCall.householdReady(ctx) }, selfId = { DinnerCall.selfId(ctx) }, selfName = { DinnerCall.selfName(ctx) },
         peers = { DinnerCall.peers.value }, send = { m, rooms -> DinnerCall.sendFromPortal(ctx, m, rooms) },
-        await = { id -> AnnounceAnswers.await(DinnerCall.book, id, onMain = Looper.myLooper() == Looper.getMainLooper()) },
+        await = { id, maxMs ->
+          AnnounceAnswers.await(DinnerCall.book, id, onMain = Looper.myLooper() == Looper.getMainLooper(), maxMs = maxMs)
+        },
+        elapsedMs = ToolCallClock.provider::elapsedMs,
         hello = { DinnerCall.hello(ctx) })
     val lists = HearthpaneLists(
         state = { HouseholdListStore.current(ctx) },
