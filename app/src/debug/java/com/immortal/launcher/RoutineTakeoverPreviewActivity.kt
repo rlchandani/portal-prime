@@ -31,7 +31,7 @@ import com.immortal.launcher.ui.theme.ProvideHearthpaneTouchTargets
  *       com.immortal.launcher.debug/com.immortal.launcher.RoutineTakeoverPreviewActivity --ei kids 2 --ei cards 5
  *
  * More: `--ei kids 0..4`, `--ei cards 1..8`, `--ei done 2`, `--ef fontScale 1.3`,
- * `--ei at 1155` (minute of the day, here 7:15 PM), and `--ez <name> true` for
+ * `--ei at 1155` (minute of the day, here 7:15 PM), `--ei minutes 5..240` (with `ticking`: the routine's length), and `--ez <name> true` for
  * `use24`, `longNames`, `late`, `preview` (the "ticks are not saved" line), `chime` (the bubble), `cheer` (one
  * child is done) and `ticking` (the clock runs, as it does for a real routine: `scripts/measure_routine_page.sh`).
  */
@@ -51,13 +51,16 @@ class RoutineTakeoverPreviewActivity : ComponentActivity() {
     val routine = Routine("preview", if (long) "Grandmother's afternoons" else "School morning", kids.map { it.id }, cards,
         List(7) { true }, at - 20, at + 20, enabled = true, skips = emptyList())
     val now = RoutineDates.localMs(DAY, at)
-    val deadline = now + (if (flag("late")) -12 else 20) * RoutineDates.MINUTE_MS
+    val ticking = flag("ticking")
+    // A running clock starts with the routine, so that a short one isn't over while it is measured.
+    val minutes = if (ticking) intent.getIntExtra("minutes", 40).coerceIn(5, 240) else 40
+    val left = if (flag("late")) -12 else if (ticking) minutes else 20
+    val deadline = now + left * RoutineDates.MINUTE_MS
     val tab = RoutineRunLogic.kidKeys(routine).first()
     val ticks = mapOf(tab to cards.take(intent.getIntExtra("done", 0).coerceIn(0, 8)).map { it.id })
-    val screen = RoutineScreen(routine, RoutineRun(routine.id, DAY, deadline - 40 * RoutineDates.MINUTE_MS, deadline, ticks = ticks),
+    val screen = RoutineScreen(routine, RoutineRun(routine.id, DAY, deadline - minutes * RoutineDates.MINUTE_MS, deadline, ticks = ticks),
         preview = flag("preview"), kidTab = tab, kidCheer = kids.firstOrNull()?.id.takeIf { flag("cheer") },
         chime = "Time for ${routine.name}".takeIf { flag("chime") })
-    val ticking = flag("ticking")
     val clock = RunningClock(now)
     setContent {
       CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
