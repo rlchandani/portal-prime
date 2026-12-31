@@ -79,6 +79,18 @@ class HearthpaneChoresTest {
     assertEquals("a child without any is not brought up", "Still to do for Leo: Bath.", said())
   }
 
+  @Test fun aFreeDayMayBeChoresThatCouldNotBeRead() {
+    val note = " Some saved chores couldn't be read on this Portal."
+    lost = true
+    assertFalse("nobody is without chores", said().endsWith(note))
+    s = s.copy(chores = emptyMap())
+    assertEquals("No chores today.$note", said())
+    assertEquals("Mia has no chores today.$note", said("child" to "Mia"))
+    s = s.copy(chores = mapOf(dishes.id to dishes))
+    assertEquals("Mia's may be the ones missing", "Still to do for Leo: Dishes.$note", said())
+    assertEquals("Still to do for Leo: Dishes.", said("child" to "Leo"))
+  }
+
   @Test fun theWeeksStarsAndTheNewWeek() {
     s = tick(tick(s, "chbed", "kidmia", day, "t1"), "chdish", "kidleo", day, "t2")
     assertEquals("Leo has 0 stars this week. 2 more wait for a parent's OK. Mia has 2 stars of 6 this week: Movie night.", said("stars" to true))

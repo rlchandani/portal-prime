@@ -26,7 +26,7 @@ internal class HearthpaneChores(
     private val state: () -> ChoreState,
     /** Today as the card counts it. */
     private val today: () -> Int,
-    /** Some saved chores couldn't be read; asked only where chores or a child are missing. */
+    /** Some saved chores couldn't be read; asked only where a child, or all of a child's chores for today, are missing. */
     private val lost: () -> Boolean,
     /** Guest mode hides the Chores card. */
     private val hidden: () -> Boolean,
@@ -52,7 +52,8 @@ internal class HearthpaneChores(
         (if (said in ME) "I can't tell which child is asking." else "There's no child by that name in Chores.") +
             " Ask which one: ${HearthpaneLists.spoken(board.map { it.kid.name })}." + if (lost()) " $LOST" else "")
     val message = if ((args.opt("stars") as? Boolean) == true) rows.joinToString(" ") { stars(it) }
-        else todays(rows, all = said in EVERYONE) + earlier(s, day, rows)
+        else todays(rows, all = said in EVERYONE) + earlier(s, day, rows) +
+            if (rows.any { it.items.isEmpty() } && lost()) " $LOST" else ""
     return JSONObject().put("ok", true).put("children", JSONArray(rows.map(::json))).put("message", message)
   }
 
