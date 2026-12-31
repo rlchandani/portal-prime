@@ -86,16 +86,16 @@ class CcPhonePolicyCoverageTest {
         CcPhonePolicy.prompt(big, CcCalls.run(big), CcPolicy.Ask.CONFIRM, "Y"))
   }
 
-  @Test fun aSceneWithoutAMemberListIsRefusedWhileThePortalIsInKidsMode() {
+  @Test fun aSceneWithoutAMemberListAsksThePhoneEachTimeWhileThePortalIsInKidsMode() {
     val hub = e("scene.hub", "x", "friendly_name" to "Dinner")
     val run = CcCalls.run(hub)
-    for (ticket in listOf(false, true)) {
-      assertEquals(CcPolicy.KIDS_SCENE, CcPhonePolicy.refusal(hub, run, kids, ticket) { emptySet() })
-      assertNull(CcPhonePolicy.refusal(hub, run, kids, ticket) { setOf(CcPolicy.sceneYes(hub)) })
+    for (s in listOf(kids, kids.copy(portalMode = ControlCenterConfig.MODE_FULL))) {
+      assertEquals("needs confirm first", CcPhonePolicy.refusal(hub, run, s, false) { emptySet() })
+      assertNull(CcPhonePolicy.refusal(hub, run, s, true) { emptySet() })
     }
-    val full = kids.copy(portalMode = ControlCenterConfig.MODE_FULL)
-    assertEquals("needs confirm first", CcPhonePolicy.refusal(hub, run, full, false) { emptySet() })
-    assertNull(CcPhonePolicy.refusal(hub, run, full, true) { emptySet() })
+    assertEquals("nothing is stored, so it doesn't say once", "Home Assistant doesn't say what it changes.",
+        CcPhonePolicy.prompt(hub, run, CcPolicy.Ask.CONFIRM, "Y", once = false).second)
+    assertEquals("not on the Portal itself", CcPolicy.KIDS_SCENE, CcPolicy.refusal(hub, run, kids, true) { emptySet() })
   }
 
   @Test fun aSceneWithoutAMemberListAsksThePhoneOnce() {

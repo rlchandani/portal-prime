@@ -22,14 +22,10 @@ internal object CcPhonePolicy {
           entities: Map<String, CcEntity> = emptyMap(), scenesSeen: () -> Set<String>): CcPolicy.Ask =
       CcPolicy.ask(e, call, settings(portal), if (call.domain == "scene") scenesSeen() else emptySet(), entities)
 
-  /**
-   * Null when [call] may go now; else the refusal. [confirmed] = a valid ticket for exactly this call. The one thing
-   * the Portal's kids mode keeps from the phone too: a first yes to a scene nobody knows ([CcPolicy.unlistedFromKids]).
-   */
+  /** Null when [call] may go now; else the refusal. [confirmed] = a valid ticket for exactly this call. */
   fun refusal(e: CcEntity, call: CcCall, portal: ControlCenterConfig.Settings, confirmed: Boolean,
               entities: Map<String, CcEntity> = emptyMap(), scenesSeen: () -> Set<String>): String? =
-      if (CcPolicy.unlistedFromKids(e, call, portal, entities, scenesSeen)) CcPolicy.KIDS_SCENE
-      else CcPolicy.refusal(e, call, settings(portal), confirmed, entities, scenesSeen)
+      CcPolicy.refusal(e, call, settings(portal), confirmed, entities, scenesSeen)
 
   /** The question before a switch or button that drives a door, a lock or the water ([CcPolicy.plainOpening]). It can't say which way. */
   fun plain(e: CcEntity, call: CcCall, drives: CcKind): Triple<String, String, String> {
@@ -41,9 +37,12 @@ internal object CcPhonePolicy {
     }, verb)
   }
 
-  /** The phone's confirm sheet: title, body and button for an asking call (household words, as on the Portal). */
+  /**
+   * The phone's confirm sheet: title, body and button for an asking call (household words, as on the Portal). [once]: a
+   * yes to a scene without a member list is kept; while the Portal is in kids mode it isn't.
+   */
   fun prompt(e: CcEntity, call: CcCall, ask: CcPolicy.Ask, carName: String,
-             entities: Map<String, CcEntity> = emptyMap()): Triple<String, String, String> = when {
+             entities: Map<String, CcEntity> = emptyMap(), once: Boolean = true): Triple<String, String, String> = when {
     call.guard == CcGuard.CONFIRM -> CcTeslaCalls.confirm(carName, call)
     CcPolicy.plainOpening(e, entities) != null -> plain(e, call, CcPolicy.plainOpening(e, entities) ?: CcKind.GARAGE)
     ask == CcPolicy.Ask.PIN -> Triple("${CcAlarmMode.entries.firstOrNull { it.service == call.service }?.label ?: "Change the alarm"}?",
@@ -56,7 +55,7 @@ internal object CcPhonePolicy {
     call.domain == "scene" || call.domain == "script" -> Triple("Run ${e.name}?",
         when {
           CcPolicy.sensitive(e, entities) -> "It changes locks, doors or the alarm."
-          e.members.isEmpty() -> "Home Assistant doesn't say what it changes. It asks only once."
+          e.members.isEmpty() -> "Home Assistant doesn't say what it changes." + if (once) " It asks only once." else ""
           else -> "It changes ${e.members.size} things around the house."
         }, "Run")
     else -> Triple("${call.label.ifBlank { e.name }}?", "Confirm it's you.", "Confirm")

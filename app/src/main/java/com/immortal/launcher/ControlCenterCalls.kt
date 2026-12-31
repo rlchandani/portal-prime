@@ -441,7 +441,7 @@ internal object CcPolicy {
    * In kids mode a scene without a member list that would ask is refused, not asked about: a child can't answer for
    * what nobody knows, and the yes would count on every surface. As on the Home Assistant page ([HaDashboardGuard]).
    */
-  fun unlistedFromKids(e: CcEntity, call: CcCall, s: ControlCenterConfig.Settings, entities: Map<String, CcEntity>,
+  private fun unlistedFromKids(e: CcEntity, call: CcCall, s: ControlCenterConfig.Settings, entities: Map<String, CcEntity>,
                        scenesSeen: () -> Set<String>): Boolean =
       s.kids && call.domain == "scene" && e.members.isEmpty() && ask(e, call, s, scenesSeen(), entities) != Ask.NONE
 
