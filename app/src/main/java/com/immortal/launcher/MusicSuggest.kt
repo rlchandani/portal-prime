@@ -8,6 +8,7 @@ package com.immortal.launcher
 
 import java.text.Normalizer
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 /** What tapping a suggestion does: run a YouTube search (search/artist) or play the song now. */
 internal enum class MusicSuggestionKind(val wire: String) { SEARCH("search"), SONG("song"), ARTIST("artist") }
@@ -79,6 +80,28 @@ internal object MusicSuggest {
       normalize(text).takeIf { it.isNotEmpty() && seen.add(it) }?.let { MusicSuggestion(text.trim().replace(SPACES, " "), MusicSuggestionKind.SEARCH) }
     }
     return (mine + web).take(MAX_SUGGESTIONS)
+  }
+
+  /**
+   * The page's rows for [query] (null: none wanted). Your own first matches show at once, YouTube's go below them, so no
+   * row moves; without own matches the old rows stay until [all] answers. [current] is what the field asks for now:
+   * an answer for older text is thrown away. Runs on the page's thread; [own] and [all] change threads themselves.
+   */
+  suspend fun follow(
+      query: String?,
+      current: () -> String?,
+      own: suspend (String) -> List<MusicSuggestion>,
+      all: suspend (String, List<MusicSuggestion>) -> List<MusicSuggestion>,
+      show: (List<MusicSuggestion>) -> Unit,
+  ) {
+    // Rows of a text that was cleared or searched must not come back under the next one.
+    if (query == null) return show(emptyList())
+    delay(DEBOUNCE_MS)
+    val mine = own(query)
+    if (current() != query) return
+    if (mine.isNotEmpty()) show(mine.take(MAX_LOCAL_WITH_COMPLETIONS))
+    val complete = all(query, mine)
+    if (current() == query) show(complete)
   }
 
   /** Songs are one per video; a search and an artist with the same words are one suggestion. */

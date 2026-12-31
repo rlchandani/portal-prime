@@ -20,7 +20,6 @@ import com.immortal.launcher.youtube.YouTubeMusicLibrary
 import com.immortal.launcher.youtube.YtAccount
 import com.immortal.launcher.youtube.YtResult
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -76,7 +75,7 @@ private fun SearchTab(inputs: MusicV3BodyInputs) {
   // The search runs in this tab's scope; leaving the tab cancels it, so a spinner left behind would never end.
   val searchState = inputs.search
   androidx.compose.runtime.DisposableEffect(Unit) { onDispose { searchState.value = searchState.value.abandoned() } }
-  val suggestions = rememberSuggestions(search)
+  val suggestions = rememberSuggestions(inputs.search)
   MusicV3SearchPane(search, suggestions, onQuery = { search = search.copy(query = it) }, actions = inputs.actions,
       onFocus = inputs.onSearchFocus, autoFocus = inputs.searchAutoFocus, onSubmit = { q ->
         keyboard?.hide()
@@ -90,16 +89,18 @@ private fun SearchTab(inputs: MusicV3BodyInputs) {
       })
 }
 
-/** Local suggestions for what is being typed, debounced ([MusicSuggest.DEBOUNCE_MS]); no quota. */
+/** Suggestions for what is being typed, your own first ([MusicSuggest.follow]); no quota. */
 @Composable
-private fun rememberSuggestions(search: MusicV3SearchState): List<MusicSuggestion> {
+private fun rememberSuggestions(search: MutableState<MusicV3SearchState>): List<MusicSuggestion> {
   val context = LocalContext.current
   var suggestions by remember { mutableStateOf(emptyList<MusicSuggestion>()) }
-  val query = search.query.takeIf { search.showsSuggestions }
+  val wanted = { search.value.let { s -> s.query.takeIf { s.showsSuggestions } } }
+  val query = wanted()
   LaunchedEffect(query) {
-    if (query == null) return@LaunchedEffect
-    delay(MusicSuggest.DEBOUNCE_MS)
-    suggestions = withContext(Dispatchers.IO) { MusicLocalSearch.suggest(context, query) }
+    MusicSuggest.follow(query, wanted,
+        own = { q -> withContext(Dispatchers.IO) { MusicLocalSearch.own(context, q) } },
+        all = { q, own -> withContext(Dispatchers.IO) { MusicLocalSearch.complete(q, own) } },
+        show = { suggestions = it })
   }
   return if (query == null) emptyList() else suggestions
 }

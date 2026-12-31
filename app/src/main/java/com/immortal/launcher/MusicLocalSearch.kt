@@ -48,10 +48,18 @@ internal object MusicLocalSearch {
         artists = library?.cachedArtists().orEmpty().map { it.name })
   }
 
-  /** Your own matches, then YouTube-style completions ([YtQueryCompletions]); local-only if offline. */
+  /** Your own matches only: nothing here waits for the network. */
   @WorkerThread
-  fun suggest(context: Context, query: String): List<MusicSuggestion> =
-      MusicSuggest.withCompletions(MusicSuggest.suggest(query, sources(context)), YtQueryCompletions.fetch(query))
+  fun own(context: Context, query: String): List<MusicSuggestion> = MusicSuggest.suggest(query, sources(context))
+
+  /** [own], then YouTube-style completions ([YtQueryCompletions]); local-only if offline. Waits for YouTube. */
+  @WorkerThread
+  fun complete(query: String, own: List<MusicSuggestion>): List<MusicSuggestion> =
+      MusicSuggest.withCompletions(own, YtQueryCompletions.fetch(query))
+
+  /** The whole answer in one piece (the phone's). */
+  @WorkerThread
+  fun suggest(context: Context, query: String): List<MusicSuggestion> = complete(query, own(context, query))
 
   private fun write(context: Context, f: (List<MusicRecentSearch>) -> List<MusicRecentSearch>) {
     val next = synchronized(lock) { f(recent(context)).also { cache = it } }
