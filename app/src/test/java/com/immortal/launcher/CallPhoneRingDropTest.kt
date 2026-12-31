@@ -6,10 +6,12 @@
  */
 package com.immortal.launcher
 
+import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** A phone that opens after the Portal gave up ringing it must not ring for the dead call. */
@@ -153,6 +155,14 @@ class CallPhoneRingDropTest {
     s = deliver(reduce(s, CallEvent.AddPerson(again, gaveUp + 2_000)), gaveUp + 2_000)
     assertNotNull(s.call!!.leg(again.deviceId))
     assertEquals("the old ring's end first, then the new ring", listOf(CallWire.END, CallWire.RING), collected(again, gaveUp + 3_000))
+  }
+
+  @Test fun aStepsEffectsAreQueuedBeforeTheNextStepCanBeMade() {
+    val root = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher"))
+        .first { it.isDirectory }
+    val locked = File(root, "Calling.kt").readText().substringAfter("fun dispatch(event: CallEvent) {")
+        .substringAfter("synchronized(lock) {").substringBefore("\n    }\n")
+    assertTrue("main.post { step.effects.forEach(::perform) }" in locked)
   }
 
   // --- the mailbox --------------------------------------------------------------------------

@@ -159,18 +159,18 @@ internal object Calling {
   // --- reducer + effects ---------------------------------------------------------------------
 
   fun dispatch(event: CallEvent) {
-    var before = 0
-    val step = synchronized(lock) {
-      before = mutableState.value.call?.people ?: 0
-      val s = CallMachine.reduce(mutableState.value, event)
-      mutableState.value = s.state
-      CallInProgress.follow(s.state)
-      s
+    // What a step wants done is queued before the next one can be made: two threads must not swap a call's effects.
+    // Posting only queues, nothing runs under the lock.
+    synchronized(lock) {
+      val before = mutableState.value.call?.people ?: 0
+      val step = CallMachine.reduce(mutableState.value, event)
+      mutableState.value = step.state
+      CallInProgress.follow(step.state)
+      if (step.effects.isNotEmpty()) main.post { step.effects.forEach(::perform) }
+      // A group grew or shrank: the send profile follows (360p per peer at 3+ people).
+      val people = step.state.call?.people ?: 0
+      if (people != before && people > 0) main.post { CallMediaHub.groupSize(people) }
     }
-    if (step.effects.isNotEmpty()) main.post { step.effects.forEach(::perform) }
-    // A group grew or shrank: the send profile follows (360p per peer at 3+ people).
-    val people = step.state.call?.people ?: 0
-    if (people != before && people > 0) main.post { CallMediaHub.groupSize(people) }
     main.post(::syncTicker)
   }
 
