@@ -13,6 +13,7 @@ import java.util.Locale
 import java.util.TimeZone
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -61,6 +62,8 @@ class CalendarReadCostTest {
         "old_median_ms=%.2f new_median_ms=%.2f ".format(Locale.US, median(old), median(new)) +
         "old_formatters=$formatters new_makes_formatters=${makesFormatters()}")
   }
+
+  @Test fun readingADateMakesNoFormatter() = assertFalse(makesFormatters())
 
   companion object {
     private const val APPOINTMENTS = 2_000

@@ -10,11 +10,11 @@ package com.immortal.launcher
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
-import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.zone.ZoneRules
 import java.util.Calendar
+import java.util.GregorianCalendar
 import java.util.Locale
 import java.util.TimeZone
 
@@ -382,47 +382,62 @@ object CalendarFeed {
     return runCatching {
           if (dateOnly) {
             if (v.length != 8 || v.any { it !in '0'..'9' }) return null
-            // Validate the civil date separately from local midnight, which may have a DST gap.
-            SimpleDateFormat("yyyyMMdd", Locale.US).apply {
-              isLenient = false
-              timeZone = TimeZone.getTimeZone("UTC")
-            }.parse(v) ?: return null
+            // Refuse an impossible date separately from local midnight, which may have a DST gap.
+            utcMidnight(v)
             val cal = Calendar.getInstance(defaultZone, locale)
             cal.clear()
-            cal.set(
-                v.substring(0, 4).toInt(),
-                v.substring(4, 6).toInt() - 1,
-                v.substring(6, 8).toInt(),
-                0,
-                0,
-                0)
+            cal.set(number(v, 0, 4), number(v, 4, 6) - 1, number(v, 6, 8), 0, 0, 0)
             ParsedDateTime(cal.timeInMillis, true, defaultZone)
           } else {
             val utc = v.endsWith("Z")
             val basic = v.removeSuffix("Z")
             if (basic.length != 15 || basic[8] != 'T' ||
                 basic.indices.any { it != 8 && basic[it] !in '0'..'9' }) return null
-            if (basic.takeLast(2).toInt() > 60) return null
-            // Validate civil fields in UTC, preserving local DST gaps and leap-second conversion.
-            SimpleDateFormat("yyyyMMdd'T'HHmmss", Locale.US).apply {
-              isLenient = false
-              timeZone = TimeZone.getTimeZone("UTC")
-            }.parse(basic.dropLast(2) + "00") ?: return null
-            val named = if (utc) null else p.params["TZID"]?.let { zones?.of(it) }
-            val zone = if (utc) TimeZone.getTimeZone("UTC") else named?.zone ?: defaultZone
-            val fmt = SimpleDateFormat("yyyyMMdd'T'HHmmss", Locale.US)
+            val hour = number(basic, 9, 11)
+            val minute = number(basic, 11, 13)
+            val second = number(basic, 13, 15)
+            // Second 60 is a leap second and counts as the next minute's first.
+            if (hour > 23 || minute > 59 || second > 60) return null
+            // The clock time as if it were UTC. The date must exist; a time skipped by a clock change may not.
+            val wall = utcMidnight(basic) + ((hour * 60L + minute) * 60L + second) * 1000L
+            if (utc) return ParsedDateTime(wall, false, TimeZone.getTimeZone("UTC"))
+            val named = p.params["TZID"]?.let { zones?.of(it) }
+            val zone = named?.zone ?: defaultZone
             val rules = named?.rules
-            if (rules != null) {
-              fmt.timeZone = TimeZone.getTimeZone("UTC")
-              val wall = fmt.parse(basic)?.time ?: return null
-              return ParsedDateTime(CalendarNamedZone.instant(rules, wall), false, zone, rules)
-            }
-            fmt.timeZone = zone
-            ParsedDateTime(fmt.parse(basic)?.time ?: return null, false, zone)
+            if (rules != null) return ParsedDateTime(CalendarNamedZone.instant(rules, wall), false, zone, rules)
+            // java.util decides about skipped and repeated times, with the zone's own data.
+            val local = GregorianCalendar(zone, Locale.US)
+            local.clear()
+            local.set(number(basic, 0, 4), number(basic, 4, 6) - 1, number(basic, 6, 8), hour, minute, second)
+            ParsedDateTime(local.timeInMillis, false, zone)
           }
         }
         .getOrNull()
   }
+
+  /** The number in [text] from [from] up to but not including [end]; the caller has checked that these are all digits. */
+  private fun number(text: String, from: Int, end: Int): Int {
+    var result = 0
+    for (i in from until end) result = result * 10 + (text[i] - '0')
+    return result
+  }
+
+  /** Midnight UTC of the `yyyyMMdd` that [text] starts with; throws when there is no such date. */
+  private fun utcMidnight(text: String): Long {
+    val year = number(text, 0, 4)
+    val month = number(text, 4, 6)
+    val day = number(text, 6, 8)
+    if (year >= FIRST_GREGORIAN_YEAR) return LocalDate.of(year, month, day).toEpochDay() * 86_400_000L
+    // java.time has no Julian calendar, which java.util uses for older dates.
+    val julian = GregorianCalendar(TimeZone.getTimeZone("UTC"), Locale.US)
+    julian.clear()
+    julian.isLenient = false
+    julian.set(year, month - 1, day, 0, 0, 0)
+    return julian.timeInMillis
+  }
+
+  /** The first whole year in which java.util and java.time name every day alike. */
+  private const val FIRST_GREGORIAN_YEAR = 1583
 
   /** Resolve `\n`, `\,`, `\;`, `\\` text escapes used in SUMMARY/LOCATION. */
   internal fun unescapeText(s: String): String {
@@ -669,17 +684,14 @@ object CalendarFeed {
   internal fun parseUntil(v: String, zone: TimeZone): Long? =
       runCatching {
             val s = v.trim()
-            if (',' in s || parseDt(CalendarProperty("UNTIL", emptyMap(), s), zone, Locale.US) == null) return null
-            if (s.length == 8 && !s.contains('T')) {
+            if (',' in s) return null
+            val parsed = parseDt(CalendarProperty("UNTIL", emptyMap(), s), zone, Locale.US) ?: return null
+            if (parsed.allDay) {
               val cal = Calendar.getInstance(zone)
               cal.clear()
-              cal.set(s.substring(0, 4).toInt(), s.substring(4, 6).toInt() - 1, s.substring(6, 8).toInt(), 23, 59, 59)
+              cal.set(number(s, 0, 4), number(s, 4, 6) - 1, number(s, 6, 8), 23, 59, 59)
               cal.timeInMillis
-            } else {
-              val fmt = SimpleDateFormat("yyyyMMdd'T'HHmmss", Locale.US)
-              fmt.timeZone = if (s.endsWith("Z")) TimeZone.getTimeZone("UTC") else zone
-              fmt.parse(s.removeSuffix("Z"))?.time
-            }
+            } else parsed.millis
           }
           .getOrNull()
 
