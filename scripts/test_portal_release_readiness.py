@@ -101,11 +101,11 @@ print('Signer #1 certificate SHA-256 digest: '+d['signer'])
                                "--no-optional-locks", *args], cwd=self.repo,
                               check=True, capture_output=True, text=True)
 
-    def run(self, *extra):
+    def run(self, *extra, wait=45):
         return subprocess.run([sys.executable, str(SCRIPT), "--repo-root", str(self.repo),
                                "--baseline-apk", str(self.baseline), "--sdk", str(self.sdk),
                                "--variant", "performance", "--output", str(self.output),
-                               *extra], env=self.env, capture_output=True, text=True, timeout=45)
+                               *extra], env=self.env, capture_output=True, text=True, timeout=wait)
 
     def receipt(self):
         return json.loads((self.output / "receipt.json").read_text())

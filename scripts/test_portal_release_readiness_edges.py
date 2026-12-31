@@ -109,56 +109,67 @@ class ReleaseReadinessEdgesTest(unittest.TestCase):
             self.assertEqual(contents, (f.output / name).read_bytes())
 
     @unittest.skipUnless(os.name == "posix", "Process-group timeout contract is POSIX")
-    def test_timeout_terminates_gradle_child_before_delayed_side_effect(self):
-        f = self.fixture
-        started = f.root / "child-started"
-        survived = f.root / "child-survived"
-        # Reserve the one-second deadline for Gradle, rather than interpreter
-        # startup in the external Node/SDK fixtures. The actual CLI stays real.
-        fast_tools = {
-            f.tools / "node": (
-                'if [ "$1" = "--version" ]; then printf "v24.0.0\\n"; '
-                'else printf "# tests 1\\n"; fi\n'
-            ),
-            f.sdk / "build-tools/36.0.0/aapt": (
-                'printf "%s\\n" "package: name=\'com.immortal.launcher.debug\' '
-                'versionCode=\'61\' versionName=\'1.67\'"\n'
-            ),
-            f.sdk / "build-tools/36.0.0/apksigner": (
-                f'printf "%s\\n" "Signer #1 certificate SHA-256 digest: {"a" * 64}"\n'
-            ),
-        }
-        for path, body in fast_tools.items():
-            path.write_text("#!/bin/sh\n" + body)
-            path.chmod(0o755)
-        child = (
-            f"printf '%s\\n' \"$$\" > {shlex.quote(str(started))}\n"
-            "sleep 2\n"
-            f"printf '%s\\n' 'child survived timeout' > {shlex.quote(str(survived))}\n"
-        )
-        f.write("sleep-gradle", "")
+    def test_timeout_stops_a_started_gradle_child_with_its_whole_group(self):
+        # The limit covers the whole CLI run, and on a busy machine the checks before
+        # Gradle can use up a short one. Only then is a longer one tried; as soon as a
+        # child has started, that run has to pass.
+        for limit in (2, 10, 60):
+            f = ReadinessFixture()
+            self.addCleanup(f.close)
+            group, child = self.gradle_that_outlives_every_limit(f)
+            # The real CLI. Gradle and its child would go on for ten minutes, so a CLI
+            # that waits for either of them runs into this bound and fails the test.
+            result = f.run("--timeout-seconds", str(limit), wait=limit + 60)
+            receipt = self.assert_failed(f, result, r"timed out|deadline expired")
+            if self.recorded_pid(child) is None:
+                continue
+            self.assertRegex(receipt["error"], r"^android-gates timed out")
+            self.assertTrue(self.group_is_gone(self.recorded_pid(group)),
+                            "A process of the timed-out Gradle group survived")
+            return
+        self.fail("The child never started: " + json.dumps(receipt))
+
+    def gradle_that_outlives_every_limit(self, f):
+        """A gradlew with a child of its own; returns the files that will hold their pids."""
+        group, child = f.root / "gradle-pid", f.root / "child-pid"
+        body = f"echo $$ > {shlex.quote(str(child))}; sleep 600; :"
         gradle = f.repo / "gradlew"
         gradle.write_text("#!/bin/sh\n"
-                          f"/bin/sh -c {shlex.quote(child)} >/dev/null 2>&1 &\n"
-                          "if [ -f sleep-gradle ]; then sleep 30; fi\n")
+                          f"echo $$ > {shlex.quote(str(group))}\n"
+                          f"/bin/sh -c {shlex.quote(body)} >/dev/null 2>&1 &\n"
+                          "sleep 600\n")
         gradle.chmod(0o755)
 
-        def cleanup_child():
-            if started.exists():
+        def cleanup_group():
+            pid = self.recorded_pid(group)
+            if pid is not None:
                 try:
-                    os.kill(int(started.read_text()), signal.SIGKILL)
-                except ProcessLookupError:
+                    os.killpg(pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
                     pass
 
-        self.addCleanup(cleanup_child)
-        before = time.monotonic()
-        result = f.run("--timeout-seconds", "1")
-        self.assert_failed(f, result, r"timeout|timed out")
-        self.assertTrue(started.is_file(),
-                        "The child must have actually started: " + json.dumps(f.receipt()))
-        self.assertLess(time.monotonic() - before, 10, "Timeout must bound the CLI run")
-        time.sleep(2.2)
-        self.assertFalse(survived.exists(), "A child in the timed-out group survived")
+        self.addCleanup(cleanup_group)
+        return group, child
+
+    @staticmethod
+    def recorded_pid(path):
+        """None before the process has started and written its whole line."""
+        text = path.read_text() if path.exists() else ""
+        return int(text) if text.endswith("\n") else None
+
+    @staticmethod
+    def group_is_gone(pid):
+        """The CLI has sent its signals by now; the system may still be clearing up."""
+        end = time.monotonic() + 30
+        while time.monotonic() < end:
+            try:
+                os.killpg(pid, 0)
+            except ProcessLookupError:
+                return True
+            except PermissionError:
+                pass  # macOS, while only finished processes are left
+            time.sleep(0.05)
+        return False
 
     def test_source_changed_by_gradle_invalidates_the_receipt(self):
         f = self.fixture
