@@ -33,14 +33,15 @@ data class HaDashboardSession(
   /** Something the user asked HA to do (kept so "Try again" can repeat it). */
   sealed interface Action {
     val label: String
-    data class Tap(val detail: HaDashboardApi.Detail) : Action { override val label get() = detail.friendlyName }
+    /** [yes]: what to remember once it was confirmed ([CcUnclear.yes]); so in [Scene]. */
+    data class Tap(val detail: HaDashboardApi.Detail, val yes: String? = null) : Action { override val label get() = detail.friendlyName }
     data class Dim(val detail: HaDashboardApi.Detail, val pct: Int) : Action { override val label get() = detail.friendlyName }
     data class Temp(val detail: HaDashboardApi.Detail, val target: Float) : Action { override val label get() = detail.friendlyName }
     /** [before]: on "Try again", how many of the room's devices the earlier tries already dealt with. */
     data class AllOff(val roomName: String, val details: List<HaDashboardApi.Detail>, val before: Int = 0) : Action {
       override val label get() = roomName
     }
-    data class Scene(val id: String, val name: String, val members: List<String>? = null) : Action { override val label get() = name }
+    data class Scene(val id: String, val name: String, val members: List<String>? = null, val yes: String? = null) : Action { override val label get() = name }
   }
 
   /** The chosen room, or the first one when nothing (or a vanished room) is chosen. */

@@ -129,7 +129,7 @@ internal class HaDashboardController(context: Context, private val scope: Corout
   /** Only [gate] calls this; [asked]: the household answered a question first. */
   private fun send(action: HaDashboardSession.Action, asked: Boolean) {
     if (refusedOffline(action)) return
-    if (asked && action is HaDashboardSession.Action.Scene) rememberSceneYes(app, action)
+    if (asked) rememberYes(app, action)
     val once = HaDashboardGuard.once(action, asked)
     val id = ++serial
     session = session.begin(action)
@@ -203,8 +203,11 @@ internal fun haHouseRules(app: Context, settings: ControlCenterConfig.Settings) 
         ControlCenter.state(app).value.registry?.tesla ?: CcTeslaIds.NONE, ControlCenterConfig.blindScenesApproved(app))
 
 /** The household said yes to [action], on the Home Assistant page or on Home's card. In kids mode nothing is remembered. */
-internal fun rememberSceneYes(app: Context, action: HaDashboardSession.Action.Scene) {
+internal fun rememberYes(app: Context, action: HaDashboardSession.Action) {
   if (ControlCenterConfig.load(app).kids) return
-  if (HaDashboardGuard.approves(action)) ControlCenterConfig.approveBlindScene(app, action.id)
-  else if (action.members != null) ControlCenterConfig.markSceneSeen(app, action.id)
+  when (action) {
+    is HaDashboardSession.Action.Tap -> action.yes
+    is HaDashboardSession.Action.Scene -> action.yes ?: if (HaDashboardGuard.approves(action)) CcPolicy.unlisted(action.id) else action.id.takeIf { action.members != null }
+    else -> null
+  }?.let { ControlCenterConfig.markSceneSeen(app, it) }
 }

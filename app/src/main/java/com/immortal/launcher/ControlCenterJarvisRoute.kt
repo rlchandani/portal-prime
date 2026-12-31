@@ -11,7 +11,7 @@ package com.immortal.launcher
  * Portal ([CcUi.act]). Kids mode's hidden and read-only things are refused; anything that asks
  * first — unlocking, the garage, the water valve, the alarm, sensitive or first whole-house
  * scenes, the car's confirm commands — is never run by voice: it waits for the household on the
- * Portal's own confirm sheet. Everything else runs.
+ * Portal's own confirm sheet. So does a cover nobody named that may be a door ([CcUnclear]). Everything else runs.
  */
 internal object CcHomeRoute {
   data class Routed(val run: List<CcHomeItem>, val confirm: List<CcHomeItem>, val refused: List<Refusal>)
@@ -31,7 +31,9 @@ internal object CcHomeRoute {
         CcPolicy.readOnly(e, s) -> refused += Refusal(item, kids = true)
         call.guard != CcGuard.NONE && s.kids -> refused += Refusal(item, kids = true)
         CcPolicy.keptFromKids(e, call, s, entities, scenesSeen) -> refused += Refusal(item, kids = true)
-        CcPolicy.ask(e, call, s, if (call.domain == "scene") scenesSeen() else emptySet(), entities) == CcPolicy.Ask.NONE -> run += item
+        !item.named && CcUnclear.waitsUnnamed(e, call) && s.kids && s.kidsHideGarage -> refused += Refusal(item, kids = true)
+        !item.named && CcUnclear.waitsUnnamed(e, call) && s.askGarage -> confirm += item
+        CcPolicy.ask(e, call, s, if (CcPolicy.remembers(e, call)) scenesSeen() else emptySet(), entities) == CcPolicy.Ask.NONE -> run += item
         else -> confirm += item
       }
     }

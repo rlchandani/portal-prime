@@ -149,11 +149,11 @@ internal object ControlCenterConfig {
 
   // --- scenes previewed once (first run shows the preview, later runs are one tap) ----------
 
-  /** The scenes run before, and as [CcPolicy.unlisted] the [blindScenesApproved]. */
+  /** The scenes run before, what was agreed to as [CcUnclear.yes], and as [CcPolicy.unlisted] the [blindScenesApproved]. */
   fun scenesSeen(c: Context): Set<String> = scenesRun(c) + blindScenesApproved(c).map(CcPolicy::unlisted)
   private fun scenesRun(c: Context): Set<String> = prefs(c).getStringSet("scenes_seen", emptySet()).orEmpty().toSet()
 
-  /** [yes]: a scene's id or [CcPolicy.sceneYes]. */
+  /** [yes]: a scene's id or [CcPolicy.yesTo]. */
   fun markSceneSeen(c: Context, yes: String) {
     val unlisted = CcPolicy.unlistedScene(yes)
     if (unlisted != null) approveBlindScene(c, unlisted)

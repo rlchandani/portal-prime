@@ -20,12 +20,16 @@ internal object CcPhonePolicy {
 
   fun ask(e: CcEntity, call: CcCall, portal: ControlCenterConfig.Settings,
           entities: Map<String, CcEntity> = emptyMap(), scenesSeen: () -> Set<String>): CcPolicy.Ask =
-      CcPolicy.ask(e, call, settings(portal), if (call.domain == "scene") scenesSeen() else emptySet(), entities)
+      CcPolicy.ask(e, call, settings(portal), seen(e, call, portal, scenesSeen), entities)
+
+  /** While the Portal is in kids mode a yes to unclear covers doesn't count, on the phone neither: it asks again. */
+  private fun seen(e: CcEntity, call: CcCall, portal: ControlCenterConfig.Settings, scenesSeen: () -> Set<String>): Set<String> =
+      if (!CcPolicy.remembers(e, call)) emptySet() else if (portal.kids) scenesSeen().filterNot(CcUnclear::isYes).toSet() else scenesSeen()
 
   /** Null when [call] may go now; else the refusal. [confirmed] = a valid ticket for exactly this call. */
   fun refusal(e: CcEntity, call: CcCall, portal: ControlCenterConfig.Settings, confirmed: Boolean,
               entities: Map<String, CcEntity> = emptyMap(), scenesSeen: () -> Set<String>): String? =
-      CcPolicy.refusal(e, call, settings(portal), confirmed, entities, scenesSeen)
+      CcPolicy.refusal(e, call, settings(portal), confirmed, entities) { seen(e, call, portal, scenesSeen) }
 
   /** The question before a switch or button that drives a door, a lock or the water ([CcPolicy.plainOpening]). It can't say which way. */
   fun plain(e: CcEntity, call: CcCall, drives: CcKind): Triple<String, String, String> {
@@ -39,7 +43,7 @@ internal object CcPhonePolicy {
 
   /**
    * The phone's confirm sheet: title, body and button for an asking call (household words, as on the Portal). [once]: a
-   * yes to a scene without a member list is kept; while the Portal is in kids mode it isn't.
+   * yes to a scene without a member list, or to unclear covers, is kept; while the Portal is in kids mode it isn't.
    */
   fun prompt(e: CcEntity, call: CcCall, ask: CcPolicy.Ask, carName: String,
              entities: Map<String, CcEntity> = emptyMap(), once: Boolean = true): Triple<String, String, String> = when {
@@ -48,12 +52,13 @@ internal object CcPhonePolicy {
     ask == CcPolicy.Ask.PIN -> Triple("${CcAlarmMode.entries.firstOrNull { it.service == call.service }?.label ?: "Change the alarm"}?",
         if (e.codeFormat != null) "Enter the alarm code." else "Confirm it's you.", "Confirm")
     call.domain == "lock" -> Triple("Unlock ${e.name}?", "Anyone at the door can come in once it's unlocked.", "Unlock")
-    call.domain == "cover" && call.closes -> Triple("Close ${e.name}?", "Check the doorway is clear.", "Close")
-    call.domain == "cover" -> Triple("Open ${e.name}?", "Check the doorway is clear.", "Open")
+    call.domain == "cover" -> (if (call.closes) "Close" else "Open").let {
+      Triple("$it ${e.name}?", CcUnclear.question(e, entities, once) ?: "Check the doorway is clear.", it)
+    }
     call.domain == "valve" && call.service == "close_valve" -> Triple("Shut off ${e.name}?", "Stops all taps until it's turned back on.", "Shut off")
     call.domain == "valve" -> Triple("Turn ${e.name} back on?", "Water flows again.", "Turn on")
     call.domain == "scene" || call.domain == "script" -> Triple("Run ${e.name}?",
-        when {
+        CcUnclear.question(e, entities, once) ?: when {
           CcPolicy.sensitive(e, entities) -> "It changes locks, doors or the alarm."
           e.members.isEmpty() -> "Home Assistant doesn't say what it changes." + if (once) " It asks only once." else ""
           else -> "It changes ${e.members.size} things around the house."

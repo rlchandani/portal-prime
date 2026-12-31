@@ -38,6 +38,8 @@ internal fun CcEngine.send(call: CcCall, undoable: Boolean, onResult: ((Boolean,
   val reason = s.connection.disabledReason
   if (reason != null) { post { toast(reason, error = true) }; return false }
   post { dispatch(call, undoable, onResult) }
+  // As in [runScene]: a child's yes is nobody's.
+  if (confirmed && !s.settings.kids) call.entityId?.let(s::entity)?.let { CcPolicy.yesTo(it, call, s.sceneMembers) }?.let(host::markSceneSeen)
   return true
 }
 
@@ -74,7 +76,7 @@ internal fun CcEngine.runScene(scene: CcEntity, confirmed: Boolean): Boolean {
   if (reason != null) { post { toast(reason, error = true) }; return false }
   post { startWalk(scene) }
   // A child's yes is nobody's: it would let the scene run without a question everywhere.
-  if (!flow.value.settings.kids) host.markSceneSeen(CcPolicy.sceneYes(scene))
+  if (!flow.value.settings.kids) host.markSceneSeen(CcPolicy.sceneYes(scene, flow.value.sceneMembers))
   return true
 }
 

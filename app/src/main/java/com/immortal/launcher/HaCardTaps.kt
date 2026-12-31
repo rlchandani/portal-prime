@@ -41,8 +41,8 @@ internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOO
     fun tap(id: String, to: HaAim?)
     /** [HaTileRunner.refuse] */
     fun refuse(id: String, kids: Boolean)
-    /** The household said yes to [scene]. */
-    fun agreed(scene: Action.Scene)
+    /** The household said yes to [action]. */
+    fun agreed(action: Action)
   }
 
   /** The tile the open question, or the last tap, is about. */
@@ -120,7 +120,10 @@ internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOO
   }
 
   /** Something a tap on a tile changes, and what is in it when it is a group of its own. */
-  private class Member(val detail: HaDashboardApi.Detail, val members: List<String>)
+  private class Member(detail: HaDashboardApi.Detail, val members: List<String>) {
+    /** A group of covers says so, or it would look like a cover nobody knows anything about. */
+    val detail = if (members.isNotEmpty() && HaTileTruth.isCover(detail.entityId)) detail.copy(members = members) else detail
+  }
 
   /** [id] as the card has it, or as it was read for the tap on [tile]. */
   private fun last(id: String, tile: String = id): HaClient.EntityState? = port.truth.last(id) ?: found[tile]?.get(id)
@@ -235,13 +238,13 @@ internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOO
     return HaDashboardGuard.decide(action, house(listOf(now)), r)
   }
 
-  private fun send(action: Action, asked: Boolean) = when (action) {
-    is Action.Scene -> {
-      if (asked) port.agreed(action)
-      port.tap(action.id, null)
+  private fun send(action: Action, asked: Boolean) {
+    if (asked) port.agreed(action)
+    when (action) {
+      is Action.Scene -> port.tap(action.id, null)
+      is Action.Tap -> port.tap(action.detail.entityId, aim(action.detail, asked))
+      else -> Unit
     }
-    is Action.Tap -> port.tap(action.detail.entityId, aim(action.detail, asked))
-    else -> Unit
   }
 
   /**
@@ -261,9 +264,9 @@ internal class HaCardTaps(private val port: Port, private val lookMs: Long = LOO
     }
   }
 
-  /** A door, or a cover nobody could read, is in the group [tile]. */
+  /** A door, or a cover nobody could read or that doesn't say what it is, is in the group [tile]. */
   private fun holdsDoor(tile: String): Boolean = contents(tile).orEmpty().any { id ->
-    HaTileTruth.isCover(id) && member(id, tile)?.let { HaDashboardGuard.guarded(it.detail, port.rules().car) } != false
+    HaTileTruth.isCover(id) && member(id, tile)?.let { HaDashboardGuard.guarded(it.detail, port.rules().car) || HaDashboardGuard.unclear(it.detail) } != false
   }
 
   companion object {

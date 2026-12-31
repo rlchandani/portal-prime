@@ -50,13 +50,13 @@ internal object HaDashboardGuard {
 
   /**
    * Everything that was read, with a tile or only inside a group. Of the latter only the kinds the rules can judge: a
-   * script, a button or a `group.` stays something nobody knows, and asks, and so does a cover that doesn't say what it is.
+   * script, a button or a `group.` stays something nobody knows, and asks.
    */
   private fun known(house: HaDashboardApi.House?): Map<String, HaDashboardApi.Detail> =
-      (house?.members.orEmpty().filter { it.domain in JUDGED && !unclear(it) } + house?.areas.orEmpty().flatMap { it.details }).associateBy { it.entityId }
+      (house?.members.orEmpty().filter { it.domain in JUDGED } + house?.areas.orEmpty().flatMap { it.details }).associateBy { it.entityId }
 
-  private fun unclear(d: HaDashboardApi.Detail): Boolean =
-      d.members.isNullOrEmpty() && entity(d).let { CcPolicy.unclearCover(it) && !CcPolicy.houseOpening(it) }
+  /** [d] was read and still doesn't say whether it is a blind or a door. */
+  fun unclear(d: HaDashboardApi.Detail): Boolean = CcUnclear.cover(listed(d))
 
   /** Everything the group of switches or covers [d] moves, groups in it included; empty for any other tile. */
   private fun inside(d: HaDashboardApi.Detail, known: Map<String, HaDashboardApi.Detail>): Set<String> {
@@ -129,8 +129,9 @@ internal object HaDashboardGuard {
   fun takesTap(d: HaDashboardApi.Detail, car: CcTeslaIds = CcTeslaIds.NONE): Boolean =
       HaEntityLook.reachable(d) && !(HaEntityLook.unknown(d) && d.domain !in BUTTONS && guarded(d, car))
 
-  private fun question(action: Action, e: CcEntity, call: CcCall, ask: CcPolicy.Ask, car: CcTeslaIds): Question {
-    val (title, text, confirm) = CcPhonePolicy.prompt(e, call, ask, if (e.id in car.car.values) car.label else "the car")
+  private fun question(action: Action, e: CcEntity, call: CcCall, ask: CcPolicy.Ask, car: CcTeslaIds,
+      entities: Map<String, CcEntity> = emptyMap()): Question {
+    val (title, text, confirm) = CcPhonePolicy.prompt(e, call, ask, if (e.id in car.car.values) car.label else "the car", entities)
     return Question(action, title, text, confirm)
   }
 
@@ -138,7 +139,7 @@ internal object HaDashboardGuard {
   private fun allOff(action: Action.AllOff, house: HaDashboardApi.House?, r: Rules): Verdict {
     val known = known(house)
     val groups = action.details.filter { d ->
-      inside(d, known).let { all -> unread(all, known).isNotEmpty() || all.any { id -> known[id]?.let { guarded(it, r.car) } == true } }
+      inside(d, known).let { all -> unread(all, known).isNotEmpty() || all.any { id -> known[id]?.let { guarded(it, r.car) || unclear(it) } == true } }
     }
     if (groups.isEmpty()) return allOff(action, r)
     if (r.settings.kids) return action.copy(details = action.details - groups.toSet())
@@ -167,12 +168,12 @@ internal object HaDashboardGuard {
    * A scene is judged by its members, each by the rule of its own tile: one that is [guarded] makes the scene ask every
    * time, and so does one that nobody knows (a cover in no room, a group). Many harmless ones ask once, as in Control
    * Center, and so does a scene without a member list (a hub's own). In kids mode a scene that would ask doesn't run, nor one that
-   * touches what kids mode keeps away.
+   * touches what kids mode keeps away. Covers that may be a door ask once ([CcUnclear]).
    */
   private fun scene(action: Action.Scene, house: HaDashboardApi.House?, r: Rules): Verdict {
     val read = house?.scenes?.firstOrNull { it.id == action.id }
     val ids = if (read != null) read.members else action.members
-    val now = action.copy(members = ids)
+    val now = action.copy(members = ids, yes = null)
     val known = known(house)
     val inside = ids.orEmpty().mapNotNull { known[it] }.flatMap { inside(it, known) }.toSet()
     val members = (ids.orEmpty() + inside).distinct().map { known[it] ?: bare(it) }
@@ -183,15 +184,16 @@ internal object HaDashboardGuard {
     val e = CcEntity(action.id, "", mapOf("friendly_name" to action.name, "entity_id" to ids.orEmpty()))
     val call = CcCalls.run(e)
     val seen = r.scenesSeen + r.approved.map(CcPolicy::unlisted)
-    val entities = known.mapValues { entity(it.value) }
+    val entities = known.mapValues { listed(it.value) }
     if (asking.isEmpty() && CcPolicy.ask(e, call, r.settings, seen, entities) == CcPolicy.Ask.NONE)
       // Nothing known in it is kept away, so what is left is a switch or helper nobody could read, as in Control Center.
       return if (CcPolicy.keptFromKids(e, call, r.settings, entities) { seen }) Verdict.Refuse("Home Assistant can't reach everything in ${action.name} right now")
           else Verdict.Send(now)
     if (r.settings.kids) return Verdict.Refuse(KIDS)
-    val plain = question(now, e, call, CcPolicy.Ask.CONFIRM, r.car)
+    if (asking.isNotEmpty()) return Verdict.Ask(question(now, e, call, CcPolicy.Ask.CONFIRM, r.car, entities)
+        .copy(text = touches(asking + members.filter { it.entityId in known && it !in asking && unclear(it) }, known)))
+    val plain = question(now.copy(yes = CcUnclear.yes(e, entities)), e, call, CcPolicy.Ask.CONFIRM, r.car, entities)
     return Verdict.Ask(when {
-      asking.isNotEmpty() -> plain.copy(text = touches(asking, known))
       ids.isNullOrEmpty() && !CcPolicy.sensitive(e) -> plain.copy(text = "This page can't see what it controls. It asks only once.")
       else -> plain
     })
@@ -203,7 +205,8 @@ internal object HaDashboardGuard {
 
   /**
    * A tap on a group switches everything in it: a lock, a door, a cover nobody knows, another group or anything else
-   * that isn't plainly harmless asks every time, and so does one without a member list. [known]: the members Home
+   * that isn't plainly harmless asks every time, and so does one without a member list. A cover that doesn't say what
+   * it is asks once ([CcUnclear]). [known]: the members Home
    * Assistant told about.
    */
   fun group(action: Action.Tap, members: List<String>?, known: Map<String, HaDashboardApi.Detail>, r: Rules): Verdict {
@@ -211,7 +214,12 @@ internal object HaDashboardGuard {
     if (all.any { forbidden(it, riskyCall(it, r.car), r.settings) }) return Verdict.Refuse(KIDS)
     val asking = all.filter { guarded(it, r.car) || it.entityId in r.unread ||
         it.domain !in HARMLESS && !(it.domain == "cover" && it.entityId in known) }
-    if (members != null && asking.isEmpty()) return Verdict.Send(action)
+    val unclear = all.filter { it.entityId in known && it !in asking && unclear(it) }
+    val e = entity(action.detail).let { it.copy(attrs = it.attrs + ("entity_id" to members.orEmpty())) }
+    val entities = known.mapValues { listed(it.value) }
+    val yes = if (asking.isEmpty()) CcUnclear.yes(e, entities) else null
+    if (members != null && asking.isEmpty() && (unclear.isEmpty() || !r.settings.kids && yes != null && yes in r.scenesSeen))
+      return Verdict.Send(action)
     if (r.settings.kids) return Verdict.Refuse(KIDS)
     val verb = when {
       action.detail.domain == "cover" -> if (HaEntityLook.isActive(action.detail)) "Close" else "Open"
@@ -219,8 +227,10 @@ internal object HaDashboardGuard {
       action.detail.state == "off" -> "Turn on"
       else -> "Switch"
     }
-    return Verdict.Ask(Question(action, "$verb ${action.detail.friendlyName}?",
-        if (asking.isEmpty()) "This page can't see what it controls." else touches(asking, known), verb))
+    return Verdict.Ask(Question(action.copy(yes = yes), "$verb ${action.detail.friendlyName}?", when {
+      asking.isNotEmpty() -> touches(asking + unclear, known)
+      else -> CcUnclear.question(e, entities, once = true) ?: "This page can't see what it controls."
+    }, verb))
   }
 
   /** What a script does can't be read, so only its name can make it ask. One that runs is just stopped. */
@@ -276,6 +286,10 @@ internal object HaDashboardGuard {
   /** The tile as Control Center's rules read it. */
   fun entity(d: HaDashboardApi.Detail): CcEntity = CcEntity(d.entityId, d.state,
       mapOf("friendly_name" to d.friendlyName, "device_class" to d.deviceClass))
+
+  /** As above, with what is in it: a group of covers without its list would look like a cover nobody knows anything about. */
+  private fun listed(d: HaDashboardApi.Detail): CcEntity =
+      entity(d).let { if (d.members.isNullOrEmpty()) it else it.copy(attrs = it.attrs + ("entity_id" to d.members)) }
 
   /** [s] on [d] as the rules read it, with Control Center's guard when it is the car's. */
   private fun deviceCall(d: HaDashboardApi.Detail, s: Service, car: CcTeslaIds): CcCall {

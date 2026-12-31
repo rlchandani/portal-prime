@@ -158,7 +158,9 @@ internal class CcUi(val context: Context, private val navState: MutableState<CcN
     if (CcPolicy.hidden(e, s.settings, s.sceneMembers) || CcPolicy.readOnly(e, s.settings)) return
     if (call.guard != CcGuard.NONE && s.settings.kids) return
     if (CcPolicy.keptFromKids(e, call, s.settings, s.sceneMembers) { ControlCenterConfig.scenesSeen(context) }) return
-    val ask = CcPolicy.ask(e, call, s.settings, ControlCenterConfig.scenesSeen(context), s.sceneMembers)
+    val rule = CcPolicy.ask(e, call, s.settings, ControlCenterConfig.scenesSeen(context), s.sceneMembers)
+    // Its own tile wouldn't ask, but nobody named it ([CcHomeRoute.split]).
+    val ask = if (rule == CcPolicy.Ask.NONE && s.settings.askGarage && CcUnclear.waitsUnnamed(e, call)) CcPolicy.Ask.CAMERA_CONFIRM else rule
     if (ask != CcPolicy.Ask.NONE) askModal(e, call, ask, s)
   }
 
@@ -167,7 +169,7 @@ internal class CcUi(val context: Context, private val navState: MutableState<CcN
       CcPolicy.Ask.NONE -> Unit
       CcPolicy.Ask.CONFIRM -> modal(confirmFor(e, call))
       CcPolicy.Ask.CAMERA_CONFIRM -> cameraNear(e, s).let { cam ->
-        modal(CcModal.Garage(e.id, call, cam, CcModalLogic.openingWords(e, call, cam != null)))
+        modal(CcModal.Garage(e.id, call, cam, CcModalLogic.openingWords(e, call, cam != null, s.sceneMembers, once = !s.settings.kids)))
       }
       CcPolicy.Ask.PIN -> modal(CcModal.Pin(e.id, CcAlarmMode.entries.firstOrNull { it.service == call.service }, "Disarm",
           "Alarm is ${e.state.replace('_', ' ')}"))

@@ -61,12 +61,14 @@ class HaCardTapsTest {
     var early = emptySet<String>()
     /** The wait before a tile says "Sending…"; without end unless a test sets it. */
     var sayingWaits: suspend (Long) -> Unit = { awaitCancellation() }
-    val agreed = mutableListOf<HaDashboardSession.Action.Scene>()
+    val agreed = mutableListOf<HaDashboardSession.Action>()
+    private val scenes get() = agreed.filterIsInstance<HaDashboardSession.Action.Scene>()
     val taps = HaCardTaps(object : HaCardTaps.Port {
       override val truth get() = tiles.truth
       override fun rules() = HaDashboardGuard.Rules(settings, car = car,
-          scenesSeen = agreed.filter { it.members != null }.map { it.id }.toSet(),
-          approved = agreed.filter { it.members == null }.map { it.id }.toSet())
+          scenesSeen = (scenes.filter { it.members != null }.map { it.yes ?: it.id } +
+              agreed.filterIsInstance<HaDashboardSession.Action.Tap>().mapNotNull { it.yes }).toSet(),
+          approved = scenes.filter { it.members == null }.map { it.id }.toSet())
       override fun now() = clock
       override fun known(id: String) = registry[id]
       override suspend fun look(ids: List<String>, got: (List<HaClient.EntityState>) -> Unit) {
@@ -79,7 +81,7 @@ class HaCardTapsTest {
       override fun start(work: suspend () -> Unit) = scope.launch(start = CoroutineStart.UNDISPATCHED) { work() }.also { jobs += it }
       override fun tap(id: String, to: HaAim?) { start { tiles.tap(id, to) } }
       override fun refuse(id: String, kids: Boolean) { start { tiles.refuse(id, kids) } }
-      override fun agreed(scene: HaDashboardSession.Action.Scene) { agreed += scene }
+      override fun agreed(action: HaDashboardSession.Action) { agreed += action }
     }, lookMs = LOOK_MS, pause = { sayingWaits(it) })
 
     /** The tile [said] is about, when it isn't the one the card has. */
@@ -444,7 +446,7 @@ class HaCardTapsTest {
     assertEquals("This page can't see what it controls. It asks only once.", q.text)
     c.taps.confirm(q)
     c.done()
-    assertEquals(listOf<List<String>?>(null), c.agreed.map { it.members })
+    assertEquals(listOf<List<String>?>(null), c.agreed.map { (it as HaDashboardSession.Action.Scene).members })
     c.sent.clear()
     c.sendsAtOnce("scene.x", "run")
   }
@@ -664,6 +666,58 @@ class HaCardTapsTest {
       assertEquals(listOf(listOf("cover.all"), listOf("cover.a", "cover.big")), c.looked)
     }
   }
+
+  private val whatIsPorch = "Home Assistant doesn't say whether Porch is a blind or a door. It asks only once."
+
+  @Test fun `a cover that doesn't say what it is asks once in a scene or group, and again for another one`() {
+    listOf(scene("cover.a", "light.b") to "run", state("cover.all", "closed", members = listOf("cover.a")) to "toggle",
+        state("group.x", "off", members = listOf("light.b", "cover.a")) to "on").forEach { (found, want) ->
+      card(found) { c ->
+        val id = found.entityId
+        c.house["cover.a"] = state("cover.a", "closed", name = "Porch")
+        val q = c.ask(id)
+        assertEquals(whatIsPorch, q.text)
+        c.taps.confirm(q)
+        assertEquals(1, c.sent.size)
+        c.done()
+        c.read()
+        c.sent.clear()
+        c.sendsAtOnce(id, want)
+        c.house["cover.a"] = state("cover.a", "closed", "door", "Porch")
+        repeat(2) {
+          c.done()
+          c.read()
+          c.sent.clear()
+          val door = c.ask(id)
+          assertEquals("This also opens or closes Porch.", door.text)
+          c.taps.confirm(door)
+          assertEquals(1, c.sent.size)
+        }
+      }
+    }
+  }
+
+  @Test fun `kids mode refuses what moves such a cover, whatever was agreed to before`() =
+      listOf(scene("cover.a"), state("cover.all", "closed", members = listOf("cover.a"))).forEach { found ->
+        card(found) { c ->
+          c.house["cover.a"] = state("cover.a", "closed", name = "Porch")
+          c.taps.confirm(c.ask(found.entityId))
+          c.done()
+          c.read()
+          c.sent.clear()
+          c.settings = kids
+          c.taps.tap(found.entityId)
+          assertNull(c.taps.question)
+          assertEquals(emptyList<String>(), c.sent)
+          assertEquals("Not from here", c.said.last())
+        }
+      }
+
+  @Test fun `a moving group with such a cover is stopped, not turned round`() =
+      card(state("cover.all", "opening", members = listOf("cover.a"))) { c ->
+        c.registry["cover.a"] = CcEntity("cover.a", "opening", mapOf("friendly_name" to "Porch"))
+        c.sendsAtOnce("cover.all", "stop")
+      }
 
   @Test fun `kids mode reads the switches of a scene or group, and refuses when it can't`() {
     listOf(scene("switch.a") to "run", state("group.x", "on", members = listOf("switch.a")) to "off").forEach { (found, want) ->

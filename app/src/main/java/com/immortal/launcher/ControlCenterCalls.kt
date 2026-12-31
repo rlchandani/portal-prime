@@ -184,7 +184,7 @@ internal object CcCalls {
     "light" -> if (!before.isOn) lightPower(before, false)
     else before.brightnessPct?.let { brightness(before, it) } ?: lightPower(before, true)
     "switch", "fan", "input_boolean" -> if (CcPolicy.plainOpening(before, entities) != null) null else if (call.service == "set_percentage") before.percentage?.let { fanSpeed(before, it) } else power(before, before.isOn)
-    "cover" -> if (CcPolicy.opens(before, entities)) null else before.position?.let { coverPosition(before, it) }
+    "cover" -> if (CcPolicy.knownToOpen(before, entities)) null else before.position?.let { coverPosition(before, it) }
     "climate" -> if (call.service == "set_temperature") before.targetTemp?.let { temperature(before, it) } else hvacMode(before, before.state)
     "media_player" -> if (call.service == "volume_set") before.volume?.let { mediaVolume(before, it) } else null
     else -> null
@@ -236,10 +236,18 @@ internal object CcPolicy {
 
   /**
    * Whether moving the cover [e] may open the house: a [houseOpening], or a group of covers that holds one or a member
-   * [entities] doesn't have, since that could be a door.
+   * [entities] doesn't have, since that could be a door, or one that doesn't say what it is ([CcUnclear]).
    */
   fun opens(e: CcEntity, entities: Map<String, CcEntity>): Boolean =
+      knownToOpen(e, entities) || e.domain == "cover" && CcUnclear.covers(e, entities).isNotEmpty()
+
+  /** As [opens], without the covers that only don't say what they are. */
+  fun knownToOpen(e: CcEntity, entities: Map<String, CcEntity>): Boolean =
       houseOpening(e) || e.domain == "cover" && holdsOpening(e, entities, setOf(e.id))
+
+  /** No yes to the scene or group [e] counts for the next time. */
+  fun asksEveryTime(e: CcEntity, entities: Map<String, CcEntity>): Boolean =
+      if (e.domain == "scene" || e.domain == "script") sensitive(e, entities) else houseOpening(e) || holdsOpening(e, entities, setOf(e.id))
 
   /** A cover that says neither by its class nor by its name what it is, and isn't a group. */
   fun unclearCover(e: CcEntity): Boolean =
@@ -329,8 +337,25 @@ internal object CcPolicy {
   fun unlistedScene(key: String): String? = if (key.startsWith(UNLISTED)) key.removePrefix(UNLISTED) else null
 
   /** What to remember once [scene] was let through. A [sensitive] one asks every time, so its yes is worth nothing later. */
-  fun sceneYes(scene: CcEntity): String =
-      if (scene.domain == "scene" && scene.members.isEmpty() && !sensitive(scene)) unlisted(scene.id) else scene.id
+  fun sceneYes(scene: CcEntity, entities: Map<String, CcEntity> = emptyMap()): String = when {
+    scene.members.isNotEmpty() -> CcUnclear.yes(scene, entities) ?: scene.id
+    scene.domain == "scene" && !sensitive(scene) -> unlisted(scene.id)
+    else -> scene.id
+  }
+
+  /** What to remember once [call] on [e] was confirmed, outside kids mode; null when it asks again anyway. */
+  fun yesTo(e: CcEntity, call: CcCall, entities: Map<String, CcEntity>): String? = when (call.domain) {
+    "scene" -> sceneYes(e, entities)
+    "cover" -> CcUnclear.yes(e, entities).takeIf { call.guard == CcGuard.NONE && call.service != "stop_cover" }
+    else -> null
+  }
+
+  /** Whether an earlier yes can matter to [call]. Reading them touches preferences, so other calls don't. */
+  fun remembers(e: CcEntity, call: CcCall): Boolean = call.domain == "scene" || call.domain == "cover" && e.members.isNotEmpty()
+
+  /** The household said yes to exactly these unclear covers before. A child's Portal doesn't go by that. */
+  private fun agreed(e: CcEntity, s: ControlCenterConfig.Settings, scenesSeen: Set<String>, entities: Map<String, CcEntity>): Boolean =
+      !s.kids && CcUnclear.yes(e, entities).let { it != null && it in scenesSeen }
 
   /** [entities] is where the members of a scene or group are looked up ([CcUiState.sceneMembers]); a cover it lacks may be a door. */
   fun ask(e: CcEntity, call: CcCall, s: ControlCenterConfig.Settings, scenesSeen: Set<String> = emptySet(),
@@ -340,7 +365,7 @@ internal object CcPolicy {
     call.domain == "lock" && call.service == "unlock" -> if (s.askUnlock) Ask.CONFIRM else Ask.NONE
     // The car's trunk and charge port are doors to Home Assistant too; closing them ([CcGuard.VEHICLE]) never asks.
     call.domain == "cover" && call.guard == CcGuard.NONE && opens(e, entities) && call.service != "stop_cover" ->
-      if (s.askGarage) Ask.CAMERA_CONFIRM else Ask.NONE
+      if (s.askGarage && !agreed(e, s, scenesSeen, entities)) Ask.CAMERA_CONFIRM else Ask.NONE
     call.domain == "valve" -> if (s.askValve) Ask.CONFIRM else Ask.NONE
     // Both ways: on and off don't tell which one opens.
     call.guard == CcGuard.NONE && plain(e.id) -> when (plainOpening(e, entities)) {
@@ -354,6 +379,9 @@ internal object CcPolicy {
     (call.domain == "scene" || call.domain == "script") && sensitive(e, entities) -> Ask.CONFIRM
     // Nobody can say what it changes: it asks once, whatever the settings say. Having run it before the question existed is no yes.
     call.domain == "scene" && call.service == "turn_on" && e.members.isEmpty() -> if (sceneYes(e) in scenesSeen) Ask.NONE else Ask.CONFIRM
+    // A cover in it that may be a door asks once too, whatever the settings say.
+    call.domain == "scene" && call.service == "turn_on" && CcUnclear.covers(e, entities).isNotEmpty() ->
+      if (agreed(e, s, scenesSeen, entities)) Ask.NONE else Ask.CONFIRM
     call.domain == "scene" && call.service == "turn_on" && s.askScenes && e.id !in scenesSeen && e.members.size >= WHOLE_HOUSE -> Ask.CONFIRM
     else -> Ask.NONE
   }
@@ -363,7 +391,7 @@ internal object CcPolicy {
    * null when [call] may go now, else why not. Hidden and read-only things never send; anything
    * that asks first sends only when [confirmed] (the household answered the modal or the PIN pad).
    * Sliders and dials send unconfirmed, so a future ask rule covers them too.
-   * [scenesSeen] is read only for scene calls (it touches preferences); [entities] as in [ask].
+   * [scenesSeen] is read only where it [remembers]; [entities] as in [ask].
    */
   fun refusal(e: CcEntity?, call: CcCall, s: ControlCenterConfig.Settings, confirmed: Boolean,
               entities: Map<String, CcEntity> = emptyMap(), scenesSeen: () -> Set<String>): String? {
@@ -376,7 +404,7 @@ internal object CcPolicy {
     if (readOnly(e, s)) return "read-only on this Portal"
     if (keptFromKids(e, call, s, entities, scenesSeen)) return KIDS_SCENE
     if (confirmed) return null
-    val ask = ask(e, call, s, if (call.domain == "scene") scenesSeen() else emptySet(), entities)
+    val ask = ask(e, call, s, if (remembers(e, call)) scenesSeen() else emptySet(), entities)
     return if (ask == Ask.NONE) null else "needs ${ask.name.lowercase()} first"
   }
 
@@ -428,7 +456,7 @@ internal object CcPolicy {
     "alarm_control_panel" -> setOf(CcKind.ALARM)
     "valve" -> setOf(CcKind.VALVE)
     "group" -> if (noList) setOf(CcKind.LOCK, CcKind.GARAGE, CcKind.ALARM, CcKind.VALVE) else emptySet()
-    "cover" -> if (id.startsWith("cover.garage") || entities[id]?.let { opens(it, entities) } != false) setOf(CcKind.GARAGE) else emptySet()
+    "cover" -> if (id.startsWith("cover.garage") || entities[id]?.let { opens(it, entities) || CcUnclear.cover(it) } != false) setOf(CcKind.GARAGE) else emptySet()
     else -> if (plain(id) && id !in entities) setOf(CcKind.LOCK, CcKind.GARAGE, CcKind.VALVE)
         else setOfNotNull(entities[id]?.let { plainOpening(it, entities) })
   }
@@ -480,14 +508,14 @@ internal object CcPolicy {
 
   /**
    * Names or members that mark a scene/script as touching security (alarm, locks, garage, doors, water). A cover among
-   * the members is judged by [opens], as [entities] has it; one that isn't there could be a door, and a group
+   * the members is judged by [knownToOpen], as [entities] has it; one that isn't there could be a door, and a group
    * could hold one, so those count too (as on the Home Assistant page). A switch counts by [plainOpening]. An id that starts with "garage" always counts.
    * For a script, or a scene without a list, see [scriptOpening].
    */
   fun sensitive(e: CcEntity, entities: Map<String, CcEntity> = emptyMap()): Boolean {
     val words = "${e.id} ${e.name}".lowercase().split(NON_LETTERS).toSet()
     return words.any { it in SENSITIVE_WORDS } || scriptOpening(e) != null || e.members.any { m ->
-      SENSITIVE_PREFIXES.any { m.startsWith(it) } || m.startsWith("cover.") && entities[m]?.let { opens(it, entities) } != false ||
+      SENSITIVE_PREFIXES.any { m.startsWith(it) } || m.startsWith("cover.") && entities[m]?.let { knownToOpen(it, entities) } != false ||
           plainOpening(entities[m] ?: CcEntity(m, ""), entities) != null
     }
   }

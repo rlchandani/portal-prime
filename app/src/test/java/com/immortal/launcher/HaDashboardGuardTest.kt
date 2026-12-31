@@ -300,6 +300,47 @@ class HaDashboardGuardTest {
     }
   }
 
+  @Test fun `covers that don't say what they are ask once in a scene or group, for exactly those covers`() {
+    fun cover(id: String, name: String, cls: String? = null) = haDetail("cover.$id", state = "closed", cls = cls, name = name)
+    val porch = cover("porch", "Porch")
+    val side = cover("side", "Side")
+    val all = cover("all", "All").copy(members = listOf(porch.entityId))
+    val both = all.copy(members = listOf(porch.entityId, side.entityId))
+    val ask = "Home Assistant doesn't say whether Porch is a blind or a door."
+    fun yes(v: Verdict) = when (val a = (v as Verdict.Ask).question.action) { is Action.Tap -> a.yes; is Action.Scene -> a.yes; else -> null }
+    // In a room and in none.
+    for (house in listOf(haHouse(haArea("hall", all, porch, side)), haHouse(haArea("hall", all)).copy(members = listOf(porch, side)))) {
+      for (a in listOf(Action.Tap(all), scene("Quiet", "light.a", porch.entityId), scene("Quiet", all.entityId))) {
+        val v = decide(a, house, asks)
+        assertEquals("$ask It asks only once.", text(v))
+        val key = requireNotNull(yes(v))
+        assertTrue("$a", decide(a, house, asks, setOf(key)) is Verdict.Send)
+        assertTrue("another one's yes", decide(a, house, asks, setOf("scene.x", all.entityId, "$key,cover.more")) is Verdict.Ask)
+        assertEquals("kids", HaDashboardGuard.KIDS, (decide(a, house, kids, setOf(key)) as Verdict.Refuse).text)
+        // It turned out to be a door.
+        val door = porch.copy(deviceClass = "door")
+        val now = haHouse(haArea("hall", all, door))
+        assertEquals("This also opens or closes Porch.", text(decide(a, now, asks, setOf(key))))
+        assertEquals("no yes to a door", null, yes(decide(a, now, asks, setOf(key))))
+      }
+    }
+    val house = haHouse(haArea("hall", both, porch, side, garage("closed")))
+    val key = CcUnclear.yes(CcEntity(all.entityId, "", mapOf("entity_id" to all.members)), mapOf(porch.entityId to CcEntity(porch.entityId, "")))
+    assertEquals("Home Assistant doesn't say whether Porch and Side are blinds or doors. It asks only once.",
+        text(decide(Action.Tap(both), house, asks, setOf(requireNotNull(key)))))
+    // Next to a known door, or a script or button, no yes is kept.
+    decide(scene("Quiet", porch.entityId, "cover.big_door"), house, asks).let {
+      assertEquals("This also opens or closes Big door and opens or closes Porch.", text(it))
+      assertEquals(null, yes(it))
+    }
+    for (more in listOf("script.x", "button.x")) decide(scene("Quiet", porch.entityId, more), house, asks).let {
+      assertEquals(more, ask, text(it))
+      assertEquals(more, null, yes(it))
+    }
+    sends(porch, decide(Action.Tap(porch), house, asks))
+    sends(porch, decide(Action.Tap(porch), house, kids))
+  }
+
   @Test fun `a member of a kind nobody can judge keeps its group asking, though it was read`() {
     val seen = setOf("scene.x")
     listOf("script.x7", "button.x7", "input_button.x7", "group.x7", "automation.x7", "vacuum.x7", "lock.x7", "valve.x7",

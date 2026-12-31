@@ -19,8 +19,8 @@ internal enum class CcHomeWhat(val noun: String, val one: String) {
   CLIMATE("thermostats", "thermostat"), MEDIA("TVs and speakers", "TV"), SCENE("scenes", "scene"), ALARM("alarms", "alarm"),
 }
 
-/** One entity and the Portal's own call for it, with the room it sits in (for the highlight). */
-internal data class CcHomeItem(val entity: CcEntity, val call: CcCall, val roomId: String?)
+/** One entity and the Portal's own call for it, with the room it sits in (for the highlight). Not [named]: it was only meant by its kind, as in "open the blinds". */
+internal data class CcHomeItem(val entity: CcEntity, val call: CcCall, val roomId: String?, val named: Boolean = true)
 
 /** A request resolved against this Portal's Control Center registry, or why it can't be. */
 internal sealed interface CcHomeIntent {
@@ -110,7 +110,7 @@ internal object CcHomeCommand {
     for (e in targets.filter { !it.unavailable }) {
       if (isAlready(e, verb, value)) { already++; continue }
       val call = call(e, verb, value, text) ?: continue
-      items += CcHomeItem(e, call, roomOf(s, e.id))
+      items += CcHomeItem(e, call, roomOf(s, e.id), named = device != null)
     }
     if (items.isEmpty() && already == 0) {
       return CcHomeIntent.Unclear("I can't ${verbWord(verb)} ${device ?: "the ${what.noun} in $place"}.")

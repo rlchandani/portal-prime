@@ -30,15 +30,15 @@ class ControlCenterSceneYesTest {
   }
 
   @Test fun aYesOnTheHomeAssistantPageCountsInControlCenter() {
-    rememberSceneYes(c, Action.Scene(hub.id, "Dinner"))
+    rememberYes(c, Action.Scene(hub.id, "Dinner"))
     assertEquals(CcPolicy.Ask.NONE, ask())
   }
 
   @Test fun inKidsModeNothingIsRememberedAndThePageStillRefuses() {
     ControlCenterConfig.setPortalMode(c, ControlCenterConfig.MODE_KIDS)
     val action = Action.Scene(hub.id, "Dinner")
-    rememberSceneYes(c, action)
-    rememberSceneYes(c, Action.Scene("scene.evening", "Evening", List(8) { "light.l$it" }))
+    rememberYes(c, action)
+    rememberYes(c, Action.Scene("scene.evening", "Evening", List(8) { "light.l$it" }))
     assertEquals(emptySet<String>(), ControlCenterConfig.scenesSeen(c))
     assertEquals(emptySet<String>(), ControlCenterConfig.blindScenesApproved(c))
     val rules = HaDashboardGuard.Rules(ControlCenterConfig.load(c), ControlCenterConfig.scenesSeen(c),

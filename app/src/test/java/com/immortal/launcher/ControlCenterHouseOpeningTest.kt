@@ -108,7 +108,8 @@ class ControlCenterHouseOpeningTest {
     assertEquals(e.name, CcKind.COVER, CcPolicy.controlKind(e))
     val member = e.copy(id = "cover.x")
     val run = scene(member)
-    assertEquals(e.name, CcPolicy.Ask.NONE, CcPolicy.ask(run, CcCalls.run(run), asks, entities = mapOf(member.id to member)))
+    // One that doesn't say what it is asks in a scene: [CcUnclearCoversTest].
+    if (!CcUnclear.cover(member)) assertEquals(e.name, CcPolicy.Ask.NONE, CcPolicy.ask(run, CcCalls.run(run), asks, entities = mapOf(member.id to member)))
   }
 
   @Test fun onlyCoversAreHouseOpenings() {

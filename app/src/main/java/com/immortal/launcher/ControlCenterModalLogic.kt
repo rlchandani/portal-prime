@@ -41,21 +41,26 @@ internal object CcModalLogic {
     return if (other == 0) lines else lines + CcCheckLine("sparkle", "Sets ${count(other, "other device", "other devices")}")
   }
 
-  /** A moving house door is a door here, not a blind, and so is a switch that drives one. */
+  /** A moving house door is a door here, not a blind, and so is a switch that drives one. A cover that may be either is neither. */
   private fun memberKind(e: CcEntity, entities: Map<String, CcEntity>): CcKind = when (CcPolicy.plainOpening(e, entities)) {
     CcKind.GARAGE -> CcKind.DOOR
     CcKind.LOCK -> CcKind.LOCK
-    else -> CcKind.of(e).let { if (it == CcKind.COVER && CcPolicy.opens(e, entities)) CcKind.DOOR else it }
+    else -> CcKind.of(e).let { when {
+      it != CcKind.COVER -> it
+      CcPolicy.knownToOpen(e, entities) -> CcKind.DOOR
+      CcUnclear.question(e, entities, once = false) != null -> CcKind.OTHER
+      else -> it
+    } }
   }
 
-  /** The line under a scene's name: one that touches a lock, a door or the alarm asks every time. Without a member list there is no Undo. */
-  fun sceneBody(scene: CcEntity, entities: Map<String, CcEntity>): String =
-      if (CcPolicy.sensitive(scene, entities)) "Here's what will happen. It changes locks, doors or the alarm, so it asks every time."
+  /** The line under a scene's name: one that touches a lock, a door or the alarm asks every time. Without a member list there is no Undo. [once]: a yes is kept. */
+  fun sceneBody(scene: CcEntity, entities: Map<String, CcEntity>, once: Boolean = true): String =
+      CcUnclear.question(scene, entities, once) ?: if (CcPolicy.sensitive(scene, entities)) "Here's what will happen. It changes locks, doors or the alarm, so it asks every time."
       else if (scene.members.isEmpty()) "Home Assistant doesn't say what it changes. It asks only once."
       else "Here's what will happen. After the first run it's one tap, with Undo."
 
-  /** The question before [call] moves [e]: a garage keeps its own words, a gate or door is asked by name. */
-  fun openingWords(e: CcEntity, call: CcCall, camera: Boolean): CcOpeningWords {
+  /** The question before [call] moves [e]: a garage keeps its own words, a gate or door is asked by name, and what may be only a blind says so. */
+  fun openingWords(e: CcEntity, call: CcCall, camera: Boolean, entities: Map<String, CcEntity> = emptyMap(), once: Boolean = false): CcOpeningWords {
     val look = if (camera) "Here's the camera. " else ""
     val noCamera = "No camera beside it in Home Assistant"
     if (CcPolicy.plain(e.id)) return CcPhonePolicy.plain(e, call, CcKind.GARAGE)
@@ -66,6 +71,7 @@ internal object CcModalLogic {
         if (closing) "Here's the garage camera — make sure the doorway is clear. Stop is always one tap away."
         else "Here's the garage camera. It will stay open until someone closes it.",
         "$verb garage", "Garage", "No garage camera in Home Assistant")
+    CcUnclear.question(e, entities, once)?.let { return CcOpeningWords("$verb ${e.name}?", look + it, verb, e.name, noCamera) }
     return CcOpeningWords("$verb ${e.name}?",
         look + if (closing) "Make sure the doorway is clear. Stop is always one tap away." else "It will stay open until someone closes it.",
         verb, e.name, noCamera)
