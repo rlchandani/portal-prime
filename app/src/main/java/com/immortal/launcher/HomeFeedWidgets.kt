@@ -297,8 +297,8 @@ internal fun ImmortalNewsWidget(modifier: Modifier = Modifier, maxRows: Int = 5)
       rows == null -> ApprovedHomeWidgetMessage("Loading…")
       rows.isEmpty() -> ApprovedHomeWidgetMessage(noNewsMessage(read))
       else ->
-          WholeRowColumn(gap = 16.dp) {
-            rows.take(maxRows).forEach { h -> NewsHeadlineRow(h, sourceTime) { openArticle(h.link) } }
+          WholeRowColumn(gap = 16.dp) { room ->
+            rows.take(maxRows).forEach { h -> NewsHeadlineRow(h, sourceTime, room) { openArticle(h.link) } }
           }
     }
   }

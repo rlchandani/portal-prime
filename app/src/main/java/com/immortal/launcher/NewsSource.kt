@@ -6,7 +6,6 @@
  */
 package com.immortal.launcher
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -15,11 +14,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.immortal.launcher.memory.InterestWidgets
 import java.net.URI
+import kotlin.math.ceil
 import kotlinx.coroutines.delay
 
 /** What "Source and age under headlines" says under a headline of the household's own feeds: "BBC · 2 h". Pure. */
@@ -58,23 +60,41 @@ internal fun rememberNewsSourceTime(): State<Long>? {
   }
 }
 
-/** A headline of the household's own feeds, in both forms of the News card. [time] null draws the title alone. */
+/** A headline of the household's own feeds, in both forms of the News card. [time] null draws the title alone; [room]: [NewsRow]. */
 @Composable
-internal fun NewsHeadlineRow(headline: NewsFeed.Headline, time: State<Long>?, onOpen: () -> Unit) {
-  if (time == null) {
-    NewsHeadlineTitle(headline.title, Modifier.fillMaxWidth().tvFocusableRow { onOpen() })
-    return
-  }
-  Column(Modifier.fillMaxWidth().tvFocusableRow { onOpen() }) {
-    NewsHeadlineTitle(headline.title)
-    NewsSourceLine(headline, time)
+internal fun NewsHeadlineRow(headline: NewsFeed.Headline, time: State<Long>?, room: Int, onOpen: () -> Unit) =
+    NewsRow(headline.title, room, Modifier.fillMaxWidth().tvFocusableRow { onOpen() }) {
+      if (time != null) NewsSourceLine(headline, time)
+    }
+
+/** [title] with the line that [under] draws, never higher than [room] pixels while one line of the title fits ([NewsRowFit]). */
+@Composable
+internal fun NewsRow(title: String, room: Int, modifier: Modifier, under: @Composable () -> Unit) {
+  val line = with(LocalDensity.current) { ceil(NEWS_TITLE_LINE.toPx()).toInt() }
+  Layout({
+    Text(title, color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = NEWS_TITLE_LINE,
+        maxLines = NewsRowFit.titleLines(room, line), overflow = TextOverflow.Ellipsis)
+    under()
+  }, modifier) { parts, limits ->
+    val free = limits.copy(minWidth = 0, minHeight = 0)
+    val head = parts.first().measure(free)
+    val below = parts.getOrNull(1)?.measure(free)?.takeIf { NewsRowFit.keepsLineUnder(head.height, it.height, room) }
+    layout(limits.maxWidth, head.height + (below?.height ?: 0)) {
+      head.place(0, 0)
+      below?.place(0, head.height)
+    }
   }
 }
 
-@Composable
-private fun NewsHeadlineTitle(title: String, modifier: Modifier = Modifier) {
-  Text(title, color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 35.sp, maxLines = 2,
-      overflow = TextOverflow.Ellipsis, modifier = modifier)
+private val NEWS_TITLE_LINE = 35.sp
+
+/** What a headline gives up on a card too low for all of it: first the line under it, then the second line of its title. Pure. */
+internal object NewsRowFit {
+  private const val TITLE_LINES = 2
+
+  fun titleLines(room: Int, lineHeight: Int): Int = if (lineHeight <= 0) TITLE_LINES else (room / lineHeight).coerceIn(1, TITLE_LINES)
+
+  fun keepsLineUnder(titleHeight: Int, underHeight: Int, room: Int): Boolean = titleHeight + underHeight <= room
 }
 
 /** A long source is cut, never the age. Takes no space when neither is known. */

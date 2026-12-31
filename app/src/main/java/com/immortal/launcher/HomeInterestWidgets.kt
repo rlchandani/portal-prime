@@ -334,18 +334,16 @@ internal fun LearnedNewsWidget(snap: InterestWidgetsHome.Snapshot, modifier: Mod
   ImmortalWidgetShell(title = "News", openPage = "news", modifier = modifier.tvFocusableRow { openEditor() },
       scrollContent = false, provenance = InterestWidgets.provenance(InterestWidgets.Kind.TOPIC, snap.household),
       asOf = asOf?.full, asOfShort = asOf?.short) {
-    WholeRowColumn(gap = 16.dp) {
+    WholeRowColumn(gap = 16.dp) { room ->
       LearnedUndoRow(hiding)
       if (rows.isEmpty()) ApprovedHomeWidgetMessage(if (own == null || learned == null) "Loading…"
           else noNewsMessage(read, onlyTopics = feeds.isEmpty() && topics.isNotEmpty()))
       rows.forEach { row ->
         val topic = row.topic
         if (topic == null) {
-          NewsHeadlineRow(row.headline, sourceTime) { openArticle(row.headline.link) }
+          NewsHeadlineRow(row.headline, sourceTime, room) { openArticle(row.headline.link) }
         } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-          Column(Modifier.weight(1f).tvFocusableRow { openArticle(row.headline.link) }) {
-            Text(row.headline.title, color = ApprovedHomePalette.Text, fontSize = 26.sp, lineHeight = 35.sp, maxLines = 2,
-                overflow = TextOverflow.Ellipsis)
+          NewsRow(row.headline.title, room, Modifier.weight(1f).tvFocusableRow { openArticle(row.headline.link) }) {
             val age = InterestWidgets.age(row.publishedMs, sourceTime?.value ?: nowMs)
             LearnedProvenance(if (age != null) "${topic.label} · $age" else topic.label, Modifier.padding(top = 4.dp),
                 ink = ApprovedHomePalette.Secondary)

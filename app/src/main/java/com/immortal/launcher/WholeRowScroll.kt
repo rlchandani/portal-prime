@@ -7,6 +7,7 @@
 package com.immortal.launcher
 
 import androidx.compose.animation.core.animate
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.ScrollableDefaults
@@ -14,17 +15,23 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 /**
  * Where a scrolling list of rows with [heights], [gap] apart, may rest in [room], so that its lower edge never cuts a row.
@@ -52,6 +59,9 @@ internal data class WholeRows(val heights: List<Int>, val gap: Int, val room: In
     return if (end > offset) end - offset else room
   }
 
+  /** How many rows come after the part [shown] at [offset]; 0 at the end. */
+  fun below(offset: Int): Int = (offset + shown(offset)).let { end -> tops.count { it >= end } }
+
   /** The place to rest after the list was moved from [from] to [offset]: the next one in that direction. */
   fun settle(from: Int, offset: Int): Int =
       if (offset > from) stops.firstOrNull { it >= offset } ?: lastStop else stops.lastOrNull { it <= offset } ?: 0
@@ -59,10 +69,11 @@ internal data class WholeRows(val heights: List<Int>, val gap: Int, val room: In
 
 /**
  * A scrolling list in the height it is given that never ends in the middle of a row while it rests; every row can still be
- * reached. A finger moves it freely, then it runs on to the next row.
+ * reached. A finger moves it freely, then it runs on to the next row. Where there is room under the last whole row it says how
+ * many come after it; a tap on that moves on by one. [content] gets the height that is there for one row, in pixels.
  */
 @Composable
-internal fun WholeRowColumn(gap: Dp, content: @Composable () -> Unit) {
+internal fun WholeRowColumn(gap: Dp, content: @Composable (room: Int) -> Unit) {
   BoxWithConstraints(Modifier.fillMaxWidth()) {
     val room = constraints.maxHeight
     val scroll = rememberScrollState()
@@ -74,20 +85,61 @@ internal fun WholeRowColumn(gap: Dp, content: @Composable () -> Unit) {
       if (!scroll.isScrollInProgress && !rows.rests(scroll.value)) scroll.scrollTo(rows.settle(scroll.value, scroll.value))
       fling.rested = scroll.value
     }
-    Layout(content, Modifier.fillMaxWidth().clipToBounds().layout { list, limits ->
-      val placed = list.measure(limits)
-      val rests = !scroll.isScrollInProgress && rows.rests(scroll.value)
-      layout(placed.width, if (rests) minOf(rows.shown(scroll.value), placed.height) else placed.height) { placed.place(0, 0) }
-    }.verticalScroll(scroll, flingBehavior = fling)) { parts, limits ->
-      val placed = parts.map { it.measure(limits.copy(minHeight = 0)) }
-      val now = WholeRows(placed.map { it.height }, gap.roundToPx(), room)
-      rows = now
-      layout(limits.maxWidth, now.contentHeight) {
-        var top = 0
-        placed.forEach { it.place(0, top); top += it.height + now.gap }
+    val below by remember(scroll) {
+      derivedStateOf { if (scroll.isScrollInProgress || !rows.rests(scroll.value)) 0 else rows.below(scroll.value) }
+    }
+    val scope = rememberCoroutineScope()
+    Layout({
+      WholeRowList(scroll, fling, gap, room, { rows }, { rows = it }) { content(room) }
+      if (below > 0) MoreBelow(below) {
+        scope.launch {
+          scroll.animateScrollTo(rows.settle(scroll.value, scroll.value + 1))
+          fling.rested = scroll.value
+        }
+      }
+    }) { parts, limits ->
+      val list = parts.first().measure(limits.copy(minHeight = 0))
+      val top = list.height + (gap / 2).roundToPx()
+      val more = parts.getOrNull(1)?.measure(limits.copy(minHeight = 0))?.takeIf { top + it.height <= room }
+      layout(list.width, if (more == null) list.height else top + more.height) {
+        list.place(0, 0)
+        more?.place(0, top)
       }
     }
   }
+}
+
+/** The rows themselves, as high as the part that is [WholeRows.shown] while they rest. */
+@Composable
+private fun WholeRowList(
+    scroll: ScrollState,
+    fling: FlingBehavior,
+    gap: Dp,
+    room: Int,
+    rows: () -> WholeRows,
+    onRows: (WholeRows) -> Unit,
+    content: @Composable () -> Unit,
+) {
+  Layout(content, Modifier.fillMaxWidth().clipToBounds().layout { list, limits ->
+    val placed = list.measure(limits)
+    val rests = !scroll.isScrollInProgress && rows().rests(scroll.value)
+    layout(placed.width, if (rests) minOf(rows().shown(scroll.value), placed.height) else placed.height) { placed.place(0, 0) }
+  }.verticalScroll(scroll, flingBehavior = fling)) { parts, limits ->
+    val placed = parts.map { it.measure(limits.copy(minHeight = 0)) }
+    val now = WholeRows(placed.map { it.height }, gap.roundToPx(), room)
+    onRows(now)
+    layout(limits.maxWidth, now.contentHeight) {
+      var top = 0
+      placed.forEach { it.place(0, top); top += it.height + now.gap }
+    }
+  }
+}
+
+/** "1 more below". The word in the heading ("7 more") would lead to the settings, not to the rows. */
+@Composable
+private fun MoreBelow(count: Int, onMore: () -> Unit) {
+  Text("$count more below", color = ApprovedHomePalette.Secondary, fontSize = 18.sp, lineHeight = 24.sp, maxLines = 1,
+      overflow = TextOverflow.Ellipsis, modifier = Modifier.tvFocusableRow(onClick = onMore))
 }
 
 /** The [usual] run-out, then on to the next row's edge in the direction of the whole movement. */

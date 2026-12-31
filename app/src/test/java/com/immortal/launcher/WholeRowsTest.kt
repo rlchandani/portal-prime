@@ -8,6 +8,7 @@ package com.immortal.launcher
 
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -67,6 +68,28 @@ class WholeRowsTest {
     val last = WholeRows(listOf(28, 100), 12, 61)
     assertEquals(40, last.settle(from = 0, offset = 5))
     assertEquals(140 - 61, last.settle(from = 40, offset = 50))
+  }
+
+  @Test fun itCountsTheRowsBelowTheVisiblePartUntilTheEnd() {
+    val list = rows(1.3f, withLine, 1, 2, 1) // tops 0, 40, 108
+    assertEquals(listOf(2, 1, 0), listOf(0, 40, 108).map(list::below))
+    assertEquals("both are there", 0, rows(1.3f, withoutLine, 1, 1).below(0))
+    assertEquals(1, rows(1.3f, withoutLine, 1, 1, 1).below(0))
+    assertEquals("the end of the last one is still to come, but no other row", 0, WholeRows(listOf(100), 12, 61).below(0))
+    assertEquals(0, WholeRows(emptyList(), 12, 61).below(0))
+  }
+
+  /** The source line is 19 high at 1.3 with what is above it. */
+  @Test fun aHeadlineHigherThanTheCardGivesUpItsSourceThenItsSecondLine() {
+    val line = row(1, 1.3f)
+    assertEquals(2, NewsRowFit.titleLines(withLine, line))
+    assertFalse("two lines and the source don't fit", NewsRowFit.keepsLineUnder(row(2, 1.3f), 19, withLine))
+    assertTrue("one line and the source do", NewsRowFit.keepsLineUnder(line, 19, withLine))
+    assertTrue("nor is it lost where there is room", NewsRowFit.keepsLineUnder(row(2, 1.3f), 19, withoutLine))
+    assertTrue("nor with usual text", NewsRowFit.keepsLineUnder(row(2, 1f), 15, withLine))
+    assertEquals("lower still: one whole line", 1, NewsRowFit.titleLines(2 * line - 1, line))
+    assertEquals("never none", 1, NewsRowFit.titleLines(line - 1, line))
+    assertEquals("a high card keeps two", 2, NewsRowFit.titleLines(400, line))
   }
 
   /** Every list of up to four headlines with one or two lines, both text sizes, with and without the time, two cards. */
