@@ -37,6 +37,21 @@ class LampOffTimerTest {
     CallInProgress.follow(CallState())
   }
 
+  /** A critical alert moves cards and messages aside; here there are none, and no windows to draw them in. */
+  private fun withoutCards(check: () -> Unit) {
+    val cards = ScreenOwner.cards
+    val messages = CriticalTakeover.messages
+    ScreenOwner.cards = emptyList()
+    CriticalTakeover.messages = { object : CriticalTakeover.Messages {
+      override fun stepAside() = Unit
+      override fun stepBack() = Unit
+    } }
+    try { check() } finally {
+      ScreenOwner.cards = cards
+      CriticalTakeover.messages = messages
+    }
+  }
+
   /** Lets [ms] go by as the lamp does: it looks again exactly when it said it would. */
   private fun pass(ms: Long) {
     val end = now + ms
@@ -281,9 +296,11 @@ class LampOffTimerTest {
     WakeLightState.started(20, chime = false)
     assertTrue("sunrise", comesFirst())
     WakeLightState.ended()
-    CriticalTakeover.set(null, true)
-    assertTrue("alert", comesFirst())
-    CriticalTakeover.set(null, false)
+    withoutCards {
+      CriticalTakeover.set(null, true)
+      assertTrue("alert", comesFirst())
+      CriticalTakeover.set(null, false)
+    }
     RoutineScreenState.running = true
     assertTrue("routine", comesFirst())
     RoutineScreenState.running = false
