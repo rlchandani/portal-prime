@@ -9,8 +9,10 @@ package com.immortal.launcher
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
@@ -24,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.Layout
@@ -31,6 +34,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -83,31 +87,45 @@ internal fun WholeRowColumn(gap: Dp, content: @Composable (room: Int) -> Unit) {
     // Other headlines have other heights: what rested on a row's edge may now be in the middle of one.
     LaunchedEffect(rows) {
       if (!scroll.isScrollInProgress && !rows.rests(scroll.value)) scroll.scrollTo(rows.settle(scroll.value, scroll.value))
-      fling.rested = scroll.value
     }
     val below by remember(scroll) {
       derivedStateOf { if (scroll.isScrollInProgress || !rows.rests(scroll.value)) 0 else rows.below(scroll.value) }
     }
     val scope = rememberCoroutineScope()
+    // The focus of a remote and a screen reader scroll without a fling, and rows can change during one.
+    LaunchedEffect(scroll) {
+      snapshotFlow { Triple(rows, scroll.value, scroll.isScrollInProgress) }.collect { (now, at, moving) ->
+        if (!moving && !now.rests(at)) {
+          delay(FLING_STARTS_MS)
+          // In a job of its own: a finger that takes over ends the movement, not this watch.
+          if (!scroll.isScrollInProgress) scope.launch { scroll.animateScrollTo(rows.settle(fling.rested, scroll.value)) }.join()
+        }
+        if (!scroll.isScrollInProgress && rows.rests(scroll.value)) fling.rested = scroll.value
+      }
+    }
+    // The whole card moves the list, also the space under the last whole row and "1 more below".
+    val whole = Modifier.scrollable(scroll, Orientation.Vertical, reverseDirection = true, flingBehavior = fling)
     Layout({
       WholeRowList(scroll, fling, gap, room, { rows }, { rows = it }) { content(room) }
       if (below > 0) MoreBelow(below) {
         scope.launch {
           scroll.animateScrollTo(rows.settle(scroll.value, scroll.value + 1))
-          fling.rested = scroll.value
         }
       }
-    }) { parts, limits ->
+    }, whole) { parts, limits ->
       val list = parts.first().measure(limits.copy(minHeight = 0))
       val top = list.height + (gap / 2).roundToPx()
       val more = parts.getOrNull(1)?.measure(limits.copy(minHeight = 0))?.takeIf { top + it.height <= room }
-      layout(list.width, if (more == null) list.height else top + more.height) {
+      layout(list.width, if (rows.contentHeight > room) room else list.height) {
         list.place(0, 0)
         more?.place(0, top)
       }
     }
   }
 }
+
+/** Between the finger leaving and the fling the list stands still for a moment; moving it then would end the fling. */
+private const val FLING_STARTS_MS = 100L
 
 /** The rows themselves, as high as the part that is [WholeRows.shown] while they rest. */
 @Composable

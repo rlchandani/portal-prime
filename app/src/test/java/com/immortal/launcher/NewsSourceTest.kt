@@ -119,7 +119,7 @@ class NewsSourceTest {
     listOf(plain, learned).forEach { card ->
       assertTrue("val sourceTime = rememberNewsSourceTime()" in card)
       assertTrue("newsLists(feeds, news, named)" in card)
-      assertTrue(", sourceTime) { openArticle(" in card)
+      assertTrue(", sourceTime, room) { openArticle(" in card)
     }
     assertTrue("rows.take(maxRows)" in plain)
     assertTrue("learned.orEmpty(), maxRows)" in learned)
@@ -127,8 +127,8 @@ class NewsSourceTest {
 
   @Test fun aRowDrawsItsSourceAndAgeWhenItIsGivenTheTime() {
     val row = body("NewsSource.kt", "NewsHeadlineRow")
-    assertTrue("Off: the title alone", "NewsSourceLine(" !in row.substringBefore("return"))
-    assertTrue("On: the line under it", "NewsSourceLine(headline, time)" in row.substringAfter("return", ""))
+    assertTrue("Off: the title alone, on: the line under it", "if (time != null) NewsSourceLine(headline, time)" in row)
+    assertEquals("Nowhere else", 1, row.split("NewsSourceLine(").size - 1)
     val line = body("NewsSource.kt", "NewsSourceLine")
     assertTrue("NewsSource.age(headline, time.value)" in line)
     assertTrue("if (source != null) Text(source," in line)
