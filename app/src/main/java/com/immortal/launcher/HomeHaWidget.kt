@@ -111,7 +111,7 @@ internal fun ImmortalHaWidget(modifier: Modifier = Modifier, maxTileRows: Int = 
       override fun rules() = readRules(ControlCenterConfig.load(context))
       override fun now() = SystemClock.uptimeMillis()
       override fun known(id: String) = ControlCenter.state(context.applicationContext).value.sceneMembers[id]
-      override suspend fun look(ids: List<String>) = link.read(ids)
+      override suspend fun look(ids: List<String>) = link.look(ids)
       override fun start(work: suspend () -> Unit) = scope.launch { work() }
       override fun tap(id: String, to: HaAim?) { scope.launch { tiles.tap(id, to) } }
       override fun refuse(id: String, kids: Boolean) { scope.launch { tiles.refuse(id, kids) } }
@@ -239,6 +239,10 @@ internal class HaCardLink(
     val worker = currentCoroutineContext()
     HaClient.fetchStates(context, ids, checkCancelled = { worker.ensureActive() })
   }
+
+  /** What must be known before a tap can be judged: in one request, or a few at a time where Home Assistant refuses that one. */
+  suspend fun look(ids: List<String>): List<HaClient.EntityState> =
+      withContext(io) { HaDashboardApi.fetchMembers(context, ids) } ?: read(ids)
 
   override suspend fun runScene(id: String): HaReply = call(id, "turn_on")
 

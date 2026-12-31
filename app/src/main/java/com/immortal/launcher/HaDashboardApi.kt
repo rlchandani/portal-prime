@@ -99,6 +99,9 @@ object HaDashboardApi {
   /** The scenes alone, for the same installs. */
   private const val LEGACY_SCENES_TEMPLATE = "{$SCENES_JSON}"
 
+  /** Only such ids are put into a template. */
+  private val ENTITY_ID = Regex("[a-z0-9_]+\\.[a-z0-9_]+")
+
   private const val TAG = "HaDashboardApi"
   private const val HTTP_BAD_REQUEST = 400
   /** The rooms are already here and wait for this one, so it gets less time than other requests. */
@@ -112,6 +115,21 @@ object HaDashboardApi {
     val rich = template(context, HOUSE_TEMPLATE)
     if (rich.code != HTTP_BAD_REQUEST) return HaResult.of(rich) { HaDashboardParse.house(it) }
     return fetchLegacyHouse(context)
+  }
+
+  /**
+   * What [ids] are and what is inside the groups and scenes among them, in ONE request however many they are; what Home
+   * Assistant doesn't have is left out, and everything when it doesn't answer. Null when it refuses the template (an
+   * older one, or a token that may not use it). Blocking.
+   */
+  internal fun fetchMembers(context: Context, ids: List<String>): List<HaClient.EntityState>? {
+    val asked = ids.filter(ENTITY_ID::matches)
+    if (asked.isEmpty() || !HaConfig.isConfigured(context)) return emptyList()
+    val next = asked.joinToString(",", "[", "]") { "\"$it\"" }
+    // The space: "{{" would start an expression.
+    val answer = template(context, "{% set ns = namespace(next=$next,all=[],found=[],page=[]) %}{ $MEMBERS_JSON}")
+    if (answer.code == Http.NO_RESPONSE) return emptyList()
+    return answer.value?.takeIf { answer.ok }?.let(HaDashboardParse::memberStates)
   }
 
   private fun fetchLegacyHouse(context: Context): HaResult<House> {

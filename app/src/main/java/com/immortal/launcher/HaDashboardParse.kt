@@ -32,6 +32,10 @@ internal object HaDashboardParse {
   fun sceneList(body: String): List<HaDashboardApi.Scene>? =
       runCatching { JSONObject(body).optJSONArray("scenes") }.getOrNull()?.let(::scenes)
 
+  /** The members-only template's `{"members":[…]}` as Home's card has its tiles. Null when the body isn't that shape. */
+  fun memberStates(body: String): List<HaClient.EntityState>? =
+      runCatching { JSONObject(body).optJSONArray("members") }.getOrNull()?.let(::objects)?.map(HaClient::parseState)
+
   private fun area(o: JSONObject): HaDashboardApi.Area {
     val details = details(o.optJSONArray("entities"))
     val id = o.optString("id")
