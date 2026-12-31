@@ -38,6 +38,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -286,14 +287,17 @@ private fun LampPreview(
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(toolsLampColor(state))) {
                 if (controls) {
+                    val room = (maxHeight - 64.dp).coerceAtLeast(68.dp)
+                    // Without "Off in" the panel stays as it was.
+                    val fit = if (offIn == null) LampPanelFit.ROOMY else LampPanelFit.of(room.value, LocalDensity.current.fontScale)
                     Surface(color = palette.surface, shape = RoundedCornerShape(24.dp),
                         border = BorderStroke(1.dp, palette.divider),
                         modifier = Modifier.align(Alignment.BottomEnd).padding(horizontal = 40.dp, vertical = 32.dp)
                             .widthIn(max = 560.dp).fillMaxWidth()
-                            .heightIn(max = (maxHeight - 64.dp).coerceAtLeast(68.dp))) {
-                        Column(Modifier.verticalScroll(rememberScrollState()).padding(32.dp),
-                            verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                            ToolsLampSliders(state, onChange, onChangeFinished, onEdit = { editor = it })
+                            .heightIn(max = room)) {
+                        Column(Modifier.verticalScroll(rememberScrollState()).padding(fit.padding.dp),
+                            verticalArrangement = Arrangement.spacedBy(fit.gap.dp)) {
+                            ToolsLampSliders(state, onChange, onChangeFinished, onEdit = { editor = it }, inTwoRows = fit.sliderInTwoRows)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 ToolsButton(if (state.red) "Red light: On" else "Red light: Off",
@@ -303,7 +307,7 @@ private fun LampPreview(
                                     }) { onChange(state.copy(red = !state.red)); onChangeFinished() }
                                 ToolsButton("Sleep") { if (ScreenControl.sleep(context)) onSlept() }
                             }
-                            if (offIn != null) LampOffRow(offIn, onOffIn)
+                            if (offIn != null) LampOffRow(offIn, fit.inner, onOffIn)
                         }
                     }
                 }
@@ -323,8 +327,8 @@ private fun LampPreview(
 /** Short choices, so four fit beside each other; they wrap where the panel is narrower or the text larger. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LampOffRow(minutes: Int, onChoose: (Int) -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun LampOffRow(minutes: Int, gap: Int, onChoose: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap.dp)) {
         ToolsText("Off in", secondary = true)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             LampOffTimer.CHOICES.forEach { choice ->

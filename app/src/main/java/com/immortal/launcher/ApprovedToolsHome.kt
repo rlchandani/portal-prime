@@ -391,11 +391,13 @@ internal fun ToolsLampContent() {
 internal fun ToolsLampSliders(
     state: ApprovedLampState, onChange: (ApprovedLampState) -> Unit, onChangeFinished: () -> Unit,
     onEdit: (ApprovedLampControl) -> Unit,
+    /** The name and the number beside each other, where height is short ([LampPanelFit]). */
+    inTwoRows: Boolean = false,
 ) {
-    ToolsLampSlider(ApprovedLampControl.BRIGHTNESS, state.brightness,
+    ToolsLampSlider(ApprovedLampControl.BRIGHTNESS, state.brightness, inTwoRows,
         onEdit = { onEdit(ApprovedLampControl.BRIGHTNESS) },
         onChange = { onChange(state.copy(brightness = it)) }, onChangeFinished = onChangeFinished)
-    if (!state.red) ToolsLampSlider(ApprovedLampControl.WARMTH, state.warmth,
+    if (!state.red) ToolsLampSlider(ApprovedLampControl.WARMTH, state.warmth, inTwoRows,
         onEdit = { onEdit(ApprovedLampControl.WARMTH) },
         onChange = { onChange(state.copy(warmth = it)) }, onChangeFinished = onChangeFinished)
 }
@@ -403,18 +405,22 @@ internal fun ToolsLampSliders(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ToolsLampSlider(
-    control: ApprovedLampControl, value: Float, onEdit: () -> Unit, onChange: (Float) -> Unit,
+    control: ApprovedLampControl, value: Float, inTwoRows: Boolean, onEdit: () -> Unit, onChange: (Float) -> Unit,
     onChangeFinished: () -> Unit,
 ) {
     val palette = LocalApprovedPalette.current
     val range = control.min / 100f..1f
     FinishLampChangeOnLeave(onChangeFinished)
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ToolsText(control.title, secondary = true)
-        ToolsButton("${(value * 100).roundToInt()}%", modifier = Modifier.fillMaxWidth()
-            .semantics {
-                contentDescription = "Set ${control.title.lowercase()}, ${(value * 100).roundToInt()} percent"
-            }, onClick = onEdit)
+    val percent = (value * 100).roundToInt()
+    val number = Modifier.semantics { contentDescription = "Set ${control.title.lowercase()}, $percent percent" }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (inTwoRows) 0.dp else 12.dp)) {
+        if (inTwoRows) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            ToolsText(control.title, secondary = true, modifier = Modifier.weight(1f))
+            ToolsButton("$percent%", modifier = number, onClick = onEdit)
+        } else {
+            ToolsText(control.title, secondary = true)
+            ToolsButton("$percent%", modifier = Modifier.fillMaxWidth().then(number), onClick = onEdit)
+        }
         Slider(value = value, onValueChange = onChange, onValueChangeFinished = onChangeFinished, valueRange = range,
             modifier = Modifier.fillMaxWidth().height(68.dp).semantics { contentDescription = control.title },
             thumb = { Box(Modifier.size(16.dp).background(palette.accent, CircleShape)) },
