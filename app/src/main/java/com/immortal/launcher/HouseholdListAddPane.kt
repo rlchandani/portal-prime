@@ -42,13 +42,15 @@ internal fun rememberHouseholdDraft(): MutableState<String> = rememberSaveable {
 
 /**
  * Left pane of the sheet: the large "Add an item" field (Portal on-screen keyboard), suggestions
- * while typing, "Used before" one-tap chips and the "Shared with" device list.
+ * while typing, "Used before" one-tap chips and the "Shared with" device list. [onAllBefore] opens the page with all
+ * that was used before; null while that is switched off.
  */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun HouseholdAddPane(view: HouseholdListView, toast: HouseholdListToast, typed: MutableState<String>, typing: Boolean,
                               onTyping: (Boolean) -> Unit, modifier: Modifier = Modifier,
-                              compact: Boolean = false, sharedWith: Boolean = true) {
+                              compact: Boolean = false, sharedWith: Boolean = true,
+                              onAllBefore: (() -> Unit)? = null) {
   val context = LocalContext.current
   val palette = LocalApprovedPalette.current
   var draft by typed
@@ -85,7 +87,11 @@ internal fun HouseholdAddPane(view: HouseholdListView, toast: HouseholdListToast
     val used = remember(view.list) { HouseholdListOps.usedBefore(view.list, limit = 6) }
     if (used.isNotEmpty()) {
       Spacer(Modifier.height(if (compact) 28.dp else 44.dp))
-      Text("Used before", color = palette.secondary, fontSize = 20.sp, lineHeight = 26.sp)
+      if (onAllBefore == null) Text("Used before", color = palette.secondary, fontSize = 20.sp, lineHeight = 26.sp)
+      else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Used before", color = palette.secondary, fontSize = 20.sp, lineHeight = 26.sp, modifier = Modifier.weight(1f))
+        ApprovedHomeTextButton("All", Modifier.heightIn(min = 64.dp), onClick = onAllBefore)
+      }
       Spacer(Modifier.height(16.dp))
       ChipFlow(used) { submit(it) }
     }

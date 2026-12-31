@@ -135,6 +135,9 @@ internal fun HouseholdListSheet(startInSettings: Boolean, onClose: () -> Unit) {
   val toast = remember { HouseholdListToast() }
   val typed = rememberHouseholdDraft()
   val place = rememberHouseholdListPlace(startInSettings)
+  val before = rememberHouseholdListBefore()
+  val onAllBefore: (() -> Unit)? =
+      if (remember { HouseholdListBeforeConfig.load(context).enabled }) { { before.show() } } else null
   var typing by remember { mutableStateOf(false) }
   LaunchedEffect(Unit) {
     HouseholdListStore.pendingMigrationDialog(context)?.let {
@@ -162,18 +165,22 @@ internal fun HouseholdListSheet(startInSettings: Boolean, onClose: () -> Unit) {
         .then(sheetInset)) {
       if (place.settings) {
         HouseholdListSettingsPanel(view, onBack = { place.settings = false }, onClose = onClose)
+      } else if (onAllBefore != null && before.open) {
+        HouseholdListBeforePage(view, toast, before)
       } else if (layoutClass.compact) {
         CompactSheetHeader(view, onSettings = { place.settings = true }, onClose = onClose)
         SheetBanner(view)
         if (view.status.kind == HouseholdListSyncStatus.Kind.FIRST) FirstSyncBody(view)
         else CompactSheetBody(view, toast, typed, typing, layoutClass.compactPortrait, onTyping = { typing = it },
-            onOpenItem = { place.open(ListDialog.Item(it)) }, onClearDone = { place.open(ListDialog.ClearDone) })
+            onOpenItem = { place.open(ListDialog.Item(it)) }, onClearDone = { place.open(ListDialog.ClearDone) },
+            onAllBefore = onAllBefore)
       } else {
         SheetHeader(view, onSettings = { place.settings = true }, onClose = onClose)
         SheetBanner(view)
         if (view.status.kind == HouseholdListSyncStatus.Kind.FIRST) FirstSyncBody(view)
         else Row(Modifier.fillMaxSize().padding(top = 28.dp), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
-          HouseholdAddPane(view, toast, typed, typing, onTyping = { typing = it }, modifier = Modifier.width(540.dp).fillMaxHeight())
+          HouseholdAddPane(view, toast, typed, typing, onTyping = { typing = it }, modifier = Modifier.width(540.dp).fillMaxHeight(),
+              onAllBefore = onAllBefore)
           HouseholdListColumns(view, toast, singleColumn = typing, onOpenItem = { place.open(ListDialog.Item(it)) },
               onClearDone = { place.open(ListDialog.ClearDone) }, modifier = Modifier.weight(1f).fillMaxHeight())
         }
@@ -213,18 +220,19 @@ private fun SheetHeader(view: HouseholdListView, onSettings: () -> Unit, onClose
 @Composable
 private fun ColumnScope.CompactSheetBody(view: HouseholdListView, toast: HouseholdListToast, typed: MutableState<String>,
                                          typing: Boolean, portrait: Boolean, onTyping: (Boolean) -> Unit,
-                                         onOpenItem: (String) -> Unit, onClearDone: () -> Unit) {
+                                         onOpenItem: (String) -> Unit, onClearDone: () -> Unit, onAllBefore: (() -> Unit)?) {
   if (portrait) {
     Column(Modifier.fillMaxWidth().weight(1f).padding(top = 20.dp)) {
       HouseholdAddPane(view, toast, typed, typing, onTyping = onTyping, modifier = Modifier.fillMaxWidth(),
-          compact = true, sharedWith = false)
+          compact = true, sharedWith = false, onAllBefore = onAllBefore)
       HouseholdListColumns(view, toast, singleColumn = true, onOpenItem = onOpenItem, onClearDone = onClearDone,
           modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 24.dp), footer = { HouseholdSharedWith(view) })
     }
   } else {
     Row(Modifier.fillMaxWidth().weight(1f).padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
       HouseholdAddPane(view, toast, typed, typing, onTyping = onTyping, compact = true,
-          modifier = Modifier.width(COMPACT_ADD_PANE_W).fillMaxHeight().verticalScroll(rememberScrollState()))
+          modifier = Modifier.width(COMPACT_ADD_PANE_W).fillMaxHeight().verticalScroll(rememberScrollState()),
+          onAllBefore = onAllBefore)
       HouseholdListColumns(view, toast, singleColumn = true, onOpenItem = onOpenItem, onClearDone = onClearDone,
           modifier = Modifier.weight(1f).fillMaxHeight())
     }

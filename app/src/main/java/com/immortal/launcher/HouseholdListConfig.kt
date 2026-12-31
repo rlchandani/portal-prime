@@ -13,7 +13,7 @@ import android.content.Context
  * only through [HouseholdListSettings.domain]'s specs once the integrator registers it.
  */
 object HouseholdListConfig {
-  private const val PREFS = "immortal_household_list_display"
+  internal const val PREFS = "immortal_household_list_display"
 
   data class Settings(
       /** Device name and time under each item in the full list. */

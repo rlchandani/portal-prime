@@ -164,6 +164,33 @@ class TurnedPagesTest {
     fromCard.turned { assertFalse("back on the list, although it was opened in the settings", it.settings) }
   }
 
+  @Test fun whatWasChosenFromUsedBeforeIsStillChosen() {
+    fun entry(name: String) = HouseholdListBefore.Entry(name, HouseholdListText.norm(name))
+    val entries = listOf(entry("Milk"), entry("salt, coarse"), entry("Eggs"))
+    val page = Page { rememberHouseholdListBefore() }
+    page.openedAnew {
+      assertFalse(it.open)
+      it.show()
+      assertEquals(emptyList<String>(), it.chosen(entries))
+      it.toggle("eggs")
+      it.toggle("milk")
+      it.toggle("salt, coarse")
+      it.toggle("milk")
+    }
+    page.turned {
+      assertTrue(it.open)
+      assertEquals("in the page's order", listOf("salt, coarse", "Eggs"), it.chosen(entries))
+      assertEquals("on the list meanwhile", listOf("Eggs"), it.chosen(listOf(entry("Eggs"))))
+      it.close()
+    }
+    page.turned {
+      assertFalse(it.open)
+      it.show()
+      assertEquals("chosen anew each time", emptyList<String>(), it.chosen(entries))
+    }
+    page.openedAnew { assertFalse("a new sheet starts on the list", it.open) }
+  }
+
   /** "Clear done" is asked again; the one-time migration window is marked as seen when it opens. */
   @Test fun aQuestionClosesWhenTurned() {
     val list = Page { rememberHouseholdListPlace(startInSettings = false) }
@@ -221,6 +248,7 @@ class TurnedPagesTest {
     assertTrue("rememberHouseholdDraft()" in sheet.substringAfter("fun HouseholdListSheet(").substringBefore("\n}\n"))
     assertTrue("val place = rememberHouseholdListPlace(startInSettings)" in sheet.substringAfter("fun HouseholdListSheet(").substringBefore("\n}\n"))
     assertTrue("place.dialogOver(view.list)?.let" in sheet)
+    assertTrue("val before = rememberHouseholdListBefore()" in sheet.substringAfter("fun HouseholdListSheet(").substringBefore("\n}\n"))
     assertFalse("mutableStateOf" in source("HouseholdListDialogs.kt").substringAfter("fun ItemDetails(").substringBefore("\n}\n"))
     assertFalse("mutableStateOf(\"\")" in source("HouseholdListAddPane.kt").substringAfter("fun HouseholdAddPane("))
     assertTrue("val place = rememberStorePlace()" in source("StoreActivity.kt").substringAfter("private fun StoreRoot("))
