@@ -21,10 +21,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,13 +36,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
@@ -69,8 +63,7 @@ internal fun CallMessagePlayScreen(m: CallMessage, onClose: () -> Unit) {
   }
   var playing by remember { mutableStateOf(false) }
   var position by remember { mutableLongStateOf(0L) }
-  var confirmDelete by rememberTapAgain(m.id)
-  var asked by remember(m.id) { mutableStateOf(false) }
+  val ask = rememberDeleteAsk(m.id)
   val layout = currentLayoutClass()
   val edge = if (layout.compact) CallsCompactLayout.edge(layout).dp else 40.dp
   DisposableEffect(player) {
@@ -105,11 +98,11 @@ internal fun CallMessagePlayScreen(m: CallMessage, onClose: () -> Unit) {
           overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
     if (!layout.compact) Box(Modifier.align(Alignment.TopEnd).padding(edge)) { CallGlassChip(CallMessageCopy.STORED, "lock") }
-    val controls = playControls(m, playing, position, confirmDelete, asked,
+    val controls = playControls(m, playing, position, ask,
         onPlay = { player?.let { if (it.isPlaying) it.pause() else { if (it.playbackState == Player.STATE_ENDED) it.seekTo(0); it.play() } } },
         onReply = { onClose(); CallMessages.compose(context, CallContact(m.fromId, m.fromName)) },
         onCall = { onClose(); Calling.dialFromTap(context, m.fromId, CallKind.CALL, video = true) },
-        onDelete = { if (confirmDelete) { CallMessageStore.delete(context, m.id); onClose() } else { confirmDelete = true; asked = true } })
+        onDelete = { CallMessageStore.delete(context, m.id); onClose() })
     val bar = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(edge)
         .background(CallColors.Controls, RoundedCornerShape(48.dp)).padding(horizontal = 32.dp, vertical = 24.dp)
     if (layout.compactPortrait) Column(bar, verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -124,7 +117,7 @@ internal fun CallMessagePlayScreen(m: CallMessage, onClose: () -> Unit) {
 
 private class PlayControls(val progress: @Composable RowScope.() -> Unit, val actions: @Composable RowScope.() -> Unit)
 
-private fun playControls(m: CallMessage, playing: Boolean, position: Long, confirmDelete: Boolean, asked: Boolean,
+private fun playControls(m: CallMessage, playing: Boolean, position: Long, ask: DeleteAsk,
                          onPlay: () -> Unit, onReply: () -> Unit, onCall: () -> Unit, onDelete: () -> Unit) = PlayControls(
     progress = {
       Box(Modifier.size(100.dp).background(Color.White, CircleShape).callClick(if (playing) "Pause" else "Play", true, onPlay),
@@ -140,32 +133,8 @@ private fun playControls(m: CallMessage, playing: Boolean, position: Long, confi
       if (CallMessages.canSend(CallContact(m.fromId, m.fromName)))
         CallPill("Reply", onReply, icon = "msg", style = CallButtonStyle.GLASS, size = CallButtonSize.SM)
       CallPill("Call ${m.fromName.substringBefore(' ')}", onCall, icon = "video", style = CallButtonStyle.OK, size = CallButtonSize.SM)
-      val steady = if (deleteKeepsAskWidth(asked, currentLayoutClass())) Modifier.widthIn(min = deleteAskWidth()) else Modifier
-      CallPill(if (confirmDelete) TAP_TO_DELETE else "Delete", onDelete, steady, icon = "trash",
-          style = if (confirmDelete) CallButtonStyle.BAD else CallButtonStyle.GLASS, size = CallButtonSize.SM)
+      CallDeletePill(ask, calm = CallButtonStyle.GLASS, onDelete = onDelete)
     },
 )
 
-/**
- * Whether "Delete" is as wide as its question. Once it has asked it stays so until the screen closes: shrinking when the
- * question times out would slide "Call" under a finger aiming at it. Upright there is no room to grow into, so always.
- */
-internal fun deleteKeepsAskWidth(asked: Boolean, layout: LayoutClass): Boolean = asked || layout.compactPortrait
-
-/** How wide the small [CallPill] is when it asks [TAP_TO_DELETE], at the current text size. */
-@Composable
-private fun deleteAskWidth(): Dp {
-  val size = CallButtonSize.SM
-  val measurer = rememberTextMeasurer()
-  val density = LocalDensity.current
-  val style = LocalTextStyle.current.merge(TextStyle(fontSize = size.text, fontWeight = FontWeight.SemiBold))
-  return remember(measurer, density, style) {
-    val text = measurer.measure(TAP_TO_DELETE, style, maxLines = 1).size.width
-    with(density) { text.toDp() } + size.padding * 2 + size.icon + PILL_ICON_GAP
-  }
-}
-
 private const val POSITION_MS = 250L
-private const val TAP_TO_DELETE = "Tap to delete"
-/** Between icon and words in [CallPill]. */
-private val PILL_ICON_GAP = 14.dp

@@ -12,7 +12,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 
-/** What "Delete" on one video message, or "Delete all", is doing. Kept by the screen, so turning the Portal doesn't forget it. */
+/** What "Delete" on a video message is doing. Kept by the screen, so turning the Portal doesn't forget it. */
 @Stable
 internal class DeleteAsk(private val question: MutableState<Boolean>, private val tapped: MutableState<Boolean>) {
   val asks: Boolean get() = question.value
@@ -26,11 +26,8 @@ internal class DeleteAsk(private val question: MutableState<Boolean>, private va
 
   /** The first tap asks, the second does it. */
   fun tap(delete: () -> Unit) {
-    if (asks) { question.value = false; delete() } else { question.value = true; tapped.value = true }
+    if (asks) delete() else { question.value = true; tapped.value = true }
   }
-
-  /** The page was left: the next tap asks again. */
-  fun forget() { question.value = false }
 }
 
 /** The question goes away by itself, or with another message ([about]); see [rememberTapAgain]. [wait] is for tests. */

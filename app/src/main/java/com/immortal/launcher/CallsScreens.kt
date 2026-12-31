@@ -272,9 +272,12 @@ internal data class CallDays(val groups: List<CallDayGroup>, val zoneId: String)
   }
 }
 
+/** As long as a "tap again" question stands. */
+internal suspend fun waitTapAgain() = delay(TAP_AGAIN_MS)
+
 /** Whether a button asks to be tapped again. After [wait], or when [about] changes, it no longer does. */
 @Composable
-internal fun rememberTapAgain(about: Any?, wait: suspend () -> Unit = { delay(TAP_AGAIN_MS) }): MutableState<Boolean> {
+internal fun rememberTapAgain(about: Any?, wait: suspend () -> Unit = { waitTapAgain() }): MutableState<Boolean> {
   val asks = remember(about) { mutableStateOf(false) }
   LaunchedEffect(asks, asks.value) {
     if (asks.value) {

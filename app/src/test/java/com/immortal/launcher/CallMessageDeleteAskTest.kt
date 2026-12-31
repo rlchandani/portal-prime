@@ -6,35 +6,79 @@
  */
 package com.immortal.launcher
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * "Tap to delete" must not wait for ever: minutes later one touch would delete. That [rememberTapAgain] itself goes back is
- * tested in [CallsRecentDayTest]; the two screens need a real window, so here only that they ask through it.
+ * "Tap to delete" must not wait for ever: minutes later one touch would delete. And once it has asked, the button keeps its
+ * width, or "Watch" and "Call" would slide to where the finger is.
  */
 class CallMessageDeleteAskTest {
-  @Test fun bothMessageScreensAskOnlyForAWhile() {
-    val asking = Regex("""var (\w+) by rememberTapAgain\(""")
-    val label = Regex("""if \((\w+)\) (?:"Tap to delete"|TAP_TO_DELETE) else "Delete"""")
-    val found = File("src/main/java/com/immortal/launcher").listFiles { f -> f.name.startsWith("CallMessage") }!!
-        .mapNotNull { f -> f.readText().let { text -> label.find(text)?.let { Triple(f.name, it.groupValues[1], asking.find(text)?.groupValues?.get(1)) } } }
-        .sortedBy { it.first }
-    assertEquals(listOf(Triple("CallMessageListScreen.kt", "confirm", "confirm"),
-        Triple("CallMessagePlayScreen.kt", "confirmDelete", "confirmDelete")), found)
+  private var message by mutableStateOf("one")
+  private var time = CompletableDeferred<Unit>()
+  private var deleted = 0
+  private lateinit var ask: DeleteAsk
+
+  private fun screen(test: suspend (suspend () -> Unit) -> Unit) =
+      HomeComposition().run({ ask = rememberDeleteAsk(message) { time.await() } }) { settle -> settle(); test(settle) }
+
+  private fun tap() = ask.tap { deleted++ }
+
+  @Test fun theFirstTapAsksAndTheSecondDeletes() = screen { settle ->
+    tap()
+    settle()
+    assertEquals(true to 0, ask.asks to deleted)
+    tap()
+    assertEquals(1, deleted)
   }
 
-  /** Shrinking when the question times out would put "Call" where the finger is. */
-  @Test fun onceAskedDeleteNeverShrinksAgain() {
-    for (layout in LayoutClass.values()) assertTrue("$layout", deleteKeepsAskWidth(asked = true, layout = layout))
+  @Test fun whenTheTimeIsOverItAsksAnewButKeepsItsWidth() = screen { settle ->
+    tap()
+    settle()
+    time.complete(Unit)
+    settle()
+    assertFalse("the time is over", ask.asks)
+    assertEquals(TAP_TO_DELETE, ask.roomFor(LayoutClass.LARGE))
+    assertEquals(TAP_TO_DELETE, ask.roomFor(LayoutClass.COMPACT_LANDSCAPE))
+    time = CompletableDeferred()
+    tap()
+    assertEquals("asks again first", 0, deleted)
   }
 
-  @Test fun beforeTheFirstTapOnlyTheUprightMiniIsWider() {
-    assertFalse(deleteKeepsAskWidth(asked = false, layout = LayoutClass.LARGE))
-    assertFalse(deleteKeepsAskWidth(asked = false, layout = LayoutClass.COMPACT_LANDSCAPE))
-    assertTrue(deleteKeepsAskWidth(asked = false, layout = LayoutClass.COMPACT_PORTRAIT))
+  /** After a delete the next message is there at once, with the finger still on the button. */
+  @Test fun theNextMessageIsNotAskedAboutAndNothingMoves() = screen { settle ->
+    tap()
+    settle()
+    message = "two"
+    settle()
+    assertFalse(ask.asks)
+    assertEquals(TAP_TO_DELETE, ask.roomFor(LayoutClass.LARGE))
   }
+
+  @Test fun beforeTheFirstTapOnlyTheUprightMiniKeepsRoom() = screen {
+    assertNull(ask.roomFor(LayoutClass.LARGE))
+    assertNull(ask.roomFor(LayoutClass.COMPACT_LANDSCAPE))
+    assertEquals(TAP_TO_DELETE, ask.roomFor(LayoutClass.COMPACT_PORTRAIT))
+  }
+
+  /** These need a real window, so only that they use it: both screens the shared button, and that button the room. */
+  @Test fun bothMessageScreensUseTheSharedButton() {
+    for (name in listOf("CallMessageListScreen.kt", "CallMessagePlayScreen.kt")) {
+      val text = source(name)
+      assertTrue(name, "rememberDeleteAsk(" in text && "CallDeletePill(ask," in text)
+      assertFalse("$name has a Delete of its own", "\"Delete\"" in text)
+    }
+    assertTrue("roomFor = ask.roomFor(currentLayoutClass())" in source("CallDeletePill.kt"))
+    assertTrue("modifier.then(room)" in source("CallingKit.kt"))
+  }
+
+  private fun source(name: String) = File("src/main/java/com/immortal/launcher/$name").readText()
 }
