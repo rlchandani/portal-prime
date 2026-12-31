@@ -78,7 +78,8 @@ internal fun CountdownHomeWidget(modifier: Modifier = Modifier, onEnterEdit: (()
 
 /**
  * The card's lines; null until the first read, so an unread list never says that there are no countdowns. They change
- * with the local day ([tick], at midnight), on each return and with the saved list; nothing runs in between.
+ * with the local day ([tick], at midnight), on each return, with the saved list and with [CountdownSleepsConfig]; nothing
+ * runs in between.
  */
 @Composable
 internal fun rememberCountdownLines(
@@ -88,17 +89,24 @@ internal fun rememberCountdownLines(
     load: suspend () -> List<CountdownConfig.Event> = { withContext(Dispatchers.IO) { CountdownConfig.load(context) } },
 ): List<CountdownCardLine>? {
   var events by remember { mutableStateOf<List<CountdownConfig.Event>?>(null) }
+  var sleeps by remember { mutableStateOf(false) }
   var resumes by remember { mutableIntStateOf(0) }
   var changes by remember { mutableIntStateOf(0) }
   OnResume { resumes++ }
   DisposableEffect(context) {
+    val stopSleeps = CountdownSleepsConfig.observe(context) { changes++ }
     val stop = CountdownConfig.observe(context) { changes++ }
-    onDispose { stop() }
+    onDispose { stop(); stopSleeps() }
   }
-  LaunchedEffect(context, resumes, changes) { events = load() }
+  LaunchedEffect(context, resumes, changes) {
+    val read = load()
+    // The same file as the list, so it is in memory now.
+    sleeps = CountdownSleepsConfig.load(context).enabled
+    events = read
+  }
   // Also on return: with the screen off no tick arrives, and the next one can be a minute away.
   val day = remember(tick, resumes) { WallClockDay.of(nowMs()) }
-  return remember(events, day) { events?.let { CountdownCard.lines(it, day) } }
+  return remember(events, day, sleeps) { events?.let { CountdownCard.lines(it, day, sleeps) } }
 }
 
 /** Portal firmware can under-report enlarged text in density alone; the larger of the two is always enough. */

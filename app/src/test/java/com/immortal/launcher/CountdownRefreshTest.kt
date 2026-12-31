@@ -93,6 +93,35 @@ class CountdownRefreshTest {
     }
   }
 
+  /** Off, the card says what it always said; the switch changes only the words, at once and both ways. */
+  @Test fun theSleepsSwitchChangesTheOpenCardAndOffLeavesTheUsualWords() {
+    val listeners = mutableListOf<SharedPreferences.OnSharedPreferenceChangeListener>()
+    Mockito.doAnswer { call -> listeners.add(call.getArgument(0)); null }.`when`(prefs)
+        .registerOnSharedPreferenceChangeListener(Mockito.any(SharedPreferences.OnSharedPreferenceChangeListener::class.java))
+    fun switch(on: Boolean) {
+      Mockito.`when`(prefs.getBoolean("sleeps", false)).thenReturn(on)
+      listeners.toList().forEach { it.onSharedPreferenceChanged(prefs, "sleeps") }
+    }
+    saved = listOf(event("Party", 15), event("Birthday", 16), event("Trip", 20))
+    val usual = listOf("Party today", "Birthday tomorrow", "Trip in 5 days")
+    card { settle ->
+      settle()
+      assertEquals(usual, said())
+      switch(true)
+      settle()
+      assertEquals(listOf("Party Today", "Birthday 1 sleep", "Trip 5 sleeps"), said())
+      now = at(16, 0, 0)
+      tick = WallClockDay.of(now)
+      settle()
+      assertEquals(listOf("Birthday Today", "Trip 4 sleeps", "Party in 364 days"), said())
+      now = at(15, 23, 59)
+      tick = WallClockDay.of(now)
+      switch(false)
+      settle()
+      assertEquals(usual, said())
+    }
+  }
+
   @Test fun anUnreadListIsNotAnEmptyOne() {
     val answer = CompletableDeferred<Unit>()
     card(answer) { settle ->

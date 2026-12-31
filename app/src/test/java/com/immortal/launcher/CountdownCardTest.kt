@@ -42,6 +42,36 @@ class CountdownCardTest {
     assertEquals("🎉 Our private party", CountdownCard.name(event("Our private party", 6, 16, emoji = "🎉")))
   }
 
+  private fun inSleeps(events: List<CountdownConfig.Event>, on: WallClockDay) =
+      CountdownCard.lines(events, on, sleeps = true).map { it.name to it.phrase }
+
+  @Test fun inSleepsUpToThirtyDaysAndInTheUsualWordsBeyond() {
+    val trip = listOf(event("Trip", 7, 31, 2026))
+    for ((on, words) in listOf(day(2026, 7, 31) to "Today", day(2026, 7, 30) to "1 sleep to go", day(2026, 7, 29) to "2 sleeps to go",
+        day(2026, 7, 1) to "30 sleeps to go", day(2026, 6, 30) to "in 31 days"))
+      assertEquals(listOf("Trip" to words), inSleeps(trip, on))
+    assertEquals("over", emptyList<Pair<String, String>>(), inSleeps(trip, day(2026, 8, 1)))
+  }
+
+  @Test fun theSmallLinesSayTheSleepsShortSoTheNameKeepsItsRoom() {
+    val events = listOf(event("A", 6, 15), event("B", 6, 16), event("C", 6, 20))
+    assertEquals(listOf("A" to "Today", "B" to "1 sleep", "C" to "5 sleeps"), inSleeps(events, day(2026, 6, 15)))
+    assertEquals(listOf("B" to "1 sleep to go", "C" to "5 sleeps"), inSleeps(events.drop(1), day(2026, 6, 15)))
+  }
+
+  @Test fun aPrivateOneInSleepsStillKeepsItsNameToItself() {
+    assertEquals(listOf("Private" to "5 sleeps to go"), inSleeps(listOf(event("Private: Scan", 6, 20, emoji = "🏥")), day(2026, 6, 15)))
+  }
+
+  @Test fun sleepsAreOffUntilSomebodyTurnsThemOn() {
+    val context = PrefsPortal().context
+    assertFalse(CountdownSleepsConfig.load(context).enabled)
+    CountdownSleepsConfig.setEnabled(context, true)
+    assertTrue(CountdownSleepsConfig.load(context).enabled)
+    CountdownSleepsConfig.setEnabled(context, false)
+    assertFalse(CountdownSleepsConfig.load(context).enabled)
+  }
+
   @Test fun theWordsMoveOnWithTheDay() {
     val birthday = listOf(event("Birthday", 6, 16, emoji = "🎂"))
     assertEquals(listOf("🎂 Birthday" to "in 12 days"), said(birthday, day(2026, 6, 4)))
@@ -165,7 +195,7 @@ class CountdownCardTest {
   /** Every slot, down to the turned small Portal's 322 dp column, with normal and enlarged text. */
   @Test fun nothingIsEverCutOff() {
     for ((width, height) in listOf(322f to 229f, 456f to 229f, 322f to 260f, 322f to 560f, 456f to 400f, 456f to 812f, 936f to 400f, 936f to 812f))
-      for (font in listOf(1f, 1.15f, 1.3f)) for (waiting in 0..3) for (phrase in listOf("today", "in 12 days", "in 26000 days")) {
+      for (font in listOf(1f, 1.15f, 1.3f)) for (waiting in 0..3) for (phrase in listOf("today", "in 12 days", "30 sleeps to go", "in 26000 days")) {
         val inner = width - 60f
         val under = height - 114f
         val layout = CountdownCardLayout.of(inner, under, HomeWidgetScale.of(width, height), font, phrase, waiting)

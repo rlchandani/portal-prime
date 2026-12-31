@@ -18,13 +18,31 @@ internal data class CountdownCardLine(val name: String, val phrase: String)
 internal object CountdownCard {
   /** Countdowns under the large one, when there is room. */
   const val MAX_NEXT = 2
+  /** Further away than this, a countdown in sleeps keeps the usual words. */
+  const val MAX_SLEEPS = 30
   private const val DAY_MS = 86_400_000L
 
-  /** The nearest countdown and the next [MAX_NEXT], as seen on [day]. A one-time date that is over is left out. */
-  fun lines(events: List<CountdownConfig.Event>, day: WallClockDay): List<CountdownCardLine> {
+  /**
+   * The nearest countdown and the next [MAX_NEXT], as seen on [day]. A one-time date that is over is left out.
+   * With [sleeps] ([CountdownSleepsConfig]) they are counted in sleeps.
+   */
+  fun lines(events: List<CountdownConfig.Event>, day: WallClockDay, sleeps: Boolean = false): List<CountdownCardLine> {
     val today = calendar(day)
     return CountdownConfig.sorted(events, today).filter { it.daysUntil(today) >= 0 }.take(1 + MAX_NEXT)
-        .map { CountdownCardLine(name(it), it.phrase(today)) }
+        .mapIndexed { index, event ->
+          val inSleeps = if (sleeps) sleepsPhrase(event.daysUntil(today), large = index == 0) else null
+          CountdownCardLine(name(event), inSleeps ?: event.phrase(today))
+        }
+  }
+
+  /**
+   * "Today", "1 sleep to go", "5 sleeps to go"; null when the usual words stay. The small lines, not [large], say only
+   * "5 sleeps": they share their line with the name, which would have no room left on a narrow card.
+   */
+  private fun sleepsPhrase(days: Int, large: Boolean): String? = when (days) {
+    0 -> "Today"
+    in 1..MAX_SLEEPS -> (if (days == 1) "1 sleep" else "$days sleeps") + if (large) " to go" else ""
+    else -> null
   }
 
   /** Whether a tap anywhere on the card opens the countdowns: once they are read, empty or not, but not in Customize. */
