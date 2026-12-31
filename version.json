@@ -1,6 +1,6 @@
 {
-  "versionCode": 406,
-  "versionName": "1.413",
+  "versionCode": 407,
+  "versionName": "1.414",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "\"All off\" on the Home Assistant page says how many stayed on and keeps the rest off. \"Show more\" stays open when you turn the Portal. The Home Assistant card on Home says how many more devices there are."
+  "notes": "The Home Assistant card on Home now asks too, before a scene, a group or a script moves a door. A moving door can be stopped there."
 }
