@@ -91,6 +91,13 @@ internal object ReminderDue {
   private fun date(ms: Long, zone: TimeZone, locale: Locale): String =
       java.text.SimpleDateFormat("d MMM", locale).apply { timeZone = zone }.format(java.util.Date(ms))
 
+  /** "22 Jan", with its year when that isn't the year of [today]; both are days as [dayOf] counts them. */
+  fun dayLabel(day: Long, today: Long, locale: Locale = Locale.getDefault()): String {
+    fun year(d: Long) = Calendar.getInstance(UTC).apply { timeInMillis = d * DAY_MS }.get(Calendar.YEAR)
+    val label = date(day * DAY_MS, UTC, locale)
+    return if (year(day) == year(today)) label else "$label ${year(day)}"
+  }
+
   /** "6 pm", "6:30 pm" or "18:30". */
   fun clock(ms: Long, zone: TimeZone, use24: Boolean, locale: Locale = Locale.getDefault()): String {
     val c = Calendar.getInstance(zone).apply { timeInMillis = ms }

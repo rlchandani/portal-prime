@@ -106,6 +106,107 @@ class ReminderSheetFormTest {
     assertTrue(form.withDay("Today", uk).result(null, now) is ReminderSheetForm.Save.Problem)
   }
 
+  // ----- any day, from the month
+
+  private fun date(year: Int, month: Int, day: Int): Long = java.time.LocalDate.of(year, month, day).toEpochDay()
+  private val friday = date(2027, 1, 15)
+  private fun anyDay(r: Reminder? = null, now: Long = NOW) = open(r, now).copy(anyDay = true)
+
+  @Test fun switchedOffTheChoicesAreWhatTheyWere() {
+    for (due in listOf(null, NOW - day, NOW + day, NOW + 7 * day, NOW + 400 * day)) {
+      val form = open(saved(due))
+      assertFalse(form.anyDay)
+      assertEquals(form.dayOptions(uk).map { it.first }, form.dayChoices(uk))
+      assertEquals(ReminderDue.dayOptions(friday, uk, form.openedOffset), form.dayOptions(uk))
+    }
+    val portal = PrefsPortal()
+    assertFalse(ReminderAnyDayConfig.load(portal.context).enabled)
+    ReminderAnyDayConfig.setEnabled(portal.context, true)
+    assertTrue(ReminderAnyDayConfig.load(portal.context).enabled)
+  }
+
+  @Test fun anotherDayIsTheLastChoiceAndChangesNothingItself() {
+    val form = anyDay()
+    assertEquals(open(null).dayChoices(uk) + "Another day…", form.dayChoices(uk))
+    assertEquals(form, form.withDay(ReminderSheetForm.ANOTHER_DAY, uk))
+  }
+
+  @Test fun aPickedDayKeepsTitleOwnerAndTime() {
+    val typed = anyDay().copy(title = "Dent", ownerId = arjun.id, private = true, time = "14:30")
+    val form = typed.withPicked(date(2027, 2, 20), friday)
+    assertEquals(typed.copy(dayOffset = 36), form)
+    assertEquals("20 Feb", form.dayLabel(uk))
+    assertEquals(date(2027, 2, 20), form.chosenDay)
+    assertEquals(ReminderDue.at(2027, 2, 20, 14, 30, zone), form.draft(null).dueMs)
+    assertEquals("9:00 without a time", ReminderDue.at(2027, 2, 20, 9, 0, zone), form.copy(time = "").draft(null).dueMs)
+  }
+
+  @Test fun aPickedDayCanBeChangedAgain() {
+    val once = anyDay().withPicked(date(2027, 2, 20), friday)
+    val twice = once.withPicked(date(2027, 3, 3), friday)
+    assertEquals("3 Mar", twice.dayLabel(uk))
+    assertFalse("the first one is gone", "20 Feb" in twice.dayChoices(uk))
+    assertEquals("Tomorrow", twice.withPicked(friday + 1, friday).dayLabel(uk))
+    assertNull(twice.withDay("No time", uk).dayOffset)
+    assertEquals(once, once.withDay("20 Feb", uk))
+  }
+
+  @Test fun theSavedDayStaysAChoiceBesideThePickedOne() {
+    val r = saved(NOW + 7 * day)
+    val form = anyDay(r).withPicked(date(2027, 2, 20), friday)
+    assertEquals(listOf("22 Jan", "20 Feb", "Another day…"), form.dayChoices(uk).takeLast(3))
+    assertEquals("back to what it was", r.dueMs, form.withDay("22 Jan", uk).draft(r).dueMs)
+    assertEquals("picked in the month, too", r.dueMs, form.withPicked(date(2027, 1, 22), friday).draft(r).dueMs)
+  }
+
+  @Test fun theSameDateInTwoYearsIsTwoChoices() {
+    val r = saved(ReminderDue.at(2028, 1, 22, 10, 0, zone))
+    val form = anyDay(r).withPicked(date(2027, 1, 22), friday)
+    assertEquals(listOf("22 Jan 2028", "22 Jan"), form.dayChoices(uk).takeLast(3).take(2))
+    assertEquals(r.dueMs, form.withDay("22 Jan 2028", uk).draft(r).dueMs)
+    assertEquals(ReminderDue.at(2027, 1, 22, 10, 0, zone), form.withDay("22 Jan", uk).draft(r).dueMs)
+  }
+
+  @Test fun leapDayAndTheTurnOfTheYear() {
+    val leap = anyDay().copy(title = "x").withPicked(date(2028, 2, 29), friday)
+    assertEquals("29 Feb 2028", leap.dayLabel(uk))
+    assertEquals(ReminderDue.at(2028, 2, 29, 9, 0, zone), leap.draft(null).dueMs)
+    val eve = ReminderDue.at(2027, 12, 31, 12, 0, zone)!!
+    val next = anyDay(now = eve).copy(title = "x").withPicked(date(2028, 1, 9), date(2027, 12, 31))
+    assertEquals("9 Jan 2028", next.dayLabel(uk))
+    assertEquals(ReminderDue.at(2028, 1, 9, 9, 0, zone), next.draft(null, eve).dueMs)
+  }
+
+  @Test fun onlyDaysFromTodayToTwoYearsOnCanBePicked() {
+    val form = anyDay()
+    assertEquals(form, form.withPicked(friday - 1, friday))
+    assertEquals(form, form.withPicked(date(2029, 1, 16), friday))
+    // The store takes the very last one, also late in the evening.
+    val last = form.withPicked(date(2029, 1, 15), friday).copy(title = "x", time = "23:59")
+    assertEquals(ReminderDue.at(2029, 1, 15, 23, 59, zone), last.draft(null, ReminderDue.at(2027, 1, 15, 0, 0, zone)!!).dueMs)
+  }
+
+  @Test fun afterMidnightThePickedDayIsNamedFromTheNewToday() {
+    val late = ReminderDue.at(2027, 1, 15, 23, 58, zone)!!
+    val now = ReminderDue.at(2027, 1, 16, 0, 5, zone)!!
+    val r = saved(NOW + 7 * day)
+    val form = anyDay(r, late)
+    assertEquals("yesterday by now", form, form.withPicked(friday, friday + 1))
+    val today = form.withPicked(friday + 1, friday + 1)
+    assertEquals("Today", today.dayLabel(uk))
+    assertEquals(ReminderDue.at(2027, 1, 16, 10, 0, zone), today.draft(r, now).dueMs)
+    assertEquals("the saved day is still itself", r.dueMs, today.withPicked(date(2027, 1, 22), friday + 1).draft(r, now).dueMs)
+  }
+
+  /** The sheet can't be drawn here; this pins that a cover, which leaves the fields out, leaves the month out too. */
+  @Test fun theMonthIsPartOfTheFieldsACoverTakesAway() {
+    val sheet = source("ReminderEditSheet.kt")
+    val page = sheet.indexOf("ReminderDayPage(")
+    assertTrue(page in sheet.indexOf("private fun ReminderFields(")..sheet.indexOf("private fun PrivateRow("))
+    assertEquals(page, sheet.lastIndexOf("ReminderDayPage("))
+    assertTrue("if (covering != null) CoveredReminder(covering.why)\n    else ReminderFields(form," in sheet)
+  }
+
   /** Enrolled on another Portal only. */
   private val nana = WhosTherePerson("nanaid000001", "Nana", WhosThereRole.ADULT, 4, 1L)
 

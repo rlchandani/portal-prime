@@ -71,6 +71,9 @@ private fun ReminderSheetContent(current: Reminder?, forPerson: WhosTherePerson?
   var form by remember {
     mutableStateOf(ReminderSheetForm.open(existing, forPerson, ReminderStore.clock(), TimeZone.getDefault(), use24))
   }
+  LaunchedEffect(Unit) {
+    if (withContext(Dispatchers.IO) { ReminderAnyDayConfig.load(context).enabled }) form = form.copy(anyDay = true)
+  }
   var busy by remember { mutableStateOf(false) }
   var error by remember { mutableStateOf<String?>(null) }
 
@@ -155,7 +158,15 @@ private fun ReminderFields(form: ReminderSheetForm, existing: Reminder?, people:
   ToolsChoice("For", form.ownerLabel(existing, people), form.ownerOptions(existing, people)) {
     onChange(form.withOwner(it, existing, people))
   }
-  ToolsChoice("When", form.dayLabel(), form.dayOptions().map { it.first }) { onChange(form.withDay(it)) }
+  // In here, so a cover takes the month away with the fields. The form is the sheet's own and stays.
+  var month by remember { mutableStateOf(false) }
+  ToolsChoice("When", form.dayLabel(), form.dayChoices()) {
+    if (it == ReminderSheetForm.ANOTHER_DAY) month = true else onChange(form.withDay(it))
+  }
+  if (month) ReminderDayPage(form.chosenDay, onDismiss = { month = false }) { day, today ->
+    onChange(form.withPicked(day, today))
+    month = false
+  }
   if (form.dayOffset != null) ToolsField("Time (blank for ${ReminderDue.defaultTime(use24)})", form.time,
       { onChange(form.copy(time = it.take(12))) }, enabled = enabled)
   if (form.mayBePrivate(existing, people))

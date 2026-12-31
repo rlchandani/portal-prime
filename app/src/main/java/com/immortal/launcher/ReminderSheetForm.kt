@@ -29,15 +29,38 @@ internal data class ReminderSheetForm(
     /** The chosen day, counted from [openedDay]; null for "No time". */
     val dayOffset: Int? = openedOffset,
     val time: String = openedTime,
+    /** [ReminderAnyDayConfig]: any day can be picked, not only the next few. */
+    val anyDay: Boolean = false,
 ) {
   sealed interface Save {
     data class Ready(val draft: ReminderDraft) : Save
     data class Problem(val message: String) : Save
   }
 
-  /** The day choices; a saved day that is none of them is offered as its date. */
+  /** The day choices; a saved day that is none of them is offered as its date, and so is one picked from the month. */
   fun dayOptions(locale: Locale = Locale.getDefault()): List<Pair<String, Int?>> =
-      ReminderDue.dayOptions(openedDay, locale, openedOffset)
+      if (!anyDay) ReminderDue.dayOptions(openedDay, locale, openedOffset)
+      else ReminderDue.dayOptions(openedDay, locale).let { usual ->
+        usual + listOfNotNull(openedOffset, dayOffset).distinct().filter { n -> usual.none { it.second == n } }
+            .map { ReminderDue.dayLabel(openedDay + it, openedDay, locale) to it }
+      }
+
+  /** What the sheet lists under "When". [ANOTHER_DAY] is no day itself: it opens the month. */
+  fun dayChoices(locale: Locale = Locale.getDefault()): List<String> =
+      dayOptions(locale).map { it.first } + if (anyDay) listOf(ANOTHER_DAY) else emptyList()
+
+  /** The chosen day as [ReminderDue.dayOf] counts. */
+  val chosenDay: Long? get() = dayOffset?.let { openedDay + it }
+
+  /**
+   * [day] picked from the month on [today]. Everything else stays, the time too. The choices are named from [today] on:
+   * after midnight "Tomorrow" would otherwise be the day the month just called today.
+   */
+  fun withPicked(day: Long, today: Long): ReminderSheetForm {
+    if (!ReminderMonth.mayPick(day, today)) return this
+    return copy(openedDay = today, openedOffset = openedOffset?.let { (openedDay + it - today).toInt() },
+        dayOffset = (day - today).toInt())
+  }
 
   fun dayLabel(locale: Locale = Locale.getDefault()): String = dayOptions(locale).first { it.second == dayOffset }.first
 
@@ -102,6 +125,8 @@ internal data class ReminderSheetForm(
   }
 
   companion object {
+    const val ANOTHER_DAY = "Another day…"
+
     /** What the sheet says when the store refused to save. */
     fun refusal(code: String): String = when (code) {
       ReminderOps.MADE_PRIVATE -> "Not saved: this reminder was changed and is private now. Close this and open it again."
