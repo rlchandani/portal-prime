@@ -31,6 +31,8 @@ internal data class HomeNote(
   val isMemo: Boolean get() = id.startsWith(MEMO_PREFIX)
   /** What Home's card and strip show, cut to fit. */
   val summary: String get() = text ?: title ?: url.orEmpty()
+  /** [summary] on the small Portal's card, which has one line for it when the text is large. */
+  val shortSummary: String get() = if (isMemo) MEMO_SHORT else summary
   /** Everything there is to read: a link has its title and its address. */
   val whole: String get() = text ?: listOfNotNull(title, url).joinToString("\n")
 
@@ -39,6 +41,7 @@ internal data class HomeNote(
     private const val LOCAL_PREFIX = "tools:"
     private const val MEMO_PREFIX = LOCAL_PREFIX + "memo:"
     const val MEMO_TEXT = "A voice memo is waiting"
+    private const val MEMO_SHORT = "Voice memo waiting"
 
     fun isLocalId(id: String): Boolean = id.startsWith(LOCAL_PREFIX)
 

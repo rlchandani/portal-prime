@@ -143,9 +143,18 @@ class HomeNoteDeckTest {
   @Test fun onTheSmallPortalNextSharesARowWithDismiss() {
     val root = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher")).first { it.exists() }
     val card = File(root, "ShareHomeNotes.kt").readText().substringAfter("private fun HomeNoteCompactCard(").substringBefore("\n}\n")
-    val header = card.substringAfter("Row(").substringBefore("Text(note.summary")
+    val header = card.substringAfter("Row(").substringBefore("Text(note.shortSummary")
     assertEquals(1, Regex("NextButton\\(").findAll(card).count())
     assertEquals(1, Regex("NextButton\\(").findAll(header).count())
     assertEquals(1, Regex("DismissButton ").findAll(header).count())
+  }
+
+  /** Large text leaves one line on the turned small Portal, where 20 letters of the long line were in sight. */
+  @Test fun onTheSmallPortalTheMemoLineIsShort() {
+    val memo = HomeNote.memo(1L, "k")
+    assertEquals("A voice memo is waiting", memo.summary)
+    assertEquals("Voice memo waiting", memo.shortSummary)
+    val written = HomeNote.local("Dinner at six", 1L, "k")!!
+    assertEquals(written.summary, written.shortSummary)
   }
 }

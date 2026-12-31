@@ -169,7 +169,7 @@ private fun HomeNoteCompactCard(state: ShareHomeState, note: HomeNote, modifier:
       if (state.deck.hasMore) NextButton(state.next)
       DismissButton { state.dismiss(note) }
     }
-    Text(note.summary, color = ApprovedHomePalette.Text, fontSize = 24.sp, lineHeight = HomeNoteCompact.LINE_SP.sp,
+    Text(note.shortSummary, color = ApprovedHomePalette.Text, fontSize = 24.sp, lineHeight = HomeNoteCompact.LINE_SP.sp,
         overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).fillMaxWidth()
             .tvFocusable(RoundedCornerShape(12.dp), focusScale = 1f, onClickLabel = readLabel(note)) { state.read(note) })
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
