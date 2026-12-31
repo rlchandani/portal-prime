@@ -129,7 +129,7 @@ internal fun CallPill(label: String, onClick: () -> Unit, modifier: Modifier = M
                       spoken: String = label,
                       /** Never narrower than with these words, for a [label] that changes: the button beside it stays in its place. */
                       roomFor: String? = null) {
-  val room = if (roomFor != null) Modifier.widthIn(min = pillWidth(roomFor, size, icon != null)) else Modifier
+  val room = if (roomFor != null) Modifier.widthIn(min = callPillWidth(roomFor, size, icon != null)) else Modifier
   val (fill, ink) = when (style) {
     CallButtonStyle.DEFAULT -> surface.fill to surface.ink
     CallButtonStyle.PRIMARY -> surface.accent to surface.onAccent
@@ -157,9 +157,9 @@ internal fun CallPill(label: String, onClick: () -> Unit, modifier: Modifier = M
   }
 }
 
-/** How wide a [CallPill] is with [label], at the current text size. */
+/** How wide a [CallPill] is with [label], at the current text size, if it gets all the room it wants. */
 @Composable
-private fun pillWidth(label: String, size: CallButtonSize, icon: Boolean): Dp {
+internal fun callPillWidth(label: String, size: CallButtonSize, icon: Boolean): Dp {
   val measurer = rememberTextMeasurer()
   val density = LocalDensity.current
   val style = LocalTextStyle.current.merge(TextStyle(fontSize = size.text, fontWeight = FontWeight.SemiBold))

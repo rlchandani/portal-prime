@@ -257,6 +257,19 @@ class CallMessageRoomTest {
     assertTrue("Stored is what the sender was told", exists(newId))
   }
 
+  @Test fun deleteAllTakesOnlyWhatWasShownWhenItWasArmed() {
+    val before = listOf(msg(1, seen = true), msg(2, seen = false))
+    fill(before)
+    val shown = before.map { it.id }.toSet()
+    assertNull(receive(during = { assertFalse("One is just coming in", CallMessageStore.deleteAllShown(context, shown)) }))
+    assertFalse("It is there now", CallMessageStore.deleteAllShown(context, shown))
+    assertEquals(shown + newId, CallMessageStore.messages.value.map { it.id }.toSet())
+    assertTrue(exists(newId) && before.all { exists(it.id) })
+    assertTrue("Asked again, about all three", CallMessageStore.deleteAllShown(context, shown + newId))
+    assertEquals(emptyList<CallMessage>(), CallMessageStore.messages.value)
+    assertFalse(exists(newId) || before.any { exists(it.id) })
+  }
+
   @Test fun oneOpenedDuringTheUploadStaysAndTheNewOneIsRefused() {
     val before = (1..perRoom).map { msg(it, seen = it == perRoom) }
     val opened = before.last().id

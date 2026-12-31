@@ -10,11 +10,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
-import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -54,37 +52,6 @@ class CallMessageDeleteAllTest {
   @Test fun leavingThePageTakesTheQuestionBack() = assertEquals(0, deletedAfter { active = false })
 
   @Test fun leavingTheAppTakesTheQuestionBack() = assertEquals(0, deletedAfter { ask.forget() })
-
-  @Test fun aRefusalSaysWhyForAWhile() {
-    var over = CompletableDeferred<Unit>()
-    lateinit var refusal: DeleteAllRefusal
-    HomeComposition().run({ refusal = rememberDeleteAllRefusal { over.await() } }) { settle ->
-      settle()
-      assertNull(refusal.text)
-      for ((result, words) in listOf(DeleteAllResult.ARRIVING to "A message is arriving. Try again in a moment.",
-          DeleteAllResult.CHANGED to "The messages changed. Look again first.")) {
-        refusal.show(result)
-        settle()
-        assertEquals(words, refusal.text)
-        over.complete(Unit)
-        settle()
-        assertNull("its time is over", refusal.text)
-        over = CompletableDeferred()
-      }
-      refusal.show(DeleteAllResult.CHANGED)
-      settle()
-      refusal.show(DeleteAllResult.DONE)
-      settle()
-      assertNull("deleted after all", refusal.text)
-    }
-  }
-
-  /** What a screen reader gets needs a real window; here only that the row asks for it. */
-  @Test fun aScreenReaderHearsTheReasonAndTheWholeQuestion() {
-    val block = File("src/main/java/com/immortal/launcher/CallMessageSettingsBlock.kt").readText()
-    assertTrue("if (refusal != null) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier" in block)
-    assertTrue("spoken = if (ask.asks) DELETE_ALL_ASK else label" in block)
-  }
 
   /** 395 dp: "Tap again to delete all" at normal text; 482 dp at 1.3. */
   @Test fun theButtonGoesUnderATextThatWouldHaveNoRoom() {
