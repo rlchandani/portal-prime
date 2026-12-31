@@ -94,7 +94,10 @@ class HearthpaneToolDeclarationsTest {
   @Test fun householdToolsPromiseTheirSafetyRules() {
     assertTrue(tool(HearthpaneAlarms.NAME).getString("description").contains("not a countdown timer"))
     assertTrue(tool(HearthpaneSports.NAME).getString("description").contains("do not guess scores"))
-    assertTrue(tool(HearthpaneStocks.NAME).getString("description").contains("never as advice"))
+    val stocks = tool(HearthpaneStocks.NAME).getString("description")
+    assertTrue(stocks.contains("never as advice"))
+    assertTrue(stocks.contains("if it names no day, name none"))
+    assertTrue("the last change can be Friday's", "today's change" !in stocks && "as of now" !in stocks)
     assertTrue(tool(HearthpaneNews.NAME).getString("description").contains("hearthpane.sports"))
     assertTrue(tool(HearthpaneAlarms.NAME).getString("description").contains("needs_which"))
     assertTrue(tool(HearthpaneAlarms.NAME).getString("description").contains("action snooze"))
