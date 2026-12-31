@@ -64,6 +64,8 @@ data class YtRemoval(
     /** Its place in the order kept for "shuffle off"; null when the queue wasn't shuffled. */
     val order: YtSlot?,
     val atMs: Long,
+    /** It was playing or still to come: put back, it must be heard. */
+    val toCome: Boolean,
 ) {
   /** How much longer Undo is offered. */
   fun leftMs(nowMs: Long): Long = atMs + UNDO_MS - nowMs
@@ -132,20 +134,24 @@ data class YtQueue(
 
   /** What [putBack] needs to undo [remove] of [id]; null when it isn't here. */
   fun removal(id: Long, atMs: Long): YtRemoval? {
-    val entry = entries.firstOrNull { it.id == id } ?: return null
+    val index = entries.indexOfFirst { it.id == id }
     val place = YtSlot.of(id, entries.map { it.id }) ?: return null
-    return YtRemoval(entry, place, unshuffledIds?.let { YtSlot.of(id, it) }, atMs)
+    return YtRemoval(entries[index], place, unshuffledIds?.let { YtSlot.of(id, it) }, atMs, toCome = index >= currentIndex)
   }
 
   /**
    * Undoes a removal: the entry returns to its old place with its old id, also in the order kept for "shuffle off".
-   * The current entry stays current, also when the removed one was playing (only an empty queue has none to keep).
+   * The current entry stays current, also when the removed one was playing (only an empty queue has none to keep). When
+   * its old place has been passed meanwhile, it goes right behind the current entry in both orders, so it is still heard.
    */
   fun putBack(removed: YtRemoval): YtQueue {
     val id = removed.entry.id
     if (entries.any { it.id == id }) return this
-    val natural = removed.order ?: removed.place
-    val at = (if (isShuffled) removed.place else natural).indexIn(entries.map { it.id })
+    val ordered = removed.order ?: removed.place
+    val old = (if (isShuffled) removed.place else ordered).indexIn(entries.map { it.id })
+    val passed = removed.toCome && old <= currentIndex
+    val at = if (passed) currentIndex + 1 else old
+    val natural = if (passed) YtSlot(after = current?.id, before = null) else ordered
     return copy(entries = entries.take(at) + removed.entry + entries.drop(at),
         currentIndex = if (isEmpty) 0 else if (at <= currentIndex) currentIndex + 1 else currentIndex,
         unshuffledIds = unshuffledIds?.let { ids -> natural.indexIn(ids).let { ids.take(it) + id + ids.drop(it) } },

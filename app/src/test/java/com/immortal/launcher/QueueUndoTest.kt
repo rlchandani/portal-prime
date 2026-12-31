@@ -33,10 +33,10 @@ class QueueUndoTest {
     for (id in q.ids().filter { it != q.current?.id }) assertEquals(q, q.remove(id).putBack(q.taken(id)))
   }
 
-  @Test fun thePlayingOneReturnsWithoutBecomingCurrent() {
+  @Test fun thePlayingOneReturnsRightBehindTheOneThatPlaysNow() {
     val q = ytQueueOf(3, start = 1)
     val back = q.remove(q.idOf(2)).putBack(q.taken(q.idOf(2)))
-    assertEquals(listOf(1, 2, 3), back.songs())
+    assertEquals(listOf(1, 3, 2), back.songs())
     assertEquals("Song 3", back.playing())
     val last = ytQueueOf(3, start = 2)
     val lastBack = last.remove(last.idOf(3)).putBack(last.taken(last.idOf(3)))
@@ -49,16 +49,37 @@ class QueueUndoTest {
     for (id in s.ids().filter { it != s.current?.id }) assertEquals(s, s.remove(id).putBack(s.taken(id)))
     val current = s.current!!.id
     val back = s.remove(current).putBack(s.taken(current))
-    assertEquals(s.ids(), back.ids())
-    assertEquals(s.unshuffledIds, back.unshuffledIds)
     assertEquals("the next one plays on", s.entries[1].id, back.current?.id)
+    assertEquals(listOf(s.entries[1].id, current) + s.ids().drop(2), back.ids())
+  }
+
+  @Test fun shuffledAndPassedMeanwhileItComesNextInBothOrders() {
+    val s = ytQueueOf(6, start = 2).shuffled(3L)
+    val id = s.entries[1].id
+    val now = s.remove(id).next()!!
+    val back = now.putBack(s.taken(id))
+    assertEquals(now.current?.id, back.current?.id)
+    assertEquals(id, back.entries[back.currentIndex + 1].id)
+    val off = back.unshuffled()
+    assertEquals(now.current?.id, off.current?.id)
+    assertEquals("after shuffle off too", id, off.entries[off.currentIndex + 1].id)
+  }
+
+  @Test fun onePlayedBeforeKeepsItsPlace() {
+    val q = ytQueueOf(4, start = 2)
+    val back = q.remove(q.idOf(2)).putBack(q.taken(q.idOf(2)))
+    assertEquals(q, back)
   }
 
   @Test fun shuffleSwitchedInBetweenKeepsTheOldOrder() {
     val q = ytQueueOf(6, start = 2)
     val s = q.shuffled(3L)
     for (id in q.ids().filter { it != q.current?.id }) {
-      assertEquals("switched off", q, s.remove(id).unshuffled().putBack(s.taken(id)))
+      val off = s.remove(id).unshuffled().putBack(s.taken(id))
+      assertEquals(q.current?.id, off.current?.id)
+      // It was still to come in the shuffled order; its place in the old one may lie before the current song.
+      if (q.ids().indexOf(id) > q.currentIndex) assertEquals("switched off", q, off)
+      else assertEquals("still to come", id, off.entries[off.currentIndex + 1].id)
       val on = q.remove(id).shuffled(9L).putBack(q.taken(id))
       assertEquals(q.current?.id, on.current?.id)
       assertEquals("switched on, then off", q, on.unshuffled())
@@ -106,7 +127,7 @@ class QueueUndoTest {
     val next = reduce(s, YtAction.Remove(two, 100L), YtAction.Next).state
     assertEquals("Song 3", next.queue.playing())
     val undone = reduce(next, YtAction.UndoRemove(two))
-    assertEquals(listOf(1, 2, 3, 4), undone.state.queue.songs())
+    assertEquals("next in Up next", listOf(1, 3, 2, 4), undone.state.queue.songs())
     assertEquals("Song 3", undone.state.queue.playing())
     assertEquals(listOf(YtEffect.Persist), undone.effects)
     assertEquals(next.wantsPlay, undone.state.wantsPlay)
@@ -117,7 +138,7 @@ class QueueUndoTest {
     val two = s.queue.idOf(2)
     val undone = reduce(s, YtAction.Remove(two, 100L), YtAction.UndoRemove(two))
     assertEquals("Song 3", undone.state.queue.playing())
-    assertEquals(listOf(1, 2, 3, 4), undone.state.queue.songs())
+    assertEquals(listOf(1, 3, 2, 4), undone.state.queue.songs())
     assertEquals(listOf(YtEffect.Persist), undone.effects)
   }
 
