@@ -1,6 +1,6 @@
 {
-  "versionCode": 407,
-  "versionName": "1.414",
+  "versionCode": 408,
+  "versionName": "1.415",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "The Home Assistant card on Home now asks too, before a scene, a group or a script moves a door. A moving door can be stopped there."
+  "notes": "\"Tap to delete\" on a video message forgets the first tap after a few seconds. After a call, the page really closes in 5 seconds. The call list follows midnight."
 }
