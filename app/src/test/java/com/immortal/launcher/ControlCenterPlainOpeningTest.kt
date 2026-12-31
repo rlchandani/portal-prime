@@ -86,6 +86,31 @@ class ControlCenterPlainOpeningTest {
     assertEquals(what, CcPolicy.Ask.NONE, CcPolicy.ask(scene, CcCalls.run(scene), asks, setOf(scene.id), mapOf(e.id to e)))
   }
 
+  @Test fun aCamerasModesAreNoDoorButDontHideOne() {
+    listOf(e("switch.a", "Front door detect"), e("switch.a", "Front door privacy mode"), e("switch.a", "Front door HDR"),
+        e("switch.a", "Front door night vision"), e("switch.a", "Garage door detect"), e("switch.a", "Garage HDR"),
+        e("switch.front_door_hdr"), e("switch.front_door_night_vision", "Night vision")).forEach {
+      assertNull("${it.id} ${it.name}", CcPolicy.plainOpening(it))
+      assertEquals(it.name, CcPolicy.Ask.NONE, CcPolicy.ask(it, CcCalls.power(it, true), asks))
+    }
+    listOf(e("switch.a", "Garage door opener HDR"), e("switch.a", "Garage door detect relay"), e("switch.a", "Garage door night mode"),
+        e("switch.a", "Front door privacy"), e("switch.garage_door", "HDR"), e("switch.garage_door", "Detect"),
+        e("switch.front_door_hdr", "Garage door"), e("switch.a", "Open garage door privacy mode")).forEach {
+      assertEquals("${it.id} ${it.name}", CcKind.GARAGE, CcPolicy.plainOpening(it))
+    }
+    assertEquals(CcKind.LOCK, CcPolicy.plainOpening(e("switch.a", "Front door lock privacy mode")))
+    assertEquals(CcKind.VALVE, CcPolicy.plainOpening(e("switch.a", "Water main detect")))
+  }
+
+  @Test fun voiceRefusesAGroupWithADoorAtOnceInKidsMode() {
+    val door = e("switch.a", "Garage door")
+    val all = e("switch.all", "All", members = listOf(door.id))
+    val item = CcHomeItem(all, CcCalls.power(all, true), null)
+    val r = CcHomeRoute.split(listOf(item), kids, listOf(door, all).associateBy { it.id }) { emptySet() }
+    assertEquals(listOf(item), r.refused.map { it.item })
+    assertTrue(r.confirm.isEmpty())
+  }
+
   @Test fun aGroupIsWhatIsInsideIt() {
     val door = e("switch.a", "Garage door")
     val lamp = e("switch.b", "Lamp")

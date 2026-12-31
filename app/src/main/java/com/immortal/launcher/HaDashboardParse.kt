@@ -44,7 +44,7 @@ internal object HaDashboardParse {
         else HaDashboardApi.Scene(id, o.optString("name").ifBlank { id.substringAfter('.').replace('_', ' ') }, members(o))
       }
 
-  /** A scene's `entity_id` attribute; null when it is missing or empty, so nobody takes it for "changes nothing". */
+  /** A scene's or group's `entity_id` attribute; null when it is missing or empty, so nobody takes it for "changes nothing". */
   fun members(o: JSONObject): List<String>? {
     val list = o.optJSONArray("entity_id") ?: return null
     return (0 until list.length()).map { list.optString(it) }.filter { it.isNotBlank() }.ifEmpty { null }
@@ -70,6 +70,7 @@ internal object HaDashboardParse {
         unit = attrs.optString("unit_of_measurement", ""),
         deviceClass = attrs.optString("device_class", "").ifBlank { null },
         tempStep = float(attrs, "target_temp_step"),
+        members = members(attrs),
     )
   }
 

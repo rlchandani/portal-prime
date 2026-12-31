@@ -45,6 +45,7 @@ object HaDashboardApi {
       val unit: String,             // sensor
       val deviceClass: String? = null,
       val tempStep: Float? = null,  // climate target_temp_step
+      val members: List<String>? = null,  // a group's own; null when it isn't one
   )
 
   /** A `scene.*` entity HA actually has. */
@@ -69,7 +70,8 @@ object HaDashboardApi {
           """{"id":{{ a | tojson }},"name":{{ area_name(a) | tojson }},"entities":[{% for e in ents %}""" +
           """{"entity_id":{{ e | tojson }},"state":{{ states(e) | tojson }},"attributes":{"friendly_name":{{ (state_attr(e,"friendly_name") or e) | tojson }}""" +
           """{% for k in $KEYS %}{% set v = state_attr(e,k) %}{% if v is not none %},{{ k | tojson }}:{{ v | tojson }}{% endif %}{% endfor %}""" +
-          """{% set cm = state_attr(e,"supported_color_modes") %}{% if cm %},"supported_color_modes":{{ cm | list | tojson }}{% endif %}}}""" +
+          """{% set cm = state_attr(e,"supported_color_modes") %}{% if cm %},"supported_color_modes":{{ cm | list | tojson }}{% endif %}""" +
+          """{% set m = state_attr(e,"entity_id") %}{% if m and m is not string %},"entity_id":{{ m | list | tojson }}{% endif %}}}""" +
           """{{ "," if not loop.last }}{% endfor %}]}{{ "," if not loop.last }}{% endfor %}],""" +
           "$SCENES_JSON}"
 

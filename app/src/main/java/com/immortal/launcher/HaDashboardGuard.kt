@@ -39,17 +39,34 @@ internal object HaDashboardGuard {
 
   /** [house] without what kids mode hides on this Portal. */
   fun visible(house: HaDashboardApi.House, s: ControlCenterConfig.Settings): HaDashboardApi.House =
-      if (!s.kids) house else house.copy(areas = house.areas.map { a ->
-        val shown = a.details.filterNot { CcPolicy.hidden(entity(it), s) }
-        a.copy(entityIds = shown.map { it.entityId }, details = shown)
-      })
+      if (!s.kids) house else known(house).mapValues { entity(it.value) }.let { all ->
+        house.copy(areas = house.areas.map { a ->
+          val shown = a.details.filterNot { CcPolicy.hidden(entity(it), s, all) }
+          a.copy(entityIds = shown.map { it.entityId }, details = shown)
+        })
+      }
+
+  private fun known(house: HaDashboardApi.House?): Map<String, HaDashboardApi.Detail> =
+      house?.areas.orEmpty().flatMap { it.details }.associateBy { it.entityId }
+
+  /** Everything the group of switches [d] switches, groups in it included; empty for any other tile. */
+  private fun inside(d: HaDashboardApi.Detail, known: Map<String, HaDashboardApi.Detail>): Set<String> {
+    if (!CcPolicy.plain(d.entityId)) return emptySet()
+    var all = emptySet<String>()
+    var next = d.members.orEmpty().toSet()
+    while (next.isNotEmpty()) {
+      all = all + next
+      next = next.flatMap { known[it]?.members.orEmpty() }.toSet() - all
+    }
+    return all
+  }
 
   /** What becomes of [action] now, in [house] as last read. */
   fun decide(action: Action, house: HaDashboardApi.House?, r: Rules): Verdict = when (action) {
     is Action.Tap -> one(action, action.detail, deviceCall(action.detail, HaEntityLook.tapService(action.detail), r.car), house, r)
     is Action.Dim -> one(action, action.detail, deviceCall(action.detail, Service("light", "turn_on"), r.car), house, r)
     is Action.Temp -> one(action, action.detail, deviceCall(action.detail, Service("climate", "set_temperature"), r.car), house, r)
-    is Action.AllOff -> allOff(action, r)
+    is Action.AllOff -> allOff(action, house, r)
     is Action.Scene -> scene(action, house, r)
   }
 
@@ -58,8 +75,12 @@ internal object HaDashboardGuard {
     val read = house?.areas?.firstNotNullOfOrNull { a -> a.details.firstOrNull { it.entityId == d.entityId } }
     if (read == null || !takesTap(read, r.car) || !takesTap(d, r.car))
       return Verdict.Refuse("Home Assistant can't reach ${d.friendlyName} right now")
-    val e = entity(d)
+    val e = entity(d.copy(members = null))
     val ask = CcPolicy.ask(e, call, r.settings)
+    val known = known(house)
+    val inside = inside(read, known)
+    if (ask == CcPolicy.Ask.NONE && action is Action.Tap && inside.isNotEmpty())
+      return group(action, inside.toList(), known, r.copy(unread = r.unread + (inside - known.keys)))
     return if (ask == CcPolicy.Ask.NONE) Verdict.Send(action) else Verdict.Ask(question(action, e, call, ask, r.car))
   }
 
@@ -100,6 +121,22 @@ internal object HaDashboardGuard {
     return Question(action, title, text, confirm)
   }
 
+  /** As below, and a group of switches that holds a door, or something nobody knows, counts as one that asks. */
+  private fun allOff(action: Action.AllOff, house: HaDashboardApi.House?, r: Rules): Verdict {
+    val known = known(house)
+    val groups = action.details.filter { d -> inside(d, known).any { id -> known[id]?.let { guarded(it, r.car) } != false } }
+    if (groups.isEmpty()) return allOff(action, r)
+    if (r.settings.kids) return action.copy(details = action.details - groups.toSet())
+        .let { if (it.details.isEmpty()) Verdict.Refuse(KIDS) else allOff(it, r) }
+    return offQuestion(action, action.details.filter {
+      it in groups || CcPolicy.ask(entity(it), deviceCall(it, Service(it.domain, "turn_off"), r.car), r.settings) != CcPolicy.Ask.NONE
+    })
+  }
+
+  private fun offQuestion(action: Action.AllOff, asking: List<HaDashboardApi.Detail>) =
+      Verdict.Ask(Question(action, "Turn off everything in ${action.roomName}?",
+          "That includes ${asking.joinToString { it.friendlyName }}.", "Turn off"))
+
   /** "All off" takes switches too; one that asks by itself makes the whole button ask. Kids mode leaves out what it hides. */
   private fun allOff(action: Action.AllOff, r: Rules): Verdict {
     val s = r.settings
@@ -107,8 +144,7 @@ internal object HaDashboardGuard {
     val shown = action.copy(details = action.details.filterNot { forbidden(it, off(it), s) })
     val asking = shown.details.filter { CcPolicy.ask(entity(it), off(it), s) != CcPolicy.Ask.NONE }
     if (asking.isEmpty()) return Verdict.Send(shown)
-    return Verdict.Ask(Question(shown, "Turn off everything in ${action.roomName}?",
-        "That includes ${asking.joinToString { it.friendlyName }}.", "Turn off"))
+    return offQuestion(shown, asking)
   }
 
   /**
@@ -121,10 +157,12 @@ internal object HaDashboardGuard {
     val read = house?.scenes?.firstOrNull { it.id == action.id }
     val ids = if (read != null) read.members else action.members
     val now = action.copy(members = ids)
-    val known = house?.areas.orEmpty().flatMap { it.details }.associateBy { it.entityId }
-    val members = ids.orEmpty().map { known[it] ?: bare(it) }
+    val known = known(house)
+    val inside = ids.orEmpty().mapNotNull { known[it] }.flatMap { inside(it, known) }.toSet()
+    val members = (ids.orEmpty() + inside).distinct().map { known[it] ?: bare(it) }
     if (members.any { forbidden(it, riskyCall(it, r.car), r.settings) }) return Verdict.Refuse(KIDS)
-    val asking = members.filter { guarded(it, r.car) || it.entityId in r.unread || it.domain == "group" ||
+    val unread = r.unread + (inside - known.keys)
+    val asking = members.filter { guarded(it, r.car) || it.entityId in unread || it.domain == "group" ||
         it.domain == "cover" && it.entityId !in known }
     val e = CcEntity(action.id, "", mapOf("friendly_name" to action.name, "entity_id" to ids.orEmpty()))
     val call = CcCalls.run(e)
@@ -206,7 +244,7 @@ internal object HaDashboardGuard {
 
   /** The tile as Control Center's rules read it. */
   fun entity(d: HaDashboardApi.Detail): CcEntity = CcEntity(d.entityId, d.state,
-      mapOf("friendly_name" to d.friendlyName, "device_class" to d.deviceClass))
+      mapOf("friendly_name" to d.friendlyName, "device_class" to d.deviceClass, "entity_id" to d.members))
 
   /** [s] on [d] as the rules read it, with Control Center's guard when it is the car's. */
   private fun deviceCall(d: HaDashboardApi.Detail, s: Service, car: CcTeslaIds): CcCall {

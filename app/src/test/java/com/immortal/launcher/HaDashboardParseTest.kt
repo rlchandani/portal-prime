@@ -42,6 +42,12 @@ class HaDashboardParseTest {
     assertEquals(scenes.map { it.members }, chips.map { it.members })
   }
 
+  @Test fun `a group's members come along with its state`() {
+    fun members(attrs: String) = HaDashboardParse.detail(org.json.JSONObject("""{"entity_id":"switch.all","state":"on","attributes":{$attrs}}""")).members
+    assertEquals(listOf("switch.a", "switch.b"), members(""""entity_id":["switch.a","switch.b"]"""))
+    assertNull(members(""))
+  }
+
   @Test fun `a body of the wrong shape is no house, not an empty one`() {
     assertNull(HaDashboardParse.house("[]"))
     assertNull(HaDashboardParse.house("nope"))

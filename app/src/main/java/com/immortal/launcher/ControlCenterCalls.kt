@@ -235,7 +235,7 @@ internal object CcPolicy {
   fun controlKind(e: CcEntity): CcKind = if (houseOpening(e)) CcKind.GARAGE else CcKind.of(e)
 
   /** What a name or id says a plain switch drives; GARAGE by itself may be the room or its door. */
-  private enum class Says { DOOR, LOCK, WATER, HARMLESS, GARAGE }
+  private enum class Says { DOOR, LOCK, WATER, HARMLESS, CAMERA_MODE, GARAGE }
 
   /** A switch, helper or button: its domain doesn't tell what it drives. */
   fun plain(id: String): Boolean = id.substringBefore('.') in PLAIN_DOMAINS
@@ -265,7 +265,7 @@ internal object CcPolicy {
       e.domain == "switch" && VALVE_HINTS.any { it in e.id } -> CcKind.VALVE
       name == Says.HARMLESS -> null
       id in DRIVES -> DRIVES[id]
-      id == Says.HARMLESS -> null
+      id == Says.HARMLESS || name == Says.CAMERA_MODE || id == Says.CAMERA_MODE -> null
       name == Says.GARAGE || id == Says.GARAGE -> CcKind.GARAGE
       else -> null
     }
@@ -280,6 +280,7 @@ internal object CcPolicy {
     return when {
       words.any { w -> w in HARMLESS_WORDS || LIGHT_ENDINGS.any { w.endsWith(it) } } -> Says.HARMLESS
       words.any { it in WINDOW_COVERINGS } && !(garage && door) -> Says.HARMLESS
+      CAMERA_MODES.any { "_${it}_" in joined } && words.none { it in MOVERS } -> Says.CAMERA_MODE
       words.any { it in LOCK_WORDS } -> Says.LOCK
       door -> Says.DOOR
       WATER_MAINS.any { "_${it}_" in joined } || VALVE in words && (WATER in words || "main" in words) -> Says.WATER
@@ -413,6 +414,10 @@ internal object CcPolicy {
       "camera", "cam", "snapshot", "picture", "photo", "image", "record", "recording", "motion", "detection", "detector", "sensor",
       "notification", "notify", "reminder", "alert", "identify", "restart", "reboot", "ping", "firmware", "update", "child",
       "heater", "heating", "fan", "humidifier", "dehumidifier", "fridge", "freezer", "oven", "dishwasher", "washer", "dryer", "vacuum")
+  /** Switches of a camera called after its door. Weaker than the words above: next to one of [MOVERS], or over an id that says door, it asks. */
+  private val CAMERA_MODES = listOf("detect", "privacy_mode", "hdr", "night_vision")
+  private val MOVERS = LOCK_WORDS + setOf("opener", "open", "opening", "close", "closer", "closing", "relay", "motor", "remote", "trigger",
+      VALVE, WATER)
   private val LIGHT_ENDINGS = listOf("light", "licht", "lampe", "leuchte", "beleuchtung")
   /** In the garage these are something of their own; a "Garage door plug" still drives the door. */
   private val GARAGE_THINGS = setOf("plug", "outlet", "socket", "charger", "charging", "compressor", "workbench", "tool", "router", "wifi",

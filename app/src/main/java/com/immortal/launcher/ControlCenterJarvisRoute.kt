@@ -27,7 +27,7 @@ internal object CcHomeRoute {
       val e = item.entity
       val call = item.call
       when {
-        CcPolicy.hidden(e, s) -> refused += Refusal(item, kids = true)
+        CcPolicy.hidden(e, s, entities) -> refused += Refusal(item, kids = true)
         CcPolicy.readOnly(e, s) -> refused += Refusal(item, kids = true)
         call.guard != CcGuard.NONE && s.kids -> refused += Refusal(item, kids = true)
         CcPolicy.ask(e, call, s, if (call.domain == "scene") scenesSeen() else emptySet(), entities) == CcPolicy.Ask.NONE -> run += item

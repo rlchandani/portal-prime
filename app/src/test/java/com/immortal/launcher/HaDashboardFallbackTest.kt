@@ -83,6 +83,7 @@ class HaDashboardFallbackTest {
     assertEquals(listOf(listOf("light.a"), null), house.scenes.map { it.members })
     val withScenes = asked.filter { "states.scene" in it }
     assertEquals(2, withScenes.size)
+    assertEquals("a group's members, in the same request", 1, asked.count { """state_attr(e,"entity_id")""" in it })
     withScenes.forEach { assertEquals(it, true, """state_attr(s.entity_id,"entity_id")""" in it) }
     // Not every type can be written as JSON; one odd scene must not cost the page its answer.
     withScenes.forEach { assertEquals(it, true, "m is not string" in it && "m | list | tojson" in it) }
