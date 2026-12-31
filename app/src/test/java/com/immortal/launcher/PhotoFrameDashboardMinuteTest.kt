@@ -61,7 +61,7 @@ class PhotoFrameDashboardMinuteTest {
   private fun clock(atMs: Long) = HouseholdClock.face(atMs, ImmortalSettings.use24HourClock(PrefsPortal().context))
 
   /** Lets [ms] go by, running what falls due. */
-  private fun wait(ms: Long) {
+  private fun passTime(ms: Long) {
     val end = now + ms
     while (true) {
       val due = queue.filter { it.first <= end }.minByOrNull { it.first } ?: break
@@ -80,22 +80,22 @@ class PhotoFrameDashboardMinuteTest {
 
   @Test fun theClockChangesWithTheMinuteAndNotBefore() = shown {
     assertEquals(clock(at(20, 11, 9)), said("dashClock"))
-    wait(4_999)
+    passTime(4_999)
     assertEquals(clock(at(20, 11, 9)), said("dashClock"))
-    wait(1)
+    passTime(1)
     assertEquals(clock(at(20, 11, 10)), said("dashClock"))
   }
 
   @Test fun nothingButTheNextCardIsQueuedOnceItIsHidden() = shown {
     assertEquals("hide, the next card, the minute", 3, queue.size)
-    wait(PhotoFrameDashboard.SHOW_MS)
+    passTime(PhotoFrameDashboard.SHOW_MS)
     assertEquals(listOf(card.cycle), queue.map { it.second })
-    wait(60_000)
+    passTime(60_000)
     assertEquals("a hidden card's clock stands still", clock(at(20, 11, 10)), said("dashClock"))
   }
 
   @Test fun theNextCardFollowsItsMinuteAgain() = shown {
-    wait(PhotoFrameDashboard.EVERY_MS)
+    passTime(PhotoFrameDashboard.EVERY_MS)
     assertEquals(clock(now), said("dashClock"))
     assertEquals("one minute callback, not two", 3, queue.size)
   }
@@ -125,7 +125,7 @@ class PhotoFrameDashboardMinuteTest {
     shown {
       val date = said("dashDate")
       assertTrue(said("dashEvent"), said("dashEvent").startsWith("Next: Tomorrow, "))
-      wait(5_000)
+      passTime(5_000)
       assertNotEquals(date, said("dashDate"))
       assertEquals(clock(at(21, 0, 0)), said("dashClock"))
       assertTrue(said("dashEvent"), said("dashEvent").endsWith(" · Dentist") && "Tomorrow" !in said("dashEvent"))
@@ -137,7 +137,7 @@ class PhotoFrameDashboardMinuteTest {
     shown {
       assertEquals(View.VISIBLE, lines.getValue("dashEvent").visibility)
       next = null // what the calendar says from 11:10 on
-      wait(5_000)
+      passTime(5_000)
       assertEquals("the lines around it don't move", View.INVISIBLE, lines.getValue("dashEvent").visibility)
     }
   }
