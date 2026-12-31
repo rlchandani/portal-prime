@@ -39,9 +39,11 @@ internal object HaDashboardGuard {
 
   /** [house] without what kids mode hides on this Portal. */
   fun visible(house: HaDashboardApi.House, s: ControlCenterConfig.Settings): HaDashboardApi.House =
-      if (!s.kids) house else known(house).mapValues { entity(it.value) }.let { all ->
+      if (!s.kids) house else known(house).let { known ->
         house.copy(areas = house.areas.map { a ->
-          val shown = a.details.filterNot { CcPolicy.hidden(entity(it), s, all) }
+          val shown = a.details.filterNot { d ->
+            CcPolicy.hidden(entity(d), s) || inside(d, known).any { CcPolicy.hidden(entity(known[it] ?: bare(it)), s) }
+          }
           a.copy(entityIds = shown.map { it.entityId }, details = shown)
         })
       }
@@ -49,9 +51,9 @@ internal object HaDashboardGuard {
   private fun known(house: HaDashboardApi.House?): Map<String, HaDashboardApi.Detail> =
       house?.areas.orEmpty().flatMap { it.details }.associateBy { it.entityId }
 
-  /** Everything the group of switches [d] switches, groups in it included; empty for any other tile. */
+  /** Everything the group of switches or covers [d] moves, groups in it included; empty for any other tile. */
   private fun inside(d: HaDashboardApi.Detail, known: Map<String, HaDashboardApi.Detail>): Set<String> {
-    if (!CcPolicy.plain(d.entityId)) return emptySet()
+    if (!CcPolicy.plain(d.entityId) && d.domain != "cover") return emptySet()
     var all = emptySet<String>()
     var next = d.members.orEmpty().toSet()
     while (next.isNotEmpty()) {
@@ -60,6 +62,10 @@ internal object HaDashboardGuard {
     }
     return all
   }
+
+  /** Those of [inside] nobody could read and whose kind doesn't already say that they open nothing, as a lamp's does. */
+  private fun unread(inside: Set<String>, known: Map<String, HaDashboardApi.Detail>): Set<String> =
+      inside.filter { it !in known && (CcPolicy.plain(it) || it.substringBefore('.') !in HARMLESS) }.toSet()
 
   /** What becomes of [action] now, in [house] as last read. */
   fun decide(action: Action, house: HaDashboardApi.House?, r: Rules): Verdict = when (action) {
@@ -80,7 +86,7 @@ internal object HaDashboardGuard {
     val known = known(house)
     val inside = inside(read, known)
     if (ask == CcPolicy.Ask.NONE && action is Action.Tap && inside.isNotEmpty())
-      return group(action, inside.toList(), known, r.copy(unread = r.unread + (inside - known.keys)))
+      return group(action, inside.toList(), known, r.copy(unread = r.unread + unread(inside, known)))
     return if (ask == CcPolicy.Ask.NONE) Verdict.Send(action) else Verdict.Ask(question(action, e, call, ask, r.car))
   }
 
@@ -121,10 +127,12 @@ internal object HaDashboardGuard {
     return Question(action, title, text, confirm)
   }
 
-  /** As below, and a group of switches that holds a door, or something nobody knows, counts as one that asks. */
+  /** As below, and a group that holds a door, or something nobody knows, counts as one that asks. */
   private fun allOff(action: Action.AllOff, house: HaDashboardApi.House?, r: Rules): Verdict {
     val known = known(house)
-    val groups = action.details.filter { d -> inside(d, known).any { id -> known[id]?.let { guarded(it, r.car) } != false } }
+    val groups = action.details.filter { d ->
+      inside(d, known).let { all -> unread(all, known).isNotEmpty() || all.any { id -> known[id]?.let { guarded(it, r.car) } == true } }
+    }
     if (groups.isEmpty()) return allOff(action, r)
     if (r.settings.kids) return action.copy(details = action.details - groups.toSet())
         .let { if (it.details.isEmpty()) Verdict.Refuse(KIDS) else allOff(it, r) }
@@ -161,7 +169,7 @@ internal object HaDashboardGuard {
     val inside = ids.orEmpty().mapNotNull { known[it] }.flatMap { inside(it, known) }.toSet()
     val members = (ids.orEmpty() + inside).distinct().map { known[it] ?: bare(it) }
     if (members.any { forbidden(it, riskyCall(it, r.car), r.settings) }) return Verdict.Refuse(KIDS)
-    val unread = r.unread + (inside - known.keys)
+    val unread = r.unread + unread(inside, known)
     val asking = members.filter { guarded(it, r.car) || it.entityId in unread || it.domain == "group" ||
         it.domain == "cover" && it.entityId !in known }
     val e = CcEntity(action.id, "", mapOf("friendly_name" to action.name, "entity_id" to ids.orEmpty()))

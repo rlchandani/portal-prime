@@ -224,6 +224,49 @@ class HaDashboardGuardTest {
     assertTrue(decide(Action.Tap(odd), other, kids) is Verdict.Refuse)
   }
 
+  @Test fun `a cover group with a door in it asks, one of blinds only stays one tap`() {
+    val seen = setOf("scene.x")
+    fun covers(id: String, vararg members: String) = haDetail("cover.$id", state = "closed", name = id).copy(members = members.toList())
+    val direct = covers("all", "cover.blind", "cover.big_door")
+    val outer = covers("outer", "cover.blind", "cover.all")
+    val gate = haDetail("cover.g1", state = "closed", cls = "gate", name = "Drive")
+    val house = haHouse(haArea("hall", direct, outer, covers("way", "cover.g1"), blind("closed")), haArea("garage", garage("closed"), gate))
+    listOf(direct to "Big door", outer to "Big door", covers("way", "cover.g1") to "Drive").forEach { (g, door) ->
+      val asked = (decide(Action.Tap(g), house, asks) as Verdict.Ask).question
+      assertEquals("Open ${g.friendlyName}?", asked.title)
+      assertEquals("This also opens or closes $door.", asked.text)
+      assertEquals("This also opens or closes $door.", text(decide(scene("Quiet", g.entityId), house, asks, seen)))
+      assertEquals("That includes ${g.friendlyName}.", text(decide(Action.AllOff("Hall", listOf(lamp, g)), house, asks)))
+      assertEquals(HaDashboardGuard.KIDS, (decide(Action.Tap(g), house, kids) as Verdict.Refuse).text)
+      assertEquals(HaDashboardGuard.KIDS, (decide(scene("Quiet", g.entityId), house, kids, seen) as Verdict.Refuse).text)
+    }
+    assertEquals(listOf(blind("closed")), HaDashboardGuard.visible(house, kids).areas.first().details)
+    val blinds = covers("all", "cover.blind")
+    val calm = haHouse(haArea("hall", blinds, blind("closed")))
+    listOf(asks, kids).forEach { s ->
+      listOf(Action.Tap(blinds), scene("Quiet", blinds.entityId)).forEach { assertEquals(Verdict.Send(it), decide(it, calm, s, seen)) }
+    }
+    val odd = covers("all", "cover.blind", "cover.x7")
+    assertEquals("This also opens or closes X7.",
+        text(decide(Action.Tap(odd), haHouse(haArea("hall", odd, blind("closed"))), asks)))
+  }
+
+  @Test fun `a lamp nobody read never makes a group ask, a switch, helper, button, cover or lock does`() {
+    val seen = setOf("scene.x")
+    listOf(haDetail("light.all", name = "all"), haDetail("switch.all", name = "all")).forEach { d ->
+      val g = d.copy(members = listOf("light.x7"))
+      listOf(Action.Tap(g), Action.AllOff("Hall", listOf(g)), scene("Quiet", g.entityId)).forEach {
+        assertEquals(Verdict.Send(it), decide(it, haHouse(haArea("hall", g)), asks, seen))
+      }
+    }
+    listOf("switch.x7", "input_boolean.x7", "button.x7", "cover.x7", "lock.x7").forEach { id ->
+      val g = group("all", "light.x7", id)
+      listOf(Action.Tap(g), Action.AllOff("Hall", listOf(g)), scene("Quiet", g.entityId)).forEach {
+        assertTrue("$id $it", decide(it, haHouse(haArea("hall", g)), asks, seen) is Verdict.Ask)
+      }
+    }
+  }
+
   private fun scene(name: String, vararg members: String) = Action.Scene("scene.x", name, members.toList())
 
   @Test fun `a scene that touches a lock or a door asks every time, others run`() {
