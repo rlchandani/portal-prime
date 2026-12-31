@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -214,6 +215,8 @@ internal fun ToolsNotesContent() {
             },
         )
     }
+
+    ToolsMemoScreenHold(recording = recorderStarting || recording, playing = playbackPreparing || playing)
 
     ToolsTwoPane(
         fill = true,
@@ -680,9 +683,11 @@ private fun ToolsStoryReader(story: Stories.Story, onBack: () -> Unit) {
         onBack()
     }
     BackHandler(enabled = pageActive, onBack = ::backToLibrary)
+    val scroll = rememberScrollState()
+    ToolsStoryScreenHold(narrator, scroll)
 
     Column(
-        Modifier.widthIn(max = 1000.dp).fillMaxWidth().verticalScroll(rememberScrollState()),
+        Modifier.widthIn(max = 1000.dp).fillMaxWidth().verticalScroll(scroll),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -709,7 +714,53 @@ private fun ToolsStoryReader(story: Stories.Story, onBack: () -> Unit) {
     }
 }
 
-private enum class ToolsNarrationPhase { IDLE, STARTING, SPEAKING }
+internal enum class ToolsNarrationPhase { IDLE, STARTING, SPEAKING }
+
+/**
+ * When a story or a voice memo keeps the screen on. On Home's Tools tab nothing else does, and the photo frame covering
+ * the page stops the voice or the recording. Only the page in front holds: a hidden tab stays composed.
+ */
+internal object ToolsScreenHold {
+    /** A story that is only being looked at, counted from opening it or from the last scroll. */
+    const val LOOKING_MS = 5 * 60_000L
+    /** For a speech engine that never reports its end and a recording that was forgotten: then the usual timeout is back. */
+    const val VOICE_MS = 15 * 60_000L
+
+    /** [voiceMs]: since the reading began; [lookedMs]: since the story was opened or scrolled. */
+    fun story(pageActive: Boolean, phase: ToolsNarrationPhase, voiceMs: Long, lookedMs: Long): Boolean =
+        pageActive && ((phase != ToolsNarrationPhase.IDLE && voiceMs < VOICE_MS) || lookedMs < LOOKING_MS)
+
+    /** Playback has an end of its own, so it is never cut short. */
+    fun memo(pageActive: Boolean, recording: Boolean, playing: Boolean, voiceMs: Long): Boolean =
+        pageActive && (playing || (recording && voiceMs < VOICE_MS))
+}
+
+/** 0 at once and whenever [since] changes, then [limitMs] once that long has passed: one wake-up, no ticking. */
+@Composable
+private fun rememberPassed(limitMs: Long, vararg since: Any?): Long {
+    var passed by remember(*since) { mutableStateOf(0L) }
+    LaunchedEffect(*since) {
+        delay(limitMs)
+        passed = limitMs
+    }
+    return passed
+}
+
+@Composable
+private fun ToolsMemoScreenHold(recording: Boolean, playing: Boolean) {
+    val pageActive = LocalApprovedLauncherPageActive.current
+    val voiceMs = rememberPassed(ToolsScreenHold.VOICE_MS, recording)
+    if (ToolsScreenHold.memo(pageActive, recording, playing, voiceMs)) KeepInteractiveScreenAwake()
+}
+
+@Composable
+private fun ToolsStoryScreenHold(narrator: ToolsStoryNarrator, scroll: ScrollState) {
+    val pageActive = LocalApprovedLauncherPageActive.current
+    val voiceMs = rememberPassed(ToolsScreenHold.VOICE_MS, narrator.phase != ToolsNarrationPhase.IDLE)
+    // Changes when a scroll starts and when it ends, not with every pixel.
+    val lookedMs = rememberPassed(ToolsScreenHold.LOOKING_MS, pageActive, scroll.isScrollInProgress)
+    if (ToolsScreenHold.story(pageActive, narrator.phase, voiceMs, lookedMs)) KeepInteractiveScreenAwake()
+}
 
 /** Engine readiness and utterance state come from Android results, never from the button alone. */
 private class ToolsStoryNarrator(private val context: Context) {
