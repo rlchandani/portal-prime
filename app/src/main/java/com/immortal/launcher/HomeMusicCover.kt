@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.State
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 
@@ -18,7 +19,7 @@ import androidx.compose.ui.graphics.graphicsLayer
  * so Home's chrome (header buttons, the Now Playing card, its tab pages going inactive) need not react in
  * the frame Music opens: that recomposition and relayout of all of Home was most of the opening frame
  * (Portal Mini 70–90 ms). Home goes inactive [SETTLE_MS] later, once Music has settled, and comes back
- * at once when Music closes. Inline layouts (compact, photos) show over Home and apply immediately. Pure.
+ * at once when Music closes. Full-screen is the only layout Home opens. Pure.
  */
 internal object HomeMusicCover {
     /**
@@ -26,6 +27,9 @@ internal object HomeMusicCover {
      * arriving at about 1 s), so Home's one recomposition never lands in a frame Music needs.
      */
     const val SETTLE_MS = 3_000L
+
+    /** A layout saved by an older version: the small and photo players are gone, so they come back as closed. */
+    fun restored(saved: Any?): MusicPlayerLayout? = MusicPlayerLayout.FULL.takeIf { it == saved }
 
     fun homeLayout(layout: MusicPlayerLayout?, covered: Boolean): MusicPlayerLayout? =
         if (layout == MusicPlayerLayout.FULL && !covered) null else layout
@@ -63,6 +67,10 @@ internal object HomeMusicCover {
      */
     fun cardSeesMusicOpen(homeLayout: MusicPlayerLayout?, closing: Boolean): Boolean = homeLayout != null || closing
 }
+
+/** Keeps what was saved before readable: the layout itself is saved, and only full-screen comes back. */
+internal val MusicLayoutSaver: Saver<MusicPlayerLayout?, Any> =
+    Saver(save = { it }, restore = { HomeMusicCover.restored(it) })
 
 /** One frame's step of leaving full-screen Music ([HomeMusicCover.closePlan]). */
 internal enum class MusicCloseStep { UNCOVER_TABS, UNCOVER_HOME, SETTLE, SHOW_HOME, REMOVE_MUSIC }

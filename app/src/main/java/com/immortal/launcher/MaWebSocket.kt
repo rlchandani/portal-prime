@@ -196,10 +196,8 @@ class MaWebSocket(
         if (size < 65536) throw IOException("Nonminimal WebSocket length")
       }
       val control = opcode >= 8
-      if (size > MAX_MESSAGE_BYTES || (control && (!fin || size > 125)) ||
-          (!control && size > MAX_MESSAGE_BYTES - message.size())) {
-        throw IOException("WebSocket frame or message exceeds limit")
-      }
+      if (control && (!fin || size > 125)) throw IOException("WebSocket control frame exceeds limit")
+      if (!control && size > MAX_MESSAGE_BYTES - message.size()) throw MessageTooLarge()
       if ((opcode == 0 && !fragmented) || (opcode == 1 && fragmented)) {
         throw IOException("Invalid WebSocket continuation")
       }
@@ -236,6 +234,9 @@ class MaWebSocket(
     }
     throw IOException("Too many WebSocket fragments or control frames")
   }
+
+  /** The server would send the same message again, so a new connection does not help. */
+  class MessageTooLarge : IOException("WebSocket message exceeds limit")
 
   private class IdleReadTimeout : SocketTimeoutException("WebSocket idle timeout")
 

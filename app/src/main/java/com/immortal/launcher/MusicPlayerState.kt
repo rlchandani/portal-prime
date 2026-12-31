@@ -126,6 +126,8 @@ data class MusicPlayerSnapshot(
     val presentationRevision: Long = 0,
     /** Authoritative MA queue identity, independent of the current track. */
     val queueId: String? = null,
+    /** Length the server reports; [queue] can be one page of it. 0 when it reports none. */
+    val queueTotal: Int = 0,
 ) {
   fun can(command: MusicCommand): Boolean {
     if (connection != MusicConnection.READY || sourceId.isBlank()) return false

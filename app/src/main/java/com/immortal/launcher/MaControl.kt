@@ -135,16 +135,26 @@ object MaControl {
     return stateOf(leader) ?: stateOf(me) ?: idle
   }
 
-  /** Prefer stable identity; display names are only a fallback and may repeat. */
+  /**
+   * Prefer stable identity: the player id, then a former id of a merged player (`legacy_ids`,
+   * Music Assistant 2.11). Display names are only a fallback and may repeat.
+   */
   private fun selectPlayer(arr: JSONArray, clientId: String?, clientName: String?): JSONObject? {
     var idMatch: JSONObject? = null
+    var formerIdMatch: JSONObject? = null
     var nameMatch: JSONObject? = null
     for (i in 0 until arr.length()) {
       val p = arr.getJSONObject(i)
       if (clientId != null && p.optString("player_id") == clientId) idMatch = p
+      if (clientId != null && formerIdMatch == null && hasFormerId(p, clientId)) formerIdMatch = p
       if (clientName != null && p.optString("display_name") == clientName) nameMatch = p
     }
-    return idMatch ?: nameMatch
+    return idMatch ?: formerIdMatch ?: nameMatch
+  }
+
+  private fun hasFormerId(player: JSONObject, id: String): Boolean {
+    val ids = player.optJSONArray("legacy_ids") ?: return false
+    return (0 until ids.length()).any { ids.opt(it) == id }
   }
 
   /** Build a now-playing state from a player's `current_media` + `state`, or null if it isn't

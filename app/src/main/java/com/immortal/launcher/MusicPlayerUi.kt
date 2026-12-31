@@ -507,7 +507,7 @@ private fun MusicSidePanel(
         MusicPanel.ROOMS -> "Your speakers"
       }, bold = true, size = 24)
       if (panel == MusicPanel.QUEUE && snapshot.can(MusicCommand.OPEN_QUEUE))
-        MusicText("${snapshot.queue.size} tracks", muted = true, size = 14)
+        MusicText(musicQueueCountText(snapshot), muted = true, size = 14)
     }
     when (panel) {
       MusicPanel.QUEUE -> MusicQueue(snapshot, Modifier.weight(1f).fillMaxWidth(), onAction,
@@ -787,7 +787,13 @@ private fun MusicNotice(snapshot: MusicPlayerSnapshot) {
   }
 }
 
-private fun musicNoticeText(snapshot: MusicPlayerSnapshot): Pair<String, String>? = when {
+/** A long queue is loaded one page at a time, so the page is named beside the whole length. */
+internal fun musicQueueCountText(snapshot: MusicPlayerSnapshot): String {
+  val shown = snapshot.queue.size
+  return if (snapshot.queueTotal > shown) "$shown of ${snapshot.queueTotal} tracks" else "$shown tracks"
+}
+
+internal fun musicNoticeText(snapshot: MusicPlayerSnapshot): Pair<String, String>? = when {
   snapshot.audioOwnedByOther -> "Playback restricted" to
       "Starting or repositioning music is unavailable during this interruption. " +
           "Pause, volume, player selection and browsing remain available where supported."
@@ -797,10 +803,16 @@ private fun musicNoticeText(snapshot: MusicPlayerSnapshot): Pair<String, String>
       "Controls will be available when the player is ready."
   snapshot.connection == MusicConnection.OFFLINE -> "Player is offline" to
       "This is the last known state. Controls are unavailable until the player reconnects."
+  snapshot.connection == MusicConnection.INCOMPATIBLE && snapshot.problem == MUSIC_QUEUE_TOO_LARGE ->
+    "The music queue is too long" to
+        "Make the queue shorter in Music Assistant, then close and reopen music."
+  snapshot.connection == MusicConnection.INCOMPATIBLE && snapshot.problem == MUSIC_REPLY_TOO_LARGE ->
+    "Music is unavailable" to
+        "Close and reopen music. If this comes back, restart Music Assistant."
   snapshot.connection == MusicConnection.AUTH_REQUIRED -> "Music authorization required" to
       "Open Music settings to authorize the connection."
   snapshot.connection == MusicConnection.INCOMPATIBLE -> "Music server is incompatible" to
-      "Check the supported server version in Music settings."
+      "Update Hearthpane or Music Assistant, then close and reopen music."
   snapshot.track != null && musicCoherentTrack(snapshot) == null -> "Waiting for track details" to
       "The player has not supplied matching track information."
   else -> null

@@ -21,7 +21,7 @@ internal object MusicSourceRevisions {
   fun next() = next.incrementAndGet()
 }
 
-/** One controller/socket shared by Portal layouts and paired phone/browser requests. */
+/** One controller/socket shared by paired phone/browser requests; nothing on the Portal's own screen starts it. */
 internal object MusicPlayerSessions {
   private const val REMOTE_LEASE_MS = 120_000L
   private const val MAIN_REQUEST_MS = 500L
@@ -48,24 +48,9 @@ internal object MusicPlayerSessions {
       val view: View? = null,
   )
 
-  fun controller(context: Context): MusicPlayerController {
+  private fun controller(context: Context): MusicPlayerController {
     checkMain()
     return current ?: MusicPlayerController(context.applicationContext).also { current = it }
-  }
-
-  fun retainUi(controller: MusicPlayerController) {
-    checkMain()
-    check(current === controller)
-    lease.retainUi()
-    observe(controller)
-    scheduleIdle()
-  }
-
-  fun releaseUi(controller: MusicPlayerController) {
-    checkMain()
-    if (current !== controller) return
-    lease.releaseUi()
-    scheduleIdle()
   }
 
   /** Capture only on Main; JSON encoding stays on the HTTP worker using this immutable view. */
@@ -111,7 +96,7 @@ internal object MusicPlayerSessions {
 
   private fun scheduleIdle() {
     main.removeCallbacks(idle)
-    lease.idleDelayMs(SystemClock.elapsedRealtime())?.let { main.postDelayed(idle, it) }
+    main.postDelayed(idle, lease.idleDelayMs(SystemClock.elapsedRealtime()))
   }
 
   private fun checkMain() = check(Looper.myLooper() == Looper.getMainLooper())

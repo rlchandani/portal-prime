@@ -202,6 +202,18 @@ class MaWebSocketTest {
     }
   }
 
+  @Test fun onlyAnOversizedMessageIsReportedAsTooLarge() {
+    val single = byteArrayOf(0x81.toByte(), 127, 0, 0, 0, 0, 0, 0x20, 0, 1)
+    val fragments = frame(0x01, ByteArray(1_000_001) { 65 }) + frame(0x80, ByteArray(1_000_000) { 65 })
+    for (bytes in listOf(single, fragments)) {
+      val (ws, wire) = connected(bytes)
+      assertTrue(runCatching { ws.readText() }.exceptionOrNull() is MaWebSocket.MessageTooLarge)
+      assertTrue(wire.stopped)
+    }
+    val (ws, _) = connected(frame(0x89, ByteArray(126)))
+    assertFalse(runCatching { ws.readText() }.exceptionOrNull() is MaWebSocket.MessageTooLarge)
+  }
+
   @Test fun capsAggregateFragmentsAndOutgoingUtf8Bytes() {
     val (ws, wire) = connected(frame(0x01, ByteArray(1_000_001) { 65 }) +
         frame(0x80, ByteArray(1_000_000) { 65 }))

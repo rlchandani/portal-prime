@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 
 /**
@@ -126,6 +127,42 @@ internal object HouseholdListStore {
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(MIGRATION_SEEN, true).apply()
   }
 
+  /**
+   * The list in a backup of this file made at [madeMs]. Throws when it holds none; a damaged item is left out whole.
+   * This clock may be behind: the items were not from the future when the backup was made.
+   */
+  fun fromBackup(bytes: ByteArray, madeMs: Long): HouseholdListState {
+    val saved = HouseholdListCodec.decodeSaved(JSONObject(String(bytes, Charsets.UTF_8)), maxOf(clock(), madeMs))
+        ?: error("the list in the backup failed validation")
+    if (saved.damaged) Log.w(TAG, "some items in the backup are damaged and left out")
+    return saved.state
+  }
+
+  /**
+   * Puts [saved] ([fromBackup]) in place of what is here, on disk and on screen, and returns what was here; given back
+   * to this, that undoes it. Throws when it can't be saved: then everything is as it was.
+   *
+   * Other Portals: a restore replaces this Portal's copy only. The entries keep the versions they were saved with, so
+   * what another Portal has that is newer, a deletion too, wins at the next exchange: a restore here brings nothing back
+   * that was deleted there. The price: a deletion made here that the others have heard of comes back from them as well.
+   * [bringBack] gives, from what is here now, what to restore instead of [saved]: see [BroughtBack].
+   */
+  fun restore(context: Context, saved: HouseholdListState, bringBack: ((HouseholdListState) -> HouseholdListState)? = null): HouseholdListState {
+    ensureLoaded(context)
+    val app = context.applicationContext
+    val (before, after) = synchronized(lock) {
+      val before = flow.value
+      val after = HouseholdListOps.prune(bringBack?.invoke(before) ?: saved, clock())
+      persistNow(app, after)
+      flow.value = after
+      before to after
+    }
+    // PEER: the items came from elsewhere, so they are marked as new, and they are no edits made here while offline.
+    if (before != after) runCatching { listener?.onChanged(app, before, after, Source.PEER) }
+        .onFailure { Log.w(TAG, "list change listener failed", it) }
+    return before
+  }
+
   private fun file(context: Context) = AtomicFile(File(context.filesDir, FILE))
 
   private fun read(context: Context): HouseholdListState? {
@@ -143,12 +180,32 @@ internal object HouseholdListStore {
   }
 
   private fun persist(context: Context, s: HouseholdListState) {
-    val bytes = HouseholdListCodec.encodeState(s).toString().toByteArray(Charsets.UTF_8)
-    writer.execute {
-      val f = file(context)
-      val out = runCatching { f.startWrite() }.getOrElse { Log.w(TAG, "couldn't save household list", it); return@execute }
-      runCatching { out.write(bytes); f.finishWrite(out) }
-          .onFailure { f.failWrite(out); Log.w(TAG, "couldn't save household list", it) }
+    val f = file(context)
+    val bytes = encode(s)
+    writer.execute { runCatching { write(f, bytes) }.onFailure { Log.w(TAG, "couldn't save household list", it) } }
+  }
+
+  /** As [persist], but returns once it is saved, after any save still waiting. Throws when it couldn't be. */
+  private fun persistNow(context: Context, s: HouseholdListState) {
+    val f = file(context)
+    val bytes = encode(s)
+    try {
+      writer.submit(Runnable { write(f, bytes) }).get()
+    } catch (e: ExecutionException) {
+      throw e.cause ?: e
+    }
+  }
+
+  private fun encode(s: HouseholdListState): ByteArray = HouseholdListCodec.encodeState(s).toString().toByteArray(Charsets.UTF_8)
+
+  private fun write(f: AtomicFile, bytes: ByteArray) {
+    val out = f.startWrite()
+    try {
+      out.write(bytes)
+      f.finishWrite(out)
+    } catch (e: Exception) {
+      f.failWrite(out)
+      throw e
     }
   }
 }

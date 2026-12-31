@@ -1,0 +1,146 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+package com.immortal.launcher
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Restoring what was deleted here by accident: it stays on every Portal, and nothing newer is lost for it. */
+class BroughtBackTest {
+  private val now = ReminderFixtures.NOW
+  private val milk = HouseholdListText.idFor("Milk")
+  private val savedList = listOf("Milk", "Bread").fold(HouseholdListState()) { s, text ->
+    HouseholdListOps.add(s, text, "Kitchen", now - 60_000L).state
+  }
+
+  private fun ok(r: ReminderResult): ReminderState = (r as ReminderResult.Ok).state
+  private fun chore(r: ChoreResult): ChoreState = (r as ChoreResult.Ok).state
+  private fun deleted(s: ReminderState, id: String): ReminderState = ok(ReminderOps.delete(s, id, "living", now - 1_000L))
+  private fun back(saved: ReminderState, here: ReminderState) = BroughtBack.reminders(saved, here, "kitchen", now)
+
+  @Test fun aDeletedReminderIsLiveOnBothPortalsAfterTheyMeet() {
+    val saved = ReminderFixtures.state
+    val both = deleted(saved, "rbins0001")
+    assertTrue("As the backup alone has it, it is deleted again",
+        ReminderMerge.merge(saved, both).reminders.getValue("rbins0001").deleted)
+    val back = back(saved, both)
+    assertEquals(1, back.count)
+    val met = ReminderMerge.merge(both, back.state)
+    assertEquals(met, ReminderMerge.merge(back.state, both))
+    val bins = met.reminders.getValue("rbins0001")
+    assertEquals(ReminderFixtures.bins.copy(seq = 3, by = "kitchen"), bins)
+    assertEquals("The others keep their version", saved.reminders - "rbins0001", back.state.reminders - "rbins0001")
+  }
+
+  @Test fun aReminderComesBackAsItWasWhenItWasDeleted() {
+    val saved = ReminderFixtures.state
+    val moved = saved.copy(reminders = saved.reminders + ("rmilk0001" to ReminderFixtures.milk.copy(title = "Oat milk",
+        person = ReminderFixtures.arjun.id, personName = "Arjun", private = true, seq = 5)))
+    val milk = back(saved, deleted(moved, "rmilk0001")).state.reminders.getValue("rmilk0001")
+    assertEquals("Oat milk", milk.title)
+    assertTrue("Made private since", milk.private)
+    assertEquals("Its owner now, not the one in the backup", ReminderFixtures.arjun.id, milk.person)
+    assertEquals(7L, milk.seq)
+  }
+
+  @Test fun aDoneReminderStaysDoneAndOneClearedAwayStaysAway() {
+    val saved = ReminderFixtures.state
+    val done = ok(ReminderOps.setDone(saved, "rmilk0001", true, "living", now - 5_000L))
+    assertTrue(back(saved, deleted(done, "rmilk0001")).state.reminders.getValue("rmilk0001").done)
+    val longAgo = now - ReminderLimits.DONE_KEEP_MS - 1
+    val cleared = ReminderOps.prune(ok(ReminderOps.setDone(saved, "rmilk0001", true, "living", longAgo)), now)
+    assertTrue(cleared.reminders.getValue("rmilk0001").deleted)
+    assertEquals(0, back(saved, cleared).count)
+  }
+
+  @Test fun whatWasNotDeletedHereKeepsItsVersion() {
+    val saved = ReminderFixtures.state
+    val here = ok(ReminderOps.setDone(saved, "rmilk0001", true, "living", now))
+    assertEquals("Changed", BroughtBack.Result(saved, 0), back(saved, here))
+    assertEquals("Unknown here", BroughtBack.Result(saved, 0), back(saved, ReminderState()))
+    val gone = deleted(saved, "rmilk0001")
+    assertEquals("Deleted in the backup too", BroughtBack.Result(gone, 0), back(gone, gone))
+    val newer = saved.copy(reminders = saved.reminders.mapValues { it.value.copy(seq = 9) })
+    assertEquals("The backup has it newer", BroughtBack.Result(newer, 0), back(newer, gone))
+  }
+
+  /** A third Portal, off so far, still has the deletion when it meets this one after the second restore. */
+  @Test fun restoredTwiceItStillWinsOverADeletionAnotherPortalHolds() {
+    val saved = ReminderFixtures.state
+    val theirs = deleted(saved, "rbins0001")
+    val once = back(saved, theirs).state
+    val twice = back(saved, once)
+    assertEquals(BroughtBack.Result(once, 0), twice)
+    assertFalse(ReminderMerge.merge(theirs, twice.state).reminders.getValue("rbins0001").deleted)
+
+    val chores = ChoreFixtures.state
+    val noKid = chore(ChoreOps.deleteKid(chores, ChoreFixtures.mia.id, ChoreFixtures.LIVING))
+    val choresOnce = BroughtBack.chores(chores, noKid, ChoreFixtures.KITCHEN).state
+    val choresTwice = BroughtBack.chores(chores, choresOnce, ChoreFixtures.KITCHEN)
+    assertEquals(BroughtBack.Result(choresOnce, 0), choresTwice)
+    val met = ChoreMerge.merge(noKid, choresTwice.state)
+    assertFalse(met.kids.getValue(ChoreFixtures.mia.id).deleted)
+    assertFalse(met.chores.getValue(ChoreFixtures.bed.id).deleted)
+
+    val noMilk = HouseholdListOps.remove(savedList, milk, "Living", now).state
+    val listOnce = BroughtBack.list(savedList, noMilk, "Kitchen", now).state
+    val listTwice = BroughtBack.list(savedList, listOnce, "Kitchen", now)
+    assertEquals(BroughtBack.Result(listOnce, 0), listTwice)
+    assertEquals(2, HouseholdListMerge.merge(noMilk, listTwice.state).live().size)
+  }
+
+  @Test fun aKidComesBackWithTheChores() {
+    val saved = ChoreFixtures.state
+    val kid = ChoreFixtures.mia.id
+    val theirs = saved.chores.values.filter { it.kid == kid && !it.deleted }.map { it.id }
+    val here = chore(ChoreOps.deleteKid(saved, kid, ChoreFixtures.LIVING))
+    val back = BroughtBack.chores(saved, here, ChoreFixtures.KITCHEN)
+    assertEquals(1 + theirs.size, back.count)
+    val met = ChoreMerge.merge(here, back.state)
+    assertFalse(met.kids.getValue(kid).deleted)
+    assertTrue(theirs.all { !met.chores.getValue(it).deleted })
+    assertEquals(saved.ticks, met.ticks)
+  }
+
+  @Test fun aChoreOfAKidWhoIsGoneStaysDeleted() {
+    val state = ChoreFixtures.state
+    val chore = state.chores.values.first { it.kid == ChoreFixtures.mia.id && !it.deleted }
+    val saved = state.copy(chores = state.chores + (chore.id to chore.copy(kid = null)))
+    val here = chore(ChoreOps.deleteKid(state.copy(chores = state.chores + (chore.id to chore.copy(seq = chore.seq + 1))),
+        ChoreFixtures.mia.id, ChoreFixtures.LIVING))
+    val without = saved.copy(kids = here.kids)
+    assertFalse(BroughtBack.chores(without, here, ChoreFixtures.KITCHEN).state.chores.getValue(chore.id).seq > chore.seq + 1)
+  }
+
+  @Test fun aChoreMovedToAChildAddedSinceIsCountedAsLeft() {
+    val saved = ChoreFixtures.state
+    val added = ChoreFixtures.leo.copy(id = "kidnew", name = "Nia")
+    val moved = saved.copy(kids = saved.kids + (added.id to added),
+        chores = saved.chores + (ChoreFixtures.bed.id to ChoreFixtures.bed.copy(kid = added.id, seq = 2)))
+    val here = chore(ChoreOps.deleteChore(moved, ChoreFixtures.bed.id, ChoreFixtures.LIVING))
+    assertEquals(BroughtBack.Result(saved, 0, left = 1), BroughtBack.chores(saved, here, ChoreFixtures.KITCHEN))
+  }
+
+  @Test fun aRemovedItemIsOnBothListsAfterTheyMeet() {
+    val both = HouseholdListOps.remove(savedList, milk, "Living", now).state
+    val back = BroughtBack.list(savedList, both, "Kitchen", now - 5_000L) // this clock is behind
+    assertEquals(1, back.count)
+    val met = HouseholdListMerge.merge(both, back.state)
+    assertEquals(met, HouseholdListMerge.merge(back.state, both))
+    assertEquals(setOf("Milk", "Bread"), met.live().map { it.text.value }.toSet())
+    assertTrue("As the backup alone has it, it is removed again", HouseholdListMerge.merge(both, savedList).live().size == 1)
+  }
+
+  @Test fun anItemRenamedBeforeItWasRemovedKeepsItsNewName() {
+    val renamed = HouseholdListOps.rename(savedList, milk, "Oat milk", "Living", now - 2_000L).state
+    val here = HouseholdListOps.remove(renamed, milk, "Living", now - 1_000L).state
+    assertEquals("Oat milk", BroughtBack.list(savedList, here, "Kitchen", now).state.items.getValue(milk).text.value)
+    assertEquals(BroughtBack.Result(savedList, 0), BroughtBack.list(savedList, renamed, "Kitchen", now))
+  }
+}

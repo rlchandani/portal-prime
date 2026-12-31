@@ -33,6 +33,14 @@ with open(os.environ["FAKE_CALLS"], "a") as stream:
 sys.exit(95)
 '''
 
+APPS_CLI = r'''#!/usr/bin/env python3
+import json, sys
+if sys.argv[1] == "install":
+    print(json.dumps({"ok": True, "packageName": sys.argv[2], "result": "installed"}))
+else:
+    print(json.dumps({"ok": True, "apps": [{"packageName": "org.alpha", "installed": True}]}))
+'''
+
 
 class SealedRestoreTest(unittest.TestCase):
     def setUp(self):
@@ -76,21 +84,25 @@ class SealedRestoreTest(unittest.TestCase):
                 "FAKE_ADB_CALLS": str(self.root / "adb-calls.jsonl"),
                 "FAKE_ADB_PORTS": json.dumps({s: p.port for s, p in getattr(self, "portals", {}).items()})}
 
-    def snapshot(self, serial):
-        directory = self.kit / "backups" / serial / "snap"
+    def snapshot(self, serial, name="snap"):
+        directory = self.kit / "backups" / serial / name
         directory.mkdir(parents=True)
         (directory / "registry.json").write_text(json.dumps({"serial": serial, "token": "old"}))
         result = subprocess.run([sys.executable, str(self.kit / "fleet-backup-seal.py"), "export",
                                  str(self.registry / (serial + ".json")), str(directory)],
                                 env=self.env(), capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
-        (directory.parent / "latest").symlink_to("snap")
+        self.exported = result.stdout + result.stderr
+        latest = directory.parent / "latest"
+        latest.unlink(missing_ok=True)
+        latest.symlink_to(name)
         self.portals[serial].calls.clear()
         return directory
 
-    def restore(self, target, *args):
+    def restore(self, target, *args, answer=""):
         result = subprocess.run(["/bin/bash", str(self.kit / "fleet-restore.sh"), target, *args],
-                                env=self.env(), capture_output=True, text=True, timeout=60, cwd=self.kit)
+                                env=self.env(), capture_output=True, text=True, timeout=60, cwd=self.kit,
+                                input=answer)
         output = result.stdout + result.stderr
         self.assertNotIn(TOKEN, output)
         for marker in SECRET_MARKERS:
@@ -116,6 +128,162 @@ class SealedRestoreTest(unittest.TestCase):
         self.assertIn("restored 4 preference files", output)
         self.assertIn("reboot the Portal", output)
         self.assertEqual(portal.calls, [("/backup/import", "begin"), ("/backup/import", "apply")])
+
+    def test_entries_other_portals_may_change_again_are_told(self):
+        portal = self.portals[SERIAL]
+        portal.created_at = int(time.time() * 1000)
+        self.snapshot(SERIAL, "fresh")
+        code, output = self.restore(SERIAL, "--prefs")
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("since the backup", output)
+        self.assertNotIn("days old", output)
+        portal.newer_elsewhere = 4
+        time.sleep(2)  # the routes' minimum gap
+        code, output = self.restore(SERIAL, "--prefs")
+        self.assertEqual(code, 0, output)
+        self.assertIn("4 entries were added, changed or deleted since the backup; other Portals may change or delete them again", output)
+
+    def test_deleted_entries_come_back_only_after_a_yes(self):
+        portal = self.change_portal()
+        portal.deleted_here = {"chores": 0, "list": 2, "reminders": 1}
+        for answer in ("", "\n", "no\n", "yes please\n"):
+            code, output = self.restore(SERIAL, "--prefs", "--bring-back-deleted", answer=answer)
+            self.assertEqual(code, 3, output)
+            self.assertIn("Deleted on this Portal since the backup: 2 list items, 1 reminder.", output)
+            self.assertIn("on purpose", output)
+            self.assertIn("no settings or entries were restored", output)
+            self.assertNotIn("stay installed", output)
+            self.assertNotIn("unconfirmed", output)
+        self.assertEqual(portal.applied, [(True, True)] * 4, "only counted")
+        self.assertEqual(portal.files, {})
+        portal.applied.clear()
+        code, output = self.restore(SERIAL, "--prefs", "--bring-back-deleted", answer="yes\n")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(portal.applied, [(True, True), (False, True)])
+        self.assertIn("brought back on every Portal: 2 list items, 1 reminder", output)
+        self.assertIn("files/household_list.json", portal.files)
+
+    def test_after_a_no_the_apps_installed_in_the_same_run_are_told(self):
+        portal = self.change_portal()
+        portal.deleted_here = {"chores": 1, "list": 0, "reminders": 0}
+        (self.backup / "apps.json").write_text(json.dumps(
+            {"ok": True, "apps": [{"packageName": "org.alpha", "installed": True}]}))
+        self.cli.write_text(APPS_CLI)
+        result = subprocess.run(["/bin/bash", str(self.kit / "fleet-restore.sh"), SERIAL, "--apps", "--prefs",
+                                 "--bring-back-deleted"], env=self.env(), capture_output=True, text=True, timeout=60,
+                                cwd=self.kit, input="no\n")
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertIn("confirmed present: org.alpha", result.stdout)
+        self.assertIn("no settings or entries were restored", result.stdout)
+        self.assertIn("the apps installed before in this run stay installed", result.stdout)
+        self.assertNotIn("nothing was restored", result.stdout + result.stderr)
+        self.assertEqual(portal.files, {})
+
+    def test_without_the_flag_nobody_is_asked_and_nothing_is_sent(self):
+        portal = self.change_portal()
+        portal.deleted_here = {"chores": 1, "list": 0, "reminders": 0}
+        code, output = self.restore(SERIAL, "--prefs")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(portal.applied, [(False, False)])
+        self.assertNotIn("Bring", output)
+
+    def test_with_nothing_deleted_nobody_is_asked(self):
+        portal = self.change_portal()
+        code, output = self.restore(SERIAL, "--prefs", "--bring-back-deleted")
+        self.assertEqual(code, 0, output)
+        self.assertIn("nothing in this backup was deleted on this Portal since", output)
+        self.assertEqual(portal.applied, [(True, True), (False, True)], "what an earlier run brought back must stay")
+
+    def test_chores_that_cannot_come_back_are_told_before_the_question(self):
+        portal = self.change_portal()
+        portal.left_deleted = 1
+        code, output = self.restore(SERIAL, "--prefs", "--bring-back-deleted")
+        self.assertEqual(code, 0, output)
+        self.assertIn("1 deleted chore can't be brought back: moved to a child this backup doesn't have", output)
+        self.assertNotIn("nothing in this backup was deleted", output)
+        portal.left_deleted, portal.deleted_here = 2, {"chores": 1, "list": 0, "reminders": 0}
+        time.sleep(2)
+        code, output = self.restore(SERIAL, "--prefs", "--bring-back-deleted", answer="no\n")
+        self.assertEqual(code, 3, output)
+        self.assertLess(output.index("2 deleted chores can't"), output.index("Bring them back?"))
+
+    def test_a_portal_too_old_to_bring_back_restores_nothing(self):
+        portal = self.change_portal()
+        portal.deleted_here = None
+        code, output = self.restore(SERIAL, "--prefs", "--bring-back-deleted", answer="yes\n")
+        self.assertEqual(code, 1, output)
+        self.assertIn("update Hearthpane first", output)
+        self.assertEqual(portal.applied, [(True, True)])
+        time.sleep(2)
+        check = subprocess.run([sys.executable, str(self.kit / "fleet-backup-seal.py"), "import",
+                                str(self.registry / (SERIAL + ".json")), str(self.backup), "--dry-run",
+                                "--bring-back-deleted"],
+                               env=self.env(), capture_output=True, text=True, timeout=60)
+        self.assertEqual(check.returncode, 1, check.stderr)
+        self.assertIn("update Hearthpane first", check.stderr)
+
+    def test_a_connection_dropped_while_counting_has_changed_nothing(self):
+        portal = self.change_portal()
+        portal.drop_apply = True
+        code, output = self.restore(SERIAL, "--prefs", "--bring-back-deleted", answer="yes\n")
+        self.assertNotEqual(code, 0)
+        self.assertIn("dropped during the check; nothing was changed", output)
+        self.assertEqual(portal.applied, [(True, True)])
+
+    def test_bringing_back_needs_this_portals_own_sealed_backup(self):
+        for args in (("--prefs", "--cross-device"), ("--apps",)):
+            code, output = self.restore(SERIAL, "--bring-back-deleted", *args)
+            self.assertEqual(code, 2, output)
+            self.assertIn("--bring-back-deleted needs --prefs", output)
+        self.assertEqual(self.portals[SERIAL].calls, [])
+
+    def test_an_old_backup_says_that_deleted_entries_come_back_everywhere(self):
+        portal = self.portals[SERIAL]
+        portal.files["files/household_reminders.json"] = base64.b64encode(b"{}").decode()
+        for days, told in ((40, "(household list: 30 days)"), (50, "(household list: 30 days, reminders: 45 days)")):
+            portal.created_at = int(time.time() * 1000) - days * 24 * 60 * 60 * 1000 - 60_000
+            time.sleep(2)
+            self.snapshot(SERIAL, "old-%d" % days)
+            code, output = self.restore(SERIAL, "--prefs")
+            self.assertEqual(code, 0, output)
+            self.assertIn("this backup is %d days old" % days, output)
+            self.assertIn(told, output)
+            self.assertIn("comes back on every Portal", output)
+
+    def test_a_dropped_connection_asks_to_run_it_again(self):
+        portal = self.change_portal()
+        portal.drop_apply = True
+        code, output = self.restore(SERIAL, "--prefs")
+        self.assertNotEqual(code, 0)
+        self.assertIn("may or may not have finished; run it again", output)
+        self.assertNotIn("could not reach", output)
+        time.sleep(2)
+        check = subprocess.run([sys.executable, str(self.kit / "fleet-backup-seal.py"), "import",
+                                str(self.registry / (SERIAL + ".json")), str(self.backup), "--dry-run"],
+                               env=self.env(), capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(check.returncode, 0)
+        self.assertIn("dropped during the check; nothing was changed", check.stderr)
+        self.assertNotIn("run it again", check.stderr)
+        portal.drop_apply = False
+        time.sleep(2)
+        code, output = self.restore(SERIAL, "--prefs")
+        self.assertEqual(code, 0, output)
+
+    def test_a_restore_that_could_not_be_undone_asks_to_run_it_again(self):
+        portal = self.change_portal()
+        portal.apply = lambda body: (500, {"ok": False, "error": "restore_incomplete"})
+        code, output = self.restore(SERIAL, "--prefs")
+        self.assertNotEqual(code, 0)
+        self.assertIn("could not be undone completely", output)
+        self.assertIn("run it again", output)
+
+    def test_a_list_left_out_of_the_backup_is_named(self):
+        self.assertNotIn("can't be read", self.exported)
+        self.portals[SERIAL].unreadable = ["files/household_list.json", "files/unknown\nname"]
+        time.sleep(2)
+        self.snapshot(SERIAL, "partial")
+        self.assertIn("warning: the household list on this Portal can't be read, so this backup has none", self.exported)
+        self.assertNotIn("unknown", self.exported)
 
     def test_a_rate_limited_step_is_retried_after_its_wait(self):
         portal = self.change_portal()

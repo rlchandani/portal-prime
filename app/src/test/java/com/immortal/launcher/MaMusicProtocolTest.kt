@@ -50,6 +50,32 @@ class MaMusicProtocolTest {
       .put("current_index", 0).put("shuffle_enabled", false).put("repeat_mode", "off")
       .put("current_item", item(queueId = id)).put("next_item", item("item-2", id))
 
+  /** The player shape of MA 2.11 (schema 133, models 1.1.264): old aliases gone, new fields added. */
+  private fun player211(id: String = "family"): JSONObject = player(id)
+      .put("display_name", id).put("state", "playing").put("hide_in_ui", false).put("private", false)
+      .put("legacy_ids", JSONArray()).put("last_seen", 1_700_000_000.5)
+      .put("unavailable_since", JSONObject.NULL).put("sleep_timer_mode", JSONObject.NULL)
+      .put("channel_layout", JSONObject.NULL)
+      .put("protocols", JSONArray().put(JSONObject().put("protocol_id", "native-$id")
+          .put("domain", "snapcast").put("provider", "snapcast").put("role", "native")
+          .put("available", true).put("active", true)))
+      .put("source_list", JSONArray().put(JSONObject().put("id", "line-in").put("name", "Line-in")
+          .put("passive", false).put("is_input", true).put("owner_player_id", JSONObject.NULL)
+          .put("can_play_pause", false).put("can_seek", false).put("can_next_previous", false)
+          .put("can_shuffle", false).put("can_repeat", false).put("shuffle_enabled", JSONObject.NULL)
+          .put("repeat_mode", JSONObject.NULL).put("account_id", JSONObject.NULL)))
+
+  /** The queue item shape of MA 2.11: lengths are fractional seconds, an album can be a full item. */
+  private fun item211(id: String = "item-1"): JSONObject = item(id).put("duration", 213.5)
+      .put("origin", JSONObject().put("container", JSONObject.NULL).put("item_id", JSONObject.NULL)
+          .put("provider_instance", JSONObject.NULL))
+      .put("userid", JSONObject.NULL).put("added_by_autoplay", false)
+      .also { it.getJSONObject("media_item").put("duration", 213.5).put("favorite", JSONObject.NULL) }
+
+  private fun queue211(): JSONObject = queue().put("crossfade_available", true)
+      .put("last_locked_index", 0).put("playback_speed", 1.0)
+      .put("current_item", item211()).put("next_item", item211("item-2"))
+
   private fun reply(value: Any?, id: String = "read"): String =
       JSONObject().put("message_id", id).put("result", value ?: JSONObject.NULL)
           .put("partial", false).toString()
@@ -58,13 +84,15 @@ class MaMusicProtocolTest {
       players: List<JSONObject> = listOf(player()),
       q: JSONObject? = queue(),
       entries: List<JSONObject> = listOf(item(), item("item-2")),
-  ) = MaMusicProtocol.select(
+      unknownLeaderIsIgnored: Boolean = false,
+  ): MaMusicProtocol.Selection = MaMusicProtocol.select(
       sourceId = "ma:family",
       players = MaMusicProtocol.parsePlayers(reply(JSONArray(players))),
       queue = MaMusicProtocol.parseQueue(reply(q)),
       items = if (q == null) null else MaMusicProtocol.parseQueueItems(
           reply(JSONArray(entries)), q.getString("queue_id")),
       observedAtElapsedMs = 7_000,
+      unknownLeaderIsIgnored = unknownLeaderIsIgnored,
   )
 
   private fun <T> success(result: MaMusicProtocol.Reply<T>): T {
@@ -364,6 +392,61 @@ class MaMusicProtocolTest {
         selection(q = queue().put("available", false)).snapshot.connection)
   }
 
+  @Test fun server211PlayerQueueAndItemsGiveAWorkingCardWithFractionalLengths() {
+    val selected = selection(listOf(player211()), queue211(), listOf(item211(), item211("item-2")))
+    val s = selected.snapshot
+    assertEquals(MusicConnection.READY, s.connection)
+    assertEquals("Song", s.track?.title)
+    assertEquals("Artist", s.track?.artist)
+    assertEquals(213_500L, s.track?.durationMs)
+    assertEquals(listOf(213_500L, 213_500L), s.queue.map { it.durationMs })
+    val seek = MaMusicProtocol.seekCommand("s", selected, 213_500)!!
+    assertEquals("player_queues/seek", seek.getString("command"))
+    assertEquals(213, seek.getJSONObject("args").getInt("position"))
+    assertNotNull(MaMusicProtocol.transportCommand("n", selected, MusicCommand.NEXT))
+  }
+
+  @Test fun aPlayersOwnMediaMayHaveAFractionalLength() {
+    val native = player211().put("active_source", "spotify").put("current_media", JSONObject()
+        .put("uri", "native://one").put("title", "Native").put("media_type", "track")
+        .put("duration", 150.25))
+    assertEquals(150_250L, selection(listOf(native), q = null).snapshot.track?.durationMs)
+  }
+
+  @Test fun aSavedPlayerThatWasMergedIntoAnotherIsFoundByItsFormerId() {
+    val kept = player211("kept").put("legacy_ids", JSONArray(listOf("older", "family")))
+    val selected = selection(listOf(player211("other"), kept), queue211(), listOf(item211()))
+    assertEquals(MusicConnection.READY, selected.snapshot.connection)
+    assertEquals("ma:family", selected.snapshot.sourceId)
+    assertEquals("ma:kept", selected.snapshot.controlPlayerId)
+  }
+
+  @Test fun aLivePlayerIdWinsOverTheSameFormerId() {
+    val other = player211("other").put("legacy_ids", JSONArray(listOf("family")))
+    val selected = selection(listOf(other, player211()), queue211(), listOf(item211()))
+    assertEquals("ma:family", selected.snapshot.controlPlayerId)
+  }
+
+  @Test fun aLeaderTheServerDoesNotKnowIsIgnoredOnlyWhenAsked() {
+    val synced = player211().put("synced_to", "device-reported-leader")
+    val entries = listOf(item211())
+    assertEquals(MusicConnection.INCOMPATIBLE,
+        selection(listOf(synced), queue211(), entries).snapshot.connection)
+    val alone = selection(listOf(synced), queue211(), entries, unknownLeaderIsIgnored = true).snapshot
+    assertEquals(MusicConnection.READY, alone.connection)
+    assertEquals("ma:family", alone.controlPlayerId)
+
+    synced.put("active_group", "group")
+    val grouped = selection(listOf(synced, player211("group")), queue211(), entries,
+        unknownLeaderIsIgnored = true).snapshot
+    assertEquals("ma:group", grouped.controlPlayerId)
+
+    val loop = selection(listOf(player211().put("synced_to", "leader"),
+        player211("leader").put("synced_to", "family")), queue211(), entries,
+        unknownLeaderIsIgnored = true).snapshot
+    assertEquals(MusicConnection.INCOMPATIBLE, loop.connection)
+  }
+
   @Test fun malformedDurationPositionAndNamesAreRejectedOrSafelyBounded() {
     for (duration in listOf(-1, 1e30, "180")) {
       failed(MaMusicProtocol.parseQueue(reply(
@@ -376,6 +459,48 @@ class MaMusicProtocolTest {
     huge.getJSONObject("media_item").put("name", "x".repeat(5000))
     val bounded = selection(q = queue().put("current_item", huge)).snapshot.track!!
     assertTrue(bounded.title.length <= 1024)
+  }
+
+  @Test fun aNegativeFractionIsRefusedAndALengthBelowAMillisecondIsUnknown() {
+    failed(MaMusicProtocol.parseQueue(reply(
+        queue211().put("current_item", item211().put("duration", -0.5)))))
+    for (duration in listOf(0.0, 0.0004)) {
+      val entry = item211().put("duration", duration)
+      val snapshot = selection(listOf(player211()), queue211().put("current_item", entry), listOf(entry)).snapshot
+      assertEquals(MusicConnection.READY, snapshot.connection)
+      assertEquals("item-1", snapshot.track?.id)
+      assertNull("$duration", snapshot.track?.durationMs)
+      assertNull("$duration", snapshot.queue.single().durationMs)
+      assertFalse("$duration", snapshot.can(MusicCommand.SEEK))
+    }
+  }
+
+  @Test fun aPageOfALongQueueAlwaysHasTheCurrentSong() {
+    fun offset(count: Int, index: Int?, limit: Int): Int {
+      val parsed = MaMusicProtocol.parseQueue(reply(queue().put("items", count)
+          .put("current_index", index ?: JSONObject.NULL))) as MaMusicProtocol.Reply.Success
+      return MaMusicProtocol.queuePageOffset(parsed.value!!, limit)
+    }
+    assertEquals(0, offset(640, null, 200))
+    assertEquals(0, offset(150, 149, 200))
+    assertEquals(250, offset(640, 300, 200))
+    assertEquals(440, offset(640, 639, 200))
+    for (index in 0 until 640) {
+      val start = offset(640, index, 200)
+      assertTrue("$index", index in start until start + 200 && start + 200 <= 640)
+    }
+  }
+
+  @Test fun onlyAnUnambiguousFormerIdIsReportedAsRenamed() {
+    fun renamed(vararg players: JSONObject): String? {
+      val selected = selection(players.toList(), queue211(), listOf(item211()))
+      assertEquals(MusicConnection.READY, selected.snapshot.connection)
+      return selected.renamedPlayerId
+    }
+    fun former(id: String): JSONObject = player211(id).put("legacy_ids", JSONArray(listOf("family")))
+    assertEquals("kept", renamed(player211("other"), former("kept")))
+    assertNull(renamed(former("kept"), player211()))
+    assertNull(renamed(former("kept"), former("second")))
   }
 
   @Test fun commandPayloadsUseTheExactReleasedQueueSchemaAndRefuseBadArguments() {

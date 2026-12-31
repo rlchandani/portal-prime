@@ -42,6 +42,13 @@ internal interface SyncHost {
   fun loadLedger(wellFormed: (String, Any?) -> Any?): SyncLedger?
   fun saveLedger(ledger: SyncLedger)
   fun clearLedger()
+  /**
+   * Stored before a restore writes the first setting, with the backup's ledger ("" for none), until the next
+   * [saveLedger]. Throws if it can't be.
+   */
+  fun markRestoring(backupLedger: String)
+  /** What [markRestoring] stored, or null: no restore was cut short. */
+  fun restoringLedger(): String?
   fun adoptCardDismissed(): Boolean
   fun setAdoptCardDismissed(on: Boolean)
 }

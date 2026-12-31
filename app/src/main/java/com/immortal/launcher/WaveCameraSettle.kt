@@ -13,16 +13,19 @@ import org.json.JSONObject
 /**
  * "Wave for next photo" used to be a household setting, so turning it on in one room opened the camera in every room.
  * It is per Portal now. A Portal whose saved sync ledger says another room switched it on turns its own camera off,
- * once: the ledger forgets the setting right after. A room that chose it keeps it, and nothing here ever turns it on.
+ * once: the ledger forgets the setting right after. A backup from that time counts the same when it is
+ * restored. A room that chose it keeps it, and nothing here ever turns it on.
  */
 internal object WaveCameraSettle {
   private const val KEY = "screensaver.gestureWave"
 
   fun run(context: Context) {
     runCatching {
-      val ledger = context.getSharedPreferences(SettingsSyncStore.PREFS, Context.MODE_PRIVATE)
-          .getString(SettingsSyncStore.KEY, null) ?: return
-      if (!turnedOnElsewhere(ledger, RemoteCompanionStore.id(context))) return
+      val prefs = context.getSharedPreferences(SettingsSyncStore.PREFS, Context.MODE_PRIVATE)
+      val ledgers = listOf(SettingsSyncStore.KEY, SettingsSyncStore.RESTORING).mapNotNull { prefs.getString(it, null) }
+      if (ledgers.isEmpty()) return
+      val me = RemoteCompanionStore.id(context)
+      if (ledgers.none { turnedOnElsewhere(it, me) }) return
       if (!ScreensaverConfig.load(context).gestureWave) return
       ScreensaverConfig.setGestureWave(context, false)
       Log.i("HearthpaneSettingsSync", "photo wave was turned on by another Portal; camera off here")

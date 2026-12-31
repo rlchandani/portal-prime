@@ -27,8 +27,9 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 internal object ReminderAlerts {
   private const val TAG = "HearthpaneReminders"
-  private const val PREFS = "hearthpane_reminder_alerts"
+  internal const val PREFS = "hearthpane_reminder_alerts"
   private const val KEY = "announced"
+  private const val KEY_RESTORED = "restored_ms"
   /** A banner nobody acts on hides after this long. */
   const val SHOW_MS = 10 * 60_000L
   /** Re-check at least this often (clock changes, a missed post while dozing). */
@@ -41,6 +42,8 @@ internal object ReminderAlerts {
   val alert: StateFlow<Alert?> = mutable.asStateFlow()
   private var waiting: List<ReminderMoment> = emptyList()
   private var announced: Set<String> = emptySet()
+  /** When reminders were last restored from a backup; what was due by then is over. */
+  private var restoredMs = 0L
   private var app: Context? = null
   private val tick = Runnable { check() }
   /** Who is on this Portal's Home; replaced in tests. */
@@ -50,13 +53,45 @@ internal object ReminderAlerts {
     if (app != null) return@post
     val c = context.applicationContext
     app = c
-    announced = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(KEY, emptySet()).orEmpty().toSet()
+    announced = saved(c)
+    restoredMs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_RESTORED, 0L)
     check()
     Log.i(StartupTimes.TAG, "startup_alerts since_process_ms=${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()}")
   }
 
   /** Store listener: a new or edited due time re-arms; one done, deleted or moved elsewhere clears its banner. */
   fun onChanged() = main.post { check() }
+
+  fun onChanged(context: Context, source: ReminderStore.Source) {
+    if (source == ReminderStore.Source.RESTORE) onRestored(context) else onChanged()
+  }
+
+  fun onChanged(context: Context, before: ReminderState, after: ReminderState, source: ReminderStore.Source) {
+    val late = if (source == ReminderStore.Source.RESTORE) emptySet() else ReminderMoment.backTooLate(before, after, ReminderStore.clock())
+    if (late.isEmpty()) onChanged(context, source)
+    else main.post {
+      val c = context.applicationContext
+      remember(c, saved(c) + announced + late)
+      check()
+    }
+  }
+
+  private fun saved(c: Context): Set<String> =
+      c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(KEY, emptySet()).orEmpty().toSet()
+
+  /**
+   * Reminders came back from a backup: what was due before now makes no banner and no sound any more, here or after a
+   * restart; lists still say Overdue. A time and not a list of moments, because the other Portals may then move a restored
+   * reminder back to a later time that has passed as well.
+   */
+  private fun onRestored(context: Context) = main.post {
+    val c = context.applicationContext
+    restoredMs = ReminderStore.clock()
+    c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(KEY_RESTORED, restoredMs).apply()
+    waiting = emptyList()
+    mutable.value = null
+    check()
+  }
 
   /** Who's there? changed: the owner may have just walked up to a silent banner. */
   fun onWhoChanged(ui: WhosThereUi) = main.post {
@@ -105,7 +140,7 @@ internal object ReminderAlerts {
     main.removeCallbacks(tick)
     val now = ReminderStore.clock()
     val s = ReminderStore.current(c)
-    val next = turns().check(s, now)
+    val next = turns().check(s, now, restoredMs)
     show(c, s, next)
     val wait = ((ReminderDue.nextDue(s, now) ?: Long.MAX_VALUE) - now).coerceIn(1_000L, MAX_WAIT_MS)
     main.postDelayed(tick, wait)
@@ -147,6 +182,7 @@ internal object ReminderAlerts {
     mutable.value = null
     waiting = emptyList()
     announced = emptySet()
+    restoredMs = 0L
   }
 
   private fun decision(c: Context, r: Reminder, ui: WhosThereUi): ReminderDue.Decision =

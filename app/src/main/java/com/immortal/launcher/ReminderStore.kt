@@ -10,6 +10,7 @@ import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
 import java.io.File
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,7 +25,8 @@ internal object ReminderStore {
   private const val TAG = "HearthpaneReminders"
   private const val FILE = "household_reminders.json"
 
-  enum class Source { LOCAL, PHONE, JARVIS, PEER }
+  /** [RESTORE]: from a backup, so what was due before now is over and must not ring ([ReminderAlerts.onChanged]). */
+  enum class Source { LOCAL, PHONE, JARVIS, PEER, RESTORE }
 
   fun interface Listener { fun onChanged(context: Context, before: ReminderState, after: ReminderState, source: Source) }
 
@@ -82,6 +84,53 @@ internal object ReminderStore {
         }
       }
 
+  /** The reminders in a backup of this file. Throws when it holds none; a damaged entry is left out whole. */
+  fun fromBackup(bytes: ByteArray): ReminderState {
+    val json = JSONObject(String(bytes, Charsets.UTF_8))
+    val state = ReminderCodec.decodeState(json) ?: error("reminders in the backup failed validation")
+    if (ReminderCodec.hasDamage(json, state)) Log.w(TAG, "some reminders in the backup are damaged and left out")
+    return state
+  }
+
+  /**
+   * Puts [saved] ([fromBackup]) in place of what is here, on disk and on screen, and returns what was here, for
+   * [putBack]. Throws when it can't be saved: then everything is as it was. One that is private now stays private.
+   *
+   * Other Portals: a restore replaces this Portal's copy only. The entries keep the versions they were saved with, so
+   * what another Portal has that is newer, a deletion too, wins at the next exchange: a restore here brings nothing back
+   * that was deleted there. The price: a deletion made here that the others have heard of comes back from them as well.
+   * [bringBack] gives, from what is here now, what to restore instead of [saved]: see [BroughtBack].
+   */
+  fun restore(context: Context, saved: ReminderState, bringBack: ((ReminderState) -> ReminderState)? = null): ReminderState =
+      replace(context, Source.RESTORE) { now -> keepPrivate(bringBack?.invoke(now) ?: saved, now) }
+
+  /** Undoes [restore], which returned [before]. */
+  fun putBack(context: Context, before: ReminderState): ReminderState = replace(context, Source.PEER) { before }
+
+  /** One made private since the backup stays private, and its owner's: the backup must not show it to the others. */
+  private fun keepPrivate(saved: ReminderState, now: ReminderState): ReminderState =
+      ReminderState(saved.reminders.mapValues { (id, r) ->
+        val held = now.reminders[id]
+        if (held?.private == true && !r.private) r.copy(private = true, person = held.person, personName = held.personName)
+        else r
+      })
+
+  private fun replace(context: Context, source: Source, next: (ReminderState) -> ReminderState): ReminderState {
+    ensureLoaded(context)
+    val app = context.applicationContext
+    val (before, after) = synchronized(lock) {
+      val before = flow.value
+      val after = ReminderOps.prune(next(before), clock())
+      persistNow(app, after)
+      flow.value = after
+      before to after
+    }
+    // Told even when nothing differs: the restore has replaced what was saved about past announcements.
+    runCatching { listener?.onChanged(app, before, after, source) }
+        .onFailure { Log.w(TAG, "reminders change listener failed", it) }
+    return before
+  }
+
   private fun file(context: Context) = AtomicFile(File(context.filesDir, FILE))
 
   private fun read(context: Context): ReminderState? {
@@ -99,12 +148,32 @@ internal object ReminderStore {
   }
 
   private fun persist(context: Context, s: ReminderState) {
-    val bytes = ReminderCodec.encodeState(s).toString().toByteArray(Charsets.UTF_8)
-    writer.execute {
-      val f = file(context)
-      val out = runCatching { f.startWrite() }.getOrElse { Log.w(TAG, "couldn't save reminders", it); return@execute }
-      runCatching { out.write(bytes); f.finishWrite(out) }
-          .onFailure { f.failWrite(out); Log.w(TAG, "couldn't save reminders", it) }
+    val f = file(context)
+    val bytes = encode(s)
+    writer.execute { runCatching { write(f, bytes) }.onFailure { Log.w(TAG, "couldn't save reminders", it) } }
+  }
+
+  /** As [persist], but returns once it is saved, after any save still waiting. Throws when it couldn't be. */
+  private fun persistNow(context: Context, s: ReminderState) {
+    val f = file(context)
+    val bytes = encode(s)
+    try {
+      writer.submit(Runnable { write(f, bytes) }).get()
+    } catch (e: ExecutionException) {
+      throw e.cause ?: e
+    }
+  }
+
+  private fun encode(s: ReminderState): ByteArray = ReminderCodec.encodeState(s).toString().toByteArray(Charsets.UTF_8)
+
+  private fun write(f: AtomicFile, bytes: ByteArray) {
+    val out = f.startWrite()
+    try {
+      out.write(bytes)
+      f.finishWrite(out)
+    } catch (e: Exception) {
+      f.failWrite(out)
+      throw e
     }
   }
 }

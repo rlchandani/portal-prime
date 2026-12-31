@@ -28,11 +28,12 @@ class MaMusicClientTest {
     private var readFence: CountDownLatch? = null
     var connects = 0
     var failConnect = false
+    var greeting = """{"server_version":"2.10.7","schema_version":65}"""
     override fun connect(timeoutMs: Int): Boolean {
       worker = Thread.currentThread()
       connects++
       if (failConnect) return false
-      received.add("""{"server_version":"2.10.7","schema_version":65}""")
+      received.add(greeting)
       return true
     }
     override fun sendText(text: String) { if (closed) throw IOException(); sent.add(JSONObject(text)) }
@@ -45,6 +46,7 @@ class MaMusicClientTest {
         readFence = next
         throw SocketTimeoutException()
       }
+      if (next is IOException) throw next
       return if (next == "CLOSE") null else next as String
     }
     override fun close() { closed = true; received.offer("CLOSE") }
@@ -103,11 +105,12 @@ class MaMusicClientTest {
     }
   }
 
-  private fun client(fake: Fake, seen: Seen = Seen()) = MaMusicClient(
+  private fun client(fake: Fake, seen: Seen = Seen(), untested: (String) -> Unit = {}): MaMusicClient = MaMusicClient(
       onSelection = { g, s -> seen.selections.add(g to s) },
       onConnection = { g, s -> seen.connections.add(g to s) },
       transportFactory = { _, _ -> fake }, limits = limits,
-      elapsedMs = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) }, unixMs = { 1_700_000_000_000 })
+      elapsedMs = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) }, unixMs = { 1_700_000_000_000 },
+      onUntestedServer = untested)
 
   private fun config(player: String = "ma:family") = MaMusicClient.Config("ma.example", 8095, "fixture-token", player)
 
@@ -124,6 +127,7 @@ class MaMusicClientTest {
     val items = fake.next("player_queues/items")
     assertEquals("shared", items.getJSONObject("args").getString("queue_id"))
     assertEquals(500, items.getJSONObject("args").getInt("limit"))
+    assertEquals(0, items.getJSONObject("args").getInt("offset"))
     fake.reply(items, JSONArray().put(item()).put(item("two")))
   }
 
@@ -346,6 +350,200 @@ class MaMusicClientTest {
       val request = fake.next("auth")
       fake.received.add("""{"server_version":"2.10.7","schema_version":64}""")
       fake.reply(request, JSONObject().put("authenticated", true))
+      assertEquals(MusicConnection.INCOMPATIBLE,
+          seen.selections.poll(2, TimeUnit.SECONDS)!!.second.snapshot.connection)
+      assertTrue(fake.closed)
+      assertNull(fake.sent.poll(30, TimeUnit.MILLISECONDS))
+    } finally { client.close() }
+  }
+
+  @Test fun anotherServerVersionWithTheSameSchemaConnectsAndIsReportedOnce() {
+    val fake = Fake().apply { greeting = """{"server_version":"2.10.8","schema_version":65}""" }
+    val seen = Seen(); val reported = CopyOnWriteArrayList<String>()
+    val client = client(fake, seen) { reported.add(it) }
+    try {
+      client.config(config()); auth(fake); refresh(fake)
+      assertEquals("one", seen.ready().second.snapshot.track?.id)
+      fake.received.add(fake.greeting)
+      fake.cycle()
+      assertEquals(listOf("2.10.8"), reported.toList())
+      assertFalse(fake.closed)
+    } finally { client.close() }
+  }
+
+  @Test fun server211ConnectsAndIgnoresALeaderItDoesNotKnow() {
+    val fake = Fake().apply {
+      greeting = """{"server_id":"fixture","server_version":"2.11.3","schema_version":133,""" +
+          """"min_supported_schema_version":28,"unsupported_install":false,"dev_mode":false}"""
+    }
+    val seen = Seen(); val client = client(fake, seen)
+    try {
+      client.config(config()); auth(fake)
+      fake.reply(fake.next("players/all"), JSONArray().put(player().put("synced_to", "unknown-device")))
+      fake.reply(fake.next("player_queues/get_active_queue"),
+          queue().put("current_item", item().put("duration", 213.5)))
+      fake.reply(fake.next("player_queues/items"), JSONArray().put(item().put("duration", 213.5)))
+      val snapshot = seen.ready().second.snapshot
+      assertEquals(213_500L, snapshot.track?.durationMs)
+      assertEquals("ma:family", snapshot.controlPlayerId)
+    } finally { client.close() }
+  }
+
+  @Test fun server211IsAskedForASmallerPageAroundTheCurrentSong() {
+    val fake = Fake().apply { greeting = """{"server_version":"2.11.3","schema_version":133}""" }
+    val seen = Seen(); val client = client(fake, seen)
+    try {
+      client.config(config()); auth(fake)
+      fake.reply(fake.next("players/all"), JSONArray().put(player()))
+      fake.reply(fake.next("player_queues/get_active_queue"), queue().put("items", 640).put("current_index", 300))
+      val request = fake.next("player_queues/items")
+      assertEquals(200, request.getJSONObject("args").getInt("limit"))
+      assertEquals(250, request.getJSONObject("args").getInt("offset"))
+      fake.reply(request, JSONArray(List(200) { item(if (it == 50) "one" else "item-$it") }))
+      val snapshot = seen.ready().second.snapshot
+      assertEquals(200, snapshot.queue.size)
+      assertEquals(640, snapshot.queueTotal)
+      assertEquals("one", snapshot.track?.id)
+      assertTrue(snapshot.queue.any { it.id == snapshot.track?.id })
+    } finally { client.close() }
+  }
+
+  /** A new transport for each connection, as in the app; a closed one can't be used again. */
+  private fun reconnecting(fakes: List<Fake>, made: AtomicLong, seen: Seen): MaMusicClient = MaMusicClient(
+      onSelection = { g, s -> seen.selections.add(g to s) },
+      transportFactory = { _, _ -> fakes[made.getAndIncrement().toInt()] }, limits = limits,
+      elapsedMs = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) }, unixMs = { 1_700_000_000_000 })
+
+  private fun songsRequest(fake: Fake): JSONObject {
+    fake.reply(fake.next("players/all"), JSONArray().put(player()))
+    fake.reply(fake.next("player_queues/get_active_queue"), queue())
+    return fake.next("player_queues/items")
+  }
+
+  private fun limitOf(request: JSONObject): Int = request.getJSONObject("args").getInt("limit")
+
+  @Test fun aTooLargePageOfSongsIsAskedForOnceMoreWithFiftyAndStaysAtFifty() {
+    for ((schema, first) in listOf(65 to 500, 133 to 200)) {
+      val fakes = List(3) { Fake().apply { greeting = """{"server_version":"2.10.7","schema_version":$schema}""" } }
+      val made = AtomicLong(); val seen = Seen(); val client = reconnecting(fakes, made, seen)
+      try {
+        client.config(config()); auth(fakes[0])
+        assertEquals(first, limitOf(songsRequest(fakes[0])))
+        fakes[0].received.add(MaWebSocket.MessageTooLarge())
+        assertEquals(MusicConnection.CONNECTING,
+            seen.selections.poll(2, TimeUnit.SECONDS)!!.second.snapshot.connection)
+        auth(fakes[1])
+        val short = songsRequest(fakes[1])
+        assertEquals(50, limitOf(short))
+        fakes[1].reply(short, JSONArray().put(item()).put(item("two")))
+        assertEquals("one", seen.ready().second.snapshot.track?.id)
+        assertTrue(client.refresh())
+        assertEquals(50, limitOf(songsRequest(fakes[1])))
+        assertEquals(2L, made.get())
+      } finally { client.close() }
+    }
+  }
+
+  @Test fun aShortPageThatIsTooLargeIsFinal() {
+    val fakes = List(4) { Fake() }
+    val made = AtomicLong(); val seen = Seen(); val client = reconnecting(fakes, made, seen)
+    try {
+      client.config(config())
+      for (fake in fakes.take(2)) {
+        auth(fake); songsRequest(fake)
+        fake.received.add(MaWebSocket.MessageTooLarge())
+      }
+      assertEquals(MusicConnection.CONNECTING, seen.selections.poll(2, TimeUnit.SECONDS)!!.second.snapshot.connection)
+      val failed = seen.selections.poll(2, TimeUnit.SECONDS)!!.second.snapshot
+      assertEquals(MusicConnection.INCOMPATIBLE, failed.connection)
+      assertEquals(MUSIC_QUEUE_TOO_LARGE, failed.problem)
+      // Several times the longest reconnect delay of these limits.
+      assertNull(seen.selections.poll(400, TimeUnit.MILLISECONDS))
+      assertEquals(2L, made.get())
+    } finally { client.close() }
+  }
+
+  @Test fun anotherTooLargeAnswerIsFinalAtOnceAndDoesNotNameTheQueue() {
+    val fakes = List(3) { Fake() }
+    val made = AtomicLong(); val seen = Seen(); val client = reconnecting(fakes, made, seen)
+    try {
+      client.config(config()); auth(fakes[0])
+      fakes[0].next("players/all")
+      fakes[0].received.add(MaWebSocket.MessageTooLarge())
+      val failed = seen.selections.poll(2, TimeUnit.SECONDS)!!.second.snapshot
+      assertEquals(MusicConnection.INCOMPATIBLE, failed.connection)
+      assertEquals(MUSIC_REPLY_TOO_LARGE, failed.problem)
+      assertNull(seen.selections.poll(400, TimeUnit.MILLISECONDS))
+      assertEquals(1L, made.get())
+    } finally { client.close() }
+  }
+
+  @Test fun server210StillRefusesALeaderThatIsNotListed() {
+    val fake = Fake(); val seen = Seen(); val client = client(fake, seen)
+    try {
+      client.config(config()); auth(fake)
+      fake.reply(fake.next("players/all"), JSONArray().put(player().put("synced_to", "unknown-device")))
+      assertEquals(MusicConnection.INCOMPATIBLE,
+          seen.selections.poll(2, TimeUnit.SECONDS)!!.second.snapshot.connection)
+    } finally { client.close() }
+  }
+
+  @Test fun theTestedServerVersionIsNotReported() {
+    val fake = Fake(); val seen = Seen(); val reported = CopyOnWriteArrayList<String>()
+    val client = client(fake, seen) { reported.add(it) }
+    try {
+      client.config(config()); auth(fake); refresh(fake); seen.ready()
+      assertEquals(emptyList<String>(), reported.toList())
+    } finally { client.close() }
+  }
+
+  @Test fun aReportedVersionCannotForgeALogLine() {
+    val fake = Fake().apply {
+      greeting = JSONObject().put("server_version", "2.10.8\nforged: line" + "9".repeat(100))
+          .put("schema_version", 65).toString()
+    }
+    val seen = Seen(); val reported = CopyOnWriteArrayList<String>()
+    val client = client(fake, seen) { reported.add(it) }
+    try {
+      client.config(config()); auth(fake); refresh(fake); seen.ready()
+      assertEquals(listOf("2.10.8forgedline" + "9".repeat(16)), reported.toList())
+    } finally { client.close() }
+  }
+
+  @Test fun anotherSchemaOrAnUnusableVersionIsRefusedWithoutNamingTheVersion() {
+    for (greeting in listOf(
+        """{"server_version":"2.10.7","schema_version":64}""",
+        """{"server_version":"2.10.7","schema_version":66}""",
+        """{"server_version":"2.10.8","schema_version":66}""",
+        """{"server_version":"2.11.0b1","schema_version":132}""",
+        """{"server_version":"2.12.0","schema_version":134}""",
+        """{"server_version":"2.11.3","schema_version":"133"}""",
+        """{"server_version":"2.10.8"}""",
+        """{"server_version":"","schema_version":65}""",
+        """{"server_version":" ","schema_version":65}""",
+        """{"server_version":null,"schema_version":65}""",
+        """{"server_version":2.1,"schema_version":65}""")) {
+      val fake = Fake().also { it.greeting = greeting }
+      val seen = Seen(); val reported = CopyOnWriteArrayList<String>()
+      val client = client(fake, seen) { reported.add(it) }
+      try {
+        client.config(config())
+        val refused = seen.selections.poll(2, TimeUnit.SECONDS)
+        assertNotNull(greeting, refused)
+        val snapshot = refused!!.second.snapshot
+        assertEquals(greeting, MusicConnection.INCOMPATIBLE, snapshot.connection)
+        assertEquals("Music Assistant server version is unsupported", snapshot.problem)
+        assertTrue(greeting, fake.closed)
+        assertEquals(greeting, emptyList<String>(), reported.toList())
+      } finally { client.close() }
+    }
+  }
+
+  @Test fun aGreetingWithoutAServerVersionIsRefusedAfterSignIn() {
+    val fake = Fake().apply { greeting = """{"schema_version":65}""" }
+    val seen = Seen(); val client = client(fake, seen)
+    try {
+      client.config(config()); auth(fake)
       assertEquals(MusicConnection.INCOMPATIBLE,
           seen.selections.poll(2, TimeUnit.SECONDS)!!.second.snapshot.connection)
       assertTrue(fake.closed)

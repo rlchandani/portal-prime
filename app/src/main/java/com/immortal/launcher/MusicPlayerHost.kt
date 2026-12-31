@@ -7,13 +7,10 @@
 package com.immortal.launcher
 
 import android.content.Context
-import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import android.util.Log
 
 /** One state owner across presentations; observing/configuring never owns or resumes audio. */
 internal class MusicPlayerController(context: Context) {
@@ -94,6 +91,14 @@ internal class MusicPlayerController(context: Context) {
     store.publish(generation, next.copy(presentationRevision = sourceRevision))
   }
 
+  private fun publishSelection(selected: MaMusicProtocol.Selection) {
+    val config = maConfig
+    val renamed = selected.renamedPlayerId
+    // With the new id saved, the next selection is an exact match, so this happens once.
+    if (config != null && renamed != null && saveRenamedMusicPlayer(context, config, renamed)) reconcileConnection()
+    else publishSnapshot(selected.snapshot)
+  }
+
   private fun reloadConnection() {
     val saved = synchronized(com.immortal.launcher.settings.SettingsDomains.immortal) {
       ImmortalSettings.load(context)
@@ -103,8 +108,7 @@ internal class MusicPlayerController(context: Context) {
       publishLocal()
       return
     }
-    val config = MaMusicClient.Config(saved.snapcastHost, saved.maPort,
-        saved.maApiToken, saved.maPlayerId)
+    val config = musicAssistantConfig(saved)
     if (config == maConfig && ma != null) return
     selectSource(config.sourceId)
     if (ma == null) {
@@ -112,7 +116,7 @@ internal class MusicPlayerController(context: Context) {
       client = MaMusicClient(onSelection = { epoch, selected ->
         main.post {
           if (attached && ma === client && epoch == maGeneration)
-            publishSnapshot(selected.snapshot)
+            publishSelection(selected)
         }
       }, onConnection = { epoch, connection ->
         main.post {
@@ -121,6 +125,8 @@ internal class MusicPlayerController(context: Context) {
             publishSnapshot(store.current.copy(connection = connection))
           }
         }
+      }, onUntestedServer = { version ->
+        Log.i("ImmortalMusic", "Music Assistant $version is not the tested version; its schema is supported")
       })
       ma = client
     }
@@ -140,19 +146,11 @@ internal class MusicPlayerController(context: Context) {
     if (attached) reloadConnection()
   }
 
-  fun acceptsRendered(rendered: MusicPlayerSnapshot, action: MusicPlayerUiAction): Boolean =
+  fun send(action: MusicPlayerUiAction): Boolean =
       synchronized(com.immortal.launcher.settings.SettingsDomains.immortal) {
+        val observedRevision = sourceRevision
         reconcileConnection()
-        musicRenderedActionIsCurrent(rendered, store.current, sourceRevision, action)
-      }
-
-  fun send(action: MusicPlayerUiAction, rendered: MusicPlayerSnapshot? = null): Boolean =
-      synchronized(com.immortal.launcher.settings.SettingsDomains.immortal) {
-        val observedRevision = rendered?.presentationRevision ?: sourceRevision
-        reconcileConnection()
-        if (observedRevision != sourceRevision || (rendered != null &&
-            !musicRenderedActionIsCurrent(rendered, store.current, sourceRevision, action))) false
-        else sendCurrent(action)
+        if (observedRevision != sourceRevision) false else sendCurrent(action)
       }
 
   private fun sendCurrent(action: MusicPlayerUiAction): Boolean {
@@ -236,53 +234,19 @@ internal class MusicPlayerController(context: Context) {
   }
 }
 
-/** Collect here so playback updates do not invalidate Home's widget/layout composition. */
-@Composable
-internal fun MusicPlayerHost(
-    layout: MusicPlayerLayout,
-    modifier: Modifier = Modifier,
-    onDismiss: () -> Unit,
-    onLayoutChange: (MusicPlayerLayout) -> Unit,
-) {
-  val context = LocalContext.current
-  val controller = remember(context) { MusicPlayerSessions.controller(context) }
-  val photos = rememberMusicPhotos(layout == MusicPlayerLayout.PHOTOS)
-  DisposableEffect(controller) {
-    MusicPlayerSessions.retainUi(controller)
-    onDispose { MusicPlayerSessions.releaseUi(controller) }
-  }
-  val snapshotState = controller.store.state.collectAsState()
-  // Capture an ordinary immutable value; a delegated State getter in the callback reads live state.
-  val snapshot = snapshotState.value
-  MusicPlayerContent(snapshot, layout, modifier, onDismiss, onLayoutChange,
-      onAction = { action ->
-        when (action) {
-          MusicPlayerUiAction.OpenSettings -> context.openMusicSettings()
-          // Library browsing is only offered by an authenticated MA source adapter.
-          MusicPlayerUiAction.BrowseLibrary -> synchronized(
-              com.immortal.launcher.settings.SettingsDomains.immortal) {
-            if (controller.acceptsRendered(snapshot, action)) context.openMusicLibrary(snapshot)
-          }
-          else -> controller.send(action, snapshot)
-        }
-      },
-      photoContent = { photoModifier -> MusicPhotoHost(photos, photoModifier) })
-}
+private fun musicAssistantConfig(saved: ImmortalSettings.Settings) = MaMusicClient.Config(
+    saved.snapcastHost, saved.maPort, saved.maApiToken, saved.maPlayerId)
 
-private fun Context.openMusicSettings() {
-  FramePerformanceCapture.launchSettings(this,
-      Intent(this, ImmortalSettingsActivity::class.java)
-          .putExtra(APPROVED_SETTINGS_CATEGORY, "connections")
-          .putExtra(APPROVED_SETTINGS_PAGE, "multiroom"))
-}
-
-/** Library/provider setup stays in MA's owned UI. No token/cookie is put in a URL or WebView. */
-private fun Context.openMusicLibrary(snapshot: MusicPlayerSnapshot) {
-  if (snapshot.connection != MusicConnection.READY || !snapshot.sourceId.startsWith("ma:")) return
-  val saved = ImmortalSettings.load(this)
-  val host = saved.snapcastHost
-  if (host.isBlank() || host.any { it.isWhitespace() || it in "/?#@" } || "://" in host) return
-  val url = runCatching { java.net.URI("http", null, host, saved.maPort, "/", null, null).toASCIIString() }
-      .getOrNull() ?: return
-  startActivity(Intent(this, WebAppActivity::class.java).putExtra(WebAppActivity.EXTRA_URL, url))
-}
+/**
+ * Follows a player to its new id, only while [config] is still what is saved. It writes the setting
+ * directly: the registry's Apply also starts the audio service again, which nobody asked for here.
+ */
+internal fun saveRenamedMusicPlayer(context: Context, config: MaMusicClient.Config, playerId: String): Boolean =
+    synchronized(com.immortal.launcher.settings.SettingsDomains.immortal) {
+      val current = musicAssistantConfig(ImmortalSettings.load(context)) == config
+      if (!current || playerId.isBlank() || playerId.length > 256 || playerId.any { it !in ' '..'~' }) false
+      else {
+        ImmortalSettings.setMaPlayerId(context, playerId)
+        true
+      }
+    }

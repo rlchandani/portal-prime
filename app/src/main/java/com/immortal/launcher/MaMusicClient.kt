@@ -17,8 +17,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 
+/** The problem of a snapshot whose server sent a message above the size limit. */
+internal const val MUSIC_REPLY_TOO_LARGE = "Music Assistant sent more at once than Hearthpane can read."
+
+/** The same for the songs of the queue, after a short page was too large as well. */
+internal const val MUSIC_QUEUE_TOO_LARGE = "The songs in the queue are more than Hearthpane can read at once."
+
 /**
- * Persistent authenticated MA 2.10.7/schema 65 client. Providers (including YouTube Music)
+ * Persistent authenticated Music Assistant client for API schemas 65 (server 2.10) and 133
+ * (server 2.11), tested with server 2.10.7. The schema number decides: another server version with
+ * one of these schemas is accepted and reported once through onUntestedServer. Every other schema,
+ * also one in between (betas nobody checked), or a greeting without a version is refused.
+ * MaMusicProtocol still checks every reply. Providers (including YouTube Music)
  * and their credentials remain on the server. No Android APIs, logs, or preference access.
  *
  * Callbacks run on one background worker; marshal to the UI/store as needed. Generation
@@ -38,6 +48,8 @@ class MaMusicClient(
     private val limits: Limits = Limits(),
     private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000 },
     private val unixMs: () -> Long = { System.currentTimeMillis() },
+    /** Gets the version, cut to characters that are safe in a log line. Never shown to a person. */
+    private val onUntestedServer: (String) -> Unit = {},
 ) : AutoCloseable {
   data class Config(val host: String, val port: Int, val token: String, val selectedPlayer: String) {
     override fun toString() = "MaMusicClient.Config(port=$port, token=<redacted>)"
@@ -147,6 +159,9 @@ class MaMusicClient(
   private var epoch: Epoch? = null // below: worker-owned state
   private var sessionConfig: Config? = null
   private var helloVerified = false
+  private var schema = SCHEMA_2_10
+  private var shortPage = false // kept across reconnects, until another server or player is chosen
+  private var reportedVersion: String? = null
   private var authenticated = false
   private var blocked = false
   private var pending: Pending? = null
@@ -306,6 +321,8 @@ class MaMusicClient(
           else receive(text)
         } catch (_: SocketTimeoutException) {
           // Idle poll only. Partial-frame timeouts close MaWebSocket, then fail on the next read.
+        } catch (_: MaWebSocket.MessageTooLarge) {
+          if (!closed && desired === wanted) tooLarge()
         } catch (_: Exception) {
           if (!closed && desired === wanted) disconnect(MusicConnection.OFFLINE, "Music Assistant connection failed")
         }
@@ -335,6 +352,7 @@ class MaMusicClient(
     val sameServer = sessionConfig?.sameServer(next.config) == true && transport != null
     epoch = next
     if (!sameServer) { authenticated = false; helloVerified = false; sessionConfig = null }
+    shortPage = false
     blocked = false; fullNeeded = true; immediate = true; dirty = false; progressNeeded = false
     selectionAt = 0; revision = 0; fullNotBefore = 0
     nextReconnectAt = 0; reconnectDelay = limits.reconnectInitialMs
@@ -478,9 +496,15 @@ class MaMusicClient(
     val messageId = envelope.opt("message_id")
     if (messageId == null) {
       if (envelope.has("server_version")) {
-        if (envelope.opt("server_version") != "2.10.7" || envelope.opt("schema_version") != 65) {
+        val version = envelope.opt("server_version") as? String
+        val offered = envelope.opt("schema_version") as? Int
+        if (version.isNullOrBlank() || offered == null || (offered != SCHEMA_2_10 && offered != SCHEMA_2_11)) {
           disconnect(MusicConnection.INCOMPATIBLE, "Music Assistant server version is unsupported", true)
-        } else helloVerified = true
+        } else {
+          helloVerified = true
+          schema = offered
+          reportUntested(e, version)
+        }
       } else if (authenticated) event(envelope)
       return
     }
@@ -524,7 +548,8 @@ class MaMusicClient(
         val refresh = refreshing ?: return
         refresh.players = MaMusicProtocol.parsePlayers(complete, p.id)
         if (refresh.players is MaMusicProtocol.Reply.Success) lastValidatedAt = elapsedMs()
-        val provisional = MaMusicProtocol.select(e.config.sourceId, refresh.players!!)
+        val provisional = MaMusicProtocol.select(e.config.sourceId, refresh.players!!,
+            unknownLeaderIsIgnored = schema == SCHEMA_2_11)
         if (provisional.snapshot.connection != MusicConnection.READY) finish(provisional)
         else send(Kind.QUEUE, MaMusicProtocol.activeQueueCommand(nextId(), e.config.sourceId))
       }
@@ -535,8 +560,16 @@ class MaMusicClient(
         val q = (refresh.queue as? MaMusicProtocol.Reply.Success)?.value
         if (refresh.progressOnly || q == null || refresh.queue is MaMusicProtocol.Reply.Failure) {
           finish(MaMusicProtocol.select(e.config.sourceId, refresh.players!!, refresh.queue,
-              if (q == null) null else refresh.items, elapsedMs(), unixMs()))
-        } else send(Kind.ITEMS, MaMusicProtocol.queueItemsCommand(nextId(), q.queueId, limit = 500))
+              if (q == null) null else refresh.items, elapsedMs(), unixMs(), schema == SCHEMA_2_11))
+        } else {
+          val limit = when {
+            shortPage -> SHORT_PAGE
+            schema == SCHEMA_2_11 -> PAGE_2_11
+            else -> MaMusicProtocol.MAX_QUEUE_ITEMS
+          }
+          send(Kind.ITEMS, MaMusicProtocol.queueItemsCommand(nextId(), q.queueId, limit,
+              MaMusicProtocol.queuePageOffset(q, limit)))
+        }
       }
       Kind.ITEMS -> {
         val refresh = refreshing ?: return
@@ -544,7 +577,7 @@ class MaMusicClient(
         refresh.items = MaMusicProtocol.parseQueueItems(complete, q.queueId, p.id)
         if (refresh.items is MaMusicProtocol.Reply.Success) lastValidatedAt = elapsedMs()
         finish(MaMusicProtocol.select(e.config.sourceId, refresh.players!!, refresh.queue, refresh.items,
-            elapsedMs(), unixMs()))
+            elapsedMs(), unixMs(), schema == SCHEMA_2_11))
       }
       Kind.LIVENESS -> when (val reply = MaMusicProtocol.parsePlayers(complete, p.id)) {
         is MaMusicProtocol.Reply.Failure -> disconnect(reply.connection, reply.problem, true)
@@ -552,6 +585,18 @@ class MaMusicClient(
         // selectionAt or publish these players with a cached queue/source mapping.
         is MaMusicProtocol.Reply.Success -> lastValidatedAt = elapsedMs()
       }
+    }
+  }
+
+  /** Asking again would bring the same answer, so this is final; only the queue gets one try with a short page. */
+  private fun tooLarge() {
+    val songs = pending?.kind == Kind.ITEMS
+    if (songs && !shortPage) {
+      shortPage = true
+      disconnect(MusicConnection.CONNECTING, "The player is reconnecting. Please try again.")
+    } else {
+      disconnect(MusicConnection.INCOMPATIBLE, if (songs) MUSIC_QUEUE_TOO_LARGE else MUSIC_REPLY_TOO_LARGE,
+          terminal = true)
     }
   }
 
@@ -563,7 +608,7 @@ class MaMusicClient(
     }
     p.bytes += text.toByteArray(Charsets.UTF_8).size
     if (++p.parts > 16 || p.bytes > MaWebSocket.MAX_MESSAGE_BYTES) {
-      disconnect(MusicConnection.INCOMPATIBLE, "Music Assistant reply exceeds limit", true); return null
+      tooLarge(); return null
     }
     if (envelope.has("error_code")) return text
     if (partial == true || p.chunks != null) {
@@ -622,7 +667,8 @@ class MaMusicClient(
     val objectId = event.opt("object_id") as? String ?: return
     val selected = selection
     val observedControl = selected?.controlPlayer ?: refreshing?.players?.let {
-      MaMusicProtocol.select(epoch?.config?.sourceId.orEmpty(), it).controlPlayer
+      MaMusicProtocol.select(epoch?.config?.sourceId.orEmpty(), it,
+          unknownLeaderIsIgnored = schema == SCHEMA_2_11).controlPlayer
     }
     val observedQueue = selected?.queueId
         ?: (refreshing?.queue as? MaMusicProtocol.Reply.Success)?.value?.queueId
@@ -703,6 +749,14 @@ class MaMusicClient(
     Unit
   }
 
+  /** Once per version, so a server that keeps reconnecting does not fill the log. */
+  private fun reportUntested(e: Epoch, version: String) {
+    if (version == TESTED_SERVER_VERSION || version == reportedVersion) return
+    reportedVersion = version
+    val safe = version.filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in ".+-" }.take(32)
+    callback(e) { onUntestedServer(safe) }
+  }
+
   private fun waitForWork(ms: Long) = synchronized(gate) { if (!closed) gate.wait(ms) }
 
   private fun bounded(action: Action): Boolean = (action.expectedTarget?.let { target ->
@@ -738,6 +792,15 @@ class MaMusicClient(
     require(tokener.nextClean() == '\u0000')
     value
   } catch (_: Exception) { null }
+
+  private companion object {
+    const val SCHEMA_2_10 = 65
+    const val SCHEMA_2_11 = 133
+    /** 2.11 sends a page as one message with larger items; 500 of them can pass the message limit. */
+    const val PAGE_2_11 = 200
+    const val SHORT_PAGE = 50
+    const val TESTED_SERVER_VERSION = "2.10.7"
+  }
 
   private class SocketTransport(host: String, port: Int, private val pollMs: Int) : Transport {
     private val socket = MaWebSocket(host, port)

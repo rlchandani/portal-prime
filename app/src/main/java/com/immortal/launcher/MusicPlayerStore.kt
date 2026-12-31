@@ -7,8 +7,6 @@
 package com.immortal.launcher
 
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.abs
 
 /** A command reply is an acknowledgement; these predicates confirm observed state. */
@@ -68,7 +66,6 @@ sealed interface MusicConfirmation {
  */
 class MusicPlayerStore {
   private val mutableState = MutableStateFlow(MusicPlayerSnapshot())
-  val state: StateFlow<MusicPlayerSnapshot> = mutableState.asStateFlow()
   val current: MusicPlayerSnapshot get() = mutableState.value
   private var generation = 0L
   private var confirmation: MusicConfirmation? = null

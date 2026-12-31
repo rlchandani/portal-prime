@@ -26,9 +26,11 @@ class HomeMusicCoverTest {
         assertNull(HomeMusicCover.homeLayout(null, covered = false))
     }
 
-    @Test fun inlineLayoutsShowOverHomeImmediately() {
-        assertEquals(MusicPlayerLayout.COMPACT, HomeMusicCover.homeLayout(MusicPlayerLayout.COMPACT, covered = false))
-        assertEquals(MusicPlayerLayout.PHOTOS, HomeMusicCover.homeLayout(MusicPlayerLayout.PHOTOS, covered = false))
+    @Test fun onlyFullScreenMusicComesBackFromASavedState() {
+        assertEquals(MusicPlayerLayout.FULL, MusicLayoutSaver.restore(MusicPlayerLayout.FULL))
+        assertNull(MusicLayoutSaver.restore(MusicPlayerLayout.COMPACT))
+        assertNull(MusicLayoutSaver.restore(MusicPlayerLayout.PHOTOS))
+        assertNull(MusicLayoutSaver.restore("something else"))
     }
 
     @Test fun leavingAnInactiveHomeTakesThreeFramesAndOnlyTheLayerSwapIsSeen() {

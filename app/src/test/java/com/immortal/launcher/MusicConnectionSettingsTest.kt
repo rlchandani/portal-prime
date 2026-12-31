@@ -9,6 +9,10 @@ package com.immortal.launcher
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
 import com.immortal.launcher.settings.SettingsDomains
 import com.immortal.launcher.settings.StringSpec
 import org.json.JSONArray
@@ -47,6 +51,56 @@ class MusicConnectionSettingsTest {
     assertEquals("existing-password", loaded.maPassword)
     assertEquals(9095, loaded.maPort)
     assertEquals(2, prefs.writeCount)
+  }
+
+  private fun savedPlayer(id: String): MusicConnectionTestPrefs = MusicConnectionTestPrefs(mapOf(
+      "multiroom_enabled" to true, "snapcast_host" to "ma.example", "ma_port" to 8095,
+      "ma_api_token" to "test-token", "ma_player_id" to id))
+
+  private fun savedConfig(id: String): MaMusicClient.Config =
+      MaMusicClient.Config("ma.example", 8095, "test-token", id)
+
+  @Test fun aRenamedPlayerIsSavedOnlyWhileTheConnectionIsStillTheSavedOne() {
+    val prefs = savedPlayer("former")
+    assertFalse(saveRenamedMusicPlayer(prefs.context, savedConfig("another"), "kept"))
+    assertFalse(saveRenamedMusicPlayer(prefs.context, savedConfig("former").copy(host = "old.example"), "kept"))
+    assertFalse(saveRenamedMusicPlayer(prefs.context, savedConfig("former"), "caf\u00e9"))
+    assertEquals(0, prefs.writeCount)
+    assertTrue(saveRenamedMusicPlayer(prefs.context, savedConfig("former"), "kept"))
+    assertEquals("kept", ImmortalSettings.maPlayerId(prefs.context))
+    assertEquals(1, prefs.writeCount)
+    verify(prefs.context, never()).startService(any())
+    verify(prefs.context, never()).startForegroundService(any())
+  }
+
+  @Test fun theControllerSavesANewPlayerIdOnce() {
+    val prefs = savedPlayer("former")
+    `when`(prefs.context.applicationContext).thenReturn(prefs.context)
+    val looper = mock(Looper::class.java)
+    mockStatic(Looper::class.java).use { loopers ->
+      loopers.`when`<Looper> { Looper.getMainLooper() }.thenReturn(looper)
+      mockStatic(SystemClock::class.java).use {
+        mockStatic(Log::class.java).use {
+          mockConstruction(Handler::class.java).use {
+            val controller = MusicPlayerController(prefs.context)
+            val type = MusicPlayerController::class.java
+            type.getDeclaredField("maConfig").apply { isAccessible = true }.set(controller, savedConfig("former"))
+            val publish = type.getDeclaredMethod("publishSelection", MaMusicProtocol.Selection::class.java)
+                .apply { isAccessible = true }
+            fun selection(renamed: String?): MaMusicProtocol.Selection = MaMusicProtocol.Selection(
+                MusicPlayerSnapshot(connection = MusicConnection.READY, sourceId = "ma:former"),
+                renamedPlayerId = renamed)
+            publish.invoke(controller, selection(null))
+            assertEquals(0, prefs.writeCount)
+            assertEquals("ma:former", controller.store.current.sourceId)
+            publish.invoke(controller, selection("kept"))
+            publish.invoke(controller, selection("kept"))
+            assertEquals("kept", ImmortalSettings.maPlayerId(prefs.context))
+            assertEquals(1, prefs.writeCount)
+          }
+        }
+      }
+    }
   }
 
   @Test fun connectionObserverIncludesNewAndLegacyFieldsAndIgnoresPresentation() {

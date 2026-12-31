@@ -1,6 +1,6 @@
 {
-  "versionCode": 399,
-  "versionName": "1.406",
+  "versionCode": 400,
+  "versionName": "1.407",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Removing a widget can be undone for eight seconds. World clock cards are no longer empty after a restart. The line under the photo clock is never cut. Alerts that came and went stay listed as resolved. Home says how many more reminders there are."
+  "notes": "The phone's music page is ready for Music Assistant 2.11. After a restore, chores, reminders and lists are there at once. What was changed or deleted since then still counts, unless you ask the Mac to bring deleted things back. No old reminder rings."
 }
