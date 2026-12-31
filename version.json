@@ -1,6 +1,6 @@
 {
-  "versionCode": 410,
-  "versionName": "1.417",
+  "versionCode": 411,
+  "versionName": "1.418",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "News comes back soon after the network, says when it is old, shows accents right and never cuts a headline. Big shared iCloud albums load faster. Jarvis asks which reminder is done, says reminder days properly, and names the day of a stock price and since when an event has run."
+  "notes": "New: ask Jarvis how many days until a saved countdown, or which chores are still to do today and how many stars each child has. It only reads: nothing is ticked off or approved by voice. Private countdowns are never read out by name."
 }
