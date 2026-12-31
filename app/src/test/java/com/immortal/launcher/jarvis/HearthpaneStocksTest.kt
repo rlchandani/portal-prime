@@ -100,6 +100,12 @@ class HearthpaneStocksTest {
     val r = call("symbol" to "MSFT")
     assertTrue(r.getString("message"), r.getString("message").endsWith("is at $500.00, unchanged."))
     assertFalse(r.getJSONArray("quotes").getJSONObject(0).has("change_day"))
+    assertTrue(r.getString("note"), r.getString("note").startsWith("These are the last prices known."))
+    assertFalse(r.getString("note").contains("as of now"))
+    // One of two without a day: the claim isn't made for either.
+    prices = prices + ("AAPL" to q("AAPL", 342.56, -6.65, -1.904))
+    val both = call("symbols" to org.json.JSONArray(listOf("AAPL", "MSFT")))
+    assertFalse(both.getString("note").contains("as of now"))
   }
 
   @Test fun theDataAndTheNoteSayTheDayToo() {

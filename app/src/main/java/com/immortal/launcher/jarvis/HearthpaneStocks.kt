@@ -72,9 +72,12 @@ internal class HearthpaneStocks(
         .put("quotes", JSONArray(lines.map { (w, q) -> json(w, q) }))
         .put("message", lines.joinToString(" ") { (w, q) -> spoken(w, q) } +
             (if (missing.isEmpty()) "" else " I couldn't get ${missing.joinToString(", ")}."))
-    val old = lines.any { (_, q) -> day(q).let { it != null && it != TODAY } }
-    return out.put("note", if (old) "These are the last prices, from the day the message names; say that day, not a recommendation."
-        else "Prices can be delayed; say they are as of now, not a recommendation.")
+    val days = lines.map { (_, q) -> day(q) }
+    return out.put("note", when {
+      days.all { it == TODAY } -> "Prices can be delayed; say they are as of now, not a recommendation."
+      null in days -> "These are the last prices known. Say a day only where the message names one, not a recommendation."
+      else -> "These are the last prices, from the day the message names; say that day, not a recommendation."
+    })
   }
 
   /**
