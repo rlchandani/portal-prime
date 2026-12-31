@@ -35,20 +35,15 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun ApprovedHomeWeather(modifier: Modifier = Modifier, onEnterEdit: (() -> Unit)? = null) {
   val context = LocalContext.current
-  var fahrenheit by remember { mutableStateOf(ImmortalSettings.useFahrenheit(context)) }
-  var mode by remember { mutableStateOf(ImmortalSettings.load(context).weatherWidget) }
-  var use24Hour by remember { mutableStateOf(ImmortalSettings.use24HourClock(context)) }
-  // Followed live: it can be switched from the phone or another Portal while Home is open.
+  // Followed live: all of these can be changed from the phone or another Portal while Home is open.
+  var fahrenheit by rememberFahrenheitOnHome()
+  val use24Hour = rememberUse24OnHome()
+  val mode by rememberPreferenceSnapshot(ImmortalSettings.PREFS) { ImmortalSettings.load(it).weatherWidget }
   val showRain by rememberPreferenceSnapshot(ImmortalSettings.PREFS) { ImmortalSettings.load(it).weatherRainChance }
   val full by rememberPreferenceSnapshot(WeatherFullConfig.PREFS) { WeatherFullConfig.load(it).enabled }
   var showFull by remember { mutableStateOf(false) }
   // Switched off from the phone while the sheet is open: it must not come back with the next switching on.
   LaunchedEffect(full) { if (!full) showFull = false }
-  OnResume {
-    fahrenheit = ImmortalSettings.useFahrenheit(context)
-    mode = ImmortalSettings.load(context).weatherWidget
-    use24Hour = ImmortalSettings.use24HourClock(context)
-  }
   val unit = fahrenheit
   val current = keptHomeWeather<Weather.Current>(unit) {
     readInUnit(unit, { ImmortalSettings.useFahrenheit(context) }, { fahrenheit = it }) { Weather.fetchCurrent(context) }
@@ -101,6 +96,17 @@ internal fun ApprovedHomeWeather(modifier: Modifier = Modifier, onEnterEdit: (()
     }
   }
   if (full && showFull) WeatherDetailsSheet(current?.city, forecast, quarter, use24Hour) { showFull = false }
+}
+
+/** The temperature unit, followed live; on Automatic it goes by the Portal's region, read again on resume. */
+@Composable
+internal fun rememberFahrenheitOnHome(): MutableState<Boolean> {
+  val context = LocalContext.current
+  val saved by rememberPreferenceSnapshot(ImmortalSettings.PREFS) { ImmortalSettings.load(it).weatherUnit }
+  val fahrenheit = remember { mutableStateOf(ImmortalSettings.useFahrenheit(context)) }
+  OnResume { fahrenheit.value = ImmortalSettings.useFahrenheit(context) }
+  LaunchedEffect(saved) { fahrenheit.value = ImmortalSettings.useFahrenheit(context) }
+  return fahrenheit
 }
 
 /**

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,7 +48,7 @@ import java.util.TimeZone
  */
 @Composable
 internal fun DigitalWorldClockWidget(modifier: Modifier = Modifier) {
-  val clocks by rememberPreferenceSnapshot(ImmortalSettings.PREFS) { WorldClocks.load(it) }
+  val clocks by rememberWorldClocks()
   val times = rememberZoneTimes(remember(clocks) { clocks.take(WorldClocks.ON_WIDGET).map { it.zone } })
   val use24 = rememberUse24OnHome()
   val now by rememberWallClockMinute(running = LocalApprovedLauncherPageActive.current)
@@ -83,9 +84,14 @@ private fun rememberDigitalClockLines(clocks: List<WorldClock>): DigitalClockLin
   }
 }
 
+/** The household's clocks, followed live: they can be changed from the phone while Home is open. */
+@Composable
+internal fun rememberWorldClocks(): State<List<WorldClock>> =
+    rememberPreferenceSnapshot(ImmortalSettings.PREFS) { WorldClocks.load(it) }
+
 /** The time format, followed live, with Android's own 12/24-hour setting (used on Automatic) read again on resume. */
 @Composable
-private fun rememberUse24OnHome(): Boolean {
+internal fun rememberUse24OnHome(): Boolean {
   val context = LocalContext.current
   val format by rememberPreferenceSnapshot(ImmortalSettings.PREFS) { ImmortalSettings.load(it).clockFormat }
   var system24 by remember { mutableStateOf(DateFormat.is24HourFormat(context)) }

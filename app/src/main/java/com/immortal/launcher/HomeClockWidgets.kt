@@ -65,13 +65,8 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun ImmortalWorldClockWidget(modifier: Modifier = Modifier) {
-  val context = androidx.compose.ui.platform.LocalContext.current
-  var clocks by remember { mutableStateOf(WorldClocks.load(context)) }
-  var use24 by remember { mutableStateOf(ImmortalSettings.use24HourClock(context)) }
-  OnResume {
-        clocks = WorldClocks.load(context)
-        use24 = ImmortalSettings.use24HourClock(context)
-  }
+  val clocks by rememberWorldClocks()
+  val use24 = rememberUse24OnHome()
   val now by produceHomeState(initialValue = Date()) {
     while (true) {
       value = Date()
