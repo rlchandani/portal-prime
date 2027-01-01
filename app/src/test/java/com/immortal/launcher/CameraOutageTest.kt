@@ -6,25 +6,81 @@
  */
 package com.immortal.launcher
 
+import android.graphics.Bitmap
+import android.view.View
+import android.widget.ImageView
+import android.widget.TextView
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.Mockito
 
 /** A camera that stopped must be told, also after it has shown pictures: the last one is not "Live". */
 class CameraOutageTest {
-  /** The tries at which an outage was told. */
-  private fun told(vararg pictures: Boolean): List<Int> {
-    val outage = CameraOutage(limit = 3)
-    return pictures.indices.filter { outage.begins(pictures[it]) }
+  private val second = 1_000L
+
+  /** The seconds at which the page was told, looking once a second, with pictures at [pictures]. */
+  private fun told(seconds: Int, pictures: Collection<Int>): List<Int> {
+    val outage = CameraOutage(tries = 3)
+    return (0..seconds).filter { s ->
+      if (s in pictures) outage.picture(s * second)
+      outage.silent(s * second)
+    }
   }
 
-  @Test fun aCameraThatStopsAfterAPictureIsToldOnce() =
-      assertEquals(listOf(3), told(true, false, false, false, false, false, false, false))
+  @Test fun aPictureThatStopsIsToldAfterElevenSecondsAndOnce() = assertEquals(listOf(21), told(120, (0..10).toList()))
 
-  @Test fun anotherOutageAfterANewPictureIsToldAgain() =
-      assertEquals(listOf(3, 7), told(true, false, false, false, true, false, false, false))
+  @Test fun anotherOutageAfterNewPicturesIsToldAgain() =
+      assertEquals(listOf(21, 61), told(100, (0..10) + (45..50)))
 
-  @Test fun twoMissedPicturesAreNoOutage() =
-      assertEquals(emptyList<Int>(), told(true, false, false, true, false, false, true))
+  @Test fun aCameraWithAPictureEveryTenSecondsIsNeverToldToBeGone() =
+      assertEquals(emptyList<Int>(), told(120, (0..120 step 10).toList()))
 
-  @Test fun aCameraThatNeverAnsweredIsToldAsBefore() = assertEquals(listOf(2), told(false, false, false, false))
+  @Test fun aSlowerCameraIsToldOnceAndThenKeptAtItsOwnPace() =
+      assertEquals(listOf(11), told(150, (0..150 step 15).toList()))
+
+  @Test fun evenTheSlowestIsToldInTheEnd() = assertEquals(listOf(11, 100), told(200, listOf(0, 30, 60)))
+
+  @Test fun aCameraThatNeverShowedAPictureIsToldAtTheThirdTry() {
+    val outage = CameraOutage(tries = 3)
+    assertEquals(listOf(2), (0..9).filter { outage.missed() })
+    assertFalse("no picture that could be old", outage.silent(1_000_000L))
+  }
+
+  @Test fun aFewFailedTriesRightAfterAPictureAreNotTold() {
+    val outage = CameraOutage(tries = 3)
+    outage.picture(0L)
+    assertTrue((0..9).none { outage.missed() })
+  }
+
+  @Test fun theCameraPageDropsTheOldPicture() {
+    val bitmap = Mockito.mock(Bitmap::class.java)
+    val live = HaLivePicture()
+    live.came(bitmap)
+    assertSame(bitmap, live.frame)
+    live.stopped()
+    assertNull("it is not live", live.frame)
+    assertTrue(live.failed)
+    live.came(bitmap)
+    assertSame("the camera is back", bitmap, live.frame)
+    assertFalse(live.failed)
+    live.left()
+    assertNull("nor on coming back to the page", live.frame)
+    assertFalse(live.failed)
+  }
+
+  @Test fun theDoorbellCardDropsTheOldPicture() {
+    val picture = Mockito.mock(ImageView::class.java)
+    val text = Mockito.mock(TextView::class.java)
+    DoorbellCardPicture.stopped(picture, text)
+    Mockito.verify(picture).setImageDrawable(null)
+    Mockito.verify(text).visibility = View.VISIBLE
+    val bitmap = Mockito.mock(Bitmap::class.java)
+    DoorbellCardPicture.came(picture, text, bitmap)
+    Mockito.verify(picture).setImageBitmap(bitmap)
+    Mockito.verify(text).visibility = View.GONE
+  }
 }

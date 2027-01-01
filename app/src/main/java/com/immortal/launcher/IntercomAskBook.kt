@@ -15,6 +15,14 @@ import com.immortal.launcher.IntercomAskWire.Answer.Kind
  */
 internal object IntercomAskBook {
   const val ANSWER_WINDOW_MS = 60_000L
+  /** What one Allow is good for. Nobody is listened to for a whole night because of one tap. */
+  const val LISTEN_LIMIT_MS = 2 * 60 * 60_000L
+  /** The room that allowed it counts too, in case the other Portal doesn't; a little longer, so that one can say why. */
+  const val ON_AIR_LIMIT_MS = LISTEN_LIMIT_MS + 30_000L
+  const val LIMIT_REACHED = "Listening ended after 2 hours. Tap Listen again if you still need it."
+
+  /** A session under way since [sinceMs] must end now. Both on a clock that nobody can set. */
+  fun overTime(sinceMs: Long, nowMs: Long, limitMs: Long): Boolean = nowMs - sinceMs >= limitMs
 
   data class Peer(val id: String, val name: String, val host: String)
 

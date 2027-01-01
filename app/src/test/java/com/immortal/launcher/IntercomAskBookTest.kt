@@ -56,6 +56,23 @@ class IntercomAskBookTest {
     assertEquals(IntercomNight.LISTENING_STOPPED, IntercomAskBook.detail(stopped, t0))
   }
 
+  @Test fun oneAllowIsGoodForTwoHours() {
+    val twoHours = 2 * 60 * 60_000L
+    assertFalse(IntercomAskBook.overTime(t0, t0 + twoHours - 1, IntercomAskBook.LISTEN_LIMIT_MS))
+    assertTrue(IntercomAskBook.overTime(t0, t0 + twoHours, IntercomAskBook.LISTEN_LIMIT_MS))
+    assertFalse("the listening room speaks first", IntercomAskBook.overTime(t0, t0 + twoHours, IntercomAskBook.ON_AIR_LIMIT_MS))
+    assertTrue("the microphone closes even if it doesn't", IntercomAskBook.overTime(t0, t0 + twoHours + 60_000L, IntercomAskBook.ON_AIR_LIMIT_MS))
+  }
+
+  /** The engine needs a running Android; that both sides look at the limit is read from the source. */
+  @Test fun bothRoomsKeepTheLimit() {
+    val source = listOf("src/main/java", "app/src/main/java").map { java.io.File(it, "com/immortal/launcher/IntercomAsk.kt") }
+        .first { it.exists() }.readText()
+    fun body(name: String) = source.substringAfter("private fun $name(").substringBefore("\n  }\n")
+    assertTrue("LISTEN_LIMIT_MS" in body("watchListening") && "if (overTime ||" in body("watchListening"))
+    assertTrue("ON_AIR_LIMIT_MS" in body("watchOnAir") && "if (overTime ||" in body("watchOnAir"))
+  }
+
   @Test fun anAllowForAQuestionNoLongerOpenIsTurnedOffAgain() {
     val sid = "a1b2c3d4e5f60718"
     assertTrue("we left", IntercomAskBook.allowedTooLate(Status.Idle, sid, Kind.ALLOW))

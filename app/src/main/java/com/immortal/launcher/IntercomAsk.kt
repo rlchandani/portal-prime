@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import com.immortal.launcher.IntercomAskBook.Status
 import com.immortal.launcher.IntercomAskWire.Answer
@@ -189,12 +190,16 @@ internal object IntercomAsk {
   }
 
   private fun watchListening(app: Context, sid: String) {
+    val since = SystemClock.elapsedRealtime()
     main.postDelayed(object : Runnable {
       override fun run() {
         val status = mutableAsking.value
         if (status !is Status.Listening || status.sid != sid) return
-        if (!lan.isActive) {
-          ending.byItself(app, lan.ended?.text ?: "Connection to ${status.peer.name} ended")
+        val overTime = IntercomAskBook.overTime(since, SystemClock.elapsedRealtime(), IntercomAskBook.LISTEN_LIMIT_MS)
+        if (overTime || !lan.isActive) {
+          val why = if (overTime) IntercomAskBook.LIMIT_REACHED else lan.ended?.text ?: "Connection to ${status.peer.name} ended"
+          lan.stop()
+          ending.byItself(app, why)
           send(app, IntercomAskWire.END, IntercomAskWire.encode(End(sid, status.peer.id, End.Why.STOPPED)))
           return
         }
@@ -276,11 +281,13 @@ internal object IntercomAsk {
   }
 
   private fun watchOnAir(app: Context, sid: String) {
+    val since = SystemClock.elapsedRealtime()
     main.postDelayed(object : Runnable {
       override fun run() {
         val onAir = mutableOnAir.value
         if (onAir == null || onAir.sid != sid) return
-        if (!lan.isActive) { stopOnAir(app); return }
+        val overTime = IntercomAskBook.overTime(since, SystemClock.elapsedRealtime(), IntercomAskBook.ON_AIR_LIMIT_MS)
+        if (overTime || !lan.isActive) { stopOnAir(app); return }
         main.postDelayed(this, WATCH_MS)
       }
     }, WATCH_MS)
