@@ -59,8 +59,9 @@ internal object IntercomAskBook {
     else -> Status.Idle
   }
 
-  /** The room went silent without anybody here tapping Stop: that must be heard, not only read. */
-  fun stoppedUnasked(before: Status, after: Status): Boolean = before is Status.Listening && after is Status.Ended
+
+  /** A room said Allow to a question that is no longer open here. */
+  fun allowedTooLate(status: Status, sid: String, kind: Kind): Boolean = kind == Kind.ALLOW && sid(status) != sid
 
   fun sid(status: Status): String? = when (status) {
     is Status.Asking -> status.sid

@@ -54,9 +54,15 @@ class IntercomAskBookTest {
     assertEquals(stopped, IntercomAskBook.left(Status.Connecting(living, sid)))
     assertEquals(Status.Idle, IntercomAskBook.left(IntercomAskBook.start(living, sid, t0)))
     assertEquals(IntercomNight.LISTENING_STOPPED, IntercomAskBook.detail(stopped, t0))
-    assertTrue("heard too, whatever ended it", IntercomAskBook.stoppedUnasked(listening, IntercomAskBook.left(listening)))
-    assertFalse("Stop was tapped here", IntercomAskBook.stoppedUnasked(listening, Status.Idle))
-    assertFalse("nothing was heard yet", IntercomAskBook.stoppedUnasked(Status.Connecting(living, sid), stopped))
+  }
+
+  @Test fun anAllowForAQuestionNoLongerOpenIsTurnedOffAgain() {
+    val sid = "a1b2c3d4e5f60718"
+    assertTrue("we left", IntercomAskBook.allowedTooLate(Status.Idle, sid, Kind.ALLOW))
+    assertTrue("another question since", IntercomAskBook.allowedTooLate(IntercomAskBook.start(living, "ffffffffffffffff", t0), sid, Kind.ALLOW))
+    assertFalse(IntercomAskBook.allowedTooLate(IntercomAskBook.start(living, sid, t0), sid, Kind.ALLOW))
+    assertFalse("a repeated answer", IntercomAskBook.allowedTooLate(Status.Listening(living, sid, t0), sid, Kind.ALLOW))
+    assertFalse("nothing was opened", IntercomAskBook.allowedTooLate(Status.Idle, sid, Kind.DECLINE))
   }
 
   @Test fun theRowLinesMatchTheApprovedMock() {

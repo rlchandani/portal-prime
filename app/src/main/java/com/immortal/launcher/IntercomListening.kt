@@ -104,6 +104,6 @@ internal object IntercomLinkAlert {
       ChimePlayer.playPing(context.applicationContext, PINGS, VOLUME)
   }
 
-  /** Listening is over and nobody here stopped it. It happens once, so no gate: a loss just before must not hide it. */
+  /** Listening is over and nobody here ended it. It happens once, so no gate: a loss just before must not hide it. */
   fun ended(context: Context) = ChimePlayer.playPing(context.applicationContext, PINGS, VOLUME)
 }

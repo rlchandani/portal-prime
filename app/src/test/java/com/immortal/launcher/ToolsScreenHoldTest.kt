@@ -82,6 +82,7 @@ class ToolsScreenHoldTest {
         assertTrue("ToolsStoryScreenHold(narrator, scroll, places)" in body("ToolsStoryReader"))
         assertEquals(2, Regex("""\)\) KeepInteractiveScreenAwake\(\)""").findAll(source).count())
         assertTrue("ToolsScreenHold.intercom(pageActive, mode, ask)) IntercomNightScreen()" in body("ToolsIntercomContent"))
-        assertTrue("IntercomAsk.leave(context)" in body("ToolsIntercomContent"))
+        assertTrue("DisposableEffect(pageActive)" in body("ToolsIntercomContent"))
+        assertTrue("IntercomAsk.leave(context)" in body("ToolsIntercomContent").substringAfter("IntercomAsk.pages.gone("))
     }
 }

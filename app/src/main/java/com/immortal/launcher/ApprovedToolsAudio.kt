@@ -400,7 +400,15 @@ internal fun ToolsIntercomContent() {
         while (pageActive && IntercomAskBook.sid(ask) != null) { askNow = System.currentTimeMillis(); delay(250) }
     }
     // Like the rest of this tool, leaving it ends what it started: a request or, with its reason, a listening session.
-    LaunchedEffect(pageActive) { if (!pageActive && IntercomAskBook.sid(IntercomAsk.asking.value) != null) IntercomAsk.leave(context) }
+    // Another tool takes this pane out of the composition at once, so the page is counted and not watched.
+    DisposableEffect(pageActive) {
+        if (pageActive) IntercomAsk.pages.shown()
+        onDispose {
+            if (pageActive) IntercomAsk.pages.gone((context as? android.app.Activity)?.isChangingConfigurations == true) {
+                IntercomAsk.leave(context)
+            }
+        }
+    }
     var listeningTo by remember { mutableStateOf<String?>(null) }
     val peers by CallingStore.peers.collectAsState()
     var nowMs by remember { mutableStateOf(Calling.now()) }

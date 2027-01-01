@@ -56,6 +56,9 @@ internal object IntercomAsk {
   private var installed = false
 
   private val mutableAsking = MutableStateFlow<Status>(Status.Idle)
+  private val ending = IntercomAskEnding(mutableAsking) { app -> IntercomLinkAlert.ended(app) }
+  /** The Intercom pages in front; the last one to go ends what it started. */
+  val pages = IntercomPages { delayMs, block -> main.postDelayed(HouseholdBus.contained("intercom_page", block), delayMs) }
   private val mutableIncoming = MutableStateFlow<Incoming?>(null)
   private val mutableOnAir = MutableStateFlow<OnAir?>(null)
   private val mutableLink = MutableStateFlow<LanLink?>(null)
@@ -95,26 +98,19 @@ internal object IntercomAsk {
   }
 
   /** The asker's Cancel, or Stop while listening: ends it on both Portals. */
-  fun cancel(context: Context) = end(context.applicationContext, Status.Idle)
+  fun cancel(context: Context) = end(context.applicationContext) { ending.byHand() }
 
-  /** Another screen took the page away. It ends as with [cancel], but never without saying so. */
-  fun leave(context: Context) = end(context.applicationContext, IntercomAskBook.left(mutableAsking.value))
+  /** The page is gone, whatever took it away. Ends it on both Portals, and the row keeps the reason. */
+  fun leave(context: Context) = end(context.applicationContext) { ending.byLeaving() }
 
-  private fun end(app: Context, next: Status) {
+  private fun end(app: Context, close: () -> Unit) {
     val status = mutableAsking.value
     val sid = IntercomAskBook.sid(status) ?: return
     val peer = IntercomAskBook.peer(status) ?: return
     val why = if (status is Status.Asking) End.Why.CANCELLED else End.Why.STOPPED
     if (status !is Status.Asking) lan.stop()
     send(app, IntercomAskWire.END, IntercomAskWire.encode(End(sid, peer.id, why)))
-    over(app, next)
-  }
-
-  /** The session is over with [next]; it also sounds when nobody here ended it. */
-  private fun over(app: Context, next: Status) {
-    val before = mutableAsking.value
-    mutableAsking.value = next
-    if (IntercomAskBook.stoppedUnasked(before, next)) IntercomLinkAlert.ended(app)
+    close()
   }
 
   /** Clears a finished outcome (declined, no answer, ended) back to the plain row. */
@@ -149,6 +145,11 @@ internal object IntercomAsk {
   private fun onAnswer(app: Context, signedFrom: String, answer: Answer) {
     val status = mutableAsking.value
     if (DinnerCall.selfId(app) != answer.to) return
+    // Allowed while we were leaving: that room has just opened its microphone for nobody.
+    if (IntercomAskBook.allowedTooLate(status, answer.sid, answer.kind)) {
+      send(app, IntercomAskWire.END, IntercomAskWire.encode(End(answer.sid, signedFrom, End.Why.STOPPED)))
+      return
+    }
     if (IntercomAskBook.peer(status)?.id != signedFrom) return
     val next = IntercomAskBook.onAnswer(status, answer.sid, answer.kind, clock())
     mutableAsking.value = next
@@ -193,7 +194,7 @@ internal object IntercomAsk {
         val status = mutableAsking.value
         if (status !is Status.Listening || status.sid != sid) return
         if (!lan.isActive) {
-          over(app, Status.Ended(status.peer, lan.ended?.text ?: "Connection to ${status.peer.name} ended"))
+          ending.byItself(app, lan.ended?.text ?: "Connection to ${status.peer.name} ended")
           send(app, IntercomAskWire.END, IntercomAskWire.encode(End(sid, status.peer.id, End.Why.STOPPED)))
           return
         }
@@ -294,7 +295,7 @@ internal object IntercomAsk {
     val peer = IntercomAskBook.peer(asking)
     if (IntercomAskBook.sid(asking) == end.sid && peer?.id == signedFrom && end.why == End.Why.STOPPED) {
       lan.stop()
-      over(app, Status.Ended(peer, "${peer.name} stopped sharing"))
+      ending.byItself(app, "${peer.name} stopped sharing")
     }
   }
 
