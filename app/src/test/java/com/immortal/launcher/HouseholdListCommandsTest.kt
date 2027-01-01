@@ -149,6 +149,16 @@ class HouseholdListCommandsTest {
     assertFalse("four need more than that", c.addPicked(almost, listOf("Tea", "Rice", "Oats", "Figs"), now).feedback.clearDone)
   }
 
+  @Test fun aRefusedItemStaysInTheTextField() {
+    fun field(s: HouseholdListState, typed: String) = draftAfter(typed, c.add(s, typed, now).focusId)
+    assertEquals("Tea", field(fullList(done = 2), "Tea"))
+    assertEquals("", field(start, "Tea"))
+    assertEquals("already there", "", field(start, "Eggs"))
+    val pane = listOf(java.io.File("src/main/java"), java.io.File("app/src/main/java")).first { it.exists() }
+        .resolve("com/immortal/launcher/HouseholdListAddPane.kt").readText()
+    assertTrue("draft = draftAfter(draft, id)" in pane)
+  }
+
   @Test fun theMessageOfTheSheetHasTheButton() {
     val sheet = listOf(java.io.File("src/main/java"), java.io.File("app/src/main/java")).first { it.exists() }
         .resolve("com/immortal/launcher/HouseholdListActivity.kt").readText()
