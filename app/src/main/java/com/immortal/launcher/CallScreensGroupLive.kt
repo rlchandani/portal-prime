@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 
 /** The Add person control: "Add person", "Full · 4" (opens the sheet that explains), or disabled. */
@@ -41,7 +42,7 @@ internal fun CallGroupLive(call: ActiveCall, media: CallMedia?, motion: Boolean,
                            onVolume: () -> Unit, add: CallAddControl, toast: CallToastState, probe: Boolean = false,
                            move: CallMoveAction) {
   val edge = (CallsCompactLayout.edge(layout) + TILE_INSET).dp
-  val ctl = CallsCompactLayout.controls(layout)
+  val ctl = CallsCompactLayout.controls(layout, LocalDensity.current.fontScale)
   val framing = { toast.show("Portal frames you automatically", "follow") }
   Box(Modifier.fillMaxSize()) {
     CallGroupStage(call, media, motion, layout, probe = probe)

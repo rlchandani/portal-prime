@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -122,7 +123,8 @@ internal fun CallShutter(modifier: Modifier = Modifier, compact: Boolean = true)
       Box(Modifier.size(if (compact) 90.dp else 160.dp).border(4.dp, Color.White.copy(alpha = 0.3f), CircleShape),
           contentAlignment = Alignment.Center) { CallIcon("videoOff", Color.White.copy(alpha = 0.85f), if (compact) 40.dp else 70.dp) }
       Text(CallingCopy.CAMERA_OFF, color = Color.White, fontSize = if (compact) 22.sp else 34.sp, fontWeight = FontWeight.Bold)
-      Text(CallingCopy.NOBODY_SEES, color = Color.White.copy(alpha = 0.7f), fontSize = if (compact) 19.sp else 26.sp)
+      Text(CallingCopy.NOBODY_SEES, color = Color.White.copy(alpha = 0.7f), fontSize = if (compact) 19.sp else 26.sp,
+          textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = CallsCompactLayout.SHUTTER_PADDING.dp))
     }
   }
 }

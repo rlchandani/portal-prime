@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -40,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import org.webrtc.RendererCommon
 import kotlinx.coroutines.delay
 
@@ -122,7 +124,7 @@ private fun CallLiveCompact(call: ActiveCall, media: CallMedia?, motion: Boolean
   val portrait = layout.compactPortrait
   val edge = CallsCompactLayout.edge(layout).dp
   val self = CallsCompactLayout.selfView(layout)
-  val ctl = CallsCompactLayout.controls(layout)
+  val ctl = CallsCompactLayout.controls(layout, LocalDensity.current.fontScale)
   val alarm = callStripShown()
   Box(Modifier.fillMaxSize()) {
     RemoteStage(call, media, motion, avatar = CallsCompactLayout.remoteAvatar(layout, alarm).dp,
@@ -142,7 +144,8 @@ private fun CallLiveCompact(call: ActiveCall, media: CallMedia?, motion: Boolean
       }
     }
     val selfTop = if (dropIn) (if (portrait) DROP_BAR_TALL else DROP_BAR) + edge else edge
-    CallSelfFrame(media, call.cameraOn, CallingCopy.SELF_LABEL, Modifier.align(Alignment.TopEnd).padding(top = selfTop, end = edge),
+    CallSelfFrame(media, call.cameraOn, CallsCompactLayout.selfLabel(layout, LocalDensity.current.fontScale),
+        Modifier.align(Alignment.TopEnd).padding(top = selfTop, end = edge),
         width = self.widthDp.dp, height = self.heightDp.dp)
     if (!dropIn) CallHealthBanner(call, Modifier.align(Alignment.TopCenter).padding(top = edge + 112.dp))
     ConnectionChip(call, Modifier.align(Alignment.Center), top = CallsCompactLayout.connectionChipOffset(layout, alarm).dp)
@@ -172,7 +175,8 @@ internal fun CompactCallControls(call: ActiveCall, ctl: CallsCompactLayout.Contr
     Column(Modifier.width(ctl.endColumn.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Box(Modifier.width(ctl.endWidth.dp).height(ctl.endHeight.dp).background(CallColors.Bad, RoundedCornerShape(50))
           .callClick("End call", true, Calling::hangUp), contentAlignment = Alignment.Center) { CallIcon("end", Color.White, ctl.endIcon.dp) }
-      Text("End", color = Color.White, fontSize = ctl.label.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+      Text("End", color = Color.White, fontSize = ctl.label.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
+          lineHeight = labelLineHeight(ctl))
     }
   }
 }
@@ -185,10 +189,14 @@ private fun CompactControl(ctl: CallsCompactLayout.Controls, icon: String, label
       verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Box(Modifier.size(ctl.circle.dp).background(fill, CircleShape).callClick(label, look != ControlLook.DISABLED, onClick),
         contentAlignment = Alignment.Center) { CallIcon(icon, tint, ctl.icon.dp) }
-    Text(label, color = Color.White, fontSize = ctl.label.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1,
-        overflow = TextOverflow.Ellipsis)
+    Text(label, color = Color.White, fontSize = ctl.label.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+        minLines = ctl.labelLines, maxLines = ctl.labelLines, lineHeight = labelLineHeight(ctl), overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.width(ctl.labelWidth.dp))
   }
 }
+
+private fun labelLineHeight(ctl: CallsCompactLayout.Controls): TextUnit =
+    if (ctl.labelLines > 1) CallsCompactLayout.LABEL_LINE_SP.sp else TextUnit.Unspecified
 
 /** Compact drop-in bar. Upright: the state line and E2E on top, the timer, Keep going and End below. */
 @Composable
