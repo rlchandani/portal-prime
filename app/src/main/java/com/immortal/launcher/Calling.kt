@@ -163,12 +163,12 @@ internal object Calling {
     // Posting only queues, nothing runs under the lock.
     synchronized(lock) {
       val before = mutableState.value.call?.people ?: 0
-      val cameIn = ScreenOwner.comingIn(mutableState.value.call)
+      val tookScreen = ScreenOwner.takesScreen(mutableState.value.call)
       val step = CallMachine.reduce(mutableState.value, event)
       mutableState.value = step.state
       CallInProgress.follow(step.state)
       // Before the effects: no doorbell or timer card may lie over the call page when it opens.
-      if (ScreenOwner.comingIn(step.state.call) != cameIn) main.post { app?.let(ScreenOwner::callTurned) }
+      if (ScreenOwner.takesScreen(step.state.call) != tookScreen) main.post { app?.let(ScreenOwner::callTurned) }
       if (step.effects.isNotEmpty()) main.post { step.effects.forEach(::perform) }
       // A group grew or shrank: the send profile follows (360p per peer at 3+ people).
       val people = step.state.call?.people ?: 0

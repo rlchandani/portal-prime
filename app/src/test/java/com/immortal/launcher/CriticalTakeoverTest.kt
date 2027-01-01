@@ -52,7 +52,7 @@ class CriticalTakeoverTest {
   @Test fun aCardWaitsWhileSomebodyCallsAndComesBackAfterwards() = device.use {
     val answered = incoming.copy(phase = CallPhase.CONNECTING)
     val dropIn = incoming.copy(kind = CallKind.DROP_IN, phase = CallPhase.COUNTDOWN)
-    for (ring in listOf(incoming, dropIn)) for (after in listOf(answered, null)) for (cardFirst in listOf(true, false)) {
+    for ((ring, after) in listOf(incoming to answered, incoming to null, dropIn to null)) for (cardFirst in listOf(true, false)) {
       val at = "${ring.phase} then ${after?.phase}, card first: $cardFirst"
       val room = Room()
       ScreenOwner.cards = listOf(room)
@@ -94,8 +94,25 @@ class CriticalTakeoverTest {
     assertEquals(emptyList<String>(), room.windows)
   }
 
+  @Test fun aCallThatAnsweredByItselfKeepsItsPageInSightToItsEnd() = device.use {
+    val dropIn = incoming.copy(kind = CallKind.DROP_IN, phase = CallPhase.COUNTDOWN)
+    val auto = incoming.copy(autoAnswerAtMs = 10_000L)
+    val answered = mapOf(dropIn to dropIn.copy(phase = CallPhase.LIVE), auto to auto.copy(phase = CallPhase.LIVE, autoAnswered = true))
+    for ((ring, live) in answered) {
+      val at = "${ring.kind}"
+      val room = Room()
+      ScreenOwner.cards = listOf(room)
+      call(ring); call(live)
+      room.arrive()
+      assertEquals("$at: the open camera is not covered", emptyList<String>(), room.windows)
+      room.now = 100_000L; room.time(); call(null)
+      assertEquals("$at: then the card", listOf("card"), room.windows)
+    }
+  }
+
   @Test fun ourOwnCallOutAndARunningCallLeaveTheCards() {
-    for (call in listOf(incoming.copy(direction = CallDirection.OUTGOING), incoming.copy(phase = CallPhase.LIVE), null)) {
+    for (call in listOf(incoming.copy(direction = CallDirection.OUTGOING), incoming.copy(phase = CallPhase.LIVE),
+        incoming.copy(direction = CallDirection.OUTGOING, kind = CallKind.DROP_IN, phase = CallPhase.LIVE), null)) {
       CallNow.flow.value = CallState(call = call)
       assertFalse("${call?.phase}", ScreenOwner.cardsWait())
     }

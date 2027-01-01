@@ -63,23 +63,24 @@ internal object ScreenOwner {
    * alarm rings they would hide Dismiss and Snooze. They sound at once (the alarm dips for them), the ring screen says
    * so in a line ([RingNotes]), other Portals show them as usual, and here they wait their turn. The sunrise light may be
    * covered (a tap brings it back). A critical takeover comes before everything, whichever started first.
-   * A call coming in counts too: its page must be seen to be answered, and a drop-in's "Not now" runs out in seconds.
+   * A call coming in counts too: its page must be seen to be answered, and a drop-in's "Not now" runs out in seconds. One
+   * that answered by itself counts to its end: nobody here opened this camera, so the page that says so stays in sight.
    */
   fun cardsWait(): Boolean = CriticalTakeover.up || waking() == Owner.ALARM || callHasScreen()
 
   /** A call keeps the cards away now. They are kept for it ([OverlayHold.waiting]): its page doesn't name them. */
-  fun callHasScreen(): Boolean = comingIn(CallNow.call)
+  fun callHasScreen(): Boolean = takesScreen(CallNow.call)
 
-  /** Somebody calls or drops in, and nobody (and nothing) here has answered yet. Pure. */
-  fun comingIn(call: ActiveCall?): Boolean =
-      call != null && call.direction == CallDirection.INCOMING && call.phase.beforeAnswer
+  /** Somebody calls and nobody here has answered yet, or it is a drop-in or a call that answered by itself. Pure. */
+  fun takesScreen(call: ActiveCall?): Boolean = call != null && call.direction == CallDirection.INCOMING &&
+      (call.phase.beforeAnswer || call.kind == CallKind.DROP_IN || call.autoAnswered)
 
   /**
-   * A call began or stopped coming in: answered, declined or given up. Only the cards move, for a call changes nothing
-   * about the night, the morning or the idle state. Looks at how things are now, so a late message does no harm. Main thread.
+   * A call took the screen or gave it back ([takesScreen]). Only the cards move, for a call changes nothing about the
+   * night, the morning or the idle state. Looks at how things are now, so a late message does no harm. Main thread.
    */
   fun callTurned(context: Context) {
-    if (comingIn(CallNow.call)) return cardsStepAside()
+    if (callHasScreen()) return cardsStepAside()
     if (cardsWait()) return
     RingNotes.clearAll() // noted for a ring page that never came
     cardsStepBack(context)
