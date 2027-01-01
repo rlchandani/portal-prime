@@ -9,6 +9,7 @@ package com.immortal.launcher
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -24,6 +25,21 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+
+/** The camera part of the card. */
+internal object DoorbellCardPicture {
+  fun came(picture: ImageView, text: TextView, bitmap: Bitmap) {
+    picture.setImageBitmap(bitmap)
+    text.visibility = View.GONE
+  }
+
+  /** The last picture goes: it would look like an empty doorstep. */
+  fun stopped(picture: ImageView, text: TextView) {
+    text.text = "Camera unavailable on this Portal"
+    text.visibility = View.VISIBLE
+    picture.setImageDrawable(null)
+  }
+}
 
 /**
  * The doorbell card: the live door camera ([HaCameraFeed]) under "Someone's at the door" with
@@ -164,12 +180,8 @@ internal object DoorbellCardOverlay {
     YouTubeMusicEngine.setCovered(MusicCover.DOORBELL, true)
     if (card.camera.isNotBlank()) {
       feed = HaCameraFeed(ctx, card.camera,
-          onFrame = { bitmap -> picture.setImageBitmap(bitmap); placeholder.visibility = View.GONE },
-          onUnavailable = {
-            placeholder.text = "Camera unavailable on this Portal"
-            placeholder.visibility = View.VISIBLE
-            picture.setImageDrawable(null)
-          }).also { it.start() }
+          onFrame = { bitmap -> DoorbellCardPicture.came(picture, placeholder, bitmap) },
+          onUnavailable = { DoorbellCardPicture.stopped(picture, placeholder) }).also { it.start() }
     }
   }
 

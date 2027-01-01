@@ -11,6 +11,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import okhttp3.Call
 import okhttp3.OkHttpClient
@@ -18,14 +19,44 @@ import okhttp3.Request
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
-/** Tells when a camera counts as gone: [limit] tries in a row without a picture, once per outage, whatever came before. */
-internal class CameraOutage(private val limit: Int) {
-  private var failures = 0
+/**
+ * Tells when a camera counts as gone, once per outage. Before its first picture: after [tries] without one. Afterwards:
+ * after [silentMs] without a new one, whatever the connection does meanwhile. A camera that is slower than that but does
+ * deliver gets twice its own pace after the first time, so the page doesn't go back and forth. Any thread.
+ */
+internal class CameraOutage(private val tries: Int, private val silentMs: Long = SILENT_MS) {
+  private var misses = 0
+  private var lastMs: Long? = null
+  private var paceMs = 0L
+  private var told = false
 
-  /** True at the try that begins an outage. */
-  fun begins(pictureCame: Boolean): Boolean {
-    failures = if (pictureCame) 0 else (failures + 1).coerceAtMost(limit + 1)
-    return failures == limit
+  @Synchronized fun picture(nowMs: Long) {
+    lastMs?.let { paceMs = nowMs - it }
+    lastMs = nowMs
+    misses = 0
+    told = false
+  }
+
+  /** A try brought no picture. True when that begins the outage of a camera that never showed one. */
+  @Synchronized fun missed(): Boolean {
+    misses++
+    if (lastMs != null || told || misses < tries) return false
+    told = true
+    return true
+  }
+
+  /** Asked every second or so. True when the picture on the screen has just become too old to be called live. */
+  @Synchronized fun silent(nowMs: Long): Boolean {
+    val last = lastMs ?: return false
+    if (told || nowMs - last < (2 * paceMs).coerceIn(silentMs, MAX_SILENT_MS)) return false
+    told = true
+    return true
+  }
+
+  companion object {
+    const val SILENT_MS = 11_000L
+    /** Also for the slowest camera, and after an outage, whose length looks like a pace. */
+    const val MAX_SILENT_MS = 40_000L
   }
 }
 
@@ -53,6 +84,15 @@ internal class HaCameraFeed(
   @Volatile private var stopped = false
   @Volatile private var call: Call? = null
   @Volatile private var lastFrameAt = 0L
+  private val outage = CameraOutage(MAX_SNAPSHOT_FAILURES)
+  private val silence = object : Runnable {
+    override fun run() {
+      if (stopped) return
+      // The last picture would stay on the screen as if it were live.
+      if (outage.silent(SystemClock.elapsedRealtime())) onUnavailable()
+      main.postDelayed(this, SILENCE_CHECK_MS)
+    }
+  }
   private var sampleSize = 0
   private var lastHash = 0L
   private var statsFrom = 0L
@@ -61,11 +101,13 @@ internal class HaCameraFeed(
 
   fun start() {
     if (!HaConfig.isConfigured(app) || !DoorbellEntities.isCamera(camera)) { main.post { if (!stopped) onUnavailable() }; return }
+    if (snapshotFallback) main.postDelayed(silence, SILENCE_CHECK_MS) // without it the owner judges the age itself
     thread(name = "hearthpane-camera", isDaemon = true) { run() }
   }
 
   fun stop() {
     stopped = true
+    main.removeCallbacks(silence)
     runCatching { call?.cancel() }
   }
 
@@ -82,7 +124,7 @@ internal class HaCameraFeed(
 
   private fun stream(url: String, headers: Map<String, String>) {
     val request = Request.Builder().url(url).apply { headers.forEach { (k, v) -> header(k, v) } }.build()
-    val c = streamClient.newCall(request).also { call = it }
+    val c = (if (snapshotFallback) fallbackStreamClient else streamClient).newCall(request).also { call = it }
     val started = System.currentTimeMillis()
     val watchdog = Runnable { if (lastFrameAt == 0L) runCatching { c.cancel() } }
     main.postDelayed(watchdog, FIRST_FRAME_MS)
@@ -106,14 +148,12 @@ internal class HaCameraFeed(
   }
 
   private fun snapshots(url: String, headers: Map<String, String>) {
-    val outage = CameraOutage(MAX_SNAPSHOT_FAILURES)
     while (!stopped) {
       val bytes = runCatching {
         val request = Request.Builder().url(url).apply { headers.forEach { (k, v) -> header(k, v) } }.build()
         snapshotClient.newCall(request).also { call = it }.execute().use { r -> if (r.isSuccessful) r.body?.bytes() else null }
       }.getOrNull()
-      // Also after pictures: the last one would stay on the screen as if it were live.
-      if (outage.begins(pictureCame = bytes != null && deliver(bytes))) main.post { if (!stopped) onUnavailable() }
+      if (!(bytes != null && deliver(bytes)) && outage.missed()) main.post { if (!stopped) onUnavailable() }
       runCatching { Thread.sleep(SNAPSHOT_INTERVAL_MS) }
     }
   }
@@ -132,6 +172,7 @@ internal class HaCameraFeed(
     }
     val bitmap = decode(jpeg) ?: return false
     lastFrameAt = System.currentTimeMillis()
+    outage.picture(SystemClock.elapsedRealtime())
     main.post { if (!stopped) onFrame(bitmap) }
     return true
   }
@@ -173,10 +214,16 @@ internal class HaCameraFeed(
     private const val READ_BUFFER = 16 * 1024
     private const val CONNECT_S = 8L
     private const val STREAM_READ_S = 15L
+    /** Home Assistant streams only changed pictures. One that stands still is asked for before it counts as stopped. */
+    private const val FALLBACK_STREAM_READ_S = 6L
+    private const val SILENCE_CHECK_MS = 1_000L
     private const val SNAPSHOT_READ_S = 8L
 
     private val streamClient by lazy {
       OkHttpClient.Builder().connectTimeout(CONNECT_S, TimeUnit.SECONDS).readTimeout(STREAM_READ_S, TimeUnit.SECONDS).build()
+    }
+    private val fallbackStreamClient by lazy {
+      streamClient.newBuilder().readTimeout(FALLBACK_STREAM_READ_S, TimeUnit.SECONDS).build()
     }
     private val snapshotClient by lazy {
       streamClient.newBuilder().readTimeout(SNAPSHOT_READ_S, TimeUnit.SECONDS).build()
