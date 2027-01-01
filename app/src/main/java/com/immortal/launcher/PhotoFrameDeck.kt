@@ -30,6 +30,9 @@ internal object PhotoFrameDeck {
   fun engineTurn(ordered: List<MediaItem>, shuffled: Boolean, day: Long): List<MediaItem> =
       if (shuffled) ordered else PhotoTurns.inTurn(ordered.filterNot { it.isVideo }, ENGINE_MAX_PHOTOS, day) { it.path }
 
+  /** The day a web style's photos of [source] are for; null where every start draws or takes them as they come. */
+  fun turnDay(source: PhotoFrameSource, day: Long): Long? = day.takeIf { source is PhotoFrameSource.Folder && !source.shuffle }
+
   /** The engine's local photos: `file://` URLs and the oriented sizes measured for the seed. */
   class EnginePool(val urls: List<String>, val dims: HashMap<String, Pair<Int, Int>>)
 

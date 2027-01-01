@@ -235,8 +235,23 @@ class PhotoListRefreshTest {
     }
     assertEquals(known.toSet(), seen)
     val added = read(deck, 103L, folder + MediaItem("p99", false))
-    assertEquals("a new photo is still shown next", listOf("file://p99"), added.front.urls)
+    assertEquals("a new photo is still shown next", "file://p99", added.front.urls.first())
+    assertTrue("then the day's, where a Filmstrip sees them", added.front.urls.size > 1 && added.back.urls.isEmpty())
     assertFalse("a folder that fits", read(PhotoListRefresh.EngineDeck(known.take(8), known.take(8).toSet(), day = 100L), 101L,
         folder.take(8)).changed)
+  }
+
+  @Test fun aShuffledFrameKeepsItsPhotosOverMidnight() {
+    val folder = (0 until 25).map { MediaItem("p%02d".format(it), false) }
+    val drawn = folder.map { it.path }.shuffled(java.util.Random(3)).take(10)
+    fun nextDay(shuffle: Boolean): PhotoListRefresh.EngineUpdate {
+      val source = PhotoFrameSource.Folder("/p", includeVideo = false, shuffle = shuffle)
+      val deck = PhotoListRefresh.EngineDeck(drawn, folder.map { it.path }.toSet(), day = PhotoFrameDeck.turnDay(source, 100L))
+      return PhotoListRefresh.engineUpdate(deck, PhotoListing(folder), url = { it.path }, select = ::select, cap = 10,
+          today = PhotoFrameDeck.turnDay(source, 101L), shuffler = { it })!!
+    }
+    assertFalse(nextDay(shuffle = true).changed)
+    assertTrue("in order it goes on", nextDay(shuffle = false).changed)
+    assertNull("an album or a share has no turns here", PhotoFrameDeck.turnDay(PhotoFrameSource.DefaultFeed, 100L))
   }
 }

@@ -123,7 +123,7 @@ internal object PhotoListRefresh {
 
   /** A change to ask the page for. Which photos it then holds is the page's answer ([pageDeck]). */
   class EngineUpdate(val removed: List<String>,
-      /** New photos, next in the queue. */
+      /** New photos, then those whose day it is: next in the queue. */
       val front: PhotoFrameDeck.EnginePool,
       /** Listed photos the page has room for, at the end of the queue. */
       val back: PhotoFrameDeck.EnginePool, val known: Set<String>, val junk: Set<String>, val day: Long? = null) {
@@ -166,10 +166,16 @@ internal object PhotoListRefresh {
         ?.let { day -> PhotoTurns.inTurn(photos.entries.toList(), cap, day) { it.value.path }.mapTo(HashSet()) { it.key } }
     val removed = if (turn != null) deck.pool.filterNot { it in turn }
         else if (replaces) deck.pool.filterNot { it in photos } else emptyList()
-    val front = pick(photos.filterKeys { it !in deck.known && (fresh.day == null || turn == null || it in turn) }, cap)
+    val arrived = pick(photos.filterKeys { it !in deck.known && (fresh.day == null || turn == null || it in turn) }, cap)
+    // The day's photos come next too, after the new ones: a Filmstrip is dealt once and takes new photos only from the front.
+    val turned = if (turn == null) PhotoFrameDeck.EnginePool(emptyList(), HashMap()) else pick(
+        photos.filterKeys { it in turn && it in deck.known && it !in deck.pool && it !in junk },
+        cap - (deck.pool.size - removed.size) - arrived.urls.size)
+    val front = PhotoFrameDeck.EnginePool(arrived.urls + turned.urls, HashMap(arrived.dims + turned.dims))
     val taken = deck.pool.toHashSet().apply { addAll(front.urls) }
     val survivors = deck.pool.size - removed.size
-    val back = pick(photos.filterKeys { it !in taken && it !in junk && (turn == null || it in turn) }, cap - survivors - front.urls.size)
+    val back = if (turn != null) PhotoFrameDeck.EnginePool(emptyList(), HashMap())
+        else pick(photos.filterKeys { it !in taken && it !in junk }, cap - survivors - front.urls.size)
     if (survivors + front.urls.size + back.urls.size == 0) return null
     val known = if (replaces) photos.keys.toHashSet() else deck.known + photos.keys
     return EngineUpdate(removed, front, back, known, junk.filterTo(HashSet()) { it in known },

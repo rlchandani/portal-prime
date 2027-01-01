@@ -53,17 +53,21 @@ class PhotoFrameCalendarPrivacyTest {
   }
 
   /** What the card over the photos writes below its header. */
-  private fun card(agenda: PhotoFrameAgenda, range: String = CalendarFeed.RANGE_DAY): List<String> {
+  private fun card(agenda: PhotoFrameAgenda, range: String = CalendarFeed.RANGE_DAY,
+      sizes: MutableList<Pair<String, Float>> = ArrayList()): List<String> {
     val written = ArrayList<TextView>()
+    val asked = ArrayList<Float>()
     val views = Mockito.mock(PhotoFrameViews::class.java)
     Mockito.`when`(views.text(Mockito.anyFloat(), Mockito.anyInt(), Mockito.anyBoolean())).thenAnswer {
-      Mockito.mock(TextView::class.java).also { written += it }
+      asked += it.getArgument<Float>(0)
+      Mockito.mock(TextView::class.java).also { view -> written += view }
     }
     Mockito.mockConstruction(LinearLayout::class.java).use {
       Mockito.mockConstruction(LinearLayout.LayoutParams::class.java).use {
         Mockito.mockConstruction(FrameLayout.LayoutParams::class.java).use { render(views, split = null, agenda = agenda, range = range) }
       }
     }
+    written.forEachIndexed { i, view -> texts(view).forEach { sizes += it to asked[i] } }
     return written.flatMap(::texts)
   }
 
@@ -77,6 +81,15 @@ class PhotoFrameCalendarPrivacyTest {
       assertEquals("$written", listOfNotNull("+${count - rows} more".takeIf { rows < count }), written.filter { "more" in it })
     }
     assertEquals("the line is there", true, week(14).last().endsWith(" more"))
+  }
+
+  @Test fun theLineForTheRestHasNoLargerTextThanTheRowItReplaces() {
+    val sizes = ArrayList<Pair<String, Float>>()
+    card(PhotoFrameAgenda(answered = true, events = (1..14).map {
+      CalendarFeed.Event(noon + it * 10 * 60_000L, noon + HOUR * 5, "Event $it", false) }), sizes = sizes)
+    val row = sizes.filter { it.first.startsWith("Event ") }.minOf { it.second }
+    // Both in sp, so this holds at every text size of the Portal, 1.3 included.
+    assertEquals(true, sizes.single { it.first.endsWith(" more") }.second <= row)
   }
 
   @Test fun splitGlanceAndTheNightPhotoKeepOnlyTheTimeOfTheNextEvent() {

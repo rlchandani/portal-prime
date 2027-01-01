@@ -636,7 +636,7 @@ class PhotoFrameController(
               leaveWebFeed()
               startEngine(pool.urls, dims = pool.dims, warmLocalCopies = true)
               engineDeck = PhotoListRefresh.EngineDeck(pool.urls, ordered.mapTo(HashSet()) { "file://" + it.path },
-                  day = day.takeIf { !more })
+                  day = if (more) null else PhotoFrameDeck.turnDay(source, day))
               return@post
             }
             if (ordered.isNotEmpty()) {
@@ -2644,7 +2644,7 @@ class PhotoFrameController(
         url = { if (local) "file://" + it.path else it.path },
         select = { items -> if (local) PhotoFrameDeck.enginePool(items, decodePlan::orientedSize)
             else PhotoFrameDeck.EnginePool(items.map { it.path }, HashMap()) },
-        today = if (local) PhotoTurns.today() else null)
+        today = PhotoFrameDeck.turnDay(source, PhotoTurns.today()))
     fun json(pool: PhotoFrameDeck.EnginePool?): String = if (pool == null || pool.urls.isEmpty()) "[]" else
         LegacySlideshowPreparation.photosJson(pool.urls, pool.dims, { faces?.focusFor(it) }, { faces?.weightFor(it) ?: 0f })
     return Relisted(listing, emptyMap(), deck, update, json(update?.front), json(update?.back))

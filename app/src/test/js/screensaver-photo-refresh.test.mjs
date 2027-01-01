@@ -19,7 +19,7 @@ function element() {
 }
 
 /** The real scheduler over a one-photo mode; `show()` asks for the next photo as a mode does. */
-async function engine(photos, watching = false) {
+async function engine(photos, watching = false, mode = "kenBurns") {
   const runs = [], urls = [];
   const window = { PHOTOS: photos, shuffled: a => a.slice(), photoUrl: p => { urls.push(p.seed); return p.seed; },
     Android: { isWatching: () => watching } };
@@ -30,14 +30,14 @@ async function engine(photos, watching = false) {
   vm.createContext(sandbox);
   vm.runInContext(read("modes.js"), sandbox);
   const SS = window.SS;
-  SS.MODES = { kenBurns: { name: "t", run(ctx, deck) {
+  SS.MODES = { [mode]: { name: "t", run(ctx, deck) {
     const run = { ctx, deck, show: () => { const p = SS.take(deck, ctx.cursor, ["any"])[0]; ctx.url(p, 1000); return p.seed; } };
     runs.push(run);
     return Object.assign(() => {}, { ready: Promise.resolve(true), pause() {}, resume() {} });
   } } };
   vm.runInContext(read("scheduler.js"), sandbox);
   const stage = element();
-  const running = SS.startEngine({ stage, mode: "kenBurns", intervalSec: 30 });
+  const running = SS.startEngine({ stage, mode, intervalSec: 30 });
   await new Promise(resolve => setTimeout(resolve, 20));
   return { SS, running, runs, stage, change: c => running.update({ front: [], back: [], removed: [], max: 300, ...c }) };
 }
@@ -69,6 +69,16 @@ test("backfill waits at the end and an empty change changes nothing", async () =
   assert.equal(seeds(e.runs[0].deck), "abc");
   e.change({ removed: ["b"], back: [photo("z")] });
   assert.equal(seeds(e.runs[0].deck), "acz");
+});
+
+test("a strip that is running is dealt again from the day's photos, which come in front", async () => {
+  const e = await engine([..."abcdef"].map(s => photo(s)), false, "filmstrip");
+  assert.equal(e.runs.length, 1);
+  e.change({ removed: ["a", "b", "c", "d"], front: [..."uvwx"].map(s => photo(s)), max: 6 });
+  assert.equal(e.runs.length, 2, "a new strip");
+  assert.equal([1, 2, 3, 4].map(e.runs[1].show).join(""), "uvwx");
+  e.change({ removed: ["u"], back: [photo("z")], max: 6 });
+  assert.equal(e.runs.length, 2, "a photo that only fills up doesn't disturb it");
 });
 
 test("over the cap the photos shown longest ago leave first", async () => {
