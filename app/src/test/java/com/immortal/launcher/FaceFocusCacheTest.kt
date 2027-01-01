@@ -149,6 +149,8 @@ class FaceFocusCacheTest {
     val stored = file.readText()
     for (part in listOf("http", "icloud", "google", "checksum", "token", "first", "secret")) assertFalse(part, part in stored)
     assertEquals(3, JSONObject(stored).length())
+    val hash = java.security.MessageDigest.getInstance("SHA-256").digest("https://photos.test/a.jpg?key=secret".toByteArray())
+    assertTrue(JSONObject(stored).has("photo:" + hash.take(16).joinToString("") { "%02x".format(it) }))
   }
 
   @Test fun `an old file of links becomes one entry for each photo when it is tidied`() {

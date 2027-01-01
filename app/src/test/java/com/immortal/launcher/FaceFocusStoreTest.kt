@@ -177,11 +177,11 @@ class FaceFocusStoreTest {
     val mocks = ArrayList<AutoCloseable>()
     try {
       onWorker { openDetector(mocks, emptyList()) }
-      assertTrue(store.startWarmUp(album) { expired.incrementAndGet(); "unsupported://expired" })
-      awaitAccepted { store.startWarmUp(album) { renewed.incrementAndGet(); photo } }
+      assertTrue(store.startWarmUp(album) { expired.incrementAndGet(); "unsupported://expired" }.get(10, TimeUnit.SECONDS))
+      awaitAccepted { store.startWarmUp(album) { renewed.incrementAndGet(); photo }.get(10, TimeUnit.SECONDS) }
       assertEquals("the first pass gave up", 8, expired.get())
       // The next read of the album: accepted when the second pass has ended, and nothing is left to do.
-      awaitAccepted { store.startWarmUp(album) { renewed.incrementAndGet(); photo } }
+      awaitAccepted { store.startWarmUp(album) { renewed.incrementAndGet(); photo }.get(10, TimeUnit.SECONDS) }
       assertEquals(emptyList<String>(), album.filter { cache.needsAnalysis(it) })
       assertEquals("each photo once", 12, renewed.get())
     } finally {
@@ -202,9 +202,32 @@ class FaceFocusStoreTest {
       assertNull("hydrates the cache", store.focusFor("a"))
       other.start { started.countDown(); release.await() }
       assertTrue(started.await(10, TimeUnit.SECONDS))
-      store.startWarmUp(listOf("a", "b"))
+      assertTrue(store.startWarmUp(listOf("a", "b")).get(10, TimeUnit.SECONDS))
       assertFalse(other.request.cancelled)
     } finally { release.countDown(); other.close(); store.close() }
+  }
+
+  @Test fun `whether an album is complete is not worked out on the caller's thread`() {
+    val context = Mockito.mock(Context::class.java)
+    Mockito.`when`(context.filesDir).thenReturn(temporary.root)
+    temporary.root.resolve("face_focus.json").writeText("{\"a\":\"\"}")
+    val store = FaceFocusStore(context)
+    assertNull("hydrates the cache", store.focusFor("a"))
+    val cache = FaceFocusCache(temporary.root.resolve("face_focus.json"))
+    val lookups = FaceFocusCache::class.java.getDeclaredField("state").apply { isAccessible = true }.get(cache)
+    val held = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    val returned = CountDownLatch(1)
+    var answer: java.util.concurrent.Future<Boolean>? = null
+    try {
+      Thread { synchronized(lookups) { held.countDown(); release.await() } }.apply { isDaemon = true }.start()
+      assertTrue(held.await(10, TimeUnit.SECONDS))
+      Thread { answer = store.startWarmUp(listOf("a")); returned.countDown() }.apply { isDaemon = true }.start()
+      assertTrue("the caller waited for the look-up", returned.await(3, TimeUnit.SECONDS))
+      assertFalse(answer!!.isDone)
+      release.countDown()
+      assertTrue(answer!!.get(10, TimeUnit.SECONDS))
+    } finally { release.countDown(); store.close() }
   }
 
   /** Static mocks only count on the thread that opened them, and warm-ups run on the one shared worker. */

@@ -24,10 +24,12 @@ import java.io.InterruptedIOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 /**
@@ -64,18 +66,20 @@ class FaceFocusStore(context: Context) : AutoCloseable {
   }
 
   /**
-   * [link] gives the address to download a photo from now; its hints stay under its own URL. False when an earlier
-   * warm-up hasn't ended yet, which then goes on. With nothing left to analyse no work starts, since that would stop
-   * the analysis of another visible frame.
+   * [link] gives the address to download a photo from now; its hints stay under its own URL. The answer is false when an
+   * earlier warm-up hasn't ended yet, which then goes on. With nothing left to analyse no work starts, since that would
+   * stop the analysis of another visible frame. Whether something is left is looked up off the caller's thread, which
+   * is Main: an album has up to thousands of photos.
    */
-  fun startWarmUp(urls: List<String>, authHeaders: Map<String, String> = emptyMap(), link: (String) -> String = { it }): Boolean {
-    if (cache.isComplete(urls)) return true
+  fun startWarmUp(urls: List<String>, authHeaders: Map<String, String> = emptyMap(), link: (String) -> String = { it }): Future<Boolean> {
     val photos = urls.toList()
     val headers = authHeaders.toMap()
-    return work.start { request ->
-      runCatching { warmUp(photos, headers, request, link) }
-          .onFailure { Log.w(TAG, "face warm-up failed: ${it.javaClass.simpleName}") }
-    }
+    return checks.submit(Callable {
+      cache.isComplete(photos) || work.start { request ->
+        runCatching { warmUp(photos, headers, request, link) }
+            .onFailure { Log.w(TAG, "face warm-up failed: ${it.javaClass.simpleName}") }
+      }
+    })
   }
 
   /** Suspend new analysis and reject late results while the retained photo host is covered. */
@@ -203,6 +207,9 @@ class FaceFocusStore(context: Context) : AutoCloseable {
       if (file.isFile) FaceFocusCache(file).tidy()
     }
 
+    private val checks by lazy {
+      Executors.newSingleThreadExecutor { task -> Thread(task, "legacy-faces-check").apply { isDaemon = true } }
+    }
     private const val FILE = "face_focus.json"
     private const val TAG = "FaceFocusStore"
     private const val TARGET_PX = 320
@@ -219,24 +226,19 @@ class FaceFocusStore(context: Context) : AutoCloseable {
  */
 internal object FaceFocusKeys {
   private const val HASH_BYTES = 16
-  /** Links whose key is remembered, so that Main doesn't hash an album again. */
-  private const val REMEMBERED = 1_000
-  private val known = object : LinkedHashMap<String, String>(16, .75f, true) {
-    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>): Boolean = size > REMEMBERED
-  }
+  private const val HEX = "0123456789abcdef"
 
+  /** Not for a whole album on Main. */
   fun of(url: String): String {
     if (!isLink(url)) return url
-    synchronized(known) { known[url] }?.let { return it }
-    return make(url).also { synchronized(known) { known[url] = it } }
-  }
-
-  /** [of] without remembering it. */
-  fun make(url: String): String {
-    if (!isLink(url)) return url
     val photo = AlbumPhotoIdentity.of(url) ?: url
-    return "photo:" + MessageDigest.getInstance("SHA-256").digest(photo.toByteArray(Charsets.UTF_8))
-        .take(HASH_BYTES).joinToString("") { "%02x".format(it) }
+    val hash = MessageDigest.getInstance("SHA-256").digest(photo.toByteArray(Charsets.UTF_8))
+    val key = StringBuilder("photo:")
+    for (i in 0 until HASH_BYTES) {
+      val byte = hash[i].toInt()
+      key.append(HEX[(byte shr 4) and 0xF]).append(HEX[byte and 0xF])
+    }
+    return key.toString()
   }
 
   private fun isLink(url: String) = url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
@@ -255,6 +257,9 @@ internal class FaceFocusCache(file: File) {
   fun tidy() { state.tidy() }
 
   private class State(private val file: File) {
+    // A successful no-region re-pass must not erase legacy framing or repeat every warm-up.
+    // Shared for this process lifetime; decode/SDK failures remain retryable.
+    private val noRegionAttempts = HashSet<String>()
     /** By [FaceFocusKeys], least recently used first; guarded by this. */
     private val entries = object : LinkedHashMap<String, String>(16, .75f, true) {
       override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>): Boolean {
@@ -267,9 +272,6 @@ internal class FaceFocusCache(file: File) {
     private var version = 0L
     private var written = 0L
     private val diskLock = Any()
-    // A successful no-region re-pass must not erase legacy framing or repeat every warm-up.
-    // Shared for this process lifetime; decode/SDK failures remain retryable.
-    private val noRegionAttempts = HashSet<String>()
 
     @Synchronized private fun load() {
       if (loaded) return
@@ -280,7 +282,7 @@ internal class FaceFocusCache(file: File) {
         else {
           val json = JSONObject(file.readText())
           json.keys().forEach { name ->
-            val key = FaceFocusKeys.make(name)
+            val key = FaceFocusKeys.of(name)
             val value = json.optString(name)
             val other = entries[key]
             if (other == null || rank(value) >= rank(other)) entries[key] = value
