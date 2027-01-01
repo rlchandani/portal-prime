@@ -746,9 +746,14 @@ object CalendarFeed {
    * the Nth day]; for the agenda range it's simply the next [MAX_EVENTS] events,
    * however far out. Already-finished events are dropped either way.
    */
-  fun window(events: List<Event>, range: String, nowMillis: Long): List<Event> {
+  fun window(events: List<Event>, range: String, nowMillis: Long): List<Event> = windowOf(events, range, nowMillis).events
+
+  /** The [events] to show, of [total] in the range. "Upcoming" has no end and promises no more than it shows. */
+  class Window(val events: List<Event>, val total: Int)
+
+  fun windowOf(events: List<Event>, range: String, nowMillis: Long): Window {
     val live = events.filter { it.endMillis > nowMillis }.sortedBy { it.startMillis }
-    if (range == RANGE_AGENDA) return live.take(MAX_EVENTS)
+    if (range == RANGE_AGENDA) return live.take(MAX_EVENTS).let { Window(it, it.size) }
     val days =
         when (range) {
           RANGE_WEEK -> 7
@@ -763,7 +768,8 @@ object CalendarFeed {
     cal.set(Calendar.MILLISECOND, 0)
     cal.add(Calendar.DAY_OF_MONTH, days)
     val windowEnd = cal.timeInMillis // exclusive: start of the day after the window
-    return live.filter { it.startMillis < windowEnd }.take(MAX_EVENTS)
+    val inRange = live.filter { it.startMillis < windowEnd }
+    return Window(inRange.take(MAX_EVENTS), inRange.size)
   }
 
   // --- net --------------------------------------------------------------------

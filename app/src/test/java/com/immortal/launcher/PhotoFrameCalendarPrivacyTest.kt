@@ -67,6 +67,18 @@ class PhotoFrameCalendarPrivacyTest {
     return written.flatMap(::texts)
   }
 
+  @Test fun theCardSaysHowManyEventsOfTheWeekItLeavesOut() {
+    fun week(count: Int) = card(PhotoFrameAgenda(answered = true,
+        events = (1..count).map { CalendarFeed.Event(noon + it * 10 * HOUR, noon + it * 10 * HOUR + HOUR, "Event $it", false) }),
+        CalendarFeed.RANGE_WEEK)
+    for (count in listOf(8, 14)) {
+      val written = week(count)
+      val rows = written.count { it.startsWith("Event ") }
+      assertEquals("$written", listOfNotNull("+${count - rows} more".takeIf { rows < count }), written.filter { "more" in it })
+    }
+    assertEquals("the line is there", true, week(14).last().endsWith(" more"))
+  }
+
   @Test fun splitGlanceAndTheNightPhotoKeepOnlyTheTimeOfTheNextEvent() {
     val split = Mockito.mock(SplitGlancePanel::class.java)
     render(Mockito.mock(PhotoFrameViews::class.java), split)
