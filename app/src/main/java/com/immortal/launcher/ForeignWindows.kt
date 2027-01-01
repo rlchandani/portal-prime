@@ -9,9 +9,7 @@ package com.immortal.launcher
 import android.os.Handler
 import android.os.Looper
 import java.util.concurrent.Executor
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
 
 /**
  * Asking another app for its window (getRoot, rootInActiveWindow, a node's own methods) waits for that app's main thread,
@@ -19,8 +17,8 @@ import java.util.concurrent.TimeUnit
  * alarm, a call or a doorbell card would stand still as long. One thread for all: behind a hanging app they wait in line.
  */
 internal object ForeignWindows {
-  /** Replaceable for tests, like [answer]. */
-  @Volatile internal var worker: Executor = ThreadPoolExecutor(0, 1, 30, TimeUnit.SECONDS, LinkedBlockingQueue()) { task ->
+  /** Stays once it was needed: Android 10 keeps an object for every thread that ever asked. Replaceable for tests, like [answer]. */
+  @Volatile internal var worker: Executor = Executors.newSingleThreadExecutor { task ->
     Thread(task, "hearthpane-windows").apply { isDaemon = true }
   }
   private val main by lazy { Handler(Looper.getMainLooper()) }

@@ -304,7 +304,7 @@ internal object PinnedAppDeviceChecks {
                 stage = "prove_uncovered_counter"
                 baseline = deliberateTap(baseline, "initial")
                 stage = "pin_fixture"
-                verify("pin_current_succeeded", main(deadline) {
+                verify("pin_current_succeeded", remote(deadline) {
                     val applied = PinnedAppScreensaver.command("pin")
                     verify("api_pin_immediately_updates_control_selection", applied.optJSONObject("pinControl")?.optBoolean("selected") == true)
                     applied.optBoolean("ok")
@@ -360,7 +360,8 @@ internal object PinnedAppDeviceChecks {
             return result
         }
 
-        private fun pinStatus(until: Long = deadline): JSONObject = main(until) { PinnedAppScreensaver.readStatus() }
+        private fun pinStatus(until: Long = deadline): JSONObject =
+            remote(until) { PinnedAppScreensaver.readStatus() } // as the phone asks; on the main thread the app in front is not known
 
         private fun showCover(state: Fixture, label: String): Cover {
             val before = pinStatus()

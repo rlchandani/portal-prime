@@ -190,6 +190,142 @@ class PinnedQuiescentReleaseTest {
     assertTrue(QuickBar.pinControlStatus().getBoolean("selected"))
   }
 
+  @Test fun theStatusNeverAsksAndSaysWhatItDoesNotKnow() = withHost { f ->
+    f.host.windowsChanged()
+    f.atOnce = false
+    val blind = f.host.status()
+    f.assertObservations(1)
+    assertFalse(blind.getBoolean("foregroundKnown"))
+    assertTrue(blind.isNull("foregroundPackage") && blind.isNull("foregroundWindowId") && blind.isNull("targetWindowPresent"))
+    var told: org.json.JSONObject? = null
+    f.host.whenKnown(1_000L) { known -> assertTrue(known); told = f.host.status() }
+    assertNull(told)
+    f.questions.removeFirst().run()
+    f.answers.removeFirst().run()
+    assertTrue(checkNotNull(told).getBoolean("foregroundKnown"))
+    assertEquals(f.foregroundPackage, told?.getString("foregroundPackage"))
+    assertFalse("only while the answer is handed out", f.host.status().getBoolean("foregroundKnown"))
+    assertFalse("the time limit is off", 1_000L in f.scheduled.values)
+  }
+
+  @Test fun whoAsksHearsOnceAlsoWhenTheAppAnswersTooLate() = withHost { f ->
+    f.atOnce = false
+    val heard = mutableListOf<Boolean>()
+    f.host.whenKnown(1_000L) { heard += it }
+    f.runScheduled(1_000L)
+    assertEquals(listOf(false), heard)
+    f.questions.removeFirst().run()
+    f.answers.removeFirst().run()
+    assertEquals(listOf(false), heard)
+  }
+
+  @Test fun whoAsksAgainDoesNotKeepTheOthersWaiting() = withHost { f ->
+    f.atOnce = false
+    val heard = mutableListOf<Int>()
+    f.host.whenKnown(1_000L) { heard += 1 }
+    f.questions.removeFirst().run()
+    f.host.whenKnown(1_000L) { heard += 2 }
+    f.host.whenKnown(1_000L) { heard += 3 }
+    f.answers.removeFirst().run()
+    assertEquals("the answer under way serves who was there before it", listOf(1), heard)
+    f.questions.removeFirst().run()
+    f.answers.removeFirst().run()
+    assertEquals(listOf(1, 2, 3), heard)
+    assertTrue(f.questions.isEmpty())
+  }
+
+  @Test fun anAnswerFromBeforeTheQuestionIsNotTakenForOne() = withHost { f ->
+    f.atOnce = false
+    f.host.windowsChanged()
+    f.questions.removeFirst().run()
+    f.foregroundPackage = "com.synthetic.newforeground"
+    var seen: String? = null
+    f.host.whenKnown(1_000L) { seen = f.host.status().optString("foregroundPackage") }
+    f.answers.removeFirst().run()
+    assertNull(seen)
+    f.questions.removeFirst().run()
+    f.answers.removeFirst().run()
+    assertEquals("com.synthetic.newforeground", seen)
+  }
+
+  /** An alarm takes the photos away while the answer is on its way, and the pinned app has a new window. */
+  @Test fun anAnswerFromUnderTheCurtainIsNotJudgedWithoutIt() = withHost { f ->
+    assertTrue(f.policy.pin(PinnedWindowIdentity(f.foregroundPackage, 40)))
+    f.setHostField("surface", f.cover().value)
+    f.atOnce = false
+    f.host.windowsChanged()
+    f.questions.removeFirst().run()
+    f.host.yieldToWaking()
+    f.answers.removeFirst().run()
+    assertEquals("asked again, nothing decided", 1, f.questions.size)
+    assertEquals(40, f.policy.target?.windowId)
+    f.questions.clear()
+  }
+
+  @Test fun aQuestionThatFailsDoesNotEndTheAsking() = withHost { f ->
+    f.atOnce = false
+    Mockito.doThrow(StackOverflowError("synthetic")).doReturn(emptyList<AccessibilityWindowInfo>()).`when`(f.service).getWindows()
+    f.host.windowsChanged()
+    assertTrue(runCatching { f.questions.removeFirst().run() }.exceptionOrNull() is StackOverflowError)
+    f.answers.removeFirst().run()
+    f.host.windowsChanged()
+    assertEquals(1, f.questions.size)
+    f.questions.clear()
+  }
+
+  private fun tapPin(): MutableList<PinnedAppScreensaver.PinTap> =
+      mutableListOf<PinnedAppScreensaver.PinTap>().also { heard -> PinnedAppScreensaver.pinTapped { heard += it } }
+
+  @Test fun aTapOnPinPinsTheAppThatAnswers() = withHost { f ->
+    f.atOnce = false
+    Mockito.mockStatic(android.widget.Toast::class.java, Mockito.RETURNS_MOCKS).use {
+      val heard = tapPin()
+      f.assertObservations(0)
+      assertTrue(heard.isEmpty())
+      f.questions.removeFirst().run()
+      f.answers.removeFirst().run()
+      assertEquals(listOf(PinnedAppScreensaver.PinTap.PINNED), heard)
+      f.assertObservations(1) // the answer's own; pinning itself asked nobody
+      assertEquals(PinnedWindowIdentity(f.foregroundPackage, 41), f.policy.target)
+    }
+  }
+
+  @Test fun anAppThatHangsIsNotPinnedAlsoNotLater() = withHost { f ->
+    f.atOnce = false
+    val heard = tapPin()
+    f.runScheduled(PinnedAppScreensaver.ANSWER_MS)
+    assertEquals(listOf(PinnedAppScreensaver.PinTap.NOT_ANSWERING), heard)
+    f.questions.removeFirst().run()
+    f.answers.removeFirst().run()
+    assertFalse(f.host.pinned)
+    assertEquals(1, heard.size)
+  }
+
+  /** The pinned app hangs under the photos: a tap leaves them up until it is known what is below. */
+  @Test fun theCurtainStaysUntilTheAppBelowHasAnswered() = withHost { f ->
+    assertTrue(f.policy.pin(PinnedWindowIdentity(f.foregroundPackage, 99))) // not readable yet, as after a dream
+    val cover = f.cover()
+    f.setHostField("surface", cover.value)
+    f.setHostField("nativeDetachGraceUntil", 900L)
+    f.foregroundPackage = "com.android.systemui"
+    f.atOnce = false
+    assertTrue(f.host.revealCover())
+    f.assertObservations(0)
+    assertTrue(f.host.covered)
+    assertTrue("a second tap asks nothing more", f.host.revealCover())
+    assertEquals(1, f.questions.size)
+    f.questions.removeFirst().run()
+    f.answers.removeFirst().run()
+    assertTrue("still unknown, so it stays", f.host.covered)
+    f.runScheduled(50L)
+    assertEquals("each attempt looks afresh", 1, f.questions.size)
+    f.questions.removeFirst().run()
+    f.host.release()
+    f.answers.removeFirst().run()
+    assertFalse(f.host.covered)
+    assertNull("nothing is left of the reveal", f.hostField("pendingReveal"))
+  }
+
   @Test fun unpinningShowsAtOnceAndAClosedHostTakesNoAnswer() = withHost { f ->
     assertTrue(f.policy.pin(PinnedWindowIdentity(f.foregroundPackage, 41)))
     f.host.windowsChanged()

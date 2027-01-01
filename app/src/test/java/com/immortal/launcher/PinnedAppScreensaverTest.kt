@@ -32,6 +32,71 @@ class PinnedAppScreensaverTest {
         override fun nativeDreamAttached() {}
         override fun nativeDreamDetached() {}
         override fun status() = JSONObject().put("pinned", pinned)
+        var asked = 0
+        var meanwhile = {}
+        override fun whenKnown(withinMs: Long, then: (Boolean) -> Unit) { asked++; meanwhile(); then(false) }
+    }
+    private fun fromThePhone(request: () -> Unit) {
+        Mockito.mockStatic(android.os.Looper::class.java).use { loops ->
+            val main = Mockito.mock(android.os.Looper::class.java)
+            val worker = Mockito.mock(android.os.Looper::class.java)
+            loops.`when`<android.os.Looper> { android.os.Looper.getMainLooper() }.thenReturn(main)
+            loops.`when`<android.os.Looper> { android.os.Looper.myLooper() }.thenReturn(worker)
+            Mockito.mockConstruction(android.os.Handler::class.java) { handler, _ ->
+                Mockito.`when`(handler.post(Mockito.any(Runnable::class.java))).thenAnswer { call ->
+                    (call.arguments[0] as Runnable).run()
+                    true
+                }
+            }.use { request() }
+        }
+    }
+    /** Leaving a hanging app from the phone must not wait for that app. */
+    @Test fun onlyWhatNeedsTheAppInFrontAsksForIt() {
+        val host = Host(); PinnedAppScreensaver.attach(host)
+        try {
+            fromThePhone {
+                PinnedAppScreensaver.back { true }
+                PinnedAppScreensaver.navigation { true }
+                PinnedAppScreensaver.command("unpin")
+                PinnedAppScreensaver.selectFrame { true }
+                assertEquals(0, host.asked)
+                PinnedAppScreensaver.readStatus()
+                PinnedAppScreensaver.command("pin")
+                PinnedAppScreensaver.selectFrame { true }
+                assertEquals(3, host.asked)
+                assertTrue(host.covered)
+                PinnedAppScreensaver.back { true }
+                assertEquals(4, host.asked)
+                assertEquals(1, host.reveals)
+            }
+        } finally { PinnedAppScreensaver.detach(host); PinnedAppScreensaver.release() }
+    }
+    /** Two presses over a slow app: the first takes the curtain away while the second waits. */
+    @Test fun aBackThatCameInUnderTheCurtainNeverReachesTheApp() {
+        val host = Host().apply { covered = true }; PinnedAppScreensaver.attach(host)
+        var sent = 0
+        try {
+            fromThePhone {
+                host.meanwhile = { host.covered = false }
+                val result = PinnedAppScreensaver.back { sent++; true }
+                assertEquals(0, sent)
+                assertEquals(0, host.reveals)
+                assertTrue(result.getBoolean("ok"))
+                assertEquals("covered_dismissed", result.getString("result"))
+                PinnedAppScreensaver.back { sent++; true }
+                assertEquals("the next one is for the app", 1, sent)
+            }
+        } finally { PinnedAppScreensaver.detach(host); PinnedAppScreensaver.release() }
+    }
+    @Test fun aRequestGivenUpBeforeItsAnswerNeverApplies() {
+        var go: (() -> Unit)? = null
+        var applied = 0
+        val request = PinnedMainRequest({ go = it }) { applied++; JSONObject().put("ok", true) }
+        request.run()
+        assertEquals(0, applied)
+        assertEquals("main_timeout", request.await(1L).getString("error"))
+        checkNotNull(go)()
+        assertEquals(0, applied)
     }
     @Test fun pinnedDreamDismissNeverReadsPreferencesOrLaunchesAnyApp() {
         val host = Host(); PinnedAppScreensaver.attach(host)

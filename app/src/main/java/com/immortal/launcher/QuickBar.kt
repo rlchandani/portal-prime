@@ -212,10 +212,15 @@ object QuickBar {
               if (PinnedAppScreensaver.hasPin()) {
                 PinnedAppScreensaver.release()
                 android.widget.Toast.makeText(ctx, "App unpinned", android.widget.Toast.LENGTH_SHORT).show()
-              } else if (!PinnedAppScreensaver.pinCurrent()) {
-                android.widget.Toast.makeText(ctx, "Open an app first, then pin it here", android.widget.Toast.LENGTH_SHORT).show()
+                PinnedAppScreensaver.windowsChanged()
+              } else PinnedAppScreensaver.pinTapped { result ->
+                val why = when (result) {
+                  PinnedAppScreensaver.PinTap.PINNED -> null
+                  PinnedAppScreensaver.PinTap.NO_APP -> "Open an app first, then pin it here"
+                  PinnedAppScreensaver.PinTap.NOT_ANSWERING -> "This app isn't responding, so it can't be pinned now"
+                }
+                why?.let { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_SHORT).show() }
               }
-              PinnedAppScreensaver.windowsChanged()
             }
           }
         }.also { pinButton = it })
