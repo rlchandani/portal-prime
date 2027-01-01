@@ -10,6 +10,9 @@ package com.immortal.launcher
 internal object IntercomAskInbox {
   enum class Decision { SHOW, DUPLICATE, BUSY, NO_MIC, IGNORE }
 
+  /** Nobody can be asked now: the microphone is taken, or the sheet and Allow would end a call, ours or another app's. */
+  fun busy(claimed: Boolean, ourCall: Boolean, otherCall: Boolean): Boolean = claimed || ourCall || otherCall
+
   fun decide(
       req: IntercomAskWire.Request,
       signedFrom: String,

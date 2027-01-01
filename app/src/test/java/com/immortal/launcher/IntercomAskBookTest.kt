@@ -65,7 +65,7 @@ class IntercomAskBookTest {
     assertEquals("Waiting for someone to allow", IntercomAskBook.detail(asking, t0))
     assertEquals("No answer · request cancelled after 1 minute", IntercomAskBook.detail(Status.NoAnswer(living), t0))
     assertEquals("Living Area declined", IntercomAskBook.detail(Status.Declined(living), t0))
-    assertEquals("Someone is already listening there", IntercomAskBook.detail(Status.Busy(living), t0))
+    assertEquals("true for a call there as well", "Living Area can't be listened to right now", IntercomAskBook.detail(Status.Busy(living), t0))
     assertEquals("Listening · 3:12", IntercomAskBook.detail(Status.Listening(living, "a1b2c3d4e5f60718", t0), t0 + 192_000))
   }
 }

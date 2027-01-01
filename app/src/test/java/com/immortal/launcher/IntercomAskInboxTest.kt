@@ -23,6 +23,15 @@ class IntercomAskInboxTest {
         showingSid = req.sid, onAirSid = null, micBusy = false, micAllowed = true))
   }
 
+  @Test fun aRoomInACallIsNotAsked() {
+    fun asked(claimed: Boolean = false, ourCall: Boolean = false, otherCall: Boolean = false) =
+        IntercomAskInbox.decide(req, "family-id", "living-id", null, null, IntercomAskInbox.busy(claimed, ourCall, otherCall), micAllowed = true)
+    assertEquals("ours, ringing or running", Decision.BUSY, asked(ourCall = true))
+    assertEquals("another app's", Decision.BUSY, asked(otherCall = true))
+    assertEquals(Decision.BUSY, asked(claimed = true))
+    assertEquals(Decision.SHOW, asked())
+  }
+
   @Test fun aBusyRoomOrOneWithoutMicrophoneSaysSoInsteadOfAsking() {
     assertEquals(Decision.BUSY, IntercomAskInbox.decide(req, "family-id", "living-id",
         showingSid = "ffffffffffffffff", onAirSid = null, micBusy = false, micAllowed = true))

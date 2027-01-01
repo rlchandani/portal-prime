@@ -94,7 +94,7 @@ internal object IntercomAskBook {
     is Status.Listening -> "Listening · " + clock((nowMs - status.sinceMs).coerceAtLeast(0) / 1000)
     is Status.Declined -> "${status.peer.name} declined"
     is Status.NoAnswer -> "No answer · request cancelled after 1 minute"
-    is Status.Busy -> "Someone is already listening there"
+    is Status.Busy -> "${status.peer.name} can't be listened to right now"
     is Status.NoMic -> "${status.peer.name} can't use its microphone right now"
     is Status.Ended -> status.why
   }

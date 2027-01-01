@@ -208,7 +208,7 @@ internal object IntercomAsk {
     val showing = mutableIncoming.value
     val onAir = mutableOnAir.value
     val decision = IntercomAskInbox.decide(req, signedFrom, DinnerCall.selfId(app), showing?.sid, onAir?.sid,
-        micBusy = MicClaims.active, micAllowed = micAllowed(app))
+        micBusy = busy(app), micAllowed = micAllowed(app))
     when (decision) {
       IntercomAskInbox.Decision.IGNORE -> Unit
       IntercomAskInbox.Decision.DUPLICATE -> if (showing?.sid == req.sid) answer(app, req.sid, req.from, Answer.Kind.SEEN)
@@ -227,15 +227,16 @@ internal object IntercomAsk {
     }
   }
 
-  /** Allow on the asked room: start the broadcast, then tell the asker. */
-  fun allow(context: Context) {
+  /** Allow on the asked room: start the broadcast, then tell the asker. False when it can't be started. */
+  fun allow(context: Context): Boolean {
     val app = context.applicationContext
-    val incoming = mutableIncoming.value ?: return
+    val incoming = mutableIncoming.value ?: return false
     mutableIncoming.value = null
     val credentials = IntercomCredentials.load(app)
-    if (credentials == null || !micAllowed(app) || MicClaims.active) {
-      answer(app, incoming.sid, incoming.from, if (MicClaims.active) Answer.Kind.BUSY else Answer.Kind.NO_MIC)
-      return
+    val busy = busy(app)
+    if (credentials == null || !micAllowed(app) || busy) {
+      answer(app, incoming.sid, incoming.from, if (busy) Answer.Kind.BUSY else Answer.Kind.NO_MIC)
+      return false
     }
     lan.startBroadcast(credentials) { started ->
       main.post(HouseholdBus.contained("listen_broadcast") {
@@ -251,6 +252,7 @@ internal object IntercomAsk {
         }
       })
     }
+    return true
   }
 
   fun decline(context: Context) {
@@ -308,6 +310,9 @@ internal object IntercomAsk {
   private fun send(app: Context, type: String, body: org.json.JSONObject) {
     if (!HouseholdBus.send(app, type, body)) Log.w(TAG, "$type not sent: household key or device id missing")
   }
+
+  private fun busy(app: Context): Boolean =
+      IntercomAskInbox.busy(MicClaims.active, ourCall = CallNow.call != null, otherCall = RoutineScheduler.inCall(app))
 
   private fun micAllowed(app: Context): Boolean =
       app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED

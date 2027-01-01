@@ -78,8 +78,8 @@ class IntercomAskActivity : ComponentActivity() {
   }
 
   private fun allow() {
-    IntercomAsk.allow(this)
-    runCatching {
+    // Home comes to the front only for a broadcast: over a call it would end the call.
+    if (IntercomAsk.allow(this)) runCatching {
       startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(packageName)
           .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }.onFailure { Log.w(TAG, "could not bring Home to the front", it) }
