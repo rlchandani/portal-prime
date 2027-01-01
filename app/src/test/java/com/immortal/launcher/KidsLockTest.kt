@@ -30,6 +30,10 @@ class KidsLockTest {
 
   /** Each applied change ends in [RoomSignals] on the main thread. Without these two the class passes only after one that left a Handler there. */
   private lateinit var mainThread: List<AutoCloseable>
+  /** [RoomSignals] keeps its first Handler for good, so its lazy one is put back as it was before each test. */
+  private val signalsMain = checkNotNull(RoomSignals::class.java.getDeclaredField("main\$delegate").apply { isAccessible = true }.get(null))
+  private val signalsMainBefore = listOf("initializer", "_value")
+      .map { signalsMain.javaClass.getDeclaredField(it).apply { isAccessible = true } }.associateWith { it.get(signalsMain) }
 
   @org.junit.Before fun aMainThreadAndNoTriesYet() {
     CcKidsPinAttempts.forgetProcess()
@@ -39,6 +43,7 @@ class KidsLockTest {
 
   @org.junit.After fun nothingStays() {
     mainThread.forEach { it.close() }
+    signalsMainBefore.forEach { (field, value) -> field.set(signalsMain, value) }
     CcKidsPinAttempts.forgetProcess()
   }
 
