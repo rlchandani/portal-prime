@@ -239,11 +239,11 @@ internal object IntercomAsk {
     val incoming = mutableIncoming.value ?: return false
     mutableIncoming.value = null
     val credentials = IntercomCredentials.load(app)
-    val busy = busy(app)
-    if (credentials == null || !micAllowed(app) || busy) {
-      answer(app, incoming.sid, incoming.from, if (busy) Answer.Kind.BUSY else Answer.Kind.NO_MIC)
-      return false
-    }
+    return IntercomAskInbox.allow(busy(app), ready = credentials != null && micAllowed(app),
+        refuse = { kind -> answer(app, incoming.sid, incoming.from, kind) }) { credentials?.let { broadcast(app, incoming, it) } }
+  }
+
+  private fun broadcast(app: Context, incoming: Incoming, credentials: IntercomCredentials) {
     lan.startBroadcast(credentials) { started ->
       main.post(HouseholdBus.contained("listen_broadcast") {
         if (started && lan.isActive) {
@@ -258,7 +258,6 @@ internal object IntercomAsk {
         }
       })
     }
-    return true
   }
 
   fun decline(context: Context) {

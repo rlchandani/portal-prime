@@ -13,6 +13,25 @@ internal object IntercomAskInbox {
   /** Nobody can be asked now: the microphone is taken, or the sheet and Allow would end a call, ours or another app's. */
   fun busy(claimed: Boolean, ourCall: Boolean, otherCall: Boolean): Boolean = claimed || ourCall || otherCall
 
+  /**
+   * Allow was tapped. What may have changed since the sheet opened is asked again: [refuse] with the true reason, or
+   * [start]. True only when it starts, and only then may Home come to the front: over a call that would end the call.
+   */
+  fun allow(busy: Boolean, ready: Boolean, refuse: (IntercomAskWire.Answer.Kind) -> Unit, start: () -> Unit): Boolean {
+    if (busy || !ready) {
+      refuse(if (busy) IntercomAskWire.Answer.Kind.BUSY else IntercomAskWire.Answer.Kind.NO_MIC)
+      return false
+    }
+    start()
+    return true
+  }
+
+  /** What the sheet does with the tap: it closes either way. */
+  fun tapped(allow: () -> Boolean, home: () -> Unit, close: () -> Unit) {
+    if (allow()) home()
+    close()
+  }
+
   fun decide(
       req: IntercomAskWire.Request,
       signedFrom: String,
