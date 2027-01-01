@@ -19,11 +19,16 @@ import java.util.concurrent.TimeUnit
  * fed to the call's video source instead of camera 0, so night-time device tests exercise the
  * whole encode → LAN → decode → render path without ever seeing a room. Never used otherwise.
  */
-internal class CallTestFrames(private val observer: CapturerObserver, width: Int, height: Int, fps: Int) {
+internal class CallTestFrames(private val observer: CapturerObserver, width: Int, height: Int, fps: Int,
+                              /** Makes the n-th picture; only a test without WebRTC's native part gives its own. */
+                              private val make: ((w: Int, h: Int, n: Int) -> VideoFrame)? = null) {
   private val timer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "hearthpane-call-testframes") }
   @Volatile private var size = Triple(width, height, fps)
   private var task: ScheduledFuture<*>? = null
   private var n = 0
+  /** Held while a picture is handed over: [stop] waits for it, and none follows. The source is disposed right after. */
+  private val gate = Any()
+  private var stopped = false
 
   fun start() {
     observer.onCapturerStarted(true)
@@ -38,7 +43,11 @@ internal class CallTestFrames(private val observer: CapturerObserver, width: Int
   fun stop() {
     task?.cancel(false)
     timer.shutdownNow()
-    runCatching { observer.onCapturerStopped() }
+    synchronized(gate) {
+      if (stopped) return
+      stopped = true
+      runCatching { observer.onCapturerStopped() }
+    }
   }
 
   private fun schedule() {
@@ -48,11 +57,18 @@ internal class CallTestFrames(private val observer: CapturerObserver, width: Int
 
   private fun frame() {
     val (w, h) = size
+    val frame = make?.invoke(w, h, n++) ?: painted(w, h, n++)
+    try {
+      synchronized(gate) { if (!stopped) observer.onFrameCaptured(frame) }
+    } finally {
+      frame.release()
+    }
+  }
+
+  private fun painted(w: Int, h: Int, n: Int): VideoFrame {
     val buffer = JavaI420Buffer.allocate(w, h)
-    paint(buffer, w, h, n++)
-    val frame = VideoFrame(buffer, 0, TimeUnit.MILLISECONDS.toNanos(SystemClock.elapsedRealtime()))
-    observer.onFrameCaptured(frame)
-    frame.release()
+    paint(buffer, w, h, n)
+    return VideoFrame(buffer, 0, TimeUnit.MILLISECONDS.toNanos(SystemClock.elapsedRealtime()))
   }
 
   /** Eight luma bars drifting right, a bright sweep line, and a slowly cycling chroma tint. */
