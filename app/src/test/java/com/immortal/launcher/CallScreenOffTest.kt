@@ -108,12 +108,25 @@ class CallScreenOffTest {
     assertTrue("startedAtMs = SystemClock.elapsedRealtime()" in page.substringAfter("override fun onStart()").substringBefore("\n  }\n"))
   }
 
-  @Test fun theMessagePageAsksItToo() = asksTheScreen("CallMessageActivity.kt")
+  @Test fun powerAlwaysEndsAVideoMessageBeingMade() {
+    for (lit in listOf(true, false, null))
+      assertTrue("lit $lit", CallScreenOff.endsMessage(Intent.ACTION_SCREEN_OFF, lit, making = true))
+  }
 
-  private fun asksTheScreen(file: String) {
-    val receive = receiveOf(file)
+  @Test fun aVideoMessageBeingPlayedStaysOnlyOnALitScreen() {
+    assertFalse("the message is old", CallScreenOff.endsMessage(Intent.ACTION_SCREEN_OFF, interactive = true, making = false))
+    for (lit in listOf(false, null)) assertTrue("lit $lit", CallScreenOff.endsMessage(Intent.ACTION_SCREEN_OFF, lit, making = false))
+  }
+
+  @Test fun theScreenComingOnNeverEndsAVideoMessage() {
+    for (making in listOf(true, false)) for (lit in listOf(true, false, null)) for (action in listOf(Intent.ACTION_SCREEN_ON, null))
+      assertFalse("$action $lit $making", CallScreenOff.endsMessage(action, lit, making))
+  }
+
+  @Test fun theMessagePageAsksWhenTheMessageArrives() {
+    val receive = receiveOf("CallMessageActivity.kt")
     assertTrue("PowerManager::class.java)?.isInteractive" in receive)
-    assertTrue("CallScreenOff.ends(intent.action, interactive)" in receive)
+    assertTrue("CallScreenOff.endsMessage(intent.action, interactive, making = composer != null)" in receive)
   }
 
   private fun receiveOf(file: String): String {
