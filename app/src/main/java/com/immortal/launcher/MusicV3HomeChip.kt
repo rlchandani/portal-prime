@@ -20,6 +20,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -49,10 +50,20 @@ internal fun musicV3Chip(s: MusicV3ChipSlice, saved: YtTrack?): MusicV3ChipModel
 }
 
 /** The only engine facts Home's chip reads, so position ticks don't recompose Home's header. */
-internal data class MusicV3ChipSlice(val current: YtTrack?, val playing: Boolean, val empty: Boolean) {
+internal data class MusicV3ChipSlice(val current: YtTrack?, val playing: Boolean, val empty: Boolean, val hasNext: Boolean) {
   companion object {
-    fun of(s: YtEngineState) = MusicV3ChipSlice(s.queue.current?.track, s.isPlaying, s.queue.isEmpty)
+    fun of(s: YtEngineState) = MusicV3ChipSlice(s.queue.current?.track, s.isPlaying, s.queue.isEmpty, s.queue.next() != null)
   }
+}
+
+/**
+ * What the chip's Next does. A player that isn't on screen only changes the song, so it is then asked to play like the
+ * Play button asks it, which brings Home's card back. On screen Next plays by itself. Nothing after the last song.
+ */
+internal fun musicV3ChipNext(s: YtEngineState): List<YtAction> = when {
+  s.queue.next() == null -> emptyList()
+  s.canPlay -> listOf(YtAction.Next)
+  else -> listOf(YtAction.Next, YtAction.PlayWhenVisible)
 }
 
 /** True while the YouTube queue has a song (the Home music button is highlighted). */
@@ -77,12 +88,12 @@ internal fun MusicV3HomeChip(onOpen: () -> Unit) {
   val engine by flow.collectAsState(initial = MusicV3ChipSlice.of(YouTubeMusicEngine.state.value))
   val empty = engine.empty
   // After a restart the queue is only on disk until Music opens; read it off the main thread.
-  val saved by produceState<YtTrack?>(null, empty) {
+  val saved by produceState<YtQueue?>(null, empty) {
     value = if (!empty) null else withContext(Dispatchers.IO) {
-      runCatching { YtQueueStore(context).load()?.queue?.current?.track }.getOrNull()
+      runCatching { YtQueueStore(context).load()?.queue }.getOrNull()
     }
   }
-  val chip = musicV3Chip(engine, saved) ?: return
+  val chip = musicV3Chip(engine, saved?.current?.track) ?: return
   val shape = RoundedCornerShape(MusicV3HomeChipDims.HEIGHT.dp / 2)
   Row(Modifier.size(MusicV3HomeChipDims.WIDTH.dp, MusicV3HomeChipDims.HEIGHT.dp).clip(shape)
       .background(ApprovedHomePalette.Card).approvedOutline(shape)
@@ -97,7 +108,7 @@ internal fun MusicV3HomeChip(onOpen: () -> Unit) {
         }
         .semantics { contentDescription = musicV3ChipSpoken(chip) },
         thumbShape, displaySize = MusicV3HomeChipDims.THUMB.dp)
-    ChipButtons(engine.playing) { if (empty) YouTubeMusicEngine.restoreSaved(context) }
+    ChipButtons(engine.playing, hasNext = if (empty) saved?.next() != null else engine.hasNext) { if (empty) YouTubeMusicEngine.restoreSaved(context) }
   }
 }
 
@@ -105,9 +116,9 @@ internal fun MusicV3HomeChip(onOpen: () -> Unit) {
 internal fun musicV3ChipSpoken(chip: MusicV3ChipModel): String =
     if (chip.resume) "${chip.title}. Open music to play it again" else "Now playing: ${chip.track.title}. Open music"
 
-/** Play/Pause and Next at the chip's right end. [ensureQueue] loads a saved queue first. */
+/** Play/Pause and Next (dim at the last song) at the chip's right end. [ensureQueue] loads a saved queue first. */
 @Composable
-private fun ChipButtons(playing: Boolean, ensureQueue: () -> Unit) {
+private fun ChipButtons(playing: Boolean, hasNext: Boolean, ensureQueue: () -> Unit) {
   val ink = ApprovedHomePalette.Text
   MusicV3RoundButton(if (playing) "Pause music" else "Play music", size = MusicV3HomeChipDims.BUTTON.dp, onClick = {
     if (playing) {
@@ -118,9 +129,12 @@ private fun ChipButtons(playing: Boolean, ensureQueue: () -> Unit) {
       YouTubeMusicEngine.dispatch(YtAction.PlayWhenVisible)
     }
   }) { MusicV3GlyphIcon(if (playing) MusicV3Glyph.PAUSE else MusicV3Glyph.PLAY, ink, Modifier.size(30.dp)) }
-  MusicV3RoundButton("Next song", size = MusicV3HomeChipDims.BUTTON.dp, onClick = {
+  MusicV3RoundButton("Next song", Modifier.alpha(MusicHomeCardDims.alpha(hasNext)), size = MusicV3HomeChipDims.BUTTON.dp,
+      enabled = hasNext, onClick = {
     ensureQueue()
-    YouTubeMusicEngine.next()
+    val actions = musicV3ChipNext(YouTubeMusicEngine.state.value)
+    if (YtAction.PlayWhenVisible in actions) MusicHomeCardState.restore()
+    actions.forEach(YouTubeMusicEngine::dispatch)
   }) { MusicV3GlyphIcon(MusicV3Glyph.NEXT, ink, Modifier.size(28.dp)) }
 }
 
