@@ -34,7 +34,7 @@ class BroughtBackTest {
     val met = ReminderMerge.merge(both, back.state)
     assertEquals(met, ReminderMerge.merge(back.state, both))
     val bins = met.reminders.getValue("rbins0001")
-    assertEquals(ReminderFixtures.bins.copy(seq = 3, by = "kitchen"), bins)
+    assertEquals(ReminderFixtures.bins.copy(seq = 4, by = "kitchen"), bins)
     assertEquals("The others keep their version", saved.reminders - "rbins0001", back.state.reminders - "rbins0001")
   }
 
@@ -46,7 +46,7 @@ class BroughtBackTest {
     assertEquals("Oat milk", milk.title)
     assertTrue("Made private since", milk.private)
     assertEquals("Its owner now, not the one in the backup", ReminderFixtures.arjun.id, milk.person)
-    assertEquals(7L, milk.seq)
+    assertEquals(8L, milk.seq)
   }
 
   @Test fun aDoneReminderStaysDoneAndOneClearedAwayStaysAway() {

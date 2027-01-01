@@ -75,17 +75,25 @@ internal object ReminderOps {
     return ReminderResult.Ok(s.copy(reminders = s.reminders + (id to next)), next)
   }
 
+  /**
+   * "Done" here and "In 10 min" in another room can be tapped before the two Portals have exchanged. Done goes one
+   * version further than [later] and an edit do, so it wins on every Portal, and by the merge rule older ones have too.
+   * [delete] goes as far: of the two, the deletion wins.
+   */
+  private const val FINAL_STEP = 1L
+
   fun setDone(s: ReminderState, id: String, done: Boolean, by: String, nowMs: Long, baseSeq: Long = 0L): ReminderResult {
     val old = s.reminders[id]?.takeUnless { it.deleted } ?: return ReminderResult.Refused("unknown_reminder")
     if (old.done == done) return ReminderResult.Ok(s, old)
-    val next = old.copy(done = done, doneMs = if (done) nowMs else 0L, seq = nextSeq(old.seq, baseSeq), by = by)
+    val next = old.copy(done = done, doneMs = if (done) nowMs else 0L,
+        seq = nextSeq(old.seq, baseSeq) + if (done) FINAL_STEP else 0L, by = by)
     return ReminderResult.Ok(s.copy(reminders = s.reminders + (id to next)), next)
   }
 
   /** Tombstones it; [Reminder.doneMs] then records when, so the tombstone outlives stale copies. */
   fun delete(s: ReminderState, id: String, by: String, nowMs: Long, baseSeq: Long = 0L): ReminderResult {
     val old = s.reminders[id]?.takeUnless { it.deleted } ?: return ReminderResult.Refused("unknown_reminder")
-    val next = old.copy(deleted = true, doneMs = nowMs, seq = nextSeq(old.seq, baseSeq), by = by)
+    val next = old.copy(deleted = true, doneMs = nowMs, seq = nextSeq(old.seq, baseSeq) + FINAL_STEP, by = by)
     return ReminderResult.Ok(s.copy(reminders = s.reminders + (id to next)), next)
   }
 

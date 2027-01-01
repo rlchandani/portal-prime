@@ -118,6 +118,23 @@ class ReminderLaterTest {
     }
   }
 
+  @Test fun doneInOneRoomBeatsLaterInAnotherWhicheverPortalItIs() {
+    val start = stateOf(bins.copy(seq = 3L))
+    for ((doer, waiter) in listOf("a" to "z", "z" to "a")) {
+      val done = ReminderOps.setDone(start, bins.id, true, doer, NOW + MINUTE).ok().state
+      val put = later(start, by = waiter).ok().state
+      val edited = ReminderOps.edit(start, bins.id, ReminderDraft("Both bins", null, "", NOW, false), waiter, NOW).ok().state
+      for (other in listOf(put, edited)) for (merged in listOf(ReminderMerge.merge(done, other), ReminderMerge.merge(other, done))) {
+        assertTrue("$doer done, $waiter not", merged.reminders.getValue(bins.id).done)
+        // All a Portal with an older version looks at first: the higher number.
+        assertEquals(merged.reminders.getValue(bins.id).seq, maxOf(done.reminders.getValue(bins.id).seq, other.reminders.getValue(bins.id).seq))
+        assertTrue(done.reminders.getValue(bins.id).seq > other.reminders.getValue(bins.id).seq)
+      }
+      val gone = ReminderOps.delete(start, bins.id, waiter, NOW + MINUTE).ok().state
+      assertTrue("a deletion stays one", ReminderMerge.merge(done, gone).reminders.getValue(bins.id).deleted)
+    }
+  }
+
   @Test fun tenMinutesFromJustBeforeMidnightIsTomorrow() {
     val at = ReminderDue.at(2027, 1, 15, 23, 55, zone)!!
     val moved = later(stateOf(bins.copy(dueMs = at)), from = at, at = at).ok().reminder
