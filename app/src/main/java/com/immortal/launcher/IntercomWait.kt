@@ -14,9 +14,11 @@ import java.net.SocketTimeoutException
 /** Why an intercom session ended by itself, as the page says it. */
 internal enum class LanAudioEnd(val text: String) {
   NOBODY_LISTENED("Broadcast ended: nobody listened for 30 minutes. Start it again when you need it."),
-  /** The other three: this Portal was listening, and is not any more. */
+  /** The others: this Portal was listening, and is not any more. */
   ROOM_ENDED("The other room ended its broadcast. You are no longer listening."),
   GAVE_UP("Couldn't reconnect for an hour. You are no longer listening."),
+  ROOM_CLOSED("The connection was lost and the other room has closed its microphone. You are no longer listening."),
+  LIMIT_REACHED("2 hours are over and you are no longer listening. Tap Listen again if you still need it."),
   NEW_BROADCAST("The connection was lost and the other room has started a new broadcast. You are not listening to it."),
 }
 
@@ -28,6 +30,8 @@ internal enum class LanAudioEnd(val text: String) {
 internal class IntercomWait(
     private val limitMs: Long = LIMIT_MS,
     private val lostHoldMs: Long = LOST_HOLD_MS,
+    /** A room that was asked and allowed it: nobody in it watches the broadcast, so the listener must show it is there. */
+    private val asked: Boolean = false,
     private val now: () -> Long,
 ) {
   /** One connection of the Portal [peer]. */
@@ -36,15 +40,25 @@ internal class IntercomWait(
   private val here = HashSet<Visit>()
   private val lost = HashMap<String, Long>()
   private var aloneSince = now()
+  private val began = aloneSince
+  private var anybody = false
+  private var goodbyes = false
+  /** The last sign of life. Null as long as none came: an older version sends none, and is waited for as it always was. */
+  private var signMs: Long? = null
+
+  @Synchronized fun sign() { signMs = now() }
 
   @Synchronized fun joined(peer: String): Visit {
     lost.remove(peer)
+    anybody = true
+    goodbyes = false
     return Visit(peer).also(here::add)
   }
 
   /** [goodbye]: its person stopped listening. Otherwise the connection broke. */
   @Synchronized fun left(visit: Visit, goodbye: Boolean) {
     if (!here.remove(visit)) return
+    goodbyes = goodbye
     if (goodbye) lost.remove(visit.peer) else if (here.none { it.peer == visit.peer }) lost[visit.peer] = now()
     if (here.isEmpty()) aloneSince = now()
   }
@@ -52,10 +66,18 @@ internal class IntercomWait(
   @get:Synchronized val over: Boolean
     get() {
       val at = now()
+      if (asked && nobodyThere(at)) return true
       return here.isEmpty() && at - aloneSince >= limitMs && lost.values.none { at - it < lostHoldMs }
     }
 
+  private fun nobodyThere(at: Long): Boolean =
+      !anybody && at - began >= FIRST_MS || here.isEmpty() && goodbyes || signMs?.let { at - it >= SILENT_MS } == true
+
   companion object {
+    /** The Portal that asked connects within seconds, or it has left meanwhile. */
+    const val FIRST_MS = 60_000L
+    /** Without a sign of life for this long the room closes its microphone. Four signs can get lost. */
+    const val SILENT_MS = 20_000L
     const val LIMIT_MS = 30 * 60_000L
     const val LOST_HOLD_MS = IntercomListening.GIVE_UP_MS
   }
@@ -64,10 +86,16 @@ internal class IntercomWait(
 internal object IntercomSockets {
   /** The wait is looked at this often while no connection comes in. */
   const val ACCEPT_TICK_MS = 15_000
+  /** An asked room looks more often: it must not stay open for a listener that is gone. */
+  const val ASKED_TICK_MS = 1_000
+  /** How often a listener shows that it is there, to a room that asks for it. */
+  const val SIGN_MS = 5_000L
   /** A live broadcast sends many frames a second, silence included; this long without one means it is gone. */
   const val SILENT_PEER_MS = 5_000
   /** The one byte a listener ever sends after the handshake: its person stopped listening. Older versions send none. */
   private const val GOODBYE = 0x42
+  /** Sent only to a room that asked for it ([IntercomFrames.ASKS_SIGNS]): an older one takes any byte for the end. */
+  private const val SIGN = 0x41
   /** Closing with unread audio resets the connection, which can overtake the goodbye: give it this long to arrive. */
   private const val GOODBYE_MS = 1_000L
 
@@ -103,6 +131,18 @@ internal object IntercomSockets {
         .apply { isDaemon = true; start() }
   }
 
+  /** Listener: shows that it is there, at once and every [everyMs], until the connection is over. */
+  fun giveSigns(socket: Socket, everyMs: Long = SIGN_MS) {
+    Thread({
+      runCatching { while (!socket.isClosed) { socket.getOutputStream().run { write(SIGN); flush() }; Thread.sleep(everyMs) } }
+    }, "intercom-sign").apply { isDaemon = true; start() }
+  }
+
   /** Broadcaster: blocks until the listener says goodbye (true) or the connection ends without one (false). */
-  fun awaitGoodbye(socket: Socket): Boolean = runCatching { socket.getInputStream().read() == GOODBYE }.getOrDefault(false)
+  fun awaitGoodbye(socket: Socket, sign: () -> Unit = {}): Boolean = runCatching {
+    val input = socket.getInputStream()
+    var said = input.read()
+    while (said == SIGN) { sign(); said = input.read() }
+    said == GOODBYE
+  }.getOrDefault(false)
 }

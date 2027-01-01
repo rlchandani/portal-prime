@@ -34,6 +34,9 @@ internal class IntercomListening<L : Any>(
     private val pause: (Long) -> Unit,
     private val now: () -> Long,
     private val tell: (LanLink) -> Unit,
+    /** The room closes by itself when it doesn't hear from us: trying for an hour would be for nothing. */
+    private val roomCloses: () -> Boolean = { false },
+    private val limitMs: Long = LIMIT_MS,
 ) {
   /** Null when [active] turned false or the first connection failed. */
   fun run(first: (Boolean) -> Unit): LanAudioEnd? {
@@ -43,16 +46,20 @@ internal class IntercomListening<L : Any>(
     var link: L = chosen ?: return null
     var tries = 0
     var lostAt = 0L
+    val began = now()
     while (true) {
       val since = now()
       val ended = play(link)
       if (!active()) return null
       if (ended) return LanAudioEnd.ROOM_ENDED
+      if (now() - began >= limitMs) return LanAudioEnd.LIMIT_REACHED
       // A link that keeps breaking within seconds is one outage: the waits go on growing, and so does its hour.
       if (tries == 0 || now() - since >= STEADY_MS) { tries = 0; lostAt = now() }
       tell(LanLink.LOST)
       var next: L? = null
       while (next == null) {
+        if (now() - began >= limitMs) return LanAudioEnd.LIMIT_REACHED
+        if (roomCloses() && now() - lostAt >= ROOM_CLOSES_MS) return LanAudioEnd.ROOM_CLOSED
         if (now() - lostAt >= GIVE_UP_MS) return LanAudioEnd.GAVE_UP
         pause(backoffMs(tries++))
         if (!active()) return null
@@ -69,6 +76,10 @@ internal class IntercomListening<L : Any>(
   }
 
   companion object {
+    /** Nobody is listened to for a whole night because of one tap. [play] must return when it is over. */
+    const val LIMIT_MS = 2 * 60 * 60_000L
+    /** By then the room has closed, however late the loss was noticed. */
+    const val ROOM_CLOSES_MS = IntercomWait.SILENT_MS + 10_000L
     const val STEADY_MS = 10_000L
     /** How long a lost connection is tried again; a broadcast waits as long for it ([IntercomWait]). */
     const val GIVE_UP_MS = 60 * 60_000L

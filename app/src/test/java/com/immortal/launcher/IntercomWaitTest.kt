@@ -71,6 +71,87 @@ class IntercomWaitTest {
     assertTrue(wait.over)
   }
 
+  private fun asked() = IntercomWait(asked = true) { now }
+
+  @Test fun anAskedRoomClosesTwentySecondsAfterTheLastSignOfLife() {
+    val room = asked()
+    val visit = room.joined("a")
+    for (s in 0..3_600 step 5) { now = s * 1_000L; room.sign() }
+    now += IntercomWait.SILENT_MS - 1
+    assertFalse(room.over)
+    now++
+    assertTrue("the connection still stands, but nobody is there", room.over)
+    room.left(visit, goodbye = false)
+    assertTrue("nor is it held for an hour", room.over)
+  }
+
+  @Test fun aListenerThatIsBackInTimeKeepsTheAskedRoomOpen() {
+    val room = asked()
+    val visit = room.joined("a"); room.sign()
+    now = 5_000L; room.left(visit, goodbye = false)
+    now = 15_000L; room.joined("a"); room.sign()
+    now = 34_000L
+    assertFalse(room.over)
+  }
+
+  @Test fun anAskedRoomClosesWhenItsListenerSaysGoodbyeOrNeverComes() {
+    val left = asked()
+    left.left(left.joined("a"), goodbye = true)
+    assertTrue("no END needed", left.over)
+    val never = asked()
+    now += IntercomWait.FIRST_MS - 1
+    assertFalse(never.over)
+    now++
+    assertTrue(never.over)
+  }
+
+  @Test fun anOlderListenerGivesNoSignAndIsWaitedForAsBefore() {
+    val room = asked()
+    val visit = room.joined("a")
+    now = 2 * 60 * 60_000L
+    assertFalse(room.over)
+    room.left(visit, goodbye = false)
+    now += IntercomWait.LOST_HOLD_MS - 1
+    assertFalse(room.over)
+    now++
+    assertTrue(room.over)
+  }
+
+  @Test fun aBroadcastSomebodyStartedHereNeedsNoSigns() {
+    val visit = wait.joined("a"); wait.sign()
+    now = 9 * 60 * 60_000L
+    assertFalse(wait.over)
+    wait.left(visit, goodbye = true)
+    assertFalse("its person is here and may wait for others", wait.over)
+  }
+
+  @Test fun signsAreCountedAndTheGoodbyeAfterThemIsStillHeard() {
+    loopback().use { server ->
+      val listener = Socket(server.inetAddress, server.localPort)
+      server.accept().use { room ->
+        val signs = java.util.concurrent.CountDownLatch(3)
+        IntercomSockets.giveSigns(listener, everyMs = 20)
+        Thread { signs.await(); IntercomSockets.sayGoodbye(listener, waitMs = 200) }.start()
+        assertTrue(IntercomSockets.awaitGoodbye(room, signs::countDown))
+        assertEquals(0L, signs.count)
+      }
+      listener.close()
+    }
+  }
+
+  @Test fun aRoomThatAsksForSignsIsUnderstoodAndAnOlderPortalHearsNothing() {
+    val key = ByteArray(32) { 7 }
+    val wire = java.io.ByteArrayOutputStream()
+    val sound = ByteArray(2_048) { 5 }
+    IntercomSealingOutputStream(wire, key).run { askForSigns(); write(sound, 0, sound.size) }
+    var asked = 0
+    val heard = IntercomOpeningInputStream(wire.toByteArray().inputStream(), key) { asked++ }.readBytes()
+    assertEquals(1, asked)
+    assertTrue("only the room is played", sound.contentEquals(heard))
+    val samples = IntercomFrames.ASKS_SIGNS.toList().chunked(2).map { (low, high) -> (high.toInt() shl 8) or (low.toInt() and 0xff) }
+    assertTrue("what an older Portal plays of it can't be heard: $samples", samples.all { it in -4..4 })
+  }
+
   /** A listener with unread audio waiting, as it always has. */
   private fun leave(how: (Socket) -> Unit): Boolean = loopback().use { server ->
     val listener = Socket(server.inetAddress, server.localPort)

@@ -570,7 +570,10 @@ internal fun ToolsIntercomContent() {
                 stop()
                 listenAgain = !wasBroadcast
                 if (wasBroadcast) broadcastStatus = why ?: "Broadcast ended. Start again when you're ready."
-                else listenStatus = why ?: "Connection ended. Check the other Portal and try Listen again."
+                else {
+                    listenStatus = why ?: "Connection ended. Check the other Portal and try Listen again."
+                    IntercomLinkAlert.ended(context)
+                }
                 break
             }
         }

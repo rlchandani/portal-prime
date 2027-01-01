@@ -190,16 +190,12 @@ internal object IntercomAsk {
   }
 
   private fun watchListening(app: Context, sid: String) {
-    val since = SystemClock.elapsedRealtime()
     main.postDelayed(object : Runnable {
       override fun run() {
         val status = mutableAsking.value
         if (status !is Status.Listening || status.sid != sid) return
-        val overTime = IntercomAskBook.overTime(since, SystemClock.elapsedRealtime(), IntercomAskBook.LISTEN_LIMIT_MS)
-        if (overTime || !lan.isActive) {
-          val why = if (overTime) IntercomAskBook.LIMIT_REACHED else lan.ended?.text ?: "Connection to ${status.peer.name} ended"
-          lan.stop()
-          ending.byItself(app, why)
+        if (!lan.isActive) {
+          ending.byItself(app, lan.ended?.text ?: "Connection to ${status.peer.name} ended")
           send(app, IntercomAskWire.END, IntercomAskWire.encode(End(sid, status.peer.id, End.Why.STOPPED)))
           return
         }
@@ -244,7 +240,7 @@ internal object IntercomAsk {
   }
 
   private fun broadcast(app: Context, incoming: Incoming, credentials: IntercomCredentials) {
-    lan.startBroadcast(credentials) { started ->
+    lan.startBroadcast(credentials, asked = true) { started ->
       main.post(HouseholdBus.contained("listen_broadcast") {
         if (started && lan.isActive) {
           val onAir = OnAir(incoming.sid, incoming.from, incoming.fromName, clock())

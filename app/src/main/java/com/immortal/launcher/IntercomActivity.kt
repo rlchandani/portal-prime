@@ -133,6 +133,7 @@ internal fun IntercomContent() {
         listenAgain = !wasBroadcast
         status = why ?: if (wasBroadcast) "Broadcast ended. Start again when you're ready."
         else "Connection ended. Check the other Portal and try Listen again."
+        if (!wasBroadcast) IntercomLinkAlert.ended(context)
         break
       }
     }

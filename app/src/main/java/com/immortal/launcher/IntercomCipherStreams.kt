@@ -29,6 +29,11 @@ internal object IntercomFrames {
   const val MAX_FRAME = MAX_PLAINTEXT + TAG_BYTES
   /** The last frame of a broadcast someone ended. */
   val END = "END".toByteArray(Charsets.US_ASCII)
+  /**
+   * The first frame of a room that closes its microphone when its listener gives no sign of life. Older versions play it:
+   * four samples far below anything audible. The microphone never sends a frame this short.
+   */
+  val ASKS_SIGNS = byteArrayOf(1, 0, 2, 0, 3, 0, 4, 0)
   private const val IV_BYTES = 12
   private const val TRANSFORM = "AES/GCM/NoPadding"
 
@@ -63,6 +68,8 @@ internal class IntercomSealingOutputStream(
   /** The broadcast was ended on purpose. Sealed like audio, so nobody else can say it; audio frames have an even length. */
   fun end() = write(IntercomFrames.END, 0, IntercomFrames.END.size)
 
+  fun askForSigns() = write(IntercomFrames.ASKS_SIGNS, 0, IntercomFrames.ASKS_SIGNS.size)
+
   override fun flush() = out.flush()
   override fun close() = out.close()
 }
@@ -71,6 +78,8 @@ internal class IntercomSealingOutputStream(
 internal class IntercomOpeningInputStream(
     input: InputStream,
     private val sessionKey: ByteArray,
+    /** The room asks for signs of life ([IntercomFrames.ASKS_SIGNS]). */
+    private val asked: () -> Unit = {},
 ) : InputStream() {
   private val input = DataInputStream(input)
   private var counter = 0L
@@ -110,6 +119,11 @@ internal class IntercomOpeningInputStream(
       ended = true
       position = plain.size
       return false
+    }
+    if (plain.contentEquals(IntercomFrames.ASKS_SIGNS)) {
+      position = plain.size
+      asked()
+      return nextFrame()
     }
     return true
   }

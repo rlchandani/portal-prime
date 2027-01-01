@@ -63,12 +63,13 @@ class LanAudio {
 
   /** Capture the mic and stream it to every household Portal (up to [MAX_LISTENERS]) that connects.
    * [onState] reports whether the listening socket bound, so the UI doesn't claim
-   * it's broadcasting when the port couldn't be opened (e.g. already in use). */
-  internal fun startBroadcast(credentials: IntercomCredentials, onState: (Boolean) -> Unit = {}) {
+   * it's broadcasting when the port couldn't be opened (e.g. already in use). [asked]: another room asked for it and
+   * someone here allowed it, so it ends soon after the listener is gone, whatever message got lost ([IntercomWait]). */
+  internal fun startBroadcast(credentials: IntercomCredentials, asked: Boolean = false, onState: (Boolean) -> Unit = {}) {
     ended = null
     val session = sessions.start()
     val onPurpose = AtomicBoolean().also { this.onPurpose = it }
-    val wait = IntercomWait { SystemClock.elapsedRealtime() }
+    val wait = IntercomWait(asked = asked) { SystemClock.elapsedRealtime() }
     val handshake = IntercomHandshake(credentials,
         broadcast = ByteArray(IntercomHandshake.BROADCAST_ID).also(SecureRandom()::nextBytes))
     val replay = HouseholdMessage.ReplayGuard()
@@ -106,9 +107,9 @@ class LanAudio {
           if (!session.isActive) return@Thread
           onState(true)
           while (session.isActive) {
-            val socket = IntercomSockets.accept(server, wait)
+            val socket = IntercomSockets.accept(server, wait, if (asked) IntercomSockets.ASKED_TICK_MS else IntercomSockets.ACCEPT_TICK_MS)
             if (socket == null) {
-              Log.i(TAG, "broadcast ended: no listener for ${IntercomWait.LIMIT_MS / 60_000} min")
+              Log.i(TAG, "broadcast ended: nobody listens any more")
               if (session.isActive) ended = LanAudioEnd.NOBODY_LISTENED
               break
             }
@@ -121,7 +122,7 @@ class LanAudio {
             // Each listener and microphone belongs to this exact broadcast session.
             Thread {
               try {
-                serveListener(session, socket, ownedSocket, handshake, replay, slots, wait, live, onPurpose)
+                serveListener(session, socket, ownedSocket, handshake, replay, slots, wait, live, onPurpose, asked)
               } catch (error: Throwable) {
                 if (session.isActive) Log.w(TAG, "mic pump ended", error)
               } finally {
@@ -150,6 +151,7 @@ class LanAudio {
       wait: IntercomWait,
       live: ConcurrentHashMap<String, LanAudioSessions.Session.Resource>,
       onPurpose: AtomicBoolean,
+      asked: Boolean,
   ) {
     val result = try {
       if (!session.isActive) return
@@ -172,11 +174,12 @@ class LanAudio {
     val visit = wait.joined(peer)
     val goodbye = AtomicBoolean()
     Thread({
-      if (IntercomSockets.awaitGoodbye(socket)) { goodbye.set(true); ownedSocket.close() }
+      if (IntercomSockets.awaitGoodbye(socket, wait::sign)) { goodbye.set(true); ownedSocket.close() }
     }, "intercom-peer").apply { isDaemon = true; start() }
     try {
       if (session.isActive) {
         val sealed = IntercomSealingOutputStream(socket.getOutputStream(), result.sessionKey)
+        if (asked) sealed.askForSigns()
         pumpMicTo(session, sealed)
         // Say it is over, or the listener takes the silence for a lost connection and goes on trying.
         if (!session.isActive && onPurpose.get()) { sealed.end(); socket.close() }
@@ -241,15 +244,18 @@ class LanAudio {
     ended = null
     val session = sessions.start(listening = true)
     val handshake = IntercomHandshake(credentials)
+    val roomCloses = AtomicBoolean()
+    val until = SystemClock.elapsedRealtime() + IntercomListening.LIMIT_MS
     Thread {
       try {
         IntercomListening(
             active = { session.isActive },
             connect = { connect(session, host, handshake) },
-            play = { link -> play(session, link) },
+            play = { link -> play(session, link, until) { roomCloses.set(true); IntercomSockets.giveSigns(link.socket) } },
+            roomCloses = roomCloses::get,
             pause = { ms ->
-              val until = SystemClock.elapsedRealtime() + ms
-              while (session.isActive && SystemClock.elapsedRealtime() < until) Thread.sleep(PAUSE_SLICE_MS)
+              val next = SystemClock.elapsedRealtime() + ms
+              while (session.isActive && SystemClock.elapsedRealtime() < next) Thread.sleep(PAUSE_SLICE_MS)
             },
             now = { SystemClock.elapsedRealtime() },
             same = { a, b -> a.broadcast == b.broadcast },
@@ -284,17 +290,18 @@ class LanAudio {
     return null
   }
 
-  /** Plays [link] until it breaks, the session stops, or the other room ends the broadcast (true). */
-  private fun play(session: LanAudioSessions.Session, link: Link): Boolean {
+  /** Plays [link] until it breaks, the session stops, its time is over, or the other room ends the broadcast (true). */
+  private fun play(session: LanAudioSessions.Session, link: Link, until: Long, asked: () -> Unit): Boolean {
     var input: IntercomOpeningInputStream? = null
-    runCatching { playFrom(session, IntercomOpeningInputStream(link.socket.getInputStream(), link.key).also { input = it }) }
+    val goesOn = { session.isActive && SystemClock.elapsedRealtime() < until }
+    runCatching { playFrom(session, IntercomOpeningInputStream(link.socket.getInputStream(), link.key, asked).also { input = it }, goesOn) }
         .onFailure { if (session.isActive) Log.w(TAG, "listening interrupted", it) }
-    if (session.isActive) link.leaving.set(false) // it broke; nobody left
+    if (goesOn()) link.leaving.set(false) // it broke; nobody left
     link.owned.close()
     return input?.ended == true
   }
 
-  private fun playFrom(session: LanAudioSessions.Session, input: InputStream) {
+  private fun playFrom(session: LanAudioSessions.Session, input: InputStream, goesOn: () -> Boolean) {
     if (!session.isActive) return
     val minBuf = AudioTrack.getMinBufferSize(
         SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -316,7 +323,7 @@ class LanAudio {
     } ?: return
     try {
       if (!ownedPlayback.start { track.play() }) return
-      LanPcmStream.copy16BitMono(input, { session.isActive }) { buffer, offset, count ->
+      LanPcmStream.copy16BitMono(input, goesOn) { buffer, offset, count ->
         track.write(buffer, offset, count)
       }
     } finally {
