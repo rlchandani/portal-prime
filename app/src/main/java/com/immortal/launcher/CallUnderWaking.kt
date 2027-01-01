@@ -65,6 +65,10 @@ internal object CallUnderWaking {
   private fun answersItself(call: ActiveCall): Boolean = call.direction == CallDirection.INCOMING && call.phase.beforeAnswer &&
       (call.phase == CallPhase.COUNTDOWN || call.autoAnswerAtMs != null)
 
+  /** An incoming call that only opens when a person here taps Answer; until then it can have neither microphone nor camera. */
+  fun waitsForPerson(call: ActiveCall?): Boolean =
+      call != null && call.direction == CallDirection.INCOMING && call.phase.beforeAnswer && !answersItself(call)
+
   /** [finishing]: closed for good, not left for Home. [rebuilding]: the Portal was turned. */
   fun pageStopped(finishing: Boolean, rebuilding: Boolean) {
     pages = (pages - 1).coerceAtLeast(0)

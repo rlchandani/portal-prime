@@ -17,6 +17,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -40,14 +41,13 @@ class CallActivity : ComponentActivity() {
   private val lowMemory = mutableIntStateOf(0)
   private var resumed = false
   private var stopped = false
-  /** Since the page was last started. */
-  private var hasBeenInFront = false
+  /** When the page was last started, in time since boot. */
+  private var startedAtMs = 0L
   private val screen = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-      // Under an alarm, or just before its page comes, the lit screen is the alarm's and not this page's.
-      val page = CallScreenOff.Page.of(stopped, resumed, hasBeenInFront)
-      if (CallScreenOff.endsCall(intent.action, getSystemService(PowerManager::class.java)?.isInteractive, page,
-              waking = ScreenOwner.interrupting() != null, answered = Calling.state.value.call?.phase?.beforeAnswer == false)) {
+      val age = SystemClock.elapsedRealtime() - startedAtMs
+      if (CallScreenOff.endsCall(intent.action, getSystemService(PowerManager::class.java)?.isInteractive, stopped, age,
+              CallUnderWaking.waitsForPerson(Calling.state.value.call))) {
         endIfActive("screen off")
         return
       }
@@ -84,7 +84,7 @@ class CallActivity : ComponentActivity() {
   override fun onStart() {
     super.onStart()
     stopped = false
-    hasBeenInFront = false
+    startedAtMs = SystemClock.elapsedRealtime()
     CallUnderWaking.callPageShown()
     CallMediaHub.foreground(true)
     Calling.dispatch(CallEvent.Covered(false))
@@ -94,7 +94,6 @@ class CallActivity : ComponentActivity() {
   override fun onResume() {
     super.onResume()
     resumed = true
-    hasBeenInFront = true
     CallUnderWaking.callPageShown()
     applyToolsDisplayBars(this)
     updateMotion()

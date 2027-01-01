@@ -17,30 +17,18 @@ internal object CallScreenOff {
   fun ends(action: String?, interactive: Boolean?): Boolean =
       action == Intent.ACTION_SCREEN_OFF && interactive != true
 
-  /** Where the call page is. [OPENING]: started and not yet in front, as when a call has just lit the screen. */
-  enum class Page {
-    OPENING, FRONT, PAUSED, STOPPED;
-
-    companion object {
-      fun of(stopped: Boolean, resumed: Boolean, hasBeenInFront: Boolean): Page = when {
-        stopped -> STOPPED
-        resumed -> FRONT
-        hasBeenInFront -> PAUSED
-        else -> OPENING
-      }
-    }
-  }
+  /** Android's message is two seconds late at most, as far as seen; the call page that is younger can have met an old one. */
+  const val YOUNG_PAGE_MS = 3_000L
 
   /**
-   * [ends] for the call page. A lit screen shows that the message is old only if the call itself can have lit it. While
-   * something else that lights it is on or coming ([waking]: an alarm, the sunrise light, a critical alert), somebody may
-   * well have pressed power on this call a moment before, and then its microphone must not stay open. Only a call nobody
-   * has answered yet, whose page is just opening, is still believed: it has no microphone, and must not be lost.
+   * [ends] for the call page. A lit screen doesn't show that the message is old: an alarm, a doorbell, a timer or an
+   * announcement can have lit it again after somebody pressed power on this call. So it is taken for old only when the page
+   * was started just now ([pageAgeMs], time since boot), as by a call that came in while the screen went off, and that call
+   * [waitsForPerson] ([CallUnderWaking.waitsForPerson]): it has no microphone and must not be lost. In every other case the
+   * call ends: an answered one, one placed here, and a drop-in or an automatic answer, which would open the microphone a
+   * moment after somebody switched the screen off.
    */
-  fun endsCall(action: String?, interactive: Boolean?, page: Page, waking: Boolean, answered: Boolean): Boolean = when {
-    action != Intent.ACTION_SCREEN_OFF -> false
-    interactive != true || page == Page.STOPPED -> true
-    waking -> page != Page.OPENING || answered
-    else -> false
-  }
+  fun endsCall(action: String?, interactive: Boolean?, stopped: Boolean, pageAgeMs: Long, waitsForPerson: Boolean): Boolean =
+      action == Intent.ACTION_SCREEN_OFF &&
+          (interactive != true || stopped || !waitsForPerson || pageAgeMs !in 0 until YOUNG_PAGE_MS)
 }
