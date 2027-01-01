@@ -49,6 +49,15 @@ class HearthpaneListsTest {
     assertTrue(call("action" to "add").getString("error").contains("item is required"))
   }
 
+  @Test fun aFullListIsSaidToBeFullNotTheItemTooLong() {
+    s = HouseholdListState((1..HouseholdListOps.MAX_ITEMS).map {
+      HouseholdListOps.add(HouseholdListState(), "Thing $it", "K", 1_000, done = true).state.items.values.single()
+    }.associateBy { it.id })
+    val r = call("action" to "add", "item" to "tea")
+    assertFalse(r.getBoolean("ok"))
+    assertEquals("Couldn't add tea: the household list is full. Clear done on the list makes room.", r.getString("message"))
+  }
+
   @Test fun listReadsOpenItemsInOrder() {
     val r = call("action" to "list")
     assertEquals(3, r.getInt("count"))

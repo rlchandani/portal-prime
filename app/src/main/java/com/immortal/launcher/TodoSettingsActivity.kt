@@ -99,6 +99,7 @@ internal fun todoAddError(draft: String): String? = when {
 internal fun todoAddError(outcome: HouseholdListOps.Outcome): String? = when (outcome) {
     is HouseholdListOps.Outcome.Duplicate -> "That's already on the list."
     is HouseholdListOps.Outcome.Applied, is HouseholdListOps.Outcome.MovedBack -> null
+    HouseholdListOps.Outcome.Full -> "The list is full. Clear completed items or remove something to make room."
     else -> "It couldn't be added. Try again."
 }
 

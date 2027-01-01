@@ -54,20 +54,22 @@ internal class HearthpaneLists(
     val added = mutableListOf<String>()
     val already = mutableListOf<String>()
     val tooLong = mutableListOf<String>()
+    val noRoom = mutableListOf<String>()
     for (raw in items) {
       val text = HouseholdListText.clean(raw)
       if (text == null) { tooLong += raw.take(MAX_ECHO); continue }
       when (edit { s -> HouseholdListOps.add(s, text, by(), now(), local = true) }) {
         is HouseholdListOps.Outcome.Applied, is HouseholdListOps.Outcome.MovedBack -> added += text
         is HouseholdListOps.Outcome.Duplicate -> already += text
+        HouseholdListOps.Outcome.Full -> noRoom += text
         else -> tooLong += text
       }
     }
     val msg = buildString {
       if (added.isNotEmpty()) append("Added ${spoken(added)} to the household list.")
       if (already.isNotEmpty()) append(" ${spoken(already)} ${if (already.size == 1) "is" else "are"} already on it.")
-      if (tooLong.isNotEmpty()) append(" Couldn't add ${spoken(tooLong)}: keep each item under ${HouseholdListText.MAX_TEXT} " +
-          "characters, or the list is full.")
+      if (tooLong.isNotEmpty()) append(" Couldn't add ${spoken(tooLong)}: keep each item under ${HouseholdListText.MAX_TEXT} characters.")
+      if (noRoom.isNotEmpty()) append(" Couldn't add ${spoken(noRoom)}: the household list is full. Clear done on the list makes room.")
     }.trim()
     return JSONObject().put("ok", added.isNotEmpty() || already.isNotEmpty()).put("message", msg)
   }
