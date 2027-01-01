@@ -27,11 +27,14 @@ class CriticalTakeoverTest {
   private class Room : ScreenOwner.WaitingCard {
     val windows = mutableListOf<String>()
     var hold = OverlayHold<String>(hostUp = true)
-    fun arrive() { hold = hold.offer("bell", "door", 1_000L); draw() }
-    fun expire() { hold = hold.expire(1_000L); windows -= "card" }
+    var now = 0L
+    fun arrive() { hold = hold.offer("bell", "door", 1_000L, cameMs = now); if (ScreenOwner.cardsWait()) stepAside(); draw() }
+    fun expire() { now = 1_000L; time() }
+    /** The card's own timer. */
+    fun time() { hold = hold.expire(now); if (hold.held == null) windows -= "card" }
     private fun draw() { windows -= "card"; if (!ScreenOwner.cardsWait() && hold.shown) windows += "card" }
-    override fun stepAside() { windows -= "card" }
-    override fun stepBack(context: android.content.Context) { if ("card" !in windows) draw() }
+    override fun stepAside() { windows -= "card"; hold = hold.waiting(ScreenOwner.callHasScreen()) }
+    override fun stepBack(context: android.content.Context) { hold = hold.free(now); if ("card" !in windows) draw() }
   }
 
   @Before @After fun clear() {
@@ -65,10 +68,29 @@ class CriticalTakeoverTest {
     assertEquals("no night, morning or idle state is applied", emptyList<String>(), effects)
   }
 
-  @Test fun aCardWhoseTimeRanOutDuringTheRingStaysAway() = device.use {
+  @Test fun aCardWhoseTimeRanOutDuringTheRingIsStillSeen() = device.use {
     val room = Room()
     ScreenOwner.cards = listOf(room)
-    room.arrive(); call(incoming); room.expire(); call(null)
+    call(incoming)
+    room.arrive(); room.expire()
+    call(null)
+    assertEquals(listOf("card"), room.windows)
+    room.now += OverlayHold.SEEN_MS - 1; room.time()
+    assertEquals("15 s at least", listOf("card"), room.windows)
+    call(incoming) // the next one right away
+    room.now += 45_000L; room.time(); call(null)
+    assertEquals("and again after a second call", listOf("card"), room.windows)
+    room.now += OverlayHold.SEEN_MS; room.time()
+    assertEquals(emptyList<String>(), room.windows)
+  }
+
+  @Test fun aCardThatWaitedLongerThanThreeMinutesIsNoNews() = device.use {
+    val room = Room()
+    ScreenOwner.cards = listOf(room)
+    call(incoming)
+    room.arrive()
+    room.now = OverlayHold.WAIT_MS + 1
+    call(null)
     assertEquals(emptyList<String>(), room.windows)
   }
 

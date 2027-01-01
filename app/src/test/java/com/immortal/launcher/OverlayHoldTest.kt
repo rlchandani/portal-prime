@@ -32,6 +32,24 @@ class OverlayHoldTest {
     assertEquals(6_000L, back.remainingMs(4_000L))
   }
 
+  @Test fun aCardBehindACallIsSeenFifteenSecondsAtLeastAndNeverComesAfterThreeMinutes() {
+    val came = 100_000L
+    val waits = up.offer("bell:1", "bell", came + 60_000L, cameMs = came).waiting(call = true)
+    assertEquals("its own time doesn't end it", waits, waits.expire(came + 60_000L))
+    assertEquals(OverlayHold.SEEN_MS, waits.free(came + 70_000L).remainingMs(came + 70_000L))
+    assertEquals("more is left anyway", 50_000L, waits.free(came + 10_000L).remainingMs(came + 10_000L))
+    val last = came + OverlayHold.WAIT_MS
+    assertEquals("just in time, and still the whole 15 s", OverlayHold.SEEN_MS, waits.free(last).remainingMs(last))
+    assertNull(waits.free(last + 1).held)
+    assertNull("nobody asked for three minutes: it goes by itself", waits.expire(last).held)
+  }
+
+  @Test fun behindAnAlarmACardKeepsItsOwnTime() {
+    val waits = up.offer("bell:1", "bell", 60_000L, cameMs = 0L).waiting(call = false)
+    assertNull(waits.expire(60_000L).held)
+    assertEquals(20_000L, waits.free(40_000L).remainingMs(40_000L))
+  }
+
   @Test fun anOverlayOfferedBeforeTheHostBindsWaitsForIt() {
     val early = OverlayHold<String>().offer("bell:1", "bell", 60_000L)
     assertTrue(early.pending)

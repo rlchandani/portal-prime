@@ -108,8 +108,8 @@ internal object DinnerCardOverlay {
   fun show(model: DinnerCardModel, onReply: (DinnerReply) -> Unit) {
     val now = OverlayHoldStore.now()
     pendingReply = onReply
-    hold = hold.offer(SLOT, model, now + SHOW_MS)
-    if (ScreenOwner.cardsWait()) note()
+    hold = hold.offer(SLOT, model, now + SHOW_MS, cameMs = now)
+    if (ScreenOwner.cardsWait()) stepAside()
     if (hold.shown) draw() else { removeView(); schedule(now); Log.w(TAG, "dinner card held until the accessibility host binds") }
   }
 
@@ -122,12 +122,16 @@ internal object DinnerCardOverlay {
     removeView()
   }
 
-  /** An alarm rings: the card leaves the screen but keeps its time. */
-  fun stepAside() { removeView(); note() }
+  /** An alarm rings or somebody calls: the card leaves the screen but keeps its time. */
+  fun stepAside() { removeView(); hold = hold.waiting(call = ScreenOwner.callHasScreen()); note() }
 
   private fun note() = RingNotes.put(RingNotes.DINNER, hold.held?.payload?.title.orEmpty(), hold.remainingMs(OverlayHoldStore.now()))
 
-  fun stepBack() { if (hold.shown && view == null) draw() }
+  fun stepBack() {
+    val now = OverlayHoldStore.now()
+    hold = hold.free(now)
+    if (hold.held == null) expire() else if (hold.shown && view == null) draw() else schedule(now)
+  }
 
   private fun draw() {
     val model = hold.held?.payload ?: return

@@ -19,7 +19,13 @@ import org.json.JSONObject
  * value on the main thread.
  */
 internal data class OverlayHold<T>(val held: Held<T>? = null, val hostUp: Boolean = false) {
-  data class Held<T>(val id: String, val payload: T, val deadlineMs: Long)
+  /**
+   * [cameMs] is set for a card that must be seen although a call has the screen; [behindCall] while it waits for that.
+   * Then its time doesn't run out before [WAIT_MS] after it came.
+   */
+  data class Held<T>(val id: String, val payload: T, val deadlineMs: Long, val cameMs: Long? = null, val behindCall: Boolean = false) {
+    val endsAtMs: Long get() = if (behindCall && cameMs != null) maxOf(deadlineMs, cameMs + WAIT_MS) else deadlineMs
+  }
 
   /** On screen now (held and the host is up). */
   val shown: Boolean get() = held != null && hostUp
@@ -28,13 +34,25 @@ internal data class OverlayHold<T>(val held: Held<T>? = null, val hostUp: Boolea
   val pending: Boolean get() = held != null && !hostUp
 
   /** [id] replaces whatever is held, showing or parked. Admission (severity order) is the caller's rule. */
-  fun offer(id: String, payload: T, deadlineMs: Long): OverlayHold<T> = copy(held = Held(id, payload, deadlineMs))
+  fun offer(id: String, payload: T, deadlineMs: Long, cameMs: Long? = null): OverlayHold<T> =
+      copy(held = Held(id, payload, deadlineMs, cameMs))
+
+  /** It waits, off the screen. [call]: for a call, so its time is kept; behind an alarm the ring page names it instead. */
+  fun waiting(call: Boolean): OverlayHold<T> = if (call && held != null && !held.behindCall) copy(held = held.copy(behindCall = true)) else this
+
+  /** The screen is free again: a card that waited for a call is shown for [SEEN_MS] at least, if it is not too old by now. */
+  fun free(nowMs: Long): OverlayHold<T> {
+    val h = held ?: return this
+    if (!h.behindCall) return this
+    if (nowMs > h.endsAtMs) return copy(held = null)
+    return copy(held = h.copy(deadlineMs = maxOf(h.deadlineMs, nowMs + SEEN_MS), behindCall = false))
+  }
 
   /** Dismissed (by the user, or by another room). [id] null: whatever is held; a different id: unchanged. */
   fun dismiss(id: String? = null): OverlayHold<T> = if (held != null && (id == null || id == held.id)) copy(held = null) else this
 
   /** Its time is up, shown or parked. */
-  fun expire(nowMs: Long): OverlayHold<T> = if (held != null && nowMs >= held.deadlineMs) copy(held = null) else this
+  fun expire(nowMs: Long): OverlayHold<T> = if (held != null && nowMs >= held.endsAtMs) copy(held = null) else this
 
   /** The host went away: the window is gone, the alert stays. */
   fun hostLost(): OverlayHold<T> = copy(hostUp = false)
@@ -43,7 +61,14 @@ internal data class OverlayHold<T>(val held: Held<T>? = null, val hostUp: Boolea
   fun hostReady(nowMs: Long): OverlayHold<T> = copy(hostUp = true).expire(nowMs)
 
   /** What is left of the held alert's time, or null when nothing is held or it is over. */
-  fun remainingMs(nowMs: Long): Long? = held?.let { h -> (h.deadlineMs - nowMs).takeIf { it > 0 } }
+  fun remainingMs(nowMs: Long): Long? = held?.let { h -> (h.endsAtMs - nowMs).takeIf { it > 0 } }
+
+  companion object {
+    /** A card that waited for a call is shown at least this long afterwards... */
+    const val SEEN_MS = 15_000L
+    /** ...but it doesn't appear later than this after it came: then it is no news any more. */
+    const val WAIT_MS = 3 * 60_000L
+  }
 }
 
 /**

@@ -65,7 +65,10 @@ internal object ScreenOwner {
    * covered (a tap brings it back). A critical takeover comes before everything, whichever started first.
    * A call coming in counts too: its page must be seen to be answered, and a drop-in's "Not now" runs out in seconds.
    */
-  fun cardsWait(): Boolean = CriticalTakeover.up || waking() == Owner.ALARM || comingIn(CallNow.call)
+  fun cardsWait(): Boolean = CriticalTakeover.up || waking() == Owner.ALARM || callHasScreen()
+
+  /** A call keeps the cards away now. They are kept for it ([OverlayHold.waiting]): its page doesn't name them. */
+  fun callHasScreen(): Boolean = comingIn(CallNow.call)
 
   /** Somebody calls or drops in, and nobody (and nothing) here has answered yet. Pure. */
   fun comingIn(call: ActiveCall?): Boolean =

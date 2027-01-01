@@ -105,8 +105,8 @@ internal object DoorbellCardOverlay {
   fun show(context: Context, card: Card) {
     restoreOnce(context)
     val now = OverlayHoldStore.now()
-    hold = hold.offer(card.alertId, card, now + DoorbellRing.SHOW_MS)
-    if (ScreenOwner.cardsWait()) note()
+    hold = hold.offer(card.alertId, card, now + DoorbellRing.SHOW_MS, cameMs = now)
+    if (ScreenOwner.cardsWait()) stepAside()
     persist()
     if (hold.shown) draw() else { removeView(); schedule(now); Log.w(TAG, "doorbell card held until the accessibility host binds") }
   }
@@ -120,13 +120,24 @@ internal object DoorbellCardOverlay {
     main.removeCallbacks(timeout)
   }
 
-  /** An alarm rings: the card leaves the screen but keeps its time. */
-  fun stepAside() { removeView(); note() }
+  /** An alarm rings or somebody calls: the card leaves the screen but keeps its time. */
+  fun stepAside() {
+    removeView()
+    val waits = hold.waiting(call = ScreenOwner.callHasScreen())
+    if (waits != hold) { hold = waits; persist() }
+    note()
+  }
 
   private fun note() = RingNotes.put(RingNotes.DOORBELL, hold.held?.payload?.title.orEmpty(),
       hold.remainingMs(OverlayHoldStore.now()))
 
-  fun stepBack() { if (hold.shown && view == null) draw() }
+  /** One too old by now stays among [DoorbellAlerts.recent], where every ring is. */
+  fun stepBack() {
+    val now = OverlayHoldStore.now()
+    val freed = hold.free(now)
+    if (freed != hold) { hold = freed; persist() }
+    if (hold.held == null) expire() else if (hold.shown && view == null) draw() else schedule(now)
+  }
 
   private fun draw() {
     val card = hold.held?.payload ?: return
@@ -186,7 +197,7 @@ internal object DoorbellCardOverlay {
 
   private fun persist() {
     val ctx = app ?: return
-    OverlayHoldStore.save(ctx, Card.SLOT, hold.held?.let { OverlayHold.Held(it.id, Card.encode(it.payload), it.deadlineMs) })
+    OverlayHoldStore.save(ctx, Card.SLOT, hold.held?.let { OverlayHold.Held(it.id, Card.encode(it.payload), it.endsAtMs) })
   }
 
   private fun removeView() {
