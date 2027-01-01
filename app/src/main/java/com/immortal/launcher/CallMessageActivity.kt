@@ -36,6 +36,7 @@ class CallMessageActivity : ComponentActivity() {
   private var composer: CallMessageComposer? = null
   /** Held in the store until this screen is gone. */
   private var playingId: String? = null
+  private val quiet = CallMessageQuiet { LowerOthers.pausing(applicationContext) }
   private val screen = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
       val interactive = getSystemService(PowerManager::class.java)?.isInteractive
@@ -89,6 +90,7 @@ class CallMessageActivity : ComponentActivity() {
 
   override fun onStart() {
     super.onStart()
+    quiet.pageStarted()
     registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_OFF))
   }
 
@@ -98,6 +100,7 @@ class CallMessageActivity : ComponentActivity() {
   }
 
   override fun onStop() {
+    quiet.pageStopped()
     runCatching { unregisterReceiver(screen) }
     // Privacy: off screen means nothing is kept, camera and mic close now.
     if (!isChangingConfigurations) { composer?.release(); composer = null; finish() }
