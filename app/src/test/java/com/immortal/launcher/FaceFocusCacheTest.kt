@@ -128,6 +128,75 @@ class FaceFocusCacheTest {
     assertEquals("0.2,0.3,0.8", second.entry("a"))
   }
 
+  private val faces = "0.4,0.6,0.9,0.1,0.2,0.8,0.9"
+  private fun icloud(photo: Int, signature: String) =
+      "https://cvws-h2.icloud-content.com/B/${"checksum%032d".format(photo)}/IMG.JPG?o=$signature&e=1798000000"
+  private fun google(photo: Int, size: String) = "https://lh3.googleusercontent.com/pw/${"token%032d".format(photo)}=$size"
+
+  @Test fun `a shared photo keeps its result under every new link, and no link is stored`() {
+    val file = temporary.root.resolve("face_focus.json")
+    val cache = FaceFocusCache(file)
+    assertTrue(cache.record(icloud(1, "first"), faces))
+    assertTrue(cache.record(google(1, "w100"), ""))
+    assertTrue(cache.record("https://photos.test/a.jpg?key=secret", ""))
+    assertEquals(faces, cache.entry(icloud(1, "second")))
+    assertFalse(cache.needsAnalysis(icloud(1, "second")))
+    assertFalse(cache.needsAnalysis(google(1, "w2048-h1200")))
+    assertTrue("another photo", cache.needsAnalysis(icloud(2, "first")))
+    assertFalse(cache.needsAnalysis("https://photos.test/a.jpg?key=secret"))
+    assertTrue(cache.isComplete(listOf(icloud(1, "third"), google(1, "w1"))))
+    cache.persist()
+    val stored = file.readText()
+    for (part in listOf("http", "icloud", "google", "checksum", "token", "first", "secret")) assertFalse(part, part in stored)
+    assertEquals(3, JSONObject(stored).length())
+  }
+
+  @Test fun `an old file of links becomes one entry for each photo when it is tidied`() {
+    val file = temporary.root.resolve("face_focus.json")
+    val old = JSONObject().put("file:///a.jpg", faces)
+    for (i in 1..50) old.put(icloud(7, "s$i"), if (i == 20) faces else "")
+    file.writeText(old.toString())
+    temporary.root.resolve("face_focus.json.123.tmp").writeText(old.toString())
+    FaceFocusStore.tidy(temporary.root)
+    val disk = JSONObject(file.readText())
+    assertEquals(2, disk.length())
+    assertEquals(faces, disk.getString("file:///a.jpg"))
+    assertFalse("http" in file.readText())
+    assertEquals("the best of them", faces, FaceFocusCache(file).entry(icloud(7, "new")))
+    assertEquals(listOf("face_focus.json"), temporary.root.list()!!.toList())
+  }
+
+  @Test fun `tidying leaves a good file alone and makes none`() {
+    val file = temporary.root.resolve("face_focus.json")
+    FaceFocusStore.tidy(temporary.root)
+    assertFalse(file.exists())
+    file.writeText("{ \"file:///a.jpg\" : \"\" }")
+    FaceFocusStore.tidy(temporary.root)
+    assertEquals("{ \"file:///a.jpg\" : \"\" }", file.readText())
+  }
+
+  @Test fun `a file far over the limit or not readable is started anew`() {
+    for ((name, text) in listOf("large" to "{\"${icloud(1, "x")}\":\"${"0".repeat(9 * 1024 * 1024)}\"}", "cut" to "{\"${icloud(1, "x")}")) {
+      val folder = temporary.newFolder(name)
+      folder.resolve("face_focus.json").writeText(text)
+      FaceFocusStore.tidy(folder)
+      assertEquals(name, "{}", folder.resolve("face_focus.json").readText())
+    }
+  }
+
+  @Test fun `the photos used longest ago go first once there are too many`() {
+    val file = temporary.root.resolve("face_focus.json")
+    val cache = FaceFocusCache(file)
+    for (i in 0 until 6_000) cache.record(icloud(i, "a"), faces)
+    assertFalse("photo 0 is used again", cache.needsAnalysis(icloud(0, "b")))
+    cache.record(icloud(6_000, "a"), faces)
+    assertNull(cache.entry(icloud(1, "b")))
+    for (i in listOf(0, 2, 6_000)) assertEquals(faces, cache.entry(icloud(i, "b")))
+    cache.persist()
+    assertEquals(6_000, JSONObject(file.readText()).length())
+    assertTrue("under a megabyte", file.length() < 1_000_000)
+  }
+
   @Test fun `concurrent cache writers preserve updates from both handles`() {
     val file = temporary.root.resolve("face_focus.json")
     val first = FaceFocusCache(file)
