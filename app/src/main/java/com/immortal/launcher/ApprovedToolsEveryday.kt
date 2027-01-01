@@ -675,6 +675,10 @@ internal fun numberFieldReason(min: Int, max: Int): String = "Use $min to $max."
 internal fun EverydayNumberField(
     title: String, value: String, min: Int, max: Int, fallback: Int,
     wrap: Boolean = false, enabled: Boolean = true,
+    /** Numbers up to this one are no error either; [max] is still what the field asks for. */
+    alsoTo: Int = max,
+    /** The field had the focus and lost it. */
+    onLeft: () -> Unit = {},
     /** Replaces the plain step of − (false) and + (true). */
     onStep: ((Boolean) -> Unit)? = null,
     onChange: (String) -> Unit,
@@ -683,10 +687,14 @@ internal fun EverydayNumberField(
     if (onStep != null) onStep(increase)
     else onChange(ApprovedToolsEverydayValidation.stepNumber(value, fallback, min, max, increase = increase, wrap = wrap))
   }
-  val error = if (ApprovedToolsEverydayValidation.number(value, min, max) == null)
+  val error = if (ApprovedToolsEverydayValidation.number(value, min, maxOf(max, alsoTo)) == null)
       numberFieldReason(min, max) else null
   var typing by remember { mutableStateOf(false) }
-  Column(Modifier.fillMaxWidth().onFocusChanged { typing = it.hasFocus }) {
+  Column(Modifier.fillMaxWidth().onFocusChanged {
+    val left = typing && !it.hasFocus
+    typing = it.hasFocus
+    if (left) onLeft()
+  }) {
     ToolsField(title, value, onChange, numeric = true, integer = true, enabled = enabled)
     EverydayFieldError(error, typing)
   }

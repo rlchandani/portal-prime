@@ -41,11 +41,23 @@ private const val DAY = 24
  * draft means the same hour even if the clock setting changes while its sheet is open. Pure.
  */
 internal data class AlarmHourDraft(val text: String, val pm: Boolean? = null) {
-  /** The hour to save, 0–23; null while [text] is unfinished or not on the clock. 12 AM = 0, 12 PM = 12. */
+  /**
+   * The hour to save, 0–23; null while [text] is unfinished or not on the clock. 12 AM = 0, 12 PM = 12. Beside AM and PM
+   * 13 to 23 can only be meant one way.
+   */
   fun hour(): Int? {
     if (pm == null) return ApprovedToolsEverydayValidation.number(text, 0, DAY - 1)
-    return ApprovedToolsEverydayValidation.number(text, 1, HALF_DAY)?.let { inHalf(it, pm) }
+    return ApprovedToolsEverydayValidation.number(text, 1, HALF_DAY)?.let { inHalf(it, pm) } ?: late
   }
+
+  /** 13 to 23 typed beside AM and PM. [pm] stays what it was, so correcting a typo brings the chosen half back. */
+  private val late: Int? get() = if (pm == null) null else ApprovedToolsEverydayValidation.number(text, HALF_DAY + 1, DAY - 1)
+
+  /** The half the chips show: "19" is in the evening whatever was chosen before. */
+  val shownPm: Boolean get() = pm == true || late != null
+
+  /** The field was left: "19" becomes 7 PM. */
+  fun settled(): AlarmHourDraft = late?.let { of(it).shownIn(false) } ?: this
 
   /** The same hour as the household's clock writes it. A text that is no hour is emptied, never read another way. */
   fun shownIn(use24: Boolean): AlarmHourDraft {
@@ -61,7 +73,7 @@ internal data class AlarmHourDraft(val text: String, val pm: Boolean? = null) {
   fun typed(text: String) = copy(text = text)
 
   /** AM or PM tapped; the number stays. A 24-hour draft has no halves. */
-  fun half(pm: Boolean) = if (this.pm == null) this else copy(pm = pm)
+  fun half(pm: Boolean) = if (this.pm == null) this else settled().copy(pm = pm)
 
   /** One hour on or back, round the whole day: 11 AM, 12 PM, 1 PM. Without a valid hour it starts at [fallback]. */
   fun stepped(increase: Boolean, fallback: Int): AlarmHourDraft {
@@ -137,11 +149,11 @@ private fun AlarmHourField(draft: AlarmHourDraft, use24: Boolean, fallback: Int,
     onEdit: ((AlarmHourDraft) -> AlarmHourDraft) -> Unit) {
   val shown = draft.shownIn(use24)
   EverydayNumberField("Hour", shown.text, if (use24) 0 else 1, if (use24) DAY - 1 else HALF_DAY, fallback,
-      enabled = enabled,
+      enabled = enabled, alsoTo = DAY - 1, onLeft = { onEdit { it.settled() } },
       onStep = { increase -> onEdit { it.shownIn(use24).stepped(increase, fallback) } }) { text ->
     onEdit { it.shownIn(use24).typed(text) }
   }
-  if (!use24) HalfDayChips(pm = shown.pm == true, enabled = enabled) { pm -> onEdit { it.shownIn(false).half(pm) } }
+  if (!use24) HalfDayChips(pm = shown.shownPm, enabled = enabled) { pm -> onEdit { it.shownIn(false).half(pm) } }
 }
 
 /** Exact minute offsets remain editable without rounding or a second sheet. */

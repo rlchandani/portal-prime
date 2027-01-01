@@ -48,16 +48,16 @@ class AlarmHourFieldTest {
   }
 
   @Test fun anUnfinishedOrInvalidHourIsNoTime() {
-    for (pm in listOf(false, true)) for (text in listOf("", " ", "0", "00", "13", "19", "7a", "-1", "7 PM", "7.5")) {
+    for (pm in listOf(false, true)) for (text in listOf("", " ", "0", "00", "24", "99", "7a", "-1", "7 PM", "7.5")) {
       assertNull("'$text' pm=$pm", AlarmHourDraft(text, pm).hour())
     }
     for (text in listOf("", "24", "7 PM", "-1")) assertNull(text, AlarmHourDraft(text).hour())
   }
 
   @Test fun anInvalidHourStaysInvalidWhenTheClockSettingChanges() {
-    // "13" must not turn into 13:00, nor "24" into something with AM.
-    assertEquals("", AlarmHourDraft("13", pm = true).shownIn(true).text)
-    assertNull(AlarmHourDraft("13", pm = true).shownIn(true).hour())
+    // "24" must not turn into something with AM, nor "0" into midnight.
+    assertEquals("", AlarmHourDraft("0", pm = true).shownIn(true).text)
+    assertNull(AlarmHourDraft("24", pm = true).shownIn(true).hour())
     assertNull(AlarmHourDraft("24").shownIn(false).hour())
     assertNull(AlarmHourDraft("").shownIn(false).hour())
   }
@@ -73,6 +73,40 @@ class AlarmHourFieldTest {
   @Test fun typingKeepsAmOrPm() {
     assertEquals(AlarmHourDraft("8", pm = true), AlarmHourDraft("7", pm = true).typed("8"))
     assertEquals(AlarmHourDraft("", pm = true), AlarmHourDraft("7", pm = true).typed(""))
+  }
+
+  private fun AlarmHourDraft.type(vararg texts: String) = texts.fold(this) { draft, text -> draft.typed(text) }
+
+  @Test fun anHourFrom13To23BesideAmAndPmIsThatHour() {
+    for (pm in listOf(false, true)) for (hour in 13..23) {
+      val draft = AlarmHourDraft("7", pm).type("", hour.toString().take(1), hour.toString())
+      assertEquals("what was typed stays", hour.toString(), draft.text)
+      assertEquals(hour, draft.hour())
+      assertTrue("the chips say PM", draft.shownPm)
+      assertEquals("left, it reads like every other hour", shown(hour), draft.settled())
+      assertEquals(AlarmHourDraft(hour.toString()), draft.shownIn(true))
+      assertEquals((hour + 1) % 24, draft.stepped(increase = true, fallback = 7).hour())
+      assertEquals("AM tapped", hour - 12, draft.half(pm = false).hour())
+      assertEquals("PM tapped", hour, draft.half(pm = true).hour())
+    }
+    for (draft in listOf(AlarmHourDraft("12", pm = false), AlarmHourDraft("", pm = true), AlarmHourDraft("24", pm = false), AlarmHourDraft("19")))
+      assertEquals(draft, draft.settled())
+    assertFalse(AlarmHourDraft("12", pm = false).shownPm)
+  }
+
+  @Test fun aCorrectedTypoKeepsTheHalfThatWasChosen() {
+    val seven = AlarmHourDraft("7", pm = false)
+    assertEquals("a 1 before the 7 on the way to 10", 10, seven.type("17", "", "1", "10").hour())
+    assertEquals("22 instead of 2", 2, AlarmHourDraft("", pm = false).type("2", "22", "2").hour())
+    assertEquals(AlarmHourDraft("1", pm = false), seven.type("17", "1"))
+  }
+
+  @Test fun theHourFieldTakesLateHoursWithoutAnErrorAndSettlesWhenLeft() {
+    val field = File("src/main/java/com/immortal/launcher/AlarmHourField.kt").readText()
+        .substringAfter("private fun AlarmHourField(").substringBefore("private fun AlarmMinuteField(")
+    assertTrue("alsoTo = DAY - 1" in field)
+    assertTrue("onLeft = { onEdit { it.settled() } }" in field)
+    assertTrue("pm = shown.shownPm" in field)
   }
 
   @Test fun steppingWalksThroughTheWholeDayInBothClocks() {
@@ -290,11 +324,17 @@ class OtherAlarmDraftHalfDayTest {
 
   @Test fun anHourThatIsNotOnTheClockIsNotSaved() {
     val alarm = saved(19)
-    for (text in listOf("", "0", "13", "19")) {
+    for (text in listOf("", "0", "24", "99")) {
       val draft = OtherAlarmDraft.of(alarm).on12().editHour { it.typed(text) }
       assertNull(text, draft.config())
       assertNull(text, draft.changed(alarm))
     }
+  }
+
+  @Test fun nineteenTypedOnATwelveHourClockIsSavedAsSevenInTheEvening() {
+    val draft = OtherAlarmDraft.of(saved(7)).on12().editHour { it.typed("1") }.editHour { it.typed("19") }
+    assertEquals("Save while the field is still in use", saved(19), draft.changed(saved(7)))
+    assertEquals(draft, OtherAlarmDraft.ofParts(draft.parts()))
   }
 
   @Test fun editingTheHourLeavesTheRestAlone() {
