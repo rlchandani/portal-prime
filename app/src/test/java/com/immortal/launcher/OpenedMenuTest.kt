@@ -88,6 +88,13 @@ class OpenedMenuTest {
     }
   }
 
+  @Test fun doneInTheHouseholdListIsShownAfterATap() {
+    val list = body("HouseholdListColumns.kt", "ListSections")
+    assertTrue("val firstDone = ROW * minOf(HouseholdListWindow.rowCount(done.size, cols), 2)" in list)
+    assertTrue("Row(Modifier.startShownWhenOpened(doneOpenings, firstDone).fillMaxWidth()" in list)
+    assertTrue("      if (!doneOpen) doneOpenings++\n      doneOpen = !doneOpen\n" in list)
+  }
+
   /** Only a device can show the scrolling itself; here, that both menus in Music ask for it. */
   @Test fun bothMenusInMusicAreShown() {
     assertTrue("songs", "Column(Modifier.shownWhenOpened().widthIn(min = MENU_MIN_WIDTH.dp)" in body("MusicV3TrackRow.kt", "RowMenu"))
