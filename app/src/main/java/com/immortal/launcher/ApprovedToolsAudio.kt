@@ -446,6 +446,7 @@ internal fun ToolsIntercomContent() {
         IntercomNight.interrupted(was)?.let {
             if (was == IntercomMode.LISTENING || was == IntercomMode.CONNECTING) listenStatus = it else broadcastStatus = it
         }
+        if (was == IntercomMode.LISTENING && !PersonHere.left()) IntercomAsk.endSound.ring(context.applicationContext)
     }
     val policy = rememberToolsAudioSessionPolicy { interrupted() }
     DisposableEffect(pageActive, policy) {
@@ -572,7 +573,7 @@ internal fun ToolsIntercomContent() {
                 if (wasBroadcast) broadcastStatus = why ?: "Broadcast ended. Start again when you're ready."
                 else {
                     listenStatus = why ?: "Connection ended. Check the other Portal and try Listen again."
-                    IntercomLinkAlert.ended(context)
+                    IntercomAsk.endSound.ring(context.applicationContext)
                 }
                 break
             }

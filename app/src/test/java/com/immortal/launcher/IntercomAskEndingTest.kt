@@ -35,9 +35,19 @@ class IntercomAskEndingTest {
 
   @Test fun leavingThePageIsReadButNotHeard() {
     listening()
-    ending.byLeaving()
+    ending.byLeaving(app, person = true)
     assertEquals(Status.Ended(den, IntercomNight.LISTENING_STOPPED), asking.value)
     assertEquals(0, pings)
+  }
+
+  @Test fun aPageThatIsTakenAwayIsHeardToo() {
+    listening()
+    ending.byLeaving(app, person = false)
+    assertEquals(Status.Ended(den, IntercomNight.LISTENING_STOPPED), asking.value)
+    assertEquals(1, pings)
+    asking.value = Status.Connecting(den, sid)
+    ending.byLeaving(app, person = false)
+    assertEquals("nothing was heard yet", 1, pings)
   }
 
   @Test fun stopNeedsNoReasonAndNoSound() {
@@ -73,7 +83,7 @@ class IntercomAskEndingTest {
   @Test fun aFrameOverHomeEndsWhatThePagesInFrontRun() {
     val ended = mutableListOf<String>()
     val page = Any(); val gone = Any()
-    IntercomFrame.watch(page) { ending.byLeaving(); ended += "page" }
+    IntercomFrame.watch(page) { ending.byLeaving(app, person = true); ended += "page" }
     IntercomFrame.watch(gone) { ended += "gone" }
     IntercomFrame.unwatch(gone)
     listening()

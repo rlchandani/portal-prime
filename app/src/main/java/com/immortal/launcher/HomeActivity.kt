@@ -65,8 +65,10 @@ class HomeActivity : ComponentActivity() {
   private val launcherTabReader: () -> ApprovedLauncherTab = { launcherTabState }
 
   /** Media keys drive the YouTube player (it has no MediaSession); see [MusicMediaKeys]. */
-  override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
-      MusicMediaKeys.dispatch(event) || super.dispatchKeyEvent(event)
+  override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+    PersonHere.touched()
+    return MusicMediaKeys.dispatch(event) || super.dispatchKeyEvent(event)
+  }
 
   /** Opens the photo frame as this app's Activity at idle, so "Hey Jarvis" keeps working ([IdleFramePolicy]). */
   private val idleFrame = IdleFrameTimer(this)
@@ -210,6 +212,7 @@ class HomeActivity : ComponentActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
+    if (intent.hasCategory(Intent.CATEGORY_HOME)) PersonHere.touched() // the Home button
     pendingResumeIntent = intent
     consumeLauncherTabIntent(intent)
     consumeWidgetLibraryIntent(intent)
@@ -322,6 +325,7 @@ class HomeActivity : ComponentActivity() {
 
   override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
     touchRenewal.onTouch(ev.actionMasked)
+    PersonHere.touched()
     return super.dispatchTouchEvent(ev)
   }
 

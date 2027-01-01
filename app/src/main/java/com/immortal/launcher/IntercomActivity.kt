@@ -101,9 +101,11 @@ internal fun IntercomContent() {
     status = ""
   }
   fun leave() {
-    val interrupted = IntercomNight.interrupted(mode)
+    val was = mode
     stop(onPurpose = false)
-    interrupted?.let { status = it }
+    IntercomNight.interrupted(was)?.let { status = it }
+    val closed = (context as? Activity)?.isFinishing == true
+    if (was == IntercomMode.LISTENING && !closed && !PersonHere.left()) IntercomAsk.endSound.ring(context.applicationContext)
   }
   DisposableEffect(owner, lan) {
     live = true
@@ -133,7 +135,7 @@ internal fun IntercomContent() {
         listenAgain = !wasBroadcast
         status = why ?: if (wasBroadcast) "Broadcast ended. Start again when you're ready."
         else "Connection ended. Check the other Portal and try Listen again."
-        if (!wasBroadcast) IntercomLinkAlert.ended(context)
+        if (!wasBroadcast) IntercomAsk.endSound.ring(context.applicationContext)
         break
       }
     }

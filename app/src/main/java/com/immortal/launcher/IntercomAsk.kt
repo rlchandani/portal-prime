@@ -62,7 +62,10 @@ internal object IntercomAsk {
   private var listener: Context? = null
   private val loss = IntercomLoss({ delayMs, block -> main.postDelayed(HouseholdBus.contained("listen_loss", block), delayMs) },
       SystemClock::elapsedRealtime) { listener?.let(IntercomLinkAlert::lost) }
-  private val ending = IntercomAskEnding(mutableAsking, loss) { app -> IntercomLinkAlert.ended(app) }
+  /** Says that listening is over; also for the older ways of listening, which share its rules. */
+  val endSound = IntercomEndSound({ delayMs, block -> main.postDelayed(HouseholdBus.contained("listen_end_sound", block), delayMs) },
+      IntercomLinkAlert::ended)
+  private val ending = IntercomAskEnding(mutableAsking, loss, endSound::ring)
   /** The Intercom pages in front; the last one to go ends what it started. */
   val pages = IntercomPages { delayMs, block -> main.postDelayed(HouseholdBus.contained("intercom_page", block), delayMs) }
   private val mutableIncoming = MutableStateFlow<Incoming?>(null)
@@ -107,7 +110,10 @@ internal object IntercomAsk {
   fun cancel(context: Context) = end(context.applicationContext) { ending.byHand() }
 
   /** The page is gone, whatever took it away. Ends it on both Portals, and the row keeps the reason. */
-  fun leave(context: Context) = end(context.applicationContext) { ending.byLeaving() }
+  fun leave(context: Context) {
+    val app = context.applicationContext
+    end(app) { ending.byLeaving(app, person = PersonHere.left()) }
+  }
 
   private fun end(app: Context, close: () -> Unit) {
     val status = mutableAsking.value
@@ -172,6 +178,7 @@ internal object IntercomAsk {
     mutableLink.value = null
     listener = app
     loss.over()
+    endSound.cancel()
     lan.startListening(connecting.peer.host, credentials, onLink = { link ->
       main.post(HouseholdBus.contained("listen_link") {
         if ((mutableAsking.value as? Status.Listening)?.sid != connecting.sid) return@contained
@@ -307,6 +314,8 @@ internal object IntercomAsk {
     val incoming = mutableIncoming.value
     if (incoming != null && incoming.sid == end.sid && incoming.from == signedFrom) mutableIncoming.value = null
     val onAir = mutableOnAir.value
+    // The one that was allowed stopped. The room closes, also for another Portal that had joined: nobody allowed that one.
+    // It is told that the broadcast ended, and hears it.
     if (onAir != null && onAir.sid == end.sid && onAir.to == signedFrom) endOnAir(app)
     val asking = mutableAsking.value
     val peer = IntercomAskBook.peer(asking)

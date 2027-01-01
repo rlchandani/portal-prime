@@ -54,7 +54,10 @@ internal class IntercomWait(
 
   @Synchronized fun sign(peer: String) { signs[peer] = now() }
 
-  /** Who is listening, or has lost the connection and may still come back. */
+  /**
+   * Who is listening, or has lost the connection and may still come back. The microphone of an asked room closes when the
+   * last of them is gone, or at once when the one that was allowed taps Stop ([IntercomAsk]).
+   */
   @get:Synchronized val listeners: Set<String> get() = listeners(now())
 
   private fun listeners(at: Long): Set<String> =
