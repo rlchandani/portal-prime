@@ -19,6 +19,7 @@ internal interface PinnedScreensaverHost {
     val covered: Boolean
     /** For housekeeping that needs a Context while only the curtain is up. */
     val context: Context? get() = null
+    /** Only inside [whenKnown]; otherwise false. */
     fun pinCurrent(): Boolean
     fun release()
     fun showFrame(): Boolean
@@ -70,6 +71,17 @@ internal object PinnedAppScreensaver {
         if (applied) expiredPin = false
         return applied
     }
+
+    enum class PinTap { PINNED, NO_APP, NOT_ANSWERING }
+
+    /** A tap on "Pin": an app that does not answer in time is not pinned, also not later. Main thread. */
+    fun pinTapped(done: (PinTap) -> Unit) {
+        val host = owner ?: return done(PinTap.NO_APP)
+        host.whenKnown(ANSWER_MS) { known ->
+            done(if (!known) PinTap.NOT_ANSWERING else if (owner === host && pinCurrent()) PinTap.PINNED else PinTap.NO_APP)
+        }
+    }
+
     fun status(): JSONObject {
         val result = owner?.status() ?: JSONObject().put("ok", true).put("available", false).put("pinned", false)
         if (expiredPin) result.put("pinned", true).put("lost", true).put("expired", true)

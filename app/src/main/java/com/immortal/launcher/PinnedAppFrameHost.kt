@@ -91,14 +91,13 @@ internal class PinnedAppFrameHost(private val service: AccessibilityService) : P
 
     /** Unguarded observation needs only the current app; pin/reveal guards need all identities. */
     private fun needsAll() = pinned || covered || nativeCover || pendingReveal != null
-    private fun observationWindows(all: Boolean = needsAll()): List<PinAppWindow> =
+    private fun observationWindows(all: Boolean): List<PinAppWindow> =
         if (all) readPinAppWindows(service) else listOfNotNull(readPinAppWindow(service))
 
     override fun pinCurrent(): Boolean {
         if (closed || covered || nativeCover || ImmortalDreamNavigation.hasOwnedSurface()) return false
-        val window = readPinAppWindow(service)
-        if (!eligible(window)) return false
-        val selected = window ?: return false
+        val selected = current(fresh ?: return false) ?: return false
+        if (!eligible(selected)) return false
         if (!policy.pin(PinnedWindowIdentity(selected.packageName, selected.windowId))) return false
         nativeDetachGraceUntil = 0L
         cancelReveal()
@@ -112,10 +111,10 @@ internal class PinnedAppFrameHost(private val service: AccessibilityService) : P
 
     override fun markSessionExpired() {
         if (closed) return
-        policy.expire(identity(readPinAppWindow(service)))
+        policy.expire(null) // the answer below tells it which app is in front
         cancelReveal()
         surface?.let { showLostSession(it) }
-        observeNow()
+        windowsChanged()
     }
 
     override fun release() {
@@ -195,13 +194,6 @@ internal class PinnedAppFrameHost(private val service: AccessibilityService) : P
         if (open) main.postDelayed(late, withinMs)
     }
 
-    /** For a step of a pinned app's frame that can't go on without the answer: it waits for it. */
-    private fun observeNow() {
-        if (closed) return
-        newest++
-        observed(observationWindows())
-    }
-
     private fun observed(windows: List<PinAppWindow>) {
         val foreground = current(windows)
         // These are actual TYPE_APPLICATION roots. Native TYPE_SYSTEM Dreams and our
@@ -251,22 +243,24 @@ internal class PinnedAppFrameHost(private val service: AccessibilityService) : P
         windowsChanged()
     }
 
+    /** Covers at once: covering is always safe, and if the answer says that another app is in front, it goes again. */
     override fun showFrame(): Boolean {
         if (closed || !pinned) return false
-        observeNow()
+        if (fresh == null) withWindows {} // the answer itself is what counts
         if (!pinned) return false
         val cfg = ScreensaverConfig.load(service)
-        var selection = policy.select(SleepScheduler.isOvernightNow(service), cfg.overnightNightClock)
+        val selection = policy.select(SleepScheduler.isOvernightNow(service), cfg.overnightNightClock)
         if (selection == null) {
             // A dark-window transition may remove a valid cover, but may not expose a lost app.
-            if (!covered) return false
-            if (policy.reveal(identities(readPinAppWindows(service)), SystemClock.uptimeMillis(), 0L) ==
-                PinnedRevealDecision.REVEAL) {
-                removeSurface()
-                return false
+            val cover = surface ?: return false
+            var shown = true // until the answer comes
+            withWindows { windows ->
+                if (closed || surface !== cover || !pinned) return@withWindows
+                shown = policy.reveal(identities(windows), SystemClock.uptimeMillis(), 0L) != PinnedRevealDecision.REVEAL
+                if (!shown) removeSurface()
+                else if (policy.lost) shown = showFrame() // its selection is the lost barrier now
             }
-            selection = policy.select(SleepScheduler.isOvernightNow(service), cfg.overnightNightClock)
-                ?: return false
+            return shown
         }
         val old = surface
         // Select day/night before reuse. A closed renderer behind a lost panel is never restarted.
@@ -386,23 +380,24 @@ internal class PinnedAppFrameHost(private val service: AccessibilityService) : P
         cover.nightTick?.let { main.removeCallbacks(it) }
         cover.nightTick = null
         if (cover.mode != PinnedCoverMode.NIGHT || surface !== cover || closed) return
-        val tick = Runnable {
-            if (surface !== cover || closed) return@Runnable
-            observeNow()
-            if (surface !== cover || !pinned) return@Runnable
-            if (!SleepScheduler.isOvernightNow(service)) {
-                val decision = policy.reveal(identities(readPinAppWindows(service)), SystemClock.uptimeMillis(), 0L)
-                if (decision == PinnedRevealDecision.REVEAL) {
-                    removeSurface() // normal morning return keeps the valid pin
-                    QuickBar.setPinState(false, pinned, nativeCover)
-                } else {
-                    // Morning is not permission to uncover a replacement or an expired session.
-                    cover.mode = PinnedCoverMode.DAY
-                    showLostSession(cover)
-                    reconcilePower(cover)
-                    cover.nightTick = null
+        val tick = object : Runnable {
+            override fun run() {
+                if (surface !== cover || closed) return
+                withWindows { windows ->
+                    if (surface !== cover || closed || !pinned || cover.nightTick !== this) return@withWindows
+                    if (SleepScheduler.isOvernightNow(service)) scheduleNightTick(cover)
+                    else if (policy.reveal(identities(windows), SystemClock.uptimeMillis(), 0L) == PinnedRevealDecision.REVEAL) {
+                        removeSurface() // normal morning return keeps the valid pin
+                        QuickBar.setPinState(false, pinned, nativeCover)
+                    } else {
+                        // Morning is not permission to uncover a replacement or an expired session.
+                        cover.mode = PinnedCoverMode.DAY
+                        showLostSession(cover)
+                        reconcilePower(cover)
+                        cover.nightTick = null
+                    }
                 }
-            } else scheduleNightTick(cover)
+            }
         }
         cover.nightTick = tick
         main.postDelayed(tick, 60_000L)
@@ -422,16 +417,25 @@ internal class PinnedAppFrameHost(private val service: AccessibilityService) : P
         override fun run() { attemptReveal(this) }
     }
 
+    private fun stillWanted(request: PendingReveal): Boolean {
+        if (!closed && pendingReveal === request && surface === request.cover &&
+            surface?.generation == request.cover.generation && policy.revision == request.revision) return true
+        if (pendingReveal === request) cancelReveal()
+        return false
+    }
+
+    /** True also while the answer is still to come: the curtain stays until the app below is known to be the pinned one. */
     private fun attemptReveal(request: PendingReveal): Boolean {
-        if (closed || pendingReveal !== request || surface !== request.cover ||
-            surface?.generation != request.cover.generation || policy.revision != request.revision) {
-            if (pendingReveal === request) cancelReveal()
-            return false
-        }
-        observeNow()
-        if (pendingReveal !== request || surface !== request.cover) return false
+        if (!stillWanted(request)) return false
+        var admitted = true
+        withWindows { admitted = decideReveal(request, it) }
+        return admitted
+    }
+
+    private fun decideReveal(request: PendingReveal, windows: List<PinAppWindow>): Boolean {
+        if (!stillWanted(request)) return false
         val now = SystemClock.uptimeMillis()
-        return when (policy.reveal(identities(readPinAppWindows(service)), now, request.untilMs, request.revision)) {
+        return when (policy.reveal(identities(windows), now, request.untilMs, request.revision)) {
             PinnedRevealDecision.WAIT -> {
                 main.removeCallbacks(request)
                 main.postDelayed(request, minOf(50L, request.untilMs - now))
@@ -444,7 +448,7 @@ internal class PinnedAppFrameHost(private val service: AccessibilityService) : P
                 SleepScheduler.onReturnedToApp(service)
                 removeSurface()
                 dismissedCount++
-                observeNow()
+                windowsChanged()
                 true
             }
             PinnedRevealDecision.LOST -> {

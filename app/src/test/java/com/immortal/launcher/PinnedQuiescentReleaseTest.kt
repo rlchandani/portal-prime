@@ -273,6 +273,58 @@ class PinnedQuiescentReleaseTest {
     f.questions.clear()
   }
 
+  private fun tapPin(): MutableList<PinnedAppScreensaver.PinTap> =
+      mutableListOf<PinnedAppScreensaver.PinTap>().also { heard -> PinnedAppScreensaver.pinTapped { heard += it } }
+
+  @Test fun aTapOnPinPinsTheAppThatAnswers() = withHost { f ->
+    f.atOnce = false
+    Mockito.mockStatic(android.widget.Toast::class.java, Mockito.RETURNS_MOCKS).use {
+      val heard = tapPin()
+      f.assertObservations(0)
+      assertTrue(heard.isEmpty())
+      f.questions.removeFirst().run()
+      f.answers.removeFirst().run()
+      assertEquals(listOf(PinnedAppScreensaver.PinTap.PINNED), heard)
+      assertEquals(PinnedWindowIdentity(f.foregroundPackage, 41), f.policy.target)
+    }
+  }
+
+  @Test fun anAppThatHangsIsNotPinnedAlsoNotLater() = withHost { f ->
+    f.atOnce = false
+    val heard = tapPin()
+    f.runScheduled(PinnedAppScreensaver.ANSWER_MS)
+    assertEquals(listOf(PinnedAppScreensaver.PinTap.NOT_ANSWERING), heard)
+    f.questions.removeFirst().run()
+    f.answers.removeFirst().run()
+    assertFalse(f.host.pinned)
+    assertEquals(1, heard.size)
+  }
+
+  /** The pinned app hangs under the photos: a tap leaves them up until it is known what is below. */
+  @Test fun theCurtainStaysUntilTheAppBelowHasAnswered() = withHost { f ->
+    assertTrue(f.policy.pin(PinnedWindowIdentity(f.foregroundPackage, 99))) // not readable yet, as after a dream
+    val cover = f.cover()
+    f.setHostField("surface", cover.value)
+    f.setHostField("nativeDetachGraceUntil", 900L)
+    f.foregroundPackage = "com.android.systemui"
+    f.atOnce = false
+    assertTrue(f.host.revealCover())
+    f.assertObservations(0)
+    assertTrue(f.host.covered)
+    assertTrue("a second tap asks nothing more", f.host.revealCover())
+    assertEquals(1, f.questions.size)
+    f.questions.removeFirst().run()
+    f.answers.removeFirst().run()
+    assertTrue("still unknown, so it stays", f.host.covered)
+    f.runScheduled(50L)
+    assertEquals("each attempt looks afresh", 1, f.questions.size)
+    f.questions.removeFirst().run()
+    f.host.release()
+    f.answers.removeFirst().run()
+    assertFalse(f.host.covered)
+    assertNull("nothing is left of the reveal", f.hostField("pendingReveal"))
+  }
+
   @Test fun unpinningShowsAtOnceAndAClosedHostTakesNoAnswer() = withHost { f ->
     assertTrue(f.policy.pin(PinnedWindowIdentity(f.foregroundPackage, 41)))
     f.host.windowsChanged()
