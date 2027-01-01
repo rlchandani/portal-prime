@@ -96,7 +96,15 @@ internal object IntercomOnAirOverlay {
   }
 
   private fun build(ctx: Context, onAir: IntercomAsk.OnAir): View {
-    val pill = LinearLayout(ctx).apply {
+    val metrics = ctx.resources.displayMetrics
+    val words = OnAirBanner.words(onAir.listening, metrics.widthPixels / metrics.density, ctx.resources.configuration.fontScale)
+    val pill = object : LinearLayout(ctx) {
+      /** Turned, or another text size: the words have another width to fit in. */
+      override fun onConfigurationChanged(newConfig: android.content.res.Configuration?) {
+        super.onConfigurationChanged(newConfig)
+        main.post { if (view === this) shown?.let(::show) }
+      }
+    }.apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
       minimumHeight = dp(ctx, 84f)
@@ -105,7 +113,7 @@ internal object IntercomOnAirOverlay {
         cornerRadius = dp(ctx, 42f).toFloat(); setColor(PANEL); setStroke(dp(ctx, 1.5f), 0x8CFF747D.toInt())
       }
       elevation = dp(ctx, 18f).toFloat()
-      contentDescription = "${onAir.says} listening to this room"
+      contentDescription = words.who + words.rest
     }
     pill.addView(View(ctx).apply {
       background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(RED) }
@@ -114,20 +122,23 @@ internal object IntercomOnAirOverlay {
         LinearLayout.LayoutParams(dp(ctx, 28f), dp(ctx, 28f)).apply { marginEnd = dp(ctx, 16f) })
     pill.addView(TextView(ctx).apply {
       text = android.text.SpannableStringBuilder().apply {
-        append(IntercomAskBook.andList(onAir.listening), android.text.style.StyleSpan(Typeface.BOLD), 0)
-        append("${onAir.says.removePrefix(IntercomAskBook.andList(onAir.listening))} listening to this room")
+        append(words.who, android.text.style.StyleSpan(Typeface.BOLD), 0)
+        append(words.rest)
       }
-      setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 25f)
+      setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, words.sp)
+      // Never so wide that Stop has no room beside it.
+      maxWidth = dp(ctx, words.maxWidthDp); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
     })
     val time = TextView(ctx).apply {
-      setTextColor(MUTED); setTextSize(TypedValue.COMPLEX_UNIT_SP, 25f)
-      fontFeatureSettings = "tnum"
+      setTextColor(MUTED); setTextSize(TypedValue.COMPLEX_UNIT_SP, OnAirBanner.TIME_SP)
+      fontFeatureSettings = "tnum"; isSingleLine = true
     }
     elapsed = time
     pill.addView(time, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         .apply { marginStart = dp(ctx, 18f); marginEnd = dp(ctx, 18f) })
     pill.addView(TextView(ctx).apply {
-      text = "Stop"; setTextColor(INK); setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f); typeface = Typeface.DEFAULT_BOLD
+      text = "Stop"; setTextColor(INK); setTextSize(TypedValue.COMPLEX_UNIT_SP, OnAirBanner.STOP_SP); typeface = Typeface.DEFAULT_BOLD
+      isSingleLine = true
       gravity = Gravity.CENTER
       minHeight = dp(ctx, 58f); minWidth = dp(ctx, 110f)
       setPadding(dp(ctx, 28f), 0, dp(ctx, 28f), 0)

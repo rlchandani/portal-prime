@@ -66,13 +66,19 @@ class IntercomAskBookTest {
   /** The engine needs a running Android; that both sides look at the limit is read from the source. */
   @Test fun theBannerNamesWhoIsReallyListening() {
     val names = mapOf("hall-id" to "Hall", "attic-id" to "Attic")
-    fun says(vararg ids: String) = IntercomAsk.OnAir("a1b2c3d4e5f60718", "living-id", "Living Area", t0,
-        IntercomAskBook.listening(ids.toSet(), "living-id", "Living Area", names::get)).says
-    assertEquals("about to connect", "Living Area is", says())
-    assertEquals("Living Area is", says("living-id"))
-    assertEquals("Living Area and Hall are", says("hall-id", "living-id"))
-    assertEquals("the one that asked has gone", "Hall is", says("hall-id"))
-    assertEquals("Living Area, Attic and Another Portal are", says("attic-id", "living-id", "new-id"))
+    fun who(vararg ids: String) = IntercomAskBook.listening(ids.toSet(), "living-id", "Living Area", names::get)
+    assertEquals("about to connect", listOf("Living Area"), who())
+    assertEquals(listOf("Living Area"), who("living-id"))
+    assertEquals(listOf("Living Area", "Hall"), who("hall-id", "living-id"))
+    assertEquals("the one that asked has gone", listOf("Hall"), who("hall-id"))
+    assertEquals(listOf("Living Area", "Attic", "Another Portal"), who("attic-id", "living-id", "new-id"))
+  }
+
+  @Test fun aNameFromTheNetworkIsCleaned() {
+    fun who(name: String) = IntercomAskBook.listening(setOf("x-id"), "living-id", "Living Area") { name }
+    assertEquals(listOf("Den two"), who("Den\n\u202E two"))
+    assertEquals(listOf("Another Portal"), who("\u0000 "))
+    assertEquals(DinnerWire.MAX_NAME, who("x".repeat(500)).single().length)
   }
 
   @Test fun theRoomThatAllowedItKeepsTheLimitToo() {

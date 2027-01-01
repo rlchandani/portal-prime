@@ -40,10 +40,9 @@ internal object IntercomAsk {
   data class Incoming(val sid: String, val from: String, val fromName: String, val deadlineMs: Long)
 
   /** This room is broadcasting to [to] after an Allow. */
-  data class OnAir(val sid: String, val to: String, val toName: String, val sinceMs: Long, val listening: List<String> = listOf(toName)) {
-    /** Who is really listening: another Portal of the household can have joined, or stayed when the first one went. */
-    val says: String get() = IntercomAskBook.andList(listening) + if (listening.size > 1) " are" else " is"
-  }
+  data class OnAir(val sid: String, val to: String, val toName: String, val sinceMs: Long,
+      /** Who is really listening: another Portal of the household can have joined, or stayed when the first one went. */
+      val listening: List<String> = listOf(toName))
 
   /** Shows the asked room's dialog and the on-air banner; installed by the UI layer. */
   interface Presenter {
