@@ -133,12 +133,10 @@ internal fun ToolsNotesContent() {
     }
     val policy = rememberToolsAudioSessionPolicy { stopAudio() }
     fun recordsOrWillRecord() = recording || recorderStarting || permissionRequest != null
-    MicEndsUnseen(recordsOrWillRecord()) {
-        if (recordsOrWillRecord()) {
-            policy.invalidate()
-            stopAudio()
-            endedByScreen = true
-        }
+    MicEndsUnseen({ recordsOrWillRecord() }) {
+        policy.invalidate()
+        stopAudio()
+        endedByScreen = true
     }
     DisposableEffect(audio) {
         onDispose { audio.release() }
@@ -473,7 +471,7 @@ internal fun ToolsIntercomContent() {
         }
         onDispose { IntercomFrame.unwatch(page) }
     }
-    MicEndsUnseen(mode == IntercomMode.BROADCAST || mode == IntercomMode.STARTING_BROADCAST || permissionRequest != null) {
+    MicEndsUnseen({ mode == IntercomMode.BROADCAST || mode == IntercomMode.STARTING_BROADCAST || permissionRequest != null }) {
         policy.invalidate()
         interrupted()
     }

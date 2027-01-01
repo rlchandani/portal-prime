@@ -21,7 +21,8 @@ class MicScreenOffTest {
   private val context = Mockito.mock(Context::class.java)
   private val receivers = mutableListOf<BroadcastReceiver>()
   private var ended = 0
-  private val mic = MicScreenOff(context) { ended++ }
+  private var inUse = true
+  private val mic = MicScreenOff(context, { inUse }) { ended++ }
 
   init {
     Mockito.doAnswer { receivers += it.getArgument<BroadcastReceiver>(0); null }.`when`(context)
@@ -46,7 +47,21 @@ class MicScreenOffTest {
     assertEquals(0, ended)
   }
 
-  @Test fun itListensOnceAndOnlyWhileTheMicrophoneIsInUse() {
+  /** The page composes a frame after the tap; the screen can go off before that. */
+  @Test fun aMicrophoneOpenedJustNowCountsAndAClosedOneDoesNot() {
+    inUse = false
+    mic.start()
+    send(Intent.ACTION_SCREEN_OFF)
+    mic.left()
+    assertEquals(0, ended)
+    inUse = true
+    send(Intent.ACTION_SCREEN_OFF)
+    assertEquals(1, ended)
+    mic.left()
+    assertEquals(2, ended)
+  }
+
+  @Test fun itListensOnceAndOnlyWhileThePageIsThere() {
     assertTrue(receivers.isEmpty())
     mic.start(); mic.start()
     val only = receivers.single()

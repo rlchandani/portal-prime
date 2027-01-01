@@ -21,15 +21,19 @@ import androidx.lifecycle.LifecycleEventObserver
 
 /**
  * Tells a page that holds the microphone that the screen went off. The page stopping isn't enough: a doorbell, a timer or
- * an announcement can light the screen again before Android stops the page, and then it never does. Main thread only.
+ * an announcement can light the screen again before Android stops the page, and then it never does. It listens as long as the
+ * page is there and asks [inUse] when the message comes, so that a microphone opened a moment ago counts. Main thread only.
  */
-internal class MicScreenOff(private val context: Context, private val end: () -> Unit) {
+internal class MicScreenOff(private val context: Context, private val inUse: () -> Boolean, private val end: () -> Unit) {
   private var watching = false
   private val receiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-      if (watching && CallScreenOff.endsMicrophone(intent.action)) end()
+      if (watching && CallScreenOff.endsMicrophone(intent.action)) left()
     }
   }
+
+  /** The screen went off, or the page is no longer on it. */
+  fun left() { if (inUse()) end() }
 
   fun start() {
     if (watching) return
@@ -45,21 +49,20 @@ internal class MicScreenOff(private val context: Context, private val end: () ->
 }
 
 /**
- * While the microphone is [inUse], [onEnd] runs when the screen goes off and when the page is no longer on screen. Both can
- * happen for the same press of the power key, so [onEnd] must bear being called twice.
+ * If the microphone is [inUse] when the screen goes off or the page is no longer on screen, [onEnd] runs. [inUse] has to read
+ * the page's state itself: a value from the last composition doesn't know of a tap in this frame.
  */
 @Composable
-internal fun MicEndsUnseen(inUse: Boolean, onEnd: () -> Unit) {
+internal fun MicEndsUnseen(inUse: () -> Boolean, onEnd: () -> Unit) {
   val context = LocalContext.current
   val owner = LocalLifecycleOwner.current
+  val used by rememberUpdatedState(inUse)
   val end by rememberUpdatedState(onEnd)
-  DisposableEffect(context, owner, inUse) {
-    if (!inUse) return@DisposableEffect onDispose { }
-    val screen = MicScreenOff(context) { end() }
-    val page = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) end() }
+  DisposableEffect(context, owner) {
+    val screen = MicScreenOff(context, { used() }) { end() }
+    val page = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) screen.left() }
     screen.start()
     owner.lifecycle.addObserver(page)
-    if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) end()
     onDispose {
       screen.stop()
       owner.lifecycle.removeObserver(page)
