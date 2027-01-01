@@ -49,10 +49,15 @@ internal object BriefingSpeech {
     if (today.isNullOrEmpty()) return if (p.eventsUnavailable) BriefingCopy.CALENDAR_UNREAD_SPOKEN else "Nothing on your calendar today."
     val first = today.first()
     val name = if (first.private && p.hidePrivate) "something private" else first.title
-    val firstText = if (first.allDay) name
-        else "$name at ${BriefingCopy.clock(first.startMillis, inputs.zone, inputs.locale, inputs.use24Hour)}"
+    val firstText = spokenEvent(name, first.startMillis, first.endMillis, first.allDay, inputs)
     val count = if (today.size == 1) "One thing on your calendar today" else "${today.size} things on your calendar today"
     return "$count, starting with $firstText."
+  }
+
+  private fun spokenEvent(name: String, startMs: Long, endMs: Long, allDay: Boolean, inputs: BriefingInputs): String = when {
+    allDay -> name
+    BriefingBuilder.begunEarlier(startMs, allDay, inputs) -> "$name, which goes on ${BriefingBuilder.until(endMs, inputs)}"
+    else -> "$name at ${BriefingCopy.clock(startMs, inputs.zone, inputs.locale, inputs.use24Hour)}"
   }
 
   private fun reminders(items: List<String>): String {
@@ -76,8 +81,7 @@ internal object BriefingSpeech {
     val first = today.first()
     // Worded as in the personal summary.
     val name = if (first.title == WhosThereContent.PRIVATE_LABEL) "something private" else first.title
-    val firstText = if (first.allDay) name
-        else "$name at ${BriefingCopy.clock(first.startMillis, inputs.zone, inputs.locale, inputs.use24Hour)}"
+    val firstText = spokenEvent(name, first.startMillis, first.endMillis, first.allDay, inputs)
     val count = if (today.size == 1) "One thing on the calendar today" else "${today.size} things on the calendar today"
     return "$count, starting with $firstText."
   }

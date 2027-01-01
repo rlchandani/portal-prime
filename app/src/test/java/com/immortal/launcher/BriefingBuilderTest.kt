@@ -277,4 +277,22 @@ class BriefingBuilderTest {
     assertEquals("12:00 PM", BriefingCopy.clockOfMinute(12 * 60, use24Hour = false))
     assertEquals("12:15 AM", BriefingCopy.clockOfMinute(15, use24Hour = false))
   }
+
+  @Test fun whatBeganYesterdayIsNotReadAsTonight() {
+    val b = BriefingBuilder.build(inputs(events = BriefingPart.Ready(listOf(
+        event(-2.0, "Visit", lengthHours = 13), event(9.0, "Dentist")))))
+    assertEquals(listOf("Now  Visit · until 11:00", "9:00  Dentist"), b.section(BriefingSectionKind.CALENDAR)!!.lines)
+    val spoken = b.spoken!!
+    assertTrue(spoken, "2 things on the calendar today, starting with Visit, which goes on until 11:00." in spoken)
+    assertFalse(spoken, "22:00" in spoken)
+  }
+
+  @Test fun theEndOfWhatBeganYesterdayHasItsDay() {
+    fun line(hours: Long) = BriefingBuilder.build(inputs(events = BriefingPart.Ready(listOf(
+        event(-2.0, "Private: visit", lengthHours = hours))))).section(BriefingSectionKind.CALENDAR)!!.lines.single()
+    assertEquals("Now  Private · until 0:00", line(26))
+    assertEquals("Now  Private · until tomorrow, 9:00", line(35))
+    assertEquals("Now  Private · until Fri 9:00", line(83))
+    assertEquals("Now  Private · until Nov 25, 9:00", line(203))
+  }
 }
