@@ -82,6 +82,12 @@ class DoorbellGateTest {
     assertFalse(DinnerQuiet.isQuiet(chime.copy(quietHoursOn = false), at(23), zone))
   }
 
+  @Test fun theCameraViewIsNotOfferedDuringACall() {
+    assertFalse("it would hang up", DoorbellRing.offersCamera("camera.front_door", inCall = true))
+    assertTrue(DoorbellRing.offersCamera("camera.front_door", inCall = false))
+    assertFalse(DoorbellRing.offersCamera("", inCall = false))
+  }
+
   @Test fun titles() {
     assertEquals("Someone’s at the door", DoorbellRing.title(alert("aaaaaaaa1")))
     assertEquals("Motion at Front door", DoorbellRing.title(alert("aaaaaaaa1", DoorbellKind.MOTION)))

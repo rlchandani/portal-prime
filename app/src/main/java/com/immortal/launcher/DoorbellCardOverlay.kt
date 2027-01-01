@@ -192,6 +192,8 @@ internal object DoorbellCardOverlay {
     YouTubeMusicEngine.setCovered(MusicCover.DOORBELL, false)
   }
 
+  private fun offersCamera(card: Card): Boolean = DoorbellRing.offersCamera(card.camera, inCall = CallNow.call != null)
+
   private fun openCamera(ctx: Context, camera: String, title: String) {
     hide()
     runCatching { ctx.startActivity(haCameraIntent(ctx, camera, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -255,9 +257,13 @@ internal object DoorbellCardOverlay {
       }, LinearLayout.LayoutParams(px(30), px(30)).apply { rightMargin = px(14) })
       addView(TextView(ctx).apply { text = card.status; setTextColor(DinnerCardOverlay.SECONDARY); textSize = STATUS_SP; maxLines = 2 })
     }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-    if (card.camera.isNotBlank()) {
-      addView(button(ctx, "Open camera", solid = false, px) { openCamera(ctx, card.camera, DoorbellEntities.prettyName(card.camera)) },
-          LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(BUTTON_HEIGHT_DP)).apply { rightMargin = px(20) })
+    if (offersCamera(card)) {
+      val open = button(ctx, "Open camera", solid = false, px) {}
+      // Asked again: a call can have begun since the card was drawn. Then the button goes and the card stays.
+      open.setOnClickListener {
+        if (offersCamera(card)) openCamera(ctx, card.camera, DoorbellEntities.prettyName(card.camera)) else open.visibility = View.GONE
+      }
+      addView(open, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(BUTTON_HEIGHT_DP)).apply { rightMargin = px(20) })
     }
     addView(button(ctx, "Dismiss", solid = true, px) { hide() },
         LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(BUTTON_HEIGHT_DP)))
