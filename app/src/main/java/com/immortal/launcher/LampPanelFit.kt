@@ -35,9 +35,11 @@ internal data class LampPanelFit(
     private const val SLIDER_GAP = 12f
 
     val ROOMY = LampPanelFit(padding = 32, gap = 24, inner = 12, sliderInTwoRows = false)
-    val TIGHT = LampPanelFit(padding = 20, gap = 12, inner = 8, sliderInTwoRows = true)
+    /** Leaves about 19 dp on the small Portal held sideways with text at 1.3, for a font that is a little higher than ours. */
+    val TIGHT = LampPanelFit(padding = 16, gap = 10, inner = 4, sliderInTwoRows = true)
 
-    /** Roomy wherever all of it fits into [availableDp]. */
-    fun of(availableDp: Float, fontScale: Float): LampPanelFit = if (ROOMY.heightDp(fontScale) <= availableDp) ROOMY else TIGHT
+    /** Roomy wherever all of it fits into [availableDp], and always without "Off in" ([offIn] null): that panel stays as it was. */
+    fun of(offIn: Int?, availableDp: Float, fontScale: Float): LampPanelFit =
+        if (offIn == null || ROOMY.heightDp(fontScale) <= availableDp) ROOMY else TIGHT
   }
 }

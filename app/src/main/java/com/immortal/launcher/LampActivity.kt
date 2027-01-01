@@ -288,8 +288,7 @@ private fun LampPreview(
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(toolsLampColor(state))) {
                 if (controls) {
                     val room = (maxHeight - 64.dp).coerceAtLeast(68.dp)
-                    // Without "Off in" the panel stays as it was.
-                    val fit = if (offIn == null) LampPanelFit.ROOMY else LampPanelFit.of(room.value, LocalDensity.current.fontScale)
+                    val fit = LampPanelFit.of(offIn, room.value, LocalDensity.current.fontScale)
                     Surface(color = palette.surface, shape = RoundedCornerShape(24.dp),
                         border = BorderStroke(1.dp, palette.divider),
                         modifier = Modifier.align(Alignment.BottomEnd).padding(horizontal = 40.dp, vertical = 32.dp)

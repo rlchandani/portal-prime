@@ -17,9 +17,9 @@ class LampPanelFitTest {
   @Test fun sidewaysOnTheSmallPortalAllOfItIsInSight() {
     listOf(1f, 1.15f, 1.3f).forEach { font ->
       val room = room(740, font)
-      val fit = LampPanelFit.of(room, font)
+      val fit = LampPanelFit.of(15, room, font)
       assertEquals("at $font", LampPanelFit.TIGHT, fit)
-      assertTrue("at $font: ${fit.heightDp(font)} in $room", fit.heightDp(font) <= room)
+      assertTrue("at $font: ${fit.heightDp(font)} in $room, with some to spare", fit.heightDp(font) + 16f <= room)
     }
   }
 
@@ -28,10 +28,14 @@ class LampPanelFitTest {
     assertTrue(LampPanelFit.ROOMY.heightDp(1f) > room(740, 1f))
   }
 
+  @Test fun withoutOffInThePanelStaysAsItWasEverywhere() {
+    listOf(1f, 1.15f, 1.3f).forEach { assertEquals(LampPanelFit.ROOMY, LampPanelFit.of(null, room(740, it), it)) }
+  }
+
   @Test fun whereItFitsThePanelStaysRoomy() {
     listOf(1f, 1.3f).forEach { font ->
-      assertEquals("large Portal", LampPanelFit.ROOMY, LampPanelFit.of(room(1200, font), font))
-      assertEquals("small Portal upright", LampPanelFit.ROOMY, LampPanelFit.of(room(1220, font), font))
+      assertEquals("large Portal", LampPanelFit.ROOMY, LampPanelFit.of(15, room(1200, font), font))
+      assertEquals("small Portal upright", LampPanelFit.ROOMY, LampPanelFit.of(15, room(1220, font), font))
     }
   }
 }
