@@ -35,7 +35,11 @@ internal object BroughtBack {
     val back = back(saved.reminders, here.reminders, { it.deleted }, { it.seq }) {
       it.copy(deleted = false, seq = it.seq + 1, by = by, doneMs = if (it.done) it.doneMs else 0L)
       // Nobody deleted one that was done long ago: it was cleared away, and would be again.
-    }.filterValues { !it.done || nowMs - it.doneMs <= ReminderLimits.DONE_KEEP_MS }
+    }.filterValues { !it.done || nowMs - it.doneMs <= ReminderLimits.DONE_KEEP_MS }.mapValues { (id, r) ->
+      // Whoever deleted it may not have known that it was private by then.
+      val old = saved.reminders.getValue(id)
+      if (old.private && !r.private) r.copy(private = true, person = old.person, personName = old.personName) else r
+    }
     val own = kept(saved.reminders, here.reminders, by, { it.deleted }, { it.seq }, { it.by })
     return Result(ReminderState(saved.reminders + own + back), back.size)
   }

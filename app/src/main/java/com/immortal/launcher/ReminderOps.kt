@@ -33,7 +33,7 @@ internal object ReminderOps {
     val old = s.reminders[id]?.takeUnless { it.deleted } ?: return ReminderResult.Refused("unknown_reminder")
     val clean = validate(draft, nowMs, old.dueMs) ?: return ReminderResult.Refused("invalid_reminder")
     val next = old.copy(title = clean.title, person = clean.person, personName = clean.personName, dueMs = clean.dueMs,
-        private = clean.private, seq = nextSeq(old.seq, baseSeq), by = by)
+        private = clean.private, seq = nextSeq(old.seq, baseSeq, if (clean.private && !old.private) PRIVATE_STEP else 1L), by = by)
     return ReminderResult.Ok(s.copy(reminders = s.reminders + (id to next)), next)
   }
 
@@ -75,25 +75,31 @@ internal object ReminderOps {
     return ReminderResult.Ok(s.copy(reminders = s.reminders + (id to next)), next)
   }
 
-  /**
-   * "Done" here and "In 10 min" in another room can be tapped before the two Portals have exchanged. Done goes one
-   * version further than [later] and an edit do, so it wins on every Portal, and by the merge rule older ones have too.
-   * [delete] goes as far: of the two, the deletion wins.
+  /*
+   * How many versions a change goes on. Two Portals can change one reminder before they have exchanged, and the higher
+   * version then wins whole, by the merge rule older Portals have too. [later], another edit and the undo of Done go
+   * one. The others win over those: Done; further, a deletion; and furthest, making it private, as the other copy is
+   * still public. The gaps are wide because several changes may follow each other on one side: Done, its undo, a
+   * deletion and bringing that back ([BroughtBack]) together never reach the version of a copy made private. Showing
+   * it to everybody again is an edit of the private copy, so it starts from there and needs no step of its own.
+   * Not for a change made on a Portal with an older version, which always goes one: that ends with its update.
    */
-  private const val FINAL_STEP = 1L
+  private const val DONE_STEP = 2L
+  private const val DELETE_STEP = 1_000L
+  private const val PRIVATE_STEP = 1_000_000L
 
   fun setDone(s: ReminderState, id: String, done: Boolean, by: String, nowMs: Long, baseSeq: Long = 0L): ReminderResult {
     val old = s.reminders[id]?.takeUnless { it.deleted } ?: return ReminderResult.Refused("unknown_reminder")
     if (old.done == done) return ReminderResult.Ok(s, old)
     val next = old.copy(done = done, doneMs = if (done) nowMs else 0L,
-        seq = nextSeq(old.seq, baseSeq) + if (done) FINAL_STEP else 0L, by = by)
+        seq = nextSeq(old.seq, baseSeq, if (done) DONE_STEP else 1L), by = by)
     return ReminderResult.Ok(s.copy(reminders = s.reminders + (id to next)), next)
   }
 
   /** Tombstones it; [Reminder.doneMs] then records when, so the tombstone outlives stale copies. */
   fun delete(s: ReminderState, id: String, by: String, nowMs: Long, baseSeq: Long = 0L): ReminderResult {
     val old = s.reminders[id]?.takeUnless { it.deleted } ?: return ReminderResult.Refused("unknown_reminder")
-    val next = old.copy(deleted = true, doneMs = nowMs, seq = nextSeq(old.seq, baseSeq) + FINAL_STEP, by = by)
+    val next = old.copy(deleted = true, doneMs = nowMs, seq = nextSeq(old.seq, baseSeq, DELETE_STEP), by = by)
     return ReminderResult.Ok(s.copy(reminders = s.reminders + (id to next)), next)
   }
 
@@ -123,5 +129,5 @@ internal object ReminderOps {
     return ReminderDraft(title, d.person, name, due, d.private && d.person != null)
   }
 
-  private fun nextSeq(local: Long, base: Long): Long = maxOf(local, base) + 1
+  private fun nextSeq(local: Long, base: Long, step: Long = 1L): Long = maxOf(local, base) + step
 }

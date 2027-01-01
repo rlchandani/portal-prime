@@ -135,6 +135,50 @@ class ReminderLaterTest {
     }
   }
 
+  /** Everything the others may do with the public copy before they hear of it, one after the other too. */
+  @Test fun madePrivateItNeverComesBackPublicWhateverTheOthersDidMeanwhile() {
+    val milk = ReminderFixtures.milk.copy(dueMs = NOW, seq = 3L)
+    val start = stateOf(milk)
+    val private = ReminderDraft(milk.title, maya.id, "Maya", NOW, private = true)
+    fun tick(s: ReminderState, done: Boolean) = ReminderOps.setDone(s, milk.id, done, OTHER, NOW).ok().state
+    fun gone(s: ReminderState) = ReminderOps.delete(s, milk.id, OTHER, NOW).ok().state
+    val done = tick(start, true)
+    val back = BroughtBack.reminders(start, gone(done), OTHER, NOW).state
+    assertFalse("brought back", back.reminders.getValue(milk.id).deleted)
+    val public = mapOf("done" to done, "done, undone" to tick(done, false), "deleted" to gone(start), "done, deleted" to gone(done),
+        "deleted, brought back" to back, "and done again" to tick(tick(back, false), true),
+        "moved" to later(start, by = OTHER, id = milk.id).ok().state)
+    for (me in listOf("a", "z")) {
+      val mine = ReminderOps.editChanged(start, milk, private, me, NOW).ok().state
+      for ((what, theirs) in public) for (merged in listOf(ReminderMerge.merge(mine, theirs), ReminderMerge.merge(theirs, mine))) {
+        val r = merged.reminders.getValue(milk.id)
+        assertTrue("$what, by $me", r.private && !r.deleted)
+      }
+    }
+  }
+
+  @Test fun theOwnerCanStillShowFinishAndDeleteWhatIsPrivate() {
+    val milk = ReminderFixtures.milk.copy(dueMs = NOW, seq = 3L)
+    val start = stateOf(milk)
+    val private = ReminderDraft(milk.title, maya.id, "Maya", NOW, private = true)
+    val mine = ReminderOps.edit(start, milk.id, private, "a", NOW).ok().state
+    val theirs = ReminderOps.setDone(start, milk.id, true, "z", NOW).ok().state
+    for (next in listOf(ReminderOps.edit(mine, milk.id, private.copy(private = false), "a", NOW), ReminderOps.setDone(mine, milk.id, true, "a", NOW),
+        ReminderOps.delete(mine, milk.id, "a", NOW)).map { it.ok() }) {
+      for (older in listOf(mine, theirs)) assertEquals(next.reminder, ReminderMerge.merge(older, next.state).reminders.getValue(milk.id))
+    }
+    val renamed = ReminderOps.edit(mine, milk.id, private.copy(title = "Oat milk"), "a", NOW).ok().reminder
+    assertEquals("still private: an edit like any other", mine.reminders.getValue(milk.id).seq + 1, renamed.seq)
+  }
+
+  @Test fun aDeletionWinsOverDoneAndItsUndo() {
+    val start = stateOf(bins)
+    val done = ReminderOps.setDone(start, bins.id, true, "z", NOW).ok().state
+    val undone = ReminderOps.setDone(done, bins.id, false, "z", NOW).ok().state
+    val gone = ReminderOps.delete(start, bins.id, "a", NOW).ok().state
+    for (theirs in listOf(done, undone)) assertTrue(ReminderMerge.merge(theirs, gone).reminders.getValue(bins.id).deleted)
+  }
+
   @Test fun tenMinutesFromJustBeforeMidnightIsTomorrow() {
     val at = ReminderDue.at(2027, 1, 15, 23, 55, zone)!!
     val moved = later(stateOf(bins.copy(dueMs = at)), from = at, at = at).ok().reminder
@@ -189,5 +233,6 @@ class ReminderLaterTest {
 
   private companion object {
     const val MINUTE = 60_000L
+    const val OTHER = "other"
   }
 }

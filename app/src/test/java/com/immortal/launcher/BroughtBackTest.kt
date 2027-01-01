@@ -34,7 +34,7 @@ class BroughtBackTest {
     val met = ReminderMerge.merge(both, back.state)
     assertEquals(met, ReminderMerge.merge(back.state, both))
     val bins = met.reminders.getValue("rbins0001")
-    assertEquals(ReminderFixtures.bins.copy(seq = 4, by = "kitchen"), bins)
+    assertEquals(ReminderFixtures.bins.copy(seq = 1_002, by = "kitchen"), bins)
     assertEquals("The others keep their version", saved.reminders - "rbins0001", back.state.reminders - "rbins0001")
   }
 
@@ -46,7 +46,7 @@ class BroughtBackTest {
     assertEquals("Oat milk", milk.title)
     assertTrue("Made private since", milk.private)
     assertEquals("Its owner now, not the one in the backup", ReminderFixtures.arjun.id, milk.person)
-    assertEquals(8L, milk.seq)
+    assertEquals(1_006L, milk.seq)
   }
 
   @Test fun aDoneReminderStaysDoneAndOneClearedAwayStaysAway() {
@@ -59,6 +59,33 @@ class BroughtBackTest {
     assertEquals(0, back(saved, cleared).count)
   }
 
+  /** A deletion goes further than the changes it didn't know of, so a backup with those needs the next version too. */
+  @Test fun whatTheBackupHasFromAnotherPortalComesBackForGoodAndAsPrivateAsThere() {
+    val gone = deleted(ReminderFixtures.state, "rbins0001")
+    val theirs = ReminderFixtures.bins.copy(person = ReminderFixtures.maya.id, personName = "Maya", private = true, seq = 9, by = "zzz")
+    val saved = ReminderFixtures.state.copy(reminders = ReminderFixtures.state.reminders + ("rbins0001" to theirs))
+    assertTrue("as the backup has it, it stays deleted", ReminderMerge.merge(saved, gone).reminders.getValue("rbins0001").deleted)
+    val back = back(saved, gone)
+    assertEquals(1, back.count)
+    for (met in listOf(ReminderMerge.merge(gone, back.state), ReminderMerge.merge(back.state, gone))) {
+      val bins = met.reminders.getValue("rbins0001")
+      assertFalse(bins.deleted)
+      assertTrue("private in the backup", bins.private)
+      assertEquals(ReminderFixtures.maya.id, bins.person)
+    }
+  }
+
+  @Test fun anOldPublicCopyNeverBeatsOneMadePrivateSince() {
+    val saved = ReminderFixtures.state
+    val milk = saved.reminders.getValue("rmilk0001")
+    val draft = ReminderDraft(milk.title, milk.person, milk.personName, milk.dueMs, private = true)
+    val private = ok(ReminderOps.edit(saved, milk.id, draft, "aaa", now))
+    val restored = listOf(saved, back(saved, deleted(saved, milk.id)).state, back(saved, private).state,
+        back(saved, deleted(private, milk.id)).state)
+    for ((i, mine) in restored.withIndex()) for (met in listOf(ReminderMerge.merge(mine, private), ReminderMerge.merge(private, mine)))
+      assertTrue("$i", met.reminders.getValue(milk.id).private)
+  }
+
   @Test fun whatWasNotDeletedHereKeepsItsVersion() {
     val saved = ReminderFixtures.state
     val here = ok(ReminderOps.setDone(saved, "rmilk0001", true, "living", now))
@@ -66,7 +93,7 @@ class BroughtBackTest {
     assertEquals("Unknown here", BroughtBack.Result(saved, 0), back(saved, ReminderState()))
     val gone = deleted(saved, "rmilk0001")
     assertEquals("Deleted in the backup too", BroughtBack.Result(gone, 0), back(gone, gone))
-    val newer = saved.copy(reminders = saved.reminders.mapValues { it.value.copy(seq = 9) })
+    val newer = saved.copy(reminders = saved.reminders.mapValues { it.value.copy(seq = 2_000) })
     assertEquals("The backup has it newer", BroughtBack.Result(newer, 0), back(newer, gone))
   }
 
