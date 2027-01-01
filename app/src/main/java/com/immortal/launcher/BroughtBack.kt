@@ -46,7 +46,8 @@ internal object BroughtBack {
 
   /**
    * [restored] without showing anybody what is private [here]: that stays as it is here, for its owner, and not as in the
-   * backup. Its version never goes back either, or the next "Done" on a copy still public elsewhere would win and show it
+   * backup, unless that has a newer private copy. An older private one is no better than a public one: since then it may
+   * have been public, or another person's. Its version never goes back either, or the next "Done" on a copy still public elsewhere would win and show it
    * to everybody again; it goes one on, written by this Portal ([by]; null: not known). One that is deleted here and live
    * in [restored] is live again, but yields to that deletion where another Portal has it.
    */
@@ -54,7 +55,7 @@ internal object BroughtBack {
       ReminderState(restored.reminders.mapValues { (id, r) ->
         val held = here.reminders[id]
         when {
-          held == null || !held.private || r.private -> r
+          held == null || !held.private || r == held || (r.private && r.seq > held.seq) -> r
           held.deleted && !r.deleted -> held.copy(deleted = false, done = r.done, doneMs = r.doneMs)
           else -> held.copy(seq = held.seq + 1, by = by ?: held.by)
         }

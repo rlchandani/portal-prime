@@ -114,6 +114,40 @@ class BroughtBackTest {
     }
   }
 
+  private val milk1 = ReminderFixtures.milk.copy(private = true, seq = 1_000_005)
+  private fun one(r: Reminder) = ReminderState(mapOf(r.id to r))
+  private fun edited(s: ReminderState, by: String, person: WhosTherePerson = ReminderFixtures.maya, private: Boolean = true) =
+      ok(ReminderOps.edit(s, milk1.id, ReminderDraft(milk1.title, person.id, person.name, null, private), by, now))
+
+  /** Private in the backup, public on purpose since (all B knows), and private again (only A heard it from C). */
+  @Test fun anOlderPrivateCopyInTheBackupDoesNotOpenItAgain() {
+    val backup = one(milk1)
+    val b = edited(backup, "bedroom", private = false)
+    val c = edited(b, "cellar")
+    for (restored in listOf(backup, BroughtBack.reminders(backup, c, "attic", now).state)) {
+      val a = BroughtBack.stillPrivate(restored, c, "attic")
+      for (met in listOf(ReminderMerge.merge(a, b), ReminderMerge.merge(b, a), ReminderMerge.merge(ReminderMerge.merge(a, b), c)))
+        assertTrue(met.reminders.getValue(milk1.id).private)
+    }
+  }
+
+  @Test fun aPrivateReminderGivenToSomebodyElseDoesNotGoBackToTheOldOwner() {
+    val backup = one(milk1)
+    val c = edited(backup, "cellar", person = ReminderFixtures.arjun)
+    val a = BroughtBack.stillPrivate(backup, c, "attic")
+    for (s in listOf(a, ReminderMerge.merge(a, backup), ReminderMerge.merge(a, c), ReminderMerge.merge(c, a))) {
+      val r = s.reminders.getValue(milk1.id)
+      assertEquals(ReminderFixtures.arjun.id, r.person)
+      assertTrue(r.private)
+    }
+  }
+
+  @Test fun aNewerPrivateCopyIsRestoredAndAnUnchangedOneKeepsItsVersion() {
+    val newer = edited(one(milk1), "cellar", person = ReminderFixtures.arjun)
+    assertEquals(newer, BroughtBack.stillPrivate(newer, one(milk1), "attic"))
+    assertEquals(one(milk1), BroughtBack.stillPrivate(one(milk1), one(milk1), "attic"))
+  }
+
   @Test fun aPrivateReminderDeletedElsewhereStaysDeletedAfterARestore() {
     val saved = ReminderFixtures.state
     val milk = saved.reminders.getValue("rmilk0001")
