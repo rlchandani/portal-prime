@@ -63,8 +63,24 @@ internal object ScreenOwner {
    * alarm rings they would hide Dismiss and Snooze. They sound at once (the alarm dips for them), the ring screen says
    * so in a line ([RingNotes]), other Portals show them as usual, and here they wait their turn. The sunrise light may be
    * covered (a tap brings it back). A critical takeover comes before everything, whichever started first.
+   * A call coming in counts too: its page must be seen to be answered, and a drop-in's "Not now" runs out in seconds.
    */
-  fun cardsWait(): Boolean = CriticalTakeover.up || waking() == Owner.ALARM
+  fun cardsWait(): Boolean = CriticalTakeover.up || waking() == Owner.ALARM || comingIn(CallNow.call)
+
+  /** Somebody calls or drops in, and nobody (and nothing) here has answered yet. Pure. */
+  fun comingIn(call: ActiveCall?): Boolean =
+      call != null && call.direction == CallDirection.INCOMING && call.phase.beforeAnswer
+
+  /**
+   * A call began or stopped coming in: answered, declined or given up. Only the cards move, for a call changes nothing
+   * about the night, the morning or the idle state. Looks at how things are now, so a late message does no harm. Main thread.
+   */
+  fun callTurned(context: Context) {
+    if (comingIn(CallNow.call)) return cardsStepAside()
+    if (cardsWait()) return
+    RingNotes.clearAll() // noted for a ring page that never came
+    cardsStepBack(context)
+  }
 
   /** A card that gives way and may come back; each keeps its own deadline. Replaceable so tests can watch one. */
   internal interface WaitingCard {
@@ -88,15 +104,17 @@ internal object ScreenOwner {
     runCatching { card.stepAside() }.onFailure { Log.w(TAG, "a card didn't step aside", it) }
   }
 
+  private fun cardsStepBack(context: Context) = cards.forEach { card ->
+    runCatching { card.stepBack(context) }.onFailure { Log.w(TAG, "a card didn't come back", it) }
+  }
+
   /**
    * A ring or a critical takeover is over. While the other one still has the screen the cards keep waiting; after the
    * last one, each shows for whatever is left of its time, and the night, morning or idle state due by now is applied.
    */
   fun ownerEnded(context: Context, attended: Boolean) {
     if (waking() != Owner.ALARM) RingNotes.clearAll()
-    if (!cardsWait()) cards.forEach { card ->
-      runCatching { card.stepBack(context) }.onFailure { Log.w(TAG, "a card didn't come back", it) }
-    }
+    if (!cardsWait()) cardsStepBack(context)
     SleepScheduler.onWakingEnded(context, attended)
     if (waking() != Owner.ALARM) CallUnderWaking.wakingEnded(context)
   }
