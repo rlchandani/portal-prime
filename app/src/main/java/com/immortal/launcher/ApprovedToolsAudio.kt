@@ -435,7 +435,7 @@ internal fun ToolsIntercomContent() {
         broadcastStatus = "Microphone idle"
         listenStatus = INTERCOM_LISTEN_IDLE
     }
-    val policy = rememberToolsAudioSessionPolicy {
+    fun interrupted() {
         val was = mode
         // Leaving reports more than once; the later ones must not wipe the reason.
         val saidListening = listenStatus.takeIf { it == IntercomNight.LISTENING_STOPPED }
@@ -446,6 +446,16 @@ internal fun ToolsIntercomContent() {
         IntercomNight.interrupted(was)?.let {
             if (was == IntercomMode.LISTENING || was == IntercomMode.CONNECTING) listenStatus = it else broadcastStatus = it
         }
+    }
+    val policy = rememberToolsAudioSessionPolicy { interrupted() }
+    DisposableEffect(pageActive, policy) {
+        val page = Any()
+        if (pageActive) IntercomFrame.watch(page) {
+            IntercomAsk.leave(context)
+            policy.invalidate()
+            interrupted()
+        }
+        onDispose { IntercomFrame.unwatch(page) }
     }
     LaunchedEffect(pageActive, permissionRequest) {
         if (pageActive) {

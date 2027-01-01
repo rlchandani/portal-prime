@@ -26,12 +26,15 @@ internal object ScreenOwner {
     // Android 10 disables the system dialog's Install button while another window pauses it.
     INSTALL("an install confirmation is on screen"),
     VIDEO("a YouTube video is playing"),
+    // The frame over the page would end it. One that a person starts does ([IntercomFrame]).
+    LISTENING("this Portal is listening to another room"),
   }
 
   fun current(): Owner? = interrupting() ?: when {
     RoutineScreenState.ownsScreen() -> Owner.ROUTINE
     InstallAutoConfirm.isArmed() -> Owner.INSTALL
     YtVideoScreenState.ownsScreen() -> Owner.VIDEO
+    LanAudioSessions.anyListening -> Owner.LISTENING
     else -> null
   }
 

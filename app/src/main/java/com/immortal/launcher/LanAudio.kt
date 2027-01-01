@@ -239,7 +239,7 @@ class LanAudio {
   internal fun startListening(host: String, credentials: IntercomCredentials,
       onLink: (LanLink) -> Unit = {}, onState: (Boolean) -> Unit) {
     ended = null
-    val session = sessions.start()
+    val session = sessions.start(listening = true)
     val handshake = IntercomHandshake(credentials)
     Thread {
       try {

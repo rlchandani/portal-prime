@@ -30,6 +30,19 @@ internal class IntercomAskEnding(private val asking: MutableStateFlow<Status>, p
 }
 
 /**
+ * The system's own photo frame (a dream) lies over Home without Home noticing: the page stays resumed and only stops
+ * drawing, so nothing that watches the page would run. While something is listened to the screen doesn't time out, so a
+ * person started this frame: the pages in front are told, and end what runs as if they were left. Main thread.
+ */
+internal object IntercomFrame {
+  private val pages = LinkedHashMap<Any, () -> Unit>()
+
+  fun watch(page: Any, covered: () -> Unit) { pages[page] = covered }
+  fun unwatch(page: Any) { pages -= page }
+  fun came() = pages.values.toList().forEach { it() }
+}
+
+/**
  * Counts the Intercom pages in front. When the last one goes, in whatever way (another tool, tab, screen or app), what it
  * started is ended, or the other room's microphone would stay open. Turning the Portal builds the page anew: then it has
  * [TURN_MS] to come back. Main thread.

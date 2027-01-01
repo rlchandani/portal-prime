@@ -70,6 +70,41 @@ class IntercomAskEndingTest {
     assertEquals(1, left)
   }
 
+  @Test fun aFrameOverHomeEndsWhatThePagesInFrontRun() {
+    val ended = mutableListOf<String>()
+    val page = Any(); val gone = Any()
+    IntercomFrame.watch(page) { ending.byLeaving(); ended += "page" }
+    IntercomFrame.watch(gone) { ended += "gone" }
+    IntercomFrame.unwatch(gone)
+    listening()
+    IntercomFrame.came()
+    IntercomFrame.unwatch(page)
+    assertEquals(listOf("page"), ended)
+    assertEquals(Status.Ended(den, IntercomNight.LISTENING_STOPPED), asking.value)
+    IntercomFrame.came()
+    assertEquals("nobody is left", 1, ended.size)
+  }
+
+  @Test fun noFrameComesByItselfWhileThisPortalListens() {
+    val sessions = LanAudioSessions()
+    try {
+      sessions.start()
+      assertEquals("a broadcast doesn't need the page", null, ScreenOwner.current())
+      sessions.start(listening = true)
+      assertEquals(ScreenOwner.Owner.LISTENING, ScreenOwner.current())
+    } finally { sessions.stop() }
+    assertEquals(null, ScreenOwner.current())
+  }
+
+  /** The dream needs a running Android: that it tells the pages is read from the source. */
+  @Test fun theDreamTellsThePages() {
+    fun source(name: String) = listOf("src/main/java", "app/src/main/java")
+        .map { java.io.File(it, "com/immortal/launcher/$name.kt") }.first { it.exists() }.readText()
+    val attached = source("PhotoDreamService").substringAfter("override fun onAttachedToWindow()").substringBefore("\n  }\n")
+    assertEquals(true, "IntercomFrame.came()" in attached)
+    assertEquals(true, "IntercomFrame.watch(" in source("ApprovedToolsAudio") && "IntercomFrame.watch(" in source("IntercomActivity"))
+  }
+
   @Test fun turningThePortalKeepsListening() {
     pages.shown()
     pages.gone(turning = true) { left++ }

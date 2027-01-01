@@ -100,19 +100,20 @@ internal fun IntercomContent() {
     mode = IntercomMode.IDLE
     status = ""
   }
+  fun leave() {
+    val interrupted = IntercomNight.interrupted(mode)
+    stop(onPurpose = false)
+    interrupted?.let { status = it }
+  }
   DisposableEffect(owner, lan) {
     live = true
-    val observer = LifecycleEventObserver { _, event ->
-      if (event == Lifecycle.Event.ON_STOP) {
-        val interrupted = IntercomNight.interrupted(mode)
-        stop(onPurpose = false)
-        interrupted?.let { status = it }
-      }
-    }
+    val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) leave() }
+    IntercomFrame.watch(observer) { if (isActive()) leave() }
     owner.lifecycle.addObserver(observer)
     if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) stop()
     onDispose {
       live = false
+      IntercomFrame.unwatch(observer)
       owner.lifecycle.removeObserver(observer)
       stop()
     }
