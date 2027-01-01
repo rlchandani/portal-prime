@@ -113,16 +113,22 @@ internal enum class DinnerReply(val wire: String, val label: String) {
 }
 
 /** What the receiving Portal knows when a call lands. */
-internal data class DinnerReceivePolicy(val receive: Boolean, val speak: Boolean, val quietNow: Boolean, val ttsAvailable: Boolean)
+internal data class DinnerReceivePolicy(val receive: Boolean, val speak: Boolean, val quietNow: Boolean, val ttsAvailable: Boolean,
+    /** A call, ours or another app's, rings or runs in this room. */
+    val inCall: Boolean = false)
 
-internal data class DinnerDelivery(val status: DinnerStatus, val showCard: Boolean, val chime: Boolean, val speak: Boolean)
+/** [loud]: at full volume however the room is set; otherwise at its own chime volume. */
+internal data class DinnerDelivery(val status: DinnerStatus, val showCard: Boolean, val chime: Boolean, val speak: Boolean,
+    val loud: Boolean = true)
 
 /** The receiving room always decides (prototype open question 3, recommended option). */
 internal object DinnerDecision {
   fun decide(kind: DinnerKind, policy: DinnerReceivePolicy): DinnerDelivery = when {
     !policy.receive -> DinnerDelivery(DinnerStatus.BLOCKED, showCard = false, chime = false, speak = false)
     policy.quietNow -> DinnerDelivery(DinnerStatus.QUIET, showCard = true, chime = false, speak = false)
-    kind == DinnerKind.PING -> DinnerDelivery(DinnerStatus.CHIMED, showCard = true, chime = true, speak = false)
+    kind == DinnerKind.PING -> DinnerDelivery(DinnerStatus.CHIMED, showCard = true, chime = true, speak = false, loud = !policy.inCall)
+    // Nobody is shouted over, here or at the other end of the call.
+    policy.inCall -> DinnerDelivery(DinnerStatus.CHIMED_ONLY, showCard = true, chime = true, speak = false, loud = false)
     policy.speak && policy.ttsAvailable -> DinnerDelivery(DinnerStatus.SPOKEN, showCard = true, chime = true, speak = true)
     else -> DinnerDelivery(DinnerStatus.CHIMED_ONLY, showCard = true, chime = true, speak = false)
   }

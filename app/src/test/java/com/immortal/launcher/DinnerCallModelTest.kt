@@ -49,6 +49,20 @@ class DinnerCallModelTest {
     assertEquals(DinnerStatus.CHIMED_ONLY, DinnerDecision.decide(dinner, policy(speak = false)).status)
   }
 
+  @Test fun inACallTheCardShowsWithOneChimeAtTheRoomsOwnVolume() {
+    val called = policy().copy(inCall = true)
+    val delivery = DinnerDecision.decide(DinnerKind.PRESET, called)
+    assertEquals(DinnerDelivery(DinnerStatus.CHIMED_ONLY, showCard = true, chime = true, speak = false, loud = false), delivery)
+    assertEquals("Chimed, shown without voice", DinnerCopy.cardStatus(delivery, DinnerKind.PRESET, called, ""))
+    assertEquals(DinnerDelivery(DinnerStatus.CHIMED, showCard = true, chime = true, speak = false, loud = false),
+        DinnerDecision.decide(DinnerKind.PING, called))
+    assertTrue("without a call as before", DinnerDecision.decide(DinnerKind.PRESET, policy()).loud)
+    assertEquals("quiet hours still win", DinnerDecision.decide(DinnerKind.PRESET, policy(quiet = true)),
+        DinnerDecision.decide(DinnerKind.PRESET, called.copy(quietNow = true)))
+    assertEquals("and so does off", DinnerDecision.decide(DinnerKind.PRESET, policy(receive = false)),
+        DinnerDecision.decide(DinnerKind.PRESET, called.copy(receive = false)))
+  }
+
   @Test fun quietHoursUseTheChimeWindowAndAnInjectedClock() {
     val utc = TimeZone.getTimeZone("UTC")
     val day = 1_800_000_000_000L - (1_800_000_000_000L % 86_400_000L)

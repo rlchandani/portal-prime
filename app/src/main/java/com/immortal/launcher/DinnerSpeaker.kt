@@ -59,6 +59,11 @@ internal object DinnerSpeaker {
     }, SPEAK_AFTER_CHIME_MS)
   }
 
+  /** Main thread. One chime at the room's chime volume. No audio focus: taking it could put another app's call on hold. */
+  fun chimeBesideACall(context: Context) {
+    runCatching { ChimePlayer.playPing(context.applicationContext, repeats = 1) }.onFailure { Log.w(TAG, "chime failed", it) }
+  }
+
   private fun boostVolume(context: Context, restoreAfterMs: Long) {
     val audio = context.getSystemService(AudioManager::class.java) ?: return
     val volume = boost ?: AnnouncementVolume(AnnouncementVolume.System(audio)).also { boost = it }

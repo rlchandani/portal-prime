@@ -157,7 +157,7 @@ internal object DinnerCall {
     val chime = ChimeConfig.load(context)
     val config = DinnerConfig.load(context)
     val policy = DinnerReceivePolicy(config.receive, config.speak, DinnerQuiet.isQuiet(chime, clock(), zone()),
-        DinnerSpeaker.ttsAvailable(context))
+        DinnerSpeaker.ttsAvailable(context), inCall = CallNow.call != null || RoutineScheduler.inCall(context))
     val delivery = DinnerDecision.decide(call.message.kind, policy)
     synchronized(received) { received[call.sid] = delivery.status }
     if (delivery.showCard) {
@@ -170,7 +170,11 @@ internal object DinnerCall {
       main.post(HouseholdBus.contained("dinner_call") {
         ScreenControl.wake(context)
         DinnerCardOverlay.show(card) { reply -> sendReply(context, call, reply) }
-        if (delivery.chime) DinnerSpeaker.play(context, call.message.text, delivery.speak, loud = true)
+        when {
+          !delivery.chime -> Unit
+          delivery.loud -> DinnerSpeaker.play(context, call.message.text, delivery.speak, loud = true)
+          else -> DinnerSpeaker.chimeBesideACall(context)
+        }
       })
     }
     if (call.replyTo == self) mutableBook.update { it.ack(call.sid, self, selfName(context), delivery.status) }
