@@ -23,6 +23,13 @@ internal object PhotoFrameDeck {
   fun <T> ordered(items: List<T>, shuffle: Boolean, shuffler: (List<T>) -> List<T> = { it.shuffled() }): List<T> =
       if (shuffle) shuffler(items) else items
 
+  /**
+   * What the engine's pool is made from: [ordered] when its photos fit, else, unshuffled, those whose turn it is on [day].
+   * The first [ENGINE_MAX_PHOTOS] by name would be the same ones at every start, and never the newest.
+   */
+  fun engineTurn(ordered: List<MediaItem>, shuffled: Boolean, day: Long): List<MediaItem> =
+      if (shuffled) ordered else PhotoTurns.inTurn(ordered.filterNot { it.isVideo }, ENGINE_MAX_PHOTOS, day) { it.path }
+
   /** The engine's local photos: `file://` URLs and the oriented sizes measured for the seed. */
   class EnginePool(val urls: List<String>, val dims: HashMap<String, Pair<Int, Int>>)
 

@@ -37,6 +37,24 @@ internal object PhotoTurns {
     return items.filterIndexed { i, _ -> ranks[i] <= last }.take(limit)
   }
 
+  /**
+   * [items] when they fit, else the [limit] whose turn it is on [day], in the order of [items]. Unlike [choose] the days
+   * follow each other through a mixed order that stays the same, so nothing waits longer than it takes to go round once.
+   */
+  fun <T> inTurn(items: List<T>, limit: Int, day: Long, path: (T) -> String): List<T> {
+    if (limit <= 0) return emptyList()
+    val size = items.size
+    if (size <= limit) return items
+    val ranks = LongArray(size) { rank(path(items[it]), 0L) }
+    val mixed = items.indices.sortedBy { ranks[it] }
+    val days = (size + limit - 1) / limit
+    // A share of the way round, not so many photos: one photo more doesn't move the turns.
+    val from = (Math.floorMod(day, days.toLong()) * size / days).toInt()
+    val chosen = BooleanArray(size)
+    for (i in 0 until limit) chosen[mixed[(from + i) % size]] = true
+    return items.filterIndexed { i, _ -> chosen[i] }
+  }
+
   /** 64-bit FNV-1a of [path], then mixed with [day] (splitmix64), so two days have nothing in common. */
   private fun rank(path: String, day: Long): Long {
     var h = -3750763034362895579L

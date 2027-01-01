@@ -213,4 +213,30 @@ class PhotoListRefreshTest {
     assertEquals(1, r.preparations.size)
     assertTrue(r.preparations.last()({ true }).contains("a_3000x2000"))
   }
+
+  @Test fun aFrameThatKeepsRunningGoesOnToTheNextPhotosEachDay() {
+    val folder = (0 until 25).map { MediaItem("p%02d".format(it), false) }
+    fun read(deck: PhotoListRefresh.EngineDeck, day: Long?, listed: List<MediaItem> = folder) = PhotoListRefresh.engineUpdate(
+        deck, PhotoListing(listed), url = { "file://" + it.path }, cap = 10, today = day, shuffler = { it },
+        select = { items -> PhotoFrameDeck.EnginePool(items.map { "file://" + it.path }, HashMap()) })!!
+    fun after(deck: PhotoListRefresh.EngineDeck, u: PhotoListRefresh.EngineUpdate) =
+        u.deck(u.front.urls + deck.pool.filterNot { it in u.removed } + u.back.urls)
+    val known = folder.map { "file://" + it.path }
+    var deck = PhotoListRefresh.EngineDeck(PhotoTurns.inTurn(known, 10, 100L) { it.removePrefix("file://") }, known.toSet(), day = 100L)
+    val seen = deck.pool.toHashSet()
+    assertFalse("the same day", read(deck, 100L).changed)
+    assertFalse("a source without turns", read(deck, null).changed)
+    for (day in 101L..102L) {
+      deck = after(deck, read(deck, day))
+      assertEquals(10, deck.pool.toSet().size)
+      assertEquals(day, deck.day)
+      assertFalse("once a day", read(deck, day).changed)
+      seen += deck.pool
+    }
+    assertEquals(known.toSet(), seen)
+    val added = read(deck, 103L, folder + MediaItem("p99", false))
+    assertEquals("a new photo is still shown next", listOf("file://p99"), added.front.urls)
+    assertFalse("a folder that fits", read(PhotoListRefresh.EngineDeck(known.take(8), known.take(8).toSet(), day = 100L), 101L,
+        folder.take(8)).changed)
+  }
 }
