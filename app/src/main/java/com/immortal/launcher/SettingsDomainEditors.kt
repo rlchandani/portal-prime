@@ -30,6 +30,8 @@ internal data class SettingsDomainState(
     val domain: SettingsDomain<Any>,
     val snapshot: Any,
     val editsEnabled: Boolean,
+    /** Why nothing here may be changed at this Portal now; the page says it. */
+    val kept: String? = null,
     val apply: (key: String, value: Any) -> Unit,
 )
 
@@ -81,12 +83,15 @@ private fun rememberPlainDomainState(domain: SettingsDomain<Any>): SettingsDomai
     LaunchedEffect(domain) {
         com.immortal.launcher.settings.SettingsDomain.changes.collect { id -> if (id == domain.id) snapshot = domain.load(application) }
     }
-    return SettingsDomainState(domain, snapshot, editsEnabled = true) { key, value ->
-        val applied = domain.apply(application, JSONObject().put(key, value))
+    val kept = remember(domain, snapshot) { domain.keptFromHere(application, JSONObject()) }
+    return SettingsDomainState(domain, snapshot, editsEnabled = kept == null, kept = kept) { key, value ->
+        val body = JSONObject().put(key, value)
+        val why = domain.keptFromHere(application, body)
+        val applied = domain.applyHere(application, body)
         snapshot = domain.load(application)
         // A refused value (validation) flipped the row back with no word (found 2026-12-05).
-        if (key !in applied) android.widget.Toast.makeText(application, "That setting couldn’t be changed",
-            android.widget.Toast.LENGTH_SHORT).show()
+        if (key !in applied) android.widget.Toast.makeText(application,
+            why ?: "That setting couldn’t be changed", android.widget.Toast.LENGTH_LONG).show()
     }
 }
 

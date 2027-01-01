@@ -111,6 +111,7 @@ internal class SettingsSyncCatalog(domains: List<SettingsDomain<*>>) {
       if (domain == null) return@forEach
       val body = JSONObject()
       group.forEach { (key, value) -> validate(key, value)?.let { body.put(entries.getValue(key).spec.key, it) } }
+      domain.keptFromSync(c, body).forEach { body.remove(it) }
       if (body.length() == 0) return@forEach
       domain.apply(c, body).forEach { applied.add("${domain.id}.$it") }
     }

@@ -25,6 +25,11 @@ class HomeDashboardActivity : ComponentActivity() {
 
     companion object {
         fun openDashboard(context: Context): Boolean {
+            // Home Assistant's own page, signed in: every lock and camera is on it, and nothing there knows kids mode.
+            if (KidsLock.on(context)) {
+                Toast.makeText(context, KidsLock.NOT_HERE, Toast.LENGTH_LONG).show()
+                return false
+            }
             val url = HomeDashboardConfig.load(context).url
             if (url.isBlank()) {
                 context.openApprovedHomeSettings("ha")

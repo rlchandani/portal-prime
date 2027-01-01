@@ -542,6 +542,8 @@ class RemoteNavigationActivityTest {
       `when`(lifecycle.currentState).thenReturn(Lifecycle.State.RESUMED)
       val pairing = Mockito.mock(SharedPreferences::class.java)
       val fleet = Mockito.mock(SharedPreferences::class.java)
+      val controlCenter = ScreensaverTestPrefs()
+      `when`(context.getSharedPreferences("hearthpane_control_center", Context.MODE_PRIVATE)).thenReturn(controlCenter)
       `when`(context.getSharedPreferences("remote_pairing", Context.MODE_PRIVATE)).thenReturn(pairing)
       `when`(context.getSharedPreferences("fleet_agent", Context.MODE_PRIVATE)).thenReturn(fleet)
       `when`(context.getSharedPreferences("immortal_home_dashboard", Context.MODE_PRIVATE)).thenReturn(dashboard)

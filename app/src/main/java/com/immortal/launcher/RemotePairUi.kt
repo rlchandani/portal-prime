@@ -22,9 +22,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -36,13 +39,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,21 +84,59 @@ private fun enableRemoteAndMintPin(context: Context): Pair<String?, String?> {
   return url to RemotePairing.newPin()
 }
 
-/** [enableRemoteAndMintPin] off the main thread: it writes secure settings and walks the network interfaces. */
-internal suspend fun issueRemotePairing(context: Context): Pair<String?, String?> {
+/**
+ * [enableRemoteAndMintPin] off the main thread: it writes secure settings and walks the network interfaces. With a [pass]
+ * that no longer holds nothing is turned on and no code is made.
+ */
+internal suspend fun issueRemotePairing(context: Context, pass: KidsPass): Pair<String?, String?> {
   val app = context.applicationContext
-  return withContext(Dispatchers.IO) { enableRemoteAndMintPin(app) }
+  return withContext(Dispatchers.IO) { if (pass.holds(app)) enableRemoteAndMintPin(app) else null to null }
 }
 
 /** A fresh code for as long as this is composed, with the card's empty surface holding its place until it is ready. */
 @Composable
 internal fun RemotePairIssuedCard(showHeader: Boolean = true) {
   val context = LocalContext.current
-  val issued by produceState<Pair<String?, String?>?>(null) { value = issueRemotePairing(context) }
+  var given by remember { mutableStateOf(KidsPass.free(context)) }
+  val pass = given?.takeIf { it.holds(context) }
+  if (pass == null) { KidsPinCard { given = it }; return }
+  val owner = LocalLifecycleOwner.current
+  DisposableEffect(owner, pass) {
+    val left = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP && pass.asked) given = null }
+    owner.lifecycle.addObserver(left)
+    onDispose { owner.lifecycle.removeObserver(left) }
+  }
+  val issued by produceState<Pair<String?, String?>?>(null, pass) { value = issueRemotePairing(context, pass) }
   val current = issued
-  if (current != null) RemotePairCard(current.first, current.second, showHeader = showHeader)
+  if (current != null) RemotePairCard(current.first, current.second, pass, onPassEnded = { given = null }, showHeader = showHeader)
   else Surface(color = IosCard, shape = RoundedCornerShape(24.dp),
       modifier = Modifier.fillMaxWidth().heightIn(min = PAIR_CARD_HEIGHT)) {}
+}
+
+/** Kids mode is on: the code comes after the kids PIN. Its length is never shown. */
+@Composable
+private fun KidsPinCard(onPass: (KidsPass) -> Unit) {
+  val context = LocalContext.current
+  var pin by remember { mutableStateOf("") }
+  var error by remember { mutableStateOf<String?>(null) }
+  Surface(color = IosCard, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(35.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+      Text("Kids mode is on", color = IosLabel, fontSize = 28.sp, fontWeight = FontWeight.Medium)
+      Text("A paired phone can turn it off, so the code needs the kids PIN.", color = IosSecondary, fontSize = 24.sp, lineHeight = 36.sp)
+      OutlinedTextField(pin, { typed -> pin = typed.filter(Char::isDigit).take(ControlCenterConfig.MAX_PIN); error = null },
+          singleLine = true, colors = iosTextFieldColors(), textStyle = TextStyle(fontSize = 26.sp, color = IosLabel),
+          visualTransformation = PasswordVisualTransformation(), placeholder = { Text("Kids PIN") },
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp))
+      error?.let { Text(it, color = IosRed, fontSize = 22.sp, lineHeight = 32.sp) }
+      TintedPill("Continue", enabled = pin.isNotEmpty()) {
+        val (answer, pass) = KidsPass.with(context, pin)
+        pin = ""
+        error = if (pass == null) answer.entry.error else null
+        pass?.let(onPass)
+      }
+    }
+  }
 }
 
 /** About the height of a card with its QR code, so the dialog doesn't jump when the code arrives. */
@@ -102,9 +147,12 @@ private val PAIR_CARD_HEIGHT = 430.dp
  * address. Shows a Wi-Fi hint when [url] is null.
  */
 @Composable
-fun RemotePairCard(
+internal fun RemotePairCard(
     url: String?,
     pin: String?,
+    /** Checked again for every new code. */
+    pass: KidsPass,
+    onPassEnded: () -> Unit,
     modifier: Modifier = Modifier,
     // The home quick-connect modal already shows "Control from your phone" as the dialog title and
     // its own scan hint, so it hides this card's heading to avoid printing the same title twice.
@@ -123,10 +171,11 @@ fun RemotePairCard(
   /** The code on screen when a new one was asked for: it stays up until the new one replaces it. */
   var replacedPin by remember { mutableStateOf<String?>(null) }
   val reissue: () -> Unit = {
-    if (!issuing) {
+    if (!pass.holds(context)) onPassEnded()
+    else if (!issuing) {
       issuing = true
       replacedPin = livePin
-      scope.launch { try { issued = issueRemotePairing(context) } finally { issuing = false; replacedPin = null } }
+      scope.launch { try { issued = issueRemotePairing(context, pass) } finally { issuing = false; replacedPin = null } }
     }
   }
   LaunchedEffect(owner, displayedPin) {

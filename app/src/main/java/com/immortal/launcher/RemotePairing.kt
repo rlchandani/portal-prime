@@ -110,6 +110,14 @@ object RemotePairing {
     return fresh
   }
 
+  /** The code on screen is good for nothing any more. */
+  @Synchronized
+  fun retirePin() {
+    pin = null
+    pinExpiresAt = 0L
+    publishPinChange()
+  }
+
   /** The current PIN if still valid, else null (for the on-Portal display). */
   @Synchronized
   fun currentPin(now: Long = System.currentTimeMillis()): String? =

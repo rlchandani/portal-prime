@@ -219,6 +219,13 @@ internal fun rememberToolsCameraDraft(owner: ViewModelStoreOwner?): ToolsCameraD
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ToolsCamerasContent() {
+    if (rememberCamerasHidden()) ToolsPanel("Your cameras") { ToolsText(KidsLock.NO_CAMERAS, secondary = true) }
+    else ToolsSavedCameras()
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ToolsSavedCameras() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val appContext = context.applicationContext
     val owner = context.toolsActivity() as? ViewModelStoreOwner

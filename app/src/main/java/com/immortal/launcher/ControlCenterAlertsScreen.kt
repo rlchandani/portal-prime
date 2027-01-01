@@ -78,7 +78,7 @@ private fun CcAlertsBody(cards: CcAlertCards, st: ControlCenterConfig.Settings, 
       item(key = "seg") { Row { CcSeg(segs, filter, onFilter) } }
       if (items.isEmpty()) item(key = "clear") { AllClear(filter, live) }
       items(items, key = { "${it.alert.id}:${it.active}" }) { AlertCard(it, onOp) }
-      item(key = "banners") {
+      if (!st.kids) item(key = "banners") {
         BannersCard(st.warningAfterMin, st.bannersWarnings, st.bannersInfo, set, Modifier.fillMaxWidth().padding(top = 10.dp))
       }
       item(key = "preview") { BannerPreviewCard(Modifier.fillMaxWidth()) }
@@ -93,7 +93,7 @@ private fun CcAlertsBody(cards: CcAlertCards, st: ControlCenterConfig.Settings, 
     }
     val set = remember(ui) { { key: String, v: Boolean -> com.immortal.launcher.settings.ControlCenterSettings.set(ui.context, key, v); Unit } }
     Column(Modifier.width(CcAlertsLayout.SIDE_WIDTH.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-      BannersCard(st.warningAfterMin, st.bannersWarnings, st.bannersInfo, set, Modifier.fillMaxWidth())
+      if (!st.kids) BannersCard(st.warningAfterMin, st.bannersWarnings, st.bannersInfo, set, Modifier.fillMaxWidth())
       BannerPreviewCard(Modifier.fillMaxWidth())
     }
   }

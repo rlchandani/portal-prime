@@ -67,7 +67,8 @@ internal object CcSetLogic {
   }
 
   fun modeConfirm(target: String): String = when (target) {
-    ControlCenterConfig.MODE_KIDS -> "Kids mode hides what you chose under Kids & guests, and Settings and Edit plan. Leaving it asks for the kids PIN."
+    ControlCenterConfig.MODE_KIDS -> "Kids mode hides what you chose under Kids & guests, and Settings and Edit plan. Leaving it asks for the kids PIN. " +
+        KidsLock.PHONES + " " + KidsLock.OTHER_APPS
     ControlCenterConfig.MODE_BANNERS -> "This Portal will only show alert banners; the Control Center closes. Turn it back on in Settings › Home Assistant."
     else -> ""
   }

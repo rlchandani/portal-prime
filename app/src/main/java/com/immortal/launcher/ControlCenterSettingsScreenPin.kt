@@ -44,10 +44,18 @@ import androidx.compose.ui.unit.sp
 internal fun CcPinSetOverlay(onCancel: () -> Unit, onDone: (String) -> Unit) {
   val c = LocalCc.current
   var pin by remember { mutableStateOf(CcPinSet()) }
+  var told by remember { mutableStateOf(false) }
   LaunchedEffect(pin.done) { pin.done?.let(onDone) }
   Box(Modifier.fillMaxSize().background(c.scrim).dismissScrim("Cancel", onCancel), contentAlignment = Alignment.Center) {
     Column(Modifier.width(640.dp).ccCard(CcStyle.Modal).blockScrimTaps().padding(44.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+      if (!told) {
+        Text("Before you set a PIN", color = c.text, fontSize = 44.sp, fontFamily = CcStyle.Serif, textAlign = TextAlign.Center)
+        for (line in listOf(KidsLock.OTHER_APPS, KidsLock.PHONES, KidsLock.IF_FORGOTTEN)) Text(line, color = c.sec, fontSize = 21.sp, lineHeight = 30.sp)
+        CcButton("Continue", { told = true }, style = CcButtonStyle.PRIMARY, height = 64)
+        CcButton("Cancel", onCancel, height = 64)
+        return@Column
+      }
       Text(pin.title, color = c.text, fontSize = 44.sp, fontFamily = CcStyle.Serif)
       Text(pin.subtitle, color = if (pin.error != null) c.red else c.sec, fontSize = 21.sp, textAlign = TextAlign.Center, lineHeight = 28.sp)
       PinDots(pin.entry.length)
