@@ -93,8 +93,11 @@ object NotificationOverlay {
    * never, if the fetch fails — the toast still shows). [onTap] is invoked when the toast
    * is tapped before auto-dismiss; the overlay itself doesn't know about HA routing.
    */
-  fun show(spec: NotifyPayload, onTap: (() -> Unit)? = null) {
-    main.post { turns.offer(NotifyWaiting.Item(spec, onTap, MonotonicMs.now())) }
+  fun show(spec: NotifyPayload, onTap: (() -> Unit)? = null) = show(spec, onTap, keep = false)
+
+  /** [keep]: no newer message pushes it away before its time. */
+  internal fun show(spec: NotifyPayload, onTap: (() -> Unit)? = null, keep: Boolean) {
+    main.post { turns.offer(NotifyWaiting.Item(spec, onTap, MonotonicMs.now(), keep = keep)) }
   }
 
   private fun showInternal(item: NotifyWaiting.Item): Boolean {

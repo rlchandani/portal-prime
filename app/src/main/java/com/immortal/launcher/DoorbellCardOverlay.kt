@@ -64,24 +64,28 @@ internal object DoorbellCardOverlay {
   private const val PICTURE_BG = 0xFF101C22.toInt()
   private const val DIVIDER = 0x22FFFFFF
 
-  /** [late]: the same with its time, for when it is told afterwards: "Doorbell at 7:42". */
+  /**
+   * [late]: the same with its time, for when it is told afterwards: "Doorbell at 7:42". [onCall]: on the call page, where the
+   * time comes first: "7:42 · Doorbell".
+   */
   data class Card(val alertId: String, val title: String, val line: String, val status: String, val quiet: Boolean,
-                  val camera: String, val late: String = title) {
+                  val camera: String, val late: String = title, val onCall: String = late) {
     /** The held card on disk ([OverlayHoldStore]): an app update must not drop someone at the door. */
     companion object {
       const val SLOT = "doorbell"
       private const val MAX_TEXT = 200
 
       fun encode(c: Card): org.json.JSONObject = org.json.JSONObject().put("alert", c.alertId).put("title", c.title)
-          .put("line", c.line).put("status", c.status).put("quiet", c.quiet).put("camera", c.camera).put("late", c.late)
+          .put("line", c.line).put("status", c.status).put("quiet", c.quiet).put("camera", c.camera).put("late", c.late).put("onCall", c.onCall)
 
       fun decode(o: org.json.JSONObject?): Card? {
         if (o == null) return null
         val id = o.optString("alert").takeIf { it.isNotBlank() && it.length <= MAX_TEXT } ?: return null
         val title = o.optString("title").take(MAX_TEXT).ifBlank { return null }
         val camera = o.optString("camera").takeIf { it.length <= MAX_TEXT } ?: return null
+        val late = o.optString("late").take(MAX_TEXT).ifBlank { title }
         return Card(id, title, o.optString("line").take(MAX_TEXT), o.optString("status").take(MAX_TEXT), o.optBoolean("quiet"), camera,
-            late = o.optString("late").take(MAX_TEXT).ifBlank { title })
+            late = late, onCall = o.optString("onCall").take(MAX_TEXT).ifBlank { late })
       }
     }
   }
@@ -148,7 +152,7 @@ internal object DoorbellCardOverlay {
 
   private fun note() {
     val card = hold.held?.payload
-    RingNotes.put(RingNotes.DOORBELL, card?.title.orEmpty(), hold.remainingMs(OverlayHoldStore.now()), onCall = card?.late.orEmpty())
+    RingNotes.put(RingNotes.DOORBELL, card?.title.orEmpty(), hold.remainingMs(OverlayHoldStore.now()), onCall = card?.onCall.orEmpty())
   }
 
   fun stepBack() {
@@ -156,6 +160,7 @@ internal object DoorbellCardOverlay {
     val freed = hold.free(now)
     if (freed.hold != hold) { hold = freed.hold; persist() }
     freed.late.forEach { LateNote.add(it.late, it.line) }
+    LateNote.andMore(freed.more)
     if (hold.held == null) expire() else if (hold.shown && view == null) draw() else schedule(now)
   }
 

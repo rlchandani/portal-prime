@@ -37,8 +37,9 @@ internal class NotifyTurns(
       Log.i(TAG, "a critical alert is up; the message waits")
       return wait(item)
     }
-    // One that waited and is only now on screen isn't lost to a newer message: it goes on after it.
-    current?.takeIf { it.late }?.let(::wait)
+    if (current?.keep == true) return wait(item)
+    // One that waited and is only now on screen isn't lost to a newer message: it goes on after it. Nor is any to one of ours.
+    current?.takeIf { it.late || item.keep }?.let(::wait)
     show(item)
   }
 

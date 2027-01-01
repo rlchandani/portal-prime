@@ -42,5 +42,27 @@ class LateNoteTest {
     assertEquals("the end of the call itself tells it", "Doorbell at 8:10" to "", told.last())
   }
 
+  private fun told(vararg what: String, more: Int = 0): Pair<String, String> {
+    LateNote.tell = { title, rest -> told += title to rest }
+    LateNote.ready = { true }
+    what.forEach { LateNote.add(it, "") }
+    LateNote.andMore(more)
+    LateNote.show()
+    return told.last()
+  }
+
+  @Test fun whatDoesNotFitIsCounted() {
+    assertEquals("a" to "b\nc", told("a", "b", "c"))
+    assertEquals("a" to "b\nand 2 more", told("a", "b", "c", "d"))
+    assertEquals("also what nobody kept", "a" to "b\nand 4 more", told("a", "b", "c", "d", more = 2))
+    assertEquals("a" to "and 1 more", told("a", more = 1))
+  }
+
+  @Test fun theCallPageSaysTheTimeFirst() {
+    fun card(time: String) = DinnerCardModel("Dinner’s ready", "plate", "From the Den at 7:50 PM", "", "", quiet = false, time = time)
+    assertEquals("7:50 PM · Dinner’s ready · From the Den", card("7:50 PM").onCall)
+    assertEquals("Dinner’s ready · From the Den at 7:50 PM", card("").onCall)
+  }
+
   @Test fun aMissingLineLeavesNoDot() = assertEquals("Doorbell at 7:42", LateNote.line("Doorbell at 7:42", ""))
 }

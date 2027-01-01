@@ -31,8 +31,10 @@ internal object DoorbellPresenter {
     val chime = runCatching { ChimeConfig.load(app) }.getOrNull()
     val quiet = chime?.let { DinnerQuiet.isQuiet(it, DoorbellAlerts.clock(), TimeZone.getDefault()) } ?: false
     val decision = DoorbellRing.decide(settings.chime, quiet)
+    val time = clockTime(app)
     val card = DoorbellCardOverlay.Card(alert.id, DoorbellRing.title(alert), line(alert),
-        DoorbellRing.statusLine(decision, settings.chime), decision.quiet, alert.camera, late = DoorbellRing.late(alert, clockTime(app)))
+        DoorbellRing.statusLine(decision, settings.chime), decision.quiet, alert.camera, late = DoorbellRing.late(alert, time),
+        onCall = DoorbellRing.onCall(alert, time))
     val volume = ((chime?.volume ?: 0) / PERCENT).coerceIn(MIN_VOLUME, 1f)
     main.post {
       ScreenControl.wake(app)

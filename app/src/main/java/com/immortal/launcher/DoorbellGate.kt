@@ -64,8 +64,12 @@ internal object DoorbellRing {
   fun offersCamera(camera: String, inCall: Boolean): Boolean = camera.isNotBlank() && !inCall
 
   /** What is told afterwards, with [time]. */
-  fun late(alert: DoorbellAlert, time: String): String =
-      (if (alert.kind == DoorbellKind.RING) "Doorbell" else title(alert)) + " at $time"
+  fun late(alert: DoorbellAlert, time: String): String = "${what(alert)} at $time"
+
+  /** The line on the call page. */
+  fun onCall(alert: DoorbellAlert, time: String): String = LateNote.line(time, what(alert))
+
+  private fun what(alert: DoorbellAlert): String = if (alert.kind == DoorbellKind.RING) "Doorbell" else title(alert)
 
   fun title(alert: DoorbellAlert): String = when (alert.kind) {
     DoorbellKind.RING -> "Someone’s at the door"

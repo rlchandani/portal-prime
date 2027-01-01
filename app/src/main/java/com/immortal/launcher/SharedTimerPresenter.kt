@@ -72,9 +72,18 @@ internal object SharedTimerPresenter {
   }
 
   private fun note(timer: SharedTimer) = RingNotes.put(RingNotes.timerKey(timer.id), RingNotes.timerText(timer.name),
-      SharedTimer.RING_TIMEOUT_MS - (SharedTimers.clock() - timer.changedAtMs).coerceAtLeast(0L), timerId = timer.id)
+      SharedTimer.RING_TIMEOUT_MS - (SharedTimers.clock() - timer.changedAtMs).coerceAtLeast(0L), timerId = timer.id,
+      onCall = LateNote.line(doneAt(timer), RingNotes.timerText(timer.name)))
+
+  /** When it ended, for the line on the call page; empty before the app's settings are known. */
+  private fun doneAt(timer: SharedTimer): String = app?.let { c ->
+    runCatching { DinnerCopy.timeLabel(timer.changedAtMs, SharedTimers.zone(), ImmortalSettings.use24HourClock(c)) }.getOrNull()
+  }.orEmpty()
+
+  private var app: Context? = null
 
   private fun show(context: Context, timer: SharedTimer, decision: SharedTimerRing.Decision) {
+    app = context.applicationContext
     // Behind a ringing alarm: a line on its screen now, the card when it is over ([hostReady]) if it still rings.
     if (ScreenOwner.cardsWait()) return note(timer)
     val card = TimerDoneOverlay.Card(timer.id, timer.name, SharedTimerRing.doneLine(timer), SharedTimerRing.statusLine(decision),

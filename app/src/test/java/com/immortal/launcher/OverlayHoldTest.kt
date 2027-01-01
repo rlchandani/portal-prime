@@ -53,6 +53,15 @@ class OverlayHoldTest {
     assertEquals(listOf("first", "second"), freed.late)
     assertEquals("the newest is still news", "third", freed.hold.held?.payload)
     assertEquals("told once", emptyList<String>(), freed.hold.free(410_001L).late)
+    assertEquals(0, freed.more)
+  }
+
+  @Test fun whatIsNotKeptIsCounted() {
+    val waits = (1..8).fold(up) { h, i -> h.offer("$i", "$i", 60_000L, cameMs = 0L).waiting(call = true) }
+    val freed = waits.free(OverlayHold.WAIT_MS + 1)
+    assertEquals(8, freed.late.size + freed.more)
+    assertEquals("the newest are kept", listOf("3", "4", "5", "6", "7", "8"), freed.late)
+    assertEquals(0, freed.hold.more)
   }
 
   @Test fun aCardThatWaitsForACallOutlivesTheApp() {

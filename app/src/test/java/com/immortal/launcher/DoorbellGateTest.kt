@@ -90,6 +90,7 @@ class DoorbellGateTest {
 
   @Test fun whatIsToldAfterwardsSaysItsTime() {
     assertEquals("Doorbell at 7:42 PM", DoorbellRing.late(alert("aaaaaaaa1"), "7:42 PM"))
+    assertEquals("on the call page the time comes first", "7:42 PM · Doorbell", DoorbellRing.onCall(alert("aaaaaaaa1"), "7:42 PM"))
     assertEquals("Motion at Front door at 7:42 PM", DoorbellRing.late(alert("aaaaaaaa1", DoorbellKind.MOTION), "7:42 PM"))
   }
 

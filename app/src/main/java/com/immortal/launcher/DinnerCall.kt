@@ -161,9 +161,10 @@ internal object DinnerCall {
     synchronized(received) { received[call.sid] = delivery.status }
     if (delivery.showCard) {
       val use24 = runCatching { ImmortalSettings.use24HourClock(context) }.getOrDefault(false)
+      val time = DinnerCopy.timeLabel(clock(), zone(), use24)
       val card = DinnerCardModel(
-          title = call.message.text, icon = call.message.icon,
-          fromLine = DinnerCopy.fromLine(call.message, call.senderName, call.senderIsPhone, DinnerCopy.timeLabel(clock(), zone(), use24)),
+          title = call.message.text, icon = call.message.icon, time = time,
+          fromLine = DinnerCopy.fromLine(call.message, call.senderName, call.senderIsPhone, time),
           statusLine = DinnerCopy.cardStatus(delivery, call.message.kind, policy, DinnerCopy.minuteLabel(chime.quietEndMin, use24)),
           replyLine = DinnerCopy.replyLine(call.senderName, call.senderIsPhone), quiet = !delivery.chime)
       main.post(HouseholdBus.contained("dinner_call") {

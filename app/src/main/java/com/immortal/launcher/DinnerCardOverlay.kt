@@ -36,7 +36,12 @@ internal data class DinnerCardModel(
     val statusLine: String,
     val replyLine: String,
     val quiet: Boolean,
-)
+    /** When it came, as [fromLine] says it. */
+    val time: String = "",
+) {
+  /** The line on the call page: the time first. */
+  val onCall: String get() = LateNote.line(time, LateNote.line(title, if (time.isBlank()) fromLine else fromLine.removeSuffix(" at $time")))
+}
 
 /** Drawable for a Call everyone glyph name; falls back to the approved catalog. */
 internal object DinnerIcons {
@@ -128,7 +133,7 @@ internal object DinnerCardOverlay {
   private fun note() {
     val model = hold.held?.payload
     RingNotes.put(RingNotes.DINNER, model?.title.orEmpty(), hold.remainingMs(OverlayHoldStore.now()),
-        onCall = model?.let { LateNote.line(it.title, it.fromLine) }.orEmpty())
+        onCall = model?.onCall.orEmpty())
   }
 
   fun stepBack() {
@@ -136,6 +141,7 @@ internal object DinnerCardOverlay {
     val freed = hold.free(now)
     hold = freed.hold
     freed.late.forEach { LateNote.add(it.title, it.fromLine) }
+    LateNote.andMore(freed.more)
     if (hold.held == null) expire() else if (hold.shown && view == null) draw() else schedule(now)
   }
 

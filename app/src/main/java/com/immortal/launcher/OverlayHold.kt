@@ -18,7 +18,9 @@ import org.json.JSONObject
  * newer alert while it is parked applies as if it were showing. Pure and immutable; owners keep the
  * value on the main thread.
  */
-internal data class OverlayHold<T>(val held: Held<T>? = null, val hostUp: Boolean = false, val replaced: List<Held<T>> = emptyList()) {
+internal data class OverlayHold<T>(val held: Held<T>? = null, val hostUp: Boolean = false, val replaced: List<Held<T>> = emptyList(),
+    /** How many more were pushed away than [replaced] keeps. */
+    val more: Int = 0) {
   /**
    * [cameMs] is set for a card that must be seen although a call has the screen; [behindCall] while it waits for that.
    * Then its time doesn't run out. [replaced]: cards a newer one pushed away while they waited so.
@@ -34,14 +36,15 @@ internal data class OverlayHold<T>(val held: Held<T>? = null, val hostUp: Boolea
   /** [id] replaces whatever is held, showing or parked. Admission (severity order) is the caller's rule. */
   fun offer(id: String, payload: T, deadlineMs: Long, cameMs: Long? = null): OverlayHold<T> = copy(
       held = Held(id, payload, deadlineMs, cameMs),
-      replaced = if (held?.behindCall == true) (replaced + held).takeLast(MAX_REPLACED) else replaced)
+      replaced = if (held?.behindCall == true) (replaced + held).takeLast(MAX_REPLACED) else replaced,
+      more = if (held?.behindCall == true && replaced.size == MAX_REPLACED) more + 1 else more)
 
   /** It waits, off the screen. [call]: for a call, so its time is kept; behind an alarm the ring page names it instead. */
   fun waiting(call: Boolean): OverlayHold<T> =
       if (call && held?.cameMs != null && !held.behindCall) copy(held = held.copy(behindCall = true)) else this
 
-  /** What the free screen shows: [hold]'s card for [SEEN_MS] at least, and [late], oldest first, as a note with its time. */
-  data class Free<T>(val hold: OverlayHold<T>, val late: List<T>)
+  /** What the free screen shows: [hold]'s card for [SEEN_MS] at least, and [late], oldest first, and [more] as a note. */
+  data class Free<T>(val hold: OverlayHold<T>, val late: List<T>, val more: Int)
 
   /** The screen is free again. A card that waited for a call comes back, or is [late][Free.late] when it is no news any more. */
   fun free(nowMs: Long): Free<T> {
@@ -52,7 +55,7 @@ internal data class OverlayHold<T>(val held: Held<T>? = null, val hostUp: Boolea
       old != null -> null
       else -> waited.copy(deadlineMs = maxOf(waited.deadlineMs, nowMs + SEEN_MS), behindCall = false)
     }
-    return Free(copy(held = next, replaced = emptyList()), (replaced + listOfNotNull(old)).map { it.payload })
+    return Free(copy(held = next, replaced = emptyList(), more = 0), (replaced + listOfNotNull(old)).map { it.payload }, more)
   }
 
   /** Dismissed (by the user, or by another room). [id] null: whatever is held; a different id: unchanged. */

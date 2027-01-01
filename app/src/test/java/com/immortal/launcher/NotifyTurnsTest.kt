@@ -75,6 +75,16 @@ class NotifyTurnsTest {
     assertEquals("others are replaced, as before", listOf("x", "y"), shown.takeLast(2))
   }
 
+  @Test fun theNoteAfterACallHasItsWholeTime() = device.use {
+    message("old")
+    turns.offer(NotifyWaiting.Item(NotifyPayload.parse("""{"title":"note","duration":15}""")!!, null, timeMs, keep = true))
+    assertEquals("note", onScreen)
+    message("new"); message("newer")
+    assertEquals("a newer message waits for it", "note", onScreen)
+    finish()
+    assertEquals("and none is lost to it", listOf("old", "note", "old", "new", "newer"), shown)
+  }
+
   @Test fun aMessageOutlastsAlertsThatFollowOneAnother() = device.use {
     message("covered"); critical(true); message("a")
     timeMs = 50 * 60_000L; critical(false); finish()
