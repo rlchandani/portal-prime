@@ -7,6 +7,7 @@
 package com.immortal.launcher.jarvis
 
 import com.immortal.launcher.HouseholdItem
+import com.immortal.launcher.HouseholdListFull
 import com.immortal.launcher.HouseholdListOps
 import com.immortal.launcher.HouseholdListState
 import com.immortal.launcher.HouseholdListText
@@ -69,7 +70,7 @@ internal class HearthpaneLists(
       if (added.isNotEmpty()) append("Added ${spoken(added)} to the household list.")
       if (already.isNotEmpty()) append(" ${spoken(already)} ${if (already.size == 1) "is" else "are"} already on it.")
       if (tooLong.isNotEmpty()) append(" Couldn't add ${spoken(tooLong)}: keep each item under ${HouseholdListText.MAX_TEXT} characters.")
-      if (noRoom.isNotEmpty()) append(" Couldn't add ${spoken(noRoom)}: the household list is full. Clear done on the list makes room.")
+      if (noRoom.isNotEmpty()) append(" Couldn't add ${spoken(noRoom)}. ${HouseholdListFull.text(state(), noRoom)}")
     }.trim()
     return JSONObject().put("ok", added.isNotEmpty() || already.isNotEmpty()).put("message", msg)
   }

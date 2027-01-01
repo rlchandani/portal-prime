@@ -64,7 +64,7 @@ internal object HouseholdListOps {
     return Result(s.with(item), Outcome.Applied(id))
   }
 
-  /** Whether the list itself is full, so that clearing or removing something makes room. */
+  /** Whether the list itself is full. What makes room then: [HouseholdListFull]. */
   fun isFull(s: HouseholdListState): Boolean = s.items.size >= MAX_ITEMS && s.live().size >= MAX_ITEMS
 
   /** The text's own id unless a renamed live item already holds it ("Bananas" → "Plantains"). */

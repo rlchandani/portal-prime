@@ -119,6 +119,36 @@ class HouseholdListCommandsTest {
     assertFalse(r.feedback.clearDone)
   }
 
+  @Test fun clearDoneIsNotOfferedWhenWhatWasRemovedFillsTheRest() {
+    val removed = (1..HouseholdListOps.MAX_ENTRIES - HouseholdListOps.MAX_ITEMS).map {
+      val one = HouseholdListOps.add(HouseholdListState(), "Gone $it", fa, now - 5_000).state
+      HouseholdListOps.remove(one, one.items.keys.single(), fa, now - 4_000).state.items.values.single()
+    }.associateBy { it.id }
+    val s = HouseholdListState(fullList(done = 2).items + removed)
+    val wait = "What was removed still takes up room for up to 30 days."
+    val r = c.add(s, "Tea", now)
+    assertEquals("The list is full. $wait", r.feedback.text)
+    assertFalse(r.feedback.clearDone)
+    assertEquals("and it is so", "The list is full. $wait", c.add(c.clearDone(s, now).state, "Tea", now + 1).feedback.text)
+    for (names in listOf(listOf("Tea"), listOf("Tea", "Rice"))) {
+      val picked = c.addPicked(s, names, now).feedback
+      assertTrue(picked.text, picked.text.endsWith("Nothing was added. $wait"))
+      assertFalse(picked.clearDone)
+    }
+    assertEquals("The list is full. “Clear completed” makes room.",
+        todoAddError(HouseholdListOps.Outcome.Full, fullList(done = 2), "Tea"))
+    assertEquals("The list is full. $wait", todoAddError(HouseholdListOps.Outcome.Full, s, "Tea"))
+  }
+
+  @Test fun severalThatDoNotFitAreOfferedClearDoneOnlyIfThenTheyAllDo() {
+    val almost = HouseholdListState(fullList(done = 2).items - HouseholdListText.idFor("Thing 600"))
+    val two = c.addPicked(almost, listOf("Tea", "Rice"), now).feedback
+    assertTrue(two.text, two.text.startsWith("The list is full"))
+    assertTrue(two.clearDone)
+    assertEquals("Added 2 items.", c.addPicked(c.clearDone(almost, now).state, listOf("Tea", "Rice"), now + 1).feedback.text)
+    assertFalse("four need more than that", c.addPicked(almost, listOf("Tea", "Rice", "Oats", "Figs"), now).feedback.clearDone)
+  }
+
   @Test fun theMessageOfTheSheetHasTheButton() {
     val sheet = listOf(java.io.File("src/main/java"), java.io.File("app/src/main/java")).first { it.exists() }
         .resolve("com/immortal/launcher/HouseholdListActivity.kt").readText()

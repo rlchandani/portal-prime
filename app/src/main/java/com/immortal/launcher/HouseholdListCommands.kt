@@ -31,14 +31,8 @@ internal class HouseholdListCommands(private val by: String, private val online:
   private fun same(s: HouseholdListState, text: String = "") = Result(s, Feedback(text))
 
   /** The list takes nothing new: nothing was changed, and nothing goes by itself. */
-  private fun full(s: HouseholdListState, text: String = fullText(s)) =
-      Result(s, Feedback(text, clearDone = HouseholdListOps.isFull(s) && s.done().isNotEmpty()))
-
-  private fun fullText(s: HouseholdListState): String = when {
-    !HouseholdListOps.isFull(s) -> "The list is full. What was removed still takes up room for up to 30 days."
-    s.done().isNotEmpty() -> "The list is full. “Clear done” makes room."
-    else -> "The list is full. Remove something to make room."
-  }
+  private fun full(s: HouseholdListState, names: List<String>, text: String = HouseholdListFull.text(s, names)) =
+      Result(s, Feedback(text, clearDone = HouseholdListFull.clearDoneHelps(s, names)))
 
   private fun undoAdd(s: HouseholdListState, id: String): Undo =
       s.items.getValue(id).let { Undo.Remove(id, it.text.stamp, it.done.stamp) }
@@ -58,7 +52,7 @@ internal class HouseholdListCommands(private val by: String, private val online:
       is HouseholdListOps.Outcome.Duplicate -> Result(s, Feedback("${s.items.getValue(o.id).text.value} is already on the list."), o.id)
       is HouseholdListOps.Outcome.MovedBack ->
         Result(r.state, Feedback("Moved ${r.state.items.getValue(o.id).text.value} back to the list.", undoTick(r.state, o.id, true)), o.id)
-      HouseholdListOps.Outcome.Full -> full(s)
+      HouseholdListOps.Outcome.Full -> full(s, listOf(raw))
       else -> same(s, "That’s too long for the list. Keep it under ${HouseholdListText.MAX_TEXT} characters.")
     }
   }
@@ -70,9 +64,9 @@ internal class HouseholdListCommands(private val by: String, private val online:
    */
   fun addPicked(s: HouseholdListState, names: List<String>, now: Long): Result {
     if (names.isEmpty()) return same(s)
-    val refused = { left: List<String> -> "The list is full: no room for ${someOf(left)}. Nothing was added." }
+    val refused = { left: List<String> -> "The list is full: no room for ${someOf(left)}. Nothing was added.${HouseholdListFull.note(s, names)}" }
     if (names.size > 1) return addAll(s, names, now, refused)
-    return add(s, names.first(), now).let { if (it.focusId == null) full(s, refused(names)) else it }
+    return add(s, names.first(), now).let { if (it.focusId == null) full(s, names, refused(names)) else it }
   }
 
   /** "Rice", "Rice and Tea", "Rice, Tea and 3 more". */
@@ -101,7 +95,7 @@ internal class HouseholdListCommands(private val by: String, private val online:
         else -> { noRoom += part; firstId }
       }
     }
-    if (noRoom.isNotEmpty()) return full(s, refused(noRoom.asReversed()))
+    if (noRoom.isNotEmpty()) return full(s, parts, refused(noRoom.asReversed()))
     if (undo.isEmpty()) return Result(s, Feedback("All ${parts.size} are already on the list."), firstId)
     val done = listOfNotNull(
         if (added > 0) "added ${if (added == 1) "1 item" else "$added items"}" else null,

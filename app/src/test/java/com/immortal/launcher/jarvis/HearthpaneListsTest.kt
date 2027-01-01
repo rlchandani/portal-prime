@@ -55,7 +55,17 @@ class HearthpaneListsTest {
     }.associateBy { it.id })
     val r = call("action" to "add", "item" to "tea")
     assertFalse(r.getBoolean("ok"))
-    assertEquals("Couldn't add tea: the household list is full. Clear done on the list makes room.", r.getString("message"))
+    assertEquals("Couldn't add tea. The list is full. “Clear done” makes room.", r.getString("message"))
+  }
+
+  @Test fun clearDoneIsNotPromisedWhereItMakesNoRoom() {
+    s = HouseholdListState((1..HouseholdListOps.MAX_ENTRIES).map {
+      val one = HouseholdListOps.add(HouseholdListState(), "Thing $it", "K", 1_000, done = true).state
+      val id = one.items.keys.single()
+      (if (it > HouseholdListOps.MAX_ITEMS) HouseholdListOps.remove(one, id, "K", 2_000).state else one).items.values.single()
+    }.associateBy { it.id })
+    assertEquals("Couldn't add tea. The list is full. What was removed still takes up room for up to 30 days.",
+        call("action" to "add", "item" to "tea").getString("message"))
   }
 
   @Test fun listReadsOpenItemsInOrder() {
