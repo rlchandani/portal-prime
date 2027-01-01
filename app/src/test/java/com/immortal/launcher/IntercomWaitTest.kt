@@ -73,10 +73,10 @@ class IntercomWaitTest {
 
   private fun asked() = IntercomWait(asked = true) { now }
 
-  @Test fun anAskedRoomClosesTwentySecondsAfterTheLastSignOfLife() {
+  @Test fun anAskedRoomClosesAfterTheLastSignOfLife() {
     val room = asked()
     val visit = room.joined("a")
-    for (s in 0..3_600 step 5) { now = s * 1_000L; room.sign() }
+    for (s in 0..3_600 step 5) { now = s * 1_000L; room.sign("a") }
     now += IntercomWait.SILENT_MS - 1
     assertFalse(room.over)
     now++
@@ -87,11 +87,44 @@ class IntercomWaitTest {
 
   @Test fun aListenerThatIsBackInTimeKeepsTheAskedRoomOpen() {
     val room = asked()
-    val visit = room.joined("a"); room.sign()
+    val visit = room.joined("a"); room.sign("a")
     now = 5_000L; room.left(visit, goodbye = false)
-    now = 15_000L; room.joined("a"); room.sign()
-    now = 34_000L
+    now = 74_000L; room.joined("a")
+    now = 74_000L + IntercomWait.SILENT_MS - 1
+    assertFalse("coming back is a sign too", room.over)
+    now++
+    assertTrue(room.over)
+  }
+
+  @Test fun eachListenerHasASignOfItsOwn() {
+    val room = asked()
+    room.joined("a"); room.joined("b"); room.sign("a"); room.sign("b")
+    now = 40_000L; room.sign("b")
+    now = IntercomWait.SILENT_MS
+    assertEquals("a's connection is cut, b hears on", setOf("a"), room.dropSilent())
+    assertEquals(setOf("b"), room.listeners)
     assertFalse(room.over)
+    assertEquals("once", emptySet<String>(), room.dropSilent())
+    now = 40_000L + IntercomWait.SILENT_MS
+    assertTrue("the last one is gone", room.over)
+  }
+
+  @Test fun theRoomStaysOpenForTheOtherOneWhenOneSaysGoodbye() {
+    val room = asked()
+    val a = room.joined("a"); val b = room.joined("b"); room.sign("a"); room.sign("b")
+    room.left(a, goodbye = true)
+    assertEquals(setOf("b"), room.listeners)
+    assertFalse(room.over)
+    room.left(b, goodbye = true)
+    assertTrue(room.over)
+  }
+
+  @Test fun aStuckConnectionThatEndsAfterTheGoodbyeHoldsNothingOpen() {
+    val room = asked()
+    val stuck = room.joined("a"); val fresh = room.joined("a")
+    room.left(fresh, goodbye = true)
+    room.left(stuck, goodbye = false)
+    assertTrue(room.over)
   }
 
   @Test fun anAskedRoomClosesWhenItsListenerSaysGoodbyeOrNeverComes() {
@@ -118,7 +151,7 @@ class IntercomWaitTest {
   }
 
   @Test fun aBroadcastSomebodyStartedHereNeedsNoSigns() {
-    val visit = wait.joined("a"); wait.sign()
+    val visit = wait.joined("a"); wait.sign("a")
     now = 9 * 60 * 60_000L
     assertFalse(wait.over)
     wait.left(visit, goodbye = true)

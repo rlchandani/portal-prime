@@ -65,6 +65,14 @@ internal object IntercomAskBook {
   }
 
 
+  /** The names on the banner. Before anybody is connected it is the one that asked. */
+  fun listening(ids: Set<String>, asker: String, askerName: String, name: (String) -> String?): List<String> =
+      ids.sortedBy { it != asker }.map { if (it == asker) askerName else name(it) ?: "Another Portal" }.ifEmpty { listOf(askerName) }
+
+  /** "Den", "Den and Hall", "Den, Hall and Office". */
+  fun andList(names: List<String>): String =
+      if (names.size < 2) names.joinToString() else names.dropLast(1).joinToString(", ") + " and " + names.last()
+
   /** A room said Allow to a question that is no longer open here. */
   fun allowedTooLate(status: Status, sid: String, kind: Kind): Boolean = kind == Kind.ALLOW && sid(status) != sid
 

@@ -41,6 +41,8 @@ class LanAudio {
   val PORT = 8724
   private val SAMPLE_RATE = 16000
   private val CONNECT_TIMEOUT_MS = 5000
+  /** At a room that closes soon: better a second try than a long one. */
+  private val RECONNECT_TIMEOUT_MS = 2000
   /** Concurrent authenticated listeners per broadcast (each opens its own mic capture). */
   private val MAX_LISTENERS = 3
   /** Concurrent unauthenticated handshakes; each is bounded by [IntercomHandshake.TIMEOUT_MS]. */
@@ -57,6 +59,11 @@ class LanAudio {
 
   val isActive: Boolean get() = sessions.isActive
 
+  @Volatile private var broadcastWait: IntercomWait? = null
+
+  /** The Portals that listen to this room's broadcast, or are about to come back to it. */
+  internal val listeners: Set<String> get() = if (isActive) broadcastWait?.listeners.orEmpty() else emptySet()
+
   /** Why the last session ended by itself, or null: stopped here, or simply disconnected. */
   @Volatile internal var ended: LanAudioEnd? = null
     private set
@@ -69,7 +76,7 @@ class LanAudio {
     ended = null
     val session = sessions.start()
     val onPurpose = AtomicBoolean().also { this.onPurpose = it }
-    val wait = IntercomWait(asked = asked) { SystemClock.elapsedRealtime() }
+    val wait = IntercomWait(asked = asked) { SystemClock.elapsedRealtime() }.also { broadcastWait = it }
     val handshake = IntercomHandshake(credentials,
         broadcast = ByteArray(IntercomHandshake.BROADCAST_ID).also(SecureRandom()::nextBytes))
     val replay = HouseholdMessage.ReplayGuard()
@@ -107,7 +114,8 @@ class LanAudio {
           if (!session.isActive) return@Thread
           onState(true)
           while (session.isActive) {
-            val socket = IntercomSockets.accept(server, wait, if (asked) IntercomSockets.ASKED_TICK_MS else IntercomSockets.ACCEPT_TICK_MS)
+            val socket = IntercomSockets.accept(server, wait,
+                if (asked) IntercomSockets.ASKED_TICK_MS else IntercomSockets.ACCEPT_TICK_MS) { peer -> live.remove(peer)?.close() }
             if (socket == null) {
               Log.i(TAG, "broadcast ended: nobody listens any more")
               if (session.isActive) ended = LanAudioEnd.NOBODY_LISTENED
@@ -174,7 +182,7 @@ class LanAudio {
     val visit = wait.joined(peer)
     val goodbye = AtomicBoolean()
     Thread({
-      if (IntercomSockets.awaitGoodbye(socket, wait::sign)) { goodbye.set(true); ownedSocket.close() }
+      if (IntercomSockets.awaitGoodbye(socket) { wait.sign(peer) }) { goodbye.set(true); ownedSocket.close() }
     }, "intercom-peer").apply { isDaemon = true; start() }
     try {
       if (session.isActive) {
@@ -250,7 +258,7 @@ class LanAudio {
       try {
         IntercomListening(
             active = { session.isActive },
-            connect = { connect(session, host, handshake) },
+            connect = { connect(session, host, handshake, if (roomCloses.get()) RECONNECT_TIMEOUT_MS else CONNECT_TIMEOUT_MS) },
             play = { link -> play(session, link, until) { roomCloses.set(true); IntercomSockets.giveSigns(link.socket) } },
             roomCloses = roomCloses::get,
             pause = { ms ->
@@ -271,14 +279,14 @@ class LanAudio {
     }.apply { isDaemon = true; start() }
   }
 
-  private fun connect(session: LanAudioSessions.Session, host: String, handshake: IntercomHandshake): Link? {
+  private fun connect(session: LanAudioSessions.Session, host: String, handshake: IntercomHandshake, timeoutMs: Int): Link? {
     val socket = runCatching { Socket() }.getOrNull() ?: return null
     val leaving = AtomicBoolean()
     // Own the pending socket before connect, so stop can interrupt its blocking IO.
     val owned = session.own { if (leaving.get()) IntercomSockets.sayGoodbye(socket) else socket.close() } ?: return null
     // Nothing is played until the broadcaster proves it holds the household key.
     val result = runCatching {
-      socket.connect(InetSocketAddress(host, PORT), CONNECT_TIMEOUT_MS)
+      socket.connect(InetSocketAddress(host, PORT), timeoutMs)
       handshake.asListener(socket).also { IntercomSockets.expectAudio(socket) }
     }.getOrNull()
     if (result is IntercomHandshake.Result.Accepted) {

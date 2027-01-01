@@ -40,7 +40,10 @@ internal object IntercomAsk {
   data class Incoming(val sid: String, val from: String, val fromName: String, val deadlineMs: Long)
 
   /** This room is broadcasting to [to] after an Allow. */
-  data class OnAir(val sid: String, val to: String, val toName: String, val sinceMs: Long)
+  data class OnAir(val sid: String, val to: String, val toName: String, val sinceMs: Long, val listening: List<String> = listOf(toName)) {
+    /** Who is really listening: another Portal of the household can have joined, or stayed when the first one went. */
+    val says: String get() = IntercomAskBook.andList(listening) + if (listening.size > 1) " are" else " is"
+  }
 
   /** Shows the asked room's dialog and the on-air banner; installed by the UI layer. */
   interface Presenter {
@@ -57,7 +60,10 @@ internal object IntercomAsk {
   private var installed = false
 
   private val mutableAsking = MutableStateFlow<Status>(Status.Idle)
-  private val ending = IntercomAskEnding(mutableAsking) { app -> IntercomLinkAlert.ended(app) }
+  private var listener: Context? = null
+  private val loss = IntercomLoss({ delayMs, block -> main.postDelayed(HouseholdBus.contained("listen_loss", block), delayMs) },
+      SystemClock::elapsedRealtime) { listener?.let(IntercomLinkAlert::lost) }
+  private val ending = IntercomAskEnding(mutableAsking, loss) { app -> IntercomLinkAlert.ended(app) }
   /** The Intercom pages in front; the last one to go ends what it started. */
   val pages = IntercomPages { delayMs, block -> main.postDelayed(HouseholdBus.contained("intercom_page", block), delayMs) }
   private val mutableIncoming = MutableStateFlow<Incoming?>(null)
@@ -165,11 +171,13 @@ internal object IntercomAsk {
       return
     }
     mutableLink.value = null
+    listener = app
+    loss.over()
     lan.startListening(connecting.peer.host, credentials, onLink = { link ->
       main.post(HouseholdBus.contained("listen_link") {
         if ((mutableAsking.value as? Status.Listening)?.sid != connecting.sid) return@contained
         mutableLink.value = link
-        IntercomLinkAlert.told(app, link)
+        loss.told(link)
       })
     }) { connected ->
       main.post(HouseholdBus.contained("listen_connect") {
@@ -283,6 +291,14 @@ internal object IntercomAsk {
         if (onAir == null || onAir.sid != sid) return
         val overTime = IntercomAskBook.overTime(since, SystemClock.elapsedRealtime(), IntercomAskBook.ON_AIR_LIMIT_MS)
         if (overTime || !lan.isActive) { stopOnAir(app); return }
+        val listening = IntercomAskBook.listening(lan.listeners, onAir.to, onAir.toName) { id ->
+          CallingStore.peers.value.firstOrNull { it.id == id }?.name
+        }
+        if (listening != onAir.listening) {
+          val now = onAir.copy(listening = listening)
+          mutableOnAir.value = now
+          presenter?.onAirChanged(app, now)
+        }
         main.postDelayed(this, WATCH_MS)
       }
     }, WATCH_MS)

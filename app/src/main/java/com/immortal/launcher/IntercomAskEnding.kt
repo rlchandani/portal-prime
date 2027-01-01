@@ -15,16 +15,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * tapped Stop. [ping] sounds only when a room that was heard falls silent and nobody here did anything: whoever left the
  * page knows it, and a call or an alarm that took the page makes its own sound. Main thread.
  */
-internal class IntercomAskEnding(private val asking: MutableStateFlow<Status>, private val ping: (Context) -> Unit) {
-  fun byHand() { asking.value = Status.Idle }
+internal class IntercomAskEnding(private val asking: MutableStateFlow<Status>, private val loss: IntercomLoss? = null,
+    private val ping: (Context) -> Unit) {
+  fun byHand() { asking.value = Status.Idle; loss?.over() }
 
-  fun byLeaving() { asking.value = IntercomAskBook.left(asking.value) }
+  fun byLeaving() { asking.value = IntercomAskBook.left(asking.value); loss?.over() }
 
   /** By the other room, the network or the time limit. */
   fun byItself(app: Context, why: String) {
     val before = asking.value
     val peer = IntercomAskBook.peer(before) ?: return
     asking.value = Status.Ended(peer, why)
+    loss?.over()
     if (before is Status.Listening) ping(app)
   }
 }

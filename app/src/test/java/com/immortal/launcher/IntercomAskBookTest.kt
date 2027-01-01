@@ -64,6 +64,17 @@ class IntercomAskBookTest {
   }
 
   /** The engine needs a running Android; that both sides look at the limit is read from the source. */
+  @Test fun theBannerNamesWhoIsReallyListening() {
+    val names = mapOf("hall-id" to "Hall", "attic-id" to "Attic")
+    fun says(vararg ids: String) = IntercomAsk.OnAir("a1b2c3d4e5f60718", "living-id", "Living Area", t0,
+        IntercomAskBook.listening(ids.toSet(), "living-id", "Living Area", names::get)).says
+    assertEquals("about to connect", "Living Area is", says())
+    assertEquals("Living Area is", says("living-id"))
+    assertEquals("Living Area and Hall are", says("hall-id", "living-id"))
+    assertEquals("the one that asked has gone", "Hall is", says("hall-id"))
+    assertEquals("Living Area, Attic and Another Portal are", says("attic-id", "living-id", "new-id"))
+  }
+
   @Test fun theRoomThatAllowedItKeepsTheLimitToo() {
     val source = listOf("src/main/java", "app/src/main/java").map { java.io.File(it, "com/immortal/launcher/IntercomAsk.kt") }
         .first { it.exists() }.readText()

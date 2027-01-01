@@ -105,7 +105,7 @@ internal object IntercomOnAirOverlay {
         cornerRadius = dp(ctx, 42f).toFloat(); setColor(PANEL); setStroke(dp(ctx, 1.5f), 0x8CFF747D.toInt())
       }
       elevation = dp(ctx, 18f).toFloat()
-      contentDescription = "${onAir.toName} is listening to this room"
+      contentDescription = "${onAir.says} listening to this room"
     }
     pill.addView(View(ctx).apply {
       background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(RED) }
@@ -114,8 +114,8 @@ internal object IntercomOnAirOverlay {
         LinearLayout.LayoutParams(dp(ctx, 28f), dp(ctx, 28f)).apply { marginEnd = dp(ctx, 16f) })
     pill.addView(TextView(ctx).apply {
       text = android.text.SpannableStringBuilder().apply {
-        append(onAir.toName, android.text.style.StyleSpan(Typeface.BOLD), 0)
-        append(" is listening to this room")
+        append(IntercomAskBook.andList(onAir.listening), android.text.style.StyleSpan(Typeface.BOLD), 0)
+        append("${onAir.says.removePrefix(IntercomAskBook.andList(onAir.listening))} listening to this room")
       }
       setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 25f)
     })

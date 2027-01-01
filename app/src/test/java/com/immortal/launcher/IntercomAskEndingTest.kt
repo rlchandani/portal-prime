@@ -102,6 +102,7 @@ class IntercomAskEndingTest {
         .map { java.io.File(it, "com/immortal/launcher/$name.kt") }.first { it.exists() }.readText()
     val attached = source("PhotoDreamService").substringAfter("override fun onAttachedToWindow()").substringBefore("\n  }\n")
     assertEquals(true, "IntercomFrame.came()" in attached)
+    assertEquals(true, "IntercomFrame.came()" in source("DigitalClockDreamService").substringAfter("override fun onAttachedToWindow()").substringBefore("\n  }\n"))
     assertEquals(true, "IntercomFrame.watch(" in source("ApprovedToolsAudio") && "IntercomFrame.watch(" in source("IntercomActivity"))
   }
 

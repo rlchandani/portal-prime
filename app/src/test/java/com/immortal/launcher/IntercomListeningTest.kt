@@ -45,7 +45,8 @@ class IntercomListeningTest {
 
   @Test fun aRoomThatClosesByItselfIsNotTriedForAnHour() {
     assertEquals(LanAudioEnd.ROOM_CLOSED, listen(Link(60_000), roomCloses = true, then = { null }))
-    assertTrue("$waits", waits.sum() in IntercomWait.SILENT_MS..60_000L)
+    assertTrue("$waits", waits.sum() in IntercomWait.SILENT_MS..IntercomWait.SILENT_MS + 3_000L)
+    assertEquals("a second, then every 2.5 s", setOf(1_000L, 2_500L), waits.toSet())
     assertNull("back in time", listen(Link(60_000), null, Link(60_000), roomCloses = true))
   }
 

@@ -34,50 +34,65 @@ internal class IntercomWait(
     private val asked: Boolean = false,
     private val now: () -> Long,
 ) {
-  /** One connection of the Portal [peer]. */
-  class Visit internal constructor(val peer: String)
+  /** One connection of the Portal [peer]; [no] counts up. */
+  class Visit internal constructor(val peer: String, internal val no: Int)
 
   private val here = HashSet<Visit>()
   private val lost = HashMap<String, Long>()
   private var aloneSince = now()
   private val began = aloneSince
-  private var anybody = false
-  private var goodbyes = false
-  /** The last sign of life. Null as long as none came: an older version sends none, and is waited for as it always was. */
-  private var signMs: Long? = null
+  private var visits = 0
+  /** The newest visit of a Portal when its person stopped listening: an older connection that ends later says nothing. */
+  private val goodbyes = HashMap<String, Int>()
+  /** The last sign of life of each listener that gives one. An older version gives none, and is waited for as it always was. */
+  private val signs = HashMap<String, Long>()
 
-  @Synchronized fun sign() { signMs = now() }
+  @Synchronized fun sign(peer: String) { signs[peer] = now() }
+
+  /** Who is listening, or has lost the connection and may still come back. */
+  @get:Synchronized val listeners: Set<String> get() = listeners(now())
+
+  private fun listeners(at: Long): Set<String> =
+      (here.map { it.peer } + lost.filterValues { at - it < lostHoldMs }.keys).filterNot { silent(it, at) }.toSortedSet()
+
+  private fun silent(peer: String, at: Long): Boolean = signs[peer]?.let { at - it >= SILENT_MS } == true
+
+  /** Listeners of an asked room whose connection still stands although they gave no sign for too long; they count no more. */
+  @Synchronized fun dropSilent(): Set<String> {
+    if (!asked) return emptySet()
+    val at = now()
+    val gone = here.map { it.peer }.filter { silent(it, at) }.toSet()
+    here.removeAll { it.peer in gone }
+    return gone
+  }
 
   @Synchronized fun joined(peer: String): Visit {
     lost.remove(peer)
-    anybody = true
-    goodbyes = false
-    return Visit(peer).also(here::add)
+    if (peer in signs) signs[peer] = now() // it has just shown that it is there
+    return Visit(peer, ++visits).also(here::add)
   }
 
   /** [goodbye]: its person stopped listening. Otherwise the connection broke. */
   @Synchronized fun left(visit: Visit, goodbye: Boolean) {
     if (!here.remove(visit)) return
-    goodbyes = goodbye
-    if (goodbye) lost.remove(visit.peer) else if (here.none { it.peer == visit.peer }) lost[visit.peer] = now()
+    if (goodbye) { lost.remove(visit.peer); signs.remove(visit.peer); goodbyes[visit.peer] = visits }
+    else if (here.none { it.peer == visit.peer } && visit.no > (goodbyes[visit.peer] ?: 0)) lost[visit.peer] = now()
     if (here.isEmpty()) aloneSince = now()
   }
 
   @get:Synchronized val over: Boolean
     get() {
       val at = now()
-      if (asked && nobodyThere(at)) return true
+      if (asked && (if (visits == 0) at - began >= FIRST_MS else listeners(at).isEmpty())) return true
       return here.isEmpty() && at - aloneSince >= limitMs && lost.values.none { at - it < lostHoldMs }
     }
 
-  private fun nobodyThere(at: Long): Boolean =
-      !anybody && at - began >= FIRST_MS || here.isEmpty() && goodbyes || signMs?.let { at - it >= SILENT_MS } == true
 
   companion object {
     /** The Portal that asked connects within seconds, or it has left meanwhile. */
     const val FIRST_MS = 60_000L
-    /** Without a sign of life for this long the room closes its microphone. Four signs can get lost. */
-    const val SILENT_MS = 20_000L
+    /** Without a sign of life for this long a listener is gone. Bad Wi-Fi for a minute must not end a baby monitor. */
+    const val SILENT_MS = 75_000L
     const val LIMIT_MS = 30 * 60_000L
     const val LOST_HOLD_MS = IntercomListening.GIVE_UP_MS
   }
@@ -101,9 +116,10 @@ internal object IntercomSockets {
 
   /** The next connection, or null once [wait] is over. Closing [server] throws, as a plain accept does. */
   @Throws(IOException::class)
-  fun accept(server: ServerSocket, wait: IntercomWait, tickMs: Int = ACCEPT_TICK_MS): Socket? {
+  fun accept(server: ServerSocket, wait: IntercomWait, tickMs: Int = ACCEPT_TICK_MS, silent: (String) -> Unit = {}): Socket? {
     server.soTimeout = tickMs
     while (!wait.over) {
+      wait.dropSilent().forEach(silent)
       try { return server.accept() } catch (_: SocketTimeoutException) { /* look at the wait again */ }
     }
     return null
