@@ -102,7 +102,7 @@ class ChoreAwardTest {
     }
     assertEquals("too_many_kids", refused(ChoreOps.saveKid(s, ChoreFixtures.leo.copy(id = "kidmore"), LIVING)))
     ok(ChoreOps.saveKid(s, ChoreFixtures.leo.copy(name = "Leon"), LIVING)) // editing still works
-    assertEquals("unknown_kid", refused(ChoreOps.saveChore(state, ChoreFixtures.bed.copy(kid = "nokid"), LIVING)))
+    assertEquals("unknown_kid", refused(ChoreOps.saveChore(state, ChoreFixtures.bed.copy(kid = "nokid"), LIVING, MONDAY)))
   }
 
   @Test fun anEditWinsOverTheNewestCopyThePhoneSaw() {

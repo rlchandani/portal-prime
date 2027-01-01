@@ -127,7 +127,7 @@ class ReminderStoreLogicTest {
     val done = ReminderOps.setDone(edited.state, clinic.id, true, "kitchen", NOW) as ReminderResult.Ok
     assertTrue(done.reminder.done)
     assertEquals(NOW, done.reminder.doneMs)
-    assertEquals(11L, done.reminder.seq)
+    assertEquals("one further than an edit", 12L, done.reminder.seq)
     val again = ReminderOps.setDone(done.state, clinic.id, true, "kitchen", NOW) as ReminderResult.Ok
     assertSame(done.state, again.state)
     val undone = ReminderOps.setDone(done.state, clinic.id, false, "kitchen", NOW) as ReminderResult.Ok

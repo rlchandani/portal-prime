@@ -47,6 +47,8 @@ internal class SettingsSyncCore(
     private set
   /** [ledger] is the stored one, not yet the empty one from before [start] (worker only). */
   private var loaded = false
+  /** What [persist] saved last (worker only). Null: whatever is in [ledger] has to be saved. */
+  private var saved: SyncLedger? = null
   private val counters = AtomicReference<Map<String, Long>>(emptyMap())
   val wellFormed: (String, Any?) -> Any? = { k, v -> settings.wellFormed(k, v) }
 
@@ -102,6 +104,7 @@ internal class SettingsSyncCore(
 
   private fun settleRestored(backupLedger: String) {
     ledger = SettingsSyncEngine.restored(ledger, SettingsSyncStore.decode(backupLedger, wellFormed), settings.read())
+    saved = null // saving also takes the mark of the restore away
     persist()
   }
 
@@ -155,6 +158,7 @@ internal class SettingsSyncCore(
   fun rejoin() = worker.execute {
     if (!started) return@execute
     host.clearLedger()
+    saved = null
     host.setAdoptCardDismissed(false)
     ledger = SyncLedger(lastKnown = settings.read())
     persist()
@@ -266,11 +270,24 @@ internal class SettingsSyncCore(
     if (bus.send(SettingsSyncWire.SIGNAL_TYPE, body)) { count("signalsSent"); count("busBytesSent", body.toString().length.toLong()) }
   }
 
+  /**
+   * Saves and shows [ledger]. Every Portal signals each minute, which only moves "Seen 1 min ago": that alone is shown
+   * but saved once in [SEEN_SAVE_MS]. Anything else is saved at once.
+   */
   fun persist() {
     if (!started) return
-    host.saveLedger(ledger)
+    val last = saved
+    if (last == null || worthSaving(last)) {
+      host.saveLedger(ledger)
+      saved = ledger
+    }
     publish()
   }
+
+  private fun worthSaving(last: SyncLedger): Boolean = withoutSeen(last) != withoutSeen(ledger) ||
+      ledger.peers.any { (id, peer) -> peer.seenAt - last.peers.getValue(id).seenAt !in 0 until SEEN_SAVE_MS }
+
+  private fun withoutSeen(l: SyncLedger) = l.copy(peers = l.peers.mapValues { it.value.copy(seenAt = 0L) })
 
   private fun publish() {
     if (!started) return
@@ -281,6 +298,7 @@ internal class SettingsSyncCore(
 
   companion object {
     const val GOSSIP_MS = 60_000L
+    const val SEEN_SAVE_MS = 60 * 60_000L
     private const val DETECT_DEBOUNCE_MS = 400L
     private const val NETWORK_SETTLE_MS = 4_000L
     /** A Portal still choosing how to join is re-offered the household at most this often. */

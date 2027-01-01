@@ -68,6 +68,7 @@ internal class FakeSyncHost : SyncHost {
   var lan: String? = listOf(10, 0, 0, 5).joinToString(".")
   var key: ByteArray? = ByteArray(HouseholdKey.SIZE) { 3 }
   var stored: SyncLedger? = null
+  var saves = 0
   var cardDismissed = false
   /** The backup's ledger of a restore that isn't finished. */
   var restoring: String? = null
@@ -78,7 +79,7 @@ internal class FakeSyncHost : SyncHost {
   override fun port() = PORT
   override fun householdKey() = key
   override fun loadLedger(wellFormed: (String, Any?) -> Any?) = stored
-  override fun saveLedger(ledger: SyncLedger) { stored = ledger; restoring = null }
+  override fun saveLedger(ledger: SyncLedger) { stored = ledger; restoring = null; saves++ }
   override fun markRestoring(backupLedger: String) { restoring = backupLedger }
   override fun restoringLedger() = restoring
   override fun clearLedger() { stored = null }

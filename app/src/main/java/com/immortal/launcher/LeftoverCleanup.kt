@@ -36,5 +36,6 @@ internal object LeftoverCleanup {
     SavedRows.dropOld(context)
     SavedFiles.dropOld(context.filesDir)
     CalendarFeedKeep.tidy()
+    FaceFocusStore.tidy(context.filesDir)
   }
 }

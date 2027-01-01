@@ -31,7 +31,7 @@ internal object ChoresRoute : RemoteFeatureRoutes.Route {
     if (request is ChoreRequest.Invalid) return RemoteFeatureRoutes.json(400, RemoteFeatureRoutes.error(request.code))
     val by = ChoresFeature.selfId(context)
         ?: return RemoteFeatureRoutes.json(503, RemoteFeatureRoutes.error("companion_storage_unavailable"))
-    return when (val r = ChoreStore.apply(context, ChoreStore.Source.PHONE) { s -> ChoreRequests.apply(s, request, by) }) {
+    return when (val r = ChoreStore.apply(context, ChoreStore.Source.PHONE) { s -> ChoreRequests.apply(s, request, by, ChoreStore.today()) }) {
       is ChoreResult.Ok -> RemoteFeatureRoutes.json(200, view(context))
       is ChoreResult.Refused -> RemoteFeatureRoutes.json(status(r.code), RemoteFeatureRoutes.error(r.code))
     }
