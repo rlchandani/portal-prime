@@ -136,17 +136,17 @@ class ChoreRequestsCoverageTest {
 
   @Test fun applyDispatchesEveryRequestKind() {
     val by = ChoreFixtures.LIVING
-    assertEquals("bad", ChoreFixtures.refused(ChoreRequests.apply(state, ChoreRequest.Invalid("bad"), by)))
-    val withoutMia = ChoreFixtures.ok(ChoreRequests.apply(state, ChoreRequest.DeleteKid("kidmia"), by))
+    assertEquals("bad", ChoreFixtures.refused(ChoreRequests.apply(state, ChoreRequest.Invalid("bad"), by, MONDAY)))
+    val withoutMia = ChoreFixtures.ok(ChoreRequests.apply(state, ChoreRequest.DeleteKid("kidmia"), by, MONDAY))
     assertTrue(withoutMia.kids.getValue("kidmia").deleted)
-    val withoutBed = ChoreFixtures.ok(ChoreRequests.apply(state, ChoreRequest.DeleteChore("chbed"), by))
+    val withoutBed = ChoreFixtures.ok(ChoreRequests.apply(state, ChoreRequest.DeleteChore("chbed"), by, MONDAY))
     assertTrue(withoutBed.chores.getValue("chbed").deleted)
     val ticked = ChoreFixtures.tick(state, "chbath", "kidleo", MONDAY + 1, "tk0001")
-    val approved = ChoreFixtures.ok(ChoreRequests.apply(ticked, ChoreRequest.Approve("tk0001"), by))
+    val approved = ChoreFixtures.ok(ChoreRequests.apply(ticked, ChoreRequest.Approve("tk0001"), by, MONDAY))
     assertEquals(TickStatus.APPROVED, approved.ticks.getValue("tk0001").status)
-    val declined = ChoreFixtures.ok(ChoreRequests.apply(ticked, ChoreRequest.Decline("tk0001"), by))
+    val declined = ChoreFixtures.ok(ChoreRequests.apply(ticked, ChoreRequest.Decline("tk0001"), by, MONDAY))
     assertEquals(TickStatus.DECLINED, declined.ticks.getValue("tk0001").status)
-    val undone = ChoreFixtures.ok(ChoreRequests.apply(ticked, ChoreRequest.TakeBack("tk0001"), by))
+    val undone = ChoreFixtures.ok(ChoreRequests.apply(ticked, ChoreRequest.TakeBack("tk0001"), by, MONDAY))
     assertEquals(TickStatus.UNDONE, undone.ticks.getValue("tk0001").status)
   }
 }

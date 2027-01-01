@@ -35,10 +35,31 @@ internal object BroughtBack {
     val back = back(saved.reminders, here.reminders, { it.deleted }, { it.seq }) {
       it.copy(deleted = false, seq = it.seq + 1, by = by, doneMs = if (it.done) it.doneMs else 0L)
       // Nobody deleted one that was done long ago: it was cleared away, and would be again.
-    }.filterValues { !it.done || nowMs - it.doneMs <= ReminderLimits.DONE_KEEP_MS }
+    }.filterValues { !it.done || nowMs - it.doneMs <= ReminderLimits.DONE_KEEP_MS }.mapValues { (id, r) ->
+      // Whoever deleted it may not have known that it was private by then.
+      val old = saved.reminders.getValue(id)
+      if (old.private && !r.private) r.copy(private = true, person = old.person, personName = old.personName) else r
+    }
     val own = kept(saved.reminders, here.reminders, by, { it.deleted }, { it.seq }, { it.by })
     return Result(ReminderState(saved.reminders + own + back), back.size)
   }
+
+  /**
+   * [restored] without showing anybody what is private [here]: that stays as it is here, for its owner, and not as in the
+   * backup, unless that has a newer private copy. An older private one is no better than a public one: since then it may
+   * have been public, or another person's. Its version never goes back either, or the next "Done" on a copy still public elsewhere would win and show it
+   * to everybody again; it goes one on, written by this Portal ([by]; null: not known). One that is deleted here and live
+   * in [restored] is live again, but yields to that deletion where another Portal has it.
+   */
+  fun stillPrivate(restored: ReminderState, here: ReminderState, by: String?): ReminderState =
+      ReminderState(restored.reminders.mapValues { (id, r) ->
+        val held = here.reminders[id]
+        when {
+          held == null || !held.private || r == held || (r.private && r.seq > held.seq) -> r
+          held.deleted && !r.deleted -> held.copy(deleted = false, done = r.done, doneMs = r.doneMs)
+          else -> held.copy(seq = held.seq + 1, by = by ?: held.by)
+        }
+      })
 
   fun list(saved: HouseholdListState, here: HouseholdListState, by: String, at: Long): Result<HouseholdListState> {
     val back = saved.items.filter { (id, item) -> item.alive && here.items[id]?.alive == false }.mapValues { (id, item) ->

@@ -57,8 +57,8 @@ internal fun HouseholdAddPane(view: HouseholdListView, toast: HouseholdListToast
   val focus = remember { FocusRequester() }
   val keyboard = LocalSoftwareKeyboardController.current
   fun submit(text: String) {
-    context.runListCommand(toast) { c, s, now -> c.add(s, text, now) }
-    draft = "" // stays focused so several items can be added in a row
+    val id = context.runListCommand(toast) { c, s, now -> c.add(s, text, now) }
+    draft = draftAfter(draft, id) // stays focused so several items can be added in a row
   }
   Column(modifier) {
     Row(Modifier.fillMaxWidth().height(108.dp).clip(RoundedCornerShape(54.dp)).background(palette.surface2)
@@ -113,6 +113,9 @@ internal fun HouseholdAddPane(view: HouseholdListView, toast: HouseholdListToast
 internal fun HouseholdSharedWith(view: HouseholdListView, modifier: Modifier = Modifier) {
   Column(modifier.fillMaxWidth().padding(top = 32.dp)) { SharedWith(view) }
 }
+
+/** The text field after an add: empty once [id] is on the list, but a refused item (null: no room) needn't be typed again. */
+internal fun draftAfter(typed: String, id: String?): String = if (id == null) typed else ""
 
 /** Up to three earlier names starting with what's typed (or the top "Used before" when empty). */
 internal fun suggestionsFor(s: HouseholdListState, typed: String): List<String> {

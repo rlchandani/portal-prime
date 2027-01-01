@@ -9,6 +9,7 @@ package com.immortal.launcher
 
 import androidx.exifinterface.media.ExifInterface
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -26,8 +27,11 @@ import org.json.JSONObject
  */
 object PhotoCaption {
 
-  /** Capture date (epoch millis) and GPS coordinates pulled from a photo's EXIF block. */
-  data class Meta(val dateMillis: Long?, val lat: Double?, val lng: Double?) {
+  /**
+   * Capture date (epoch millis) and GPS coordinates pulled from a photo's EXIF block. [taken] is the day it was surely
+   * taken ([PhotoCaptureDate]): null when the camera's clock was never set, or when only the last edit is known.
+   */
+  data class Meta(val dateMillis: Long?, val lat: Double?, val lng: Double?, val taken: LocalDate? = null) {
     val hasLocation: Boolean
       get() = lat != null && lng != null
 
@@ -54,7 +58,8 @@ object PhotoCaption {
             }
             .getOrNull()
     val latLng = if (withPlace) runCatching { exif.getLatLong() }.getOrNull() else null
-    return Meta(dateMillis, latLng?.get(0), latLng?.get(1))
+    return Meta(dateMillis, latLng?.get(0), latLng?.get(1),
+        taken = dateMillis?.let { runCatching { PhotoCaptureDate.of(exif) }.getOrNull() })
   }
 
   // EXIF stores capture time as "yyyy:MM:dd HH:mm:ss". SimpleDateFormat isn't thread-safe,
@@ -93,6 +98,9 @@ object PhotoCaption {
   /** A memory badge like "1 year ago today" / "5 years ago today" from [memoryYears]. */
   fun memoryLabel(years: Int): String =
       if (years == 1) "1 year ago today" else "$years years ago today"
+
+  /** The badge for a photo with [meta]: only from a day it was surely taken, so a clock never set makes no memory. */
+  fun memory(meta: Meta, now: Long = System.currentTimeMillis()): String? = meta.taken?.let { PhotoCaptureDate.memory(it, now) }
 
   // --- place names: looked up by [PhotoPlaces] ---------------------------------
 

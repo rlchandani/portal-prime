@@ -34,9 +34,13 @@ internal object ChoreOps {
     return ChoreResult.Ok(s.copy(kids = s.kids + (id to old.copy(seq = old.seq + 1, by = by, deleted = true)), chores = chores))
   }
 
-  fun saveChore(s: ChoreState, chore: Chore, by: String, baseSeq: Long = 0L): ChoreResult {
+  /** One-time chores before [today] take none of the [ChoreLimits.MAX_CHORES] places; one that gets a new day does again. */
+  fun saveChore(s: ChoreState, chore: Chore, by: String, today: Int, baseSeq: Long = 0L): ChoreResult {
     val old = s.chores[chore.id]
-    if ((old == null || old.deleted) && s.liveChores.size >= ChoreLimits.MAX_CHORES) return ChoreResult.Refused("too_many_chores")
+    val held = old?.takeUnless { it.deleted }
+    val needsPlace = held == null || (ChoreDays.isOver(held, today) && !ChoreDays.isOver(chore, today))
+    if (needsPlace && s.liveChores.count { !ChoreDays.isOver(it, today) } >= ChoreLimits.MAX_CHORES)
+      return ChoreResult.Refused("too_many_chores")
     if (chore.kid != null && s.kids[chore.kid]?.deleted != false) return ChoreResult.Refused("unknown_kid")
     val next = chore.copy(seq = nextSeq(old?.seq, baseSeq), by = by, deleted = false)
     return ChoreResult.Ok(s.copy(chores = s.chores + (chore.id to next)))

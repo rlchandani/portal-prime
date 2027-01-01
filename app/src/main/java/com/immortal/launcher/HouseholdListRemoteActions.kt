@@ -79,6 +79,7 @@ internal object HouseholdListRemoteActions {
     is HouseholdListOps.Outcome.Duplicate -> "duplicate"
     HouseholdListOps.Outcome.Missing -> "missing"
     HouseholdListOps.Outcome.Invalid -> "invalid"
+    HouseholdListOps.Outcome.Full -> "full" // a phone that doesn't know it takes it for "invalid"
   }
 
   private fun idOf(o: HouseholdListOps.Outcome) = when (o) {

@@ -90,6 +90,82 @@ class HouseholdListCommandsTest {
     assertEquals(2, c.undo(cleared.state, cleared.feedback.undo!!, now + 1).state.done().size)
   }
 
+  /** [HouseholdListOps.MAX_ITEMS] things, the first [done] of them ticked. */
+  private fun fullList(done: Int) = HouseholdListState((1..HouseholdListOps.MAX_ITEMS).map {
+    HouseholdListOps.add(HouseholdListState(), "Thing $it", fa, now - 5_000, done = it <= done).state.items.values.single()
+  }.associateBy { it.id })
+
+  @Test fun aFullListSaysSoOffersClearDoneAndLosesNothing() {
+    val s = fullList(done = 2)
+    val r = c.add(s, "Tea", now)
+    assertEquals("The list is full. “Clear done” makes room.", r.feedback.text)
+    assertTrue(r.feedback.clearDone)
+    assertSame("nothing goes by itself", s, r.state)
+    assertNull(r.focusId)
+    assertTrue("too long is another matter", c.add(s, "x".repeat(61), now).feedback.text.startsWith("That’s too long"))
+    assertTrue(c.addPicked(s, listOf("Tea"), now).feedback.clearDone)
+    assertTrue(c.addPicked(s, listOf("Tea", "Rice"), now).feedback.clearDone)
+    assertEquals("Added Tea.", c.add(c.clearDone(s, now).state, "Tea", now + 1).feedback.text)
+  }
+
+  @Test fun clearDoneIsOfferedOnlyWhereItHelps() {
+    val open = c.add(fullList(done = 0), "Tea", now).feedback
+    assertEquals("The list is full. Remove something to make room.", open.text)
+    assertFalse(open.clearDone)
+    var s = HouseholdListOps.clearDone(fullList(done = 600), fullList(done = 600).items.keys.toList(), fa, now).state
+    for (i in 1..300) s = HouseholdListOps.add(s, "New $i", fa, now).state
+    val r = c.add(c.toggle(s, HouseholdListText.idFor("New 1"), now).state, "Tea", now)
+    assertEquals("The list is full. What was removed still takes up room for up to 30 days.", r.feedback.text)
+    assertFalse(r.feedback.clearDone)
+  }
+
+  @Test fun clearDoneIsNotOfferedWhenWhatWasRemovedFillsTheRest() {
+    val removed = (1..HouseholdListOps.MAX_ENTRIES - HouseholdListOps.MAX_ITEMS).map {
+      val one = HouseholdListOps.add(HouseholdListState(), "Gone $it", fa, now - 5_000).state
+      HouseholdListOps.remove(one, one.items.keys.single(), fa, now - 4_000).state.items.values.single()
+    }.associateBy { it.id }
+    val s = HouseholdListState(fullList(done = 2).items + removed)
+    val wait = "What was removed still takes up room for up to 30 days."
+    val r = c.add(s, "Tea", now)
+    assertEquals("The list is full. $wait", r.feedback.text)
+    assertFalse(r.feedback.clearDone)
+    assertEquals("and it is so", "The list is full. $wait", c.add(c.clearDone(s, now).state, "Tea", now + 1).feedback.text)
+    for (names in listOf(listOf("Tea"), listOf("Tea", "Rice"))) {
+      val picked = c.addPicked(s, names, now).feedback
+      assertTrue(picked.text, picked.text.endsWith("Nothing was added. $wait"))
+      assertFalse(picked.clearDone)
+    }
+    assertEquals("The list is full. “Clear completed” makes room.",
+        todoAddError(HouseholdListOps.Outcome.Full, fullList(done = 2), "Tea"))
+    assertEquals("The list is full. $wait", todoAddError(HouseholdListOps.Outcome.Full, s, "Tea"))
+  }
+
+  @Test fun severalThatDoNotFitAreOfferedClearDoneOnlyIfThenTheyAllDo() {
+    val almost = HouseholdListState(fullList(done = 2).items - HouseholdListText.idFor("Thing 600"))
+    val two = c.addPicked(almost, listOf("Tea", "Rice"), now).feedback
+    assertTrue(two.text, two.text.startsWith("The list is full"))
+    assertTrue(two.clearDone)
+    assertEquals("Added 2 items.", c.addPicked(c.clearDone(almost, now).state, listOf("Tea", "Rice"), now + 1).feedback.text)
+    assertFalse("four need more than that", c.addPicked(almost, listOf("Tea", "Rice", "Oats", "Figs"), now).feedback.clearDone)
+  }
+
+  @Test fun aRefusedItemStaysInTheTextField() {
+    fun field(s: HouseholdListState, typed: String) = draftAfter(typed, c.add(s, typed, now).focusId)
+    assertEquals("Tea", field(fullList(done = 2), "Tea"))
+    assertEquals("", field(start, "Tea"))
+    assertEquals("already there", "", field(start, "Eggs"))
+    val pane = listOf(java.io.File("src/main/java"), java.io.File("app/src/main/java")).first { it.exists() }
+        .resolve("com/immortal/launcher/HouseholdListAddPane.kt").readText()
+    assertTrue("draft = draftAfter(draft, id)" in pane)
+  }
+
+  @Test fun theMessageOfTheSheetHasTheButton() {
+    val sheet = listOf(java.io.File("src/main/java"), java.io.File("app/src/main/java")).first { it.exists() }
+        .resolve("com/immortal/launcher/HouseholdListActivity.kt").readText()
+    assertTrue("if (current?.first?.clearDone == true)" in sheet)
+    assertTrue("it asks first", "onClearDone = { toast.clear(); place.open(ListDialog.ClearDone) }" in sheet)
+  }
+
   @Test fun renameAndConflictChoices() {
     assertEquals("A name can’t be empty. Use Remove to take it off the list.", c.rename(start, eggs, " ", now).feedback.text)
     val r = c.rename(start, eggs, "Free-range eggs", now)

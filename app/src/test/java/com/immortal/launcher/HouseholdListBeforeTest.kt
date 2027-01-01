@@ -103,7 +103,10 @@ class HouseholdListBeforeTest {
     assertEquals("The list is full: no room for Plantains. Nothing was added.", r.feedback.text)
     assertNull("the page and the choice stay", r.focusId)
     assertNull(r.feedback.undo)
-    assertEquals(r.feedback, c.addPicked(full, listOf("Plantains"), now).feedback)
+    val one = c.addPicked(full, listOf("Plantains"), now).feedback
+    assertEquals(r.feedback.text, one.text)
+    assertTrue("clearing Thing 1 makes its room", one.clearDone)
+    assertFalse("not for both", r.feedback.clearDone)
     assertEquals("The list is full: no room for Tea and Rice. Nothing was added.",
         c.addPicked(full, listOf("Tea", "Rice"), now).feedback.text)
     assertEquals("The list is full: no room for Tea, Rice and 2 more. Nothing was added.",

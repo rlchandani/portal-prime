@@ -14,7 +14,11 @@ package com.immortal.launcher
  */
 internal object HouseholdListOps {
   const val TOMBSTONE_TTL_MS = 30L * 24 * 60 * 60 * 1000
+  /** Things on the list, ticked ones included. */
   const val MAX_ITEMS = 600
+  /** With what was removed in the last [TOMBSTONE_TTL_MS], which the other Portals still have to hear of. Over twice
+   *  [MAX_ITEMS] another Portal refuses the list, so there is room left for what two of them add apart. */
+  const val MAX_ENTRIES = 900
 
   sealed class Outcome {
     data class Applied(val id: String) : Outcome()
@@ -22,6 +26,8 @@ internal object HouseholdListOps {
     data class MovedBack(val id: String) : Outcome()
     object Missing : Outcome()
     object Invalid : Outcome()
+    /** There is no room for a new thing ([isFull], or [MAX_ENTRIES]). */
+    object Full : Outcome()
   }
 
   data class Result(val state: HouseholdListState, val outcome: Outcome)
@@ -42,7 +48,7 @@ internal object HouseholdListOps {
       return Result(back, Outcome.MovedBack(same.id))
     }
     val id = freeId(s, text) ?: return Result(s, Outcome.Invalid)
-    if (s.items.size >= MAX_ITEMS && id !in s.items) return Result(s, Outcome.Invalid)
+    if (isFull(s) || (s.items.size >= MAX_ENTRIES && id !in s.items)) return Result(s, Outcome.Full)
     val prior = s.items[id]
     val st = stamp(at, by, prior?.contentAt, local)
     val item = HouseholdItem(
@@ -57,6 +63,9 @@ internal object HouseholdListOps {
     )
     return Result(s.with(item), Outcome.Applied(id))
   }
+
+  /** Whether the list itself is full. What makes room then: [HouseholdListFull]. */
+  fun isFull(s: HouseholdListState): Boolean = s.items.size >= MAX_ITEMS && s.live().size >= MAX_ITEMS
 
   /** The text's own id unless a renamed live item already holds it ("Bananas" → "Plantains"). */
   private fun freeId(s: HouseholdListState, text: String): String? {

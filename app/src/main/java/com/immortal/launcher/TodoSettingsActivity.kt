@@ -63,7 +63,8 @@ internal fun TodoSettingsContent() {
                 draft = ""; error = null; onBack()
             }) {
                 error = todoAddError(draft)
-                    ?: todoAddError(edit { s, by, at -> HouseholdListOps.add(s, draft, by, at, local = true) })
+                    ?: todoAddError(edit { s, by, at -> HouseholdListOps.add(s, draft, by, at, local = true) },
+                        HouseholdListStore.state.value, draft)
                 if (error == null) draft = ""
             }
         }) {
@@ -96,9 +97,10 @@ internal fun todoAddError(draft: String): String? = when {
     else -> null
 }
 
-internal fun todoAddError(outcome: HouseholdListOps.Outcome): String? = when (outcome) {
+internal fun todoAddError(outcome: HouseholdListOps.Outcome, list: HouseholdListState, draft: String): String? = when (outcome) {
     is HouseholdListOps.Outcome.Duplicate -> "That's already on the list."
     is HouseholdListOps.Outcome.Applied, is HouseholdListOps.Outcome.MovedBack -> null
+    HouseholdListOps.Outcome.Full -> HouseholdListFull.text(list, listOf(draft), clearDone = "“Clear completed”")
     else -> "It couldn't be added. Try again."
 }
 

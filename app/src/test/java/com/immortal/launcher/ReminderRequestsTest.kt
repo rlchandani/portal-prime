@@ -50,7 +50,7 @@ class ReminderRequestsTest {
 
   @Test fun thePhoneMayChangeSharedRemindersAndMoveOneIntoPrivate() {
     val done = run(ReminderRequest.Done(milk.id, true, 4)) as ReminderResult.Ok
-    assertEquals(5L, done.reminder.seq)
+    assertEquals(6L, done.reminder.seq)
     val hidden = run(ReminderRequest.Edit(milk.id, "Milk", maya.id, null, true, 0)) as ReminderResult.Ok
     assertTrue(hidden.reminder.private)
     assertTrue(run(ReminderRequest.Delete(milk.id, 0)) is ReminderResult.Ok)

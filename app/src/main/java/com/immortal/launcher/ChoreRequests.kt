@@ -41,10 +41,10 @@ internal object ChoreRequests {
     else -> ChoreRequest.Invalid("unknown_action")
   }
 
-  fun apply(s: ChoreState, r: ChoreRequest, by: String): ChoreResult = when (r) {
+  fun apply(s: ChoreState, r: ChoreRequest, by: String, today: Int): ChoreResult = when (r) {
     is ChoreRequest.SaveKid -> ChoreOps.saveKid(s, r.kid, by, r.baseSeq)
     is ChoreRequest.DeleteKid -> ChoreOps.deleteKid(s, r.id, by)
-    is ChoreRequest.SaveChore -> ChoreOps.saveChore(s, r.chore, by, r.baseSeq)
+    is ChoreRequest.SaveChore -> ChoreOps.saveChore(s, r.chore, by, today, r.baseSeq)
     is ChoreRequest.DeleteChore -> ChoreOps.deleteChore(s, r.id, by)
     is ChoreRequest.Approve -> ChoreOps.approve(s, r.tick, by)
     is ChoreRequest.Decline -> ChoreOps.decline(s, r.tick, by)

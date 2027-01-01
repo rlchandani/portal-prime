@@ -161,6 +161,16 @@ class NativeCaptionOwnershipTest {
     }
   }
 
+  @Test fun aDateThatMayBeNoCaptureDayShowsNoMemory() = withDefaults {
+    fixture {
+      it.present()
+      it.publish(java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).minusYears(4).toInstant().toEpochMilli())
+      it.dispatch()
+      assertNotNull("the date line stays", it.caption.date)
+      assertNull(it.caption.memory)
+    }
+  }
+
   @Test fun photosOnlyHandoffNeverInitializesCaptionRenderer() = fixture(photosOnly = true) {
     assertFalse(it.captionDelegate.isInitialized())
     it.present()
