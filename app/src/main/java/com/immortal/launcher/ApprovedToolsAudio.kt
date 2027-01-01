@@ -831,10 +831,12 @@ internal object ToolsScreenHold {
     fun memo(pageActive: Boolean, recording: Boolean, playing: Boolean, voiceMs: Long): Boolean =
         pageActive && (playing || (recording && voiceMs < VOICE_MS))
 
-    /** [ask] is listening to a room that said Allow; it runs beside [mode]. The photo frame over the page would end both. */
+    /**
+     * [ask] runs beside [mode]: a room is being asked (a minute at most), or it said Allow and is listened to. The photo frame
+     * over the page would end either, the question without a word.
+     */
     fun intercom(pageActive: Boolean, mode: IntercomMode, ask: IntercomAskBook.Status): Boolean =
-        mode != IntercomMode.IDLE || (pageActive &&
-            (ask is IntercomAskBook.Status.Connecting || ask is IntercomAskBook.Status.Listening))
+        mode != IntercomMode.IDLE || (pageActive && IntercomAskBook.sid(ask) != null)
 }
 
 /** 0 at once and whenever [since] changes, then [limitMs] once that long has passed: one wake-up, no ticking. */
