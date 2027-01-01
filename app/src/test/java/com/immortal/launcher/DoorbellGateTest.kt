@@ -88,6 +88,11 @@ class DoorbellGateTest {
     assertFalse(DoorbellRing.offersCamera("", inCall = false))
   }
 
+  @Test fun whatIsToldAfterwardsSaysItsTime() {
+    assertEquals("Doorbell at 7:42 PM", DoorbellRing.late(alert("aaaaaaaa1"), "7:42 PM"))
+    assertEquals("Motion at Front door at 7:42 PM", DoorbellRing.late(alert("aaaaaaaa1", DoorbellKind.MOTION), "7:42 PM"))
+  }
+
   @Test fun titles() {
     assertEquals("Someone’s at the door", DoorbellRing.title(alert("aaaaaaaa1")))
     assertEquals("Motion at Front door", DoorbellRing.title(alert("aaaaaaaa1", DoorbellKind.MOTION)))

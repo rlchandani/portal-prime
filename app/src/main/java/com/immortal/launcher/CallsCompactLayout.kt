@@ -63,6 +63,8 @@ internal object CallsCompactLayout {
 
   /** The strip over the call page while an alarm rings ([CallAlarmBar]): a 72 dp button and its margins. */
   const val ALARM_BAR = 88
+  /** The line for a card that waits for the call ([CallNoteBar]), without a button; readable with large text. */
+  const val NOTE_BAR = 52
 
   /**
    * [ring] with the strip on top: turned, the Mini has no height to spare, so the avatar gives it up. On the Portal+ the

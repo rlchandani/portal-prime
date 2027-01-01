@@ -36,9 +36,35 @@ internal object CallAlarm {
   fun snooze(context: Context, ring: AlarmRinging.Ring) { AlarmRinging.snooze(context, fallback = ring) }
 }
 
-/** Whether [CallAlarmBar] takes its height from the call screen now. */
+/** Whether [CallAlarmBar] or [CallNoteBar] takes its height from the call screen now. */
 @Composable
-internal fun callAlarmBarShown(): Boolean = AlarmRinging.ringing.collectAsState().value != null
+internal fun callStripShown(): Boolean = AlarmRinging.ringing.collectAsState().value != null || callNote() != null
+
+@Composable
+private fun callNote(): RingNotes.Note? {
+  val notes by RingNotes.notes.collectAsState()
+  val calls by CallNow.flow.collectAsState()
+  return RingNotes.onCall(notes, calls.call)
+}
+
+/** A card is waiting for the call: what it would say, in one line of its own height, over neither picture nor controls. */
+@Composable
+internal fun CallNoteBar() {
+  val context = LocalContext.current
+  val ringing by AlarmRinging.ringing.collectAsState()
+  val note = callNote()
+  if (ringing != null || note == null) return // the alarm's strip comes first, and its own page shows the notes
+  val timer = note.timerId
+  Row(Modifier.fillMaxWidth().height((if (timer != null) CallsCompactLayout.ALARM_BAR else CallsCompactLayout.NOTE_BAR).dp)
+      .background(CallColors.RingBg).padding(horizontal = 24.dp),
+      verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    CallIcon("bell", Color.White, 28.dp)
+    Text(note.onCall, color = Color.White, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    if (timer != null) CallPill("Stop", { SharedTimers.act(context, SharedTimerAction.STOP, timer) }, style = CallButtonStyle.PRIMARY,
+        size = CallButtonSize.SM, spoken = "Stop timer")
+  }
+}
 
 /** A strip above the call while an alarm rings. It takes its own room, so it covers neither Answer nor Hang up. */
 @Composable

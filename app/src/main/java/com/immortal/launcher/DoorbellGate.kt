@@ -63,6 +63,10 @@ internal object DoorbellRing {
   /** The full camera view would take the call page away, and that ends the call. The card shows the live picture anyway. */
   fun offersCamera(camera: String, inCall: Boolean): Boolean = camera.isNotBlank() && !inCall
 
+  /** What is told afterwards, with [time]. */
+  fun late(alert: DoorbellAlert, time: String): String =
+      (if (alert.kind == DoorbellKind.RING) "Doorbell" else title(alert)) + " at $time"
+
   fun title(alert: DoorbellAlert): String = when (alert.kind) {
     DoorbellKind.RING -> "Someone’s at the door"
     DoorbellKind.MOTION -> "Motion at ${alert.cameraName}"

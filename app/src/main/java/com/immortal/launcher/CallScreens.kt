@@ -56,6 +56,7 @@ internal fun CallApp(motion: Boolean, lowMemory: Int, onClose: () -> Unit, onNee
 
   Column(Modifier.fillMaxSize().background(CallColors.VideoBg)) {
     CallAlarmBar()
+    CallNoteBar()
     Box(Modifier.weight(1f).fillMaxWidth()) {
       when {
         call == null && ended != null && ended.reason == CallEndReason.MOVED ->

@@ -99,7 +99,7 @@ internal object GrandmaLayout {
 internal fun CallGrandmaIncoming(call: ActiveCall, motion: Boolean) {
   val p = LocalApprovedPalette.current
   val layout = currentLayoutClass()
-  val r = GrandmaLayout.ring(layout, callAlarmBarShown())
+  val r = GrandmaLayout.ring(layout, callStripShown())
   val sizes = GrandmaSizes.of(layout)
   val (a1, _) = remember(call.peer.name) { CallColors.avatar(call.peer.name) }
   val bg = Brush.verticalGradient(listOf(lerpColor(p.background, a1, BG_TINT), p.background))
@@ -162,7 +162,7 @@ internal fun CallGrandmaLive(call: ActiveCall, media: CallMedia?, motion: Boolea
   var shownAt by remember { mutableStateOf(0L) }
   val step: (Int) -> Unit = { delta -> level = volume.step(level, delta); shownAt = Calling.now() }
   val group = call.group
-  val alarm = callAlarmBarShown()
+  val alarm = callStripShown()
   val flashRow = GrandmaLayout.keepsFlashRow(layout, alarm, group)
   val controls: @Composable (Modifier) -> Unit = { m ->
     GrandmaControls(g, sizes, shownAt, CallVolumeMath.percent(level, volume.max), step, flashRow, m)

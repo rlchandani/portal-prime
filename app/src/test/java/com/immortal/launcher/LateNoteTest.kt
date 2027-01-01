@@ -1,0 +1,43 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+package com.immortal.launcher
+
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** What nobody could see during a call is told once when it is over. */
+class LateNoteTest {
+  private val device = AlarmTestDevice()
+  private val household = ScreenOwner.cards
+  private val told = mutableListOf<Pair<String, String>>()
+  private val real = LateNote.tell
+  private val realReady = LateNote.ready
+  private var ready = true
+
+  @After fun clear() { LateNote.tell = real; LateNote.ready = realReady; ScreenOwner.cards = household; CallNow.flow.value = CallState(); RingNotes.clearAll() }
+
+  @Test fun theCardsThatAreTooOldAreToldTogetherAndOnce() = device.use {
+    LateNote.tell = { title, rest -> told += title to rest }
+    LateNote.ready = { ready }
+    ready = false
+    val late = mutableListOf("Doorbell at 7:42" to "Front door · Hall", "Dinner’s ready" to "From the Den at 7:50")
+    ScreenOwner.cards = listOf(object : ScreenOwner.WaitingCard {
+      override fun stepAside() = Unit
+      override fun stepBack(context: android.content.Context) { late.forEach { (a, b) -> LateNote.add(a, b) }; late.clear() }
+    })
+    ScreenOwner.callTurned(context)
+    assertEquals("nowhere to show it yet", 0, told.size)
+    ready = true
+    LateNote.show()
+    assertEquals(listOf("Doorbell at 7:42 · Front door · Hall" to "Dinner’s ready · From the Den at 7:50"), told)
+    ScreenOwner.callTurned(context)
+    assertEquals("once", 1, told.size)
+  }
+
+  @Test fun aMissingLineLeavesNoDot() = assertEquals("Doorbell at 7:42", LateNote.line("Doorbell at 7:42", ""))
+}

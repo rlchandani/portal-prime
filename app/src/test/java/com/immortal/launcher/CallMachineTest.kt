@@ -191,6 +191,9 @@ class CallMachineTest {
     val joined = reduce(step.state, CallEvent.Tick(t0 + CallTimings.DROP_IN_COUNTDOWN_MS))
     assertEquals(CallPhase.CONNECTING, joined.state.call!!.phase)
     assertTrue(joined.effects.any { it is CallEffect.StartMedia })
+    assertTrue("nobody here opened it", joined.state.call!!.cameInByItself)
+    val taken = reduce(step.state, CallEvent.Accept(audioOnly = false, now = t0 + 1_000))
+    assertFalse("a person did", taken.state.call!!.cameInByItself)
   }
 
   @Test fun notNowDuringTheCountdownWins() {

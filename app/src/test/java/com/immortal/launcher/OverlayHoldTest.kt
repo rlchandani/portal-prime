@@ -32,22 +32,44 @@ class OverlayHoldTest {
     assertEquals(6_000L, back.remainingMs(4_000L))
   }
 
-  @Test fun aCardBehindACallIsSeenFifteenSecondsAtLeastAndNeverComesAfterThreeMinutes() {
+  @Test fun aCardBehindACallIsSeenFifteenSecondsAtLeastOrToldLater() {
     val came = 100_000L
     val waits = up.offer("bell:1", "bell", came + 60_000L, cameMs = came).waiting(call = true)
     assertEquals("its own time doesn't end it", waits, waits.expire(came + 60_000L))
-    assertEquals(OverlayHold.SEEN_MS, waits.free(came + 70_000L).remainingMs(came + 70_000L))
-    assertEquals("more is left anyway", 50_000L, waits.free(came + 10_000L).remainingMs(came + 10_000L))
+    assertEquals(OverlayHold.SEEN_MS, waits.free(came + 70_000L).hold.remainingMs(came + 70_000L))
+    assertEquals("more is left anyway", 50_000L, waits.free(came + 10_000L).hold.remainingMs(came + 10_000L))
     val last = came + OverlayHold.WAIT_MS
-    assertEquals("just in time, and still the whole 15 s", OverlayHold.SEEN_MS, waits.free(last).remainingMs(last))
-    assertNull(waits.free(last + 1).held)
-    assertNull("nobody asked for three minutes: it goes by itself", waits.expire(last).held)
+    assertEquals("just in time, and still the whole 15 s", OverlayHold.SEEN_MS, waits.free(last).hold.remainingMs(last))
+    assertEquals("not late", emptyList<String>(), waits.free(last).late)
+    assertEquals("an hour later it still waits", waits, waits.expire(came + 3_600_000L))
+    assertNull(waits.free(last + 1).hold.held)
+    assertEquals("and is told", listOf("bell"), waits.free(last + 1).late)
+  }
+
+  @Test fun everyCardThatCameDuringTheCallIsTold() {
+    fun OverlayHold<String>.comes(text: String, at: Long) = offer(text, text, at + 60_000L, cameMs = at).waiting(call = true)
+    val waits = up.comes("first", 0L).comes("second", 50_000L).comes("third", 400_000L)
+    val freed = waits.free(410_000L)
+    assertEquals(listOf("first", "second"), freed.late)
+    assertEquals("the newest is still news", "third", freed.hold.held?.payload)
+    assertEquals("told once", emptyList<String>(), freed.hold.free(410_001L).late)
+  }
+
+  @Test fun aCardThatWaitsForACallOutlivesTheApp() {
+    val held = OverlayHold.Held("bell:1", JSONObject().put("k", "v"), 60_000L, cameMs = 5_000L, behindCall = true)
+    val back = OverlayHoldRecord.decode(OverlayHoldRecord.encode(held, 10_000L, 3), nowMs = 100_000L, bootCount = 3)!!
+    assertEquals(5_000L, back.cameMs)
+    assertTrue(back.behindCall)
+    assertEquals(60_000L, back.deadlineMs)
+    val shown = OverlayHoldRecord.encode(held.copy(behindCall = false), 10_000L, 3)
+    assertEquals(5_000L, OverlayHoldRecord.decode(shown, nowMs = 20_000L, bootCount = 3)!!.cameMs)
+    assertNull("one that was on the screen has had its time", OverlayHoldRecord.decode(shown, nowMs = 100_000L, bootCount = 3))
   }
 
   @Test fun behindAnAlarmACardKeepsItsOwnTime() {
     val waits = up.offer("bell:1", "bell", 60_000L, cameMs = 0L).waiting(call = false)
     assertNull(waits.expire(60_000L).held)
-    assertEquals(20_000L, waits.free(40_000L).remainingMs(40_000L))
+    assertEquals(20_000L, waits.free(40_000L).hold.remainingMs(40_000L))
   }
 
   @Test fun anOverlayOfferedBeforeTheHostBindsWaitsForIt() {

@@ -72,7 +72,7 @@ internal object SharedTimerPresenter {
   }
 
   private fun note(timer: SharedTimer) = RingNotes.put(RingNotes.timerKey(timer.id), RingNotes.timerText(timer.name),
-      SharedTimer.RING_TIMEOUT_MS - (SharedTimers.clock() - timer.changedAtMs).coerceAtLeast(0L))
+      SharedTimer.RING_TIMEOUT_MS - (SharedTimers.clock() - timer.changedAtMs).coerceAtLeast(0L), timerId = timer.id)
 
   private fun show(context: Context, timer: SharedTimer, decision: SharedTimerRing.Decision) {
     // Behind a ringing alarm: a line on its screen now, the card when it is over ([hostReady]) if it still rings.

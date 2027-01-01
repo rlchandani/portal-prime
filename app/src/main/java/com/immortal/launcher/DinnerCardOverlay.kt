@@ -125,11 +125,17 @@ internal object DinnerCardOverlay {
   /** An alarm rings or somebody calls: the card leaves the screen but keeps its time. */
   fun stepAside() { removeView(); hold = hold.waiting(call = ScreenOwner.callHasScreen()); note() }
 
-  private fun note() = RingNotes.put(RingNotes.DINNER, hold.held?.payload?.title.orEmpty(), hold.remainingMs(OverlayHoldStore.now()))
+  private fun note() {
+    val model = hold.held?.payload
+    RingNotes.put(RingNotes.DINNER, model?.title.orEmpty(), hold.remainingMs(OverlayHoldStore.now()),
+        onCall = model?.let { LateNote.line(it.title, it.fromLine) }.orEmpty())
+  }
 
   fun stepBack() {
     val now = OverlayHoldStore.now()
-    hold = hold.free(now)
+    val freed = hold.free(now)
+    hold = freed.hold
+    freed.late.forEach { LateNote.add(it.title, it.fromLine) }
     if (hold.held == null) expire() else if (hold.shown && view == null) draw() else schedule(now)
   }
 

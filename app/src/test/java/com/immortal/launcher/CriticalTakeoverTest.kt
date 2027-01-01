@@ -34,7 +34,12 @@ class CriticalTakeoverTest {
     fun time() { hold = hold.expire(now); if (hold.held == null) windows -= "card" }
     private fun draw() { windows -= "card"; if (!ScreenOwner.cardsWait() && hold.shown) windows += "card" }
     override fun stepAside() { windows -= "card"; hold = hold.waiting(ScreenOwner.callHasScreen()) }
-    override fun stepBack(context: android.content.Context) { hold = hold.free(now); if ("card" !in windows) draw() }
+    val late = mutableListOf<String>()
+    override fun stepBack(context: android.content.Context) {
+      val freed = hold.free(now)
+      hold = freed.hold; late += freed.late
+      if ("card" !in windows) draw()
+    }
   }
 
   @Before @After fun clear() {
@@ -84,20 +89,46 @@ class CriticalTakeoverTest {
     assertEquals(emptyList<String>(), room.windows)
   }
 
-  @Test fun aCardThatWaitedLongerThanThreeMinutesIsNoNews() = device.use {
+  @Test fun aCardThatWaitedLongerThanThreeMinutesIsToldAfterwards() = device.use {
     val room = Room()
     ScreenOwner.cards = listOf(room)
     call(incoming)
     room.arrive()
-    room.now = OverlayHold.WAIT_MS + 1
+    room.now = OverlayHold.WAIT_MS + 1; room.time()
     call(null)
     assertEquals(emptyList<String>(), room.windows)
+    assertEquals("as a note, once", listOf("door"), room.late)
+    call(incoming); call(null)
+    assertEquals(listOf("door"), room.late)
+  }
+
+  @Test fun anAlarmThatEndsUnderACallLeavesTheLinesToTheCallPage() = device.use {
+    AlarmRinging.started(0, "Alarm")
+    call(incoming)
+    RingNotes.put(RingNotes.DOORBELL, "Someone’s at the door", 60_000L, onCall = "Doorbell at 7:42")
+    AlarmRinging.dismissForTest(); ScreenOwner.ownerEnded(context, attended = true)
+    assertEquals("Doorbell at 7:42", RingNotes.onCall(RingNotes.notes.value, CallNow.call)?.onCall)
+    call(null)
+    assertEquals(emptySet<String>(), RingNotes.notes.value.keys)
+  }
+
+  @Test fun theCallPageNamesWhatWaitsAndAFinishedTimerComesFirst() {
+    val open = incoming.copy(kind = CallKind.DROP_IN, phase = CallPhase.LIVE, cameInByItself = true)
+    fun line(call: ActiveCall?) = RingNotes.onCall(RingNotes.notes.value, call)
+    assertEquals(null, line(open))
+    RingNotes.put(RingNotes.timerKey("a"), "Timer done: Pasta", 60_000L, now = 0L, timerId = "a")
+    RingNotes.put(RingNotes.DOORBELL, "Someone’s at the door", 60_000L, now = 0L, onCall = "Doorbell at 7:42")
+    assertEquals("its Stop must be in reach", "a", line(open)?.timerId)
+    RingNotes.clear(RingNotes.timerKey("a"))
+    assertEquals("Doorbell at 7:42", line(open)?.onCall)
+    assertEquals("nothing to stop, and no camera button", null, line(open)?.timerId)
+    assertEquals("a call somebody took shows the cards themselves", null, line(open.copy(cameInByItself = false)))
   }
 
   @Test fun aCallThatAnsweredByItselfKeepsItsPageInSightToItsEnd() = device.use {
     val dropIn = incoming.copy(kind = CallKind.DROP_IN, phase = CallPhase.COUNTDOWN)
     val auto = incoming.copy(autoAnswerAtMs = 10_000L)
-    val answered = mapOf(dropIn to dropIn.copy(phase = CallPhase.LIVE), auto to auto.copy(phase = CallPhase.LIVE, autoAnswered = true))
+    val answered = mapOf(dropIn to dropIn.copy(phase = CallPhase.LIVE, cameInByItself = true), auto to auto.copy(phase = CallPhase.LIVE, autoAnswered = true))
     for ((ring, live) in answered) {
       val at = "${ring.kind}"
       val room = Room()
@@ -111,7 +142,7 @@ class CriticalTakeoverTest {
   }
 
   @Test fun ourOwnCallOutAndARunningCallLeaveTheCards() {
-    for (call in listOf(incoming.copy(direction = CallDirection.OUTGOING), incoming.copy(phase = CallPhase.LIVE),
+    for (call in listOf(incoming.copy(kind = CallKind.DROP_IN, phase = CallPhase.LIVE), // somebody took this drop-inincoming.copy(direction = CallDirection.OUTGOING), incoming.copy(phase = CallPhase.LIVE),
         incoming.copy(direction = CallDirection.OUTGOING, kind = CallKind.DROP_IN, phase = CallPhase.LIVE), null)) {
       CallNow.flow.value = CallState(call = call)
       assertFalse("${call?.phase}", ScreenOwner.cardsWait())

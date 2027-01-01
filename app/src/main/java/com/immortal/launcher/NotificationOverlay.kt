@@ -73,6 +73,7 @@ object NotificationOverlay {
       host = service
       wm = service.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
       turns.hostUp()
+      LateNote.show()
     }
   }
 
