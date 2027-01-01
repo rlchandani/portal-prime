@@ -185,7 +185,8 @@ private fun rememberBriefingPersonal(personId: String?, hold: StateFlow<Boolean>
   var reminders by remember(owner.id) { mutableStateOf(emptyList<String>()) }
   var interests by remember(owner.id) { mutableStateOf(emptyList<String>()) }
   // Jarvis personalization (off by default): "Your teams / Your markets", only for this adult, alone.
-  LaunchedEffect(owner.id) {
+  // Read again once they are known to be alone: until then nothing of theirs is given out.
+  LaunchedEffect(owner.id, (ui.view as? WhosThereView.Personal)?.othersNear) {
     interests = withContext(Dispatchers.IO) {
       runCatching { com.immortal.launcher.memory.InterestWidgetsHome.briefingLines(context, owner.id) }
           .getOrElse { Log.w("ImmortalBriefing", "interests unavailable (${it.javaClass.simpleName})"); emptyList() }

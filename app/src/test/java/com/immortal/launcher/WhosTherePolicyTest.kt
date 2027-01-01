@@ -180,10 +180,43 @@ class WhosTherePolicyTest {
     assertEquals("their own face matched", near, WhosThereViewPolicy.early(near.copy(picked = true), one, people, now))
     assertEquals(near, WhosThereViewPolicy.early(WhosThereView.Family(listOf("arjunnnn", "mayaaaaa")), one, people, now))
     assertEquals("the finished look does", alone, WhosThereViewPolicy.update(near, one, people, now))
-    assertEquals(alone, WhosThereViewPolicy.early(alone, one, people, now))
-    assertEquals(alone, WhosThereViewPolicy.early(WhosThereView.Shared, one, people, now))
-    assertEquals(WhosThereView.Personal("arjunnnn", othersNear = false),
-        WhosThereViewPolicy.early(near, out(listOf("arjunnnn")), people, now))
+    assertEquals("found alone before", alone, WhosThereViewPolicy.early(alone, one, people, now))
+  }
+
+  @Test fun privateItemsStayCoveredUntilTheLookIsFinished() {
+    val one = out(listOf("mayaaaaa"))
+    fun hidden(view: WhosThereView) = WhosTherePrivacy.hidePrivate(WhosTherePrivacy.Context(view, maya, inCall = false,
+        hidePrivateWhenOthersNear = true, reveal = null, nowMs = now, kids = false))
+    val before = listOf(WhosThereView.Shared, WhosThereView.Personal("arjunnnn", othersNear = false),
+        WhosThereView.Personal("mayaaaaa", othersNear = false, confirm = true),
+        WhosThereView.Personal("mayaaaaa", othersNear = true, picked = true), WhosThereView.Family(listOf("arjunnnn", "mayaaaaa")))
+    for (view in before) {
+      val early = WhosThereViewPolicy.early(view, one, people, now)
+      assertEquals("$view: greeted at once", listOf("mayaaaaa"), WhosThereViewPolicy.people(early))
+      assertTrue("$view: and covered", hidden(early))
+      assertFalse("$view: alone after all", hidden(WhosThereViewPolicy.update(early, one, people, now)))
+      assertTrue("$view: a second face", hidden(WhosThereViewPolicy.update(early, out(listOf("mayaaaaa"), faces = 2), people, now)))
+      assertEquals("$view: a second person", WhosThereView.Family(listOf("arjunnnn", "mayaaaaa")),
+          WhosThereViewPolicy.update(early, out(listOf("mayaaaaa", "arjunnnn")), people, now))
+    }
+  }
+
+  @Test fun aLookThatIsCutShortFindsNobodyAlone() {
+    val one = out(listOf("mayaaaaa"))
+    val alone = WhosThereView.Personal("mayaaaaa", othersNear = false)
+    val near = alone.copy(othersNear = true)
+    fun cut(from: WhosThereView, seen: GlanceOutcome = one) = WhosThereViewPolicy.after(from, seen, people, now, finished = false)
+    val greeted = WhosThereViewPolicy.early(WhosThereView.Shared, one, people, now)
+    assertEquals("an app was opened before the second face was seen", near, cut(greeted))
+    assertEquals("without an early greeting too", near, cut(WhosThereView.Shared))
+    assertEquals("the finished look decides", alone, WhosThereViewPolicy.after(greeted, one, people, now, finished = true))
+    assertEquals("found alone before", alone, cut(alone))
+    assertEquals(WhosThereView.Shared, cut(near, out(emptyList(), faces = 1)))
+
+    assertTrue("so Home looks once more", WhosThereViewPolicy.looksAgain(near, one, finished = false))
+    assertFalse("covered for a reason", WhosThereViewPolicy.looksAgain(near, out(listOf("mayaaaaa"), faces = 2), finished = false))
+    assertFalse(WhosThereViewPolicy.looksAgain(near, one, finished = true))
+    for (view in listOf(alone, WhosThereView.Shared)) assertFalse("$view", WhosThereViewPolicy.looksAgain(view, one, finished = false))
   }
 
   @Test fun unknownIsShared() {

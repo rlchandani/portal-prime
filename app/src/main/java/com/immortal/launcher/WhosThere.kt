@@ -160,7 +160,7 @@ internal object WhosThere {
     }
   }
 
-  /** Guest mode ended and nobody has been looked for since. */
+  /** Guest mode ended, or a look was cut short, and nobody has been looked for since. */
   private var lookWhenHome = false
 
   /** One look, under every normal rule (quiet hours, pause, calls), once Home is in front and someone is here. */
@@ -363,7 +363,11 @@ internal object WhosThere {
     val now = System.currentTimeMillis()
     val people = WhosThereStore.householdState.value.people
     if (r.failed == null || r.outcome.framesAnalysed > 0) {
-      val next = held(WhosThereViewPolicy.update(view, r.outcome, people, now), now)
+      val finished = r.failed == null
+      val next = held(WhosThereViewPolicy.after(view, r.outcome, people, now, finished), now)
+      // Not at once: a camera that fails would be asked again and again. "Show" works meanwhile.
+      if (finished) lookWhenHome = false
+      else if (WhosThereViewPolicy.looksAgain(next, r.outcome, finished)) lookWhenHome = true
       val newlyPersonal = next is WhosThereView.Personal && (view as? WhosThereView.Personal)?.personId != next.personId
       if (newlyPersonal || (next is WhosThereView.Family && view !is WhosThereView.Family)) greetedAtMs = now
       if (next is WhosThereView.Personal && !next.confirm || next is WhosThereView.Family) lastRecognisedMs = now

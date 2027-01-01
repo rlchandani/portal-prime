@@ -68,19 +68,27 @@ internal object WhosThereViewPolicy {
   }
 
   /**
-   * [update] for a look that still runs. It may have seen one face of several, so whoever already had others near keeps
-   * them: only the finished look says they are alone, or private items would show and be covered again.
+   * [update] for a look that still runs: it greets, but it may have seen one face of several. So others count as near
+   * until the finished look says they are alone, or a private item would show until the second face is seen. Only whom
+   * an earlier finished look found alone stays so.
    */
   fun early(current: WhosThereView, outcome: GlanceOutcome, people: List<WhosTherePerson>, nowMs: Long): WhosThereView {
     val next = update(current, outcome, people, nowMs)
     if (next !is WhosThereView.Personal) return next
-    val hadOthers = when (current) {
-      is WhosThereView.Personal -> current.personId == next.personId && current.othersNear
-      is WhosThereView.Family -> next.personId in current.personIds
-      WhosThereView.Shared -> false
-    }
-    return next.copy(othersNear = next.othersNear || hadOthers)
+    val foundAlone = current is WhosThereView.Personal && current.personId == next.personId && !current.othersNear && !current.confirm
+    return next.copy(othersNear = next.othersNear || !foundAlone)
   }
+
+  /**
+   * The view after a look has ended. Cut short ([finished] false: Home was left, a call came, the camera failed) it may
+   * have missed the others just like one that still runs.
+   */
+  fun after(current: WhosThereView, outcome: GlanceOutcome, people: List<WhosTherePerson>, nowMs: Long, finished: Boolean): WhosThereView =
+      if (finished) update(current, outcome, people, nowMs) else early(current, outcome, people, nowMs)
+
+  /** Somebody's private items are covered only because their look was cut short: look once more. */
+  fun looksAgain(view: WhosThereView, outcome: GlanceOutcome, finished: Boolean): Boolean =
+      !finished && view is WhosThereView.Personal && view.othersNear && outcome.faceCount <= 1
 
   /**
    * The view that may be on screen now. Recognition off, paused for everyone, or Guest mode on: the shared Home, for
