@@ -51,7 +51,7 @@ internal fun CcPinSetOverlay(onCancel: () -> Unit, onDone: (String) -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
       if (!told) {
         Text("Before you set a PIN", color = c.text, fontSize = 44.sp, fontFamily = CcStyle.Serif, textAlign = TextAlign.Center)
-        for (line in listOf(KidsLock.PHONES, KidsLock.IF_FORGOTTEN)) Text(line, color = c.sec, fontSize = 21.sp, lineHeight = 30.sp)
+        for (line in listOf(KidsLock.OTHER_APPS, KidsLock.PHONES, KidsLock.IF_FORGOTTEN)) Text(line, color = c.sec, fontSize = 21.sp, lineHeight = 30.sp)
         CcButton("Continue", { told = true }, style = CcButtonStyle.PRIMARY, height = 64)
         CcButton("Cancel", onCancel, height = 64)
         return@Column

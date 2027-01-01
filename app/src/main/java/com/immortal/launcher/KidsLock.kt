@@ -47,6 +47,7 @@ internal object KidsLock {
   const val NO_PIN = "Kids mode is on and no kids PIN is set. A grown-up can change this from a paired phone."
   const val PHONES = "Every phone paired with this Portal can turn kids mode off, a child's phone too. See and remove them in " +
       "Hearthpane Settings › Phone Remote."
+  const val OTHER_APPS = "Other apps on this Portal, such as a browser or the Home Assistant app, can still be opened."
   /** Said before a PIN is set: afterwards it may be too late. */
   const val IF_FORGOTTEN = "If you forget this PIN, a paired phone can still turn kids mode off. Without one, the only way is " +
       "Android's own settings: Apps › Hearthpane › Storage › Clear data. That deletes everything Hearthpane keeps on this " +

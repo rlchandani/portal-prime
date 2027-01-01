@@ -95,7 +95,7 @@ internal fun CcSetKids(st: ControlCenterConfig.Settings, hasPin: Boolean, write:
 }
 
 @Composable
-private fun CcSetKidsWays() = CcSetNote(KidsLock.PHONES)
+private fun CcSetKidsWays() = CcSetNote(KidsLock.PHONES + " " + KidsLock.OTHER_APPS)
 
 /** Ask before…: what confirms first (everything else acts at once with Undo). */
 @Composable

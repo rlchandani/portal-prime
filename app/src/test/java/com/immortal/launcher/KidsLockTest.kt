@@ -158,6 +158,22 @@ class KidsLockTest {
         .filter { it.extension == "kt" && Regex("CcKidsPinAttempts\\.(keep|reset)\\(").containsMatchIn(it.readText()) }.map { it.name }.toSet())
   }
 
+  /** A child has used up the tries. The grown-up waits 30 s and types the PIN, or takes the phone at once. */
+  @Test fun afterTooManyTriesAGrownUpStillGetsOut() {
+    kids()
+    repeat(CcPinEntry.MAX_TRIES) { ControlCenterSettings.leaveKids(context, "1111", clock, null) }
+    val almost = clock.copy(elapsed = clock.elapsed + CcPinEntry.LOCKOUT_MS - 1)
+    assertEquals(KidsPins.Result.RESTING, ControlCenterSettings.leaveKids(context, "2468", almost, null).result)
+    val rested = clock.copy(elapsed = clock.elapsed + CcPinEntry.LOCKOUT_MS)
+    assertEquals(KidsPins.Result.RIGHT, ControlCenterSettings.leaveKids(context, "2468", rested, null).result)
+    assertEquals(ControlCenterConfig.MODE_FULL, mode())
+
+    kids()
+    repeat(CcPinEntry.MAX_TRIES) { ControlCenterSettings.leaveKids(context, "1111", rested, null) }
+    assertEquals(setOf("portalMode"), domain.applyFromRemote(context, body("portalMode", "full")).first)
+    assertEquals("the phone doesn't wait for the rest", ControlCenterConfig.MODE_FULL, mode())
+  }
+
   @Test fun theCodeOnScreenEndsWhenKidsModeBegins() {
     RemotePairing.resetForTest()
     try {
@@ -207,7 +223,11 @@ class KidsLockTest {
   }
 
   @Test fun whatAPinMeansIsSaidBeforeItIsSet() {
-    assertTrue(KidsLock.PHONES in CcSetLogic.modeConfirm(ControlCenterConfig.MODE_KIDS))
+    for (line in listOf(KidsLock.PHONES, KidsLock.OTHER_APPS)) assertTrue(line, line in CcSetLogic.modeConfirm(ControlCenterConfig.MODE_KIDS))
+    // Without a PIN kids mode begins straight after one is set, so that page has to say all of it.
+    val page = listOf(File("src/main/java"), File("app/src/main/java")).first { it.exists() }
+        .resolve("com/immortal/launcher/ControlCenterSettingsScreenPin.kt").readText()
+    assertTrue("for (line in listOf(KidsLock.OTHER_APPS, KidsLock.PHONES, KidsLock.IF_FORGOTTEN))" in page)
     for (word in listOf("paired phone", "Clear data", "deletes")) assertTrue(word, word in KidsLock.IF_FORGOTTEN)
   }
 
