@@ -51,11 +51,12 @@ internal fun Modifier.startShownWhenOpened(openings: Int, below: Dp): Modifier {
   return bringIntoViewRequester(start).onSizeChanged { own[0] = it.height }
 }
 
-/** Calls [show] after each new one of [openings]; 0: nobody has opened it yet. */
+/** Calls [show] after each new one of [openings], not for those from before the heading was here: it may go and come back. */
 @Composable
 internal fun ShowOpened(openings: Int, show: suspend () -> Unit) {
+  val before = remember { openings }
   LaunchedEffect(openings) {
-    if (openings == 0) return@LaunchedEffect
+    if (openings == before) return@LaunchedEffect
     withFrameNanos { } // measured and placed first
     show()
   }

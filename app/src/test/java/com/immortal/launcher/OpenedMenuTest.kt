@@ -73,6 +73,26 @@ class OpenedMenuTest {
     }
   }
 
+  /** "Done" was opened once, then cleared; the next ticked item brings its heading back. */
+  @Test fun aHeadingThatComesBackMovesNothingUntilItIsOpenedAgain() {
+    var openings by mutableStateOf(0)
+    var there by mutableStateOf(true)
+    HomeComposition().run({ if (there) ShowOpened(openings) { shown++ } }) { settle ->
+      settle()
+      openings++
+      settle()
+      assertEquals(1, shown)
+      there = false
+      settle()
+      there = true
+      settle()
+      assertEquals("nobody touched it", 1, shown)
+      openings++
+      settle()
+      assertEquals(2, shown)
+    }
+  }
+
   @Test fun theHeadingAndTheFirstEntriesAreAskedFor() =
       assertEquals(Rect(0f, 0f, 1f, 250f), openedStart(ownPx = 90, belowPx = 160f))
 
