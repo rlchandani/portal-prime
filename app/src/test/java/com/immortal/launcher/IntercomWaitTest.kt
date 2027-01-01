@@ -138,15 +138,48 @@ class IntercomWaitTest {
     assertTrue(never.over)
   }
 
-  @Test fun anOlderListenerGivesNoSignAndIsWaitedForAsBefore() {
+  @Test fun anOlderListenerGivesNoSignAndItsLostConnectionCountsAsLong() {
     val room = asked()
     val visit = room.joined("a")
     now = 2 * 60 * 60_000L
-    assertFalse(room.over)
+    assertFalse("connected, it needs no sign", room.over)
     room.left(visit, goodbye = false)
-    now += IntercomWait.LOST_HOLD_MS - 1
+    now += 23_000L
+    assertFalse("its slowest first tries", room.over)
+    room.left(room.joined("a"), goodbye = false)
+    now += IntercomWait.SILENT_MS - 1
     assertFalse(room.over)
     now++
+    assertTrue("not an hour", room.over)
+  }
+
+  @Test fun anOlderListenerThatDroppedDoesNotHoldTheMicrophoneForTheOther() {
+    for (goodbye in listOf(false, true)) {
+      now = 0L
+      val room = asked()
+      val signing = room.joined("a"); room.sign("a")
+      room.left(room.joined("old"), goodbye = false)
+      now = 10_000L; room.sign("a")
+      if (goodbye) {
+        room.left(signing, goodbye = true)
+        assertTrue("a goodbye, and nobody is connected any more", room.over)
+      } else {
+        now += IntercomWait.SILENT_MS - 1
+        assertFalse(room.over)
+        now++
+        assertTrue("both are gone for 75 s", room.over)
+      }
+    }
+  }
+
+  /** The monitor's own short gap is not ended by somebody else who stops. */
+  @Test fun aGoodbyeDoesNotEndItForOneThatGivesSignsAndIsComingBack() {
+    val room = asked()
+    val a = room.joined("a"); val b = room.joined("b"); room.sign("a"); room.sign("b")
+    room.left(a, goodbye = false)
+    room.left(b, goodbye = true)
+    assertEquals(setOf("a"), room.listeners)
+    now = IntercomWait.SILENT_MS
     assertTrue(room.over)
   }
 

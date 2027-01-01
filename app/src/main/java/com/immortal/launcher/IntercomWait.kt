@@ -34,6 +34,11 @@ internal class IntercomWait(
     private val asked: Boolean = false,
     private val now: () -> Long,
 ) {
+  /** In an asked room a lost connection counts as long as a missing sign, also from an older version: it tries again sooner. */
+  private val holdMs = if (asked) SILENT_MS else lostHoldMs
+  /** Somebody stopped and nobody is connected: only one that gives signs, and so is surely trying, is still waited for. */
+  private var leftAlone = false
+
   /** One connection of the Portal [peer]; [no] counts up. */
   class Visit internal constructor(val peer: String, internal val no: Int)
 
@@ -44,7 +49,7 @@ internal class IntercomWait(
   private var visits = 0
   /** The newest visit of a Portal when its person stopped listening: an older connection that ends later says nothing. */
   private val goodbyes = HashMap<String, Int>()
-  /** The last sign of life of each listener that gives one. An older version gives none, and is waited for as it always was. */
+  /** The last sign of life of each listener that gives one. An older version gives none: its connection has to do. */
   private val signs = HashMap<String, Long>()
 
   @Synchronized fun sign(peer: String) { signs[peer] = now() }
@@ -53,7 +58,8 @@ internal class IntercomWait(
   @get:Synchronized val listeners: Set<String> get() = listeners(now())
 
   private fun listeners(at: Long): Set<String> =
-      (here.map { it.peer } + lost.filterValues { at - it < lostHoldMs }.keys).filterNot { silent(it, at) }.toSortedSet()
+      (here.map { it.peer } + lost.filter { (peer, since) -> at - since < holdMs && (!leftAlone || peer in signs) }.keys)
+          .filterNot { silent(it, at) }.toSortedSet()
 
   private fun silent(peer: String, at: Long): Boolean = signs[peer]?.let { at - it >= SILENT_MS } == true
 
@@ -68,6 +74,7 @@ internal class IntercomWait(
 
   @Synchronized fun joined(peer: String): Visit {
     lost.remove(peer)
+    leftAlone = false
     if (peer in signs) signs[peer] = now() // it has just shown that it is there
     return Visit(peer, ++visits).also(here::add)
   }
@@ -77,14 +84,14 @@ internal class IntercomWait(
     if (!here.remove(visit)) return
     if (goodbye) { lost.remove(visit.peer); signs.remove(visit.peer); goodbyes[visit.peer] = visits }
     else if (here.none { it.peer == visit.peer } && visit.no > (goodbyes[visit.peer] ?: 0)) lost[visit.peer] = now()
-    if (here.isEmpty()) aloneSince = now()
+    if (here.isEmpty()) { aloneSince = now(); leftAlone = asked && goodbye }
   }
 
   @get:Synchronized val over: Boolean
     get() {
       val at = now()
       if (asked && (if (visits == 0) at - began >= FIRST_MS else listeners(at).isEmpty())) return true
-      return here.isEmpty() && at - aloneSince >= limitMs && lost.values.none { at - it < lostHoldMs }
+      return here.isEmpty() && at - aloneSince >= limitMs && lost.values.none { at - it < holdMs }
     }
 
 
