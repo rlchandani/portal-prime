@@ -14,6 +14,10 @@ import org.junit.Test
 
 /** The Siri-style "Hey Jarvis" ×5 flow ([VoiceEnrollState]) and whose voice can be taught ([VoiceChoices]). */
 class VoiceEnrollStateTest {
+  @Test fun theMicrophoneIsHeldFromTheFirstTakeUntilTheVoiceIsSaved() =
+      assertEquals(listOf(EnrollPhase.LISTENING, EnrollPhase.CHECKING, EnrollPhase.RETRY),
+          EnrollPhase.values().filter { VoiceEnrollState(phase = it).holdsMic })
+
   private val sam = VoiceSpeaker.ofPerson("p1", "Sam")
   private fun ok(i: Int) = SpeakerEnroll.Take.Accepted(FloatArray(3) { i.toFloat() }, 0.8f)
 

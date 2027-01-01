@@ -95,4 +95,7 @@ internal data class VoiceEnrollState(
 
   /** Leave the flow; anything recorded is discarded. */
   fun cancel() = VoiceEnrollState()
+
+  /** Takes are being recorded, or the next one waits; "Hey Jarvis" stands aside all that time. */
+  val holdsMic: Boolean get() = phase == EnrollPhase.LISTENING || phase == EnrollPhase.CHECKING || phase == EnrollPhase.RETRY
 }

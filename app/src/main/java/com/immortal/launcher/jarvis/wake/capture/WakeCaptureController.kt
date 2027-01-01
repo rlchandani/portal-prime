@@ -85,6 +85,13 @@ internal class WakeCaptureController(
     session.cancel()
   }
 
+  /** The screen went off or the page left it: the take is thrown away, and the prompt can be recorded again. */
+  fun interrupted() {
+    if (_ui.value.phase != Phase.RECORDING) return
+    cancel()
+    toReadyOrDone()
+  }
+
   /** Ticks the on-screen elapsed seconds while a continuous take records. */
   private val elapsedTick = object : Runnable {
     override fun run() {

@@ -102,8 +102,10 @@ internal fun IntercomContent() {
   }
   fun leave() {
     val was = mode
+    // Leaving reports more than once; the later ones must not wipe the reason.
+    val said = status.takeIf { it == IntercomNight.BROADCAST_STOPPED || it == IntercomNight.LISTENING_STOPPED }
     stop(onPurpose = false)
-    IntercomNight.interrupted(was)?.let { status = it }
+    (IntercomNight.interrupted(was) ?: said)?.let { status = it }
     val closed = (context as? Activity)?.isFinishing == true
     if (was == IntercomMode.LISTENING && !closed && !PersonHere.left()) IntercomAsk.endSound.ring(context.applicationContext)
   }
@@ -202,6 +204,7 @@ internal fun IntercomContent() {
   val broadcastBusy = mode == IntercomMode.BROADCAST || mode == IntercomMode.STARTING_BROADCAST
   val listenBusy = mode == IntercomMode.LISTENING || mode == IntercomMode.CONNECTING
   if (broadcastBusy || listenBusy) IntercomNightScreen()
+  MicEndsUnseen(broadcastBusy) { leave() }
 
     Column {
       // Grouped as in the approved mock: what this Portal sends, then listening to another room.

@@ -40,7 +40,9 @@ class CallMessageActivity : ComponentActivity() {
   private val screen = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
       val interactive = getSystemService(PowerManager::class.java)?.isInteractive
-      if (CallScreenOff.endsMessage(intent.action, interactive, making = composer != null)) finish()
+      if (!CallScreenOff.endsMessage(intent.action, interactive, making = composer != null)) return
+      closeComposer() // now, not when Android gets round to stopping a page on a lit screen
+      finish()
     }
   }
 
@@ -103,15 +105,19 @@ class CallMessageActivity : ComponentActivity() {
     quiet.pageStopped()
     runCatching { unregisterReceiver(screen) }
     // Privacy: off screen means nothing is kept, camera and mic close now.
-    if (!isChangingConfigurations) { composer?.release(); composer = null; finish() }
+    if (!isChangingConfigurations) { closeComposer(); finish() }
     super.onStop()
+  }
+
+  private fun closeComposer() {
+    composer?.release()
+    composer = null
   }
 
   override fun onDestroy() {
     playingId?.let(CallMessageStore::closePlaying)
     playingId = null
-    composer?.release()
-    composer = null
+    closeComposer()
     super.onDestroy()
   }
 

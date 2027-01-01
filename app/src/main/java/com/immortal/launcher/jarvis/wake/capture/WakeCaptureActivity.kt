@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.immortal.launcher.ControlCenterConfig
 import com.immortal.launcher.GuestMode
 import com.immortal.launcher.R
+import com.immortal.launcher.MicEndsUnseen
 import com.immortal.launcher.WhosThere
 import com.immortal.launcher.WhosThereRole
 import com.immortal.launcher.WhosThereView
@@ -85,6 +86,7 @@ private fun VoiceSession(context: Context, onTrainingClips: () -> Unit, onClose:
   val controller = remember { VoiceEnrollController(context) }
   DisposableEffect(controller) { onDispose { controller.dispose() } }
   val ui by controller.ui.collectAsState()
+  MicEndsUnseen(ui.state.holdsMic) { if (controller.ui.value.state.holdsMic) controller.cancel() }
   val who by WhosThere.state.collectAsState()
   val choices = remember(who) {
     VoiceChoices.of(who.owner?.id, who.people.filter { !it.neverHere }.map { it.id to it.name })
@@ -103,6 +105,7 @@ private fun TrainingClipsSession(context: Context, onClose: () -> Unit) {
   val controller = remember(store) { WakeCaptureController(store, WakeCaptureFacts.of(context)) }
   DisposableEffect(controller) { onDispose { controller.cancel() } }
   val ui by controller.ui.collectAsState()
+  MicEndsUnseen(ui.phase == Phase.RECORDING) { controller.interrupted() }
   WakeCaptureScreen(ui, WakeCaptureStore.path(context), controller, onClose)
 }
 

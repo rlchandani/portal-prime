@@ -90,6 +90,8 @@ internal fun ToolsNotesContent() {
     var micGranted by remember { mutableStateOf(toolsMicrophoneGranted(context)) }
     var permissionRequest by remember { mutableStateOf<Long?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    // The page may stop right after the screen-off that ended the recording: what became of the memo is still said.
+    var endedByScreen by remember { mutableStateOf(false) }
     var clearText by remember { mutableStateOf(false) }
     var discardText by remember { mutableStateOf(false) }
     var deleteMemo by remember { mutableStateOf(false) }
@@ -102,7 +104,12 @@ internal fun ToolsNotesContent() {
         if (recorderStopping) return
         recorderStopping = wasRecording
         if (wasRecording) message = "Saving voice memo…"
-        else if (!memoDeleting) message = if (playing || playbackPreparing) "Playback stopped." else null
+        else if (!memoDeleting) message = when {
+            playing || playbackPreparing -> "Playback stopped."
+            endedByScreen -> message
+            else -> null
+        }
+        endedByScreen = false
         audio.stopAsync { saved ->
             if (!memoDeleting) {
                 hasMemo = NotesConfig.hasAudioNote(context)
@@ -125,6 +132,14 @@ internal fun ToolsNotesContent() {
         deleteMemo = false
     }
     val policy = rememberToolsAudioSessionPolicy { stopAudio() }
+    fun recordsOrWillRecord() = recording || recorderStarting || permissionRequest != null
+    MicEndsUnseen(recordsOrWillRecord()) {
+        if (recordsOrWillRecord()) {
+            policy.invalidate()
+            stopAudio()
+            endedByScreen = true
+        }
+    }
     DisposableEffect(audio) {
         onDispose { audio.release() }
     }
@@ -457,6 +472,10 @@ internal fun ToolsIntercomContent() {
             interrupted()
         }
         onDispose { IntercomFrame.unwatch(page) }
+    }
+    MicEndsUnseen(mode == IntercomMode.BROADCAST || mode == IntercomMode.STARTING_BROADCAST || permissionRequest != null) {
+        policy.invalidate()
+        interrupted()
     }
     LaunchedEffect(pageActive, permissionRequest) {
         if (pageActive) {
