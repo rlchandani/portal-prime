@@ -58,7 +58,11 @@ internal object DinnerWire {
         c.to?.let { put("to", JSONArray(it)) }
       }
 
+  /** In an ack that says "quiet": it was shown without sound, but not because of quiet hours ([DinnerStatus.SHOWN]). */
+  private const val NO_QUIET_HOURS = "nq"
+
   fun encode(a: Ack): JSONObject = JSONObject().put("s", a.sid).put("to", a.to).put("st", a.status.wire).put("fn", a.roomName)
+      .apply { if (a.status == DinnerStatus.SHOWN) put(NO_QUIET_HOURS, true) }
   fun encode(r: Reply): JSONObject = JSONObject().put("s", r.sid).put("to", r.to).put("r", r.reply.wire).put("fn", r.roomName)
   fun encode(h: Hello): JSONObject = JSONObject().put("fn", h.roomName).put("ask", h.ask).put("q", h.quiet).put("rc", h.receive)
 
@@ -79,7 +83,8 @@ internal object DinnerWire {
   fun decodeAck(b: JSONObject): Ack? {
     val sid = b.optString("s").takeIf(::isSendId) ?: return null
     val to = b.optString("to").takeIf(::isDeviceId) ?: return null
-    val status = DinnerStatus.fromWire(b.optString("st")) ?: return null
+    val told = DinnerStatus.fromWire(b.optString("st")) ?: return null
+    val status = if (told == DinnerStatus.QUIET && b.optBoolean(NO_QUIET_HOURS)) DinnerStatus.SHOWN else told
     val name = cleanName(b.optString("fn")) ?: return null
     return Ack(sid, to, status, name)
   }

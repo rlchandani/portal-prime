@@ -21,6 +21,7 @@ internal object DinnerCopy {
 
   fun cardStatus(delivery: DinnerDelivery, kind: DinnerKind, policy: DinnerReceivePolicy, quietEndLabel: String): String = when {
     delivery.status == DinnerStatus.QUIET -> "Quiet hours until $quietEndLabel, so no chime or voice"
+    delivery.status == DinnerStatus.SHOWN -> DinnerStatus.SHOWN.rowText
     kind == DinnerKind.PING -> "Chimed once"
     policy.inCall -> DinnerStatus.CHIMED_ONLY.rowText // the voice is neither off nor broken
     delivery.speak -> "Chimed and said it once"

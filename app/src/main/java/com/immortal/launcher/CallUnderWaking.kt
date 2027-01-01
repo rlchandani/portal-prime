@@ -14,6 +14,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 internal object CallNow {
   val flow = MutableStateFlow(CallState())
   val call: ActiveCall? get() = flow.value.call
+
+  /** A call, ours or another app's, rings or runs on this Portal. */
+  fun here(context: Context): Boolean = call != null || RoutineScheduler.inCall(context)
 }
 
 /**

@@ -49,6 +49,24 @@ class DinnerCallModelTest {
     assertEquals(DinnerStatus.CHIMED_ONLY, DinnerDecision.decide(dinner, policy(speak = false)).status)
   }
 
+  @Test fun aRoomInACallWithTheChimeAtZeroDoesNotClaimToHaveChimed() {
+    val silent = policy().copy(inCall = true, chimeAudible = false)
+    for (kind in listOf(DinnerKind.PRESET, DinnerKind.PING)) {
+      val delivery = DinnerDecision.decide(kind, silent)
+      assertEquals(DinnerDelivery(DinnerStatus.SHOWN, showCard = true, chime = false, speak = false, loud = false), delivery)
+      assertEquals("Shown without sound", DinnerCopy.cardStatus(delivery, kind, silent, ""))
+    }
+    assertEquals("without a call the chime is lifted", DinnerStatus.SPOKEN,
+        DinnerDecision.decide(DinnerKind.PRESET, policy().copy(chimeAudible = false)).status)
+    val room = "11111111-1111-1111-1111-111111111111"
+    for (status in listOf(DinnerStatus.SHOWN, DinnerStatus.QUIET, DinnerStatus.CHIMED_ONLY)) {
+      val sent = DinnerWire.encode(DinnerWire.Ack("0123456789ab", room, status, "Den"))
+      assertEquals(status, DinnerWire.decodeAck(sent)?.status)
+    }
+    val old = DinnerWire.encode(DinnerWire.Ack("0123456789ab", room, DinnerStatus.SHOWN, "Den"))
+    assertEquals("an older Portal still hears an answer it knows", DinnerStatus.QUIET, DinnerStatus.fromWire(old.getString("st")))
+  }
+
   @Test fun inACallTheCardShowsWithOneChimeAtTheRoomsOwnVolume() {
     val called = policy().copy(inCall = true)
     val delivery = DinnerDecision.decide(DinnerKind.PRESET, called)
