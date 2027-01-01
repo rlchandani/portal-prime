@@ -6,6 +6,8 @@
  */
 package com.immortal.launcher
 
+import kotlin.math.ceil
+
 /**
  * Pure sizes (dp / sp as plain numbers) for the Calls app and the call screens, by [LayoutClass].
  * [LayoutClass.LARGE] returns exactly the Portal+ design values the screens always used.
@@ -34,16 +36,30 @@ internal object CallsCompactLayout {
 
   /** The in-call control strip (`.ctl`): five round controls (Mute, Camera, Auto frame, Volume, Add person) and End. */
   data class Controls(val circle: Int, val column: Int, val icon: Int, val endWidth: Int, val endHeight: Int, val endColumn: Int,
-                      val endIcon: Int, val padding: Int, val label: Float, val bottom: Int) {
+                      val endIcon: Int, val padding: Int, val label: Float, val bottom: Int,
+                      /** Lines kept free for every label, so the buttons stay where they are when a label changes. */
+                      val labelLines: Int = 1, val labelHeight: Int = LABEL_LINE) {
+    /** A label's share of its column: the rest is the gap to the next label. */
+    val labelWidth: Int get() = column - LABEL_SPACE
     /** The strip's whole width. */
     val width: Int get() = CONTROLS * column + endColumn + 2 * padding
-    /** Its height (top/bottom padding, circle, label gap and a label line). */
-    val height: Int get() = TOP_PAD + circle + LABEL_GAP + LABEL_LINE + BOTTOM_PAD
+    /** Its height (top/bottom padding, circle, label gap and the label's lines). */
+    val height: Int get() = TOP_PAD + circle + LABEL_GAP + labelHeight + BOTTOM_PAD
   }
 
-  fun controls(layout: LayoutClass): Controls =
+  /**
+   * With larger text ([fontScale]) the Mini's labels no longer fit side by side. Upright its strip has no width to spare,
+   * so a label may take two lines; turned it has no height to spare, so the columns grow with the text instead.
+   */
+  fun controls(layout: LayoutClass, fontScale: Float = 1f): Controls =
       if (layout.compact) Controls(circle = 80, column = 104, icon = 36, endWidth = 116, endHeight = 80, endColumn = 128, endIcon = 40,
-          padding = 20, label = 18f, bottom = 24)
+          padding = 20, label = 18f, bottom = 24).let {
+        when {
+          fontScale <= 1f -> it
+          layout.compactPortrait -> it.copy(labelLines = 2, labelHeight = ceil(2 * LABEL_LINE_SP * fontScale).toInt())
+          else -> it.copy(column = ceil(it.column * fontScale).toInt(), labelHeight = ceil(LABEL_LINE * fontScale).toInt())
+        }
+      }
       else Controls(circle = 96, column = 134, icon = 42, endWidth = 150, endHeight = 96, endColumn = 170, endIcon = 46,
           padding = 24, label = 19.5f, bottom = 36)
 
@@ -99,4 +115,9 @@ internal object CallsCompactLayout {
   private const val BOTTOM_PAD = 16
   private const val LABEL_GAP = 8
   private const val LABEL_LINE = 26
+  private const val LABEL_SPACE = 12
+  /** A line of a label that has two, in sp: closer than a line on its own. */
+  const val LABEL_LINE_SP = 22
+  /** What the shutter's words keep clear of the picture's edges. */
+  const val SHUTTER_PADDING = 16
 }

@@ -123,6 +123,82 @@ class CallsCompactLayoutTest {
     assertEquals(CallsCompactLayout.ring(LayoutClass.LARGE).outgoingAvatar, r.outgoingAvatar)
   }
 
+  /** How many lines [text] takes in [width], broken between words; each word as wide as measured. */
+  private fun lines(text: String, width: Int, scale: Float, words: Map<String, Int> = LABEL_WORDS): Int {
+    var lines = 1
+    var used = 0f
+    for (word in text.split(" ")) {
+      val w = words.getValue(word) * scale / MEASURED_AT
+      assertTrue("$word is cut", w <= width)
+      val next = if (used == 0f) w else used + SPACE * scale / MEASURED_AT + w
+      if (next <= width) used = next else { lines++; used = w }
+    }
+    return lines
+  }
+
+  @Test fun everyLabelUnderTheButtonsIsWholeAndKeepsApartFromTheNext() {
+    for (layout in listOf(portrait, landscape)) for (scale in listOf(1f, 1.15f, 1.3f)) {
+      val c = CallsCompactLayout.controls(layout, scale)
+      assertTrue("a clear gap", c.column - c.labelWidth >= 12)
+      for (label in LABELS) {
+        val lines = lines(label, c.labelWidth, scale)
+        assertTrue("$layout $scale: $label takes $lines of ${c.labelLines}", lines <= c.labelLines)
+      }
+      assertTrue("$layout $scale: ${c.width}", c.width + 2 * CallsCompactLayout.edge(layout) <= if (layout == portrait) 800 else 1280)
+      assertEquals(listOf(80, 80, 116), listOf(c.circle, c.endHeight, c.endWidth))
+    }
+  }
+
+  @Test fun atNormalTextAndOnThePortalPlusTheControlsStayAsTheyWere() {
+    for (layout in listOf(portrait, landscape)) for (scale in listOf(.85f, 1f)) {
+      val c = CallsCompactLayout.controls(layout, scale)
+      assertEquals(listOf(104, 1, 688, 150), listOf(c.column, c.labelLines, c.width, c.height))
+    }
+    assertEquals(CallsCompactLayout.controls(LayoutClass.LARGE), CallsCompactLayout.controls(LayoutClass.LARGE, 1.3f))
+  }
+
+  @Test fun theTallerStripStillLeavesTheUprightCallItsRoom() {
+    val c = CallsCompactLayout.controls(portrait, 1.3f)
+    assertTrue("both lines are counted: ${c.height}", c.height >= 20 + 80 + 8 + 2 * 22 * 1.3f + 16)
+    for (strip in listOf(0, CallsCompactLayout.NOTE_BAR, CallsCompactLayout.ALARM_BAR)) {
+      val height = 1220 - strip
+      val controlsTop = height - c.bottom - c.height
+      val offset = CallsCompactLayout.connectionChipOffset(portrait, strip > 0)
+      assertTrue(height / 2 - (offset + 64) / 2 + offset + 64 <= controlsTop)
+      assertTrue(172 + CallsCompactLayout.edge(portrait) + CallsCompactLayout.selfView(portrait).heightDp < controlsTop)
+    }
+  }
+
+  @Test fun theTurnedStripHasOneLineAndStaysBelowTheChipWithLargeText() {
+    val c = CallsCompactLayout.controls(landscape, 1.3f)
+    assertEquals(1, c.labelLines)
+    val offset = CallsCompactLayout.connectionChipOffset(landscape)
+    assertTrue(740 / 2 - (offset + 64) / 2 + offset + 64 <= 740 - c.bottom - c.height)
+  }
+
+  @Test fun nobodyCanSeeYouKeepsClearOfTheEdges() {
+    val words = mapOf("Nobody" to 75, "can" to 34, "see" to 33, "you" to 34)
+    val self = CallsCompactLayout.selfView(portrait)
+    val room = self.widthDp - 2 * CallsCompactLayout.SHUTTER_PADDING
+    assertTrue(CallsCompactLayout.SHUTTER_PADDING >= 16)
+    assertEquals("as before", 1, lines(CallingCopy.NOBODY_SEES, room, 1f, words))
+    assertEquals(2, lines(CallingCopy.NOBODY_SEES, room, 1.3f, words))
+    // The circle, "Camera off" and both lines, centred, end above the label at the bottom.
+    val column = 90 + 10 + (22 + 2 * 19) * 1.3f * LINE + 10
+    assertTrue((self.heightDp + column) / 2 <= self.heightDp - 16 - 12 - 19 * 1.3f * LINE)
+  }
+
+  /** Whether the screens use these sizes can only be read from their source here; the emulator shows it. */
+  @Test fun theCallScreensUseTheSizesForTheirText() {
+    val folder = listOf(java.io.File("src/main/java"), java.io.File("app/src/main/java")).first { it.exists() }.resolve("com/immortal/launcher")
+    fun source(name: String) = folder.resolve(name).readText()
+    for (name in listOf("CallScreensLive.kt", "CallScreensGroupLive.kt"))
+      assertTrue(name, "CallsCompactLayout.controls(layout, LocalDensity.current.fontScale)" in source(name))
+    val control = source("CallScreensLive.kt").substringAfter("private fun CompactControl(").substringBefore("\n}\n")
+    assertTrue("minLines = ctl.labelLines, maxLines = ctl.labelLines" in control && "Modifier.width(ctl.labelWidth.dp)" in control)
+    assertTrue("padding(horizontal = CallsCompactLayout.SHUTTER_PADDING.dp)" in source("CallingLiveKit.kt"))
+  }
+
   @Test fun theRoomsGoOneColumnUpright() {
     assertEquals(1, CallsCompactLayout.roomColumns(portrait))
     assertEquals(2, CallsCompactLayout.roomColumns(landscape))
@@ -133,5 +209,13 @@ class CallsCompactLayoutTest {
     const val LINE = 1.2f
     const val HEADLINE_GAP = 14
     const val BIG_LABEL = 18 + 34
+
+    /** Every text the Mini's five columns can show. */
+    val LABELS = listOf("Mute", "Unmute", "Camera on", "Camera off", "Auto frame", CallMoves.LABEL, "Volume", "Add person", "Full · 4")
+    /** Word widths in px, taken from a picture of the Mini at text size 1.3; those not in it from its letters, rounded up. */
+    const val MEASURED_AT = 1.3f
+    const val SPACE = 8
+    val LABEL_WORDS = mapOf("Mute" to 47, "Unmute" to 80, "Camera" to 71, "on" to 24, "off" to 29, "Auto" to 45, "frame" to 54,
+        "To" to 26, "phone" to 64, "Volume" to 72, "Add" to 37, "person" to 70, "Full" to 38, "·" to 8, "4" to 14)
   }
 }
