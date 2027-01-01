@@ -360,7 +360,8 @@ internal object PinnedAppDeviceChecks {
             return result
         }
 
-        private fun pinStatus(until: Long = deadline): JSONObject = main(until) { PinnedAppScreensaver.readStatus() }
+        private fun pinStatus(until: Long = deadline): JSONObject =
+            remote(until) { PinnedAppScreensaver.readStatus() } // as the phone asks; on the main thread the app in front is not known
 
         private fun showCover(state: Fixture, label: String): Cover {
             val before = pinStatus()

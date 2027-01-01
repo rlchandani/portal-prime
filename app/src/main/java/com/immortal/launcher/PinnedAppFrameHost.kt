@@ -37,6 +37,12 @@ internal class PinnedAppFrameHost(private val service: AccessibilityService) : P
     /** Counts what made older knowledge of the windows out of date. Written on the main thread. */
     @Volatile private var newest = 0L
     private var asking = false
+    /** What goes on with the next answer that is still right. Main thread, like [fresh]. */
+    private val steps = mutableListOf<Pair<Long, (List<PinAppWindow>) -> Unit>>()
+    /** The number of the newest of them. An answer serves those that were there before it was read, and leaves the rest. */
+    @Volatile private var lastStep = 0L
+    /** The windows as just answered, only while that answer is handed out; otherwise nobody knows them for sure. */
+    private var fresh: List<PinAppWindow>? = null
     private val homePackages by lazy {
         service.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
             .mapNotNull { it.activityInfo?.packageName }.toSet()
@@ -145,17 +151,43 @@ internal class PinnedAppFrameHost(private val service: AccessibilityService) : P
         val all = needsAll()
         ForeignWindows.worker.execute {
             val asked = newest
+            val step = lastStep
             val revision = policy.revision
             val windows = observationWindows(all)
             ForeignWindows.answer.execute {
                 asking = false
                 when {
-                    closed -> Unit
+                    closed -> steps.clear()
                     asked != newest || revision != policy.revision || all != needsAll() -> ask()
-                    else -> observed(windows)
+                    else -> { observed(windows); handOut(windows, step) }
                 }
             }
         }
+    }
+
+    private fun handOut(windows: List<PinAppWindow>, upTo: Long) {
+        val due = steps.filter { it.first <= upTo }
+        steps.removeAll(due)
+        fresh = windows
+        try { due.forEach { it.second(windows) } } finally { fresh = null }
+        if (steps.isNotEmpty() && !asking) ask()
+    }
+
+    /** [step] with windows read from now on: at once inside an answer, otherwise when it comes, which a hanging app delays. */
+    private fun withWindows(step: (List<PinAppWindow>) -> Unit) {
+        fresh?.let { return step(it) }
+        steps += ++lastStep to step
+        if (!closed && !asking) ask()
+    }
+
+    override fun whenKnown(withinMs: Long, then: (Boolean) -> Unit) {
+        if (closed) return then(false)
+        var open = true
+        val late = Runnable { if (open) { open = false; then(false) } }
+        withWindows {
+            if (open) { open = false; main.removeCallbacks(late); then(true) }
+        }
+        if (open) main.postDelayed(late, withinMs)
     }
 
     /** For a step of a pinned app's frame that can't go on without the answer: it waits for it. */
@@ -516,15 +548,16 @@ internal class PinnedAppFrameHost(private val service: AccessibilityService) : P
     }
 
     override fun status(): JSONObject {
-        val windows = observationWindows()
-        val foreground = current(windows)
+        val windows = fresh
+        val foreground = windows?.let(::current)
         return JSONObject().put("ok", true).put("available", !closed).put("pinned", pinned).put("covered", covered)
             .put("nativeCover", nativeCover).put("lost", policy.lost).put("expired", policy.expired).put("label", label)
             .put("targetPackage", policy.target?.packageName ?: JSONObject.NULL)
             .put("targetWindowId", policy.target?.windowId ?: JSONObject.NULL)
+            .put("foregroundKnown", windows != null)
             .put("foregroundPackage", foreground?.packageName ?: JSONObject.NULL)
             .put("foregroundWindowId", foreground?.windowId ?: JSONObject.NULL)
-            .put("targetWindowPresent", policy.target != null && policy.target in identities(windows))
+            .put("targetWindowPresent", windows?.let { policy.target != null && policy.target in identities(it) } ?: JSONObject.NULL)
             .put("nativeAttachCount", nativeAttachCount).put("nativeTapCount", nativeTapCount)
             .put("shownCount", shownCount).put("dismissedCount", dismissedCount)
             .put("lastHideDispatchMicros", lastHideDispatchMicros)

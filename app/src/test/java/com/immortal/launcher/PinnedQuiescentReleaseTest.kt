@@ -190,6 +190,64 @@ class PinnedQuiescentReleaseTest {
     assertTrue(QuickBar.pinControlStatus().getBoolean("selected"))
   }
 
+  @Test fun theStatusNeverAsksAndSaysWhatItDoesNotKnow() = withHost { f ->
+    f.host.windowsChanged()
+    f.atOnce = false
+    val blind = f.host.status()
+    f.assertObservations(1)
+    assertFalse(blind.getBoolean("foregroundKnown"))
+    assertTrue(blind.isNull("foregroundPackage") && blind.isNull("foregroundWindowId") && blind.isNull("targetWindowPresent"))
+    var told: org.json.JSONObject? = null
+    f.host.whenKnown(1_000L) { known -> assertTrue(known); told = f.host.status() }
+    assertNull(told)
+    f.questions.removeFirst().run()
+    f.answers.removeFirst().run()
+    assertTrue(checkNotNull(told).getBoolean("foregroundKnown"))
+    assertEquals(f.foregroundPackage, told?.getString("foregroundPackage"))
+    assertFalse("only while the answer is handed out", f.host.status().getBoolean("foregroundKnown"))
+    assertFalse("the time limit is off", 1_000L in f.scheduled.values)
+  }
+
+  @Test fun whoAsksHearsOnceAlsoWhenTheAppAnswersTooLate() = withHost { f ->
+    f.atOnce = false
+    val heard = mutableListOf<Boolean>()
+    f.host.whenKnown(1_000L) { heard += it }
+    f.runScheduled(1_000L)
+    assertEquals(listOf(false), heard)
+    f.questions.removeFirst().run()
+    f.answers.removeFirst().run()
+    assertEquals(listOf(false), heard)
+  }
+
+  @Test fun whoAsksAgainDoesNotKeepTheOthersWaiting() = withHost { f ->
+    f.atOnce = false
+    val heard = mutableListOf<Int>()
+    f.host.whenKnown(1_000L) { heard += 1 }
+    f.questions.removeFirst().run()
+    f.host.whenKnown(1_000L) { heard += 2 }
+    f.host.whenKnown(1_000L) { heard += 3 }
+    f.answers.removeFirst().run()
+    assertEquals("the answer under way serves who was there before it", listOf(1), heard)
+    f.questions.removeFirst().run()
+    f.answers.removeFirst().run()
+    assertEquals(listOf(1, 2, 3), heard)
+    assertTrue(f.questions.isEmpty())
+  }
+
+  @Test fun anAnswerFromBeforeTheQuestionIsNotTakenForOne() = withHost { f ->
+    f.atOnce = false
+    f.host.windowsChanged()
+    f.questions.removeFirst().run()
+    f.foregroundPackage = "com.synthetic.newforeground"
+    var seen: String? = null
+    f.host.whenKnown(1_000L) { seen = f.host.status().optString("foregroundPackage") }
+    f.answers.removeFirst().run()
+    assertNull(seen)
+    f.questions.removeFirst().run()
+    f.answers.removeFirst().run()
+    assertEquals("com.synthetic.newforeground", seen)
+  }
+
   @Test fun unpinningShowsAtOnceAndAClosedHostTakesNoAnswer() = withHost { f ->
     assertTrue(f.policy.pin(PinnedWindowIdentity(f.foregroundPackage, 41)))
     f.host.windowsChanged()

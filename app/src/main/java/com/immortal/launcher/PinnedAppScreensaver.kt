@@ -30,7 +30,10 @@ internal interface PinnedScreensaverHost {
     /** An alarm is about to open under this curtain: take the curtain away. */
     fun yieldToWaking() {}
     fun revealCover(): Boolean = false
+    /** Inside [whenKnown] with the app in front; otherwise that is "not known", so nothing ever waits here. */
     fun status(): JSONObject
+    /** [then] on the main thread: true while a fresh look at the windows is at hand, false if none came [withinMs]. */
+    fun whenKnown(withinMs: Long, then: (Boolean) -> Unit) = then(true)
 }
 
 /** No persisted tasks, app launch intents, shell calls or network on the return path. */
@@ -74,7 +77,7 @@ internal object PinnedAppScreensaver {
     }
 
     /** Choose and launch on main together: no worker-side stale 'unpinned' decision. */
-    fun selectFrame(legacyLaunch: () -> Boolean): JSONObject = onMain {
+    fun selectFrame(legacyLaunch: () -> Boolean): JSONObject = onMain(::hasPin) {
         val waking = ScreenOwner.interrupting()
         if (waking != null) {
             JSONObject().put("ok", false).put("result", "alarm_on_screen").put("reason", waking.log)
@@ -93,15 +96,20 @@ internal object PinnedAppScreensaver {
     }
 
     /** A curtain appearing before admission owns Back; never send the tap underneath it. */
-    fun back(legacyBack: () -> Boolean): JSONObject = onMain {
+    fun back(legacyBack: () -> Boolean): JSONObject {
+        var wasCovered = false // when it came in; an earlier Back may take the curtain away while this one waits
+        return onMain({ hasFrame().also { wasCovered = it } }) { back(wasCovered, legacyBack) }
+    }
+
+    private fun back(wasCovered: Boolean, legacyBack: () -> Boolean): JSONObject =
         if (hasFrame()) {
             val revealed = owner?.revealCover() == true
             status().put("ok", revealed).put("result", "covered_dismissed")
-        } else JSONObject().put("ok", legacyBack()).put("result", "back_requested")
-    }
+        } else if (wasCovered) status().put("ok", true).put("result", "covered_dismissed")
+        else JSONObject().put("ok", legacyBack()).put("result", "back_requested")
 
     /** Admit a remote command on main. A queued timeout can never apply later. */
-    fun command(action: String): JSONObject = onMain {
+    fun command(action: String): JSONObject = onMain({ action != "unpin" }) {
         val success = when (action) {
             "pin" -> pinCurrent()
             "unpin" -> { release(); true }
@@ -112,11 +120,18 @@ internal object PinnedAppScreensaver {
         status().put("ok", success)
     }
 
-    fun readStatus(): JSONObject = onMain { status() }
+    fun readStatus(): JSONObject = onMain({ true }) { status() }
 
-    private fun onMain(action: () -> JSONObject): JSONObject {
+    /** How long the phone waits for the app in front before it hears that it is not known. */
+    internal const val ANSWER_MS = 1_000L
+
+    /** With [asks], the windows are read first; the caller's thread waits for that, never the main thread. */
+    private fun onMain(asks: () -> Boolean = { false }, action: () -> JSONObject): JSONObject {
         if (Looper.myLooper() == Looper.getMainLooper()) return action()
-        val request = PinnedMainRequest(action)
+        val request = PinnedMainRequest({ go ->
+            val host = owner
+            if (host != null && asks()) host.whenKnown(ANSWER_MS) { go() } else go()
+        }, action)
         val handler = Handler(Looper.getMainLooper())
         if (!handler.post(request)) return JSONObject().put("ok", false).put("error", "main_unavailable")
         return try { request.await() } finally { handler.removeCallbacks(request) }
@@ -126,13 +141,20 @@ internal object PinnedAppScreensaver {
 internal class PinnedCommandPending : RuntimeException()
 
 /** Tests exercise cancellation vs admission, not a sleep-dependent approximation. */
-internal class PinnedMainRequest(private val action: () -> JSONObject) : Runnable {
+internal class PinnedMainRequest(
+    /** Lets it in, at once or later on the main thread. Given up before that, it never applies. */
+    private val whenReady: (() -> Unit) -> Unit = { it() },
+    private val action: () -> JSONObject,
+) : Runnable {
     private val lock = Any()
     private val done = CountDownLatch(1)
     private var started = false
     private var cancelled = false
     private var result: JSONObject? = null
     override fun run() {
+        if (!synchronized(lock) { cancelled || started }) whenReady(::admit)
+    }
+    private fun admit() {
         synchronized(lock) {
             if (cancelled || started) return
             started = true
