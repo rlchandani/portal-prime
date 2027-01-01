@@ -26,6 +26,9 @@ internal object ChoreDays {
   /** The oldest day whose ticks are kept: the Monday [ChoreLimits.HISTORY_WEEKS] weeks back. */
   fun keepFrom(today: Int): Int = weekStart(today) - ChoreLimits.HISTORY_WEEKS * DAYS_PER_WEEK
 
+  /** A one-time chore whose day is past: it never comes again, only its stars and its name are still needed. */
+  fun isOver(chore: Chore, today: Int): Boolean = (chore.schedule as? ChoreSchedule.Once)?.let { it.day < today } ?: false
+
   fun isDue(chore: Chore, day: Int): Boolean = !chore.deleted && when (val s = chore.schedule) {
     ChoreSchedule.Daily -> true
     is ChoreSchedule.Weekdays -> weekday(day) in s.days

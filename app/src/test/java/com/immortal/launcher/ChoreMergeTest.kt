@@ -42,7 +42,7 @@ class ChoreMergeTest {
 
   @Test fun aDeletionBeatsAConcurrentEditAndStaysDeleted() {
     val deleted = ok(ChoreOps.deleteChore(state, "chtoys", LIVING))
-    val edited = ok(ChoreOps.saveChore(state, ChoreFixtures.toys.copy(stars = 5), KITCHEN))
+    val edited = ok(ChoreOps.saveChore(state, ChoreFixtures.toys.copy(stars = 5), KITCHEN, MONDAY))
     val merged = ChoreMerge.merge(deleted, edited)
     assertTrue(merged.chores.getValue("chtoys").deleted)
     assertTrue("a late old copy can't revive it", ChoreMerge.merge(merged, state).chores.getValue("chtoys").deleted)
@@ -51,7 +51,7 @@ class ChoreMergeTest {
 
   @Test fun anEditAfterSeeingTheDeleteRestoresIt() {
     val deleted = ok(ChoreOps.deleteChore(state, "chtoys", LIVING))
-    val restored = ok(ChoreOps.saveChore(deleted, ChoreFixtures.toys, ChoreLimits.PHONE))
+    val restored = ok(ChoreOps.saveChore(deleted, ChoreFixtures.toys, ChoreLimits.PHONE, MONDAY))
     assertTrue(!ChoreMerge.merge(deleted, restored).chores.getValue("chtoys").deleted)
   }
 
