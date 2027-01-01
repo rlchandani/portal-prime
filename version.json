@@ -1,6 +1,6 @@
 {
-  "versionCode": 420,
-  "versionName": "1.426",
+  "versionCode": 421,
+  "versionName": "1.427",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "A full household list says so and offers Clear done, and older things show their date. A reminder done in one room stays done when another room chose Later, and a private one stays private. A camera whose clock was never set no longer makes \"years ago today\"."
+  "notes": "One damaged event no longer takes the whole calendar away, and a private one stays private. In calls on the small Portal, the labels under the buttons no longer run into each other with large text."
 }
