@@ -50,7 +50,10 @@ internal enum class MusicPillStyle { QUIET, SOLID, EMBER }
 private const val PILL_DISABLED_ALPHA = 0.32f
 private val PillShape = RoundedCornerShape(999.dp)
 
-/** A capsule button at least the stage's touch target tall; [armed] tints it ember (sleep timer on). */
+/**
+ * A capsule button at least the stage's touch target tall; [armed] tints it ember (sleep timer on). [narrow]: it is only as
+ * wide as a cover, so the words wrap and the sides give way; on one line the last word would be gone without a sign.
+ */
 @Composable
 internal fun MusicStagePill(
     label: String,
@@ -61,6 +64,7 @@ internal fun MusicStagePill(
     armed: Boolean = false,
     enabled: Boolean = true,
     spoken: String = label,
+    narrow: Boolean = false,
     onClick: () -> Unit,
 ) {
   val ink = LocalMusicStageInk.current
@@ -78,12 +82,13 @@ internal fun MusicStagePill(
   Row(modifier.heightIn(min = dims.target.dp).alpha(if (enabled) 1f else PILL_DISABLED_ALPHA).clip(PillShape).then(fill)
       .tvFocusable(PillShape, ringColor = ink.ember, enabled = enabled, onClick = onClick)
       .semantics { role = Role.Button; contentDescription = spoken }
-      .padding(horizontal = 28.dp), verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+      .then(if (narrow) Modifier.padding(horizontal = 16.dp, vertical = 8.dp) else Modifier.padding(horizontal = 28.dp)),
+      verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
     val size = if (dims == MusicStageDims.COMPACT) 26.dp else 32.dp
     glyph?.let { MusicV3GlyphIcon(it, text, Modifier.size(size)) }
     icon?.let { ApprovedIcon(it, Modifier.size(size), text) }
-    Text(label, color = text, fontSize = (dims.body * 0.9f).sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    Text(label, color = text, fontSize = (dims.body * 0.9f).sp, fontWeight = FontWeight.SemiBold,
+        maxLines = if (narrow) Int.MAX_VALUE else 1)
   }
 }
 

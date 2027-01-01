@@ -122,6 +122,14 @@ class OpenedMenuTest {
         body("MusicV3PlaylistsTab.kt", "PlaylistTile").substringAfter("below = "))
   }
 
+  /** As wide as a cover, "Hide from Portal" lost its last word. */
+  @Test fun theButtonsUnderAPlaylistWrapTheirWords() {
+    val menu = body("MusicV3PlaylistsTab.kt", "PlaylistTile").substringAfter("below = ")
+    assertEquals("both", 2, Regex("MusicStagePill\\(.*narrow = true\\) \\{").findAll(menu).count())
+    assertEquals("and no other", 2, Regex("MusicStagePill\\(").findAll(menu).count())
+    assertTrue("maxLines = if (narrow) Int.MAX_VALUE else 1" in body("MusicStageKit.kt", "MusicStagePill"))
+  }
+
   private fun body(file: String, name: String): String {
     val path = "src/main/java/com/immortal/launcher/$file"
     return listOf(File(path), File("app/$path")).first { it.isFile }.readText().substringAfter("fun $name(").substringBefore("\n}\n")
