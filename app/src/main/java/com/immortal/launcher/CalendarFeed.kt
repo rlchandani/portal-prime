@@ -220,28 +220,14 @@ object CalendarFeed {
   private fun prepareDocument(ics: String, zone: TimeZone, locale: Locale, zones: ZoneTimes?, work: CalendarWork = CalendarWork(),
       nowMillis: Long = System.currentTimeMillis()): PreparedDocument {
     val lines = unfold(ics)
-    val reader = DocumentReader(zone, locale, CalendarZones(lines, zone, zones, work), CalendarExceptions.replacedInstances(lines, work), work)
-    val events = nearest(eventBodies(lines), nowMillis, work).mapNotNull { prepareEvent(it, reader) }
+    // What each event says itself: an e-mail alarm inside it has a SUMMARY of its own ("Alarm notification"), which would
+    // replace the event's name and with it the mark that keeps a private event's place hidden.
+    val bodies = CalendarParts.events(lines)
+    val reader = DocumentReader(zone, locale, CalendarZones(lines, zone, zones, work),
+        CalendarExceptions.replacedInstances(lines, work, bodies), work)
+    val events = nearest(bodies, nowMillis, work).mapNotNull { prepareEvent(it, reader) }
     work.finish()
     return PreparedDocument(events, zone, locale)
-  }
-
-  /**
-   * What each event says itself. An e-mail alarm inside it has a SUMMARY of its own ("Alarm notification"), which would
-   * replace the event's name and with it the mark that keeps a private event's place hidden.
-   */
-  private fun eventBodies(lines: List<String>): List<CalendarParts.Own> {
-    val bodies = ArrayList<CalendarParts.Own>()
-    var i = 0
-    while (i < lines.size) {
-      if (lines[i].trim().equals("BEGIN:VEVENT", ignoreCase = true)) {
-        var end = i + 1
-        while (end < lines.size && !lines[end].trim().equals("END:VEVENT", ignoreCase = true)) end++
-        bodies += CalendarParts.own(lines.subList(i + 1, minOf(end, lines.size)))
-        i = end + 1
-      } else i++
-    }
-    return bodies
   }
 
   /** All of [bodies], or as many as the limit allows: repeating events and those nearest to now, in feed order. */
@@ -253,7 +239,9 @@ object CalendarFeed {
     val distance = LongArray(bodies.size) { index ->
       val body = bodies[index].lines
       if (body.any { it.startsWith("RRULE", ignoreCase = true) }) return@LongArray 0L
+      // Without a date there is nothing to try: a failed parse for each of very many such events takes long.
       val day = body.firstOrNull { it.startsWith("DTSTART", ignoreCase = true) }?.substringAfterLast(':')?.trim()?.take(8)
+          ?: return@LongArray Long.MAX_VALUE
       runCatching { LocalDate.parse(day, DateTimeFormatter.BASIC_ISO_DATE).toEpochDay() }.getOrNull()?.let { Math.abs(it - today) } ?: Long.MAX_VALUE
     }
     return bodies.indices.sortedBy { distance[it] }.take(limit).sorted().map(bodies::get)

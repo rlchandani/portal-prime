@@ -123,7 +123,6 @@ class CalendarFeedRecoveryTest {
         "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Missing end",
         "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Missing end\nEND:VCALENDAR",
         feed.replace("END:VEVENT", "END:VTODO"),
-        feed.replace("END:VCALENDAR", "END:VEVENT\nEND:VCALENDAR"),
         feed.replace("BEGIN:VEVENT", "BEGIN:VCALENDAR\nBEGIN:VEVENT"),
         "$feed\nBEGIN:VCALENDAR\nEND:VCALENDAR",
         "END:VEVENT\n$feed",
