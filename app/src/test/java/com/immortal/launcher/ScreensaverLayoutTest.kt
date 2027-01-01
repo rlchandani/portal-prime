@@ -102,6 +102,11 @@ class ScreensaverLayoutTest {
     assertEquals(3 to 1, ScreensaverLayout.calendarVisible(up, 4))
     assertEquals(2 to 0, ScreensaverLayout.calendarVisible(up, 2))
     assertEquals(4 to 0, ScreensaverLayout.calendarVisible(turned, 4))
+    assertEquals(3 to 11, ScreensaverLayout.calendarVisible(up, 14))
+    // The large screen: eight rows, or seven and the line.
+    assertEquals(8 to 0, ScreensaverLayout.calendarVisible(null, 8))
+    assertEquals(7 to 2, ScreensaverLayout.calendarVisible(null, 9))
+    assertEquals(7 to 7, ScreensaverLayout.calendarVisible(null, 14))
   }
 
   @Test fun singlePhotoRules() {

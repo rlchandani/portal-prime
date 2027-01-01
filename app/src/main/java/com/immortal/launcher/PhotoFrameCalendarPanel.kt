@@ -131,8 +131,9 @@ internal class PhotoFrameCalendarPanel(
       return
     }
     // The verification source shows synthetic events, never the household's own agenda.
-    val shown = if (testSourceOn) CalendarFeed.window(ScreensaverTestSource.events(now), CalendarFeed.RANGE_3DAY, now)
-        else CalendarFeed.window(agenda.events, settings.calendarRange, now)
+    val window = if (testSourceOn) CalendarFeed.windowOf(ScreensaverTestSource.events(now), CalendarFeed.RANGE_3DAY, now)
+        else CalendarFeed.windowOf(agenda.events, settings.calendarRange, now)
+    val shown = window.events
     // Size + position can change at runtime (settings screen or a fleet push), so
     // (re)apply the chrome each render. Scale drives text/padding; side drives the edge.
     scale = scaleFor(settings.calendarSize)
@@ -151,11 +152,11 @@ internal class PhotoFrameCalendarPanel(
 
     val agenda = settings.calendarRange == CalendarFeed.RANGE_AGENDA
     var lastDayKey = ""
-    // The Mini's card holds 3 rows upright (4 turned) and says how many more there are.
+    // The Mini's card holds 3 rows upright (4 turned), the large one 8; both say how many more there are.
     val cls = ScreensaverLayout.of(context)
     renderedClass = cls
     val grid = ScreensaverLayout.grid(cls)
-    val (visible, more) = if (grid == null) shown.size to 0 else ScreensaverLayout.calendarVisible(grid, shown.size)
+    val (visible, more) = ScreensaverLayout.calendarVisible(grid, window.total)
     for (ev in shown.take(visible)) {
       // Day header whenever the day changes (and always in agenda mode, which spans
       // arbitrary dates). A single-day range needs no per-day header.

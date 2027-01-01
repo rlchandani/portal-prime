@@ -119,9 +119,13 @@ internal object ScreensaverLayout {
     return (dp.coerceAtLeast(0f) * density).roundToInt()
   }
 
-  /** Calendar rows that fit the compact card, keeping one line for "+N more". */
-  fun calendarVisible(grid: Grid, events: Int): Pair<Int, Int> {
-    val shown = minOf(events, grid.calendarRows)
+  /**
+   * How many of [events] get a row, and how many are left for "+N more". The compact card keeps a line for that; on the
+   * large screen ([grid] null) it takes the last row's place, so the card never reaches further down to the clock.
+   */
+  fun calendarVisible(grid: Grid?, events: Int): Pair<Int, Int> {
+    val most = CalendarFeed.MAX_EVENTS
+    val shown = minOf(events, grid?.calendarRows ?: if (events > most) most - 1 else most)
     return shown to (events - shown).coerceAtLeast(0)
   }
 

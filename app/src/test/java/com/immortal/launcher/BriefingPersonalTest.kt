@@ -175,4 +175,16 @@ class BriefingPersonalTest {
   @Test fun readAloudOffStaysSilent() {
     assertNull(BriefingBuilder.build(inputs(personal(), speak = false)).spoken)
   }
+
+  @Test fun whatBeganYesterdayIsNotReadAsTonight() {
+    fun briefing(hide: Boolean) = BriefingBuilder.build(inputs(personal(hide = hide, reminders = emptyList(), events = BriefingPart.Ready(listOf(
+        PersonalEvent(midnight - 2 * hour, midnight + 11 * hour, "Night shift", false, null, EventOwner.MINE, private = true))))))
+    val alone = briefing(hide = false)
+    assertEquals(listOf("Now  Night shift · until 11:00"), alone.section(BriefingSectionKind.CALENDAR)!!.lines)
+    assertTrue(alone.spoken!!, "starting with Night shift, which goes on until 11:00." in alone.spoken!!)
+    val near = briefing(hide = true)
+    assertEquals(listOf("Now  Private · until 11:00"), near.section(BriefingSectionKind.CALENDAR)!!.lines)
+    assertTrue(near.spoken!!, "starting with something private, which goes on until 11:00." in near.spoken!!)
+    listOf(alone, near).forEach { assertFalse("22:00" in it.toString()) }
+  }
 }

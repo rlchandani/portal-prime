@@ -278,13 +278,13 @@ internal class PhotoFrameDashboard(
         }
         days == 0L -> HouseholdClock.time(event.startMillis, use24)
         beganBeforeToday(event, nowMs) -> listOfNotNull("Now", untilLabel(event, nowMs, use24)).joinToString(" · ")
-        else -> dayAndTime(event.startMillis, days, use24, tomorrow = "Tomorrow")
+        else -> dayAndTime(event.startMillis, days, use24)
       }
     }
 
     /** "Tomorrow, 9:00 AM", "Thu 9:00 AM" within the week, else "Oct 28, 9:00 AM": a week ahead the weekday would read as today's. */
-    private fun dayAndTime(atMs: Long, days: Long, use24: Boolean, tomorrow: String): String = when (days) {
-      1L -> "$tomorrow, " + HouseholdClock.time(atMs, use24)
+    private fun dayAndTime(atMs: Long, days: Long, use24: Boolean): String = when (days) {
+      1L -> "Tomorrow, " + HouseholdClock.time(atMs, use24)
       in 2L until WEEK_DAYS -> HouseholdClock.dayAndTime(atMs, use24)
       else -> format("MMM d, ", atMs) + HouseholdClock.time(atMs, use24)
     }
@@ -305,8 +305,7 @@ internal class PhotoFrameDashboard(
     /** "until 11:00 AM", with the day when that isn't today (midnight tonight still is); null without a usable end. */
     fun untilLabel(event: CalendarFeed.Event, nowMs: Long, use24: Boolean): String? {
       if (event.endMillis <= nowMs) return null
-      if (daysAhead(event.endMillis - 1, nowMs) == 0L) return "until " + HouseholdClock.time(event.endMillis, use24)
-      return "until " + dayAndTime(event.endMillis, daysAhead(event.endMillis, nowMs), use24, tomorrow = "tomorrow")
+      return BegunEarlier.until(event.endMillis, nowMs, TimeZone.getDefault(), Locale.getDefault()) { HouseholdClock.time(it, use24) }
     }
 
     /** The device calendar keeps an all-day event as midnights in UTC; here it gets the same dates in [zone]. */

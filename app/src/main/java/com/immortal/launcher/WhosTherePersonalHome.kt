@@ -216,7 +216,9 @@ internal fun Modifier.redacted(hidden: Boolean, color: Color): Modifier = if (!h
 }
 
 /** Today's events for a person's (or the family's) Home and personal briefing; [source] null = no calendar. */
-internal data class DayData(val events: List<PersonalEvent>, val source: String?, val unavailable: Boolean) {
+internal data class DayData(val events: List<PersonalEvent>, val source: String?, val unavailable: Boolean,
+    /** Midnight before the day that [at] picked; part of the data, so that Home is drawn again when the day turns. */
+    val dayStart: Long = 0L) {
   /** Of the downloaded [events], what is still to come on the day of [nowMs]: as many as Home's cards show. */
   fun at(nowMs: Long, zone: TimeZone = TimeZone.getDefault(), limit: Int = WhosThereContent.HOME_EVENTS): DayData {
     val dayEnd = Calendar.getInstance(zone).apply {
@@ -224,7 +226,7 @@ internal data class DayData(val events: List<PersonalEvent>, val source: String?
       add(Calendar.DAY_OF_YEAR, 1)
       set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
     }.timeInMillis
-    return copy(events = WhosThereContent.upcoming(events, nowMs, dayEnd, limit))
+    return copy(events = WhosThereContent.upcoming(events, nowMs, dayEnd, limit), dayStart = BegunEarlier.dayStart(nowMs, zone))
   }
 
   /** [at] with every event, for the personal briefing: it counts those it doesn't show. */
@@ -319,9 +321,12 @@ internal fun dayTimeWidthDp(use24: Boolean, fontScale: Float, availableDp: Float
   return if (!use24 && fits) oneLine else TIME_WIDTH_DP
 }
 
-/** "All day", "10:30 AM" or "10:30". */
-internal fun dayEventTime(event: PersonalEvent, use24: Boolean): String =
-    if (event.allDay) "All day" else HouseholdClock.time(event.startMillis, use24)
+/** "All day", "10:30 AM" or "10:30"; "Now" for what began before the day that starts at [dayStartMs]. */
+internal fun dayEventTime(event: PersonalEvent, use24: Boolean, dayStartMs: Long): String = when {
+  event.allDay -> "All day"
+  BegunEarlier.applies(event.startMillis, event.allDay, dayStartMs) -> BegunEarlier.NOW
+  else -> HouseholdClock.time(event.startMillis, use24)
+}
 
 @Composable
 private fun EventList(day: DayData, use24: Boolean, hide: Boolean, ownerOf: (PersonalEvent) -> WhosTherePerson?, empty: String) {
@@ -337,7 +342,7 @@ private fun EventList(day: DayData, use24: Boolean, hide: Boolean, ownerOf: (Per
         val barColor = owner?.color?.tint?.argb() ?: Color(0xFF5C7CFA)
         val busy = e.private && hide
         Row(verticalAlignment = Alignment.CenterVertically) {
-          Text(dayEventTime(e, use24), color = ApprovedHomePalette.Text, fontSize = 22.sp,
+          Text(dayEventTime(e, use24, day.dayStart), color = ApprovedHomePalette.Text, fontSize = 22.sp,
               fontWeight = FontWeight.SemiBold, maxLines = 2, modifier = Modifier.width(timeWidth))
           Box(Modifier.width(4.dp).height(44.dp).clip(RoundedCornerShape(2.dp)).background(barColor))
           Column(Modifier.padding(start = 14.dp).weight(1f)) {

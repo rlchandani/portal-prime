@@ -123,7 +123,7 @@ internal object PhotoListRefresh {
 
   /** A change to ask the page for. Which photos it then holds is the page's answer ([pageDeck]). */
   class EngineUpdate(val removed: List<String>,
-      /** New photos, next in the queue. */
+      /** New photos, then those whose day it is: next in the queue. */
       val front: PhotoFrameDeck.EnginePool,
       /** Listed photos the page has room for, at the end of the queue. */
       val back: PhotoFrameDeck.EnginePool, val known: Set<String>, val junk: Set<String>, val day: Long? = null) {
@@ -135,11 +135,13 @@ internal object PhotoListRefresh {
   /**
    * The engine shows at most [cap] photos of a source, so only a change inside that pool matters to it, and a pool
    * with room is filled from the source. Null keeps everything: the read failed, or nothing would be left to show.
-   * [select] turns items into the engine's URLs, dropping junk ([PhotoFrameDeck.enginePool]).
+   * [select] turns items into the engine's URLs, dropping junk ([PhotoFrameDeck.enginePool]). On a new day ([today],
+   * null: this source has no turns here) a frame that kept running goes on to the next photos of a folder that has
+   * more than [cap] ([PhotoTurns.inTurn]).
    */
   fun engineUpdate(deck: EngineDeck, fresh: PhotoListing?, url: (MediaItem) -> String,
       select: (List<MediaItem>) -> PhotoFrameDeck.EnginePool, cap: Int = PhotoFrameDeck.ENGINE_MAX_PHOTOS,
-      shuffler: (List<MediaItem>) -> List<MediaItem> = { it.shuffled() }): EngineUpdate? {
+      today: Long? = null, shuffler: (List<MediaItem>) -> List<MediaItem> = { it.shuffled() }): EngineUpdate? {
     val photos = fresh?.items.orEmpty().filterNot { it.isVideo }.associateByTo(LinkedHashMap(), url)
     if (fresh == null || photos.isEmpty()) return null
     val junk = HashSet(deck.junk)
@@ -159,14 +161,25 @@ internal object PhotoListRefresh {
       return PhotoFrameDeck.EnginePool(urls, dims)
     }
     val replaces = fresh.replaces(deck.day)
-    val removed = if (replaces) deck.pool.filterNot { it in photos } else emptyList()
-    val front = pick(photos.filterKeys { it !in deck.known }, cap)
+    // Of a library bigger than the frame takes, [fresh] is already the day's part.
+    val turn = today?.let { fresh.day ?: it }?.takeIf { deck.day != it && photos.size > cap }
+        ?.let { day -> PhotoTurns.inTurn(photos.entries.toList(), cap, day) { it.value.path }.mapTo(HashSet()) { it.key } }
+    val removed = if (turn != null) deck.pool.filterNot { it in turn }
+        else if (replaces) deck.pool.filterNot { it in photos } else emptyList()
+    val arrived = pick(photos.filterKeys { it !in deck.known && (fresh.day == null || turn == null || it in turn) }, cap)
+    // The day's photos come next too, after the new ones: a Filmstrip is dealt once and takes new photos only from the front.
+    val turned = if (turn == null) PhotoFrameDeck.EnginePool(emptyList(), HashMap()) else pick(
+        photos.filterKeys { it in turn && it in deck.known && it !in deck.pool && it !in junk },
+        cap - (deck.pool.size - removed.size) - arrived.urls.size)
+    val front = PhotoFrameDeck.EnginePool(arrived.urls + turned.urls, HashMap(arrived.dims + turned.dims))
     val taken = deck.pool.toHashSet().apply { addAll(front.urls) }
     val survivors = deck.pool.size - removed.size
-    val back = pick(photos.filterKeys { it !in taken && it !in junk }, cap - survivors - front.urls.size)
+    val back = if (turn != null) PhotoFrameDeck.EnginePool(emptyList(), HashMap())
+        else pick(photos.filterKeys { it !in taken && it !in junk }, cap - survivors - front.urls.size)
     if (survivors + front.urls.size + back.urls.size == 0) return null
     val known = if (replaces) photos.keys.toHashSet() else deck.known + photos.keys
-    return EngineUpdate(removed, front, back, known, junk.filterTo(HashSet()) { it in known }, fresh.day ?: deck.day)
+    return EngineUpdate(removed, front, back, known, junk.filterTo(HashSet()) { it in known },
+        fresh.day ?: if (turn != null) today else deck.day)
   }
 
   /** The photos the page says it holds: a JSON list of indices into [photos]. Null when it took nothing. */

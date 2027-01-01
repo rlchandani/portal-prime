@@ -626,14 +626,17 @@ class PhotoFrameController(
           // Engine mode: each photo's oriented size (header-only) for the orientation-aware mode
           // scheduler in modes.js, junk dropped, the pool bounded ([PhotoFrameDeck.enginePool]).
           val useEngine = ScreensaverConfig.usesEngine(settings.mode)
-          val pool = if (useEngine) PhotoFrameDeck.enginePool(ordered, decodePlan::orientedSize) else null
+          val day = PhotoTurns.today()
+          val pool = if (useEngine) PhotoFrameDeck.enginePool(PhotoFrameDeck.engineTurn(ordered, source.shuffle, day),
+              decodePlan::orientedSize) else null
           ui.post {
             if (stopped) return@post
             if (more) readTurnsSoon()
             if (pool != null && pool.urls.isNotEmpty()) {
               leaveWebFeed()
               startEngine(pool.urls, dims = pool.dims, warmLocalCopies = true)
-              engineDeck = PhotoListRefresh.EngineDeck(pool.urls, ordered.mapTo(HashSet()) { "file://" + it.path })
+              engineDeck = PhotoListRefresh.EngineDeck(pool.urls, ordered.mapTo(HashSet()) { "file://" + it.path },
+                  day = if (more) null else PhotoFrameDeck.turnDay(source, day))
               return@post
             }
             if (ordered.isNotEmpty()) {
@@ -2640,7 +2643,8 @@ class PhotoFrameController(
     val update = PhotoListRefresh.engineUpdate(deck, listing,
         url = { if (local) "file://" + it.path else it.path },
         select = { items -> if (local) PhotoFrameDeck.enginePool(items, decodePlan::orientedSize)
-            else PhotoFrameDeck.EnginePool(items.map { it.path }, HashMap()) })
+            else PhotoFrameDeck.EnginePool(items.map { it.path }, HashMap()) },
+        today = PhotoFrameDeck.turnDay(source, PhotoTurns.today()))
     fun json(pool: PhotoFrameDeck.EnginePool?): String = if (pool == null || pool.urls.isEmpty()) "[]" else
         LegacySlideshowPreparation.photosJson(pool.urls, pool.dims, { faces?.focusFor(it) }, { faces?.weightFor(it) ?: 0f })
     return Relisted(listing, emptyMap(), deck, update, json(update?.front), json(update?.back))

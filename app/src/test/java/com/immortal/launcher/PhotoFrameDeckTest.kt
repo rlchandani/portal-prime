@@ -67,4 +67,29 @@ class PhotoFrameDeckTest {
     assertNull("nothing shown yet", PhotoFrameDeck.historyForward(-1, 3))
     assertNull(PhotoFrameDeck.historyForward(0, 0))
   }
+
+  private val folder = (1..800).map { MediaItem("/p/IMG_%04d.jpg".format(it), false) }
+
+  private fun poolOn(day: Long, items: List<MediaItem> = folder) =
+      PhotoFrameDeck.enginePool(PhotoFrameDeck.engineTurn(items, shuffled = false, day = day)) { 3000 to 2000 }.urls
+
+  @Test fun everyPhotoOfABigFolderGetsItsTurnTheNewestIncluded() {
+    val days = (20_818L until 20_821L).map { poolOn(it) }
+    days.forEach { assertEquals(PhotoFrameDeck.ENGINE_MAX_PHOTOS, it.toSet().size) }
+    assertEquals("800 photos in three days", folder.map { "file://" + it.path }.toSet(), days.flatten().toSet())
+    assertEquals("the same day, the same photos", days[0], poolOn(20_818L))
+  }
+
+  @Test fun aFolderThatGrowsEveryDayKeepsItsTurns() {
+    val seen = HashSet<String>()
+    for (i in 0 until 6) seen += poolOn(20_818L + i, (1..800 + i).map { MediaItem("/p/IMG_%04d.jpg".format(it), false) })
+    assertEquals(emptyList<MediaItem>(), folder.filterNot { "file://" + it.path in seen })
+  }
+
+  @Test fun aFolderThatFitsIsUnchangedAndVideosTakeNobodysTurn() {
+    assertEquals(folder.take(300), PhotoFrameDeck.engineTurn(folder.take(300), shuffled = false, day = 5))
+    assertEquals(folder, PhotoFrameDeck.engineTurn(folder, shuffled = true, day = 5))
+    val clips = (1..500).map { MediaItem("/p/VID_%04d.mp4".format(it), true) }
+    assertEquals(folder.take(300), PhotoFrameDeck.engineTurn(clips + folder.take(300), shuffled = false, day = 5))
+  }
 }
