@@ -154,7 +154,11 @@ internal object DoorbellCardOverlay {
     if (card.camera.isNotBlank()) {
       feed = HaCameraFeed(ctx, card.camera,
           onFrame = { bitmap -> picture.setImageBitmap(bitmap); placeholder.visibility = View.GONE },
-          onUnavailable = { placeholder.text = "Camera unavailable on this Portal" }).also { it.start() }
+          onUnavailable = {
+            placeholder.text = "Camera unavailable on this Portal"
+            placeholder.visibility = View.VISIBLE
+            picture.setImageDrawable(null)
+          }).also { it.start() }
     }
   }
 

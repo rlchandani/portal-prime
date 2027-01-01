@@ -74,9 +74,10 @@ internal fun HaCameraLiveScreen(entityId: String, title: String, onBack: () -> U
     // Pictures stream only while the view is on screen.
     DisposableEffect(entityId, attempt, started) {
         if (!started) return@DisposableEffect onDispose {}
-        val feed = HaCameraFeed(context, entityId, onFrame = { frame = it; failed = false }, onUnavailable = { failed = true })
+        // No old picture stands in for a live one: not after an outage, and not on coming back to this page.
+        val feed = HaCameraFeed(context, entityId, onFrame = { frame = it; failed = false }, onUnavailable = { frame = null; failed = true })
         feed.start()
-        onDispose { feed.stop() }
+        onDispose { feed.stop(); frame = null }
     }
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(palette.background)) {

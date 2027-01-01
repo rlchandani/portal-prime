@@ -18,6 +18,17 @@ import okhttp3.Request
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
+/** Tells when a camera counts as gone: [limit] tries in a row without a picture, once per outage, whatever came before. */
+internal class CameraOutage(private val limit: Int) {
+  private var failures = 0
+
+  /** True at the try that begins an outage. */
+  fun begins(pictureCame: Boolean): Boolean {
+    failures = if (pictureCame) 0 else (failures + 1).coerceAtMost(limit + 1)
+    return failures == limit
+  }
+}
+
 /**
  * Live pictures of a Home Assistant camera for the doorbell card and the full camera view.
  * First HA's MJPEG proxy (`/api/camera_proxy_stream/<camera>`); if that gives no frame within
@@ -95,14 +106,14 @@ internal class HaCameraFeed(
   }
 
   private fun snapshots(url: String, headers: Map<String, String>) {
-    var failures = 0
+    val outage = CameraOutage(MAX_SNAPSHOT_FAILURES)
     while (!stopped) {
       val bytes = runCatching {
         val request = Request.Builder().url(url).apply { headers.forEach { (k, v) -> header(k, v) } }.build()
         snapshotClient.newCall(request).also { call = it }.execute().use { r -> if (r.isSuccessful) r.body?.bytes() else null }
       }.getOrNull()
-      if (bytes != null && deliver(bytes)) failures = 0 else failures++
-      if (failures == MAX_SNAPSHOT_FAILURES && lastFrameAt == 0L) main.post { if (!stopped) onUnavailable() }
+      // Also after pictures: the last one would stay on the screen as if it were live.
+      if (outage.begins(pictureCame = bytes != null && deliver(bytes))) main.post { if (!stopped) onUnavailable() }
       runCatching { Thread.sleep(SNAPSHOT_INTERVAL_MS) }
     }
   }
