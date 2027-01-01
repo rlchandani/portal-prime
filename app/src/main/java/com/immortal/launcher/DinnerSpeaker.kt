@@ -83,7 +83,10 @@ internal object DinnerSpeaker {
   private fun volume(context: Context): AnnouncementVolume? {
     boost?.let { return it }
     val audio = context.getSystemService(AudioManager::class.java) ?: return null
-    return AnnouncementVolume(AnnouncementVolume.System(audio), AnnouncementVolume.Saved.of(context)).also { boost = it }
+    val app = context.applicationContext ?: context
+    return AnnouncementVolume(AnnouncementVolume.System(audio), AnnouncementVolume.Saved.of(app)) {
+      AnnouncementVolume.Moment(OverlayHoldStore.bootCount(app), OverlayHoldStore.now())
+    }.also { boost = it }
   }
 
   private fun boostVolume(context: Context, restoreAfterMs: Long) {

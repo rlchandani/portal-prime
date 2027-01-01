@@ -60,14 +60,34 @@ class AnnouncementVolumeTest {
   }
 
   /** The app ends during the announcement: a new process has only the saved level. */
-  private fun nextStart(audio: FakeAudio, prefs: ScreensaverTestPrefs) =
-      AnnouncementVolume(audio, AnnouncementVolume.Saved(prefs)).recover()
+  private fun nextStart(audio: FakeAudio, prefs: ScreensaverTestPrefs, boot: Int = 7, afterMs: Long = 5_000L) =
+      AnnouncementVolume(audio, AnnouncementVolume.Saved(prefs)) { AnnouncementVolume.Moment(boot, 1_000_000L + afterMs) }.recover()
+
+  private fun kept(audio: AnnouncementVolume.Audio, prefs: ScreensaverTestPrefs, boot: Int = 7) =
+      AnnouncementVolume(audio, AnnouncementVolume.Saved(prefs)) { AnnouncementVolume.Moment(boot, 1_000_000L) }
+
+  /** The full level may be somebody's wish by then. Never quieter in doubt: an alarm nobody hears is worse. */
+  @Test fun inDoubtTheAlarmStaysLoud() {
+    fun levelAfter(liftBoot: Int, boot: Int, afterMs: Long): Int {
+      val audio = FakeAudio(level = 2)
+      val prefs = ScreensaverTestPrefs()
+      kept(audio, prefs, liftBoot).boost(alarm)
+      nextStart(audio, prefs, boot, afterMs)
+      assertEquals("asked once", emptyMap<String, Any?>(), prefs.all)
+      return audio.level
+    }
+    assertEquals("right after", 2, levelAfter(7, 7, 60_000L))
+    assertEquals("a minute later", 7, levelAfter(7, 7, 60_001L))
+    assertEquals("after a restart of the Portal", 7, levelAfter(7, 8, 5_000L))
+    assertEquals("the clock went back", 7, levelAfter(7, 7, -1L))
+    assertEquals("unreadable starts", 7, levelAfter(OverlayHoldRecord.UNKNOWN_BOOT, OverlayHoldRecord.UNKNOWN_BOOT, 5_000L))
+  }
 
   @Test fun anAppThatEndedDuringTheAnnouncementPutsTheLevelBackAtItsNextStart() {
     for (level in listOf(0, 2)) {
       val audio = FakeAudio(level)
       val prefs = ScreensaverTestPrefs()
-      AnnouncementVolume(audio, AnnouncementVolume.Saved(prefs)).boost(alarm)
+      kept(audio, prefs).boost(alarm)
       assertEquals(7, audio.level)
       nextStart(audio, prefs)
       assertEquals(level, audio.level)
@@ -80,7 +100,7 @@ class AnnouncementVolumeTest {
   @Test fun aLevelChosenAfterTheAppEndedStays() {
     val audio = FakeAudio(level = 2)
     val prefs = ScreensaverTestPrefs()
-    AnnouncementVolume(audio, AnnouncementVolume.Saved(prefs)).boost(alarm)
+    kept(audio, prefs).boost(alarm)
     audio.level = 5
     nextStart(audio, prefs)
     assertEquals(5, audio.level)
@@ -89,7 +109,7 @@ class AnnouncementVolumeTest {
   @Test fun anAnnouncementThatEndedNormallyLeavesNothingToPutBack() {
     val audio = FakeAudio(level = 2)
     val prefs = ScreensaverTestPrefs()
-    AnnouncementVolume(audio, AnnouncementVolume.Saved(prefs)).apply { boost(alarm); restore() }
+    kept(audio, prefs).apply { boost(alarm); restore() }
     audio.level = 7
     nextStart(audio, prefs)
     assertEquals(7, audio.level)
@@ -103,7 +123,7 @@ class AnnouncementVolumeTest {
       override fun max(stream: Int) = 7
       override fun set(stream: Int, index: Int) { savedFirst = prefs.all.isNotEmpty() }
     }
-    AnnouncementVolume(audio, AnnouncementVolume.Saved(prefs)).boost(alarm)
+    kept(audio, prefs).boost(alarm)
     assertEquals(true, savedFirst)
   }
 

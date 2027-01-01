@@ -19,7 +19,8 @@ import android.util.Log
  * changed meanwhile (volume keys) is left alone. The old level is also kept in [memory]: an app that ends during the
  * announcement puts it back when it starts again ([recover]). Main thread only.
  */
-internal class AnnouncementVolume(private val audio: Audio, private val memory: Memory = Forgets) {
+internal class AnnouncementVolume(private val audio: Audio, private val memory: Memory = Forgets,
+    private val moment: () -> Moment = { Moment(OverlayHoldRecord.UNKNOWN_BOOT, 0L) }) {
   interface Audio {
     fun get(stream: Int): Int
     fun max(stream: Int): Int
@@ -28,8 +29,11 @@ internal class AnnouncementVolume(private val audio: Audio, private val memory: 
     fun db(stream: Int, index: Int): Float? = null
   }
 
-  /** The lifted stream and the level it must go back to. */
-  data class Lift(val stream: Int, val original: Int, val boostedTo: Int)
+  /** Time since the start [boot] of the Portal: nobody can set this clock. */
+  data class Moment(val boot: Int, val upMs: Long)
+
+  /** The lifted stream, the level it must go back to, and since when. */
+  data class Lift(val stream: Int, val original: Int, val boostedTo: Int, val at: Moment)
 
   /** Keeps the lifts longer than this process lives. */
   interface Memory {
@@ -58,7 +62,7 @@ internal class AnnouncementVolume(private val audio: Audio, private val memory: 
     if (stream in saved) return
     val original = audio.get(stream)
     val max = audio.max(stream)
-    saved[stream] = Lift(stream, original, max)
+    saved[stream] = Lift(stream, original, max, moment())
     if (original >= max) return
     memory.write(saved.values.filter { it.original != it.boostedTo }) // before the lift, or an end in between would lose the level
     audio.set(stream, max)
@@ -71,18 +75,28 @@ internal class AnnouncementVolume(private val audio: Audio, private val memory: 
     memory.write(emptyList())
   }
 
-  /** Once, at the start of the app: the last one ended while a stream was lifted. */
+  /**
+   * Once, at the start of the app: the last one ended while a stream was lifted. Only right after that the full level is
+   * surely ours. Later somebody may want it so, and an alarm that is too loud is better than one nobody hears.
+   */
   fun recover() {
     val left = memory.read().ifEmpty { return }
-    left.forEach(::putBack)
+    val now = moment()
+    left.filter { surelyOurs(it.at, now) }.forEach(::putBack)
     memory.write(emptyList())
   }
+
+  private fun surelyOurs(lifted: Moment, now: Moment): Boolean =
+      now.boot != OverlayHoldRecord.UNKNOWN_BOOT && lifted.boot == now.boot && now.upMs - lifted.upMs in 0..RECOVER_MS
 
   private fun putBack(lift: Lift) {
     if (lift.original != lift.boostedTo && audio.get(lift.stream) == lift.boostedTo) audio.set(lift.stream, lift.original)
   }
 
   companion object {
+    /** An announcement takes 12 s at most, and Android starts Home again within seconds. */
+    const val RECOVER_MS = 60_000L
+
     /** Pure. Without dB values the cube of the step errs on the quiet side of any stream's curve. */
     fun share(chosen: Int, max: Int, chosenDb: Float?, maxDb: Float?): Float = when {
       chosen <= 0 || max <= 0 -> 0f
@@ -93,17 +107,17 @@ internal class AnnouncementVolume(private val audio: Audio, private val memory: 
     }
   }
 
-  /** [Memory] in the app's settings, one entry per lifted stream: "original/lifted to". */
+  /** [Memory] in the app's settings, one entry per lifted stream: "original/lifted to/boot/time". */
   class Saved(private val prefs: SharedPreferences) : Memory {
     override fun read(): List<Lift> = prefs.all.mapNotNull { (stream, levels) ->
-      val (original, boostedTo) = (levels as? String)?.split('/')?.mapNotNull(String::toIntOrNull)?.takeIf { it.size == 2 }
-          ?: return@mapNotNull null
-      Lift(stream.toIntOrNull() ?: return@mapNotNull null, original, boostedTo)
+      val (original, boostedTo, boot, upMs) = (levels as? String)?.split('/')?.mapNotNull(String::toLongOrNull)
+          ?.takeIf { it.size == 4 } ?: return@mapNotNull null
+      Lift(stream.toIntOrNull() ?: return@mapNotNull null, original.toInt(), boostedTo.toInt(), Moment(boot.toInt(), upMs))
     }
 
     override fun write(lifts: List<Lift>) {
       val edit = prefs.edit().clear()
-      lifts.forEach { edit.putString("${it.stream}", "${it.original}/${it.boostedTo}") }
+      lifts.forEach { edit.putString("${it.stream}", "${it.original}/${it.boostedTo}/${it.at.boot}/${it.at.upMs}") }
       edit.apply()
     }
 
