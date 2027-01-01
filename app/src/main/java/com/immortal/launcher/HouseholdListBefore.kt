@@ -8,6 +8,7 @@ package com.immortal.launcher
 
 import android.content.Context
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -94,7 +95,21 @@ internal class HouseholdListBefore(savedOpen: MutableState<Boolean>, savedPicked
         if (added.isEmpty()) null
         else list.open().indexOfFirst { HouseholdListText.norm(it.text.value) in added }.takeIf { it >= 0 }
 
+    /** The room (px) the sheet's message needs under the list with [gapPx] above it; null without a message or with the page off. */
+    fun messageRoomPx(pageOn: Boolean, messagePx: Int, gapPx: Int): Int? = if (pageOn && messagePx > 0) messagePx + gapPx else null
+
     fun label(count: Int): String = when (count) { 0 -> "Add"; 1 -> "Add 1 item"; else -> "Add $count items" }
+  }
+}
+
+/** What was just added can stand below what is in sight: the list moves there, once. [rowTop]: where a row begins, in pixels. */
+@Composable
+internal fun ShowAddedItems(before: HouseholdListBefore, list: HouseholdListState, scroll: ScrollState, rowTop: (Int) -> Int) {
+  LaunchedEffect(before.added, list) {
+    val first = HouseholdListBefore.firstAdded(list, before.added) ?: return@LaunchedEffect
+    repeat(2) { withFrameNanos { } } // the list and the message have their heights
+    // A finger that scrolls meanwhile wins. It was offered all the same: no jump later, when the list syncs.
+    try { scroll.scrollTo(rowTop(first)) } finally { before.shownAdded() }
   }
 }
 

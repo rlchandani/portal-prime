@@ -180,7 +180,9 @@ internal fun HouseholdListSheet(startInSettings: Boolean, onClose: () -> Unit) {
             onOpenItem = { place.open(ListDialog.Item(it)) }, onClearDone = { place.open(ListDialog.ClearDone) },
             onAllBefore = onAllBefore, before = before)
         // The message ends where the body does; the body gives way, so it covers no suggestion and no item.
-        if (onAllBefore != null && messagePx > 0) Spacer(Modifier.height(with(LocalDensity.current) { messagePx.toDp() } + 12.dp))
+        HouseholdListBefore.messageRoomPx(onAllBefore != null, messagePx, with(LocalDensity.current) { 12.dp.roundToPx() })?.let {
+          Spacer(Modifier.height(with(LocalDensity.current) { it.toDp() }))
+        }
       } else {
         SheetHeader(view, onSettings = { place.settings = true }, onClose = onClose)
         SheetBanner(view)
@@ -231,13 +233,7 @@ private fun ColumnScope.CompactSheetBody(view: HouseholdListView, toast: Househo
                                          before: HouseholdListBefore) {
   val scroll = rememberScrollState()
   val rowTop = with(LocalDensity.current) { { index: Int -> householdRowTop(index).roundToPx() } }
-  // What was just added can stand below what is in sight.
-  LaunchedEffect(before.added, view.list) {
-    val first = HouseholdListBefore.firstAdded(view.list, before.added) ?: return@LaunchedEffect
-    repeat(2) { withFrameNanos { } } // the list and the message have their heights
-    scroll.scrollTo(rowTop(first))
-    before.shownAdded()
-  }
+  ShowAddedItems(before, view.list, scroll, rowTop)
   if (portrait) {
     Column(Modifier.fillMaxWidth().weight(1f).padding(top = 20.dp)) {
       HouseholdAddPane(view, toast, typed, typing, onTyping = onTyping, modifier = Modifier.fillMaxWidth(),

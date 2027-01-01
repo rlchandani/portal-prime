@@ -6,7 +6,15 @@
  */
 package com.immortal.launcher
 
+import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.mutableStateOf
+import java.io.File
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -114,6 +122,75 @@ class HouseholdListBeforeTest {
     assertTrue("none of them stands above", list.openTexts().take(first).none { it in setOf("Eggs", "Bananas") })
     before.shownAdded()
     assertNull("only once", HouseholdListBefore.firstAdded(list, before.added))
+  }
+
+  /** Eggs and bananas are chosen on the page; [added] then puts them on the list, as "Add" does. */
+  private inner class Chosen {
+    private val start = listWith("Milk", "Eggs", "Bread", "Bananas").ticked("Eggs", now - 20).ticked("Bananas", now - 10)
+    val before = HouseholdListBefore(mutableStateOf(true), mutableStateOf(""))
+    val list = mutableStateOf(start)
+    val scroll = ScrollState(0)
+
+    fun added() {
+      HouseholdListBefore.entries(start).forEach { before.toggle(it.key) }
+      list.value = c.addPicked(start, before.chosen(HouseholdListBefore.entries(start)), now).state
+      before.closeAdded()
+    }
+
+    fun sheet(test: suspend (suspend () -> Unit) -> Unit) =
+        HomeComposition().run({ ShowAddedItems(before, list.value, scroll) { 40 + 100 * it } }) { settle -> settle(); test(settle) }
+  }
+
+  @Test fun theSheetScrollsToWhatWasAddedOnce() = Chosen().run {
+    sheet { settle ->
+      assertEquals(0, scroll.value)
+      added()
+      val first = HouseholdListBefore.firstAdded(list.value, before.added)!!
+      settle()
+      assertEquals(40 + 100 * first, scroll.value)
+      assertTrue(before.added.isEmpty())
+      scroll.scrollTo(0)
+      list.value = c.add(list.value, "Tea", now + 1).state
+      settle()
+      assertEquals("a later change moves nothing", 0, scroll.value)
+    }
+  }
+
+  @Test fun aFingerOnTheListWinsAndNothingJumpsAfterTheNextSync() = Chosen().run {
+    sheet { settle ->
+      coroutineScope {
+        val finger = launch(start = CoroutineStart.UNDISPATCHED) {
+          scroll.scroll(MutatePriority.UserInput) { scrollBy(7f); awaitCancellation() }
+        }
+        added()
+        settle()
+        assertEquals("where the finger has it", 7, scroll.value)
+        assertTrue("offered all the same", before.added.isEmpty())
+        finger.cancelAndJoin()
+      }
+      list.value = c.add(list.value, "Tea", now + 1).state
+      settle()
+      assertEquals(7, scroll.value)
+    }
+  }
+
+  @Test fun theMessageGetsRoomUnderTheListOnlyWithThePageOn() {
+    assertEquals(112, HouseholdListBefore.messageRoomPx(pageOn = true, messagePx = 100, gapPx = 12))
+    assertNull("no message", HouseholdListBefore.messageRoomPx(pageOn = true, messagePx = 0, gapPx = 12))
+    assertNull("switched off", HouseholdListBefore.messageRoomPx(pageOn = false, messagePx = 100, gapPx = 12))
+  }
+
+  /** What they do is above; here, that the sheet uses them. */
+  @Test fun theSmallSheetScrollsToWhatWasAddedAndMakesRoomForTheMessage() {
+    val path = "src/main/java/com/immortal/launcher/HouseholdListActivity.kt"
+    val sheet = listOf(File(path), File("app/$path")).first { it.isFile }.readText()
+    val body = sheet.substringAfter("private fun ColumnScope.CompactSheetBody(").substringBefore("\n}\n")
+    assertTrue("ShowAddedItems(before, view.list, scroll, rowTop)" in body)
+    assertEquals("both ways the list stands", 2, Regex("scroll = scroll\\)").findAll(body).count())
+    val under = sheet.substringAfter("else CompactSheetBody(").substringBefore("} else {")
+    assertTrue("HouseholdListBefore.messageRoomPx(onAllBefore != null, messagePx," in under)
+    assertTrue("Spacer(Modifier.height(with(LocalDensity.current) { it.toDp() }))" in under)
+    assertTrue("onSizeChanged { messagePx = it.height }" in sheet)
   }
 
   @Test fun backAddsNothingToMoveTo() {
