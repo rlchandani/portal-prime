@@ -1821,7 +1821,7 @@ class PhotoFrameController(
     val date = meta?.let { PhotoCaption.formatDate(it.dateMillis) }
     // "On this day": an amber badge when the photo was taken on today's month+day in a prior year.
     // A freshly shared photo's "New from <phone> · just now" uses the same badge for its one turn.
-    val memory = meta?.let { m -> PhotoCaption.memoryYears(m.dateMillis)?.let { PhotoCaption.memoryLabel(it) } }
+    val memory = meta?.let { PhotoCaption.memory(it) }
     ui.post { if (g == gen) faceRenderer.setCaption(place?.takeIf { PhotoPlaces.allowed(context) }, date, memory, fresh) }
   }
 

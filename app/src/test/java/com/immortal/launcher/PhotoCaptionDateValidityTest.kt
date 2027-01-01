@@ -102,8 +102,19 @@ class PhotoCaptionDateValidityTest {
 
   private fun valid(original: String, expected: Long, zone: String = "UTC") = withDefaults(zone) {
     val meta = PhotoCaption.read(metadata(original = original))
-    assertEquals(PhotoCaption.Meta(expected, null, null), meta)
+    assertEquals(PhotoCaption.Meta(expected, null, null, PhotoCaptureDate.parse(original)), meta)
     assertFalse(meta.isEmpty)
+  }
+
+  @Test fun aCameraWhoseClockWasNeverSetMakesNoMemoryOnNewYearsDay() = withDefaults("UTC") {
+    val newYear = 1798804800000L // 2027-01-01 12:00
+    fun badge(original: String?, edited: String? = null) =
+        PhotoCaption.memory(PhotoCaption.read(metadata(original = original, fallback = edited)), newYear)
+    assertNull("battery was out", badge("2000:01:01 00:12:41"))
+    assertNull("midnight exactly", badge("2016:01:01 00:00:00"))
+    assertNull("only the last edit is known", badge(null, edited = "2024:01:01 15:30:00"))
+    assertEquals("3 years ago today", badge("2024:01:01 15:30:00"))
+    assertNull("another day", badge("2024:01:02 15:30:00"))
   }
 
   private fun assertGps(meta: PhotoCaption.Meta) {
