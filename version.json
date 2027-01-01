@@ -1,6 +1,6 @@
 {
-  "versionCode": 416,
-  "versionName": "1.423",
+  "versionCode": 417,
+  "versionName": "1.424",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "On the household list, Undo no longer takes back something that somebody has changed in the meantime on another Portal or a phone. It then says that it stays as it is."
+  "notes": "Listening to another room no longer ends in silence: you hear when it stops, and the Stop button is always whole. A doorbell card no longer covers an incoming call; it shows afterwards. In Music, the menu behind the three dots is always in sight when it opens."
 }
