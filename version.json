@@ -2,5 +2,5 @@
   "versionCode": 417,
   "versionName": "1.424",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Listening to another room no longer ends in silence: you hear when it stops, and the Stop button is always whole. A doorbell card no longer covers an incoming call; it shows afterwards. In Music, the menu behind the three dots is always in sight when it opens."
+  "notes": "An app that hangs no longer holds up the sounds of a doorbell or timer. Power always ends a video message being made. Listening to a room no longer ends in silence, and Stop is always whole. A doorbell no longer covers an incoming call. Music's menus open in sight."
 }
