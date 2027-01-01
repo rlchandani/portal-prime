@@ -209,6 +209,8 @@ class RestoredStoresTest {
     val back = restored.reminders.getValue("rdent0001")
     assertTrue(back.private)
     assertEquals(ReminderFixtures.maya.id, back.person)
+    val done = ReminderOps.setDone(ReminderState(mapOf(dentist.id to dentist)), dentist.id, true, "bedroom", ReminderFixtures.NOW)
+    assertTrue("nor does Done on a copy still public win", back.seq >= (done as ReminderResult.Ok).reminder.seq && back.seq == 3L)
     assertEquals("Only that one", milk, restored.reminders.getValue(milk.id))
     assertEquals("It can be read again", restored, reminders.onDisk())
     ReminderStore.putBack(context, before)

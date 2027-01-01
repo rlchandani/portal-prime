@@ -86,6 +86,47 @@ class BroughtBackTest {
       assertTrue("$i", met.reminders.getValue(milk.id).private)
   }
 
+  /** A, B and C hold it public; C makes it private, and only A hears of it before C goes offline. */
+  @Test fun aRestoreNeverShowsWhatAnotherPortalMadePrivate() {
+    val milk = ReminderFixtures.milk.copy(seq = 5)
+    val public = ReminderState(mapOf(milk.id to milk))
+    val backup = ReminderState(mapOf(milk.id to milk.copy(title = "Milk", seq = 4)))
+    val draft = ReminderDraft("Milk for the surprise", milk.person, milk.personName, null, private = true)
+    val c = ok(ReminderOps.edit(public, milk.id, draft, "cellar", now))
+    val heard = ReminderMerge.merge(public, c)
+    fun restoredOnA(bring: Boolean) = BroughtBack.stillPrivate(
+        if (bring) BroughtBack.reminders(backup, heard, "attic", now).state else backup, heard, "attic")
+    val b = ok(ReminderOps.setDone(public, milk.id, true, "bedroom", now))
+    for (bring in listOf(false, true)) {
+      val a = restoredOnA(bring)
+      assertTrue(a.reminders.getValue(milk.id).let { it.seq > c.reminders.getValue(milk.id).seq && it.by == "attic" })
+      val met = ReminderMerge.merge(a, b)
+      assertEquals("whoever asks", met, ReminderMerge.merge(b, a))
+      for ((name, third) in mapOf("C is back" to c, "C was reset" to ReminderState())) {
+        val all = ReminderMerge.merge(met, third)
+        assertEquals(all, ReminderMerge.merge(third, met))
+        for (r in listOf(met, all).map { it.reminders.getValue(milk.id) }) {
+          assertTrue("$name, $bring", r.private)
+          assertEquals("nothing C wrote is lost", "Milk for the surprise", r.title)
+        }
+      }
+      assertTrue("restored twice", BroughtBack.stillPrivate(backup, met, "attic").reminders.getValue(milk.id).private)
+    }
+  }
+
+  @Test fun aPrivateReminderDeletedElsewhereStaysDeletedAfterARestore() {
+    val saved = ReminderFixtures.state
+    val milk = saved.reminders.getValue("rmilk0001")
+    val private = ok(ReminderOps.edit(saved, milk.id, ReminderDraft(milk.title, milk.person, milk.personName, null, true), "cellar", now))
+    val gone = ok(ReminderOps.delete(private, milk.id, "cellar", now))
+    val a = BroughtBack.stillPrivate(saved, gone, "attic")
+    assertFalse("live here again", a.reminders.getValue(milk.id).deleted)
+    assertTrue(a.reminders.getValue(milk.id).private)
+    val b = ok(ReminderOps.setDone(saved, milk.id, true, "bedroom", now))
+    assertTrue("no public copy beats it", ReminderMerge.merge(a, b).reminders.getValue(milk.id).private)
+    for (met in listOf(ReminderMerge.merge(a, gone), ReminderMerge.merge(gone, a))) assertTrue(met.reminders.getValue(milk.id).deleted)
+  }
+
   @Test fun whatWasNotDeletedHereKeepsItsVersion() {
     val saved = ReminderFixtures.state
     val here = ok(ReminderOps.setDone(saved, "rmilk0001", true, "living", now))

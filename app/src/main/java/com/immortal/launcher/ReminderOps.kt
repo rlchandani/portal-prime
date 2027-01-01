@@ -83,6 +83,12 @@ internal object ReminderOps {
    * deletion and bringing that back ([BroughtBack]) together never reach the version of a copy made private. Showing
    * it to everybody again is an edit of the private copy, so it starts from there and needs no step of its own.
    * Not for a change made on a Portal with an older version, which always goes one: that ends with its update.
+   *
+   * Known, and left so:
+   * - One Portal makes it private; meanwhile another does too and then shows it to everybody again on purpose. That one is
+   *   one version further: it wins, and the first choice is lost.
+   * - One Portal deletes it and brings it back while another is offline. If that one deleted it too, it comes back. If it
+   *   tapped Done first and then deleted, the restored one disappears again. If it only tapped Done, it is open again.
    */
   private const val DONE_STEP = 2L
   private const val DELETE_STEP = 1_000L

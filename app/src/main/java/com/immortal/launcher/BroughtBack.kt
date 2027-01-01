@@ -44,6 +44,22 @@ internal object BroughtBack {
     return Result(ReminderState(saved.reminders + own + back), back.size)
   }
 
+  /**
+   * [restored] without showing anybody what is private [here]: that stays as it is here, for its owner, and not as in the
+   * backup. Its version never goes back either, or the next "Done" on a copy still public elsewhere would win and show it
+   * to everybody again; it goes one on, written by this Portal ([by]; null: not known). One that is deleted here and live
+   * in [restored] is live again, but yields to that deletion where another Portal has it.
+   */
+  fun stillPrivate(restored: ReminderState, here: ReminderState, by: String?): ReminderState =
+      ReminderState(restored.reminders.mapValues { (id, r) ->
+        val held = here.reminders[id]
+        when {
+          held == null || !held.private || r.private -> r
+          held.deleted && !r.deleted -> held.copy(deleted = false, done = r.done, doneMs = r.doneMs)
+          else -> held.copy(seq = held.seq + 1, by = by ?: held.by)
+        }
+      })
+
   fun list(saved: HouseholdListState, here: HouseholdListState, by: String, at: Long): Result<HouseholdListState> {
     val back = saved.items.filter { (id, item) -> item.alive && here.items[id]?.alive == false }.mapValues { (id, item) ->
       val restored = HouseholdListOps.restore(here, id, by, at, local = true).state.items.getValue(id)
