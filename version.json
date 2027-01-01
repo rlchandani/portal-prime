@@ -1,6 +1,6 @@
 {
-  "versionCode": 417,
-  "versionName": "1.424",
+  "versionCode": 419,
+  "versionName": "1.425",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "An app that hangs no longer holds up the sounds of a doorbell or timer. Power always ends a video message being made. Listening to a room no longer ends in silence, and Stop is always whole. A doorbell no longer covers an incoming call. Music's menus open in sight."
+  "notes": "Calendar events with an e-mail reminder keep their name and stay private, and what began yesterday evening says Now. Every photo of a big folder gets its turn. Next song on Home plays the song. The photo frame's calendar says how many events it leaves out."
 }
