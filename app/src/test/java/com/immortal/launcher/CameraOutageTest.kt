@@ -42,6 +42,11 @@ class CameraOutageTest {
   @Test fun aSlowerCameraIsToldOnceAndThenKeptAtItsOwnPace() =
       assertEquals(listOf(11), told(150, (0..150 step 15).toList()))
 
+  @Test fun anIrregularCameraIsToldOnceAndNotEachTimeItWaits() {
+    val uneven = generateSequence(0) { it + 1 }.take(12).flatMap { i -> listOf(i * 20, i * 20 + 2, i * 20 + 5) }.toList()
+    assertEquals("15 s, 2 s, 3 s, 15 s ...", listOf(16), told(225, uneven))
+  }
+
   @Test fun evenTheSlowestIsToldInTheEnd() = assertEquals(listOf(11, 100), told(200, listOf(0, 30, 60)))
 
   @Test fun aCameraThatNeverShowedAPictureIsToldAtTheThirdTry() {

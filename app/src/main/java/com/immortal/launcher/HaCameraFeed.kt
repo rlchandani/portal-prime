@@ -22,16 +22,16 @@ import kotlin.concurrent.thread
 /**
  * Tells when a camera counts as gone, once per outage. Before its first picture: after [tries] without one. Afterwards:
  * after [silentMs] without a new one, whatever the connection does meanwhile. A camera that is slower than that but does
- * deliver gets twice its own pace after the first time, so the page doesn't go back and forth. Any thread.
+ * deliver gets twice the longest of its last [GAPS] waits, so the page doesn't go back and forth. Any thread.
  */
 internal class CameraOutage(private val tries: Int, private val silentMs: Long = SILENT_MS) {
   private var misses = 0
   private var lastMs: Long? = null
-  private var paceMs = 0L
+  private val gapsMs = ArrayDeque<Long>()
   private var told = false
 
   @Synchronized fun picture(nowMs: Long) {
-    lastMs?.let { paceMs = nowMs - it }
+    lastMs?.let { gapsMs.addLast(nowMs - it); if (gapsMs.size > GAPS) gapsMs.removeFirst() }
     lastMs = nowMs
     misses = 0
     told = false
@@ -48,13 +48,15 @@ internal class CameraOutage(private val tries: Int, private val silentMs: Long =
   /** Asked every second or so. True when the picture on the screen has just become too old to be called live. */
   @Synchronized fun silent(nowMs: Long): Boolean {
     val last = lastMs ?: return false
-    if (told || nowMs - last < (2 * paceMs).coerceIn(silentMs, MAX_SILENT_MS)) return false
+    if (told || nowMs - last < (2 * (gapsMs.maxOrNull() ?: 0L)).coerceIn(silentMs, MAX_SILENT_MS)) return false
     told = true
     return true
   }
 
   companion object {
     const val SILENT_MS = 11_000L
+    /** A camera that sends now and then in a hurry is still a slow one. */
+    const val GAPS = 5
     /** Also for the slowest camera, and after an outage, whose length looks like a pace. */
     const val MAX_SILENT_MS = 40_000L
   }
