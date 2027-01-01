@@ -6,6 +6,8 @@
  */
 package com.immortal.launcher
 
+import android.content.Context
+import android.content.SharedPreferences
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
@@ -14,9 +16,10 @@ import android.util.Log
 /**
  * Raises a stream to full for an announcement, then puts the room's own level back — even a
  * muted (0) room hears the call. Repeated boosts keep the first saved level, and a level someone
- * changed meanwhile (volume keys) is left alone. Main thread only.
+ * changed meanwhile (volume keys) is left alone. The old level is also kept in [memory]: an app that ends during the
+ * announcement puts it back when it starts again ([recover]). Main thread only.
  */
-internal class AnnouncementVolume(private val audio: Audio) {
+internal class AnnouncementVolume(private val audio: Audio, private val memory: Memory = Forgets) {
   interface Audio {
     fun get(stream: Int): Int
     fun max(stream: Int): Int
@@ -25,8 +28,21 @@ internal class AnnouncementVolume(private val audio: Audio) {
     fun db(stream: Int, index: Int): Float? = null
   }
 
-  private data class Saved(val original: Int, val boostedTo: Int)
-  private val saved = HashMap<Int, Saved>()
+  /** The lifted stream and the level it must go back to. */
+  data class Lift(val stream: Int, val original: Int, val boostedTo: Int)
+
+  /** Keeps the lifts longer than this process lives. */
+  interface Memory {
+    fun read(): List<Lift>
+    fun write(lifts: List<Lift>)
+  }
+
+  private object Forgets : Memory {
+    override fun read(): List<Lift> = emptyList()
+    override fun write(lifts: List<Lift>) = Unit
+  }
+
+  private val saved = HashMap<Int, Lift>()
 
   /**
    * What to multiply another sound on [stream] by so that it stays at the level the person chose while [boost] has the
@@ -42,13 +58,28 @@ internal class AnnouncementVolume(private val audio: Audio) {
     if (stream in saved) return
     val original = audio.get(stream)
     val max = audio.max(stream)
-    saved[stream] = Saved(original, max)
-    if (original < max) audio.set(stream, max)
+    saved[stream] = Lift(stream, original, max)
+    if (original >= max) return
+    memory.write(saved.values.filter { it.original != it.boostedTo }) // before the lift, or an end in between would lose the level
+    audio.set(stream, max)
   }
 
   fun restore() {
-    saved.forEach { (stream, s) -> if (s.original != s.boostedTo && audio.get(stream) == s.boostedTo) audio.set(stream, s.original) }
+    if (saved.isEmpty()) return
+    saved.values.forEach(::putBack)
     saved.clear()
+    memory.write(emptyList())
+  }
+
+  /** Once, at the start of the app: the last one ended while a stream was lifted. */
+  fun recover() {
+    val left = memory.read().ifEmpty { return }
+    left.forEach(::putBack)
+    memory.write(emptyList())
+  }
+
+  private fun putBack(lift: Lift) {
+    if (lift.original != lift.boostedTo && audio.get(lift.stream) == lift.boostedTo) audio.set(lift.stream, lift.original)
   }
 
   companion object {
@@ -59,6 +90,25 @@ internal class AnnouncementVolume(private val audio: Audio) {
       chosenDb == null || maxDb == null || chosenDb.isNaN() || maxDb.isNaN() || maxDb.isInfinite() ->
         Math.pow(chosen.toDouble() / max, 3.0).toFloat()
       else -> Math.pow(10.0, (chosenDb - maxDb) / 20.0).toFloat().coerceIn(0f, 1f)
+    }
+  }
+
+  /** [Memory] in the app's settings, one entry per lifted stream: "original/lifted to". */
+  class Saved(private val prefs: SharedPreferences) : Memory {
+    override fun read(): List<Lift> = prefs.all.mapNotNull { (stream, levels) ->
+      val (original, boostedTo) = (levels as? String)?.split('/')?.mapNotNull(String::toIntOrNull)?.takeIf { it.size == 2 }
+          ?: return@mapNotNull null
+      Lift(stream.toIntOrNull() ?: return@mapNotNull null, original, boostedTo)
+    }
+
+    override fun write(lifts: List<Lift>) {
+      val edit = prefs.edit().clear()
+      lifts.forEach { edit.putString("${it.stream}", "${it.original}/${it.boostedTo}") }
+      edit.apply()
+    }
+
+    companion object {
+      fun of(context: Context) = Saved(context.getSharedPreferences("immortal_announcement_volume", Context.MODE_PRIVATE))
     }
   }
 

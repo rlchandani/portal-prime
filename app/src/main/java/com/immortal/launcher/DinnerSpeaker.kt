@@ -64,9 +64,22 @@ internal object DinnerSpeaker {
     runCatching { ChimePlayer.playPing(context.applicationContext, repeats = 1) }.onFailure { Log.w(TAG, "chime failed", it) }
   }
 
+  /**
+   * Main thread, at the start of the app and not in a later step: an alarm may be what started it, and it must not ring
+   * at the level an announcement left behind. Reads one small file, which is there only after a first announcement.
+   */
+  fun recoverVolume(context: Context) {
+    runCatching { volume(context)?.recover() }.onFailure { Log.w(TAG, "the alarm level wasn't put back", it) }
+  }
+
+  private fun volume(context: Context): AnnouncementVolume? {
+    boost?.let { return it }
+    val audio = context.getSystemService(AudioManager::class.java) ?: return null
+    return AnnouncementVolume(AnnouncementVolume.System(audio), AnnouncementVolume.Saved.of(context)).also { boost = it }
+  }
+
   private fun boostVolume(context: Context, restoreAfterMs: Long) {
-    val audio = context.getSystemService(AudioManager::class.java) ?: return
-    val volume = boost ?: AnnouncementVolume(AnnouncementVolume.System(audio)).also { boost = it }
+    val volume = volume(context) ?: return
     // First, or a ringing alarm would jump to full volume with the stream.
     AlarmSound.holdToChosen(volume.chosenShare(AudioManager.STREAM_ALARM))
     volume.boost(AudioManager.STREAM_ALARM)
