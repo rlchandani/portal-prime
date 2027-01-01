@@ -26,7 +26,11 @@ internal class HomeDashboardTestPrefs(initialUrl: String = "") {
     private set
   val context: Context = mock(Context::class.java)
 
+  /** Kids mode is asked before the dashboard opens. */
+  val controlCenter = ScreensaverTestPrefs()
+
   init {
+    `when`(context.getSharedPreferences("hearthpane_control_center", Context.MODE_PRIVATE)).thenReturn(controlCenter)
     val prefs = mock(SharedPreferences::class.java)
     `when`(context.getSharedPreferences("immortal_home_dashboard", Context.MODE_PRIVATE))
         .thenReturn(prefs)

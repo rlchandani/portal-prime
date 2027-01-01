@@ -27,6 +27,8 @@ class KidsLockTest {
     pin?.let { ControlCenterConfig.setKidsPin(context, it) }
     ControlCenterConfig.setPortalMode(context, ControlCenterConfig.MODE_KIDS)
   }
+  @org.junit.Before @org.junit.After fun noTriesYet() = CcKidsPinAttempts.forgetProcess()
+
   private fun body(key: String, value: Any) = JSONObject().put(key, value)
 
   @Test fun inKidsModeNothingButTheLookOfTheMapIsChangedAtThePortal() {
@@ -61,16 +63,18 @@ class KidsLockTest {
   @Test fun onlyTheRightPinLeavesItAndItCanNotBeReplacedFirst() {
     kids()
     assertFalse(ControlCenterSettings.setKidsPin(context, "1111"))
-    for (wrong in listOf("1111", "", "24680")) assertFalse(wrong, ControlCenterSettings.leaveKids(context, wrong))
+    for (wrong in listOf("1111", "", "24680"))
+      assertEquals(wrong, KidsPins.Result.WRONG, ControlCenterSettings.leaveKids(context, wrong, clock, null).result)
     assertEquals(ControlCenterConfig.MODE_KIDS, mode())
-    assertTrue(ControlCenterSettings.leaveKids(context, "2468"))
+    assertEquals(KidsPins.Result.RIGHT, ControlCenterSettings.leaveKids(context, "2468", clock, null).result)
     assertEquals(ControlCenterConfig.MODE_FULL, mode())
     assertTrue("a grown-up again", ControlCenterSettings.setKidsPin(context, "1111"))
   }
 
   @Test fun withoutAPinTheWayBackIsThePhone() {
     kids(pin = null)
-    assertFalse(ControlCenterSettings.leaveKids(context, ""))
+    assertEquals(KidsPins.Result.WRONG, ControlCenterSettings.leaveKids(context, "", clock, null).result)
+    assertEquals(ControlCenterConfig.MODE_KIDS, mode())
     val (applied, refused) = domain.applyFromRemote(context, body("portalMode", "full"))
     assertEquals(setOf("portalMode") to emptySet<String>(), applied to refused)
     assertEquals(ControlCenterConfig.MODE_FULL, mode())
@@ -118,15 +122,14 @@ class KidsLockTest {
   private val clock = CcPinClock(elapsed = 1_000L, wall = 1_000L, boot = 1)
 
   @Test fun inKidsModeThePairingCodeNeedsThePin() {
-    CcKidsPinAttempts.reset()
     val before = checkNotNull(KidsPass.free(context))
     kids()
     assertNull(KidsPass.free(context))
-    assertFalse("kids mode was turned on while the code was up: no new one", before.holds(context))
-    assertEquals(KidsPass.Try.WRONG to null, KidsPass.with(context, "1111", clock, null))
-    val (result, pass) = KidsPass.with(context, "2468", clock, null)
-    assertEquals(KidsPass.Try.RIGHT, result)
-    assertTrue(checkNotNull(pass).holds(context))
+    assertFalse("kids mode was turned on while the code was up: no new one", before.holds(context, clock.elapsed))
+    assertNull(KidsPass.with(context, "1111", clock, null).second)
+    val pass = checkNotNull(KidsPass.with(context, "2468", clock, null).second)
+    assertTrue(pass.asked && pass.holds(context, clock.elapsed + KidsPass.LASTS_MS - 1))
+    assertFalse("a page left open is no open door", pass.holds(context, clock.elapsed + KidsPass.LASTS_MS))
     assertEquals("the code alone changes nothing", ControlCenterConfig.MODE_KIDS, mode())
   }
 
@@ -135,16 +138,62 @@ class KidsLockTest {
     assertNotNull(KidsPass.free(context))
   }
 
-  @Test fun theTriesAreTheSameAsOnThePad() {
-    CcKidsPinAttempts.reset()
+  /** The pad is open with no tries, four wrong ones follow on the pairing card, then the pad goes on. */
+  @Test fun guessingIsNotSplitBetweenTwoScreens() {
     kids()
-    repeat(CcPinEntry.MAX_TRIES - 1) { assertEquals(KidsPass.Try.WRONG, KidsPass.with(context, "1111", clock, null).first) }
-    assertEquals(CcPinEntry.MAX_TRIES - 1, CcKidsPinAttempts.open(clock.elapsed).failures)
-    assertEquals(KidsPass.Try.RESTING, KidsPass.with(context, "1111", clock, null).first)
-    assertEquals("not even the right one while it rests", KidsPass.Try.RESTING to null, KidsPass.with(context, "2468", clock, null))
+    val pad = CcKidsPinAttempts.open(clock.elapsed)
+    repeat(CcPinEntry.MAX_TRIES - 1) {
+      assertEquals(KidsPins.Result.WRONG, KidsPass.with(context, "1111", clock, null).first.result)
+    }
+    pad.press('1', clock.elapsed)
+    assertEquals("the fifth, wherever it is typed", KidsPins.Result.RESTING, ControlCenterSettings.leaveKids(context, "1111", clock, null).result)
+    val answer = ControlCenterSettings.leaveKids(context, "2468", clock, null)
+    assertEquals("not even the right one while it rests", KidsPins.Result.RESTING, answer.result)
+    assertEquals(CcPinEntry.LOCKED, answer.entry.error)
+    assertEquals(ControlCenterConfig.MODE_KIDS, mode())
     val later = clock.copy(elapsed = clock.elapsed + CcPinEntry.LOCKOUT_MS)
-    assertEquals(KidsPass.Try.RIGHT, KidsPass.with(context, "2468", later, null).first)
-    CcKidsPinAttempts.reset()
+    assertEquals(KidsPins.Result.RIGHT, KidsPass.with(context, "2468", later, null).first.result)
+    val folder = listOf(File("src/main/java"), File("app/src/main/java")).first { it.exists() }.resolve("com/immortal/launcher")
+    assertEquals("only one place counts", setOf("KidsPass.kt"), folder.walkTopDown()
+        .filter { it.extension == "kt" && Regex("CcKidsPinAttempts\\.(keep|reset)\\(").containsMatchIn(it.readText()) }.map { it.name }.toSet())
+  }
+
+  @Test fun theCodeOnScreenEndsWhenKidsModeBegins() {
+    RemotePairing.resetForTest()
+    try {
+      ControlCenterConfig.setKidsPin(context, "2468")
+      RemotePairing.newPin()
+      assertNotNull(RemotePairing.currentPin())
+      domain.applyFromRemote(context, body("portalMode", "kids"))
+      assertNull(RemotePairing.currentPin())
+    } finally { RemotePairing.resetForTest() }
+  }
+
+  /** A child switches a lock off on the Portal in the next room, which is in full mode. */
+  @Test fun anotherPortalCanOnlyMakeKidsModeStricter() {
+    val loose = listOf("kidsHideLocks", "kidsHideGarage", "kidsHideSecurity", "kidsHideCameras", "kidsHideValve", "askUnlock",
+        "askGarage", "askValve", "askScenes")
+    val household = SettingsSyncCatalog.household
+    kids()
+    assertEquals(emptySet<String>(), household.apply(context, loose.associate { "controlcenter.$it" to false }))
+    val now = domain.flatJson(context)
+    for (key in loose) assertEquals(key, true, now.get(key))
+    assertEquals(setOf("controlcenter.kidsLockThermostat", "controlcenter.warningAfterMin"),
+        household.apply(context, mapOf("controlcenter.kidsLockThermostat" to true, "controlcenter.warningAfterMin" to 20)))
+    assertEquals(emptySet<String>(), household.apply(context, mapOf("controlcenter.kidsLockThermostat" to false)))
+    ControlCenterSettings.leaveKids(context, "2468", clock, null)
+    assertEquals(loose.size, household.apply(context, loose.associate { "controlcenter.$it" to false }).size)
+  }
+
+  @Test fun homeAssistantsOwnPageStaysShutAndAnUnknownModeIsTheStrictOne() {
+    val dashboard = HomeDashboardTestPrefs("https://dashboard.invalid/")
+    dashboard.controlCenter.edit().putString("portal_mode", "kids").apply()
+    org.mockito.Mockito.mockStatic(android.widget.Toast::class.java, org.mockito.Mockito.RETURNS_MOCKS).use {
+      assertFalse(HomeDashboardActivity.openDashboard(dashboard.context))
+    }
+    org.mockito.Mockito.verify(dashboard.context, org.mockito.Mockito.never()).startActivity(org.mockito.ArgumentMatchers.any())
+    portal.prefs("hearthpane_control_center").edit().putString("portal_mode", "toddler").apply()
+    assertEquals(ControlCenterConfig.MODE_KIDS, mode())
   }
 
   /** Codes are made in one place, and that one asks for the pass. The fleet's own test code needs the fleet token. */

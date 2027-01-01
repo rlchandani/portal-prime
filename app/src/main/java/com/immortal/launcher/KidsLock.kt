@@ -24,6 +24,22 @@ import org.json.JSONObject
  * paired phone, which is the grown-ups' and also their way back when no PIN was set. Household sync never touches the mode.
  */
 internal object KidsLock {
+  /** True is the strict side of each. */
+  private val LOOSENED = listOf("kidsHideLocks", "kidsHideGarage", "kidsHideSecurity", "kidsHideCameras", "kidsHideValve",
+      "kidsLockThermostat", "askUnlock", "askGarage", "askValve", "askScenes")
+
+  /**
+   * These are the household's, so a child could switch one off on a Portal in another room. A Portal in kids mode takes
+   * only what makes it stricter; the rest waits until kids mode is left.
+   */
+  fun keptFromSync(s: ControlCenterConfig.Settings, body: JSONObject): Set<String> =
+    if (!s.kids) emptySet() else LOOSENED.filter { body.opt(it) == false }.toSet()
+
+  /** As saved now; what can't be read counts as kids mode. */
+  fun on(context: Context): Boolean = runCatching { ControlCenterConfig.load(context).kids }.getOrDefault(true)
+
+  const val NOT_HERE = "Not available in kids mode"
+
   /** Only how the map looks: a child may turn it. */
   private val HARMLESS = setOf("planStyle", "darkTheme", "reducedMotion")
 

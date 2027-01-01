@@ -300,6 +300,8 @@ object NotificationOverlay {
       problem.text = text
       problem.visibility = View.VISIBLE
     }
+    // Most of these pictures are a camera's; which ones, nobody can tell.
+    if (KidsLock.hidesCameras(target.context)) return say(NotifyImage.HIDDEN)
     val image = NotifySources.image(source) ?: run {
       Log.w(TAG, "image refused: not from the household")
       say(NotifyImage.BLOCKED)

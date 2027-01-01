@@ -10,7 +10,13 @@ import android.content.Context
 import com.immortal.launcher.ControlCenter
 import com.immortal.launcher.ControlCenterConfig
 import com.immortal.launcher.ControlCenterConfig.Settings
+import com.immortal.launcher.CcPinClock
+import com.immortal.launcher.CcPinTriesPrefs
+import com.immortal.launcher.CcPinTriesStore
 import com.immortal.launcher.KidsLock
+import com.immortal.launcher.KidsPins
+import com.immortal.launcher.RemotePairing
+import com.immortal.launcher.SettingsSync
 import org.json.JSONObject
 
 /**
@@ -92,7 +98,12 @@ internal object ControlCenterSettings {
                   scope = SettingScope.HOUSEHOLD),
           ),
           defaults = { Settings() },
-          onApplied = { context, _ -> ControlCenter.reloadSettings(context) },
+          onApplied = { context, applied ->
+            ControlCenter.reloadSettings(context)
+            // A pairing code shown before kids mode began could still let a phone in; what sync kept back comes after it.
+            if ("portalMode" in applied) { if (KidsLock.asksPin(context)) RemotePairing.retirePin() else SettingsSync.catchUp() }
+          },
+          keptFromSync = { context, body -> KidsLock.keptFromSync(ControlCenterConfig.load(context), body) },
           keptFromHere = { context, body ->
             KidsLock.refusal(ControlCenterConfig.load(context), ControlCenterConfig.hasKidsPin(context), body)
           },
@@ -102,8 +113,11 @@ internal object ControlCenterSettings {
   fun set(context: Context, key: String, value: Any): Boolean =
       domain.applyHere(context, JSONObject().put(key, value)).isNotEmpty()
 
-  /** The one way out of kids mode at this Portal. The pad counts the tries. */
-  fun leaveKids(context: Context, pin: String): Boolean = ControlCenterConfig.checkKidsPin(context, pin) && domain.apply(context, JSONObject().put("portalMode", ControlCenterConfig.MODE_FULL)).isNotEmpty()
+  /** The one way out of kids mode at this Portal. */
+  fun leaveKids(context: Context, pin: String, clock: CcPinClock = CcPinClock.now(context),
+                store: CcPinTriesStore? = CcPinTriesPrefs(context)): KidsPins.Answer =
+      KidsPins.ask(context, pin, clock, store)
+          .also { if (it.result == KidsPins.Result.RIGHT) domain.apply(context, JSONObject().put("portalMode", ControlCenterConfig.MODE_FULL)) }
 
   /** Not in kids mode: whoever could choose a new PIN could leave. */
   fun setKidsPin(context: Context, pin: String): Boolean =

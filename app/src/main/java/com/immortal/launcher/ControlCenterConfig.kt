@@ -92,7 +92,8 @@ internal object ControlCenterConfig {
     val p = prefs(context)
     val d = Settings()
     return Settings(
-        portalMode = p.getString("portal_mode", d.portalMode)?.takeIf { it in MODES } ?: d.portalMode,
+        // A mode this version doesn't know is the strict one.
+        portalMode = p.getString("portal_mode", d.portalMode)?.let { if (it in MODES) it else MODE_KIDS } ?: d.portalMode,
         kidsHideLocks = p.getBoolean("kids_locks", d.kidsHideLocks),
         kidsHideGarage = p.getBoolean("kids_garage", d.kidsHideGarage),
         kidsHideSecurity = p.getBoolean("kids_security", d.kidsHideSecurity),

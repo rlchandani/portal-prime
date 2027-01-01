@@ -27,6 +27,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -38,6 +39,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,9 +100,15 @@ internal fun RemotePairIssuedCard(showHeader: Boolean = true) {
   var given by remember { mutableStateOf(KidsPass.free(context)) }
   val pass = given?.takeIf { it.holds(context) }
   if (pass == null) { KidsPinCard { given = it }; return }
+  val owner = LocalLifecycleOwner.current
+  DisposableEffect(owner, pass) {
+    val left = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP && pass.asked) given = null }
+    owner.lifecycle.addObserver(left)
+    onDispose { owner.lifecycle.removeObserver(left) }
+  }
   val issued by produceState<Pair<String?, String?>?>(null, pass) { value = issueRemotePairing(context, pass) }
   val current = issued
-  if (current != null) RemotePairCard(current.first, current.second, pass, showHeader = showHeader)
+  if (current != null) RemotePairCard(current.first, current.second, pass, onPassEnded = { given = null }, showHeader = showHeader)
   else Surface(color = IosCard, shape = RoundedCornerShape(24.dp),
       modifier = Modifier.fillMaxWidth().heightIn(min = PAIR_CARD_HEIGHT)) {}
 }
@@ -122,13 +130,9 @@ private fun KidsPinCard(onPass: (KidsPass) -> Unit) {
           modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp))
       error?.let { Text(it, color = IosRed, fontSize = 22.sp, lineHeight = 32.sp) }
       TintedPill("Continue", enabled = pin.isNotEmpty()) {
-        val (result, pass) = KidsPass.with(context, pin)
+        val (answer, pass) = KidsPass.with(context, pin)
         pin = ""
-        error = when (result) {
-          KidsPass.Try.RIGHT -> null
-          KidsPass.Try.WRONG -> CcPinEntry.WRONG
-          KidsPass.Try.RESTING -> CcPinEntry.LOCKED
-        }
+        error = if (pass == null) answer.entry.error else null
         pass?.let(onPass)
       }
     }
@@ -148,6 +152,7 @@ internal fun RemotePairCard(
     pin: String?,
     /** Checked again for every new code. */
     pass: KidsPass,
+    onPassEnded: () -> Unit,
     modifier: Modifier = Modifier,
     // The home quick-connect modal already shows "Control from your phone" as the dialog title and
     // its own scan hint, so it hides this card's heading to avoid printing the same title twice.
@@ -166,7 +171,8 @@ internal fun RemotePairCard(
   /** The code on screen when a new one was asked for: it stays up until the new one replaces it. */
   var replacedPin by remember { mutableStateOf<String?>(null) }
   val reissue: () -> Unit = {
-    if (!issuing) {
+    if (!pass.holds(context)) onPassEnded()
+    else if (!issuing) {
       issuing = true
       replacedPin = livePin
       scope.launch { try { issued = issueRemotePairing(context, pass) } finally { issuing = false; replacedPin = null } }

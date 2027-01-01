@@ -89,6 +89,9 @@ internal object SettingsSync {
     core?.noteLocalChange()
   }
 
+  /** Kids mode was left: household changes it had kept back are taken now. */
+  fun catchUp() { core?.catchUp() }
+
   /** The one-time join choice from Settings: adopt the household's settings, or keep this Portal's. */
   fun resolveJoin(keepMine: Boolean) { core?.resolveJoin(keepMine) }
 

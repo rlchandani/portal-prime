@@ -58,14 +58,13 @@ internal fun CcPinModal(s: CcUiState, ui: CcUi, m: CcModal.Pin) {
   var entry by remember(m) {
     mutableStateOf(if (kids) CcKidsPinAttempts.open(CcPinClock.now(ui.context), tries) else CcPinEntry(s.settings.pinLength))
   }
-  fun put(e: CcPinEntry) { entry = e; if (kids) CcKidsPinAttempts.keep(e, CcPinClock.now(ui.context), tries) }
+  fun put(e: CcPinEntry) { entry = e } // only what is shown: [KidsPins] counts
   val panel = m.panelId?.let { s.entity(it) }
   fun submit(code: String) {
     if (kids) {
-      if (ControlCenterSettings.leaveKids(ui.context, code)) {
-        CcKidsPinAttempts.reset(tries)
-        ui.modal(null)
-      } else put(entry.failed(SystemClock.elapsedRealtime()))
+      val answer = ControlCenterSettings.leaveKids(ui.context, code)
+      if (answer.result == KidsPins.Result.RIGHT) ui.modal(null)
+      else put(answer.entry.copy(shakes = entry.shakes + 1))
       return
     }
     if (panel == null) { entry = entry.unchecked("Home Assistant has no alarm panel"); return }

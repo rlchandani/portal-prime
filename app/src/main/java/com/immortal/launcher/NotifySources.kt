@@ -162,6 +162,7 @@ internal object NotifyImage {
   }
 
   const val BLOCKED = "Picture blocked"
+  const val HIDDEN = "Hidden in kids mode"
   const val FAILED = "Picture didn't load"
 
   fun problem(error: Throwable?): String = if (error is HouseholdFetch.NotHousehold) BLOCKED else FAILED

@@ -128,6 +128,9 @@ internal class SettingsSyncCore(
     }
   }
 
+  /** This Portal takes again what it had kept back: see whether anything is due. */
+  fun catchUp() = worker.execute { if (loaded) reconcile() }
+
   fun startGossip() = timers.postDelayed(NETWORK_SETTLE_MS, gossip)
 
   /** A network came up: look for local changes and announce our digest once it has settled. */

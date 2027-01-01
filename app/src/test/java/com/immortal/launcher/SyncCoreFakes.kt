@@ -46,12 +46,14 @@ internal class FakeSyncSettings(initial: Map<String, Any> = emptyMap()) : SyncSe
   /** Values this build refuses (an option only a newer build knows). */
   var invalid: Set<Any> = setOf("hologram", 500)
   var failApply = false
+  /** Values this Portal keeps back for now (kids mode). */
+  var kept: Set<String> = emptySet()
 
   override fun read() = values
   override fun apply(values: Map<String, Any>): Set<String> {
     if (failApply) error("registry down")
     applied += values
-    val ok = values.filter { (k, v) -> validate(k, v) != null }
+    val ok = values.filter { (k, v) -> validate(k, v) != null && k !in kept }
     this.values = this.values + ok + (ok["clock.face"]?.let { mapOf("clock.style" to it) } ?: emptyMap())
     return ok.keys
   }

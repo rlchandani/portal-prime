@@ -51,6 +51,22 @@ class SettingsSyncExchangeTest {
     assertTrue(r.counter("httpBytesReceived") > 0)
   }
 
+  /** Kids mode keeps a household change back and takes it when it is left; meanwhile it is no change made here. */
+  @Test fun whatWasKeptBackComesLaterAndIsNotSentBackMeanwhile() {
+    val r = SyncRig(mapOf("chime.volume" to 50)).apply { host.stored = synced(rec("chime.volume", 50, 3)) }.start()
+    r.settings.kept = setOf("chime.volume")
+    r.changed(HI, rec("chime.volume", 65, 4))
+    assertEquals(50, r.settings.values["chime.volume"])
+    r.core.worker.execute { r.core.detect() }
+    assertEquals("still what the household says", 65, r.core.ledger.records.getValue("chime.volume").value)
+    assertTrue(r.sentOf(SettingsSyncWire.CHANGED_TYPE).isEmpty())
+    r.core.catchUp()
+    assertEquals(50, r.settings.values["chime.volume"])
+    r.settings.kept = emptySet()
+    r.core.catchUp()
+    assertEquals(65, r.settings.values["chime.volume"])
+  }
+
   @Test fun aFailedOrGarbledExchangeIsCountedAndChangesNothing() {
     val r = SyncRig().apply { host.stored = synced() }.start()
     r.peerReply = { error("refused") }

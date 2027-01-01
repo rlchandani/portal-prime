@@ -49,6 +49,8 @@ class SettingsDomain<S>(
      * whether anything may be changed at all. Only [applyHere] asks; the paired phone and household sync are not held up.
      */
     val keptFromHere: (Context, JSONObject) -> String? = { _, _ -> null },
+    /** Keys of this household change that this Portal doesn't take now. Sync offers them again ([SettingsSyncCatalog.apply]). */
+    val keptFromSync: (Context, JSONObject) -> Set<String> = { _, _ -> emptySet() },
 ) {
   /** A change made at this Portal. Every screen here writes through this; what [keptFromHere] refuses changes nothing. */
   fun applyHere(c: Context, body: JSONObject): Set<String> =
