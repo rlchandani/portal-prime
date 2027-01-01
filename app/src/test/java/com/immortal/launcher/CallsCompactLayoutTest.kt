@@ -191,7 +191,7 @@ class CallsCompactLayoutTest {
   @Test fun theWordsOnTheOwnPictureStayInOneLine() {
     // Measured like the labels; the chip has 16 around it and 14 inside on both sides.
     val words = mapOf("You" to 37, "·" to 6, "Auto-framed" to 126, "Camera" to 76, "off" to 28)
-    for (layout in listOf(portrait, landscape)) for (scale in listOf(1f, 1.1f, 1.15f, 1.3f)) {
+    for (layout in listOf(portrait, landscape)) for (scale in listOf(1f, 1.05f, 1.1f, 1.15f, 1.3f)) {
       val room = CallsCompactLayout.selfView(layout).widthDp - 2 * 16 - 2 * 14
       for (text in listOf(CallsCompactLayout.selfLabel(layout, scale), CallingCopy.CAMERA_OFF))
         assertEquals("$layout $scale: $text", 1, lines(text, room, scale, words))

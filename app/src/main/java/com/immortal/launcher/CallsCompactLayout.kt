@@ -33,7 +33,7 @@ internal object CallsCompactLayout {
 
   /** The words on the self view. Upright it is too narrow for all of them in one line with large text: then just "You". */
   fun selfLabel(layout: LayoutClass, fontScale: Float): String =
-      if (layout.compactPortrait && fontScale > SELF_LABEL_SCALE) CallingCopy.SELF_LABEL_SHORT else CallingCopy.SELF_LABEL
+      if (layout.compactPortrait && fontScale > 1f) CallingCopy.SELF_LABEL_SHORT else CallingCopy.SELF_LABEL
 
   /** Distance of the self view, live bar and title from the screen edges. */
   fun edge(layout: LayoutClass): Int = if (layout.compact) 24 else 40
@@ -120,7 +120,6 @@ internal object CallsCompactLayout {
   private const val LABEL_GAP = 8
   private const val LABEL_LINE = 26
   private const val LABEL_SPACE = 12
-  private const val SELF_LABEL_SCALE = 1.1f
   /** A line of a label that has two, in sp: closer than a line on its own. */
   const val LABEL_LINE_SP = 22
   /** What the shutter's words keep clear of the picture's edges. */
