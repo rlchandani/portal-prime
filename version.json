@@ -1,6 +1,6 @@
 {
-  "versionCode": 418,
-  "versionName": "1.425",
+  "versionCode": 419,
+  "versionName": "1.426",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Calendar events with an e-mail reminder keep their name and stay private, and what began yesterday evening says Now. Every photo of a big folder gets its turn. Next song on Home plays the song. The photo frame's calendar says how many events it leaves out."
+  "notes": "A full household list says so and offers Clear done, and older things show their date. A reminder done in one room stays done when another room chose Later, and a private one stays private. A camera whose clock was never set no longer makes \"years ago today\"."
 }
