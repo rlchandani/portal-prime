@@ -303,9 +303,8 @@ object CalendarFeed {
     val replaced = if (rrule.isNullOrBlank()) null
         else CalendarExceptions.identity(body)?.takeIf { !it.isException }?.let { reader.replacedOf(it.uid, startAllDay) }
     val e = end
-    // In doubt it is private: every surface then hides the title and the place as the household asked for.
-    if (own.unsure && !WhosThereContent.isPrivate(title, names = null))
-        title = if (title.isBlank()) WhosThereContent.PRIVATE_LABEL else "${WhosThereContent.PRIVATE_LABEL}: $title"
+    // In doubt it is private, for its owner too: the name or the place may be another event's.
+    if (own.unsure) { title = WhosThereContent.PRIVATE_LABEL; location = null }
     if (title.isBlank()) title = "(busy)"
     val lasts = length.takeIf { e == null }
     val duration = if (e != null) e - s else lasts?.millis ?: 0L

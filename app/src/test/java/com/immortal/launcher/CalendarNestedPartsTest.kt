@@ -79,7 +79,7 @@ class CalendarNestedPartsTest {
     assertHidden("its name came before", event(*secret, *alarm))
     val open = event("LOCATION:12 Example Street", "SUMMARY:Maya: Dentist", *alarm)
     assertHidden("nobody knows what else it said", open)
-    assertEquals("whose it is stays known", "Dentist", WhosThereContent.displayTitle(open.title, "Maya"))
+    assertEquals("nor on anybody's own Home", "Private" to null, open.title to open.location)
     assertHidden("a word that looks like a part", event("DESCRIPTION:x", "Begin:Lunch", *secret, *email))
   }
 
@@ -97,5 +97,26 @@ class CalendarNestedPartsTest {
         "UID:weekly@example.test", "RECURRENCE-ID:20261117T090000Z", "SUMMARY:Choir", "DTSTART:20261117T190000Z",
         "DTEND:20261117T200000Z", "END:VEVENT", "END:VCALENDAR").joinToString("\r\n")
     assertEquals(Instant.parse("2026-11-17T19:00:00Z").toEpochMilli(), only(feed).startMillis)
+  }
+
+  /** How often two names are compared, whatever a clock says. */
+  private fun comparisons(body: List<String>): Int {
+    var count = 0
+    CalendarParts.own(body) { a, b -> count++; a.equals(b, ignoreCase = true) }
+    return count
+  }
+
+  @Test fun partsThatNeverEndCostNoMoreThanTheirLines() {
+    val n = 2_000
+    val others = List(n) { "END:Y-$it" }
+    for (open in listOf(CalendarParts.MAX_DEPTH, n)) {
+      val body = List(open) { "BEGIN:X-$it" } + others
+      val count = comparisons(body)
+      assertTrue("$open open, ${body.size} lines: $count", count <= CalendarParts.MAX_DEPTH * body.size)
+      assertTrue(CalendarParts.own(body).unsure)
+    }
+    val deepest = List(CalendarParts.MAX_DEPTH) { "BEGIN:X-$it" } + List(CalendarParts.MAX_DEPTH) { "END:X-${CalendarParts.MAX_DEPTH - 1 - it}" }
+    val own = CalendarParts.own(listOf("SUMMARY:Dentist") + deepest + "LOCATION:Here")
+    assertEquals(listOf("SUMMARY:Dentist", "LOCATION:Here") to false, own.lines to own.unsure)
   }
 }

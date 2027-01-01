@@ -87,7 +87,8 @@ internal class CalendarFeedReader(
   /**
    * Whether [feed] is one calendar from its BEGIN to its END, asked before either cache sees it: a login page, nothing at
    * all and a download that broke off are not. A stray "Begin:" or "End:" line inside, from a description that was folded
-   * badly, harms only its own event ([CalendarParts]) and doesn't count here. Two things would harm more and are refused:
+   * badly, harms its own event and at most the ones beside it ([CalendarParts]) and doesn't count here; neither does a
+   * whole calendar pasted into an event. Two things would harm more and are refused:
    * a time zone that never ends, as the hours of other events hang on it, and a feed in which no event is whole.
    */
   private fun isCalendar(feed: String): Boolean {
@@ -95,6 +96,7 @@ internal class CalendarFeedReader(
     var ended = false
     var inZone = false
     var inEvent = false
+    var inPaste = false
     var events = 0
     var whole = 0
     for (raw in CalendarFeed.unfold(feed)) {
@@ -109,7 +111,8 @@ internal class CalendarFeedReader(
         continue
       }
       when {
-        begins == CalendarParts.CALENDAR -> return false
+        inPaste -> inPaste = ends != CalendarParts.CALENDAR
+        begins == CalendarParts.CALENDAR -> if (inEvent) inPaste = true else return false
         inZone && (begins == CalendarParts.EVENT || begins == ZONE || ends == CalendarParts.CALENDAR) -> return false
         begins == ZONE -> inZone = true
         ends == ZONE -> inZone = false

@@ -44,42 +44,94 @@ class CalendarStrayLineTest {
 
   private fun shown(result: CalendarFeed.Result): List<String> {
     assertFalse("the calendar could be read", result.unavailable)
+    // Not even the event itself has a place any more, for a person's own Home doesn't hide one.
+    result.events.filter { it.title == "Private" }.forEach { assertNull(it.location) }
     return result.events.map(WhosThereContent::forShared).onEach { if (it.title == "Private") assertNull(it.location) }.map { it.title }
   }
 
   @Test fun aStrayLineHarmsOnlyItsOwnEvent() {
-    for (stray in listOf("Begin: 7 PM", "End: 9 PM", "Begin:", "End:", "Begin:Lunch", "End:Lunch", "BEGIN:VALARM", "End:VALARM")) {
+    for (stray in listOf("Begin: 7 PM", "End: 9 PM", "Begin:", "End:", "Begin:Lunch", "End:Lunch", "BEGIN:VALARM", "End:VALARM", "END:VEVENT")) {
       assertEquals(stray, listOf("Private", "Choir", "Dentist"), shown(read(calendar(*zone, *gift(stray), *choir, *dentist))))
       assertEquals("$stray, in the last event", listOf("Private", "Choir", "Dentist"),
           shown(read(calendar(*zone, *choir, *dentist, *gift(stray)))))
     }
   }
 
-  @Test fun aStrayLineOutsideEveryEventHarmsNone() {
-    for (stray in listOf("Begin: 7 PM", "End:Lunch", "Begin:Lunch", "END:VEVENT"))
-      assertEquals(stray, listOf("Choir", "Dentist"), shown(read(calendar(*zone, *choir, stray, *dentist))))
+  /** The household's words for what is at [where], and the place of everything that isn't private. */
+  private fun named(feed: String) = read(feed).also { assertFalse(it.unavailable) }.events.map { it.title to it.location }
+
+  private val place = "LOCATION:12 Example Street"
+  private val times = arrayOf("DTSTART:20261117T190000Z", "DTEND:20261117T200000Z")
+
+  @Test fun aStrayEndDoesNotPartAPrivateEventFromItsPlace() {
+    for (after in listOf(arrayOf("SUMMARY:Private: gift"), arrayOf("X-APPLE-TRAVEL:x", "SUMMARY:Private: gift"), arrayOf("X-APPLE-TRAVEL:x"), arrayOf("more of it", "", "SUMMARY:Private: gift"),
+        arrayOf("BEGIN:VALARM", "ACTION:EMAIL", "SUMMARY:Alarm notification", "END:VALARM", "SUMMARY:Private: gift"))) {
+      val gift = arrayOf("BEGIN:VEVENT", *times, place, "DESCRIPTION:The evening", "END:VEVENT", *after, "END:VEVENT")
+      val why = after.joinToString()
+      assertEquals(why, listOf("Private" to null, "Choir" to null, "Dentist" to null), named(calendar(*zone, *gift, *choir, *dentist)))
+      assertEquals("$why, at the end", listOf("Private" to null, "Choir" to null, "Dentist" to null),
+          named(calendar(*zone, *choir, *dentist, *gift)))
+    }
   }
 
-  @Test fun anEventWithoutItsEndTakesNoOtherWithIt() {
+  @Test fun aStrayBeginDoesNotPartAPrivateEventFromItsPlace() {
+    for (between in listOf(emptyArray(), arrayOf("SUMMARY:Lunch"), arrayOf("UID:pasted@example.test", "SUMMARY:Lunch"))) {
+      val gift = arrayOf("BEGIN:VEVENT", "SUMMARY:Private: gift", "DESCRIPTION:The evening", "BEGIN:VEVENT", *between, *times, place, "END:VEVENT")
+      assertEquals(between.joinToString(), listOf("Private" to null, "Choir" to null, "Dentist" to null),
+          named(calendar(*zone, *gift, *choir, *dentist)))
+    }
+    val both = arrayOf("BEGIN:VEVENT", *times, "SUMMARY:Private: gift", "END:VEVENT", "and then", "BEGIN:VEVENT", "SUMMARY:Lunch",
+        "DTSTART:20261117T210000Z", place, "END:VEVENT")
+    assertEquals("an END and a BEGIN", listOf("Private" to null, "Private" to null, "Choir" to null, "Dentist" to null),
+        named(calendar(*zone, *both, *choir, *dentist)))
+  }
+
+  @Test fun looseLinesBetweenTwoEventsMakeBothPrivate() {
+    for (stray in listOf("Begin: 7 PM", "End:Lunch", "Begin:Lunch", "LOCATION:12 Example Street", "BEGIN:VTODO"))
+      assertEquals(stray, listOf("Private", "Private"), shown(read(calendar(*zone, *choir, stray, *dentist))))
+    assertEquals("after an END the next one is clear", listOf("Private", "Dentist"), shown(read(calendar(*zone, *choir, "END:VEVENT", *dentist))))
+    assertEquals("before the first event", listOf("Choir", "Dentist"), shown(read(calendar(*zone, "Begin: 7 PM", *choir, *dentist))))
+    assertEquals("after the last", listOf("Choir", "Private"), shown(read(calendar(*zone, *choir, *dentist, "NOTE:x"))))
+  }
+
+  @Test fun otherPartsAndEmptyLinesBetweenEventsHarmNone() {
+    val todo = arrayOf("BEGIN:VTODO", "SUMMARY:Buy milk", "BEGIN:VALARM", "END:VALARM", "END:VTODO")
+    for (between in listOf(todo, zone, arrayOf("", " "), arrayOf("X-WR-CALNAME:Home", "x-other;A=b:c"), arrayOf("BEGIN:X-OTHER", "A:b", "END:X-OTHER"), arrayOf(*todo, *zone)))
+      assertEquals(between.joinToString(), listOf("Choir", "Dentist"), shown(read(calendar(*zone, *choir, *between, *dentist, *between))))
+  }
+
+  @Test fun anEventWithoutItsEndHarmsAtMostTheNext() {
     val open = gift(end = null)
-    assertEquals(listOf("Private", "Choir", "Dentist"), shown(read(calendar(*zone, *open, *choir, *dentist))))
+    assertEquals(listOf("Private", "Private", "Dentist"), shown(read(calendar(*zone, *open, *choir, *dentist))))
     assertEquals(listOf("Private", "Choir", "Dentist"), shown(read(calendar(*zone, *choir, *dentist, *open))))
-    val named = read(calendar(*zone, *choir.dropLast(1).toTypedArray(), *dentist)).events
-    assertEquals("its own time and name, but private: more may have been lost", listOf("Private: Choir", "Dentist"), named.map { it.title })
-    assertEquals(Instant.parse("2026-11-18T20:00:00Z").toEpochMilli(), named.first().endMillis)
+    val first = read(calendar(*zone, *choir.dropLast(1).toTypedArray(), *dentist)).events.first()
+    assertEquals("its own time", Instant.parse("2026-11-18T20:00:00Z").toEpochMilli(), first.endMillis)
   }
 
   @Test fun aPastedInvitationStaysInItsOwnEvent() {
     val pasted = arrayOf("BEGIN:VEVENT", "SUMMARY:Pasted", "DTSTART:20261117T210000Z", "END:VEVENT")
     val result = shown(read(calendar(*zone, *gift(*pasted), *choir, *dentist)))
-    assertEquals(listOf("Private", "Pasted", "Choir", "Dentist"), result)
+    assertEquals("the pasted one may hold a line of the other", listOf("Private", "Private", "Choir", "Dentist"), result)
+  }
+
+  @Test fun aWholeCalendarPastedIntoAnEventCostsNothing() {
+    val pasted = calendar(*zone, "BEGIN:VEVENT", "SUMMARY:Pasted", "LOCATION:Elsewhere", "DTSTART:20261117T210000Z", "END:VEVENT").split("\r\n").toTypedArray()
+    assertEquals(listOf("Private", "Choir", "Dentist"), shown(read(calendar(*zone, *gift(*pasted), *choir, *dentist))))
+    val lunch = arrayOf("BEGIN:VEVENT", *times, place, "DESCRIPTION:See below", *pasted, "SUMMARY:Lunch", "END:VEVENT")
+    assertEquals(listOf("Lunch" to "12 Example Street", "Choir" to null, "Dentist" to null), named(calendar(*zone, *lunch, *choir, *dentist)))
+    val cut = calendar(*zone, *lunch, *choir, *dentist)
+    for (length in cut.indices) assertRefused("after $length", cut.take(length))
+    assertRefused("one that never ends", calendar(*zone, *gift("BEGIN:VCALENDAR"), *choir))
+    assertRefused("a broken calendar, then a real one",
+        calendar(*zone, *choir.dropLast(1).toTypedArray()).removeSuffix("END:VCALENDAR") + good)
+    assertRefused("a calendar with a broken event, then a real one", calendar(*zone, *choir, *choir.dropLast(1).toTypedArray()) + "\r\n" + good)
   }
 
   @Test fun aMovedInstanceBesideADamagedEventStaysMoved() {
     val weekly = choir.map { if (it.startsWith("SUMMARY")) "RRULE:FREQ=WEEKLY;COUNT=1\r\nSUMMARY:Choir" else it }.toTypedArray()
     val moved = arrayOf("BEGIN:VEVENT", "UID:choir@example.test", "RECURRENCE-ID:20261118T190000Z", "SUMMARY:Choir, later",
         "DTSTART:20261118T210000Z", "DTEND:20261118T220000Z", "END:VEVENT")
-    assertEquals(listOf("Private", "Choir, later"), shown(read(calendar(*weekly, *gift(end = null), *moved))))
+    assertEquals(listOf("Private", "Choir, later", "Private"), shown(read(calendar(*zone, *weekly, *gift(end = null), *dentist, *moved))))
   }
 
   /** A reader that has read [good] once and then gets [feed]. */
