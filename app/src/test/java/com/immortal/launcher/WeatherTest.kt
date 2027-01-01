@@ -520,4 +520,15 @@ class WeatherTest {
 
     assertTrue(read.startingAt(utc("2026-06-08T01:00")).hours.isEmpty())
   }
+
+  @Test
+  fun `every weather that has a name has a picture`() {
+    val unknown = Weather.emoji(-1)
+    val named = (0..99).filter { BriefingCopy.condition(it) != BriefingCopy.condition(-1) }
+    assertEquals(emptyList<Int>(), named.filter { Weather.emoji(it) == unknown })
+    for (code in 85..86) {
+      assertEquals(Weather.emoji(73), Weather.emoji(code))
+      assertEquals("the photo frame's drawn one", HearthWeather.SNOW, HearthWeather.parse("${Weather.emoji(code)} 31°")!!.first)
+    }
+  }
 }
