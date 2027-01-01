@@ -6,6 +6,8 @@
  */
 package com.immortal.launcher
 
+import java.util.Locale
+
 /**
  * Worker-only feed sharing. Time and horizon filtering remains fresh for every caller. The last good download of each
  * source is kept for a day: a small one in memory, and any up to 2 MB on [disk], which also outlives a restart.
@@ -82,33 +84,44 @@ internal class CalendarFeedReader(
     } else entry.feed
   }
 
-  /** Validate the whole document before either cache sees it; HTML is never a success. */
+  /**
+   * Whether [feed] is one calendar from its BEGIN to its END, asked before either cache sees it: a login page, nothing at
+   * all and a download that broke off are not. A stray "Begin:" or "End:" line inside, from a description that was folded
+   * badly, harms its own event and at most the ones beside it ([CalendarParts]) and doesn't count here; neither does a
+   * whole calendar pasted into an event. Two things would harm more and are refused:
+   * a time zone that never ends, as the hours of other events hang on it, and a feed in which no event is whole.
+   */
   private fun isCalendar(feed: String): Boolean {
-    val components = ArrayList<String>()
+    var begun = false
     var ended = false
+    var inZone = false
+    var inEvent = false
+    var inPaste = false
+    var events = 0
+    var whole = 0
     for (raw in CalendarFeed.unfold(feed)) {
       val line = raw.trim().trimStart('\uFEFF').trim()
       if (line.isEmpty()) continue
       if (ended) return false
+      val begins = CalendarParts.begun(line)?.uppercase(Locale.US)
+      val ends = CalendarParts.ended(line)?.uppercase(Locale.US)
+      if (!begun) {
+        if (begins != CalendarParts.CALENDAR) return false
+        begun = true
+        continue
+      }
       when {
-        line.startsWith("BEGIN:", ignoreCase = true) -> {
-          val component = line.substring(6)
-          if (component.isEmpty()) return false
-          if (components.isEmpty()) {
-            if (!component.equals("VCALENDAR", ignoreCase = true)) return false
-          } else if (component.equals("VCALENDAR", ignoreCase = true)) return false
-          components.add(component)
-        }
-        line.startsWith("END:", ignoreCase = true) -> {
-          if (components.isEmpty() ||
-              !components.last().equals(line.substring(4), ignoreCase = true)) return false
-          components.removeAt(components.lastIndex)
-          if (components.isEmpty()) ended = true
-        }
-        components.isEmpty() -> return false
+        inPaste -> inPaste = ends != CalendarParts.CALENDAR
+        begins == CalendarParts.CALENDAR -> if (inEvent) inPaste = true else return false
+        inZone && (begins == CalendarParts.EVENT || begins == ZONE || ends == CalendarParts.CALENDAR) -> return false
+        begins == ZONE -> inZone = true
+        ends == ZONE -> inZone = false
+        begins == CalendarParts.EVENT -> { events++; inEvent = true }
+        ends == CalendarParts.EVENT -> { if (inEvent) whole++; inEvent = false }
+        ends == CalendarParts.CALENDAR -> ended = true
       }
     }
-    return ended && components.isEmpty()
+    return ended && (events == 0 || whole > 0)
   }
 
   /** Bound both UTF-16 storage and UTF-8 wire size without allocating encoded bytes. */
@@ -133,6 +146,7 @@ internal class CalendarFeedReader(
   }
 
   private companion object {
+    const val ZONE = "VTIMEZONE"
     const val MAX_BYTES = 262_144
     const val MAX_AGE_MILLIS = 24 * 60 * 60 * 1_000L
   }
