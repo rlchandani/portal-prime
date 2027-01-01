@@ -30,7 +30,7 @@ import java.util.TimeZone
  *    `webcal://…/.ics` link.
  *
  * This is a deliberately small RFC 5545 reader: it handles line-unfolding, the
- * common `DTSTART`/`DTEND` forms (UTC `Z`, `TZID=`, floating, and all-day `VALUE=DATE`),
+ * common `DTSTART`/`DTEND`/`DURATION` forms (UTC `Z`, `TZID=`, floating, and all-day `VALUE=DATE`),
  * `SUMMARY`/`LOCATION` with text escapes, and the recurrence rules people actually
  * use (`RRULE` with `FREQ`/`INTERVAL`/`COUNT`/`UNTIL`, weekly `BYDAY`, the days of
  * monthly and yearly rules, [CalendarRepeatDays], plus `EXDATE`
@@ -194,7 +194,15 @@ object CalendarFeed {
       val replaced: CalendarExceptions.Excluded?,
       /** Set when [zone] alone would be wrong ([CalendarZones.Zone.rules]). */
       val rules: ZoneRules?,
+      /** Calendar days a timed event lasts before [duration] begins, for a length in days ([CalendarDuration]). */
+      val days: Int = 0,
   ) {
+    fun endOf(start: Long): Long = duration + when {
+      days == 0 -> start
+      rules != null -> CalendarNamedZone.instant(rules, CalendarNamedZone.wall(rules, start) + days * 86_400_000L)
+      else -> GregorianCalendar(zone, Locale.US).apply { timeInMillis = start; add(Calendar.DAY_OF_MONTH, days) }.timeInMillis
+    }
+
     fun leavesOut(at: Long): Boolean {
       if (replaced != null && at in replaced.instants) return true
       if (exdays.isEmpty() && replaced?.days.isNullOrEmpty()) return false
@@ -291,6 +299,7 @@ object CalendarFeed {
     var startAllDay = false
     var end: Long? = null
     var endAllDay = false
+    var length: CalendarDuration? = null
     var title = ""
     var location: String? = null
     var rrule: String? = null
@@ -303,6 +312,7 @@ object CalendarFeed {
           start = m; startAllDay = allDay; startZone = parsedZone; startRules = rules
         }
         "DTEND" -> parseDt(p, zone, locale, zones)?.let { (m, allDay) -> end = m; endAllDay = allDay }
+        "DURATION" -> length = CalendarDuration.parse(p.value)
         "SUMMARY" -> title = unescapeText(p.value)
         "LOCATION" -> location = unescapeText(p.value).ifBlank { null }
         "RRULE" -> rrule = p.value
@@ -317,14 +327,16 @@ object CalendarFeed {
         else CalendarExceptions.identity(body)?.takeIf { !it.isException }?.let { reader.replacedOf(it.uid, startAllDay) }
     val e = end
     if (title.isBlank()) title = "(busy)"
-    val duration = (e ?: s) - s
+    val lasts = length.takeIf { e == null }
+    val duration = if (e != null) e - s else lasts?.millis ?: 0L
     val allDayDays = if (startAllDay && (e == null || endAllDay)) {
       // Local date boundaries count calendar days, independent of their UTC offsets.
-      if (e == null) 1 else
+      if (e == null) (lasts?.run { days + (millis / 86_400_000L).toInt() } ?: 1).coerceAtLeast(1) else
           ((e + zone.getOffset(e).toLong() - s - zone.getOffset(s).toLong()) /
               (24L * 60 * 60 * 1000)).toInt()
     } else null
-    return PreparedEvent(s, startZone, duration, allDayDays, title, startAllDay, location, rrule, own.instants, own.days, replaced, startRules)
+    return PreparedEvent(s, startZone, duration, allDayDays, title, startAllDay, location, rrule, own.instants, own.days, replaced, startRules,
+        days = if (startAllDay) 0 else lasts?.days ?: 0)
   }
 
   private fun evaluateDocument(document: PreparedDocument, nowMillis: Long, horizonDays: Int,
@@ -333,7 +345,7 @@ object CalendarFeed {
     val out = CalendarOccurrenceSelection<Event>(500)
     for (event in document.events) {
       val span = event.allDayDays?.toLong()?.times(24L * 60 * 60 * 1000)
-          ?: event.duration.coerceAtLeast(0L)
+          ?: (event.duration.coerceAtLeast(0L) + if (event.days > 0) (event.days + 1) * 86_400_000L else 0L)
       val earliestStart = runCatching { Math.subtractExact(nowMillis, span) }.getOrDefault(Long.MIN_VALUE)
       val starts = if (event.rrule.isNullOrBlank()) listOf(event.start)
           else if (event.rules != null) CalendarNamedZone.expand(event.rules, event.start, event.rrule, event.exdates,
@@ -347,7 +359,7 @@ object CalendarFeed {
             timeInMillis = start
             add(Calendar.DAY_OF_MONTH, event.allDayDays)
           }.timeInMillis
-        } else start + event.duration
+        } else event.endOf(start)
         if (end < nowMillis || start > horizonEnd) continue
         out.offer(start) { Event(start, end, event.title, event.allDay, event.location) }
       }
