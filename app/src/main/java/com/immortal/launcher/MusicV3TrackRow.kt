@@ -134,7 +134,7 @@ private fun RowText(row: MusicV3RowModel, dims: MusicStageDims, modifier: Modifi
 private fun RowMenu(actions: List<MusicV3RowAction>, close: () -> Unit) {
   val shape = RoundedCornerShape(24.dp)
   Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp), contentAlignment = Alignment.CenterEnd) {
-    Column(Modifier.widthIn(min = MENU_MIN_WIDTH.dp).clip(shape).background(ApprovedHomePalette.Card)
+    Column(Modifier.shownWhenOpened().widthIn(min = MENU_MIN_WIDTH.dp).clip(shape).background(ApprovedHomePalette.Card)
         .approvedOutline(shape).padding(vertical = 8.dp)) {
       (actions + MusicV3RowAction("Cancel", run = {})).forEach { action ->
         val ink = if (action.danger) MusicV3MenuInk.danger else ApprovedHomePalette.Text
