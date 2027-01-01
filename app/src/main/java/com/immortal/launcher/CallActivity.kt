@@ -17,6 +17,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -40,11 +41,16 @@ class CallActivity : ComponentActivity() {
   private val lowMemory = mutableIntStateOf(0)
   private var resumed = false
   private var stopped = false
+  /** When the page was last started, in time since boot. */
+  private var startedAtMs = 0L
   private val screen = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-      // Under an alarm the lit screen is the alarm's, not this page's: then the message ends the call as before.
-      val interactive = getSystemService(PowerManager::class.java)?.isInteractive.takeIf { !stopped }
-      if (CallScreenOff.ends(intent.action, interactive)) { endIfActive("screen off"); return }
+      val age = SystemClock.elapsedRealtime() - startedAtMs
+      if (CallScreenOff.endsCall(intent.action, getSystemService(PowerManager::class.java)?.isInteractive, stopped, age,
+              CallUnderWaking.waitsForPerson(Calling.state.value.call))) {
+        endIfActive("screen off")
+        return
+      }
       if (intent.action == Intent.ACTION_SCREEN_OFF) Log.i(TAG, "late screen-off ignored, the screen is on")
       updateMotion()
       reportShown()
@@ -78,6 +84,7 @@ class CallActivity : ComponentActivity() {
   override fun onStart() {
     super.onStart()
     stopped = false
+    startedAtMs = SystemClock.elapsedRealtime()
     CallUnderWaking.callPageShown()
     CallMediaHub.foreground(true)
     Calling.dispatch(CallEvent.Covered(false))

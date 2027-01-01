@@ -27,16 +27,148 @@ class CriticalTakeoverTest {
   private class Room : ScreenOwner.WaitingCard {
     val windows = mutableListOf<String>()
     var hold = OverlayHold<String>(hostUp = true)
-    fun arrive() { hold = hold.offer("bell", "door", 1_000L); draw() }
-    fun expire() { hold = hold.expire(1_000L); windows -= "card" }
+    var now = 0L
+    fun arrive() { hold = hold.offer("bell", "door", 1_000L, cameMs = now); if (ScreenOwner.cardsWait()) stepAside(); draw() }
+    fun expire() { now = 1_000L; time() }
+    /** The card's own timer. */
+    fun time() { hold = hold.expire(now); if (hold.held == null) windows -= "card" }
     private fun draw() { windows -= "card"; if (!ScreenOwner.cardsWait() && hold.shown) windows += "card" }
-    override fun stepAside() { windows -= "card" }
-    override fun stepBack(context: android.content.Context) { if ("card" !in windows) draw() }
+    override fun stepAside() { windows -= "card"; hold = hold.waiting(ScreenOwner.callHasScreen()) }
+    val late = mutableListOf<String>()
+    override fun stepBack(context: android.content.Context) {
+      val freed = hold.free(now)
+      hold = freed.hold; late += freed.late
+      if ("card" !in windows) draw()
+    }
   }
 
   @Before @After fun clear() {
     ScreenOwner.cards = emptyList(); CriticalTakeover.set(null, false); AlarmRinging.dismissForTest(); RingNotes.clearAll()
     ScreenOwner.cards = household
+    CallNow.flow.value = CallState()
+  }
+
+  private val incoming = ActiveCall("0123456789abcdef", CallContact("22222222-2222-2222-2222-222222222222", "Kitchen"),
+      CallDirection.INCOMING, CallKind.CALL, true, CallPhase.RINGING, 0L, 0L, cameraOn = false)
+
+  /** As [Calling] does it: the state first, then the cards. */
+  private fun AlarmTestDevice.call(call: ActiveCall?) { CallNow.flow.value = CallState(call = call); ScreenOwner.callTurned(context) }
+
+  @Test fun aCardWaitsWhileSomebodyCallsAndComesBackAfterwards() = device.use {
+    val answered = incoming.copy(phase = CallPhase.CONNECTING)
+    val dropIn = incoming.copy(kind = CallKind.DROP_IN, phase = CallPhase.COUNTDOWN)
+    for ((ring, after) in listOf(incoming to answered, incoming to null, dropIn to null)) for (cardFirst in listOf(true, false)) {
+      val at = "${ring.phase} then ${after?.phase}, card first: $cardFirst"
+      val room = Room()
+      ScreenOwner.cards = listOf(room)
+      if (cardFirst) { room.arrive(); assertEquals(at, listOf("card"), room.windows) }
+      call(ring)
+      if (!cardFirst) room.arrive()
+      assertTrue(at, ScreenOwner.cardsWait())
+      assertEquals("$at: Answer can be reached", emptyList<String>(), room.windows)
+      call(after)
+      assertEquals("$at: the rest of its time", listOf("card"), room.windows)
+      call(null)
+    }
+    assertEquals("no night, morning or idle state is applied", emptyList<String>(), effects)
+  }
+
+  @Test fun aCardWhoseTimeRanOutDuringTheRingIsStillSeen() = device.use {
+    val room = Room()
+    ScreenOwner.cards = listOf(room)
+    call(incoming)
+    room.arrive(); room.expire()
+    call(null)
+    assertEquals(listOf("card"), room.windows)
+    room.now += OverlayHold.SEEN_MS - 1; room.time()
+    assertEquals("15 s at least", listOf("card"), room.windows)
+    call(incoming) // the next one right away
+    room.now += 45_000L; room.time(); call(null)
+    assertEquals("and again after a second call", listOf("card"), room.windows)
+    room.now += OverlayHold.SEEN_MS; room.time()
+    assertEquals(emptyList<String>(), room.windows)
+  }
+
+  @Test fun aCardThatWaitedLongerThanThreeMinutesIsToldAfterwards() = device.use {
+    val room = Room()
+    ScreenOwner.cards = listOf(room)
+    call(incoming)
+    room.arrive()
+    room.now = OverlayHold.WAIT_MS + 1; room.time()
+    call(null)
+    assertEquals(emptyList<String>(), room.windows)
+    assertEquals("as a note, once", listOf("door"), room.late)
+    call(incoming); call(null)
+    assertEquals(listOf("door"), room.late)
+  }
+
+  @Test fun anAlarmThatEndsUnderACallLeavesTheLinesToTheCallPage() = device.use {
+    AlarmRinging.started(0, "Alarm")
+    call(incoming)
+    RingNotes.put(RingNotes.DOORBELL, "Someone’s at the door", 60_000L, onCall = "Doorbell at 7:42")
+    AlarmRinging.dismissForTest(); ScreenOwner.ownerEnded(context, attended = true)
+    assertEquals("Doorbell at 7:42", RingNotes.onCall(RingNotes.notes.value, CallNow.call)?.onCall)
+    call(null)
+    assertEquals(emptySet<String>(), RingNotes.notes.value.keys)
+  }
+
+  @Test fun theCallPageNamesWhatWaitsAndAFinishedTimerComesFirst() {
+    val open = incoming.copy(kind = CallKind.DROP_IN, phase = CallPhase.LIVE, cameInByItself = true)
+    fun line(call: ActiveCall?) = RingNotes.onCall(RingNotes.notes.value, call)
+    assertEquals(null, line(open))
+    RingNotes.put(RingNotes.timerKey("a"), "Timer done: Pasta", 60_000L, now = 0L, timerId = "a")
+    RingNotes.put(RingNotes.DOORBELL, "Someone’s at the door", 60_000L, now = 0L, onCall = "Doorbell at 7:42")
+    assertEquals("its Stop must be in reach", "a", line(open)?.timerId)
+    RingNotes.clear(RingNotes.timerKey("a"))
+    assertEquals("Doorbell at 7:42", line(open)?.onCall)
+    assertEquals("nothing to stop, and no camera button", null, line(open)?.timerId)
+    assertEquals("a call somebody took shows the cards themselves", null, line(open.copy(cameInByItself = false)))
+  }
+
+  @Test fun aCallThatAnsweredByItselfKeepsItsPageInSightToItsEnd() = device.use {
+    val dropIn = incoming.copy(kind = CallKind.DROP_IN, phase = CallPhase.COUNTDOWN)
+    val auto = incoming.copy(autoAnswerAtMs = 10_000L)
+    val answered = mapOf(dropIn to dropIn.copy(phase = CallPhase.LIVE, cameInByItself = true), auto to auto.copy(phase = CallPhase.LIVE, autoAnswered = true))
+    for ((ring, live) in answered) {
+      val at = "${ring.kind}"
+      val room = Room()
+      ScreenOwner.cards = listOf(room)
+      call(ring); call(live)
+      room.arrive()
+      assertEquals("$at: the open camera is not covered", emptyList<String>(), room.windows)
+      room.now = 100_000L; room.time(); call(null)
+      assertEquals("$at: then the card", listOf("card"), room.windows)
+    }
+  }
+
+  @Test fun ourOwnCallOutAndARunningCallLeaveTheCards() {
+    for (call in listOf(incoming.copy(kind = CallKind.DROP_IN, phase = CallPhase.LIVE), // somebody took this drop-inincoming.copy(direction = CallDirection.OUTGOING), incoming.copy(phase = CallPhase.LIVE),
+        incoming.copy(direction = CallDirection.OUTGOING, kind = CallKind.DROP_IN, phase = CallPhase.LIVE), null)) {
+      CallNow.flow.value = CallState(call = call)
+      assertFalse("${call?.phase}", ScreenOwner.cardsWait())
+    }
+  }
+
+  @Test fun aCallThatEndsUnderAnAlarmOrAlertLeavesTheCardsToIt() = device.use {
+    val room = Room()
+    ScreenOwner.cards = listOf(room)
+    AlarmRinging.started(0, "Alarm"); ScreenOwner.makeWay(context)
+    room.arrive()
+    RingNotes.put(RingNotes.DOORBELL, "Someone’s at the door", 60_000L)
+    call(incoming); call(null)
+    assertEquals(emptyList<String>(), room.windows)
+    assertEquals("its line stays on the ring page", setOf(RingNotes.DOORBELL), RingNotes.notes.value.keys)
+    AlarmRinging.dismissForTest(); CriticalTakeover.set(context, true)
+    call(incoming); call(null)
+    assertEquals(emptyList<String>(), room.windows)
+  }
+
+  /** [Calling] needs a running Looper, so its order is read from the source; the emulator check covers the rest. */
+  @Test fun theCardsLeaveBeforeTheCallPageOpens() {
+    val source = listOf(java.io.File("src/main/java/com/immortal/launcher"), java.io.File("app/src/main/java/com/immortal/launcher"))
+        .first { it.exists() }.resolve("Calling.kt").readText().substringAfter("fun dispatch(").substringBefore("\n  }\n")
+    val cards = source.indexOf("app?.let(ScreenOwner::callTurned)")
+    assertTrue(cards >= 0 && cards < source.indexOf("step.effects.forEach(::perform)"))
   }
 
   @Test fun theCriticalAlertIsOnTopWhateverTheOrder() = device.use {

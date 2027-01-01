@@ -53,15 +53,44 @@ internal object DinnerSpeaker {
     if (loud) boostVolume(app, holdMs + RESTORE_MARGIN_MS)
     val chimeVolume = if (loud) 1f else null
     runCatching { ChimePlayer.playPing(app, repeats = 1, volumeOverride = chimeVolume) }.onFailure { Log.w(TAG, "chime failed", it) }
-    if (speak) main.postDelayed({
-      runCatching { if (loud) ChimePlayer.announceOnAlarmStream(app, text) else ChimePlayer.announce(app, text) }
-          .onFailure { Log.w(TAG, "speech failed", it) }
-    }, SPEAK_AFTER_CHIME_MS)
+    AnnouncementHush({ delayMs, block -> main.postDelayed(block, delayMs) }, { CallNow.here(app) }, ::giveBackNow)
+        .begin(SPEAK_AFTER_CHIME_MS, holdMs + RESTORE_MARGIN_MS, if (speak) ({ voice(app, text, loud) }) else null)
+  }
+
+  private fun voice(app: Context, text: String, loud: Boolean): () -> Unit =
+      runCatching { ChimePlayer.announceStoppable(app, text, alarmStream = loud) }
+          .onFailure { Log.w(TAG, "speech failed", it) }.getOrDefault({})
+
+  /** A call began: the level and the audio focus don't wait for the end of the announcement. */
+  private fun giveBackNow() {
+    pendingRestore?.let { main.removeCallbacks(it); it.run() }
+    pendingRelease?.let { main.removeCallbacks(it); it.run() }
+  }
+
+  /** Main thread. One chime at the room's chime volume. No audio focus: taking it could put another app's call on hold. */
+  fun chimeBesideACall(context: Context) {
+    runCatching { ChimePlayer.playPing(context.applicationContext, repeats = 1) }.onFailure { Log.w(TAG, "chime failed", it) }
+  }
+
+  /**
+   * Main thread, at the start of the app and not in a later step: an alarm may be what started it, and it must not ring
+   * at the level an announcement left behind. Reads one small file, which is there only after a first announcement.
+   */
+  fun recoverVolume(context: Context) {
+    runCatching { volume(context)?.recover() }.onFailure { Log.w(TAG, "the alarm level wasn't put back", it) }
+  }
+
+  private fun volume(context: Context): AnnouncementVolume? {
+    boost?.let { return it }
+    val audio = context.getSystemService(AudioManager::class.java) ?: return null
+    val app = context.applicationContext ?: context
+    return AnnouncementVolume(AnnouncementVolume.System(audio), AnnouncementVolume.Saved.of(app)) {
+      AnnouncementVolume.Moment(OverlayHoldStore.bootCount(app), OverlayHoldStore.now())
+    }.also { boost = it }
   }
 
   private fun boostVolume(context: Context, restoreAfterMs: Long) {
-    val audio = context.getSystemService(AudioManager::class.java) ?: return
-    val volume = boost ?: AnnouncementVolume(AnnouncementVolume.System(audio)).also { boost = it }
+    val volume = volume(context) ?: return
     // First, or a ringing alarm would jump to full volume with the stream.
     AlarmSound.holdToChosen(volume.chosenShare(AudioManager.STREAM_ALARM))
     volume.boost(AudioManager.STREAM_ALARM)

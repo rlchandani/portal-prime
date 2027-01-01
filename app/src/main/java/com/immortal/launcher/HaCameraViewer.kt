@@ -53,13 +53,25 @@ internal fun haCameraEntity(intent: Intent): String? =
 internal fun haCameraTitle(intent: Intent, entityId: String): String =
     intent.getStringExtra(HA_CAMERA_TITLE)?.takeIf { it.isNotBlank() } ?: DoorbellEntities.prettyName(entityId)
 
+/** What the camera page shows. No old picture stands in for a live one: not after an outage, not on coming back here. */
+internal class HaLivePicture {
+    var frame by mutableStateOf<Bitmap?>(null)
+        private set
+    var failed by mutableStateOf(false)
+        private set
+
+    fun came(picture: Bitmap) { frame = picture; failed = false }
+    fun stopped() { frame = null; failed = true }
+    /** The page is left, or asks again: it starts from "Connecting". */
+    fun left() { frame = null; failed = false }
+}
+
 /** Live Home Assistant camera, full screen, in the camera viewer's frame (MJPEG, snapshot fallback). */
 @Composable
 internal fun HaCameraLiveScreen(entityId: String, title: String, onBack: () -> Unit) {
     val context = LocalContext.current
     val palette = LocalApprovedPalette.current
-    var frame by remember(entityId) { mutableStateOf<Bitmap?>(null) }
-    var failed by remember(entityId) { mutableStateOf(false) }
+    val live = remember(entityId) { HaLivePicture() }
     var attempt by remember(entityId) { mutableIntStateOf(0) }
     val owner = LocalLifecycleOwner.current
     var started by remember { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
@@ -74,9 +86,9 @@ internal fun HaCameraLiveScreen(entityId: String, title: String, onBack: () -> U
     // Pictures stream only while the view is on screen.
     DisposableEffect(entityId, attempt, started) {
         if (!started) return@DisposableEffect onDispose {}
-        val feed = HaCameraFeed(context, entityId, onFrame = { frame = it; failed = false }, onUnavailable = { failed = true })
+        val feed = HaCameraFeed(context, entityId, onFrame = live::came, onUnavailable = live::stopped)
         feed.start()
-        onDispose { feed.stop() }
+        onDispose { feed.stop(); live.left() }
     }
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(palette.background)) {
@@ -84,15 +96,15 @@ internal fun HaCameraLiveScreen(entityId: String, title: String, onBack: () -> U
         Surface(color = Color.Black, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, palette.divider),
             modifier = Modifier.weight(1f).fillMaxWidth().padding(40.dp)) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                val shown = frame
+                val shown = live.frame
                 when {
                     shown != null -> Image(shown.asImageBitmap(), contentDescription = "Live $title",
                         contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-                    failed -> Column(Modifier.fillMaxSize().background(PICTURE_BG),
+                    live.failed -> Column(Modifier.fillMaxSize().background(PICTURE_BG),
                         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(24.dp, Alignment.CenterVertically),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         ToolsStatus("Camera unavailable. Check the Home Assistant connection.")
-                        ToolsButton("Try again", primary = true) { failed = false; attempt++ }
+                        ToolsButton("Try again", primary = true) { live.left(); attempt++ }
                     }
                     else -> Box(Modifier.fillMaxSize().background(PICTURE_BG), contentAlignment = Alignment.Center) {
                         ToolsStatus("Connecting to camera…")

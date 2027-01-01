@@ -69,9 +69,12 @@ private const val SHERPA_VOICE_PARAM = "sherpa_voice_name"
   /** Speak an arbitrary phrase (e.g. "Pasta timer done") at full volume. */
   fun announce(context: Context, text: String) = speak(context, text, volumeOverride = 1f)
 
-  /** [announce] on the alarm stream, so a household call is heard however the media volume is set. */
-  fun announceOnAlarmStream(context: Context, text: String) =
-      speak(context, text, volumeOverride = 1f, alarmStream = true)
+  /**
+   * [announce] with a stop handle. [alarmStream]: on that stream, so a household call is heard however the media volume
+   * is set.
+   */
+  fun announceStoppable(context: Context, text: String, alarmStream: Boolean): () -> Unit =
+      speakStoppable(context, text, volumeOverride = 1f, alarmStream = alarmStream)
 
   /** Audition the currently selected spoken-time voice without using a clock phrase. */
   fun testVoice(context: Context, voiceName: String = ChimeConfig.load(context).spokenVoice) {

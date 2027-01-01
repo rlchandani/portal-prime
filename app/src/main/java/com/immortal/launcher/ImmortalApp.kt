@@ -111,6 +111,9 @@ class ImmortalApp : Application() {
     SleepScheduler.applyOvernightNow(this)
     SleepScheduler.restoreSleepTimer(this)
 
+    // Before anything can ring: an announcement that the last process didn't finish left the alarms at full volume.
+    DinnerSpeaker.recoverVolume(this)
+
     // Arm the wake-up alarms and the sunrise light, and bring back a pending snooze.
     AlarmScheduler.recover(this)
 

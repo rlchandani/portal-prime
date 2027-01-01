@@ -399,8 +399,16 @@ internal fun ToolsIntercomContent() {
         // The countdown and the listening time tick only while there is something to count.
         while (pageActive && IntercomAskBook.sid(ask) != null) { askNow = System.currentTimeMillis(); delay(250) }
     }
-    // Like the rest of this tool, leaving it ends what it started: a request or a listening session.
-    LaunchedEffect(pageActive) { if (!pageActive && IntercomAskBook.sid(IntercomAsk.asking.value) != null) IntercomAsk.cancel(context) }
+    // Like the rest of this tool, leaving it ends what it started: a request or, with its reason, a listening session.
+    // Another tool takes this pane out of the composition at once, so the page is counted and not watched.
+    DisposableEffect(pageActive) {
+        if (pageActive) IntercomAsk.pages.shown()
+        onDispose {
+            if (pageActive) IntercomAsk.pages.gone((context as? android.app.Activity)?.isChangingConfigurations == true) {
+                IntercomAsk.leave(context)
+            }
+        }
+    }
     var listeningTo by remember { mutableStateOf<String?>(null) }
     val peers by CallingStore.peers.collectAsState()
     var nowMs by remember { mutableStateOf(Calling.now()) }
@@ -427,7 +435,7 @@ internal fun ToolsIntercomContent() {
         broadcastStatus = "Microphone idle"
         listenStatus = INTERCOM_LISTEN_IDLE
     }
-    val policy = rememberToolsAudioSessionPolicy {
+    fun interrupted() {
         val was = mode
         // Leaving reports more than once; the later ones must not wipe the reason.
         val saidListening = listenStatus.takeIf { it == IntercomNight.LISTENING_STOPPED }
@@ -438,6 +446,17 @@ internal fun ToolsIntercomContent() {
         IntercomNight.interrupted(was)?.let {
             if (was == IntercomMode.LISTENING || was == IntercomMode.CONNECTING) listenStatus = it else broadcastStatus = it
         }
+        if (was == IntercomMode.LISTENING && !PersonHere.left()) IntercomAsk.endSound.ring(context.applicationContext)
+    }
+    val policy = rememberToolsAudioSessionPolicy { interrupted() }
+    DisposableEffect(pageActive, policy) {
+        val page = Any()
+        if (pageActive) IntercomFrame.watch(page) {
+            IntercomAsk.leave(context)
+            policy.invalidate()
+            interrupted()
+        }
+        onDispose { IntercomFrame.unwatch(page) }
     }
     LaunchedEffect(pageActive, permissionRequest) {
         if (pageActive) {
@@ -536,7 +555,7 @@ internal fun ToolsIntercomContent() {
         }
     }
 
-    if (mode != IntercomMode.IDLE) IntercomNightScreen()
+    if (ToolsScreenHold.intercom(pageActive, mode, ask)) IntercomNightScreen()
 
     // The engine has no terminal UI callback. Observe only a live foreground session,
     // so a later disconnect cannot leave "Connected" displayed indefinitely.
@@ -552,7 +571,10 @@ internal fun ToolsIntercomContent() {
                 stop()
                 listenAgain = !wasBroadcast
                 if (wasBroadcast) broadcastStatus = why ?: "Broadcast ended. Start again when you're ready."
-                else listenStatus = why ?: "Connection ended. Check the other Portal and try Listen again."
+                else {
+                    listenStatus = why ?: "Connection ended. Check the other Portal and try Listen again."
+                    IntercomAsk.endSound.ring(context.applicationContext)
+                }
                 break
             }
         }
@@ -789,6 +811,11 @@ internal object ToolsScreenHold {
     /** Playback has an end of its own, so it is never cut short. */
     fun memo(pageActive: Boolean, recording: Boolean, playing: Boolean, voiceMs: Long): Boolean =
         pageActive && (playing || (recording && voiceMs < VOICE_MS))
+
+    /** [ask] is listening to a room that said Allow; it runs beside [mode]. The photo frame over the page would end both. */
+    fun intercom(pageActive: Boolean, mode: IntercomMode, ask: IntercomAskBook.Status): Boolean =
+        mode != IntercomMode.IDLE || (pageActive &&
+            (ask is IntercomAskBook.Status.Connecting || ask is IntercomAskBook.Status.Listening))
 }
 
 /** 0 at once and whenever [since] changes, then [limitMs] once that long has passed: one wake-up, no ticking. */

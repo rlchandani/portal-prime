@@ -100,19 +100,22 @@ internal fun IntercomContent() {
     mode = IntercomMode.IDLE
     status = ""
   }
+  fun leave() {
+    val was = mode
+    stop(onPurpose = false)
+    IntercomNight.interrupted(was)?.let { status = it }
+    val closed = (context as? Activity)?.isFinishing == true
+    if (was == IntercomMode.LISTENING && !closed && !PersonHere.left()) IntercomAsk.endSound.ring(context.applicationContext)
+  }
   DisposableEffect(owner, lan) {
     live = true
-    val observer = LifecycleEventObserver { _, event ->
-      if (event == Lifecycle.Event.ON_STOP) {
-        val interrupted = IntercomNight.interrupted(mode)
-        stop(onPurpose = false)
-        interrupted?.let { status = it }
-      }
-    }
+    val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) leave() }
+    IntercomFrame.watch(observer) { if (isActive()) leave() }
     owner.lifecycle.addObserver(observer)
     if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) stop()
     onDispose {
       live = false
+      IntercomFrame.unwatch(observer)
       owner.lifecycle.removeObserver(observer)
       stop()
     }
@@ -132,6 +135,7 @@ internal fun IntercomContent() {
         listenAgain = !wasBroadcast
         status = why ?: if (wasBroadcast) "Broadcast ended. Start again when you're ready."
         else "Connection ended. Check the other Portal and try Listen again."
+        if (!wasBroadcast) IntercomAsk.endSound.ring(context.applicationContext)
         break
       }
     }

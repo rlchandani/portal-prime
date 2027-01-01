@@ -9,6 +9,7 @@ package com.immortal.launcher
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -24,6 +25,21 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+
+/** The camera part of the card. */
+internal object DoorbellCardPicture {
+  fun came(picture: ImageView, text: TextView, bitmap: Bitmap) {
+    picture.setImageBitmap(bitmap)
+    text.visibility = View.GONE
+  }
+
+  /** The last picture goes: it would look like an empty doorstep. */
+  fun stopped(picture: ImageView, text: TextView) {
+    text.text = "Camera unavailable on this Portal"
+    text.visibility = View.VISIBLE
+    picture.setImageDrawable(null)
+  }
+}
 
 /**
  * The doorbell card: the live door camera ([HaCameraFeed]) under "Someone's at the door" with
@@ -48,22 +64,28 @@ internal object DoorbellCardOverlay {
   private const val PICTURE_BG = 0xFF101C22.toInt()
   private const val DIVIDER = 0x22FFFFFF
 
+  /**
+   * [late]: the same with its time, for when it is told afterwards: "Doorbell at 7:42". [onCall]: on the call page, where the
+   * time comes first: "7:42 · Doorbell".
+   */
   data class Card(val alertId: String, val title: String, val line: String, val status: String, val quiet: Boolean,
-                  val camera: String) {
+                  val camera: String, val late: String = title, val onCall: String = late) {
     /** The held card on disk ([OverlayHoldStore]): an app update must not drop someone at the door. */
     companion object {
       const val SLOT = "doorbell"
       private const val MAX_TEXT = 200
 
       fun encode(c: Card): org.json.JSONObject = org.json.JSONObject().put("alert", c.alertId).put("title", c.title)
-          .put("line", c.line).put("status", c.status).put("quiet", c.quiet).put("camera", c.camera)
+          .put("line", c.line).put("status", c.status).put("quiet", c.quiet).put("camera", c.camera).put("late", c.late).put("onCall", c.onCall)
 
       fun decode(o: org.json.JSONObject?): Card? {
         if (o == null) return null
         val id = o.optString("alert").takeIf { it.isNotBlank() && it.length <= MAX_TEXT } ?: return null
         val title = o.optString("title").take(MAX_TEXT).ifBlank { return null }
         val camera = o.optString("camera").takeIf { it.length <= MAX_TEXT } ?: return null
-        return Card(id, title, o.optString("line").take(MAX_TEXT), o.optString("status").take(MAX_TEXT), o.optBoolean("quiet"), camera)
+        val late = o.optString("late").take(MAX_TEXT).ifBlank { title }
+        return Card(id, title, o.optString("line").take(MAX_TEXT), o.optString("status").take(MAX_TEXT), o.optBoolean("quiet"), camera,
+            late = late, onCall = o.optString("onCall").take(MAX_TEXT).ifBlank { late })
       }
     }
   }
@@ -105,8 +127,8 @@ internal object DoorbellCardOverlay {
   fun show(context: Context, card: Card) {
     restoreOnce(context)
     val now = OverlayHoldStore.now()
-    hold = hold.offer(card.alertId, card, now + DoorbellRing.SHOW_MS)
-    if (ScreenOwner.cardsWait()) note()
+    hold = hold.offer(card.alertId, card, now + DoorbellRing.SHOW_MS, cameMs = now)
+    if (ScreenOwner.cardsWait()) stepAside()
     persist()
     if (hold.shown) draw() else { removeView(); schedule(now); Log.w(TAG, "doorbell card held until the accessibility host binds") }
   }
@@ -120,13 +142,27 @@ internal object DoorbellCardOverlay {
     main.removeCallbacks(timeout)
   }
 
-  /** An alarm rings: the card leaves the screen but keeps its time. */
-  fun stepAside() { removeView(); note() }
+  /** An alarm rings or somebody calls: the card leaves the screen but keeps its time. */
+  fun stepAside() {
+    removeView()
+    val waits = hold.waiting(call = ScreenOwner.callHasScreen())
+    if (waits != hold) { hold = waits; persist() }
+    note()
+  }
 
-  private fun note() = RingNotes.put(RingNotes.DOORBELL, hold.held?.payload?.title.orEmpty(),
-      hold.remainingMs(OverlayHoldStore.now()))
+  private fun note() {
+    val card = hold.held?.payload
+    RingNotes.put(RingNotes.DOORBELL, card?.title.orEmpty(), hold.remainingMs(OverlayHoldStore.now()), onCall = card?.onCall.orEmpty())
+  }
 
-  fun stepBack() { if (hold.shown && view == null) draw() }
+  fun stepBack() {
+    val now = OverlayHoldStore.now()
+    val freed = hold.free(now)
+    if (freed.hold != hold) { hold = freed.hold; persist() }
+    freed.late.forEach { LateNote.add(it.late, it.line) }
+    LateNote.andMore(freed.more)
+    if (hold.held == null) expire() else if (hold.shown && view == null) draw() else schedule(now)
+  }
 
   private fun draw() {
     val card = hold.held?.payload ?: return
@@ -153,8 +189,8 @@ internal object DoorbellCardOverlay {
     YouTubeMusicEngine.setCovered(MusicCover.DOORBELL, true)
     if (card.camera.isNotBlank()) {
       feed = HaCameraFeed(ctx, card.camera,
-          onFrame = { bitmap -> picture.setImageBitmap(bitmap); placeholder.visibility = View.GONE },
-          onUnavailable = { placeholder.text = "Camera unavailable on this Portal" }).also { it.start() }
+          onFrame = { bitmap -> DoorbellCardPicture.came(picture, placeholder, bitmap) },
+          onUnavailable = { DoorbellCardPicture.stopped(picture, placeholder) }).also { it.start() }
     }
   }
 
@@ -176,13 +212,14 @@ internal object DoorbellCardOverlay {
     val r = OverlayHoldStore.load(ctx, Card.SLOT) ?: return
     val card = Card.decode(r.payload) ?: return
     Log.i(TAG, "doorbell card restored after a restart")
-    hold = hold.offer(r.id, card, r.deadlineMs)
-    schedule(OverlayHoldStore.now())
+    hold = hold.copy(held = OverlayHold.Held(r.id, card, r.deadlineMs, r.cameMs, r.behindCall))
+    // The call it waited for ended with the last process, unless it still comes in.
+    if (!ScreenOwner.cardsWait()) { stepBack(); LateNote.show() } else schedule(OverlayHoldStore.now())
   }
 
   private fun persist() {
     val ctx = app ?: return
-    OverlayHoldStore.save(ctx, Card.SLOT, hold.held?.let { OverlayHold.Held(it.id, Card.encode(it.payload), it.deadlineMs) })
+    OverlayHoldStore.save(ctx, Card.SLOT, hold.held?.let { OverlayHold.Held(it.id, Card.encode(it.payload), it.deadlineMs, it.cameMs, it.behindCall) })
   }
 
   private fun removeView() {
@@ -191,6 +228,8 @@ internal object DoorbellCardOverlay {
     view = null
     YouTubeMusicEngine.setCovered(MusicCover.DOORBELL, false)
   }
+
+  private fun offersCamera(card: Card): Boolean = DoorbellRing.offersCamera(card.camera, inCall = CallNow.call != null)
 
   private fun openCamera(ctx: Context, camera: String, title: String) {
     hide()
@@ -255,9 +294,13 @@ internal object DoorbellCardOverlay {
       }, LinearLayout.LayoutParams(px(30), px(30)).apply { rightMargin = px(14) })
       addView(TextView(ctx).apply { text = card.status; setTextColor(DinnerCardOverlay.SECONDARY); textSize = STATUS_SP; maxLines = 2 })
     }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-    if (card.camera.isNotBlank()) {
-      addView(button(ctx, "Open camera", solid = false, px) { openCamera(ctx, card.camera, DoorbellEntities.prettyName(card.camera)) },
-          LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(BUTTON_HEIGHT_DP)).apply { rightMargin = px(20) })
+    if (offersCamera(card)) {
+      val open = button(ctx, "Open camera", solid = false, px) {}
+      // Asked again: a call can have begun since the card was drawn. Then the button goes and the card stays.
+      open.setOnClickListener {
+        if (offersCamera(card)) openCamera(ctx, card.camera, DoorbellEntities.prettyName(card.camera)) else open.visibility = View.GONE
+      }
+      addView(open, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(BUTTON_HEIGHT_DP)).apply { rightMargin = px(20) })
     }
     addView(button(ctx, "Dismiss", solid = true, px) { hide() },
         LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(BUTTON_HEIGHT_DP)))

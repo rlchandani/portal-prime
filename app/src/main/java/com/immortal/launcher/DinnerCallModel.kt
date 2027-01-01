@@ -92,6 +92,11 @@ internal enum class DinnerStatus(val wire: String, val rowText: String, val fail
   CHIMED("chimed", "Chimed"),
   CHIMED_ONLY("chimedonly", "Chimed, shown without voice"),
   QUIET("quiet", "Shown quietly, quiet hours"),
+  /**
+   * In a call with the chime volume at 0: nothing sounded, and no quiet hours are the reason. Older Portals and phones
+   * don't know it and would report "No answer", so to them it is [QUIET] ([DinnerWire.Ack] carries the difference).
+   */
+  SHOWN("quiet", "Shown without sound"),
   BLOCKED("blocked", "Calls are turned off there", failed = true),
   NO_ANSWER("noanswer", "No answer, not delivered", failed = true, retryable = true),
   NOT_SET_UP("notsetup", "Not sent. Set up Call everyone from Portal Toolkit", failed = true, retryable = true);
@@ -113,16 +118,25 @@ internal enum class DinnerReply(val wire: String, val label: String) {
 }
 
 /** What the receiving Portal knows when a call lands. */
-internal data class DinnerReceivePolicy(val receive: Boolean, val speak: Boolean, val quietNow: Boolean, val ttsAvailable: Boolean)
+internal data class DinnerReceivePolicy(val receive: Boolean, val speak: Boolean, val quietNow: Boolean, val ttsAvailable: Boolean,
+    /** A call, ours or another app's, rings or runs in this room. */
+    val inCall: Boolean = false,
+    /** The chime volume of this room is above 0. Only a call leaves it at that: otherwise the chime is lifted. */
+    val chimeAudible: Boolean = true)
 
-internal data class DinnerDelivery(val status: DinnerStatus, val showCard: Boolean, val chime: Boolean, val speak: Boolean)
+/** [loud]: at full volume however the room is set; otherwise at its own chime volume. */
+internal data class DinnerDelivery(val status: DinnerStatus, val showCard: Boolean, val chime: Boolean, val speak: Boolean,
+    val loud: Boolean = true)
 
 /** The receiving room always decides (prototype open question 3, recommended option). */
 internal object DinnerDecision {
   fun decide(kind: DinnerKind, policy: DinnerReceivePolicy): DinnerDelivery = when {
     !policy.receive -> DinnerDelivery(DinnerStatus.BLOCKED, showCard = false, chime = false, speak = false)
     policy.quietNow -> DinnerDelivery(DinnerStatus.QUIET, showCard = true, chime = false, speak = false)
-    kind == DinnerKind.PING -> DinnerDelivery(DinnerStatus.CHIMED, showCard = true, chime = true, speak = false)
+    policy.inCall && !policy.chimeAudible -> DinnerDelivery(DinnerStatus.SHOWN, showCard = true, chime = false, speak = false, loud = false)
+    kind == DinnerKind.PING -> DinnerDelivery(DinnerStatus.CHIMED, showCard = true, chime = true, speak = false, loud = !policy.inCall)
+    // Nobody is shouted over, here or at the other end of the call.
+    policy.inCall -> DinnerDelivery(DinnerStatus.CHIMED_ONLY, showCard = true, chime = true, speak = false, loud = false)
     policy.speak && policy.ttsAvailable -> DinnerDelivery(DinnerStatus.SPOKEN, showCard = true, chime = true, speak = true)
     else -> DinnerDelivery(DinnerStatus.CHIMED_ONLY, showCard = true, chime = true, speak = false)
   }

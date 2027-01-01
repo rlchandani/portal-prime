@@ -49,6 +49,8 @@ internal data class ActiveCall(
     val notice: CallNotice? = null,
     /** Grandma mode answered by itself: nobody else may be joined into this call. */
     val autoAnswered: Boolean = false,
+    /** A drop-in whose seconds for "Not now" ran out: nobody here opened it. False when a person took it. */
+    val cameInByItself: Boolean = false,
     /** The other side said it answered by itself (`call_media` `aa`): we may not add or move either. */
     val remoteAutoAnswered: Boolean = false,
     /** Phase 2b: this call is being handed to (or from) another of this person's devices. */
@@ -423,7 +425,7 @@ internal object CallMachine {
         // The 3 s "Not now" window runs while the banner is actually on screen: counted from the ring, a dark or
         // slow-starting screen joined before anyone could see it (found 2026-12-04).
         !outgoing && call.shownAtMs != null && now - call.shownAtMs >= CallTimings.DROP_IN_COUNTDOWN_MS ->
-          accept(state, call, audioOnly = false, now)
+          accept(state, call.copy(cameInByItself = true), audioOnly = false, now)
         !outgoing && call.shownAtMs == null && inPhase >= CallTimings.RING_MS -> end(state, call, CallEndReason.MISSED, now)
         outgoing && inPhase >= CallTimings.DROP_IN_COUNTDOWN_MS + CallTimings.CONNECT_MS ->
           end(state, call, CallEndReason.FAILED, now, CallEffect.SendEnd(call.id, call.peer.deviceId, CallEndReason.FAILED))

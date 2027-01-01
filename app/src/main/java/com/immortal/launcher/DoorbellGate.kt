@@ -60,6 +60,17 @@ internal object DoorbellRing {
   fun decide(chimeOn: Boolean, quietHours: Boolean): Decision =
       Decision(sound = chimeOn && !quietHours, quiet = quietHours)
 
+  /** The full camera view would take the call page away, and that ends the call. The card shows the live picture anyway. */
+  fun offersCamera(camera: String, inCall: Boolean): Boolean = camera.isNotBlank() && !inCall
+
+  /** What is told afterwards, with [time]. */
+  fun late(alert: DoorbellAlert, time: String): String = "${what(alert)} at $time"
+
+  /** The line on the call page. */
+  fun onCall(alert: DoorbellAlert, time: String): String = LateNote.line(time, what(alert))
+
+  private fun what(alert: DoorbellAlert): String = if (alert.kind == DoorbellKind.RING) "Doorbell" else title(alert)
+
   fun title(alert: DoorbellAlert): String = when (alert.kind) {
     DoorbellKind.RING -> "Someone’s at the door"
     DoorbellKind.MOTION -> "Motion at ${alert.cameraName}"

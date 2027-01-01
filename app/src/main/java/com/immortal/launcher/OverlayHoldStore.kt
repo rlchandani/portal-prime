@@ -38,7 +38,7 @@ internal object OverlayHoldStore {
     return restored
   }
 
-  private fun bootCount(context: Context): Int =
+  internal fun bootCount(context: Context): Int =
       runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, OverlayHoldRecord.UNKNOWN_BOOT) }
           .getOrDefault(OverlayHoldRecord.UNKNOWN_BOOT)
 }

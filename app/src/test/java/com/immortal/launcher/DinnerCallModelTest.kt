@@ -49,6 +49,38 @@ class DinnerCallModelTest {
     assertEquals(DinnerStatus.CHIMED_ONLY, DinnerDecision.decide(dinner, policy(speak = false)).status)
   }
 
+  @Test fun aRoomInACallWithTheChimeAtZeroDoesNotClaimToHaveChimed() {
+    val silent = policy().copy(inCall = true, chimeAudible = false)
+    for (kind in listOf(DinnerKind.PRESET, DinnerKind.PING)) {
+      val delivery = DinnerDecision.decide(kind, silent)
+      assertEquals(DinnerDelivery(DinnerStatus.SHOWN, showCard = true, chime = false, speak = false, loud = false), delivery)
+      assertEquals("Shown without sound", DinnerCopy.cardStatus(delivery, kind, silent, ""))
+    }
+    assertEquals("without a call the chime is lifted", DinnerStatus.SPOKEN,
+        DinnerDecision.decide(DinnerKind.PRESET, policy().copy(chimeAudible = false)).status)
+    val room = "11111111-1111-1111-1111-111111111111"
+    for (status in listOf(DinnerStatus.SHOWN, DinnerStatus.QUIET, DinnerStatus.CHIMED_ONLY)) {
+      val sent = DinnerWire.encode(DinnerWire.Ack("0123456789ab", room, status, "Den"))
+      assertEquals(status, DinnerWire.decodeAck(sent)?.status)
+    }
+    val old = DinnerWire.encode(DinnerWire.Ack("0123456789ab", room, DinnerStatus.SHOWN, "Den"))
+    assertEquals("an older Portal still hears an answer it knows", DinnerStatus.QUIET, DinnerStatus.fromWire(old.getString("st")))
+  }
+
+  @Test fun inACallTheCardShowsWithOneChimeAtTheRoomsOwnVolume() {
+    val called = policy().copy(inCall = true)
+    val delivery = DinnerDecision.decide(DinnerKind.PRESET, called)
+    assertEquals(DinnerDelivery(DinnerStatus.CHIMED_ONLY, showCard = true, chime = true, speak = false, loud = false), delivery)
+    assertEquals("Chimed, shown without voice", DinnerCopy.cardStatus(delivery, DinnerKind.PRESET, called, ""))
+    assertEquals(DinnerDelivery(DinnerStatus.CHIMED, showCard = true, chime = true, speak = false, loud = false),
+        DinnerDecision.decide(DinnerKind.PING, called))
+    assertTrue("without a call as before", DinnerDecision.decide(DinnerKind.PRESET, policy()).loud)
+    assertEquals("quiet hours still win", DinnerDecision.decide(DinnerKind.PRESET, policy(quiet = true)),
+        DinnerDecision.decide(DinnerKind.PRESET, called.copy(quietNow = true)))
+    assertEquals("and so does off", DinnerDecision.decide(DinnerKind.PRESET, policy(receive = false)),
+        DinnerDecision.decide(DinnerKind.PRESET, called.copy(receive = false)))
+  }
+
   @Test fun quietHoursUseTheChimeWindowAndAnInjectedClock() {
     val utc = TimeZone.getTimeZone("UTC")
     val day = 1_800_000_000_000L - (1_800_000_000_000L % 86_400_000L)

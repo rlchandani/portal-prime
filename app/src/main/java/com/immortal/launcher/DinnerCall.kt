@@ -156,21 +156,22 @@ internal object DinnerCall {
   private fun deliverHere(context: Context, call: DinnerWire.Call, self: String) {
     val chime = ChimeConfig.load(context)
     val config = DinnerConfig.load(context)
-    val policy = DinnerReceivePolicy(config.receive, config.speak, DinnerQuiet.isQuiet(chime, clock(), zone()),
-        DinnerSpeaker.ttsAvailable(context))
+    val policy = DinnerArrival.policy(context, config.receive, config.speak, chime, clock(), zone())
     val delivery = DinnerDecision.decide(call.message.kind, policy)
     synchronized(received) { received[call.sid] = delivery.status }
     if (delivery.showCard) {
       val use24 = runCatching { ImmortalSettings.use24HourClock(context) }.getOrDefault(false)
+      val time = DinnerCopy.timeLabel(clock(), zone(), use24)
       val card = DinnerCardModel(
-          title = call.message.text, icon = call.message.icon,
-          fromLine = DinnerCopy.fromLine(call.message, call.senderName, call.senderIsPhone, DinnerCopy.timeLabel(clock(), zone(), use24)),
+          title = call.message.text, icon = call.message.icon, time = time,
+          fromLine = DinnerCopy.fromLine(call.message, call.senderName, call.senderIsPhone, time),
           statusLine = DinnerCopy.cardStatus(delivery, call.message.kind, policy, DinnerCopy.minuteLabel(chime.quietEndMin, use24)),
-          replyLine = DinnerCopy.replyLine(call.senderName, call.senderIsPhone), quiet = delivery.status == DinnerStatus.QUIET)
+          replyLine = DinnerCopy.replyLine(call.senderName, call.senderIsPhone), quiet = !delivery.chime)
       main.post(HouseholdBus.contained("dinner_call") {
         ScreenControl.wake(context)
         DinnerCardOverlay.show(card) { reply -> sendReply(context, call, reply) }
-        if (delivery.chime) DinnerSpeaker.play(context, call.message.text, delivery.speak, loud = true)
+        DinnerArrival.sound(delivery, lifted = { speak -> DinnerSpeaker.play(context, call.message.text, speak, loud = true) },
+            besideACall = { DinnerSpeaker.chimeBesideACall(context) })
       })
     }
     if (call.replyTo == self) mutableBook.update { it.ack(call.sid, self, selfName(context), delivery.status) }

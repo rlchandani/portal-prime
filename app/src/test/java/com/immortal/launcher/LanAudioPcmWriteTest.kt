@@ -10,6 +10,7 @@ package com.immortal.launcher
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -106,6 +107,41 @@ class LanAudioPcmWriteTest {
         f.assertReleasedOnce()
       }
 
+  /**
+   * A room that closes without signs of life asks for them inside the sealed stream. Wherever that sits, also inside a
+   * sample, the sound around it is written whole and nothing else is.
+   */
+  @Test fun theRoomsQuestionForSignsOfLifeBetweenTheSoundLeavesItWhole() {
+    for (accepts in listOf(2, 2048)) for (cut in 0..pcm.size) withFixture(maxAcceptedBytes = accepts) { f ->
+      val key = ByteArray(32) { 7 }
+      val wire = ByteArrayOutputStream()
+      IntercomSealingOutputStream(wire, key).run {
+        askForSigns()
+        write(pcm, 0, cut)
+        askForSigns()
+        write(pcm, cut, pcm.size - cut)
+      }
+      var asked = 0
+      val threeAtMost = object : ByteArrayInputStream(wire.toByteArray()) {
+        override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, minOf(len, 3))
+      }
+      assertNull("cut at $cut", f.play(IntercomOpeningInputStream(threeAtMost, key) { asked++ }))
+      assertArrayEquals("cut at $cut", pcm, f.accepted.toByteArray())
+      assertTrue(f.writeSizes.all { it % 2 == 0 })
+      assertEquals("each time it asks it is heard", 2, asked)
+      f.assertReleasedOnce()
+    }
+  }
+
+  @Test fun whenTheTimeIsOverNothingMoreIsReadOrWritten() = withFixture(maxAcceptedBytes = 2) { f ->
+    f.afterAccepted = { f.nowMs = f.untilMs }
+    val input = FragmentedInput(pcm, listOf(4, 4))
+    assertNull(f.play(input))
+    assertArrayEquals(byteArrayOf(0x10, 0x21), f.accepted.toByteArray())
+    assertEquals(1, input.readCalls)
+    f.assertReleasedOnce()
+  }
+
   /** read(byte[]) can split a 16-bit sample anywhere, even when the peer writes aligned PCM. */
   private class FragmentedInput(
       private val bytes: ByteArray,
@@ -137,7 +173,9 @@ class LanAudioPcmWriteTest {
       it.isAccessible = true
       it.get(audio) as LanAudioSessions
     }
-    private val session = sessions.start()
+    private val session = sessions.start(listening = true)
+    val untilMs = 1_000L
+    var nowMs = 0L
     val track = Mockito.mock(AudioTrack::class.java)
     val accepted = ByteArrayOutputStream()
     val writeSizes = mutableListOf<Int>()
@@ -165,10 +203,12 @@ class LanAudioPcmWriteTest {
 
     fun play(input: InputStream): Throwable? {
       val method = LanAudio::class.java.getDeclaredMethod(
-          "playFrom", LanAudioSessions.Session::class.java, InputStream::class.java)
+          "playFrom", LanAudioSessions.Session::class.java, InputStream::class.java, Function0::class.java)
       method.isAccessible = true
+      // As LanAudio.play has it: nobody has stopped it, and its time isn't over.
+      val goesOn = { session.isActive && nowMs < untilMs }
       return try {
-        method.invoke(audio, session, input)
+        method.invoke(audio, session, input, goesOn)
         null
       } catch (error: InvocationTargetException) {
         error.targetException

@@ -27,12 +27,27 @@ class IntercomListeningTest {
   private var attempts = 0
 
   /** [links]: what each attempt gives, null for a failed one. After them: [then], or the page closes. */
-  private fun listen(vararg links: Link?, then: (() -> Link?)? = null): LanAudioEnd? {
+  private fun listen(vararg links: Link?, roomCloses: Boolean = false, then: (() -> Link?)? = null): LanAudioEnd? {
     val queue = ArrayDeque(links.toList())
     return IntercomListening<Link>({ open },
         connect = { attempts++; if (queue.isNotEmpty()) queue.removeFirst() else if (then != null) then() else { open = false; null } },
         play = { now += it.ms; it.ends }, same = { a, b -> a.broadcast == b.broadcast }, leave = { left += it },
-        pause = { waits += it; now += it }, now = { now }, tell = { told += it }).run { first += it }
+        pause = { waits += it; now += it }, now = { now }, tell = { told += it }, roomCloses = { roomCloses }).run { first += it }
+  }
+
+  @Test fun listeningEndsAfterTwoHoursWhateverWay() {
+    val twoHours = 2 * 60 * 60_000L
+    assertEquals(LanAudioEnd.LIMIT_REACHED, listen(Link(twoHours)))
+    assertTrue("its time was over, nothing was lost", told.isEmpty())
+    now = 0L
+    assertEquals("also while it reconnects", LanAudioEnd.LIMIT_REACHED, listen(Link(twoHours - 20_000), then = { null }))
+  }
+
+  @Test fun aRoomThatClosesByItselfIsNotTriedForAnHour() {
+    assertEquals(LanAudioEnd.ROOM_CLOSED, listen(Link(60_000), roomCloses = true, then = { null }))
+    assertTrue("$waits", waits.sum() in IntercomWait.SILENT_MS..IntercomWait.SILENT_MS + 3_000L)
+    assertEquals("a second, then every 2.5 s", setOf(1_000L, 2_500L), waits.toSet())
+    assertNull("back in time", listen(Link(60_000), null, Link(60_000), roomCloses = true))
   }
 
   @Test fun aStallIsToldAndRetriedUntilItIsBack() {

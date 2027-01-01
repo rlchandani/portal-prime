@@ -15,6 +15,9 @@ internal class LanAudioSessions {
     /** Any intercom session in the app is running, sending or listening: the night must not cut it off. */
     val anyLive: Boolean get() = live.isNotEmpty()
 
+    /** This Portal is listening to another room: the photo frame may not come by itself ([ScreenOwner]). */
+    val anyListening: Boolean get() = live.any { it.listening }
+
     /** How long the newest running session has run, or null without one: an old one that got stuck can't hide it. */
     fun newestAgeMs(nowMs: Long = monotonicMs()): Long? = live.minOfOrNull { nowMs - it.startedMs }
 
@@ -26,8 +29,8 @@ internal class LanAudioSessions {
 
   val isActive: Boolean get() = synchronized(lock) { current?.isActive == true }
 
-  fun start(): Session {
-    val next = Session()
+  fun start(listening: Boolean = false): Session {
+    val next = Session(listening)
     val retired = synchronized(lock) {
       val resources = current?.cancelLocked().orEmpty()
       current = next
@@ -54,7 +57,7 @@ internal class LanAudioSessions {
     retired.forEach { it.close() }
   }
 
-  inner class Session internal constructor() {
+  inner class Session internal constructor(internal val listening: Boolean) {
     @Volatile var isActive = true
       private set
     private val resources = linkedSetOf<Resource>()

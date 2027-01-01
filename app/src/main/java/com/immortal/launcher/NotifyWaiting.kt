@@ -13,8 +13,9 @@ package com.immortal.launcher
  */
 internal data class NotifyWaiting(val items: List<Item> = emptyList()) {
   /** [late]: it has waited, so a newer message only interrupts it. [behindMs]: how long a takeover held it back. */
+  /** [keep]: has its whole time once it is on the screen; a newer message waits for that. */
   data class Item(val spec: NotifyPayload, val onTap: (() -> Unit)?, val offeredMs: Long, val late: Boolean = false,
-      val behindMs: Long = 0L) {
+      val behindMs: Long = 0L, val keep: Boolean = false) {
     /** Stays until somebody taps it. */
     val sticky: Boolean get() = spec.durationSec <= 0
 

@@ -159,7 +159,7 @@ internal fun CallIncomingScreen(call: ActiveCall, motion: Boolean) {
   val context = LocalContext.current
   val layout = currentLayoutClass()
   if (layout.compact) { CallIncomingCompact(call, motion, layout); return }
-  val avatar = CallsCompactLayout.ring(layout, alarmRinging = callAlarmBarShown()).incomingAvatar.dp
+  val avatar = CallsCompactLayout.ring(layout, alarmRinging = callStripShown()).incomingAvatar.dp
   Box(Modifier.fillMaxSize()) {
     CallRingBackground(call.peer.name, motion)
     Row(Modifier.align(Alignment.TopCenter).padding(top = 40.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {

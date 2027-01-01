@@ -77,13 +77,13 @@ class IntercomAskActivity : ComponentActivity() {
     }
   }
 
-  private fun allow() {
-    IntercomAsk.allow(this)
+  private fun allow() = IntercomAskInbox.tapped({ IntercomAsk.allow(this) }, ::showHome, ::finish)
+
+  private fun showHome() {
     runCatching {
       startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(packageName)
           .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }.onFailure { Log.w(TAG, "could not bring Home to the front", it) }
-    finish()
   }
 
   companion object {

@@ -15,6 +15,11 @@ import com.immortal.launcher.IntercomAskWire.Answer.Kind
  */
 internal object IntercomAskBook {
   const val ANSWER_WINDOW_MS = 60_000L
+  /** The room that allowed it keeps the limit too, in case the other Portal doesn't; a little longer, so that one can say why. */
+  const val ON_AIR_LIMIT_MS = IntercomListening.LIMIT_MS + 30_000L
+
+  /** A session under way since [sinceMs] must end now. Both on a clock that nobody can set. */
+  fun overTime(sinceMs: Long, nowMs: Long, limitMs: Long): Boolean = nowMs - sinceMs >= limitMs
 
   data class Peer(val id: String, val name: String, val host: String)
 
@@ -52,6 +57,22 @@ internal object IntercomAskBook {
     }
   }
 
+  /** The page was taken off the screen: a question is taken back, but sound that stops leaves its reason on the row. */
+  fun left(status: Status): Status = when (status) {
+    is Status.Connecting -> Status.Ended(status.peer, IntercomNight.LISTENING_STOPPED)
+    is Status.Listening -> Status.Ended(status.peer, IntercomNight.LISTENING_STOPPED)
+    else -> Status.Idle
+  }
+
+
+  /** The names on the banner. Before anybody is connected it is the one that asked. */
+  fun listening(ids: Set<String>, asker: String, askerName: String, name: (String) -> String?): List<String> =
+      ids.sortedBy { it != asker }.map { if (it == asker) askerName else DinnerWire.cleanName(name(it)) ?: "Another Portal" }
+          .ifEmpty { listOf(askerName) }
+
+  /** A room said Allow to a question that is no longer open here. */
+  fun allowedTooLate(status: Status, sid: String, kind: Kind): Boolean = kind == Kind.ALLOW && sid(status) != sid
+
   fun sid(status: Status): String? = when (status) {
     is Status.Asking -> status.sid
     is Status.Connecting -> status.sid
@@ -84,7 +105,7 @@ internal object IntercomAskBook {
     is Status.Listening -> "Listening · " + clock((nowMs - status.sinceMs).coerceAtLeast(0) / 1000)
     is Status.Declined -> "${status.peer.name} declined"
     is Status.NoAnswer -> "No answer · request cancelled after 1 minute"
-    is Status.Busy -> "Someone is already listening there"
+    is Status.Busy -> "${status.peer.name} can't be listened to right now"
     is Status.NoMic -> "${status.peer.name} can't use its microphone right now"
     is Status.Ended -> status.why
   }

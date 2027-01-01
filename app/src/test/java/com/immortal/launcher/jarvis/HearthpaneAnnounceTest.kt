@@ -122,6 +122,14 @@ class HearthpaneAnnounceTest {
     assertFalse(msg, msg.contains("turned announcements off"))
   }
 
+  @Test fun aRoomThatShowedItWithoutSoundIsSaid() {
+    answers = mapOf("lr" to DinnerStatus.SHOWN)
+    val msg = call("message" to "Dinner's ready").getString("message")
+    assertTrue(msg, msg.startsWith("Announced to 3 rooms"))
+    assertTrue(msg, msg.contains("Shown without sound in the Living Area."))
+    assertFalse(msg, msg.contains("Quiet hours"))
+  }
+
   @Test fun aRoomWithAnnouncementsOffIsNotCountedAsReached() {
     answers = mapOf("of" to DinnerStatus.BLOCKED)
     val r = call("message" to "Dinner's ready")

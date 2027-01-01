@@ -26,12 +26,15 @@ internal object ScreenOwner {
     // Android 10 disables the system dialog's Install button while another window pauses it.
     INSTALL("an install confirmation is on screen"),
     VIDEO("a YouTube video is playing"),
+    // The frame over the page would end it. One that a person starts does ([IntercomFrame]).
+    LISTENING("this Portal is listening to another room"),
   }
 
   fun current(): Owner? = interrupting() ?: when {
     RoutineScreenState.ownsScreen() -> Owner.ROUTINE
     InstallAutoConfirm.isArmed() -> Owner.INSTALL
     YtVideoScreenState.ownsScreen() -> Owner.VIDEO
+    LanAudioSessions.anyListening -> Owner.LISTENING
     else -> null
   }
 
@@ -63,8 +66,28 @@ internal object ScreenOwner {
    * alarm rings they would hide Dismiss and Snooze. They sound at once (the alarm dips for them), the ring screen says
    * so in a line ([RingNotes]), other Portals show them as usual, and here they wait their turn. The sunrise light may be
    * covered (a tap brings it back). A critical takeover comes before everything, whichever started first.
+   * A call coming in counts too: its page must be seen to be answered, and a drop-in's "Not now" runs out in seconds. One
+   * that answered by itself counts to its end: nobody here opened this camera, so the page that says so stays in sight.
    */
-  fun cardsWait(): Boolean = CriticalTakeover.up || waking() == Owner.ALARM
+  fun cardsWait(): Boolean = CriticalTakeover.up || waking() == Owner.ALARM || callHasScreen()
+
+  /** A call keeps the cards away now. They are kept for it ([OverlayHold.waiting]): its page doesn't name them. */
+  fun callHasScreen(): Boolean = takesScreen(CallNow.call)
+
+  /** Somebody calls and nobody here has answered yet, or the call (a drop-in) opened by itself. Pure. */
+  fun takesScreen(call: ActiveCall?): Boolean = call != null && call.direction == CallDirection.INCOMING &&
+      (call.phase.beforeAnswer || call.cameInByItself || call.autoAnswered)
+
+  /**
+   * A call took the screen or gave it back ([takesScreen]). Only the cards move, for a call changes nothing about the
+   * night, the morning or the idle state. Looks at how things are now, so a late message does no harm. Main thread.
+   */
+  fun callTurned(context: Context) {
+    if (callHasScreen()) return cardsStepAside()
+    if (cardsWait()) return
+    RingNotes.clearAll() // the cards say it themselves again
+    cardsStepBack(context)
+  }
 
   /** A card that gives way and may come back; each keeps its own deadline. Replaceable so tests can watch one. */
   internal interface WaitingCard {
@@ -88,15 +111,18 @@ internal object ScreenOwner {
     runCatching { card.stepAside() }.onFailure { Log.w(TAG, "a card didn't step aside", it) }
   }
 
+  private fun cardsStepBack(context: Context) {
+    cards.forEach { card -> runCatching { card.stepBack(context) }.onFailure { Log.w(TAG, "a card didn't come back", it) } }
+    LateNote.show()
+  }
+
   /**
    * A ring or a critical takeover is over. While the other one still has the screen the cards keep waiting; after the
    * last one, each shows for whatever is left of its time, and the night, morning or idle state due by now is applied.
    */
   fun ownerEnded(context: Context, attended: Boolean) {
-    if (waking() != Owner.ALARM) RingNotes.clearAll()
-    if (!cardsWait()) cards.forEach { card ->
-      runCatching { card.stepBack(context) }.onFailure { Log.w(TAG, "a card didn't come back", it) }
-    }
+    if (waking() != Owner.ALARM && !callHasScreen()) RingNotes.clearAll() // the call page still shows them
+    if (!cardsWait()) cardsStepBack(context)
     SleepScheduler.onWakingEnded(context, attended)
     if (waking() != Owner.ALARM) CallUnderWaking.wakingEnded(context)
   }

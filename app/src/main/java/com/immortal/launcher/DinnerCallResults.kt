@@ -162,7 +162,7 @@ internal fun DinnerSolidButton(label: String, enabled: Boolean = true, tonal: Bo
 private fun statusColor(status: DinnerStatus): Color = when {
   status == DinnerStatus.SENDING -> Color.Unspecified
   status.failed -> DinnerColors.Bad
-  status == DinnerStatus.QUIET -> DinnerColors.Quiet
+  status == DinnerStatus.QUIET || status == DinnerStatus.SHOWN -> DinnerColors.Quiet
   else -> DinnerColors.Ok
 }
 

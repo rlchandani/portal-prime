@@ -58,6 +58,7 @@ class PhotoDreamService : DreamService() {
       finish()
       return
     }
+    IntercomFrame.came()
     // Counted like a Control Center window: its photos and textures are dropped 4 s after it goes.
     if (!gpuCounted) { gpuCounted = true; CcGpuTrim.instance.started() }
     // DreamService installs Android's separate Dream window animation. It can keep a

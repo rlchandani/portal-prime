@@ -23,6 +23,29 @@ class IntercomAskInboxTest {
         showingSid = req.sid, onAirSid = null, micBusy = false, micAllowed = true))
   }
 
+  @Test fun aRoomInACallIsNotAsked() {
+    fun asked(claimed: Boolean = false, ourCall: Boolean = false, otherCall: Boolean = false) =
+        IntercomAskInbox.decide(req, "family-id", "living-id", null, null, IntercomAskInbox.busy(claimed, ourCall, otherCall), micAllowed = true)
+    assertEquals("ours, ringing or running", Decision.BUSY, asked(ourCall = true))
+    assertEquals("another app's", Decision.BUSY, asked(otherCall = true))
+    assertEquals(Decision.BUSY, asked(claimed = true))
+    assertEquals(Decision.SHOW, asked())
+  }
+
+  /** A tap on Allow, and what came of it. */
+  private fun tap(busy: Boolean = false, ready: Boolean = true): List<String> {
+    val log = mutableListOf<String>()
+    IntercomAskInbox.tapped({ IntercomAskInbox.allow(busy, ready, { log += "$it" }, { log += "microphone" }) }, { log += "Home" }, { log += "close" })
+    return log
+  }
+
+  @Test fun anAllowThatCannotBeGrantedLeavesTheCallInFront() {
+    assertEquals(listOf("microphone", "Home", "close"), tap())
+    assertEquals("a call began after the sheet opened", listOf("BUSY", "close"), tap(busy = true))
+    assertEquals(listOf("BUSY", "close"), tap(busy = true, ready = false))
+    assertEquals(listOf("NO_MIC", "close"), tap(ready = false))
+  }
+
   @Test fun aBusyRoomOrOneWithoutMicrophoneSaysSoInsteadOfAsking() {
     assertEquals(Decision.BUSY, IntercomAskInbox.decide(req, "family-id", "living-id",
         showingSid = "ffffffffffffffff", onAirSid = null, micBusy = false, micAllowed = true))

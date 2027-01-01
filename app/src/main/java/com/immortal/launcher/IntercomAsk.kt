@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import com.immortal.launcher.IntercomAskBook.Status
 import com.immortal.launcher.IntercomAskWire.Answer
@@ -39,7 +40,9 @@ internal object IntercomAsk {
   data class Incoming(val sid: String, val from: String, val fromName: String, val deadlineMs: Long)
 
   /** This room is broadcasting to [to] after an Allow. */
-  data class OnAir(val sid: String, val to: String, val toName: String, val sinceMs: Long)
+  data class OnAir(val sid: String, val to: String, val toName: String, val sinceMs: Long,
+      /** Who is really listening: another Portal of the household can have joined, or stayed when the first one went. */
+      val listening: List<String> = listOf(toName))
 
   /** Shows the asked room's dialog and the on-air banner; installed by the UI layer. */
   interface Presenter {
@@ -56,6 +59,15 @@ internal object IntercomAsk {
   private var installed = false
 
   private val mutableAsking = MutableStateFlow<Status>(Status.Idle)
+  private var listener: Context? = null
+  private val loss = IntercomLoss({ delayMs, block -> main.postDelayed(HouseholdBus.contained("listen_loss", block), delayMs) },
+      SystemClock::elapsedRealtime) { listener?.let(IntercomLinkAlert::lost) }
+  /** Says that listening is over; also for the older ways of listening, which share its rules. */
+  val endSound = IntercomEndSound({ delayMs, block -> main.postDelayed(HouseholdBus.contained("listen_end_sound", block), delayMs) },
+      IntercomLinkAlert::ended)
+  private val ending = IntercomAskEnding(mutableAsking, loss, endSound::ring)
+  /** The Intercom pages in front; the last one to go ends what it started. */
+  val pages = IntercomPages { delayMs, block -> main.postDelayed(HouseholdBus.contained("intercom_page", block), delayMs) }
   private val mutableIncoming = MutableStateFlow<Incoming?>(null)
   private val mutableOnAir = MutableStateFlow<OnAir?>(null)
   private val mutableLink = MutableStateFlow<LanLink?>(null)
@@ -95,14 +107,22 @@ internal object IntercomAsk {
   }
 
   /** The asker's Cancel, or Stop while listening: ends it on both Portals. */
-  fun cancel(context: Context) {
+  fun cancel(context: Context) = end(context.applicationContext) { ending.byHand() }
+
+  /** The page is gone, whatever took it away. Ends it on both Portals, and the row keeps the reason. */
+  fun leave(context: Context) {
+    val app = context.applicationContext
+    end(app) { ending.byLeaving(app, person = PersonHere.left()) }
+  }
+
+  private fun end(app: Context, close: () -> Unit) {
     val status = mutableAsking.value
     val sid = IntercomAskBook.sid(status) ?: return
     val peer = IntercomAskBook.peer(status) ?: return
     val why = if (status is Status.Asking) End.Why.CANCELLED else End.Why.STOPPED
     if (status !is Status.Asking) lan.stop()
-    send(context.applicationContext, IntercomAskWire.END, IntercomAskWire.encode(End(sid, peer.id, why)))
-    mutableAsking.value = Status.Idle
+    send(app, IntercomAskWire.END, IntercomAskWire.encode(End(sid, peer.id, why)))
+    close()
   }
 
   /** Clears a finished outcome (declined, no answer, ended) back to the plain row. */
@@ -137,6 +157,11 @@ internal object IntercomAsk {
   private fun onAnswer(app: Context, signedFrom: String, answer: Answer) {
     val status = mutableAsking.value
     if (DinnerCall.selfId(app) != answer.to) return
+    // Allowed while we were leaving: that room has just opened its microphone for nobody.
+    if (IntercomAskBook.allowedTooLate(status, answer.sid, answer.kind)) {
+      send(app, IntercomAskWire.END, IntercomAskWire.encode(End(answer.sid, signedFrom, End.Why.STOPPED)))
+      return
+    }
     if (IntercomAskBook.peer(status)?.id != signedFrom) return
     val next = IntercomAskBook.onAnswer(status, answer.sid, answer.kind, clock())
     mutableAsking.value = next
@@ -151,11 +176,14 @@ internal object IntercomAsk {
       return
     }
     mutableLink.value = null
+    listener = app
+    loss.over()
+    endSound.cancel()
     lan.startListening(connecting.peer.host, credentials, onLink = { link ->
       main.post(HouseholdBus.contained("listen_link") {
         if ((mutableAsking.value as? Status.Listening)?.sid != connecting.sid) return@contained
         mutableLink.value = link
-        IntercomLinkAlert.told(app, link)
+        loss.told(link)
       })
     }) { connected ->
       main.post(HouseholdBus.contained("listen_connect") {
@@ -181,7 +209,7 @@ internal object IntercomAsk {
         val status = mutableAsking.value
         if (status !is Status.Listening || status.sid != sid) return
         if (!lan.isActive) {
-          mutableAsking.value = Status.Ended(status.peer, lan.ended?.text ?: "Connection to ${status.peer.name} ended")
+          ending.byItself(app, lan.ended?.text ?: "Connection to ${status.peer.name} ended")
           send(app, IntercomAskWire.END, IntercomAskWire.encode(End(sid, status.peer.id, End.Why.STOPPED)))
           return
         }
@@ -196,7 +224,7 @@ internal object IntercomAsk {
     val showing = mutableIncoming.value
     val onAir = mutableOnAir.value
     val decision = IntercomAskInbox.decide(req, signedFrom, DinnerCall.selfId(app), showing?.sid, onAir?.sid,
-        micBusy = MicClaims.active, micAllowed = micAllowed(app))
+        micBusy = busy(app), micAllowed = micAllowed(app))
     when (decision) {
       IntercomAskInbox.Decision.IGNORE -> Unit
       IntercomAskInbox.Decision.DUPLICATE -> if (showing?.sid == req.sid) answer(app, req.sid, req.from, Answer.Kind.SEEN)
@@ -215,17 +243,18 @@ internal object IntercomAsk {
     }
   }
 
-  /** Allow on the asked room: start the broadcast, then tell the asker. */
-  fun allow(context: Context) {
+  /** Allow on the asked room: start the broadcast, then tell the asker. False when it can't be started. */
+  fun allow(context: Context): Boolean {
     val app = context.applicationContext
-    val incoming = mutableIncoming.value ?: return
+    val incoming = mutableIncoming.value ?: return false
     mutableIncoming.value = null
     val credentials = IntercomCredentials.load(app)
-    if (credentials == null || !micAllowed(app) || MicClaims.active) {
-      answer(app, incoming.sid, incoming.from, if (MicClaims.active) Answer.Kind.BUSY else Answer.Kind.NO_MIC)
-      return
-    }
-    lan.startBroadcast(credentials) { started ->
+    return IntercomAskInbox.allow(busy(app), ready = credentials != null && micAllowed(app),
+        refuse = { kind -> answer(app, incoming.sid, incoming.from, kind) }) { credentials?.let { broadcast(app, incoming, it) } }
+  }
+
+  private fun broadcast(app: Context, incoming: Incoming, credentials: IntercomCredentials) {
+    lan.startBroadcast(credentials, asked = true) { started ->
       main.post(HouseholdBus.contained("listen_broadcast") {
         if (started && lan.isActive) {
           val onAir = OnAir(incoming.sid, incoming.from, incoming.fromName, clock())
@@ -261,11 +290,21 @@ internal object IntercomAsk {
   }
 
   private fun watchOnAir(app: Context, sid: String) {
+    val since = SystemClock.elapsedRealtime()
     main.postDelayed(object : Runnable {
       override fun run() {
         val onAir = mutableOnAir.value
         if (onAir == null || onAir.sid != sid) return
-        if (!lan.isActive) { stopOnAir(app); return }
+        val overTime = IntercomAskBook.overTime(since, SystemClock.elapsedRealtime(), IntercomAskBook.ON_AIR_LIMIT_MS)
+        if (overTime || !lan.isActive) { stopOnAir(app); return }
+        val listening = IntercomAskBook.listening(lan.listeners, onAir.to, onAir.toName) { id ->
+          CallingStore.peers.value.firstOrNull { it.id == id }?.name
+        }
+        if (listening != onAir.listening) {
+          val now = onAir.copy(listening = listening)
+          mutableOnAir.value = now
+          presenter?.onAirChanged(app, now)
+        }
         main.postDelayed(this, WATCH_MS)
       }
     }, WATCH_MS)
@@ -275,12 +314,14 @@ internal object IntercomAsk {
     val incoming = mutableIncoming.value
     if (incoming != null && incoming.sid == end.sid && incoming.from == signedFrom) mutableIncoming.value = null
     val onAir = mutableOnAir.value
+    // The one that was allowed stopped. The room closes, also for another Portal that had joined: nobody allowed that one.
+    // It is told that the broadcast ended, and hears it.
     if (onAir != null && onAir.sid == end.sid && onAir.to == signedFrom) endOnAir(app)
     val asking = mutableAsking.value
     val peer = IntercomAskBook.peer(asking)
     if (IntercomAskBook.sid(asking) == end.sid && peer?.id == signedFrom && end.why == End.Why.STOPPED) {
       lan.stop()
-      mutableAsking.value = Status.Ended(peer, "${peer.name} stopped sharing")
+      ending.byItself(app, "${peer.name} stopped sharing")
     }
   }
 
@@ -296,6 +337,9 @@ internal object IntercomAsk {
   private fun send(app: Context, type: String, body: org.json.JSONObject) {
     if (!HouseholdBus.send(app, type, body)) Log.w(TAG, "$type not sent: household key or device id missing")
   }
+
+  private fun busy(app: Context): Boolean =
+      IntercomAskInbox.busy(MicClaims.active, ourCall = CallNow.call != null, otherCall = RoutineScheduler.inCall(app))
 
   private fun micAllowed(app: Context): Boolean =
       app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED

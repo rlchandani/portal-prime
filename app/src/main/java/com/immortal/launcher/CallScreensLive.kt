@@ -123,7 +123,7 @@ private fun CallLiveCompact(call: ActiveCall, media: CallMedia?, motion: Boolean
   val edge = CallsCompactLayout.edge(layout).dp
   val self = CallsCompactLayout.selfView(layout)
   val ctl = CallsCompactLayout.controls(layout)
-  val alarm = callAlarmBarShown()
+  val alarm = callStripShown()
   Box(Modifier.fillMaxSize()) {
     RemoteStage(call, media, motion, avatar = CallsCompactLayout.remoteAvatar(layout, alarm).dp,
         scaling = if (portrait) RendererCommon.ScalingType.SCALE_ASPECT_BALANCED else RendererCommon.ScalingType.SCALE_ASPECT_FILL)
