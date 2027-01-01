@@ -47,6 +47,8 @@ class FleetHttpServerBufferedInputTest {
     var wasClosed = false
     var timeout = 0
     override fun getInetAddress(): InetAddress = InetAddress.getByName("127.0.0.1")
+    override fun getLocalAddress(): InetAddress = InetAddress.getByName("192.168.1.20")
+    override fun getLocalPort(): Int = 8723
     override fun getInputStream(): InputStream = input
     override fun getOutputStream(): OutputStream = output
     override fun setSoTimeout(value: Int) { timeout = value }
@@ -69,6 +71,18 @@ class FleetHttpServerBufferedInputTest {
   private fun wire(body: ByteArray = byteArrayOf(), extra: String = "", method: String = "POST"): ByteArray =
       "$method /fixture?x=one%20two HTTP/1.1\r\nHost: portal\r\nContent-Length: ${body.size}\r\n$extra\r\n"
           .toByteArray() + body
+
+  /** What the caller claims in its headers must not matter: a phone's question is answered for this address only. */
+  @Test fun theRequestKnowsWhichAddressTheCallerReached() {
+    var seen: FleetHttpServer.Request? = null
+    serve(WireInput(wire(extra = "X-Forwarded-Host: 192.168.1.66\r\n"))) {
+      seen = it
+      FleetHttpServer.Response(200, "{}")
+    }
+    assertEquals("192.168.1.20", seen!!.localAddress)
+    assertEquals(8723, seen!!.localPort)
+    assertEquals("127.0.0.1", seen!!.remoteAddress)
+  }
 
   @Test fun headersUseBulkReadsRatherThanOneSocketReadPerByte() {
     val input = WireInput(wire(extra = "X-Fixture: ${"x".repeat(2048)}\r\n"))

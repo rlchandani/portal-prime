@@ -77,6 +77,9 @@ class FleetHttpServer internal constructor(
       val contentLength: Int,
       /** The peer's IP literal (empty in tests); used only for per-address rate limits. */
       val remoteAddress: String = "",
+      /** This end of the connection: the address the caller really reached (empty and 0 in tests). */
+      val localAddress: String = "",
+      val localPort: Int = 0,
       private val clock: () -> Long = ::monotonicMs,
   ) {
     private var consumed = 0
@@ -311,7 +314,8 @@ class FleetHttpServer internal constructor(
         return
       }
       val req = Request(head.method, head.path, head.query, head.headers, input, len ?: 0,
-          remoteAddress = it.inetAddress?.hostAddress.orEmpty())
+          remoteAddress = it.inetAddress?.hostAddress.orEmpty(),
+          localAddress = it.localAddress?.hostAddress.orEmpty(), localPort = it.localPort)
       // Honour Expect: 100-continue (curl sends it for larger uploads) so the
       // client actually sends the body before we try to read it.
       if (req.header("expect")?.contains("100-continue", ignoreCase = true) == true) {

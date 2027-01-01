@@ -135,6 +135,7 @@ secrets); the rest require `Authorization: Bearer <session-or-fleet-token>`.
 | `GET` | `/remote/manifest.webmanifest` | PWA manifest (installable home-screen app) |
 | `GET` | `/remote/app-icon?size=…` | Immortal's launcher icon (PNG) for install/apple-touch-icon |
 | `POST` | `/remote/pair` | `{"pin":"123456"}` → `{ok, token}` |
+| `POST` | `/remote/whereis` | A paired phone recognises this Portal at a new address. Both prove the pairing without sending the token; anyone else gets 404 |
 | `GET` | `/remote/apps` | Launchable apps `[{label, packageName}]` |
 | `GET` | `/remote/icon?pkg=…` | App icon (PNG) |
 | `POST` | `/remote/key` | `{"action":"…"}` — `back`/`home`/`power` (global action) or `apps` (in-app switcher) |

@@ -201,6 +201,20 @@ object RemotePairing {
     return true
   }
 
+  /**
+   * The token of a stored, unexpired session that [matches], for a caller who proves that it knows one without sending
+   * it ([RemoteWhereis]). It doesn't count as a use and writes nothing. The token must not leave this process.
+   */
+  @Synchronized
+  internal fun sessionMatching(c: Context, now: Long = System.currentTimeMillis(), matches: (String) -> Boolean): String? =
+      readReconciled(c, now).tokens.firstOrNull(matches)
+
+  private fun readReconciled(c: Context, now: Long): ReconciledSessions {
+    val p = prefs(c)
+    val tokens = p.getString(KEY_SESSIONS, null)?.split("\n")?.filter { it.isNotBlank() }.orEmpty()
+    return RemoteSessionPolicy.reconcile(tokens, RemoteSessionPolicy.decode(p.getString(KEY_RECORDS, null)), now)
+  }
+
   /** Paired phones for Settings, most recently used first. */
   @Synchronized
   internal fun sessions(c: Context, now: Long = System.currentTimeMillis()): List<RemoteSessionRecord> =

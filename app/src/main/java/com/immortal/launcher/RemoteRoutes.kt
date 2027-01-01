@@ -77,6 +77,8 @@ class RemoteRoutes internal constructor(
         "/remote/manifest.webmanifest" -> requireMethod("GET", req) { manifest() }
         "/remote/app-icon" -> requireMethod("GET", req) { appIcon(req) }
         "/remote/pair" -> requireMethod("POST", req) { pair(req) }
+        // A paired phone looks for this Portal at a new address; proof instead of a session, 404 for anybody else.
+        RemoteWhereis.PATH -> RemoteWhereis.answer(context, req)?.let { json(200, it) } ?: json(404, err("not_found"))
         // App icons aren't sensitive; serving them unauthenticated keeps the token out
         // of <img> URLs. Still behind the server's LAN-only peer guard.
         "/remote/icon" -> requireMethod("GET", req) { icon(req) }
