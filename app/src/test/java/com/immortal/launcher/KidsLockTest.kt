@@ -27,7 +27,20 @@ class KidsLockTest {
     pin?.let { ControlCenterConfig.setKidsPin(context, it) }
     ControlCenterConfig.setPortalMode(context, ControlCenterConfig.MODE_KIDS)
   }
-  @org.junit.Before @org.junit.After fun noTriesYet() = CcKidsPinAttempts.forgetProcess()
+
+  /** Each applied change ends in [RoomSignals] on the main thread. Without these two the class passes only after one that left a Handler there. */
+  private lateinit var mainThread: List<AutoCloseable>
+
+  @org.junit.Before fun aMainThreadAndNoTriesYet() {
+    CcKidsPinAttempts.forgetProcess()
+    mainThread = listOf(org.mockito.Mockito.mockStatic(android.os.Looper::class.java),
+        org.mockito.Mockito.mockConstruction(android.os.Handler::class.java))
+  }
+
+  @org.junit.After fun nothingStays() {
+    mainThread.forEach { it.close() }
+    CcKidsPinAttempts.forgetProcess()
+  }
 
   private fun body(key: String, value: Any) = JSONObject().put(key, value)
 
