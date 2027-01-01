@@ -10,8 +10,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -20,13 +20,16 @@ class MusicQueueMessageRoomTest {
   private class FakeList : QueueListPlace {
     override var height by mutableIntStateOf(ROOM)
     override var at = 0 to 0
-    override val drags = MutableSharedFlow<Any>(extraBufferCapacity = 4)
+    override var scrolling by mutableStateOf(false)
     var fingerDown = false
     var tops = 0
 
     override suspend fun moveBy(px: Float) {
       if (fingerDown) throw CancellationException("Mutation interrupted") // what Compose throws then
+      scrolling = true // as Compose says for every scroll, also the list's own
+      withFrameNanos { }
       at = at.first to at.second + px.toInt()
+      scrolling = false
     }
 
     override fun toTop() { tops++; at = 0 to 0 }
@@ -64,19 +67,25 @@ class MusicQueueMessageRoomTest {
   @Test fun whoeverScrollsGetsTheSpaceBack() = upNext { settle ->
     messageAppears(settle)
     messageExpires(settle)
-    list.drags.emit(Unit)
+    list.scrolling = true // a finger, a remote or a screen reader
     settle()
     assertEquals(0, room.kept)
-    assertEquals("the finger moves the list, nobody else", 0, list.tops)
+    assertEquals("whoever scrolls moves the list, nobody else", 0, list.tops)
   }
 
   @Test fun scrollingUnderTheMessageDoesNotTakeItsSpace() = upNext { settle ->
     messageAppears(settle)
-    list.drags.emit(Unit)
+    list.scrolling = true
     settle()
     assertEquals(MESSAGE, room.kept)
     messageExpires(settle)
     assertEquals("the finger may still be there", MESSAGE, room.kept)
+    list.scrolling = false
+    settle()
+    assertEquals("nor when it leaves", MESSAGE, room.kept)
+    list.scrolling = true
+    settle()
+    assertEquals("the next scroll", 0, room.kept)
   }
 
   @Test fun undoBringsNowPlayingBack() = upNext { settle ->

@@ -48,16 +48,20 @@ class MusicQueueRoomTest {
       "FollowQueueMessage(room, remember(listState) { LazyQueueListPlace(listState) }," in it &&
           "keepNext = layout.compact && !layout.compactPortrait" in it
     })
+    val followed = File(pageFile().parentFile, "MusicQueueMessageRoom.kt").readText()
+    assertTrue("every scroll, not only a finger's", "override val scrolling: Boolean get() = list.isScrollInProgress" in followed)
     val toast = body("RemovedToast")
     assertTrue("room.messageUp()" in toast && "onDispose { room.messageGone() }" in toast)
     assertTrue("the list's place is read before the song is back",
         toast.indexOf("room.undone()") in 0 until toast.indexOf("YouTubeMusicEngine.undoRemove("))
   }
 
-  private fun pane(): String {
+  private fun pageFile(): File {
     val path = "src/main/java/com/immortal/launcher/MusicV3QueuePane.kt"
-    return listOf(File(path), File("app/$path")).first { it.isFile }.readText()
+    return listOf(File(path), File("app/$path")).first { it.isFile }
   }
+
+  private fun pane(): String = pageFile().readText()
 
   /** Nothing in the pane may lie over the list: the message is the list's neighbour in a column. */
   @Test fun removedStandsUnderTheListAndNotOverIt() {

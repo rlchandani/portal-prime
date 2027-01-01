@@ -7,7 +7,6 @@
 package com.immortal.launcher
 
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -17,8 +16,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
 
 /** The list of Up next, as far as the message under it matters. */
@@ -27,8 +24,8 @@ internal interface QueueListPlace {
   val height: Int
   /** The first row in sight and how far it is scrolled. */
   val at: Pair<Int, Int>
-  /** Each time a finger begins to scroll. */
-  val drags: Flow<Any>
+  /** The list is being scrolled: by a finger, a remote's focus or a screen reader. */
+  val scrolling: Boolean
   suspend fun moveBy(px: Float)
   /** With the next layout, so together with a new height. */
   fun toTop()
@@ -37,7 +34,7 @@ internal interface QueueListPlace {
 internal class LazyQueueListPlace(private val list: LazyListState) : QueueListPlace {
   override val height: Int get() = list.layoutInfo.viewportSize.height
   override val at: Pair<Int, Int> get() = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
-  override val drags: Flow<Any> get() = list.interactionSource.interactions.filterIsInstance<DragInteraction.Start>()
+  override val scrolling: Boolean get() = list.isScrollInProgress
   override suspend fun moveBy(px: Float) { list.scrollBy(px) }
   override fun toTop() = list.requestScrollToItem(0)
 }
@@ -95,7 +92,8 @@ internal fun FollowQueueMessage(room: QueueMessageRoom, list: QueueListPlace, ke
     room.follow(list)
     onDispose { room.leave() }
   }
-  LaunchedEffect(room, list) { list.drags.collect { room.scrolled() } }
+  // Only where a scroll begins. The list's own move for the message counts for nothing, as the message is up then.
+  LaunchedEffect(room, list) { snapshotFlow { list.scrolling }.collect { if (it) room.scrolled() } }
   if (!keepNext) return
   LaunchedEffect(room, list) {
     var height = 0
