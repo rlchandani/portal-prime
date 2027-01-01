@@ -122,6 +122,7 @@ internal class HearthpaneAnnounce(
     val silent = noAnswerRows.map { it.roomName }
     val shown = shownRows.map { it.roomName }
     val quiet = shownRows.filter { it.status == DinnerStatus.QUIET }.map { it.roomName }
+    val unheard = shownRows.filter { it.status == DinnerStatus.SHOWN }.map { it.roomName }
     val parts = buildList {
       if (shown.isNotEmpty()) {
         if (silent.isEmpty() && open.isEmpty() && off.isEmpty()) {
@@ -139,6 +140,7 @@ internal class HearthpaneAnnounce(
         add("${if (isEmpty()) "Sent, but " else ""}I can't tell yet whether ${theRooms(open)} got it.")
       }
       if (quiet.isNotEmpty()) add("Quiet hours in ${quiet.joinToString(", ")}: the card shows there without sound.")
+      if (unheard.isNotEmpty()) add("Shown without sound in ${theRooms(unheard)}.")
       if (off.isNotEmpty()) add("${off.joinToString(", ")} turned announcements off, so it won't show there.")
     }
     val allOff = rows.isNotEmpty() && off.size == rows.size

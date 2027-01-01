@@ -49,7 +49,7 @@ internal object DinnerCopy {
     return when {
       send.pending -> "Pinging $names…"
       bad.isNotEmpty() -> "Couldn’t reach ${bad.joinToString(" or ") { it.roomName }}"
-      send.rows.any { it.status == DinnerStatus.QUIET } -> "Pinged $names, shown quietly"
+      send.rows.any { it.status == DinnerStatus.QUIET || it.status == DinnerStatus.SHOWN } -> "Pinged $names, shown quietly"
       else -> "Pinged $names"
     }
   }
