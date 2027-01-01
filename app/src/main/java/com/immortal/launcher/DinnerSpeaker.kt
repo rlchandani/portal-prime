@@ -53,10 +53,18 @@ internal object DinnerSpeaker {
     if (loud) boostVolume(app, holdMs + RESTORE_MARGIN_MS)
     val chimeVolume = if (loud) 1f else null
     runCatching { ChimePlayer.playPing(app, repeats = 1, volumeOverride = chimeVolume) }.onFailure { Log.w(TAG, "chime failed", it) }
-    if (speak) main.postDelayed({
-      runCatching { if (loud) ChimePlayer.announceOnAlarmStream(app, text) else ChimePlayer.announce(app, text) }
-          .onFailure { Log.w(TAG, "speech failed", it) }
-    }, SPEAK_AFTER_CHIME_MS)
+    AnnouncementHush({ delayMs, block -> main.postDelayed(block, delayMs) }, { CallNow.here(app) }, ::giveBackNow)
+        .begin(SPEAK_AFTER_CHIME_MS, holdMs + RESTORE_MARGIN_MS, if (speak) ({ voice(app, text, loud) }) else null)
+  }
+
+  private fun voice(app: Context, text: String, loud: Boolean): () -> Unit =
+      runCatching { ChimePlayer.announceStoppable(app, text, alarmStream = loud) }
+          .onFailure { Log.w(TAG, "speech failed", it) }.getOrDefault({})
+
+  /** A call began: the level and the audio focus don't wait for the end of the announcement. */
+  private fun giveBackNow() {
+    pendingRestore?.let { main.removeCallbacks(it); it.run() }
+    pendingRelease?.let { main.removeCallbacks(it); it.run() }
   }
 
   /** Main thread. One chime at the room's chime volume. No audio focus: taking it could put another app's call on hold. */
