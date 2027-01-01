@@ -26,26 +26,44 @@ internal class PortalAmbientExitSession(
         pendingRequest = Request(ticket, nowMs + windowMs)
     }
 
-    /** Null (including a disappearing window's exception) leaves the click budget untouched. */
+    /** Whether the request of this [ticket] may still act. */
     @Synchronized
+    fun current(ticket: Long, nowMs: Long): Boolean =
+        pendingRequest?.let { it.ticket == ticket && nowMs < it.untilMs } == true
+
+    /**
+     * Null (including a disappearing window's exception) leaves the click budget untouched. [tryDismiss] may wait for
+     * another app for seconds, so it runs without the lock: the main thread must not wait here for it.
+     */
     fun attempt(
         currentTicket: Long,
         portalHomeHandoff: Boolean,
         nowMs: Long,
         tryDismiss: () -> Boolean?,
     ): Boolean {
-        val request = pendingRequest ?: return false
+        val request = begin(currentTicket, portalHomeHandoff, nowMs) ?: return false
+        val result = runCatching { tryDismiss() }.getOrNull()
+        finish(request, result)
+        return result == true
+    }
+
+    @Synchronized
+    private fun begin(currentTicket: Long, portalHomeHandoff: Boolean, nowMs: Long): Request? {
+        val request = pendingRequest ?: return null
         if (request.ticket != currentTicket || !portalHomeHandoff || nowMs >= request.untilMs) {
             pendingRequest = null
-            return false
+            return null
         }
-        // JVM monitors are reentrant; a callback must not dismiss this same request twice.
-        if (request.inFlight) return false
+        // A callback or another thread must not dismiss this same request twice.
+        if (request.inFlight) return null
         request.inFlight = true
-        val result = runCatching { tryDismiss() }.getOrNull()
-        request.inFlight = false
+        return request
+    }
 
-        // A callback can start a new request, even with the same ticket. Only finish our owner.
+    @Synchronized
+    private fun finish(request: Request, result: Boolean?) {
+        request.inFlight = false
+        // A new request may have come meanwhile, even with the same ticket. Only finish our owner.
         if (pendingRequest === request) {
             when (result) {
                 true -> pendingRequest = null
@@ -56,6 +74,5 @@ internal class PortalAmbientExitSession(
                 null -> Unit
             }
         }
-        return result == true
     }
 }

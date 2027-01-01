@@ -167,6 +167,31 @@ class PortalAmbientExitSessionTest {
         assertTrue(session.attempt(8, true, 102) { true })
     }
 
+    /** The question may hang for seconds in another app; the main thread asks and requests meanwhile. */
+    @Test fun aHangingAttemptHoldsUpNobody() {
+        val session = PortalAmbientExitSession()
+        session.request(7, 100)
+        val asked = java.util.concurrent.CountDownLatch(1)
+        val answered = java.util.concurrent.CountDownLatch(1)
+        val hanging = kotlin.concurrent.thread {
+            session.attempt(7, true, 101) { asked.countDown(); answered.await(); true }
+        }
+        assertTrue(asked.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        val main = kotlin.concurrent.thread {
+            assertTrue(session.pending)
+            session.request(8, 102)
+        }
+        main.join(2_000)
+        val free = !main.isAlive
+        answered.countDown()
+        hanging.join()
+        main.join()
+        assertTrue("it waited for the other app", free)
+        assertTrue("the old answer ends only the old request", session.current(8, 103))
+        assertFalse(session.current(7, 103))
+        assertFalse(session.current(8, 3_102))
+    }
+
     @Test fun recursiveAttemptCannotDismissSameRequestTwice() {
         val session = PortalAmbientExitSession()
         session.request(7, 100)

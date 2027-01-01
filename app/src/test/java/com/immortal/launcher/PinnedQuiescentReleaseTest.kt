@@ -141,6 +141,70 @@ class PinnedQuiescentReleaseTest {
     f.assertObservations(2)
   }
 
+  private fun available() = QuickBar.pinControlStatus().getBoolean("available")
+
+  /** The app in front hangs: Android would wait for it for 5 s. */
+  @Test fun aWindowChangeNeverAsksTheAppInFrontOnTheMainThread() = withHost { f ->
+    f.atOnce = false
+    f.host.windowsChanged()
+    QuickBar.setBarVisible(true)
+    f.host.release()
+    f.host.nativeDreamDetached()
+    f.assertObservations(0)
+    assertEquals("however many changes, one question", 1, f.questions.size)
+    f.questions.removeFirst().run()
+    f.assertObservations(1)
+    f.answers.removeFirst().run()
+    assertTrue(available())
+    assertTrue("asked after the last change, so once is enough", f.questions.isEmpty())
+  }
+
+  @Test fun anAnswerFromBeforeTheNewestChangeDecidesNothing() = withHost { f ->
+    f.atOnce = false
+    f.host.windowsChanged()
+    f.questions.removeFirst().run()
+    f.foregroundPackage = "com.immortal.launcher"
+    repeat(3) { f.host.windowsChanged() }
+    assertTrue("nothing waits behind the one that is out", f.questions.isEmpty())
+    f.answers.removeFirst().run()
+    assertFalse("the app that was in front before", available())
+    f.questions.removeFirst().run()
+    f.answers.removeFirst().run()
+    assertFalse(available())
+    assertTrue(f.questions.isEmpty())
+    f.assertObservations(2)
+  }
+
+  @Test fun anAnswerFromBeforeThePinDoesNotEndIt() = withHost { f ->
+    f.atOnce = false
+    f.foregroundPackage = "com.synthetic.before"
+    f.host.windowsChanged()
+    f.questions.removeFirst().run()
+    f.foregroundPackage = "com.synthetic.foreground"
+    assertTrue(f.policy.pin(PinnedWindowIdentity(f.foregroundPackage, 41)))
+    f.answers.removeFirst().run()
+    assertTrue(f.host.pinned)
+    f.questions.removeFirst().run()
+    f.answers.removeFirst().run()
+    assertTrue(f.host.pinned)
+    assertTrue(QuickBar.pinControlStatus().getBoolean("selected"))
+  }
+
+  @Test fun unpinningShowsAtOnceAndAClosedHostTakesNoAnswer() = withHost { f ->
+    assertTrue(f.policy.pin(PinnedWindowIdentity(f.foregroundPackage, 41)))
+    f.host.windowsChanged()
+    assertTrue(QuickBar.pinControlStatus().getBoolean("selected"))
+    f.atOnce = false
+    f.host.release()
+    assertFalse(QuickBar.pinControlStatus().getBoolean("selected"))
+    f.questions.removeFirst().run()
+    f.host.close()
+    QuickBar.setPinState(false, false, false)
+    f.answers.removeFirst().run()
+    assertFalse(available())
+    assertTrue(f.questions.isEmpty())
+  }
+
   @Test fun livePinReleaseStillObservesAfterClearingTheSession() = withHost { f ->
     assertTrue(f.policy.pin(PinnedWindowIdentity(f.foregroundPackage, 41)))
     QuickBar.setPinState(false, true, false)
@@ -427,6 +491,10 @@ class PinnedQuiescentReleaseTest {
     val scheduled = linkedMapOf<Runnable, Long>()
     var foregroundPackage = "com.synthetic.foreground"
     var removalFails = false
+    /** Empty while [atOnce]; otherwise a test runs the questions and their answers itself. */
+    val questions = ArrayDeque<Runnable>()
+    val answers = ArrayDeque<Runnable>()
+    var atOnce = true
     private val attached = linkedMapOf<View, Boolean>()
     val host: PinnedAppFrameHost
     val handler: Handler
@@ -434,6 +502,8 @@ class PinnedQuiescentReleaseTest {
     val retirement: PinnedSurfaceRetirement<View>
 
     init {
+      ForeignWindows.worker = java.util.concurrent.Executor { if (atOnce) it.run() else questions += it }
+      ForeignWindows.answer = java.util.concurrent.Executor { if (atOnce) it.run() else answers += it }
       `when`(service.getSystemService(Context.WINDOW_SERVICE)).thenReturn(wm)
       `when`(service.packageName).thenReturn("com.immortal.launcher")
       val packages = Mockito.mock(PackageManager::class.java)
@@ -614,6 +684,8 @@ class PinnedQuiescentReleaseTest {
 
   private fun withHost(block: (Fixture) -> Unit) {
     val mainLooper = Mockito.mock(Looper::class.java)
+    val worker = ForeignWindows.worker
+    val answer = ForeignWindows.answer
     Mockito.mockStatic(Looper::class.java).use { loopers ->
       loopers.`when`<Looper> { Looper.getMainLooper() }.thenReturn(mainLooper)
       loopers.`when`<Looper> { Looper.myLooper() }.thenReturn(mainLooper)
@@ -654,7 +726,11 @@ class PinnedQuiescentReleaseTest {
                 block(f)
               }
             } finally {
-              try { fixture?.close() } finally { globals.restore() }
+              try { fixture?.close() } finally {
+                globals.restore()
+                ForeignWindows.worker = worker
+                ForeignWindows.answer = answer
+              }
             }
           }
         }

@@ -61,6 +61,7 @@ object RemoteInput {
   private val portalAmbientExit = PortalAmbientExitSession()
   private val portalAmbientHandler by lazy { Handler(Looper.getMainLooper()) }
   private val portalAmbientCallbackToken = Any()
+  private val portalAmbientLook = OneLook(::lookAtPortalHome)
 
   /** Meta's stopped DreamService can leave its retained Home view in ambient mode. */
   internal fun preparePortalHomeDismissal() {
@@ -79,17 +80,24 @@ object RemoteInput {
 
   /** Only an explicit, current Calls handoff may act on Meta's known ambient surface. */
   internal fun portalHomeWindowChanged() {
-    if (!portalAmbientExit.pending) return
-    portalAmbientExit.attempt(
-        DreamPolicy.currentBridgeTicket(),
-        DreamPolicy.inStockHandoff && DreamPolicy.portalHomeHandoff,
-        SystemClock.uptimeMillis(),
-        ::clickPortalAmbientSurface,
-    )
-    if (!portalAmbientExit.pending) portalAmbientHandler.removeCallbacksAndMessages(portalAmbientCallbackToken)
+    if (portalAmbientExit.pending) portalAmbientLook.ask()
   }
 
-  private fun clickPortalAmbientSurface(): Boolean? {
+  private fun toPortalHome(): Boolean = DreamPolicy.inStockHandoff && DreamPolicy.portalHomeHandoff
+
+  private fun lookAtPortalHome() {
+    val ticket = DreamPolicy.currentBridgeTicket()
+    portalAmbientExit.attempt(ticket, toPortalHome(), SystemClock.uptimeMillis()) {
+      clickPortalAmbientSurface { // asked again right before the click: the answers may have taken seconds
+        portalAmbientExit.current(ticket, SystemClock.uptimeMillis()) && DreamPolicy.isCurrentBridge(ticket) && toPortalHome()
+      }
+    }
+    ForeignWindows.answer.execute { // on the main thread, where a new request posts its own
+      if (!portalAmbientExit.pending) portalAmbientHandler.removeCallbacksAndMessages(portalAmbientCallbackToken)
+    }
+  }
+
+  private fun clickPortalAmbientSurface(wanted: () -> Boolean): Boolean? {
     val svc = service ?: return null
     val root = runCatching { svc.rootInActiveWindow }.getOrNull() ?: return null
     try {
@@ -100,7 +108,7 @@ object RemoteInput {
         try {
           for (node in nodes) {
             if (!node.isVisibleToUser || !node.isClickable || !node.isEnabled) continue
-            if (service !== svc) return null
+            if (service !== svc || !wanted()) return null
             val clicked = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
             if (clicked) Log.i(TAG, "Requested Meta ambient Home dismissal")
             return clicked

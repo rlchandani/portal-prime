@@ -36,7 +36,10 @@ import android.view.accessibility.AccessibilityNodeInfo
 class InstallConfirmService : AccessibilityService() {
   private val main = Handler(Looper.getMainLooper())
   private val gate = InstallConfirmGate(SystemClock::elapsedRealtime)
-  private val recheck = Runnable { evaluate() }
+  /** Its state below belongs to this look alone: the installer, or an app beside it, may take seconds to answer. */
+  private val look = OneLook(::evaluate)
+  private val recheck = Runnable { look.ask() }
+  @Volatile private var destroyed = false
   private var lastLogged: ConfirmDecision? = null
   private var taps = 0
 
@@ -48,12 +51,13 @@ class InstallConfirmService : AccessibilityService() {
     if (!InstallAutoConfirm.isArmed()) return
     val pkg = event?.packageName?.toString() ?: return
     if (pkg !in INSTALLER_PKGS) return
-    evaluate()
+    look.ask()
   }
 
   override fun onInterrupt() {}
 
   override fun onDestroy() {
+    destroyed = true
     main.removeCallbacks(recheck)
     super.onDestroy()
   }
@@ -72,7 +76,7 @@ class InstallConfirmService : AccessibilityService() {
       Log.i(TAG, "installer dialog not tapped yet: $decision")
     }
     lastLogged = decision
-    main.postDelayed(recheck, if (decision == ConfirmDecision.NO_DIALOG) IDLE_RECHECK_MS else RECHECK_MS)
+    if (!destroyed) main.postDelayed(recheck, if (decision == ConfirmDecision.NO_DIALOG) IDLE_RECHECK_MS else RECHECK_MS)
   }
 
   private fun tryConfirm(): ConfirmDecision {
@@ -87,7 +91,7 @@ class InstallConfirmService : AccessibilityService() {
         windowFocused = root.window?.isFocused ?: true,
     )
     val decision = gate.decide(true, snapshot)
-    if (decision == ConfirmDecision.TAP && button != null) {
+    if (decision == ConfirmDecision.TAP && button != null && InstallAutoConfirm.isArmed()) {
       taps++
       if (button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
         InstallAutoConfirm.recordTap()
