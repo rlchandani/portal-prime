@@ -161,11 +161,12 @@ internal object PhotoListRefresh {
       return PhotoFrameDeck.EnginePool(urls, dims)
     }
     val replaces = fresh.replaces(deck.day)
-    val turn = today?.takeIf { fresh.day == null && deck.day != null && deck.day != it && photos.size > cap }
+    // Of a library bigger than the frame takes, [fresh] is already the day's part.
+    val turn = today?.let { fresh.day ?: it }?.takeIf { deck.day != it && photos.size > cap }
         ?.let { day -> PhotoTurns.inTurn(photos.entries.toList(), cap, day) { it.value.path }.mapTo(HashSet()) { it.key } }
     val removed = if (turn != null) deck.pool.filterNot { it in turn }
         else if (replaces) deck.pool.filterNot { it in photos } else emptyList()
-    val front = pick(photos.filterKeys { it !in deck.known }, cap)
+    val front = pick(photos.filterKeys { it !in deck.known && (fresh.day == null || turn == null || it in turn) }, cap)
     val taken = deck.pool.toHashSet().apply { addAll(front.urls) }
     val survivors = deck.pool.size - removed.size
     val back = pick(photos.filterKeys { it !in taken && it !in junk && (turn == null || it in turn) }, cap - survivors - front.urls.size)

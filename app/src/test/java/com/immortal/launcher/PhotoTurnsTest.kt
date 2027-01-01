@@ -54,13 +54,54 @@ class PhotoTurnsTest {
     }
   }
 
-  @Test fun tomorrowBringsOthersAndAMonthNearlyAll() {
+  @Test fun tomorrowBringsOthersAndARoundBringsAll() {
     val photos = library(5000)
-    val kept = chosen(photos).toSet().intersect(chosen(photos, today + 1).toSet()).size
-    assertTrue("$kept of 2000 stayed", kept in 600..1000)
-    val seen = HashSet<String>()
-    for (day in today until today + 30) seen += chosen(photos, day)
-    assertTrue("${seen.size} of 5000", seen.size > 4950)
+    for (day in today until today + 5) {
+      val kept = chosen(photos, day).toSet().intersect(chosen(photos, day + 1).toSet()).size
+      assertTrue("$kept of 2000 stayed", kept <= 501)
+    }
+    assertEquals(photos.toSet(), (today until today + 5).flatMap { chosen(photos, it) }.toSet())
+  }
+
+  /** What a web style holds on [day], from a walk of the whole library. */
+  private fun webStyle(photos: List<String>, day: Long): List<String> =
+      PhotoTurns.inTurn(chosen(photos, day), PhotoFrameDeck.ENGINE_MAX_PHOTOS, day) { it }
+
+  private fun neverShown(photos: List<String>, days: Iterable<Long>, of: (List<String>, Long) -> List<String>): Int =
+      (photos.toSet() - days.flatMap { of(photos, it) }.toSet()).size
+
+  @Test fun everyOneOfTwentyThousandGetsItsTurn() {
+    val photos = library(PhotoTurns.WALK_LIMIT)
+    assertEquals("the frame, in 13 days", 0, neverShown(photos, today until today + 13, ::chosen))
+    assertEquals("a web style, in 143", 0, neverShown(photos, today until today + 143, ::webStyle))
+  }
+
+  @Test fun noWeekdayHasPhotosOfItsOwn() {
+    for (size in listOf(301, 600, 1500, 1801, 1999, 2000)) for (step in listOf(2, 7, 14)) {
+      val photos = library(size)
+      assertEquals("$size photos, every $step days", 0, neverShown(photos, List(11) { today + it * step }, ::webStyle))
+    }
+    for (size in listOf(2001, 9000, 14_000)) for (step in listOf(2, 7)) {
+      val photos = library(size)
+      assertEquals("$size photos, every $step days", 0, neverShown(photos, List(13) { today + it * step }, ::chosen))
+    }
+    val saturdays = neverShown(library(6000), List(5 * 11) { today + it * 7L }, ::webStyle)
+    assertEquals("a big library on Saturdays only", 0, saturdays)
+  }
+
+  @Test fun aRunningWebStyleHoldsTheDaysPartOfABigLibrary() {
+    val photos = library(6000)
+    fun listing(day: Long) = PhotoListing(chosen(photos, day).map { MediaItem(it, false) }, day = day, limit = 2000)
+    // A start shows the first photos it finds, until the whole library is read.
+    val first = photos.take(2000)
+    var deck = PhotoListRefresh.EngineDeck(first.take(300), first.toSet())
+    for (day in today until today + 12) repeat(2) {
+      val u = PhotoListRefresh.engineUpdate(deck, listing(day), url = { it.path }, today = day,
+          select = { items -> PhotoFrameDeck.EnginePool(items.map { it.path }, HashMap()) })!!
+      deck = u.deck(u.front.urls + deck.pool.filterNot { it in u.removed } + u.back.urls)
+      assertEquals("day $day", webStyle(photos, day).toSet(), deck.pool.toSet())
+      assertEquals(300, deck.pool.size)
+    }
   }
 
   @Test fun pagesGoRoundOneADay() {
