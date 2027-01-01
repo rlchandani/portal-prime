@@ -7,28 +7,29 @@
 package com.immortal.launcher
 
 import android.os.SystemClock
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -46,16 +47,22 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 internal fun MusicV3QueuePane(queue: YtQueue, onMove: (() -> Unit)?, onOpenLibrary: () -> Unit) {
   val context = LocalContext.current
   val undo by produceState(false, context) { value = withContext(Dispatchers.IO) { QueueUndoConfig.load(context).enabled } }
+  val room = remember { QueueMessageRoom() }
   // Under the list, not over it: "Removed" must not cover a song.
   Column(if (undo) Modifier.fillMaxSize() else Modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-    Box(if (undo) Modifier.weight(1f) else Modifier) { QueueList(queue, undo, onMove, onOpenLibrary) }
-    if (undo) RemovedToast(Modifier.padding(top = 12.dp, bottom = 16.dp))
+    Box(if (undo) Modifier.weight(1f) else Modifier) { QueueList(queue, undo, room, onMove, onOpenLibrary) }
+    if (undo) {
+      val kept = with(LocalDensity.current) { room.kept.toDp() }
+      Box(Modifier.heightIn(min = kept).onSizeChanged { room.sized(it.height) }) {
+        RemovedToast(room, Modifier.padding(top = 12.dp, bottom = 16.dp))
+      }
+    }
   }
 }
 
 /** "Removed · Undo" for the entry removed last, for as long as it is on offer. */
 @Composable
-private fun RemovedToast(modifier: Modifier) {
+private fun RemovedToast(room: QueueMessageRoom, modifier: Modifier) {
   // Only what was removed: the engine's state changes with every tick of the player.
   val offers = remember { YouTubeMusicEngine.state.map { it.removed }.distinctUntilChanged() }
   val offer by offers.collectAsState(YouTubeMusicEngine.state.value.removed)
@@ -66,11 +73,18 @@ private fun RemovedToast(modifier: Modifier) {
   }
   // Up next was left and opened again after the time was over.
   if (removed.leftMs(SystemClock.elapsedRealtime()) <= 0L) return
-  MusicStageToast("Removed", modifier, action = "Undo" to { YouTubeMusicEngine.undoRemove(removed.entry.id) })
+  DisposableEffect(room, removed) {
+    room.messageUp()
+    onDispose { room.messageGone() }
+  }
+  MusicStageToast("Removed", modifier, action = "Undo" to {
+    room.undone()
+    YouTubeMusicEngine.undoRemove(removed.entry.id)
+  })
 }
 
 @Composable
-private fun QueueList(queue: YtQueue, undo: Boolean, onMove: (() -> Unit)?, onOpenLibrary: () -> Unit) {
+private fun QueueList(queue: YtQueue, undo: Boolean, room: QueueMessageRoom, onMove: (() -> Unit)?, onOpenLibrary: () -> Unit) {
   if (queue.isEmpty) {
     Column {
       MusicStageHeading("Up next", Modifier.padding(top = 12.dp))
@@ -89,7 +103,11 @@ private fun QueueList(queue: YtQueue, undo: Boolean, onMove: (() -> Unit)?, onOp
     if (fromIndex > live.currentIndex && toIndex > live.currentIndex) YouTubeMusicEngine.move(fromIndex, toIndex)
   }
   val layout = currentLayoutClass()
-  if (undo && layout.compact && !layout.compactPortrait) KeepNextSongInSight(listState)
+  if (undo) {
+    // Sideways on the small Portal the message would hide the only song after the current one.
+    FollowQueueMessage(room, remember(listState) { LazyQueueListPlace(listState) },
+        keepNext = layout.compact && !layout.compactPortrait)
+  }
   val beside = MusicQueueRoom.besideJarvis(layout).dp
   LazyColumn(Modifier.fillMaxSize().padding(end = beside), state = listState) {
     nowPlayingItems(view, onMove)
@@ -108,29 +126,6 @@ private fun QueueList(queue: YtQueue, undo: Boolean, onMove: (() -> Unit)?, onOp
       }
     }
     item(key = "bottom", contentType = MusicV3RowKeys.NOTE) { Spacer(Modifier.height(40.dp)) }
-  }
-}
-
-/** Sideways on the small Portal: "Removed" makes the list lower, which would hide the only song after the current one. */
-@Composable
-private fun KeepNextSongInSight(list: LazyListState) {
-  LaunchedEffect(list) {
-    var height = 0
-    var moved = 0f
-    var place = 0 to 0
-    snapshotFlow { list.layoutInfo.viewportSize.height }.collect { now ->
-      val here = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
-      val by = MusicQueueRoom.moveForMessage(height, now, atTop = here == 0 to 0)
-      if (by > 0) {
-        moved = list.scrollBy(by.toFloat())
-        place = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
-      } else if (now > height && moved > 0f) {
-        // The message is gone: back to the top, unless somebody has scrolled meanwhile.
-        if (here == place) list.scrollBy(-moved)
-        moved = 0f
-      }
-      height = now
-    }
   }
 }
 

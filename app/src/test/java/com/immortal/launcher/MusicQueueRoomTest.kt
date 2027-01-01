@@ -37,6 +37,23 @@ class MusicQueueRoomTest {
     assertEquals("not in sight", 0, MusicQueueRoom.moveForMessage(before = 352, now = 0, atTop = true))
   }
 
+  /** What these do is in [MusicQueueMessageRoomTest]; here, that the page uses them. */
+  @Test fun thePageKeepsTheMessagesSpaceAndItsListFollows() {
+    fun body(name: String) = pane().substringAfter("fun $name(").substringBefore("\n}\n")
+    val page = body("MusicV3QueuePane")
+    assertTrue("{ room.kept.toDp() }" in page)
+    assertTrue("heightIn(min = kept).onSizeChanged { room.sized(it.height) }" in page)
+    val list = body("QueueList")
+    assertTrue(list.substringAfter("  if (undo) {\n").substringBefore("\n  }\n").let {
+      "FollowQueueMessage(room, remember(listState) { LazyQueueListPlace(listState) }," in it &&
+          "keepNext = layout.compact && !layout.compactPortrait" in it
+    })
+    val toast = body("RemovedToast")
+    assertTrue("room.messageUp()" in toast && "onDispose { room.messageGone() }" in toast)
+    assertTrue("the list's place is read before the song is back",
+        toast.indexOf("room.undone()") in 0 until toast.indexOf("YouTubeMusicEngine.undoRemove("))
+  }
+
   private fun pane(): String {
     val path = "src/main/java/com/immortal/launcher/MusicV3QueuePane.kt"
     return listOf(File(path), File("app/$path")).first { it.isFile }.readText()
