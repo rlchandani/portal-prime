@@ -226,44 +226,32 @@ object CalendarFeed {
     return PreparedDocument(events, zone, locale)
   }
 
-  private fun eventBodies(lines: List<String>): List<List<String>> {
-    val bodies = ArrayList<List<String>>()
+  /**
+   * What each event says itself. An e-mail alarm inside it has a SUMMARY of its own ("Alarm notification"), which would
+   * replace the event's name and with it the mark that keeps a private event's place hidden.
+   */
+  private fun eventBodies(lines: List<String>): List<CalendarParts.Own> {
+    val bodies = ArrayList<CalendarParts.Own>()
     var i = 0
     while (i < lines.size) {
       if (lines[i].trim().equals("BEGIN:VEVENT", ignoreCase = true)) {
         var end = i + 1
         while (end < lines.size && !lines[end].trim().equals("END:VEVENT", ignoreCase = true)) end++
-        bodies += ownLines(lines.subList(i + 1, minOf(end, lines.size)))
+        bodies += CalendarParts.own(lines.subList(i + 1, minOf(end, lines.size)))
         i = end + 1
       } else i++
     }
     return bodies
   }
 
-  /**
-   * What the event says itself. An e-mail alarm inside it has a SUMMARY of its own ("Alarm notification"), which would
-   * replace the event's name and with it the mark that keeps a private event's place hidden.
-   */
-  private fun ownLines(body: List<String>): List<String> {
-    if (body.none { it.startsWith("BEGIN:", ignoreCase = true) }) return body
-    var depth = 0
-    return body.filter { line ->
-      when {
-        line.startsWith("BEGIN:", ignoreCase = true) -> { depth++; false }
-        line.startsWith("END:", ignoreCase = true) -> { depth = maxOf(0, depth - 1); false }
-        else -> depth == 0
-      }
-    }
-  }
-
   /** All of [bodies], or as many as the limit allows: repeating events and those nearest to now, in feed order. */
-  private fun nearest(bodies: List<List<String>>, nowMillis: Long, work: CalendarWork): List<List<String>> {
+  private fun nearest(bodies: List<CalendarParts.Own>, nowMillis: Long, work: CalendarWork): List<CalendarParts.Own> {
     val limit = CalendarWork.Kind.EVENTS.limit
     if (bodies.size <= limit) return bodies
     work.leftOut(CalendarWork.Kind.EVENTS, bodies.size - limit)
     val today = Math.floorDiv(nowMillis, 86_400_000L)
     val distance = LongArray(bodies.size) { index ->
-      val body = bodies[index]
+      val body = bodies[index].lines
       if (body.any { it.startsWith("RRULE", ignoreCase = true) }) return@LongArray 0L
       val day = body.firstOrNull { it.startsWith("DTSTART", ignoreCase = true) }?.substringAfterLast(':')?.trim()?.take(8)
       runCatching { LocalDate.parse(day, DateTimeFormatter.BASIC_ISO_DATE).toEpochDay() }.getOrNull()?.let { Math.abs(it - today) } ?: Long.MAX_VALUE
@@ -289,7 +277,8 @@ object CalendarFeed {
         if (allDay) emptySet() else values.mapNotNullTo(HashSet(), CalendarExceptions::bareDay))
   }
 
-  private fun prepareEvent(body: List<String>, reader: DocumentReader): PreparedEvent? {
+  private fun prepareEvent(own: CalendarParts.Own, reader: DocumentReader): PreparedEvent? {
+    val body = own.lines
     val zone = reader.zone
     val locale = reader.locale
     val zones = reader.zones
@@ -321,11 +310,14 @@ object CalendarFeed {
       }
     }
     val s = start ?: return null
-    val own = reader.excluded(excluded, startAllDay)
+    val leftOut = reader.excluded(excluded, startAllDay)
     // Only a series can have instances replaced.
     val replaced = if (rrule.isNullOrBlank()) null
         else CalendarExceptions.identity(body)?.takeIf { !it.isException }?.let { reader.replacedOf(it.uid, startAllDay) }
     val e = end
+    // In doubt it is private: every surface then hides the title and the place as the household asked for.
+    if (own.unsure && !WhosThereContent.isPrivate(title, names = null))
+        title = if (title.isBlank()) WhosThereContent.PRIVATE_LABEL else "${WhosThereContent.PRIVATE_LABEL}: $title"
     if (title.isBlank()) title = "(busy)"
     val lasts = length.takeIf { e == null }
     val duration = if (e != null) e - s else lasts?.millis ?: 0L
@@ -335,7 +327,7 @@ object CalendarFeed {
           ((e + zone.getOffset(e).toLong() - s - zone.getOffset(s).toLong()) /
               (24L * 60 * 60 * 1000)).toInt()
     } else null
-    return PreparedEvent(s, startZone, duration, allDayDays, title, startAllDay, location, rrule, own.instants, own.days, replaced, startRules,
+    return PreparedEvent(s, startZone, duration, allDayDays, title, startAllDay, location, rrule, leftOut.instants, leftOut.days, replaced, startRules,
         days = if (startAllDay) 0 else lasts?.days ?: 0)
   }
 

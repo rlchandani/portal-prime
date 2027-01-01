@@ -51,4 +51,51 @@ class CalendarNestedPartsTest {
     assertEquals("the event goes on after it", plain.copy(title = "Doctor"),
         only(feed("Dentist", *nested, after = listOf("SUMMARY:Doctor"))))
   }
+
+  private val secret = arrayOf("LOCATION:12 Example Street", "SUMMARY:Private: gift")
+
+  /** An event of these lines only, in the order given. */
+  private fun event(vararg lines: String) = only((listOf("BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:made-up@example.test",
+      "DTSTART:20261117T090000Z", "DTEND:20261117T100000Z") + lines + listOf("END:VEVENT", "END:VCALENDAR")).joinToString("\r\n"))
+
+  private fun assertHidden(why: String, event: CalendarFeed.Event) {
+    val shown = WhosThereContent.forShared(event)
+    assertEquals(why, "Private", shown.title)
+    assertNull("$why: the place", shown.location)
+  }
+
+  @Test fun aBadlyFoldedDescriptionOpensNothing() {
+    for (line in listOf("Begin: 7 PM", "BEGIN:7 PM at the door", "begin:", "Begin:now!")) {
+      val event = event("DESCRIPTION:The evening", line, *secret)
+      assertEquals(line, "Private: gift", event.title)
+      assertHidden(line, event)
+    }
+    assertEquals("Dentist", event("DESCRIPTION:Hours", "End: 8 PM", "SUMMARY:Dentist").title)
+  }
+
+  @Test fun anAlarmThatNeverEndsLeavesTheEventPrivate() {
+    val alarm = arrayOf("BEGIN:VALARM", "ACTION:EMAIL", "SUMMARY:Alarm notification")
+    assertHidden("its name comes after", event("LOCATION:12 Example Street", *alarm, "SUMMARY:Private: gift"))
+    assertHidden("its name came before", event(*secret, *alarm))
+    val open = event("LOCATION:12 Example Street", "SUMMARY:Maya: Dentist", *alarm)
+    assertHidden("nobody knows what else it said", open)
+    assertEquals("whose it is stays known", "Dentist", WhosThereContent.displayTitle(open.title, "Maya"))
+    assertHidden("a word that looks like a part", event("DESCRIPTION:x", "Begin:Lunch", *secret, *email))
+  }
+
+  @Test fun onlyTheEndOfTheSameNameClosesAPart() {
+    val inner = arrayOf("BEGIN:VALARM", "SUMMARY:Alarm notification", "END:X-PART", "SUMMARY:Still the alarm", "end:valarm ")
+    val event = event("SUMMARY:Dentist", *inner)
+    assertEquals("Dentist", event.title)
+    assertEquals("what it held goes with it", "Dentist",
+        event("SUMMARY:Dentist", "BEGIN:VALARM", "Begin:Lunch", "SUMMARY:Alarm notification", "END:VALARM").title)
+  }
+
+  @Test fun aBadlyFoldedLineDoesNotBringBackAMovedInstance() {
+    val feed = listOf("BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:weekly@example.test", "SUMMARY:Choir", "DTSTART:20261117T090000Z",
+        "DTEND:20261117T100000Z", "RRULE:FREQ=WEEKLY;COUNT=1", "END:VEVENT", "BEGIN:VEVENT", "DESCRIPTION:New time", "Begin: 7 PM",
+        "UID:weekly@example.test", "RECURRENCE-ID:20261117T090000Z", "SUMMARY:Choir", "DTSTART:20261117T190000Z",
+        "DTEND:20261117T200000Z", "END:VEVENT", "END:VCALENDAR").joinToString("\r\n")
+    assertEquals(Instant.parse("2026-11-17T19:00:00Z").toEpochMilli(), only(feed).startMillis)
+  }
 }
