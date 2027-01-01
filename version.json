@@ -1,6 +1,6 @@
 {
-  "versionCode": 415,
-  "versionName": "1.422",
+  "versionCode": 416,
+  "versionName": "1.423",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "A phone opened a little late no longer rings for a call the Portal has already given up. With \"Ring when closed\" on, a call no longer gets lost after the phone's app was restarted. The Portal can now show a paired phone that it is still the same one after its address has changed."
+  "notes": "On the household list, Undo no longer takes back something that somebody has changed in the meantime on another Portal or a phone. It then says that it stays as it is."
 }
