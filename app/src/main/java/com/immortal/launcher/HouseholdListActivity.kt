@@ -200,7 +200,8 @@ internal fun HouseholdListSheet(startInSettings: Boolean, onClose: () -> Unit) {
     } else {
       Modifier.align(Alignment.BottomCenter).padding(bottom = 48.dp)
     }
-    Box(toastPlace.onSizeChanged { messagePx = it.height }) { HouseholdSheetToast(view, toast, Modifier, overRows = onBeforePage) }
+    Box(toastPlace.onSizeChanged { messagePx = it.height }) { HouseholdSheetToast(view, toast, Modifier, overRows = onBeforePage,
+        onClearDone = { toast.clear(); place.open(ListDialog.ClearDone) }) }
     place.dialogOver(view.list)?.let { d ->
       HouseholdListDialogs(d, view, toast, place, onDismiss = place::close)
     }
@@ -316,7 +317,8 @@ private fun FirstSyncBody(view: HouseholdListView) {
 
 /** [overRows]: it lies over rows of its own colour, so it swaps text and ground like the app's other toasts ([MusicV3Toast]). */
 @Composable
-private fun HouseholdSheetToast(view: HouseholdListView, toast: HouseholdListToast, modifier: Modifier, overRows: Boolean) {
+private fun HouseholdSheetToast(view: HouseholdListView, toast: HouseholdListToast, modifier: Modifier, overRows: Boolean,
+                                onClearDone: () -> Unit) {
   val context = androidx.compose.ui.platform.LocalContext.current
   val palette = LocalApprovedPalette.current
   val current = toast.current?.takeIf { view.now - it.second < HouseholdListSyncState.NOTICE_MS }
@@ -331,19 +333,22 @@ private fun HouseholdSheetToast(view: HouseholdListView, toast: HouseholdListToa
         modifier = if (compact) Modifier.weight(1f, fill = false) else Modifier)
     current?.first?.undo?.let { undo ->
       val takeBack: () -> Unit = { context.runListCommand(toast) { c, s, now -> c.undo(s, undo, now) } }
-      if (overRows) SwappedUndo(takeBack) else ApprovedHomeTextButton("Undo", onClick = takeBack)
+      if (overRows) SwappedButton("Undo", takeBack) else ApprovedHomeTextButton("Undo", onClick = takeBack)
+    }
+    if (current?.first?.clearDone == true) {
+      if (overRows) SwappedButton("Clear done", onClearDone) else ApprovedHomeTextButton("Clear done", onClick = onClearDone)
     }
   }
 }
 
-/** "Undo" on the swapped colours, where the accent of the dark theme would be white on white. */
+/** A message's button on the swapped colours, where the accent of the dark theme would be white on white. */
 @Composable
-private fun SwappedUndo(onClick: () -> Unit) {
+private fun SwappedButton(label: String, onClick: () -> Unit) {
   val palette = LocalApprovedPalette.current
   val shape = RoundedCornerShape(26.dp)
   Box(Modifier.heightIn(min = 52.dp).clip(shape).border(1.5.dp, palette.surface.copy(alpha = 0.45f), shape)
       .tvFocusable(shape, ringColor = palette.surface, onClick = onClick).padding(horizontal = 22.dp, vertical = 10.dp),
       contentAlignment = Alignment.Center) {
-    Text("Undo", color = palette.surface, fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.Medium)
+    Text(label, color = palette.surface, fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.Medium)
   }
 }

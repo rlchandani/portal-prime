@@ -94,26 +94,21 @@ internal object ReminderStore {
 
   /**
    * Puts [saved] ([fromBackup]) in place of what is here, on disk and on screen, and returns what was here, for
-   * [putBack]. Throws when it can't be saved: then everything is as it was. One that is private now stays private.
+   * [putBack]. Throws when it can't be saved: then everything is as it was. One that is private now stays as it is now,
+   * and one version on ([BroughtBack.stillPrivate]).
    *
    * Other Portals: a restore replaces this Portal's copy only. The entries keep the versions they were saved with, so
    * what another Portal has that is newer, a deletion too, wins at the next exchange: a restore here brings nothing back
    * that was deleted there. The price: a deletion made here that the others have heard of comes back from them as well.
    * [bringBack] gives, from what is here now, what to restore instead of [saved]: see [BroughtBack].
    */
-  fun restore(context: Context, saved: ReminderState, bringBack: ((ReminderState) -> ReminderState)? = null): ReminderState =
-      replace(context, Source.RESTORE) { now -> keepPrivate(bringBack?.invoke(now) ?: saved, now) }
+  fun restore(context: Context, saved: ReminderState, bringBack: ((ReminderState) -> ReminderState)? = null): ReminderState {
+    val by = runCatching { ChoresFeature.selfId(context) }.onFailure { Log.w(TAG, "this Portal's id can't be read", it) }.getOrNull()
+    return replace(context, Source.RESTORE) { now -> BroughtBack.stillPrivate(bringBack?.invoke(now) ?: saved, now, by) }
+  }
 
   /** Undoes [restore], which returned [before]. */
   fun putBack(context: Context, before: ReminderState): ReminderState = replace(context, Source.PEER) { before }
-
-  /** One made private since the backup stays private, and its owner's: the backup must not show it to the others. */
-  private fun keepPrivate(saved: ReminderState, now: ReminderState): ReminderState =
-      ReminderState(saved.reminders.mapValues { (id, r) ->
-        val held = now.reminders[id]
-        if (held?.private == true && !r.private) r.copy(private = true, person = held.person, personName = held.personName)
-        else r
-      })
 
   private fun replace(context: Context, source: Source, next: (ReminderState) -> ReminderState): ReminderState {
     ensureLoaded(context)

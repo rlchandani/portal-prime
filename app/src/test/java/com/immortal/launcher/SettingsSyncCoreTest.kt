@@ -64,6 +64,46 @@ class SettingsSyncCoreTest {
     assertTrue("the sibling the setter rewrote is not a local edit", r.sentOf(SettingsSyncWire.CHANGED_TYPE).isEmpty())
   }
 
+  @Test fun signalsThatSayNothingNewAreShownButHardlyEverSaved() {
+    val r = SyncRig().apply { host.stored = synced(rec("theme", "dark", 1)) }.start()
+    r.signal(HI, r.digest())
+    val before = r.host.saves
+    repeat(59) { r.now += SettingsSyncCore.GOSSIP_MS; r.signal(HI, r.digest()) }
+    assertEquals("nothing but the time it was seen", before, r.host.saves)
+    assertEquals(r.now, r.status.value.peers.single().seenAt)
+    r.now += SettingsSyncCore.GOSSIP_MS; r.signal(HI, r.digest())
+    assertEquals("once an hour", before + 1, r.host.saves)
+    assertEquals(r.now, r.host.stored!!.peers.getValue(HI).seenAt)
+  }
+
+  @Test fun whateverElseChangesIsSavedAtOnce() {
+    val r = SyncRig().apply { host.stored = synced(rec("theme", "dark", 1)) }.start()
+    fun savedBy(what: String, change: () -> Unit) {
+      r.now += 1_000
+      r.signal(HI, r.digest())
+      val before = r.host.saves
+      change()
+      assertTrue(what, r.host.saves > before)
+      assertEquals(what, r.core.ledger, r.host.stored)
+    }
+    r.signal(HI, r.digest())
+    savedBy("another Portal's change") { r.changed(HI, rec("chime.volume", 55, 2)) }
+    savedBy("a change made here") { r.settings.values = r.settings.values + ("chime.volume" to 30); r.core.worker.execute { r.core.detect() } }
+    savedBy("a Portal not seen before") { r.signal(LO, r.digest()) }
+    savedBy("a Portal's new name") { r.core.handlePeer(HI, r.payload("Den", false)) }
+    savedBy("leaving and joining again") { r.core.rejoin() }
+    savedBy("and once more, with nothing different") { r.core.rejoin() }
+  }
+
+  @Test fun aClockSetBackDoesNotStopTheSaving() {
+    val r = SyncRig().apply { host.stored = synced() }.start()
+    r.signal(HI, r.digest())
+    val before = r.host.saves
+    r.now -= 500_000
+    r.signal(HI, r.digest())
+    assertEquals(before + 1, r.host.saves)
+  }
+
   @Test fun aConflictWaitsForTheChoiceAndKeepingMineVersionsItAfterTheHouseholds() {
     val r = SyncRig(mapOf("chime.volume" to 40)).start()
     assertEquals(r.payload("Family", true), r.core.handlePeer(HI, r.payload("Living", false, rec("chime.volume", 55, 3), rec("theme", "dark", 1))))

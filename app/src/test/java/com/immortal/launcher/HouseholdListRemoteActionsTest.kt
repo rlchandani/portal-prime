@@ -57,6 +57,15 @@ class HouseholdListRemoteActionsTest {
         (0 until 4).map { r.results.getJSONObject(it).getString("status") })
   }
 
+  @Test fun aFullList_isReportedAsFull() {
+    val full = HouseholdListState((1..HouseholdListOps.MAX_ITEMS).map {
+      HouseholdListOps.add(HouseholdListState(), "Thing $it", "Family Area", now - 60_000).state.items.values.single()
+    }.associateBy { it.id })
+    val r = run(body(action("a1", "add") { put("text", "Milk") }), full) as Applied
+    assertEquals("full", r.results.getJSONObject(0).getString("status"))
+    assertEquals(full, r.state)
+  }
+
   @Test fun futureTimesAreClamped_soAFastPhoneClockCannotWinForever() {
     val r = run(body(action("a1", "tick", at = now + 3_600_000) { put("id", eggs) })) as Applied
     assertEquals(now, r.state.items.getValue(eggs).done.stamp.at)

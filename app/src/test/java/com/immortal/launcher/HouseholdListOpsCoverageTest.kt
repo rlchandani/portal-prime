@@ -10,6 +10,7 @@ import com.immortal.launcher.HouseholdListOps.Outcome
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -82,10 +83,28 @@ class HouseholdListOpsCoverageTest {
   @Test fun theItemCapRefusesNewItemsButNotRevivals() {
     var s = HouseholdListState()
     repeat(HouseholdListOps.MAX_ITEMS) { s = add(s, "item $it").state }
-    assertEquals(Outcome.Invalid, add(s, "one too many").outcome)
+    assertEquals(Outcome.Full, add(s, "one too many").outcome)
     val id = s.liveByText("item 0")!!.id
     val removed = HouseholdListOps.remove(s, id, a, now + 1).state
     assertEquals(Outcome.Applied(id), add(removed, "item 0", at = now + 2).outcome)
+  }
+
+  @Test fun clearingDoneMakesRoomAtOnceUpToWhatOtherPortalsTake() {
+    var s = HouseholdListState((1..HouseholdListOps.MAX_ITEMS).map {
+      HouseholdListOps.add(HouseholdListState(), "item $it", a, now, done = true).state.items.values.single()
+    }.associateBy { it.id })
+    assertEquals(Outcome.Full, add(s, "new 0").outcome)
+    s = HouseholdListOps.clearDone(s, s.done().map { it.id }, a, now + 1).state
+    assertEquals("the others still have to hear of them", HouseholdListOps.MAX_ITEMS, s.items.size)
+    for (i in HouseholdListOps.MAX_ITEMS until HouseholdListOps.MAX_ENTRIES) {
+      val r = add(s, "new $i", at = now + 2)
+      assertTrue("$i", r.outcome is Outcome.Applied)
+      s = r.state
+    }
+    assertEquals(Outcome.Full, add(s, "one too many").outcome)
+    assertNotNull("another Portal takes it", HouseholdListCodec.decodeState(HouseholdListCodec.encodeState(s), now + 3))
+    val later = HouseholdListOps.prune(s, now + 2 + HouseholdListOps.TOMBSTONE_TTL_MS)
+    assertTrue(add(later, "one too many").outcome is Outcome.Applied)
   }
 
   @Test fun newItemsGoOnTop() {

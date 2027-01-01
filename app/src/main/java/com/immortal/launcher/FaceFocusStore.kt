@@ -16,27 +16,31 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.Face
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
+import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 /**
  * Legacy engine focal points and people weights. Detection runs on a bounded, shared worker;
  * each frame owns a cancellable handle. Initial snapshots and incoming preparations read
- * the shared cache. face_focus.json retains URL -> comma-separated metadata / ""; new face results
+ * the shared cache. face_focus.json retains photo ([FaceFocusKeys]) -> comma-separated metadata / ""; new face results
  * append the raw normalized bounds to the existing "fx,fy,weight" fields.
  */
 class FaceFocusStore(context: Context) : AutoCloseable {
   // A stalled SDK task may retain this store, but must never retain its Activity/Dream host.
-  private val cacheFile = File(context.filesDir, "face_focus.json")
+  private val cacheFile = File(context.filesDir, FILE)
   private val cache by lazy { FaceFocusCache(cacheFile) }
   private val work = FaceFocusWork()
 
@@ -62,18 +66,20 @@ class FaceFocusStore(context: Context) : AutoCloseable {
   }
 
   /**
-   * [link] gives the address to download a photo from now; its hints stay under its own URL. False when an earlier
-   * warm-up hasn't ended yet, which then goes on. With nothing left to analyse no work starts, since that would stop
-   * the analysis of another visible frame.
+   * [link] gives the address to download a photo from now; its hints stay under its own URL. The answer is false when an
+   * earlier warm-up hasn't ended yet, which then goes on. With nothing left to analyse no work starts, since that would
+   * stop the analysis of another visible frame. Whether something is left is looked up off the caller's thread, which
+   * is Main: an album has up to thousands of photos.
    */
-  fun startWarmUp(urls: List<String>, authHeaders: Map<String, String> = emptyMap(), link: (String) -> String = { it }): Boolean {
-    if (cache.isComplete(urls)) return true
+  fun startWarmUp(urls: List<String>, authHeaders: Map<String, String> = emptyMap(), link: (String) -> String = { it }): Future<Boolean> {
     val photos = urls.toList()
     val headers = authHeaders.toMap()
-    return work.start { request ->
-      runCatching { warmUp(photos, headers, request, link) }
-          .onFailure { Log.w(TAG, "face warm-up failed: ${it.javaClass.simpleName}") }
-    }
+    return checks.submit(Callable {
+      cache.isComplete(photos) || work.start { request ->
+        runCatching { warmUp(photos, headers, request, link) }
+            .onFailure { Log.w(TAG, "face warm-up failed: ${it.javaClass.simpleName}") }
+      }
+    })
   }
 
   /** Suspend new analysis and reject late results while the retained photo host is covered. */
@@ -195,6 +201,16 @@ class FaceFocusStore(context: Context) : AutoCloseable {
   }
 
   companion object {
+    /** At each start, off the main thread: a file from before [FaceFocusKeys] has whole links, and has no limit. */
+    fun tidy(filesDir: File) {
+      val file = File(filesDir, FILE)
+      if (file.isFile) FaceFocusCache(file).tidy()
+    }
+
+    private val checks by lazy {
+      Executors.newSingleThreadExecutor { task -> Thread(task, "legacy-faces-check").apply { isDaemon = true } }
+    }
+    private const val FILE = "face_focus.json"
     private const val TAG = "FaceFocusStore"
     private const val TARGET_PX = 320
     private const val DETECT_TIMEOUT_S = 10L
@@ -203,50 +219,105 @@ class FaceFocusStore(context: Context) : AutoCloseable {
   }
 }
 
+/**
+ * What a photo is called in face_focus.json. A shared album's link is signed, differs at every read and opens the
+ * photo for whoever has it: no link is ever stored, only a hash of the photo it stands for ([AlbumPhotoIdentity]), or
+ * of the link where that can't be told. A file on this Portal keeps its path.
+ */
+internal object FaceFocusKeys {
+  private const val HASH_BYTES = 16
+  private const val HEX = "0123456789abcdef"
+
+  /** Not for a whole album on Main. */
+  fun of(url: String): String {
+    if (!isLink(url)) return url
+    val photo = AlbumPhotoIdentity.of(url) ?: url
+    val hash = MessageDigest.getInstance("SHA-256").digest(photo.toByteArray(Charsets.UTF_8))
+    val key = StringBuilder("photo:")
+    for (i in 0 until HASH_BYTES) {
+      val byte = hash[i].toInt()
+      key.append(HEX[(byte shr 4) and 0xF]).append(HEX[byte and 0xF])
+    }
+    return key.toString()
+  }
+
+  private fun isLink(url: String) = url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
+}
+
 /** Shared by file: a new frame cannot hydrate or later persist an independent stale snapshot. */
 internal class FaceFocusCache(file: File) {
   private val state = states.computeIfAbsent(file.absoluteFile.normalize().path) { State(file) }
-  fun entry(url: String): String? = state.entry(url)
-  fun needsAnalysis(url: String): Boolean = state.needsAnalysis(url)
+  fun entry(url: String): String? = state.entry(FaceFocusKeys.of(url))
+  fun needsAnalysis(url: String): Boolean = state.needsAnalysis(FaceFocusKeys.of(url))
   /** Whether none of [urls] needs analysis. False while the file isn't loaded yet: this never reads it. */
   fun isComplete(urls: List<String>): Boolean = state.isComplete(urls)
-  fun record(url: String, entry: String): Boolean = state.record(url, entry)
+  fun record(url: String, entry: String): Boolean = state.record(FaceFocusKeys.of(url), entry)
   fun persist() { state.persist() }
+  /** Reads the file and writes it again if it has links or too much, and clears copies a killed process left. */
+  fun tidy() { state.tidy() }
 
   private class State(private val file: File) {
-    private val entries = ConcurrentHashMap<String, String>()
+    // A successful no-region re-pass must not erase legacy framing or repeat every warm-up.
+    // Shared for this process lifetime; decode/SDK failures remain retryable.
+    private val noRegionAttempts = HashSet<String>()
+    /** By [FaceFocusKeys], least recently used first; guarded by this. */
+    private val entries = object : LinkedHashMap<String, String>(16, .75f, true) {
+      override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>): Boolean {
+        if (size <= MAX_ENTRIES) return false
+        noRegionAttempts.remove(eldest.key)
+        return true
+      }
+    }
     @Volatile private var loaded = false
     private var version = 0L
     private var written = 0L
     private val diskLock = Any()
-    // A successful no-region re-pass must not erase legacy framing or repeat every warm-up.
-    // Shared for this process lifetime; decode/SDK failures remain retryable.
-    private val noRegionAttempts = HashSet<String>()
 
     @Synchronized private fun load() {
       if (loaded) return
+      var changed = false
       runCatching {
-        val json = JSONObject(file.readText())
-        json.keys().forEach { entries[it] = json.optString(it) }
-      }
+        // Only a file from before the limit is so large. Its results are for links that have expired.
+        if (file.length() > MAX_READ_BYTES) changed = true
+        else {
+          val json = JSONObject(file.readText())
+          json.keys().forEach { name ->
+            val key = FaceFocusKeys.of(name)
+            val value = json.optString(name)
+            val other = entries[key]
+            if (other == null || rank(value) >= rank(other)) entries[key] = value
+            if (key != name) changed = true
+          }
+          if (entries.size != json.length()) changed = true
+        }
+      }.onFailure { if (it is JSONException) changed = true } // Unreadable, but it may have links.
+      if (changed) version++
       loaded = true
     }
 
-    fun entry(url: String): String? {
+    @Synchronized fun entry(key: String): String? {
       if (!loaded) load()
-      return entries[url]
+      return entries[key]
     }
 
-    @Synchronized fun needsAnalysis(url: String): Boolean {
+    @Synchronized fun needsAnalysis(key: String): Boolean {
       if (!loaded) load()
-      return url !in noRegionAttempts && incomplete(entries[url])
+      return key !in noRegionAttempts && incomplete(entries[key])
     }
 
-    fun isComplete(urls: List<String>): Boolean = loaded && urls.none { needsAnalysis(it) }
+    fun isComplete(urls: List<String>): Boolean = loaded && urls.none { needsAnalysis(FaceFocusKeys.of(it)) }
 
-    @Synchronized fun record(url: String, entry: String): Boolean {
+    fun tidy() {
       if (!loaded) load()
-      val previous = entries[url]
+      synchronized(diskLock) {
+        file.parentFile?.listFiles { _, name -> name.startsWith("${file.name}.") && name.endsWith(".tmp") }?.forEach { it.delete() }
+      }
+      persist()
+    }
+
+    @Synchronized fun record(key: String, entry: String): Boolean {
+      if (!loaded) load()
+      val previous = entries[key]
       if (previous != null && (previous.isEmpty() || previous.split(",").size >= 3)) {
         val previousParts = previous.split(",")
         val parts = entry.split(",")
@@ -255,12 +326,12 @@ internal class FaceFocusCache(file: File) {
         // Valid regions always win. Only another valid region may upgrade/repair metadata.
         if (!repairable) return false
         if (!validFaceEntry(parts)) {
-          if (entry.isEmpty()) noRegionAttempts.add(url)
+          if (entry.isEmpty()) noRegionAttempts.add(key)
           return false // Preserve the point/weight, including against stale three-field work.
         }
       }
-      entries[url] = entry
-      noRegionAttempts.remove(url)
+      entries[key] = entry
+      noRegionAttempts.remove(key)
       version++
       return true
     }
@@ -268,7 +339,7 @@ internal class FaceFocusCache(file: File) {
     fun persist() = synchronized(diskLock) {
       val snapshot = synchronized(this) {
         if (version == written) return
-        version to HashMap(entries)
+        version to LinkedHashMap(entries)
       }
       // Encoding/writing never holds the state or frame-cancellation lock.
       runCatching {
@@ -286,7 +357,12 @@ internal class FaceFocusCache(file: File) {
   }
 
   private companion object {
+    /** More than the largest shared album; about 0.7 MB in the file. */
+    const val MAX_ENTRIES = 6_000
+    const val MAX_READ_BYTES = 8L * 1024 * 1024
     val states = ConcurrentHashMap<String, State>()
+    /** Of two results for one photo: faces with their place, a point, none. */
+    fun rank(entry: String): Int = when { entry.isEmpty() -> 0; validFaceEntry(entry.split(",")) -> 2; else -> 1 }
     fun incomplete(entry: String?): Boolean {
       if (entry == null) return true
       if (entry.isEmpty()) return false
