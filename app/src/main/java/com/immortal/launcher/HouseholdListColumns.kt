@@ -64,6 +64,7 @@ private fun ListSections(view: HouseholdListView, toast: HouseholdListToast, sin
   val done = remember(view.list) { view.list.done() }
   val showWho = rememberShowWho()
   var doneOpen by remember { mutableStateOf(true) }
+  var doneOpenings by remember { mutableIntStateOf(0) }
   val cols = if (singleColumn) 1 else 2
   val openRows = HouseholdListWindow.rowCount(open.size, cols)
   val rowsInAll = openRows + if (doneOpen) HouseholdListWindow.rowCount(done.size, cols) else 0
@@ -78,8 +79,13 @@ private fun ListSections(view: HouseholdListView, toast: HouseholdListToast, sin
       modifier = Modifier.padding(vertical = 24.dp))
   else ItemGrid(open, cols, view, showWho, toast, onOpenItem, draggable = true, scroll, rowsAbove = 0, rowsInAll)
   if (done.isEmpty()) return
-  Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-    Row(Modifier.heightIn(min = 64.dp).tvFocusableRow { doneOpen = !doneOpen }.padding(horizontal = 8.dp),
+  val firstDone = ROW * minOf(HouseholdListWindow.rowCount(done.size, cols), 2)
+  Row(Modifier.startShownWhenOpened(doneOpenings, firstDone).fillMaxWidth().padding(top = 24.dp, bottom = 12.dp),
+      verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.heightIn(min = 64.dp).tvFocusableRow {
+      if (!doneOpen) doneOpenings++
+      doneOpen = !doneOpen
+    }.padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       Text(if (doneOpen) "⌄" else "›", color = palette.secondary, fontSize = 26.sp)
       Text("Done (${done.size})", color = palette.secondary, fontSize = 24.sp, lineHeight = 30.sp, maxLines = 1)

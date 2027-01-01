@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,6 +54,7 @@ internal fun CcSecuritySensors(sections: List<CcSecSection>, canControl: Boolean
   val now by rememberCamNow(MINUTE_MS)
   var open by remember { mutableStateOf<Set<CcSecGroup>?>(null) }
   var moreOpen by remember { mutableStateOf(false) }
+  var moreOpenings by remember { mutableIntStateOf(0) }
   val expanded = open ?: CcSecuritySummary.startOpen(card)
   val day = remember { SimpleDateFormat("EEE d MMM", Locale.getDefault()) }
   val time: (Long) -> String = remember { { ccTime(it) } }
@@ -67,7 +69,10 @@ internal fun CcSecuritySensors(sections: List<CcSecSection>, canControl: Boolean
       }
     }
     if (card.more.isNotEmpty()) {
-      MoreRow(card, moreOpen) { moreOpen = !moreOpen }
+      MoreRow(card, moreOpen, Modifier.startShownWhenOpened(moreOpenings, ENTRY * minOf(card.more.size, FIRST_ENTRIES))) {
+        if (!moreOpen) moreOpenings++
+        moreOpen = !moreOpen
+      }
       if (moreOpen) card.more.forEach { sec ->
         key(sec.group) {
           SecDivider()
@@ -82,7 +87,13 @@ internal fun CcSecuritySensors(sections: List<CcSecSection>, canControl: Boolean
 @Composable
 private fun SectionRows(sec: CcSecSection, isOpen: Boolean, canControl: Boolean, now: Long, time: (Long) -> String, day: (Long) -> String,
                         onAction: (CcSecItem) -> Unit, toggle: (CcSecGroup) -> Unit) {
-  GroupRow(sec, CcSecuritySummary.line(sec, now, time, day), isOpen) { toggle(sec.group) }
+  // A group that needs attention opens by itself: only a tap counts.
+  var openings by remember { mutableIntStateOf(0) }
+  GroupRow(sec, CcSecuritySummary.line(sec, now, time, day), isOpen,
+      Modifier.startShownWhenOpened(openings, ENTRY * minOf(sec.items.size, FIRST_ENTRIES))) {
+    if (!isOpen) openings++
+    toggle(sec.group)
+  }
   if (isOpen) sec.items.forEach { item -> key(item.id) { ItemRow(item, canControl, now, time, day, onAction) } }
 }
 
@@ -93,11 +104,11 @@ private fun SecDivider() {
 
 /** Icon, "Doors · 15", its line, the tag, and a chevron; the whole row opens the group. */
 @Composable
-private fun GroupRow(sec: CcSecSection, line: String, open: Boolean, onToggle: () -> Unit) {
+private fun GroupRow(sec: CcSecSection, line: String, open: Boolean, modifier: Modifier, onToggle: () -> Unit) {
   val c = LocalCc.current
   val count = sec.items.size
   val tag = sec.tag.takeIf { CcSecuritySummary.showsTag(sec) }
-  Row(Modifier.fillMaxWidth().clip(CcStyle.Pill).clickable(role = Role.Button, onClick = onToggle)
+  Row(modifier.fillMaxWidth().clip(CcStyle.Pill).clickable(role = Role.Button, onClick = onToggle)
       .ccSpeak("${CcSecuritySummary.title(sec.group)}, $count, $line${tag?.let { ", $it" } ?: ""}, ${if (open) "open" else "closed"}").padding(vertical = 16.dp),
       verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
     CcIcon(sec.group.icon, c.text, 30.dp)
@@ -115,10 +126,10 @@ private fun GroupRow(sec: CcSecSection, line: String, open: Boolean, onToggle: (
 
 /** "More sensors · 9" — the alarm panel, smoke & CO and tamper while they're calm. */
 @Composable
-private fun MoreRow(card: CcSecCard, open: Boolean, onToggle: () -> Unit) {
+private fun MoreRow(card: CcSecCard, open: Boolean, modifier: Modifier, onToggle: () -> Unit) {
   val c = LocalCc.current
   val line = CcSecuritySummary.moreLine(card)
-  Row(Modifier.fillMaxWidth().clip(CcStyle.Pill).clickable(role = Role.Button, onClick = onToggle)
+  Row(modifier.fillMaxWidth().clip(CcStyle.Pill).clickable(role = Role.Button, onClick = onToggle)
       .ccSpeak("More sensors, ${card.moreCount}, $line, ${if (open) "open" else "closed"}").padding(vertical = 16.dp),
       verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
     CcIcon("shield", c.text, 30.dp)
@@ -154,5 +165,8 @@ private fun ItemRow(item: CcSecItem, canControl: Boolean, now: Long, time: (Long
 }
 
 private const val QUARTER_TURN = 90f
+/** What a tap on a heading brings into sight under it: this many entries, each about this high. */
+private const val FIRST_ENTRIES = 2
+private val ENTRY = 80.dp
 private const val MINUTE_MS = 60_000L
 private const val UNAVAILABLE_ALPHA = 0.55f

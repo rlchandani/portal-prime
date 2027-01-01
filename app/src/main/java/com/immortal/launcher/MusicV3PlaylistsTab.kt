@@ -83,9 +83,9 @@ private fun PlaylistTile(pl: YtPlaylist, hidden: Boolean, onOpen: (YtPlaylist) -
       corner = { MusicV3TileMore("More for ${pl.title}") { menuOpen = !menuOpen } },
       below = if (!menuOpen) null else {
         {
-          Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            MusicStagePill(MusicV3PlaylistFilter.menuLabel(hidden), Modifier.fillMaxWidth()) { menuOpen = false; onChoose(pl) }
-            MusicStagePill("Cancel", Modifier.fillMaxWidth()) { menuOpen = false }
+          Column(Modifier.shownWhenOpened().fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            MusicStagePill(MusicV3PlaylistFilter.menuLabel(hidden), Modifier.fillMaxWidth(), narrow = true) { menuOpen = false; onChoose(pl) }
+            MusicStagePill("Cancel", Modifier.fillMaxWidth(), narrow = true) { menuOpen = false }
           }
         }
       })
