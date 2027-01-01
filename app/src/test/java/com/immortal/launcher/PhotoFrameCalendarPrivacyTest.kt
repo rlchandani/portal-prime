@@ -138,7 +138,11 @@ class PhotoFrameCalendarPrivacyTest {
     set(panel, "header", Mockito.mock(TextView::class.java))
     set(panel, "rows", Mockito.mock(LinearLayout::class.java))
     panel.agenda = agenda
-    Mockito.mockStatic(DateFormat::class.java).use { panel.render() }
+    Mockito.mockStatic(DateFormat::class.java).use { formats ->
+      // Without a pattern the headings worked only after another test had left one in DateFormatter's cache.
+      formats.`when`<String> { DateFormat.getBestDateTimePattern(Mockito.any(), Mockito.anyString()) }.thenReturn("EEE, MMM d")
+      panel.render()
+    }
   }
 
   private fun texts(view: TextView): List<String> = Mockito.mockingDetails(view).invocations
