@@ -109,7 +109,7 @@ private fun CcSettingsBody(slice: CcSetSlice, ui: CcUi) {
     }
     pinFor?.let { purpose ->
       CcPinSetOverlay(onCancel = { pinFor = null }) { pin ->
-        val ok = ControlCenterConfig.setKidsPin(ui.context, pin)
+        val ok = ControlCenterSettings.setKidsPin(ui.context, pin)
         pinFor = null
         pinVersion++
         if (ok && purpose == CcPinPurpose.ENTER_KIDS) { write("portalMode", ControlCenterConfig.MODE_KIDS); ui.go(CcScreen.MAP) }

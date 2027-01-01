@@ -10,6 +10,7 @@ import android.content.Context
 import com.immortal.launcher.ControlCenter
 import com.immortal.launcher.ControlCenterConfig
 import com.immortal.launcher.ControlCenterConfig.Settings
+import com.immortal.launcher.KidsLock
 import org.json.JSONObject
 
 /**
@@ -92,9 +93,19 @@ internal object ControlCenterSettings {
           ),
           defaults = { Settings() },
           onApplied = { context, _ -> ControlCenter.reloadSettings(context) },
+          keptFromHere = { context, body ->
+            KidsLock.refusal(ControlCenterConfig.load(context), ControlCenterConfig.hasKidsPin(context), body)
+          },
       )
 
-  /** Writes one setting through the registry (validated, then the runtime reloads). */
+  /** Writes one setting from a screen of this Portal (validated, then the runtime reloads). In kids mode: [KidsLock]. */
   fun set(context: Context, key: String, value: Any): Boolean =
-      domain.apply(context, JSONObject().put(key, value)).isNotEmpty()
+      domain.applyHere(context, JSONObject().put(key, value)).isNotEmpty()
+
+  /** The one way out of kids mode at this Portal. The pad counts the tries. */
+  fun leaveKids(context: Context, pin: String): Boolean = ControlCenterConfig.checkKidsPin(context, pin) && domain.apply(context, JSONObject().put("portalMode", ControlCenterConfig.MODE_FULL)).isNotEmpty()
+
+  /** Not in kids mode: whoever could choose a new PIN could leave. */
+  fun setKidsPin(context: Context, pin: String): Boolean =
+      !ControlCenterConfig.load(context).kids && ControlCenterConfig.setKidsPin(context, pin)
 }

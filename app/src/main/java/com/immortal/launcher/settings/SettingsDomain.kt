@@ -44,7 +44,16 @@ class SettingsDomain<S>(
     val portalOnlyKeys: Set<String> = emptySet(),
     /** Switches only someone at the Portal may turn on (this room's microphone); the phone remote may turn them off. */
     val portalOnlyToTurnOn: Set<String> = emptySet(),
+    /**
+     * The reverse: why whoever stands at this Portal may not make this change now (kids mode), or null. With an empty body:
+     * whether anything may be changed at all. Only [applyHere] asks; the paired phone and household sync are not held up.
+     */
+    val keptFromHere: (Context, JSONObject) -> String? = { _, _ -> null },
 ) {
+  /** A change made at this Portal. Every screen here writes through this; what [keptFromHere] refuses changes nothing. */
+  fun applyHere(c: Context, body: JSONObject): Set<String> =
+      synchronized(this) { if (keptFromHere(c, body) != null) emptySet() else apply(c, body) }
+
   /**
    * A phone-remote write (settings, a snapshot or a scene): [portalOnlyKeys], and turning on a [portalOnlyToTurnOn]
    * switch, are refused (reported, not applied); everything else applies. One lock, so a switch turned off here

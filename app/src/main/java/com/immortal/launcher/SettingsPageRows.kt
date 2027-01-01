@@ -149,6 +149,8 @@ internal fun SettingsDomainRowsCard(
     val specs = settingsVisibleSpecs(rows, state, context, advanced)
     // One column: the rows must stack wherever the entry is drawn (directly or precomposed).
     Column(Modifier.fillMaxWidth()) {
+        // Once on the page, above the domain's first setting.
+        state.kept?.takeIf { rows.keys.firstOrNull() == state.domain.specs.first().key }?.let { SettingsNotice(it) }
         specs.forEachIndexed { index, spec ->
             val id = "${rows.domain}.${spec.key}"
             ApprovedSettingsLazyRow(id, first && index == 0, last && index == specs.lastIndex, highlight) {
