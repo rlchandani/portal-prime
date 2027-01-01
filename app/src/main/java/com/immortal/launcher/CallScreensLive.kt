@@ -144,7 +144,8 @@ private fun CallLiveCompact(call: ActiveCall, media: CallMedia?, motion: Boolean
       }
     }
     val selfTop = if (dropIn) (if (portrait) DROP_BAR_TALL else DROP_BAR) + edge else edge
-    CallSelfFrame(media, call.cameraOn, CallingCopy.SELF_LABEL, Modifier.align(Alignment.TopEnd).padding(top = selfTop, end = edge),
+    CallSelfFrame(media, call.cameraOn, CallsCompactLayout.selfLabel(layout, LocalDensity.current.fontScale),
+        Modifier.align(Alignment.TopEnd).padding(top = selfTop, end = edge),
         width = self.widthDp.dp, height = self.heightDp.dp)
     if (!dropIn) CallHealthBanner(call, Modifier.align(Alignment.TopCenter).padding(top = edge + 112.dp))
     ConnectionChip(call, Modifier.align(Alignment.Center), top = CallsCompactLayout.connectionChipOffset(layout, alarm).dp)

@@ -188,6 +188,18 @@ class CallsCompactLayoutTest {
     assertTrue((self.heightDp + column) / 2 <= self.heightDp - 16 - 12 - 19 * 1.3f * LINE)
   }
 
+  @Test fun theWordsOnTheOwnPictureStayInOneLine() {
+    // Measured like the labels; the chip has 16 around it and 14 inside on both sides.
+    val words = mapOf("You" to 37, "·" to 6, "Auto-framed" to 126, "Camera" to 76, "off" to 28)
+    for (layout in listOf(portrait, landscape)) for (scale in listOf(1f, 1.1f, 1.15f, 1.3f)) {
+      val room = CallsCompactLayout.selfView(layout).widthDp - 2 * 16 - 2 * 14
+      for (text in listOf(CallsCompactLayout.selfLabel(layout, scale), CallingCopy.CAMERA_OFF))
+        assertEquals("$layout $scale: $text", 1, lines(text, room, scale, words))
+    }
+    for (layout in LayoutClass.entries) assertEquals(CallingCopy.SELF_LABEL, CallsCompactLayout.selfLabel(layout, 1f))
+    for (layout in listOf(landscape, LayoutClass.LARGE)) assertEquals(CallingCopy.SELF_LABEL, CallsCompactLayout.selfLabel(layout, 1.3f))
+  }
+
   /** Whether the screens use these sizes can only be read from their source here; the emulator shows it. */
   @Test fun theCallScreensUseTheSizesForTheirText() {
     val folder = listOf(java.io.File("src/main/java"), java.io.File("app/src/main/java")).first { it.exists() }.resolve("com/immortal/launcher")
@@ -196,6 +208,7 @@ class CallsCompactLayoutTest {
       assertTrue(name, "CallsCompactLayout.controls(layout, LocalDensity.current.fontScale)" in source(name))
     val control = source("CallScreensLive.kt").substringAfter("private fun CompactControl(").substringBefore("\n}\n")
     assertTrue("minLines = ctl.labelLines, maxLines = ctl.labelLines" in control && "Modifier.width(ctl.labelWidth.dp)" in control)
+    assertTrue("CallsCompactLayout.selfLabel(layout, LocalDensity.current.fontScale)" in source("CallScreensLive.kt"))
     assertTrue("padding(horizontal = CallsCompactLayout.SHUTTER_PADDING.dp)" in source("CallingLiveKit.kt"))
   }
 
