@@ -144,6 +144,7 @@ internal class AlarmTestDevice {
 
   fun use(block: AlarmTestDevice.() -> Unit) {
     AlarmRinging.dismissForTest(); WakeLightState.ended(); PinnedAppScreensaver.release(); AlarmRefusals.clearForTest()
+    SleepSchedulerMemory.forget()
     val self = this
     Mockito.mockStatic(Log::class.java).use {
       Mockito.mockStatic(SystemClock::class.java, Answer<Any?> { c ->
@@ -158,6 +159,7 @@ internal class AlarmTestDevice {
           }).use {
             Mockito.mockStatic(Looper::class.java).use { mocks { try { self.block() } finally {
               AlarmRinging.dismissForTest(); WakeLightState.ended(); AlarmRefusals.clearForTest()
+              SleepSchedulerMemory.forget()
               data.deleteRecursively()
             } } }
           }

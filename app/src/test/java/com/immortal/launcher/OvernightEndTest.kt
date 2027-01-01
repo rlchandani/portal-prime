@@ -156,6 +156,7 @@ class OvernightEndTest {
     Mockito.`when`(admin.isAdminActive(Mockito.any(ComponentName::class.java))).thenReturn(true)
     Mockito.doAnswer { effects += "lock"; null }.`when`(admin).lockNow()
     PinnedAppScreensaver.release() // another test's pin would take the frame
+    SleepSchedulerMemory.forget()
     // A swallowed launch failure belongs in the assertion message, not in a mocked log.
     Mockito.mockStatic(Log::class.java, Answer<Any?> { call ->
       if (call.method.name == "w") effects += "warning: ${call.arguments.drop(1).joinToString()}"
@@ -167,7 +168,7 @@ class OvernightEndTest {
             Mockito.mockConstruction(Intent::class.java,
                 Mockito.withSettings().defaultAnswer(Mockito.RETURNS_SELF)).use {
               // Both loopers read null: the launch runs here, as it does on the main thread.
-              Mockito.mockStatic(Looper::class.java).use { act(context) }
+              Mockito.mockStatic(Looper::class.java).use { try { act(context) } finally { SleepSchedulerMemory.forget() } }
             }
           }
         }
