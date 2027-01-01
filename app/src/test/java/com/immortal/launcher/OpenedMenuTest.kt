@@ -9,6 +9,7 @@ package com.immortal.launcher
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Rect
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
@@ -55,14 +56,47 @@ class OpenedMenuTest {
     assertEquals("not tried again", 1, shown)
   }
 
+  @Test fun aHeadingIsShownAfterEachTapThatOpensItAndNotBefore() {
+    var openings by mutableStateOf(0)
+    HomeComposition().run({ ticks; ShowOpened(openings) { shown++ } }) { settle ->
+      settle()
+      assertEquals("open from the start or by itself", 0, shown)
+      openings++
+      settle()
+      assertEquals(1, shown)
+      ticks++ // also what closing it does
+      settle()
+      assertEquals(1, shown)
+      openings++
+      settle()
+      assertEquals(2, shown)
+    }
+  }
+
+  @Test fun theHeadingAndTheFirstEntriesAreAskedFor() =
+      assertEquals(Rect(0f, 0f, 1f, 250f), openedStart(ownPx = 90, belowPx = 160f))
+
+  @Test fun theSensorGroupsAndMoreSensorsAreShownAfterATap() {
+    val groups = body("ControlCenterSecuritySensors.kt", "SectionRows")
+    assertTrue("Modifier.startShownWhenOpened(openings, ENTRY * minOf(sec.items.size, FIRST_ENTRIES))" in groups)
+    assertTrue("    if (!isOpen) openings++\n    toggle(sec.group)\n" in groups)
+    val card = body("ControlCenterSecuritySensors.kt", "CcSecuritySensors")
+    assertTrue("Modifier.startShownWhenOpened(moreOpenings, ENTRY * minOf(card.more.size, FIRST_ENTRIES))" in card)
+    assertTrue("        if (!moreOpen) moreOpenings++\n        moreOpen = !moreOpen\n" in card)
+    listOf("GroupRow", "MoreRow").forEach {
+      assertTrue(it, "  Row(modifier.fillMaxWidth()" in body("ControlCenterSecuritySensors.kt", it))
+    }
+  }
+
   /** Only a device can show the scrolling itself; here, that both menus in Music ask for it. */
   @Test fun bothMenusInMusicAreShown() {
-    fun body(file: String, name: String): String {
-      val path = "src/main/java/com/immortal/launcher/$file"
-      return listOf(File(path), File("app/$path")).first { it.isFile }.readText().substringAfter("fun $name(").substringBefore("\n}\n")
-    }
     assertTrue("songs", "Column(Modifier.shownWhenOpened().widthIn(min = MENU_MIN_WIDTH.dp)" in body("MusicV3TrackRow.kt", "RowMenu"))
     assertTrue("playlists", "Column(Modifier.shownWhenOpened().fillMaxWidth().padding(top = 10.dp)" in
         body("MusicV3PlaylistsTab.kt", "PlaylistTile").substringAfter("below = "))
+  }
+
+  private fun body(file: String, name: String): String {
+    val path = "src/main/java/com/immortal/launcher/$file"
+    return listOf(File(path), File("app/$path")).first { it.isFile }.readText().substringAfter("fun $name(").substringBefore("\n}\n")
   }
 }

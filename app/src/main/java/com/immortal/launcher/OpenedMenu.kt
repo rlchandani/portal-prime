@@ -13,6 +13,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 
 /**
  * For a menu that opens under its row in a scrolling list: the list scrolls just far enough to show all of it, or as much as
@@ -33,3 +37,29 @@ internal fun ShowOpened(show: suspend () -> Unit) {
     show()
   }
 }
+
+/**
+ * For a heading whose entries open under it, often more of them than fit: after each of the person's [openings] the page scrolls
+ * just far enough to show the heading and [below] of what follows. What opens by itself moves nothing, and closing neither.
+ */
+@Composable
+internal fun Modifier.startShownWhenOpened(openings: Int, below: Dp): Modifier {
+  val start = remember { BringIntoViewRequester() }
+  val own = remember { IntArray(1) } // written in layout, read after it: no state
+  val belowPx = with(LocalDensity.current) { below.toPx() }
+  ShowOpened(openings) { start.bringIntoView(openedStart(own[0], belowPx)) }
+  return bringIntoViewRequester(start).onSizeChanged { own[0] = it.height }
+}
+
+/** Calls [show] after each new one of [openings]; 0: nobody has opened it yet. */
+@Composable
+internal fun ShowOpened(openings: Int, show: suspend () -> Unit) {
+  LaunchedEffect(openings) {
+    if (openings == 0) return@LaunchedEffect
+    withFrameNanos { } // measured and placed first
+    show()
+  }
+}
+
+/** From the heading's own top, in pixels: the heading, [ownPx] high, and [belowPx] of what follows. */
+internal fun openedStart(ownPx: Int, belowPx: Float): Rect = Rect(0f, 0f, 1f, ownPx + belowPx)
