@@ -1,6 +1,6 @@
 {
-  "versionCode": 417,
-  "versionName": "1.424",
+  "versionCode": 418,
+  "versionName": "1.425",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "Listening to another room no longer ends in silence: you hear when it stops, and the Stop button is always whole. A doorbell card no longer covers an incoming call; it shows afterwards. In Music, the menu behind the three dots is always in sight when it opens."
+  "notes": "Calendar events with an e-mail reminder keep their name and stay private, and what began yesterday evening says Now. Every photo of a big folder gets its turn. Next song on Home plays the song. The photo frame's calendar says how many events it leaves out."
 }
