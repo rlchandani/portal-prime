@@ -285,6 +285,7 @@ class PinnedQuiescentReleaseTest {
       f.questions.removeFirst().run()
       f.answers.removeFirst().run()
       assertEquals(listOf(PinnedAppScreensaver.PinTap.PINNED), heard)
+      f.assertObservations(1) // the answer's own; pinning itself asked nobody
       assertEquals(PinnedWindowIdentity(f.foregroundPackage, 41), f.policy.target)
     }
   }
