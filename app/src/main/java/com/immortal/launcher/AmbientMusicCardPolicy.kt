@@ -6,6 +6,7 @@
  */
 package com.immortal.launcher
 
+import android.media.session.PlaybackState as SessionPlayback
 import kotlin.math.abs
 
 /** How the screensaver now-playing card presents across the room. */
@@ -19,7 +20,7 @@ enum class AmbientMusicCommand { PLAY, PAUSE, NEXT, PREVIOUS }
 /**
  * Pure decisions for the ambient music card over the photo screensaver. All times are on the
  * monotonic elapsed-realtime clock, the same clock as [NowPlayingState.positionUpdatedElapsedMs].
- * No Android types, so it is JVM-tested in isolation; [FaceRenderer] only applies the result.
+ * No Android types (only constants), so it is JVM-tested in isolation; [FaceRenderer] only applies the result.
  */
 object AmbientMusicCardPolicy {
   /** A paused card leaves the frame after this long without a playback/track change. */
@@ -124,6 +125,22 @@ object AmbientMusicCardPolicy {
 
   fun playPauseCommand(state: NowPlayingState?): AmbientMusicCommand =
       if (state?.state == PlaybackState.PLAYING) AmbientMusicCommand.PAUSE else AmbientMusicCommand.PLAY
+
+  /**
+   * Whether the player takes [command]. A media session says so itself, and [MediaSessionReader] refuses the rest; the
+   * players inside the app have no session and take them all.
+   */
+  fun offers(command: AmbientMusicCommand, state: NowPlayingState?): Boolean {
+    if (state == null) return false
+    if (state.sessionToken == null) return true
+    val either = when (command) {
+      AmbientMusicCommand.PLAY -> SessionPlayback.ACTION_PLAY or SessionPlayback.ACTION_PLAY_PAUSE
+      AmbientMusicCommand.PAUSE -> SessionPlayback.ACTION_PAUSE or SessionPlayback.ACTION_PLAY_PAUSE
+      AmbientMusicCommand.NEXT -> SessionPlayback.ACTION_SKIP_TO_NEXT
+      AmbientMusicCommand.PREVIOUS -> SessionPlayback.ACTION_SKIP_TO_PREVIOUS
+    }
+    return (state.mediaActions and either) != 0L
+  }
 
   /** Send [command] to [transport]; false when there is no transport or the command failed. */
   fun send(command: AmbientMusicCommand, transport: MusicTransport?): Boolean {

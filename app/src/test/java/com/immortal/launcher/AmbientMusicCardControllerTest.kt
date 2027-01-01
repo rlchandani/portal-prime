@@ -60,7 +60,7 @@ class AmbientMusicCardControllerTest {
     val model = card.renders.single()
     assertEquals(0.1f, model.progress!!, 0.0001f)
     assertFalse(model.paused)
-    assertTrue(model.transportAvailable)
+    assertTrue(model.canPrevious && model.canPlayPause && model.canNext)
     Mockito.verify(ui).postDelayed(any(Runnable::class.java), Mockito.eq(AmbientMusicCardPolicy.PROGRESS_TICK_MS))
   }
 
@@ -111,6 +111,44 @@ class AmbientMusicCardControllerTest {
     card.command = AmbientMusicCommand.PAUSE
     assertTrue(tap(500f, 500f))
     assertEquals(listOf("pause"), calls)
+  }
+
+  private fun offered() = card.renders.last().let { listOf(it.canPrevious, it.canPlayPause, it.canNext) }
+
+  @Test fun aPlayerThatCannotSkipOffersNoSkippingAndGetsNone() {
+    val radio = playing.copy(sessionToken = Mockito.mock(android.media.session.MediaSession.Token::class.java),
+        mediaActions = android.media.session.PlaybackState.ACTION_PLAY_PAUSE)
+    controller.update(radio)
+    assertEquals(listOf(false, true, false), offered())
+    card.onCard = true
+    tap(5f, 5f)
+    for (command in AmbientMusicCommand.entries) {
+      card.command = command
+      assertTrue("the card keeps the tap", tap(5f, 5f))
+      assertTrue(card.renders.last().controlsVisible)
+    }
+    assertEquals(listOf("play", "pause"), calls)
+    controller.update(radio.copy(mediaActions = android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT))
+    assertEquals("each by its own right", listOf(false, false, true), offered())
+  }
+
+  @Test fun thePlayersInsideTheAppOfferEverythingAndNoPlayerNothing() {
+    val own = object : MusicTransport {
+      override fun play() = Unit
+      override fun pause() = Unit
+      override fun next() = Unit
+      override fun previous() = Unit
+      override fun seekTo(positionMs: Long) = Unit
+    }
+    val before = MusicTransports.youtube
+    try {
+      MusicTransports.youtube = own
+      controller.update(playing.copy(source = SOURCE_YOUTUBE))
+      assertEquals(listOf(true, true, true), offered())
+      MusicTransports.youtube = null
+      controller.update(playing.copy(source = SOURCE_YOUTUBE))
+      assertEquals(listOf(false, false, false), offered())
+    } finally { MusicTransports.youtube = before }
   }
 
   @Test fun tapElsewhereHidesControlsWithoutExitingAndThenPassesThrough() {
