@@ -21,7 +21,7 @@ internal object OnAirBanner {
   private const val SMALL_SP = 20f
   /** Everything beside the words, the time and Stop: the banner's padding, the dot, the microphone and the gaps. */
   private const val FIXED_DP = 156f
-  private const val SCREEN_EDGES_DP = 32f
+  const val SCREEN_EDGES_DP = 32f
   /** "120:30", the longest time there is. */
   private const val TIME_CHARS = 6
   private const val STOP_MIN_DP = 110f

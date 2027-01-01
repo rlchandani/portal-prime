@@ -46,9 +46,30 @@ internal object IntercomOnAirOverlay {
   private val tick = object : Runnable {
     override fun run() {
       val onAir = shown ?: return
+      val before = elapsed?.text?.length
       elapsed?.text = IntercomAskBook.clock((System.currentTimeMillis() - onAir.sinceMs).coerceAtLeast(0) / 1000)
+      if (elapsed?.text?.length != before) refit() // "9:59" to "10:00": the time must not take its room from Stop
       main.postDelayed(this, 1_000L)
     }
+  }
+
+  /**
+   * How wide the banner wants to be, the screen's edges left free. Asked here and given to the window as a number: a window
+   * that wraps its content is first measured at a dialog's width (580 dp on a Portal), keeps that, and squeezes the last
+   * child, which is Stop.
+   */
+  private fun widthOf(ctx: Context, banner: View): Int {
+    val most = ctx.resources.displayMetrics.widthPixels - dp(ctx, OnAirBanner.SCREEN_EDGES_DP)
+    banner.measure(View.MeasureSpec.makeMeasureSpec(most, View.MeasureSpec.AT_MOST),
+        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+    return banner.measuredWidth
+  }
+
+  private fun refit() {
+    val banner = view ?: return
+    val lp = banner.layoutParams as? WindowManager.LayoutParams ?: return
+    lp.width = widthOf(host ?: return, banner)
+    runCatching { wm?.updateViewLayout(banner, lp) }.onFailure { Log.w(TAG, "on-air banner keeps its width", it) }
   }
 
   fun attach(service: AccessibilityService) {
@@ -72,7 +93,7 @@ internal object IntercomOnAirOverlay {
     if (ctx == null || wmgr == null) { Log.w(TAG, "on-air banner waits for the accessibility host"); return }
     removeView()
     val root = build(ctx, onAir)
-    val lp = WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+    val lp = WindowManager.LayoutParams(widthOf(ctx, root), WindowManager.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
         PixelFormat.TRANSLUCENT).apply {
@@ -128,7 +149,8 @@ internal object IntercomOnAirOverlay {
       setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, words.sp)
       // Never so wide that Stop has no room beside it.
       maxWidth = dp(ctx, words.maxWidthDp); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
-    })
+      // The weight: in a row that is too narrow all the same, the time and Stop are measured whole and only the words give way.
+    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
     val time = TextView(ctx).apply {
       setTextColor(MUTED); setTextSize(TypedValue.COMPLEX_UNIT_SP, OnAirBanner.TIME_SP)
       fontFeatureSettings = "tnum"; isSingleLine = true

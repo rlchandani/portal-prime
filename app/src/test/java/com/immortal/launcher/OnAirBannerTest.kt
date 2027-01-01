@@ -49,4 +49,14 @@ class OnAirBannerTest {
     for (line in listOf("maxWidth = dp(ctx, words.maxWidthDp); maxLines = 2; ellipsize", "COMPLEX_UNIT_SP, words.sp)",
         "COMPLEX_UNIT_SP, OnAirBanner.STOP_SP)", "COMPLEX_UNIT_SP, OnAirBanner.TIME_SP)")) assertTrue(line, line in banner)
   }
+
+  /** Seen on an emulator on 12-31: Stop was a strip without a word, as the window was measured at a dialog's width. */
+  @Test fun theWindowGetsItsWidthAsANumber() {
+    val banner = listOf("src/main/java", "app/src/main/java").map { File(it, "com/immortal/launcher/IntercomOnAirOverlay.kt") }
+        .first { it.exists() }.readText()
+    assertTrue("WindowManager.LayoutParams(widthOf(ctx, root), WindowManager.LayoutParams.WRAP_CONTENT," in banner)
+    val words = banner.substringAfter("append(words.rest)").substringBefore("val time = TextView(ctx)")
+    assertTrue("only the words give way", "LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)" in words)
+    assertTrue("and keeps up with the time", "refit()" in banner.substringAfter("override fun run()").substringBefore("main.postDelayed"))
+  }
 }
