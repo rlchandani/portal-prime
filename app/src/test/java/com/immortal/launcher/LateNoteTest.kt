@@ -37,6 +37,9 @@ class LateNoteTest {
     assertEquals(listOf("Doorbell at 7:42 · Front door · Hall" to "Dinner’s ready · From the Den at 7:50"), told)
     ScreenOwner.callTurned(context)
     assertEquals("once", 1, told.size)
+    late += "Doorbell at 8:10" to ""
+    ScreenOwner.callTurned(context)
+    assertEquals("the end of the call itself tells it", "Doorbell at 8:10" to "", told.last())
   }
 
   @Test fun aMissingLineLeavesNoDot() = assertEquals("Doorbell at 7:42", LateNote.line("Doorbell at 7:42", ""))
