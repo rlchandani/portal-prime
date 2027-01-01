@@ -112,19 +112,20 @@ internal class IntercomAlertGate(private val gapMs: Long = GAP_MS) {
 
 /**
  * When a loss is heard while listening to a room that allowed it: once per outage, [AFTER_MS] after it was noticed and so
- * about ten seconds after the sound stopped, if it isn't back by then. Every outage, however soon after the last. A link that breaks again within
- * [IntercomListening.STEADY_MS] is still the same outage. Main thread.
+ * about ten seconds after the sound stopped, if it isn't back by then. Every outage, however soon after the last. A link
+ * that breaks again within [IntercomListening.STEADY_MS] is still the same outage. Main thread.
  */
 internal class IntercomLoss(private val later: (Long, () -> Unit) -> Unit, private val now: () -> Long, private val sound: () -> Unit) {
   private var since = 0L
   private var backAt: Long? = 0L
   private var heard = false
   private var outage = 0
+  private var fresh = true
 
   fun told(link: LanLink) {
     if (link == LanLink.BACK) { backAt = now(); return }
     val back = backAt ?: return // already lost
-    if (outage == 0 || now() - back >= IntercomListening.STEADY_MS) { outage++; since = now(); heard = false }
+    if (fresh || now() - back >= IntercomListening.STEADY_MS) { fresh = false; outage++; since = now(); heard = false }
     backAt = null
     val which = outage
     later((since + AFTER_MS - now()).coerceAtLeast(0L)) {
@@ -133,7 +134,7 @@ internal class IntercomLoss(private val later: (Long, () -> Unit) -> Unit, priva
   }
 
   /** The session is over, in whatever way, or a new one begins. */
-  fun over() { outage = 0; backAt = 0L }
+  fun over() { outage++; fresh = true; backAt = 0L }
 
   companion object {
     const val AFTER_MS = 5_000L

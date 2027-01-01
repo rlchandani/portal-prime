@@ -95,6 +95,19 @@ class IntercomLineTest {
     assertEquals(listOf("loss", "loss", "loss", "over"), night.heard.map { it.second })
   }
 
+  @Test fun aLossOfTheLastSessionIsNotHeardInTheNext() {
+    val due = mutableListOf<() -> Unit>()
+    var sounds = 0
+    val loss = IntercomLoss({ _, block -> due += block }, { 0L }) { sounds++ }
+    loss.told(LanLink.LOST)
+    loss.over() // Stop, and Listen again at once
+    loss.told(LanLink.LOST)
+    due[0]()
+    assertEquals(0, sounds)
+    due[1]()
+    assertEquals(1, sounds)
+  }
+
   @Test fun aLinkThatFlickersIsOneLoss() {
     val night = Night(listOf(100L to 20L, 123L to 20L), untilS = 300)
     assertNull(night.run())
