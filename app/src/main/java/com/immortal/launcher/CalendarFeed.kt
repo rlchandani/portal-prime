@@ -225,11 +225,27 @@ object CalendarFeed {
       if (lines[i].trim().equals("BEGIN:VEVENT", ignoreCase = true)) {
         var end = i + 1
         while (end < lines.size && !lines[end].trim().equals("END:VEVENT", ignoreCase = true)) end++
-        bodies += lines.subList(i + 1, minOf(end, lines.size))
+        bodies += ownLines(lines.subList(i + 1, minOf(end, lines.size)))
         i = end + 1
       } else i++
     }
     return bodies
+  }
+
+  /**
+   * What the event says itself. An e-mail alarm inside it has a SUMMARY of its own ("Alarm notification"), which would
+   * replace the event's name and with it the mark that keeps a private event's place hidden.
+   */
+  private fun ownLines(body: List<String>): List<String> {
+    if (body.none { it.startsWith("BEGIN:", ignoreCase = true) }) return body
+    var depth = 0
+    return body.filter { line ->
+      when {
+        line.startsWith("BEGIN:", ignoreCase = true) -> { depth++; false }
+        line.startsWith("END:", ignoreCase = true) -> { depth = maxOf(0, depth - 1); false }
+        else -> depth == 0
+      }
+    }
   }
 
   /** All of [bodies], or as many as the limit allows: repeating events and those nearest to now, in feed order. */
