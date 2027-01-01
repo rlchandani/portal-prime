@@ -25,6 +25,7 @@ class ToolsMemoStopCallbackTest {
         val deleting = mutableStateOf(false)
         val playing = mutableStateOf(false)
         val preparing = mutableStateOf(false)
+        val endedByScreen = mutableStateOf(false)
         val hasMemo = mutableStateOf(false)
         val savedMemo = mutableStateOf<MemoOnHome.Saved?>(null)
         val loading = mutableStateOf(false)
@@ -39,7 +40,7 @@ class ToolsMemoStopCallbackTest {
             // What the function captures: the page's states in the order it first uses them. Where the compiler puts
             // the recorder and the context between them depends on how they are used, so those two go by type.
             val states = ArrayDeque<MutableState<*>>(listOf(recording, starting, stopping, message, deleting, playing,
-                preparing, hasMemo, savedMemo, loading, clearText, discardText, deleteMemo))
+                preparing, endedByScreen, hasMemo, savedMemo, loading, clearText, discardText, deleteMemo))
             val arguments = method.parameterTypes.map { type ->
                 when (type) {
                     AudioNote::class.java -> audio
@@ -89,6 +90,16 @@ class ToolsMemoStopCallbackTest {
         assertFalse(state.stopping.value)
         assertTrue(state.hasMemo.value)
         assertEquals("Voice memo saved.", state.message.value)
+    }
+
+    @Test fun thePageStoppingAfterTheScreenOffKeepsTheOutcome() = fixture { state, stop, callbacks ->
+        stop() // the screen went off
+        state.endedByScreen.value = true
+        callbacks.single()(true)
+        stop() // Android stops the page a moment later
+        assertEquals("Voice memo saved.", state.message.value)
+        stop() // the next time the page is left the line goes, as before
+        assertEquals(null, state.message.value)
     }
 
     @Test fun failedFirstRecordingKeepsRetryMessage() = fixture(saved = false) { state, stop, callbacks ->

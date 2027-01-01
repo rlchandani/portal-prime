@@ -90,6 +90,8 @@ internal fun ToolsNotesContent() {
     var micGranted by remember { mutableStateOf(toolsMicrophoneGranted(context)) }
     var permissionRequest by remember { mutableStateOf<Long?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    // The page may stop right after the screen-off that ended the recording: what became of the memo is still said.
+    var endedByScreen by remember { mutableStateOf(false) }
     var clearText by remember { mutableStateOf(false) }
     var discardText by remember { mutableStateOf(false) }
     var deleteMemo by remember { mutableStateOf(false) }
@@ -102,7 +104,12 @@ internal fun ToolsNotesContent() {
         if (recorderStopping) return
         recorderStopping = wasRecording
         if (wasRecording) message = "Saving voice memo…"
-        else if (!memoDeleting) message = if (playing || playbackPreparing) "Playback stopped." else null
+        else if (!memoDeleting) message = when {
+            playing || playbackPreparing -> "Playback stopped."
+            endedByScreen -> message
+            else -> null
+        }
+        endedByScreen = false
         audio.stopAsync { saved ->
             if (!memoDeleting) {
                 hasMemo = NotesConfig.hasAudioNote(context)
@@ -125,6 +132,12 @@ internal fun ToolsNotesContent() {
         deleteMemo = false
     }
     val policy = rememberToolsAudioSessionPolicy { stopAudio() }
+    fun recordsOrWillRecord() = recording || recorderStarting || permissionRequest != null
+    MicEndsUnseen({ recordsOrWillRecord() }) {
+        policy.invalidate()
+        stopAudio()
+        endedByScreen = true
+    }
     DisposableEffect(audio) {
         onDispose { audio.release() }
     }
@@ -457,6 +470,10 @@ internal fun ToolsIntercomContent() {
             interrupted()
         }
         onDispose { IntercomFrame.unwatch(page) }
+    }
+    MicEndsUnseen({ mode == IntercomMode.BROADCAST || mode == IntercomMode.STARTING_BROADCAST || permissionRequest != null }) {
+        policy.invalidate()
+        interrupted()
     }
     LaunchedEffect(pageActive, permissionRequest) {
         if (pageActive) {
@@ -812,10 +829,12 @@ internal object ToolsScreenHold {
     fun memo(pageActive: Boolean, recording: Boolean, playing: Boolean, voiceMs: Long): Boolean =
         pageActive && (playing || (recording && voiceMs < VOICE_MS))
 
-    /** [ask] is listening to a room that said Allow; it runs beside [mode]. The photo frame over the page would end both. */
+    /**
+     * [ask] runs beside [mode]: a room is being asked (a minute at most), or it said Allow and is listened to. The photo frame
+     * over the page would end either, the question without a word.
+     */
     fun intercom(pageActive: Boolean, mode: IntercomMode, ask: IntercomAskBook.Status): Boolean =
-        mode != IntercomMode.IDLE || (pageActive &&
-            (ask is IntercomAskBook.Status.Connecting || ask is IntercomAskBook.Status.Listening))
+        mode != IntercomMode.IDLE || (pageActive && IntercomAskBook.sid(ask) != null)
 }
 
 /** 0 at once and whenever [since] changes, then [limitMs] once that long has passed: one wake-up, no ticking. */

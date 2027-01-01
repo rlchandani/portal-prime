@@ -91,6 +91,7 @@ internal class WakeCaptureSession(private val events: Events) {
   private fun capture(rec: AudioRecord, targetBytes: Int): ByteArray? {
     val out = java.io.ByteArrayOutputStream(targetBytes)
     val buffer = ByteArray(READ_BYTES)
+    if (!live) return null // cancelled while the microphone was being prepared: it never opens
     rec.startRecording()
     if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
       fail("mic busy")

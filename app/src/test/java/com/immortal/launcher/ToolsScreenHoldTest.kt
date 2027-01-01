@@ -64,13 +64,15 @@ class ToolsScreenHoldTest {
         val asking = IntercomAskBook.start(room, "a1b2c3d4e5f60718", 0L)
         val connecting = IntercomAskBook.Status.Connecting(room, "a1b2c3d4e5f60718")
         val listening = IntercomAskBook.Status.Listening(room, "a1b2c3d4e5f60718", 0L)
+        assertTrue("the question isn't withdrawn", ToolsScreenHold.intercom(true, IntercomMode.IDLE, asking))
         assertTrue(ToolsScreenHold.intercom(true, IntercomMode.IDLE, listening))
         assertTrue(ToolsScreenHold.intercom(true, IntercomMode.IDLE, connecting))
         assertTrue(ToolsScreenHold.intercom(true, IntercomMode.LISTENING, IntercomAskBook.Status.Idle))
         assertTrue(ToolsScreenHold.intercom(true, IntercomMode.BROADCAST, IntercomAskBook.Status.Idle))
-        for (ended in listOf(IntercomAskBook.Status.Idle, asking, IntercomAskBook.Status.Ended(room, "")))
+        for (ended in listOf(IntercomAskBook.Status.Idle, IntercomAskBook.Status.Ended(room, "")))
             assertFalse("$ended", ToolsScreenHold.intercom(true, IntercomMode.IDLE, ended))
-        assertFalse("a hidden page", ToolsScreenHold.intercom(false, IntercomMode.IDLE, listening))
+        for (hidden in listOf(asking, listening))
+            assertFalse("a hidden page", ToolsScreenHold.intercom(false, IntercomMode.IDLE, hidden))
     }
 
     /** No Compose on the JVM: that both pages ask is read from the source; the emulator check covers the rest. */

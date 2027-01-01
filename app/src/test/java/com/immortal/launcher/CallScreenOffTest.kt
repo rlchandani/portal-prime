@@ -127,6 +127,7 @@ class CallScreenOffTest {
     val receive = receiveOf("CallMessageActivity.kt")
     assertTrue("PowerManager::class.java)?.isInteractive" in receive)
     assertTrue("CallScreenOff.endsMessage(intent.action, interactive, making = composer != null)" in receive)
+    assertTrue("camera and microphone close at once", "closeComposer()" in receive.substringBefore("finish()\n"))
   }
 
   private fun receiveOf(file: String): String {

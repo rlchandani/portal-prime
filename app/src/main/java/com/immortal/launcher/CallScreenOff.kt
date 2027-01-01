@@ -23,7 +23,10 @@ internal object CallScreenOff {
    * open. That an old message can close a page just opened is the lesser harm. One that only plays has nothing open.
    */
   fun endsMessage(action: String?, interactive: Boolean?, making: Boolean): Boolean =
-      if (making) action == Intent.ACTION_SCREEN_OFF else ends(action, interactive)
+      if (making) endsMicrophone(action) else ends(action, interactive)
+
+  /** For every page that records or sends this room's sound: each screen-off ends it, whatever has lit the screen again. */
+  fun endsMicrophone(action: String?): Boolean = action == Intent.ACTION_SCREEN_OFF
 
   /** Android's message is two seconds late at most, as far as seen; the call page that is younger can have met an old one. */
   const val YOUNG_PAGE_MS = 3_000L
