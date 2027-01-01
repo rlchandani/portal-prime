@@ -54,8 +54,7 @@ internal object BriefingPersonalBuilder {
     if (today.isNullOrEmpty()) return BriefingSection(BriefingSectionKind.CALENDAR, heading,
         listOf(if (p.eventsUnavailable) BriefingCopy.CALENDAR_UNREAD else "Nothing on your calendar today"), muted = true)
     return BriefingSection(BriefingSectionKind.CALENDAR, heading, BriefingBuilder.eventLines(today, { it.allDay }) { e ->
-      val time = if (e.allDay) "All day" else BriefingCopy.clock(e.startMillis, inputs.zone, inputs.locale, inputs.use24Hour)
-      "$time  ${title(e, p.hidePrivate)}"
+      BriefingBuilder.eventLine(title(e, p.hidePrivate), e.startMillis, e.endMillis, e.allDay, inputs)
     })
   }
 

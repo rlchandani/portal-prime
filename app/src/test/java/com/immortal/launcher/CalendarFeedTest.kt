@@ -203,4 +203,16 @@ class CalendarFeedTest {
     assertEquals(CalendarFeed.MAX_EVENTS, shown.size)
     assertEquals("event 1", shown.first().title)
   }
+
+  @Test
+  fun window_countsWhatItDoesNotShow() {
+    val now = localNoon()
+    val hour = 60L * 60 * 1000
+    val events = (1..14).map { ev(now + it * 11 * hour, "event $it") } + ev(now + 20 * 24 * hour, "another month")
+    val week = CalendarFeed.windowOf(events, CalendarFeed.RANGE_WEEK, now)
+    assertEquals(CalendarFeed.MAX_EVENTS, week.events.size)
+    assertEquals(14, week.total)
+    assertEquals(8, CalendarFeed.windowOf(events.take(8), CalendarFeed.RANGE_WEEK, now).total)
+    assertEquals("only the next ones are promised", 8, CalendarFeed.windowOf(events, CalendarFeed.RANGE_AGENDA, now).total)
+  }
 }

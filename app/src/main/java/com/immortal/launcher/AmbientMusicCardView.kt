@@ -32,7 +32,10 @@ data class AmbientMusicCardModel(
     val progress: Float?,
     val paused: Boolean,
     val controlsVisible: Boolean,
-    val transportAvailable: Boolean,
+    /** What the player takes; a button for anything else is dim. */
+    val canPrevious: Boolean,
+    val canPlayPause: Boolean,
+    val canNext: Boolean,
 )
 
 /** What [AmbientMusicCardController] needs from the card's views (so it is JVM-testable). */
@@ -143,8 +146,14 @@ class AmbientMusicCardView(private val context: Context, scalePercent: Int, show
     root.alpha = if (model.paused && !model.controlsVisible) PAUSED_ALPHA else 1f
     playPause.glyph = if (model.paused) TransportGlyphView.Glyph.PLAY else TransportGlyphView.Glyph.PAUSE
     playPause.contentDescription = if (model.paused) "Play" else "Pause"
-    val enabledAlpha = if (model.transportAvailable) 1f else DISABLED_ALPHA
-    controls.alpha = enabledAlpha
+    offer(previous, model.canPrevious)
+    offer(playPause, model.canPlayPause)
+    offer(next, model.canNext)
+  }
+
+  private fun offer(button: View, available: Boolean) {
+    button.alpha = if (available) 1f else DISABLED_ALPHA
+    button.isEnabled = available
   }
 
   override fun hide() {

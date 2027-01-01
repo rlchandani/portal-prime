@@ -103,7 +103,7 @@ class RightDayTest {
       NetworkReturns.note()
       settle()
       assertEquals(2, downloads)
-      assertEquals(film, shown)
+      assertEquals(film.at(clock.value.time), shown)
       NetworkReturns.note()
       settle()
       assertEquals("nothing is downloaded twice", 2, downloads)
@@ -163,9 +163,25 @@ class RightDayTest {
 
   @Test fun eventTimesFollowTheHouseholdsClock() {
     val film = event("Film", "2026-12-30T22:30:00Z", "2026-12-30T23:30:00Z")
-    assertEquals("10:30 PM", dayEventTime(film, use24 = false))
-    assertEquals("22:30", dayEventTime(film, use24 = true))
-    assertEquals("All day", dayEventTime(film.copy(allDay = true), use24 = false))
+    assertEquals("10:30 PM", dayEventTime(film, use24 = false, dayStartMs = ms("2026-12-30T00:00:00Z")))
+    assertEquals("22:30", dayEventTime(film, use24 = true, dayStartMs = ms("2026-12-30T00:00:00Z")))
+    assertEquals("All day", dayEventTime(film.copy(allDay = true), use24 = false, dayStartMs = ms("2026-12-31T00:00:00Z")))
+  }
+
+  @Test fun whatIsStillOnAfterMidnightReadsAsNow() {
+    val data = day(event("Visit", "2026-12-30T22:00:00Z", "2026-12-31T11:00:00Z"))
+    val clock = mutableStateOf(Date(ms("2026-12-30T23:59:00Z")))
+    val drawn = mutableListOf<String>()
+    HomeComposition().run({
+      val now = rememberDayNow(clock, maya, listOf(maya)) { data }
+      now.events.forEach { drawn.add(dayEventTime(it, use24 = false, dayStartMs = now.dayStart)) }
+    }) { settle ->
+      settle()
+      assertEquals("10:00 PM", drawn.last())
+      clock.value = Date(ms("2026-12-31T00:00:00Z"))
+      settle()
+      assertEquals("with Home left open", "Now", drawn.last())
+    }
   }
 
   @Test fun amAndPmGetRoomUnlessTheTitleWouldLoseIt() {

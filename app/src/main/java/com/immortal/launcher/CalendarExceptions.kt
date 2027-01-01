@@ -43,11 +43,7 @@ internal object CalendarExceptions {
   fun identity(body: List<String>): Identity? {
     var uid: String? = null
     var instance: CalendarProperty? = null
-    var depth = 0
-    for (line in body) when {
-      line.startsWith("BEGIN:", ignoreCase = true) -> depth++
-      line.startsWith("END:", ignoreCase = true) -> depth--
-      depth > 0 -> Unit
+    for (line in CalendarParts.own(body).lines) when {
       line.startsWith("UID", ignoreCase = true) -> CalendarProperty.parse(line)?.let { if (it.name.equals("UID", ignoreCase = true)) uid = it.value.trim() }
       line.startsWith(RECURRENCE_ID, ignoreCase = true) -> instance = CalendarProperty.parse(line)
     }

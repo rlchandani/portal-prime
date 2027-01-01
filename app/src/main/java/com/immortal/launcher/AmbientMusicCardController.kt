@@ -80,7 +80,7 @@ internal class AmbientMusicCardController(
       AmbientMusicCardTap.HIDE_CONTROLS -> controlsRevealedAt = null
       AmbientMusicCardTap.KEEP_CONTROLS -> {
         controlsRevealedAt = now
-        card.commandAt(ev.rawX, ev.rawY, state)?.let(::send)
+        card.commandAt(ev.rawX, ev.rawY, state)?.takeIf { AmbientMusicCardPolicy.offers(it, state) }?.let(::send)
       }
     }
     render(now)
@@ -98,13 +98,17 @@ internal class AmbientMusicCardController(
       return false
     }
     val paused = visibility == AmbientMusicCardVisibility.VISIBLE_PAUSED_DIM
+    val controllable = MusicTransports.forState(s) != null
+    fun takes(command: AmbientMusicCommand) = controllable && AmbientMusicCardPolicy.offers(command, s)
     card.render(AmbientMusicCardModel(
         title = s.title,
         subtitle = AmbientMusicCardPolicy.subtitle(s),
         progress = if (paused) null else AmbientMusicCardPolicy.progressFraction(s, now),
         paused = paused,
         controlsVisible = revealed,
-        transportAvailable = MusicTransports.forState(s) != null,
+        canPrevious = takes(AmbientMusicCommand.PREVIOUS),
+        canPlayPause = takes(AmbientMusicCardPolicy.playPauseCommand(s)),
+        canNext = takes(AmbientMusicCommand.NEXT),
     ))
     AmbientMusicCardPolicy.nextRefreshDelayMs(s, now, changedAt, controlsRevealedAt)
         ?.let { ui.postDelayed(refresh, it) }

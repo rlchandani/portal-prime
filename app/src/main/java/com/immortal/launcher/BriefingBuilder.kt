@@ -61,6 +61,20 @@ internal object BriefingBuilder {
     return shown.map(line) + listOfNotNull("and $more more".takeIf { more > 0 })
   }
 
+  /** "9:00  Dentist", "All day  Holiday", or "Now  Visit · until 11:00" for what began before today ([BegunEarlier]). */
+  fun eventLine(title: String, startMs: Long, endMs: Long, allDay: Boolean, inputs: BriefingInputs): String = when {
+    allDay -> "All day  $title"
+    begunEarlier(startMs, allDay, inputs) -> "${BegunEarlier.NOW}  $title · ${until(endMs, inputs)}"
+    else -> "${BriefingCopy.clock(startMs, inputs.zone, inputs.locale, inputs.use24Hour)}  $title"
+  }
+
+  fun begunEarlier(startMs: Long, allDay: Boolean, inputs: BriefingInputs): Boolean =
+      BegunEarlier.applies(startMs, allDay, BegunEarlier.dayStart(inputs.nowMs, inputs.zone))
+
+  fun until(endMs: Long, inputs: BriefingInputs): String = BegunEarlier.until(endMs, inputs.nowMs, inputs.zone, inputs.locale) {
+    BriefingCopy.clock(it, inputs.zone, inputs.locale, inputs.use24Hour)
+  }
+
   /** Local midnight at the end of [BriefingInputs.nowMs]'s day. */
   fun endOfDay(inputs: BriefingInputs): Long = Calendar.getInstance(inputs.zone, inputs.locale).apply {
     timeInMillis = inputs.nowMs
@@ -96,10 +110,7 @@ internal object BriefingBuilder {
         listOf("No calendar added. Add one in Settings › Widgets & Calendar."), muted = true)
     if (today.isNullOrEmpty()) return BriefingSection(BriefingSectionKind.CALENDAR, heading,
         listOf(if (inputs.eventsUnavailable) BriefingCopy.CALENDAR_UNREAD else "Nothing on the calendar today"), muted = true)
-    val lines = eventLines(today, { it.allDay }) { e ->
-      val time = if (e.allDay) "All day" else BriefingCopy.clock(e.startMillis, inputs.zone, inputs.locale, inputs.use24Hour)
-      "$time  ${e.title}"
-    }
+    val lines = eventLines(today, { it.allDay }) { e -> eventLine(e.title, e.startMillis, e.endMillis, e.allDay, inputs) }
     return BriefingSection(BriefingSectionKind.CALENDAR, heading, lines)
   }
 

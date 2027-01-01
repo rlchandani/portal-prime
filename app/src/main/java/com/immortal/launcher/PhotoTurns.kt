@@ -28,20 +28,49 @@ internal object PhotoTurns {
 
   fun today(): Long = LocalDate.now().toEpochDay()
 
-  /** [items] when they fit, else the [limit] whose turn it is on [day], in the order of [items]. */
-  fun <T> choose(items: List<T>, limit: Int, day: Long, path: (T) -> String): List<T> {
+  /** [items] when they fit, else the [limit] whose turn it is on [day], in the order of [items]: what the frame takes. */
+  fun <T> choose(items: List<T>, limit: Int, day: Long, path: (T) -> String): List<T> =
+      turn(items, limit, day, ENGINE_ROUNDS, path)
+
+  /** The same for what a web style takes out of the frame's photos. */
+  fun <T> inTurn(items: List<T>, limit: Int, day: Long, path: (T) -> String): List<T> =
+      turn(items, limit, day, FRAME_ROUNDS, path)
+
+  /**
+   * The photos stand in a mixed order that is always the same ([rank]), and each day takes the next window of it, so
+   * everything gets its turn once in a round. Nothing is remembered: the day is the position, the paths are the order.
+   *
+   * A round has a prime number of days. So a frame that runs only on Saturdays, or every other day, goes through all of
+   * it too; and as the two sizes of round are never the same ([others]), a web style gets through all of a library of
+   * which the frame itself takes a part each day.
+   */
+  private fun <T> turn(items: List<T>, limit: Int, day: Long, others: Set<Int>, path: (T) -> String): List<T> {
     if (limit <= 0) return emptyList()
     if (items.size <= limit) return items
-    val ranks = LongArray(items.size) { rank(path(items[it]), day) }
-    val last = ranks.sortedArray()[limit - 1]
-    return items.filterIndexed { i, _ -> ranks[i] <= last }.take(limit)
+    val ranks = LongArray(items.size) { rank(path(items[it])) }
+    val mixed = items.indices.sortedBy { ranks[it] }
+    val days = round((items.size + limit - 1) / limit, others)
+    // Half a round further each day: neighbouring windows overlap.
+    val window = Math.floorMod(Math.floorMod(day, days.toLong()) * (days / 2), days.toLong())
+    // A share of the way, not so many photos: one photo more moves each window by one at most.
+    val from = (window * (items.size - limit) / (days - 1)).toInt()
+    val chosen = BooleanArray(items.size)
+    for (i in from until from + limit) chosen[mixed[i]] = true
+    return items.filterIndexed { i, _ -> chosen[i] }
   }
 
-  /** 64-bit FNV-1a of [path], then mixed with [day] (splitmix64), so two days have nothing in common. */
-  private fun rank(path: String, day: Long): Long {
+  /** What [inTurn] goes round in, and what [choose] does. 7 is in neither: each weekday would have its own photos. */
+  private val ENGINE_ROUNDS = setOf(3, 7, 11)
+  private val FRAME_ROUNDS = setOf(5, 7, 13)
+
+  /** The smallest odd prime from [needed] days on that isn't one of [others]. */
+  private fun round(needed: Int, others: Set<Int>): Int = generateSequence(3) { it + 2 }
+      .first { n -> n >= needed && n !in others && (3..n / 3 step 2).none { n % it == 0 } }
+
+  /** 64-bit FNV-1a of [path], then mixed (splitmix64). */
+  private fun rank(path: String): Long {
     var h = -3750763034362895579L
     for (c in path) h = (h xor c.code.toLong()) * 1099511628211L
-    h += day * -7046029254386353131L
     h = (h xor (h ushr 30)) * -4658895280553007687L
     h = (h xor (h ushr 27)) * -7723592293110705685L
     return h xor (h ushr 31)
