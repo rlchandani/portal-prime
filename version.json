@@ -1,6 +1,6 @@
 {
-  "versionCode": 414,
-  "versionName": "1.421",
+  "versionCode": 415,
+  "versionName": "1.422",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "On the screensaver, the clock on the middle card changes with the minute, and at midnight \"Next\" says today instead of tomorrow. The Portal's own log now notes how long YouTube and Home Assistant take to answer: numbers only, no titles or names."
+  "notes": "A phone opened a little late no longer rings for a call the Portal has already given up. With \"Ring when closed\" on, a call no longer gets lost after the phone's app was restarted. The Portal can now show a paired phone that it is still the same one after its address has changed."
 }
