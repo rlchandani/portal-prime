@@ -6,6 +6,17 @@
  */
 package com.immortal.launcher
 
+import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import com.immortal.launcher.settings.ControlCenterSettings
+import com.immortal.launcher.settings.SettingsDomain
+import com.immortal.launcher.ui.components.OnResume
 import org.json.JSONObject
 
 /**
@@ -20,6 +31,15 @@ internal object KidsLock {
   const val NO_PIN = "Kids mode is on and no kids PIN is set. A grown-up can change this from a paired phone."
   const val PIN_FIRST = "Set a kids PIN first, in Home Control › Settings › Kids & guests."
 
+  const val NO_CAMERAS = "Cameras are hidden in kids mode."
+
+  /** "Hide cameras" means every camera on this Portal: the doorbell's picture and the saved ones too. */
+  fun hidesCameras(s: ControlCenterConfig.Settings): Boolean = s.kids && s.kidsHideCameras
+
+  /** As saved now; what can't be read counts as hidden. */
+  fun hidesCameras(context: Context): Boolean =
+      runCatching { hidesCameras(ControlCenterConfig.load(context)) }.getOrDefault(true)
+
   /** Why whoever stands at this Portal may not write [body] to Home Control's settings; null when they may. */
   fun refusal(s: ControlCenterConfig.Settings, hasPin: Boolean, body: JSONObject): String? = when {
     s.kids && body.length() > 0 && body.keys().asSequence().all { it in HARMLESS } -> null
@@ -28,4 +48,16 @@ internal object KidsLock {
     body.opt("portalMode") == ControlCenterConfig.MODE_KIDS && !hasPin -> PIN_FIRST
     else -> null
   }
+}
+
+/** [KidsLock.hidesCameras] for an open page: a grown-up may turn kids mode on from the phone while a camera shows. */
+@Composable
+internal fun rememberCamerasHidden(): Boolean {
+  val context = LocalContext.current.applicationContext
+  var hidden by remember { mutableStateOf(KidsLock.hidesCameras(context)) }
+  OnResume { hidden = KidsLock.hidesCameras(context) }
+  LaunchedEffect(context) {
+    SettingsDomain.changes.collect { if (it == ControlCenterSettings.domain.id) hidden = KidsLock.hidesCameras(context) }
+  }
+  return hidden
 }

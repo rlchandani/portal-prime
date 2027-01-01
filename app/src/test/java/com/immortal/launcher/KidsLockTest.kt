@@ -92,6 +92,29 @@ class KidsLockTest {
     assertEquals(ControlCenterConfig.MODE_KIDS, mode())
   }
 
+  @Test fun hiddenMeansEveryCamera() {
+    assertFalse(KidsLock.hidesCameras(context))
+    kids()
+    assertTrue(KidsLock.hidesCameras(context))
+    domain.applyFromRemote(context, body("kidsHideCameras", false))
+    assertFalse("the parents chose to show them", KidsLock.hidesCameras(context))
+    assertTrue("unreadable", KidsLock.hidesCameras(org.mockito.Mockito.mock(android.content.Context::class.java)))
+  }
+
+  /** Every place that draws a camera asks; the pages can only be read from their source here. */
+  @Test fun everyCameraPageAsksKidsModeFirst() {
+    val folder = listOf(File("src/main/java"), File("app/src/main/java")).first { it.exists() }.resolve("com/immortal/launcher")
+    fun source(name: String) = folder.resolve(name).readText()
+    val drawing = folder.walkTopDown().filter { it.extension == "kt" }
+        .filter { f -> Regex("HaCameraFeed\\(ctx|HaCameraFeed\\(context|CameraStreamPlayer\\(this").containsMatchIn(f.readText()) }.map { it.name }.toSet()
+    assertEquals("a new one must ask as well", setOf("DoorbellCardOverlay.kt", "HaCameraViewer.kt", "ControlCenterCameraFeed.kt",
+        "CameraViewerActivity.kt"), drawing)
+    assertTrue("if (rememberCamerasHidden()) CamerasHidden(onBack = { finish() })\n                    else if (haCamera != null)" in
+        source("CameraViewerActivity.kt"))
+    assertTrue("card.camera.isNotBlank() && !KidsLock.hidesCameras(ctx)" in source("DoorbellCardOverlay.kt"))
+    assertTrue("if (rememberCamerasHidden()) ToolsPanel" in source("ApprovedToolsHome.kt"))
+  }
+
   /** A new screen that writes these settings must go through the lock as well. */
   @Test fun noScreenWritesAroundTheLock() {
     val folder = listOf(File("src/main/java"), File("app/src/main/java")).first { it.exists() }.resolve("com/immortal/launcher")

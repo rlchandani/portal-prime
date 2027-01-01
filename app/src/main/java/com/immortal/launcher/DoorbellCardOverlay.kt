@@ -34,8 +34,8 @@ internal object DoorbellCardPicture {
   }
 
   /** The last picture goes: it would look like an empty doorstep. */
-  fun stopped(picture: ImageView, text: TextView) {
-    text.text = "Camera unavailable on this Portal"
+  fun stopped(picture: ImageView, text: TextView, why: String = "Camera unavailable on this Portal") {
+    text.text = why
     text.visibility = View.VISIBLE
     picture.setImageDrawable(null)
   }
@@ -174,7 +174,11 @@ internal object DoorbellCardOverlay {
     if (ScreenOwner.cardsWait()) return schedule(now)
     val picture = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
     val placeholder = TextView(ctx).apply {
-      text = if (card.camera.isBlank()) "No camera chosen for the doorbell" else "Connecting to camera…"
+      text = when {
+        KidsLock.hidesCameras(ctx) -> KidsLock.NO_CAMERAS
+        card.camera.isBlank() -> "No camera chosen for the doorbell"
+        else -> "Connecting to camera…"
+      }
       setTextColor(DinnerCardOverlay.SECONDARY); textSize = LINE_SP; gravity = Gravity.CENTER
     }
     val root = buildRoot(ctx, card, picture, placeholder)
@@ -187,9 +191,14 @@ internal object DoorbellCardOverlay {
     runCatching { wmgr.addView(root, lp); view = root }.onFailure { Log.w(TAG, "addView failed", it); hold = hold.hostLost(); return }
     // Full-screen card: it would cover the YouTube player, so music pauses while it shows.
     YouTubeMusicEngine.setCovered(MusicCover.DOORBELL, true)
-    if (card.camera.isNotBlank()) {
+    if (card.camera.isNotBlank() && !KidsLock.hidesCameras(ctx)) {
       feed = HaCameraFeed(ctx, card.camera,
-          onFrame = { bitmap -> DoorbellCardPicture.came(picture, placeholder, bitmap) },
+          onFrame = { bitmap ->
+            if (KidsLock.hidesCameras(ctx)) { // turned on from the phone meanwhile
+              feed?.stop(); feed = null
+              DoorbellCardPicture.stopped(picture, placeholder, KidsLock.NO_CAMERAS)
+            } else DoorbellCardPicture.came(picture, placeholder, bitmap)
+          },
           onUnavailable = { DoorbellCardPicture.stopped(picture, placeholder) }).also { it.start() }
     }
   }
@@ -229,7 +238,8 @@ internal object DoorbellCardOverlay {
     YouTubeMusicEngine.setCovered(MusicCover.DOORBELL, false)
   }
 
-  private fun offersCamera(card: Card): Boolean = DoorbellRing.offersCamera(card.camera, inCall = CallNow.call != null)
+  private fun offersCamera(ctx: Context, card: Card): Boolean =
+      DoorbellRing.offersCamera(card.camera, inCall = CallNow.call != null, hidden = KidsLock.hidesCameras(ctx))
 
   private fun openCamera(ctx: Context, camera: String, title: String) {
     hide()
@@ -294,11 +304,11 @@ internal object DoorbellCardOverlay {
       }, LinearLayout.LayoutParams(px(30), px(30)).apply { rightMargin = px(14) })
       addView(TextView(ctx).apply { text = card.status; setTextColor(DinnerCardOverlay.SECONDARY); textSize = STATUS_SP; maxLines = 2 })
     }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-    if (offersCamera(card)) {
+    if (offersCamera(ctx, card)) {
       val open = button(ctx, "Open camera", solid = false, px) {}
       // Asked again: a call can have begun since the card was drawn. Then the button goes and the card stays.
       open.setOnClickListener {
-        if (offersCamera(card)) openCamera(ctx, card.camera, DoorbellEntities.prettyName(card.camera)) else open.visibility = View.GONE
+        if (offersCamera(ctx, card)) openCamera(ctx, card.camera, DoorbellEntities.prettyName(card.camera)) else open.visibility = View.GONE
       }
       addView(open, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(BUTTON_HEIGHT_DP)).apply { rightMargin = px(20) })
     }

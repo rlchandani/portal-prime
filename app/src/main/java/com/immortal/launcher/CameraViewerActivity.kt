@@ -60,7 +60,8 @@ class CameraViewerActivity : ComponentActivity() {
             PortalPrimeTheme(darkTheme = viewingStream) {
                 CompositionLocalProvider(LocalApprovedPalette provides
                     if (viewingStream) ApprovedToolsPalette else LocalApprovedPalette.current) {
-                    if (haCamera != null) HaCameraLiveScreen(haCamera, haTitle, onBack = { finish() })
+                    if (rememberCamerasHidden()) CamerasHidden(onBack = { finish() })
+                    else if (haCamera != null) HaCameraLiveScreen(haCamera, haTitle, onBack = { finish() })
                     else CameraViewerScreen(streamId,
                         onVideoCreated = { video = it },
                         onVideoReleased = { if (video === it) video = null },
@@ -102,6 +103,18 @@ class CameraViewerActivity : ComponentActivity() {
 
     private fun restoreWindow() {
         if (viewingStream && !originallyKeptAwake) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+}
+
+/** In place of every camera page while [KidsLock] hides cameras; a stream that ran is released with its page. */
+@Composable
+private fun CamerasHidden(onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    Column(Modifier.fillMaxSize().background(LocalApprovedPalette.current.background)) {
+        ToolsDisplayHeader("‹ Back", "Cameras", onBack)
+        Box(Modifier.fillMaxWidth().weight(1f).padding(40.dp), contentAlignment = Alignment.Center) {
+            ToolsText(KidsLock.NO_CAMERAS, secondary = true)
+        }
     }
 }
 

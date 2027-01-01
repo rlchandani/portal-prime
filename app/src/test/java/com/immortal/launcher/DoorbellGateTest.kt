@@ -83,9 +83,10 @@ class DoorbellGateTest {
   }
 
   @Test fun theCameraViewIsNotOfferedDuringACall() {
-    assertFalse("it would hang up", DoorbellRing.offersCamera("camera.front_door", inCall = true))
-    assertTrue(DoorbellRing.offersCamera("camera.front_door", inCall = false))
-    assertFalse(DoorbellRing.offersCamera("", inCall = false))
+    assertFalse("it would hang up", DoorbellRing.offersCamera("camera.front_door", inCall = true, hidden = false))
+    assertTrue(DoorbellRing.offersCamera("camera.front_door", inCall = false, hidden = false))
+    assertFalse(DoorbellRing.offersCamera("", inCall = false, hidden = false))
+    assertFalse("kids mode hides cameras", DoorbellRing.offersCamera("camera.front_door", inCall = false, hidden = true))
   }
 
   @Test fun whatIsToldAfterwardsSaysItsTime() {
