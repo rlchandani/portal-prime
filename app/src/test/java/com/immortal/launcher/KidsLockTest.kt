@@ -115,6 +115,53 @@ class KidsLockTest {
     assertTrue("if (rememberCamerasHidden()) ToolsPanel" in source("ApprovedToolsHome.kt"))
   }
 
+  private val clock = CcPinClock(elapsed = 1_000L, wall = 1_000L, boot = 1)
+
+  @Test fun inKidsModeThePairingCodeNeedsThePin() {
+    CcKidsPinAttempts.reset()
+    val before = checkNotNull(KidsPass.free(context))
+    kids()
+    assertNull(KidsPass.free(context))
+    assertFalse("kids mode was turned on while the code was up: no new one", before.holds(context))
+    assertEquals(KidsPass.Try.WRONG to null, KidsPass.with(context, "1111", clock, null))
+    val (result, pass) = KidsPass.with(context, "2468", clock, null)
+    assertEquals(KidsPass.Try.RIGHT, result)
+    assertTrue(checkNotNull(pass).holds(context))
+    assertEquals("the code alone changes nothing", ControlCenterConfig.MODE_KIDS, mode())
+  }
+
+  @Test fun withoutAPinAPhoneCanStillBePaired() {
+    kids(pin = null)
+    assertNotNull(KidsPass.free(context))
+  }
+
+  @Test fun theTriesAreTheSameAsOnThePad() {
+    CcKidsPinAttempts.reset()
+    kids()
+    repeat(CcPinEntry.MAX_TRIES - 1) { assertEquals(KidsPass.Try.WRONG, KidsPass.with(context, "1111", clock, null).first) }
+    assertEquals(CcPinEntry.MAX_TRIES - 1, CcKidsPinAttempts.open(clock.elapsed).failures)
+    assertEquals(KidsPass.Try.RESTING, KidsPass.with(context, "1111", clock, null).first)
+    assertEquals("not even the right one while it rests", KidsPass.Try.RESTING to null, KidsPass.with(context, "2468", clock, null))
+    val later = clock.copy(elapsed = clock.elapsed + CcPinEntry.LOCKOUT_MS)
+    assertEquals(KidsPass.Try.RIGHT, KidsPass.with(context, "2468", later, null).first)
+    CcKidsPinAttempts.reset()
+  }
+
+  /** Codes are made in one place, and that one asks for the pass. The fleet's own test code needs the fleet token. */
+  @Test fun noOtherScreenMakesAPairingCode() {
+    val folder = listOf(File("src/main/java"), File("app/src/main/java")).first { it.exists() }.resolve("com/immortal/launcher")
+    assertEquals(setOf("RemotePairUi.kt", "FleetAndroidHost.kt"),
+        folder.walkTopDown().filter { it.extension == "kt" && "RemotePairing.newPin(" in it.readText() }.map { it.name }.toSet())
+    val ui = folder.resolve("RemotePairUi.kt").readText()
+    assertEquals(1, Regex("= RemotePairing\\.newPin|to RemotePairing\\.newPin").findAll(ui).count())
+    assertTrue("if (pass.holds(app)) enableRemoteAndMintPin(app) else null to null" in ui)
+  }
+
+  @Test fun whatAPinMeansIsSaidBeforeItIsSet() {
+    assertTrue(KidsLock.PHONES in CcSetLogic.modeConfirm(ControlCenterConfig.MODE_KIDS))
+    for (word in listOf("paired phone", "Clear data", "deletes")) assertTrue(word, word in KidsLock.IF_FORGOTTEN)
+  }
+
   /** A new screen that writes these settings must go through the lock as well. */
   @Test fun noScreenWritesAroundTheLock() {
     val folder = listOf(File("src/main/java"), File("app/src/main/java")).first { it.exists() }.resolve("com/immortal/launcher")

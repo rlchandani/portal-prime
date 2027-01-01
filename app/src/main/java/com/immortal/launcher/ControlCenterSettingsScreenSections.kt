@@ -91,7 +91,11 @@ internal fun CcSetKids(st: ControlCenterConfig.Settings, hasPin: Boolean, write:
       CcButton(if (hasPin) "Change PIN" else "Set PIN", changePin, height = 60)
     }
   }
+  CcSetKidsWays()
 }
+
+@Composable
+private fun CcSetKidsWays() = CcSetNote(KidsLock.PHONES)
 
 /** Ask before…: what confirms first (everything else acts at once with Undo). */
 @Composable

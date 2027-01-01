@@ -80,7 +80,10 @@ internal fun PairedPhonesSection() {
           actionLabel = if (confirm) "Confirm" else "Remove",
           destructive = true,
       ) {
-        if (confirm) {
+        if (confirm && KidsLock.asksPin(context)) { // else a child could take away the grown-ups' phone
+          confirming = null
+          android.widget.Toast.makeText(context, KidsLock.WITH_PIN, android.widget.Toast.LENGTH_LONG).show()
+        } else if (confirm) {
           RemotePairing.revokeSession(context, phone.id)
           confirming = null
           refresh++

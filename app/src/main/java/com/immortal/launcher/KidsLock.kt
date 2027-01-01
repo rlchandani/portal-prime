@@ -29,7 +29,17 @@ internal object KidsLock {
 
   const val WITH_PIN = "Kids mode is on. To change this, leave it in Home Control with the kids PIN, or use a paired phone."
   const val NO_PIN = "Kids mode is on and no kids PIN is set. A grown-up can change this from a paired phone."
+  const val PHONES = "Every phone paired with this Portal can turn kids mode off, a child's phone too. See and remove them in " +
+      "Hearthpane Settings › Phone Remote."
+  /** Said before a PIN is set: afterwards it may be too late. */
+  const val IF_FORGOTTEN = "If you forget this PIN, a paired phone can still turn kids mode off. Without one, the only way is " +
+      "Android's own settings: Apps › Hearthpane › Storage › Clear data. That deletes everything Hearthpane keeps on this " +
+      "Portal: its settings, paired phones, people and saved cameras."
   const val PIN_FIRST = "Set a kids PIN first, in Home Control › Settings › Kids & guests."
+
+  /** In kids mode, where there is a PIN. */
+  fun asksPin(context: Context): Boolean =
+      runCatching { ControlCenterConfig.load(context).kids && ControlCenterConfig.hasKidsPin(context) }.getOrDefault(true)
 
   const val NO_CAMERAS = "Cameras are hidden in kids mode."
 
