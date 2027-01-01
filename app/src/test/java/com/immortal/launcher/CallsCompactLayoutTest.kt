@@ -123,25 +123,25 @@ class CallsCompactLayoutTest {
     assertEquals(CallsCompactLayout.ring(LayoutClass.LARGE).outgoingAvatar, r.outgoingAvatar)
   }
 
-  /** How many lines [text] takes in [width], broken between words; each word as wide as measured. */
-  private fun lines(text: String, width: Int, scale: Float, words: Map<String, Int> = LABEL_WORDS): Int {
+  /** How many lines [text] takes in [width], broken between words; each word as wide as measured at text size [at]. */
+  private fun lines(text: String, width: Int, scale: Float, words: Map<String, Int>, at: Float = MEASURED_AT, space: Int = SPACE): Int {
     var lines = 1
     var used = 0f
     for (word in text.split(" ")) {
-      val w = words.getValue(word) * scale / MEASURED_AT
+      val w = words.getValue(word) * scale / at
       assertTrue("$word is cut", w <= width)
-      val next = if (used == 0f) w else used + SPACE * scale / MEASURED_AT + w
+      val next = if (used == 0f) w else used + space * scale / at + w
       if (next <= width) used = next else { lines++; used = w }
     }
     return lines
   }
 
   @Test fun everyLabelUnderTheButtonsIsWholeAndKeepsApartFromTheNext() {
-    for (layout in listOf(portrait, landscape)) for (scale in listOf(1f, 1.15f, 1.3f)) {
+    for (layout in listOf(portrait, landscape)) for (scale in listOf(1f, 1.05f, 1.1f, 1.15f, 1.3f)) {
       val c = CallsCompactLayout.controls(layout, scale)
-      assertTrue("a clear gap", c.column - c.labelWidth >= 12)
+      if (scale > 1f) assertTrue("a clear gap", c.column - c.labelWidth >= 12)
       for (label in LABELS) {
-        val lines = lines(label, c.labelWidth, scale)
+        val lines = lines(label, c.labelWidth - LABEL_MARGIN, scale, LABEL_WORDS, at = 1f, space = LABEL_WORD_SPACE)
         assertTrue("$layout $scale: $label takes $lines of ${c.labelLines}", lines <= c.labelLines)
       }
       assertTrue("$layout $scale: ${c.width}", c.width + 2 * CallsCompactLayout.edge(layout) <= if (layout == portrait) 800 else 1280)
@@ -152,7 +152,7 @@ class CallsCompactLayoutTest {
   @Test fun atNormalTextAndOnThePortalPlusTheControlsStayAsTheyWere() {
     for (layout in listOf(portrait, landscape)) for (scale in listOf(.85f, 1f)) {
       val c = CallsCompactLayout.controls(layout, scale)
-      assertEquals(listOf(104, 1, 688, 150), listOf(c.column, c.labelLines, c.width, c.height))
+      assertEquals(listOf(104, 104, 1, 688, 150), listOf(c.column, c.labelWidth, c.labelLines, c.width, c.height))
     }
     assertEquals(CallsCompactLayout.controls(LayoutClass.LARGE), CallsCompactLayout.controls(LayoutClass.LARGE, 1.3f))
   }
@@ -225,10 +225,17 @@ class CallsCompactLayoutTest {
 
     /** Every text the Mini's five columns can show. */
     val LABELS = listOf("Mute", "Unmute", "Camera on", "Camera off", "Auto frame", CallMoves.LABEL, "Volume", "Add person", "Full · 4")
-    /** Word widths in px, taken from a picture of the Mini at text size 1.3; those not in it from its letters, rounded up. */
+    /** The words on the own picture: px from a picture of the Mini at text size 1.3, or from its letters, rounded up. */
     const val MEASURED_AT = 1.3f
     const val SPACE = 8
-    val LABEL_WORDS = mapOf("Mute" to 47, "Unmute" to 80, "Camera" to 71, "on" to 24, "off" to 29, "Auto" to 45, "frame" to 54,
-        "To" to 26, "phone" to 64, "Volume" to 72, "Add" to 37, "person" to 70, "Full" to 38, "·" to 8, "4" to 14)
+    /**
+     * The labels: px at 18 px in Roboto Bold, rounded up. Not taken from the picture at 1.3: Android enlarges text less than
+     * that, so dividing by 1.3 makes the words too narrow. Times the text size they are at least as wide as on the screen.
+     */
+    val LABEL_WORDS = mapOf("Mute" to 42, "Unmute" to 64, "Camera" to 63, "on" to 21, "off" to 24, "Auto" to 39, "frame" to 48,
+        "To" to 20, "phone" to 51, "Volume" to 62, "Add" to 33, "person" to 56, "Full" to 30, "·" to 6, "4" to 11)
+    const val LABEL_WORD_SPACE = 5
+    /** Android may round each letter up. */
+    const val LABEL_MARGIN = 3
   }
 }

@@ -42,9 +42,11 @@ internal object CallsCompactLayout {
   data class Controls(val circle: Int, val column: Int, val icon: Int, val endWidth: Int, val endHeight: Int, val endColumn: Int,
                       val endIcon: Int, val padding: Int, val label: Float, val bottom: Int,
                       /** Lines kept free for every label, so the buttons stay where they are when a label changes. */
-                      val labelLines: Int = 1, val labelHeight: Int = LABEL_LINE) {
-    /** A label's share of its column: the rest is the gap to the next label. */
-    val labelWidth: Int get() = column - LABEL_SPACE
+                      val labelLines: Int = 1, val labelHeight: Int = LABEL_LINE,
+                      /** What a label leaves free of its column with larger text, as the gap to the next one. */
+                      val labelSpace: Int = 0) {
+    /** A label's share of its column. At normal text all of it: "Add person" needs 93 of the 104. */
+    val labelWidth: Int get() = column - labelSpace
     /** The strip's whole width. */
     val width: Int get() = CONTROLS * column + endColumn + 2 * padding
     /** Its height (top/bottom padding, circle, label gap and the label's lines). */
@@ -60,8 +62,9 @@ internal object CallsCompactLayout {
           padding = 20, label = 18f, bottom = 24).let {
         when {
           fontScale <= 1f -> it
-          layout.compactPortrait -> it.copy(labelLines = 2, labelHeight = ceil(2 * LABEL_LINE_SP * fontScale).toInt())
-          else -> it.copy(column = ceil(it.column * fontScale).toInt(), labelHeight = ceil(LABEL_LINE * fontScale).toInt())
+          layout.compactPortrait -> it.copy(labelLines = 2, labelHeight = ceil(2 * LABEL_LINE_SP * fontScale).toInt(), labelSpace = LABEL_SPACE)
+          else -> it.copy(column = ceil((it.column + LABEL_SPACE) * fontScale).toInt(), labelHeight = ceil(LABEL_LINE * fontScale).toInt(),
+              labelSpace = LABEL_SPACE)
         }
       }
       else Controls(circle = 96, column = 134, icon = 42, endWidth = 150, endHeight = 96, endColumn = 170, endIcon = 46,
