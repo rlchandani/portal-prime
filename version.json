@@ -1,6 +1,6 @@
 {
-  "versionCode": 421,
-  "versionName": "1.427",
+  "versionCode": 422,
+  "versionName": "1.428",
   "apkUrl": "https://github.com/rlchandani/portal-prime/releases/latest/download/hearthpane.apk",
-  "notes": "One damaged event no longer takes the whole calendar away, and a private one stays private. In calls on the small Portal, the labels under the buttons no longer run into each other with large text."
+  "notes": "Every photo of a big folder gets its turn. One damaged event no longer hides the whole calendar. Next song on Home plays the song. A reminder done in one room stays done. Power always ends memos and broadcasts. Only the kids PIN or a paired phone ends kids mode."
 }
