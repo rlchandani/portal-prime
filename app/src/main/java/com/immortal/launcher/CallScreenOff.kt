@@ -17,6 +17,14 @@ internal object CallScreenOff {
   fun ends(action: String?, interactive: Boolean?): Boolean =
       action == Intent.ACTION_SCREEN_OFF && interactive != true
 
+  /**
+   * [ends] for the page of a video message. While one is made ([making]) every screen-off closes it, also on a lit screen: a
+   * doorbell, a timer or an announcement can have lit it again after somebody pressed power, and camera and microphone are
+   * open. That an old message can close a page just opened is the lesser harm. One that only plays has nothing open.
+   */
+  fun endsMessage(action: String?, interactive: Boolean?, making: Boolean): Boolean =
+      if (making) action == Intent.ACTION_SCREEN_OFF else ends(action, interactive)
+
   /** Android's message is two seconds late at most, as far as seen; the call page that is younger can have met an old one. */
   const val YOUNG_PAGE_MS = 3_000L
 

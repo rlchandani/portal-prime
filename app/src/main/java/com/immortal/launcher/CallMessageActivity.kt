@@ -40,7 +40,7 @@ class CallMessageActivity : ComponentActivity() {
   private val screen = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
       val interactive = getSystemService(PowerManager::class.java)?.isInteractive
-      if (CallScreenOff.ends(intent.action, interactive)) finish()
+      if (CallScreenOff.endsMessage(intent.action, interactive, making = composer != null)) finish()
     }
   }
 
