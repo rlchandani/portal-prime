@@ -59,6 +59,20 @@ class ToolsScreenHoldTest {
         assertTrue("playback ends by itself", memo(playing = true, voiceMs = limit))
     }
 
+    @Test fun listeningToARoomThatSaidAllowHoldsLikeTheOlderWays() {
+        val room = IntercomAskBook.Peer("den-id", "Den", "host")
+        val asking = IntercomAskBook.start(room, "a1b2c3d4e5f60718", 0L)
+        val connecting = IntercomAskBook.Status.Connecting(room, "a1b2c3d4e5f60718")
+        val listening = IntercomAskBook.Status.Listening(room, "a1b2c3d4e5f60718", 0L)
+        assertTrue(ToolsScreenHold.intercom(true, IntercomMode.IDLE, listening))
+        assertTrue(ToolsScreenHold.intercom(true, IntercomMode.IDLE, connecting))
+        assertTrue(ToolsScreenHold.intercom(true, IntercomMode.LISTENING, IntercomAskBook.Status.Idle))
+        assertTrue(ToolsScreenHold.intercom(true, IntercomMode.BROADCAST, IntercomAskBook.Status.Idle))
+        for (ended in listOf(IntercomAskBook.Status.Idle, asking, IntercomAskBook.Status.Ended(room, "")))
+            assertFalse("$ended", ToolsScreenHold.intercom(true, IntercomMode.IDLE, ended))
+        assertFalse("a hidden page", ToolsScreenHold.intercom(false, IntercomMode.IDLE, listening))
+    }
+
     /** No Compose on the JVM: that both pages ask is read from the source; the emulator check covers the rest. */
     @Test fun bothPagesAsk() {
         val source = listOf(File("src/main/java/com/immortal/launcher"), File("app/src/main/java/com/immortal/launcher"))
@@ -67,5 +81,7 @@ class ToolsScreenHoldTest {
         assertTrue("ToolsMemoScreenHold(" in body("ToolsNotesContent"))
         assertTrue("ToolsStoryScreenHold(narrator, scroll, places)" in body("ToolsStoryReader"))
         assertEquals(2, Regex("""\)\) KeepInteractiveScreenAwake\(\)""").findAll(source).count())
+        assertTrue("ToolsScreenHold.intercom(pageActive, mode, ask)) IntercomNightScreen()" in body("ToolsIntercomContent"))
+        assertTrue("IntercomAsk.leave(context)" in body("ToolsIntercomContent"))
     }
 }

@@ -52,6 +52,16 @@ internal object IntercomAskBook {
     }
   }
 
+  /** The page was taken off the screen: a question is taken back, but sound that stops leaves its reason on the row. */
+  fun left(status: Status): Status = when (status) {
+    is Status.Connecting -> Status.Ended(status.peer, IntercomNight.LISTENING_STOPPED)
+    is Status.Listening -> Status.Ended(status.peer, IntercomNight.LISTENING_STOPPED)
+    else -> Status.Idle
+  }
+
+  /** The room went silent without anybody here tapping Stop: that must be heard, not only read. */
+  fun stoppedUnasked(before: Status, after: Status): Boolean = before is Status.Listening && after is Status.Ended
+
   fun sid(status: Status): String? = when (status) {
     is Status.Asking -> status.sid
     is Status.Connecting -> status.sid

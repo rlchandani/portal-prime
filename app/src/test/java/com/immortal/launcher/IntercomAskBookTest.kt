@@ -3,6 +3,7 @@ package com.immortal.launcher
 import com.immortal.launcher.IntercomAskBook.Status
 import com.immortal.launcher.IntercomAskWire.Answer.Kind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -43,6 +44,19 @@ class IntercomAskBookTest {
     val asking = IntercomAskBook.start(living, "a1b2c3d4e5f60718", t0)
     assertEquals("a1b2c3d4e5f60718", IntercomAskBook.sid(asking))
     assertNull(IntercomAskBook.sid(Status.Declined(living)))
+  }
+
+  @Test fun listeningTakenAwayByAnotherScreenLeavesItsReason() {
+    val sid = "a1b2c3d4e5f60718"
+    val stopped = Status.Ended(living, IntercomNight.LISTENING_STOPPED)
+    val listening = Status.Listening(living, sid, t0)
+    assertEquals(stopped, IntercomAskBook.left(listening))
+    assertEquals(stopped, IntercomAskBook.left(Status.Connecting(living, sid)))
+    assertEquals(Status.Idle, IntercomAskBook.left(IntercomAskBook.start(living, sid, t0)))
+    assertEquals(IntercomNight.LISTENING_STOPPED, IntercomAskBook.detail(stopped, t0))
+    assertTrue("heard too, whatever ended it", IntercomAskBook.stoppedUnasked(listening, IntercomAskBook.left(listening)))
+    assertFalse("Stop was tapped here", IntercomAskBook.stoppedUnasked(listening, Status.Idle))
+    assertFalse("nothing was heard yet", IntercomAskBook.stoppedUnasked(Status.Connecting(living, sid), stopped))
   }
 
   @Test fun theRowLinesMatchTheApprovedMock() {

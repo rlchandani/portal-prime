@@ -103,4 +103,7 @@ internal object IntercomLinkAlert {
     if (link == LanLink.LOST && gate.sounds(SystemClock.elapsedRealtime()))
       ChimePlayer.playPing(context.applicationContext, PINGS, VOLUME)
   }
+
+  /** Listening is over and nobody here stopped it. It happens once, so no gate: a loss just before must not hide it. */
+  fun ended(context: Context) = ChimePlayer.playPing(context.applicationContext, PINGS, VOLUME)
 }

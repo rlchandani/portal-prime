@@ -95,14 +95,26 @@ internal object IntercomAsk {
   }
 
   /** The asker's Cancel, or Stop while listening: ends it on both Portals. */
-  fun cancel(context: Context) {
+  fun cancel(context: Context) = end(context.applicationContext, Status.Idle)
+
+  /** Another screen took the page away. It ends as with [cancel], but never without saying so. */
+  fun leave(context: Context) = end(context.applicationContext, IntercomAskBook.left(mutableAsking.value))
+
+  private fun end(app: Context, next: Status) {
     val status = mutableAsking.value
     val sid = IntercomAskBook.sid(status) ?: return
     val peer = IntercomAskBook.peer(status) ?: return
     val why = if (status is Status.Asking) End.Why.CANCELLED else End.Why.STOPPED
     if (status !is Status.Asking) lan.stop()
-    send(context.applicationContext, IntercomAskWire.END, IntercomAskWire.encode(End(sid, peer.id, why)))
-    mutableAsking.value = Status.Idle
+    send(app, IntercomAskWire.END, IntercomAskWire.encode(End(sid, peer.id, why)))
+    over(app, next)
+  }
+
+  /** The session is over with [next]; it also sounds when nobody here ended it. */
+  private fun over(app: Context, next: Status) {
+    val before = mutableAsking.value
+    mutableAsking.value = next
+    if (IntercomAskBook.stoppedUnasked(before, next)) IntercomLinkAlert.ended(app)
   }
 
   /** Clears a finished outcome (declined, no answer, ended) back to the plain row. */
@@ -181,7 +193,7 @@ internal object IntercomAsk {
         val status = mutableAsking.value
         if (status !is Status.Listening || status.sid != sid) return
         if (!lan.isActive) {
-          mutableAsking.value = Status.Ended(status.peer, lan.ended?.text ?: "Connection to ${status.peer.name} ended")
+          over(app, Status.Ended(status.peer, lan.ended?.text ?: "Connection to ${status.peer.name} ended"))
           send(app, IntercomAskWire.END, IntercomAskWire.encode(End(sid, status.peer.id, End.Why.STOPPED)))
           return
         }
@@ -280,7 +292,7 @@ internal object IntercomAsk {
     val peer = IntercomAskBook.peer(asking)
     if (IntercomAskBook.sid(asking) == end.sid && peer?.id == signedFrom && end.why == End.Why.STOPPED) {
       lan.stop()
-      mutableAsking.value = Status.Ended(peer, "${peer.name} stopped sharing")
+      over(app, Status.Ended(peer, "${peer.name} stopped sharing"))
     }
   }
 

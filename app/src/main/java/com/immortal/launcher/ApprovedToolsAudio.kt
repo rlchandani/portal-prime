@@ -399,8 +399,8 @@ internal fun ToolsIntercomContent() {
         // The countdown and the listening time tick only while there is something to count.
         while (pageActive && IntercomAskBook.sid(ask) != null) { askNow = System.currentTimeMillis(); delay(250) }
     }
-    // Like the rest of this tool, leaving it ends what it started: a request or a listening session.
-    LaunchedEffect(pageActive) { if (!pageActive && IntercomAskBook.sid(IntercomAsk.asking.value) != null) IntercomAsk.cancel(context) }
+    // Like the rest of this tool, leaving it ends what it started: a request or, with its reason, a listening session.
+    LaunchedEffect(pageActive) { if (!pageActive && IntercomAskBook.sid(IntercomAsk.asking.value) != null) IntercomAsk.leave(context) }
     var listeningTo by remember { mutableStateOf<String?>(null) }
     val peers by CallingStore.peers.collectAsState()
     var nowMs by remember { mutableStateOf(Calling.now()) }
@@ -536,7 +536,7 @@ internal fun ToolsIntercomContent() {
         }
     }
 
-    if (mode != IntercomMode.IDLE) IntercomNightScreen()
+    if (ToolsScreenHold.intercom(pageActive, mode, ask)) IntercomNightScreen()
 
     // The engine has no terminal UI callback. Observe only a live foreground session,
     // so a later disconnect cannot leave "Connected" displayed indefinitely.
@@ -789,6 +789,11 @@ internal object ToolsScreenHold {
     /** Playback has an end of its own, so it is never cut short. */
     fun memo(pageActive: Boolean, recording: Boolean, playing: Boolean, voiceMs: Long): Boolean =
         pageActive && (playing || (recording && voiceMs < VOICE_MS))
+
+    /** [ask] is listening to a room that said Allow; it runs beside [mode]. The photo frame over the page would end both. */
+    fun intercom(pageActive: Boolean, mode: IntercomMode, ask: IntercomAskBook.Status): Boolean =
+        mode != IntercomMode.IDLE || (pageActive &&
+            (ask is IntercomAskBook.Status.Connecting || ask is IntercomAskBook.Status.Listening))
 }
 
 /** 0 at once and whenever [since] changes, then [limitMs] once that long has passed: one wake-up, no ticking. */
