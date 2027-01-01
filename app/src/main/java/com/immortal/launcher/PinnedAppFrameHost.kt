@@ -150,18 +150,23 @@ internal class PinnedAppFrameHost(private val service: AccessibilityService) : P
         asking = true
         val all = needsAll()
         ForeignWindows.worker.execute {
-            val asked = newest
-            val step = lastStep
-            val revision = policy.revision
-            val windows = observationWindows(all)
-            ForeignWindows.answer.execute {
-                asking = false
-                when {
-                    closed -> steps.clear()
-                    asked != newest || revision != policy.revision || all != needsAll() -> ask()
-                    else -> { observed(windows); handOut(windows, step) }
-                }
-            }
+            val question = Question(newest, lastStep, policy.revision, all)
+            var windows: List<PinAppWindow>? = null
+            try { windows = observationWindows(all) } finally { answer(question, windows) }
+        }
+    }
+
+    /** How things stood right before the windows were read. */
+    private class Question(val newest: Long, val step: Long, val revision: Long, val all: Boolean)
+
+    /** No [windows]: the question itself failed. The next change asks again. */
+    private fun answer(question: Question, windows: List<PinAppWindow>?) = ForeignWindows.answer.execute {
+        asking = false
+        when {
+            closed -> steps.clear()
+            windows == null -> Unit
+            question.newest != newest || question.revision != policy.revision || question.all != needsAll() -> ask()
+            else -> { observed(windows); handOut(windows, question.step) }
         }
     }
 
@@ -474,6 +479,7 @@ internal class PinnedAppFrameHost(private val service: AccessibilityService) : P
     private fun removeSurface() {
         val old = surface ?: return
         surface = null // revoke callbacks before hide/detach can generate window events
+        newest++ // an answer from under it must not be judged as if it had been uncovered
         cancelReveal()
         val began = SystemClock.elapsedRealtimeNanos()
         retireCover(old)

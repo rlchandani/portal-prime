@@ -248,6 +248,31 @@ class PinnedQuiescentReleaseTest {
     assertEquals("com.synthetic.newforeground", seen)
   }
 
+  /** An alarm takes the photos away while the answer is on its way, and the pinned app has a new window. */
+  @Test fun anAnswerFromUnderTheCurtainIsNotJudgedWithoutIt() = withHost { f ->
+    assertTrue(f.policy.pin(PinnedWindowIdentity(f.foregroundPackage, 40)))
+    f.setHostField("surface", f.cover().value)
+    f.atOnce = false
+    f.host.windowsChanged()
+    f.questions.removeFirst().run()
+    f.host.yieldToWaking()
+    f.answers.removeFirst().run()
+    assertEquals("asked again, nothing decided", 1, f.questions.size)
+    assertEquals(40, f.policy.target?.windowId)
+    f.questions.clear()
+  }
+
+  @Test fun aQuestionThatFailsDoesNotEndTheAsking() = withHost { f ->
+    f.atOnce = false
+    Mockito.doThrow(StackOverflowError("synthetic")).doReturn(emptyList<AccessibilityWindowInfo>()).`when`(f.service).getWindows()
+    f.host.windowsChanged()
+    assertTrue(runCatching { f.questions.removeFirst().run() }.exceptionOrNull() is StackOverflowError)
+    f.answers.removeFirst().run()
+    f.host.windowsChanged()
+    assertEquals(1, f.questions.size)
+    f.questions.clear()
+  }
+
   @Test fun unpinningShowsAtOnceAndAClosedHostTakesNoAnswer() = withHost { f ->
     assertTrue(f.policy.pin(PinnedWindowIdentity(f.foregroundPackage, 41)))
     f.host.windowsChanged()
